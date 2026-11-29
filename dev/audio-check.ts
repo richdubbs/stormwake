@@ -61,13 +61,14 @@ function patchNodeCounting(ctx: OfflineAudioContext): void {
   patched = true;
   const proto = Object.getPrototypeOf(Object.getPrototypeOf(ctx)) as Record<string, unknown>; // BaseAudioContext.prototype
   for (const k of Object.getOwnPropertyNames(proto)) {
-    const fn = proto[k];
-    if (k.startsWith('create') && typeof fn === 'function') {
-      proto[k] = function (this: unknown, ...a: unknown[]) {
-        if (nodeCounter.on) { nodeCounter.count++; nodeCounter.names.push(k); }
-        return (fn as (...x: unknown[]) => unknown).apply(this, a);
-      };
-    }
+    if (!k.startsWith('create')) continue;
+    const d = Object.getOwnPropertyDescriptor(proto, k);
+    const fn = d?.value as ((...x: unknown[]) => unknown) | undefined;
+    if (typeof fn !== 'function') continue; // never touch accessors (currentTime etc.): reading them on a prototype throws
+    proto[k] = function (this: unknown, ...a: unknown[]) {
+      if (nodeCounter.on) { nodeCounter.count++; nodeCounter.names.push(k); }
+      return fn.apply(this, a);
+    };
   }
   const W = globalThis as unknown as { AudioWorkletNode: new (...a: unknown[]) => unknown };
   const Orig = W.AudioWorkletNode;
@@ -77,6 +78,7 @@ function patchNodeCounting(ctx: OfflineAudioContext): void {
 }
 
 async function render(sc: Scenario, quantumStep = 1 / 60): Promise<Rendered> {
+  renderSerial++;
   const ctx = new OfflineAudioContext(2, Math.ceil(sc.seconds * SR), SR);
   patchNodeCounting(ctx);
   const bus = new EventBus();
@@ -93,6 +95,7 @@ async function render(sc: Scenario, quantumStep = 1 / 60): Promise<Rendered> {
     if (used.has(q)) continue;
     used.add(q);
     const tq = (q * 128) / SR;
+    if (q * 128 >= Math.ceil(sc.seconds * SR) - 128) continue; // suspend() may not sit at/after the end of the render
     void ctx.suspend(tq).then(() => {
       sc.step(tq, quantumStep, frame, sys, bus);
       sys.update(quantumStep, frame);
@@ -111,7 +114,18 @@ const win = (x: Float32Array, t0: number, t1: number): Float32Array => x.subarra
 const pow2 = (n: number): number => { let p = 256; while (p * 2 <= n && p < 32768) p *= 2; return p; };
 const band = (x: Float32Array, lo: number, hi: number): number => bandRms(x, SR, 0, pow2(x.length), lo, hi);
 const rms = (x: Float32Array): number => signalStats(x).rms;
-const at = (t: number, dt: number, t0: number, fn: () => void): void => { if (t >= t0 && t - dt < t0) fn(); };
+// Fires `fn` exactly once, on the first step whose time reaches t0. Steps are quantised to 128 frames, so a
+// "crossing" test of the form (t - dt < t0) can silently miss an event when a step is longer than dt.
+const fired = new Set<string>();
+const at = (t: number, _dt: number, t0: number, fn: () => void): void => {
+  if (t < t0) return;
+  const key = `${renderSerial}:${t0}:${fn.toString().length}:${fn.toString().slice(0, 80)}`;
+  if (fired.has(key)) return;
+  fired.add(key);
+  if (dbgOn) log(`  event@${t0} fired at t=${t.toFixed(4)}`);
+  fn();
+};
+let renderSerial = 0;
 
 function baseline(name: string, r: Rendered, minRms = 1e-4): void {
   const sl = signalStats(r.L), sr = signalStats(r.R);
@@ -122,36 +136,49 @@ function baseline(name: string, r: Rendered, minRms = 1e-4): void {
 }
 
 const want = (k: string): boolean => !only || only.includes(k);
+const dbgOn = new URLSearchParams(location.search).get('debug') === '1';
+/** Debug: print a coarse time series (level + three bands) for a window. */
+function series(name: string, x: Float32Array, t0: number, t1: number, hop = 0.25): void {
+  if (!dbgOn) return;
+  const rows: string[] = [];
+  for (let t = t0; t + hop <= t1 + 1e-6; t += hop) {
+    const w = win(x, t, t + hop);
+    rows.push(`${t.toFixed(2)}s rms=${f2(rms(w))} pk=${f2(signalStats(w).peak)} sub=${f2(band(w, 40, 100))} mid=${f2(band(w, 300, 1500))} hi=${f2(band(w, 1500, 8000))}`);
+  }
+  log(`SERIES ${name}\n  ` + rows.join('\n  '));
+}
 
 // ───────────────────────── scenarios ─────────────────────────
 
 async function engineClasses(): Promise<void> {
+  // timeline: idle 0-1 | rev 1-3.5 | full 3.5 | airborne 3.8-4.8 | land 4.8 (heavy; sample tail ~1.3 s) | Overdrive 7.0-8.5 | spool-down
   for (const cls of ['novice', 'pro', 'expert'] as BoatClass[]) {
     const r = await render({
-      seconds: 9,
+      seconds: 10,
       step(t, dt, f, _sys, bus) {
         const p = f.player!;
         p.cls = cls;
-        p.rpm = t < 1 ? 900 : t < 4.5 ? 900 + ((t - 1) / 3.5) * 8100 : 9000;
+        p.rpm = t < 1 ? 900 : t < 3.5 ? 900 + ((t - 1) / 2.5) * 8100 : 9000;
         p.throttle = t < 1 ? 0 : 1;
-        p.speed01 = t < 1 ? 0 : Math.min(1, (t - 1) / 3.5);
-        p.airborne = t >= 4.8 && t < 5.9;
+        p.speed01 = t < 1 ? 0 : Math.min(1, (t - 1) / 2.5);
+        p.airborne = t >= 3.8 && t < 4.8;
         p.immersion = p.airborne ? 0 : 1;
-        p.overdrive = t >= 6.6 && t < 8;
-        at(t, dt, 5.9, () => bus.emit('land', 0, 1, null, 1.1));
+        p.overdrive = t >= 7.0 && t < 8.5;
+        at(t, dt, 4.8, () => bus.emit('land', 0, 1, null, 1.1));
         f.listener.vz = 0;
       },
     });
     baseline(`engine ${cls}`, r);
-    const idle = rms(win(r.M, 0.5, 0.95)), full = rms(win(r.M, 4.0, 4.4));
+    if (cls === 'novice') series('engine novice 4.4-5.4', r.M, 4.4, 5.4, 0.1);
+    const idle = rms(win(r.M, 0.5, 0.95)), full = rms(win(r.M, 3.0, 3.4));
     check(`engine ${cls}: audible at idle, louder at full rpm`, idle > 3e-4 && full > idle * 1.2, `idle=${f2(idle)} full=${f2(full)} (${f2(db(full / idle))} dB)`);
-    const hiGround = band(win(r.M, 4.0, 4.6), 2000, 5000), hiAir = band(win(r.M, 5.1, 5.7), 2000, 5000);
+    const hiGround = band(win(r.M, 3.1, 3.7), 2000, 5000), hiAir = band(win(r.M, 4.1, 4.7), 2000, 5000);
     check(`engine ${cls}: cavitation scream raises 2-5 kHz when airborne`, hiAir > hiGround * 1.25, `${f2(db(hiAir / hiGround))} dB`);
-    const subBefore = band(win(r.M, 5.65, 5.85), 40, 100), subSlam = band(win(r.M, 5.92, 6.12), 40, 100);
+    const subBefore = band(win(r.M, 4.55, 4.75), 40, 100), subSlam = band(win(r.M, 4.82, 5.02), 40, 100);
     check(`engine ${cls}: splashdown adds 40-100 Hz slam`, subSlam > subBefore * 1.5, `${f2(db(subSlam / subBefore))} dB`);
-    const roarBefore = band(win(r.M, 6.0, 6.5), 1500, 4500), roar = band(win(r.M, 7.0, 7.8), 1500, 4500);
+    const roarBefore = band(win(r.M, 6.4, 6.9), 1500, 4500), roar = band(win(r.M, 7.6, 8.4), 1500, 4500);
     check(`engine ${cls}: Overdrive roar raises 1.5-4.5 kHz`, roar > roarBefore * 1.2, `${f2(db(roar / roarBefore))} dB`);
-    const subOn = band(win(r.M, 6.62, 6.9), 35, 90), subPre = band(win(r.M, 6.2, 6.5), 35, 90);
+    const subOn = band(win(r.M, 7.02, 7.3), 35, 90), subPre = band(win(r.M, 6.6, 6.9), 35, 90);
     check(`engine ${cls}: Overdrive onset sub-drop`, subOn > subPre * 1.5, `${f2(db(subOn / subPre))} dB`);
     info[`engine_${cls}`] = { idle, full, peak: Math.max(signalStats(r.L).peak, signalStats(r.R).peak) };
     r.sys.dispose();
@@ -205,6 +232,7 @@ async function cues(): Promise<void> {
     },
   });
   baseline('announcer cues', r);
+  series('cues 0.5-4.0', r.M, 0.5, 4.0, 0.25);
   const results: Record<string, unknown> = {};
   list.forEach((c, i) => {
     const w = win(r.M, 0.5 + i * SPACING, 0.5 + (i + 1) * SPACING);
@@ -248,12 +276,12 @@ async function musicStates(): Promise<void> {
     baseline(`music ${s}`, r, 0.002);
     const lvl = rms(win(r.M, 2, 14));
     levels[s] = lvl;
-    const bpm = estimateBpm(win(r.M, 2, 14), SR, 60, 200);
+    const bpm = estimateBpm(win(r.M, 2, 14), SR, 100, 190); // a 70-200 range would pick the 2-beat kick/snare period (71)
     if (s === 'race' || s === 'intense') {
-      const ok = Math.abs(bpm.bpm - 142) < 3 || Math.abs(bpm.bpm - 71) < 2;
+      const ok = Math.abs(bpm.bpm - 142) < 3;
       check(`music ${s}: tempo ~142 BPM`, ok, `estimate ${f2(bpm.bpm)} (strength ${f2(bpm.strength)})`);
     } else if (s === 'final') {
-      const ok = Math.abs(bpm.bpm - 150.5) < 3.2 || Math.abs(bpm.bpm - 75.25) < 2;
+      const ok = Math.abs(bpm.bpm - 150.5) < 3.2;
       check('music final: +6% tempo lift (~150.5 BPM)', ok, `estimate ${f2(bpm.bpm)}`);
     }
     r.sys.dispose();
@@ -262,7 +290,8 @@ async function musicStates(): Promise<void> {
   const vals = Object.values(levels);
   check('music: states within 9 dB of each other', Math.max(...vals) / Math.min(...vals) < 2.8, vals.map((v) => f2(v)).join(' '));
   const off = await render({ seconds: 4, music: 'off', noPlayer: true, step() { /* */ } });
-  check("music 'off' is silent", rms(off.M) < 1e-4, `rms=${f2(rms(off.M))}`);
+  // the residual is the quiet ambient wind bed (no music, no engine): it must sit far below any music state
+  check("music 'off' leaves only the ambient floor (< -45 dBFS and >= 20 dB below the quietest music state)", rms(off.M) < 0.0056 && rms(off.M) * 10 < Math.min(...vals), `off rms=${f2(rms(off.M))}, quietest music=${f2(Math.min(...vals))}`);
   off.sys.dispose();
 }
 
@@ -347,6 +376,7 @@ async function sfxAll(): Promise<void> {
   check(`sfx bank: all ${sched.length} triggers audible through the real play path`, bad === 0, `${bad} bad`);
   const lw = win(r.L, sched[ids.length]!.t, sched[ids.length]!.t + 1.5), rw = win(r.R, sched[ids.length]!.t, sched[ids.length]!.t + 1.5);
   check('3D one-shot at +35 m x is louder in the right ear', rms(rw) > rms(lw) * 1.1, `R/L ${f2(db(rms(rw) / rms(lw)))} dB`);
+  info.sfxLevels = table;
   info.sfxBank = { count: ids.length, renderMs: r.stats.bankRenderMs, sounds: r.stats.bankSounds };
   check('sfx bank: every catalog id rendered to a buffer', r.stats.bankSounds === ALL_SFX_IDS.length, `${r.stats.bankSounds}/${ALL_SFX_IDS.length}`);
   r.sys.dispose();
@@ -364,6 +394,7 @@ async function pauseTest(): Promise<void> {
     },
   });
   baseline('pause', r);
+  series('pause 2.5-7.5', r.M, 2.5, 7.5, 0.5);
   const live = band(win(r.M, 2.2, 2.9), 1500, 6000), paused = band(win(r.M, 3.8, 4.3), 1500, 6000);
   check('pause: gameplay + muffled music fall well below running level (>= 12 dB)', db(paused / live) < -12, `${f2(db(paused / live))} dB`);
   const ui = band(win(r.M, 4.5, 4.8), 1500, 8000);

@@ -35,9 +35,9 @@ export const ANNOUNCER_SCRIPTS: Readonly<Record<AnnouncerCue, readonly SegSpec[]
     ['m', 95, 1, 150], ['ay', 360, 2, [235, 118], { tail: 110 }], ['n', 95, 1], ['d', 52],
   ]),
   // THREE!
-  three: seg([['th', 88], ['r', 58, 1], ['iy', 270, 2, [215, 125], { tail: 60 }]]),
+  three: seg([['th', 118], ['r', 58, 1], ['iy', 270, 2, [215, 125], { tail: 60 }]]),
   // TWO!
-  two: seg([['t', 48], ['uw', 285, 2, [215, 120], { tail: 70 }]]),
+  two: seg([['t', 48, 0, undefined, { burst: 14, asp: 78 }], ['uw', 285, 2, [215, 120], { tail: 70 }]]),
   // ONE!
   one: seg([['w', 70, 1, 190], ['ah', 225, 2, [215, 125]], ['n', 110, 1]]),
   // GO!

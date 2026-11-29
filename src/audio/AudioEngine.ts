@@ -26,6 +26,7 @@ import { loadWorklets, type WorkletSupport } from './workletLoader';
 import { createAnnouncerVoice } from './announcer/AnnouncerVoice';
 import type { AnnouncerVoice } from './announcer/types';
 import { ANNOUNCER_TEXT } from './announcer/types';
+import { createSpeechAnnouncer, type SpeechAnnouncer } from './announcer/speech';
 
 export interface AudioSystemOptions {
   /** Use this context instead of creating an AudioContext (an OfflineAudioContext for tests/renders). */
@@ -126,13 +127,14 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
 
   constructor(bus: EventBus, mix: AudioMix, private readonly opts: AudioSystemOptions) {
     this.mix = { ...mix };
-    this.mode = opts.announcerMode ?? 'synth';
+    this.mode = 'synth';
     this.queue = new AnnouncerQueue({
       play: (cue) => this.hostPlay(cue),
       stop: () => this.hostStop(),
     });
     this.queue.onActive = (active) => this.duck(active);
     this.router = new EventRouter(this);
+    if (opts.announcerMode === 'speech') this.setAnnouncerMode('speech');
     this.unsub = bus.onAny((e) => { if (this.isReady && !this.paused) this.router.handle(e); });
   }
 
@@ -318,6 +320,10 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     if (mode === this.mode) return;
     this.queue.clear();
     this.speech?.cancel();
+    if (mode === 'speech') {
+      this.speech = this.speech ?? createSpeechAnnouncer();
+      if (!this.speech) { console.warn('[audio] speechSynthesis is unavailable; keeping the synthesised announcer.'); return; }
+    }
     this.mode = mode;
   }
 
@@ -400,7 +406,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   }
 
   // announcer host (queue -> synth voice, or browser TTS in opt-in mode)
-  private speech: { speak(cue: AnnouncerCue, volume01: number, onStart?: () => void, onEnd?: () => void): void; cancel(): void } | null = null;
+  private speech: SpeechAnnouncer | null = null;
 
   private hostPlay(cue: AnnouncerCue): number {
     if (this.mode === 'speech' && this.speech) {

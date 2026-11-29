@@ -157,6 +157,19 @@ const heapUsed = (): number | null => {
   const p = (globalThis as unknown as { process?: { memoryUsage?: () => { heapUsed: number } } }).process;
   return p?.memoryUsage ? p.memoryUsage().heapUsed : null;
 };
+/** a gc() function: from --expose-gc, or switched on at run time through the v8 module (no @types/node here) */
+function getGc(): (() => void) | null {
+  const g = globalThis as unknown as { gc?: () => void; process?: { getBuiltinModule?: (n: string) => unknown } };
+  if (typeof g.gc === 'function') return g.gc;
+  try {
+    const v8 = g.process?.getBuiltinModule?.('node:v8') as { setFlagsFromString(f: string): void } | undefined;
+    const vm = g.process?.getBuiltinModule?.('node:vm') as { runInNewContext(c: string): unknown } | undefined;
+    if (!v8 || !vm) return null;
+    v8.setFlagsFromString('--expose-gc');
+    const f = vm.runInNewContext('gc');
+    return typeof f === 'function' ? (f as () => void) : null;
+  } catch { return null; }
+}
 const cpuMs = (): number | null => {
   const p = (globalThis as unknown as { process?: { cpuUsage?: () => { user: number; system: number } } }).process;
   if (!p?.cpuUsage) return null;
@@ -699,26 +712,35 @@ describe('robustness', () => {
     expect(eq).toBe(true);
   }, 60_000);
 
-  it('no allocation in process(): heap growth over 60 s of audio is negligible', () => {
+  it('no allocation in process(): retained heap growth over 60 s of audio is negligible (and the detector sees a 1 KB/quantum leak)', () => {
     const sr = 48000;
-    const proc = makeProc(sr);
+    const gc = getGc();
     const states = [TITLE, RACE, INTENSE, FINAL, RESULTS, RACE];
     // the schedule itself must not allocate either, or its garbage would mask the measurement
     const ev = { state: 0 };
-    let cur = -1;
-    const sched = (t: number) => { const st = states[Math.floor(t / 2.4) % states.length]!; if (st === cur) return null; cur = st; ev.state = st; return ev; };
-    stream(proc, sr, 10 * sr, sched); // warm-up: JIT, ring buffers, all voice types touched
-    const gc = (globalThis as unknown as { gc?: () => void }).gc;
-    gc?.();
-    const h0 = heapUsed();
-    stream(proc, sr, 60 * sr, (t) => sched(t + 10));
-    gc?.();
-    const h1 = heapUsed();
-    if (h0 !== null && h1 !== null) {
-      const growth = h1 - h0;
-      REPORT.heapGrowthBytes60s = growth;
-      expect(growth).toBeLessThan(3_000_000);
-    } else expect(true).toBe(true);
+    const mkSched = () => {
+      let cur = -1;
+      return (t: number) => { const st = states[Math.floor(t / 2.4) % states.length]!; if (st === cur) return null; cur = st; ev.state = st; return ev; };
+    };
+    const proc = makeProc(sr);
+    stream(proc, sr, 10 * sr, mkSched()); // warm-up: JIT, ring buffers, all voice types touched
+    if (!gc) { expect(proc.nanResets).toBe(0); return; } // no way to force a collection here: nothing reliable to assert
+    gc(); gc();
+    const h0 = heapUsed()!;
+    stream(proc, sr, 60 * sr, mkSched());
+    gc(); gc();
+    const growth = heapUsed()! - h0;
+    // control: retaining 1 KB per quantum (what a per-quantum allocation would look like) is plainly visible
+    const keep: number[][] = [];
+    gc(); gc();
+    const c0 = heapUsed()!;
+    stream(makeProc(sr), sr, 10 * sr, mkSched(), () => { keep.push(new Array<number>(128).fill(1)); }); // on-heap, ~1 KB each
+    gc(); gc();
+    const control = heapUsed()! - c0;
+    REPORT.heapGrowthBytes60s = growth; REPORT.heapControlBytes10s = control;
+    expect(keep.length).toBeGreaterThan(3000);
+    expect(control).toBeGreaterThan(3_000_000);
+    expect(growth).toBeLessThan(500_000);
   }, 120_000);
 
   it('CPU: <= ~4% of one core at 48 kHz, worst-case final state and a state-hopping mix', () => {

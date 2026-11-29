@@ -41,6 +41,7 @@
       try {
         const a = await renderOnce();
         const b = await renderOnce();
+        window.__L = a.L; // for ad-hoc comparisons: --eval "Array.from(window.__L.subarray(100000, 100006))"
         let nonFinite = 0, peak = 0, identical = true;
         for (let i = 0; i < a.L.length; i++) {
           const l = a.L[i], r = a.R[i];

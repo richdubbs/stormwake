@@ -27,6 +27,8 @@ export interface SegSpec {
   asp?: number;
   /** Burst level multiplier (0 = unreleased). */
   rel?: number;
+  /** Release-noise (burst + frication) length in ms; overrides the phoneme default. */
+  burst?: number;
   /** Devoiced onset length in ms for sonorants after voiceless obstruents (overrides default). */
   dv?: number;
   /** Final voicing fall-off length in ms (default 10). */
@@ -93,7 +95,7 @@ const TL_BY_STRESS = [8, 4, 0] as const;
 /** Tuning knobs (linear levels). Exported so experiments can adjust them; the shipped values are final. */
 export const SEQ_TUNING = {
   /** Aspiration noise level (through the cascade) after voiceless stops. */
-  aspLevel: 0.6,
+  aspLevel: 0.5,
   /** Noise level of devoiced sonorant onsets (e.g. the r of "track"). */
   devoiceLevel: 0.34,
 };
@@ -192,12 +194,12 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
       if (s.asp !== undefined) asp = s.asp;
       else if (d.voiced) asp = nd && isVowelish(nd) ? 12 : nd && isSonorant(nd) ? 6 : nd && nd.cls !== 'pause' ? 0 : 24;
       else if (prev?.s.ph === 's' && nd && isVowelish(nd)) asp = 14;
-      else if (nd && isVowelish(nd)) asp = next!.stress >= 1 ? 62 : 38;
+      else if (nd && isVowelish(nd)) asp = next!.stress >= 1 ? 52 : 28;
       else if (nd && (nd.cls === 'glide' || nd.cls === 'liquid' || nd.cls === 'nasal')) asp = 0;
       else if (nd && nd.cls !== 'pause') asp = 0;
-      else asp = 40;
+      else asp = 30;
       it.asp = asp;
-      it.burstMs = d.burstMs ?? 10;
+      it.burstMs = s.burst ?? d.burstMs ?? 10;
       if (s.rel === undefined && nd && isObstruentClosure(nd)) it.rel = 0.45;
     } else if (d.cls === 'affr') {
       it.asp = s.asp ?? (d.voiced ? 62 : it.next && it.next.stress >= 1 ? 82 : 66);
@@ -255,7 +257,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
       it.f2 = [d.f2[0] * fScale, d.f2[1] * fScale, d.f2[2] * fScale, F4 * fScale, F5 * fScale];
       it.b2 = [d.b2![0], d.b2![1], d.b2![2], B4, B5];
     }
-    if (d.nasal) { it.fnp = d.nasal[0]; it.fnz = d.nasal[1]; it.bnp = 90; it.bnz = 160; }
+    if (d.nasal) { it.fnp = d.nasal[0]; it.fnz = d.nasal[1]; it.bnp = 160; it.bnz = 200; }
   }
 
   // ── 4. static tracks (hold-and-glide) ──
@@ -296,7 +298,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
     const d = it.d;
     if (isVowelish(d)) return [OQ_BY_STRESS[stressIdx(it)], TL_BY_STRESS[stressIdx(it)]];
     switch (d.cls) {
-      case 'nasal': return [0.6, 8];
+      case 'nasal': return [0.6, 2];
       case 'glide': case 'liquid': return [0.56, 4];
       case 'fric': return d.voiced ? [0.72, 10] : [0.6, 6];
       case 'h': return [0.85, 12];
@@ -414,7 +416,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
       }
       // burst
       const bl = (d.nlevel ?? 0) * NOISE_REF * it.amp * it.rel * (1 + 0.12 * it.stress);
-      if (it.rel > 0) af.trap(it.tRel - 0.5, it.tRel + 1.5, it.tRel + 1.5, it.tBe + 1, bl);
+      if (it.rel > 0) af.trap(it.tRel - 0.5, it.tRel + 2, it.tRel + 2 + 0.2 * it.burstMs, it.tBe + 1, bl);
       if (d.voiced && it.rel > 0) fm.trap(it.tRel, it.tRel + 2, it.tBe - 2, it.tBe + 2, 0.5);
       // aspiration through the cascade (voiceless)
       if (!d.voiced && it.asp > 0) {

@@ -140,12 +140,15 @@ def to_16k(sr: int, x: np.ndarray) -> np.ndarray:
 
 
 def make_pcm(x16: np.ndarray, peak: float, seed: int, pad_sec: float = PAD_SEC) -> bytes:
-    """Level, pad with a noise floor (deterministic per seed) and convert to 16-bit raw."""
+    """Level, pad, add a low noise floor over the WHOLE utterance (deterministic per seed), 16-bit raw.
+
+    The floor also fills plosive closures: exact digital zeros inside an utterance give the
+    recogniser's log-mel front end degenerate frames that natural recordings never contain."""
     rng = np.random.default_rng(seed)
     y = x16 * (peak / (float(np.max(np.abs(x16))) or 1.0))
-    n = int(pad_sec * SR)
-    floor = lambda: rng.normal(0.0, NOISE_LSB / 32768.0, n)  # noqa: E731
-    y = np.concatenate([floor(), y, floor()])
+    pad = np.zeros(int(pad_sec * SR))
+    y = np.concatenate([pad, y, pad])
+    y = y + rng.normal(0.0, NOISE_LSB / 32768.0, y.shape[0])
     return (np.clip(y, -1, 1) * 32767).astype("<i2").tobytes()
 
 

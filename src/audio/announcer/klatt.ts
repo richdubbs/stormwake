@@ -61,7 +61,11 @@ const PI = Math.PI;
 /** Klatt cascade resonator, unity gain at DC: y = A x + B y1 + C y2. */
 class Reso {
   a = 1; b = 0; c = 0; y1 = 0; y2 = 0;
+  private lf = -1; private lb = -1; private lp = false;
   set(f: number, bw: number, fs: number): void {
+    // formants sit still during vowel holds: skip the exp/cos when nothing moved
+    if (!this.lp && Math.abs(f - this.lf) < 0.05 && Math.abs(bw - this.lb) < 0.05) return;
+    this.lf = f; this.lb = bw; this.lp = false;
     const r = Math.exp(-PI * bw / fs);
     this.c = -r * r;
     this.b = 2 * r * Math.cos(2 * PI * f / fs);
@@ -69,6 +73,8 @@ class Reso {
   }
   /** Unity gain at the centre frequency instead of DC (for noise shaping). */
   setPeak(f: number, bw: number, fs: number): void {
+    if (this.lp && Math.abs(f - this.lf) < 0.05 && Math.abs(bw - this.lb) < 0.05) return;
+    this.lf = f; this.lb = bw; this.lp = true;
     const r = Math.exp(-PI * bw / fs);
     const w = 2 * PI * f / fs;
     this.c = -r * r;
@@ -88,7 +94,10 @@ class Reso {
 /** Antiresonator (zero pair): y = A' x + B' x1 + C' x2 with A' = 1/A, B' = -B/A, C' = -C/A (unity DC gain). */
 class Anti {
   a = 1; b = 0; c = 0; x1 = 0; x2 = 0;
+  private lf = -1; private lb = -1;
   set(f: number, bw: number, fs: number): void {
+    if (Math.abs(f - this.lf) < 0.05 && Math.abs(bw - this.lb) < 0.05) return;
+    this.lf = f; this.lb = bw;
     const r = Math.exp(-PI * bw / fs);
     const cc = -r * r;
     const bb = 2 * r * Math.cos(2 * PI * f / fs);
@@ -114,7 +123,7 @@ export interface KlattOptions {
   parallelGain?: number;
 }
 
-const CTRL = 16; // samples between coefficient refreshes
+const CTRL = 32; // samples between coefficient refreshes (0.67 ms at 48 kHz)
 
 const FIXED_HI: ReadonlyArray<readonly [number, number]> = [[5200, 900], [6800, 1300]];
 
@@ -151,6 +160,7 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
   let drift = 0;
   let lp = 0; // tilt one-pole state
   let aspPrev = 0; // previous aspiration noise sample
+  let fricPrev = 0; // previous frication noise sample
   let tiltA = 0;
   let tp = 0.3, tn = 0.2, oq = 0.55; // glottal shape (phase fractions)
   const SQ = 2.2; // speed quotient Tp/Tn
@@ -201,8 +211,14 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
       cas[r]!.set(clamp(cur[P_F1 + r]!, 60, fMax), Math.max(20, cur[P_B1 + r]!), fs);
     }
 
-    nz.set(clamp(cur[P_FNZ]!, 60, fMax), Math.max(20, cur[P_BNZ]!), fs);
-    np.set(clamp(cur[P_FNP]!, 60, fMax), Math.max(20, cur[P_BNP]!), fs);
+    // pole and zero at the same place cancel exactly: skip both stages for oral sounds
+    const nasalOn = Math.abs(cur[P_FNP]! - cur[P_FNZ]!) > 1 || Math.abs(cur[P_BNP]! - cur[P_BNZ]!) > 1;
+    if (nasalOn) {
+      nz.set(clamp(cur[P_FNZ]!, 60, fMax), Math.max(20, cur[P_BNZ]!), fs);
+      np.set(clamp(cur[P_FNP]!, 60, fMax), Math.max(20, cur[P_BNP]!), fs);
+    } else {
+      nz.reset(); np.reset();
+    }
     let parOn = false;
     if (af > 1e-5) {
       for (let r = 0; r < 5; r++) {
@@ -235,8 +251,10 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
 
       // cascade
       if (x !== 0 || cas[0]!.y1 !== 0 || cas[0]!.y2 !== 0 || cas[4]!.y1 !== 0) {
-        x = nz.run(x);
-        x = np.run(x);
+        if (nasalOn) {
+          x = nz.run(x);
+          x = np.run(x);
+        }
         x = cas[0]!.run(x);
         x = cas[1]!.run(x);
         x = cas[2]!.run(x);
@@ -249,7 +267,10 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
 
       if (parOn) {
         const env = 1 - fmod + fmod * (1 - Math.cos(2 * PI * phase));
-        const nx = af * rngF.bi() * env;
+        // frication source is first-differenced (+6 dB/oct, lip radiation) as in Klatt 1980
+        const fn = rngF.bi();
+        const nx = af * (fn - fricPrev) * 0.7071 * env;
+        fricPrev = fn;
         const s = par[0]!.run(nx) * pa0 + par[1]!.run(nx) * pa1 + par[2]!.run(nx) * pa2
           + par[3]!.run(nx) * pa3 + par[4]!.run(nx) * pa4;
         y += s * pg;
