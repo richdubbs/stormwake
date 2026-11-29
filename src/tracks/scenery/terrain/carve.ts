@@ -47,7 +47,7 @@ export class FaceIndex {
   private readonly cells = new Map<number, number[]>();
   private readonly footCells = new Map<number, number[]>();
 
-  constructor(private readonly branches: readonly BranchProfiles[]) {
+  constructor(private readonly branches: readonly BranchProfiles[], omit?: (branch: number, s: number) => boolean) {
     for (let b = 0; b < branches.length; b++) {
       const bp = branches[b]!;
       const rows = bp.stations.rows;
@@ -56,6 +56,7 @@ export class FaceIndex {
         const a = rows[i]!;
         const c = rows[i + 1]!;
         if (a.tunnel >= 0 && c.tunnel >= 0) continue;
+        if (omit && (omit(bp.branch, a.s) || omit(bp.branch, c.s))) continue; // rows that are not built have no footprint
         let face = 0;
         for (let side = 0; side < 2; side++) {
           const sd = bp.sides[side]!;

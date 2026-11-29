@@ -338,19 +338,29 @@ describe('solaris: Grotto Vault (branch 2)', () => {
     expect(reef.yawDeg!).toBeLessThan(0); // slanted toward the left (cave) wall
     expect(reef.u).toBeLessThan(-30); // on the left edge of the channel, under the inside-left cliff
     expect(Math.abs(reef.s - info.entryMainS)).toBeLessThan(80);
-    // every speed from 135 to 190 kt drops the boat inside the cave, near its centre line, clear of the mouth lip
-    for (const kt of [135, 150, 170, 190]) {
-      const f = launch(layout.ramps.indexOf(reef), kt);
-      expect(f.sample.branch, `${kt} kt`).toBe(2);
-      expect(Math.abs(f.sample.u), `${kt} kt`).toBeLessThan(f.sample.halfWidth * 0.8);
+    expect(reef.height).toBeLessThan(3.2); // a low lip: the speed gate (see below), not a ramp that always reaches the cave
+    // Speed gate (harness = ballistic flight off the lip, 5 kt steps): the landing branch flips from 0 (main bay, the
+    // boat overshoots/undershoots the +7.5 m mouth) to 2 (inside the cave, near its centre line) between about 135 and
+    // 150 kt and stays there up to 190 kt.
+    const idx = layout.ramps.indexOf(reef);
+    let flip = -1;
+    for (let kt = 90; kt <= 195; kt += 5) {
+      const f = launch(idx, kt);
+      const inside = f.sample.branch === 2 && Math.abs(f.sample.u) < f.sample.halfWidth * 0.8;
+      if (inside && flip < 0) flip = kt;
+      if (flip >= 0) expect(inside, `${kt} kt after the gate at ${flip} kt`).toBe(true);
+      if (flip < 0) expect(f.sample.branch, `${kt} kt is below the gate`).toBe(0);
     }
-    // lip of the reef ramp clears the +7.5 m cave floor at 145+ kt
-    const out = launch(layout.ramps.indexOf(reef), 150);
-    expect(out.sample.branch).toBe(2);
-    // distance-only saving at 150 kt (the spec's ~4.2 s adds the drift speed loss on the main arcs)
-    const saved = (info.exitMainS - info.entryMainS - info.length) / (150 * KT);
-    expect(saved).toBeGreaterThan(2.8);
-    expect(saved).toBeLessThan(4.6);
+    expect(flip).toBeGreaterThanOrEqual(130);
+    expect(flip).toBeLessThanOrEqual(150);
+    // Distance saved by the cut (the spec's ~4.2 s adds the drift speed loss on the main arcs and the 1.2 s of
+    // flight at each end): metres of main line replaced, converted at 150 kt. Measured end to end in the real
+    // physics this is 1.6-2.0 s at equal speed and 3.4-6 s against the AI's main-line pace (see the doc).
+    const metresSaved = info.exitMainS - info.entryMainS - info.length;
+    expect(metresSaved).toBeGreaterThan(190);
+    expect(metresSaved).toBeLessThan(330);
+    expect(metresSaved / (150 * KT)).toBeGreaterThan(2.5);
+    expect(metresSaved / (150 * KT)).toBeLessThan(4.6);
   });
 });
 
@@ -515,6 +525,15 @@ describe('solaris: items', () => {
     expect(ramps).toHaveLength(2);
     for (const r of ramps) {
       expect(layout.pickups.some((p) => p.kind === 'crimson' && (p.h ?? 0) >= 5 && p.s > r.s && p.s < r.s + 110)).toBe(true);
+      // two cores per ramp, stacked: 5 m for the skimming flights, 14 m for the 9-17 m flights; the +-4.5 m magnet windows touch
+      const cores = layout.pickups.filter((p) => p.kind === 'crimson' && p.s > r.s && p.s < r.s + 110).sort((a, b) => (a.h ?? 0) - (b.h ?? 0));
+      expect(cores).toHaveLength(2);
+      expect(cores[0]!.h).toBeGreaterThanOrEqual(4.9); // a boat on the water (dy >= 4.5) can not grab the low core
+      expect(cores[0]!.h).toBeLessThanOrEqual(5.5);
+      expect((cores[1]!.h ?? 0) - (cores[0]!.h ?? 0)).toBeGreaterThanOrEqual(9);
+      expect((cores[1]!.h ?? 0) - (cores[0]!.h ?? 0)).toBeLessThanOrEqual(9.5);
+      expect(cores[1]!.u).toBe(cores[0]!.u);
+      expect(cores[1]!.s).toBe(cores[0]!.s);
     }
     expect(layout.pickups.some((p) => p.kind === 'gold' && p.branch === 0 && p.s > 3563 && p.s < 3700 && (p.h ?? 0) > 6)).toBe(true);
     // Crimson behind the canal masonry gate
@@ -549,7 +568,7 @@ describe('solaris: items', () => {
 });
 
 describe('solaris: floating ramps', () => {
-  it('land the boat back inside the lagoon at 130-190 kt and carry the Crimson cores in magnet range', () => {
+  it('land the boat back inside the lagoon at 110-190 kt and carry the Crimson cores in magnet range', () => {
     const woods = layout.ramps.map((r, i) => ({ r, i })).filter((x) => x.r.kind === 'wood');
     expect(woods).toHaveLength(2);
     for (const { r, i } of woods) {
@@ -558,7 +577,7 @@ describe('solaris: floating ramps', () => {
       const def = r;
       const pose = createRampPose(def, spline);
       const theta = Math.atan2(def.height, def.length);
-      for (const kt of [135, 150, 170, 190]) {
+      for (const kt of [110, 130, 150, 170, 190]) {
         const f = launch(i, kt);
         expect(f.sample.branch, `${kt} kt`).toBe(0);
         expect(Math.abs(f.sample.u), `${kt} kt`).toBeLessThan(f.sample.halfWidth * 0.6);
@@ -636,29 +655,60 @@ describe('solaris: integration with the real water and sim packages', () => {
     }
   });
 
-  it('drives boats from the reef-ramp lanes into the Grotto with the real physics (u -44 .. -36, 140-185 kt)', () => {
-    for (const boat of ['valkyrie', 'barracuda'] as const) {
-      for (const kt of [140, 165, 185]) {
-        for (const lane of [-44, -40, -36]) {
-          const rig = createRig({ layout: createSolarisLayout(), waves: TRACK_BY_ID.solaris.waves, boats: [boat] });
-          const b = rig.boats[0]!;
-          b.cursor.branch = 0;
-          b.cursor.s = 1342;
-          b.cursor.mainS = 1342;
-          rig.sim.resetBoat(b, kt);
-          const q0 = spline.sampleAt(0, 1342, lane, createTrackSample());
-          b.position.set(q0.cx + q0.rx * lane, q0.y + 0.15, q0.cz + q0.rz * lane);
-          rig.sim.grantFuel(b, 12);
-          rig.inputs[0]!.throttle = 1;
-          rig.inputs[0]!.boost = true;
-          let inCave = false;
-          for (let t = 0; t < 7 * 120 && !inCave; t++) {
-            rig.run(1);
-            inCave = b.sample.branch === 2 && !b.airborne && b.sample.s > 60;
-          }
-          expect(inCave, `${boat} ${kt} kt lane ${lane}`).toBe(true);
-          expect(Math.abs(b.sample.u), `${boat} ${kt} kt lane ${lane}`).toBeLessThan(b.sample.halfWidth);
+  it('gates the reef ramp by speed with the real physics: nobody gets in at 110 kt, every hull does at 185 kt (lanes -52 .. -44)', () => {
+    const run = (boat: 'valkyrie' | 'barracuda' | 'phantom', lane: number, kt: number): boolean => {
+      const lay = createSolarisLayout();
+      const rig = createRig({ layout: lay, waves: TRACK_BY_ID.solaris.waves, boats: [boat] });
+      const b = rig.boats[0]!;
+      b.cursor.branch = 0;
+      b.cursor.s = 1342;
+      b.cursor.mainS = 1342;
+      rig.sim.resetBoat(b, kt);
+      const q0 = spline.sampleAt(0, 1342, lane, createTrackSample());
+      b.position.set(q0.cx + q0.rx * lane, q0.y + 0.15, q0.cz + q0.rz * lane);
+      rig.sim.grantFuel(b, 12);
+      rig.inputs[0]!.throttle = 1;
+      rig.inputs[0]!.boost = true;
+      for (let t = 0; t < 6 * 120; t++) {
+        rig.run(1);
+        if (b.sample.branch === 2 && !b.airborne && b.sample.s > 60) return Math.abs(b.sample.u) < b.sample.halfWidth;
+        if (b.sample.branch === 0 && b.sample.s > 1520) return false;
+      }
+      return false;
+    };
+    for (const boat of ['valkyrie', 'barracuda', 'phantom'] as const) {
+      for (const lane of [-52, -48, -44]) {
+        expect(run(boat, lane, 110), `${boat} lane ${lane} 110 kt`).toBe(false);
+        expect(run(boat, lane, 185), `${boat} lane ${lane} 185 kt`).toBe(true);
+      }
+    }
+  });
+
+  it('keeps the Surge Vault route into the Grotto open at 90-130 kt (vault 65-105 m before the mouth, real physics)', () => {
+    for (const boat of ['valkyrie', 'barracuda', 'phantom'] as const) {
+      for (const kt of [90, 130]) {
+        const lay = createSolarisLayout();
+        const rig = createRig({ layout: lay, waves: TRACK_BY_ID.solaris.waves, boats: [boat] });
+        const b = rig.boats[0]!;
+        b.cursor.branch = 0;
+        b.cursor.s = 1342;
+        b.cursor.mainS = 1342;
+        rig.sim.resetBoat(b, kt);
+        const q0 = spline.sampleAt(0, 1342, -56, createTrackSample());
+        b.position.set(q0.cx + q0.rx * -56, q0.y + 0.15, q0.cz + q0.rz * -56);
+        rig.sim.grantFuel(b, 12);
+        rig.inputs[0]!.throttle = 1;
+        let held = 0;
+        let inCave = false;
+        for (let t = 0; t < 7 * 120 && !inCave; t++) {
+          const jump = b.sample.branch === 0 && b.sample.s >= 1345 && held < 0.3;
+          if (jump) held += 1 / 120;
+          rig.inputs[0]!.jump = jump;
+          rig.run(1);
+          inCave = b.sample.branch === 2 && !b.airborne && b.sample.s > 20;
+          if (b.sample.branch === 0 && b.sample.s > 1520) break;
         }
+        expect(inCave, `${boat} ${kt} kt vault`).toBe(true);
       }
     }
   });

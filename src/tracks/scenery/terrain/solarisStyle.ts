@@ -21,6 +21,7 @@
  */
 import type { MaterialKind } from '../../../core/contracts';
 import { smoothstep } from '../../../core/math';
+import { createTrackSample } from '../../../core/types';
 import type { TrackLayout, TunnelDef } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import { SOLARIS_LAP_M, SOLARIS_SECTORS } from '../../layouts/solaris';
@@ -110,12 +111,58 @@ function shoreDesign(m: number, q: WallQuery): WallSpec {
   return seaShelf(-32);
 }
 
+/**
+ * The Breakwater Leap exists physically only on Laps 2-3, yet its first ~75 m overlap the right half of the harbour channel (the
+ * "ghost" ledge on the breakwater top). The stone mole there is a catastrophe-gated group (solaris/harborMole.ts, shown from
+ * phase 2), so the generic trough must not stand there on Lap 1 either: rows of that branch before the first station whose both
+ * edges are beyond the main channel are not built (no floor, wall, skirt or footprint).
+ */
+let ghostBranch = -1;
+let ghostEnd = 0;
+
+function findGhost(layout: TrackLayout, spline: TrackSpline): void {
+  ghostBranch = -1;
+  ghostEnd = 0;
+  const b = layout.branches.findIndex((br) => /breakwater/i.test(br.name));
+  if (b <= 0 || b >= spline.branchCount) return;
+  const main = spline.samples(0);
+  const sm = createTrackSample();
+  const outside = (x: number, z: number): boolean => {
+    let best = Infinity;
+    let bi = -1;
+    for (let i = 0; i < main.length; i++) {
+      const m = main[i]!;
+      if (m.s < 2200 || m.s > 2700) continue;
+      const d = (m.x - x) * (m.x - x) + (m.z - z) * (m.z - z);
+      if (d < best) { best = d; bi = i; }
+    }
+    if (bi < 0) return true;
+    const m = main[bi]!;
+    return Math.abs((x - m.x) * m.rx + (z - m.z) * m.rz) >= m.w + 0.5;
+  };
+  const len = spline.branchInfo(b).length;
+  let end = len;
+  for (let s = 0; s <= len; s += 2) {
+    spline.sampleAt(b, s, 0, sm);
+    const w = sm.halfWidth;
+    if ([-1, 1].every((sg) => outside(sm.cx + sm.rx * sg * w, sm.cz + sm.rz * sg * w))) { end = s; break; }
+  }
+  ghostBranch = b;
+  ghostEnd = end;
+}
+
 export const solarisStyle: TerrainStyle = {
   seaLevel: 0,
   seaSurface: 0,
   softBlend: 80,
   fill: true,
   fillRegion: 'inside',
+
+  prepare(layout: TrackLayout, spline: TrackSpline): void { findGhost(layout, spline); },
+
+  stationBreaks(branch: number): readonly number[] { return branch === ghostBranch && ghostEnd > 0 ? [ghostEnd] : []; },
+
+  omitRow(branch: number, s: number): boolean { return branch === ghostBranch && s < ghostEnd - 1e-3; },
 
   /**
    * The Grotto's open exit flume (branch 2 past the cave): the layout keeps the 8 m deep channel to the end, which leaves

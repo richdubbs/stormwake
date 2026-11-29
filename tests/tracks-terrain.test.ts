@@ -248,6 +248,7 @@ describe.each(IDS)('%s terrain', (id) => {
       const len = b.spline.length(br);
       const step = Math.max(8, len / 260);
       for (let s = 2; s < len - 2; s += step) {
+        if (styleFor(id).omitRow?.(br, s)) continue; // not built (catastrophe-gated Leap stretch over the harbour)
         b.spline.sampleAt(br, s, 0, sm);
         const tun = b.layout.tunnels.find((t) => t.branch === br && s >= t.s0 - 14 && s <= t.s1 + 14);
         // inside a tunnel the shell is the only ceiling that matters (buried surfaces of overlapping ribbons are hidden
@@ -283,6 +284,7 @@ describe.each(IDS)('%s terrain', (id) => {
       const len = b.spline.length(br);
       const step = Math.max(10, len / 200);
       for (let s = 5; s < len - 5; s += step) {
+        if (style.omitRow?.(br, s)) continue;
         b.spline.sampleAt(br, s, 0, sm);
         b.index.hits(sm.cx, sm.cz, hits);
         const target = sm.cy - (style.depthAt ? style.depthAt(b.layout, br, s, len, sm.depth) : sm.depth);
@@ -301,6 +303,7 @@ describe.each(IDS)('%s terrain', (id) => {
       const len = b.spline.length(br);
       const step = Math.max(10, len / 220);
       for (let s = 6; s < len - 6; s += step) {
+        if (styleFor(id).omitRow?.(br, s)) continue;
         b.spline.sampleAt(br, s, 0, sm);
         if (sm.wall !== 'hard') continue;
         if (skips.some((k) => k.branch === br && s >= k.s0 - 2 && s <= k.s1 + 2)) continue;
@@ -612,6 +615,90 @@ describe.each(['ultra', 'high', 'medium', 'low'] as QualityPreset[])('solaris ca
     const mid = Math.max(...hits.filter((y) => y < sm.cy));
     // monotone shoaling: the floor never dips below the tunnel-end depth and never rises above the water
     expect(sm.cy - mid).toBeLessThan(sm.depth + 0.5);
+  }, T);
+});
+
+describe('solaris terrain neighbours', () => {
+  let b!: Built;
+  const hits: number[] = [];
+  const sm = createTrackSample();
+  beforeAll(() => { b = build('solaris', 'high'); }, T);
+
+  /** Rendered surfaces within (lo, hi) m above `water` at (x, z). */
+  const above = (x: number, z: number, water: number, lo: number, hi: number): number => {
+    b.index.hits(x, z, hits);
+    let top = -1000;
+    for (const y of hits) if (y > water + lo && y < water + hi && y - water > top) top = y - water;
+    return top;
+  };
+
+  it('keeps the Inner Temple Run mouth and rejoin clear: nothing stands above the water inside either channel (dense probe)', () => {
+    const len = b.spline.length(1);
+    const spans: Array<{ br: number; s0: number; s1: number; label: string }> = [
+      { br: 0, s0: 425, s1: 515, label: 'main at the mouth' },
+      { br: 0, s0: 865, s1: 975, label: 'main at the rejoin' },
+      { br: 1, s0: 0, s1: 60, label: 'alt at the mouth' },
+      { br: 1, s0: len - 70, s1: len, label: 'alt at the rejoin' },
+    ];
+    let probes = 0;
+    for (const sp of spans) {
+      for (let s = sp.s0; s <= sp.s1; s += 2) {
+        for (let f = -1; f <= 1.001; f += 0.1) {
+          b.spline.sampleAt(sp.br, s, 0, sm);
+          const u = f * (sm.halfWidth - 0.4);
+          b.spline.sampleAt(sp.br, s, u, sm);
+          const top = above(sm.cx + sm.rx * u, sm.cz + sm.rz * u, sm.y, 0.15, 13);
+          probes++;
+          expect(top, `${sp.label}: s ${s} u ${u.toFixed(1)} has terrain ${top.toFixed(1)} m above the water`).toBeLessThan(0);
+        }
+      }
+    }
+    expect(probes).toBeGreaterThan(1000);
+  }, T);
+
+  it('builds none of the not-yet-existing Breakwater Leap over the harbour channel (its stone mole there is catastrophe-gated)', () => {
+    // branch 3 is "Breakwater Leap": its first ~75 m overlap the right half of the harbour; Lap 1 must show only water there
+    const ms = createTrackSample();
+    let probes = 0;
+    for (let s = 2; s <= 74; s += 4) {
+      for (let f = -0.9; f <= 0.91; f += 0.3) {
+        b.spline.sampleAt(3, s, 0, sm);
+        const u = f * sm.halfWidth;
+        b.spline.sampleAt(3, s, u, sm);
+        const x = sm.cx + sm.rx * u;
+        const z = sm.cz + sm.rz * u;
+        // only points inside the harbour channel itself (the quay beyond its edge is real land)
+        let best = Infinity;
+        let bm = 2300;
+        for (let m = 2200; m <= 2500; m += 2) {
+          b.spline.sampleAt(0, m, 0, ms);
+          const d = Math.hypot(ms.cx - x, ms.cz - z);
+          if (d < best) { best = d; bm = m; }
+        }
+        b.spline.sampleAt(0, bm, 0, ms);
+        if (Math.abs((x - ms.cx) * ms.rx + (z - ms.cz) * ms.rz) > ms.halfWidth - 0.5) continue;
+        // main water there is the sea (y 0): no surface between the seabed and 14 m up
+        const top = above(x, z, 0, 0.15, 14);
+        probes++;
+        expect(top, `Leap s ${s} u ${u.toFixed(1)}: terrain ${top.toFixed(1)} m over the harbour`).toBeLessThan(0);
+      }
+    }
+    expect(probes).toBeGreaterThan(15);
+    // ... and from the first station beyond the channel edge on, the Leap's own terrain exists
+    expect(b.debug.some((p) => p.label === 'floor b3')).toBe(true);
+  }, T);
+
+  it('keeps 0.2-3 m of clear air above the aqueduct sluice water where the Leap flume crosses it (main s 2880-2980, u -8..+24)', () => {
+    let probes = 0;
+    for (let s = 2880; s <= 2980; s += 2) {
+      for (let u = -8; u <= 24.01; u += 2) {
+        b.spline.sampleAt(0, s, u, sm);
+        const top = above(sm.cx + sm.rx * u, sm.cz + sm.rz * u, sm.y, 0.2, 3);
+        probes++;
+        expect(top, `sluice s ${s} u ${u}: a surface ${top.toFixed(2)} m above the water`).toBeLessThan(0);
+      }
+    }
+    expect(probes).toBeGreaterThan(500);
   }, T);
 });
 

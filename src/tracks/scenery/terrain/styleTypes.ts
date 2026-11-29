@@ -159,6 +159,12 @@ export interface TerrainStyle {
   readonly fillRegion?: 'all' | 'inside';
   wall(q: WallQuery, out: WallBlend): void;
   floor(q: FloorQuery): FloorSpec;
+  /**
+   * True for rows of a branch that does not exist yet (Solaris' Breakwater Leap before the Lap-2 barge drop) where it overlaps
+   * another channel: no floor, wall, skirt or footprint is built there, so nothing stands in the other channel's water. The sector
+   * module that owns that stretch builds its own (catastrophe-gated) body.
+   */
+  omitRow?(branch: number, s: number): boolean;
   /** False where a channel's floor must not get a mirrored underside / outer skirt although it is over lower ground (alt-line mouths). */
   undersideAt?(branch: number, s: number): boolean;
   /** Called once per terrain build, before anything else: styles that need the layout / spline (alt-line mouths) read it here. */

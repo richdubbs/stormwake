@@ -251,7 +251,7 @@ export function buildChannels(
   const tp0 = performance.now();
   const passes = profilePass(style, stations, opts, dist);
   const tp1 = performance.now();
-  const faces = new FaceIndex(passes.map((p) => p.prof));
+  const faces = new FaceIndex(passes.map((p) => p.prof), style.omitRow);
   const tp2 = performance.now();
   let tCarve = 0;
   let tEmit = 0;
@@ -265,6 +265,9 @@ export function buildChannels(
     const lift = 0.08 * Math.min(branch, 3);
     const floorSpecs = pass.floorSpecs;
     floorMap.set(branch, floorSpecs);
+    // rows of a not-yet-existing branch that overlap another channel (see TerrainStyle.omitRow): nothing is built over them
+    const omit = new Uint8Array(R);
+    if (style.omitRow) for (let i = 0; i < R; i++) if (style.omitRow(branch, rows[i]!.s)) omit[i] = 1;
     const floorMat = (i: number): MaterialKind => {
       const t = rows[i]!.tunnel;
       return t >= 0 && tunnelStyles[t] ? tunnelStyles[t]!.floorMaterial : floorSpecs[i]!.material;
@@ -304,7 +307,7 @@ export function buildChannels(
     const under = new Uint8Array(R);
     for (let i = 0; i < R; i++) {
       const st = rows[i]!;
-      if (st.tunnel >= 0) continue; // tunnel shells are closed tubes with their own floor
+      if (st.tunnel >= 0 || omit[i] === 1) continue; // tunnel shells are closed tubes with their own floor
       if (style.undersideAt && !style.undersideAt(branch, st.s)) continue;
       let low = Infinity;
       for (let j = 0; j < Nf; j++) low = Math.min(low, fpts[(i * Nf + j) * 3 + 1]!);
@@ -365,20 +368,21 @@ export function buildChannels(
     for (const [r0, r1] of segmentRows(R, floorKey, (i) => rows[i]!.s, rowChunk)) {
       const mid = rows[(r0 + r1) >> 1]!;
       emitter.add({ rows: R, cols: Nf, pts: fpts, wys: fw }, {
-        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz, skip: floorCull, label: `floor b${branch}`,
+        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
+        skip: (r, c) => omit[r] === 1 || omit[r + 1] === 1 || floorCull(r, c), label: `floor b${branch}`,
         cover: rows[r0]!.tunnel < 0,
       });
       if (underRun[r0] === 1 || underRun[r1] === 1 || underRun[(r0 + r1) >> 1] === 1) {
         emitter.add({ rows: R, cols: uc, pts: upts, wys: uwys }, {
           r0, r1, c0: 0, c1: uc - 1, flip: true, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
-          skip: (r, c) => underRun[r] !== 1 || underRun[r + 1] !== 1 || floorCull(r, Math.min(Nf - 2, Math.max(0, c - 1))),
+          skip: (r, c) => underRun[r] !== 1 || underRun[r + 1] !== 1 || omit[r] === 1 || omit[r + 1] === 1 || floorCull(r, Math.min(Nf - 2, Math.max(0, c - 1))),
           label: `underside b${branch}`, ground: false, cover: false,
         });
         for (let si2 = 0; si2 < 2; si2++) {
           // front face = (up x along s) = the LEFT of the line: the u = -hw skirt faces outward as is, the other one is flipped
           emitter.add({ rows: R, cols: 2, pts: skirts[si2]!.pts, wys: skirts[si2]!.wys }, {
             r0, r1, c0: 0, c1: 1, flip: si2 === 1, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
-            skip: (r) => underRun[r] !== 1 || underRun[r + 1] !== 1 || floorCull(r, si2 === 0 ? 0 : Nf - 2) || skirtHit(skirts[si2]!.pts, r),
+            skip: (r) => underRun[r] !== 1 || underRun[r + 1] !== 1 || omit[r] === 1 || omit[r + 1] === 1 || floorCull(r, si2 === 0 ? 0 : Nf - 2) || skirtHit(skirts[si2]!.pts, r),
             label: `skirt b${branch} ${si2 === 0 ? 'L' : 'R'}`,
             ground: false, cover: false,
           });
@@ -439,6 +443,7 @@ export function buildChannels(
 
       const wallCull = quadCuller(faces, branch, rows, rawPts, K, R, false);
       const skipQuad = (r: number, col: number): boolean => {
+        if (omit[r] === 1 || omit[r + 1] === 1) return true;
         // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues
         if (skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol) return true;
         if (skylights.length > 0) {

@@ -267,7 +267,7 @@ function leapFrame(stations: readonly Station[]): { lx: number; lz: number; h: n
   const yawRad = (12.62 * DEG);
   const hRamp = p.heading - yawRad;
   const f = fwd(hRamp);
-  return { lx: p.x + r.x * 20 + f.x * 15, lz: p.z + r.z * 20 + f.z * 15, h: hRamp };
+  return { lx: p.x + r.x * 20 + f.x * 14, lz: p.z + r.z * 20 + f.z * 14, h: hRamp };
 }
 
 /**
@@ -284,18 +284,22 @@ function buildBreakwaterLeap(stations: readonly Station[]): BranchDef {
   const f = fwd(h);
   const r = rightOf(h);
   // [t along chord, shift toward the main (left = east), y, half width]
-  const rows: ReadonlyArray<readonly [number, number, number, number]> = [
-    [0, 0, 8.5, 16], [60, 0, 8.8, 18], [120, 0, 9.0, 20], [185, 0, 9.3, 20], [208, 0, 12.5, 19],
-    [226, 0, 15.2, 17], [250, 0, 15.6, 16], [300, 0, 15.4, 16], [380, 0, 15.0, 15], [440, 2, 16.0, 15],
-    [485, 9, 17.2, 14.5], [530, 17, 19.0, 14],
+  // [t along chord, shift toward the main (left = east), y, half width, depth]. The flume shoals over its last 150 m: it
+  // hangs 7-9 m over the aqueduct sluice there, so a 5 m deep floor would stand 2-4 m above the sluice water.
+  const rows: ReadonlyArray<readonly [number, number, number, number, number]> = [
+    [0, 0, 8.5, 16, 5], [60, 0, 8.8, 18, 5], [120, 0, 9.0, 20, 5], [185, 0, 9.3, 20, 5], [208, 0, 12.5, 19, 5],
+    [226, 0, 15.2, 17, 5], [250, 0, 15.6, 16, 5], [300, 0, 15.4, 16, 5], [380, 0, 15.0, 15, 3.0], [440, 2, 16.0, 15, 2.4],
+    [485, 9, 17.2, 14.5, 1.9], [530, 17, 19.0, 14, 1.5],
   ];
   const nodes: Node[] = rows.map(([t, shift, y, w]) => [
     lx + f.x * t - r.x * shift, lz + f.z * t - r.z * shift, y, w,
   ]);
+  const points = nodesToPoints(nodes, { waves: 0.12, depth: 5, wall: 'hard', flow: 3 });
+  rows.forEach((row, i) => { points[i]!.depth = row[4]; });
   return {
     name: 'Breakwater Leap', kind: 'shortcut', closed: false, risk: 0.9, targetSpeedKt: 170,
     entryS: 2302, exitS: 3065, // landing flown at 140-190 kt: main s 3052-3079
-    points: nodesToPoints(nodes, { waves: 0.12, depth: 5, wall: 'hard', flow: 3 }),
+    points,
   };
 }
 
@@ -317,7 +321,7 @@ const BARGE_ID = 'barge-drop';
 const PICKUPS: PickupDef[] = [
   // Start bay: three alternating Blue cells down the launch corridor
   { branch: B_MAIN, s: 170, u: -14, kind: 'blue' }, { branch: B_MAIN, s: 215, u: 14, kind: 'blue' },
-  { branch: B_MAIN, s: 260, u: -14, kind: 'blue' }, { branch: B_MAIN, s: 345, u: 18, kind: 'blue' },
+  { branch: B_MAIN, s: 260, u: -14, kind: 'blue' },
   // Sunken Colonnade: two Blue cells lining the banked S-curve
   { branch: B_MAIN, s: 505, u: 11, kind: 'blue' }, { branch: B_MAIN, s: 690, u: -11, kind: 'blue' },
   // Inner Temple Run: Crimson Overdrive Core behind the wooden scaffold bridge
@@ -326,10 +330,14 @@ const PICKUPS: PickupDef[] = [
   // North U-turn, inside line (wake troughs) and the cliff chicane Crimson
   { branch: B_MAIN, s: 880, u: -16, kind: 'blue' }, { branch: B_MAIN, s: 1000, u: -20, kind: 'blue' },
   { branch: B_MAIN, s: 1120, u: -20, kind: 'blue' }, { branch: B_MAIN, s: 1205, u: -38, kind: 'crimson' },
-  // Azure Sea-Arches: wake trough, outer drift arcs, Crimson cores hanging over the two floating ramps
+  // Azure Sea-Arches: wake trough, outer drift arcs, Crimson cores over the two floating ramps (a low core at 5 m for the
+  // skimming flights and a high one at 14 m for the 9-17 m megaair flights of the heavy hulls; the 4.5 m magnet windows
+  // 0.5-9.5 and 9.5-18.5 m do not overlap and leave no gap)
   { branch: B_MAIN, s: 1385, u: 0, kind: 'blue' }, { branch: B_MAIN, s: 1500, u: -24, kind: 'blue' },
-  { branch: B_MAIN, s: 1638, u: -15, kind: 'crimson', h: 5.6 }, { branch: B_MAIN, s: 1815, u: 30, kind: 'blue' },
-  { branch: B_MAIN, s: 2002, u: 4, kind: 'crimson', h: 5.6 }, { branch: B_MAIN, s: 2110, u: -28, kind: 'blue' },
+  { branch: B_MAIN, s: 1638, u: -15, kind: 'crimson', h: 5 }, { branch: B_MAIN, s: 1638, u: -15, kind: 'crimson', h: 14 },
+  { branch: B_MAIN, s: 1815, u: 30, kind: 'blue' },
+  { branch: B_MAIN, s: 2002, u: 4, kind: 'crimson', h: 5 }, { branch: B_MAIN, s: 2002, u: 4, kind: 'crimson', h: 14 },
+  { branch: B_MAIN, s: 2110, u: -28, kind: 'blue' },
   // Grotto Vault: Apex Gold Core mid-cave, Blue cells either side, Crimson near the lip of the chute
   { branch: B_GROTTO, s: 150, u: -5, kind: 'blue', h: 1 }, { branch: B_GROTTO, s: 300, u: 0, kind: 'gold', h: 1.5 },
   { branch: B_GROTTO, s: 450, u: 5, kind: 'blue', h: 1 }, { branch: B_GROTTO, s: 535, u: 0, kind: 'crimson', h: 1 },
@@ -355,15 +363,17 @@ const PICKUPS: PickupDef[] = [
 /**
  * Ramps (every launch below was flown at 135-190 kt against the spline, see tests/tracks-solaris.test.ts).
  * wood = floating wooden jump ramps on the drift S, yawed to follow the curve, ~2 s of air; reef = slanted
- * mossy Grotto ramp on the left edge (22 m wide, u -44), lip +6.5 m, drops the boat inside the +7.5 m cave mouth; barge = the
+ * mossy Grotto ramp on the left edge (16 m wide, u -46, centre s 1382), a LOW 2.6 m lip 67 m ahead of the +7.5 m cave
+ * mouth: the capture needs about 5 m at the mouth plane, so it works from ~130-150 kt (analytic harness 135 kt; real
+ * physics 120-185 kt by lane and hull, never at 110 kt or less); below that the Surge Vault is the way in; barge = the
  * lodged cargo barge (exists only after the Lap-2 impact) pointing along the Breakwater Leap; stone = the
  * crest launch lip (3.6 m over 32 m: ~6.4 deg, 4+ s of air at 150-210 kt over the 45 m drop).
  */
 const RAMPS: RampDef[] = [
-  { branch: B_MAIN, s: 1355, u: -42, width: 18, length: 34, height: 3.5, kind: 'reef', yawDeg: -1.5 },
+  { branch: B_MAIN, s: 1382, u: -46, width: 16, length: 26, height: 2.6, kind: 'reef', yawDeg: -1.5 },
   { branch: B_MAIN, s: 1590, u: 4, width: 14, length: 22, height: 2.4, kind: 'wood', yawDeg: -16 },
   { branch: B_MAIN, s: 1950, u: -4, width: 14, length: 22, height: 2.4, kind: 'wood' },
-  { branch: B_MAIN, s: 2290, u: 20, width: 22, length: 30, height: 8, kind: 'barge', yawDeg: 12.6, catastrophe: BARGE_ID },
+  { branch: B_MAIN, s: 2290, u: 20, width: 22, length: 28, height: 8, kind: 'barge', yawDeg: 12.6, catastrophe: BARGE_ID },
   { branch: B_MAIN, s: 3547, u: 0, width: 30, length: 32, height: 3.6, kind: 'stone' },
 ];
 
@@ -499,7 +509,7 @@ export function createSolarisLayout(): TrackLayout {
    * pack is ~30 m short of it, and launches a 5.5 m radial wave plus a smaller slosh ring.
    */
   const catastrophes: CatastropheDef[] = [{
-    id: BARGE_ID, name: 'Barge Drop', kind: 'barge', triggerLap: 2, triggerS: 2095, impactDelay: 2.5,
+    id: BARGE_ID, name: 'Barge Drop', kind: 'barge', triggerLap: 2, triggerS: 2030, impactDelay: 2.5,
     x: -323.6, y: 0, z: 72.9, dirX: 0.03, dirZ: 0.9995,
     waves: [
       { shape: 'ring', x: -323.6, z: 72.9, baseY: 0, dirX: 0, dirZ: 0, speed: 24, amplitude: 5.5, width: 16, halfSpan: 230, duration: 11, delay: 0 },
@@ -571,7 +581,7 @@ export const SOLARIS_LANDMARKS: Record<string, SolarisLandmark> = {
   aqueductStart: { branch: 0, s: 2700, u: 0, h: 0, note: 'Foot of the inclined water-sluice; jet boosters s 2735-3150.' },
   aqueductEnd: { branch: 0, s: 3150, u: 0, h: 0, note: 'Top of the sluice, water at +18 m, start of the stone canal.' },
   canalRun: { branch: 0, s: 3330, u: 0, h: 0, note: 'Narrow stone canal (water +30 m here) climbing +18 -> +45 on the second jet stage; masonry gate at s 3335.' },
-  brokenParapet: { branch: 0, s: 3400, u: 20, h: 2, note: 'Broken parapet on the left (cliff) side where the canal spills in sunlit ribbons.' },
+  brokenParapet: { branch: 0, s: 3400, u: 20, h: 2, note: 'Broken parapet on the right-hand (u +20) bank where the canal spills in sunlit ribbons.' },
   plungeCrest: { branch: 0, s: 3563, u: 0, h: 0, note: 'Crest lip at +45 m; stone launch ramp s 3531-3563; Apex Gold above it.' },
   plungeSteps: { branch: 0, s: 3680, u: 0, h: 0, note: 'Five 9 m steps from +45 to 0 between s 3591 and 3794 (slope 1 on the drops).' },
   plungePool: { branch: 0, s: 3860, u: 0, h: 0, note: 'Churning mist cauldron at 0 m; landing zone for 150-210 kt jumps.' },
