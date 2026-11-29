@@ -23,7 +23,7 @@ import type { CraftBuilder } from '../kit/craftBuilder';
 import { hullLoft, hullPath, type HullLoftOpts } from '../kit/hull';
 import { xf } from '../kit/grid';
 import { ROOT } from '../kit/rig';
-import { capsuleZ, cylinderZ, ellipsoid, fuselage, pillow, ring, torusZ, tube, wing as wingLoft } from '../kit/shapes';
+import { cylinderZ, ellipsoid, fuselage, pillow, ring, torusZ, tube, wing as wingLoft } from '../kit/shapes';
 import { pchip, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 import { halfShell, nacaP, sponsonLoft, sstep } from './sunrunner.parts';
@@ -48,9 +48,10 @@ export const sunrunnerCraft: CraftDef = {
 
     // ───────── master curves ─────────
     // sponson stowed layout (starboard): flat plane x = wingX(s); the hull flank follows hullX(s) (a hair inside it)
-    const SP = { z0: 0.6, span: 2.0, x0: 1.0 };
-    const wingX = (s: number): number => SP.x0 + 0.1 * s * s + 0.15 * Math.pow(s, 4);
-    const hullX = (s: number): number => SP.x0 + 0.1 * s * s + 0.07 * Math.pow(s, 4);
+    const SP = { z0: 0.6, span: 2.0, x0: 0.94 };
+    const curl = (s: number): number => Math.pow(sstep(0.6, 1, s), 2);
+    const wingX = (s: number): number => SP.x0 + 0.1 * s * s + 0.12 * Math.pow(s, 4) + 0.11 * curl(s);
+    const hullX = (s: number): number => SP.x0 + 0.1 * s * s + 0.08 * Math.pow(s, 4) + 0.07 * curl(s);
     const sOf = (z: number): number => clamp01((z - SP.z0) / SP.span);
 
     const flankTable = pchip([[0, 0], [0.03, 0.24], [0.08, 0.5], [0.15, 0.74], [0.25, 0.9], [0.35, 0.97], [0.45, 0.96]]);
@@ -135,21 +136,7 @@ export const sunrunnerCraft: CraftDef = {
     // ───────── canopy (small wraparound bubble) + scaled pilot ─────────
     const cz = -0.95;
     const cy = deckY(cz) - 0.015;
-    canopy(c, { at: [0, cy, cz], length: 1.5, width: 0.86, height: 0.5, rake: 0.55, pilot: false });
-    {
-      const k = 0.8;
-      const px = 0, pz = cz + 1.5 * 0.04;
-      // seat: cream shell with a carbon pad in front of it, so the pilot never sits black-on-black
-      c.add('paint', ellipsoid(0.86 * 0.27, 0.19 * k, 0.3 * k, c.seg(10, 8), { pos: [px, cy + 0.1, pz + 0.19], rot: [-0.25, 0, 0] }), { code: PaintCode.SECONDARY });
-      c.add('trim', ellipsoid(0.86 * 0.19, 0.14 * k, 0.2 * k, c.seg(9, 8), { pos: [px, cy + 0.12, pz + 0.1], rot: [-0.25, 0, 0] }), { code: TrimCode.CARBON });
-      c.add('trim', ellipsoid(0.16 * k, 0.22 * k, 0.13 * k, c.seg(12, 8), { pos: [px, cy + 0.22, pz + 0.08], rot: [0.18, 0, 0] }), { code: TrimCode.SUIT });
-      c.add('trim', ellipsoid(0.22 * k, 0.07 * k, 0.09 * k, c.seg(10, 8), { pos: [px, cy + 0.34, pz + 0.06] }), { code: TrimCode.SUIT });
-      for (const sx of [-1, 1]) {
-        c.add('trim', capsuleZ(0.035, 0.36, 6, { pos: [px + sx * 0.14, cy + 0.27, pz - 0.1], rot: [-0.5, sx * 0.1, 0] }), { code: TrimCode.SUIT });
-      }
-      c.add('paint', ellipsoid(0.105 * k, 0.12 * k, 0.125 * k, c.seg(10, 8), { pos: [px, cy + 0.43, pz + 0.04] }), { code: PaintCode.HELMET });
-      c.add('trim', ellipsoid(0.085 * k, 0.045 * k, 0.085 * k, c.seg(10, 8), { pos: [px, cy + 0.43, pz - 0.03] }), { code: TrimCode.VISOR });
-    }
+    canopy(c, { at: [0, cy, cz], length: 1.5, width: 0.86, height: 0.5, rake: 0.55 }); // kit pilot: scaled to fit the glass, SUIT body, HELMET helmet
 
     // wing mirrors on short stalks (friendly cream pods)
     for (const sx of [1, -1] as const) {
@@ -205,7 +192,7 @@ export const sunrunnerCraft: CraftDef = {
     const arm = c.pair({ name: 'arm', pivot: H1, axis: [0, 1, 0], angle: armYaw, window: [0.0, 0.5], ease: 'out' });
     // wing deployed orientation (starboard): span azimuth psi from +Z towards +X, rising delta, upper surface up
     const psi = THREE.MathUtils.degToRad(60);
-    const delta = THREE.MathUtils.degToRad(10);
+    const delta = THREE.MathUtils.degToRad(14);
     const spanDir = new THREE.Vector3(Math.sin(psi) * Math.cos(delta), Math.sin(delta), Math.cos(psi) * Math.cos(delta));
     const up = new THREE.Vector3(0, 1, 0);
     const normalDir = up.clone().addScaledVector(spanDir, -up.dot(spanDir)).normalize();
@@ -298,7 +285,7 @@ export const sunrunnerCraft: CraftDef = {
         const a = bounds[k], b = bounds[k + 1];
         const n = c.hero ? 3 : 2;
         const f = k / (bounds.length - 2);
-        const peak = 2.4 - 1.3 * f; // hot nose -> deep amber tail
+        const peak = 1.9 - 0.9 * f; // amber nose -> deep orange tail
         c.add('emissive', fuselage({
           stations: Array.from({ length: n + 1 }, (_, i) => { const z = a + ((b - a) * i) / n; return { z, cy: coreY(z), rx: Math.max(0.012, prof(z)), n: 2.2 }; }),
           around: c.seg(14, 12), capEnd: k === bounds.length - 2,
@@ -310,7 +297,7 @@ export const sunrunnerCraft: CraftDef = {
       }
       // intake shroud + spinning fan at the nose
       c.add('trim', torusZ(0.19, 0.024, 6, c.seg(18, 12), { pos: [0, coreY(1.02), 1.06] }), { part: core, code: TrimCode.TITANIUM });
-      fan(c, { at: [0, coreY(1.02), 1.02], radius: 0.18, part: turbine, blades: c.hero ? 12 : 6, glowTips: true });
+      fan(c, { at: [0, coreY(1.02), 1.02], radius: 0.18, part: turbine, blades: c.hero ? 12 : 6 });
       // pistons: chrome rods ride the core and telescope out of static carbon sleeves on the pan
       for (const z of [1.45, 2.1, 2.7]) {
         const bottom = panTop(z) - CORE_RISE - 0.03, top = coreY(z);
@@ -368,7 +355,7 @@ export const sunrunnerCraft: CraftDef = {
       const thick = (s: number): number => {
         const nose = 0.1 + 0.9 * sstep(0, 0.32, s);
         const tip = Math.sqrt(Math.max(0, 1 - Math.pow(s, 6)));
-        return 0.25 * nose * (1 - 0.3 * s) * tip;
+        return 0.29 * nose * (1 - 0.3 * s) * tip;
       };
       const around = c.seg(8, 8);
       const wg = sponsonLoft({ z0: SP.z0, span: SP.span, stations: nS, around, xc: wingX, yTE, yLE, thick });
@@ -448,7 +435,7 @@ export const sunrunnerCraft: CraftDef = {
 
     // ───────── emissive conduits along the flank ribs ─────────
     for (const sx of [1, -1] as const) {
-      conduit(c, hullPath(hull, 5, sx, [0.16, 0.24, 0.32, 0.4], [0.004, 0, 0.0]), 0.01, ROOT, 4.5);
+      conduit(c, hullPath(hull, 5, sx, [0.1, 0.16, 0.22, 0.28], [0.004, 0, 0.0]), 0.01, ROOT, 2.4);
     }
 
     // ───────── anchors ─────────
