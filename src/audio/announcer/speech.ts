@@ -5,9 +5,9 @@
  * Honest limitations, so nobody is surprised:
  *  - `speechSynthesis` output goes straight to the OS/browser audio device. It CANNOT be routed
  *    through Web Audio, so none of the broadcast chain applies (no compression, no 180 ms slapback,
- *    no EQ, no ducking, no AudioContext clock). Timing is approximate: engines start a few tens to a
+ *    no EQ, no AudioContext clock; the engine ducks the music for an *estimated* duration). Timing is approximate: engines start a few tens to a
  *    few hundred ms after `speak()` and the duration is unknown in advance (use `onEnd`).
- *  - The voice depends on the OS and browser (Windows/Edge: Microsoft voices, macOS: Alex/Daniel,
+ *  - The voice depends on the OS and browser (on Linux Chrome with only 'Google ...' voices a network voice is chosen: needs a connection and adds latency) (Windows/Edge: Microsoft voices, macOS: Alex/Daniel,
  *    Android/ChromeOS: Google voices; some Linux builds ship none). Pitch and rate are only hints.
  *  - It exists so an integrator or player can switch to it if the synthesised formant voice is judged
  *    unintelligible by ear. A real engine is usually MORE intelligible than a hand-rolled formant
@@ -90,9 +90,11 @@ export function createSpeechAnnouncer(): SpeechAnnouncer | null {
       if (voice) { u.voice = voice; u.lang = voice.lang; }
       let ended = false;
       const finish = (): void => {
-        if (ended) return;
+        // a cancelled utterance reports 'error'/'end' asynchronously, *after* its replacement has started:
+        // only the currently live utterance may end the cue, or it would end the next one
+        if (ended || live !== u) return;
         ended = true;
-        if (live === u) live = null;
+        live = null;
         onEnd?.();
       };
       u.onstart = (): void => { onStart?.(); };

@@ -246,3 +246,73 @@ describe('tonal loudness equalisation', () => {
     expect(spread).toBeLessThan(6.5);
   });
 });
+
+describe('announcer queue: clear, countdown chains, speech-length cues', () => {
+  it('clear() stops the current cue and empties the queue; a later request plays at once', () => {
+    const h = new Host(); const q = new AnnouncerQueue(h);
+    h.durations.finalLap = 3;
+    q.request('finalLap', 0); q.request('checkpoint', 0.1); q.request('megaAir', 0.2);
+    expect(q.queued).toBe(2);
+    q.clear();
+    expect(h.log).toEqual(['play:finalLap', 'stop']);
+    expect(q.queued).toBe(0);
+    q.request('aegisSmash', 0.5);
+    expect(h.log.slice(-1)[0]).toBe('play:aegisSmash');
+  });
+  it('a full 3-2-1-GO at 1 s spacing never queues or drops a beat, even over a long cue', () => {
+    const h = new Host(); const q = new AnnouncerQueue(h);
+    h.durations.stormwake = 5;
+    q.request('stormwake', 0);
+    for (const [c, t] of [['three', 1], ['two', 2], ['one', 3], ['go', 4]] as const) q.request(c, t);
+    expect(h.log.filter((x) => x.startsWith('play:'))).toEqual(['play:stormwake', 'play:three', 'play:two', 'play:one', 'play:go']);
+    expect(q.queued).toBe(0);
+  });
+  it('cueEnded() frees the queue early (speech mode reports the real end)', () => {
+    const h = new Host(); const q = new AnnouncerQueue(h);
+    h.durations.finalLap = 5;
+    q.request('finalLap', 0); q.request('checkpoint', 0.3);
+    q.cueEnded(0.9);
+    q.update(1.1);
+    expect(h.log).toEqual(['play:finalLap', 'play:checkpoint']);
+  });
+});
+
+describe('finish event position', () => {
+  it('first place only for position 1 (rounded), everything else is RACE OVER', () => {
+    const k = makeSink(); const bus = new EventBus(); const r = new EventRouter(k.sink); bus.onAny((e) => r.handle(e));
+    bus.emit('finish', 0, 1); bus.emit('finish', 0, 0.9999999); bus.emit('finish', 0, 2);
+    expect(k.cues).toEqual(['firstPlace', 'firstPlace', 'raceOver']);
+  });
+});
+
+import { createSpeechAnnouncer } from '../src/audio/announcer/speech';
+
+describe('speech announcer (opt-in browser TTS)', () => {
+  it('a cancelled utterance that reports its end late must not end the cue that replaced it', async () => {
+    const g = globalThis as unknown as Record<string, unknown>;
+    const saved = { window: g.window, speechSynthesis: g.speechSynthesis, U: g.SpeechSynthesisUtterance };
+    interface U { text: string; onstart?: () => void; onend?: () => void; onerror?: () => void }
+    let current: U | null = null;
+    g.window = g;
+    g.SpeechSynthesisUtterance = class { text: string; onend?: () => void; onerror?: () => void; constructor(t: string) { this.text = t; } };
+    g.speechSynthesis = {
+      getVoices: () => [],
+      speak: (u: U) => { current = u; },
+      // browsers report the cancelled utterance asynchronously, after the next one has been queued
+      cancel: () => { const old = current; current = null; if (old) queueMicrotask(() => old.onerror?.()); },
+    };
+    try {
+      const s = createSpeechAnnouncer()!;
+      expect(s).toBeTruthy();
+      const ends: string[] = [];
+      s.speak('finalLap', 1, undefined, () => ends.push('finalLap'));
+      s.speak('three', 1, undefined, () => ends.push('three'));
+      await Promise.resolve(); await Promise.resolve();
+      expect(ends).toEqual([]); // the cancelled FINAL LAP must not end THREE
+      current!.onend?.();
+      expect(ends).toEqual(['three']);
+    } finally {
+      g.window = saved.window; g.speechSynthesis = saved.speechSynthesis; g.SpeechSynthesisUtterance = saved.U;
+    }
+  });
+});
