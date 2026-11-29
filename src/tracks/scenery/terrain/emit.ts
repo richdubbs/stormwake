@@ -46,6 +46,8 @@ export interface PatchWindow {
    * a number limits it to columns < that (the hidden apron of a wall is not coverage).
    */
   cover?: boolean | number;
+  /** The last column repeats the first (tubes, shafts): smooth normals across the seam. */
+  closed?: boolean;
 }
 
 export interface DebugPatch { label: string; rows: number; cols: number; pts: Float32Array; r0: number; r1: number; c0: number; c1: number; skip?: (r: number, c: number) => boolean }
@@ -95,7 +97,7 @@ export class Emitter {
     const b = this.kit.terrain(w.kind, 0, 0);
     const before = b.triangleCount;
     const tb0 = performance.now();
-    b.grid(nr, nc, tp, { flip: w.flip, waterYs: tw, emitRows: [r0 - ra, r1 - ra], skipQuad });
+    b.grid(nr, nc, tp, { flip: w.flip, waterYs: tw, emitRows: [r0 - ra, r1 - ra], skipQuad, ...(w.closed ? { closeCols: true } : {}) });
     this.msBuild += performance.now() - tb0;
     const ti0 = performance.now();
     this.triangles += b.triangleCount - before;

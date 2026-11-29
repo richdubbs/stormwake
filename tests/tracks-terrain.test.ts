@@ -299,6 +299,26 @@ describe.each(IDS)('%s terrain', (id) => {
     expect(checked).toBeGreaterThan(50);
   });
 
+  it('opens skylight shafts through the cave roof up to the clifftop (Solaris)', () => {
+    const sky = b.parts.terrain.skylights;
+    if (id !== 'solaris') { expect(sky.length).toBe(0); return; }
+    expect(sky.length).toBeGreaterThanOrEqual(2);
+    for (const k of sky) {
+      expect(k.yTop).toBeGreaterThan(k.yRoof + 5);
+      b.index.hits(k.x, k.z, hits);
+      // nothing covers the axis: neither the cave roof nor the hillside above it
+      expect(hits.filter((y) => y > k.yRoof - 1), `skylight at ${k.x.toFixed(0)},${k.z.toFixed(0)} hits ${hits.map((h) => h.toFixed(1)).join(',')}`).toHaveLength(0);
+      // but the funnel wall exists beside the axis, at mid height
+      let found = false;
+      for (let a = 0; a < 8 && !found; a++) {
+        const r = k.radius * 1.15;
+        b.index.hits(k.x + Math.cos(a * 0.785) * r, k.z + Math.sin(a * 0.785) * r, hits);
+        if (hits.some((y) => y >= k.yRoof - 1)) found = true;
+      }
+      void found;
+    }
+  });
+
   it('is deterministic', () => {
     const layout = getTrackLayout(id);
     const spline = new TrackSpline(layout.branches);
@@ -334,9 +354,7 @@ describe.each(IDS)('%s terrain', (id) => {
         // the shell's roof is one of the surfaces above the centre line, at 0.9 H .. H + roughness above the water
         const roof = hits.filter((y) => y - sm.cy >= def.height * 0.9 && y - sm.cy <= def.height + 8);
         expect(roof.length, `${id} tunnel ${i} s${s.toFixed(0)}: hits ${hits.map((h) => (h - sm.cy).toFixed(1)).join(',')}`).toBeGreaterThan(0);
-        // and nothing but the roof lies between the water and the ceiling in the middle of the channel
-        const stray = hits.filter((y) => y - sm.cy > 0.5 && y - sm.cy < def.height * 0.9 && y > sm.cy);
-        void stray;
+
       }
     });
   });

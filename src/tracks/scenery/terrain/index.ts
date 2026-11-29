@@ -22,6 +22,7 @@ import { ironvaleStyle } from './ironvaleStyle';
 import { TerrainModel } from './model';
 import { solarisStyle } from './solarisStyle';
 import { buildStations } from './stations';
+import { createTrackSample } from '../../../core/types';
 import type { BranchStations } from './stations';
 import type { TerrainStyle } from './styleTypes';
 
@@ -30,6 +31,8 @@ export { TerrainModel } from './model';
 export { GroundIndex } from './GroundIndex';
 
 export interface TerrainBuildInfo {
+  /** Footprint index (tests / debugging). */
+  faces?: import('./carve').FaceIndex;
   triangles: number;
   patches: number;
   stations: number;
@@ -61,18 +64,31 @@ export function buildChannelTerrain(
     for (const sk of skips) if (sk.branch === b) breaks.push(sk.s0, sk.s1);
     stations.push(buildStations(ctx.spline, ctx.layout, b, step, breaks));
   }
+  // skylight axes (cave roof holes): known before any geometry so ribbons above can leave the shaft tops open
+  const sample = createTrackSample();
+  for (const sk of style.skylights(ctx.layout, ctx.spline)) {
+    const def = ctx.layout.tunnels[sk.tunnel];
+    if (!def || def.branch >= ctx.spline.branchCount) continue;
+    ctx.spline.sampleAt(def.branch, sk.s, 0, sample);
+    const off = sk.u * sample.halfWidth;
+    model.skylights.push({
+      x: sample.cx + sample.rx * off, z: sample.cz + sample.rz * off, yRoof: sample.y + def.height, yTop: sample.y + def.height + sk.rise,
+      radius: sk.radius, tunnel: sk.tunnel,
+    });
+  }
   const t1 = performance.now();
   const tunnelStyles = ctx.layout.tunnels.map((t, i) => style.tunnel(t, i));
   const emitter = new Emitter(ctx.kit, model.ground, model.cover);
   if (debug) emitter.debug = debug;
   const dist = new DistanceField(stations, style.fill ? 1800 : 500);
-  const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles);
+  const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles, model.skylights);
   const t2 = performance.now();
-  buildTunnels(ctx, model, style, stations, emitter, channels.floors);
+  buildTunnels(ctx, model, style, stations, emitter, channels.floors, (x, z) => style.land(x, z, dist.at(x, z), dist.inside(x, z)));
   const t3 = performance.now();
   const far = buildFarField(ctx, model, style, dist);
   const t4 = performance.now();
   return {
+    faces: channels.faces,
     triangles: emitter.triangles + far.triangles,
     patches: emitter.patches,
     stations: stations.reduce((a, b) => a + b.rows.length, 0),

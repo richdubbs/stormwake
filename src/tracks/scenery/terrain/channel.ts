@@ -21,6 +21,7 @@ import { waterAt } from './stations';
 import type { FloorSpec, SkipRange, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from './styleTypes';
 import { makeSpec } from './styleTypes';
 import type { TunnelDef } from '../../../core/types';
+import type { Skylight } from './api';
 
 export interface ChannelOptions {
   Ns: number;
@@ -66,22 +67,47 @@ function quadCuller(
     const cy = rows[r]!.cy;
     const ex = Math.max(Math.hypot(P[b]! - P[a]!, P[b + 2]! - P[a + 2]!), Math.hypot(P[d]! - P[cc]!, P[d + 2]! - P[cc + 2]!));
     const ey = Math.max(Math.hypot(P[cc]! - P[a]!, P[cc + 2]! - P[a + 2]!), Math.hypot(P[d]! - P[b]!, P[d + 2]! - P[b + 2]!));
-    const nx = Math.min(9, Math.max(1, Math.ceil(ex / 12)));
-    const ny = Math.min(9, Math.max(1, Math.ceil(ey / 12)));
     let hit = false;
-    for (let j = 0; j <= ny && !hit; j++) {
-      const v = j / ny;
-      for (let i = 0; i <= nx; i++) {
-        const u = i / nx;
-        const x = (P[a]! * (1 - u) + P[b]! * u) * (1 - v) + (P[cc]! * (1 - u) + P[d]! * u) * v;
-        const y = (P[a + 1]! * (1 - u) + P[b + 1]! * u) * (1 - v) + (P[cc + 1]! * (1 - u) + P[d + 1]! * u) * v;
-        const z = (P[a + 2]! * (1 - u) + P[b + 2]! * u) * (1 - v) + (P[cc + 2]! * (1 - u) + P[d + 2]! * u) * v;
-        if (faces.footprintHit(x, y, z, branch, s, cy, layered)) { hit = true; break; }
+    const minX = Math.min(P[a]!, P[b]!, P[cc]!, P[d]!);
+    const maxX = Math.max(P[a]!, P[b]!, P[cc]!, P[d]!);
+    const minZ = Math.min(P[a + 2]!, P[b + 2]!, P[cc + 2]!, P[d + 2]!);
+    const maxZ = Math.max(P[a + 2]!, P[b + 2]!, P[cc + 2]!, P[d + 2]!);
+    if (!faces.footprintNear(minX, maxX, minZ, maxZ)) { state[id] = 1; return false; }
+    // sample spacing ~4 m: a narrow channel (24 m) must not slip between samples of a long skinny triangle
+    const n = Math.min(26, Math.max(1, Math.ceil(Math.max(ex, ey) / 4)));
+    // sample the two TRIANGLES the quad is rendered as (a,b,c) and (b,d,c), not the bilinear patch
+    for (let tri = 0; tri < 2 && !hit; tri++) {
+      const p0 = tri === 0 ? a : b;
+      const p1 = tri === 0 ? b : d;
+      const p2 = cc;
+      for (let i = 0; i <= n && !hit; i++) {
+        for (let j = 0; j + i <= n; j++) {
+          const s1 = i / n;
+          const t1 = j / n;
+          const w0 = 1 - s1 - t1;
+          const x = P[p0]! * w0 + P[p1]! * s1 + P[p2]! * t1;
+          const y = P[p0 + 1]! * w0 + P[p1 + 1]! * s1 + P[p2 + 1]! * t1;
+          const z = P[p0 + 2]! * w0 + P[p1 + 2]! * s1 + P[p2 + 2]! * t1;
+          if (faces.footprintHit(x, y, z, branch, s, cy, layered)) { hit = true; break; }
+        }
       }
     }
     state[id] = hit ? 2 : 1;
     return hit;
   };
+}
+
+/** Height of triangle (a, b, c) of P at (x, z), or NaN when (x, z) is outside it. */
+function triY(x: number, z: number, P: Float32Array, a: number, b: number, c: number): number {
+  const v0x = P[b]! - P[a]!; const v0z = P[b + 2]! - P[a + 2]!;
+  const v1x = P[c]! - P[a]!; const v1z = P[c + 2]! - P[a + 2]!;
+  const det = v0x * v1z - v1x * v0z;
+  if (Math.abs(det) < 1e-9) return NaN;
+  const px = x - P[a]!; const pz = z - P[a + 2]!;
+  const u = (px * v1z - v1x * pz) / det;
+  const v = (v0x * pz - px * v0z) / det;
+  if (u < 0 || v < 0 || u + v > 1) return NaN;
+  return P[a + 1]! + (P[b + 1]! - P[a + 1]!) * u + (P[c + 1]! - P[a + 1]!) * v;
 }
 
 export interface WallPoints { pts: Float32Array; K: number; R: number }
@@ -178,11 +204,14 @@ export interface ChannelResult {
   floors: Map<number, FloorSpec[]>;
   /** Phase times (ms): wall profiles, face index, vertex trenching, patch emission (incl. lazy quad culling). */
   ms: { profile: number; faceIndex: number; carve: number; emit: number; total: number };
+  /** The footprint / face index (tests and debugging). */
+  faces: FaceIndex;
 }
 
 export function buildChannels(
   ctx: BuildContext, style: TerrainStyle, stations: readonly BranchStations[], dist: DistanceField,
   emitter: Emitter, opts: ChannelOptions, skips: readonly SkipRange[], tunnelStyles: readonly TunnelStyle[],
+  skylights: readonly Skylight[] = [],
 ): ChannelResult {
   const wallPoints = new Map<string, WallPoints>();
   const floorMap = new Map<number, FloorSpec[]>();
@@ -303,6 +332,29 @@ export function buildChannels(
       const wallCull = quadCuller(faces, branch, rows, rawPts, K, R, false);
       const skipQuad = (r: number, col: number): boolean => {
         if (skipRow[r] === 1 && skipRow[r + 1] === 1) return true;
+        if (skylights.length > 0) {
+          // leave the top of every skylight shaft open: drop ribbon quads that contain the shaft axis or have a corner /
+          // their centre inside the funnel mouth (large outer quads are tested with the point-in-triangle rule)
+          const a = (r * K + col) * 3;
+          const b2 = a + 3;
+          const c2 = ((r + 1) * K + col) * 3;
+          const d = c2 + 3;
+          const P = rawPts;
+          for (const k of skylights) {
+            const rr = k.radius * 2.4 + 2;
+            // a triangle covering the axis above the roof must go; so must small quads whose corners / centre lie in the mouth
+            const y0 = triY(k.x, k.z, P, a, b2, c2);
+            const y1 = triY(k.x, k.z, P, b2, d, c2);
+            if ((y0 === y0 && y0 > k.yRoof) || (y1 === y1 && y1 > k.yRoof)) return true;
+            const my = (P[a + 1]! + P[d + 1]!) / 2;
+            if (my <= k.yRoof) continue;
+            const near = (o: number): boolean => (P[o]! - k.x) * (P[o]! - k.x) + (P[o + 2]! - k.z) * (P[o + 2]! - k.z) < rr * rr;
+            if (near(a) || near(b2) || near(c2) || near(d)) return true;
+            const mx = (P[a]! + P[d]!) / 2;
+            const mz = (P[a + 2]! + P[d + 2]!) / 2;
+            if ((mx - k.x) * (mx - k.x) + (mz - k.z) * (mz - k.z) < rr * rr) return true;
+          }
+        }
         if (wallCull(r, col)) return true;
         const t0 = rows[r]!.tunnel;
         if (t0 >= 0 && t0 === rows[r + 1]!.tunnel) return tunnelExterior(t0) ? col < crestCol : true;
@@ -329,5 +381,5 @@ export function buildChannels(
       wallPoints.set(`${branch}:${side}`, { pts, K, R });
     }
   }
-  return { walls: wallPoints, floors: floorMap, ms: { profile: tp1 - tp0, faceIndex: tp2 - tp1, carve: tCarve, emit: tEmit, total: performance.now() - tp0 } };
+  return { walls: wallPoints, floors: floorMap, faces, ms: { profile: tp1 - tp0, faceIndex: tp2 - tp1, carve: tCarve, emit: tEmit, total: performance.now() - tp0 } };
 }

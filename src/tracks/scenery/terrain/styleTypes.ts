@@ -138,6 +138,8 @@ export interface TerrainStyle {
   land(x: number, z: number, dist: number, inside: number): number;
   /** Mesh the land function as a continuous heightfield (Ironvale: closes the canyon; Solaris: false, the sea is below). */
   readonly fill: boolean;
+  /** With `fill`: mesh the land everywhere ('all', Ironvale) or only inside the closed main loop ('inside': the Solaris infield island). */
+  readonly fillRegion?: 'all' | 'inside';
   wall(q: WallQuery, out: WallBlend): void;
   floor(q: FloorQuery): FloorSpec;
   /** Ranges where a sector module builds its own wall: the generic wall is omitted there. */

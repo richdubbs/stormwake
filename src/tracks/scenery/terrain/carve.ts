@@ -20,6 +20,8 @@ const OWN_FOOT = 24;
 const OWN_FACE = 90;
 /** A point counts as inside a channel footprint only when this far inside the edge (the wall's own base sits ON the edge). */
 const INSET = 0.6;
+/** Only the first few metres of another channel's wall (its base) trench neighbouring terrain; further out terrain is left alone and the surfaces simply intersect. */
+const FACE_REACH = 8;
 const CLEAR = 0.45;
 /** A channel whose water is this much above another's, over its footprint, is a stacked layer (aqueduct, conduit turn): its FLOOR is exempt. */
 const STACK = 2.5;
@@ -98,6 +100,20 @@ export class FaceIndex {
       if (!(y <= best)) best = y;
     }
     return best;
+  }
+
+  /** True when any channel footprint cell intersects the xz box (cheap pre-test before dense sampling). */
+  footprintNear(x0: number, x1: number, z0: number, z1: number): boolean {
+    const ix0 = Math.floor(x0 / CELL);
+    const ix1 = Math.floor(x1 / CELL);
+    const iz0 = Math.floor(z0 / CELL);
+    const iz1 = Math.floor(z1 / CELL);
+    for (let ix = ix0; ix <= ix1; ix++) {
+      for (let iz = iz0; iz <= iz1; iz++) {
+        if (this.footCells.has((ix + 4096) * 8192 + (iz + 4096))) return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -180,6 +196,7 @@ export class FaceIndex {
       }
       if (au <= hw) continue; // the sliver between the inset and the edge belongs to the wall base itself
       if (dOwn < OWN_FACE) continue;
+      if (au - hw > FACE_REACH) continue;
       const side = u < 0 ? 0 : 1;
       const dist = au - hw;
       const y0 = this.faceY(bp, side, i, dist);

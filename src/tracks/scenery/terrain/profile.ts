@@ -48,7 +48,7 @@ export interface ProfileEnv {
 
 /** Large + crag noise in roughly [-1.2, 1.2], zero mean. */
 export function rockNoise(x: number, y: number, z: number): number {
-  return (fbm3(x * 0.028, y * 0.045, z * 0.028, 4) - 0.5) * 2 + (ridged3(x * 0.09, y * 0.14, z * 0.09, 3) - 0.35) * 0.9;
+  return (fbm3(x * 0.026, y * 0.045, z * 0.026, 4) - 0.5) * 2 + (ridged3(x * 0.055, y * 0.13, z * 0.055, 2) - 0.35) * 0.55;
 }
 
 /** Rolling-hill noise in [-1, 1]. */

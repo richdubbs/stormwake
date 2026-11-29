@@ -145,7 +145,7 @@ const outlineCols = (detail: number): number => 2 * Math.round(10 + 14 * detail)
 
 export function buildTunnels(
   ctx: BuildContext, model: TerrainModel, style: TerrainStyle, stations: readonly BranchStations[], emitter: Emitter,
-  floorSpecs: ReadonlyMap<number, FloorSpec[]>,
+  floorSpecs: ReadonlyMap<number, FloorSpec[]>, land: (x: number, z: number) => number,
 ): void {
   const shells = model.tunnels as TunnelShellInfo[];
   const nU = outlineCols(ctx.q.detail); // upper outline points
@@ -189,9 +189,88 @@ export function buildTunnels(
       }
     }
     const chunkOf = (i: number): number => terrainChunkKey(rows[r0 + i]!.cx, rows[r0 + i]!.cz);
+    // skylights: roof quads inside the hole are omitted, then a funnel shaft rises from the exact hole rim to the clifftop
+    const sky = model.skylights.filter((k) => k.tunnel === ti);
+    const omitted = new Set<number>();
+    const loops: Array<{ k: (typeof sky)[number]; verts: number[] }> = [];
+    for (const k of sky) {
+      const mine = new Set<number>();
+      for (let i = 0; i + 1 < R; i++) {
+        const rs = rows[r0 + i]!;
+        if (Math.hypot(rs.cx - k.x, rs.cz - k.z) > k.radius + 40) continue;
+        for (let c = 0; c + 1 < cols; c++) {
+          const o0 = (i * cols + c) * 3;
+          const o1 = ((i + 1) * cols + c + 1) * 3;
+          const qx = (pts[o0]! + pts[o1]!) / 2;
+          const qz = (pts[o0 + 2]! + pts[o1 + 2]!) / 2;
+          const qy = (pts[o0 + 1]! + pts[o1 + 1]!) / 2;
+          if (Math.hypot(qx - k.x, qz - k.z) < k.radius && qy > waterAt(rs, 0) + def.height * 0.5) mine.add(i * (cols - 1) + c);
+        }
+      }
+      if (mine.size === 0) continue;
+      const edgeVerts = new Set<number>();
+      for (const id of mine) {
+        const i = Math.floor(id / (cols - 1));
+        const c = id - i * (cols - 1);
+        const nb = (ii: number, cc: number): boolean => mine.has(ii * (cols - 1) + cc);
+        if (!nb(i - 1, c)) { edgeVerts.add(i * cols + c); edgeVerts.add(i * cols + c + 1); }
+        if (!nb(i + 1, c)) { edgeVerts.add((i + 1) * cols + c); edgeVerts.add((i + 1) * cols + c + 1); }
+        if (c === 0 || !nb(i, c - 1)) { edgeVerts.add(i * cols + c); edgeVerts.add((i + 1) * cols + c); }
+        if (c === cols - 2 || !nb(i, c + 1)) { edgeVerts.add(i * cols + c + 1); edgeVerts.add((i + 1) * cols + c + 1); }
+        omitted.add(id);
+      }
+      loops.push({ k, verts: [...edgeVerts] });
+    }
+    const skipHole = omitted.size > 0 ? (r: number, c: number): boolean => omitted.has(r * (cols - 1) + c) : undefined;
     for (const [a, b] of segmentRows(R, () => 0, (i) => rows[r0 + i]!.s, chunkOf, 240)) {
       const mid = rows[r0 + ((a + b) >> 1)]!;
-      emitter.add({ rows: R, cols, pts, wys }, { r0: a, r1: b, c0: 0, c1: cols - 1, flip: true, kind: ts.material, cx: mid.cx, cz: mid.cz, label: `shell t${ti}`, cover: false });
+      emitter.add({ rows: R, cols, pts, wys }, {
+        r0: a, r1: b, c0: 0, c1: cols - 1, flip: true, kind: ts.material, cx: mid.cx, cz: mid.cz, label: `shell t${ti}`, cover: false,
+        ...(skipHole ? { skip: skipHole } : {}),
+      });
+    }
+    for (const { k, verts } of loops) {
+      verts.sort((p, q) => {
+        const ap = Math.atan2(pts[p * 3 + 2]! - k.z, pts[p * 3]! - k.x);
+        const aq = Math.atan2(pts[q * 3 + 2]! - k.z, pts[q * 3]! - k.x);
+        return ap - aq;
+      });
+      const n = verts.length;
+      if (n < 5) continue;
+      let yRoof = -Infinity;
+      for (const v of verts) yRoof = Math.max(yRoof, pts[v * 3 + 1]!);
+      k.yRoof = yRoof;
+      // clifftop: the highest ribbon surface around the shaft mouth, or the style's rise
+      let top = yRoof + 6;
+      const probeR = k.radius * 3 + 3;
+      for (let a = 0; a < 6; a++) {
+        const g = model.ground.heightAt(k.x + Math.cos(a * 1.047) * probeR, k.z + Math.sin(a * 1.047) * probeR);
+        if (g > top) top = g;
+      }
+      if (style.fill) top = Math.max(top, land(k.x, k.z));
+      k.yTop = top + 0.4;
+      const rowsN = 6;
+      const sp = new Float32Array(rowsN * (n + 1) * 3);
+      const sw = new Float32Array(rowsN * (n + 1)).fill(-1000);
+      const rTop = k.radius * 2.4;
+      for (let j = 0; j <= n; j++) {
+        const v = verts[j % n]!;
+        const vx = pts[v * 3]!; const vy = pts[v * 3 + 1]!; const vz = pts[v * 3 + 2]!;
+        const th = Math.atan2(vz - k.z, vx - k.x);
+        const rho = Math.hypot(vx - k.x, vz - k.z);
+        for (let r = 0; r < rowsN; r++) {
+          const t = r / (rowsN - 1);
+          const rr = rho + (rTop - rho) * Math.pow(t, 1.6);
+          const wob = r === 0 ? 0 : (fbm3(vx * 0.2 + r, vy * 0.2, vz * 0.2, 2) - 0.5) * 1.6 * t;
+          const o = (r * (n + 1) + j) * 3;
+          sp[o] = k.x + Math.cos(th) * (rr + wob);
+          sp[o + 1] = vy + (k.yTop - vy) * t;
+          sp[o + 2] = k.z + Math.sin(th) * (rr + wob);
+        }
+      }
+      emitter.add({ rows: rowsN, cols: n + 1, pts: sp, wys: sw }, {
+        r0: 0, r1: rowsN - 1, c0: 0, c1: n, flip: false, kind: ts.material, cx: k.x, cz: k.z, label: `skylight t${ti}`, cover: false, closed: true,
+      });
     }
     // portal lips: a flat annulus around the opening at each end, unless another tunnel of the branch continues there
     const touches = (s: number): boolean =>

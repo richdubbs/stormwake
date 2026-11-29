@@ -109,7 +109,8 @@ function shoreDesign(m: number, q: WallQuery): WallSpec {
 
 export const solarisStyle: TerrainStyle = {
   seaLevel: 0,
-  fill: false,
+  fill: true,
+  fillRegion: 'inside',
 
   land(x: number, z: number, dist: number, inside: number): number {
     // the infield is an island (hills), everything else slopes into the sea

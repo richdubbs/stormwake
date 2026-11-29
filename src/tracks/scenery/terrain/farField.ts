@@ -18,8 +18,13 @@ import type { TerrainStyle } from './styleTypes';
 export interface FarFieldInfo { triangles: number; islands: number }
 
 export function buildFarField(ctx: BuildContext, model: TerrainModel, style: TerrainStyle, dist: DistanceField): FarFieldInfo {
-  if (style.fill) return { triangles: buildLandFill(ctx, model, style, dist), islands: 0 };
-  return buildIslands(ctx, model, style, dist);
+  let triangles = 0;
+  if (style.fill) triangles += buildLandFill(ctx, model, style, dist);
+  if (style.backdrop.kind === 'islands' && style.backdrop.count > 0) {
+    const isl = buildIslands(ctx, model, style, dist);
+    return { triangles: triangles + isl.triangles, islands: isl.islands };
+  }
+  return { triangles, islands: 0 };
 }
 
 function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainStyle, dist: DistanceField): number {
@@ -44,6 +49,11 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
   for (let j = 0; j < rows - 1; j++) {
     for (let i = 0; i < cols - 1; i++) {
       let hit = false;
+      if (style.fillRegion === 'inside') {
+        const mx = x0 + (i + 0.5) * mc;
+        const mz = z0 + (j + 0.5) * mc;
+        if (dist.inside(mx, mz) < 0.5) { omit[j * (cols - 1) + i] = 1; continue; }
+      }
       for (let sy = 0; sy <= 2 && !hit; sy++) {
         for (let sx = 0; sx <= 2; sx++) {
           const x = x0 + (i + sx / 2) * mc;
@@ -53,6 +63,16 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
       }
       omit[j * (cols - 1) + i] = hit ? 1 : 0;
     }
+  }
+  // skylight shafts: the cell containing each axis is replaced by a ring patch with a round hole (below)
+  const holes: Array<{ i: number; j: number; k: (typeof model.skylights)[number] }> = [];
+  for (const k of model.skylights) {
+    const i = Math.floor((k.x - x0) / mc);
+    const j = Math.floor((k.z - z0) / mc);
+    if (i < 0 || j < 0 || i >= cols - 1 || j >= rows - 1) continue;
+    if (style.fillRegion === 'inside' && dist.inside(k.x, k.z) < 0.5) continue;
+    omit[j * (cols - 1) + i] = 1;
+    holes.push({ i, j, k });
   }
   const skip = (r: number, c: number): boolean => omit[r * (cols - 1) + c] === 1;
   // rows run toward +Z and columns toward +X: colDir x rowDir = (+X) x (+Z) = -Y, so flip to face up.
@@ -72,7 +92,67 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
         pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!);
     }
   }
+  for (const { i, j, k } of holes) addHoleRing(ctx, model, style, pts, cols, i, j, k, dist);
   return b.triangleCount - before;
+}
+
+/**
+ * Ring patch filling one omitted fill cell around a skylight: inner edge = the funnel mouth (a circle at the shaft top),
+ * outer edge = the cell's square boundary with heights interpolated exactly like the neighbouring cells' edges, so the
+ * seams close. Angles include the four cell corners.
+ */
+function addHoleRing(
+  ctx: BuildContext, model: TerrainModel, style: TerrainStyle, pts: Float32Array, cols: number, ci: number, cj: number,
+  k: { x: number; z: number; yTop: number; radius: number }, dist: DistanceField,
+): void {
+  void dist;
+  const P = (i: number, j: number): [number, number, number] => {
+    const o = (j * cols + i) * 3;
+    return [pts[o]!, pts[o + 1]!, pts[o + 2]!];
+  };
+  const c00 = P(ci, cj); const c10 = P(ci + 1, cj); const c01 = P(ci, cj + 1); const c11 = P(ci + 1, cj + 1);
+  const x0 = c00[0]; const x1 = c10[0]; const z0 = c00[2]; const z1 = c01[2];
+  // height on the cell boundary at (x, z): bilinear of the corner heights (matches neighbouring cells along shared edges)
+  const hb = (x: number, z: number): number => {
+    const u = (x - x0) / (x1 - x0);
+    const v = (z - z0) / (z1 - z0);
+    return (c00[1] * (1 - u) + c10[1] * u) * (1 - v) + (c01[1] * (1 - u) + c11[1] * u) * v;
+  };
+  const cornerAngles = [c00, c10, c11, c01].map((c) => Math.atan2(c[2] - k.z, c[0] - k.x));
+  const angles: number[] = [];
+  const N = 56;
+  for (let a = 0; a < N; a++) angles.push(-Math.PI + (a / N) * Math.PI * 2);
+  for (const a of cornerAngles) angles.push(a);
+  angles.sort((p, q) => p - q);
+  const rTop = k.radius * 2.4;
+  const rowsN = 5;
+  const n = angles.length;
+  const rp = new Float32Array(rowsN * (n + 1) * 3);
+  for (let j = 0; j <= n; j++) {
+    const th = angles[j % n]!;
+    const dx = Math.cos(th);
+    const dz = Math.sin(th);
+    // distance along the ray from the axis to the square boundary
+    let t = Infinity;
+    if (dx > 1e-9) t = Math.min(t, (x1 - k.x) / dx); else if (dx < -1e-9) t = Math.min(t, (x0 - k.x) / dx);
+    if (dz > 1e-9) t = Math.min(t, (z1 - k.z) / dz); else if (dz < -1e-9) t = Math.min(t, (z0 - k.z) / dz);
+    const ox = k.x + dx * t;
+    const oz = k.z + dz * t;
+    const oy = hb(ox, oz);
+    for (let r = 0; r < rowsN; r++) {
+      const f = r / (rowsN - 1);
+      const rr = rTop + (t - rTop) * f;
+      const o = (r * (n + 1) + j) * 3;
+      rp[o] = k.x + dx * rr;
+      rp[o + 2] = k.z + dz * rr;
+      rp[o + 1] = r === 0 ? k.yTop : r === rowsN - 1 ? oy : k.yTop + (oy - k.yTop) * Math.pow(f, 0.7);
+    }
+  }
+  // rows run outward, columns around by increasing atan2: (tangent) x (outward) = up, so no flip
+  const b = ctx.kit.terrain(style.backdrop.material, 0, 0);
+  b.waterY = -1000;
+  b.grid(rowsN, n + 1, rp, { closeCols: true, flip: false });
+  model.ground.addGrid(rowsN, n + 1, rp);
 }
 
 function buildIslands(ctx: BuildContext, model: TerrainModel, style: TerrainStyle, dist: DistanceField): FarFieldInfo {

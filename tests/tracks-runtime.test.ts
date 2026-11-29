@@ -129,8 +129,6 @@ describe.each(IDS)('%s runtime', (id) => {
     let maxStep = 0;
     let maxTargetStep = 0;
     let minAbove = Infinity;
-    const sm = { cy: 0 } as { cy: number };
-    void sm;
     runtime.flyover(0, q, t);
     let prevTarget = t.clone();
     let prev = q.clone();
