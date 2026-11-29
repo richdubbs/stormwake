@@ -57,17 +57,25 @@ export function sweepEnvelope(p: number): number {
 
 // ───────────────────────────── pause ─────────────────────────────
 
-/** "First press arms, second press within the window confirms" for destructive buttons. */
+/**
+ * "First press arms, a later press inside the window confirms" for destructive buttons. A press that
+ * follows the arming one too quickly (a double tap, Enter + Enter 70 ms apart) is IGNORED: it neither
+ * confirms nor re-arms, so a reflex double-press can never skip the confirmation.
+ */
 export class ArmGate {
   private armedAt = -Infinity;
-  constructor(private readonly windowMs = 3000) {}
-  /** 'arm' on the first press (or after the window lapsed), 'confirm' on the second. */
-  press(nowMs: number): 'arm' | 'confirm' {
-    if (nowMs - this.armedAt <= this.windowMs) { this.armedAt = -Infinity; return 'confirm'; }
+  constructor(private readonly windowMs = 3000, private readonly minGapMs = 350) {}
+  press(nowMs: number): 'arm' | 'confirm' | 'ignore' {
+    const age = nowMs - this.armedAt;
+    if (age >= 0 && age <= this.windowMs) {
+      if (age < this.minGapMs) return 'ignore';
+      this.armedAt = -Infinity;
+      return 'confirm';
+    }
     this.armedAt = nowMs;
     return 'arm';
   }
-  isArmed(nowMs: number): boolean { return nowMs - this.armedAt <= this.windowMs; }
+  isArmed(nowMs: number): boolean { const age = nowMs - this.armedAt; return age >= 0 && age <= this.windowMs; }
   disarm(): void { this.armedAt = -Infinity; }
 }
 

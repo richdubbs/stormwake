@@ -40,7 +40,7 @@ function streakKeyframes(): string {
 
 /** Bright cyan line (var --th thick) over a dark under-stroke, both fading toward the screen edge. */
 const bright = (dir: string): string => `linear-gradient(${dir}, rgba(60,225,255,0), rgba(60,225,255,.8) 50%, rgba(225,255,255,1))`;
-const dark = (dir: string): string => `linear-gradient(${dir}, rgba(0,26,46,0), rgba(0,26,46,.6) 50%, rgba(0,26,46,.8))`;
+const dark = (dir: string): string => `linear-gradient(${dir}, rgba(0,26,46,0), rgba(0,26,46,.45) 50%, rgba(0,26,46,.62))`;
 
 const CSS = /* css */ `
 .hb-ef { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }

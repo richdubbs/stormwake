@@ -72,8 +72,8 @@ describe('title activation', () => {
 });
 
 describe('pause arm-to-confirm', () => {
-  it('first press arms, second inside the window confirms, a late second press re-arms', () => {
-    const a = new ArmGate(3000);
+  it('first press arms, a later press inside the window confirms, a late second press re-arms', () => {
+    const a = new ArmGate(3000, 350);
     expect(a.press(0)).toBe('arm');
     expect(a.isArmed(1000)).toBe(true);
     expect(a.press(1200)).toBe('confirm');
@@ -82,6 +82,24 @@ describe('pause arm-to-confirm', () => {
     expect(a.press(2000 + 3500)).toBe('arm'); // window lapsed
     a.disarm();
     expect(a.press(6000)).toBe('arm');
+  });
+  it('a double tap cannot skip the confirmation: presses under 350 ms after arming are ignored', () => {
+    const a = new ArmGate(3000, 350);
+    expect(a.press(1000)).toBe('arm');
+    expect(a.press(1070)).toBe('ignore'); // Enter + Enter 70 ms apart
+    expect(a.press(1300)).toBe('ignore');
+    expect(a.isArmed(1300)).toBe(true); // still armed: neither confirmed nor re-armed
+    expect(a.press(1400)).toBe('confirm'); // a deliberate second press
+    // the ignored presses did not move the window: a late press measured from the ORIGINAL arm still expires
+    const b = new ArmGate(3000, 350);
+    b.press(0);
+    expect(b.press(100)).toBe('ignore');
+    expect(b.press(3200)).toBe('arm'); // 3.2 s after the arm, not after the ignored tap
+  });
+  it('ignores a clock that runs backwards (never confirms from the future)', () => {
+    const a = new ArmGate(3000, 350);
+    a.press(5000);
+    expect(a.press(4000)).toBe('arm');
   });
 });
 

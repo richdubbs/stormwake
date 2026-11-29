@@ -147,7 +147,8 @@ const CSS = /* css */ `
   background: linear-gradient(to bottom, rgba(2,8,16,.82) 0, rgba(2,8,16,.55) 12%, rgba(2,8,16,0) 32%, rgba(2,8,16,0) 44%, rgba(2,8,16,.62) 68%, rgba(2,8,16,.92) 100%); }
 .ts-card__dim { position: absolute; inset: 0; background: #030a14; opacity: var(--dim, 0); transition: opacity .4s; pointer-events: none; }
 .ts-card__top { position: absolute; left: 12px; right: 12px; top: 8px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
-.ts-card__no { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 13px; letter-spacing: .14em; color: var(--acc, #fff);
+.ts-card__no { padding: 1px 7px 1px 6px; margin-left: -6px; background: rgba(3,9,16,.7); clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 13px; letter-spacing: .14em; color: var(--acc, #fff);
   text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.7); font-variation-settings: normal; }
 .ts-card__tr { display: inline-flex; align-items: center; gap: 7px; }
 .ts-card__tr > svg { color: var(--sw-amber); filter: drop-shadow(0 1px 2px rgba(0,0,0,.9)); }
