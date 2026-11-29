@@ -20,65 +20,86 @@ import type { PartId } from '../kit/rig';
 import { lathe, torusZ, tube } from '../kit/shapes';
 import type { CraftDef } from './CraftDef';
 import { buildCabin } from './corsair.cabin';
-import { Facets, chamferSquare, mirrorPts, rayPoly, type P3 } from './corsair.facet';
+import { Facets, mirrorPts, type P3 } from './corsair.facet';
 import { Z_BOW, Z_TRANSOM, buildHull, deckY, edgeLine, secAt } from './corsair.hull';
 
 // ── stern assembly layout (rest frame) ──
-const XN = 0.64;        // nozzle axis x
+const XN = 0.66;        // nozzle axis x
 const YN = 0.40;        // nozzle axis y
 const Z_FL0 = 4.36;     // flange front face
 const Z_H = 4.5;        // flange aft face = petal hinge plane
-const AB = 0.38;        // petal base apothem
-const AT = 0.15;        // petal tip apothem (closed iris)
-const LP = 0.5;         // petal axial length
-const Z_EXIT = 4.38;    // bell exit (rest)
+const AB = 0.40;        // shroud apothem at the hinge
+const AT = 0.335;       // shroud apothem at the petal tips (stowed: nearly a tube so the round bell shows)
+const LP = 0.56;        // petal axial length
+const Z_EXIT = 4.44;    // bell exit (rest)
 const BELL_R = 0.29;
 const BELL_L = 0.46;
 const COLLAR_SLIDE = 0.42;
+const STEP = Math.PI / 8;                 // 22.5 degrees: the shroud is a 16-gon
+const COS_HALF = Math.cos(STEP / 2);
 
 type Role = 'top' | 'outer' | 'bottom' | 'inner';
 const ROLE_ROT: Record<Role, number> = { top: 0, outer: -Math.PI / 2, bottom: Math.PI, inner: Math.PI / 2 };
 
-/** One faceted petal of the starboard nozzle, built pointing +Y and rotated to its role. */
-function petalGeometry(role: Role, c: CraftBuilder): { body: ReturnType<Facets['geometry']>; glow: ReturnType<Facets['geometry']>; edges: ReturnType<typeof tube>[] } {
+/** Point of the shroud cone at axial coordinate s (0..LP), angle phi from +Y toward +X, `inset` toward the axis. Local frame. */
+function cone(s: number, phi: number, inset: number): P3 {
+  const a = AB + (AT - AB) * (s / LP) - inset;
+  const r = a / COS_HALF;
+  return [r * Math.sin(phi), r * Math.cos(phi), s];
+}
+
+type Geo = ReturnType<Facets['geometry']>;
+
+/**
+ * A shell panel of the shroud spanning the facet vertices `angles` (degrees from +Y), authored pointing +Y.
+ * Returns the body, the glowing inner plate and the glowing edge conduits (all still in the nozzle-local frame).
+ */
+function shellPanel(c: CraftBuilder, angles: number[], withGlow: boolean): { body: Geo; glow: Geo | null; edges: Geo[]; hinge: P3[] } {
   const th = 0.04;
-  const bw = AB - 0.012;
-  const tw = AT - 0.006;
+  const gap = 1.2;
+  const ang = angles.map((d, i) => ((i === 0 ? d + gap : i === angles.length - 1 ? d - gap : d) * Math.PI) / 180);
   const body = new Facets();
-  const oBL: P3 = [-bw, AB, 0], oBR: P3 = [bw, AB, 0], oTR: P3 = [tw, AT, LP], oTL: P3 = [-tw, AT, LP];
-  const oBM: P3 = [0, AB + 0.035, 0], oTM: P3 = [0, AT + 0.02, LP];
-  const ins = 0.022;
-  const iBL: P3 = [-bw + ins, AB - th, 0.0], iBR: P3 = [bw - ins, AB - th, 0.0];
-  const iTR: P3 = [tw - ins * 0.6, AT - th, LP - 0.0], iTL: P3 = [-tw + ins * 0.6, AT - th, LP - 0.0];
-  const all: P3[] = [oBL, oBR, oTR, oTL, oBM, oTM, iBL, iBR, iTR, iTL];
+  const ring = (s: number, inset: number): P3[] => ang.map((a) => cone(s, a, inset));
+  const o0 = ring(0, 0), o1 = ring(LP, 0), i0 = ring(0, th), i1 = ring(LP, th);
+  const all: P3[] = [...o0, ...o1, ...i0, ...i1];
   let cx = 0, cy = 0, cz = 0;
   for (const p of all) { cx += p[0]; cy += p[1]; cz += p[2]; }
   const inside: P3 = [cx / all.length, cy / all.length, cz / all.length];
-  body.poly([oBL, oBM, oTM, oTL], inside);
-  body.poly([oBM, oBR, oTR, oTM], inside);
-  body.poly([iBL, iBR, iTR, iTL], inside);
-  body.poly([oBL, iBL, iTL, oTL], inside);
-  body.poly([oBR, iBR, iTR, oTR], inside);
-  body.poly([oBL, oBM, oBR, iBR, iBL], inside);
-  body.poly([oTL, oTM, oTR, iTR, iTL], inside);
-  // glowing heat plate on the inner face
-  const glow = new Facets();
-  const gy = AB - th - 0.004;
-  const gy2 = AT - th - 0.004;
-  const g0 = 0.1, g1 = 0.06;
-  glow.poly([[-bw + 0.07, gy, g0], [bw - 0.07, gy, g0], [tw - 0.04, gy2, LP - g1], [-tw + 0.04, gy2, LP - g1]], [0, AB + 0.2, LP * 0.5]);
-  // glowing edge conduits along the two long edges of the outer face
+  const n = ang.length;
+  for (let j = 0; j < n - 1; j++) {
+    body.poly([o0[j], o0[j + 1], o1[j + 1], o1[j]], inside);            // outer facet
+    body.poly([i0[j], i0[j + 1], i1[j + 1], i1[j]], inside);            // inner facet
+    body.poly([o0[j], o0[j + 1], i0[j + 1], i0[j]], inside);            // base end
+    body.poly([o1[j], o1[j + 1], i1[j + 1], i1[j]], inside);            // tip end
+  }
+  body.poly([o0[0], i0[0], i1[0], o1[0]], inside);                       // left wall
+  body.poly([o0[n - 1], i0[n - 1], i1[n - 1], o1[n - 1]], inside);       // right wall
+  let glow: Geo | null = null;
+  if (withGlow) {
+    const g = new Facets();
+    for (let j = 0; j < n - 1; j++) {
+      const k = 0.07;
+      const a0 = ang[j] + (j === 0 ? 0.04 : 0.0), a1 = ang[j + 1] - (j === n - 2 ? 0.04 : 0.0);
+      const q: P3[] = [cone(0.1, a0, th + 0.004), cone(0.1, a1, th + 0.004), cone(LP - k, a1, th + 0.004), cone(LP - k, a0, th + 0.004)];
+      g.poly(q, [0, AB + 0.3, LP * 0.5]);
+    }
+    glow = g.geometry();
+  }
+  const edges: Geo[] = [];
   const lift = 0.012;
-  const edges = [
-    tube({ path: [[-bw + 0.012, AB + lift, 0.02], [-tw + 0.01, AT + lift, LP - 0.01]], radius: 0.0095, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }),
-    tube({ path: [[bw - 0.012, AB + lift, 0.02], [tw - 0.01, AT + lift, LP - 0.01]], radius: 0.0095, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }),
-    // ridge line down the middle
-    tube({ path: [[0, AB + 0.045, 0.03], [0, AT + 0.03, LP - 0.03]], radius: 0.0075, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }),
-  ];
-  const rot = ROLE_ROT[role];
-  const place = (g: ReturnType<Facets['geometry']>): ReturnType<Facets['geometry']> => xf(g, { rot: [0, 0, rot], pos: [XN, YN, Z_H] });
-  return { body: place(body.geometry()), glow: place(glow.geometry()), edges: edges.map((e) => place(e)) };
+  const line = (a: number, r: number, code: number): void => {
+    void code;
+    const p0 = cone(0.03, a, -lift), p1 = cone(LP - 0.015, a, -lift);
+    edges.push(tube({ path: [p0, p1], radius: r, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }));
+  };
+  line(ang[0] + 0.02, 0.0095, 0);
+  line(ang[n - 1] - 0.02, 0.0095, 0);
+  for (let j = 1; j < n - 1; j++) line(ang[j], 0.007, 1);
+  const hinge: P3[] = ang.map((a) => cone(0, a, -0.012));
+  return { body: body.geometry(), glow, edges, hinge };
 }
+
+const place = (g: Geo, role: Role): Geo => xf(g, { rot: [0, 0, ROLE_ROT[role]], pos: [XN, YN, Z_H] });
 
 export const corsairCraft: CraftDef = {
   build(c: CraftBuilder): void {
@@ -140,7 +161,7 @@ export const corsairCraft: CraftDef = {
     const hv: P3 = [hx1 - hx0, hy1 - hy0, hz1 - hz0];
     const hl = Math.hypot(hv[0], hv[1], hv[2]);
     const fin = c.pair({
-      name: 'fin', pivot: hinge, axis: [hv[0] / hl, hv[1] / hl, hv[2] / hl], angle: -2.4, window: [0.0, 0.48], ease: 'out',
+      name: 'fin', pivot: hinge, axis: [hv[0] / hl, hv[1] / hl, hv[2] / hl], angle: -2.65, window: [0.0, 0.48], ease: 'out',
     });
     const petalTop = c.part({ name: 'petalTop', pivot: [0, YN + AB, Z_H], axis: [1, 0, 0], angle: -1.15, window: [0.18, 0.7], ease: 'smooth' });
     const petalOut = c.pair({ name: 'petalOut', pivot: [XN + AB, YN, Z_H], axis: [0, 1, 0], angle: 1.15, window: [0.24, 0.76], ease: 'smooth' });
@@ -177,28 +198,26 @@ export const corsairCraft: CraftDef = {
     }
 
     // ───────── stern: housings, bells, petals ─────────
-    // static parts (ROOT): barrel + chamfered-square flange + inner liner
+    // static parts (ROOT): barrel + 16-gon flange + inner liner
     for (const sx of [1, -1] as const) {
       const cxn = sx * XN;
       const barrel = lathe({
         profile: [[3.95, 0.335], [4.1, 0.335], [4.13, 0.355, true], [4.2, 0.355, true], [4.23, 0.335, true], [Z_FL0, 0.335]],
-        segs: c.seg(20, 14), center: [cxn, YN, 0],
+        segs: c.seg(24, 16), center: [cxn, YN, 0],
       });
       c.add('trim', barrel, { code: TrimCode.GUNMETAL });
-      const liner = lathe({ profile: [[3.96, 0.31], [Z_H, 0.31]], segs: c.seg(20, 14), center: [cxn, YN, 0], flip: true });
+      const liner = lathe({ profile: [[3.96, 0.31], [Z_H, 0.31]], segs: c.seg(24, 16), center: [cxn, YN, 0], flip: true });
       c.add('trim', liner, { code: TrimCode.MATTE });
-      // flange
+      // flange: 16-gon matching the shroud facets
       const N = 16;
-      const poly2 = chamferSquare(0.405, 0.1);
+      const rOut = 0.435 / COS_HALF;
       const loop = (rIn: number, z: number): { o: P3[]; i: P3[] } => {
         const o: P3[] = [];
         const i: P3[] = [];
         for (let j = 0; j < N; j++) {
-          const a = (2 * Math.PI * j) / N;
-          const cs = Math.cos(a), sn = Math.sin(a);
-          const d = rayPoly(poly2, cs, sn);
-          o.push([cxn + cs * d, YN + sn * d, z]);
-          i.push([cxn + cs * rIn, YN + sn * rIn, z]);
+          const a = (j + 0.5) * STEP;
+          o.push([cxn + Math.cos(a) * rOut, YN + Math.sin(a) * rOut, z]);
+          i.push([cxn + Math.cos(a) * rIn, YN + Math.sin(a) * rIn, z]);
         }
         return { o, i };
       };
@@ -222,26 +241,48 @@ export const corsairCraft: CraftDef = {
       c.add('emissive', torusZ(BELL_R * 0.55, 0.012, 6, c.seg(20, 14), { pos: [sx * XN, YN, Z_EXIT - 0.1] }), { part, code: EmissiveCode.HOT });
     }
 
-    // petals (+ glowing edges), starboard authored then mirrored
+    // petals: 3-facet shields (the 4 movable ones) + 4 thin static ribs on the diagonals; starboard authored then mirrored
     const addPetal = (role: Role, partR: PartId, partL: PartId | null): void => {
-      const g = petalGeometry(role, c);
-      const add = (grp: 'paint' | 'emissive' | 'trim', geo: ReturnType<Facets['geometry']>, opts: { code: number; aux?: readonly [number, number] }): void => {
+      const g = shellPanel(c, [-33.75, -11.25, 11.25, 33.75], true);
+      const add = (grp: 'paint' | 'emissive' | 'trim', geo: Geo, opts: { code: number; aux?: readonly [number, number] }): void => {
+        place(geo, role);
         if (partL !== null) c.addPair(grp, geo, { R: partR, L: partL }, opts);
         else c.addMirrored(grp, geo, { ...opts, part: partR });
       };
       add('paint', g.body, { code: PaintCode.SECONDARY });
-      add('emissive', g.glow, { code: EmissiveCode.RAMP, aux: [0.15, 3.6] });
-      for (const e of g.edges) add('emissive', e, { code: EmissiveCode.RAMP, aux: [0.35, 5.2] });
-      // hinge barrel along the base edge
-      const rot = ROLE_ROT[role];
-      const hb = tube({ path: [[-AB * 0.92, AB + 0.012, 0.0], [AB * 0.92, AB + 0.012, 0.0]], radius: 0.022, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true });
-      xf(hb, { rot: [0, 0, rot], pos: [XN, YN, Z_H] });
+      if (g.glow) add('emissive', g.glow, { code: EmissiveCode.RAMP, aux: [0.15, 3.6] });
+      g.edges.forEach((e, i) => add('emissive', e, { code: EmissiveCode.RAMP, aux: i < 2 ? [0.35, 5.2] : [0.2, 3.0] }));
+      // hinge barrel along the base chord of the centre facets
+      const hb = tube({ path: [[-AB * 0.2, AB + 0.014, 0.0], [AB * 0.2, AB + 0.014, 0.0]], radius: 0.024, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true });
       add('trim', hb, { code: TrimCode.TITANIUM });
     };
     addPetal('top', petalTop, null);
     addPetal('bottom', petalBot, null);
     addPetal('outer', petalOut.R, petalOut.L);
     addPetal('inner', petalIn.R, petalIn.L);
+    for (const r of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) {
+      const panel = shellPanel(c, [-11.25, 11.25], false);
+      xf(panel.body, { rot: [0, 0, -r], pos: [XN, YN, Z_H] });
+      c.addMirrored('paint', panel.body, { code: PaintCode.SECONDARY });
+      for (const e of panel.edges) {
+        xf(e, { rot: [0, 0, -r], pos: [XN, YN, Z_H] });
+        c.addMirrored('emissive', e, { code: EmissiveCode.RAMP, aux: [0.3, 4.0] });
+      }
+    }
+
+    // tail stinger between the nozzles
+    {
+      const st = new Facets();
+      const z0 = Z_TRANSOM - 0.02, z1 = Z_TRANSOM + 0.62;
+      st.solid(
+        [[-0.17, 0.2, z0], [0.17, 0.2, z0], [0.2, 0.46, z0], [0.14, 0.7, z0], [-0.14, 0.7, z0], [-0.2, 0.46, z0]],
+        [[-0.025, 0.4, z1], [0.025, 0.4, z1], [0.035, 0.46, z1], [0.02, 0.52, z1], [-0.02, 0.52, z1], [-0.035, 0.46, z1]],
+        true, true,
+      );
+      c.add('paint', st.geometry(), { code: PaintCode.SECONDARY });
+      c.add('emissive', tube({ path: [[0, 0.72, z0 + 0.1], [0, 0.545, z1 - 0.05]], radius: 0.01, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+      c.add('emissive', tube({ path: [[0, 0.2, z0 + 0.1], [0, 0.4, z1 - 0.03]], radius: 0.01, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+    }
 
     // ───────── anchors ─────────
     c.sternAnchor([0, 0.1, Z_TRANSOM]);

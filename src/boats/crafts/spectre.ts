@@ -137,9 +137,9 @@ export const spectreCraft: CraftDef = {
     // ───────── central fuselage: needle nose -> cockpit tub -> jet pod ─────────
     const body = new Section({
       cy: [[-4.5, 0.4], [-3.0, 0.44], [-1.4, 0.47], [0.0, 0.5], [1.0, 0.58], [2.0, 0.7], [2.8, 0.74], [3.95, 0.74]],
-      rx: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.11], [-3.0, 0.17], [-2.2, 0.25], [-1.4, 0.34], [-0.6, 0.4], [0.4, 0.42], [1.3, 0.49], [2.2, 0.6], [3.0, 0.625], [3.95, 0.6]],
-      rt: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.095], [-3.0, 0.14], [-2.2, 0.18], [-1.4, 0.24], [-0.6, 0.26], [0.4, 0.26], [1.3, 0.34], [2.0, 0.5], [2.6, 0.62], [3.4, 0.62], [3.95, 0.6]],
-      rb: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.105], [-3.0, 0.19], [-2.2, 0.33], [-1.4, 0.47], [-0.6, 0.56], [0.4, 0.6], [1.3, 0.66], [2.0, 0.68], [2.6, 0.64], [3.4, 0.62], [3.95, 0.6]],
+      rx: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.11], [-3.0, 0.17], [-2.2, 0.25], [-1.4, 0.34], [-0.6, 0.4], [0.4, 0.42], [1.3, 0.49], [2.2, 0.6], [2.8, 0.625], [3.4, 0.612], [3.95, 0.585]],
+      rt: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.095], [-3.0, 0.14], [-2.2, 0.18], [-1.4, 0.24], [-0.6, 0.26], [0.4, 0.26], [1.3, 0.34], [2.0, 0.5], [2.6, 0.62], [3.4, 0.61], [3.95, 0.585]],
+      rb: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.105], [-3.0, 0.19], [-2.2, 0.33], [-1.4, 0.47], [-0.6, 0.56], [0.4, 0.6], [1.3, 0.66], [2.0, 0.68], [2.6, 0.64], [3.4, 0.61], [3.95, 0.585]],
       n: [[-4.5, 2.2], [-3.0, 2.4], [-1.4, 2.6], [-0.6, 2.9], [0.4, 2.9], [1.3, 2.6], [2.2, 2.2], [3.95, 2.0]],
     });
     const bodyZ = [-4.5, -4.4, -4.2, -3.9, -3.5, -3.1, -2.7, -2.3, -1.9, -1.5, -1.1, -0.7, -0.3, 0.2, 0.7, 1.2, 1.7, 2.2, 2.7, 3.2, 3.7, 3.95];
@@ -179,16 +179,23 @@ export const spectreCraft: CraftDef = {
     }
 
     // ───────── jet pod: fixed rim, hot liner, glowing throat, ribs ─────────
-    c.add('trim', torusZ(0.585, 0.03, c.seg(7, 5), c.seg(36, 24), { pos: [0, POD_Y, Z_RIM - 0.01] }), { code: TrimCode.CHROME });
+    c.add('trim', torusZ(0.562, 0.03, c.seg(6, 5), c.seg(30, 22), { pos: [0, POD_Y, Z_RIM - 0.01] }), { code: TrimCode.CHROME });
     c.add('trim', lathe({
       profile: [[Z_RIM - 0.02, 0.565], [Z_RIM - 0.3, 0.5], [Z_RIM - 0.62, 0.38], [Z_RIM - 0.92, 0.27]], segs: c.seg(32, 20), flip: true, center: [0, POD_Y, 0],
     }), { code: TrimCode.WARM_STEEL });
     c.add('emissive', lathe({ profile: [[Z_RIM - 0.92, 0.28], [Z_RIM - 0.92, 0.004]], segs: c.seg(24, 16), center: [0, POD_Y, 0] }), { code: EmissiveCode.HOT });
     for (const z of [2.4, 2.8, 3.2]) {
-      c.add('emissive', tube({ path: body.ring(z, c.seg(28, 20), 0.004), radius: 0.011, radial: c.seg(5, 4), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+      c.add('emissive', tube({ path: body.ring(z, c.seg(24, 18), 0.004), radius: 0.011, radial: c.seg(4, 4), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
     }
-    for (const z of [2.2, 2.6, 3.0, 3.4]) {
-      c.add('trim', tube({ path: body.ring(z, c.seg(28, 20), 0.012), radius: 0.017, radial: c.seg(6, 5), along: 1 }), { code: TrimCode.CHROME });
+    for (const z of [2.2, 2.6, 3.0]) {
+      c.add('trim', tube({ path: body.ring(z, c.seg(24, 18), 0.012), radius: 0.017, radial: c.seg(5, 5), along: 1 }), { code: TrimCode.CHROME });
+    }
+    // glowing shoulder conduits: foredeck and behind the canopy
+    for (const sx of [1, -1] as const) {
+      const fore = body.line([-3.9, -3.5, -3.1, -2.7, -2.3], 0.62, 0.004).map((p) => [sx * p[0], p[1], p[2]] as V3);
+      const aft = body.line([0.7, 1.0, 1.3, 1.6, 1.9], 1.05, 0.004).map((p) => [sx * p[0], p[1], p[2]] as V3);
+      c.add('emissive', tube({ path: fore, radius: 0.01, radial: c.seg(4, 4), along: 2 }), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+      c.add('emissive', tube({ path: aft, radius: 0.01, radial: c.seg(4, 4), along: 2 }), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
     }
 
     // ───────── 3rd point: planing shoe under the pod, with the transom LED bar ─────────
@@ -222,11 +229,12 @@ export const spectreCraft: CraftDef = {
     c.addMirrored('paint', wg, { part: stab, code: PaintCode.LIVERY });
     // vertical end plates (starboard authored, mirrored)
     {
-      const fin = wing({ span: 0.55, rootChord: 0.62, tipChord: 0.3, sweep: 0.2, thickness: 0.07, tipThickness: 0.05, stations: c.seg(5, 4), half: c.seg(6, 5), z0: 0 });
+      const fin = wing({ span: 0.44, rootChord: 0.56, tipChord: 0.2, sweep: 0.34, thickness: 0.075, tipThickness: 0.05, stations: c.seg(5, 4), half: c.seg(6, 5), z0: 0 });
       xf(fin, { rot: [0, 0, Math.PI / 2] }); // span along +Y, thickness along -X
-      xf(fin, { pos: [1.66, STAB_Y - 0.1 - 0.27, 3.0 + 0.62] });
+      xf(fin, { pos: [1.65, STAB_Y - 0.1 - 0.16, 3.5] });
       c.addMirrored('paint', fin, { part: stab, code: PaintCode.LIVERY });
-      c.addMirrored('emissive', tube({ path: [[1.7, STAB_Y - 0.24, 3.66], [1.7, STAB_Y - 0.02, 3.66]], radius: 0.009, radial: 4, along: 1 }), { part: stab, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+      c.addMirrored('trim', tube({ path: [[1.65, STAB_Y - 0.1 - 0.16, 3.5], [1.65, STAB_Y - 0.1 + 0.3, 3.5 + 0.34]], radius: 0.014, radial: 5, along: 1, capEnd: true }), { part: stab, code: TrimCode.CHROME });
+      c.addMirrored('emissive', tube({ path: [[1.69, STAB_Y - 0.1 - 0.14, 3.52], [1.69, STAB_Y - 0.1 + 0.26, 3.52 + 0.3]], radius: 0.008, radial: 4, along: 1 }), { part: stab, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
     }
     for (const sx of [1, -1] as const) {
       const x = sx * STRUT_X;
@@ -279,9 +287,9 @@ export const spectreCraft: CraftDef = {
     // ───────── collar + iris petals ─────────
     const Z_COL0 = 3.35;
     const Z_COL1 = 3.99;
-    c.add('trim', sharpLathe(ringProfile(Z_COL0, Z_COL1, 0.632, 0.662, 0.012), { segs: c.seg(36, 24), center: [0, POD_Y, 0] }), { part: collar, code: TrimCode.CHROME });
-    c.add('trim', torusZ(0.625, 0.04, c.seg(7, 5), c.seg(36, 24), { pos: [0, POD_Y, Z_COL1 - 0.01] }), { part: collar, code: TrimCode.CHROME });
-    c.add('emissive', torusZ(0.666, 0.007, 4, c.seg(36, 24), { pos: [0, POD_Y, Z_COL0 + 0.14] }), { part: collar, code: EmissiveCode.RAMP, aux: [0.3, 5] });
+    c.add('trim', sharpLathe(ringProfile(Z_COL0, Z_COL1, 0.632, 0.662, 0.012), { segs: c.seg(30, 22), center: [0, POD_Y, 0] }), { part: collar, code: TrimCode.CHROME });
+    c.add('trim', torusZ(0.625, 0.04, c.seg(6, 5), c.seg(30, 22), { pos: [0, POD_Y, Z_COL1 - 0.01] }), { part: collar, code: TrimCode.CHROME });
+    c.add('emissive', torusZ(0.666, 0.007, 4, c.seg(30, 22), { pos: [0, POD_Y, Z_COL0 + 0.14] }), { part: collar, code: EmissiveCode.RAMP, aux: [0.3, 5] });
 
     const R_H = 0.625;
     const R_T = 0.16;
@@ -325,22 +333,22 @@ export const spectreCraft: CraftDef = {
  * `seam` returns instead the glowing conduit that runs along the petal's inner face.
  */
 function petalGrid(c: CraftBuilder, phi: number, zh: number, cy: number, rh: number, rt: number, lz: number, radialOff: number, seam: boolean): THREE.BufferGeometry {
-  const M = c.seg(8, 6);
-  const K = c.seg(7, 5);
+  const M = c.seg(7, 6);
+  const K = c.seg(6, 5);
   const half = 0.292; // half-angle at the hinge (rad); > pi/12 so neighbours overlap
   const spiral = 0.34;
   const bulge = 0.035;
   const t0 = 0.026;
   if (seam) {
     const path: V3[] = [];
-    const rows = c.seg(6, 5);
+    const rows = c.seg(5, 5);
     for (let i = 0; i < rows; i++) {
       const u = (i / (rows - 1)) * 0.96;
       const r = rh + (rt - rh) * u - bulge * Math.sin(Math.PI * u) + radialOff - (t0 * (1 - 0.6 * u)) * 0.5 - 0.004;
       const a = phi + spiral * u;
       path.push([Math.cos(a) * r, cy + Math.sin(a) * r, zh + lz * u + 0.01]);
     }
-    return tube({ path, radius: 0.008, radial: 4, along: 1, capEnd: true });
+    return tube({ path, radius: 0.008, radial: c.seg(3, 4), along: 1, capEnd: true });
   }
   const N = 2 * K - 2;
   const P = new Float32Array(M * N * 3);

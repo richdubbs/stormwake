@@ -14,7 +14,7 @@ import { canopy, conduit, ledBar, nozzleBell, scoop } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { mirrorX, xf } from '../kit/grid';
 import { ROOT } from '../kit/rig';
-import { cylinderZ, lathe, plate, tube, wing } from '../kit/shapes';
+import { cylinderZ, lathe, pillow, plate, tube, wing } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 import { mirrorRing, ringLoft, type RingPoint } from './trident.loft';
@@ -29,16 +29,16 @@ const SPZ0 = -4.7;
 const SPLEN = 9.34;
 const SPT: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
   [-4.70, 0.012, 0.010, 0.50, 0.44, 0.46],
-  [-4.42, 0.075, 0.060, 0.56, 0.30, 0.40],
-  [-3.80, 0.170, 0.130, 0.64, 0.02, 0.30],
-  [-3.00, 0.270, 0.205, 0.72, -0.25, 0.26],
-  [-2.00, 0.360, 0.285, 0.78, -0.42, 0.24],
-  [-0.80, 0.420, 0.335, 0.81, -0.50, 0.22],
-  [0.60, 0.440, 0.350, 0.82, -0.52, 0.22],
-  [2.00, 0.440, 0.350, 0.81, -0.52, 0.22],
-  [3.40, 0.420, 0.335, 0.78, -0.50, 0.22],
-  [4.40, 0.385, 0.305, 0.74, -0.46, 0.22],
-  [4.64, 0.370, 0.295, 0.72, -0.45, 0.22],
+  [-4.42, 0.075, 0.060, 0.58, 0.30, 0.40],
+  [-3.80, 0.170, 0.130, 0.70, 0.02, 0.30],
+  [-3.00, 0.270, 0.205, 0.80, -0.25, 0.26],
+  [-2.00, 0.360, 0.285, 0.83, -0.42, 0.24],
+  [-0.80, 0.420, 0.335, 0.79, -0.50, 0.22],
+  [0.60, 0.440, 0.350, 0.77, -0.52, 0.22],
+  [2.00, 0.440, 0.350, 0.79, -0.52, 0.22],
+  [3.40, 0.420, 0.335, 0.87, -0.50, 0.22],
+  [4.40, 0.385, 0.305, 0.90, -0.46, 0.22],
+  [4.64, 0.370, 0.295, 0.89, -0.45, 0.22],
 ];
 const spT = (z: number): number => (z - SPZ0) / SPLEN;
 const spK = (f: (r: (typeof SPT)[number]) => number): Knots => SPT.map((r) => [spT(r[0]), f(r)] as const);
@@ -104,10 +104,10 @@ export const tridentCraft: CraftDef = {
     // ───────── rig parts (9 morph parts; root = pod / cowl / ram sleeves) ─────────
     // Sponsons widen first on hydraulic rams; winglets and heat-shield fences follow; the plasma barrels lift last, middle highest.
     const sponson = c.pair({ name: 'sponson', pivot: [SP_X, 0.4, 0], slide: [WIDEN, 0, 0], window: [0, 0.58], ease: 'smooth' });
-    const wlet = c.pair({ name: 'winglet', pivot: [SP_X + 0.24, 0.72, 3.2], axis: [0, 0, 1], angle: -0.55, window: [0.2, 0.6], ease: 'out', parentPair: sponson });
-    const shield = c.pair({ name: 'shield', pivot: [0.8, 1.12, 3.9], axis: [0, 0, 1], angle: -1.05, slide: [0.04, 0.0, 0], window: [0.3, 0.74], ease: 'smooth' });
-    const nozSide = c.pair({ name: 'nozzle', pivot: [0.56, 1.2, 3.35], axis: [1, 0, 0], angle: -0.3, slide: [0, 0.36, 0.06], window: [0.42, 0.92], ease: 'smooth' });
-    const nozMid = c.part({ name: 'nozzleC', pivot: [0, 1.3, 3.35], axis: [1, 0, 0], angle: -0.44, slide: [0, 0.64, 0.08], window: [0.5, 1.0], ease: 'smooth' });
+    const wlet = c.pair({ name: 'winglet', pivot: [SP_X + 0.24, 0.78, 3.2], axis: [0, 0, 1], angle: -0.66, window: [0.2, 0.62], ease: 'out', parentPair: sponson });
+    const shield = c.pair({ name: 'shield', pivot: [0.8, 1.1, 3.9], axis: [0, 0, 1], angle: -1.05, slide: [0.04, 0.0, 0], window: [0.3, 0.74], ease: 'smooth' });
+    const nozSide = c.pair({ name: 'nozzle', pivot: [0.56, 1.2, 3.35], axis: [1, 0, 0], angle: -0.4, slide: [0, 0.12, 0.03], window: [0.42, 0.92], ease: 'smooth' });
+    const nozMid = c.part({ name: 'nozzleC', pivot: [0, 1.3, 3.35], axis: [1, 0, 0], angle: -0.62, slide: [0, 0.3, 0.05], window: [0.5, 1.0], ease: 'smooth' });
 
     // ───────── sponsons: creased needle hulls (flat tunnel wall, tumblehome topsides, V keel) ─────────
     {
@@ -132,6 +132,14 @@ export const tridentCraft: CraftDef = {
       c.addPair('emissive', tube({ path: inner(0.52), radius: 0.013, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
     }
 
+    // sponson transom: gold foil heat-shield plate + glowing diffuser slit
+    {
+      const g = pillow(0.46, 0.3, 0.03, 0.6, 3, { pos: [SP_X, 0.5, 4.64 + 0.01] });
+      c.addPair('trim', g, sponson, { code: TrimCode.GOLD });
+      const e = pillow(0.4, 0.028, 0.03, 0.7, 3, { pos: [SP_X, 0.71, 4.64 + 0.01] });
+      c.addPair('emissive', e, sponson, { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+    }
+
     // ───────── bridging deck: cambered, arched airfoil slab that slides with each sponson and tucks into the pod ─────────
     {
       const deck = mirrorX(wing({
@@ -152,8 +160,8 @@ export const tridentCraft: CraftDef = {
     for (const [z, y] of [[2.7, 0.6], [4.0, 0.6]] as const) {
       for (const sx of [1, -1] as const) {
         const sp = sx > 0 ? sponson.R : sponson.L;
-        c.add('trim', cylinderZ(0.075, 0.075, 0.9, c.seg(12, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [0, y, z] }), { code: TrimCode.GUNMETAL });
-        c.add('trim', cylinderZ(0.05, 0.05, 1.1, c.seg(10, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [sx * 0.4, y, z] }), { part: sp, code: TrimCode.CHROME });
+        c.add('trim', cylinderZ(0.1, 0.1, 0.9, c.seg(12, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [0, y, z] }), { code: TrimCode.GUNMETAL });
+        c.add('trim', cylinderZ(0.065, 0.065, 1.1, c.seg(10, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [sx * 0.4, y, z] }), { part: sp, code: TrimCode.CHROME });
       }
     }
 
@@ -177,18 +185,17 @@ export const tridentCraft: CraftDef = {
       c.add('trim', tube({ path: [[b.x, b.y - 0.04, 4.0], [b.x, b.y - 0.7, 4.0]], radius: 0.032, radial: c.seg(8, 6), along: 1, capEnd: true }), { part: b.part, code: TrimCode.CHROME });
     }
 
-    // ───────── gold foil heat-shield fences flanking the barrels (hinge outward as they lift) ─────────
+    // ───────── gold foil heat-shield tail fins flanking the barrels (hinge outward as they lift) ─────────
     {
-      const panel = plate({ outline: [[0, 3.0], [0.55, 3.35], [0.42, 4.5], [0, 4.56]], thickness: 0.05, bevel: 0.015, curveSegs: 4 });
-      xf(panel, { rot: [0, 0, Math.PI / 2] });
-      xf(panel, { pos: [0.8, 1.12, 0] });
-      c.addPair('trim', panel, shield, { code: TrimCode.GOLD });
+      const fence = wing({ span: 0.64, rootChord: 1.56, tipChord: 0.52, sweep: 1.04, thickness: 0.04, tipThickness: 0.03, stations: 5, half: 5, flat: true });
+      xf(fence, { rot: [0, 0, Math.PI / 2], pos: [0.8, 1.1, 3.0] });
+      c.addPair('trim', fence, shield, { code: TrimCode.GOLD });
     }
 
     // ───────── sharp winglets on the sponson shoulders (they flare outward) ─────────
     {
       const fin = wing({ span: 0.62, rootChord: 1.2, tipChord: 0.38, sweep: 0.8, thickness: 0.05, tipThickness: 0.03, stations: 4, half: 5, flat: true });
-      xf(fin, { rot: [0, 0, Math.PI / 2 - 0.34], pos: [SP_X + 0.24, 0.72, 2.9] });
+      xf(fin, { rot: [0, 0, Math.PI / 2 + 0.3], pos: [SP_X + 0.24, 0.78, 2.9] });
       c.addPair('paint', fin, wlet, { code: PaintCode.SECONDARY });
     }
 
