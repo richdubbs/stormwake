@@ -715,7 +715,9 @@ let rivalSummary: HTMLElement;
     rvRows.push({ tr, cls: cs, rpm: rp, kind, x, z, dist, voiced });
   }
   t.appendChild(tb);
-  c.appendChild(t);
+  const tw = h('div', 'tablewrap');
+  tw.appendChild(t);
+  c.appendChild(tw);
   note(c, 'The "voiced" column is a page-side prediction (nearest 6 by distance); the audio system does not expose which boat ids hold a voice, only the count (status panel: <b>rival voices</b>).');
 }
 const rvDist = new Float64Array(MAX_RIVALS);

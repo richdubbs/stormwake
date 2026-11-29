@@ -65,7 +65,7 @@ canvas#meter { display: block; width: 100%; height: 62px; border-radius: 6px; ba
 .transport { display: flex; gap: 8px; flex-wrap: wrap; }
 .meterread { font: 11px var(--mono); color: #9fb0c6; margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; }
 .dock {
-  grid-column: 1 / -1; order: 99; position: sticky; bottom: 0; z-index: 5; margin: 0 -2px -2px;
+  grid-column: 1 / -1; order: 99; position: sticky; bottom: 0; z-index: 5; margin: 0;
   border: 1px solid var(--line2); border-radius: 8px; background: rgba(10, 13, 18, .96); box-shadow: 0 -8px 18px rgba(0, 0, 0, .45);
   display: flex; flex-direction: column;
 }
@@ -123,6 +123,10 @@ td { padding: 2px 6px; border-bottom: 1px solid #1b2430; }
 td.voiced.yes { color: var(--ok); font-weight: 700; }
 td.voiced.no { color: var(--dim); }
 tr[hidden] { display: none; }
+.tablewrap { overflow-x: auto; }
+table select, table input[type=number] { padding: 1px 3px; font-size: 11px; }
+table input[type=number] { width: 60px; }
+table th, table td { padding-left: 4px; padding-right: 4px; }
 td button { padding: 0 7px; }
 
 @media (max-width: 900px) {
