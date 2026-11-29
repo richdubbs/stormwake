@@ -8,7 +8,8 @@
  * everything resets on bus 'race:start' and whenever setMode('slalom') is called.
  */
 import * as THREE from 'three/webgpu';
-import { atan, attribute, clamp, float, length, mix, positionGeometry, pow, sin, smoothstep, vec3 } from 'three/tsl';
+import { atan, attribute, clamp, float, length, mix, positionGeometry, positionView, pow, sin, smoothstep, vec3 } from 'three/tsl';
+import { smoothstepRev } from '../kit/fxImpl';
 import type { GameMode } from '../../../core/types';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../kit/types';
@@ -72,9 +73,11 @@ export const buildRings: SceneryModule = (ctx: BuildContext) => {
     const ang = atan(positionGeometry.y, positionGeometry.x);
     const ripple = sin(rad.mul(13).sub(t.mul(3.0)).add(sin(ang.mul(3).add(t.mul(0.9))).mul(1.6)).add(ph)).mul(0.5).add(0.5);
     discMat.colorNode = vec3(1.6);
-    discMat.opacityNode = clamp(
-      float(0.04).add(ripple.mul(0.07)).add(smoothstep(0.78, 1.0, rad).mul(0.1)), 0, 0.3,
-    );
+    // radial soft: the rim glows but fades to exactly zero at the edge (no hard disc outline); fades near the camera
+    const rim = smoothstep(0.7, 0.9, rad).mul(smoothstepRev(1.0, 0.9, rad));
+    discMat.opacityNode = clamp(float(0.04).add(ripple.mul(0.07)).add(rim.mul(0.1)), 0, 0.3)
+      .mul(smoothstepRev(1.0, 0.82, rad).mul(0.6).add(0.4).mul(smoothstepRev(1.0, 0.98, rad)))
+      .mul(smoothstep(2.0, 7.0, positionView.length()));
   }
 
   const stalkMat = owner.mat(new THREE.MeshBasicNodeMaterial());

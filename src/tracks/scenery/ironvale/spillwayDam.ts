@@ -47,7 +47,6 @@ export function buildDam(sw: Sw): DamInfo {
   const dark = (x: number, z: number): GeoBuilder => ctx.kit.surface('darkConcrete', x, z, false);
   const darkC = (x: number, z: number): GeoBuilder => ctx.kit.surface('darkConcrete', x, z);
   const carbon = (x: number, z: number): GeoBuilder => ctx.kit.surface('carbon', x, z, false);
-  const hazard = (x: number, z: number): GeoBuilder => ctx.kit.surface('hazard', x, z, false);
   const emi = (c: readonly [string, number], x: number, z: number): GeoBuilder => ctx.kit.emissive(c[0], c[1], x, z);
 
   const stepDeg = Math.max(0.8, 1.0 / detail);

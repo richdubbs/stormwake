@@ -298,7 +298,7 @@ function buildMole(env: Env, side: -1 | 1, spots: CrowdSpot[]): void {
     const P = Fc.p(lx, deck, z);
     env.g('bronze').cyl(Fc.m(lx, deck, z), 0.16, 0.1, 4.6, 6, 'both');
     env.g('canvasGold').sphere(Fc.m(lx, deck + 4.9, z, 0.42, 0.52, 0.42), 7, 4);
-    env.e('#ffd9a0', 3.2).sphere(Fc.m(lx, deck + 4.9, z, 0.3, 0.4, 0.3), 6, 4);
+    env.e('#ffd9a0', 3.0).sphere(Fc.m(lx, deck + 4.9, z, 0.3, 0.4, 0.3), 6, 4);
     if (li === 1) ctx.lights.add({ x: P.x, y: P.y + 4.9, z: P.z, color: '#ffd9a0', intensity: 70, distance: 30 });
   });
 }

@@ -105,7 +105,7 @@ export function buildCraneHook(ctx: BuildContext, rig: Rig, lat: LatticeSet, hoi
   ctx.lights.add({ x: cf.x, y: pivotY + 2.1, z: cf.z, color: '#ff3a24', intensity: 1200, distance: 60, pulse: (t) => (Math.sin(t * 2.4 + 0.6) > 0.2 ? 1 : 0.15) });
 
   // ── hoist: cable pivot at the jib tip, hook block directly above the core ──
-  const blockScale = 1.5;
+  const blockScale = 2.2; // big, hazard-yellow block so the +9 s core is staged at chase distance
   const hookDrop = 3.25 * blockScale; // attach point -> hook bottom
   const attachY = cf.y + 3.5 + hookDrop; // hook bottom 3.5 m above the core centre (clear of its rings)
   const length = pivotY - 0.2 - attachY;
@@ -113,6 +113,8 @@ export function buildCraneHook(ctx: BuildContext, rig: Rig, lat: LatticeSet, hoi
     px: cf.x, py: pivotY - 0.2, pz: cf.z, tx: ux, tz: uz, travel: 0, length, swing: 0.6, phase: 1.3, yaw: Math.atan2(-ux, -uz),
     blockScale, trolley: false, alive: 1,
   };
+  // crimson work light on the core line: reads from the chase camera and lights the hook block
+  ctx.lights.add({ x: cf.x, y: attachY - hookDrop * 0.5, z: cf.z, color: '#ff3a4a', intensity: 900, distance: 45, pulse: (t) => 0.75 + 0.25 * Math.sin(t * 3.1) });
   const hoistIndex = hoists.add(spec);
   return {
     hoistIndex, core: { x: cf.x, y: cf.y, z: cf.z }, pivot: { x: cf.x, y: pivotY - 0.2, z: cf.z },

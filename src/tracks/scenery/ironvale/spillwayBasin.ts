@@ -164,6 +164,7 @@ function buildBoil(sw: Sw): void {
   }
   // tall mist columns flanking the line (never on the centre) and the big volumes
   // no fx.mist columns here: the VFX package renders the ctx.mist volumes below (hard-rimmed fx drums read as silos)
+  const tmp = new THREE.Vector3();
   const vol = (s: number, radius: number, height: number, density: number): void => {
     prof.p(s, 0, 0, tmp);
     ctx.mist.push({ x: tmp.x, y: tmp.y, z: tmp.z, radius, height, density });

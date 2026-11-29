@@ -501,7 +501,7 @@ export function createSolarisLayout(): TrackLayout {
   const curtains: CurtainDef[] = [
     { branch: B_GROTTO, s: 14, u: 0, width: 22, height: 25 }, // the 25 m waterfall over the Grotto mouth
     { branch: B_MAIN, s: 1905, u: 26, width: 20, height: 18 }, // sea-arch fall on the outer drift
-    { branch: B_MAIN, s: 3270, u: 8, width: 12, height: 12 }, // spill over the broken canal parapet
+    { branch: B_MAIN, s: 3212, u: 0, width: 14, height: 12 }, // sheet falling from the arched footbridge (soffit 15.2 m at the crown, 14.4 m at u +-7)
   ];
   /**
    * Lap-2 Barge Drop: the crane cable on the Bronze Colossus archway snaps as the race leader passes

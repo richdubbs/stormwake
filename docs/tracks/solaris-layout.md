@@ -196,7 +196,7 @@ because the 140-190 kt landing window (u -19..+6) is the one that fits the chann
 * **Hazards 20** (mine/drum/debris), on the inside of each arc, none in s 50-250, none `always`.
 * **Ramps 5**: reef (1382, u -46, 16 x 26, lip 2.6), wood x2 (1590 yaw -16, 1950), barge (2290, 22 x 28, catastrophe), stone crest lip (3547).
 * **Obstacles 28**, **destructibles 5** (scaffold, raft, two wooden piers, masonry gate), **curtains 3** (Grotto mouth
-  25 m, sea-arch fall at s 1905, canal parapet spill at s 3270), **tunnel** (Grotto cave), **boosters 3** (sluice jets
+  25 m, sea-arch fall at s 1905, footbridge fall at s 3212, u 0, 14 x 12 m: hangs from the arch whose soffit is 15.2 m at the crown, 14.4 m at u +-7; was a free-floating 12 x 12 m at s 3270 u +8), **tunnel** (Grotto cave), **boosters 3** (sluice jets
   8 m/s^2 capped at 150 kt, canal jets 6 m/s^2 capped at 145 kt, flume jets capped at 170 kt: the arcs they run through
   corner at ~140 kt), no gates.
 * **Checkpoints** (s, bonus): 0 Finish Line +14, 1250 Solar Arch +15, 1900 Sea Arch Gate +14, 2520 Colossus Dock +14,

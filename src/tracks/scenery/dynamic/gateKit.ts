@@ -8,7 +8,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  abs, atan, attribute, clamp, cos, exp, float, fract, min, mix, positionGeometry, pow, sin, smoothstep,
+  abs, atan, attribute, clamp, cos, exp, float, fract, min, mix, positionGeometry, positionView, pow, sin, smoothstep,
   sqrt, step, uniform, uv, vec3,
 } from 'three/tsl';
 import type { GeoBuilder } from '../kit/GeoBuilder';
@@ -213,7 +213,8 @@ export function createHoloMaterial(time: { value: number }, o: HoloOptions): Hol
 
   const flash = vec3(0.7, 1.25, 0.9);
   m.colorNode = mix(col, flash, uPulse).mul(gain).mul(uPulse.mul(2.2).add(1));
-  m.opacityNode = clamp(alpha.add(uPulse.mul(alpha.mul(0.8))), 0, 1);
+  // additive veils fade out close to the camera so driving through a gate never washes the screen
+  m.opacityNode = clamp(alpha.add(uPulse.mul(alpha.mul(0.8))), 0, 1).mul(smoothstep(2.5, 8.0, positionView.length()));
   return { material: m, pulse: uPulse };
 }
 

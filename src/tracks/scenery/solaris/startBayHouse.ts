@@ -139,7 +139,7 @@ function balcony(env: Env, F: Frame, o: HouseSpec, rnd: () => number): void {
   }
 }
 
-function pergola(env: Env, F: Frame, o: HouseSpec, rnd: () => number, y: number, x: number, z: number, pw: number, pd: number): void {
+function pergola(env: Env, F: Frame, rnd: () => number, y: number, x: number, z: number, pw: number, pd: number): void {
   const timber = env.g('timber');
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) timber.cyl(F.m(x + sx * pw / 2, y, z + sz * pd / 2), 0.07, 0.07, 2.4, 4, 'none');
   for (const k of [0, 3]) timber.box(F.m(x, y + 2.42, z - pd / 2 + (k / 3) * pd, pw + 0.4, 0.08, 0.1));
@@ -225,7 +225,7 @@ export function buildHouse(env: Env, F: Frame, o: HouseSpec, rnd: () => number):
     plaster.box(F.m(cx, h + roofH + 0.55, o.d * 0.12, 0.55, 1.5, 0.55));
     if (o.lod > 0.7) env.g('terracotta').box(F.m(cx, h + roofH + 1.35, o.d * 0.12, 0.72, 0.14, 0.72));
   }
-  if (o.pergola && o.lod > 0.7) pergola(env, F, o, rnd, 0, o.w * 0.18, -o.d / 2 - 1.8, 2.6, 2.0);
+  if (o.pergola && o.lod > 0.7) pergola(env, F, rnd, 0, o.w * 0.18, -o.d / 2 - 1.8, 2.6, 2.0);
   if (o.stairs && o.lod > 0.7) sideStairs(env, F, o.w / 2 + 0.6, -o.d / 2 - 0.6, 5, 1.2);
 }
 

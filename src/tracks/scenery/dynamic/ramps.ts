@@ -20,7 +20,7 @@ import { xf } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import {
-  createFoamMaterial, GroupSink, KitSink, LFrame, Owned, RibbonBatch, rockBlob, strut, timeUniform, type Sink,
+  createFoamMaterial, GroupSink, KitSink, LFrame, Owned, RibbonBatch, rockBlob, strut, TAU, timeUniform, type Sink,
 } from './propGeo';
 
 // ───────────────────────────── ramp context ─────────────────────────────
@@ -854,26 +854,63 @@ function stoneRamp(r: R): void {
 
 const IBEAM = [-0.2, 0, 0.2, 0, 0.2, 0.1, 0.05, 0.1, 0.05, 0.6, 0.2, 0.6, 0.2, 0.7, -0.2, 0.7, -0.2, 0.6, -0.05, 0.6, -0.05, 0.1, -0.2, 0.1];
 
+/** A derelict freight car in its own frame (local +Z = along the car, +Y up): boxcar with ribbed sides or a tank car. */
+function railCar(r: R, c: LFrame, tank: boolean): void {
+  const { sink, rnd, ctx } = r;
+  const steel = sink.surface('rustSteel');
+  const dark = sink.surface('darkConcrete');
+  const paint = sink.surface('paintedSteel');
+  const seg = Math.max(8, Math.round(14 * ctx.q.detail));
+  const Lc = 12.4;
+  const Wc = 3.0;
+  // underframe, couplers and two bogies (frame, axles, wheels)
+  steel.box(c.m(0, 0.35, 0, Wc, 0.5, Lc));
+  for (const sg of [-1, 1]) {
+    steel.box(c.m(0, 0.45, sg * (Lc / 2 + 0.45), 0.5, 0.35, 1.0));
+    for (const x of [-0.8, 0.8]) steel.cyl(c.m(x, 0.45, sg * (Lc / 2 + 0.1), 1, 1, 1, 0, sg * (Math.PI / 2)), 0.16, 0.16, 0.5, 8, 'both');
+  }
+  for (const z of [-4.3, 4.3]) {
+    steel.box(c.m(0, -0.1, z, 2.4, 0.3, 2.4));
+    for (const dz of [-0.9, 0.9]) {
+      steel.cyl(c.m(1.35, -0.55, z + dz, 1, 1, 1, 0, 0, Math.PI / 2), 0.07, 0.07, 2.7, 8, 'both');
+      for (const sx of [-1, 1]) steel.cyl(c.m(sx * 1.2 + 0.07, -0.55, z + dz, 1, 1, 1, 0, 0, Math.PI / 2), 0.47, 0.47, 0.14, seg, 'both');
+    }
+  }
+  if (tank) {
+    paint.cyl(c.m(0, 1.85, -Lc / 2 + 0.6, 1, 1, 1, 0, Math.PI / 2), 1.5, 1.5, Lc - 1.2, seg, 'none');
+    for (const sg of [-1, 1]) paint.sphere(c.m(0, 1.85, sg * (Lc / 2 - 0.6), 1.5, 1.5, 0.75), 12, 7);
+    for (let z = -Lc / 2 + 1.6; z < Lc / 2 - 1; z += 2.2) steel.cyl(c.m(0, 1.85, z, 1, 1, 1, 0, Math.PI / 2), 1.53, 1.53, 0.12, seg, 'none');
+    steel.cyl(c.m(0, 3.3, 0), 0.5, 0.4, 0.45, 8, 'both');
+    steel.box(c.m(0, 3.35, -1.5, 0.5, 0.06, Lc * 0.6));
+    for (const z of [-3.6, 3.6]) steel.box(c.m(0, 0.9, z, 2.2, 0.7, 0.4));
+  } else {
+    for (const sx of [-1, 1]) steel.box(c.m(sx * (Wc / 2 - 0.06), 1.95, 0, 0.12, 2.9, Lc));
+    for (const sg of [-1, 1]) steel.box(c.m(0, 1.95, sg * (Lc / 2 - 0.06), Wc, 2.9, 0.12));
+    for (let z = -Lc / 2 + 0.7; z < Lc / 2; z += 1.05) for (const sx of [-1, 1]) steel.box(c.m(sx * (Wc / 2 + 0.04), 1.95, z, 0.1, 2.9, 0.14));
+    dark.box(c.m(Wc / 2 + 0.1, 1.7, 1.2, 0.1, 2.5, 2.6)); // sliding door
+    steel.box(c.m(Wc / 2 + 0.14, 3.05, 1.2, 0.1, 0.12, 4.2)); // door track
+    // torn roof: two panels survive
+    for (const z of [-4.1, 0.3]) paint.box(c.m(0, 3.45, z, Wc + 0.2, 0.1, 3.8, 0, 0, (rnd() - 0.5) * 0.12));
+  }
+}
+
 function railcarRamp(r: R): void {
   const { W, L, H, S, sink, rnd, ctx } = r;
   const steel = sink.surface('rustSteel');
   const timber = sink.surface('timber');
   const dark = sink.surface('darkConcrete');
   const char = sink.surface('carbon');
+  const paint = sink.surface('paintedSteel');
   const seg = Math.max(8, Math.round(14 * ctx.q.detail));
 
   // thin sub-deck: the underside stays open so the bogies, wheels and rails read from the side and rear
   slab(dark, r, 0, S / 2, -0.04, W, 0.08, S);
   steel.prism(slabM(r, 0, S / 2, -0.62, 0.5, 0.7, 1), IBEAM, S + 0.4); // centre sill
   for (let d = 0.5; d < S; d += 2.2) steel.box(slabM(r, 0, d, -0.22, W - 0.3, 0.26, 0.18)); // cross bearers
-  for (const sgn of [-1, 1]) {
-    // solebar skirt hanging just inside the side sills
-    steel.box(slabM(r, sgn * (W / 2 - 0.06), S / 2, -0.35, 0.1, 0.5, S - 0.2));
-  }
 
-  // deck: long steel panels with a burnt plank section
-  const nAc = Math.max(2, Math.round(W / 2.6));
-  const nAl = Math.max(2, Math.round(S / 2.8));
+  // deck: LARGE plates (2 x ~6 m) with riveted seams, plank sections and big irregular scorch patches
+  const nAc = 2;
+  const nAl = Math.max(2, Math.round(S / 6));
   const pw = W / nAc;
   const pl = S / nAl;
   for (let ia = 0; ia < nAc; ia++) {
@@ -881,24 +918,25 @@ function railcarRamp(r: R): void {
       const x = -W / 2 + (ia + 0.5) * pw;
       const d = (ib + 0.5) * pl;
       const top = -rnd() * 0.012;
-      const wood = rnd() < 0.22;
-      (wood ? timber : steel).box(slabM(r, x, d, top - 0.05, pw - 0.04, 0.1, pl - 0.04));
+      const k = rnd();
+      (k < 0.22 ? timber : k < 0.35 ? paint : steel).box(slabM(r, x, d, top - 0.05, pw - 0.05, 0.1, pl - 0.05));
+      // seam strips with rivet heads along the panel edges (1.5-2 cm proud)
+      steel.box(slabM(r, x, d + pl / 2 - 0.1, top + 0.005, pw - 0.2, 0.02, 0.1));
+      for (let u = -pw / 2 + 0.3; u < pw / 2 - 0.2; u += 0.55) steel.box(slabM(r, x + u, d + pl / 2 - 0.1, top + 0.013, 0.08, 0.02, 0.08));
     }
   }
-  // scorch patches (1 cm proud)
-  for (let k = 0; k < 4; k++) {
-    char.box(slabM(r, (rnd() - 0.5) * W * 0.8, S * (0.15 + 0.7 * rnd()), 0.002, 1.6 + rnd() * 1.6, 0.02, 1.1 + rnd() * 1.4, rnd() * 3));
+  for (let k = 0; k < 3; k++) {
+    char.box(slabM(r, (rnd() - 0.5) * W * 0.7, S * (0.2 + 0.6 * rnd()), 0.002, 2.4 + rnd() * 2.6, 0.02, 1.8 + rnd() * 2.4, rnd() * 3));
   }
+  // glowing embers scattered over the scorch (2 cm proud)
+  const ember = sink.emissive('#ff6a1a', 4);
+  for (let k = 0; k < 16; k++) slab(ember, r, (rnd() - 0.5) * W * 0.8, S * (0.1 + 0.8 * rnd()), 0.02, 0.12, 0.012, 0.12);
 
   // side sills (I-beams) and stake pockets outside the footprint
   for (const sgn of [-1, 1]) {
-    const m = slabM(r, sgn * (W / 2 + 0.22), S / 2, -0.62, 1, 1, 1);
-    steel.prism(m, IBEAM, S + 0.5);
-    for (let d = 0.8; d < S; d += 1.9) {
-      steel.box(slabM(r, sgn * (W / 2 + 0.5), d, 0.15, 0.14, 0.5, 0.2));
-    }
+    steel.prism(slabM(r, sgn * (W / 2 + 0.22), S / 2, -0.62, 1, 1, 1), IBEAM, S + 0.5);
+    for (let d = 0.8; d < S; d += 1.9) steel.box(slabM(r, sgn * (W / 2 + 0.5), d, 0.15, 0.14, 0.5, 0.2));
   }
-
   // end headstocks with buffers (approach end and lip end)
   for (const end of [-1, 1]) {
     const z = end > 0 ? L / 2 + 0.3 : -L / 2 - 0.3;
@@ -909,8 +947,7 @@ function railcarRamp(r: R): void {
       steel.cyl(r.F.m(x, yc, z + end * 0.7, 1, 1, 1, 0, end * (Math.PI / 2)), 0.34, 0.34, 0.07, 12, 'both');
     }
   }
-
-  // bogies (frame, axles and spoked-disc wheels), rails and sleepers under the deck
+  // bogies, wheels, rails and sleepers under the deck
   const wheelR = 0.46;
   for (const f of [0.2, 0.8]) {
     const d = S * f;
@@ -920,34 +957,59 @@ function railcarRamp(r: R): void {
       for (const sgn of [-1, 1]) {
         const xw = sgn * W * 0.36;
         steel.cyl(slabM(r, xw + 0.07, d + dd, -1.05, 1, 1, 1, 0, Math.PI / 2), wheelR, wheelR, 0.14, seg, 'both');
-        steel.cyl(slabM(r, xw - sgn * 0.05 + 0.025, d + dd, -1.05, 1, 1, 1, 0, Math.PI / 2), wheelR * 1.12, wheelR * 1.12, 0.05, seg, 'both');
       }
     }
-    // springs / axleboxes
-    for (const sgn of [-1, 1]) steel.box(slabM(r, sgn * W * 0.36, d, -0.62, 0.34, 0.5, 2.2));
   }
-  for (const sgn of [-1, 1]) {
-    steel.prism(slabM(r, sgn * W * 0.36, S / 2, -1.58, 0.4, 0.45, 1), IBEAM, S + 3);
-  }
-  for (let d = -1.2; d < S + 1.4; d += 1.15) {
-    timber.box(slabM(r, 0, d, -1.68 - 0.1, W * 0.9, 0.2, 0.3));
-  }
+  for (const sgn of [-1, 1]) steel.prism(slabM(r, sgn * W * 0.36, S / 2, -1.58, 0.4, 0.45, 1), IBEAM, S + 3);
+  for (let d = -1.2; d < S + 1.4; d += 1.6) timber.box(slabM(r, 0, d, -1.68 - 0.1, W * 0.9, 0.2, 0.3));
 
-  // burning ends: flames, embers glow light (registered by the caller from `fires`)
-  for (const sgn of [-1, 1]) {
-    const lip = r.F.point(sgn * (W / 2 + 0.3), H - 0.3, -L / 2 - 0.4, new THREE.Vector3());
-    r.fires.push({ x: lip.x, y: lip.y + 0.8, z: lip.z });
-    const f1 = ctx.fx.flame({ height: 2.8 + rnd(), width: 2.0 });
-    f1.position.copy(lip);
-    f1.userData['nonSolid'] = true;
-    r.extras.push(f1);
-    if (sgn > 0) {
-      const ap = r.F.point(sgn * (W / 2 + 0.3), -0.3, L / 2 - 0.5, new THREE.Vector3());
-      const f2 = ctx.fx.flame({ height: 1.8, width: 1.4 });
-      f2.position.copy(ap);
-      f2.userData['nonSolid'] = true;
-      r.extras.push(f2);
+  // the string of half-sunk cars around the deck: a boxcar and a tanker on the sides, one nosed in behind the lip
+  const carFrame = (x: number, y: number, z: number, yaw: number, pitch: number, roll: number): LFrame => {
+    const f = new LFrame();
+    f.base.copy(r.F.m(x, y, z, 1, 1, 1, yaw, pitch, roll));
+    return f;
+  };
+  const left = carFrame(-(W / 2 + 3.9), -0.9, 2.0, 0.12, 0.05, 0.5);
+  const right = carFrame(W / 2 + 4.2, -1.1, -1.5, -0.18, -0.04, -0.42);
+  const rear = carFrame(-1.5, -2.0, -L / 2 - 8.5, 0.5, -0.28, 0.12);
+  railCar(r, left, false);
+  railCar(r, right, true);
+  railCar(r, rear, false);
+
+  // fire at both lip corners, the approach corner and on the cars; smoke columns over the lip flames
+  const v = new THREE.Vector3();
+  const burn = (x: number, y: number, z: number, h: number, w: number, smoke: boolean): void => {
+    r.F.point(x, y, z, v);
+    const f = ctx.fx.flame({ height: h, width: w });
+    f.position.copy(v);
+    f.userData['nonSolid'] = true;
+    r.extras.push(f);
+    r.fires.push({ x: v.x, y: v.y + 0.8, z: v.z });
+    if (smoke) {
+      const m = ctx.fx.mist({ radius: 1.8, height: 9, density: 0.5, tint: '#3a3a3a' });
+      m.position.copy(v);
+      m.userData['nonSolid'] = true;
+      r.extras.push(m);
     }
+  };
+  for (const sgn of [-1, 1]) burn(sgn * (W / 2 + 0.3), H - 0.3, -L / 2 - 0.4, 2.8 + rnd(), 2.0, true);
+  burn(W / 2 + 0.3, -0.3, L / 2 - 0.5, 1.8, 1.4, false);
+  burn(-(W / 2 + 3.9), 2.2, 2.0, 2.4, 1.8, false);
+  burn(W / 2 + 4.2, 2.4, -1.5, 2.2, 1.6, false);
+
+  // foam where the wreck meets the water: along both sides and around the bow and the cars
+  for (const sgn of [-1, 1]) {
+    const line: Array<[number, number]> = [];
+    for (let z = L / 2 + 3; z > -L / 2 - 2; z -= 1.8) line.push([sgn * (W / 2 + 1.0 + 0.3 * Math.sin(z * 0.8)), z]);
+    foamStrip(r, line, 0.7, 0.07);
+  }
+  const bow: Array<[number, number]> = [];
+  for (let x = -W / 2 - 1.3; x <= W / 2 + 1.3; x += 1.4) bow.push([x, L / 2 + 2.2 + 0.4 * Math.sin(x * 0.9)]);
+  foamStrip(r, bow, 0.8, 0.07);
+  for (const [cx, cz, hw] of [[-(W / 2 + 3.9), 2.0, 2.6], [W / 2 + 4.2, -1.5, 2.4], [-1.5, -L / 2 - 8.5, 2.6]] as const) {
+    const ring: Array<[number, number]> = [];
+    for (let a = 0; a <= 12; a++) ring.push([cx + Math.cos((a / 12) * TAU) * hw, cz + Math.sin((a / 12) * TAU) * 7.4]);
+    foamStrip(r, ring, 0.6, 0.07);
   }
 }
 
@@ -1106,6 +1168,11 @@ export const buildRamps: SceneryModule = (ctx) => {
       mesh.renderOrder = 2;
       owned.object(mesh, parent);
       anyFoam = true;
+    }
+    // steady lamps (lip beacons, approach lanterns)
+    for (const l of r.lamps) {
+      const gate = def.catastrophe ? shown : { value: true };
+      ctx.lights.add({ x: l.x, y: l.y, z: l.z, color: l.color, intensity: 150, distance: 26, pulse: () => (gate.value ? 1 : 0) });
     }
     // burning ramps register flickering emitters; they are dark until their ramp is revealed
     r.fires.forEach((f, k) => {
