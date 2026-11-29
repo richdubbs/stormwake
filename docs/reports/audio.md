@@ -1,5 +1,7 @@
 # Audio package report (`src/audio/**`)
 
+**Status: DONE and verified as described in section 3, with one review still outstanding:** the independent spec-9.3 (announcer) review had not reported at the time of this commit (section 6). Everything else asked for is delivered; typecheck and tests are green; the headless Chrome check is 180/180.
+
 **Read this first: nobody has listened to any of this.** No human heard a single sample, and none of the
 agents that built or reviewed it can hear. Everything below is *measured* (spectra, pitch tracks, envelopes,
 levels, a speech recogniser) and shows that the sound is technically correct, bounded and behaves as designed.
