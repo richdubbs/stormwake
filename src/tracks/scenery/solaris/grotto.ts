@@ -161,7 +161,7 @@ export const buildGrotto: SceneryModule = (ctx) => {
   buildMouth(G);
   buildChute(G);
 
-  for (const [mesh] of [[mergeSheets(ctx, G.sheets)], [mergeSpray(ctx, G.spray)], [mergeFlames(ctx, G.flames)]] as const) {
+  for (const mesh of [mergeSheets(ctx, G.sheets), mergeSpray(ctx, G.spray), mergeFlames(ctx, G.flames)]) {
     if (mesh) own.mesh(mesh, ctx.root);
   }
   const glowGeo = G.glow.build();

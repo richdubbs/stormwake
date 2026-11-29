@@ -23,8 +23,6 @@ import type { GrottoCtx } from './grotto';
 import { GLOW_HALO } from './grottoGlow';
 import { blob, fernClump, gridFacing, pine, TAU, vine } from './grottoRock';
 
-const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
-
 export function buildMouth(G: GrottoCtx): void {
   const { ctx, cave, glow, K } = G;
   const rnd = ctx.rng('grotto:mouth');
@@ -157,8 +155,7 @@ export function buildMouth(G: GrottoCtx): void {
   }
 
   // ── 3. brow: overhang blobs, pines, ferns, hanging vines ──
-  const crown = (s: number, T: number, c = ext + (N >> 1)): THREE.Vector3 => ringPoint(s, T, c, new THREE.Vector3());
-  const nO = Math.round(7 * dens);
+  const nO = Math.round(6 * dens);
   for (let i = 0; i < nO; i++) {
     const s = front + 0.5 + rnd() * 13;
     const c = ext + 8 + Math.floor(rnd() * (N - 16));
@@ -247,6 +244,4 @@ export function buildMouth(G: GrottoCtx): void {
   }
   glow.grid(2, 2, q4, GLOW_HALO, '#37f0d6', 0.55, (r, c) => [c, r] as const);
   ctx.lights.add({ x: portal.cx + portal.tx * 8, y: waterC + 7, z: portal.cz + portal.tz * 8, color: '#5ff0e0', intensity: 520, distance: 48 });
-  void crown;
-  void clamp;
 }

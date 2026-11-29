@@ -91,7 +91,7 @@ export function findSite(
   const f = ctx.frame(0, s, 0, 0);
   for (let d = dMin; d <= dMax; d += 1.5) {
     const p = bankPoint(ctx, s, side, d);
-    const fp = footing(ctx, p.x, p.z, r * 2);
+    const fp = footing(ctx, p.x, p.z, r);
     if (fp.bottom < f.y + minAbove - 1) continue;
     const v = fp.top - fp.bottom;
     if (v <= maxVar) return { d, fp, x: p.x, z: p.z };

@@ -23,8 +23,8 @@ export interface PanelSpec {
   water: number;
   /** Optional per-cell exclusion (world x, z): true skips the tile. */
   skip?: (x: number, z: number) => boolean;
-  /** Per-cell random jitter of the flag layout (0..1). */
-  jitter?: number;
+  /** Highest allowed tile top at a cell centre (world x, z); a tile whose top would exceed it is skipped. */
+  limit?: (x: number, z: number) => number;
   seed?: number;
 }
 
@@ -44,6 +44,7 @@ export function tilePanel(out: Out, p: PanelSpec): number {
     let y = p.y(mx, mz);
     for (let i = 0; i < 4; i++) y = Math.max(y, p.y(xs[i]!, zs[i]!));
     y += lift;
+    if (p.limit && y > p.limit(mx, mz)) return;
     const g = out.terr(kind, p.water);
     g.grid(2, 2, [xs[0]!, y, zs[0]!, xs[1]!, y, zs[1]!, xs[2]!, y, zs[2]!, xs[3]!, y, zs[3]!], { flip: true });
     n++;
@@ -69,6 +70,7 @@ export function tilePanel(out: Out, p: PanelSpec): number {
         if (p.skip && p.skip(mx, mz)) continue;
         let y = p.y(mx, mz);
         for (let i = 0; i < 4; i++) y = Math.max(y, p.y(xs[i]!, zs[i]!));
+        if (p.limit && y > p.limit(mx, mz)) continue;
         // rows run outward (r0 -> r1), columns along the angle: front face = col x row
         const g = out.terr(kind, p.water);
         g.grid(2, 2, [xs[0]!, y, zs[0]!, xs[1]!, y, zs[1]!, xs[2]!, y, zs[2]!, xs[3]!, y, zs[3]!], { flip: false });

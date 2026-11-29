@@ -210,7 +210,7 @@ function stalactites(d: Dress): void {
       const roof = cave.roofH(sec, uu);
       if (roof < 0) continue;
       const len = Math.min(roof - LANE_MIN_H - 0.2, 1.2 + Math.pow(rnd(), 1.35) * 11);
-      if (len < 1.6) continue;
+      if (len < 2.0) continue;
       const r = clamp(0.14 + len * 0.1 * (0.7 + 0.7 * rnd()), 0.12, 1.7);
       cave.at(sec, uu, roof + 0.5 + r * 0.7, P);
       if (nearSkylight(d, P.x, P.z, r + 1.5)) continue;
@@ -428,7 +428,7 @@ function waterline(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: nu
   const { cave } = d;
   const rnd = d.ctx.rng('grotto:waterline');
   const P: P3 = { x: 0, y: 0, z: 0 };
-  const nPil = Math.round(26 * d.density);
+  const nPil = Math.round(22 * d.density);
   for (let i = 0; i < nPil; i++) {
     const side: Side = rnd() < 0.5 ? -1 : 1;
     const ss = cave.s0 + 4 + rnd() * (cave.s1 - cave.s0 - 8);
@@ -503,6 +503,41 @@ function ledges(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: numbe
     d.out.ledges.push({ x, y: sec.cy + h, z, s, side, yaw: sec.yaw });
     if (rnd() < 0.5) {
       d.out.strands.push({ x: x + lx * dp * 0.9, y: sec.cy + h - 0.4, z: z + lz * dp * 0.9, yaw: laneYaw(sec, side), width: 0.35 + rnd() * 0.3, height: h - 0.5, pool: true });
+    }
+  }
+}
+
+/** Wet moss along the waterline: ragged patches with a lip, taller where the wall is damp (contrast against the pale rock). */
+function mossBands(d: Dress): void {
+  const { cave } = d;
+  const rnd = d.ctx.rng('grotto:mossband');
+  const P: P3 = { x: 0, y: 0, z: 0 };
+  for (const side of [-1, 1] as const) {
+    let s = cave.s0 + 3 + rnd() * 10;
+    while (s < cave.s1 - 12) {
+      const len = 12 + rnd() * 30;
+      const s1 = Math.min(cave.s1 - 2, s + len);
+      const cols = Math.max(3, Math.round((s1 - s) / 4.5) + 1);
+      const rows = 3;
+      const pts = new Float32Array(rows * cols * 3);
+      const seed = rnd() * 60;
+      let sec0: Section | null = null;
+      for (let c = 0; c < cols; c++) {
+        const sec = cave.section(s + (c / (cols - 1)) * (s1 - s));
+        if (!sec0) sec0 = sec;
+        const edge = Math.pow(Math.sin((Math.PI * c) / (cols - 1)), 0.5);
+        const hTop = (0.8 + 2.0 * fbm3(sec.s * 0.07 + seed, 1.7, seed, 2)) * (0.3 + 0.7 * edge);
+        for (let r = 0; r < rows; r++) {
+          const h = r === 0 ? -0.2 : (hTop * r) / (rows - 1);
+          const uw = cave.wallU(sec, side, Math.max(0.05, h));
+          cave.at(sec, side * (uw - 0.2 - 0.3 * (r / (rows - 1)) * edge), h, P);
+          const q = (r * cols + c) * 3;
+          pts[q] = P.x; pts[q + 1] = P.y; pts[q + 2] = P.z;
+        }
+      }
+      const sec = sec0!;
+      gridFacing(d.moss(sec.cx, sec.cz, sec.cy), rows, cols, pts, laneX(sec, side), 0.2, laneZ(sec, side));
+      s = s1 + 8 + rnd() * 26;
     }
   }
 }
@@ -623,7 +658,7 @@ function skylightDressing(d: Dress): void {
 // ───────────────────────────── entry ─────────────────────────────
 
 /** Dress the whole cave. `avoid` lists wall zones other pieces own (the shrine). */
-export const CAVE_PHASES = ['stalactites', 'piers', 'flowstone', 'terraces', 'strata', 'waterline', 'ledges', 'glow', 'skylights'] as const;
+export const CAVE_PHASES = ['stalactites', 'piers', 'flowstone', 'terraces', 'strata', 'waterline', 'ledges', 'moss', 'glow', 'skylights'] as const;
 
 export function dressCave(
   ctx: BuildContext, cave: CaveModel, glow: GlowBatch, avoid: ReadonlyArray<{ s: number; side: Side; r: number }>, K: GrottoKit,
@@ -649,6 +684,7 @@ export function dressCave(
   if (on('strata')) strata(d);
   if (on('waterline')) waterline(d, avoid);
   if (on('ledges')) ledges(d, avoid);
+  if (on('moss')) mossBands(d);
   if (on('glow')) glowDecals(d);
   if (on('skylights')) skylightDressing(d);
   return out;

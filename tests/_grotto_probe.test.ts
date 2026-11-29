@@ -6,32 +6,25 @@ import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
-import { solarisModules } from '../src/tracks/scenery/solaris';
-import { buildGameplayVisuals } from '../src/tracks/scenery/dynamic';
+import { buildGrotto } from '../src/tracks/scenery/solaris/grotto';
+import type { QualityPreset } from '../src/core/types';
 
-it('who blocks the exit', () => {
-  const layout = getTrackLayout('solaris');
-  const spline = new TrackSpline(layout.branches);
-  const out: string[] = [];
-  solarisModules.forEach((mod, mi) => {
-    const rt = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
-    buildChannelTerrain(rt.ctx);
-    const base = new THREE.Group();
-    rt.kit.flush(base);
-    try { mod(rt.ctx); } catch (e) { out.push(`module ${mi} threw ${(e as Error).message}`); return; }
-    const g = new THREE.Group();
-    rt.kit.flush(g);
-    rt.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !(o as THREE.Mesh).userData['nonSolid']) g.add(o.clone()); });
-    g.updateMatrixWorld(true);
-    const meshes: THREE.Mesh[] = [];
-    g.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
-    for (const mm of meshes) (mm.material as THREE.Material).side = THREE.DoubleSide;
-    const rc = new THREE.Raycaster();
-    const f = rt.ctx.frame(2, 440, 0, 4);
-    rc.set(new THREE.Vector3(f.x, f.y, f.z), new THREE.Vector3(f.tx, f.ty, f.tz).normalize());
-    rc.far = 200;
-    const hits = rc.intersectObjects(meshes, false);
-    out.push(`module ${mi}: tris ${meshes.reduce((a, m) => a + (m.geometry.getIndex()?.count ?? 0) / 3, 0)}; first hit ${hits[0] ? hits[0].distance.toFixed(1) + ' at (' + hits[0].point.x.toFixed(0) + ',' + hits[0].point.y.toFixed(0) + ',' + hits[0].point.z.toFixed(0) + ')' : 'none'}`);
-  });
-  console.log('BLOCK\n' + out.join('\n'));
-}, 120000);
+const tri = (g: THREE.BufferGeometry): number => (g.getIndex() ? g.getIndex()!.count / 3 : g.getAttribute('position').count / 3);
+for (const q of ['ultra', 'high', 'medium', 'low'] as QualityPreset[]) {
+  it('count ' + q, () => {
+    const layout = getTrackLayout('solaris');
+    const spline = new TrackSpline(layout.branches);
+    const rt = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: q, bus: new EventBus() });
+    const ctx = rt.ctx;
+    buildChannelTerrain(ctx);
+    rt.kit.flush(new THREE.Group());
+    const t0 = performance.now();
+    buildGrotto(ctx);
+    const ms = performance.now() - t0;
+    const kg = new THREE.Group();
+    const st = rt.kit.flush(kg);
+    let dyn = 0; let dm = 0;
+    ctx.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { dyn += tri(m.geometry); dm++; } });
+    console.log(`QUALITY ${q}: build ${ms.toFixed(0)} ms; kit ${st.triangles} tris in ${st.meshes} meshes; dynamic ${dyn} tris in ${dm} meshes; TOTAL ${st.triangles + dyn} tris, ${st.meshes + dm} draws; lights ${rt.lights.count}; mist ${rt.mist.length}; waterfalls ${rt.waterfalls.length}`);
+  }, 60000);
+}

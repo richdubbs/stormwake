@@ -145,7 +145,7 @@ export function buildCanal(sec: Sector): CanalInfo {
     else mk.prism(m, PARAPET, len - 0.1);
   }
   const lf = new LF();
-  for (let i = 0; i < n; i += step) {
+  for (let i = 0; i < n; i += step * 2) {
     if (!drop[i]!) continue;
     const st = fine[i]!;
     if (inGap(st.s, 0.6) || atBelvedere(st.s, 0.2)) continue;
@@ -205,7 +205,7 @@ function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () =
     const side = rnd() < 0.5 ? -1 : 1;
     const along = side * (g.w / 2 + 0.2 + rnd() * 2.6);
     const sz = 0.35 + rnd() * 0.7;
-    const m = lf.m(0.4 + rnd() * 2.0, 0.72 + sz * 0.4, along, sz * 1.3, sz * 0.8, sz, rnd() * 3, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.4);
+    const m = lf.m(1.3 + rnd() * 1.3, 0.72 + sz * 0.4, along, sz * 1.3, sz * 0.8, sz, rnd() * 3, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.4);
     (k % 3 === 0 ? mk : lime).box(m);
   }
   // water: a flat sheet sliding over the coping and the spout, then the ribbon(s) falling down the cliff face
@@ -226,7 +226,7 @@ function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () =
     const yb = ey + 0.8 - fall;
     ctx.mist.push({ x: fx + st.rx * 4, y: Math.max(yb, 0), z: fz + st.rz * 4, radius: 6 + wr * 1.5, height: 11, density: 0.65 });
     ctx.waterfalls.push({ x: fx, y: ey + 0.8 - fall / 2, z: fz, radius: 55, kind: 'waterfall' });
-    if (r === 0) falls.mist.push({ x: fx + st.rx * 4, y: Math.max(yb, 0) - 1, z: fz + st.rz * 4, sx: 0.42, sy: 0.35, sz: 0.42 });
+    if (r === 0 && g.w >= 4.4) falls.mist.push({ x: fx + st.rx * 4, y: Math.max(yb, 0) - 1, z: fz + st.rz * 4, sx: 0.42, sy: 0.35, sz: 0.42 });
   }
 }
 
@@ -312,7 +312,7 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
       const footBot = p.ground - p.top - 0.8;
       const footH = footTop - footBot;
       if (footH > 0.5) {
-        const nSteps = Math.max(1, Math.min(4, Math.ceil(footH / 6)));
+        const nSteps = Math.max(1, Math.min(3, Math.ceil(footH / 8)));
         const bF = p.back[p.tiers]!;
         for (let q = 0; q < nSteps; q++) {
           const y1 = footTop - (footH * q) / nSteps;
@@ -339,7 +339,6 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
       const spring = -1.9 - rin;
       archRing(L, lf.m(0, 0, dep / 2, 1, 1, 1, 0, 0, slope), 0, spring, rin, rin + 0.9, dep, seg, true, 0, Math.PI, { faceB: M, back: false });
       M.box(lf.m(0, spring + rin + 0.95, dep / 2, 0.9, 0.5, dep + 0.2, 0, 0, slope)); // keystone
-      for (const sx of [-1, 1]) M.box(lf.m(sx * (rin + 0.02), spring - 0.12, dep / 2, 0.5, 0.3, dep + 0.2, 0, 0, slope));
     }
     // tall bottom tier: one double-span arch across piers k and k + 2 (even k)
     const nn = piers[k + 2];
@@ -354,7 +353,6 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
       const roll = Math.atan2(nn.top - p.top, sp);
       archRing(L, lf.m(0, 0, dep / 2, 1, 1, 1, 0, 0, roll), 0, spring, r, r + 0.95, dep, seg + 4, true, 0, Math.PI, { faceB: M, back: false });
       M.box(lf.m(0, spring + r + 1.0, dep / 2, 1.2, 0.6, dep + 0.2, 0, 0, roll));
-      for (const sx of [-1, 1]) M.box(lf.m(sx * (r + 0.02), spring - 0.14, dep / 2, 0.6, 0.34, dep + 0.2, 0, 0, roll));
     }
   }
 }

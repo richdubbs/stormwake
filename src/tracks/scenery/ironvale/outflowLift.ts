@@ -15,13 +15,13 @@
  * on the lower walls beyond the half width.
  */
 import * as THREE from 'three/webgpu';
-import { float, hash, floor, mix, pow, saturate, step, vec3 } from 'three/tsl';
+import { float, hash, floor, mix, pow, saturate, vec3 } from 'three/tsl';
 import type { MaterialKind } from '../../../core/contracts';
 import type { BuildContext } from '../kit/types';
 import { RibbonBatch, strut } from '../dynamic/propGeo';
 import { timeNode } from '../dynamic/gameplayKit';
 import type { OutflowReg } from './outflowReg';
-import { GLOW, HALF_PI, Section, TAU, blockText, dens, h01, wallPose, type GlowKey } from './outflowKit';
+import { GLOW, HALF_PI, Section, blockText, dens, wallPose, type GlowKey } from './outflowKit';
 import { PANE_ASPECT } from './outflowFx';
 
 const IDENTITY = new THREE.Matrix4();
@@ -125,7 +125,8 @@ export function buildLift(ctx: BuildContext, reg: OutflowReg): void {
     // ───── altitude numeral plates ─────
     const mk = markerAt.get(k);
     if (mk !== undefined) {
-      for (const side of [-1, 1] as const) {
+      // alternate walls: +0 left, +6 right, +12 left ...
+      for (const side of [mk / 6 % 2 ? 1 : -1] as const) {
         sec.fill(sr + pitch * 0.5);
         const fh = sec.fracAtHeight(side, 5.4);
         if (fh < 0) continue;
@@ -226,7 +227,6 @@ export function buildLift(ctx: BuildContext, reg: OutflowReg): void {
   }
 
   skySlot(ctx, reg, sec, shell.def.s1, rnd);
-  vapourColumns(ctx, reg, sec, s0, s1, rnd);
 }
 
 // ───────────────────────────── sky-slot ─────────────────────────────
@@ -275,27 +275,4 @@ function skySlot(ctx: BuildContext, reg: OutflowReg, sec: Section, sEnd: number,
     pulse: (tm) => 0.55 + 0.25 * Math.sin(tm * 1.1) + (Math.sin(tm * 7.3) > 0.93 ? 1.6 : 0),
   });
   void rnd;
-  void TAU;
-  void h01;
-  void step;
-}
-
-// ───────────────────────────── vapour columns ─────────────────────────────
-
-function vapourColumns(ctx: BuildContext, reg: OutflowReg, sec: Section, s0: number, s1: number, rnd: () => number): void {
-  const count = dens(ctx, 4, 2);
-  const p = new THREE.Vector3();
-  const nn = new THREE.Vector3();
-  for (let i = 0; i < count; i++) {
-    const s = s0 + (s1 - s0) * (0.08 + 0.84 * ((i + rnd() * 0.5) / count));
-    sec.fill(s);
-    const side: -1 | 1 = i % 2 ? 1 : -1;
-    const f = sec.fracAtHeight(side, 0.5);
-    if (f < 0) continue;
-    sec.at(f, p, nn);
-    const m = ctx.fx.mist({ radius: 1.3, height: 11, density: 0.32, tint: '#bff4ff' });
-    m.position.set(p.x + nn.x * 1.2, p.y, p.z + nn.z * 1.2);
-    m.userData['nonSolid'] = true;
-    reg.owner.obj(m, ctx.root);
-  }
 }

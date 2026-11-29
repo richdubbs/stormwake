@@ -68,7 +68,7 @@ export function buildPool(sec: Sector): void {
   }
 
   // rising mist columns across the pool and the very large cauldron mist volume
-  const cols: Array<[number, number, number, number]> = [[-15, -4, 1.25, 1.3], [-3, 8, 1.1, 1.05], [10, -2, 1.35, 1.45], [20, 10, 1.0, 0.95], [0, 24, 1.2, 1.15]];
+  const cols: Array<[number, number, number, number]> = [[-12, -2, 1.3, 1.3], [8, 4, 1.4, 1.45], [0, 24, 1.15, 1.1]];
   for (const [u, ds, sx, sy] of cols) {
     const p = ctx.frame(0, POOL_S + ds, u);
     falls.mist.push({ x: p.x, y: p.y - 0.5, z: p.z, sx, sy, sz: sx, yaw: rnd() * TAU });
@@ -78,7 +78,7 @@ export function buildPool(sec: Sector): void {
   ctx.waterfalls.push({ x: c.x, y: c.y + 6, z: c.z, radius: 260, kind: 'waterfall' });
 
   // rock-lined banks: boulders and wave-polished slabs along both shores, bigger near the fall
-  const count = Math.round(34 * ctx.q.density);
+  const count = Math.round(28 * ctx.q.density);
   let n = 0;
   const m4 = new THREE.Matrix4();
   const q4 = new THREE.Quaternion();

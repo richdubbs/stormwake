@@ -405,7 +405,7 @@ function hallSign(d: DrumCtx): void {
   const am = (na0 + na1) / 2;
   const text = 'VORTEX LIFT';
   const cell = 0.82;
-  const rs = d.ro + 1.2;
+  const rs = d.ro + 7.2; // stands proud of the fascia piers
   const y = 74;
   const adv = 6 * cell;
   // plate segments and lettering follow the drum: each glyph stands on its own radial pose
@@ -428,10 +428,10 @@ function hallSign(d: DrumCtx): void {
   // blade brackets to the wall
   for (const k of [-4, -2, 0, 2, 4]) {
     const a = am - (k * adv) / rs;
-    const [x, z] = P(d, d.ro, a);
+    const [x, z] = P(d, rs, a);
     const gp = new Pose(ctx, x, 0, z, Math.atan2(Math.cos(a), Math.sin(a)));
-    gp.beam(gp.surf('paintedSteel'), [0, y - 3.4, 0], [0, y - 3.4, 1.5], 0.6);
-    gp.beam(gp.surf('paintedSteel'), [0, y + 3.4, 0], [0, y + 3.4, 1.5], 0.6);
+    gp.beam(gp.surf('paintedSteel'), [0, y - 3.4, -(rs - d.ro) + 0.2], [0, y - 3.4, -0.2], 0.7);
+    gp.beam(gp.surf('paintedSteel'), [0, y + 3.4, -(rs - d.ro) + 0.2], [0, y + 3.4, -0.2], 0.7);
   }
   for (const sx of [-1, 1]) {
     const a = am - (sx * (text.length * adv) / 2 + sx * 2.4) / rs;

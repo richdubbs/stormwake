@@ -23,12 +23,10 @@ const V = new THREE.Vector3();
 
 /** The generic terrain walls this branch in as a 60 m gorge (wall 'hard'): the ruins are arches that spring from the cliffs. */
 const B_ARCHES: readonly ArchSpec[] = [
-  { branch: 1, s: 78, spring: 11.5, rise: 6.5, depth: 3.4, ring: 1.6, pier: 1.8, variant: 'crown', gap: 0.5, columns: false, ivy: true, statues: null, pads: false },
+  { branch: 1, s: 78, spring: 11.5, rise: 6.5, depth: 3.4, ring: 1.6, pier: 1.8, variant: 'crown', gap: 0.5, columns: false, ivy: false, statues: null, pads: false },
   { branch: 1, s: 140, spring: 12, rise: 7, depth: 3.6, ring: 1.7, pier: 1.9, variant: 'oneSide', keep: -1, gap: 0.55, columns: false, ivy: true, statues: null, pads: false },
   { branch: 1, s: 262, spring: 12.5, rise: 7, depth: 3.8, ring: 1.8, pier: 1.9, variant: 'intact', columns: false, ivy: false, statues: null, pads: false },
-  { branch: 1, s: 322, spring: 11.5, rise: 6.5, depth: 3.4, ring: 1.6, pier: 1.8, variant: 'stubs', columns: false, ivy: true, statues: null, pads: false },
-  { branch: 1, s: 384, spring: 12, rise: 7, depth: 3.6, ring: 1.7, pier: 1.9, variant: 'intact', columns: false, ivy: true, statues: null, pads: false },
-  { branch: 1, s: 438, spring: 11.5, rise: 6, depth: 3.2, ring: 1.5, pier: 1.8, variant: 'arm', keep: 1, gap: 0.5, columns: false, ivy: false, statues: null, pads: false },
+  { branch: 1, s: 384, spring: 12, rise: 7, depth: 3.6, ring: 1.7, pier: 1.9, variant: 'crown', gap: 0.35, columns: false, ivy: false, statues: null, pads: false },
 ];
 
 interface PierSpec { s: number; side: 1 | -1 | 0; state: 'full' | 'broken' | 'fallen'; w: number; h: number; forced?: boolean; corbels?: boolean }
@@ -60,8 +58,8 @@ export function buildInnerRun(sh: Shared): void {
   B_ARCHES.forEach((spec, i) => buildArch(sh, spec, ctx.rng(`colonnade:barch:${i}`), 300 + i * 11));
 
   const quays = {
-    '-1': buildQuayShape(sh, -1, 30, info.length - 20, 40, { branch: 1, maxD: 8.6, step: 6 }),
-    '1': buildQuayShape(sh, 1, 30, info.length - 20, 41, { branch: 1, maxD: 8.6, step: 6 }),
+    '-1': buildQuayShape(sh, -1, 30, info.length - 20, 40, { branch: 1, maxD: 8.6, step: 8 }),
+    '1': buildQuayShape(sh, 1, 30, info.length - 20, 41, { branch: 1, maxD: 8.6, step: 8 }),
   } as Record<string, Quay>;
 
   const br = out.surf('bronze');
@@ -121,9 +119,9 @@ export function buildInnerRun(sh: Shared): void {
         lime.box(F.m(-side * 1.6, 4.85, 0, 1.2, 0.5, 1.2));
       }
       // votive offerings, amphorae and rubble on the quay floor beside the pier
-      if (k % 3 === 0) votive(out, F.child(-side * 0.2, 0, 2.6, side > 0 ? Math.PI / 2 : -Math.PI / 2), rnd, detail);
-      else if (k % 3 === 1) for (let a = 0; a < 2; a++) amphora(out, F.child(side * 0.4 + a * 0.4, 0.22, -2.2 + a * 0.5, rnd() * 3, Math.PI / 2, 0), detail);
-      else rubble(out, F.child(0, 0, 2.4), rnd, 1.3, Math.round(3 * sh.density) + 2, 'marble');
+      if (k % 4 === 0) votive(out, F.child(-side * 0.2, 0, 2.6, side > 0 ? Math.PI / 2 : -Math.PI / 2), rnd, detail);
+      else if (k % 4 === 1) for (let a = 0; a < 2; a++) amphora(out, F.child(side * 0.4 + a * 0.4, 0.22, -2.2 + a * 0.5, rnd() * 3, Math.PI / 2, 0), detail);
+      else if (k % 4 === 2) rubble(out, F.child(0, 0, 2.4), rnd, 1.3, Math.round(3 * sh.density) + 2, 'marble');
       k++;
     }
   }
@@ -152,11 +150,11 @@ export function buildInnerRun(sh: Shared): void {
 
   // islets beside the lane: votive offerings, trees and the aedicula that shrines the Crimson core
   const smp = createTrackSample();
-  const spots: Array<{ s: number; side: 1 | -1; kind: 'votive' | 'shrine' | 'grove' | 'rubble' }> = [
-    { s: 100, side: -1, kind: 'votive' }, { s: 262, side: 1, kind: 'shrine' }, { s: 196, side: -1, kind: 'grove' }, { s: 404, side: 1, kind: 'rubble' },
+  const spots: Array<{ s: number; side: 1 | -1; kind: 'votive' | 'shrine' | 'grove' }> = [
+    { s: 100, side: -1, kind: 'votive' }, { s: 262, side: 1, kind: 'shrine' }, { s: 196, side: -1, kind: 'grove' },
   ];
   spots.forEach((sp, i) => {
-    if (sh.lite && i % 2 === 1 && sp.kind !== 'shrine') return;
+    if (sh.lite && sp.kind === 'grove') return;
     const f = ctx.frame(1, sp.s, 0, 0);
     ctx.spline.sampleAt(1, sp.s, 0, smp);
     const u = sp.side * (smp.halfWidth + (sp.kind === 'shrine' ? 18 : 16));
@@ -189,14 +187,10 @@ export function buildInnerRun(sh: Shared): void {
       votive(out, F.child(0, 0, 0, rnd() * TAU), rnd, detail);
       for (let a = 0; a < 2; a++) amphora(out, F.child(1.5 + a * 0.45, 0.22, 0.8 + a * 0.3, rnd() * 3, Math.PI / 2, 0), detail);
       cypress(out, F.child(-2.0, -0.1, -1.6), rr(rnd, 8, 11), rnd, detail);
-    } else if (sp.kind === 'grove') {
+    } else {
       olive(out, F.child(0.8, -0.1, 0.6, rnd() * TAU), 1.1, rnd, detail, 880);
       cypress(out, F.child(-1.8, -0.1, -1.8), rr(rnd, 9, 12), rnd, detail);
       votive(out, F.child(2.0, 0, -1.6, 1.2), rnd, detail);
-    } else {
-      rubble(out, F, rnd, 2.8, Math.round(6 * sh.density) + 2, 'marble');
-      for (let a = 0; a < 3; a++) amphora(out, F.child(-1.4 + a * 0.5, 0.22, 1.2 + (a % 2) * 0.4, rnd() * 3, Math.PI / 2, 0), detail);
-      cypress(out, F.child(1.6, -0.1, -1.6), rr(rnd, 8, 11), rnd, detail);
     }
   });
 

@@ -333,7 +333,7 @@ export function buildSteps(sec: Sector, sheetMat: THREE.Material): StepsResult {
   const { ctx, owner } = sec;
   const rnd = ctx.rng('plunge:steps');
   const drops = findDrops(ctx);
-  const cols = Math.max(8, Math.round(12 * ctx.q.detail));
+  const cols = Math.max(8, Math.round(10 * ctx.q.detail));
 
   // the whitewater sheet and the foam strips
   const sheet = new THREE.Mesh(owner.geo(sheetGeometry(ctx, drops, cols)), sheetMat);
@@ -359,7 +359,7 @@ export function buildSteps(sec: Sector, sheetMat: THREE.Material): StepsResult {
   drops.forEach((d, k) => {
     const st = stationAt(ctx, d.sBot + 4);
     ctx.mist.push({ x: st.x, y: d.yBot, z: st.z, radius: st.hw * 0.85, height: 14 + k * 2, density: 0.7 });
-    if (k % 2 === 1) sec.falls.mist.push({ x: st.x, y: d.yBot - 0.5, z: st.z, sx: 0.8, sy: 0.5, sz: 0.8 });
+    if (k === 1) sec.falls.mist.push({ x: st.x, y: d.yBot - 0.5, z: st.z, sx: 0.8, sy: 0.5, sz: 0.8 });
     if (k === 2 || k === 4) {
       const sr = stationAt(ctx, d.sBot + (k === 2 ? 6 : 10));
       const sc = k === 2 ? 1 : 1.22; // a bigger bow hanging in the cauldron spray, a smaller one mid-fall

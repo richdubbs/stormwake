@@ -103,7 +103,7 @@ describe('solaris plunge: budgets and registrations', () => {
     expect(b.root.getObjectByName('plunge:spills')).toBeTruthy();
     // one waterfall source per spill ribbon on top of the plunge steps and the pool
     expect(b.rt.waterfalls.length).toBeGreaterThanOrEqual(14);
-    expect(b.kitTris).toBeGreaterThan(45000);
+    expect(b.kitTris).toBeGreaterThan(40000);
     expect(b.kitTris + b.dynamicTris).toBeLessThanOrEqual(70000);
   });
 

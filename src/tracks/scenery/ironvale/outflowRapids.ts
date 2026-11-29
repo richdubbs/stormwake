@@ -40,7 +40,7 @@ export function buildRapids(ctx: BuildContext, reg: OutflowReg): void {
   pipes.forEach(([side, a, b, h, r], i) => { if (keep(ctx, i + 2, 0.15)) pipeline(ctx, reg, side, a, b, h, r, rnd); });
   pumpStation(ctx, reg, 3592, 1, rnd);
   shelfBarge(ctx, reg, 3588, -1, 9.5, 0, rnd);
-  if (ctx.q.density >= 0.5) shelfBarge(ctx, reg, 3742, -1, 10.5, 1, rnd);
+  if (ctx.q.density >= 0.75) shelfBarge(ctx, reg, 3742, -1, 10.5, 1, rnd);
   ([[3560, -1, 8.5], [3624, 1, 8.8], [3702, -1, 8.2], [3784, 1, 9]] as const).forEach(([s, side, h], i) => {
     if (keep(ctx, i, 0.15)) flareBurner(ctx, reg, s, side, h, rnd);
   });

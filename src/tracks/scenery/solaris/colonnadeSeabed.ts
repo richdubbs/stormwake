@@ -27,12 +27,23 @@ export function spotAt(sh: Shared, branch: number, s: number, u: number): Spot |
   return { x: f.x, z: f.z, y, water: hit.water, cap: hit.water - y - SUBMERGE, yaw: f.yaw };
 }
 
+/** Tile rules: inside a channel only, and the tile top (ground + lift) stays 1.6 m under the water. */
+function noTile(sh: Shared, x: number, z: number): boolean {
+  sh.field.hit(x, z, hit);
+  return hit.clearance > -1.5;
+}
+
+function tileLimit(sh: Shared, x: number, z: number): number {
+  sh.field.hit(x, z, hit);
+  return hit.water - SUBMERGE;
+}
+
 function groundFn(sh: Shared, lift: number): (x: number, z: number) => number {
   return (x, z) => groundAt(sh.ctx, x, z, -4) + lift;
 }
 
 export function buildSeabed(sh: Shared): void {
-  const { ctx, out, field } = sh;
+  const { ctx, out } = sh;
   const rnd = ctx.rng('colonnade:seabed');
   const detail = sh.detail;
   const mats: Array<readonly [MaterialKind, MaterialKind, MaterialKind]> = [
@@ -51,15 +62,15 @@ export function buildSeabed(sh: Shared): void {
     const g = groundFn(sh, 0.2);
     tilePanel(out, {
       x: sp.x, z: sp.z, yaw: sp.yaw, w: c.w, l: c.l, tile: 1.7, pattern: c.pattern, mats: mats[c.mats]!, y: g, water: sp.water,
-      skip: (x, z) => field.clearance(x, z) > -1.5,
+      skip: (x, z) => noTile(sh, x, z), limit: (x, z) => tileLimit(sh, x, z),
     });
   }
-  for (const [s, u, seed] of [[500, 12, 1], [560, 12, 2], [612, -10, 3], [668, -12, 4], [712, 9, 5], [758, 10, 6]] as const) {
+  for (const [s, u, seed] of [[500, 12, 1], [612, -10, 3], [668, -12, 4], [758, 10, 6]] as const) {
     const sp = spotAt(sh, 0, s, u);
     if (!sp) continue;
     tilePanel(out, {
       x: sp.x, z: sp.z, yaw: sp.yaw + rr(rnd, -0.2, 0.2), w: 9, l: 12, tile: 2.3, pattern: 'flags', mats: ['marble', 'limestone', 'mosaic'],
-      y: groundFn(sh, 0.18), water: sp.water, seed, skip: (x, z) => field.clearance(x, z) > -1.5,
+      y: groundFn(sh, 0.18), water: sp.water, seed, skip: (x, z) => noTile(sh, x, z), limit: (x, z) => tileLimit(sh, x, z),
     });
   }
 
@@ -85,7 +96,10 @@ export function buildSeabed(sh: Shared): void {
       } else if (sp.cap >= 2.3) {
         drum(out, new LF(sp.x, sp.y - 0.15, sp.z, rnd() * TAU, (rnd() - 0.5) * 0.4, rnd() < 0.5 ? Math.PI / 2 : 0), 1.1, rr(rnd, 1.0, 1.6), 100 + idx, detail, 'limestone');
       }
-      if (rnd() < 0.3) rubble(out, new LF(sp.x + rr(rnd, -3, 3), sp.y, sp.z + rr(rnd, -3, 3), rnd() * TAU), rnd, 2, Math.round(4 * sh.density) + 2, 'limestone');
+      if (rnd() < 0.3) {
+        const rs = spotAt(sh, 0, s + rr(rnd, -3, 3), side * 15 + rr(rnd, -3, 3));
+        if (rs && rs.cap >= 1.3) rubble(out, new LF(rs.x, rs.y, rs.z, rnd() * TAU), rnd, 1.4, Math.round(4 * sh.density) + 2, 'limestone');
+      }
     }
   }
   // entablature blocks and lying column shafts mid channel
@@ -96,7 +110,7 @@ export function buildSeabed(sh: Shared): void {
   }
 
   // ── amphora clusters and bowls
-  const nCl = Math.round(6 * Math.max(0.5, sh.density));
+  const nCl = Math.round(4 * Math.max(0.5, sh.density));
   for (let i = 0; i < nCl; i++) {
     const sp = spotAt(sh, 0, rr(rnd, 480, 780), rr(rnd, -24, 24));
     if (!sp || sp.cap < 1.3) continue;

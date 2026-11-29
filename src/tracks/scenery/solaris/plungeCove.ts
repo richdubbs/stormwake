@@ -177,7 +177,7 @@ function dock(
   const nr = 7;
   for (let i = 0; i <= nr; i++) steel.box(lf.m(-W / 2 + 0.25, 1.22, -len / 2 + (len * i) / nr, 0.08, 0.9, 0.08));
   steel.box(lf.m(-W / 2 + 0.25, 1.68, 0, 0.1, 0.07, len));
-  const banners = 4;
+  const banners = 3;
   for (let i = 0; i < banners; i++) {
     const pair = CLOTH_PAIRS[(i + Math.floor(rnd() * 3)) % CLOTH_PAIRS.length]!;
     const p = lf.p(-W / 2 - 0.05, 1.7, -len / 2 + (len * (i + 0.5)) / banners);
@@ -189,7 +189,7 @@ function dock(
     const xr = -W / 2 + 1.3 + (r + 0.5) * 0.95;
     const n = Math.floor(gl / 0.65);
     for (let i = 0; i < n; i++) {
-      if (rnd() < 0.62) continue;
+      if (rnd() < 0.72) continue;
       const p = lf.p(xr + (rnd() - 0.5) * 0.3, y, -gl / 2 + (i + rnd() * 0.6) * 0.65);
       crowd.push({ x: p.x, y: p.y, z: p.z, yaw: st.yaw + (side > 0 ? -HALF_PI : HALF_PI) + (rnd() - 0.5) * 0.9 });
     }
@@ -291,7 +291,7 @@ function masts(sec: Sector, rnd: Rnd, cloth: ClothPlacement[]): void {
       mast.cyl(xf(x, 1.2, z), 0.2, 0.1, H, 6, 'both');
       ctx.kit.emissive('#ffd98a', 3.0, x, z).sphere(xf(x, 1.2 + H + 0.2, z, 0.3), 6, 4);
       tops[side]!.push({ x, y: 1.2 + H, z });
-      if (rnd() < 0.5) {
+      if (rnd() < 0.3) {
         const pair = CLOTH_PAIRS[Math.floor(rnd() * CLOTH_PAIRS.length)]!;
         cloth.push({ x, y: 1.2 + H - 0.4, z, yaw: st.yaw + (side > 0 ? HALF_PI : -HALF_PI) + Math.PI, width: 1.4, height: 5.2, colorA: pair[0], colorB: pair[1], stripes: 4, flutter: 1.3 });
       }
@@ -342,7 +342,7 @@ function bunting(
 
 function amphitheatre(sec: Sector, rnd: Rnd, crowd: Slot[]): void {
   const { ctx } = sec;
-  const target = Math.round(22 * ctx.q.density);
+  const target = Math.round(17 * ctx.q.density);
   const placed: Array<{ x: number; z: number }> = [];
   let n = 0;
   for (let attempt = 0; attempt < target * 60 && n < target; attempt++) {
@@ -375,7 +375,7 @@ function amphitheatre(sec: Sector, rnd: Rnd, crowd: Slot[]): void {
   }
   // cypresses between the villas
   const prof = [0, 0, 0.55, 0.1, 0.68, 1.6, 0.52, 3.4, 0.22, 5.0, 0, 6.0];
-  const trees = Math.round(28 * ctx.q.density);
+  const trees = Math.round(20 * ctx.q.density);
   let t = 0;
   for (let attempt = 0; attempt < trees * 20 && t < trees; attempt++) {
     const st = stationAt(ctx, 3850 + rnd() * 295);
@@ -395,7 +395,7 @@ function amphitheatre(sec: Sector, rnd: Rnd, crowd: Slot[]): void {
 
 function distantYachts(sec: Sector, rnd: Rnd, tmp: ReturnType<typeof createTrackSample>): void {
   const { ctx } = sec;
-  const want = Math.round(30 * ctx.q.density);
+  const want = Math.round(24 * ctx.q.density);
   let n = 0;
   for (let attempt = 0; attempt < want * 60 && n < want; attempt++) {
     // the bay east and west of the cove and the sea beyond the plunge cliffs
@@ -418,7 +418,7 @@ function distantYachts(sec: Sector, rnd: Rnd, tmp: ReturnType<typeof createTrack
 function crowdMesh(sec: Sector, slots: Slot[], rnd: Rnd): void {
   const { ctx, owner } = sec;
   if (slots.length === 0) return;
-  const keep = slots.filter(() => rnd() < Math.max(0.35, ctx.q.density));
+  const keep = slots.filter(() => rnd() < Math.max(0.3, ctx.q.density * 0.62));
   const mesh = new THREE.InstancedMesh(owner.geo(crowdGeometry()), owner.mat(crowdMaterial(ctx.fx.time)), keep.length);
   mesh.name = 'plunge:crowd';
   const palette = ['#ffffff', '#17c4e0', '#ffc83a', '#ff5a3c', '#1b4fd8', '#f4f6f8', '#10b981', '#e84a8a'].map((c) => new THREE.Color(c));

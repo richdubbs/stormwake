@@ -240,7 +240,8 @@ function buildLockWall(ctx: BuildContext, reg: OutflowReg, I: LockInfo, side: -1
     chevronPanel(P, rubber, haz, b * len, 8.5, zp + 0.46, 9.4, 5.4, 4, 0.3, forwardSign > 0 ? -HALF_PI : HALF_PI);
   }
   const marks: Array<[number, string]> = [[5, '5'], [10, '10'], [15, '15'], [20, '20']];
-  for (const [y, t] of marks) {
+  const lean = ctx.q.density < 0.75 && idx === 0; // medium and below: the upstream leaves are plainer
+  for (const [y, t] of lean ? [] : marks) {
     blockText(P, white, t, -half + 2.2, y, zp + 0.42, 0.28, 0.12);
     P.box(white, -half + 3.4 + (t.length * 6 * 0.28) / 2, y, zp + 0.42, 1.0 + t.length * 0.5, 0.1, 0.1);
   }
@@ -276,7 +277,7 @@ function buildLockWall(ctx: BuildContext, reg: OutflowReg, I: LockInfo, side: -1
   P.box(cyan, 0, H - 0.3, 2.1, len - 1.2, 0.14, 0.14);
   const wp = P.pt(0, H + 4.5, 1.9, new THREE.Vector3());
   ctx.lights.add({ x: wp.x, y: wp.y, z: wp.z, color: '#ffa030', intensity: 700, distance: 50, pulse: (t) => 0.9 + 0.1 * Math.sin(t * 4.1 + side) });
-  galleryPlant(ctx, reg, P, len, H, side, rnd);
+  if (!lean) galleryPlant(ctx, reg, P, len, H, side, rnd);
 }
 
 /** Generator sets, transformers with arcing bushings and a penstock manifold on a lock wall's top gallery. */

@@ -141,7 +141,7 @@ export function buildCliffTemple(sh: Shared): { site: Site | null } {
   const py = yB + Hc + 2.6;
   mar.prism(Ft.m(0, py, frontZ), [-pw / 2, 0, pw / 2, 0, pw * 0.5 - 1.2, 0.8, pw * 0.2, 2.0, pw * 0.1, 1.5, -pw * 0.05, 2.5, -pw * 0.3, 2.9, -pw * 0.5, 0.2], 1.0);
   mar.prism(Ft.m(0, py - 0.2, frontZ - 0.1), [-pw / 2 - 0.3, 0, -pw * 0.05, 2.7, -pw * 0.05, 3.2, -pw / 2 - 0.3, 0.6], 1.3);
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < 2; k++) {
     entablature(out, Ft.child(rr(rnd2, -3, 3), yB, rr(rnd2, -podL / 2 - 4, -podL / 2 - 2), rnd2() * 0.4 - 0.2), rr(rnd2, 3, 4.5), 0.7, detail);
   }
   tilePanel(out, {
@@ -151,9 +151,9 @@ export function buildCliffTemple(sh: Shared): { site: Site | null } {
   mar.box(Ft.m(0, yB + 0.6, 1.5, 2.2, 1.2, 1.2));
   // stoa: roofless colonnade run north of the cella facing the channel, ragged rear wall
   if (!sh.lite) {
-  const stoaStates: ColState[] = ['full', 'broken', 'stump', 'full', 'broken'];
-  for (let i = 0; i < 5; i++) {
-    const lz = -22 + i * 4.4;
+  const stoaStates: ColState[] = ['full', 'broken', 'full', 'stump'];
+  for (let i = 0; i < 4; i++) {
+    const lz = -22 + i * 5.2;
     if (!site.ok(6.5, lz, 1.2)) continue;
     const st = stoaStates[i]!;
     const Fc = F.child(6.5, 0, lz);
@@ -240,12 +240,12 @@ export function buildRightShore(sh: Shared): void {
       mar.cyl(F.m(0, -0.3, 0), rr0 + 1.6, rr0 + 1.6, 0.6, segs(24, sh.detail, 12), 'both');
       mar.cyl(F.m(0, 0.2, 0), rr0 + 1.0, rr0 + 1.0, 0.5, segs(24, sh.detail, 12), 'both');
       mar.cyl(F.m(0, 0.6, 0), rr0 + 0.5, rr0 + 0.5, 0.35, segs(24, sh.detail, 12), 'both');
-      const nCol = 6;
+      const nCol = 5;
       for (let i = 0; i < nCol; i++) {
         const a = (i / nCol) * TAU;
         const lx = Math.cos(a) * rr0;
         const lz = Math.sin(a) * rr0;
-        const st: ColState = i === 0 ? 'full' : i === 3 ? 'full' : i % 3 === 1 ? 'broken' : i === 5 ? 'fallen' : 'stump';
+        const st: ColState = i === 0 ? 'full' : i === 3 ? 'full' : i % 3 === 1 ? 'broken' : 'stump';
         if (!onPlateau(isl, lx, lz, 0.8)) continue;
         placeColumn(sh, F, lx, lz, 0.9, st, 0.95, 8.4, r, 600 + i, a + Math.PI / 2, (px, pz) => onPlateau(isl, px, pz, 1.2));
       }
@@ -273,7 +273,7 @@ export function buildRightShore(sh: Shared): void {
       }
     }
     // groves and scatter
-    const nTree = Math.round(2 * sh.density) + 2;
+    const nTree = Math.round(sh.density) + 2;
     for (let k = 0; k < nTree; k++) {
       if (!isl.point(r, 1.6, P)) continue;
       if (!sh.occ.free(P.x, P.z, -3)) { /* allow near */ }
@@ -288,9 +288,9 @@ export function buildRightShore(sh: Shared): void {
       else rubble(out, Fv, r, 2.5, Math.round(5 * sh.density) + 2, 'marble');
     }
     for (let k = 0; k < 1; k++) {
-      if (!isl.point(r, 1.5, P)) continue;
+      if (site.tholos || !isl.point(r, 1.5, P)) continue;
       const Fa = new LF(P.x, top, P.z, r() * TAU);
-      for (let a = 0; a < 3; a++) amphora(out, Fa.child(a * 0.5, 0.2, (a % 2) * 0.4, r() * 3, Math.PI / 2 * (a % 2), 0), sh.detail);
+      for (let a = 0; a < 2; a++) amphora(out, Fa.child(a * 0.5, 0.2, (a % 2) * 0.4, r() * 3, Math.PI / 2 * (a % 2), 0), sh.detail);
     }
   }
 }

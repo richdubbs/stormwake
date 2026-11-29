@@ -58,7 +58,7 @@ export class RotorSet {
 
   build(ctx: BuildContext, owner: Owner): void {
     if (this.defs.length === 0) return;
-    const blades = ctx.q.quality === 'low' ? 6 : ctx.q.quality === 'medium' ? 8 : 9;
+    const blades = ctx.q.quality === 'low' ? 6 : ctx.q.quality === 'medium' ? 7 : 8;
     const geo = owner.geo(buildRotorGeometry(blades, ctx.q.detail));
     const mesh = new THREE.InstancedMesh(geo, ctx.materials.surface('titanium'), this.defs.length);
     mesh.name = 'outflow:rotors';

@@ -27,7 +27,7 @@ export function buildCanalDress(sec: Sector, info: CanalInfo, rnd: Rnd): void {
 function lionSpouts(sec: Sector, rnd: Rnd): void {
   const { ctx, falls } = sec;
   const lf = new LF();
-  const count = 7;
+  const count = 5;
   for (let i = 0; i < count; i++) {
     const s = CANAL_S0 + 18 + ((CANAL_S1 - CANAL_S0 - 36) * (i + 0.5 + (rnd() - 0.5) * 0.3)) / count;
     const st = stationAt(ctx, s);
@@ -63,7 +63,7 @@ function lionSpouts(sec: Sector, rnd: Rnd): void {
 function shrines(sec: Sector): void {
   const { ctx } = sec;
   const lf = new LF();
-  const spots = [3197, 3262, 3341, 3414, 3480];
+  const spots = [3197, 3283, 3376, 3469];
   spots.forEach((s, idx) => {
     const st = stationAt(ctx, s);
     const ey = edgeY(st, -1);
@@ -216,7 +216,7 @@ function planting(sec: Sector, info: CanalInfo, rnd: Rnd): void {
   const foliage = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('foliage', x, z);
   const prof = cypressProfile();
   const seg = ctx.q.detail > 0.8 ? 6 : 5;
-  const wanted = Math.round(40 * dens);
+  const wanted = Math.round(28 * dens);
   let placed = 0;
   for (let attempt = 0; attempt < wanted * 8 && placed < wanted; attempt++) {
     const s = CANAL_S0 + rnd() * (CANAL_S1 - CANAL_S0);
@@ -241,7 +241,7 @@ function planting(sec: Sector, info: CanalInfo, rnd: Rnd): void {
   }
   // umbrella pines: slim trunk + flat canopy
   const timber = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('mossRock', x, z);
-  const pines = Math.round(6 * dens);
+  const pines = Math.round(4 * dens);
   let pp = 0;
   for (let attempt = 0; attempt < pines * 10 && pp < pines; attempt++) {
     const s = CANAL_S0 + rnd() * (CANAL_S1 - CANAL_S0);
@@ -297,7 +297,7 @@ export function villa(
 
 function villas(sec: Sector, rnd: Rnd): void {
   const { ctx } = sec;
-  const target = Math.round(12 * ctx.q.density);
+  const target = Math.round(8 * ctx.q.density);
   let n = 0;
   for (let attempt = 0; attempt < target * 40 && n < target; attempt++) {
     const s = CANAL_S0 + 10 + rnd() * (CANAL_S1 - CANAL_S0 - 20);

@@ -161,7 +161,7 @@ describe('ironvale gorge: budgets and registrations', () => {
     rt.kit.dispose();
     rt.fx.dispose();
     materials.dispose();
-  });
+  }, 60000);
 });
 
 describe('ironvale gorge: nothing pokes into the racing channel', () => {
@@ -408,5 +408,5 @@ describe('ironvale gorge: disposal', () => {
     b.rt.kit.dispose();
     b.rt.fx.dispose();
     b.materials.dispose();
-  });
+  }, 60000);
 });

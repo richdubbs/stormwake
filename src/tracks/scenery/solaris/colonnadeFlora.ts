@@ -218,7 +218,7 @@ export function buildSeaLife(sh: Shared): void {
     for (let k = 0; k < 2; k++) {
       plants.push({ x: f.x + rr(rnd, -0.5, 0.5), y: gy - 0.05, z: f.z + rr(rnd, -0.5, 0.5), h: h * rr(rnd, 0.7, 1), w: isKelp ? rr(rnd, 0.3, 0.5) : rr(rnd, 0.15, 0.25), yaw: rnd() * TAU, kind: isKelp ? 0 : 1 });
     }
-    if (plants.length > 520 * sh.density) break;
+    if (plants.length > 400 * sh.density) break;
   }
   buildSeaPlants(sh, plants);
   // schools: positions along both channels, 2.9 m under the surface
