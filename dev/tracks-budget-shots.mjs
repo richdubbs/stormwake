@@ -79,7 +79,7 @@ export default async function run({ page, log }) {
 
     const shots = { before: [], after: [] };
     for (const variant of ['before', 'after']) {
-      if (variant === 'after') await rebuild(track, {});
+      if (variant === 'after') await rebuild(track, JSON.parse(env.TRACK_BSHOTS_BUDGET ?? '{}'));
       for (const v of views) {
         await page.evaluate((s) => window.__setView(s), v);
         const st = await page.evaluate(() => window.__frame(2));

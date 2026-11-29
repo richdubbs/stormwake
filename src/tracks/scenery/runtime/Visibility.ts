@@ -39,6 +39,8 @@ export interface ObjectRegion extends RegionOptions {
   instanced?: THREE.InstancedMesh;
   /** Hide by frustum too (for objects three does not cull: frustumCulled === false). */
   frustum?: boolean;
+  /** Apparent size (m) of an object the draw governor may drop when the view is crowded (0 / absent: never governed). */
+  governSize?: number;
 }
 
 const len3 = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z);
@@ -72,6 +74,20 @@ export class VisibilityManager {
   observerAltitude = Infinity;
   observerScale = 20;
   private rangeScale = 1;
+  /**
+   * Draw governor: among governed entries (small / decorative objects) that pass distance and frustum, only the `governMax`
+   * with the largest apparent size stay (entries bigger than `governPx` pixels are never dropped and keep their slot).
+   * 0 = off. Entries already shown get a 25 % bonus so the cut does not flicker.
+   */
+  governMax = 0;
+  governPx = 60;
+  pixelsPerRadian = 900;
+  private gsize: Float32Array = new Float32Array(0);
+  private dist: Float32Array = new Float32Array(0);
+  private score: Float32Array = new Float32Array(0);
+  private want: Uint8Array = new Uint8Array(0);
+  private readonly topIdx = new Int32Array(128);
+  private readonly topScore = new Float32Array(128);
   /** Camera position of the running update (a typed array: passing doubles around would box them). */
   private readonly cp = new Float64Array(3);
   /** Scratch results of scanInstances (nearest distance, any instance in the frustum). */
@@ -92,7 +108,8 @@ export class VisibilityManager {
     const u = (a: Uint8Array): Uint8Array => { const b = new Uint8Array(cap); b.set(a); return b; };
     this.cx = f(this.cx); this.cy = f(this.cy); this.cz = f(this.cz); this.cr = f(this.cr); this.gs = f(this.gs, 4);
     this.box = f(this.box, 6); this.cull = f(this.cull); this.shadow = f(this.shadow);
-    this.kind = u(this.kind); this.state = u(this.state); this.flags = u(this.flags);
+    this.kind = u(this.kind); this.state = u(this.state); this.flags = u(this.flags); this.want = u(this.want);
+    this.gsize = f(this.gsize); this.dist = f(this.dist); this.score = f(this.score);
     this.cap = cap;
   }
 
@@ -124,6 +141,7 @@ export class VisibilityManager {
   addObject(o: THREE.Object3D, r: ObjectRegion): number {
     const i = this.alloc(o, r, Kind.Object, 2 | (r.frustum && !(o as THREE.Mesh).castShadow ? 1 : 0));
     this.cx[i] = r.cx; this.cy[i] = r.cy; this.cz[i] = r.cz; this.cr[i] = r.radius;
+    this.gsize[i] = r.governSize ?? 0;
     if (r.instanced) {
       this.inst[i] = r.instanced;
       const geo = r.instanced.geometry;
@@ -335,6 +353,55 @@ export class VisibilityManager {
           if (fp[k]! * wx + fp[k + 1]! * wy + fp[k + 2]! * wz + fp[k + 3]! < -r) { show = false; break; }
         }
       }
+      this.dist[i] = d;
+      this.want[i] = show ? 1 : 0;
+      if (this.governMax > 0 && this.gsize[i]! > 0 && show) {
+        // governed entries must also be inside the frustum to take a slot (three culls them itself when they are drawn)
+        let inFr = anyIn;
+        if (inFr && !(useFrustum && (fl & 1) !== 0) && this.inst[i] === null) {
+          const r = this.cr[i]! * sc + 2;
+          const fp = this.fp;
+          for (let k = 0; k < 24; k += 4) if (fp[k]! * wx + fp[k + 1]! * wy + fp[k + 2]! * wz + fp[k + 3]! < -r) { inFr = false; break; }
+        }
+        if (inFr || !useFrustum) {
+          const px2 = (this.gsize[i]! * this.pixelsPerRadian) / (d + 5);
+          this.score[i] = px2 > this.governPx ? 1e9 : (px2 / this.governPx) * (was ? 1.25 : 1);
+        } else this.score[i] = -1; // not in view: no slot taken, nothing to govern
+      } else this.score[i] = -1;
+    }
+    // draw governor
+    if (this.governMax > 0) {
+      const N = this.governMax < 128 ? this.governMax : 127;
+      let cnt = 0;
+      const ti = this.topIdx, ts = this.topScore;
+      for (let i = 0; i < this.n; i++) {
+        const sc2 = this.score[i]!;
+        if (sc2 < 0) continue;
+        if (cnt < N) {
+          let j = cnt++;
+          while (j > 0 && ts[j - 1]! < sc2) { ts[j] = ts[j - 1]!; ti[j] = ti[j - 1]!; j--; }
+          ts[j] = sc2; ti[j] = i;
+        } else if (sc2 > ts[N - 1]!) {
+          let j = N - 1;
+          while (j > 0 && ts[j - 1]! < sc2) { ts[j] = ts[j - 1]!; ti[j] = ti[j - 1]!; j--; }
+          ts[j] = sc2; ti[j] = i;
+        }
+      }
+      const cut = cnt < N ? -1 : ts[N - 1]!;
+      for (let i = 0; i < this.n; i++) {
+        const sc2 = this.score[i]!;
+        if (sc2 >= 0 && sc2 < cut) this.want[i] = 0;
+        else if (sc2 >= 0 && sc2 === cut) {
+          let keep = false;
+          for (let j = 0; j < cnt; j++) if (ti[j] === i) { keep = true; break; }
+          if (!keep) this.want[i] = 0;
+        }
+      }
+    }
+    for (let i = 0; i < this.n; i++) {
+      const fl = this.flags[i]!;
+      const show = this.want[i] === 1;
+      const was = this.state[i] === 1;
       if (show !== was) {
         this.state[i] = show ? 1 : 0;
         const o = this.obj[i]!;
@@ -345,7 +412,7 @@ export class VisibilityManager {
       const sd = this.shadow[i]!;
       if (sd > 0 && (fl & 4) !== 0) {
         const m = this.obj[i] as THREE.Mesh;
-        const cast = show && d <= sd;
+        const cast = show && this.dist[i]! <= sd;
         if (m.castShadow !== cast) m.castShadow = cast;
       }
     }

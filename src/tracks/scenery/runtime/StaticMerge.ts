@@ -25,6 +25,7 @@ import type { FxMergeInfo } from '../kit/fx';
 import { chaseCamera } from './budget';
 import { cosmeticDrops } from './budgetConfig';
 import { apparentSize, classifyObject, namePath, objectCull } from './classify';
+import type { BudgetConfig } from './budgetConfig';
 import type { RuntimeParts } from './context';
 import { meanView, viewSamples, type Item } from './viewModel';
 
@@ -167,7 +168,7 @@ function proveStatic(parts: RuntimeParts, cands: THREE.Mesh[]): Uint8Array {
 
 // ───────────────────────────── candidate selection ─────────────────────────────
 
-function collect(parts: RuntimeParts, skip: Set<THREE.Object3D>, rejected: Record<string, number>, names: Record<string, string[]>): Candidate[] {
+function collect(cfg: BudgetConfig, parts: RuntimeParts, skip: Set<THREE.Object3D>, rejected: Record<string, number>, names: Record<string, string[]>): Candidate[] {
   const out: Candidate[] = [];
   const drops = cosmeticDrops(parts.ctx.quality);
   let current = '';
@@ -198,6 +199,7 @@ function collect(parts: RuntimeParts, skip: Set<THREE.Object3D>, rejected: Recor
     if (EVENT_DRIVEN.test(namePath(o))) return reject('event-driven');
     if (mat.userData.noMerge) return reject('material');
     const info = parts.fx.mergeInfo?.(mat) ?? null;
+    if (cfg.mergeKinds && !cfg.mergeKinds.includes(info ? info.kind : 'custom')) return reject('kind disabled');
     const ident = isIdentity(m.matrixWorld.elements);
     if (info ? info.identityOnly && !ident : !ident) return reject('transform');
     if (info === null && (mat as unknown as { isShaderMaterial?: boolean }).isShaderMaterial) return reject('material');
@@ -327,7 +329,7 @@ function bakeGroup(
 export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>): MergeStats {
   const cfg = parts.budget;
   const stats: MergeStats = { candidates: 0, proven: 0, merged: 0, groups: 0, meshesOut: 0, rejected: {}, rejectedNames: {}, skipped: 0, drawsBefore: 0, drawsAfter: 0, sweepMs: 0, mergeMs: 0 };
-  const cands = collect(parts, skip, stats.rejected, stats.rejectedNames);
+  const cands = collect(cfg, parts, skip, stats.rejected, stats.rejectedNames);
   stats.candidates = cands.length;
   if (cands.length === 0) return stats;
 

@@ -33,6 +33,8 @@ export interface BudgetConfig {
   minCasterTris: number;
   /** Merge proven-static meshes of one material / fx family into per-window meshes (StaticMerge.ts). */
   merge: boolean;
+  /** Debug: only these families merge ('waterfall', 'beam', 'flame', 'mist', 'rainbow', 'cloth', 'pulse', 'custom'); null = all. */
+  mergeKinds: readonly string[] | null;
   /** Chunk spans (m of main line) the merge tries per group; it keeps the one that draws least over the chase views. */
   mergeSpans: readonly number[];
   /** Far-field triangles (see ChunkPartition) use one vertex-coloured LOD material (look change, off by default). */
@@ -45,6 +47,10 @@ export interface BudgetConfig {
   /** Lower bound of a chunk's detail-based cull distance, and of an emissive chunk's. */
   minChunkCull: number;
   emissiveCull: number;
+  /** Draw governor (Visibility.ts): at most this many governed (small / decorative) objects drawn at once; 0 = off. */
+  governMax: number;
+  /** Governed objects bigger than this many pixels are never dropped. */
+  governPx: number;
   /** Casting chunks stop casting shadows when the nearest point of their AABB is farther than this. */
   shadowDist: number;
   /** Animated / placed objects: hidden when their apparent size drops below this many pixels (12 = 6 px radius at 1080p). */
@@ -81,7 +87,7 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     nearR: [500, 500, 350, 250][tier]!,
     farSectors: 12,
     planSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
-    trisPerDraw: [60000, 40000, 12000, 12000][tier]!,
+    trisPerDraw: [60000, 40000, 5000, 5000][tier]!,
     planChunks: true,
     minChunkTris: [100000, 100000, 60000, 60000][tier]!,
     maxChunksPerMaterial: [0, 0, 3, 3][tier]!,
@@ -89,19 +95,22 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     maxGap: 1500,
     foldTriangles: 16000,
     merge: true,
+    mergeKinds: null,
     mergeSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
     minCasterTris: [2500, 2500, 6000, 0][tier]!,
     farPalette: true,
     staticCull: fogFar * 1.08 * fogScale,
     pixelsPerRadian: 900,
-    pixelFloor: [1.2, 1.2, 1.8, 2.8][tier]!,
-    minChunkCull: [450, 450, 350, 250][tier]!,
-    emissiveCull: [800, 800, 600, 450][tier]!,
+    pixelFloor: [1.2, 1.2, 2.5, 2.8][tier]!,
+    minChunkCull: [450, 450, 250, 250][tier]!,
+    emissiveCull: [800, 800, 350, 350][tier]!,
+    governMax: [16, 12, 10, 8][tier]!,
+    governPx: 80,
     shadowDist: [320, 320, 260, 0][tier]!,
-    objectPixelFloor: [20, 20, 40, 60][tier]!,
+    objectPixelFloor: [24, 28, 40, 60][tier]!,
     fxCull: Math.min(700, fogFar * 0.45) * fx,
     beamCull: Math.min(1500, fogFar * 0.8) * (tier >= 2 ? 0.7 : 1),
-    gameplayCull: Math.min(1500, fogFar * 0.9),
+    gameplayCull: Math.min(1100, fogFar * 0.9),
     gameplayMinCull: [600, 600, 450, 350][tier]!,
   };
   return { ...base, ...globalOverrides(), ...budgetOverrides };

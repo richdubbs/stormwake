@@ -418,7 +418,7 @@ function distantYachts(sec: Sector, rnd: Rnd, tmp: ReturnType<typeof createTrack
 function crowdMesh(sec: Sector, slots: Slot[], rnd: Rnd): void {
   const { ctx, owner } = sec;
   if (slots.length === 0) return;
-  const keep = slots.filter(() => rnd() < Math.max(0.3, ctx.q.density * 0.62));
+  const keep = slots.filter(() => rnd() < Math.max(0.3, ctx.q.density * 0.55));
   const mesh = new THREE.InstancedMesh(owner.geo(crowdGeometry()), owner.mat(crowdMaterial(ctx.fx.time)), keep.length);
   mesh.name = 'plunge:crowd';
   const palette = ['#ffffff', '#17c4e0', '#ffc83a', '#ff5a3c', '#1b4fd8', '#f4f6f8', '#10b981', '#e84a8a'].map((c) => new THREE.Color(c));

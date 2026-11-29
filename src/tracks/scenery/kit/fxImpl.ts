@@ -699,6 +699,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     if (!mt) return null;
     const attributes: Record<string, number[]> = mt.kind === 'cloth' ? {} : mt.kind === 'pulse' ? { color: [...mt.c], aPulse: [mt.p[0], mt.p[1]] } : { aFxP: [...mt.p], aFxC: [...mt.c] };
     return {
+      kind: mt.kind,
       variant: variantOf(mt.kind, material),
       attributes,
       local: mt.kind === 'beam' || mt.kind === 'mist',

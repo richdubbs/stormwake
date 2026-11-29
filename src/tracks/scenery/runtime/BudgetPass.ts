@@ -50,6 +50,9 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
   let yMax = -Infinity;
   for (let b = 0; b < parts.ctx.spline.branchCount; b++) for (const n of parts.ctx.spline.samples(b)) if (n.y > yMax) yMax = n.y;
   vis.observerAltitude = yMax + OBSERVER_MARGIN;
+  vis.governMax = cfg.governMax;
+  vis.governPx = cfg.governPx;
+  vis.pixelsPerRadian = cfg.pixelsPerRadian;
 
   // 1. static kit chunks
   const kitMeshes = new Set<THREE.Object3D>();
@@ -126,16 +129,21 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
       const sc = instanceMaxScale(im);
       const size = apparentSize(geo) * sc;
       const imat = Array.isArray(mesh.material) ? mesh.material[0]! : mesh.material;
+      const icls = classifyObject(o.name, imat);
       vis.addObject(o, {
         cx: 0, cy: 0, cz: 0, radius: 0, instanced: im,
-        cullDist: objectCull(classifyObject(o.name, imat), size, cfg),
+        cullDist: objectCull(icls, size, cfg),
         frustum: true,
+        ...(icls !== 'gameplay' && cfg.governMax > 0 ? { governSize: size } : {}),
       });
       stats.instancedEntries++;
     } else {
       const mat = Array.isArray(mesh.material) ? mesh.material[0]! : mesh.material;
+      const cls = classifyObject(namePath(o), mat);
+      const govern = cls !== 'gameplay' && cfg.governMax > 0 && typeof o.userData.cullDist !== 'number';
       vis.addObject(o, {
         cx: gs.center.x, cy: gs.center.y, cz: gs.center.z, radius: gs.radius,
+        ...(govern ? { governSize: apparentSize(geo) } : {}),
         cullDist: typeof o.userData.cullDist === 'number' ? (o.userData.cullDist as number) : objectCull(classifyObject(namePath(o), mat), apparentSize(geo), cfg),
         frustum: !mesh.frustumCulled,
       });

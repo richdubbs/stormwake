@@ -64,7 +64,7 @@ export function fallWaterMaterial(time: UniformLike): THREE.MeshBasicNodeMateria
   const sparkle = pow(ndl, 6.0).mul(smoothstep(0.55, 0.8, n3)).mul(0.5);
   m.colorNode = mix(water.add(vec3(0.3, 0.4, 0.42).mul(fres.mul(0.5).add(sparkle))), vec3(1.16, 1.2, 1.2), foam);
   const topFade = smoothstep(0.0, 0.7, along.add(0.35));
-  const alpha = float(0.46).add(streak.mul(0.3)).add(fres.mul(0.3)).add(foam.mul(0.5));
+  const alpha = float(0.52).add(streak.mul(0.3)).add(fres.mul(0.3)).add(foam.mul(0.5));
   m.opacityNode = clamp(alpha.mul(edgeFade).mul(topFade), 0, 0.96);
   return m;
 }
@@ -116,7 +116,7 @@ export class WaterBatch {
         const a = j / cols;
         const edge = j === 0 || j === cols;
         // ragged edges: jitter the outer columns by noise per row, interior columns lightly
-        const jit = (fbm3(L.seed * 3.1 + along * 0.31, a * 4.0 + L.seed, 1.7, 2) - 0.5) * (edge ? 0.7 : 0.16) * wHalf;
+        const jit = (fbm3(L.seed * 3.1 + along * 0.12, a * 3.0 + L.seed, 1.7, 2) - 0.5) * (edge ? 0.3 : 0.08) * wHalf;
         const lat = (a * 2 - 1) * wHalf + L.lat + jit;
         const bulge = (1 - (2 * a - 1) * (2 * a - 1)) * (0.1 + 0.05 * wHalf) * (0.6 + 0.4 * (1 - p * 0.5));
         this.pos.push(r.x + lx * lat + nx * (L.nOff + bulge), r.y + ny * (L.nOff + bulge), r.z + lz * lat + nz * (L.nOff + bulge));
@@ -140,7 +140,7 @@ export class WaterBatch {
     const seed = this.seedCounter++;
     const c = quality > 0.8 ? 4 : 3;
     this.strip(rows, lx, lz, pref, { lat: 0, wScale: 1, nOff: 0, seed: seed * 1.37, cols: c, foamK: 1 }, widen);
-    this.strip(rows, lx, lz, pref, { lat: (seed % 2 === 0 ? 1 : -1) * 0.12 * (rows[0]?.w ?? 1), wScale: 0.74, nOff: 0.2, seed: seed * 2.11, cols: c, foamK: 1.15 }, widen * 1.2);
+    this.strip(rows, lx, lz, pref, { lat: (seed % 2 === 0 ? 1 : -1) * 0.07 * (rows[0]?.w ?? 1), wScale: 0.86, nOff: 0.2, seed: seed * 2.11, cols: c, foamK: 1.15 }, widen * 1.2);
     for (let k = 0; k < strands; k++) {
       const w0 = rows[0]?.w ?? 1;
       const lat = ((k + 0.5) / strands * 2 - 1) * 0.62 * w0 + (fbm3(seed, k, 0.3, 2) - 0.5) * 0.3 * w0;
@@ -258,7 +258,7 @@ export function cheekRun(
     since += Math.hypot(lastX - du, lastY - y);
     lastX = du; lastY = y;
     if (since >= spacing || (!air && afterSplash === 5)) {
-      pts.push({ du, y, air, foam: afterSplash > 0 ? Math.min(1, 0.4 + afterSplash * 0.12) : air ? 0.25 : 0.3 });
+      pts.push({ du, y, air, foam: afterSplash > 0 ? Math.min(1, 0.55 + afterSplash * 0.1) : air ? 0.45 : 0.55 });
       if (afterSplash > 0) afterSplash--;
       since = 0;
     }

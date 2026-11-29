@@ -52,6 +52,8 @@ export interface RainbowArcOptions {
 
 /** ADDITIVE (tracks/budget): how to merge meshes that use one of the fx library's materials (see FxLibrary.mergeInfo). */
 export interface FxMergeInfo {
+  /** Family name: waterfall, beam, flame, mist, rainbow, cloth or pulse. */
+  kind: string;
   /** Material the merged mesh uses (a palette variant shared by the whole family; the same material for cloth). */
   variant: THREE.Material;
   /** Constant per-vertex attributes the merged geometry must carry: name -> values (the item size is values.length). */

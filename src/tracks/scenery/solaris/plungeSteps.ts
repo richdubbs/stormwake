@@ -243,7 +243,7 @@ function cascades(sec: Sector, rnd: () => number): void {
     if (run.pts.length < 4) continue;
     const hx = -sp.side * st.rx; // inward horizontal direction (toward the channel)
     const hz = -sp.side * st.rz;
-    const w0 = (1.7 + rnd() * 1.2) * 0.5 * 2; // half width 1.7 .. 2.9
+    const w0 = 2.1 + rnd() * 1.3; // half width 2.1 .. 3.4
     const rows: FallRow[] = [];
     run.pts.forEach((p, i) => {
       const nxt = run.pts[Math.min(run.pts.length - 1, i + 1)]!;
@@ -251,14 +251,29 @@ function cascades(sec: Sector, rnd: () => number): void {
       const dh = prv.du - nxt.du; // inward metres
       const dy = nxt.y - prv.y;
       const l = Math.hypot(dh, dy) || 1;
-      const lift = p.air ? 0 : 0.18;
+      const lift = 0.18;
       const q = i / (run.pts.length - 1);
       rows.push({
-        x: edgeX(st, sp.side, p.du) + hx * lift, y: p.y + (p.air ? 0 : 0.14), z: edgeZ(st, sp.side, p.du) + hz * lift,
+        x: edgeX(st, sp.side, p.du) + hx * lift, y: p.y + 0.14, z: edgeZ(st, sp.side, p.du) + hz * lift,
         tx: (hx * dh) / l, ty: dy / l, tz: (hz * dh) / l,
         w: w0 * (1 + 0.5 * q + (p.air ? 0.18 : 0)), foam: p.foam,
       });
     });
+    // two relaxation passes: the terrain's micro-ledges must not corrugate the sheet (that read as chevrons)
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i < rows.length - 1; i++) {
+        const a = rows[i - 1]!; const b = rows[i]!; const c = rows[i + 1]!;
+        b.x = (a.x + b.x * 2 + c.x) / 4; b.y = (a.y + b.y * 2 + c.y) / 4; b.z = (a.z + b.z * 2 + c.z) / 4;
+      }
+      for (let i = 0; i < rows.length - 1; i++) {
+        const a = rows[i]!; const b = rows[i + 1]!;
+        const dx = b.x - a.x; const dy = b.y - a.y; const dz = b.z - a.z;
+        const l = Math.hypot(dx, dy, dz) || 1;
+        a.tx = dx / l; a.ty = dy / l; a.tz = dz / l;
+      }
+      const lastR = rows[rows.length - 1]!; const prevR = rows[rows.length - 2]!;
+      lastR.tx = prevR.tx; lastR.ty = prevR.ty; lastR.tz = prevR.tz;
+    }
     sec.water.fall(rows, st.tx, st.tz, [hx * 0.5, 0.85, hz * 0.5], 0.35, ctx.q.density, ctx.q.density > 0.7 ? 2 : 1);
     // splash patches where it lands on a ledge, and a bigger one where it meets the channel
     run.splashes.forEach((sp2, k) => {

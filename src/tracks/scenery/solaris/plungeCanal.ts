@@ -216,7 +216,7 @@ function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () =
   const fall = Math.max(12, Math.min(46, ey + 0.8 - Math.max(groundBelow - 2, -2)));
   const rowsN = ctx.q.density > 0.7 ? 10 : 7;
   for (let r = 0; r < ribbons; r++) {
-    const wr = ribbons === 1 ? Math.min(3.6, g.w * 0.62) : (r === 0 ? 1.7 : 2.5);
+    const wr = ribbons === 1 ? Math.min(4.6, g.w * 0.78) : (r === 0 ? 2.1 : 3.0);
     const off = ribbons === 1 ? 0 : (r === 0 ? -g.w * 0.22 : g.w * 0.2);
     const ax = st.x + st.rx * (st.hw + 0) + st.tx * off;
     const az = st.z + st.rz * (st.hw + 0) + st.tz * off;
@@ -227,7 +227,7 @@ function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () =
     const fx = ax + st.rx * 7.7;
     const fz = az + st.rz * 7.7;
     const rows = spillRows(fx, ey + 0.82, fz, st.rx, st.rz, fall, 2.4, wr / 2, rowsN);
-    sec.water.fall(rows, st.tx, st.tz, [st.rx, 0.1, st.rz], 0.7, ctx.q.density, ctx.q.density > 0.7 ? 2 : 1);
+    sec.water.fall(rows, st.tx, st.tz, [st.rx, 0.1, st.rz], 1.1, ctx.q.density, ctx.q.density > 0.7 ? 2 : 1);
     const bot = rows[rows.length - 1]!;
     const yb = bot.y;
     sec.foam.patch(bot.x, Math.max(yb, 0) + 0.15, bot.z, st.rx, st.rz, 5 + wr * 1.4, g.s + r * 5);

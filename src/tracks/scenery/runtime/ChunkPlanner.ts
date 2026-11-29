@@ -39,6 +39,7 @@ export function createChunkPlanner(spline: TrackSpline, cfg: BudgetConfig): (inf
       close();
       const m = meanView(items, views);
       const cost = m.draws + m.tris / cfg.trisPerDraw;
+      if ((globalThis as { __planDebug?: boolean }).__planDebug) console.log(`plan ${info.label} span ${span}: chunks ${items.length} draws ${m.draws.toFixed(2)} tris ${Math.round(m.tris)} cost ${cost.toFixed(2)} cull ${Math.round(cull)} cells ${cells.length}`);
       // prefer the larger span on (near) ties: fewer meshes to build and cull
       if (cost < bestCost - 1e-9 || (Math.abs(cost - bestCost) <= 1e-9 && span > bestSpan)) { bestCost = cost; bestSpan = span; }
     }

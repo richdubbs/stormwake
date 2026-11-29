@@ -304,15 +304,15 @@ export function buildChannels(
       if (st.tunnel >= 0) continue; // tunnel shells are closed tubes with their own floor
       let low = Infinity;
       for (let j = 0; j < Nf; j++) low = Math.min(low, fpts[(i * Nf + j) * 3 + 1]!);
-      let ground = style.seaSurface ?? -1000;
+      // any probe across the channel with open air under the floor is enough: a flume half over a breakwater is still seen from below
       for (const o of UNDER_PROBES) {
         const x = st.cx + st.rx * o * st.hw;
         const z = st.cz + st.rz * o * st.hw;
-        ground = Math.max(ground, emitter.groundBelow(x, z, low - 0.3));
+        let ground = Math.max(style.seaSurface ?? -1000, emitter.groundBelow(x, z, low - 0.3));
         // the style's land (far field) counts only away from every channel (inside one it is a carved-out cell)
         if (dist.at(x, z) > 6) ground = Math.max(ground, style.land(x, z, dist.at(x, z), dist.inside(x, z)));
+        if (ground > -999 && low - ground > UNDER_GAP) { under[i] = 1; break; }
       }
-      if (ground > -999 && low - ground > UNDER_GAP) under[i] = 1;
     }
     // grow/shrink to whole runs (no 1-row blinks), then keep only runs of >= 3 rows
     const underRun = modeFilter(Array.from(under), 2);

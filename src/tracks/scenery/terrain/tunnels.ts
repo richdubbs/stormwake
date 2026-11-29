@@ -298,11 +298,16 @@ export function buildTunnels(
           const st = rows[r0 + r]!;
           const q = [(r * nc + c) * 3, (r * nc + c + 1) * 3, ((r + 1) * nc + c) * 3, ((r + 1) * nc + c + 1) * 3];
           let cx = 0; let cy = 0; let cz = 0;
+          let exposed = false;
           for (const o of q) {
             const x = skinTop![o]!; const y = skinTop![o + 1]!; const z = skinTop![o + 2]!;
             cx += x / 4; cy += y / 4; cz += z / 4;
             if (faces.footprintHit(x, y, z, def.branch, st.s, st.cy, ts.stacked === true)) return true;
+            // a stacked tube (the penstock) runs inside the land for most of its length: where the ribbons already put ground over
+            // the skin it is hidden, so only the stretches in the open (over the chute, in the gorge) get one
+            if (!exposed && !(emitter.groundBelow(x, z, 1e5) > y + 1.5)) exposed = true;
           }
+          if (ts.stacked === true && !exposed) return true;
           if (faces.footprintHit(cx, cy, cz, def.branch, st.s, st.cy, ts.stacked === true)) return true;
         }
         // skylights: the skin leaves open exactly what the shell roof leaves open (skin column j spans shell columns 2j..2j+2)
