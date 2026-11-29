@@ -204,13 +204,13 @@ export const sunrunnerCraft: CraftDef = {
     const wing = c.pair({ name: 'wing', parentPair: arm, pivot: H2, axis: wa.axis, angle: wa.angle, window: [0.3, 0.92], ease: 'smooth' });
     const nozzle = c.pair({ name: 'nozzle', pivot: [0.45, 0.25, L / 2 + 0.22], slide: [0, 0, 0.26], axis: [0, 1, 0], angle: 0.14, window: [0.6, 1], ease: 'out' });
 
-    // hood hinge posts: static carbon pillars from the deck up to the hinge axis, visible once the halves swing open
-    const axisY = (z: number): number => hingeY + hingeSlope * (z - 1.7);
+    // hood hinge posts: low static carbon blocks under the hood's base edge (they stay behind when the leaves swing open)
     const hingeZ = c.hero ? [0.55, 1.25, 1.95, 2.65] : [0.7, 1.7, 2.65];
     for (const sx of [1, -1] as const) {
       for (const z of hingeZ) {
-        const yb = deckAt(hingeX, z) - 0.012, yt = axisY(z) + 0.035;
-        c.add('trim', pillow(0.1, yt - yb, 0.16, 0.6, 2, { pos: [sx * hingeX, (yt + yb) / 2, z] }), { code: TrimCode.CARBON });
+        const ex = wK(uOf(z)) + 0.006 + 0.01;
+        const yb = deckAt(ex, z) - 0.012, yt = hoodY0(z) + 0.012;
+        c.add('trim', pillow(0.09, yt - yb, 0.15, 0.6, 2, { pos: [sx * ex, (yt + yb) / 2, z] }), { code: TrimCode.CARBON });
       }
     }
 
@@ -231,14 +231,12 @@ export const sunrunnerCraft: CraftDef = {
       c.addPair('trim', sh.base, cowl, { code: TrimCode.CARBON });
       c.addPair('paint', sh.endTail, cowl, { code: PaintCode.PRIMARY });
       c.addPair('paint', sh.endNose, cowl, { code: PaintCode.PRIMARY });
-      // hinge barrel along the outer base edge (rides the hood)
-      const bar = Array.from({ length: 6 }, (_, i): V3 => { const z = 0.5 + (i * 2.4) / 5; return [hingeX, axisY(z), z]; });
-      c.addPair('trim', tube({ path: bar, radius: 0.022, radial: c.seg(6, 5), along: 1, capStart: true, capEnd: true }), cowl, { code: TrimCode.CHROME });
-      // hinge ears: carbon struts tie the leaf's base edge to the barrel (they ride the leaf)
-      for (const z of hingeZ) {
-        const edge: V3 = [seam + wK(uOf(z)) - 0.02, hoodY0(z) + 0.03, z];
-        c.addPair('trim', tube({ path: [edge, [hingeX, axisY(z), z]], radius: 0.02, radial: c.seg(6, 5), along: 1, capStart: true, capEnd: true }), cowl, { code: TrimCode.CARBON });
-      }
+      // chrome hinge barrel along the leaf's base edge (rides the leaf)
+      const bar = Array.from({ length: c.seg(9, 7) }, (_, i): V3 => {
+        const z = 0.5 + (i * 2.5) / (c.seg(9, 7) - 1);
+        return [seam + wK(uOf(z)) + 0.008, hoodY0(z) + 0.022, z];
+      });
+      c.addPair('trim', tube({ path: bar, radius: 0.02, radial: c.seg(6, 5), along: 1, capStart: true, capEnd: true }), cowl, { code: TrimCode.CHROME });
       const e = 2 / nExp;
       /** Point on the outer (off = 0) or inner (off = thick) skin at height z, quadrant fraction f (0 crown .. 1 base). */
       const skinAt = (z: number, f: number, off: number): V3 => {
