@@ -44,8 +44,8 @@ const logEl = document.getElementById('log')!;
 const log = (name: string, ...args: unknown[]): void => {
   const line = `${name}(${args.map((a) => (typeof a === 'object' ? JSON.stringify(a) : String(a))).join(', ')})`;
   actionLog.push(line);
-  if (actionLog.length > 12) actionLog.shift();
-  if (params.get('log') === '1') { logEl.hidden = false; logEl.textContent = actionLog.join('\n'); }
+  if (actionLog.length > 400) actionLog.shift();
+  if (params.get('log') === '1') { logEl.hidden = false; logEl.textContent = actionLog.slice(-12).join('\n'); }
 };
 
 const course = fakeCourse();
