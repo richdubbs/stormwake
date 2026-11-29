@@ -137,13 +137,15 @@ export function fakeResults(opts: { position?: number; mode?: EventMode; failed?
   const count = solo ? 1 : 12;
   const winner = 158.402;
   const rows: StandingRow[] = [];
+  let rival = 0;
   for (let i = 0; i < count; i++) {
     const isPlayer = i + 1 === position || solo;
+    const ri = isPlayer ? -1 : rival++;
     const spec = isPlayer ? BOATS[3]! : BOATS[(i * 5 + 1) % BOATS.length]!;
     const total = winner + i * 1.9 + (i * i) * 0.11 + (i % 3) * 0.4;
     rows.push({
       boat: isPlayer ? 0 : i + 1,
-      pilot: isPlayer ? 'YOU' : RIVAL_NAMES[i % RIVAL_NAMES.length]!.toUpperCase(),
+      pilot: isPlayer ? 'YOU' : RIVAL_NAMES[ri % RIVAL_NAMES.length]!.toUpperCase(),
       boatName: spec.name,
       position: i + 1,
       totalTime: opts.failed && isPlayer ? 0 : total,

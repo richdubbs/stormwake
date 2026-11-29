@@ -322,25 +322,15 @@ export function createUI(opts: UIOptions): IUI {
       );
     },
     navigate(nav: UINav): boolean {
-      if (drawer && drawer.isOpen) {
-        if (drawer.onNav?.(nav)) return true;
-        if (nav === 'back') { closeDrawer(); return true; }
-        return scope.handle(nav) || nav === 'start' || nav === 'tabLeft' || nav === 'tabRight';
-      }
-      if (current === 'hud' || current === 'none') return false;
-      const s = screens[current];
-      if (!s) return false;
-      if (s.onNav?.(nav)) return true;
-      if (scope.handle(nav)) return true;
-      if (nav === 'back') {
-        switch (current) {
-          case 'trackSelect': case 'boatSelect': sound('back'); actions.back(); return true;
-          case 'pause': sound('back'); actions.resume(); return true;
-          case 'photo': sound('back'); actions.exitPhotoMode(); return true;
-          default: return false;
-        }
-      }
-      return false;
+      // The InputManager reports one Enter press as 'confirm' immediately followed by 'start'. If the confirm
+      // was consumed, the start is redundant and would otherwise land on whatever screen the confirm just
+      // opened (e.g. results -> craft select would instantly confirm a craft). A pad Start press is a lone
+      // 'start' and passes through.
+      const now = win.performance.now();
+      if (nav === 'start' && now - lastConfirmAt < 80) return true;
+      const handled = routeNav(nav);
+      if (nav === 'confirm' && handled) lastConfirmAt = now;
+      return handled;
     },
     dispose() {
       for (const s of Object.values(screens)) s?.dispose();
@@ -350,6 +340,29 @@ export function createUI(opts: UIOptions): IUI {
       root.remove();
     },
   };
+
+  let lastConfirmAt = -1e9;
+  function routeNav(nav: UINav): boolean {
+    if (drawer && drawer.isOpen) {
+      if (drawer.onNav?.(nav)) return true;
+      if (nav === 'back') { closeDrawer(); return true; }
+      return scope.handle(nav) || nav === 'start' || nav === 'tabLeft' || nav === 'tabRight';
+    }
+    if (current === 'hud' || current === 'none') return false;
+    const s = screens[current];
+    if (!s) return false;
+    if (s.onNav?.(nav)) return true;
+    if (scope.handle(nav)) return true;
+    if (nav === 'back') {
+      switch (current) {
+        case 'trackSelect': case 'boatSelect': sound('back'); actions.back(); return true;
+        case 'pause': sound('back'); actions.resume(); return true;
+        case 'photo': sound('back'); actions.exitPhotoMode(); return true;
+        default: return false;
+      }
+    }
+    return false;
+  }
   return ui;
 }
 
