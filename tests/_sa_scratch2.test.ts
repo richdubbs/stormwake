@@ -26,3 +26,33 @@ it('counts', () => {
   }
   console.log(out.join('\n'));
 });
+it('falls', () => {
+  const layout = getTrackLayout('solaris');
+  const spline = new TrackSpline(layout.branches);
+  const rt = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
+  buildChannelTerrain(rt.ctx);
+  rt.kit.flush(new THREE.Group());
+  buildSeaArches(rt.ctx);
+  console.log(JSON.stringify((rt.root.userData as any).seaArches.falls.map((f: any) => ({ x: Math.round(f.x), z: Math.round(f.z), w: f.width, h: Math.round(f.height) }))));
+});
+it('north fall diag', () => {
+  const layout = getTrackLayout('solaris');
+  const spline = new TrackSpline(layout.branches);
+  const rt = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
+  buildChannelTerrain(rt.ctx);
+  const ctx = rt.ctx;
+  const out: string[] = [];
+  for (const ds of [0, 26, -26, 52, -52]) {
+    const f = ctx.frame(0, 1334 + ds, 0);
+    const bx = f.cx - f.rx * (f.halfWidth + 6); const bz = f.cz - f.rz * (f.halfWidth + 6);
+    let toe = NaN;
+    let prof = '';
+    for (let d = -66; d <= 40; d += 6) prof += ctx.ground.heightAt(bx + f.rx * d, bz + f.rz * d).toFixed(0) + ' ';
+    for (let d = -66; d <= 40; d += 1) {
+      const g = ctx.ground.heightAt(bx + f.rx * d, bz + f.rz * d);
+      if (g < 0.4 && ctx.ground.heightAt(bx + f.rx * (d - 3), bz + f.rz * (d - 3)) >= 4) { toe = d; break; }
+    }
+    out.push(`s${1334 + ds} hw ${f.halfWidth.toFixed(0)} toe ${toe} prof(-66..40 step 6): ${prof}`);
+  }
+  console.log(out.join('\n'));
+});

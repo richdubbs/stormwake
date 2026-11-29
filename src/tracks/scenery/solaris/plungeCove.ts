@@ -395,7 +395,7 @@ function amphitheatre(sec: Sector, rnd: Rnd, crowd: Slot[]): void {
 
 function distantYachts(sec: Sector, rnd: Rnd, tmp: ReturnType<typeof createTrackSample>): void {
   const { ctx } = sec;
-  const want = Math.round(36 * ctx.q.density);
+  const want = Math.round(30 * ctx.q.density);
   let n = 0;
   for (let attempt = 0; attempt < want * 60 && n < want; attempt++) {
     // the bay east and west of the cove and the sea beyond the plunge cliffs

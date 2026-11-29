@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  abs, clamp, cos, float, mix, positionWorld, pow, saturate, sin, smoothstep, uv, vec3,
+  abs, attribute, clamp, cos, float, mix, positionWorld, pow, saturate, sin, smoothstep, uv, vec3,
 } from 'three/tsl';
 import type { BuildContext } from '../kit/types';
 import { Own } from './intakeKit';
@@ -19,10 +19,8 @@ export interface IntakeMats {
   chaseAmber: THREE.Material;
   /** Cold cyan diagnostic chase strip (rib crowns, roof beams). */
   chaseCyan: THREE.Material;
-  /** Warm additive spill pool (uv radial falloff). */
-  poolAmber: THREE.Material;
-  poolCrimson: THREE.Material;
-  poolCyan: THREE.Material;
+  /** Additive spill pool (uv radial falloff, colour per vertex). */
+  pool: THREE.Material;
   /** Cold storm-light shaft at the doors (uv: x across, y up). */
   bloom: THREE.Material;
   /** Foam rings (uv.x around, uv.y 0 inner .. 1 outer). */
@@ -44,7 +42,8 @@ function chase(time: { value: number }, own: Own, color: string, speed: number, 
   return m;
 }
 
-function pool(time: { value: number }, own: Own, color: string, intensity: number, name: string): THREE.Material {
+/** One additive soft-disc material for every light-spill pool; colour comes from the `aColor` vertex attribute. */
+function pool(time: { value: number }, own: Own, name: string): THREE.Material {
   const m = own.mat(new THREE.MeshBasicNodeMaterial());
   m.name = name;
   m.transparent = true;
@@ -52,11 +51,10 @@ function pool(time: { value: number }, own: Own, color: string, intensity: numbe
   m.blending = THREE.AdditiveBlending;
   m.fog = false;
   m.side = THREE.DoubleSide;
-  const c = new THREE.Color(color);
   const d = uv().sub(0.5).length().mul(2);
   const a = pow(saturate(d.oneMinus()), 2.4);
   const flick = sin((time as unknown as F1).mul(1.3).add(positionWorld.z.mul(0.21))).mul(0.06).add(0.94);
-  m.colorNode = vec3(c.r, c.g, c.b).mul(intensity).mul(flick);
+  m.colorNode = attribute('aColor', 'vec3').mul(0.9).mul(flick);
   m.opacityNode = a;
   return m;
 }
@@ -106,9 +104,7 @@ export function createIntakeMats(ctx: BuildContext, own: Own): IntakeMats {
 
   return {
     chaseAmber, chaseCyan,
-    poolAmber: pool(time, own, '#ff9b26', 0.9, 'intake:poolAmber'),
-    poolCrimson: pool(time, own, '#ff1a2b', 0.85, 'intake:poolCrimson'),
-    poolCyan: pool(time, own, '#00f0ff', 0.7, 'intake:poolCyan'),
+    pool: pool(time, own, 'intake:pool'),
     bloom, foam,
     wallAmber: ctx.fx.pulseStrip('#ff9b26', -0.5, 3.4),
     wallCyan: ctx.fx.pulseStrip('#00f0ff', 0.4, 3.2),

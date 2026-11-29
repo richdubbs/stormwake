@@ -35,7 +35,7 @@ function buildBarge(ctx: BuildContext, canyon: Canyon, s: number, side: -1 | 1, 
   const paint = sink.surface('paintedSteel');
   const dark = sink.surface('darkConcrete');
   const hazard = sink.surface('hazard');
-  const carbon = sink.surface('carbon');
+  const carbon = dark;
   const detail = ctx.q.detail;
   const seg = Math.max(7, Math.round(10 * detail));
   const hb = HALF_BEAM;

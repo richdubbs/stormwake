@@ -9,14 +9,15 @@ import { BRIDGE } from './gorgeBridgeSpec';
 import { lerp, member } from './gorgeCommon';
 
 /** Material classes of the bridge (each becomes one draw call in the batched deck). */
-export type PartKey = 'rust' | 'dark' | 'paint' | 'glass' | 'hazard';
-export const PART_KEYS: readonly PartKey[] = ['rust', 'dark', 'paint', 'glass', 'hazard'];
-/** `red` (red-oxide car panels) is an alias of `rust`: one draw call less. */
-export type Parts = Record<PartKey, GeoBuilder> & { red: GeoBuilder };
+export type PartKey = 'rust' | 'dark' | 'hazard';
+export const PART_KEYS: readonly PartKey[] = ['rust', 'dark', 'hazard'];
+/** Painted panels / glazing / red-oxide panels alias `dark` / `dark` / `rust`: three draw calls for the whole deck and every car. */
+export type Parts = Record<PartKey, GeoBuilder> & { paint: GeoBuilder; glass: GeoBuilder; red: GeoBuilder };
 
 export function newParts(): Parts {
   const rust = new GeoBuilder();
-  return { rust, dark: new GeoBuilder(), paint: new GeoBuilder(), glass: new GeoBuilder(), hazard: new GeoBuilder(), red: rust };
+  const dark = new GeoBuilder();
+  return { rust, dark, hazard: new GeoBuilder(), paint: dark, glass: dark, red: rust };
 }
 
 const GZ = 5.4; // girder z

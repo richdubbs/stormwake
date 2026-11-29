@@ -221,11 +221,14 @@ function statue(env: Env, F: Frame, scale: number, face: number): void {
     0.26 * s, 5.05 * s, 0.01, 5.1 * s,
   ], 10);
   marble.sphere(A.m(0, y0 + 5.7 * s, 0, 0.5 * s, 0.6 * s, 0.52 * s, face), 8, 6);
-  // raised arm with a torch cup, other arm holds a bronze shield
+  // raised right arm with a torch cup; the left hand grips a bronze trident taller than the figure
   strut(marble, A, 0.6 * s, y0 + 4.5 * s, 0, 1.25 * s, y0 + 7.0 * s, 0.1 * s, 0.34 * s);
-  bronze.cyl(A.m(1.25 * s, y0 + 6.95 * s, 0.1 * s), 0.38 * s, 0.55 * s, 0.6 * s, 8, 'both');
+  bronze.cyl(A.m(1.25 * s, y0 + 6.95 * s, 0.1 * s), 0.38 * s, 0.55 * s, 0.6 * s, 6, 'both');
   env.e('#ffd9a0', 3.0).sphere(A.m(1.25 * s, y0 + 7.65 * s, 0.1 * s, 0.34 * s, 0.4 * s, 0.34 * s), 6, 4);
-  bronze.cyl(A.m(-0.85 * s, y0 + 2.3 * s, -0.55 * s, 1, 1, 0.14, face, Math.PI / 2, 0), 0.95 * s, 0.95 * s, 1.0, 14, 'both');
+  strut(marble, A, -0.62 * s, y0 + 3.6 * s, 0, -1.15 * s, y0 + 3.0 * s, -0.5 * s, 0.3 * s);
+  strut(bronze, A, -1.15 * s, y0 + 0.8 * s, -0.5 * s, -1.15 * s, y0 + 9.0 * s, -0.5 * s, 0.13 * s);
+  strut(bronze, A, -1.75 * s, y0 + 8.6 * s, -0.5 * s, -0.55 * s, y0 + 8.6 * s, -0.5 * s, 0.1 * s);
+  for (const px of [-1.75, -1.15, -0.55]) strut(bronze, A, px * s, y0 + 8.6 * s, -0.5 * s, px * s, y0 + 9.9 * s, -0.5 * s, 0.09 * s);
 }
 
 /** Ashlar mole on one side of the mouth with a balustrade, bollards, lamps and a statue podium at its head. */

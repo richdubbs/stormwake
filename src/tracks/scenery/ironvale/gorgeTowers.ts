@@ -30,7 +30,7 @@ function buildTower(
   const steel = sink.surface('paintedSteel');
   const dark = sink.surface('darkConcrete');
   const hazard = sink.surface('hazard');
-  const carbon = sink.surface('carbon');
+  const carbon = dark;
   const wb = 5.4 + H * 0.045; // half-ish: base half width
   const wt = 1.35 + H * 0.008; // top-of-body half width
   const yBody = H * 0.7;
@@ -162,7 +162,7 @@ export function buildTowers(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   const cab = (a: THREE.Vector3, b: THREE.Vector3, sag: number, r: number, n: number, seg: number): void => {
     cableSink.x = zoneX((a.x + b.x) / 2);
     cableSink.z = ZONE_Z;
-    tubePath(cableSink.surface('carbon'), sagLine(a.x, a.y, a.z, b.x, b.y, b.z, sag, n), r, seg);
+    tubePath(cableSink.surface('darkConcrete'), sagLine(a.x, a.y, a.z, b.x, b.y, b.z, sag, n), r, seg);
   };
   const nSeg = Math.max(7, Math.round(11 * ctx.q.detail));
   const bySide = new Map<number, TowerSite[]>();

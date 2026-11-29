@@ -12,6 +12,7 @@ import * as THREE from 'three/webgpu';
 import { xf } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart } from '../kit/types';
 import { KitSink, type Owned } from '../dynamic/propGeo';
+import type { GeoBuilder } from '../kit/GeoBuilder';
 import { arcPath, LFrame, ringProfile, sweep } from './harborGeo';
 
 export const SLUICE_S0 = 2700;
@@ -95,6 +96,99 @@ export function buildAqueduct(ctx: BuildContext, owned: Owned): void {
   arcade(ctx, owned);
 }
 
+/**
+ * Free-standing arcade on the open-sea side of the drop face: tapered piers from the seabed to the kerb, tiers of round-headed
+ * bays (the odd tiers carry two small arches per bay) separated by cornice bands, a projecting lip at the kerb and lion-head
+ * spouts leaking ribbons into the sea. Frame: origin on the drop face plane (d = 3.7) at the water, +Z toward the channel.
+ */
+function seaBay(
+  ctx: BuildContext, k: KitSink, F0: LFrame, yWater: number, seabed: number, BAY: number, i: number, hasBay: boolean,
+  spouts: Spout[], yaw: number, aseg: number,
+): void {
+  const F = new LFrame();
+  F.base.copy(F0.base).multiply(new THREE.Matrix4().makeTranslation(0, 0, -3.6)); // origin on the drop face plane (d ~ 3.7)
+  const L = k.surface('limestone');
+  const D = k.surface('darkConcrete');
+  const Br = k.surface('bronze');
+  const top = 0.62;
+  const bottom = seabed - 1.0 - yWater; // local y of the foundation
+  const H = top - bottom;
+  const tiers = Math.max(1, Math.round(H / 9.5));
+  const ht = H / tiers;
+  const OPEN = BAY - PIER;
+  const buttress = i % 4 === 0;
+  const pw = buttress ? PIER + 1.2 : PIER;
+  const depth = 2.6;
+  // tapered pier (trapezoid, wider at the foot)
+  L.prism(F.m(0, bottom, -depth / 2 + 0.3, 1, 1, 1), [-pw / 2 - 0.7, 0, pw / 2 + 0.7, 0, pw / 2, H, -pw / 2, H], depth);
+  // lip slab at the kerb and a base apron
+  L.box(F.m(0, top - 0.3, -0.7, pw + 0.9, 0.7, 3.6));
+  if (!hasBay) return;
+  const xc = BAY / 2;
+  for (let t = 0; t < tiers; t++) {
+    const y0 = bottom + t * ht;
+    const narrow = t % 2 === 1;
+    const nArch = narrow ? 2 : 1;
+    const w = narrow ? Math.min(4.6, (OPEN - 1.6) / 2) : Math.min(7.2, OPEN - 1.0);
+    const hArchT = Math.max(1.0, ht - 1.5 - w / 2);
+    // panel: the wall between piers with the arch notch(es) open at the bottom of the tier
+    if (!narrow) {
+      const pm = F.m(xc, y0, -0.7, 1, 1, 1);
+      L.prism(pm, panelProfile(OPEN, w, hArchT, ht, 0, aseg), 1.4);
+      D.prism(F.m(xc, y0, -0.02, 1, 1, 1), nicheProfile(w, 0, hArchT, aseg), 0.04);
+    } else {
+      for (let a = 0; a < nArch; a++) {
+        const cx = xc + (a - 0.5) * (OPEN / 2);
+        L.prism(F.m(cx, y0, -0.7, 1, 1, 1), panelProfile(OPEN / 2, w, hArchT, ht, 0, aseg), 1.4);
+        D.prism(F.m(cx, y0, -0.02, 1, 1, 1), nicheProfile(w, 0, hArchT, aseg), 0.04);
+      }
+    }
+    // cornice band at the top of the tier (projects outward)
+    L.box(F.m(xc, y0 + ht - 0.25, -1.1, BAY, 0.5, 2.4));
+  }
+  // lion-head spout on every third bay above the arcade, leaking a ribbon to the sea
+  if ((i + 1) % 3 === 0) {
+    const sy = top - 0.6;
+    L.box(F.m(xc, sy, -2.0, 2.0, 1.8, 0.8));
+    L.sphere(F.m(xc, sy, -2.5, 1.05, 1.05, 0.6), 7, 4);
+    L.box(F.m(xc, sy - 0.4, -3.1, 0.7, 0.62, 0.6));
+    for (const ex of [-0.8, 0.8]) L.sphere(F.m(xc + ex, sy + 0.8, -2.5, 0.28, 0.3, 0.2), 4, 3);
+    Br.cyl(F.m(xc, sy - 0.55, -3.4, 1, 1, 1, 0, Math.PI / 2, 0), 0.2, 0.17, 0.55, 6, 'both');
+    const wp = F.point(xc, sy - 0.55, -3.9, new THREE.Vector3());
+    spouts.push({ x: wp.x, y: wp.y, z: wp.z, yaw: yaw + Math.PI, wy: 0 });
+  }
+  void ctx;
+}
+
+/** Sweep a profile along station arrays, flipping the station order when ea x eb runs against the path direction. */
+function sweepAuto(
+  g: GeoBuilder, pts: number[], eas: number[], ebs: number[], profile: number[],
+): void {
+  const n = pts.length / 3;
+  if (n < 2) return;
+  const ea0 = new THREE.Vector3(eas[0]!, eas[1]!, eas[2]!);
+  const eb0 = new THREE.Vector3(ebs[0]!, ebs[1]!, ebs[2]!);
+  const T = new THREE.Vector3().crossVectors(ea0, eb0);
+  const d = new THREE.Vector3(pts[3]! - pts[0]!, pts[4]! - pts[1]!, pts[5]! - pts[2]!);
+  if (T.dot(d) >= 0) {
+    sweep(g, new THREE.Matrix4(), new Float32Array(pts), new Float32Array(eas), new Float32Array(ebs), profile);
+    return;
+  }
+  const rp = new Float32Array(pts.length);
+  const re = new Float32Array(pts.length);
+  const rb = new Float32Array(pts.length);
+  for (let i = 0; i < n; i++) {
+    const j = n - 1 - i;
+    rp.set([pts[j * 3]!, pts[j * 3 + 1]!, pts[j * 3 + 2]!], i * 3);
+    re.set([eas[j * 3]!, eas[j * 3 + 1]!, eas[j * 3 + 2]!], i * 3);
+    rb.set([ebs[j * 3]!, ebs[j * 3 + 1]!, ebs[j * 3 + 2]!], i * 3);
+  }
+  sweep(g, new THREE.Matrix4(), rp, re, rb, profile);
+}
+
+const CORNICE = [-0.55, -0.1, 0.9, -0.1, 0.9, 0.35, 0.5, 0.55, 0.9, 0.9, 0.9, 1.2, -0.55, 1.2];
+const PARAPET = [-0.3, 0, 0.3, 0, 0.3, 1.1, 0.45, 1.1, 0.45, 1.35, -0.45, 1.35, -0.45, 1.1, -0.3, 1.1];
+
 function arcade(ctx: BuildContext, owned: Owned): void {
   const q = ctx.q;
   const S0 = SLUICE_S0;
@@ -112,12 +206,12 @@ function arcade(ctx: BuildContext, owned: Owned): void {
   const hArch = 5.4;
   const panel = panelProfile(OPEN, archW, hArch, pierH, -1.8, aseg);
   const niche = nicheProfile(archW, -1.8, hArch, aseg);
+  const up = [0, 1, 0];
 
   for (const side of [-1, 1] as const) {
     const fr = new THREE.Vector3();
-    const cornicePts: number[] = [];
-    const corniceEa: number[] = [];
-    const corniceEb: number[] = [];
+    const corn = { p: [] as number[], a: [] as number[], b: [] as number[] };
+    const para = { p: [] as number[], a: [] as number[], b: [] as number[] };
     for (let i = 0; i <= bays; i++) {
       const s = S0 + i * BAY;
       const f = ctx.frame(0, s, 0, 0);
@@ -129,6 +223,20 @@ function arcade(ctx: BuildContext, owned: Owned): void {
       const k = sink(p.x, p.z);
       const L = k.surface('limestone');
       const D = k.surface('darkConcrete');
+      const zc = new THREE.Vector3(0, 0, 1).transformDirection(F.base);
+
+      // open sea below the bank (the drop face of the aqueduct): a free-standing multi-tier arcade from the seabed
+      const pSea = ctx.frame(0, s + BAY / 2, side * (hw + 6.5), 0);
+      const seabed = ctx.ground.heightAt(pSea.x, pSea.z);
+      if (side > 0 && seabed < f.y - 3 && seabed > -400) {
+        seaBay(ctx, k, F, f.y, seabed, BAY, i, i < bays, spouts, yaw, aseg);
+        const kp = F.point(0, 0.62, -2.1, fr);
+        para.p.push(kp.x, kp.y, kp.z);
+        para.a.push(zc.x, zc.y, zc.z);
+        para.b.push(up[0]!, up[1]!, up[2]!);
+        continue;
+      }
+
       const buttress = i % 4 === 0;
       const pw = buttress ? PIER + 1.1 : PIER;
       // how high does the generic rock stand on the facade plane here? (the rock is flush with the channel edge in
@@ -152,7 +260,7 @@ function arcade(ctx: BuildContext, owned: Owned): void {
         }
         // second tier: merlon parapet above the cornice
         for (let m = 0; m < 2; m++) L.box(F.m(xc - OPEN / 4 + m * (OPEN / 2), pierH + 1.4, -0.26, OPEN * 0.34, 1.9, 0.52));
-        // lion-head spout on every sixth bay (staggered between the banks)
+        // lion-head spout on every fourth bay (staggered between the banks)
         if (showFull && (i + (side > 0 ? 3 : 0)) % 4 === 2) {
           const sx = xc;
           const sy = 8.0;
@@ -168,37 +276,12 @@ function arcade(ctx: BuildContext, owned: Owned): void {
       }
       // continuous cornice stations (impost line overhanging the channel above 9 m)
       const cp = F.point(0, 9.2, 0, new THREE.Vector3());
-      cornicePts.push(cp.x, cp.y, cp.z);
-      // a = outward-from-bank direction toward the channel (horizontal, +Z local), b = up
-      const zc = new THREE.Vector3(0, 0, 1).transformDirection(F.base);
-      corniceEa.push(zc.x, zc.y, zc.z);
-      corniceEb.push(0, 1, 0);
+      corn.p.push(cp.x, cp.y, cp.z);
+      corn.a.push(zc.x, zc.y, zc.z);
+      corn.b.push(up[0]!, up[1]!, up[2]!);
     }
-    // cornice sweep: T = ea x eb must point along increasing s; ensure by flipping the profile winding when needed
-    const n = cornicePts.length / 3;
-    const c0 = new THREE.Vector3(cornicePts[0]!, cornicePts[1]!, cornicePts[2]!);
-    const c1 = new THREE.Vector3(cornicePts[3]!, cornicePts[4]!, cornicePts[5]!);
-    const ea0 = new THREE.Vector3(corniceEa[0]!, corniceEa[1]!, corniceEa[2]!);
-    const T = new THREE.Vector3().crossVectors(ea0, new THREE.Vector3(0, 1, 0));
-    const forward = T.dot(c1.sub(c0)) >= 0;
-    const profile = [-0.55, -0.1, 0.9, -0.1, 0.9, 0.35, 0.5, 0.55, 0.9, 0.9, 0.9, 1.2, -0.55, 1.2];
-    const cp = new Float32Array(cornicePts);
-    const ea = new Float32Array(corniceEa);
-    const eb = new Float32Array(corniceEb);
-    if (!forward) {
-      // reverse the station order so the sweep direction matches ea x eb
-      const rp = new Float32Array(cp.length);
-      const re = new Float32Array(ea.length);
-      const rb = new Float32Array(eb.length);
-      for (let i = 0; i < n; i++) {
-        rp.set(cp.subarray((n - 1 - i) * 3, (n - i) * 3), i * 3);
-        re.set(ea.subarray((n - 1 - i) * 3, (n - i) * 3), i * 3);
-        rb.set(eb.subarray((n - 1 - i) * 3, (n - i) * 3), i * 3);
-      }
-      sweep(lime(cp[0]!, cp[2]!), new THREE.Matrix4(), rp, re, rb, profile);
-    } else {
-      sweep(lime(cp[0]!, cp[2]!), new THREE.Matrix4(), cp, ea, eb, profile);
-    }
+    if (corn.p.length >= 6) sweepAuto(lime(corn.p[0]!, corn.p[2]!), corn.p, corn.a, corn.b, CORNICE);
+    if (para.p.length >= 6) sweepAuto(lime(para.p[0]!, para.p[2]!), para.p, para.a, para.b, PARAPET);
   }
 
   // ───────────── arched aqueduct bridges crossing the sluice overhead ─────────────

@@ -147,7 +147,7 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
           fm.p(bu, 3.0 + dh + hh / 2, dd + ww / 2), fm.p(bu, 3.0 + dh + hh / 2, dd - ww / 2), lane(fm),
         );
       };
-      hz(0.67, 0, 0.12, 2.3); hz(-0.67, 0, 0.12, 2.3); hz(0, -1.09, 1.5, 0.12); hz(0, 1.09, 1.5, 0.12);
+      hz(0.67, 0, 0.12, 2.3); hz(-0.67, 0, 0.12, 2.3);
       const fwd: V3 = [fm.fx, 0, fm.fz];
       const right: V3 = side < 0 ? fwd : [-fwd[0], 0, -fwd[2]];
       const org = fm.p(side * (fm.hw - 0.18), 2.55, 0);
@@ -271,7 +271,7 @@ function buildCatwalks(env: Env, run: Run, startS: number, rnd: () => number): v
   };
   bays.forEach((bay, bi) => {
     for (const side of [-1, 1] as const) {
-      for (const t of dens >= 0.7 ? [0.0, 0.5, 1.0] : [0.5, 1.0]) {
+      for (const t of [0.5, 1.0]) {
         const s = lerpS(bay, t);
         if (t === 1.0 && bi + 2 < bays.length) continue; // the next bay posts its own start
         if (inSpan(s)) post(s, side);

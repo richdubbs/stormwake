@@ -19,7 +19,7 @@ import { renderGroup, uniform } from 'three/tsl';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import { buildChute } from './grottoChute';
 import { CaveModel, dressCave, type Strand } from './grottoCave';
-import { createGlowMaterial, GlowBatch, type TimeNode } from './grottoGlow';
+import { createGlowMaterial, GLOW_POOL, GlowBatch, type TimeNode } from './grottoGlow';
 import { bake, createGrottoKit, type GrottoKit } from './grottoKit';
 import { buildMouth } from './grottoMouth';
 import { buildRays } from './grottoRays';
@@ -145,11 +145,17 @@ export const buildGrotto: SceneryModule = (ctx) => {
   const cave = new CaveModel(ctx, shell, ctx.quality === 'low' ? 32 : 48);
   const mid = cave.at(cave.section((cave.s0 + cave.s1) / 2), 0, 0);
   const K = createGrottoKit(ctx, mid.x, mid.z);
-  const G: GrottoCtx = { ctx, own, K, cave, glow: new GlowBatch(), uTime, sheets: [], spray: [], flames: [] };
+  const glow = new GlowBatch();
+  const G: GrottoCtx = { ctx, own, K, cave, glow, uTime, sheets: [], spray: [], flames: [] };
 
   const shrine = buildShrine(G);
   const dress = dressCave(ctx, cave, G.glow, shrine.avoid, K);
   G.sheets.push(...dress.strands, ...shrine.strands);
+  // drip pools: a soft ringed disc on the water where each strand lands
+  const along = cave.section((cave.s0 + cave.s1) / 2); // the cave is straight: one tangent orients every disc
+  for (const st of G.sheets) {
+    if (st.pool) glow.disc(st.x, st.y - st.height + 0.06, st.z, along.tx, along.tz, 0.55, 0.5, GLOW_POOL, '#c6f8ff', 0.9);
+  }
   buildLanterns(G, dress.ledges);
   buildRays(G);
   buildMouth(G);

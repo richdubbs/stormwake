@@ -13,6 +13,7 @@ import {
   type Sector, type Stn,
 } from './plungeKit';
 import { buildCanalDress } from './plungeCanalDress';
+import type { BuildContext } from '../kit/types';
 
 export const CANAL_S0 = 3150;
 export const CANAL_S1 = 3563;
@@ -157,7 +158,7 @@ export function buildCanal(sec: Sector): CanalInfo {
     mk.box(lf.m(0, 0.7 + h / 2, 0, 0.95, h, 0.95, 0, 0, broken ? (rnd() - 0.5) * 0.25 : 0));
     if (!broken) {
       mk.box(lf.m(0, 2.98, 0, 1.2, 0.2, 1.2));
-      if (rnd() < 0.7) mk.cyl(lf.m(0, 3.08, 0, 1, 1, 1, Math.PI / 4), 0.5, 0, 0.62, 4, 'both');
+      if (rnd() < 0.88) mk.cyl(lf.m(0, 3.08, 0, 1, 1, 1, Math.PI / 4), 0.5, 0, 0.62, 4, 'both');
       else mk.sphere(lf.m(0, 3.38, 0, 0.3, 0.3, 0.3), ctx.q.detail > 0.8 ? 8 : 6, 5);
     }
   }
@@ -190,9 +191,12 @@ function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () =
   const mk = ctx.kit.surface('marble', lf.base.elements[12]!, lf.base.elements[14]!);
   // carved scupper slab with upturned kerbs, cantilevered from the broken parapet out over the drop
   const w = g.w + 0.6;
-  mk.box(lf.m(3.9, 0.61, 0, 3.0, 0.34, w, 0, 0, -0.02));
-  for (const side of [-1, 1]) mk.box(lf.m(3.7, 0.92, side * (w / 2 - 0.12), 2.6, 0.3, 0.24, 0, 0, -0.02));
-  mk.box(lf.m(5.2, 0.48, 0, 0.5, 0.5, w + 0.3)); // lip stone
+  mk.box(lf.m(5.0, 0.61, 0, 5.2, 0.34, w, 0, 0, -0.02));
+  for (const side of [-1, 1]) mk.box(lf.m(4.8, 0.92, side * (w / 2 - 0.12), 4.8, 0.3, 0.24, 0, 0, -0.02));
+  mk.box(lf.m(7.5, 0.48, 0, 0.5, 0.5, w + 0.3)); // lip stone
+  for (const side of [-1, 1]) {
+    mk.prism(lf.m(7.0, 0.3, side * (w / 2 - 0.35), 1, 1, 1, HALF_PI), [-0.45, 0, 0.45, 0, 0, -1.3], 0.5); // corbels
+  }
   // rubble: fallen blocks on the coping, one hanging off the broken end
   const lime = ctx.kit.surface('limestone', lf.base.elements[12]!, lf.base.elements[14]!);
   const count = 5 + Math.floor(rnd() * 4);
@@ -213,15 +217,15 @@ function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () =
     const ax = st.x + st.rx * (st.hw + 0) + st.tx * off;
     const az = st.z + st.rz * (st.hw + 0) + st.tz * off;
     // flat chute over the coping + spout: top edge at the water edge, flowing outward (+right)
-    falls.chute.push({ x: ax - st.rx * 0.35, y: ey + 0.9, z: az - st.rz * 0.35, yaw: st.yaw - HALF_PI, pitch: HALF_PI, sx: wr / 2, sy: 5.9 / 30, sz: 1 });
+    falls.chute.push({ x: ax - st.rx * 0.35, y: ey + 0.9, z: az - st.rz * 0.35, yaw: st.yaw - HALF_PI, pitch: HALF_PI, sx: wr / 2, sy: 8.0 / 30, sz: 1 });
     // the falling ribbon at the lip of the spout
-    const fx = ax + st.rx * 5.6;
-    const fz = az + st.rz * 5.6;
-    falls.spill.push({ x: fx, y: ey + 0.8, z: fz, yaw: st.yaw + HALF_PI, sx: wr / 2, sy: fall / 30, sz: 1 });
+    const fx = ax + st.rx * 7.7;
+    const fz = az + st.rz * 7.7;
+    falls.spill.push({ x: fx, y: ey + 0.8, z: fz, yaw: st.yaw + HALF_PI, sx: wr / 2, sy: fall / 30, sz: 1.7 });
     const yb = ey + 0.8 - fall;
-    ctx.mist.push({ x: fx + st.rx * 2.5, y: Math.max(yb, 0), z: fz + st.rz * 2.5, radius: 6 + wr * 1.5, height: 11, density: 0.65 });
+    ctx.mist.push({ x: fx + st.rx * 4, y: Math.max(yb, 0), z: fz + st.rz * 4, radius: 6 + wr * 1.5, height: 11, density: 0.65 });
     ctx.waterfalls.push({ x: fx, y: ey + 0.8 - fall / 2, z: fz, radius: 55, kind: 'waterfall' });
-    if (r === 0) falls.mist.push({ x: fx + st.rx * 2.5, y: Math.max(yb, 0) - 1, z: fz + st.rz * 2.5, sx: 0.42, sy: 0.35, sz: 0.42 });
+    if (r === 0) falls.mist.push({ x: fx + st.rx * 4, y: Math.max(yb, 0) - 1, z: fz + st.rz * 4, sx: 0.42, sy: 0.35, sz: 0.42 });
   }
 }
 
@@ -232,16 +236,27 @@ const PIER_W = 2.8;
 const RIN = (PIER - PIER_W) / 2; // 3.8 m arch radius (small tiers)
 const TIER_SMALL = RIN + 0.9 + 0.7 + 2.3; // 7.7 m
 const TIER_BIG = TIER_SMALL * 1.7; // tall bottom tier with doubled spans
-const FACE = 2.9; // the terrain's drop face starts here (m beyond the channel edge)
+const FACE = 2.9; // nominal start of the terrain's drop face (m beyond the channel edge)
 const DEPTH0 = 2.4;
 
-interface Pier { st: Stn; top: number; ground: number; ok: boolean; tiers: number }
+interface Pier { st: Stn; top: number; ground: number; ok: boolean; tiers: number; back: number[] }
+
+/** Metres beyond the channel edge where the terrain's drop face passes world height y (the face batters outward going down). */
+function faceDu(ctx: BuildContext, st: Stn, y: number): number {
+  for (let du = 2.6; du < 16; du += 0.25) {
+    if (ctx.ground.heightAt(edgeX(st, 1, du), edgeZ(st, 1, du)) < y) return du;
+  }
+  return FACE + 1;
+}
 
 function buildArcade(sec: Sector, info: CanalInfo): void {
   const { ctx } = sec;
   const { stns, drop } = info;
-  const seg = Math.max(6, Math.round(10 * ctx.q.detail));
+  const seg = Math.max(6, Math.round(8 * ctx.q.detail));
   const lf = new LF();
+  const tierTop = (t: number): number => (t === 0 ? 0 : t === 1 ? -TIER_SMALL : -2 * TIER_SMALL);
+  const tierH = (t: number): number => (t === 2 ? TIER_BIG : TIER_SMALL);
+  const tierDepth = (t: number): number => DEPTH0 + t * 0.45;
   const piers: Pier[] = [];
   for (let s = CANAL_S0 + 4; s <= CANAL_S1 - 12; s += PIER) {
     const idx = Math.max(0, Math.min(stns.length - 1, Math.round(((s - CANAL_S0) / (CANAL_S1 - CANAL_S0)) * (stns.length - 1))));
@@ -251,13 +266,17 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
     const ground = g > 900 ? -10 : g;
     const H = top - ground;
     const ok = drop[idx]! && H >= 8;
-    piers.push({ st, top, ground, ok, tiers: H >= 29 ? 3 : H >= 17 ? 2 : 1 });
+    const tiers = H >= 29 ? 3 : H >= 17 ? 2 : 1;
+    // where the face really is at the middle of each tier (and under the last one), so nothing floats or is buried
+    const back: number[] = [];
+    if (ok) {
+      for (let t = 0; t < tiers; t++) back.push(Math.max(2.6, faceDu(ctx, st, top + tierTop(t) - tierH(t) / 2) - 0.35));
+      back.push(Math.max(2.6, faceDu(ctx, st, Math.max(ground + 1.5, top + tierTop(tiers - 1) - tierH(tiers - 1) - 2)) - 0.35));
+    }
+    piers.push({ st, top, ground, ok, tiers, back });
   }
   const lime = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('limestone', x, z);
   const marble = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('marble', x, z);
-  const tierTop = (t: number): number => (t === 0 ? 0 : t === 1 ? -TIER_SMALL : -2 * TIER_SMALL);
-  const tierH = (t: number): number => (t === 2 ? TIER_BIG : TIER_SMALL);
-  const tierDepth = (t: number): number => DEPTH0 + t * 0.45;
 
   for (let k = 0; k < piers.length; k++) {
     const p = piers[k]!;
@@ -269,19 +288,19 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
     const L = lime(ox, oz);
     const M = marble(ox, oz);
     const odd = k % 2 === 1;
-    // pier shafts, tier by tier (the big tier only has every second pier)
+    // pier shafts, tier by tier (the big tier only has every second pier); each starts at the real face
     for (let t = 0; t < p.tiers; t++) {
       if (t === 2 && odd) continue;
       const top = tierTop(t);
       const bot = top - tierH(t);
       const w = PIER_W + (t === 2 ? 1.0 : t * 0.25);
       const dep = tierDepth(t);
-      L.prism(lf.m(0, 0, dep / 2), [-w / 2 - 0.12, bot, w / 2 + 0.12, bot, w / 2, top - 0.7, -w / 2, top - 0.7], dep);
+      L.prism(lf.m(0, 0, p.back[t]! - FACE + dep / 2), [-w / 2 - 0.12, bot, w / 2 + 0.12, bot, w / 2, top - 0.7, -w / 2, top - 0.7], dep);
     }
     // string courses at every tier top (continuous marble band, proud of the piers)
     for (let t = 0; t < p.tiers; t++) {
       const dep = tierDepth(t);
-      M.box(lf.m(0, tierTop(t) - 0.35, dep / 2, PIER - 0.08, 0.7, dep + 0.4));
+      M.box(lf.m(0, tierTop(t) - 0.35, p.back[t]! - FACE + dep / 2 + 0.05, PIER - 0.08, 0.7, dep + 0.3));
     }
     // stepped footing from the last tier down to the ground
     const lastT = p.tiers - 1;
@@ -291,14 +310,16 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
       const footH = footTop - footBot;
       if (footH > 0.5) {
         const nSteps = Math.max(1, Math.min(4, Math.ceil(footH / 6)));
+        const bF = p.back[p.tiers]!;
         for (let q = 0; q < nSteps; q++) {
           const y1 = footTop - (footH * q) / nSteps;
           const y0 = footTop - (footH * (q + 1)) / nSteps;
           const grow = 0.5 * (q + 1);
           const w = PIER_W + (lastT === 2 ? 1.0 : lastT * 0.25) + grow;
           const dep = tierDepth(lastT) + grow;
-          L.box(lf.m(0, (y0 + y1) / 2, dep / 2, w, y1 - y0 + 0.02, dep));
-          if (q < nSteps - 1) M.box(lf.m(0, y0 + 0.12, dep / 2, w + 0.3, 0.24, dep + 0.3));
+          const bk = Math.max(p.back[lastT]!, bF * (q + 1) / nSteps + p.back[lastT]! * (1 - (q + 1) / nSteps)); // follows the batter
+          L.box(lf.m(0, (y0 + y1) / 2, bk - FACE + dep / 2, w, y1 - y0 + 0.02, dep));
+          if (q < nSteps - 1) M.box(lf.m(0, y0 + 0.12, bk - FACE + dep / 2, w + 0.3, 0.24, dep + 0.3));
         }
       }
     }
@@ -310,9 +331,10 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
     for (let t = 0; t < Math.min(p.tiers, nx.tiers); t++) {
       if (t === 2) break; // the big tier is handled below
       const dep = tierDepth(t);
-      lf.set(edgeX(mid, 1, FACE), (p.top + nx.top) / 2 + tierTop(t), edgeZ(mid, 1, FACE), mid.yaw + HALF_PI);
+      const bk = Math.min(p.back[t]!, nx.back[t]!);
+      lf.set(edgeX(mid, 1, bk), (p.top + nx.top) / 2 + tierTop(t), edgeZ(mid, 1, bk), mid.yaw + HALF_PI);
       const spring = -1.9 - RIN;
-      archRing(L, lf.m(0, 0, dep / 2, 1, 1, 1, 0, 0, slope), 0, spring, RIN, RIN + 0.9, dep, seg, true);
+      archRing(L, lf.m(0, 0, dep / 2, 1, 1, 1, 0, 0, slope), 0, spring, RIN, RIN + 0.9, dep, seg, true, 0, Math.PI, { faceB: M, back: false });
       M.box(lf.m(0, spring + RIN + 0.95, dep / 2, 0.9, 0.5, dep + 0.2, 0, 0, slope)); // keystone
       for (const sx of [-1, 1]) M.box(lf.m(sx * (RIN + 0.02), spring - 0.12, dep / 2, 0.5, 0.3, dep + 0.2, 0, 0, slope));
     }
@@ -323,10 +345,11 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
       const mid2 = stationAt(ctx, st.s + sp / 2);
       const r = (sp - (PIER_W + 1.0) - 0.4) / 2;
       const dep = tierDepth(2);
-      lf.set(edgeX(mid2, 1, FACE), (p.top + nn.top) / 2 + tierTop(2), edgeZ(mid2, 1, FACE), mid2.yaw + HALF_PI);
+      const bk = Math.min(p.back[2]!, nn.back[2]!);
+      lf.set(edgeX(mid2, 1, bk), (p.top + nn.top) / 2 + tierTop(2), edgeZ(mid2, 1, bk), mid2.yaw + HALF_PI);
       const spring = -1.9 - r;
       const roll = Math.atan2(nn.top - p.top, sp);
-      archRing(L, lf.m(0, 0, dep / 2, 1, 1, 1, 0, 0, roll), 0, spring, r, r + 0.95, dep, seg + 6, true);
+      archRing(L, lf.m(0, 0, dep / 2, 1, 1, 1, 0, 0, roll), 0, spring, r, r + 0.95, dep, seg + 4, true, 0, Math.PI, { faceB: M, back: false });
       M.box(lf.m(0, spring + r + 1.0, dep / 2, 1.2, 0.6, dep + 0.2, 0, 0, roll));
       for (const sx of [-1, 1]) M.box(lf.m(sx * (r + 0.02), spring - 0.14, dep / 2, 0.6, 0.34, dep + 0.2, 0, 0, roll));
     }

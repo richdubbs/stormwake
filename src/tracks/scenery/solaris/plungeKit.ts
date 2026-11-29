@@ -88,7 +88,7 @@ export function sweep(
  */
 export function archRing(
   b: GeoBuilder, m: THREE.Matrix4, cx: number, spring: number, rIn: number, rOut: number, depth: number, seg: number,
-  faces = true, a0 = 0, a1 = Math.PI,
+  faces = true, a0 = 0, a1 = Math.PI, opts: { faceB?: GeoBuilder; back?: boolean } = {},
 ): void {
   const n = Math.max(4, seg);
   const h = depth / 2;
@@ -107,10 +107,12 @@ export function archRing(
   }
   b.grid(n + 1, 2, sof, {}, m);
   if (faces) {
-    b.grid(n + 1, 2, fr, {}, m);
-    const bk = fr.slice();
-    for (let j = 0; j <= n; j++) for (let k = 0; k < 2; k++) bk[(j * 2 + k) * 3 + 2] = -h;
-    b.grid(n + 1, 2, bk, { flip: true }, m);
+    (opts.faceB ?? b).grid(n + 1, 2, fr, {}, m);
+    if (opts.back !== false) {
+      const bk = fr.slice();
+      for (let j = 0; j <= n; j++) for (let k = 0; k < 2; k++) bk[(j * 2 + k) * 3 + 2] = -h;
+      b.grid(n + 1, 2, bk, { flip: true }, m);
+    }
   }
 }
 

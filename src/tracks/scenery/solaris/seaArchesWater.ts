@@ -46,6 +46,9 @@ export function createFoamMaterial(st: SeaState): THREE.Material {
   return m;
 }
 
+/** Distance (m) in front of the rock foot where a fall's sheet meets the water. */
+export const FALL_GAP = 3.4;
+
 export function buildFall(st: SeaState, f: FallSpec, rng: () => number): void {
   const ctx = st.ctx;
   const q = ctx.q;
@@ -60,7 +63,7 @@ export function buildFall(st: SeaState, f: FallSpec, rng: () => number): void {
     const k = Math.min(n - 1, Math.floor(fall / panelH));
     return k * ledge + bowAt(fall) - (k > 0 ? bowAt(k * panelH) : 0);
   };
-  const gap0 = 3.4;
+  const gap0 = FALL_GAP;
   const gapAt = (y: number): number => lerp(gap0, 0.9, sstep(0, H * 0.45, y));
   const zs0 = sheetZ(H);
   const zf0 = zs0 - gap0;

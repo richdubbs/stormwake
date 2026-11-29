@@ -456,7 +456,9 @@ class YachtFleet implements DynamicPart {
       if (dx * dx + dz * dz > this.far2) return;
     }
     const m = this.scratch;
-    for (const y of this.yachts) {
+    const ys = this.yachts;
+    for (let i = 0; i < ys.length; i++) {
+      const y = ys[i]!;
       const roll = y.ar * Math.sin(y.wr * time + y.pr) + 0.35 * y.ar * Math.sin(y.wr * 2.3 * time + y.pr * 1.7);
       const pitch = y.ap * Math.sin(y.wp * time + y.pp);
       const heave = y.ah * Math.sin(y.wh * time + y.ph);
@@ -465,9 +467,13 @@ class YachtFleet implements DynamicPart {
       this.pos.set(y.x, y.y + heave, y.z);
       this.scl.setScalar(y.scale);
       m.compose(this.pos, this.quat, this.scl);
-      for (const mesh of this.meshes[y.design]!) mesh.setMatrixAt(y.idx, m);
+      const list = this.meshes[y.design]!;
+      for (let k = 0; k < list.length; k++) list[k]!.setMatrixAt(y.idx, m);
     }
-    for (const list of this.meshes) for (const mesh of list) mesh.instanceMatrix.needsUpdate = true;
+    for (let d = 0; d < this.meshes.length; d++) {
+      const list = this.meshes[d]!;
+      for (let k = 0; k < list.length; k++) list[k]!.instanceMatrix.needsUpdate = true;
+    }
   }
 
   dispose(): void { this.keep.dispose(); }

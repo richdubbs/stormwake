@@ -14,52 +14,55 @@ import type { Run } from './intakePlan';
 // ───────────────────────────── spill pools ─────────────────────────────
 
 type PoolKind = 'amber' | 'crimson' | 'cyan';
+const POOL_RGB: Record<PoolKind, [number, number, number]> = {
+  amber: [1.0, 0.43, 0.06], crimson: [1.0, 0.04, 0.07], cyan: [0.0, 0.6, 0.7],
+};
 
+/** Soft additive discs lying on the water, merged into ONE mesh (colour per vertex). */
 export class Pools {
-  private readonly lists: Record<PoolKind, number[]> = { amber: [], crimson: [], cyan: [] };
+  private readonly list: number[] = [];
   count = 0;
-  /** A soft additive disc lying on the water at (x, y, z). */
   add(kind: PoolKind, x: number, y: number, z: number, radius: number): void {
-    this.lists[kind].push(x, y, z, radius);
+    const c = POOL_RGB[kind];
+    this.list.push(x, y, z, radius, c[0], c[1], c[2]);
     this.count++;
   }
 
   finish(ctx: BuildContext, own: Own, mats: IntakeMats): void {
-    const seg = Math.max(10, Math.round(16 * ctx.q.detail));
-    const matOf: Record<PoolKind, THREE.Material> = { amber: mats.poolAmber, crimson: mats.poolCrimson, cyan: mats.poolCyan };
-    for (const kind of ['amber', 'crimson', 'cyan'] as const) {
-      const l = this.lists[kind];
-      if (l.length === 0) continue;
-      const n = l.length / 4;
-      const pos = new Float32Array(n * (seg + 1) * 3);
-      const uvs = new Float32Array(n * (seg + 1) * 2);
-      const idx: number[] = [];
-      for (let i = 0; i < n; i++) {
-        const base = i * (seg + 1);
-        const x = l[i * 4]!; const y = l[i * 4 + 1]!; const z = l[i * 4 + 2]!; const r = l[i * 4 + 3]!;
-        pos.set([x, y, z], base * 3);
-        uvs.set([0.5, 0.5], base * 2);
-        for (let k = 0; k < seg; k++) {
-          const a = (k / seg) * Math.PI * 2;
-          const v = base + 1 + k;
+    const n = this.count;
+    if (n === 0) return;
+    const seg = Math.max(8, Math.round(14 * ctx.q.detail));
+    const l = this.list;
+    const pos = new Float32Array(n * (seg + 1) * 3);
+    const uvs = new Float32Array(n * (seg + 1) * 2);
+    const col = new Float32Array(n * (seg + 1) * 3);
+    const idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const base = i * (seg + 1);
+      const x = l[i * 7]!; const y = l[i * 7 + 1]!; const z = l[i * 7 + 2]!; const r = l[i * 7 + 3]!;
+      for (let k = 0; k <= seg; k++) {
+        const v = base + k;
+        if (k === 0) { pos.set([x, y, z], v * 3); uvs.set([0.5, 0.5], v * 2); } else {
+          const a = ((k - 1) / seg) * Math.PI * 2;
           pos.set([x + Math.cos(a) * r, y, z + Math.sin(a) * r], v * 3);
           uvs.set([0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5], v * 2);
-          idx.push(base, base + 1 + ((k + 1) % seg), v); // CCW seen from above (+y)
+          idx.push(base, base + 1 + (k % seg), v);
         }
+        col.set([l[i * 7 + 4]!, l[i * 7 + 5]!, l[i * 7 + 6]!], v * 3);
       }
-      const geo = own.geo(new THREE.BufferGeometry());
-      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
-      geo.computeBoundingSphere();
-      const mesh = new THREE.Mesh(geo, matOf[kind]);
-      mesh.name = `intake:pools:${kind}`;
-      mesh.renderOrder = 5;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      mesh.frustumCulled = true;
-      own.obj(mesh, ctx.root);
     }
+    const geo = own.geo(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, mats.pool);
+    mesh.name = 'intake:pools';
+    mesh.renderOrder = 5;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    own.obj(mesh, ctx.root);
   }
 }
 
@@ -126,7 +129,7 @@ export function buildRibLights(
   const fm = new TF(ctx);
   const carbon = env.g('carbon');
   const steel = env.g('paintedSteel');
-  const glow = env.e('#ffb347', 6);
+  const glow = env.e('#ff9b26', 3.6);
   const crim = env.e('#ff1a2b', 5);
   const refs: LightRefs = { lamps: 0, beacons: 0 };
   const dens = ctx.q.density;
@@ -164,10 +167,6 @@ export function buildRibLights(
       const bh = 8.4;
       carbon.box(fm.m(bu + side * 0.2, bh, 0, 0.5, 0.3, 0.6));
       crim.sphere(fm.m(bu, bh + 0.42, 0, 0.3, 0.3, 0.3), 8, 5);
-      for (let q = 0; q < 3; q++) {
-        const a = (q / 3) * Math.PI * 2 + 0.78;
-        carbon.box(fm.m(bu + Math.cos(a) * 0.34, bh + 0.4, Math.sin(a) * 0.34, 0.04, 0.6, 0.04));
-      }
       carbon.cyl(fm.m(bu, bh + 0.72, 0), 0.38, 0.38, 0.06, 8, 'top');
       const p = fm.p(bu, bh + 0.42, 0);
       rig.add(p[0], p[1], p[2], k * 0.9);

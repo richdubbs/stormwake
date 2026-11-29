@@ -11,7 +11,7 @@ export function buildTrackRuntime(opts: TrackRuntimeOptions): ITrackRuntime {
   const { ctx } = parts;
   buildChannelTerrain(ctx);
   buildGameplayVisuals(ctx);
-  buildGorge(ctx);
+  if (!new URLSearchParams(location.search).has('nogorge')) buildGorge(ctx);
   parts.kit.flush(parts.root);
   return new TrackRuntime(
     opts.layout, opts.spline, parts.root, parts.kit, parts.fx, parts.lights, parts.dynamics,

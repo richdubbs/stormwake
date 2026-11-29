@@ -81,7 +81,7 @@ export function barrelRoof(env: Env, F: Frame, w: number, d: number, y: number, 
   if (ribs) for (let k = 1; k < 4; k++) g.box(F.m(-w / 2 - ov + (k / 4) * (w + 2 * ov), y + rise + 0.03, 0, 0.1, 0.1, R * 0.3));
 }
 
-/** Dome on a drum; `tile` picks terracotta or the blue chapel dome. */
+/** Dome on a drum: terracotta, or the blue chapel dome when `blue`. */
 export function domeRoof(env: Env, F: Frame, r: number, y: number, blue: boolean, seg: number): void {
   env.g('plaster').cyl(F.m(0, y, 0), r * 0.98, r * 0.98, 0.7, seg, 'none');
   env.g(blue ? 'canvasCyan' : 'terracotta').sphere(F.m(0, y + 0.7, 0, r, r * 0.82, r), seg, Math.max(3, Math.round(seg / 3)), 0, Math.PI / 2);

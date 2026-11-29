@@ -45,7 +45,7 @@ export function buildFacade(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig
   const hazP = env.p('hazard');
   const wallAmber = env.pc(mats.wallAmber);
   const amberE = env.pe('#ff9b26', 3.6);
-  const glowE = env.e('#ffb347', 6);
+  const glowE = env.e('#ff9b26', 3.6);
   const crim = env.e('#ff1a2b', 5);
   const rnd = ctx.rng('intake:facade');
   const tfD = new TF(ctx).set(run.s1);
@@ -130,8 +130,8 @@ export function buildFacade(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig
     const cz = (hz0 + hz1) / 2; const len = hz1 - hz0;
     conc.box(xf(hx, roofY + hh / 2, cz, hw2, hh, len));
     steel.prism(xf(hx, roofY + hh, cz), [-hw2 / 2 - 0.8, 0, hw2 / 2 + 0.8, 0, 0, 3.6], len + 1.6);
-    for (let k = 0; k < 10; k++) {
-      const wz = hz0 + 6 + (k * (len - 12)) / 9;
+    for (let k = 0; k < 6; k++) {
+      const wz = hz0 + 8 + (k * (len - 16)) / 5;
       amberE.quad(
         [hx + hw2 / 2 + 0.05, roofY + 4.2, wz - 1.4], [hx + hw2 / 2 + 0.05, roofY + 4.2, wz + 1.4],
         [hx + hw2 / 2 + 0.05, roofY + 6.4, wz + 1.4], [hx + hw2 / 2 + 0.05, roofY + 6.4, wz - 1.4], [0, roofY + 5, wz],
@@ -184,7 +184,7 @@ function buildGantry(env: Env, mats: IntakeMats, tfD: TF, h0: number, rig: Beaco
   const carbon = env.g('carbon');
   const hazardG = env.g('hazard');
   const dark = env.g('darkConcrete');
-  const glow = env.e('#ffb347', 6);
+  const glow = env.e('#ff9b26', 3.6);
   const crim = env.e('#ff1a2b', 5);
   const d0 = -3.5; // along travel from the door plane
   const UT = 33; // tower centre
@@ -197,7 +197,7 @@ function buildGantry(env: Env, mats: IntakeMats, tfD: TF, h0: number, rig: Beaco
     for (const px of [-1, 1]) for (const pz of [-1, 1]) {
       tf.box(steel, cx + px * W2, h0 + hT / 2, d0 + pz * W2, 0.7, hT, 0.7);
     }
-    const lv = ctx.q.density >= 0.7 ? 5 : 3;
+    const lv = ctx.q.density >= 0.7 ? 4 : 3;
     for (let k = 0; k <= lv; k++) {
       const y = h0 + (hT * k) / lv;
       for (const pz of [-1, 1]) tf.box(steel, cx, y, d0 + pz * W2, W2 * 2, 0.4, 0.4);
@@ -228,7 +228,7 @@ function buildGantry(env: Env, mats: IntakeMats, tfD: TF, h0: number, rig: Beaco
   const gy = h0 + hT - 1.2; const gh = 3.6; const gw = 2.6;
   const span = UT * 2 + W2 * 2;
   for (const dy of [0, gh]) for (const dz of [-gw / 2, gw / 2]) tf.box(steel, 0, gy + dy, d0 + dz, span, 0.55, 0.55);
-  const bays = ctx.q.density >= 0.7 ? 13 : 9;
+  const bays = ctx.q.density >= 0.7 ? 11 : 8;
   for (let k = 0; k <= bays; k++) {
     const x = -span / 2 + (span * k) / bays;
     for (const dz of [-gw / 2, gw / 2]) tf.box(steel, x, gy + gh / 2, d0 + dz, 0.4, gh, 0.4);

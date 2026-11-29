@@ -34,9 +34,7 @@ import {
 
 // ───────────────────────────── constants ─────────────────────────────
 
-const PART_MATERIAL: Record<PartKey, MaterialKind> = {
-  rust: 'rustSteel', dark: 'darkConcrete', paint: 'paintedSteel', glass: 'glass', hazard: 'hazard',
-};
+const PART_MATERIAL: Record<PartKey, MaterialKind> = { rust: 'rustSteel', dark: 'darkConcrete', hazard: 'hazard' };
 const CABLE_Z = 6.95;
 const LEG_Z = BRIDGE.legZ;
 const CABLE_TOP = BRIDGE.towerTop + 0.5;
@@ -240,7 +238,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
     [19.0, -5.0, -16.0, -0.08, 0.2, 0.05],
     [31.0, -4.2, -11.0, -0.2, 0.1, 0.22],
   ];
-  const flareSpec = [{ sec: 0, z: 5.6, f: -0.18 }, { sec: 2, z: -5.6, f: 0.1 }, { sec: 3, z: 5.6, f: -0.2 }, { sec: 5, z: -5.6, f: 0.15 }];
+  const flareSpec = [{ sec: 0, z: 5.6, f: -0.18 }, { sec: 2, z: -5.6, f: 0.1 }, { sec: 4, z: 5.6, f: -0.1 }];
   for (let i = 0; i < BRIDGE.sections; i++) {
     const rnd = ctx.rng(`gorge:deck${i}`);
     addBody(`deck${i}`, pose(secX(i), BRIDGE.deckY, 0), pose(...secWreck[i]!), i * 0.045, 2.0, 0.07 + 0.02 * i, 0.5, (p) => {
@@ -341,7 +339,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   const darkc = sink.surface('darkConcrete');
   const rust = sink.surface('rustSteel');
   const hazard = sink.surface('hazard');
-  const carbon = sink.surface('carbon');
+  const carbon = darkc;
   const kitTp: TP = { rust, dark: darkc, hazard };
   const stumpRnd = ctx.rng('gorge:hangers');
 
@@ -692,11 +690,17 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
     b.m.compose(_p, _qa, ONE);
   };
 
+  const batchList: Array<{ key: PartKey; mesh: THREE.BatchedMesh }> = [];
+  for (const key of PART_KEYS) {
+    const mesh = batches.get(key);
+    if (mesh) batchList.push({ key, mesh });
+  }
   const writeBatches = (): void => {
-    for (const b of bodies) {
-      for (const key of PART_KEYS) {
-        const id = b.ids[key];
-        if (id !== undefined) batches.get(key)!.setMatrixAt(id, b.m);
+    for (let i = 0; i < bodies.length; i++) {
+      const b = bodies[i]!;
+      for (let k = 0; k < batchList.length; k++) {
+        const id = b.ids[batchList[k]!.key];
+        if (id !== undefined) batchList[k]!.mesh.setMatrixAt(id, b.m);
       }
     }
   };
@@ -724,7 +728,8 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   };
 
   const updateHangers = (ts: number, D: number): void => {
-    hangerList.forEach((h, i) => {
+    for (let i = 0; i < hangerList.length; i++) {
+      const h = hangerList[i]!;
       // top: point on the current main cable
       const main = cableMain[h.c]!;
       const t = (h.x + BRIDGE.pylonU) / (2 * BRIDGE.pylonU);
@@ -753,12 +758,13 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
       hs.set(0.11, len, 0.11);
       hangerM.compose(_v1, hq, hs);
       hangers.setMatrixAt(i, hangerM);
-    });
+    }
     hangers.instanceMatrix.needsUpdate = true;
   };
 
   const updateAttaches = (): void => {
-    for (const a of attaches) {
+    for (let i = 0; i < attaches.length; i++) {
+      const a = attaches[i]!;
       a.obj.matrix.multiplyMatrices(bodies[a.body]!.m, a.rel);
       a.obj.matrixWorldNeedsUpdate = true;
     }
@@ -800,7 +806,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
       const key = m + (active ? 10 : 0);
       if (active || key !== lastKey) {
         lastKey = key;
-        for (const b of bodies) evalBody(b, tau, ts, tImp);
+        for (let i = 0; i < bodies.length; i++) evalBody(bodies[i]!, tau, ts, tImp);
         writeBatches();
         updateCables(tau, ts, D);
         updateHangers(ts, D);
@@ -816,7 +822,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
       lightState.flare = intact ? 1 : m === 1 ? 1 - smooth01(tau / 0.2) : 0;
       lightState.arc = intact ? 1 : m === 1 ? 1 - smooth01(tau / 0.04) : 0;
       lightState.burn = m === 2 ? smooth01(tImp / 0.6) : 0;
-      for (const b of burn) b.visible = m === 2;
+      for (let i = 0; i < burn.length; i++) burn[i]!.visible = m === 2;
       const splashing = m === 2 && tImp < SPLASH_T;
       column.visible = splashing;
       ring.visible = splashing;

@@ -28,8 +28,7 @@ export function buildDrips(ctx: BuildContext, runs: Run[], mats: IntakeMats, own
   const dens = ctx.q.density;
   const fam: Family[] = [
     { width: 0.5, flow: 1.35, foam: 0.3, items: [] },
-    { width: 0.8, flow: 1.05, foam: 0.4, items: [] },
-    { width: 1.2, flow: 0.85, foam: 0.5, items: [] },
+    { width: 0.9, flow: 1.0, foam: 0.45, items: [] },
   ];
   const HEIGHT = 26;
   const rings: number[] = [];
@@ -48,7 +47,7 @@ export function buildDrips(ctx: BuildContext, runs: Run[], mats: IntakeMats, own
         const side = rnd() < 0.5 ? -1 : 1;
         const u = side * (9 + rnd() * 10.5);
         const roofY = fm.y + roofAt(run.shell, fm.hw, u);
-        const f = fam[(bi + c + Math.floor(rnd() * 3)) % 3]!;
+        const f = fam[(bi + c + Math.floor(rnd() * 2)) % 2]!;
         const x = fm.wx(u); const z = fm.wz(u);
         f.items.push(x, roofY - 0.08, z, fm.yaw, (roofY - 0.08 - fm.y - 0.1) / HEIGHT);
         rings.push(x, fm.y + 0.14, z, 1.1 + rnd() * 1.0);

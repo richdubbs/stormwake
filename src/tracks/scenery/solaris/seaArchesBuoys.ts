@@ -104,7 +104,7 @@ export function buildShafts(st: SeaState, set: RockSet): void {
   const ctx = st.ctx;
   const sun = st.sun;
   const pick: Array<{ id: string; r: number; k: number }> = [
-    { id: 'archB', r: 9, k: 0.32 }, { id: 'giantArch', r: 11, k: 0.32 },
+    { id: 'archB', r: 9, k: 0.34 }, { id: 'giantArch', r: 11, k: 0.22 },
   ];
   const up = new THREE.Vector3(0, 1, 0);
   const dir = new THREE.Vector3(sun.x, sun.y, sun.z).normalize();

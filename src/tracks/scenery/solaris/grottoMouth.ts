@@ -143,14 +143,14 @@ export function buildMouth(G: GrottoCtx): void {
   // reef boulders on the slope and moss caps
   const nB = Math.round(6 * dens);
   for (let i = 0; i < nB; i++) {
-    const t = Math.pow(rnd(), 0.8);
+    const t = Math.pow(rnd(), 0.8) * 0.78; // the upper slope stays clear: boats landing short skim it
     const s = front + 0.4 - 22 * (1 - t);
     const u = (rnd() * 2 - 1) * (hwS - 1.5);
     const y = -0.2 + (waterC - 0.3) * t;
     const x = portal.cx + portal.rx * u + portal.tx * (s - cave.s0);
     const z = portal.cz + portal.rz * u + portal.tz * (s - cave.s0);
     const r = 0.9 + rnd() * 2.1;
-    if (Math.abs(u) < 3.2 && t > 0.2) continue; // keep the centre of the sill clean (flight line, curtain foot)
+    if (Math.abs(u) < 6 && t > 0.4) continue; // keep the centre of the sill clean (flight line, curtain foot)
     blob(lime(x, z, 0), x, y + r * 0.15, z, r, r * (0.55 + 0.3 * rnd()), r * (0.8 + 0.4 * rnd()), rnd() * TAU, 100 + i, sg(7), sg(4), 0.34);
     if (rnd() < 0.6) blob(moss(x, z, 0), x, y + r * 0.45, z, r * 0.8, r * 0.22, r * 0.75, rnd() * TAU, 140 + i, sg(6), sg(3), 0.3);
     if (rnd() < 0.25) fernClump(leaf(x, z), x, y + r * 0.6, z, 4, 0.9 + rnd() * 0.5, i, rnd);
@@ -167,22 +167,19 @@ export function buildMouth(G: GrottoCtx): void {
     blob(lime(q.x, q.z, -1000), q.x, q.y - r * 0.1, q.z, r * 1.2, r * 0.7, r, rnd() * TAU, 200 + i, sg(7), sg(4), 0.38);
     blob(moss(q.x, q.z, -1000), q.x, q.y + r * 0.3, q.z, r * 1.0, r * 0.3, r * 0.85, rnd() * TAU, 230 + i, sg(6), sg(3), 0.3);
   }
-  // strata ledges on both jambs: flat lenses jutting from the face, mossy on top, a fern here and there
+  // strata ledges on both jambs, seated on the loft surface: flat lenses along the face, mossy on top, a fern here and there
+  const nL = Math.max(3, Math.round(4 * dens));
   for (const jamb of [-1, 1] as const) {
-    const nL = Math.max(2, Math.round(4 * dens));
     for (let k = 0; k < nL; k++) {
-      const h = 5 + k * 6 + rnd() * 3;
-      const s = front + 0.5 + rnd() * 12;
-      const sec = cave.section(Math.max(cave.s0, s));
-      const shift = s < cave.s0 ? s - cave.s0 : 0;
-      const u = jamb * (sec.hw + 5.5 + rnd() * 2.5);
-      const x = sec.cx + sec.rx * u + sec.tx * shift;
-      const z = sec.cz + sec.rz * u + sec.tz * shift;
-      const y = waterC + h;
-      const L = 2.2 + rnd() * 2.4;
-      blob(lime(x, z, -1000), x, y, z, 1.5 + rnd() * 0.7, 0.4, L, portal.yaw, 500 + jamb * 10 + k, sg(7), sg(3), 0.22);
-      blob(moss(x, z, -1000), x, y + 0.3, z, 1.2, 0.18, L * 0.85, portal.yaw, 520 + k, sg(6), sg(3), 0.26);
-      if (rnd() < 0.6) fernClump(leaf(x, z), x, y + 0.4, z, 4, 1.1, k, rnd);
+      const s = front + 1 + rnd() * 11;
+      const q = ringPoint(s, 8.3, ext + (jamb < 0 ? 1 + k : N - 1 - k), new THREE.Vector3());
+      const sec = portal;
+      const x = q.x + sec.rx * jamb * 0.5;
+      const z = q.z + sec.rz * jamb * 0.5;
+      const L = 2.6 + rnd() * 2.6;
+      blob(lime(x, z, -1000), x, q.y, z, 1.5 + rnd() * 0.6, 0.45, L, portal.yaw, 500 + jamb * 10 + k, sg(7), sg(3), 0.2);
+      blob(moss(x, z, -1000), x, q.y + 0.32, z, 1.25, 0.2, L * 0.85, portal.yaw, 520 + k, sg(6), sg(3), 0.26);
+      if (rnd() < 0.6) fernClump(leaf(x, z), x, q.y + 0.45, z, 4, 1.1, k, rnd);
     }
   }
   const nP = Math.max(3, Math.round(5 * dens));

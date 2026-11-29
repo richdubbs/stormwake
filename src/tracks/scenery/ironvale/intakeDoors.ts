@@ -178,7 +178,7 @@ export function buildDoors(env: Env, endS: number, mats: IntakeMats, own: Own, p
     drawText(hazP, side < 0 ? 'BLAST DOOR 1' : 'BLAST DOOR 2', [tc[0], tc[1], tc[2]], right, [0, 1, 0], { size: 2.0, anchor: 0.5, weight: 0.15 }, [tc[0] + nx * 6, tc[1], tc[2] + nz * 6]);
     // bolt rows
     const bolt = (ly: number, lz: number): void => { ti.box(fr.m(-out * 0.1, ly, lz, 0.2, 0.34, 0.34)); };
-    const bs = 3.0 / Math.max(0.5, ctx.q.density);
+    const bs = 4.2 / Math.max(0.5, ctx.q.density);
     for (let k = 0; k * bs < H - 3; k++) { bolt(LEAF_H0 + 1.5 + k * bs, z0 - 0.45); bolt(LEAF_H0 + 1.5 + k * bs, zf + 2.65); }
     for (let k = 1; k * bs < W - 3.5; k++) { bolt(LEAF_H1 - 1.2, z0 - 0.45 - k * bs); bolt(LEAF_H0 + 2.2, z0 - 0.45 - k * bs); }
     // tracks above and below, with rollers
@@ -234,6 +234,7 @@ export function buildDoors(env: Env, endS: number, mats: IntakeMats, own: Own, p
     shaft.position.set(sp[0], sp[1], sp[2]);
     shaft.rotation.set(Math.PI / 2, 0, 0); // axis +Y -> +Z: back along the tunnel toward the grid
     shaft.scale.set(1, 1, 0.58);
+    shaft.name = 'intake:doorShaft';
     shaft.userData['nonSolid'] = true;
     own.obj(shaft, ctx.root);
     const lp = t0.p(0, 13, -6);

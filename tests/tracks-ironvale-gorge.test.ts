@@ -122,10 +122,10 @@ describe('ironvale gorge: budgets and registrations', () => {
   });
 
   it('keeps the draw-call cost small (kit meshes and animated element families)', () => {
-    expect(ultra.kitMeshes).toBeLessThanOrEqual(18);
+    expect(ultra.kitMeshes).toBeLessThanOrEqual(14);
     let animated = 0;
     ultra.root.traverse((o) => { if (o.name.startsWith('gorge') && (o as THREE.Mesh).isMesh) animated++; });
-    expect(animated).toBeLessThanOrEqual(34);
+    expect(animated).toBeLessThanOrEqual(24);
   });
 
   it('registers dynamic parts, waterfalls for audio, mist volumes and many lights', () => {

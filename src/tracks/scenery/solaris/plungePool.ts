@@ -78,7 +78,7 @@ export function buildPool(sec: Sector): void {
   ctx.waterfalls.push({ x: c.x, y: c.y + 6, z: c.z, radius: 260, kind: 'waterfall' });
 
   // rock-lined banks: boulders and wave-polished slabs along both shores, bigger near the fall
-  const count = Math.round(46 * ctx.q.density);
+  const count = Math.round(34 * ctx.q.density);
   let n = 0;
   const m4 = new THREE.Matrix4();
   const q4 = new THREE.Quaternion();
@@ -97,7 +97,7 @@ export function buildPool(sec: Sector): void {
     if (g < ey - 4 || g > ey + 16) continue;
     if (groundMax(ctx, x, z, 1.5) - g > 2.2) continue;
         m4.compose(new THREE.Vector3(x, Math.max(g, ey - 0.6) + r * 0.15, z), q4.setFromEuler(e4.set(0, rnd() * TAU, 0)), new THREE.Vector3(r * 1.25, r * 0.8, r));
-    blob(ctx.kit.surface('mossRock', x, z), m4, 40 + n, ctx.q.detail > 0.8 ? 10 : 8, 6, 0.32);
+    blob(ctx.kit.surface('mossRock', x, z), m4, 40 + n, ctx.q.detail > 0.8 ? 9 : 7, 5, 0.32);
     n++;
   }
 }

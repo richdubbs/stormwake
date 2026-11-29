@@ -104,7 +104,7 @@ export function buildOverhead(env: Env, run: Run, mats: IntakeMats): OverheadRef
       steel.box(fm.m(cx, bot, 0, W + 0.6, 0.5, 0.7));
       steel.box(fm.m(cx, (top + bot) / 2, 0, W + 0.4, 0.3, 0.5));
       for (const sd of [-1, 1] as const) steel.box(fm.m(cx + sd * (W / 2 + 0.15), (top + bot) / 2, 0, 0.45, Hh + 0.4, 0.7));
-      const bars = Math.max(10, Math.round((W / 0.7) * Math.max(0.6, ctx.q.density)));
+      const bars = Math.max(10, Math.round((W / 0.85) * Math.max(0.6, ctx.q.density)));
       for (let i = 0; i < bars; i++) {
         const x = cx - W / 2 + 0.3 + ((W - 0.6) * i) / (bars - 1);
         rust.box(fm.m(x, (top + bot) / 2, 0, 0.1, Hh - 0.4, 0.14));

@@ -3,7 +3,7 @@ import { SOLARIS_STRUCTURES } from '../../layouts/solaris';
 import { buildArch, buildStack, buildTube, scatterBoulders, type ArchSpec } from './seaArchesRock';
 import { headingDir, inKeepout, isFreeWater, TAU, clampN, lerp, type SeaState, type Sec } from './seaArchesCommon';
 import { groundRange } from './seaArchesState';
-import { buildFall } from './seaArchesWater';
+import { FALL_GAP, buildFall } from './seaArchesWater';
 
 /** What the other passes (flora, shore, light shafts) need to know about the rock. */
 export interface RockSet {
@@ -138,9 +138,11 @@ export function buildCoastFalls(st: SeaState, rng: () => number): void {
         if (g < 0.4 && ctx.ground.heightAt(bx + nx * (d - 3), bz + nz * (d - 3)) >= 4) { toe = d; break; }
       }
       if (Number.isNaN(toe)) continue;
-      const x0 = bx + nx * (toe - 1.2);
-      const z0 = bz + nz * (toe - 1.2);
-      if (st.lane.clearance(x0, z0) < 1.5 || inKeepout(st, x0, z0, c.width * 0.5 + 8)) continue;
+      let x0 = bx + nx * (toe - 1.2);
+      let z0 = bz + nz * (toe - 1.2);
+      // where the cliff starts right at the channel edge, sink the foot into the rock so the plunge point stays out of the lane
+      for (let k = 0; k < 8 && st.lane.clearance(x0 + nx * FALL_GAP, z0 + nz * FALL_GAP) < 0.4; k++) { x0 -= nx; z0 -= nz; }
+      if (st.lane.clearance(x0 + nx * FALL_GAP, z0 + nz * FALL_GAP) < 0.2 || inKeepout(st, x0, z0, c.width * 0.5 + 8)) continue;
       // lip: the clifftop level behind the toe
       let maxG = 0;
       let lid = 12;

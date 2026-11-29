@@ -83,7 +83,7 @@ describe('ironvale spillway: build', () => {
     expect(total).toBeLessThanOrEqual(80000);
     const skipM = new Set<THREE.Object3D>(medium.kitMeshes);
     const totalM = medium.kitTriangles + dynamicTriangles(medium.root, skipM);
-    expect(totalM).toBeLessThanOrEqual(total * 0.8);
+    expect(totalM).toBeLessThanOrEqual(total * 0.7);
     expect(totalM).toBeLessThanOrEqual(52000);
     // eslint-disable-next-line no-console
     console.log(`spillway triangles: ultra ${total} (kit ${ultra.kitTriangles}), medium ${totalM}; meshes ${ultra.kitMeshes.length}`);

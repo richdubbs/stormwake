@@ -248,7 +248,7 @@ export function buildRoof(env: Env, run: Run): void {
     for (let e = 0; e + 1 < edges.length; e += 2) {
       const ua = Math.max(-hw + 0.4, edges[e]!);
       const ub = Math.min(hw - 0.4, edges[e + 1]!);
-      if (ub - ua < 0.8) continue;
+      if (ub - ua < 0.8 || (ctx.q.density < 0.7 && Math.abs(ua + ub) > 38)) continue;
       const cols = 3;
       const pts = new Float32Array(2 * cols * 3);
       for (let r = 0; r < 2; r++) {

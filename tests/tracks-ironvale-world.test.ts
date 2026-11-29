@@ -176,6 +176,20 @@ describe('ironvale world: budget and content', () => {
     expect(ultra.rt.mist.length).toBeGreaterThanOrEqual(2); // steam columns
   });
 
+  it('produces only finite geometry (no NaN positions or bounds) at every preset', () => {
+    for (const b of [ultra, medium]) {
+      for (const m of b.meshes) {
+        const pos = m.geometry.getAttribute('position');
+        const a = pos.array as ArrayLike<number>;
+        for (let i = 0; i < a.length; i++) {
+          if (!Number.isFinite(a[i]!)) throw new Error(`NaN in ${m.name} at ${i}`);
+        }
+        m.geometry.computeBoundingSphere();
+        expect(Number.isFinite(m.geometry.boundingSphere!.radius), m.name).toBe(true);
+      }
+    }
+  });
+
   it('keeps draw calls low: few new meshes of its own', () => {
     const own = ultra.meshes.filter((m) => m.name.startsWith('ironvale:'));
     expect(own.length).toBeLessThanOrEqual(11);

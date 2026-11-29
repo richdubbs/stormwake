@@ -96,7 +96,7 @@ class WallBuilder {
   get darkc(): GeoBuilder { return this.sink.surface('darkConcrete'); }
   get rust(): GeoBuilder { return this.sink.surface('rustSteel'); }
   get paint(): GeoBuilder { return this.sink.surface('paintedSteel'); }
-  get carbon(): GeoBuilder { return this.sink.surface('carbon'); }
+  get carbon(): GeoBuilder { return this.sink.surface('darkConcrete'); }
   get hazard(): GeoBuilder { return this.sink.surface('hazard'); }
 
   /** A flat patch lying on the wall plane (facing local +Z), `off` metres proud: stains, joints, efflorescence. */

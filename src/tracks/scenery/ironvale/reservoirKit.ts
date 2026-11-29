@@ -296,12 +296,17 @@ export function latticeBeam(
 
 // ───────────────────────────── channel guard ─────────────────────────────
 
-/** Plan-view clearance to the nearest water edge of every branch (samples every ~6 m). */
+/**
+ * Plan-view clearance to the nearest water edge of every branch (samples every ~6 m, kept in a 100 m grid so a query
+ * only visits the 3 x 3 neighbouring cells). Distances beyond ~100 m are reported as 100+, which is all callers need.
+ */
 export class ChannelGuard {
+  private static readonly CELL = 100;
   private readonly x: number[] = [];
   private readonly y: number[] = [];
   private readonly z: number[] = [];
   private readonly hw: number[] = [];
+  private readonly grid = new Map<number, number[]>();
 
   constructor(ctx: BuildContext, step = 6) {
     const sample = createTrackSample();
@@ -309,18 +314,35 @@ export class ChannelGuard {
       const len = b === 0 ? ctx.spline.mainLength : ctx.spline.length(b);
       for (let s = 0; s <= len; s += step) {
         ctx.spline.sampleAt(b, s, 0, sample);
+        const i = this.x.length;
         this.x.push(sample.cx); this.y.push(sample.cy); this.z.push(sample.cz); this.hw.push(sample.halfWidth);
+        // register in every cell the water edge can reach into (half width + a 100 m query radius stays within one neighbour ring)
+        const key = this.key(Math.floor(sample.cx / ChannelGuard.CELL), Math.floor(sample.cz / ChannelGuard.CELL));
+        let list = this.grid.get(key);
+        if (!list) this.grid.set(key, (list = []));
+        list.push(i);
       }
     }
   }
 
+  private key(cx: number, cz: number): number { return (cx + 4096) * 8192 + (cz + 4096); }
+
   /** Distance from (x, z) to the nearest water edge (negative inside a channel). Samples whose water is > 45 m away vertically are ignored. */
   clearance(x: number, z: number, y = Number.NaN): number {
-    let best = Infinity;
-    for (let i = 0; i < this.x.length; i++) {
-      if (!Number.isNaN(y) && Math.abs(this.y[i]! - y) > 45) continue;
-      const d = Math.hypot(this.x[i]! - x, this.z[i]! - z) - this.hw[i]!;
-      if (d < best) best = d;
+    let best = 100;
+    const cx = Math.floor(x / ChannelGuard.CELL);
+    const cz = Math.floor(z / ChannelGuard.CELL);
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const list = this.grid.get(this.key(cx + i, cz + j));
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const n = list[k]!;
+          if (!Number.isNaN(y) && Math.abs(this.y[n]! - y) > 45) continue;
+          const d = Math.hypot(this.x[n]! - x, this.z[n]! - z) - this.hw[n]!;
+          if (d < best) best = d;
+        }
+      }
     }
     return best;
   }

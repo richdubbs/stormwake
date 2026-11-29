@@ -28,7 +28,7 @@ export function findPad(
   ctx: BuildContext, guard: ChannelGuard, taken: Pad[], s: number, side: 1 | -1, w: number, d: number, u0: number, u1: number, tol: number,
 ): Pad | null {
   const hw = ctx.frame(0, s, 0, 0).halfWidth;
-  for (let off = u0; off <= u1; off += 6) {
+  for (let off = u0; off <= u1; off += 8) {
     const f = ctx.frame(0, s, side * (hw + off + d / 2), 0);
     const F = new LFrame(f.x, 0, f.z, f.yaw);
     let lo = Infinity;
@@ -39,12 +39,18 @@ export function findPad(
         F.point(i * d / 4, 0, j * w / 4, _p);
         const gh = groundAt(ctx, _p.x, _p.z);
         if (Number.isNaN(gh)) { ok = false; break; }
-        if (guard.clearance(_p.x, _p.z) < 22) { ok = false; break; }
         lo = Math.min(lo, gh);
         hi = Math.max(hi, gh);
+        if (hi - lo > tol) { ok = false; break; }
       }
     }
-    if (!ok || hi - lo > tol) continue;
+    if (!ok) continue;
+    let clear = true;
+    for (const [i, j] of [[-2, -2], [2, -2], [2, 2], [-2, 2], [0, 0]] as const) {
+      F.point(i * d / 4, 0, j * w / 4, _p);
+      if (guard.clearance(_p.x, _p.z) < 22) { clear = false; break; }
+    }
+    if (!clear) continue;
     // keep clear of previously placed pads (circle test on the footprint diagonals)
     const r = Math.hypot(w, d) / 2;
     if (taken.some((t) => Math.hypot(t.x - f.x, t.z - f.z) < r + Math.hypot(t.w, t.d) / 2 + 4)) continue;
@@ -73,12 +79,19 @@ export function findPadAround(
         for (let j = -2; j <= 2 && ok; j++) {
           F.point(i * d / 4, 0, j * w / 4, _p);
           const gh = groundAt(ctx, _p.x, _p.z);
-          if (Number.isNaN(gh) || guard.clearance(_p.x, _p.z) < 20) { ok = false; break; }
+          if (Number.isNaN(gh)) { ok = false; break; }
           lo = Math.min(lo, gh);
           hi = Math.max(hi, gh);
+          if (hi - lo > tol) { ok = false; break; }
         }
       }
-      if (!ok || hi - lo > tol) continue;
+      if (!ok) continue;
+      let clear = true;
+      for (const [i, j] of [[-2, -2], [2, -2], [2, 2], [-2, 2], [0, 0]] as const) {
+        F.point(i * d / 4, 0, j * w / 4, _p);
+        if (guard.clearance(_p.x, _p.z) < 20) { clear = false; break; }
+      }
+      if (!clear) continue;
       const r = Math.hypot(w, d) / 2;
       if (taken.some((t) => Math.hypot(t.x - cx, t.z - cz) < r + Math.hypot(t.w, t.d) / 2 + 4)) continue;
       const score = Math.hypot(dx, dz) + (hi - lo) * 8;

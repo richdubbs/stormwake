@@ -302,7 +302,7 @@ function cascades(sec: Sector, rnd: () => number): void {
 
 function cheekRocks(sec: Sector, rnd: () => number): void {
   const { ctx } = sec;
-  const count = Math.round(34 * ctx.q.density);
+  const count = Math.round(26 * ctx.q.density);
   let n = 0;
   for (let attempt = 0; attempt < count * 12 && n < count; attempt++) {
     const s = PLUNGE_S0 + 4 + rnd() * (PLUNGE_S1 - PLUNGE_S0 - 6);
@@ -320,7 +320,7 @@ function cheekRocks(sec: Sector, rnd: () => number): void {
     blob(b, new THREE.Matrix4().compose(
       new THREE.Vector3(x, g + r * 0.2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * TAU, 0)),
       new THREE.Vector3(r * 1.3, r * 0.8, r),
-    ), n * 3 + 1, ctx.q.detail > 0.8 ? 9 : 7, 5, 0.3);
+    ), n * 3 + 1, ctx.q.detail > 0.8 ? 8 : 6, 5, 0.3);
     n++;
   }
 }

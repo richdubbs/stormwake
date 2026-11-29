@@ -123,7 +123,7 @@ export class CaveModel {
 }
 
 /** A thin falling-water strand (merged into one fx.waterfall draw by the orchestrator). */
-export interface Strand { x: number; y: number; z: number; yaw: number; width: number; height: number; steps?: number; bow?: number }
+export interface Strand { x: number; y: number; z: number; yaw: number; width: number; height: number; steps?: number; bow?: number; pool?: boolean }
 
 /** A rock shelf on a wall (ferns, vines, lanterns can use it). */
 export interface Ledge { x: number; y: number; z: number; s: number; side: Side; yaw: number }
@@ -339,7 +339,7 @@ function flowstone(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: nu
       gridFacing(g, rows, cols, pts, laneX(sec, side), 0, laneZ(sec, side));
       // a trickle from the lowest edge to the water
       if (lowest.y < 1e8) {
-        d.out.strands.push({ x: lowest.x, y: lowest.y, z: lowest.z, yaw: laneYaw(sec, side), width: 0.45, height: lowest.y - sec.cy - 0.1 });
+        d.out.strands.push({ x: lowest.x, y: lowest.y, z: lowest.z, yaw: laneYaw(sec, side), width: 0.45, height: lowest.y - sec.cy - 0.1, pool: true });
       }
       s += W + (14 + rnd() * 30) / Math.sqrt(d.density);
     }
@@ -378,7 +378,7 @@ function terraces(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: num
       if (prev) {
         d.out.strands.push({ x: C.x + lx * (dp - 0.25), y: sec.cy + h - 0.05, z: C.z + lz * (dp - 0.25), yaw: laneYaw(sec, side), width: 0.4, height: 1.1 });
       } else {
-        d.out.strands.push({ x: C.x + lx * (dp - 0.2), y: sec.cy + h - 0.3, z: C.z + lz * (dp - 0.2), yaw: laneYaw(sec, side), width: 0.5, height: h - 0.3 });
+        d.out.strands.push({ x: C.x + lx * (dp - 0.2), y: sec.cy + h - 0.3, z: C.z + lz * (dp - 0.2), yaw: laneYaw(sec, side), width: 0.5, height: h - 0.3, pool: true });
       }
       prev = C;
       h += 1.35 + rnd() * 0.5;
@@ -502,7 +502,7 @@ function ledges(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: numbe
     }
     d.out.ledges.push({ x, y: sec.cy + h, z, s, side, yaw: sec.yaw });
     if (rnd() < 0.5) {
-      d.out.strands.push({ x: x + lx * dp * 0.9, y: sec.cy + h - 0.4, z: z + lz * dp * 0.9, yaw: laneYaw(sec, side), width: 0.35 + rnd() * 0.3, height: h - 0.5 });
+      d.out.strands.push({ x: x + lx * dp * 0.9, y: sec.cy + h - 0.4, z: z + lz * dp * 0.9, yaw: laneYaw(sec, side), width: 0.35 + rnd() * 0.3, height: h - 0.5, pool: true });
     }
   }
 }

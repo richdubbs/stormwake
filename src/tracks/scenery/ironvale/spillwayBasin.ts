@@ -138,7 +138,7 @@ function buildAeration(sw: Sw): void {
 function buildBoil(sw: Sw): void {
   const { ctx, prof } = sw;
   // foam boil across the toe of plunge B and the head of the basin, and under plunge A
-  const toes: Array<{ s0: number; s1: number }> = [{ s0: 1604, s1: 1636 }, { s0: 1904, s1: 1990 }];
+  const toes: Array<{ s0: number; s1: number }> = [{ s0: 1604, s1: 1636 }, { s0: 1904, s1: 1990 }, { s0: 2095, s1: 2170 }];
   for (const t of toes) {
     const nRows = 14;
     for (let band = 0; band < 3; band++) {
@@ -163,6 +163,7 @@ function buildBoil(sw: Sw): void {
     { s: 1618, u: 31, r: 9, h: 34 }, { s: 1622, u: -31, r: 9, h: 30 },
     { s: 1930, u: 30, r: 12, h: 56 }, { s: 1945, u: -31, r: 13, h: 60 }, { s: 1985, u: 31, r: 11, h: 50 },
     { s: 2030, u: -30, r: 11, h: 46 }, { s: 2080, u: 31, r: 11, h: 42 }, { s: 2140, u: -29, r: 10, h: 36 },
+    { s: 2170, u: 30, r: 10, h: 38 }, { s: 2205, u: -30, r: 9, h: 30 },
   ];
   const tmp = new THREE.Vector3();
   for (const m of spots) {
@@ -179,6 +180,7 @@ function buildBoil(sw: Sw): void {
   vol(1935, 110, 58, 0.8);
   vol(2010, 100, 52, 0.8);
   vol(2100, 85, 42, 0.7);
+  vol(2185, 80, 40, 0.65);
   const aud = (s: number, r: number): void => {
     prof.p(s, 0, 8, tmp);
     ctx.waterfalls.push({ x: tmp.x, y: tmp.y, z: tmp.z, radius: r, kind: 'waterfall' });
