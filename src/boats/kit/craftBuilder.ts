@@ -171,12 +171,13 @@ export class CraftBuilder {
   // ───────────── anchors ─────────────
 
   sternAnchor(pos: V3, part: PartId = ROOT): void { this.anchors.push({ kind: 'stern', pos, part }); }
-  chines(left: V3, right: V3): void {
-    this.anchors.push({ kind: 'chineL', pos: left, part: ROOT });
-    this.anchors.push({ kind: 'chineR', pos: right, part: ROOT });
+  /** Spray anchors on the chine lines. `part`: bind to a rig part when the hull itself moves (e.g. a lifting body). */
+  chines(left: V3, right: V3, part: PartId = ROOT): void {
+    this.anchors.push({ kind: 'chineL', pos: left, part });
+    this.anchors.push({ kind: 'chineR', pos: right, part });
   }
-  /** Bow camera mount: about 0.9 m above the foredeck, just ahead of the canopy. */
-  cockpit(pos: V3): void { this.anchors.push({ kind: 'cockpit', pos, part: ROOT }); }
+  /** Bow camera mount: about 0.9 m above the foredeck, just ahead of the canopy. `part`: bind to a moving hull part. */
+  cockpit(pos: V3, part: PartId = ROOT): void { this.anchors.push({ kind: 'cockpit', pos, part }); }
 
   /**
    * Register a nozzle (exhaust anchor) and generate its Overdrive plume: layered additive cones

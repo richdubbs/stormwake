@@ -381,8 +381,8 @@ export const phantomCraft: CraftDef = {
     // ───────── anchors ─────────
     c.sternAnchor([0, 0.15, zs + 0.03], hullP);
     const ch = hullPath(hull, 5, 1, [0.17])[0];
-    c.chines([-ch[0], ch[1], ch[2]], [ch[0], ch[1], ch[2]]);
-    c.cockpit([0, 1.4, -2.95]);
+    c.chines([-ch[0], ch[1], ch[2]], [ch[0], ch[1], ch[2]], hullP);
+    c.cockpit([0, 1.4, -2.95], hullP);
 
   },
 };

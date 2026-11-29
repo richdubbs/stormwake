@@ -8,6 +8,7 @@ import { BOATS, BOAT_BY_ID } from '../src/boats/boatCatalog';
 import { createBoatVisual, type BoatVisual } from '../src/boats/BoatMeshBuilder';
 import { BoatController } from '../src/boats/BoatController';
 import { liveMaterialCount } from '../src/boats/materials/boatMaterials';
+import { liveryTextureCount } from '../src/boats/materials/liveryPainter';
 import { createBoatState } from '../src/core/state';
 import { KT, MAX_FUEL } from '../src/core/types';
 import type { BoatVisualFrame, IBoatVisual } from '../src/core/contracts';
@@ -132,8 +133,9 @@ describe('craft visuals (all 9 craft, both detail levels)', () => {
 });
 
 describe('liveries, determinism, dispose', () => {
-  it('switches all three liveries and the champion gold livery', () => {
+  it('switches all three liveries and the champion gold livery (textures are swapped and released)', () => {
     const spec = BOAT_BY_ID.valkyrie;
+    const texBefore = liveryTextureCount();
     const v = createBoatVisual(spec, { livery: 0, detail: 'rival' });
     for (let i = 0; i < 3; i++) {
       v.setLivery(i);
@@ -143,7 +145,9 @@ describe('liveries, determinism, dispose', () => {
     v.setLivery(0, true);
     expect(v.gold).toBe(true);
     expect(v.state.iridescence).toBe(1);
+    expect(liveryTextureCount()).toBe(texBefore + 1); // only the current livery texture is held
     v.dispose();
+    expect(liveryTextureCount()).toBe(texBefore);
   });
 
   it('is deterministic: two builds produce identical geometry', () => {
@@ -161,8 +165,9 @@ describe('liveries, determinism, dispose', () => {
     }
   });
 
-  it('dispose releases geometries and shared materials (and is idempotent)', () => {
+  it('dispose releases geometries, shared materials and livery textures (and is idempotent)', () => {
     const before = liveMaterialCount();
+    const texBefore = liveryTextureCount();
     const vs: BoatVisual[] = [];
     for (const spec of BOATS.slice(0, 4)) vs.push(createBoatVisual(spec, { livery: 1, detail: 'rival' }));
     expect(liveMaterialCount()).toBeGreaterThan(before);
@@ -172,6 +177,7 @@ describe('liveries, determinism, dispose', () => {
     for (const v of vs) { v.dispose(); v.dispose(); }
     expect(disposed).toBe(meshCount);
     expect(liveMaterialCount()).toBe(before);
+    expect(liveryTextureCount()).toBe(texBefore);
     for (const v of vs) expect(v.root.children.filter((c) => (c as THREE.Mesh).isMesh).length).toBe(0);
   });
 
