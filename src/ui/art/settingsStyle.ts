@@ -14,7 +14,7 @@ export const SETTINGS_CSS = /* css */ `
 .sw-set__panel { --cut: 26px; position: absolute; inset: 0; display: flex; flex-direction: column;
   clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); }
 .sw-set__panel::before { inset: var(--bw) 0 var(--bw) var(--bw);
-  background: linear-gradient(165deg, rgba(13,25,39,.97), rgba(4,9,16,.96));
+  background: linear-gradient(165deg, rgb(13,25,39), rgb(4,9,16));
   clip-path: polygon(calc(var(--cut) - .6px) 0, 100% 0, 100% 100%, calc(var(--cut) - .6px) 100%, 0 calc(100% - var(--cut) + .6px), 0 calc(var(--cut) - .6px)); }
 
 /* ── header ──────────────────────────────────────────────── */
