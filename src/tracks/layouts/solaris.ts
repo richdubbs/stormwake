@@ -124,6 +124,10 @@ function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
   slopeKeys.push([p + 226, 0.45], [p + 240, 0]);
   const wall: Array<readonly [number, WallKind]> = [
     [0, 'soft'], // marina and Colonnade shallows: buoy lines
+    // The Inner Temple Run leaves through the left bank here: project() hands a hull to a branch only once it is
+    // OUTSIDE the main channel, so a solid buoy line would wall the shortcut off and pile the AI pack against it.
+    [428, 'open'],
+    [520, 'soft'],
     [1100, 'hard'], // cliffs of the north U-turn and the Giant Arch
     [1400, 'open'], // the open lagoon (outer bay)
     [2180, 'hard'], // harbor quays, aqueduct stone
@@ -517,7 +521,7 @@ export function createSolarisLayout(): TrackLayout {
     ],
   }];
   return {
-    id: 'solaris', laps: 3, branches, startS: 90, initialCountdown: 28, checkpoints: CHECKPOINTS,
+    id: 'solaris', laps: 3, branches, startS: 90, initialCountdown: 34, checkpoints: CHECKPOINTS,
     pickups: PICKUPS, ramps: RAMPS, obstacles: OBSTACLES, destructibles: DESTRUCTIBLES, rings: RINGS,
     hazards: HAZARDS, boosters: BOOSTERS, gates: [], curtains, tunnels, catastrophes,
     par: { race: 155, slalom: [58, 64, 72], gauntlet: [60, 67, 76] },

@@ -189,3 +189,14 @@ follows `world.destroyed`, doors, rotors), meshes three does not frustum-cull (h
 non-identity transform (their shaders read object-space positions and have no palette variant). The test limits in
 `tests/tracks-budget.test.ts` are set to achieved + ~10 % of these numbers. `tests/tracks-budget.test.ts` prints the
 remaining same-material / same-layout candidates (`budget: ... merge candidates`).
+
+## Playing the real game headlessly (integration checks)
+
+* `node scripts/smoke.mjs "index.html?debug&webgl=1" --no-webgpu --steps dev/play-ff.mjs --timeout 900000`: boots the real app, starts
+  autopilot races (`window.__sw.race(track, mode, boat)`) and fast-forwards them on the sim only (`PLAY_TRACKS=solaris,ironvale`,
+  `PLAY_MODE=arcade|slalom|gauntlet`). `dev/play-keys.mjs` drives the real menus with the keyboard from the title into a race and
+  holds the throttle. Software GL runs the render loop at ~0.1x real time; use fast-forward for distance.
+* `tests/tracks-playable.test.ts` is the headless version (12-boat AI races on both tracks, all three modes).
+* `CHROME_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome node dev/tracks-gpucheck.mjs --track solaris --s 300,1500,3300`:
+  offscreen render-target readback on the REAL WebGPU backend (software adapter) with the forge materials; prints shader / pipeline
+  errors and writes PNGs to `artifacts/gpu/`. Canvas screenshots of WebGPU are black in the cloud container (presenting loses the device).

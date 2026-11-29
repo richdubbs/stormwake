@@ -1,8 +1,8 @@
 # Tracks package report (Solaris Cove and Ironvale Spillway)
 
-Status: **final.** Everything described here is on branch `claude/upbeat-wozniak-c4r9d5`. The branch already contains
-the latest `origin/build/stormwake-game` (merged in, no conflicts, `package.json` / `package-lock.json` identical to it).
-Typecheck is clean and the whole repository suite passes (60 files, 2005 tests, 1 skipped).
+Status: **final, and integrated into the game** (see "Playability pass" below). Everything described here is on branch
+`claude/upbeat-wozniak-c4r9d5`, which contains the latest `origin/build/stormwake-game` (merged, no conflicts,
+`package.json` / `package-lock.json` identical to it). Typecheck is clean and the whole repository suite passes.
 
 ## Done
 
@@ -39,6 +39,26 @@ Typecheck is clean and the whole repository suite passes (60 files, 2005 tests, 
 * No scratch files remain; no foundation file (`src/app/**`, `src/core/**`) was changed, so
   `docs/contract-changes/tracks.md` is not needed.
 
+## Playability pass (after the coordinator session ended)
+
+The package was wired into the app and the game was actually played end to end:
+
+* `src/app/modules.ts` now exports the real `getTrackLayout` / `buildTrackRuntime`; the stand-in (`src/app/standins/tracks.ts`)
+  is deleted. `src/app/App.ts` flashes lightning when the player crosses the Ironvale blast doors (s 480, spec section 6).
+* The real game (`index.html?debug`, software WebGL2) boots, builds both worlds, walks title -> track select -> craft select -> race
+  with the keyboard (Enter x3), counts down and the throttle accelerates the boat. `dev/play-ff.mjs` fast-forwards autopilot races.
+* **Found and fixed by AI-driven races** (`tests/tracks-playable.test.ts`, 10 tests, ~35 s):
+  * Solaris: the Inner Temple Run mouth was walled off by the main channel's solid buoy line (`project()` only hands a hull to a
+    branch once it is outside the main channel), so the 12-boat pack piled up there at 0 kt and 4 of 6 races hit
+    "TIME EXTENDED FAIL" before the first checkpoint. The main wall is now `open` over s 428-520. All 6 races finish. The
+    opening clock is 34 s (spec "e.g. 28 s"; the first gate is 1250 m away): the tightest checkpoint margin of the 12 races is 6.8 s.
+  * Ironvale: baffle blocks and moored barges left 2-4 m cracks against the chute / gorge walls that wedged the Kraken at 0 kt
+    for 12 s; they now sit flush with the walls. All 12 races (both tracks, 6 craft/liveries) finish; slalom and gauntlet too.
+* **Real WebGPU shader path verified offscreen** (`dev/tracks-gpucheck.mjs`: forge materials + the real runtime rendered into a
+  render target on the container's software WebGPU adapter and read back): both tracks, 8 stations, zero shader/pipeline errors,
+  images look right. (A canvas screenshot of WebGPU is impossible here: presenting loses the device, which is a container
+  limit, not a game bug.) The water package and the post pipeline were not part of that check.
+
 ## Not done / not met
 
 * **Draw-call target (35-45 in view) is NOT met.** Final chase-view measurements (software WebGL2, every 100 m,
@@ -61,8 +81,9 @@ Typecheck is clean and the whole repository suite passes (60 files, 2005 tests, 
   a typical view. Triangle budgets hold (high/ultra < 900k, medium p95 <= 350k). `tests/tracks-budget.test.ts` limits are set
   to achieved + ~10 % with the reason in the comments; `dev/tracks-README.md` ("Where the budget stands") has the table and the
   remaining levers (material aliasing, merging fx meshes, shadow casters).
-* **GPU/WebGPU performance never verified.** This container has no GPU; all rendering evidence is software WebGL2, in
-  which the water package forces its low path and the pipeline drops AO/SSR. Real frame rate is unknown.
+* **GPU performance never verified.** This container has no GPU; frame rate is unknown. Full-game screenshots are software
+  WebGL2, in which the water package forces its low path and the pipeline drops AO/SSR; the WebGPU scenery check above is
+  offscreen only and ran without the water system and post pipeline.
 * **Visual polish items I looked at and did not fix** (screenshots reviewed; the last fix rounds were mostly verified by tests
   and typecheck, not by eye):
   * Solaris: hard-edged shoal rectangles from the terrain seabed; terrain skin faceting/seams; blown-out white villa
@@ -114,24 +135,20 @@ Typecheck is clean and the whole repository suite passes (60 files, 2005 tests, 
 * Extra checkpoints award bonuses by progress (not by crossing order); `BranchDef` has no `jumpTriggerZone`/channel width.
 * AI lap pace on Solaris is ~66-70 s against the ~52 s per lap implied by the 2:35 race par (R 150-180 arcs cap corner
   speed); par needs human drifting/boost.
-* Pipeline `triggerLightning` is never called by anything; Ironvale's blast-door flash needs the game to call it when the
-  player crosses s ~480 (scenery cannot trigger it).
 * Pickups bob on a sine (no water sampler available to scenery). Ironvale is dark overall (median luma ~41 in the real
   pipeline vs ~117 on Solaris): intended storm mood, check against exposure settings. The forge's `rustSteel` reads like
   brick camouflage on large flat decks.
 
-## Integration needs (for `src/app`)
+## Integration (done)
 
-* `src/app/modules.ts` still points at the stand-ins in `src/app/standins/tracks.ts`: export `getTrackLayout` from
-  `src/tracks/layouts` and `buildTrackRuntime` from `src/tracks/buildTrackRuntime`. `await materials.ready` before
-  building when using the forge.
-* The runtime adds real lights to its group (spot + point pool, <= 8, fixed count/type, never `visible = false`) and flags
-  spot slots `userData.volumetric` for the pipeline's beams; add no other lights from the scenery side.
-* The budget pass hides far objects with `object.layers.mask = 0`: the render camera must keep layer 0 enabled and nobody
-  else should write `layers` on our objects.
-* `update(dt, time, camera, world)` is required every frame (visibility, lights, animation); `world` may be null on menu
-  backdrops. `world.time` must keep advancing (splash timelines). Catastrophe ids `barge-drop` / `bridgeCollapse`, gate id
-  `sluice4`.
-* The scenery listens on the bus: `countdown`, `race:start`, `race:over`, `finish`, `lap`, `checkpoint`, `pickup`,
-  `ring:pass`, `ring:miss` (rings reset on `setMode('slalom')`, so emit ring events after it), `lightning`.
-* No foundation file was changed except strictly additive kit/typing files that this package owns.
+* `src/app/modules.ts` points at the real exports; `App.ts` already awaits `materials.ready`, calls
+  `runtime.update(dt, time, camera, world)` every frame through `Stage.frame`, `setMode`, `flyover`, `ambience` and
+  `mistVolumes`. The blast-door lightning flash is wired in `App.lensEffects`.
+* Contracts the app must keep honouring: the runtime adds its own real lights (<= 8, never `visible = false`) and flags spot
+  slots `userData.volumetric` for the pipeline's beams (add no others); the budget pass hides far objects with
+  `object.layers.mask = 0`, so the render camera must keep layer 0 enabled and nobody else may write `layers` on our objects;
+  `world.time` must keep advancing (splash timelines); catastrophe ids `barge-drop` / `bridgeCollapse`, gate id `sluice4`;
+  the scenery listens on the bus for `countdown`, `race:start`, `race:over`, `finish`, `lap`, `checkpoint`, `pickup`,
+  `ring:pass`, `ring:miss` (rings reset on `setMode('slalom')`, so emit ring events after it) and `lightning`.
+* Foundation files touched: `src/app/modules.ts` (the wiring it was waiting for), `src/app/App.ts` (blast-door flash, 7 lines);
+  `src/app/standins/tracks.ts` deleted. Nothing else outside this package.

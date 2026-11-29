@@ -258,3 +258,9 @@ because the 140-190 kt landing window (u -19..+6) is the one that fits the chann
   * **Not layout, reported to the sim owners:** the AI never uses the Grotto (`Racer.assessRamps` rejects ramps whose flight
     leaves 0.6 x half width of the ramp's branch; `rampsUsed` stays 0 in 12-boat races) and `world.destroyed[]` is never
     reset, so the Temple Run scaffold is one-shot for the whole race.
+
+## Playability notes (integration pass)
+
+* The main channel's wall is `open` over s 428-520 (`mainEnvelope`): the Inner Temple Run leaves through the left bank there, and
+  `project()` only hands a hull to a branch once it is outside the main channel, so a solid buoy line made the shortcut unreachable
+  (the AI pack piled up against it). The opening clock is 34 s (first gate Solar Arch at 1250 m).

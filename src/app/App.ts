@@ -67,6 +67,8 @@ const GOLD = '#ffd000';
 /** One ceiling for every craft, so speed blur starts near 150 kt (spec 8.2) whatever boat is driven. */
 const SPEED_EFFECT_CEILING_KT = 234;
 const NO_AMBIENCE = { tunnel: 0, waterfall: 0 };
+/** Main-line s of the Ironvale blast doors (IRONVALE_LANDMARKS.blastDoors): the exit into the reservoir flashes lightning. */
+const IRONVALE_BLAST_DOOR_S = 480;
 /** Resolves after the browser has had a chance to paint (with a timer fallback for hidden tabs). */
 const yieldFrame = (): Promise<void> => new Promise((resolve) => {
   const timer = setTimeout(resolve, 60);
@@ -391,6 +393,11 @@ export class App implements UIActions {
         this.stage.pipeline.addLensWater(1);
         this.stage.vfx.burst('mist', player.position.x, player.position.y + 1.5, player.position.z, 1);
       }
+    }
+    // Ironvale beat (spec section 6): bursting out of the blast doors (s 480) is lit by an instant lightning flash.
+    if (race.world.id === 'ironvale' && sample.branch === 0 && race.prevBranch === 0
+      && race.prevS < IRONVALE_BLAST_DOOR_S && sample.s >= IRONVALE_BLAST_DOOR_S && sample.s - race.prevS < 40) {
+      this.stage.pipeline.triggerLightning(1);
     }
     race.prevS = sample.s;
     race.prevBranch = sample.branch;

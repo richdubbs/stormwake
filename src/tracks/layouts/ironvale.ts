@@ -384,7 +384,7 @@ export const IRONVALE_LANDMARKS: Record<string, IronvaleLandmark> = {
   // Sector 3: iron gorge
   ironGorge: lm(0, 2400, 'Canyon mouth at the dam toe: rain-slicked brutalist concrete, 34 m half-width', 0, 0),
   retainingWalls: lm(0, 2650, 'Concrete retaining walls with streaming drainage pipes along the W-run', -40, 12),
-  fuelBargesGorge: lm(0, 2930, 'Listing fuel barges beside the N-leg corner (obstacles kind barge)', 22, 2),
+  fuelBargesGorge: lm(0, 2930, 'Listing fuel barges beside the N-leg corner (obstacles kind barge)', 25.65, 2),
   trussTowers: lm(0, 2740, 'Steel lattice truss towers on the cliff tops either side of the bridge', -46, 35),
   railBridgeDeck: lm(0, SPEC.bridgeS, 'Rusted 120 m freight bridge deck, 24 m over the river; collapses on lap 2 (see structures.bridge)', 0, 24),
   bridgePylonLeft: lm(0, SPEC.bridgeS, 'Left suspension pylon (weakens lap 1, welding sparks)', -31, 0),
@@ -393,7 +393,7 @@ export const IRONVALE_LANDMARKS: Record<string, IronvaleLandmark> = {
   // Sector 4: rapids and vortex lift
   rapids: lm(0, 3560, 'Outflow rapids: whitewater, flow 8 m/s, waves 1.4', 0, 0),
   fuelDrumField: lm(0, 3650, 'Floating explosive fuel drums (hazards, always live)', 0, 0),
-  oilBarges: lm(0, 3570, 'Listing oil barges either side of the line (s 3570 left, 3705 right)', -21, 2),
+  oilBarges: lm(0, 3570, 'Listing oil barges either side of the line (s 3570 left, 3705 right)', -22.55, 2),
   vortexLiftBase: lm(0, S.vortex0!, 'Vortex Lift mouth at 0 m: glowing neon-cyan conduit begins', 0, 8),
   vortexLiftTop: lm(0, S.vortex1!, 'Vortex Lift exit at +72 m, joins the start tunnel approach', 0, 8),
   spiralCentre: lm(0, SPIRAL_MID, 'Axis of the lift: centre sits 92 m to the LEFT of the lane (u = -92) at every point of the spiral', -92, 0),
@@ -557,17 +557,20 @@ function buildObstacles(): ObstacleDef[] {
   // Half-sunk barge hulls behind the boom.
   out.push(ob('barge', 1244, -44, 8, 5), ob('barge', 1244, 44, 8, 5));
   // Concrete baffle blocks on the chute edges, staggered (terraces T1 and T2).
-  for (let i = 0; i < 8; i++) out.push(ob('baffle', 1620 + i * 30, i % 2 === 0 ? -33 : 33, 3, 5.5));
+  // u +-36.55 puts each block flush against the chute wall (half width 40; the acceptance test keeps 0.4 m inside the edge): a 4 m crack behind a block is a
+  // trap that wedges wide hulls on the 0.63 slope (the Kraken sat there at 0 kt for 12 s in the headless AI race).
+  for (let i = 0; i < 8; i++) out.push(ob('baffle', 1620 + i * 30, i % 2 === 0 ? -36.55 : 36.55, 3, 5.5));
   out.push(ob('baffle', 1905, -30, 3, 5), ob('baffle', 1925, 30, 3, 5));
   // Gorge: rocks, listing fuel barges, bridge pylons, the fallen arch.
   out.push(ob('rock', 2370, -24, 4, 6.4), ob('rock', 3010, 22, 4, 6.4), ob('rock', 3410, 20, 4, 6.4));
-  out.push(ob('barge', 2930, 22, 8, 5), ob('barge', 3340, -22, 8, 5));
+  // Moored hard against the gorge walls (a 2-4 m crack between hull and wall wedges boats).
+  out.push(ob('barge', 2930, 25.65, 8, 5), ob('barge', 3340, -23.55, 8, 5));
   out.push(ob('pier', SPEC.bridgeS, -31, 5.2, 34), ob('pier', SPEC.bridgeS, 31, 5.2, 34));
   // The tilted LEFT steel arch of the fallen bridge: a solid cylinder (r 9), so "weave under the arch" is realised as weaving
   // around it (the open lane is on the right, with the submerged railcar ramp for the vault line).
   out.push(ob('wreck', 2796, -18, 9, 14, B.main, CAT_ID));
   // Rapids: oil barges.
-  out.push(ob('barge', 3570, -21, 9, 5), ob('barge', 3705, 21, 9, 5), ob('rock', 3780, -14, 4, 6.4));
+  out.push(ob('barge', 3570, -22.55, 9, 5), ob('barge', 3705, 22.55, 9, 5), ob('rock', 3780, -14, 4, 6.4));
   return out;
 }
 

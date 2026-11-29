@@ -207,7 +207,9 @@ describe('solaris: checkpoints, clock, par', () => {
     expect(cp2).toMatchObject({ bonus: 16, name: 'Aqueduct Gate' });
     expect(cps[0]!.s).toBe(0);
     expect(layout.initialCountdown).toBeGreaterThanOrEqual(26);
-    expect(layout.initialCountdown).toBeLessThanOrEqual(30);
+    // Spec: "e.g. 28.0s". 34 s because the first gate is 1250 m from a standing start and the pack is dense (headless AI races
+    // reach it with 6.8-11 s to spare at 34 s but only 2-5 s at 28 s).
+    expect(layout.initialCountdown).toBeLessThanOrEqual(36);
     // Drive 3 laps at 80 % of the slowest base speed (132 kt), visiting checkpoints in lap order
     // (the finish line s = 0 is the LAST gate of each lap).
     const v = 0.8 * 132 * KT;

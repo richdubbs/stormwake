@@ -319,3 +319,8 @@ Checked against `src/physics` and `src/ai` with headless rigs (scripted boats an
 * **Alt lines.** The AI now enters both: over 25 laps of several archetypes it took the Anvil Bend gutter 14 times (exit ~95-118 kt)
   and the inside lane 3 times (exit ~105-113 kt), none of them stuck (before the `open` wall gaps every attempt aborted
   against the wall).
+
+## Playability notes (integration pass)
+
+* Chute baffle blocks sit at u +-36.55 and the gorge / rapids barges at u +-(half width - radius - 0.45): flush against the walls, because a
+  2-4 m crack behind an obstacle wedges wide hulls (the Kraken sat at 0 kt for 12 s on the 0.63 chute slope in the headless AI race).
