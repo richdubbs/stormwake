@@ -256,7 +256,7 @@ describe('ironvale: floodgate sluice #4 and the penstock shortcut', () => {
       t += dt;
     }
     t += 86 / v;
-    const landingMainS = 3253; // where the shared ballistic exit lands on the N-leg
+    const landingMainS = 3260; // where the shared ballistic exit lands on the N-leg
     const tMain = (landingMainS - pen.entryMainS) / v0;
     expect(tMain - t).toBeGreaterThan(4.4);
     expect(tMain - t).toBeLessThan(6);
@@ -569,8 +569,8 @@ describe('ironvale: integration with the sim and AI rules', () => {
     const rise = mouth.cy - below.y;
     expect(rise).toBeGreaterThan(7);
     expect(rise).toBeLessThanOrEqual(8.6); // Surge Vault apex 11.5 m x loft 0.92..1.14 (flat water)
-    // 340 m of straight penstock beside the chute leaves room for the 130-225 kt flights to land.
-    for (const s of [40, 120, 200, 300]) expect(Math.abs(at(s, 0, B.penstock).cx - mouth.cx), `s=${s}`).toBeLessThan(1);
+    // 260 m of straight penstock beside the chute leaves room for the 130-225 kt flights to land.
+    for (const s of [40, 120, 200, 250]) expect(Math.abs(at(s, 0, B.penstock).cx - mouth.cx), `s=${s}`).toBeLessThan(1);
   });
 
   it('keeps penstock bends gentle enough to hold at its booster speed', () => {
@@ -585,7 +585,7 @@ describe('ironvale: integration with the sim and AI rules', () => {
       const arc = Math.hypot(m.x - a.x, m.z - a.z) / 2 + Math.hypot(c.x - m.x, c.z - m.z) / 2;
       if (dh > 1e-4) minR = Math.min(minR, arc / dh);
     }
-    expect(minR).toBeGreaterThan(215); // authored R = 250: v^2 / R ~ 32 m/s^2 at the 175 kt booster cap
+    expect(minR).toBeGreaterThan(165); // authored R 250 then R 200 (booster ends before the tighter arc: ~160 kt there, 32 m/s^2)
     // The nozzle sits inside the main channel's right edge so a boat leaving it never starts outside the wall.
     const nozzle = at(pen.length, 0, B.penstock);
     const m = spline.project(nozzle.cx, nozzle.cy - 10, nozzle.cz, null, createTrackSample());

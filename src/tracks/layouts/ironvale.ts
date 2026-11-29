@@ -217,13 +217,16 @@ function sideBranch(
 // Raised gate mouth on the right (island) side of the chute at s 1840, 8.5 m above the water. The whole mouth strip
 // (u +25.5, half-width 13.5 -> u 12..39) lies INSIDE the 40 m chute half-width, so a Surge Vault from the chute lands
 // on it without crossing the main wall and project() hands the hull over to the stacked branch. The penstock runs
-// straight on above the right half of the chute for 340 m (room for the 130-225 kt vault flights to land), then sweeps right
-// through a 66 deg arc (R 250), a 76 m straight and a 79 deg arc (R 250) across the "island" enclosed by the lower canyon
+// straight on above the right half of the chute for 260 m (room for the 130-225 kt vault flights to land: the AI wants a
+// landing within 165 m, a human at 225 kt flies ~330 m and comes down on the start of the first arc), then sweeps right
+// through a 45 deg arc (R 250), a 185 m straight and a 109 deg arc (R 200) across the "island" enclosed by the lower canyon
 // (S-run, W-run, N-leg) and fires out of a cliffside nozzle on the N-leg at world (-190, 7.5, 775), 6 m over the river,
-// heading 35 deg west of north, just outside the main channel's right edge. Radii stay >= 250 m so a boat at the booster's
-// 175 kt (v^2/R = 32 m/s^2) stays inside the hull grip limit. Numbers solved offline (nozzle position, heading, length 1049 m).
+// heading 26 deg west of north (the main channel there runs due north): a 86 m flight lands on the centre line (u ~ 0). The
+// booster ends at s 420, before the R 200 arc, so the boat is down to ~160 kt there (v^2/R = 32 m/s^2). The nozzle cannot go
+// north of z 775 (a gorge wall rib stands there) or further south (the W-run is 62 m away) and needs an exit heading under
+// ~30 deg, so the last arc is tighter than the first. Numbers solved offline (nozzle position, heading, length 1022 m).
 const PEN = {
-  mouthU: 25.5, ledge: 340, bend1R: 250, bend1Deg: 66.022, run1: 76.296, hookR: 250, hookDeg: 78.978,
+  mouthU: 25.5, ledge: 260, bend1R: 250, bend1Deg: 44.721, run1: 185.131, hookR: 200, hookDeg: 109.279,
   mouthRise: 8.5, noseY: 7.5, exitS: 3215,
 } as const;
 
@@ -611,7 +614,7 @@ export function createIronvaleLayout(): TrackLayout {
     pickups: buildPickups(), ramps: buildRamps(), obstacles: buildObstacles(), destructibles: buildDestructibles(),
     rings: buildRings(), hazards: buildHazards(),
     boosters: [
-      { branch: B.penstock, s0: 40, s1: 600, accel: 12, maxKt: 180, kind: 'penstock' },
+      { branch: B.penstock, s0: 40, s1: 420, accel: 12, maxKt: 180, kind: 'penstock' },
       { branch: B.main, s0: r1(S.vortex0! + 40), s1: r1(S.vortex1! - 20), accel: 7, maxKt: 178, kind: 'vortex' },
     ],
     gates, curtains, tunnels,

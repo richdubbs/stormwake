@@ -34,7 +34,10 @@ interface Sec {
   hw: number;
 }
 
-function sections(ctx: BuildContext, def: BoosterDef, step: number, margin = 0): Sec[] {
+/** A stretch of a branch (a booster's span, or the part of a penstock that only gets decor). */
+type Span = Pick<BoosterDef, 'branch' | 's0' | 's1'>;
+
+function sections(ctx: BuildContext, def: Span, step: number, margin = 0): Sec[] {
   const out: Sec[] = [];
   const len = def.s1 - def.s0 - margin * 2;
   const n = Math.max(1, Math.floor(len / step));
@@ -192,13 +195,13 @@ class Cross {
 }
 
 /** The shell (terrain pass) covering this booster, if any: same kind first, then any overlapping tunnel. */
-function findShell(ctx: BuildContext, def: BoosterDef, kind: TunnelDef['kind']): TunnelShellInfo | null {
+function findShell(ctx: BuildContext, def: Span, kind: TunnelDef['kind']): TunnelShellInfo | null {
   const list = ctx.terrain.tunnels;
   const overlaps = (t: TunnelShellInfo): boolean => t.def.branch === def.branch && t.def.s0 <= def.s1 && t.def.s1 >= def.s0;
   return list.find((t) => overlaps(t) && t.def.kind === kind) ?? list.find(overlaps) ?? null;
 }
 
-function fallbackRoof(ctx: BuildContext, def: BoosterDef, kind: TunnelDef['kind']): number {
+function fallbackRoof(ctx: BuildContext, def: Span, kind: TunnelDef['kind']): number {
   const ts = ctx.layout.tunnels;
   const t = ts.find((c) => c.branch === def.branch && c.kind === kind && c.s0 <= def.s1 && c.s1 >= def.s0)
     ?? ts.find((c) => c.branch === def.branch && c.s0 <= def.s1 && c.s1 >= def.s0);
@@ -496,20 +499,30 @@ function vortexBooster(ctx: BuildContext, def: BoosterDef, plumes: PlumeBatch, o
 
 // ───────────────────────────── penstock ─────────────────────────────
 
-function penstockBooster(ctx: BuildContext, def: BoosterDef, owned: Owned): void {
+/**
+ * Penstock interior dressing over `def` (flange ribs, blue emergency strips, forward chevrons).
+ * decor = false: the booster span, chevrons are pulsing ribbons (the pulse chases toward the apex, i.e. forward).
+ * decor = true: the rest of the pipe: sparser ribs/strips and STATIC chevrons (no pulse: it is not boosting there),
+ * all from the same kit materials so no extra draw calls.
+ */
+function penstockBooster(ctx: BuildContext, def: Span, owned: Owned, decor = false): void {
   const cross = new Cross(findShell(ctx, def, 'penstock'), fallbackRoof(ctx, def, 'penstock'));
   const p = new THREE.Vector3();
   const n = new THREE.Vector3();
   const q = new THREE.Vector3();
+  const thin = 1 / Math.sqrt(Math.max(0.35, ctx.q.density));
+  const ribStep = (decor ? 22 : 10) * thin;
+  const stripStep = decor ? 8 : 3;
+  const chevStep = (decor ? 30 : 6) * (decor ? thin : 1);
 
   // flange ribs (raised bands) with bolt heads at the spring line
-  const thin = 1 / Math.sqrt(Math.max(0.35, ctx.q.density));
-  sections(ctx, def, 10 * thin, 2).forEach((sec, k) => {
+  sections(ctx, def, ribStep, 2).forEach((sec, k) => {
     cross.fill(sec);
     cross.band(ctx.kit.surface(k % 2 ? 'rustSteel' : 'paintedSteel', sec.x, sec.z), 0.9, 0.02, 0.3);
     const bolts = ctx.kit.surface('titanium', sec.x, sec.z, false);
-    for (let i = 0; i < 10; i++) {
-      cross.atFrac(0.12 + (i / 9) * 0.76, p, n);
+    const nb = decor ? 0 : 10; // decor ribs carry no bolt heads
+    for (let i = 0; i < nb; i++) {
+      cross.atFrac(0.12 + (i / (nb - 1)) * 0.76, p, n);
       const rel = (p.x - sec.x) * sec.ux + (p.y - sec.y) * sec.uy + (p.z - sec.z) * sec.uz;
       if (rel < 0.3) continue;
       p.addScaledVector(n, 0.34);
@@ -517,8 +530,8 @@ function penstockBooster(ctx: BuildContext, def: BoosterDef, owned: Owned): void
     }
   });
 
-  // emergency blue strips along both lower walls: one merged emissive ribbon of boxes per 3 m
-  const strips = sections(ctx, def, 3, 2);
+  // emergency blue strips along both lower walls: merged emissive boxes
+  const strips = sections(ctx, def, stripStep, 2);
   const left: THREE.Vector3[] = [];
   const right: THREE.Vector3[] = [];
   for (const sec of strips) {
@@ -534,16 +547,16 @@ function penstockBooster(ctx: BuildContext, def: BoosterDef, owned: Owned): void
     }
   }
 
-  // pressure-ring chevrons on both walls: V marks pointing forward, pulsing in sequence (uv.x = s / 24)
+  // chevrons on both walls: V marks whose apex points FORWARD (along increasing s)
   const chev = new RibbonBatch();
-  const pulse = ctx.fx.pulseStrip('#3a8bff', 1.4, 2.6);
-  const sd = new Float32Array(3 * 3);
+  const sd = new Float32Array(2 * 3);
   const pts = new Float32Array(3 * 3);
   const nrm = new Float32Array(3 * 3);
   const dp = new THREE.Vector3();
   const sv = new THREE.Vector3();
   const rows: Array<[number, number]> = [[-1.0, 2.3], [1.0, 1.5], [-1.0, 0.7]]; // [forward offset (m), height above water]
-  for (const sec of sections(ctx, def, 6, 3)) {
+  const arm = new Float32Array(2 * 3);
+  for (const sec of sections(ctx, def, chevStep, 3)) {
     cross.fill(sec);
     for (const sgn of [-1, 1]) {
       let ok = true;
@@ -555,20 +568,30 @@ function penstockBooster(ctx: BuildContext, def: BoosterDef, owned: Owned): void
         nrm[i * 3] = n.x; nrm[i * 3 + 1] = n.y; nrm[i * 3 + 2] = n.z;
       }
       if (!ok) continue;
-      for (let i = 0; i < 3; i++) {
-        const a = Math.max(0, i - 1);
-        const b = Math.min(2, i + 1);
-        dp.set(pts[b * 3]! - pts[a * 3]!, pts[b * 3 + 1]! - pts[a * 3 + 1]!, pts[b * 3 + 2]! - pts[a * 3 + 2]!).normalize();
-        q.set(nrm[i * 3]!, nrm[i * 3 + 1]!, nrm[i * 3 + 2]!);
-        sv.crossVectors(q, dp).normalize().multiplyScalar(0.22);
-        sd[i * 3] = sv.x; sd[i * 3 + 1] = sv.y; sd[i * 3 + 2] = sv.z;
+      if (decor) {
+        const g = ctx.kit.emissive('#2a6bff', 2.4, pts[3]!, pts[5]!);
+        strut(g, IDENTITY, pts[0]!, pts[1]!, pts[2]!, pts[3]!, pts[4]!, pts[5]!, 0.16);
+        strut(g, IDENTITY, pts[6]!, pts[7]!, pts[8]!, pts[3]!, pts[4]!, pts[5]!, 0.16);
+        continue;
       }
-      chev.add(pts, sd, 1 / 24, sec.s / 24);
+      // two ribbons, each running tail -> apex, so the pulse (uv.x increasing) always moves forward
+      for (const tail of [0, 2]) {
+        arm[0] = pts[tail * 3]!; arm[1] = pts[tail * 3 + 1]!; arm[2] = pts[tail * 3 + 2]!;
+        arm[3] = pts[3]!; arm[4] = pts[4]!; arm[5] = pts[5]!;
+        dp.set(arm[3]! - arm[0]!, arm[4]! - arm[1]!, arm[5]! - arm[2]!).normalize();
+        for (let i = 0; i < 2; i++) {
+          const ni = i === 0 ? tail : 1;
+          q.set(nrm[ni * 3]!, nrm[ni * 3 + 1]!, nrm[ni * 3 + 2]!);
+          sv.crossVectors(q, dp).normalize().multiplyScalar(0.22);
+          sd[i * 3] = sv.x; sd[i * 3 + 1] = sv.y; sd[i * 3 + 2] = sv.z;
+        }
+        chev.add(arm, sd, 1 / 24, sec.s / 24);
+      }
     }
   }
   const g = chev.build();
   if (g) {
-    const mesh = new THREE.Mesh(g, pulse);
+    const mesh = new THREE.Mesh(g, ctx.fx.pulseStrip('#3a8bff', 1.4, 2.6));
     mesh.name = 'penstock-chevrons';
     mesh.renderOrder = 2;
     mesh.userData['nonSolid'] = true;
@@ -576,11 +599,33 @@ function penstockBooster(ctx: BuildContext, def: BoosterDef, owned: Owned): void
   }
 }
 
+/** Parts of every penstock tunnel that no penstock booster covers get the decor-only dressing. */
+function penstockDecor(ctx: BuildContext, owned: Owned): void {
+  const boosters = ctx.layout.boosters.filter((b) => b.kind === 'penstock');
+  for (const t of ctx.layout.tunnels) {
+    if (t.kind !== 'penstock') continue;
+    const covered = boosters.filter((b) => b.branch === t.branch).map((b) => [b.s0, b.s1] as const).sort((a, b) => a[0] - b[0]);
+    let lo = t.s0 + 6; // just after the mouth
+    const hi = t.s1 - 4; // up to the nozzle lip
+    const gaps: Array<[number, number]> = [];
+    for (const [a, b] of covered) {
+      if (b <= lo) continue;
+      if (a >= hi) break;
+      if (a > lo) gaps.push([lo, a]);
+      lo = Math.max(lo, b);
+    }
+    if (lo < hi) gaps.push([lo, hi]);
+    for (const [a, b] of gaps) {
+      if (b - a >= 20) penstockBooster(ctx, { branch: t.branch, s0: a, s1: b }, owned, true);
+    }
+  }
+}
+
 // ───────────────────────────── module ─────────────────────────────
 
 export const buildBoosters: SceneryModule = (ctx) => {
   const defs = ctx.layout.boosters;
-  if (defs.length === 0) return;
+  if (defs.length === 0 && !ctx.layout.tunnels.some((t) => t.kind === 'penstock')) return;
   const owned = new Owned();
   const uTime = timeUniform();
   const jetPlumes = new PlumeBatch();
@@ -595,6 +640,7 @@ export const buildBoosters: SceneryModule = (ctx) => {
       case 'penstock': penstockBooster(ctx, def, owned); break;
     }
   });
+  penstockDecor(ctx, owned);
 
   let used = false;
   const addMesh = (g: THREE.BufferGeometry | null, mat: THREE.Material, name: string, order: number): void => {

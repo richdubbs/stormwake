@@ -16,7 +16,7 @@ import { createRampPose } from '../src/tracks/ramps';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { buildGameplayVisuals } from '../src/tracks/scenery/dynamic';
 import { buildGorge, buildGorgeDetailed, type GorgeHandles } from '../src/tracks/scenery/ironvale/gorge';
-import { BARGE_INTRUDE } from '../src/tracks/scenery/ironvale/gorgeBarges';
+import { BARGE_MAX_INTRUSION, BARGE_SHELF_CLEARANCE } from '../src/tracks/scenery/ironvale/gorgeBarges';
 import { BRIDGE, layoutHasRailBridge } from '../src/tracks/scenery/ironvale/gorgeBridgeSpec';
 import { createBuildContext, type RuntimeParts } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
@@ -194,17 +194,34 @@ describe('ironvale gorge: nothing pokes into the racing channel', () => {
     expect(walls.footbridge!.span).toBeGreaterThan(60);
   });
 
-  it('moors the fuel barges in the outermost strip of the banks only (list 8-15 degrees)', () => {
+  it('hauls the fuel barges out on service shelves: hull >= 6 m above the water, nothing lower than that reaches > 1.5 m into the lane (list 8-15 degrees)', () => {
     const bars = ultra.handles.barges.barges;
     expect(bars.length).toBeGreaterThanOrEqual(3);
     for (const b of bars) {
       expect(b.listDeg).toBeGreaterThanOrEqual(8);
       expect(b.listDeg).toBeLessThanOrEqual(15);
+      expect(b.hullMinAbove, `barge @${b.s} hull`).toBeGreaterThanOrEqual(BARGE_SHELF_CLEARANCE);
+      expect(b.shelfAbove).toBeGreaterThanOrEqual(BARGE_SHELF_CLEARANCE + 1.4);
+      expect(b.lowIntrusion, `barge @${b.s} low parts`).toBeLessThanOrEqual(BARGE_MAX_INTRUSION);
+      expect(BARGE_MAX_INTRUSION).toBeLessThanOrEqual(1.5);
+      // the hull sits over the bank, between the wall and the channel centre, at a height boats never reach
       const q = mainU(b.x, b.z, b.s);
-      const inner = Math.abs(q.u) - (b.halfBeam * Math.cos((b.listDeg * Math.PI) / 180) + 0.3);
-      expect(inner, `barge @${b.s}`).toBeGreaterThanOrEqual(q.hw - BARGE_INTRUDE - 0.2);
-      expect(Math.abs(q.u)).toBeLessThan(q.hw); // moored at the bank, not on the rim
+      expect(Math.abs(q.u)).toBeGreaterThan(q.hw - 9);
+      expect(Math.abs(q.u)).toBeLessThan(q.hw + 4);
     }
+  });
+
+  it('does not double up with the two collidable barge obstacles', () => {
+    const obs = layout.obstacles.filter((o) => o.kind === 'barge' && o.s > 2800 && o.s < 3400);
+    expect(obs.length).toBe(2);
+    for (const b of ultra.handles.barges.barges) {
+      for (const o of obs) {
+        const sameSide = Math.sign(o.u) === b.side;
+        expect(!sameSide || Math.abs(o.s - b.s) >= 40, `barge @${b.s} vs obstacle @${o.s}`).toBe(true);
+      }
+    }
+    // the shelves are also clear of the bridge zone
+    for (const b of ultra.handles.barges.barges) expect(Math.abs(b.s - BRIDGE.s)).toBeGreaterThan(35);
   });
 
   it('stands the lattice towers on the rims, 60-90 m tall, well outside the canyon', () => {
