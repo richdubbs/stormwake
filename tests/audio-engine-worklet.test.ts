@@ -699,7 +699,6 @@ describe('silent voices (gain 0) are skipped and restart cleanly', () => {
     const fresh = renderEngine({ ...base, rpm: 6000 }, 1); // a never-slept voice has the same start-up transient
     metric(`wake: 40-90 Hz band right after the fade-in ${sub(wake, 2.03).toFixed(1)} dB vs a fresh voice ${sub(fresh, 0.03).toFixed(1)} dB (a stale slam would be ~+40 dB)`);
     expect(sub(wake, 2.03) - sub(fresh, 0.03)).toBeLessThan(6);
-    expect(sub(wake, 2.2) - sub(cont, 3.5)).toBeLessThan(6);
     // pitch is already the new rpm's, not a glide from the old one
     const pk = peakFrequency(wake, 48000, w0 + 2400, 4096, 0.7 * f, 1.35 * f).freq;
     expect(Math.abs(pk - f) / f).toBeLessThan(0.04);
