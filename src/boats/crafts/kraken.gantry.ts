@@ -70,7 +70,7 @@ export function buildGantry(c: CraftBuilder, sx: 1 | -1, part: PartId): void {
   // truss arm from the hub to the flank block
   const S: V3 = [HS[0], 1.28, HS[2]];
   const E: V3 = [PM[0] + 0.06, 1.28, PM[2]];
-  truss(c, (g, grp, code) => add(g, grp, part, code), S, E, { bays: c.hero ? 7 : 5, w0: 0.2, w1: 0.13, h0: 0.14, h1: 0.1, chord: 0.05, diag: 0.026 });
+  truss(c, (g, grp, code) => add(g, grp, part, code), S, E, { bays: c.hero ? 7 : 4, w0: 0.2, w1: 0.13, h0: 0.14, h1: 0.1, chord: 0.05, diag: 0.026 });
   // collars along the arm
   for (const s of [0.3, 0.62]) {
     const x = lerp(S[0], E[0], s);

@@ -174,7 +174,7 @@ export const sunrunnerCraft: CraftDef = {
       c.add('trim', fuselage({
         stations: zs.map((z) => ({ z, cy: deckY(z) + 0.012, rx: Math.max(0.05, wK(uOf(z)) - 0.04), rt: 0.02, rb: 0.055, n: 5 })),
         around: c.seg(12, 12), subdivide: c.hero ? 1 : 0, capStart: true, capEnd: true,
-      }), { code: TrimCode.CARBON });
+      }), { code: TrimCode.MATTE });
       // glowing furnace rim round the tray (soft amber, ignites with the morph)
       for (const sx of [1, -1]) {
         const zz = [0.5, 1.0, 1.6, 2.2, 2.8, 3.1];

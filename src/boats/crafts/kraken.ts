@@ -12,8 +12,9 @@ import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
 import { canopy, ledBar } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { gridToGeometry, mirrorX, xf } from '../kit/grid';
-import { ellipsoid, fuselage, plate, tube, wing, type SectionStation } from '../kit/shapes';
-import { fnOf, type Knots } from '../kit/spline';
+import { ellipsoid, fuselage, pillow, plate, tube, wing, type SectionStation } from '../kit/shapes';
+import { fnOf, type Knots, type V3 } from '../kit/spline';
+import type * as THREE from 'three/webgpu';
 import type { CraftDef } from './CraftDef';
 import type * as THREE from 'three/webgpu';
 import { buildGantry } from './kraken.gantry';
@@ -23,6 +24,13 @@ import {
 import { ringLoft, ringPath, type RingLoftOpts, type RingPoint } from './kraken.loft';
 import { buildCradles, buildNacelle } from './kraken.nacelle';
 
+/** Cheap flat bar (8-12 triangles): size w x h x d centred at `at`, optional pitch about X. */
+function bar(w: number, h: number, d: number, at: V3, pitch = 0): THREE.BufferGeometry {
+  const g = wing({ span: w, rootChord: d, tipChord: d, thickness: h / d, tipThickness: h / d, flat: true, roundTip: false, stations: 2, half: 2 });
+  xf(g, { pos: [-w / 2, 0, -d / 2] });
+  return xf(g, { rot: [pitch, 0, 0], pos: [at[0], at[1], at[2]] });
+}
+
 const T25 = Array.from({ length: 25 }, (_, i) => i / 24);
 const KN = (f: (t: number) => number): Knots => T25.map((t) => [t, f(t)] as const);
 
@@ -31,10 +39,10 @@ export const krakenCraft: CraftDef = {
     // ═════════════════════════ sidehull (asymmetric ring loft) ═════════════════════════
     const mC = fnOf([[0, 1.24], [0.08, 1.29], [0.22, 1.39], [0.4, 1.44], [0.8, 1.43], [1, 1.38]]);
     const hW = fnOf([[0, 0], [0.025, 0.06], [0.09, 0.3], [0.2, 0.49], [0.32, 0.555], [0.7, 0.56], [0.9, 0.48], [1, 0.38]]);
-    const yDk = fnOf([[0, 1.28], [0.03, 1.2], [0.1, 1.06], [0.2, 0.98], [0.35, 0.9], [0.6, 0.8], [0.8, 0.7], [1, 0.58]]);
-    const yMid = fnOf([[0, 0.7], [0.1, 0.52], [0.3, 0.42], [1, 0.4]]);
-    const yCh = fnOf([[0, 0.5], [0.05, 0.22], [0.14, 0.04], [0.4, -0.03], [1, -0.03]]);
-    const yKl = fnOf([[0, 0.45], [0.05, 0.2], [0.14, -0.2], [0.3, -0.48], [0.62, -0.58], [1, -0.5]]);
+    const yDk = fnOf([[0, 1.1], [0.03, 1.12], [0.1, 1.04], [0.2, 0.97], [0.35, 0.9], [0.6, 0.8], [0.8, 0.7], [1, 0.58]]);
+    const yMid = fnOf([[0, 1.0], [0.04, 0.8], [0.1, 0.52], [0.3, 0.42], [1, 0.4]]);
+    const yCh = fnOf([[0, 1.02], [0.03, 0.8], [0.06, 0.4], [0.14, 0.04], [0.4, -0.03], [1, -0.03]]);
+    const yKl = fnOf([[0, 1.04], [0.03, 0.75], [0.07, 0.3], [0.14, -0.2], [0.3, -0.48], [0.62, -0.58], [1, -0.5]]);
     // boat-tail: the outboard shoulder rolls inward over the last fifth so the transom is not a box
     const tail = (t: number): number => { const k = Math.min(1, Math.max(0, (t - 0.76) / 0.24)); return k * k * (3 - 2 * k); };
     const pts: RingPoint[] = [
@@ -63,16 +71,26 @@ export const krakenCraft: CraftDef = {
     const cts = Array.from({ length: nc }, (_, i) => 0.18 + (0.8 * i) / (nc - 1));
     c.addMirrored('emissive', tube({ path: ringPath(hullOpts, 3, cts, [0.012, 0.0, 0]), radius: 0.014, radial: c.seg(6, 5), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
     c.addMirrored('emissive', tube({ path: ringPath(hullOpts, 2, cts, [0.012, 0.0, 0]), radius: 0.012, radial: c.seg(6, 5), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
+    // bow ridge blade: carbon spine with a hazard-striped ram tip, sunk into the stem; flush hazard plates on the foredeck
     const bz = [-4.94, -4.6, -4.2, -3.7, -3.3];
     const bladeSt: SectionStation[] = bz.map((z, i) => {
       const t = (z - Z_BOW) / (Z_STERN - Z_BOW);
-      return { z, cx: mC(t), cy: yDk(t) - 0.06, rx: [0.01, 0.1, 0.18, 0.16, 0.03][i], rt: [0.02, 0.12, 0.2, 0.14, 0.02][i], rb: 0.1, n: 1.8 };
+      return { z, cx: mC(t), cy: yDk(t) - 0.08, rx: [0.01, 0.07, 0.13, 0.12, 0.03][i], rt: [0.02, 0.1, 0.15, 0.1, 0.02][i], rb: 0.12, n: 1.8 };
     });
-    c.addMirrored('paint', fuselage({ stations: bladeSt, around: c.seg(10, 8), capEnd: true }), { code: PaintCode.SECONDARY });
+    c.addMirrored('trim', fuselage({ stations: bladeSt.slice(0, 3), around: c.seg(10, 8), capEnd: true }), { code: TrimCode.HAZARD });
+    c.addMirrored('trim', fuselage({ stations: bladeSt.slice(2), around: c.seg(10, 8), capEnd: true }), { code: TrimCode.CARBON });
     for (const z of [-2.95]) {
       const t = (z - Z_BOW) / (Z_STERN - Z_BOW);
-      c.addMirrored('paint', ellipsoid(0.2, 0.05, 0.5, c.seg(10, 8), { pos: [mC(t) - 0.05, yDk(t) - 0.02, z] }), { code: PaintCode.SECONDARY });
+      const pad = plate({ outline: [[0, -0.52], [0.2, -0.12], [0.2, 0.46], [-0.2, 0.46], [-0.2, -0.12]], thickness: 0.05, bevel: 0.016 });
+      xf(pad, { pos: [mC(t) - 0.05, yDk(t) - 0.012, z] });
+      c.addMirrored('trim', pad, { code: TrimCode.HAZARD });
     }
+    // hull transom dressing: hazard bar over three glowing exhaust-vent slits
+    const tailX = mC(1);
+    [[0.46, 0.4], [0.3, 0.4], [0.2, 0.36], [0.1, 0.3]].forEach(([y, w], i) => {
+      if (i === 0) c.addMirrored('trim', bar(w, 0.07, 0.03, [tailX, y, Z_STERN + 0.004]), { code: TrimCode.HAZARD });
+      else c.addMirrored('emissive', bar(w, 0.024, 0.03, [tailX, y, Z_STERN + 0.004]), { code: EmissiveCode.RAMP, aux: [0.2, 3.2] });
+    });
 
     // ═════════════════════════ central pod (cockpit + engine spine) ═════════════════════════
     const podSt: SectionStation[] = [
@@ -104,6 +122,16 @@ export const krakenCraft: CraftDef = {
     ];
     c.add('paint', fuselage({ stations: sternSt, around: c.seg(24, 16), capEnd: true }), { code: PaintCode.PRIMARY });
     ledBar(c, { at: [0, 0.62, 4.8 + 0.004], width: 1.5, height: 0.07, curve: 0.03 });
+    // stern bridge dressing: carbon louvres over a dark vent bank, a hazard chevron plate, glowing trim tubes on the transom
+    for (let i = 0; i < 5; i++) {
+      c.add('trim', bar(1.2, 0.024, 0.11, [0, 0.895, 3.78 + i * 0.15], 0.4), { code: TrimCode.CARBON });
+    }
+    const chev = plate({ outline: [[-0.7, 4.42], [0.7, 4.42], [0.7, 4.64], [0, 4.74], [-0.7, 4.64]], thickness: 0.03, bevel: 0.01 });
+    xf(chev, { pos: [0, 0.9, 0] });
+    c.add('trim', chev, { code: TrimCode.HAZARD });
+    for (const y of [0.88, 0.37]) {
+      c.add('emissive', tube({ path: [[-0.78, y, 4.8 + 0.003], [0, y + 0.012, 4.8 + 0.003], [0.78, y, 4.8 + 0.003]], radius: 0.012, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.2, 4] });
+    }
 
     // bow bridge: thick lens beam from the pod flanks across to the hull inner walls
     const bowBridge = wing({ span: 0.62, rootChord: 1.2, tipChord: 1.0, thickness: 0.2, tipThickness: 0.2, stations: c.seg(5, 4), half: c.seg(8, 6), roundTip: false });
@@ -130,11 +158,11 @@ export const krakenCraft: CraftDef = {
       name: 'jawU', pivot: [NX, NY + 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: 1.15, window: [0.0, 0.42], ease: 'out', parentPair: nac,
     });
     const jawL = c.pair({
-      name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -0.75, window: [0.05, 0.47], ease: 'out', parentPair: nac,
+      name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -1.05, window: [0.05, 0.47], ease: 'out', parentPair: nac,
     });
     // armoured flank door on each hull: hinged along its top edge, swings out to uncover a glowing gill vent
     gillDoors(c, hullOpts);
-    const fan = c.pair({ name: 'fan', pivot: [NX, NY, Z_FAN], spin: { axis: [0, 0, 1], rate: 30 }, parentPair: nac });
+    const fan = c.pair({ name: 'fan', pivot: [NX, NY, Z_FAN], spin: { axis: [0, 0, 1], rate: 14 }, parentPair: nac });
 
     buildCradles(c, (z) => yDk((z - Z_BOW) / (Z_STERN - Z_BOW)) - 0.06);
     for (const sx of [1, -1] as const) {
@@ -192,13 +220,13 @@ function gillDoors(c: CraftBuilder, hull: RingLoftOpts): void {
     return gridToGeometry(P, ts.length, 8, { closedCols: true, breakCol: [true, false, true, false, true, false, true, false], capStart: true, capEnd: true });
   };
   const mid = Math.floor(ts.length / 2);
-  const top = lerp3(p2[mid], p1[mid], 0.3);
+  const top = lerp3(p2[mid], p1[mid], 0.2);
   const door = c.pair({
-    name: 'gill', pivot: [top[0], top[1], top[2]], axis: [0, 0, 1], angle: 0.8, window: [0.28, 0.78], ease: 'smooth',
+    name: 'gill', pivot: [top[0], top[1], top[2]], axis: [0, 0, 1], angle: 1.05, window: [0.28, 0.78], ease: 'smooth',
   });
-  c.add('paint', slab(0.3, 0.55, 0.05, 0.0, 0), { part: door.R, code: PaintCode.LIVERY });
-  c.add('paint', mirrorX(slab(0.3, 0.55, 0.05, 0.0, 0)), { part: door.L, code: PaintCode.LIVERY });
-  const vent = slab(0.34, 0.5, 0.014, 0.0, 0.06);
+  c.add('paint', slab(0.2, 0.7, 0.05, 0.0, 0), { part: door.R, code: PaintCode.LIVERY });
+  c.add('paint', mirrorX(slab(0.2, 0.7, 0.05, 0.0, 0)), { part: door.L, code: PaintCode.LIVERY });
+  const vent = slab(0.28, 0.62, 0.014, 0.0, 0.06);
   c.add('emissive', vent, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
-  c.add('emissive', mirrorX(slab(0.34, 0.5, 0.014, 0.0, 0.06)), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+  c.add('emissive', mirrorX(slab(0.28, 0.62, 0.014, 0.0, 0.06)), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
 }

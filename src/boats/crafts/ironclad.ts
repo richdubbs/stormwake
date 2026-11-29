@@ -61,7 +61,7 @@ export const ironcladCraft: CraftDef = {
     const hull: HullLoftOpts = {
       length: HLEN,
       z0: HZ0,
-      stations: c.seg(26, 20),
+      stations: c.seg(22, 18),
       spans: [2, 1, 1, 1, 1],
       capBow: true,
       capStern: true,
@@ -341,7 +341,7 @@ export const ironcladCraft: CraftDef = {
         2, 18, [0, 0, -1], { closedCols: true },
       );
       c.add('trim', back, { part: podPart, code: TrimCode.MATTE });
-      c.add('emissive', xf(torusZ(0.3, 0.012, rad(6, 3), c.seg(26, 14)), { pos: [px, POD_Y0, PODZ - 0.8] }), { part: podPart, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+      c.add('emissive', xf(torusZ(0.3, 0.012, rad(6, 3), c.seg(18, 12)), { pos: [px, POD_Y0, PODZ - 0.8] }), { part: podPart, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
       for (const dz of [-0.3, 0.3]) {
         c.add('trim', xf(torusZ(R0 + 0.004, 0.022, rad(6, 3), c.seg(16, 10)), { pos: [px, POD_Y0, PODZ + dz] }), { part: podPart, code: dz > 0 ? TrimCode.HAZARD : TrimCode.TITANIUM });
       }
@@ -373,12 +373,12 @@ export const ironcladCraft: CraftDef = {
         // chrome rod (hidden end inside the hull when risen), hydraulic barrel under the saddle, stage collars
         c.add('trim', tube({ path: [[px, -0.56, PODZ + dz], [px, -0.3, PODZ + dz]], radius: 0.05, radial: rad(10, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.CHROME });
         c.add('trim', tube({ path: [[px, -0.3, PODZ + dz], [px, -0.1, PODZ + dz]], radius: 0.085, radial: rad(12, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.GUNMETAL });
-        for (const ry of hero ? [-0.3, -0.17] : [-0.3]) {
+        for (const ry of hero ? [-0.3, -0.17] : []) {
           c.add('trim', xf(torusZ(0.088, 0.02, rad(6, 3), c.seg(14, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, ry, PODZ + dz] }), { part: podPart, code: TrimCode.TITANIUM });
         }
         // flush guide boot on the deck (static)
         c.add('trim', tube({ path: [[px, 0.738, PODZ + dz], [px, 0.772, PODZ + dz]], radius: 0.1, radial: rad(12, 8), along: 1, capEnd: true }), { code: TrimCode.GUNMETAL });
-        c.add('trim', xf(torusZ(0.1, 0.014, rad(6, 3), c.seg(16, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, 0.772, PODZ + dz] }), { code: TrimCode.TITANIUM });
+        if (hero) c.add('trim', xf(torusZ(0.1, 0.014, 6, c.seg(16, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, 0.772, PODZ + dz] }), { code: TrimCode.TITANIUM });
       }
       // cross brace between the two pylons
       c.add('trim', tube({ path: [[px, -0.2, PODZ - 0.4], [px, -0.2, PODZ + 0.4]], radius: 0.03, radial: rad(8, 5), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.GUNMETAL });
@@ -426,7 +426,7 @@ export const ironcladCraft: CraftDef = {
     leafDeco(wxm + 0.008, wx1, wx1, leafO);
     for (const s of [1, -1] as const) {
       const cxw = s * PODX * W;
-      c.add('trim', tube({ path: roundRectPath(cxw, 0.768, PODZ, (wx1 - wx0) / 2 + 0.045, (wz1 - wz0) / 2 + 0.045, 0.1, c.seg(4, 3)), radius: 0.032, radial: rad(8, 5), along: 1 }), { code: TrimCode.TITANIUM });
+      c.add('trim', tube({ path: roundRectPath(cxw, 0.768, PODZ, (wx1 - wx0) / 2 + 0.045, (wz1 - wz0) / 2 + 0.045, 0.1, c.seg(4, 2)), radius: 0.032, radial: rad(8, 4), along: 1 }), { code: TrimCode.TITANIUM });
       c.add('trim', xf(fuselage({
         stations: [{ z: wz0 + 0.02, rx: (wx1 - wx0) / 2, rt: 0.012, rb: 0.012, n: 6 }, { z: wz1 - 0.02, rx: (wx1 - wx0) / 2, rt: 0.012, rb: 0.012, n: 6 }],
         around: 8, capStart: true, capEnd: true,

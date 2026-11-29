@@ -109,11 +109,11 @@ export const spectreCraft: CraftDef = {
     const RISE = 0.58;
 
     // ───────── rig ─────────
-    const rotVec: V3 = [0, -0.23, 0.46]; // starboard sponson: roll inward (about +Z) + toe-out (about -Y)
+    const rotVec: V3 = [0, -0.46, 0.6]; // starboard sponson: roll inward ~34 deg (about +Z) + toe-out ~26 deg (about -Y)
     const rotAxis = UNIT(rotVec);
     const rotAngle = Math.hypot(rotVec[0], rotVec[1], rotVec[2]);
     const spon = c.pair({
-      name: 'spon', pivot: HINGE, axis: rotAxis, angle: rotAngle, slide: [0, 0, -0.3], window: [0.04, 0.62], ease: 'smooth',
+      name: 'spon', pivot: HINGE, axis: rotAxis, angle: rotAngle, slide: [0, 0, -0.62], window: [0.04, 0.62], ease: 'smooth',
     });
     const stab = c.part({ name: 'stab', pivot: [0, STAB_Y, STRUT_Z], slide: [0, RISE, 0], window: [0.2, 0.78], ease: 'smooth' });
     const collar = c.part({ name: 'collar', pivot: [0, POD_Y, 3.7], slide: [0, 0, 0.32], window: [0.28, 0.66], ease: 'out' });
@@ -165,7 +165,7 @@ export const spectreCraft: CraftDef = {
       for (let v = -1; v <= 1; v++) {
         const o = v * 0.07;
         const vane: V3[] = [-0.27, 0, 0.27].map((dz) => [P[0] + ey[0] * o + nrm[0] * 0.034, P[1] + ey[1] * o + nrm[1] * 0.034, P[2] + dz] as V3);
-        c.addMirrored('emissive', tube({ path: vane, radius: 0.008, radial: 4, along: 2 }), { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+        c.addMirrored('emissive', tube({ path: vane, radius: 0.008, radial: 4, along: 2 }), { code: EmissiveCode.RAMP, aux: [0.3, 2.3] });
       }
     }
 
@@ -174,9 +174,13 @@ export const spectreCraft: CraftDef = {
     c.add('trim', lathe({
       profile: [[Z_RIM - 0.02, 0.565], [Z_RIM - 0.3, 0.5], [Z_RIM - 0.62, 0.38], [Z_RIM - 0.92, 0.27]], segs: c.seg(32, 20), flip: true, center: [0, POD_Y, 0],
     }), { code: TrimCode.WARM_STEEL });
-    c.add('emissive', lathe({ profile: [[Z_RIM - 0.92, 0.28], [Z_RIM - 0.92, 0.004]], segs: c.seg(24, 16), center: [0, POD_Y, 0] }), { code: EmissiveCode.HOT });
+    // glowing throat (dim idle glow at rest, white-hot in Overdrive) with a chrome turbine tail cone in front of it
+    c.add('emissive', lathe({ profile: [[Z_RIM - 0.92, 0.28], [Z_RIM - 0.92, 0.004]], segs: c.seg(24, 16), center: [0, POD_Y, 0] }), { code: EmissiveCode.RAMP, aux: [1.3, 6] });
+    c.add('trim', lathe({
+      profile: [[Z_RIM - 0.9, 0.0], [Z_RIM - 0.8, 0.07], [Z_RIM - 0.45, 0.12], [Z_RIM - 0.12, 0.09], [Z_RIM + 0.0, 0.0]], segs: c.seg(20, 14), center: [0, POD_Y, 0],
+    }), { code: TrimCode.CHROME });
     for (const z of [2.4, 2.8, 3.2]) {
-      c.add('emissive', tube({ path: body.ring(z, c.seg(24, 18), 0.004), radius: 0.011, radial: c.seg(4, 4), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+      c.add('emissive', tube({ path: body.ring(z, c.seg(24, 18), 0.004), radius: 0.011, radial: c.seg(4, 4), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.25, 2.3] });
     }
     for (const z of [2.2, 2.6, 3.0]) {
       c.add('trim', tube({ path: body.ring(z, c.seg(24, 18), 0.012), radius: 0.017, radial: c.seg(5, 5), along: 1 }), { code: TrimCode.CHROME });
@@ -185,20 +189,21 @@ export const spectreCraft: CraftDef = {
     for (const sx of [1, -1] as const) {
       const fore = body.line([-3.9, -3.5, -3.1, -2.7, -2.3], 0.62, 0.004).map((p) => [sx * p[0], p[1], p[2]] as V3);
       const aft = body.line([0.7, 1.0, 1.3, 1.6, 1.9], 1.05, 0.004).map((p) => [sx * p[0], p[1], p[2]] as V3);
-      c.add('emissive', tube({ path: fore, radius: 0.01, radial: c.seg(4, 4), along: 2 }), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
-      c.add('emissive', tube({ path: aft, radius: 0.01, radial: c.seg(4, 4), along: 2 }), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+      c.add('emissive', tube({ path: fore, radius: 0.01, radial: c.seg(4, 4), along: 2 }), { code: EmissiveCode.RAMP, aux: [0.25, 2.3] });
+      c.add('emissive', tube({ path: aft, radius: 0.01, radial: c.seg(4, 4), along: 2 }), { code: EmissiveCode.RAMP, aux: [0.25, 2.3] });
     }
 
     // ───────── 3rd point: planing shoe under the pod, with the transom LED bar ─────────
     const shoe = new Section({
-      cy: [[2.4, 0.08], [4.0, 0.06]],
-      rx: [[2.4, 0.06], [3.0, 0.42], [3.6, 0.54], [4.0, 0.54]],
-      rt: [[2.4, 0.1], [4.0, 0.2]],
-      rb: [[2.4, 0.1], [4.0, 0.2]],
-      n: [[2.4, 2.4], [4.0, 3.2]],
+      cy: [[2.4, 0.08], [4.1, 0.03]],
+      rx: [[2.4, 0.06], [3.0, 0.4], [3.6, 0.53], [4.1, 0.5]],
+      rt: [[2.4, 0.1], [3.6, 0.12], [4.1, 0.11]],
+      rb: [[2.4, 0.1], [3.6, 0.2], [4.1, 0.22]],
+      n: [[2.4, 2.4], [4.1, 3.0]],
     });
-    c.add('trim', fuselage({ stations: shoe.stations([2.4, 2.7, 3.0, 3.3, 3.6, 3.8, 4.0]), around: c.seg(16, 12), capEnd: true, subdivide: hero ? 1 : 0 }), { code: TrimCode.GUNMETAL });
-    ledBar(c, { at: [0, 0.13, 4.0 + 0.002], width: 0.84, height: 0.07, curve: 0.02 });
+    c.add('trim', fuselage({ stations: shoe.stations([2.4, 2.7, 3.0, 3.3, 3.6, 3.85, 4.1]), around: c.seg(18, 12), capEnd: true, subdivide: hero ? 1 : 0 }), { code: TrimCode.CHROME });
+    // the 12-segment boost bar sits low on the transom face, clear of the collar rim
+    ledBar(c, { at: [0, 0.05, 4.1 + 0.002], width: 0.96, height: 0.065, curve: 0.01 });
 
     // ───────── tail pylons (fixed sleeves) ─────────
     for (const sx of [1, -1] as const) {
@@ -206,9 +211,10 @@ export const spectreCraft: CraftDef = {
       c.add('paint', tube({
         path: [[x * 0.8, 1.0, STRUT_Z], [x, 1.25, STRUT_Z], [x, 1.76, STRUT_Z]],
         radius: [[0, 0.5], [0.4, 0.4], [1, 0.3]], radiusB: [[0, 0.11], [1, 0.075]], up: [0, 0, 1], radial: c.seg(12, 9), along: c.seg(4, 3), capEnd: true,
-      }), { code: PaintCode.LIVERY });
-      // sleeve collar
-      c.add('trim', torusZ(0.058, 0.017, 5, c.seg(14, 9), { pos: [x, 1.77, STRUT_Z], rot: [Math.PI / 2, 0, 0] }), { code: TrimCode.CHROME });
+      }), { code: PaintCode.PRIMARY });
+      // closed chrome cap on the sleeve top (a flattened ellipsoid that matches the 0.30 x 0.075 section) + the gland ring the rod slides through
+      c.add('trim', ellipsoid(0.082, 0.03, 0.31, c.seg(12, 8), { pos: [x, 1.765, STRUT_Z] }), { code: TrimCode.CHROME });
+      c.add('trim', torusZ(0.058, 0.017, 5, c.seg(14, 9), { pos: [x, 1.79, STRUT_Z], rot: [Math.PI / 2, 0, 0] }), { code: TrimCode.CHROME });
     }
 
     // ───────── stabiliser (rides `stab`) ─────────
@@ -223,9 +229,9 @@ export const spectreCraft: CraftDef = {
       const fin = wing({ span: 0.44, rootChord: 0.56, tipChord: 0.2, sweep: 0.34, thickness: 0.075, tipThickness: 0.05, stations: c.seg(5, 4), half: c.seg(6, 5), z0: 0 });
       xf(fin, { rot: [0, 0, Math.PI / 2] }); // span along +Y, thickness along -X
       xf(fin, { pos: [1.72, STAB_Y - 0.105 - 0.16, 3.5] });
-      c.addMirrored('paint', fin, { part: stab, code: PaintCode.LIVERY });
+      c.addMirrored('paint', fin, { part: stab, code: PaintCode.PRIMARY });
       c.addMirrored('trim', tube({ path: [[1.72, STAB_Y - 0.105 - 0.16, 3.5], [1.72, STAB_Y - 0.105 + 0.3, 3.5 + 0.34]], radius: 0.014, radial: 5, along: 1, capEnd: true }), { part: stab, code: TrimCode.CHROME });
-      c.addMirrored('emissive', tube({ path: [[1.76, STAB_Y - 0.105 - 0.14, 3.52], [1.76, STAB_Y - 0.105 + 0.26, 3.52 + 0.3]], radius: 0.008, radial: 4, along: 1 }), { part: stab, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+      c.addMirrored('emissive', tube({ path: [[1.76, STAB_Y - 0.105 - 0.14, 3.52], [1.76, STAB_Y - 0.105 + 0.26, 3.52 + 0.3]], radius: 0.008, radial: 4, along: 1 }), { part: stab, code: EmissiveCode.RAMP, aux: [0.3, 2.3] });
     }
     for (const sx of [1, -1] as const) {
       const x = sx * STRUT_X;
@@ -235,7 +241,7 @@ export const spectreCraft: CraftDef = {
       // leading-edge plasma conduit
       c.add('emissive', tube({
         path: [[sx * 0.1, STAB_Y + 0.014, 2.99], [sx * 0.9, STAB_Y - 0.05, 3.37], [sx * 1.6, STAB_Y - 0.12, 3.55]], radius: 0.011, radial: c.seg(5, 4), along: c.seg(3, 2),
-      }), { part: stab, code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+      }), { part: stab, code: EmissiveCode.RAMP, aux: [0.25, 2.3] });
     }
 
     // ───────── sponsons + pylons (rig pair) ─────────
@@ -248,6 +254,13 @@ export const spectreCraft: CraftDef = {
     }, SPON_X);
     const sponZ = [-4.1, -3.95, -3.75, -3.45, -3.05, -2.65, -2.25, -1.85, -1.5, -1.25];
     c.addPair('paint', fuselage({ stations: sponSec.stations(sponZ), around: c.seg(18, 12), subdivide: hero ? 1 : 0, capStart: true, capEnd: true }), spon, { code: PaintCode.LIVERY });
+    // chrome stern: a stepped tail piece (the planing step) with a raised ring, so the float ends are not bare grey cuts
+    const tailZ = [-1.62, -1.5, -1.38, -1.25];
+    c.addPair('trim', fuselage({
+      stations: sponSec.stations(tailZ).map((s, i) => ({ ...s, rx: s.rx * (i === 0 ? 1.0 : 1.016), rt: (s.rt ?? 0) * (i === 0 ? 1.0 : 1.016), rb: (s.rb ?? 0) * (i === 0 ? 1.0 : 1.016) })),
+      around: c.seg(18, 12), capEnd: true,
+    }), spon, { code: TrimCode.CHROME });
+    c.addPair('trim', tube({ path: sponSec.ring(-1.62, c.seg(18, 12), 0.006), radius: 0.016, radial: c.seg(6, 5), along: 1 }), spon, { code: TrimCode.CHROME });
     // chromed noses
     const noseZ = [-4.1, -4.0, -3.85, -3.65, -3.45];
     c.addPair('trim', fuselage({
@@ -255,8 +268,8 @@ export const spectreCraft: CraftDef = {
     }), spon, { code: TrimCode.CHROME });
     // swept pylons
     const pyl = wing({
-      span: SPON_X - 0.05, rootChord: 1.2, tipChord: 0.8, sweep: 0.45, dihedral: -0.07, curve: -0.03, thickness: 0.12, tipThickness: 0.1,
-      stations: c.seg(8, 6), half: c.seg(8, 6), z0: -3.3,
+      span: SPON_X - 0.05, rootChord: 0.95, tipChord: 0.75, sweep: 0.45, dihedral: -0.07, curve: -0.03, thickness: 0.12, tipThickness: 0.1,
+      stations: c.seg(8, 6), half: c.seg(8, 6), z0: -3.175,
     });
     xf(pyl, { pos: [0.05, HINGE[1] - 0.02, 0] });
     c.addPair('paint', pyl, spon, { code: PaintCode.LIVERY });
@@ -267,24 +280,24 @@ export const spectreCraft: CraftDef = {
       xf(fin, { pos: [SPON_X, 0.34, -1.85 - 0.0] });
       c.addPair('paint', fin, spon, { code: PaintCode.LIVERY });
     }
-    c.addPair('emissive', tube({ path: sponSec.line([-3.3, -2.9, -2.5, -2.1, -1.8], Math.PI / 2, 0.003), radius: 0.011, radial: c.seg(5, 4), along: 2 }), spon, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+    c.addPair('emissive', tube({ path: sponSec.line([-3.3, -2.9, -2.5, -2.1, -1.8], Math.PI / 2, 0.003), radius: 0.011, radial: c.seg(5, 4), along: 2 }), spon, { code: EmissiveCode.RAMP, aux: [0.25, 2.3] });
     c.addPair('emissive', tube({
       path: [[0.1, HINGE[1] + 0.052, -3.0], [0.9, HINGE[1] + 0.03, -2.85], [SPON_X - 0.1, HINGE[1] - 0.07, -2.75]], radius: 0.009, radial: 4, along: c.seg(3, 2),
-    }), spon, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+    }), spon, { code: EmissiveCode.RAMP, aux: [0.25, 2.3] });
 
     // nav lights on the extremities (always on)
     c.addPair('emissive', ellipsoid(0.028, 0.028, 0.05, 6, { pos: [SPON_X, 0.65, -1.5] }), spon, { code: EmissiveCode.STEADY, aux: [2.5, 0] });
     c.addMirrored('emissive', ellipsoid(0.026, 0.026, 0.05, 6, { pos: [1.72, STAB_Y - 0.105 + 0.29, 3.5 + 0.35] }), { part: stab, code: EmissiveCode.STEADY, aux: [2.5, 0] });
 
     // hinge barrels (fixed) at the fuselage flank
-    c.addMirrored('trim', capsuleZ(0.105, 1.1, c.seg(10, 8), { pos: HINGE }), { code: TrimCode.CHROME });
+    c.addMirrored('trim', capsuleZ(0.115, 1.3, c.seg(10, 8), { pos: HINGE }), { code: TrimCode.CHROME });
 
     // ───────── collar + iris petals ─────────
     const Z_COL0 = 3.35;
     const Z_COL1 = 3.99;
     c.add('trim', lathe({ profile: ringProfile(Z_COL0, Z_COL1, 0.632, 0.662, 0.012), segs: c.seg(30, 22), center: [0, POD_Y, 0] }), { part: collar, code: TrimCode.CHROME });
     c.add('trim', torusZ(0.625, 0.04, c.seg(6, 5), c.seg(30, 22), { pos: [0, POD_Y, Z_COL1 - 0.01] }), { part: collar, code: TrimCode.CHROME });
-    c.add('emissive', torusZ(0.666, 0.007, 4, c.seg(30, 22), { pos: [0, POD_Y, Z_COL0 + 0.14] }), { part: collar, code: EmissiveCode.RAMP, aux: [0.3, 5] });
+    c.add('emissive', torusZ(0.666, 0.007, 4, c.seg(30, 22), { pos: [0, POD_Y, Z_COL0 + 0.14] }), { part: collar, code: EmissiveCode.RAMP, aux: [0.3, 2.4] });
 
     const R_H = 0.625;
     const R_T = 0.16;
@@ -307,11 +320,11 @@ export const spectreCraft: CraftDef = {
       const rt = under ? R_T + 0.05 : R_T;
       const off = under ? -0.034 : 0;
       c.add('trim', petalGrid(c, phi, Z_H, POD_Y, R_H, rt, lz, off, false), { part, code: under ? TrimCode.TITANIUM : TrimCode.CHROME });
-      c.add('emissive', petalGrid(c, phi, Z_H, POD_Y, R_H, rt, lz, off, true), { part, code: EmissiveCode.RAMP, aux: [0.3, 5] });
+      c.add('emissive', petalGrid(c, phi, Z_H, POD_Y, R_H, rt, lz, off, true), { part, code: EmissiveCode.RAMP, aux: [0.3, 2.4] });
     }
 
     // plume: rides the collar so it follows the telescoping shroud
-    c.nozzle({ pos: [0, POD_Y, 4.5], part: collar, radius: 0.72, length: 8.5, shock: 7 });
+    c.nozzle({ pos: [0, POD_Y, 4.5], part: collar, radius: 0.62, length: 8.5, shock: 7 });
 
     // ───────── anchors ─────────
     c.sternAnchor([0, 0.05, 4.0]);

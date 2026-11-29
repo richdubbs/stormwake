@@ -20,7 +20,7 @@ import type { CraftBuilder } from '../kit/craftBuilder';
 import { makeGeometry, mirrorX, xf } from '../kit/grid';
 import { hullLoft, hullPath, type HullLoftOpts } from '../kit/hull';
 import type { PartId } from '../kit/rig';
-import { ellipsoid, fuselage, torusZ, tube, wing } from '../kit/shapes';
+import { ellipsoid, fuselage, lathe, pillow, torusZ, tube, wing } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 
@@ -104,23 +104,44 @@ function airfoilRing(x: number, y0: number, zLE: number, chord: number, thick: n
   return ring;
 }
 
+/** Panel description for chord lines: everything is a function of the span fraction u. */
+interface Panel {
+  x: (u: number) => number;
+  y0: (u: number) => number;
+  zLE: (u: number) => number;
+  chord: (u: number) => number;
+  ratio: (u: number) => number;
+  camber: number;
+}
+
+/** Points along a constant-chord-fraction line `cc` (0 = leading edge, 1 = trailing edge) on the top surface of a panel. */
+function chordLine(p: Panel, cc: number, us: number[], lift = 0.004): V3[] {
+  return us.map((u) => {
+    const ch = p.chord(u);
+    const yt = 5 * p.ratio(u) * ch * (0.2969 * Math.sqrt(cc) - 0.126 * cc - 0.3516 * cc * cc + 0.2843 * cc ** 3 - 0.1036 * cc ** 4);
+    return [p.x(u), p.y0(u) + p.camber * ch * 4 * cc * (1 - cc) + yt + lift, p.zLE(u) + cc * ch] as V3;
+  });
+}
+
 // ───────────────────────────── craft ─────────────────────────────
 
 export const phantomCraft: CraftDef = {
   build(c: CraftBuilder): void {
-    const LIFT = 0.4;
+    const LIFT = 0.6;
+    const LH = c.L - 0.35; // hull loft length: the jet pod carries the stern the last 0.35 m
 
     // ───────── hull: smooth superelliptic pearl monocoque ─────────
     // Tables over t = 0 (bow) .. 1 (stern): G half beam, D deck height, K keel height.
     const T = [0, 0.05, 0.12, 0.20, 0.28, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.93, 1.0];
-    const G = [0.0, 0.10, 0.30, 0.55, 0.90, 1.22, 1.44, 1.50, 1.47, 1.34, 1.08, 0.78, 0.52];
-    const D = [0.22, 0.27, 0.36, 0.50, 0.63, 0.68, 0.69, 0.69, 0.66, 0.62, 0.60, 0.60, 0.60];
-    const K = [0.16, 0.05, -0.10, -0.24, -0.31, -0.35, -0.37, -0.37, -0.34, -0.29, -0.22, -0.16, -0.10];
+    const G = [0.0, 0.10, 0.30, 0.55, 0.90, 1.22, 1.44, 1.50, 1.47, 1.34, 1.10, 0.90, 0.72];
+    const D = [0.22, 0.27, 0.36, 0.50, 0.63, 0.68, 0.69, 0.69, 0.66, 0.63, 0.63, 0.65, 0.66];
+    const K = [0.16, 0.05, -0.10, -0.24, -0.31, -0.35, -0.37, -0.37, -0.34, -0.29, -0.22, -0.16, -0.12];
     const knots = (f: (i: number) => number): Knots => T.map((t, i) => [t, f(i)] as const);
     const H = (i: number): number => D[i] - K[i];
     const at = (f: number): Knots => knots((i) => K[i] + f * H(i));
     const hull: HullLoftOpts = {
-      length: c.L,
+      length: LH,
+      z0: -c.L / 2,
       stations: c.seg(40, 30),
       spans: c.hero ? 3 : 2,
       capStern: true,
@@ -129,13 +150,14 @@ export const phantomCraft: CraftDef = {
         { x: knots((i) => 0.42 * G[i]), y: at(0.995) },
         { x: knots((i) => 0.80 * G[i]), y: at(0.965) },
         { x: knots((i) => 1.0 * G[i]), y: at(0.84) },
-        { x: knots((i) => 0.975 * G[i]), y: at(0.64) },
-        { x: knots((i) => 0.80 * G[i]), y: at(0.34) },
+        { x: knots((i) => 0.975 * G[i]), y: at(0.5) },
+        { x: knots((i) => 0.80 * G[i]), y: at(0.12) },
         { x: 0, y: at(0.0), sharp: true },
       ],
     };
     const fD = fnOf(knots((i) => D[i]));
-    const tOf = (z: number): number => (z + c.L / 2) / c.L;
+    const tOf = (z: number): number => (z + c.L / 2) / LH;
+    const zH = -c.L / 2 + LH; // transom plane
     const deckY = (z: number): number => fD(tOf(z));
 
     // the whole upper body: slides up on the foil struts (last and slowest stage of the morph)
@@ -145,10 +167,10 @@ export const phantomCraft: CraftDef = {
     // gold line work and glowing seams (hull mounted)
     const tl = Array.from({ length: c.seg(20, 14) }, (_, i) => 0.11 + (i / (c.seg(20, 14) - 1)) * 0.80);
     for (const side of [1, -1] as const) {
-      c.add('trim', tube({ path: hullPath(hull, 4, side, tl, [0.0, 0.0, 0]), radius: 0.011, radial: c.seg(6, 4), along: 1 }), { part: hullP, code: TrimCode.GOLD });
-      // glowing conduit along the crown shoulder, beside the canopy
-      const ts = Array.from({ length: c.seg(18, 12) }, (_, i) => 0.16 + (i / (c.seg(18, 12) - 1)) * 0.78);
-      conduit(c, hullPath(hull, 1, side, ts, [0, 0.008, 0]), 0.011, hullP);
+      c.add('paint', tube({ path: hullPath(hull, 4, side, tl, [0.0, 0.0, 0]), radius: 0.012, radial: c.seg(6, 4), along: 1 }), { part: hullP, code: PaintCode.ACCENT });
+      // glowing conduit along the crown shoulder, beside the canopy (starts aft of the roundel)
+      const ts = Array.from({ length: c.seg(16, 12) }, (_, i) => 0.37 + (i / (c.seg(16, 12) - 1)) * 0.57);
+      conduit(c, hullPath(hull, 1, side, ts, [0, 0.008, 0]), 0.009, hullP, 2.6);
     }
 
     // ───────── cockpit ─────────
@@ -157,7 +179,7 @@ export const phantomCraft: CraftDef = {
 
     // dorsal spine: flowing tail fairing behind the canopy
     {
-      const sts = [0.8, 1.4, 2.1, 2.8, 3.5, 4.1].map((z, i) => {
+      const sts = [0.8, 1.4, 2.1, 2.8, 3.5, 4.05].map((z, i) => {
         const w = [0.05, 0.27, 0.27, 0.2, 0.12, 0.04][i];
         const h = [0.01, 0.13, 0.15, 0.12, 0.08, 0.02][i];
         return { z, cy: deckY(z) - 0.02, rx: w, rt: h, rb: 0.06, n: 2.5 };
@@ -182,20 +204,55 @@ export const phantomCraft: CraftDef = {
       xf(le, { rot: [0, 0, Math.PI / 2] });
       xf(le, { axisAngle: [[0, 0, 1], -0.14] });
       xf(le, { pos: [0.42, deckY(3.0) - 0.07, 3.0] });
-      c.addMirrored('emissive', le, { part: hullP, code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+      c.addMirrored('emissive', le, { part: hullP, code: EmissiveCode.RAMP, aux: [0.2, 2.5] });
+      // gold root fairing and gold tip cap: ties the fin into the deck and reads as gold from astern
+      const root = tube({ path: [[0.0, 0.0, 0.03], [0.0, 0.0, 0.55], [0.0, 0.0, 1.0]], radius: 0.03, radial: c.seg(6, 5), along: 2, capStart: true, capEnd: true });
+      xf(root, { rot: [0, 0, Math.PI / 2] });
+      xf(root, { axisAngle: [[0, 0, 1], -0.14] });
+      xf(root, { pos: [0.42, deckY(3.0) - 0.05, 3.0] });
+      c.addMirrored('paint', root, { part: hullP, code: PaintCode.ACCENT });
+      const cap = ellipsoid(0.05, 0.03, 0.17, c.seg(8, 6), { pos: [0.64, 0, 0.8] });
+      xf(cap, { rot: [0, 0, Math.PI / 2] });
+      xf(cap, { axisAngle: [[0, 0, 1], -0.14] });
+      xf(cap, { pos: [0.42, deckY(3.0) - 0.07, 3.0] });
+      c.addMirrored('paint', cap, { part: hullP, code: PaintCode.ACCENT });
     }
 
     // sculpted flush intakes on the shoulders behind the canopy (feed the central jet)
     for (const sx of [1, -1] as const) {
-      scoop(c, { at: [sx * 0.8, deckY(1.5) - 0.02, 1.45], width: 0.44, height: 0.28, depth: 1.0, part: hullP, yaw: sx * 0.07, roll: sx * -0.12, glow: false, lipCode: TrimCode.TITANIUM });
+      // pearl cheek blister swelling behind the mouth, so the intake reads as a sculpted inlet rather than a slit
+      c.add('paint', ellipsoid(0.24, 0.11, 0.95, c.seg(14, 9), { pos: [sx * 0.82, deckY(2.0) - 0.03, 2.0] }), { part: hullP, code: PaintCode.PRIMARY });
+      scoop(c, { at: [sx * 0.82, deckY(1.2) + 0.0, 1.22], width: 0.36, height: 0.22, depth: 0.8, part: hullP, yaw: sx * 0.05, roll: sx * -0.1, glow: false, lipCode: TrimCode.GOLD });
     }
 
-    // ───────── stern: single central jet with a gold-lined ring nozzle ─────────
-    const zs = c.L / 2;
-    nozzleBell(c, { at: [0, 0.15, zs], radius: 0.235, length: 0.8, part: hullP, plumeLength: 5.2, shock: 6, code: TrimCode.GOLD });
-    c.add('trim', torusZ(0.265, 0.032, c.seg(8, 6), c.seg(28, 18), { pos: [0, 0.15, zs + 0.015] }), { part: hullP, code: TrimCode.GOLD });
-    c.add('trim', torusZ(0.31, 0.034, c.seg(8, 6), c.seg(30, 20), { pos: [0, 0.15, zs - 0.01] }), { part: hullP, code: TrimCode.TITANIUM });
-    ledBar(c, { at: [0, 0.535, zs + 0.002], width: 0.44, height: 0.04, curve: 0.012, part: hullP, bezel: false });
+    // ───────── stern: detailed transom + open ring-nozzle jet pod ─────────
+    const zs = c.L / 2; // exit plane of the jet pod
+    const yN = 0.12; // jet axis height
+    // pearl pod shell: emerges from the transom, swells, and closes on a gold lip ring around the open bell
+    c.add('paint', lathe({
+      profile: [[zH - 0.2, 0.35], [zH, 0.37], [zH + 0.17, 0.385], [zs - 0.05, 0.352], [zs - 0.012, 0.318]],
+      segs: c.seg(26, 18), center: [0, yN, 0],
+    }), { part: hullP, code: PaintCode.PRIMARY });
+    nozzleBell(c, { at: [0, yN, zs], radius: 0.27, length: 0.52, part: hullP, plumeLength: 7.2, shock: 6, code: TrimCode.GOLD });
+    c.add('trim', torusZ(0.3, 0.032, c.seg(8, 6), c.seg(30, 20), { pos: [0, yN, zs - 0.006] }), { part: hullP, code: TrimCode.GOLD });
+    c.add('trim', torusZ(0.365, 0.02, c.seg(8, 6), c.seg(30, 20), { pos: [0, yN, zH + 0.012] }), { part: hullP, code: TrimCode.TITANIUM });
+    // transom: boost bar, side vent slats and an inset gold seam
+    ledBar(c, { at: [0, 0.565, zH + 0.002], width: 0.84, height: 0.045, curve: 0.02, part: hullP });
+    const nSlat = c.hero ? 6 : 4;
+    for (const sx of [1, -1] as const) {
+      for (let i = 0; i < nSlat; i++) {
+        c.add('trim', pillow(0.17, 0.026, 0.04, 0.7, 2, { pos: [sx * 0.55, 0.2 + i * (0.19 / (nSlat - 1) * 1.0 + 0.0), zH + 0.004] }), { part: hullP, code: TrimCode.MATTE });
+      }
+    }
+    {
+      const ringAt = (k: number, side: 1 | -1): V3 => hullPath(hull, k, side, [1.0])[0];
+      const inset = (q: V3): V3 => [q[0] * 0.9, 0.25 + (q[1] - 0.25) * 0.88, zH + 0.007];
+      const seam: V3[] = [];
+      for (const k of [2, 3, 4, 5]) seam.push(inset(ringAt(k, 1)));
+      seam.push(inset(ringAt(6, 1)));
+      for (const k of [5, 4, 3, 2]) seam.push(inset(ringAt(k, -1)));
+      c.add('paint', tube({ path: seam, radius: 0.009, radial: c.seg(5, 4), along: c.seg(3, 2) }), { part: hullP, code: PaintCode.ACCENT });
+    }
 
     // integrated waist sponson rail along each flank (the stowed wings lie on it; it stays when they deploy)
     {
@@ -379,7 +436,7 @@ export const phantomCraft: CraftDef = {
     }
 
     // ───────── anchors ─────────
-    c.sternAnchor([0, 0.15, zs + 0.03], hullP);
+    c.sternAnchor([0, yN, zs + 0.03], hullP);
     const ch = hullPath(hull, 5, 1, [0.17])[0];
     c.chines([-ch[0], ch[1], ch[2]], [ch[0], ch[1], ch[2]], hullP);
     c.cockpit([0, 1.4, -2.95], hullP);

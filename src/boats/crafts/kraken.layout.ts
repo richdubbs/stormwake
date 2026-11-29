@@ -21,7 +21,7 @@ export const HS: V3 = [1.74, 0.86, -0.95];
 export const PM: V3 = [1.58, 1.28, 1.2];
 /** Swing angle of the arm (rad): the nacelle, fixed to the arm's hinge block, yaws by the same angle. */
 export const GANTRY_ANGLE = 0.5;
-export const GANTRY_LIFT = 0.18;
+export const GANTRY_LIFT = 0.26;
 export const GANTRY_SLIDE_X = 0.22;
 /** The nacelle also telescopes aft through its saddle on rails (m). */
 export const NAC_SLIDE_Z = 0.4;
