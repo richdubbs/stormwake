@@ -1,0 +1,281 @@
+/**
+ * createSimulation(): the headless 120 Hz boat simulation. Owns the boats, the WorldState and the tick order;
+ * the hull physics lives in BoatPhysics, the course features in WorldSystem.
+ */
+import * as THREE from 'three/webgpu';
+import { EventBus, type XYZ } from '../core/EventBus';
+import type { ISimulation, SimulationOptions, WorldState } from '../core/contracts';
+import { clamp, createRng } from '../core/math';
+import { createBoatState } from '../core/state';
+import {
+  MAX_BOATS, createTrackSample, createWaterSample, type BoatInput, type BoatSpec, type BoatState,
+  type EventMode, type TrackLayout, type WaterSample,
+} from '../core/types';
+import { createRampPose, type RampPose } from '../tracks/ramps';
+import type { TrackSpline } from '../tracks/TrackSpline';
+import type { WaterField } from '../water/AnalyticalWaves';
+import { finalizeBoat, stepBoat } from './BoatPhysics';
+import { buildHull } from './hulls';
+import { HullWater } from './HullWater';
+import { BoatDyn, type SimContext, type SimFeatures } from './internal';
+import { addFuel, addGold } from './OverdriveSystem';
+import { updateSlipstream } from './Slipstream';
+import { RESET_SPEED_KT } from './tuning';
+import { KT } from './units';
+import { createWorldSystem } from './WorldSystem';
+
+export const GRID_ROW_GAP = 15; // m between grid rows
+export const GRID_STAGGER = 7; // m the right-hand column sits behind the left
+
+export function createWorldState(layout: TrackLayout, mode: EventMode): WorldState {
+  return {
+    time: 0,
+    mode,
+    leaderLap: 1,
+    leaderMainS: 0,
+    pickupReadyAt: new Float64Array(layout.pickups.length),
+    destroyed: new Uint8Array(layout.destructibles.length),
+    hazardReadyAt: new Float64Array(layout.hazards.length),
+    gateOpen: new Float32Array(layout.gates.length).fill(1),
+    catastrophes: layout.catastrophes.map((c) => ({ id: c.id, phase: 0 as const, triggeredAt: -1, impactAt: -1 })),
+  };
+}
+
+export interface SimulationExtras {
+  /** Seed of the deterministic RNG handed to world systems. */
+  seed?: number;
+}
+
+class Simulation implements ISimulation, SimContext {
+  readonly layout: TrackLayout;
+  readonly spline: TrackSpline;
+  readonly water: WaterField;
+  readonly bus: EventBus;
+  readonly world: WorldState;
+  readonly mode: EventMode;
+  readonly dyns: BoatDyn[] = [];
+  readonly boats: BoatState[] = [];
+  readonly ev: XYZ = { x: 0, y: 0, z: 0 };
+  readonly rng: () => number;
+  time = 0;
+
+  private readonly features: SimFeatures;
+  private readonly hullWater: HullWater;
+  private readonly ramps: RampPose[];
+  private readonly rampCatastrophe: Int16Array;
+  private readonly sampleScratch: WaterSample = createWaterSample();
+  private readonly euler = new THREE.Euler();
+
+  constructor(opts: SimulationOptions & SimulationExtras) {
+    this.layout = opts.layout;
+    this.spline = opts.spline;
+    this.water = opts.water;
+    this.bus = opts.bus;
+    this.mode = opts.mode;
+    this.rng = createRng(opts.seed ?? 12345);
+    this.world = createWorldState(opts.layout, opts.mode);
+    this.ramps = opts.layout.ramps.map((r) => createRampPose(r, opts.spline));
+    this.rampCatastrophe = new Int16Array(this.ramps.length).fill(-1);
+    this.ramps.forEach((r, i) => {
+      if (r.def.catastrophe) {
+        this.rampCatastrophe[i] = opts.layout.catastrophes.findIndex((c) => c.id === r.def.catastrophe);
+      }
+    });
+    this.hullWater = new HullWater(this.water, this.ramps, (i) => this.rampActive(i));
+    this.features = createWorldSystem(this);
+  }
+
+  rampActive(i: number): boolean {
+    const c = this.rampCatastrophe[i]!;
+    return c < 0 ? this.ramps[i]!.def.catastrophe === undefined : this.world.catastrophes[c]!.phase === 2;
+  }
+
+  // ── ISimulation ──
+
+  addBoat(spec: BoatSpec, opts?: { pilot?: string; livery?: number; isPlayer?: boolean }): BoatState {
+    if (this.dyns.length >= MAX_BOATS) throw new Error('Simulation: too many boats');
+    const id = this.dyns.length;
+    const state = createBoatState(id, spec);
+    state.pilot = opts?.pilot ?? '';
+    state.liveryIndex = opts?.livery ?? 0;
+    state.isPlayer = opts?.isPlayer ?? id === 0;
+    const d = new BoatDyn(id, state, spec, buildHull(spec));
+    this.dyns.push(d);
+    this.boats.push(state);
+    this.placeOnGrid(state, id, Math.max(1, this.dyns.length));
+    return state;
+  }
+
+  placeOnGrid(boat: BoatState, slot: number, count: number): void {
+    const d = this.dyns[boat.id]!;
+    const row = slot >> 1;
+    const col = slot & 1;
+    const q = createTrackSample();
+    let s = this.layout.startS - row * GRID_ROW_GAP - (col === 1 ? GRID_STAGGER : 0);
+    if (count <= 1) s = this.layout.startS;
+    this.spline.sampleAt(0, s, 0, q);
+    const half = Math.min(7.5, q.halfWidth * 0.32);
+    const u = count <= 1 ? 0 : col === 0 ? -half : half;
+    this.spline.sampleAt(0, s, u, q);
+    const x = q.cx + q.rx * u;
+    const z = q.cz + q.rz * u;
+    this.placeAt(d, x, z, q.tx, q.ty, q.tz, 0, 0);
+    boat.frozen = true;
+    boat.finished = false;
+    boat.cursor.branch = 0;
+    boat.cursor.s = q.s;
+    boat.cursor.mainS = q.mainS;
+  }
+
+  resetBoat(boat: BoatState, speedKt: number = RESET_SPEED_KT): void {
+    const d = this.dyns[boat.id]!;
+    const c = boat.cursor;
+    const branch = c.branch >= 0 && c.branch < this.spline.branchCount ? c.branch : 0;
+    const s = c.branch >= 0 ? c.s : c.mainS;
+    const q = createTrackSample();
+    this.spline.sampleAt(branch, s, 0, q);
+    this.placeAt(d, q.cx, q.cz, q.tx, q.ty, q.tz, speedKt * KT, 0.15);
+    c.branch = branch;
+    c.s = q.s;
+    c.mainS = q.mainS;
+    this.water.clearWake(boat.id);
+    this.ev.x = boat.position.x;
+    this.ev.y = boat.position.y;
+    this.ev.z = boat.position.z;
+    this.bus.emit('reset', boat.id, 0, this.ev);
+  }
+
+  grantFuel(boat: BoatState, seconds: number): void {
+    addFuel(this.dyns[boat.id]!, seconds, false);
+  }
+
+  giveFuel(b: BoatDyn, seconds: number, overflowKick = false): void {
+    addFuel(b, seconds, overflowKick);
+  }
+
+  launchStart(boat: BoatState, strength: number): void {
+    const d = this.dyns[boat.id]!;
+    boat.frozen = false;
+    const k = clamp(strength, 0, 1);
+    d.refreshBasis();
+    const hl = Math.hypot(d.fx, d.fz) || 1;
+    const kick = 20 * k;
+    boat.velocity.x += (d.fx / hl) * kick;
+    boat.velocity.z += (d.fz / hl) * kick;
+    boat.velocity.y += 4.5 * k;
+  }
+
+  setLeaderProgress(lap: number, mainS: number): void {
+    this.world.leaderLap = lap;
+    this.world.leaderMainS = mainS;
+    this.features.setLeaderProgress(lap, mainS);
+  }
+
+  step(inputs: readonly BoatInput[], dt: number): void {
+    this.time += dt;
+    this.world.time = this.time;
+    let eventsActive = false;
+    const events = this.water.events;
+    for (let i = 0; i < events.length; i++) {
+      const e = events[i]!;
+      if (e.active && this.time <= e.t0 + e.duration) {
+        eventsActive = true;
+        break;
+      }
+    }
+    const boats = this.dyns;
+    const n = boats.length;
+    this.features.beginTick(dt);
+    updateSlipstream(this, dt);
+    for (let i = 0; i < n; i++) {
+      const d = boats[i]!;
+      const input = inputs[i]!;
+      if (input.reset) {
+        input.reset = false;
+        this.resetBoat(d.state);
+      }
+      this.features.preBoat(d, dt);
+      stepBoat(this, this.hullWater, d, input, dt, eventsActive);
+    }
+    for (let i = 0; i < n; i++) this.features.postBoat(boats[i]!, dt);
+    this.features.pairs(dt);
+    for (let i = 0; i < n; i++) finalizeBoat(this, boats[i]!, dt);
+    this.features.endTick(dt);
+  }
+
+  // ── SimContext ──
+
+  grantGold(b: BoatDyn, hyperSeconds: number): void {
+    addGold(b, hyperSeconds);
+  }
+
+  startTumble(b: BoatDyn, seconds: number, spinPitch: number, spinYaw: number, spinRoll: number): void {
+    const s = b.state;
+    b.refreshBasis();
+    s.tumble = Math.max(s.tumble, seconds);
+    s.angularVelocity.x += b.rx * spinPitch + b.ux * spinYaw - b.fx * spinRoll;
+    s.angularVelocity.y += b.ry * spinPitch + b.uy * spinYaw - b.fy * spinRoll;
+    s.angularVelocity.z += b.rz * spinPitch + b.uz * spinYaw - b.fz * spinRoll;
+    b.righting = 0;
+  }
+
+  waterHeightAt(x: number, y: number, z: number, b: BoatDyn | null): number {
+    return this.water.sample(
+      x, y, z, this.time, b ? b.state.cursor : null, this.sampleScratch, b ? b.id : -1,
+    ).height;
+  }
+
+  // ── helpers ──
+
+  /** Put a boat at (x,z) on the water, heading along the track tangent (tx,ty,tz), speed m/s, extra lift. */
+  private placeAt(
+    d: BoatDyn, x: number, z: number, tx: number, ty: number, tz: number, speed: number, lift: number,
+  ): void {
+    const s = d.state;
+    const h = Math.hypot(tx, tz) || 1;
+    const yaw = Math.atan2(-tx / h, -tz / h);
+    const pitch = Math.atan2(ty, h);
+    s.quaternion.setFromEuler(this.euler.set(pitch, yaw, 0, 'YXZ'));
+    const y = this.waterHeightAt(x, 1e6, z, null) + lift;
+    s.position.set(x, y, z);
+    s.velocity.set((tx / h) * speed * Math.cos(pitch), Math.sin(pitch) * speed, (tz / h) * speed * Math.cos(pitch));
+    s.angularVelocity.set(0, 0, 0);
+    s.prevPosition.copy(s.position);
+    s.prevQuaternion.copy(s.quaternion);
+    s.yaw = yaw;
+    s.pitch = pitch;
+    s.roll = 0;
+    s.speed = Math.hypot(s.velocity.x, s.velocity.z);
+    s.forwardSpeed = speed;
+    s.airborne = false;
+    s.airTime = 0;
+    s.immersion = 1;
+    s.tumble = 0;
+    s.slamEnergy = 0;
+    s.chainWindow = 0;
+    s.vaultCharge = 0;
+    s.steer = 0;
+    s.throttle = 0;
+    s.wallContact = 0;
+    d.refreshBasis();
+    d.filterReady = false;
+    d.inFlight = false;
+    d.flightTicks = 0;
+    d.sternDry = false;
+    d.wetT = 1;
+    d.righting = 0;
+    d.vaultPhase = 0;
+    d.vaultDip = 0;
+    d.vaultCooldown = 0;
+    d.diveKick = 0;
+    d.probeWet.fill(1);
+    d.probeWet[1] = 0;
+    d.extAx = d.extAy = d.extAz = 0;
+  }
+}
+
+export function createSimulation(opts: SimulationOptions & SimulationExtras): ISimulation {
+  return new Simulation(opts);
+}
+
+export type { Simulation };
