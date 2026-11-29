@@ -336,8 +336,12 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
     const aegisA = sA.aegis;
     const aegisB = sB.aegis;
     const attacker = aegisA === aegisB ? null : aegisA ? (push > 0 ? A : null) : push < 0 ? B : null;
-    const speedA = Math.sqrt(vA.x * vA.x + vA.z * vA.z);
-    const speedB = Math.sqrt(vB.x * vB.x + vB.z * vB.z);
+    const preAx = vA.x;
+    const preAz = vA.z;
+    const preBx = vB.x;
+    const preBz = vB.z;
+    const speedA = Math.sqrt(preAx * preAx + preAz * preAz);
+    const speedB = Math.sqrt(preBx * preBx + preBz * preBz);
 
     const jn = ((1 + PAIR_RESTITUTION) * closing) / iSum;
     vA.x -= nx * jn * iA;
@@ -375,7 +379,8 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
 
     if (attacker !== null && closing >= SMASH_MIN_CLOSING && now - lastAegis[pair]! >= AEGIS_EVENT_GAP) {
       lastAegis[pair] = now;
-      aegisSmash(attacker, attacker === A ? B : A, closing, impact, mx, py, mz);
+      if (attacker === A) aegisSmash(A, B, preBx, preBz, closing, impact, mx, py, mz);
+      else aegisSmash(B, A, preAx, preAz, closing, impact, mx, py, mz);
     }
   }
 
@@ -390,16 +395,22 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
     spin(b, 0, clamp(w, -MAX_CONTACT_SPIN, MAX_CONTACT_SPIN), 0);
   }
 
-  function aegisSmash(att: BoatDyn, vic: BoatDyn, closing: number, impact: number, x: number, y: number, z: number): void {
+  /** The victim loses forward speed from what it had before the hit and is blasted sideways of the attacker. */
+  function aegisSmash(
+    att: BoatDyn, vic: BoatDyn, preVx: number, preVz: number, closing: number, impact: number,
+    x: number, y: number, z: number,
+  ): void {
     const k = saturate(closing / SMASH_FULL_CLOSING);
-    const v = vic.state.velocity;
     const hl = Math.sqrt(att.rx * att.rx + att.rz * att.rz) || 1;
     const rx = att.rx / hl;
     const rz = att.rz / hl;
-    const side = (vic.state.position.x - att.state.position.x) * rx + (vic.state.position.z - att.state.position.z) * rz >= 0 ? 1 : -1;
+    const dx = vic.state.position.x - att.state.position.x;
+    const dz = vic.state.position.z - att.state.position.z;
+    const side = dx * rx + dz * rz >= 0 ? 1 : -1;
     const keep = 1 - SMASH_SPEED_LOSS * k;
-    v.x = v.x * keep + rx * side * SMASH_SIDE_SPEED * k;
-    v.z = v.z * keep + rz * side * SMASH_SIDE_SPEED * k;
+    const v = vic.state.velocity;
+    v.x = preVx * keep + rx * side * SMASH_SIDE_SPEED * k;
+    v.z = preVz * keep + rz * side * SMASH_SIDE_SPEED * k;
     spin(vic, 0, side * SMASH_SPIN * k, 0);
     ctx.giveFuel(att, AEGIS_SMASH_REFUND, false);
     emit(ctx, 'aegis', att.id, impact, x, y, z, vic.id);

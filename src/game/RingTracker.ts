@@ -161,7 +161,9 @@ export class RingTracker {
       let hx = x;
       let hy = y;
       let hz = z;
-      if (d0 < 0 && d1 >= 0) {
+      if (this.hasAlternate[i] && !this.onPath(i, onBranch) && distance >= this.distanceOf(this.next) - RING_GRACE) {
+        kind = RING_SKIP; // the boat took the other route: this ring's twin is the one that counts
+      } else if (d0 < 0 && d1 >= 0) {
         const t = d0 / (d0 - d1);
         hx = ox + (x - ox) * t;
         hy = oy + (y - oy) * t;

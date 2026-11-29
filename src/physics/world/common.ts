@@ -86,8 +86,8 @@ export function calibrateScrub(restitution: number, loss: number): number {
 
 /** How long (s) a wall keeps turning the bow along itself after a touch, and how hard. */
 const GUIDE_TIME = 0.35;
-const GUIDE_GAIN = 40; // 1/s^2 per rad of heading error
-const GUIDE_MAX = 60; // rad/s^2
+const GUIDE_GAIN = 28; // 1/s^2 per rad of heading error
+const GUIDE_MAX = 40; // rad/s^2
 
 /**
  * After a touch the surface keeps guiding the bow toward its tangent for a moment, so a hull that hit at a steep
@@ -147,8 +147,13 @@ export function resolveContact(
   const sp0 = Math.sqrt(v.x * v.x + v.z * v.z);
   const vn = v.x * nx + v.z * nz;
   const vt = v.x * tx + v.z * tz;
-  // The direction the boat is sliding along the surface; defaults to the direction of the track.
-  const dir = vt > 1 ? 1 : vt < -1 ? -1 : tx * q.tx + tz * q.tz >= 0 ? 1 : -1;
+  // The way the boat slides along the surface: with its own tangential motion when it is clearly oblique,
+  // otherwise forward along the track (a wall) or past the obstacle on the side the boat is already on.
+  const along = tx * q.tx + tz * q.tz;
+  let dir: number;
+  if (Math.abs(vt) > 1 && Math.abs(vt) > 0.3 * sp0) dir = vt > 0 ? 1 : -1;
+  else if (Math.abs(along) > 0.5) dir = along > 0 ? 1 : -1;
+  else dir = (nx * q.rx + nz * q.rz >= 0) === (tx * q.rx + tz * q.rz >= 0) ? 1 : -1;
   const loss = s.aegis ? 1 - AEGIS_LOSS_REDUCTION : 1;
   let impact = 0;
   if (vn < 0) {
@@ -167,7 +172,7 @@ export function resolveContact(
     v.z = nvn * nz + nvt * tz;
     // one-shot yaw kick toward the tangent, proportional to the hit
     const theta = headingError(b, nx, nz, dir);
-    spin(b, 0, clamp(theta * 1.6, -2.4, 2.4) * saturate(impact / 14) * p.yaw, 0);
+    spin(b, 0, clamp(theta * 1.2, -1.8, 1.8) * saturate(impact / 14) * p.yaw, 0);
   }
   guide.arm(b.id, nx, nz, dir, p.yaw);
   return impact;

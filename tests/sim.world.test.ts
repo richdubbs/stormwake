@@ -108,6 +108,7 @@ describe('pickups', () => {
     rig.run(150);
     expect(ev.length).toBe(1);
     // ... and after the respawn it works again.
+    b.frozen = true; // wait out the respawn without driving anywhere
     while (rig.sim.time < grabbedAt + 12.2) rig.run(120);
     place(rig, 0, 0, 90, -8, 40);
     b.fuel = 0;
@@ -499,7 +500,12 @@ describe('hazards', () => {
     expect(shock[0]).toMatchObject({ shape: 'ring', amplitude: 1.8, speed: 24, width: 3, halfSpan: 55, duration: 3, x: ev[0]!.x, z: mz });
 
     // tumble ends, then the hull rights itself within ~1.6 s
+    const yawAtBlast = b.yaw;
     expect(runUntil(rig, () => b.tumble <= 0, 400)).toBeGreaterThan(0);
+    // the tumble must not leave the boat facing backwards: net yaw under ~100 degrees
+    const dYaw = Math.atan2(Math.sin(b.yaw - yawAtBlast), Math.cos(b.yaw - yawAtBlast));
+    log(`mine: net yaw over the tumble ${(dYaw / DEG).toFixed(0)} deg`);
+    expect(Math.abs(dYaw)).toBeLessThan(100 * DEG);
     let rightedIn = -1;
     for (let j = 0; j < 120 * 3; j++) {
       rig.run(1);
@@ -559,7 +565,8 @@ describe('hazards', () => {
   });
 
   it('a Surge Vault (or the emergency hop) carries the hull over a mine', () => {
-    const attempt = (vault: boolean, fuel: number, jumpAt: number): number => {
+    /** Approach a mine at 55 m/s and tap jump once `jumpAt` m before it (negative = never). Returns the explosions. */
+    const attempt = (jumpAt: number, fuel: number, hold: number): number => {
       const rig = flatRig({ hazards: [mineAt(500)] }, ['valkyrie'], 'gauntlet');
       const ev = listen(rig, 'explode');
       const b = rig.boats[0]!;
@@ -567,15 +574,18 @@ describe('hazards', () => {
       b.fuel = fuel;
       rig.inputs[0]!.throttle = 1;
       const mz = rig.spline.sampleAt(0, 500, 0, createTrackSample()).cz;
-      for (let k = 0; k < 600 && ev.length === 0 && b.position.z > mz - 30; k++) {
-        rig.inputs[0]!.jump = vault && b.position.z < mz + jumpAt && b.position.z > mz + jumpAt - 40;
+      let pressed = -1;
+      for (let k = 0; k < 600 && ev.length === 0 && b.position.z > mz - 40; k++) {
+        if (jumpAt > 0 && pressed < 0 && b.position.z - mz < jumpAt) pressed = k;
+        rig.inputs[0]!.jump = pressed >= 0 && k < pressed + hold;
         rig.run(1);
       }
       return ev.length;
     };
-    expect(attempt(false, MAX_FUEL, 0)).toBe(1);
-    expect(attempt(true, MAX_FUEL, 30)).toBe(0); // held vault
-    expect(attempt(true, 0, 14)).toBe(0); // emergency hop (no fuel)
+    expect(attempt(-1, MAX_FUEL, 0)).toBe(1); // control: no jump
+    expect(attempt(45, MAX_FUEL, 30)).toBe(0); // held vault (apex ~11 m)
+    expect(attempt(30, 0, 3)).toBe(0); // 1.2 m emergency hop (no fuel)
+    expect(attempt(8, 0, 3)).toBe(1); // too late: still rising through the mine
   });
 
   it('an Aegis hull ploughs through a drum (10% loss, no tumble) but a mine still hurts', () => {
@@ -959,6 +969,7 @@ describe('obstacles', () => {
       rig.run(1);
       expect(Math.hypot(b.position.x - q.cx, b.position.z - q.cz)).toBeGreaterThan(3 + 1.6 - 0.2);
     }
+    rig.run(300);
     expect(b.position.z).toBeLessThan(q.cz - 4);
   });
 
@@ -1057,7 +1068,7 @@ describe('boat contacts', () => {
     const lateral = vic!.velocity.x; // the track runs along -Z so +X is the attacker's right
     log(`aegis: victim lateral ${lateral.toFixed(1)} m/s, speed ${preVicSpeed.toFixed(1)} -> ${horiz(vic!).toFixed(1)}, attacker ${speedBefore.toFixed(1)} -> ${att!.speed.toFixed(1)}`);
     expect(lateral).toBeGreaterThan(5);
-    expect(horiz(vic!)).toBeLessThan(preVicSpeed * 0.92 + 14);
+    expect(-vic!.velocity.z).toBeLessThan(preVicSpeed * 0.8); // forward speed: it lost ~35% of what it had
     expect(att!.speed).toBeGreaterThan(speedBefore * 0.85);
     // at most one smash per pair per 0.6 s even if the hulls stay in contact
     rig.run(72);

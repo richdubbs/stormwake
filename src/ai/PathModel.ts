@@ -10,17 +10,17 @@
  *                     with the real braking deceleration, so "v(s) is the fastest speed from which the boat can still
  *                     make every later corner".
  */
-import { DEG, clamp } from '../core/math';
+import { clamp } from '../core/math';
 import { GRAVITY, createTrackSample, type TrackSample } from '../core/types';
 import type { TrackSpline } from '../tracks/TrackSpline';
 
 export const PATH_DS = 4; // m between samples
 
 export interface LineStyle {
-  /** Inside bias in a corner (0..1 of the usable half width). */
-  aIn: number;
-  /** Outside bias before and after a corner. */
-  aOut: number;
+  /** Share of the minimum-curvature line that is used (1 = full width arcs). */
+  lambda: number;
+  /** Extra shift towards the inside of corners, fraction of the usable half width. */
+  inside: number;
   /** Constant lateral bias as a fraction of the usable half width (personality). */
   bias: number;
   /** Clearance kept to the walls, m (hull radius + margin). */
@@ -52,8 +52,8 @@ export class BranchGeometry {
   readonly grade: Float32Array;
   /** Signed curvature of the centre-line, 1/m, + right. */
   readonly kc: Float32Array;
-  /** Smoothed signed curvature normalised by REF_R and clamped to [-1, 1]. */
-  readonly kn: Float32Array;
+  /** Vertical curvature d(grade)/ds, 1/m: strongly negative on a crest (boats leave the water there). */
+  readonly kv: Float32Array;
   private readonly tx: Float32Array;
   private readonly tz: Float32Array;
 
@@ -73,7 +73,7 @@ export class BranchGeometry {
     this.hw = new Float32Array(n);
     this.grade = new Float32Array(n);
     this.kc = new Float32Array(n);
-    this.kn = new Float32Array(n);
+    this.kv = new Float32Array(n);
     this.tx = new Float32Array(n);
     this.tz = new Float32Array(n);
     const q = createTrackSample();
@@ -100,9 +100,15 @@ export class BranchGeometry {
       const dot = this.tx[a]! * this.tx[b]! + this.tz[a]! * this.tz[b]!;
       this.kc[i] = span > 0 ? Math.atan2(cross, dot) / span : 0;
     }
-    const tmp = new Float32Array(n);
-    this.smooth(this.kc, tmp, 3);
-    for (let i = 0; i < n; i++) this.kn[i] = clamp(tmp[i]! * REF_R, -1, 1);
+    // Vertical curvature over +-3 samples, smoothed.
+    const gv = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = this.idx(i - 3);
+      const b = this.idx(i + 3);
+      const span = (this.closed ? ((b - a + n) % n || n) : Math.abs(b - a)) * this.ds;
+      gv[i] = span > 0 ? (this.grade[b]! - this.grade[a]!) / span : 0;
+    }
+    this.smooth(gv, this.kv, 3);
   }
 
   /** Clamp (open) or wrap (closed) a sample index. */
@@ -143,60 +149,88 @@ export class BranchGeometry {
   }
 }
 
-/** Curvature radius at which the line fully commits to a corner (smaller radius = saturated). */
-const REF_R = 420;
-
 export function lineKey(branch: number, st: LineStyle): string {
-  return `${branch}|${st.aIn.toFixed(2)}|${st.aOut.toFixed(2)}|${st.bias.toFixed(2)}|${st.margin.toFixed(1)}|${st.cap.toFixed(2)}`;
+  return `${branch}|${st.lambda.toFixed(2)}|${st.inside.toFixed(2)}|${st.bias.toFixed(2)}|${st.margin.toFixed(1)}|${st.cap.toFixed(2)}`;
 }
 
-/** Build an out-in-out racing line for a branch. */
-export function buildLine(geo: BranchGeometry, st: LineStyle): LineData {
+/** Usable lateral limit per sample for a given clearance. Open branches are pinned to the centre at both ends. */
+function limits(geo: BranchGeometry, margin: number, cap: number): Float32Array {
   const n = geo.n;
-  const ds = geo.ds;
-  const u = new Float32Array(n);
-  const k = new Float32Array(n);
-  const ns = new Float32Array(n);
-  geo.smooth(geo.kn, ns, Math.max(1, Math.round(14 / ds))); // +-14 m
-  const pre = Math.max(1, Math.round(56 / ds)); // look-ahead for entry
-  const post = Math.max(1, Math.round(36 / ds)); // look-behind for exit
-  const raw = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const here = ns[i]!;
-    const ahead = ns[geo.idx(i + pre)]!;
-    const behind = ns[geo.idx(i - post)]!;
-    const ah = Math.abs(ahead);
-    const bh = Math.abs(behind);
-    const ch = Math.abs(here);
-    const outA = ah > ch ? Math.sign(ahead) * (ah - ch) : 0;
-    const outB = bh > ch ? Math.sign(behind) * (bh - ch) : 0;
-    raw[i] = st.aIn * here - st.aOut * (outA + 0.8 * outB);
-  }
-  // Usable half width and end blending for open branches (they must start/finish on the centre-line).
-  const endBlend = Math.max(1, Math.round(28 / ds));
+  const lim = new Float32Array(n);
+  const endBlend = Math.max(1, Math.round(30 / geo.ds));
   for (let i = 0; i < n; i++) {
     const hw = geo.hw[i]!;
-    let lim = Math.max(0, Math.min(hw * st.cap, hw - st.margin));
+    let l = Math.max(0, Math.min(hw * cap, hw - margin));
     if (!geo.closed) {
       const e = Math.min(i, n - 1 - i);
-      if (e < endBlend) lim *= e / endBlend;
+      if (e < endBlend) l *= e / endBlend;
     }
-    u[i] = clamp((raw[i]! + st.bias) * lim, -lim, lim);
+    lim[i] = l;
   }
-  // Light smoothing so the line has no kinks.
-  const tmp = new Float32Array(n);
-  geo.smooth(u, tmp, Math.max(1, Math.round(10 / ds)));
+  return lim;
+}
+
+/**
+ * Minimum-curvature line: minimise the sum of squared second differences of the offset polyline inside the usable
+ * corridor. Coarse-to-fine projected Gauss-Seidel on the 4th difference (every level couples samples K apart).
+ */
+export function minCurvatureLine(geo: BranchGeometry, margin = 4.2, cap = 0.82): Float32Array {
+  const n = geo.n;
+  const u = new Float32Array(n);
+  const lim = limits(geo, margin, cap);
+  const levels = [16, 8, 4, 2];
+  const sweepsAt = [500, 300, 200, 100];
+  const px = new Float64Array(n);
+  const pz = new Float64Array(n);
+  for (let li = 0; li < levels.length; li++) {
+    const K = Math.max(1, Math.round(levels[li]! * 4 / geo.ds / 4));
+    for (let sw = 0; sw < sweepsAt[li]!; sw++) {
+      for (let i = 0; i < n; i++) {
+        px[i] = geo.cx[i]! + geo.rx[i]! * u[i]!;
+        pz[i] = geo.cz[i]! + geo.rz[i]! * u[i]!;
+      }
+      // Jacobi-style sweep on the frozen positions is too slow; do true Gauss-Seidel on the stencil instead.
+      const fwd = (sw & 1) === 0;
+      for (let c = 0; c < n; c++) {
+        const i = fwd ? c : n - 1 - c;
+        const a2 = geo.idx(i - 2 * K);
+        const a1 = geo.idx(i - K);
+        const b1 = geo.idx(i + K);
+        const b2 = geo.idx(i + 2 * K);
+        const cxi = geo.cx[i]! + geo.rx[i]! * u[i]!;
+        const czi = geo.cz[i]! + geo.rz[i]! * u[i]!;
+        const ax = px[a2]! - 4 * px[a1]! + 6 * cxi - 4 * px[b1]! + px[b2]!;
+        const az = pz[a2]! - 4 * pz[a1]! + 6 * czi - 4 * pz[b1]! + pz[b2]!;
+        const g = ax * geo.rx[i]! + az * geo.rz[i]!;
+        const nu = clamp(u[i]! - g / 6, -lim[i]!, lim[i]!);
+        u[i] = nu;
+        px[i] = geo.cx[i]! + geo.rx[i]! * nu;
+        pz[i] = geo.cz[i]! + geo.rz[i]! * nu;
+      }
+    }
+  }
+  return u;
+}
+
+/** Racing line of one style derived from the shared minimum-curvature line. */
+export function buildLine(geo: BranchGeometry, umc: Float32Array, st: LineStyle): LineData {
+  const n = geo.n;
+  const u = new Float32Array(n);
+  const k = new Float32Array(n);
+  const lim = limits(geo, st.margin, st.cap);
+  const kcs = new Float32Array(n);
+  geo.smooth(geo.kc, kcs, Math.max(1, Math.round(16 / geo.ds)));
   for (let i = 0; i < n; i++) {
-    const hw = geo.hw[i]!;
-    const lim = Math.max(0, Math.min(hw * st.cap, hw - st.margin));
-    u[i] = clamp(tmp[i]!, -lim, lim);
+    const l = lim[i]!;
+    const inside = st.inside * l * clamp(kcs[i]! * INSIDE_REF_R, -1, 1);
+    u[i] = clamp(st.lambda * umc[i]! + inside + st.bias * l, -l, l);
   }
   if (!geo.closed) {
     u[0] = 0;
     u[n - 1] = 0;
   }
-  // Curvature of the offset polyline (Menger curvature over +-2 samples).
-  const m = 2;
+  // Curvature of the offset polyline (Menger curvature over +-3 samples), then smoothed.
+  const m = 3;
   for (let i = 0; i < n; i++) {
     const a = geo.idx(i - m);
     const b = geo.idx(i + m);
@@ -214,10 +248,16 @@ export function buildLine(geo: BranchGeometry, st: LineStyle): LineData {
     k[i] = d > 1e-6 ? (2 * cross) / d : 0;
   }
   const tk = new Float32Array(n);
-  geo.smooth(k, tk, Math.max(1, Math.round(8 / ds)));
+  geo.smooth(k, tk, Math.max(1, Math.round(12 / geo.ds)));
   for (let i = 0; i < n; i++) k[i] = tk[i]!;
   return { u, k };
 }
+
+const INSIDE_REF_R = 200;
+
+/** Vertical curvature below which a crest launches a fast boat (1/m), and how far the no-brake zone reaches (m). */
+const CREST_KV = -1.2e-3;
+const CREST_ZONE = 55;
 
 export interface ProfileParams {
   /** Usable lateral acceleration, m/s^2 (already includes the skill factor squared). */
@@ -242,6 +282,12 @@ export function buildProfile(geo: BranchGeometry, line: LineData, p: ProfilePara
     const vy = p.yawLow / kk;
     v[i] = clamp(Math.min(vc, vy, p.cap), p.floor, p.cap);
   }
+  // Crests: the hull leaves the water there and cannot brake for a while, so the envelope must be met before them.
+  const noBrake = new Uint8Array(n);
+  const zone = Math.max(1, Math.round(CREST_ZONE / geo.ds));
+  for (let i = 0; i < n; i++) {
+    if (geo.kv[i]! < CREST_KV) for (let k = 0; k <= zone; k++) noBrake[geo.idx(i + k)] = 1;
+  }
   const passes = geo.closed ? 3 : 1;
   const total = passes * n;
   for (let step = 1; step <= total; step++) {
@@ -251,7 +297,7 @@ export function buildProfile(geo: BranchGeometry, line: LineData, p: ProfilePara
     if (j >= n) continue;
     // Descending slopes make the braking weaker: gravity helps the boat along.
     const descent = Math.max(0, -geo.grade[i]!);
-    const a = Math.max(3.5, p.brake - GRAVITY * descent / Math.sqrt(1 + descent * descent));
+    const a = noBrake[i] ? 0.5 : Math.max(3.5, p.brake - GRAVITY * descent / Math.sqrt(1 + descent * descent));
     const lim = Math.sqrt(v[j]! * v[j]! + 2 * a * geo.ds);
     if (lim < v[i]!) v[i] = lim;
   }
@@ -264,6 +310,7 @@ export function buildProfile(geo: BranchGeometry, line: LineData, p: ProfilePara
 export class PathLibrary {
   private readonly geos: BranchGeometry[] = [];
   private readonly lines = new Map<string, LineData>();
+  private readonly mc: (Float32Array | undefined)[] = [];
   readonly sample: TrackSample = createTrackSample();
 
   constructor(readonly spline: TrackSpline) {
@@ -277,12 +324,11 @@ export class PathLibrary {
     const key = lineKey(branch, st);
     let l = this.lines.get(key);
     if (!l) {
-      l = buildLine(this.geos[branch]!, st);
+      let umc = this.mc[branch];
+      if (!umc) umc = this.mc[branch] = minCurvatureLine(this.geos[branch]!);
+      l = buildLine(this.geos[branch]!, umc, st);
       this.lines.set(key, l);
     }
     return l;
   }
 }
-
-/** Degrees helper re-exported for the director. */
-export const DEG_TO_RAD = DEG;

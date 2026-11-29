@@ -74,11 +74,12 @@ export interface AIStats {
   rampsUsed: number;
 }
 
-const LINE_STYLES: Record<AIArchetype, { aIn: number; aOut: number; pass: number }> = {
-  bruiser: { aIn: 0.85, aOut: 0.3, pass: 0.5 },
-  shortcutHunter: { aIn: 0.65, aOut: 0.6, pass: 1 },
-  draftTactician: { aIn: 0.6, aOut: 0.55, pass: 1 },
-  apexCarver: { aIn: 0.45, aOut: 0.9, pass: 1 },
+/** Racing line character per archetype: bruisers cut and hug the inside, carvers draw wide smooth arcs. */
+const LINE_STYLES: Record<AIArchetype, { lambda: number; inside: number }> = {
+  bruiser: { lambda: 0.75, inside: 0.25 },
+  shortcutHunter: { lambda: 0.9, inside: 0 },
+  draftTactician: { lambda: 0.85, inside: 0 },
+  apexCarver: { lambda: 1.0, inside: 0 },
 };
 
 export class Racer {
@@ -191,10 +192,10 @@ export class Racer {
     const ls = LINE_STYLES[this.archetype];
     const margin = this.hull.radius + 1.7;
     const style: LineStyle = {
-      aIn: ls.aIn, aOut: ls.aOut, bias: Math.round(this.linePref * 0.1 * 20) / 20, margin, cap: 0.82,
+      lambda: ls.lambda, inside: ls.inside, bias: Math.round(this.linePref * 0.1 * 20) / 20, margin, cap: 0.82,
     };
     const feel = CLASS_FEEL[this.cls];
-    const aCap = this.hull.aLat * Math.min(1, feel.gripCap) * LAT_SAFETY;
+    const aCap = this.hull.aLat * Math.min(1, feel.gripCap) * ((globalThis as { __AI_LAT?: number }).__AI_LAT ?? LAT_SAFETY);
     const cf = this.cornerFactor;
     for (let b = 0; b < nb; b++) {
       const geo = ctx.paths.geo(b);
@@ -296,7 +297,7 @@ export class Racer {
     const cruise = b.finished;
 
     // ── flight: no steering panic, align to the landing slope ──
-    const airborne = b.airborne && b.airTime > 0.02;
+    const airborne = b.airTime > 0.1;
     this.vCap = INF;
     this.ignoreId = -1;
 

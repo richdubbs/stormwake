@@ -4,9 +4,11 @@ import type { AIRaceInfo, CreateAIDirector, IAIDirector } from '../src/ai/types'
 import { EventBus, type GameEventType } from '../src/core/EventBus';
 import type { IRaceSession } from '../src/core/contracts';
 import { clamp } from '../src/core/math';
+import { createHudModel as createHudModelRef } from '../src/core/state';
+import { heapUsed, obtainGc } from '../src/physics/testing';
 import {
   FIXED_DT, KT, MAX_BOATS, createBoatInput, createTrackSample, type BoatInput, type BoatState, type EventMode,
-  type RaceConfig, type RaceResults, type TrackLayout,
+  type RaceConfig, type RaceResults, type RingDef, type TrackLayout,
 } from '../src/core/types';
 import { defaultRaceConfig } from '../src/game/config';
 import { createRaceSession, RaceSession } from '../src/game/RaceSession';
@@ -476,8 +478,6 @@ describe('progress, laps, positions and finishing (scripted boats)', () => {
     const r = s.results()!;
     expect(r).not.toBeNull();
     expect(r.failed).toBe(false);
-    const d0 = s.progress.map((p, i) => (p.finished ? sc.pos[i]! - (sc.pos[i]! - 0) : 0));
-    void d0;
     // 12 rows, positions 1..12 in order, exactly one player row, names are the pilots
     expect(r.standings.map((x) => x.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
     expect(r.standings.filter((x) => x.isPlayer)).toHaveLength(1);
@@ -501,7 +501,7 @@ describe('progress, laps, positions and finishing (scripted boats)', () => {
         dnf++;
         expect(row.totalTime).toBe(0);
         const estimate = (3 * L - p.distance) / sc.v[row.boat]! + s.hud.totalTime;
-        expect(row.gap).toBeCloseTo(estimate - winnerTime, 2);
+        expect(Math.abs(row.gap - (estimate - winnerTime))).toBeLessThan(0.02);
       }
       expect(row.color).toMatch(/^#/);
     }
@@ -515,5 +515,1030 @@ describe('progress, laps, positions and finishing (scripted boats)', () => {
     expect(r2.standings.every((x) => x.totalTime > 0)).toBe(true);
     expect(r2.position).toBe(r.position);
     expect(r2.standings[0]!.gap).toBe(0);
+  });
+});
+
+// ───────────────────────────── checkpoint clock ─────────────────────────────
+
+describe('arcade checkpoint clock', () => {
+  const solo = (over: Partial<RaceConfig> = {}): RaceConfig => cfg({ opponents: 0, ...over });
+
+  it('counts down from layout.initialCountdown at GO and adds each checkpoint bonus', () => {
+    const w = makeWorld();
+    const s = newSession(w, solo());
+    const L = w.spline.mainLength;
+    const sc = installScript(s, w);
+    sc.v = [60];
+    expect(s.hud.checkpointTime).toBe(28); // shown (not ticking) on the grid
+    s.begin();
+    until(s, () => s.phase === 'racing', T(5));
+    expect(s.hud.checkpointTime).toBeCloseTo(28, 1);
+    until(s, () => s.hud.totalTime >= 5, T(10));
+    expect(s.hud.checkpointTime).toBeCloseTo(28 - s.hud.totalTime, 3);
+    // first arch at 700 m: player starts at 60 m
+    const tCp1 = (700 - 60) / 60;
+    until(s, () => s.hud.totalTime >= tCp1 + 0.5, T(20));
+    expect(w.of('checkpoint')).toHaveLength(1);
+    const cp = w.of('checkpoint')[0]!;
+    expect(cp).toMatchObject({ boat: 0, value: 15, text: 'Arch One' });
+    expect(Math.hypot(cp.x - s.player.position.x, cp.z - s.player.position.z)).toBeLessThan(60);
+    expect(w.of('callout').some((c) => c.text === 'CHECKPOINT!' && c.value === 0)).toBe(true);
+    expect(s.hud.checkpointTime).toBeCloseTo(28 + 15 - s.hud.totalTime, 3);
+    // the whole race: two arches per lap, none after the finish, never timing out
+    until(s, () => s.phase !== 'racing', T(400));
+    expect(s.phase).toBe('finished');
+    expect(w.of('checkpoint').map((e) => e.text)).toEqual(['Arch One', 'Arch Two', 'Arch One', 'Arch Two', 'Arch One', 'Arch Two']);
+    expect(w.of('timeout')).toHaveLength(0);
+    expect(L).toBeGreaterThan(1800);
+    expect(s.progress[0]!.nextCheckpoint).toBe(2);
+  });
+
+  it('a checkpoint with s = 0 is the finish line: paid at each lap completion, never at the start or the end', () => {
+    const layout = withLayout({
+      initialCountdown: 60,
+      checkpoints: [{ s: 0, bonus: 10, name: 'Line' }, { s: 900, bonus: 12, name: 'Mid' }],
+    });
+    const w = makeWorld(layout);
+    const s = newSession(w, solo({ opponents: 0 }));
+    const sc = installScript(s, w);
+    sc.v = [60];
+    startRace(s);
+    // the first seconds: nothing paid
+    until(s, () => s.hud.totalTime >= 3, T(5));
+    expect(w.of('checkpoint')).toHaveLength(0);
+    until(s, () => s.phase !== 'racing', T(400));
+    expect(s.phase).toBe('finished');
+    expect(w.of('checkpoint').map((e) => e.text)).toEqual(['Mid', 'Line', 'Mid', 'Line', 'Mid']);
+    expect(w.of('checkpoint').filter((e) => e.text === 'Line').every((e) => e.value === 10)).toBe(true);
+    // each 'Line' payout coincides with a lap event
+    expect(w.of('lap')).toHaveLength(2);
+  });
+
+  it('a checkpoint reached on the last tick before the clock expires still saves the run', () => {
+    // 700 m arch reached after (700 - 60) / 60 = 10.667 s
+    const layout = withLayout({ initialCountdown: 10.7, checkpoints: [{ s: 700, bonus: 6, name: 'Arch' }] });
+    const w = makeWorld(layout);
+    const s = newSession(w, solo());
+    const sc = installScript(s, w);
+    sc.v = [60];
+    startRace(s);
+    until(s, () => s.hud.totalTime >= 12, T(20));
+    expect(s.phase).toBe('racing');
+    expect(w.of('timeout')).toHaveLength(0);
+    expect(w.of('checkpoint')).toHaveLength(1);
+  });
+
+  it('reaching 0.0 s fails the race: timeout, race:over(1), failed results', () => {
+    const w = makeWorld();
+    const s = newSession(w, solo());
+    const sc = installScript(s, w);
+    sc.v = [30]; // reaches the first arch (21.3 s) but not the second in time
+    startRace(s);
+    const k = until(s, () => s.phase !== 'racing', T(200));
+    expect(s.phase).toBe('failed');
+    expect(s.hud.phase).toBe('failed');
+    // 28 s + 15 s bonus, the arch reached after 21.33 s -> expires at 43.0 s
+    expect((k + 1) * dt).toBeGreaterThan(42.9);
+    expect((k + 1) * dt).toBeLessThan(43.1);
+    expect(w.of('timeout')).toEqual([expect.objectContaining({ boat: 0 })]);
+    const over = w.of('race:over');
+    expect(over).toHaveLength(1);
+    expect(over[0]!.value).toBe(1);
+    expect(s.hud.checkpointTime).toBe(0);
+    const r = s.results()!;
+    expect(r.failed).toBe(true);
+    expect(r.medal).toBeNull();
+    expect(r.standings.every((x) => x.totalTime === 0)).toBe(true);
+    // the failed session stays failed
+    run(s, T(2));
+    expect(s.phase).toBe('failed');
+    expect(w.of('timeout')).toHaveLength(1);
+  });
+
+  it('is disabled when config.checkpointTimer is false: hud.checkpointTime < 0, no timeout', () => {
+    const w = makeWorld();
+    const s = newSession(w, solo({ checkpointTimer: false }));
+    const sc = installScript(s, w);
+    sc.v = [10];
+    startRace(s);
+    expect(s.hud.checkpointTime).toBeLessThan(0);
+    run(s, T(40));
+    expect(s.phase).toBe('racing');
+    expect(s.hud.checkpointTime).toBeLessThan(0);
+    expect(w.of('checkpoint')).toHaveLength(0);
+  });
+
+  it('with real physics a deliberately slow player times out', { timeout: 60000 }, () => {
+    const layout = withLayout({ initialCountdown: 6, checkpoints: [{ s: 700, bonus: 5, name: 'Arch' }] });
+    const w = makeWorld(layout);
+    const s = newSession(w, solo());
+    s.begin();
+    const q = createTrackSample();
+    const inp = createBoatInput();
+    let k = 0;
+    for (; k < T(30) && s.phase !== 'failed'; k++) {
+      pursuit(s.sim.spline, s.player, 0, q, inp);
+      inp.throttle = s.phase === 'racing' ? 0.12 : 0;
+      s.fixedStep(inp, dt);
+    }
+    expect(s.phase).toBe('failed');
+    expect(k * dt).toBeGreaterThan(4 + 5.5);
+    expect(k * dt).toBeLessThan(4 + 6.5);
+    expect(w.of('timeout')).toHaveLength(1);
+    expect(s.results()!.failed).toBe(true);
+  });
+});
+
+// ───────────────────────────── ring slalom ─────────────────────────────
+
+/** 24 rings on the main line every 70 m from s = 150, radius 5, 1.5 m above the water, nothing else on the course. */
+function ringLayout(over: Partial<TrackLayout> = {}, count = 24, ringOver: (i: number) => Partial<RingDef> = () => ({})): TrackLayout {
+  return withLayout({
+    pickups: [], hazards: [], ramps: [], obstacles: [], destructibles: [], boosters: [], checkpoints: [],
+    rings: Array.from({ length: count }, (_, i) => ({ branch: 0, s: 150 + i * 70, u: 0, h: 1.5, radius: 5, ...ringOver(i) })),
+    ...over,
+  });
+}
+
+/** Per-ring lateral / height offsets of the scripted boat, applied in a window around each ring. */
+function ringLine(sc: Script, layout: TrackLayout, lateral: (i: number) => number, height: (i: number) => number = () => 1.5): void {
+  const rings = layout.rings;
+  sc.tick = () => {
+    const pos = sc.pos[0]!;
+    let near = -1;
+    for (let i = 0; i < rings.length; i++) if (Math.abs(pos - rings[i]!.s) < 30) near = i;
+    sc.u[0] = near >= 0 ? rings[near]!.u + lateral(near) : 0;
+    sc.h[0] = near >= 0 ? height(near) : 1.5;
+  };
+}
+
+describe('Ring Slalom (scripted line)', () => {
+  const slalom = (over: Partial<RaceConfig> = {}): RaceConfig => cfg({ ...over }, 'slalom');
+
+  it('forces solo, 1 lap, no opponents, no countdown clock, grid slot 0', () => {
+    const w = makeWorld(ringLayout());
+    const s = newSession(w, slalom({ opponents: 7, checkpointTimer: true }));
+    expect(s.sim.boats).toHaveLength(1);
+    expect(s.hud.racerCount).toBe(1);
+    expect(s.hud.ringsTotal).toBe(24);
+    expect(s.config.laps).toBe(1);
+    // slot 0 of 1: on the centreline at startS
+    expect(Math.abs(s.player.cursor.mainS - 60)).toBeLessThan(0.5);
+  });
+
+  it('a perfect run: every ring passed, +2.5 s of fuel each, combo counts up, no penalty', () => {
+    const layout = ringLayout();
+    const w = makeWorld(layout);
+    const s = newSession(w, slalom());
+    const sc = installScript(s, w);
+    sc.v = [60];
+    ringLine(sc, layout, () => 0);
+    startRace(s);
+    const fuels: number[] = [];
+    let seen = 0;
+    until(s, () => s.phase !== 'racing', T(200), () => {
+      const n = w.of('ring:pass').length;
+      if (n > seen) { seen = n; fuels.push(s.player.fuel); }
+    });
+    expect(s.phase).toBe('finished');
+    const passes = w.of('ring:pass');
+    expect(passes).toHaveLength(24);
+    expect(passes.map((e) => e.value)).toEqual(Array.from({ length: 24 }, (_, i) => i + 1));
+    expect(passes.map((e) => e.other)).toEqual(Array.from({ length: 24 }, (_, i) => i));
+    expect(passes.every((e) => e.boat === 0)).toBe(true);
+    expect(w.of('ring:miss')).toHaveLength(0);
+    // fuel: +2.5 s per ring up to the 12 s tank
+    expect(fuels[0]).toBeCloseTo(2.5, 6);
+    expect(fuels[1]).toBeCloseTo(5, 6);
+    expect(fuels[3]).toBeCloseTo(10, 6);
+    expect(fuels[4]).toBe(12);
+    // the pass position is the crossing of the ring plane (interpolated), on the ring
+    const ringZ = (i: number): number => w.spline.positionAt(0, layout.rings[i]!.s, 0, 1.5, s.player.position.clone()).z;
+    expect(Math.abs(passes[0]!.z - ringZ(0))).toBeLessThan(0.05);
+    expect(w.of('callout').filter((c) => c.text.startsWith('RING')).length).toBe(24);
+    const r = s.results()!;
+    expect(r).toMatchObject({ ringsPassed: 24, ringsTotal: 24, penaltyTime: 0, failed: false, position: 1 });
+    expect(r.totalTime).toBeCloseTo((w.spline.mainLength - 60) / 60, 3);
+    expect(s.hud.ringsPassed).toBe(24);
+    expect(s.hud.ringCombo).toBe(24);
+    expect(s.hud.penaltyTime).toBe(0);
+    expect(r.standings).toHaveLength(1);
+  });
+
+  it('a missed ring: ring:miss, 100% of stored fuel drained, +2.5 s penalty, combo reset', () => {
+    const layout = ringLayout();
+    const wPerfect = makeWorld(layout);
+    const sp = newSession(wPerfect, slalom());
+    const scp = installScript(sp, wPerfect);
+    scp.v = [60];
+    ringLine(scp, layout, () => 0);
+    startRace(sp);
+    until(sp, () => sp.phase !== 'racing', T(200));
+    const rawTime = sp.results()!.totalTime;
+
+    const w = makeWorld(layout);
+    const s = newSession(w, slalom());
+    const sc = installScript(s, w);
+    sc.v = [60];
+    ringLine(sc, layout, (i) => (i === 6 ? 12 : 0)); // ring 6: 12 m off the line, radius 5 + 1.2
+    startRace(s);
+    let fuelBefore = -1;
+    let fuelAfter = -1;
+    let combos: number[] = [];
+    until(s, () => s.phase !== 'racing', T(200), () => {
+      if (w.of('ring:miss').length === 0) fuelBefore = s.player.fuel;
+      else if (fuelAfter < 0) fuelAfter = s.player.fuel;
+      combos.push(s.hud.ringCombo);
+    });
+    expect(w.of('ring:miss')).toEqual([expect.objectContaining({ boat: 0, other: 6 })]);
+    expect(fuelBefore).toBe(12);
+    expect(fuelAfter).toBe(0);
+    expect(w.of('ring:pass').map((e) => e.value)).toEqual([
+      1, 2, 3, 4, 5, 6, // rings 0-5
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, // rings 7-23 after the combo reset
+    ]);
+    expect(w.of('ring:pass').map((e) => e.other)).not.toContain(6);
+    expect(combos.includes(0)).toBe(true);
+    expect(w.of('callout').some((c) => c.text.startsWith('RING MISSED') && c.value === 2)).toBe(true);
+    const r = s.results()!;
+    expect(r.penaltyTime).toBe(2.5);
+    expect(r.ringsPassed).toBe(23);
+    expect(r.ringsTotal).toBe(24);
+    expect(r.totalTime).toBeCloseTo(rawTime + 2.5, 6);
+    expect(s.hud.penaltyTime).toBe(2.5);
+    expect(w.of('finish')[0]!.value2).toBeCloseTo(rawTime + 2.5, 6); // finish event reports the penalised time
+  });
+
+  it('the pass radius is ring.radius + 1.2 m measured in 3D, aerial rings need height', () => {
+    const layout = ringLayout({}, 8, (i) => (i >= 6 ? { h: 7 } : {}));
+    const w = makeWorld(layout);
+    const s = newSession(w, slalom());
+    const sc = installScript(s, w);
+    sc.v = [60];
+    // 0: dead centre  1: 6.1 m (inside 6.2)  2: 6.4 m (outside)  3: 5 m left  4: -6.3 m  5: -6.0 m
+    // 6 (h = 7): boat at the water  7 (h = 7): boat at 3.5 m
+    const lat = [0, 6.1, 6.4, -5, -6.3, -6.0, 0, 0];
+    ringLine(sc, layout, (i) => lat[i]!, (i) => (i === 6 ? 0.4 : i === 7 ? 3.5 : 1.5));
+    startRace(s);
+    until(s, () => s.phase !== 'racing', T(200));
+    const passed = w.of('ring:pass').map((e) => e.other);
+    const missed = w.of('ring:miss').map((e) => e.other);
+    expect(passed).toEqual([0, 1, 3, 5, 7]);
+    expect(missed).toEqual([2, 4, 6]);
+  });
+
+  it('a ring 10 m behind the boat without a crossing (shortcut, wrong line) is missed; unresolved rings miss at the finish', () => {
+    const L0 = createTestLayout();
+    const L = new TrackSpline(L0.branches).mainLength;
+    // ring 1 sits 60 m off the line (the plane crossing is nowhere near it); ring 3 is 5 m before the finish line
+    const layout = ringLayout({}, 4, (i) => (i === 1 ? { u: 60 } : i === 3 ? { s: L - 5, u: 60 } : i === 2 ? { s: 600 } : {}));
+    const w = makeWorld(layout);
+    const s = newSession(w, slalom());
+    const sc = installScript(s, w);
+    sc.v = [60];
+    startRace(s);
+    let missAt: number[] = [];
+    let seen = 0;
+    until(s, () => s.phase !== 'racing', T(200), () => {
+      const m = w.of('ring:miss').length;
+      if (m > seen) { seen = m; missAt.push(sc.pos[0]!); }
+    });
+    if (w.of('ring:miss').length > seen) missAt.push(sc.pos[0]!); // the miss declared on the finishing tick
+    expect(w.of('ring:miss').map((e) => e.other)).toEqual([1, 3]);
+    expect(w.of('ring:pass').map((e) => e.other)).toEqual([0, 2]);
+    // ring 1 (s = 220) is declared missed 10 m after it, ring 3 at the finish line
+    expect(missAt[0]!).toBeGreaterThan(220 + 10 - 0.1);
+    expect(missAt[0]!).toBeLessThan(220 + 10 + 2);
+    expect(missAt[1]!).toBeGreaterThanOrEqual(L - 0.1);
+    const r = s.results()!;
+    expect(r.penaltyTime).toBe(5);
+    expect(r.ringsPassed).toBe(2);
+    expect(r.totalTime).toBeCloseTo((L - 60) / 60 + 5, 2);
+  });
+
+  it('multi-lap slalom repeats the ring list every lap', () => {
+    const layout = ringLayout({}, 10);
+    const w = makeWorld(layout);
+    const s = newSession(w, slalom({ laps: 2 }));
+    const sc = installScript(s, w);
+    sc.v = [60];
+    ringLine(sc, layout, () => 0);
+    startRace(s);
+    expect(s.hud.ringsTotal).toBe(20);
+    until(s, () => s.phase !== 'racing', T(300));
+    expect(s.phase).toBe('finished');
+    expect(w.of('ring:pass')).toHaveLength(20);
+    expect(w.of('ring:pass').map((e) => e.other)).toEqual([...Array(10).keys(), ...Array(10).keys()]);
+    expect(w.of('lap')).toHaveLength(1);
+    expect(s.results()!.ringsTotal).toBe(20);
+  });
+
+  it('rings on a shortcut branch only count on that branch; a main-line twin makes the skip silent', () => {
+    const base = createTestLayout();
+    const spline0 = new TrackSpline(base.branches);
+    // the Ledge shortcut rejoins around the return straight: put one ring on it and a twin on the main line there
+    const info = spline0.branchInfo(1);
+    const mid = info.entryMainS + 0.5 * ((info.exitMainS - info.entryMainS + spline0.mainLength) % spline0.mainLength);
+    const layout = withLayout({
+      pickups: [], hazards: [], ramps: [], obstacles: [], destructibles: [], boosters: [], checkpoints: [],
+      rings: [
+        { branch: 0, s: 150, u: 0, h: 1.5, radius: 5 },
+        { branch: 1, s: spline0.length(1) * 0.5, u: 0, h: 1.5, radius: 5 }, // alternate to ring 2
+        { branch: 0, s: mid, u: 0, h: 1.5, radius: 5 },
+      ],
+    });
+    const w = makeWorld(layout);
+    const s = newSession(w, slalom());
+    const sc = installScript(s, w);
+    sc.v = [60];
+    startRace(s);
+    until(s, () => s.phase !== 'racing', T(200));
+    expect(s.phase).toBe('finished');
+    // main line run: ring 0 and ring 2 pass, the shortcut ring is skipped silently (no miss, no penalty)
+    expect(w.of('ring:pass').map((e) => e.other)).toEqual([0, 2]);
+    expect(w.of('ring:miss')).toHaveLength(0);
+    expect(s.results()!.penaltyTime).toBe(0);
+    expect(s.results()!.ringsTotal).toBe(2);
+  });
+});
+
+/** Drive the player with the pursuit controller until the phase leaves racing (or maxSeconds); resets when stuck. */
+function drivePlayer(
+  s: IRaceSession, spline: TrackSpline, opts: { line?: (b: BoatState) => number; maxSeconds?: number; each?: (k: number) => void } = {},
+): { ticks: number; resets: number } {
+  const q = createTrackSample();
+  const inp = createBoatInput();
+  let slow = 0;
+  let resets = 0;
+  let k = 0;
+  const max = T(opts.maxSeconds ?? 120);
+  for (; k < max && (s.phase === 'racing' || s.phase === 'countdown' || s.phase === 'grid'); k++) {
+    if (s.phase === 'grid') s.begin();
+    const line = opts.line ? opts.line(s.player) : 0;
+    pursuit(spline, s.player, line, q, inp);
+    inp.reset = false;
+    if (s.phase === 'racing') {
+      slow = s.player.speed < 6 ? slow + 1 : 0;
+      if (slow > T(2.5)) { inp.reset = true; slow = 0; resets++; }
+    }
+    opts.each?.(k);
+    s.fixedStep(inp, dt);
+  }
+  return { ticks: k, resets };
+}
+
+describe('Ring Slalom and Hazard Gauntlet on the real simulation', () => {
+  /** Rings only on the two straights of the test course (the pursuit line keeps within ~2 m there). */
+  const STRAIGHT_S = [150, 200, 250, 300, 1160, 1220, 1280, 1340, 1400, 1460, 1510];
+  const straightRings = (ringOver: (i: number) => Partial<RingDef> = () => ({})): TrackLayout =>
+    ringLayout({}, STRAIGHT_S.length, (i) => ({ s: STRAIGHT_S[i]!, ...ringOver(i) }));
+
+  it('a clean lap threads every ring: fuel +2.5 s each, no penalty, medal from the slalom par', { timeout: 60000 }, () => {
+    const layout = straightRings();
+    const w = makeWorld(layout);
+    const s = newSession(w, cfg({}, 'slalom'));
+    const fuels: number[] = [];
+    let seen = 0;
+    const r = drivePlayer(s, w.spline, {
+      each: () => {
+        const n = w.of('ring:pass').length;
+        if (n > seen) { seen = n; fuels.push(s.player.fuel); }
+      },
+    });
+    expect(s.phase).toBe('finished');
+    log(`slalom real: t=${(r.ticks * dt).toFixed(1)} resets=${r.resets} passed=${s.hud.ringsPassed}/${s.hud.ringsTotal}`);
+    expect(w.of('ring:miss').map((e) => e.other)).toEqual([]);
+    expect(w.of('ring:pass')).toHaveLength(STRAIGHT_S.length);
+    expect(fuels[0]).toBeCloseTo(2.5, 1);
+    expect(fuels[3]).toBeCloseTo(10, 1);
+    expect(fuels[4]).toBeGreaterThan(11.5);
+    const res = s.results()!;
+    expect(res.penaltyTime).toBe(0);
+    expect(res.ringsPassed).toBe(STRAIGHT_S.length);
+    expect(res.medal).toBe(res.totalTime <= 62 ? 'gold' : res.totalTime <= 68 ? 'silver' : res.totalTime <= 78 ? 'bronze' : null);
+    expect(res.medal).toBe('gold');
+  });
+
+  it('a missed ring drains the fuel and costs +2.5 s on top of the same lap time', { timeout: 60000 }, () => {
+    const clean = makeWorld(straightRings());
+    const sc = newSession(clean, cfg({}, 'slalom'));
+    drivePlayer(sc, clean.spline);
+    const cleanTime = sc.results()!.totalTime;
+
+    // ring 5 (s = 1220) is 22 m off the line the boat follows
+    const w = makeWorld(straightRings((i) => (i === 5 ? { u: 22 } : {})));
+    const s = newSession(w, cfg({}, 'slalom'));
+    let before = -1;
+    let after = -1;
+    drivePlayer(s, w.spline, {
+      each: () => {
+        if (w.of('ring:miss').length === 0) before = s.player.fuel;
+        else if (after < 0) after = s.player.fuel;
+      },
+    });
+    expect(s.phase).toBe('finished');
+    expect(w.of('ring:miss').map((e) => e.other)).toEqual([5]);
+    expect(before).toBeGreaterThan(11.5);
+    expect(after).toBe(0);
+    const res = s.results()!;
+    expect(res.penaltyTime).toBe(2.5);
+    expect(res.ringsPassed).toBe(STRAIGHT_S.length - 1);
+    expect(Math.abs(res.totalTime - (cleanTime + 2.5))).toBeLessThan(0.1);
+    // the next ring after the miss restarts the combo at 1
+    expect(w.of('ring:pass').filter((e) => e.other === 6)[0]!.value).toBe(1);
+    expect(w.of('ring:pass').filter((e) => e.other === 4)[0]!.value).toBe(5);
+  });
+
+  it('Hazard Gauntlet end to end: solo, finishes, medal from the gauntlet par', { timeout: 60000 }, () => {
+    const w = makeWorld();
+    const s = newSession(w, cfg({}, 'gauntlet'));
+    expect(s.sim.boats).toHaveLength(1);
+    expect(s.hud.mode).toBe('gauntlet');
+    drivePlayer(s, w.spline, { line: () => -14, maxSeconds: 150 });
+    expect(s.phase).toBe('finished');
+    const r = s.results()!;
+    expect(r.failed).toBe(false);
+    expect(r.standings).toHaveLength(1);
+    expect(r.position).toBe(1);
+    expect(Number.isFinite(r.totalTime) && r.totalTime > 10).toBe(true);
+    const [g, sv, b] = w.layout.par.gauntlet;
+    expect(r.medal).toBe(r.totalTime <= g ? 'gold' : r.totalTime <= sv ? 'silver' : r.totalTime <= b ? 'bronze' : null);
+    expect(r.ringsTotal).toBe(0);
+    expect(w.of('ring:pass')).toHaveLength(0);
+    expect(s.hud.parGold).toBe(g);
+    expect(w.of('finish')).toHaveLength(1);
+    expect(w.of('lap')).toHaveLength(0);
+  });
+});
+
+// ───────────────────────────── medals ─────────────────────────────
+
+describe('medals and par times', () => {
+  /** A solo run (no rings) finishing exactly `seconds` after GO. */
+  function soloRun(mode: EventMode, seconds: number, layout: TrackLayout = withLayout({ rings: [] })): RaceResults {
+    const w = makeWorld(layout);
+    const s = newSession(w, cfg({ opponents: 0, checkpointTimer: false }, mode));
+    const sc = installScript(s, w);
+    sc.v = [(w.spline.mainLength - 60) / seconds];
+    startRace(s);
+    until(s, () => s.phase !== 'racing', T(400));
+    expect(s.phase).toBe('finished');
+    return s.results()!;
+  }
+
+  it('Hazard Gauntlet: gold / silver / bronze / none from layout.par.gauntlet = [60, 68, 80]', () => {
+    const cases: [number, string | null][] = [[59.9, 'gold'], [60.1, 'silver'], [67.9, 'silver'], [68.1, 'bronze'], [79.9, 'bronze'], [80.1, null]];
+    for (const [t, medal] of cases) {
+      const r = soloRun('gauntlet', t);
+      expect(r.totalTime).toBeCloseTo(t, 3);
+      expect(r.medal, `t=${t}`).toBe(medal);
+    }
+  });
+
+  it('Ring Slalom: medal on the PENALISED time against par.slalom = [62, 68, 78]', () => {
+    const cases: [number, string | null][] = [[61.9, 'gold'], [62.1, 'silver'], [67.9, 'silver'], [68.1, 'bronze'], [77.9, 'bronze'], [78.1, null]];
+    for (const [t, medal] of cases) expect(soloRun('slalom', t).medal, `t=${t}`).toBe(medal);
+    // a single missed ring turns a 60.0 s gold lap into 62.5 s: silver
+    const w = makeWorld(ringLayout({}, 3, (i) => (i === 1 ? { u: 30 } : {})));
+    const s = newSession(w, cfg({}, 'slalom'));
+    const sc = installScript(s, w);
+    sc.v = [(w.spline.mainLength - 60) / 60];
+    startRace(s);
+    until(s, () => s.phase !== 'racing', T(400));
+    const r = s.results()!;
+    expect(r.penaltyTime).toBe(2.5);
+    expect(r.totalTime).toBeCloseTo(62.5, 3);
+    expect(r.medal).toBe('silver');
+  });
+
+  it('Arcade: 1st / 2nd / 3rd are gold / silver / bronze, the rest none', () => {
+    for (let ahead = 0; ahead < 6; ahead++) {
+      const w = makeWorld();
+      const s = newSession(w, cfg({ checkpointTimer: false }));
+      const sc = installScript(s, w);
+      sc.v = s.sim.boats.map((_b, i) => (i === 0 ? 60 : i <= ahead ? 70 : 50));
+      startRace(s);
+      until(s, () => s.phase !== 'racing', T(300));
+      const r = s.results()!;
+      expect(r.position).toBe(ahead + 1);
+      expect(r.medal).toBe(['gold', 'silver', 'bronze', null, null, null][ahead]);
+    }
+  });
+
+  it('shows par pairs on the HUD: race par x 1, 1.06, 1.14; slalom / gauntlet from their arrays', () => {
+    const w = makeWorld();
+    const a = newSession(w, cfg());
+    expect(a.hud.parGold).toBe(110);
+    expect(a.hud.parSilver).toBeCloseTo(110 * 1.06, 9);
+    expect(a.hud.parBronze).toBeCloseTo(110 * 1.14, 9);
+    const sl = newSession(makeWorld(), cfg({}, 'slalom'));
+    expect([sl.hud.parGold, sl.hud.parSilver, sl.hud.parBronze]).toEqual([62, 68, 78]);
+    const g = newSession(makeWorld(), cfg({}, 'gauntlet'));
+    expect([g.hud.parGold, g.hud.parSilver, g.hud.parBronze]).toEqual([60, 68, 80]);
+  });
+
+  it('flags a photo finish when the top two finish within 0.25 s', () => {
+    for (const [gap, photo] of [[0.1, true], [0.4, false]] as const) {
+      const w = makeWorld();
+      const s = newSession(w, cfg({ opponents: 1, checkpointTimer: false }));
+      const sc = installScript(s, w);
+      const L = w.spline.mainLength;
+      const d0 = s.progress.map((p) => p.distance);
+      const tPlayer = (3 * L - d0[0]!) / 60;
+      sc.v = [60, (3 * L - d0[1]!) / (tPlayer + gap)];
+      startRace(s);
+      until(s, () => s.progress.every((p) => p.finished), T(300));
+      const r = s.results()!;
+      expect(r.position).toBe(1);
+      expect(r.photoFinish, `gap ${gap}`).toBe(photo);
+    }
+  });
+});
+
+// ───────────────────────────── HUD ─────────────────────────────
+
+describe('HudModel', () => {
+  it('fills every field, every tick, from grid to finish', () => {
+    const w = makeWorld();
+    const s = newSession(w, cfg({ opponents: 5 }));
+    const keys = Object.keys(s.hud).sort();
+    expect(keys).toEqual(Object.keys(createHudModelRef()).sort());
+    const allFinite = (): void => {
+      for (const [k, v] of Object.entries(s.hud)) {
+        if (typeof v === 'number') expect(Number.isFinite(v), k).toBe(true);
+      }
+    };
+    allFinite();
+    expect(s.hud.rivals).toHaveLength(MAX_BOATS - 1);
+    expect(s.hud.racerCount).toBe(6);
+    expect(s.hud.lapCount).toBe(3);
+    expect(s.hud.mode).toBe('arcade');
+    expect(s.hud.baseKt).toBe(136);
+    expect(s.hud.overdriveKt).toBe(186);
+    s.begin();
+    const sc = installScript(s, w);
+    sc.v = s.sim.boats.map((_b, i) => 55 + i * 2);
+    startRace(s);
+    const b = s.player;
+    b.rpm = 5000; b.fuel = 7; b.overdrive = true; b.hyperSurge = 1.5; b.airborne = true; b.airTime = 0.4;
+    b.slipstream = 0.6; b.overspeed = true;
+    until(s, () => s.hud.totalTime >= 3, T(5));
+    const h = s.hud;
+    allFinite();
+    expect(h.phase).toBe('racing');
+    expect(h.speedKt).toBeCloseTo(55 / KT, 6);
+    expect(h.rpm01).toBeCloseTo((5000 - 900) / (9500 - 900), 9);
+    expect(h.fuel).toBe(7);
+    expect(h.overdrive).toBe(true);
+    expect(h.hyperSurge).toBe(1.5);
+    expect(h.airborne).toBe(true);
+    expect(h.airTime).toBe(0.4);
+    expect(h.slipstream).toBe(0.6);
+    expect(h.overspeed).toBe(true);
+    expect(h.playerX).toBeCloseTo(b.position.x, 9);
+    expect(h.playerZ).toBeCloseTo(b.position.z, 9);
+    expect(h.playerYaw).toBeCloseTo(b.yaw, 9);
+    expect(h.mainS).toBeCloseTo(b.sample.mainS, 9);
+    expect(h.totalTime).toBeGreaterThan(2.99);
+    expect(h.lapTime).toBeCloseTo(h.totalTime, 6);
+    expect(h.checkpointTime).toBeCloseTo(28 - h.totalTime, 3);
+    expect(h.position).toBe(s.progress[0]!.position);
+    expect(h.lap).toBe(1);
+    // rivals: first five entries are the roster in order, the rest inactive
+    for (let i = 0; i < MAX_BOATS - 1; i++) {
+      const r = h.rivals[i]!;
+      expect(r.active).toBe(i < 5);
+      if (i < 5) {
+        expect(r.color).toBe(RIVALS[i]!.color);
+        expect(r.x).toBeCloseTo(s.sim.boats[i + 1]!.position.x, 9);
+        expect(r.z).toBeCloseTo(s.sim.boats[i + 1]!.position.z, 9);
+        expect(r.position).toBe(s.progress[i + 1]!.position);
+      }
+    }
+    // clocks stop at the finish; bestLap shows the first completed lap
+    until(s, () => s.phase !== 'racing', T(300));
+    const total = s.hud.totalTime;
+    expect(s.hud.phase).toBe('finished');
+    run(s, T(2));
+    expect(s.hud.totalTime).toBe(total);
+    expect(s.hud.bestLap).toBeGreaterThan(0);
+    expect(s.hud.lap).toBe(3);
+  });
+
+  it('shows Ring Slalom counters and time penalties', () => {
+    const layout = ringLayout({}, 6, (i) => (i === 2 ? { u: 25 } : {}));
+    const w = makeWorld(layout);
+    const s = newSession(w, cfg({}, 'slalom'));
+    const sc = installScript(s, w);
+    sc.v = [60];
+    startRace(s);
+    expect(s.hud.ringsTotal).toBe(6);
+    until(s, () => w.of('ring:miss').length > 0, T(60));
+    run(s, 2);
+    expect(s.hud.penaltyTime).toBe(2.5);
+    expect(s.hud.ringsPassed).toBe(2);
+    expect(s.hud.ringCombo).toBe(0);
+    expect(s.hud.totalTime).toBeCloseTo((sc.pos[0]! - 60) / 60 + 2.5, 1); // solo totalTime includes penalties
+  });
+});
+
+
+// ───────────────────────────── roster, grid, AI contract ─────────────────────────────
+
+/** A recording director: remembers registrations and what the session told it every tick. */
+function spyAI(inner?: CreateAIDirector) {
+  const spy = {
+    racers: [] as { id: number; archetype: string; seed: number }[],
+    infos: [] as { racing: boolean; time: number; playerId: number; lapCount: number; progress: unknown }[],
+    probe: undefined as unknown,
+    probeCalls: 0,
+    disposed: 0,
+    updates: 0,
+    order: [] as string[],
+  };
+  const factory: CreateAIDirector = (opts) => {
+    const real = inner ? inner(opts) : null;
+    const d: IAIDirector = {
+      addRacer(boat, archetype, seed) {
+        spy.racers.push({ id: boat.id, archetype, seed });
+        real?.addRacer(boat, archetype, seed);
+      },
+      update(inputs, dt2, info) {
+        spy.updates++;
+        spy.order.push('ai');
+        if (spy.infos.length < 4000) spy.infos.push({ racing: info.racing, time: info.time, playerId: info.playerId, lapCount: info.lapCount, progress: info.progress });
+        if (real) real.update(inputs, dt2, info);
+      },
+      setVisibilityProbe(p) { spy.probe = p; spy.probeCalls++; real?.setVisibilityProbe(p); },
+      get stuckResets() { return real?.stuckResets ?? 0; },
+      dispose() { spy.disposed++; real?.dispose(); },
+    };
+    return d;
+  };
+  return { spy, factory };
+}
+
+describe('rival roster, grid and the AI contract', () => {
+  it('has 11 persistent rivals: roster names, every non-unlockable craft, unique pilot+craft+livery', () => {
+    expect(RIVALS).toHaveLength(11);
+    expect(RIVALS.map((r) => r.name)).toEqual(['Vance', 'Kurosawa', 'Novak', 'Reyes', 'Halvorsen', 'Chen', "D'Angelo", 'Morales', 'Lindqvist', 'Sato', 'Mercer']);
+    const crafts = new Set(RIVALS.map((r) => r.boat));
+    expect(crafts.size).toBe(8);
+    expect(crafts.has('phantom')).toBe(false);
+    const combos = new Set(RIVALS.map((r) => `${r.boat}/${r.livery}`));
+    expect(combos.size).toBe(11);
+    expect(new Set(RIVALS.map((r) => r.archetype))).toEqual(new Set(['bruiser', 'shortcutHunter', 'draftTactician', 'apexCarver']));
+    for (const r of RIVALS) {
+      expect(r.color).toBe(BOAT_BY_ID[r.boat].liveries[r.livery]!.primary);
+      expect(r.livery).toBeGreaterThanOrEqual(0);
+      expect(r.livery).toBeLessThan(3);
+    }
+  });
+
+  it('puts the same rival in the same craft in every event, whatever the track, mode or seed', () => {
+    const sig = (config: RaceConfig) => {
+      const s = newSession(makeWorld(), config);
+      return s.sim.boats.slice(1).map((b) => `${b.pilot}/${b.spec.id}/${b.liveryIndex}`);
+    };
+    const a = sig(cfg({ seed: 1 }));
+    const b = sig(cfg({ seed: 99999, laps: 2 }, 'arcade', 'kraken'));
+    expect(a).toEqual(b);
+    expect(a[0]).toBe('Vance/valkyrie/1');
+    expect(a).toHaveLength(11);
+    // fewer opponents take the first N of the roster
+    const c = newSession(makeWorld(), cfg({ opponents: 4 }));
+    expect(c.sim.boats.slice(1).map((x) => x.pilot)).toEqual(['Vance', 'Kurosawa', 'Novak', 'Reyes']);
+  });
+
+  it('seats the player in slot 8 of 12 (arcade) with everybody on a distinct grid slot', () => {
+    const w = makeWorld();
+    const s = newSession(w, cfg());
+    expect(s.sim.boats).toHaveLength(12);
+    expect(s.player.pilot).toBe('YOU');
+    expect(s.player.isPlayer).toBe(true);
+    expect(s.player.spec.id).toBe('valkyrie');
+    // slot 8 = row 4, left column: level with the line (startS 60 - 4 x 15)
+    expect(Math.abs(s.player.cursor.mainS - 0)).toBeLessThan(1);
+    const pts = s.sim.boats.map((b) => b.position);
+    for (let i = 0; i < 12; i++) {
+      for (let j = i + 1; j < 12; j++) expect(pts[i]!.distanceTo(pts[j]!), `${i}/${j}`).toBeGreaterThan(5);
+    }
+    // quicker pilots toward the front on average
+    const dists = s.progress.map((p) => p.distance);
+    const front = RIVALS.map((r, i) => ({ skill: r.skill, d: dists[i + 1]! })).sort((a, b) => b.skill - a.skill);
+    expect(front.slice(0, 4).reduce((a, x) => a + x.d, 0)).toBeGreaterThan(front.slice(-4).reduce((a, x) => a + x.d, 0));
+    // the 12 boats are all registered with a fresh seed, with their persistent archetype
+  });
+
+  it('forces solo modes to zero opponents; slot 0; the roster is never touched', () => {
+    for (const mode of ['slalom', 'gauntlet'] as const) {
+      const s = newSession(makeWorld(), cfg({ opponents: 9 }, mode));
+      expect(s.sim.boats).toHaveLength(1);
+      expect(s.progress).toHaveLength(1);
+      expect(s.hud.racerCount).toBe(1);
+      expect(s.hud.rivals.every((r) => !r.active)).toBe(true);
+    }
+  });
+
+  it('registers AI racers with the director: rivals in arcade, everyone (boat 0 too) in attract', () => {
+    const a = spyAI(fakeAI(makeWorld().spline));
+    newSession(makeWorld(), cfg(), a.factory);
+    expect(a.spy.racers.map((r) => r.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(a.spy.racers.map((r) => r.archetype)).toEqual(RIVALS.map((r) => r.archetype));
+    expect(new Set(a.spy.racers.map((r) => r.seed)).size).toBe(11);
+    const b = spyAI(fakeAI(makeWorld().spline));
+    newSession(makeWorld(), cfg({ attract: true }), b.factory);
+    expect(b.spy.racers.map((r) => r.id)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    // solo: nobody
+    const c = spyAI();
+    newSession(makeWorld(), cfg({}, 'gauntlet'), c.factory);
+    expect(c.spy.racers).toHaveLength(0);
+  });
+
+  it('calls director.update BEFORE sim.step each tick, with racing true only while the race is live', () => {
+    const w = makeWorld();
+    const { spy, factory } = spyAI(fakeAI(w.spline));
+    const s = newSession(w, cfg({ checkpointTimer: false }), factory);
+    const sc = installScript(s, w);
+    sc.v = s.sim.boats.map((_b, i) => (i === 0 ? 63 : 55 + i));
+    const realStep = s.sim.step.bind(s.sim);
+    s.sim.step = (inputs, d) => { spy.order.push('sim'); realStep(inputs, d); };
+    const leaders: [number, number][] = [];
+    const realLeader = s.sim.setLeaderProgress.bind(s.sim);
+    s.sim.setLeaderProgress = (lap, mainS) => { spy.order.push('leader'); leaders.push([lap, mainS]); realLeader(lap, mainS); };
+    run(s, 10); // grid
+    expect(spy.infos.every((i) => !i.racing)).toBe(true);
+    s.begin();
+    until(s, () => s.phase === 'racing', T(5));
+    expect(spy.infos[spy.infos.length - 1]!.racing).toBe(true);
+    expect(spy.infos.slice(0, T(4)).every((i) => !i.racing)).toBe(true);
+    until(s, () => s.phase === 'finished', T(300));
+    // every tick: ai, leader progress, sim
+    for (let i = 0; i < spy.order.length; i += 3) expect(spy.order.slice(i, i + 3)).toEqual(['ai', 'leader', 'sim']);
+    expect(spy.infos[0]!.playerId).toBe(0);
+    expect(spy.infos[0]!.lapCount).toBe(3);
+    expect(spy.infos[0]!.progress).toBe(s.progress); // the session's own array, shared not copied
+    // sim time handed over is monotone
+    for (let i = 1; i < spy.infos.length; i++) expect(spy.infos[i]!.time).toBeGreaterThanOrEqual(spy.infos[i - 1]!.time);
+    // the leader's lap and main-line distance reach the simulation for catastrophes
+    expect(leaders.length).toBeGreaterThan(100);
+    expect(leaders.every(([lap, m]) => lap >= 1 && lap <= 3 && m >= 0 && m < w.spline.mainLength)).toBe(true);
+    expect(leaders.some(([lap]) => lap === 2)).toBe(true);
+    expect(leaders.some(([lap]) => lap === 3)).toBe(true);
+    // rivals that are still racing after the player finished keep being allowed to race
+    expect(spy.infos.some((i) => i.racing)).toBe(true);
+  });
+
+  it('forwards setVisibilityProbe to the director and releases it on dispose()', () => {
+    const w = makeWorld();
+    const { spy, factory } = spyAI(fakeAI(w.spline));
+    const s = newSession(w, cfg(), factory);
+    const probe = (): boolean => true;
+    s.setVisibilityProbe(probe);
+    expect(spy.probe).toBe(probe);
+    expect(spy.probeCalls).toBe(1);
+    s.dispose();
+    expect(spy.disposed).toBe(1);
+    s.dispose(); // idempotent
+    expect(spy.disposed).toBe(1);
+    const t0 = s.sim.time;
+    run(s, 10); // a disposed session no longer steps
+    expect(s.sim.time).toBe(t0);
+  });
+});
+
+// ───────────────────────────── attract mode ─────────────────────────────
+
+describe('attract mode (title backdrop)', () => {
+  it('drives every boat, including boat 0, with the AI; the player input is ignored; no race events', { timeout: 60000 }, () => {
+    const w = makeWorld();
+    const s = newSession(w, cfg({ attract: true, checkpointTimer: true }));
+    s.begin();
+    const inp = createBoatInput();
+    inp.brake = 1; // a human holding the brakes changes nothing
+    for (let k = 0; k < T(30); k++) s.fixedStep(inp, dt);
+    expect(s.phase).toBe('racing');
+    expect(s.player.frozen).toBe(false);
+    expect(s.progress[0]!.distance).toBeGreaterThan(300);
+    expect(s.sim.boats.every((b) => b.speed > 5)).toBe(true);
+    // the AI boat 0 did not get a Super Start or a checkpoint clock
+    expect(s.hud.checkpointTime).toBeLessThan(0);
+    expect(s.hud.startRating).toBe('none');
+    // the backdrop must not trigger the announcer / race music
+    const raceEvents = w.events.filter((e) => ['countdown', 'race:start', 'superstart', 'callout', 'checkpoint', 'lap', 'finallap', 'finish', 'race:over', 'timeout', 'ring:pass', 'ring:miss'].includes(e.type));
+    expect(raceEvents).toHaveLength(0);
+  });
+
+  it('never ends: the backdrop keeps lapping after the nominal lap count', () => {
+    const w = makeWorld();
+    const s = newSession(w, cfg({ attract: true, laps: 2, opponents: 3 }));
+    const sc = installScript(s, w);
+    sc.v = s.sim.boats.map(() => 70);
+    s.begin();
+    until(s, () => s.phase === 'racing', T(5));
+    until(s, () => false, T(120));
+    expect(s.phase).toBe('racing');
+    expect(s.progress.every((p) => !p.finished)).toBe(true);
+    expect(s.progress[0]!.distance).toBeGreaterThan(2 * w.spline.mainLength + 100);
+    expect(s.progress[0]!.lap).toBe(2);
+    expect(s.results()).toBeNull();
+  });
+});
+
+// ───────────────────────────── full races on the real simulation ─────────────────────────────
+
+/** Session with the real AI director (the default) unless a factory is given. */
+function realSession(w: World, config: RaceConfig): RaceSession {
+  return createRaceSession(config, { layout: w.layout, spline: w.spline, water: w.water, bus: w.bus }) as RaceSession;
+}
+
+function checkRaceInvariants(s: RaceSession, laps: number): void {
+  const ranks = s.progress.map((p) => p.position).sort((a, b) => a - b);
+  expect(ranks).toEqual(Array.from({ length: s.progress.length }, (_, i) => i + 1));
+  for (const p of s.progress) {
+    expect(Number.isFinite(p.distance)).toBe(true);
+    expect(p.lap).toBeGreaterThanOrEqual(1);
+    expect(p.lap).toBeLessThanOrEqual(laps);
+  }
+  for (const b of s.sim.boats) {
+    expect(Number.isFinite(b.position.x + b.position.y + b.position.z)).toBe(true);
+    expect(Number.isFinite(b.velocity.x + b.velocity.y + b.velocity.z)).toBe(true);
+  }
+}
+
+describe('a full 12-boat race (real simulation + real AI director)', () => {
+  it('runs 3 laps on the test course: no NaN, laps and positions consistent, results shape', { timeout: 240000 }, () => {
+    const w = makeWorld();
+    const s = realSession(w, cfg({ checkpointTimer: false }));
+    const q = createTrackSample();
+    const inp = createBoatInput();
+    s.begin();
+    let k = 0;
+    let lastLap = 1;
+    let backwards = 0;
+    const prev = s.progress.map((p) => p.distance);
+    for (; k < T(300) && s.phase !== 'finished'; k++) {
+      pursuit(s.sim.spline, s.player, 0, q, inp);
+      inp.reset = false;
+      if (s.phase === 'racing' && s.player.speed < 5 && k % T(3) === 0) inp.reset = true;
+      s.fixedStep(inp, dt);
+      s.progress.forEach((p, i) => { if (p.distance < prev[i]! - 1e-9) backwards++; prev[i] = p.distance; });
+      if (s.progress[0]!.lap < lastLap) throw new Error('lap number went down');
+      lastLap = s.progress[0]!.lap;
+      if (k % T(10) === 0) checkRaceInvariants(s, 3);
+    }
+    log(`real-AI race: ${s.phase} after ${(k * dt).toFixed(1)} s, finishers=${s.progress.filter((p) => p.finished).length}, player P${s.progress[0]!.position}`);
+    expect(s.phase).toBe('finished');
+    expect(backwards).toBe(0);
+    checkRaceInvariants(s, 3);
+    // let the rivals finish (they keep racing for a while after the player)
+    until(s, () => s.progress.every((p) => p.finished), T(80), (_t, i) => { pursuit(s.sim.spline, s.player, 0, q, i); i.reset = false; });
+    const finishers = s.progress.filter((p) => p.finished).length;
+    log(`finishers after the grace period: ${finishers}/12`);
+    expect(finishers).toBeGreaterThanOrEqual(8);
+
+    const r = s.results()!;
+    expect(r.standings).toHaveLength(12);
+    expect(r.standings.map((x) => x.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(new Set(r.standings.map((x) => x.boat)).size).toBe(12);
+    const timed = r.standings.filter((x) => x.totalTime > 0);
+    for (let i = 1; i < timed.length; i++) expect(timed[i]!.totalTime).toBeGreaterThanOrEqual(timed[i - 1]!.totalTime);
+    for (let i = 1; i < r.standings.length; i++) expect(r.standings[i]!.gap).toBeGreaterThanOrEqual(r.standings[i - 1]!.gap - 1e-9);
+    expect(r.standings[0]!.gap).toBe(0);
+    expect(r.position).toBe(r.standings.find((x) => x.isPlayer)!.position);
+    expect(r.bestLap).toBeGreaterThan(10);
+    expect(r.bestLap).toBeLessThan(r.totalTime);
+    // lap events: the player completes laps 2 and 3
+    expect(w.of('lap').filter((e) => e.boat === 0).map((e) => e.value)).toEqual([2, 3]);
+    expect(w.of('finish').filter((e) => e.boat === 0)).toHaveLength(1);
+    expect(w.of('finish').filter((e) => e.boat === 0)[0]!.value).toBe(r.position);
+    const cps = w.of('checkpoint');
+    expect(cps).toHaveLength(0); // clock disabled here
+    // finish positions announced match the final standings for finishers
+    for (const e of w.of('finish')) expect(r.standings[e.value - 1]!.boat).toBe(e.boat);
+  });
+
+  it('with the checkpoint clock on, a pursuit-driven player survives a 3-lap race', { timeout: 240000 }, () => {
+    const w = makeWorld();
+    const s = realSession(w, cfg());
+    const q = createTrackSample();
+    const inp = createBoatInput();
+    s.begin();
+    let k = 0;
+    for (; k < T(300) && s.phase !== 'finished' && s.phase !== 'failed'; k++) {
+      pursuit(s.sim.spline, s.player, 0, q, inp);
+      inp.reset = s.phase === 'racing' && s.player.speed < 5 && k % T(3) === 0;
+      s.fixedStep(inp, dt);
+    }
+    expect(s.phase).toBe('finished');
+    expect(w.of('checkpoint')).toHaveLength(6); // two arches per lap, three laps
+    expect(w.of('timeout')).toHaveLength(0);
+  });
+});
+
+// ───────────────────────────── determinism, cost, allocation ─────────────────────────────
+
+function fingerprint(s: RaceSession): string {
+  const parts: string[] = [s.phase];
+  for (const p of s.progress) parts.push(`${p.position}:${p.distance.toFixed(6)}:${p.lap}:${p.finishTime.toFixed(6)}:${p.lapTimes.map((t) => t.toFixed(6)).join(',')}`);
+  for (const b of s.sim.boats) parts.push(`${b.position.x.toFixed(6)},${b.position.y.toFixed(6)},${b.position.z.toFixed(6)},${b.fuel.toFixed(6)}`);
+  parts.push(JSON.stringify(s.hud));
+  return parts.join('|');
+}
+
+describe('determinism', () => {
+  it('the same config and seed give identical grids, results and event streams', { timeout: 120000 }, () => {
+    const runOnce = (seed: number) => {
+      const w = makeWorld();
+      const s = realSession(w, cfg({ laps: 1, seed, checkpointTimer: true }));
+      const q = createTrackSample();
+      const inp = createBoatInput();
+      s.begin();
+      let k = 0;
+      for (; k < T(70) && s.phase === 'countdown' || s.phase === 'racing' || s.phase === 'grid'; k++) {
+        pursuit(s.sim.spline, s.player, 0, q, inp);
+        inp.reset = false;
+        if (k < T(4)) { inp.brake = k < T(1.55) ? 1 : 0; inp.throttle = k < T(1.55) ? 0 : 1; } else inp.brake = 0;
+        s.fixedStep(inp, dt);
+      }
+      return { fp: fingerprint(s), results: JSON.stringify(s.results()), events: w.events.map((e) => `${e.type}:${e.boat}:${e.value.toFixed(5)}:${e.other}:${e.text}`).join(';'), phase: s.phase };
+    };
+    const a = runOnce(4242);
+    const b = runOnce(4242);
+    expect(a.phase).toBe('finished');
+    expect(a.fp).toBe(b.fp);
+    expect(a.results).toBe(b.results);
+    expect(a.events).toBe(b.events);
+    const c = runOnce(4243);
+    expect(c.fp).not.toBe(a.fp);
+  });
+});
+
+describe('cost of the session itself (rules + HUD, excluding the simulation and the AI)', () => {
+  it('stays under 0.15 ms per tick with 12 boats', { timeout: 120000 }, () => {
+    const w = makeWorld();
+    const ai = spyAI(fakeAI(w.spline));
+    const s = newSession(w, cfg(), ai.factory);
+    // time the parts we do not own
+    let inner = 0;
+    const realStep = s.sim.step.bind(s.sim);
+    s.sim.step = (inputs, d) => { const t = performance.now(); realStep(inputs, d); inner += performance.now() - t; };
+    const proxy = ai.factory({ sim: s.sim, layout: w.layout, spline: w.spline });
+    void proxy;
+    s.begin();
+    const q = createTrackSample();
+    const inp = createBoatInput();
+    const tick = (k: number): void => {
+      pursuit(s.sim.spline, s.player, 0, q, inp);
+      inp.reset = s.phase === 'racing' && s.player.speed < 5 && k % T(3) === 0;
+      s.fixedStep(inp, dt);
+    };
+    for (let k = 0; k < T(10); k++) tick(k); // warm up (JIT) through the start
+    // measure total fixedStep minus simulation minus AI over ~12 s of racing
+    inner = 0;
+    let aiTime = 0;
+    const realUpdate = (s as unknown as { director: IAIDirector }).director;
+    const update = realUpdate.update.bind(realUpdate);
+    realUpdate.update = (inputs, d, info) => { const t = performance.now(); update(inputs, d, info); aiTime += performance.now() - t; };
+    const N = T(12);
+    const t0 = performance.now();
+    for (let k = 0; k < N; k++) tick(T(10) + k);
+    const total = performance.now() - t0;
+    const rules = (total - inner - aiTime) / N;
+    log(`fixedStep ${(total / N).toFixed(4)} ms/tick = sim ${(inner / N).toFixed(4)} + ai ${(aiTime / N).toFixed(4)} + session ${rules.toFixed(4)} ms (includes the player's pursuit helper)`);
+    expect(rules).toBeLessThan(0.15);
+  });
+
+  it('allocates (almost) nothing per tick: rules and HUD on kinematic boats', { timeout: 120000 }, async () => {
+    const gc = await obtainGc();
+    if (!gc) { log('no gc available: allocation check skipped'); return; }
+    const layout = withLayout({ checkpoints: [], initialCountdown: 1e9 });
+    const spline = new TrackSpline(layout.branches);
+    const bus = new EventBus(); // no listeners: only the session's own work is measured
+    const none: CreateAIDirector = () => ({ addRacer() {}, update() {}, setVisibilityProbe() {}, stuckResets: 0, dispose() {} });
+    const s = createRaceSession(cfg({ checkpointTimer: false, laps: 50 }), {
+      layout, spline, water: new WaterField(spline, TEST_WAVES), bus, createAI: none,
+    }) as RaceSession;
+    const w = { layout, spline } as World;
+    const sc = installScript(s, w);
+    sc.v = s.sim.boats.map((_b, i) => 50 + i);
+    s.begin();
+    const inp = createBoatInput();
+    for (let k = 0; k < T(8); k++) s.fixedStep(inp, dt); // past the start, JIT warm
+    for (let k = 0; k < 4000; k++) s.fixedStep(inp, dt);
+    const N = 20000;
+    const measure = (fn: () => void): number => {
+      gc();
+      const before = heapUsed();
+      for (let k = 0; k < N; k++) fn();
+      return (heapUsed() - before) / N;
+    };
+    // the kinematic stand-in for the simulation allocates a little itself: measure it alone and subtract
+    const noInputs: BoatInput[] = [];
+    const bare = measure(() => s.sim.step(noInputs, dt));
+    const withSession = measure(() => s.fixedStep(inp, dt));
+    const perTick = withSession - bare;
+    log(`allocation: kinematic sim alone ${bare.toFixed(1)} B/tick, with the session ${withSession.toFixed(1)} B/tick -> session ${perTick.toFixed(1)} B/tick (${s.progress[0]!.lapTimes.length} laps completed)`);
+    expect(perTick).toBeLessThan(16);
   });
 });

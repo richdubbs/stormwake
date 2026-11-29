@@ -10,19 +10,23 @@ import type { HazardSet } from './poses';
 
 const MINE = 0;
 
-// Per kind: trigger radius, blast radius, horizontal speed kept, vertical kick, tumble time, spin range, wave amplitude.
+// Per kind (mine, drum, debris): trigger radius, blast radius, horizontal speed kept, vertical kick, tumble time.
 const TRIGGER = [3.4, 3.0, 2.6] as const;
 const BLAST = [14, 10, 4] as const;
 const KEEP = [0.45, 0.55, 0.78] as const;
 const KICK = [9, 7, 3] as const;
 const TUMBLE = [1.5, 1.5, 0.5] as const;
-// Spin about pitch and roll (rad/s), and about yaw: yaw stays small so a tumble never leaves the boat facing backwards.
-const SPIN = [4.5, 4, 1.5] as const;
-const YAW_SPIN = [1.4, 1.2, 0.5] as const;
-const AMPLITUDE = [1.8, 1.3, 0.5] as const;
+// Tumble spin (rad/s) about the hull axes. Mostly a barrel roll; pitch and especially yaw stay small because the
+// axes couple: a spin that totals more than ~100 degrees would leave the boat facing backwards.
+const ROLL_SPIN = [4.2, 3.8, 1.5] as const;
+const PITCH_SPIN = [2.2, 2.0, 0.8] as const;
+const YAW_SPIN = [0.7, 0.6, 0.3] as const;
+const AMPLITUDE = [1.8, 1.3, 0.5] as const; // shockwave height, m
 const AEGIS_KEEP = 0.9;
 const HULL_BOTTOM = 0.4; // m below the reference point
-const HIT_CEILING = 1.0; // m above the hazard's water line: a boat whose keel is higher than this clears it
+// m above the hazard's water line: a boat whose keel is higher than this clears it. A planing hull rides ~0.1 m
+// above the waterline and the 1.2 m emergency hop peaks ~1.3 m higher, so that hop clears it for about half a second.
+const HIT_CEILING = 0.7;
 const NEIGHBOUR_PUSH = 11; // m/s outward at the centre of the blast
 const NEIGHBOUR_LIFT = 4;
 const NEVER = 1e9;
@@ -56,8 +60,10 @@ export function createHazards(ctx: SimContext, set: HazardSet): (b: BoatDyn) => 
       v.x *= KEEP[k]!;
       v.z *= KEEP[k]!;
       v.y += KICK[k]!;
-      const m = SPIN[k]!;
-      ctx.startTumble(hit, TUMBLE[k]!, signed(m * (0.8 + 0.2 * rng())), signed(YAW_SPIN[k]! * (0.5 + 0.5 * rng())), signed(m * (0.7 + 0.3 * rng())));
+      ctx.startTumble(
+        hit, TUMBLE[k]!, signed(PITCH_SPIN[k]! * (0.7 + 0.3 * rng())), signed(YAW_SPIN[k]! * (0.5 + 0.5 * rng())),
+        signed(ROLL_SPIN[k]! * (0.8 + 0.2 * rng())),
+      );
     }
 
     shock.x = hx;
@@ -82,7 +88,9 @@ export function createHazards(ctx: SimContext, set: HazardSet): (b: BoatDyn) => 
       const p = o.state.position;
       o.impulse(dx * out * m, NEIGHBOUR_LIFT * fall * m, dz * out * m, p.x, p.y, p.z);
       if (d < radius * 0.45) {
-        ctx.startTumble(o, TUMBLE[k]! * 0.7, signed(SPIN[k]! * 0.6), signed(YAW_SPIN[k]! * 0.5), signed(SPIN[k]! * 0.5));
+        ctx.startTumble(
+          o, TUMBLE[k]! * 0.7, signed(PITCH_SPIN[k]! * 0.7), signed(YAW_SPIN[k]! * 0.5), signed(ROLL_SPIN[k]! * 0.7),
+        );
       }
     }
   }

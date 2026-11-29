@@ -15,6 +15,7 @@ import {
   KT, MAX_BOATS, createBoatInput, type BoatInput, type BoatState, type HudModel, type Medal, type RaceConfig,
   type RacePhase, type RaceResults, type RacerProgress, type StandingRow, type StartRating, type TrackLayout,
 } from '../core/types';
+import { createAIDirector } from '../ai/AIDirector';
 import type { AIArchetype, AIRaceInfo, CreateAIDirector, IAIDirector } from '../ai/types';
 import { createSimulation } from '../physics/Simulation';
 import type { TrackSpline } from '../tracks/TrackSpline';
@@ -50,32 +51,6 @@ const MIN_ESTIMATE_SPEED = 18;
 type CalloutStyle = 0 | 1 | 2 | 3;
 
 const SILENT_AI_ARCHETYPE: AIArchetype = 'apexCarver';
-
-// TEMPORARY until src/ai/AIDirector.ts lands: resolve it without a static import so this package builds alone.
-const aiModules = import.meta.glob<{ createAIDirector?: CreateAIDirector }>('../ai/AIDirector.ts', { eager: true });
-const createAIDirector: CreateAIDirector = (opts) => {
-  for (const k in aiModules) {
-    const f = aiModules[k]?.createAIDirector;
-    if (f) return f(opts);
-  }
-  return createIdleDirector();
-};
-
-function createIdleDirector(): IAIDirector {
-  const racers: BoatState[] = [];
-  return {
-    addRacer(boat) { racers.push(boat); },
-    update(inputs) {
-      for (const b of racers) {
-        const i = inputs[b.id]!;
-        i.throttle = 0; i.brake = 0; i.steer = 0; i.pitch = 0; i.boost = false; i.jump = false; i.reset = false;
-      }
-    },
-    setVisibilityProbe() {},
-    stuckResets: 0,
-    dispose() { racers.length = 0; },
-  };
-}
 
 export class RaceSession implements IRaceSession {
   readonly config: RaceConfig;
