@@ -8,12 +8,11 @@
  * value changed (speed 0.5 kt, fuel 0.05 s, rpm 1/60).
  */
 import { MAX_FUEL } from '../../core/types';
-import type { HudModel } from '../../core/types';
 import { AttrCell, ClassCell, Quantised, StyleCell, TextCell, el, retrigger, svg } from '../kit/dom';
 import type { HudPart, UIContext } from '../types';
 import {
-  BOOST_SEGMENTS, DIAL_START_DEG, FUEL_STEPS, arcPath, baseFrac, boostReadiness, buildTicks, dialAngle, fmtFuel,
-  fuelTone, polar, segmentFill, seeded, speedFrac, splitSpeed, zoneFills,
+  BOOST_SEGMENTS, DIAL_START_DEG, FUEL_STEPS, MAX_DIAL_KT, arcPath, baseFrac, boostReadiness, buildTicks, clamp, clamp01, dialAngle,
+  displayKt, fin, fmtFuel, fuelTone, polar, sane, segmentFill, seeded, speedFrac, zoneFills,
 } from './partsBLogic';
 
 const BOX = 240;
@@ -72,7 +71,7 @@ const CSS = /* css */ `
 .hb-sg__needle-tri { fill: #fff; stroke: rgba(2,8,14,.85); stroke-width: 1px; }
 .hb-sg.is-over .hb-sg__glow--a { stroke-opacity: .2; }
 .hb-sg.is-over .hb-sg__glow--b { stroke-opacity: .42; }
-.hb-sg.is-over .hb-sg__fill, .hb-sg.is-over .hb-sg__tach { animation: hb-sg-arcflash .24s steps(2, jump-none) infinite alternate; }
+.hb-sg.is-over > svg.hb-sg__fills { animation: hb-sg-arcflash .24s steps(2, jump-none) infinite alternate; }
 @keyframes hb-sg-arcflash { 0% { opacity: .82; } 100% { opacity: 1; } }
 
 /* readouts */
@@ -82,9 +81,11 @@ const CSS = /* css */ `
   text-shadow: 0 2px 0 rgba(0,0,0,.7), 1px 0 0 #02080e, -1px 0 0 #02080e, 0 -1px 0 #02080e, 0 0 14px rgba(0,0,0,.75); }
 .hb-sg__lead { opacity: .16; }
 .hb-sg.is-over .hb-sg__num { color: var(--sw-electric);
-  text-shadow: 0 0 6px rgba(125,249,255,.95), 0 0 18px rgba(80,200,255,.85), 0 0 34px rgba(60,140,255,.7), 0 2px 0 rgba(0,0,0,.7), 0 0 2px #02080e;
-  animation: hb-sg-numflash .26s steps(2, jump-none) infinite alternate; }
-@keyframes hb-sg-numflash { 0% { color: #7df9ff; } 100% { color: #f4ffff; } }
+  text-shadow: 0 0 6px rgba(125,249,255,.95), 0 0 18px rgba(80,200,255,.85), 0 0 34px rgba(60,140,255,.7), 0 2px 0 rgba(0,0,0,.7), 0 0 2px #02080e; }
+/* the flash is a white duplicate of the digits (data-t) whose OPACITY pulses: no colour/paint animation */
+.hb-sg__num::after { content: attr(data-t); position: absolute; left: 0; right: 0; top: 0; color: #f4ffff; text-shadow: none; opacity: 0; }
+.hb-sg.is-over .hb-sg__num::after { animation: hb-sg-numflash .26s steps(2, jump-none) infinite alternate; }
+@keyframes hb-sg-numflash { 0% { opacity: 0; } 100% { opacity: .9; } }
 .hb-sg__unit { position: absolute; left: 0; width: 100%; top: 133px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; line-height: 16px;
   letter-spacing: .3em; text-indent: .3em; color: var(--unit); text-shadow: 0 1px 0 rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.8); }
 .hb-sg__over { position: absolute; left: 0; width: 100%; top: 54px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; line-height: 18px;
@@ -95,7 +96,9 @@ const CSS = /* css */ `
   font-family: var(--sw-mono); font-weight: 800; font-size: 21px; line-height: 22px; white-space: nowrap; color: #fff;
   text-shadow: 0 2px 0 rgba(0,0,0,.7), 1px 0 0 #02080e, -1px 0 0 #02080e, 0 0 10px rgba(0,0,0,.8); }
 .hb-sg__bolt { width: 11px; height: 17px; flex: none; fill: var(--bc2); stroke: rgba(2,8,14,.85); stroke-width: 1.2px; filter: drop-shadow(0 0 4px var(--bc3)); }
+.hb-sg__fuelv { display: inline-block; min-width: 5ch; text-align: right; }
 .hb-sg.is-hyper .hb-sg__fuel { color: var(--sw-gold); font-size: 18px; }
+.hb-sg.is-hyper .hb-sg__fuelv { min-width: 0; text-align: left; }
 .hb-sg[data-ready="0"] .hb-sg__fuel { color: var(--sw-faint); }
 
 /* boost bar */
@@ -109,24 +112,22 @@ const CSS = /* css */ `
 @keyframes hb-sg-ready { 0%, 100% { opacity: .35; } 50% { opacity: .75; } }
 @keyframes hb-sg-vault { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
 @keyframes hb-sg-burn { 0% { opacity: .75; } 100% { opacity: 1; } }
-.hb-sg__hyper { fill: none; stroke: var(--sw-gold); stroke-width: 1.6px; opacity: 0; stroke-dasharray: 6 4; }
-.hb-sg.is-hyper .hb-sg__hyper { opacity: .95; animation: hb-sg-march .8s linear infinite; }
-@keyframes hb-sg-march { to { stroke-dashoffset: -20; } }
+.hb-sg__hyper { fill: none; stroke: var(--sw-gold); stroke-width: 1.6px; stroke-dasharray: 6 4; }
+.hb-sg > svg.hb-sg__hyperl { opacity: 0; }
+.hb-sg.is-hyper > svg.hb-sg__hyperl { opacity: 1; animation: hb-sg-hyper .9s ease-in-out infinite alternate; }
+@keyframes hb-sg-hyper { 0% { opacity: .55; } 100% { opacity: 1; } }
 .hb-sg__bflash { opacity: 0; --fk: #ffffff; }
 .hb-sg__bflash path { stroke: var(--fk); }
 .hb-sg__bflash.is-on { animation: hb-sg-bflash .5s ease-out 1; }
 @keyframes hb-sg-bflash { 0% { opacity: 1; } 100% { opacity: 0; } }
 
-/* overspeed crackle */
-.hb-sg__bolts { opacity: 0; }
-.hb-sg.is-over .hb-sg__bolts { opacity: 1; }
-.hb-sg__arc-bolt { opacity: 0; fill: none; stroke: #eaffff; stroke-width: 1.5px; stroke-linejoin: miter; stroke-linecap: square; }
+/* overspeed crackle: three static SVG layers, each flickers as a whole (opacity + transform, composited) */
+.hb-sg > svg.hb-sg__bolts { opacity: 0; }
+.hb-sg.is-over > svg.hb-sg__bolts { animation: hb-sg-bolt .7s steps(1, end) infinite; }
+.hb-sg__arc-bolt { fill: none; stroke: #eaffff; stroke-width: 1.5px; stroke-linejoin: miter; stroke-linecap: square; }
 .hb-sg__arc-bolt--glow { stroke: rgba(80,210,255,.55); stroke-width: 4px; }
-.hb-sg.is-over .hb-sg__arc-bolt { animation: hb-sg-bolt 0.7s steps(1, end) infinite; animation-delay: var(--d, 0s); }
-.hb-sg.is-over .hb-sg__arc-bolt:nth-child(3n) { animation-duration: .53s; }
-.hb-sg.is-over .hb-sg__arc-bolt:nth-child(3n+1) { animation-duration: .91s; }
 @keyframes hb-sg-bolt {
-  0% { opacity: 0; transform: translate(0,0); } 6% { opacity: 1; transform: translate(1.5px,-1px); } 14% { opacity: .2; transform: translate(-1px,1px); }
+  0% { opacity: 0; transform: translate(0,0); } 6% { opacity: 1; transform: translate(1.5px,-1px); } 14% { opacity: .25; transform: translate(-1px,1px); }
   22% { opacity: 1; transform: translate(.5px,1.5px); } 30% { opacity: 0; } 58% { opacity: 0; } 62% { opacity: 1; transform: translate(-1.5px,0); }
   70% { opacity: 0; } 100% { opacity: 0; } }
 
@@ -136,12 +137,13 @@ const CSS = /* css */ `
   text-transform: uppercase; white-space: nowrap; color: #021018;
   clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
 .hb-sg__chip.is-on { display: inline-flex; animation: hb-sg-chipin .26s var(--sw-ease-spring) both; }
-.hb-sg__chip--od { background: linear-gradient(180deg, #ffd27a, #ff6a3a 85%); }
-.hb-sg__chip--air { background: linear-gradient(180deg, #d6f7ff, #36cfee); font-family: var(--sw-mono); font-style: normal; text-transform: none; letter-spacing: .02em; font-size: 15px; }
+.hb-sg__chip--od { position: relative; background: linear-gradient(180deg, #ffd27a, #ff6a3a 85%); }
+.hb-sg__chip--od::after { content: ""; position: absolute; inset: 0; background: #fff; opacity: 0; }
+.hb-sg__chip--od.is-on::after { animation: hb-sg-odpulse .5s ease-in-out .26s infinite alternate; }
+.hb-sg__chip--air { background: linear-gradient(180deg, #d6f7ff, #36cfee); font-family: var(--sw-mono); font-style: normal; text-transform: none; letter-spacing: .02em; font-size: 15px; min-width: 92px; justify-content: center; }
 .hb-sg__chip svg { position: static; width: 10px; height: 14px; fill: #021018; }
-.hb-sg__chip--od.is-on { animation: hb-sg-chipin .26s var(--sw-ease-spring) both, hb-sg-odpulse .5s ease-in-out .26s infinite alternate; }
 @keyframes hb-sg-chipin { from { opacity: 0; transform: translateY(7px) scale(.88); } to { opacity: 1; transform: none; } }
-@keyframes hb-sg-odpulse { 0% { filter: brightness(1); } 100% { filter: brightness(1.22); } }
+@keyframes hb-sg-odpulse { 0% { opacity: 0; } 100% { opacity: .3; } }
 `;
 
 const BOLT_PATH = 'M3.2 0L0 9.4h4.2L2.2 17l7.2-10.2H5.4L8.6 0z';
@@ -149,7 +151,10 @@ const BOLT_PATH = 'M3.2 0L0 9.4h4.2L2.2 17l7.2-10.2H5.4L8.6 0z';
 let counter = 0;
 
 const FILL_STR: string[] = Array.from({ length: FUEL_STEPS + 1 }, (_, i) => String(i / FUEL_STEPS));
-const KT_LEAD = ['', '0', '00'];
+/** Knot readout strings, built once: no per-frame string allocation. */
+const KT_STR: string[] = Array.from({ length: 1000 }, (_, i) => String(i));
+const KT_FULL: string[] = Array.from({ length: 1000 }, (_, i) => String(i).padStart(3, '0'));
+const KT_LEAD = ['00', '0', '']; // by number of digits - 1
 
 /** Random-ish but fixed bolt polylines around the dial (cosmetic, deterministic). */
 function boltPoints(rnd: () => number, a0: number, r0: number, r1: number, steps: number): string {
@@ -259,7 +264,7 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
   }
   const hyperA = svg('path', { class: 'hb-sg__hyper', d: arcPath(CX, CY, R_BOOST + 10.5, SEG_FROM + 3, SEG_FROM - SEG_PITCH * BOOST_SEGMENTS - 3) });
   const hyperB = svg('path', { class: 'hb-sg__hyper', d: arcPath(CX, CY, R_BOOST - 10.5, SEG_FROM + 3, SEG_FROM - SEG_PITCH * BOOST_SEGMENTS - 3) });
-  bar.append(hyperA, hyperB);
+  const hyperLayer = svg('svg', { class: 'hb-sg__hyperl', viewBox: `0 0 ${BOX} ${BOX}`, 'aria-hidden': 'true' }, hyperA, hyperB);
   // soft glow under the lit part of the bar (blurred, opacity-animated layer; dash follows the fuel)
   const bglowPath = svg('path', {
     d: barPath, fill: 'none', 'stroke-width': 19, 'stroke-linecap': 'butt', pathLength: 100, 'stroke-dasharray': '0 100', style: 'stroke: var(--bc2)',
@@ -268,17 +273,21 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
   const bflashPath = svg('path', { d: barPath, fill: 'none', 'stroke-width': 17, 'stroke-linecap': 'butt', 'stroke-opacity': 0.8 });
   const bflash = el('div', { class: 'hb-sg__bflash' }, svg('svg', { viewBox: `0 0 ${BOX} ${BOX}`, 'aria-hidden': 'true', style: 'position:absolute;left:0;top:0;width:100%;height:100%' }, bflashPath));
 
-  // ── overspeed bolts ───────────────────────────────────────────────────────────
+  // ── overspeed bolts: three static layers (2-3 jagged bolts each), flickered by CSS on the layer ──────────────
   const rnd = seeded(1187);
-  const bolts = svg('svg', { class: 'hb-sg__bolts', viewBox: `0 0 ${BOX} ${BOX}`, 'aria-hidden': 'true' });
-  const boltAngles = [228, 262, 292, 322, 352, 14, 196];
-  boltAngles.forEach((a, i) => {
-    const pts = boltPoints(rnd, a, 80 + (i % 2) * 6, 108 + (i % 3) * 4, 6);
-    const delay = `${(-(i * 0.173) % 1).toFixed(2)}s`;
-    bolts.append(
-      svg('polyline', { class: 'hb-sg__arc-bolt hb-sg__arc-bolt--glow', points: pts, style: `--d:${delay}` }),
-      svg('polyline', { class: 'hb-sg__arc-bolt', points: pts, style: `--d:${delay}` }),
-    );
+  const boltLayers = [[228, 292], [262, 352], [322, 14, 196]].map((angles, li) => {
+    const layer = svg('svg', {
+      class: 'hb-sg__bolts', viewBox: `0 0 ${BOX} ${BOX}`, 'aria-hidden': 'true',
+      style: `animation-duration:${[0.53, 0.7, 0.91][li]}s;animation-delay:-${[0.2, 0.45, 0.1][li]}s`,
+    });
+    angles.forEach((a, i) => {
+      const pts = boltPoints(rnd, a, 80 + (i % 2) * 6, 108 + (i % 3) * 4, 6);
+      layer.append(
+        svg('polyline', { class: 'hb-sg__arc-bolt hb-sg__arc-bolt--glow', points: pts }),
+        svg('polyline', { class: 'hb-sg__arc-bolt', points: pts }),
+      );
+    });
+    return layer;
   });
 
   // ── text ──────────────────────────────────────────────────────────────────────
@@ -286,12 +295,14 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
   const valCell = new TextCell('0');
   const fuelCell = new TextCell('0.0s');
   const airCell = new TextCell('AIR 0.0s');
-  const numEl = el('div', { class: 'hb-sg__num' });
+  const numEl = el('div', { class: 'hb-sg__num', data: { t: '000' } });
   const leadEl = el('span', { class: 'hb-sg__lead' });
   leadEl.appendChild(leadCell.node);
   numEl.append(leadEl, valCell.node);
   const boltSvg = svg('svg', { class: 'hb-sg__bolt', viewBox: '0 0 9.6 17', 'aria-hidden': 'true' }, svg('path', { d: BOLT_PATH }));
-  const fuelEl = el('div', { class: 'hb-sg__fuel' }, boltSvg, fuelCell.node);
+  const fuelV = el('span', { class: 'hb-sg__fuelv' });
+  fuelV.appendChild(fuelCell.node);
+  const fuelEl = el('div', { class: 'hb-sg__fuel' }, boltSvg, fuelV);
   const read = el('div', { class: 'hb-sg__read' },
     el('div', { class: 'hb-sg__over', text: 'OVERSPEED!' }),
     numEl,
@@ -307,7 +318,7 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
 
   const heat = el('div', { class: 'hb-sg__heat' });
   const root = el('div', { class: 'hb-sg', data: { i: id, tone: 0, ready: 0 }, aria: { hidden: 'true' } },
-    heat, dial, fills, bglow, bar, bflash, bolts, read, chips);
+    heat, dial, fills, bglow, bar, hyperLayer, bflash, ...boltLayers, read, chips);
 
   // ── cells ─────────────────────────────────────────────────────────────────────
   const dCool = new AttrCell(trackCool, 'd');
@@ -323,6 +334,7 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
   const dashBGlow = new AttrCell(bglowPath, 'stroke-dasharray');
   const needleCell = new StyleCell(needle, 'transform');
   const toneCell = new AttrCell(root, 'data-tone');
+  const numT = new AttrCell(numEl, 'data-t');
   const readyCell = new AttrCell(root, 'data-ready');
   const cOver = new ClassCell(root, 'is-over');
   const cOd = new ClassCell(root, 'is-od');
@@ -340,6 +352,7 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
   let lastOd = Number.NaN;
   let lastFuelText = '';
   let lastHyperOn = false;
+  let lastKt = -1;
 
   function rebuildScale(baseKt: number, odKt: number): void {
     lastBase = baseKt;
@@ -364,18 +377,19 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
     qSpeed.reset(); // geometry changed: refresh the fills on this frame
   }
 
-  function applySpeed(m: HudModel): void {
-    const z = zoneFills(m.speedKt, m.baseKt, m.overdriveKt);
-    const all = speedFrac(m.speedKt, m.overdriveKt);
+  function applySpeed(speed: number, base: number, od: number): void {
+    const z = zoneFills(speed, base, od);
     const cool = `${(z.cool * 100).toFixed(1)} 100`;
     const hot = `${(z.hot * 100).toFixed(1)} 100`;
-    // the cool zone arcs are drawn only up to base; the "all" glow follows the cool zone and the hot glow the hot one
+    // the cool-zone arcs end at the natural top speed; the hot-zone arcs start there
     for (const c of dashes) c.set(cool);
     dashHot.set(hot);
     dashGlowHot.set(hot);
-    needleCell.set(`rotate(${dialAngle(all).toFixed(2)}deg)`);
+    needleCell.set(`rotate(${dialAngle(speedFrac(speed, od)).toFixed(2)}deg)`);
   }
 
+  // Boat filter: the sim emits per-boat events and the player is always boat 0, so a pickup counts only for boat 0.
+  // (-1 means "table-wide" and is accepted only for `callout`, which this part does not listen to.)
   const offPickup = ctx.bus.on('pickup', (e) => {
     if (e.boat !== 0) return;
     const k = e.value;
@@ -389,47 +403,59 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
       lastBase = Number.NaN;
       lastOd = Number.NaN;
       lastFuelText = '';
+      lastKt = -1;
       qSpeed.reset(); qRpm.reset(); qFuel.reset(); qHyper.reset(); qAir.reset();
       bflash.classList.remove('is-on');
     },
     update(m) {
-      if (m.baseKt !== lastBase || m.overdriveKt !== lastOd) rebuildScale(m.baseKt, m.overdriveKt);
+      // Sanitise every model number once, so no NaN / Infinity can reach an attribute, a text node or a dash length.
+      const speed = fin(m.speedKt, 0);
+      const base = sane(m.baseKt, 1, MAX_DIAL_KT, 140);
+      const od = sane(m.overdriveKt, 1, MAX_DIAL_KT, 190);
+      const rpm = clamp01(m.rpm01);
+      const fuel = clamp(m.fuel, 0, MAX_FUEL);
+      const hyper = Math.max(0, fin(m.hyperSurge, 0));
+      const air = Math.max(0, fin(m.airTime, 0));
+      if (base !== lastBase || od !== lastOd) rebuildScale(base, od);
 
       // speed arc + needle (0.5 kt steps)
-      if (qSpeed.changed(m.speedKt)) applySpeed(m);
-      const sp = splitSpeed(m.speedKt);
-      leadCell.set(KT_LEAD[sp.lead.length]!);
-      valCell.set(sp.val);
-      cOver.set(m.overspeed);
+      if (qSpeed.changed(speed)) applySpeed(speed, base, od);
+      const kt = displayKt(speed);
+      if (kt !== lastKt) {
+        lastKt = kt;
+        leadCell.set(KT_LEAD[kt < 10 ? 0 : kt < 100 ? 1 : 2]!);
+        valCell.set(KT_STR[kt]!);
+        numT.set(KT_FULL[kt]!);
+      }
+      cOver.set(m.overspeed === true);
 
       // tachometer (1/60 steps)
-      if (qRpm.changed(m.rpm01)) {
-        const r = m.rpm01 < 0 ? 0 : m.rpm01 > 1 ? 1 : m.rpm01;
-        dashTach.set(`${(r * 100).toFixed(1)} 100`);
-        cRed.set(r >= RPM_RED);
+      if (qRpm.changed(rpm)) {
+        dashTach.set(`${(rpm * 100).toFixed(1)} 100`);
+        cRed.set(rpm >= RPM_RED);
       }
 
       // boost bar (0.05 s steps)
-      const hyperOn = m.hyperSurge > 0;
-      const fuelChanged = qFuel.changed(m.fuel);
+      const hyperOn = hyper > 0;
+      const fuelChanged = qFuel.changed(fuel);
       if (fuelChanged) {
-        for (let i = 0; i < BOOST_SEGMENTS; i++) segCells[i]!.set(FILL_STR[segmentFill(m.fuel, i)]!);
-        dashBGlow.set(`${((Math.min(MAX_FUEL, Math.max(0, m.fuel)) / MAX_FUEL) * 100).toFixed(1)} 100`);
-        readyCell.set(boostReadiness(m.fuel));
+        for (let i = 0; i < BOOST_SEGMENTS; i++) segCells[i]!.set(FILL_STR[segmentFill(fuel, i)]!);
+        dashBGlow.set(`${((fuel / MAX_FUEL) * 100).toFixed(1)} 100`);
+        readyCell.set(boostReadiness(fuel));
       }
-      toneCell.set(fuelTone(m.fuel, m.overdrive));
-      cOd.set(m.overdrive);
+      toneCell.set(fuelTone(fuel, m.overdrive === true));
+      cOd.set(m.overdrive === true);
       cHyper.set(hyperOn);
       if (hyperOn !== lastHyperOn) { lastHyperOn = hyperOn; lastFuelText = ''; qHyper.reset(); }
       if (hyperOn) {
-        if (qHyper.changed(m.hyperSurge)) { lastFuelText = `HYPER ${m.hyperSurge.toFixed(1)}s`; fuelCell.set(lastFuelText); }
+        if (qHyper.changed(hyper)) { lastFuelText = `HYPER ${hyper.toFixed(1)}s`; fuelCell.set(lastFuelText); }
       } else if (fuelChanged || lastFuelText === '') {
-        lastFuelText = fmtFuel(m.fuel);
+        lastFuelText = fmtFuel(fuel);
         fuelCell.set(lastFuelText);
       }
-      cChipOd.set(m.overdrive);
-      cChipAir.set(m.airborne);
-      if (m.airborne && qAir.changed(m.airTime)) airCell.set(`AIR ${m.airTime.toFixed(1)}s`);
+      cChipOd.set(m.overdrive === true);
+      cChipAir.set(m.airborne === true);
+      if (m.airborne === true && qAir.changed(air)) airCell.set(`AIR ${air.toFixed(1)}s`);
     },
     dispose() {
       offPickup();

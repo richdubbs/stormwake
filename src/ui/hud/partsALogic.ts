@@ -433,10 +433,10 @@ export class CalloutQueue {
 }
 
 /** Visual scale of a banner by rank (0 = newest) and the gap between stacked banners, in reference px. */
-export const STACK_SCALE: readonly number[] = [1, 0.8, 0.62];
-export const STACK_GAP = 4;
+export const STACK_SCALE: readonly number[] = [1, 0.78, 0.6];
+export const STACK_GAP = 2;
 /** Rendered heights per CalloutSize (small / normal / big), used to stack banners without measuring the DOM. */
-export const SIZE_HEIGHT: readonly number[] = [42, 60, 88];
+export const SIZE_HEIGHT: readonly number[] = [40, 57, 82];
 
 /** Size class for an explicit callout text: FINAL LAP / FINISH are big, "LAP n" small, the rest normal. */
 export function calloutSizeFor(text: string): CalloutSize {

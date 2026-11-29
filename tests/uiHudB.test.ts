@@ -3,9 +3,10 @@ import { createTrackSample } from '../src/core/types';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { createTestLayout } from '../src/tracks/testTrack';
 import {
-  BOOST_SEGMENTS, DIAL_START_DEG, DIAL_SWEEP_DEG, DotGate, PACE_BRONZE, PACE_GOLD, PACE_OVER, PACE_SILVER,
+  BOOST_SEGMENTS, DIAL_START_DEG, DIAL_SWEEP_DEG, DotGate, MAX_DIAL_KT, PACE_BRONZE, PACE_GOLD, PACE_OVER, PACE_SILVER,
+  READY_FUEL, VAULT_FUEL,
   arcPath, baseFrac, boostReadiness, buildTicks, chevronAngle, comboHeat, dialAngle, dialMaxKt, displayKt,
-  fitBounds, fmtFuel, fuelStep, fuelTone, growBounds, medalPace, newBounds, plateX, plateY, polar, sampleStride,
+  fin, fitBounds, fmtFuel, fuelStep, fuelTone, growBounds, hazardShown, medalPace, newBounds, plateX, plateY, polar, sampleStride, sane,
   seeded, segmentDelta, segmentFill, slipStep, speedFrac, splitSpeed, zoneFills,
 } from '../src/ui/hud/partsBLogic';
 
@@ -208,6 +209,74 @@ describe('speed arc maths', () => {
   });
 });
 
+describe('non-finite model values', () => {
+  it('fin / sane never let NaN or Infinity through', () => {
+    expect(fin(Number.NaN, 3)).toBe(3);
+    expect(fin(Number.POSITIVE_INFINITY, 7)).toBe(7);
+    expect(fin(-Infinity)).toBe(0);
+    expect(fin(4.5)).toBe(4.5);
+    expect(sane(Number.NaN, 1, 1000, 140)).toBe(140);
+    expect(sane(Number.POSITIVE_INFINITY, 1, 1000, 140)).toBe(1000);
+    expect(sane(-5, 1, 1000, 140)).toBe(1);
+    expect(sane(Number.NaN, 1, 1000, 5000)).toBe(1000);
+  });
+
+  it('buildTicks terminates and stays small for NaN, Infinity and absurd ceilings', () => {
+    for (const od of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1e5, 1e12, -50, 0]) {
+      const t = buildTicks(od);
+      expect(t.length).toBeGreaterThan(0);
+      expect(t.length).toBeLessThanOrEqual(MAX_DIAL_KT / 10 + 1);
+      for (const k of t) {
+        expect(Number.isFinite(k.deg)).toBe(true);
+        expect(Number.isFinite(k.kt)).toBe(true);
+      }
+    }
+    expect(buildTicks(Number.POSITIVE_INFINITY).length).toBe(101);
+    expect(buildTicks(206).length).toBe(22); // 0..210 kt every 10
+  });
+
+  it('dial scale helpers stay finite', () => {
+    for (const od of [Number.NaN, Number.POSITIVE_INFINITY, 0, -1, 1e9]) {
+      expect(Number.isFinite(dialMaxKt(od))).toBe(true);
+      expect(dialMaxKt(od)).toBeGreaterThanOrEqual(1);
+      expect(dialMaxKt(od)).toBeLessThanOrEqual(MAX_DIAL_KT);
+      expect(Number.isFinite(baseFrac(Number.NaN, od))).toBe(true);
+      expect(Number.isFinite(speedFrac(Number.NaN, od))).toBe(true);
+      const z = zoneFills(Number.POSITIVE_INFINITY, Number.NaN, od);
+      expect(Number.isFinite(z.cool) && Number.isFinite(z.hot)).toBe(true);
+    }
+  });
+
+  it('arcPath of finite inputs never contains NaN', () => {
+    expect(arcPath(120, 120, 94, dialAngle(0), dialAngle(baseFrac(Number.NaN, Number.NaN)))).not.toMatch(/NaN|Infinity/);
+  });
+});
+
+describe('minimap hazards', () => {
+  it('shows always-on hazards in every mode and everything in the gauntlet, never detonated ones', () => {
+    expect(hazardShown(true, 'arcade', null, 0)).toBe(true);
+    expect(hazardShown(undefined, 'arcade', null, 0)).toBe(false);
+    expect(hazardShown(false, 'slalom', null, 0)).toBe(false);
+    expect(hazardShown(undefined, 'gauntlet', null, 0)).toBe(true);
+    const dead = new Uint8Array(4);
+    dead[2] = 1;
+    expect(hazardShown(undefined, 'gauntlet', dead, 1)).toBe(true);
+    expect(hazardShown(undefined, 'gauntlet', dead, 2)).toBe(false);
+    expect(hazardShown(true, 'arcade', dead, 2)).toBe(false);
+    expect(hazardShown(true, 'arcade', dead, 9)).toBe(true); // out-of-range index: nothing marked dead
+  });
+
+  it('keeps hazard indexes aligned with layout.hazards', () => {
+    const layout = createTestLayout();
+    const dead = new Uint8Array(layout.hazards.length);
+    const shown = (mode: string): number[] => layout.hazards.map((h, i) => (hazardShown(h.always, mode, dead, i) ? i : -1)).filter((i) => i >= 0);
+    expect(shown('gauntlet')).toEqual([0, 1, 2]);
+    dead[1] = 1; // bus 'explode' other=1
+    expect(shown('gauntlet')).toEqual([0, 2]);
+    expect(shown('arcade')).toEqual([]);
+  });
+});
+
 describe('robustness', () => {
   it('collapses NaN / infinities from the sim instead of leaking them into the DOM', () => {
     expect(splitSpeed(Number.NaN)).toEqual({ lead: '00', val: '0' });
@@ -253,11 +322,15 @@ describe('boost bar maths', () => {
     expect(fuelTone(2, true)).toBe(2);
   });
 
-  it('has Overdrive ready above 0.2 s and Surge Vault affordable from 0.8 s', () => {
+  it('has Overdrive ready above 0.2 s and a Surge Vault allowed from the 0.5 s minimum (spec 2.4), not the 0.8 s cost', () => {
+    expect(READY_FUEL).toBe(0.2);
+    expect(VAULT_FUEL).toBe(0.5);
     expect(boostReadiness(0)).toBe(0);
     expect(boostReadiness(0.2)).toBe(0);
     expect(boostReadiness(0.21)).toBe(1);
-    expect(boostReadiness(0.79)).toBe(1);
+    expect(boostReadiness(0.49)).toBe(1);
+    expect(boostReadiness(0.5)).toBe(2);
+    expect(boostReadiness(0.65)).toBe(2); // between the minimum and the cost the vault is still allowed
     expect(boostReadiness(0.8)).toBe(2);
     expect(boostReadiness(12)).toBe(2);
   });

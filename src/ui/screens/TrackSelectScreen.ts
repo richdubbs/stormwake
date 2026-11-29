@@ -14,12 +14,14 @@ import type { GameMode, Medal, PlayableTrackId, TrackId, UINav } from '../../cor
 import { TRACKS, type TrackCatalogEntry } from '../../tracks/trackCatalog';
 import { createMedalArt } from '../art/medals';
 import {
-  HoverMemory, MODE_TABS, cardPose, courseStats, fitRatio, fmtBest, fmtLaps, fmtLengthKm, initialCardIndex,
-  lapsForMode, medalLabel, parText, splitName, stepIndex, tabIndexOf, wrapIndex,
+  HoverMemory, MODE_TABS, cardPose, championshipRounds, courseStats, firstClause, fitRatio, fmtBest, fmtLaps,
+  fmtLengthKm, fmtPoints, initialCardIndex, lapsForMode, medalLabel, neighbourShift, parText, splitName, stepIndex, tabIndexOf,
+  wrapIndex,
 } from '../art/trackCardInfo';
+import { ActivationGate } from '../art/titleLogic';
 import { TrackCardArt } from '../art/trackCards';
-import { button, hint, hintBar, icon, ICON_LOCK, ICON_STAR } from '../kit/controls';
-import { Disposer, el, retrigger, svg } from '../kit/dom';
+import { button, hintBar, icon, ICON_LOCK, ICON_STAR } from '../kit/controls';
+import { Disposer, TextCell, el, retrigger, svg } from '../kit/dom';
 import { navigable } from '../kit/nav';
 import type { TrackSelectScreen, UIContext } from '../types';
 
@@ -28,7 +30,7 @@ const CSS = /* css */ `
 .ts-wrap { position: absolute; left: 50%; top: 0; bottom: 0; width: 1216px; margin-left: -608px; pointer-events: none; }
 
 /* ── top: mode tabs and the mode line ─────────────────────────────── */
-.ts-top { position: absolute; left: 0; right: 0; top: 22px; display: flex; flex-direction: column; align-items: center; gap: 9px; }
+.ts-top { position: absolute; left: 0; right: 0; top: 22px; padding-left: 44px; display: flex; flex-direction: column; align-items: center; gap: 9px; }
 .ts-tabs { display: flex; align-items: center; gap: 8px; animation: sw-in-down .45s var(--sw-ease-out) both; }
 .ts-bump { display: inline-flex; align-items: center; pointer-events: auto; cursor: pointer; padding: 6px 4px;
   transition: transform .16s var(--sw-ease-spring); filter: drop-shadow(0 2px 4px rgba(0,0,0,.6)); }
@@ -50,10 +52,14 @@ const CSS = /* css */ `
 .ts-tab.is-active.is-focus .ts-tab__face::before { background: linear-gradient(180deg, #c5fcff, #3fd9f2); }
 .ts-blurb { position: relative; padding: 5px 34px; font-size: 17px; letter-spacing: .1em; text-transform: uppercase; color: var(--sw-ink); font-weight: 600;
   text-shadow: 0 1px 0 rgba(0,0,0,.6), 0 0 10px rgba(0,0,0,.8); white-space: nowrap; animation: sw-fade .5s .15s ease-out both;
-  background: linear-gradient(90deg, transparent, rgba(4,10,18,.62) 18%, rgba(4,10,18,.62) 82%, transparent); }
+  background: linear-gradient(90deg, transparent, rgba(4,10,18,.72) 18%, rgba(4,10,18,.72) 82%, transparent); }
+
+.ts-back.sw-btn { position: absolute; left: 0; top: 29px; min-height: 40px; padding: 0 12px; gap: 8px; animation: sw-fade .5s .1s ease-out both; }
+.ts-back .sw-key { margin: 0; }
+.ts-back svg { flex: none; }
 
 /* ── side panels ──────────────────────────────────────────────────── */
-.ts-panel { position: absolute; bottom: 276px; width: 404px; height: 328px; }
+.ts-panel { position: absolute; bottom: 280px; width: 380px; height: 324px; }
 .ts-panel--l { left: 0; animation: sw-in-left .5s .05s var(--sw-ease-out) both; }
 .ts-panel--r { right: 0; animation: sw-in-right .5s .1s var(--sw-ease-out) both; }
 .ts-pad { position: absolute; inset: 0; padding: 15px 22px 16px 24px; display: flex; flex-direction: column; }
@@ -63,13 +69,13 @@ const CSS = /* css */ `
 
 .ts-kick { display: flex; align-items: center; gap: 10px; height: 30px; overflow: hidden; }
 .ts-kick .sw-badge { flex: none; }
-.ts-tier { font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--sw-dim); line-height: 1.15; }
+.ts-tier { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--sw-dim); line-height: 1.15; }
 .ts-name { margin: 5px 0 0; font-size: calc(40px * var(--fit, 1)); line-height: 1.02; font-weight: 800; letter-spacing: .03em; text-transform: uppercase;
   white-space: nowrap; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.45), 0 0 18px rgba(25,227,255,.28); }
-.ts-sub { margin: 3px 0 0; min-height: 38px; max-height: 38px; overflow: hidden; font-size: 15px; line-height: 19px; }
+.ts-sub { margin: 3px 0 0; min-height: 38px; max-height: 38px; overflow: hidden; font-size: 15px; line-height: 19px; text-wrap: balance; }
 .ts-stats { display: flex; flex-direction: column; gap: 8px; margin-top: 9px; }
 .ts-srow { display: grid; gap: 8px; }
-.ts-srow--a { grid-template-columns: 1.15fr .75fr 1.25fr; }
+.ts-srow--a { grid-template-columns: 1.1fr .85fr 1.25fr; }
 .ts-srow--b { grid-template-columns: 1.5fr 1.2fr; }
 .ts-tile { position: relative; padding: 5px 10px 5px 12px; min-height: 48px; min-width: 0;
   background: linear-gradient(90deg, rgba(25,227,255,.16), rgba(120,170,200,.07));
@@ -80,24 +86,24 @@ const CSS = /* css */ `
 .ts-tile__k b { font-weight: 700; color: var(--sw-amber); letter-spacing: .04em; }
 .ts-tile__v { display: flex; align-items: center; gap: 8px; min-height: 28px; font-size: 23px; line-height: 28px; color: #fff; white-space: nowrap; }
 .ts-tile__v small { font-size: 13px; letter-spacing: .1em; color: var(--sw-dim); font-weight: 700; }
-.ts-tile__v.is-none { color: var(--sw-faint); }
+.ts-tile__v.is-none { color: var(--sw-dim); }
 .ts-stars { display: inline-flex; gap: 3px; }
 .ts-star { color: var(--sw-amber); display: inline-flex; filter: drop-shadow(0 0 4px rgba(255,178,26,.5)); }
 .ts-star.is-off { color: rgba(147,180,203,.3); filter: none; }
 .ts-medal { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; letter-spacing: .12em; font-weight: 800; text-transform: uppercase; }
-.ts-medal--none { color: var(--sw-faint); font-weight: 700; }
+.ts-medal--none { color: var(--sw-dim); font-weight: 700; }
 .ts-medal--gold { color: var(--sw-gold); } .ts-medal--silver { color: var(--sw-silver); } .ts-medal--bronze { color: var(--sw-bronze); }
 .ts-medal--lock { color: var(--sw-amber); }
 .ts-cta { margin-top: auto; display: flex; }
 .ts-cta .sw-btn { width: 100%; }
-.ts-cta .sw-btn--lg { font-size: 27px; min-height: 54px; }
+.ts-cta .sw-btn--lg { font-size: 27px; min-height: 54px; padding: 0 24px; white-space: nowrap; }
 .ts-cta .sw-key { margin-right: 10px; }
 .ts-lockbtn.sw-btn { flex-direction: row; gap: 14px; color: #ffe0a0; --edge: var(--sw-amber); min-height: 54px; padding: 0 18px; }
 .ts-lockbtn.sw-btn[data-locked] { color: #ffe0a0; --edge: var(--sw-amber); }
-.ts-lockbtn.sw-btn::before { background: repeating-linear-gradient(-45deg, rgba(255,178,26,.2) 0 10px, rgba(8,12,18,.94) 10px 20px); }
-.ts-lockbtn.sw-btn.is-focus::before { background: repeating-linear-gradient(-45deg, rgba(255,178,26,.34) 0 10px, rgba(20,14,4,.94) 10px 20px); }
+.ts-lockbtn.sw-btn::before { background: repeating-linear-gradient(-45deg, #3a2808 0 10px, #0a0f16 10px 20px); }
+.ts-lockbtn.sw-btn.is-focus::before { background: repeating-linear-gradient(-45deg, #5a3d0a 0 10px, #140e04 10px 20px); }
 .ts-lockbtn__t { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.05; text-shadow: 0 1px 0 rgba(0,0,0,.8); }
-.ts-lockbtn__t b { font-size: 20px; letter-spacing: .08em; font-weight: 800; }
+.ts-lockbtn__t b { color: #ffe0a0; font-size: 20px; letter-spacing: .08em; font-weight: 800; }
 .ts-lockbtn__t i { font-style: italic; font-size: 14px; letter-spacing: .3em; color: #fff; font-weight: 700; }
 
 .ts-row { margin-top: 8px; min-width: 0; }
@@ -120,8 +126,12 @@ const CSS = /* css */ `
 .ts-card.is-sel { --e1: #ffffff; --e2: var(--sw-cyan); }
 .ts-card[data-locked].is-sel { --e1: #ffeab8; --e2: var(--sw-amber); }
 .ts-card__enter { position: absolute; inset: 0; animation: sw-in-up .5s calc(var(--i, 0) * 60ms + 120ms) var(--sw-ease-out) both; }
-.ts-card__pose { position: absolute; inset: 0; transform-origin: 50% 100%; transform: translateY(calc(var(--lift, 0) * -1px)) scale(var(--sc, 1));
+.ts-card__pose { position: absolute; inset: 0; transform-origin: 50% 100%; transform: translate(calc(var(--nx, 0) * 1px), calc(var(--lift, 0) * -1px)) scale(var(--sc, 1));
   transition: transform .55s var(--sw-ease-spring); will-change: transform; }
+.ts-card:first-child .ts-card__pose { transform-origin: 0 100%; }
+.ts-card:last-child .ts-card__pose { transform-origin: 100% 100%; }
+.ts-card:first-child .ts-br--tl, .ts-card:first-child .ts-br--bl { left: 0; }
+.ts-card:last-child .ts-br--tr, .ts-card:last-child .ts-br--br { right: 0; }
 .ts-card__glow { position: absolute; inset: 2px; box-shadow: 0 0 26px 6px var(--glow), 0 14px 30px 2px rgba(0,0,0,.55); opacity: 0; transition: opacity .3s; pointer-events: none; }
 .ts-card.is-sel .ts-card__glow { opacity: .42; }
 .ts-card.is-sel.is-focus .ts-card__glow { opacity: 1; }
@@ -139,6 +149,8 @@ const CSS = /* css */ `
 .ts-card__top { position: absolute; left: 12px; right: 12px; top: 8px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
 .ts-card__no { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 13px; letter-spacing: .14em; color: var(--acc, #fff);
   text-shadow: 0 1px 3px rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.7); font-variation-settings: normal; }
+.ts-card__tr { display: inline-flex; align-items: center; gap: 7px; }
+.ts-card__tr > svg { color: var(--sw-amber); filter: drop-shadow(0 1px 2px rgba(0,0,0,.9)); }
 .ts-card__stars { display: inline-flex; gap: 2px; color: var(--sw-amber); filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
 .ts-card__stars .is-off { color: rgba(220,235,245,.32); }
 .ts-card__meta { position: absolute; left: 13px; right: 52px; bottom: 9px; line-height: 1; pointer-events: none; }
@@ -148,15 +160,23 @@ const CSS = /* css */ `
   text-shadow: 0 1px 4px rgba(0,0,0,.95); }
 .ts-card__badge { position: absolute; right: 11px; bottom: 9px; width: 34px; height: 34px; display: grid; place-items: center; pointer-events: none;
   filter: drop-shadow(0 2px 5px rgba(0,0,0,.7)); }
-.ts-card__badge .ts-slot { color: rgba(220,235,245,.55); }
-.ts-card__lock { position: absolute; left: -22%; width: 144%; top: 31%; height: 56px; transform: rotate(-8deg); pointer-events: none;
+.ts-card__badge .ts-slot { color: rgba(220,235,245,.75); }
+.ts-card__lock { position: absolute; left: -22%; width: 144%; top: 30px; height: 46px; transform: rotate(-8deg); pointer-events: none;
   display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05;
   background: linear-gradient(180deg, rgba(8,12,20,.4), rgba(8,12,20,.56)); }
-.ts-card__lock::before, .ts-card__lock::after { content: ""; position: absolute; left: 0; right: 0; height: 7px;
+.ts-card__lock::before, .ts-card__lock::after { content: ""; position: absolute; left: 0; right: 0; height: 6px;
   background: repeating-linear-gradient(-45deg, #ffb21a 0 8px, #17120a 8px 16px); opacity: .92; }
 .ts-card__lock::before { top: 0; } .ts-card__lock::after { bottom: 0; }
-.ts-card__lock b { font-size: 16px; font-weight: 800; letter-spacing: .15em; color: #ffc548; text-shadow: 0 1px 0 rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.8); }
-.ts-card__lock i { font-size: 13px; font-weight: 700; letter-spacing: .34em; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.9); margin-top: 2px; }
+.ts-card__lock b { font-size: 15px; font-weight: 800; letter-spacing: .15em; color: #ffc548; text-shadow: 0 1px 0 rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.8); }
+.ts-card__lock i { font-size: 13px; font-weight: 700; letter-spacing: .34em; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.9); margin-top: 1px; }
+.ts-card__facts { position: absolute; left: 12px; right: 12px; top: 104px; display: flex; flex-direction: column; padding: 1px 8px 1px 8px; pointer-events: none;
+  border-left: 2px solid var(--sw-amber); background: linear-gradient(90deg, rgba(5,9,15,.62), rgba(5,9,15,.34)); }
+.ts-card__facts span { display: block; font-size: 13px; line-height: 14px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0,0,0,.95); }
+.ts-card__f1 { color: #eaf6ff; } .ts-card__f2 { color: #ffd28a; }
+.ts-card[data-locked] .ts-card__meta { right: 12px; display: flex; align-items: baseline; gap: 8px; }
+.ts-card[data-locked] .ts-card__n1 { font-size: 22px; }
+.ts-card[data-locked] .ts-card__n2 { margin-top: 0; font-size: 13px; letter-spacing: .22em; }
 .ts-br { position: absolute; width: 22px; height: 22px; border: 0 solid var(--br); opacity: 0; transform: scale(1.3);
   transition: opacity .25s, transform .45s var(--sw-ease-spring); pointer-events: none; filter: drop-shadow(0 0 5px var(--glow)); }
 .ts-br--tl { left: -7px; top: -7px; border-top-width: 3px; border-left-width: 3px; }
@@ -171,37 +191,33 @@ const CSS = /* css */ `
 @keyframes ts-bump-r { 0%, 100% { transform: none; } 35% { transform: translateX(6px); } }
 
 .ts-hints { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); padding: 6px 30px; white-space: nowrap; animation: sw-fade .5s .25s ease-out both;
-  background: linear-gradient(90deg, transparent, rgba(4,10,18,.62) 14%, rgba(4,10,18,.62) 86%, transparent); text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+  background: linear-gradient(90deg, transparent, rgba(4,10,18,.8) 14%, rgba(4,10,18,.8) 86%, transparent); text-shadow: 0 1px 2px rgba(0,0,0,.9); }
 `;
 
 interface CardRef {
   track: TrackCatalogEntry;
   index: number;
   root: HTMLElement;
-  badge: HTMLElement;
+  /** Medal badge (playable cards only; locked cards carry a padlock in the top row instead). */
+  badge: HTMLElement | null;
   art: TrackCardArt;
   /** Next animation time (seconds) for the throttled fx tick. */
   nextAt: number;
 }
 
 const ALL_IDS: readonly TrackId[] = TRACKS.map((t) => t.id);
-const FOCUS_REQUEST_EVENT = 'pointerdown';
-
-/**
- * Ask UIRoot's NavScope to make `node` the current element. UIContext has no focus() API, so this sends the
- * same pointerdown that a click would: UIRoot's stage listener focuses the closest [data-nav] silently. Returns
- * false when the focus did not move (the caller then falls back to spatial navigation).
- */
-function focusNode(node: HTMLElement): boolean {
-  node.dispatchEvent(new PointerEvent(FOCUS_REQUEST_EVENT, { bubbles: true, cancelable: true, pointerType: 'mouse', isPrimary: true }));
-  return node.classList.contains('is-focus');
-}
+const PLAYABLE_COUNT = TRACKS.filter((t) => t.playable).length;
+/** Chevron-left on the 24px icon grid (Back button). */
+const ICON_BACK = 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z';
 
 function starRow(count: number, size: number, cls = ''): { root: HTMLElement; set(n: number): void } {
   const stars: HTMLElement[] = [];
   for (let i = 0; i < 4; i++) stars.push(el('span', { class: `ts-star ${cls}`.trim() }, icon(ICON_STAR, size)));
-  const root = el('span', { class: 'ts-stars' }, ...stars);
-  const set = (n: number): void => stars.forEach((s, i) => s.classList.toggle('is-off', i >= n));
+  const root = el('span', { class: 'ts-stars', role: 'img' }, ...stars);
+  const set = (n: number): void => {
+    stars.forEach((s, i) => s.classList.toggle('is-off', i >= n));
+    root.setAttribute('aria-label', `Difficulty ${n} of 4`);
+  };
   set(count);
   return { root, set };
 }
@@ -223,8 +239,10 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
   const wrap = el('div', { class: 'ts-wrap' });
   root.appendChild(wrap);
 
-  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  let reduced = motionQuery?.matches ?? false;
   const hover = new HoverMemory();
+  const gate = new ActivationGate(400); // one physical activation reaches the game once
   let visible = false;
   let modeIdx = 0;
   let sel = 0;
@@ -234,6 +252,17 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
   const fitCache = new Map<TrackId, number>();
 
   // ── tabs ─────────────────────────────────────────────────────────────────────
+  const backBtn = button(
+    el('span', { style: 'display:contents' },
+      icon(ICON_BACK, 18),
+      el('span', { class: 'sw-key sw-kb-only' }, 'ESC'),
+      el('span', { class: 'sw-key sw-pad-only' }, 'B')),
+    { variant: 'ghost', size: 'sm', sound: 'back', label: 'Back', onClick: () => { ctx.actions.back(); } },
+    ctx.sound,
+  );
+  backBtn.classList.add('ts-back');
+  wrap.appendChild(backBtn);
+
   const tabEls: HTMLElement[] = [];
   const tabs = el('div', { class: 'ts-tabs', role: 'tablist' });
   const bump = (dir: -1 | 1): HTMLElement => {
@@ -248,7 +277,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     const tab = el('div', { class: 'ts-tab', role: 'tab', aria: { selected: false } }, el('div', { class: 'ts-tab__face' }, m.label));
     navigable(tab, {
       confirm: () => { activateMode(i, true); },
-      left: () => moveTab(i, -1),
+      left: () => (i === 0 ? focusNode(backBtn) : moveTab(i, -1)),
       right: () => (i === MODE_TABS.length - 1 ? false : moveTab(i, 1)), // last tab: let spatial nav reach the gear
       up: () => false,
       down: () => focusCta(),
@@ -274,22 +303,26 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
   const parEl = el('b', {});
   const medalHost = el('div', { class: 'ts-tile__v' });
 
-  const tile = (label: string, value: Node, extra?: Node): HTMLElement =>
-    el('div', { class: 'ts-tile' }, el('div', { class: 'ts-tile__k' }, el('span', {}, label), extra), value);
+  const tile = (label: string | Node, value: Node, extra?: Node): HTMLElement =>
+    el('div', { class: 'ts-tile' }, el('div', { class: 'ts-tile__k' }, typeof label === 'string' ? el('span', {}, label) : label, extra), value);
+  const lapsLabel = el('span', {}, 'LAPS');
+  const bestLabel = el('span', {}, 'BEST TIME');
   const lengthTile = tile('LENGTH', el('div', { class: 'ts-tile__v sw-num' }, lengthV, lengthUnit));
-  const lapsTile = tile('LAPS', el('div', { class: 'ts-tile__v sw-num' }, lapsV));
+  const lapsTile = tile(lapsLabel, el('div', { class: 'ts-tile__v sw-num' }, lapsV));
   const starsTile = tile('DIFFICULTY', el('div', { class: 'ts-tile__v' }, stars.root));
-  const bestTile = tile('BEST TIME', bestV, parEl);
+  const bestTile = tile(bestLabel, bestV, parEl);
   const medalTile = tile('MEDAL', medalHost);
   const stats = el('div', { class: 'ts-stats' },
     el('div', { class: 'ts-srow ts-srow--a' }, lengthTile, lapsTile, starsTile),
     el('div', { class: 'ts-srow ts-srow--b' }, bestTile, medalTile));
 
-  const launchHint = hint('ENTER', 'A', 'LAUNCH');
-  const launchBtn = button(launchHint, {
-    variant: 'primary', size: 'lg', label: 'Launch course',
-    onClick: () => { launch(); },
-  }, ctx.sound);
+  const launchText = new TextCell('LAUNCH');
+  const launchBtn = button(
+    el('span', { style: 'display:contents' },
+      el('span', { class: 'sw-key sw-kb-only' }, 'ENTER'), el('span', { class: 'sw-key sw-pad-only' }, 'A'), launchText.node),
+    { variant: 'primary', size: 'lg', label: 'Launch course', onClick: () => { launch(false); } },
+    ctx.sound,
+  );
   const lockedBtn = button(
     el('span', { class: 'ts-lockbtn__wrap', style: 'display:contents' },
       icon(ICON_LOCK, 26),
@@ -328,17 +361,21 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     if (art.sky) artHost.appendChild(art.sky);
     artHost.append(art.art, art.fx);
     const [n1, n2] = splitName(track.name);
-    const badge = el('div', { class: 'ts-card__badge' });
-    const topStars = el('span', { class: 'ts-card__stars' });
+    const badge = track.playable ? el('div', { class: 'ts-card__badge' }) : null;
+    const topStars = el('span', { class: 'ts-card__stars', role: 'img', aria: { label: `Difficulty ${track.stars} of 4` } });
     for (let i = 0; i < 4; i++) topStars.appendChild(el('span', { class: i < track.stars ? '' : 'is-off', style: 'display:inline-flex' }, icon(ICON_STAR, 12)));
     const frame = el('div', { class: 'ts-card__frame' },
       artHost,
       el('div', { class: 'ts-card__shade' }),
-      el('div', { class: 'ts-card__top' }, el('span', { class: 'ts-card__no' }, `TRACK ${String(track.index).padStart(2, '0')}`), topStars),
+      el('div', { class: 'ts-card__dim' }),
+      el('div', { class: 'ts-card__top' },
+        el('span', { class: 'ts-card__no' }, `TRACK ${String(track.index).padStart(2, '0')}`),
+        el('span', { class: 'ts-card__tr' }, track.playable ? null : icon(ICON_LOCK, 15), topStars)),
       track.playable ? null : el('div', { class: 'ts-card__lock' }, el('b', {}, 'PHASE II EXPANSION'), el('i', {}, 'COMING SOON')),
+      track.playable ? null : el('div', { class: 'ts-card__facts' },
+        el('span', { class: 'ts-card__f1' }, track.biome), el('span', { class: 'ts-card__f2' }, firstClause(track.hazards))),
       el('div', { class: 'ts-card__meta' }, el('div', { class: 'ts-card__n1' }, n1), el('div', { class: 'ts-card__n2' }, n2)),
       badge,
-      el('div', { class: 'ts-card__dim' }),
     );
     const pose = el('div', { class: 'ts-card__pose' },
       el('div', { class: 'ts-card__glow' }),
@@ -382,7 +419,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     { kb: 'ESC', pad: 'B', label: 'BACK' },
   ])));
 
-  // Launch button: replace the kit handlers so Up/Down move between the tab row, the CTA and the carousel.
+  // Launch / locked plate: replace the kit handlers so Up/Down move between the tab row, the CTA and the carousel.
   for (const b of [launchBtn, lockedBtn]) {
     navigable(b, {
       confirm: () => { b.click(); },
@@ -392,15 +429,32 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
       right: () => true,
     });
   }
+  // Back button (top-left): Right goes to the active tab, Down to the launch plate.
+  navigable(backBtn, {
+    confirm: () => { backBtn.click(); },
+    right: () => focusNode(tabEls[modeIdx]!),
+    down: () => focusCta(),
+    up: () => true,
+    left: () => true,
+  });
 
   // ── behaviour ────────────────────────────────────────────────────────────────
 
   function currentMode(): GameMode { return MODE_TABS[modeIdx]!.mode; }
 
-  function launch(): void {
+  /** Launch the selected course. A second activation within 400 ms (double Enter / double click) is dropped. */
+  function launch(playSelect: boolean): void {
     const t = cards[sel]!.track;
     if (!t.playable) return;
+    if (!gate.tryFire(performance.now())) return;
+    if (playSelect) ctx.sound('select');
     ctx.actions.confirmTrack(t.id as PlayableTrackId, currentMode());
+  }
+
+  /** Make `node` the current navigation element through the shell. True when the focus actually moved there. */
+  function focusNode(node: HTMLElement): boolean {
+    ctx.focus(node);
+    return node.classList.contains('is-focus');
   }
 
   function shake(node: HTMLElement): void {
@@ -411,8 +465,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     const c = cards[i]!;
     if (!c.track.playable) { ctx.sound('lock'); shake(c.root); return; }
     if (i !== sel) select(i);
-    ctx.sound('select');
-    launch();
+    launch(true);
   }
 
   function stepCard(i: number, dir: -1 | 1): boolean {
@@ -465,6 +518,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
       s.setProperty('--lift', String(p.lift));
       s.setProperty('--dim', String(p.dim));
       s.setProperty('--z', String(p.z));
+      s.setProperty('--nx', String(neighbourShift(c.index, sel, cards.length)));
       const on = c.index === sel;
       c.root.classList.toggle('is-sel', on);
       c.root.setAttribute('aria-selected', String(on));
@@ -491,6 +545,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     kickBadge.className = `sw-badge${locked ? ' sw-badge--locked' : ''}`;
     setText(kickBadge, `TRACK ${String(t.index).padStart(2, '0')}`);
     setText(tierEl, t.tier);
+    tierEl.title = t.tier;
     setText(nameEl, t.name);
     fitName(t);
     setText(subEl, t.subtitle);
@@ -518,11 +573,17 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
   function renderStats(): void {
     const t = cards[sel]!.track;
     const mode = currentMode();
-    setText(lapsV, fmtLaps(lapsForMode(mode, t.laps)));
+    const tour = mode === 'championship';
     const st = courseStats(ctx.settings, t.id, t.playable, mode);
-    setText(bestV, fmtBest(st.best));
-    bestV.classList.toggle('is-none', st.best <= 0);
-    setText(parEl, parText(mode, t.parTime));
+    // The championship tab reads as a tour: rounds and points replace laps and the single-track best time.
+    setText(lapsLabel, tour ? 'ROUNDS' : 'LAPS');
+    setText(lapsV, tour ? String(championshipRounds(PLAYABLE_COUNT)) : fmtLaps(lapsForMode(mode, t.laps)));
+    setText(bestLabel, tour ? 'POINTS' : 'BEST TIME');
+    setText(bestV, tour ? fmtPoints() : fmtBest(st.best));
+    bestV.classList.toggle('is-none', !tour && st.best <= 0);
+    setText(parEl, tour ? 'PER ROUND' : parText(mode, t.parTime));
+    launchText.set(tour ? 'START TOUR' : 'LAUNCH');
+    launchBtn.setAttribute('aria-label', tour ? 'Start the championship tour' : 'Launch course');
     medalHost.replaceChildren(medalCell(t.playable, st.medal, 34));
   }
 
@@ -540,10 +601,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     });
     setText(blurb, MODE_TABS[modeIdx]!.blurb);
     for (const c of cards) {
-      c.badge.replaceChildren(c.track.playable
-        ? medalIcon(courseStats(ctx.settings, c.track.id, true, currentMode()).medal, 30)
-        : icon(ICON_LOCK, 22));
-      if (!c.track.playable) c.badge.style.color = 'var(--sw-amber)';
+      c.badge?.replaceChildren(medalIcon(courseStats(ctx.settings, c.track.id, true, currentMode()).medal, 30));
     }
     renderStats();
     retrigger(blurb, 'sw-fade');
@@ -589,6 +647,14 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     if (stopFrame) { stopFrame(); stopFrame = null; }
   }
 
+  const onMotion = (): void => {
+    reduced = motionQuery?.matches ?? false;
+    if (reduced) stopFrames();
+    else if (visible) startFrames();
+  };
+  motionQuery?.addEventListener('change', onMotion);
+  dispose.add(() => motionQuery?.removeEventListener('change', onMotion));
+
   dispose.add(ctx.onResize(() => {
     if (!visible) return;
     window.clearTimeout(paintTimer);
@@ -602,6 +668,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     show(mode: GameMode): void {
       visible = true;
       hover.reset();
+      gate.reset();
       modeIdx = tabIndexOf(mode);
       sel = initialCardIndex(ALL_IDS, hover.lastPlayable, (id) => cards[ALL_IDS.indexOf(id)]!.track.playable);
       ensurePainted();
@@ -619,6 +686,13 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     onNav(nav: UINav): boolean {
       if (nav === 'tabLeft') { stepMode(-1, true); return true; }
       if (nav === 'tabRight') { stepMode(1, true); return true; }
+      if (nav === 'start') {
+        // Pad Start launches the selected course (UIRoot already drops the duplicate 'start' that Enter emits).
+        const c = cards[sel]!;
+        if (c.track.playable) launch(true);
+        else { ctx.sound('lock'); shake(c.root); }
+        return true;
+      }
       return false;
     },
     defaultFocus(): HTMLElement | null {

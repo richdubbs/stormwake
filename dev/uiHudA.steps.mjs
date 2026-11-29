@@ -24,9 +24,11 @@ export default async ({ page, log }) => {
     const ui = window.__ui;
     window.__orig = ui.updateHUD.bind(ui);
     window.__ov = null;
+    window.__tick = null; // optional per-frame animation of the model: (m, dt) => void
     ui.updateHUD = (m, dt) => {
       window.__m = m;
       if (window.__ov) Object.assign(m, window.__ov);
+      if (window.__tick) window.__tick(m, dt);
       window.__orig(m, dt);
     };
   });
@@ -137,9 +139,12 @@ export default async ({ page, log }) => {
   const beat = async (name, o) => { await ov({ phase: 'countdown', ...o }); await wait(160); await shot(name); };
   await beat('start-pre', { countdown: -1, countdownT: 0, startExpect: 'brake' });
   await beat('start-3-early', { countdown: 3, countdownT: 0.04, startExpect: 'brake' });
-  await beat('start-3-late', { countdown: 3, countdownT: 0.9, startExpect: 'throttle' });   // inside the emerald window
-  await beat('start-2-mid', { countdown: 2, countdownT: 0.45, startExpect: 'throttle' });
-  await beat('start-1-window', { countdown: 1, countdownT: 0.95, startExpect: 'brake' });
+  await beat('start-3-mid', { countdown: 3, countdownT: 0.5, startExpect: 'brake' });       // amber sweep, EMERALD window (snap to throttle)
+  await beat('start-3-window', { countdown: 3, countdownT: 0.93, startExpect: 'brake' });    // head inside the window
+  await beat('start-2-mid', { countdown: 2, countdownT: 0.5, startExpect: 'throttle' });     // emerald sweep, AMBER window (snap back to brake)
+  await beat('start-2-window', { countdown: 2, countdownT: 0.93, startExpect: 'throttle' });
+  await beat('start-1-mid', { countdown: 1, countdownT: 0.5, startExpect: 'brake' });
+  await beat('start-1-window', { countdown: 1, countdownT: 0.93, startExpect: 'brake' });
   await beat('start-go-early', { countdown: 0, countdownT: 0.08, startExpect: 'throttle' });
   await emit('superstart', 0, 2, null, 9);
   await wait(160);
@@ -176,6 +181,108 @@ export default async ({ page, log }) => {
   await ov({ phase: 'countdown', countdown: 3, countdownT: 0.5, startExpect: 'none' });
   await wait(160);
   await shot('start-no-expect');
+  await ov(null);
+
+  // ── review fixes ──────────────────────────────────────────────────────────
+  const k = await page.evaluate(() => document.querySelector('.sw-stage').getBoundingClientRect().width / 1280);
+  const rect = (sel) => page.evaluate(([q, kk]) => {
+    const n = document.querySelector(q); if (!n) return null;
+    const b = n.getBoundingClientRect();
+    return { l: +(b.left / kk).toFixed(1), r: +(b.right / kk).toFixed(1), t: +(b.top / kk).toFixed(1), b: +(b.bottom / kk).toFixed(1), w: +(b.width / kk).toFixed(1) };
+  }, [sel, k]);
+
+  // (1) audible tick: the clock runs 7 -> 0 at 3x speed; the harness logs every ctx.sound() as uiSound(kind)
+  await show('hud-racing', 300);
+  await page.evaluate(() => { window.__actions.length = 0; window.__t7 = 7.0; window.__tick = (m, dt) => { window.__t7 = Math.max(0, window.__t7 - dt * 3); m.checkpointTime = window.__t7; }; });
+  await wait(3200);
+  await page.evaluate(() => { window.__tick = null; });
+  log('audible ticks while the clock ran 7 -> 0 (expect 6):', await page.evaluate(() => window.__actions.filter((a) => a === 'uiSound(tick)').length));
+  await page.evaluate(() => { window.__actions.length = 0; });
+  await ov({ checkpointTime: 24.8 });
+  await show('hud-lowtime', 300); // start() then first frame at 4.3 s (already urgent): the first frame must be silent
+  log('ticks on the first frame after start() at 4.3 s (expect 0):', await page.evaluate(() => window.__actions.filter((a) => a === 'uiSound(tick)').length));
+  await ov(null);
+
+  // (3) the beat length is measured: drive 0.8 s and 1.25 s countdowns and read the window fraction back from the DOM
+  for (const B of [0.8, 1.25]) {
+    await show('hud-countdown3', 300);
+    await page.evaluate((beatSec) => {
+      window.__bt = 0;
+      window.__tick = (m, dt) => {
+        window.__bt += dt;
+        const i = Math.min(3, Math.floor(window.__bt / beatSec));
+        m.phase = 'countdown'; m.countdown = 3 - i; m.countdownT = Math.min(1, (window.__bt - i * beatSec) / beatSec);
+        m.startExpect = i % 2 === 0 ? 'brake' : 'throttle';
+      };
+    }, B);
+    await wait(B * 1000 * 1.6);      // part-way through beat 2
+    const wa = await page.evaluate(() => getComputedStyle(document.querySelector('.hA-ss__stack')).getPropertyValue('--wa').trim());
+    log(`beat ${B}s: window starts at --wa=${wa} (expect ${(1 - 0.18 / B).toFixed(3)})`);
+    if (B === 0.8) { await wait(100); await shot('beat-0.8s'); }
+    await page.evaluate(() => { window.__tick = null; });
+  }
+  await show('hud-racing', 300);
+
+  // (4) a checkpoint banner and callouts must never overlap, and the 3-banner stack stays above the 50% line
+  await wait(1700);
+  await emit('checkpoint', 0, 15, null, 0, -1, 'Arch One');
+  await emit('callout', 0, 1, null, 0, -1, 'SHORTCUT DISCOVERED!');
+  await wait(220);
+  await emit('callout', 0, 0, null, 0, -1, 'OVERDRIVE!');
+  await emit('lap', 0, 2, null, 61.2);
+  await wait(360);
+  const ext = await page.evaluate((kk) => [...document.querySelectorAll('.hA-ext')].filter((n) => n.dataset.s === 'on').map((n) => { const b = n.querySelector('.hA-ext__in').getBoundingClientRect(); return [+(b.top / kk).toFixed(1), +(b.bottom / kk).toFixed(1)]; }), k);
+  const cbs = await page.evaluate((kk) => [...document.querySelectorAll('.hA-cb.is-on')].map((n) => { const b = n.querySelector('.hA-cb__in').getBoundingClientRect(); return [n.dataset.rank, +(b.top / kk).toFixed(1), +(b.bottom / kk).toFixed(1), +(b.left / kk).toFixed(1)]; }), k);
+  log('ext banner [top,bottom]:', JSON.stringify(ext), ' callouts [rank,top,bottom,left]:', JSON.stringify(cbs));
+  await shot('overlap-check');
+  await wait(2400);
+  // a big banner on top of two normal ones (worst case for the 50% line)
+  await emit('callout', 0, 0, null, 0, -1, 'WAKE JUMP!');
+  await wait(120);
+  await emit('callout', 0, 3, null, 0, -1, 'CLEAN SKIM +0.5s');
+  await wait(120);
+  await emit('finallap', 0);
+  await wait(420);
+  const stack = await page.evaluate((kk) => [...document.querySelectorAll('.hA-cb.is-on')].map((n) => { const b = n.querySelector('.hA-cb__in').getBoundingClientRect(); return [n.dataset.rank, +(b.top / kk).toFixed(1), +(b.bottom / kk).toFixed(1)]; }), k);
+  log('FINAL LAP over two banners [rank,top,bottom] (50% line is y=360 at 1280x720):', JSON.stringify(stack));
+  await shot('stack-big-on-top');
+  await wait(2400);
+
+  // (9) event bursts: 100 distinct callouts + 100 checkpoints in one frame
+  const burst = await page.evaluate(async () => {
+    const bus = window.__bus; const m = window.__m;
+    const t0 = performance.now();
+    for (let i = 0; i < 100; i++) bus.emit('callout', 0, i & 3, null, 0, -1, `BURST ${i}`);
+    for (let i = 0; i < 100; i++) bus.emit('checkpoint', 0, 5, null, 0, -1, `ARCH ${i}`);
+    const emitMs = performance.now() - t0;
+    const t1 = performance.now();
+    window.__orig(m, 0.0069);
+    const firstUpdateMs = performance.now() - t1;
+    const t2 = performance.now();
+    window.__orig(m, 0.0069); window.__orig(m, 0.0069); window.__orig(m, 0.0069);
+    const nextThreeMs = performance.now() - t2;
+    await new Promise((r) => setTimeout(r, 300));
+    return { emitMs: +emitMs.toFixed(2), firstUpdateMs: +firstUpdateMs.toFixed(2), nextThreeUpdatesMs: +nextThreeMs.toFixed(2), visibleBanners: document.querySelectorAll('.hA-cb.is-on').length };
+  });
+  log('BURST 100 callouts + 100 checkpoints in one frame (before the queue: 157 ms):', JSON.stringify(burst));
+  await wait(2500);
+
+  // (11) fixed widths: nothing shifts for 100+ s clocks or 10+ minute times
+  const widths = [];
+  for (const cp of [9.9, 24.8, 99.9, 100.4]) { await ov({ checkpointTime: cp }); await wait(120); widths.push([cp, (await rect('.hA-ccplate')).w]); }
+  log('clock plate width at 9.9 / 24.8 / 99.9 / 100.4 s (expect constant):', JSON.stringify(widths));
+  await ov(null);
+  const pw = [];
+  for (const lt of [5.5, 71.327, 754.567, 3599.999]) { await ov({ lapTime: lt, totalTime: lt + 100 }); await wait(120); pw.push([lt, (await rect('.hA-info')).w]); }
+  log('position info plate width at 5.5 s / 1:11 / 12:34 / 59:59 (expect constant):', JSON.stringify(pw));
+  await ov(null);
+  await show('hud-slalom', 400);
+  await ov({ lapTime: 754.567, totalTime: 854.567 });
+  await wait(200);
+  const info = await rect('.hA-info');
+  const siblings = await page.evaluate((kk) => [...document.querySelectorAll('.sw-hud > *')].map((n) => { const b = n.getBoundingClientRect(); return [n.className.toString().slice(0, 14), +(b.left / kk).toFixed(1), +(b.right / kk).toFixed(1), +(b.top / kk).toFixed(1), +(b.bottom / kk).toFixed(1)]; }), k);
+  log('solo info plate (12:34.567):', JSON.stringify(info), ' every HUD part [class,left,right,top,bottom]:', JSON.stringify(siblings));
+  await shot('solo-12min');
   await ov(null);
 
   // ── dark storm backdrop (IRONVALE): legibility check ─────────────────────

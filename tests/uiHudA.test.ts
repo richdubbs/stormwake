@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { fmtTime } from '../src/ui/kit/dom';
 import {
-  CalloutDedup, CalloutQueue, ExtendedSlots, SIZE_HEIGHT, STACK_GAP, STACK_SCALE, T_STEPS, URGENT_BELOW,
+  BeatClock, CalloutDedup, CalloutQueue, ClockTicker, EventRing, ExtendedSlots, MAX_CALLOUT_CHARS, GO_HOLD_SEC, RESULT_SEC, SIZE_HEIGHT, STACK_GAP, STACK_SCALE, T_STEPS, URGENT_BELOW,
   calloutHold, calloutSizeFor, clamp01, clampLap, clampPosition, clampStyle, countdownLabel, extendedBonusText, extendedText,
   fmtClockMs, fmtDeci, inSweetSpot, isPlayerBoat, isUrgent, lapBannerText, medalOf, positionTrend, shouldTick, stackOffsets,
-  startPrompt, superStartText, sweepArc, sweetArc, sweetStart, toDeci, toMs, wholeSecond,
+  startPrompt, superStartText, sweepArc, sweetArc, sweetStart, toDeci, toMs, wholeSecond, snapAction, ellipsize, isSuperStartText,
 } from '../src/ui/hud/partsALogic';
 
 describe('time formatting', () => {
@@ -245,5 +245,204 @@ describe('callouts', () => {
     expect(out[c]).toBe(0);
     expect(out[b]).toBeCloseTo(SIZE_HEIGHT[0]! + STACK_GAP, 4);
     expect(out[a]).toBeCloseTo(out[b]! + SIZE_HEIGHT[2]! * STACK_SCALE[1]! + STACK_GAP, 4);
+  });
+});
+
+describe('audible clock tick (ClockTicker)', () => {
+  /** Count ticks while counting a clock down from `from` to 0 at 144 fps. */
+  function countTicks(from: number, bonusAt?: { at: number; add: number }): number {
+    const k = new ClockTicker();
+    let t = from;
+    let n = 0;
+    let bonusDone = false;
+    while (t > 0) {
+      if (bonusAt && !bonusDone && t <= bonusAt.at) { t += bonusAt.add; bonusDone = true; }
+      if (k.feed(t)) n++;
+      t -= 1 / 144;
+    }
+    if (k.feed(0)) n++;
+    return n;
+  }
+
+  it('ticks once per whole second under 6 s: 5,4,3,2,1,0 = six ticks from 10 s', () => {
+    expect(countTicks(10)).toBe(6);
+  });
+  it('never ticks above the urgent threshold or on the very first frame', () => {
+    const k = new ClockTicker();
+    expect(k.feed(5.2)).toBe(false); // first frame (e.g. right after start()) is silent
+    expect(k.feed(5.1)).toBe(false);
+    expect(k.feed(4.95)).toBe(true);
+    const k2 = new ClockTicker();
+    expect(k2.feed(20)).toBe(false);
+    expect(k2.feed(19)).toBe(false);
+  });
+  it('reset() makes the next frame silent again (clock re-enabled / start())', () => {
+    const k = new ClockTicker();
+    k.feed(4.5);
+    k.reset();
+    expect(k.feed(3.5)).toBe(false);
+    expect(k.feed(2.9)).toBe(true);
+  });
+  it('bonus time does not tick, and counting resumes with the new whole seconds', () => {
+    // 4.0 -> 3.x ticks, +15 jumps to ~18 (silent), then 6.0 -> 5.x ticks again
+    const n = countTicks(5.5, { at: 3.2, add: 15 });
+    expect(n).toBe(1 /* 5.5->4.x */ + 1 /* 4->3 */ + 6 /* 5,4,3,2,1,0 after the bonus */);
+  });
+});
+
+describe('beat measurement (BeatClock)', () => {
+  /** Drive a countdown 3,2,1,0 with a beat of `beatSec`, rendering at `fps`, optionally starting mid-beat. */
+  function run(beatSec: number, fps = 60, startOffset = 0): BeatClock {
+    const c = new BeatClock();
+    const dt = 1 / fps;
+    let time = startOffset; // seconds since the countdown began
+    for (let guard = 0; guard < 20000; guard++) {
+      const beatIndex = Math.floor(time / beatSec);
+      if (beatIndex > 3) break;
+      const beat = 3 - beatIndex;
+      const t = (time - beatIndex * beatSec) / beatSec;
+      c.feed(beat, t, dt);
+      time += dt;
+    }
+    return c;
+  }
+
+  it('is 1 s until something has been measured', () => {
+    const c = new BeatClock();
+    expect(c.beatSec).toBe(1);
+    expect(c.measured).toBe(false);
+    c.feed(3, 0, 0.016);
+    c.feed(3, 0.016, 0.016);
+    expect(c.beatSec).toBe(1);
+  });
+  it('measures a 0.8 s beat', () => {
+    const c = run(0.8);
+    expect(c.measured).toBe(true);
+    expect(c.beatSec).toBeCloseTo(0.8, 1);
+    expect(Math.abs(c.beatSec - 0.8)).toBeLessThan(0.03);
+  });
+  it('measures a 1.25 s beat', () => {
+    const c = run(1.25);
+    expect(Math.abs(c.beatSec - 1.25)).toBeLessThan(0.04);
+  });
+  it('measures at 144 fps and when the first beat is seen part-way through', () => {
+    expect(Math.abs(run(0.8, 144).beatSec - 0.8)).toBeLessThan(0.02);
+    expect(Math.abs(run(1.25, 144, 0.5).beatSec - 1.25)).toBeLessThan(0.04);
+  });
+  it('the emerald window fraction follows the measured beat (always 180 ms of it)', () => {
+    const fast = run(0.8);
+    const slow = run(1.25);
+    expect(0.18 / fast.beatSec).toBeCloseTo(0.225, 1);
+    expect(sweetStart(fast.beatSec)).toBeCloseTo(0.775, 1);
+    expect(sweetStart(slow.beatSec)).toBeCloseTo(0.856, 1);
+    // inSweetSpot uses the same fraction: 0.80 is inside a 0.8 s beat's window but outside a 1.25 s beat's
+    expect(inSweetSpot(0.8, 0.8)).toBe(true);
+    expect(inSweetSpot(0.8, 1.25)).toBe(false);
+    expect(inSweetSpot(0.86, 1.25)).toBe(true);
+    // the window in seconds is constant
+    expect((1 - sweetStart(0.8)) * 0.8).toBeCloseTo(0.18, 6);
+    expect((1 - sweetStart(1.25)) * 1.25).toBeCloseTo(0.18, 6);
+  });
+  it('is refined within the first beat once half of it was seen, and clamped to 0.4..2 s', () => {
+    const c = new BeatClock();
+    const dt = 1 / 60;
+    let changed = false;
+    for (let i = 0; i < 40; i++) changed = c.feed(3, (i * dt) / 0.8, dt) || changed; // 0.67 s of a 0.8 s beat
+    expect(changed).toBe(true);
+    expect(Math.abs(c.beatSec - 0.8)).toBeLessThan(0.03);
+    const tiny = run(0.1);
+    expect(tiny.beatSec).toBe(0.4);
+    const huge = run(5, 30);
+    expect(huge.beatSec).toBe(2);
+  });
+  it('a paused model (t frozen while dt flows) never corrupts the estimate', () => {
+    const c = new BeatClock();
+    for (let i = 0; i < 300; i++) c.feed(3, 0.2, 1 / 60);
+    expect(c.beatSec).toBe(1);
+    expect(c.measured).toBe(false);
+  });
+  it('reset() keeps the measured length but forgets the beat in progress', () => {
+    const c = run(0.8);
+    const measured = c.beatSec;
+    c.reset();
+    expect(c.beatSec).toBe(measured);
+    expect(c.measured).toBe(true);
+  });
+  it('the window marks the pedal to snap TO: opposite of what is held now', () => {
+    expect(snapAction('brake')).toBe('throttle'); // beat 3: hold brake, snap to throttle
+    expect(snapAction('throttle')).toBe('brake'); // beat 2: snap back to brake
+    expect(snapAction('none')).toBe('throttle'); // boost tap on GO
+  });
+  it('result and GO holds are short', () => {
+    expect(RESULT_SEC).toBeLessThanOrEqual(1.0);
+    expect(GO_HOLD_SEC).toBeLessThanOrEqual(0.6);
+  });
+});
+
+describe('callout filtering, ellipsis and the event ring', () => {
+  it('start results are left to StartSequence', () => {
+    expect(isSuperStartText('SUPER START +9s!')).toBe(true);
+    expect(isSuperStartText('super start!')).toBe(true);
+    expect(isSuperStartText('  GOOD START +3.0s')).toBe(true);
+    expect(isSuperStartText('MISSED START')).toBe(true);
+    expect(isSuperStartText('SUPER SKIM +0.5s')).toBe(false);
+    expect(isSuperStartText('OVERDRIVE!')).toBe(false);
+    expect(isSuperStartText('')).toBe(false);
+  });
+  it('long texts are cut with an ellipsis so the font never falls below its minimum', () => {
+    expect(ellipsize('MEGA AIR — 118m!')).toBe('MEGA AIR — 118m!');
+    const long = 'A VERY LONG CALLOUT TEXT THAT KEEPS GOING AND GOING FOREVER';
+    const cut = ellipsize(long);
+    expect(cut.length).toBeLessThanOrEqual(MAX_CALLOUT_CHARS);
+    expect(cut.endsWith('…')).toBe(true);
+    expect(ellipsize('x'.repeat(MAX_CALLOUT_CHARS))).toBe('x'.repeat(MAX_CALLOUT_CHARS));
+    expect(ellipsize('abc', 3)).toBe('abc');
+    expect(ellipsize('abcdef', 4)).toBe('abc…');
+  });
+  it('the font floor: 44 px * 15/len reaches 20 px only beyond the character limit', () => {
+    const fontFor = (len: number): number => Math.max(20, 44 * Math.min(1, 15 / len));
+    expect(fontFor(MAX_CALLOUT_CHARS)).toBeGreaterThanOrEqual(20);
+    expect(fontFor(200)).toBe(20);
+  });
+
+  it('EventRing is FIFO, bounded, drops the oldest and never allocates entries', () => {
+    const r = new EventRing(3);
+    expect(r.oldest()).toBe(-1);
+    expect(r.push('a', 1, 1)).toBe(false);
+    r.push('b', 2, 2);
+    r.push('c', 3, 3);
+    expect(r.count).toBe(3);
+    expect(r.push('d', 4, 4)).toBe(true); // overflow drops 'a'
+    expect(r.count).toBe(3);
+    const seen: string[] = [];
+    while (r.count > 0) { const i = r.oldest(); seen.push(`${r.texts[i]}${r.nums[i]}${r.flags[i]}`); r.drop(); }
+    expect(seen).toEqual(['b22', 'c33', 'd44']);
+    r.push('e', 5, 5);
+    r.clear();
+    expect(r.count).toBe(0);
+    expect(r.oldest()).toBe(-1);
+  });
+  it('a burst of 100 events keeps only the newest 8 and applying 2 per frame drains in 4 frames', () => {
+    const r = new EventRing(8);
+    for (let i = 0; i < 100; i++) r.push(`E${i}`, i, 0);
+    expect(r.count).toBe(8);
+    let frames = 0;
+    const order: string[] = [];
+    while (r.count > 0) {
+      frames++;
+      for (let n = 0; n < 2 && r.count > 0; n++) { const i = r.oldest(); order.push(r.texts[i]!); r.drop(); }
+    }
+    expect(frames).toBe(4);
+    expect(order).toEqual(['E92', 'E93', 'E94', 'E95', 'E96', 'E97', 'E98', 'E99']);
+  });
+  it('the 3-banner stack of normal banners stays above the 50% line at 1280x720 (27% top)', () => {
+    const q = new CalloutQueue(6, 3);
+    const heights = new Float32Array(6);
+    const out = new Float32Array(6);
+    for (let i = 0; i < 3; i++) { const idx = q.push(2); heights[idx] = SIZE_HEIGHT[1]!; }
+    stackOffsets(q, heights, out);
+    let bottom = 0;
+    for (let i = 0; i < 6; i++) if (q.active[i]) bottom = Math.max(bottom, out[i]! + heights[i]! * STACK_SCALE[q.rank[i]!]!);
+    expect(720 * 0.27 + bottom).toBeLessThan(360);
   });
 });

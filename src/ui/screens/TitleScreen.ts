@@ -7,7 +7,7 @@
 import { createEmblem, EMBLEM_CSS, type EmblemArt } from '../art/emblem';
 import { ActivationGate, sweepPhase } from '../art/titleLogic';
 import { hint } from '../kit/controls';
-import { AttrCell, Disposer, el, retrigger } from '../kit/dom';
+import { Disposer, el, retrigger } from '../kit/dom';
 import { navigable } from '../kit/nav';
 import type { TitleScreen, UIContext } from '../types';
 
@@ -20,10 +20,15 @@ export const TITLE_CSS = /* css */ `
 .sw-title.is-in .sw-title__foot > * { animation: sw-fade .8s ease-out 1.2s both; }
 @keyframes sw-title-forge { 0% { opacity: 0; transform: scale(1.14) translateY(-14px); } 55% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 
-.sw-title__tag { position: relative; margin-top: -26px; display: flex; align-items: center; gap: 16px; padding: 7px 40px;
+.sw-title__tag { position: relative; margin-top: -12px; display: flex; align-items: center; gap: 16px; padding: 10px 44px;
   font-size: 17px; font-weight: 700; letter-spacing: .32em; text-transform: uppercase; color: var(--sw-ink); white-space: nowrap;
-  text-shadow: 0 1px 0 rgba(0,0,0,.7), 0 0 12px rgba(0,0,0,.8);
-  background: linear-gradient(90deg, transparent, rgba(2,8,14,.62) 16%, rgba(2,8,14,.62) 84%, transparent); }
+  text-shadow: 0 1px 0 rgba(0,0,0,.75), 0 0 12px rgba(0,0,0,.85); }
+/* The plate behind the text fades out on all four edges so it reads as part of the logo lockup, not a caption bar. */
+.sw-title__tagbg { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(2,10,20,.6) 18%, rgba(2,10,20,.6) 82%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent); }
+.sw-title__tag > :not(.sw-title__tagbg) { position: relative; }
 .sw-title__tag::before, .sw-title__tag::after { content: ""; position: absolute; top: 50%; height: 1px; width: 120px; }
 .sw-title__tag::before { right: 100%; background: linear-gradient(90deg, transparent, var(--sw-cyan)); }
 .sw-title__tag::after { left: 100%; background: linear-gradient(270deg, transparent, var(--sw-cyan)); }
@@ -39,7 +44,6 @@ export const TITLE_CSS = /* css */ `
 @keyframes sw-title-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
 .sw-title__chev { display: inline-flex; gap: 3px; color: var(--sw-cyan); font-size: 30px; letter-spacing: 0; text-shadow: 0 0 12px var(--sw-cyan-glow); }
 .sw-title__chev > i { font-style: normal; animation: sw-title-pulse 1.7s ease-in-out infinite; }
-@keyframes sw-title-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
 .sw-title__chev > i:nth-child(2) { animation-delay: .15s; } .sw-title__chev > i:nth-child(3) { animation-delay: .3s; }
 .sw-title__rule { width: 360px; height: 3px; background: linear-gradient(90deg, transparent, var(--sw-cyan) 25%, #e6fdff 50%, var(--sw-cyan) 75%, transparent);
   box-shadow: 0 0 14px var(--sw-cyan-glow); transform-origin: 50% 50%; animation: sw-title-rule 1.7s ease-in-out infinite; }
@@ -65,6 +69,7 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   const emblemBox = el('div', { class: 'sw-title__emblem' }, emblem.el);
   emblemBox.setAttribute('aria-label', 'STORMWAKE');
   const tag = el('div', { class: 'sw-title__tag' },
+    el('span', { class: 'sw-title__tagbg' }),
     el('span', { class: 'sw-badge' }, 'PHASE I'),
     el('span', { class: 'sw-title__dot' }),
     'SOLARIS COVE',
@@ -91,7 +96,6 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   let elapsed = 0;
   let offFrame: (() => void) | null = null;
   let offResize: (() => void) | null = null;
-  const sweepAttr = new AttrCell(root, 'data-sweep');
 
   const fire = (): boolean => {
     if (gate.tryFire(performance.now())) {
@@ -107,10 +111,10 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   dispose.listen(prompt, 'click', () => { if (!drawerOpen()) fire(); });
 
   const tick = (dt: number): void => {
+    if (document.hidden) return; // nothing to show; the shared rAF loop is paused by the browser anyway
     elapsed += dt;
     const phase = sweepPhase(elapsed);
     emblem.paint(phase, elapsed);
-    sweepAttr.set(phase < 0 ? '-1' : (Math.round(phase * 20) / 20).toFixed(2));
   };
 
   return {

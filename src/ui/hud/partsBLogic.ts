@@ -4,6 +4,15 @@
  */
 import { MAX_FUEL } from '../../core/types';
 
+/** Finite number or `fallback` (NaN / +-Infinity never reach the DOM or a canvas call). */
+export const fin = (v: number, fallback = 0): number => (Number.isFinite(v) ? v : fallback);
+
+/** Number clamped into [lo, hi]: NaN becomes `fallback`, +-Infinity saturate at the bounds. */
+export function sane(v: number, lo: number, hi: number, fallback: number): number {
+  const x = Number.isNaN(v) ? fallback : v;
+  return x < lo ? lo : x > hi ? hi : x;
+}
+
 /** NaN-safe clamps: a NaN from the sim collapses to the lower bound instead of leaking into attributes. */
 export const clamp = (v: number, lo: number, hi: number): number => (v > lo ? (v < hi ? v : hi) : lo);
 export const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
@@ -124,10 +133,12 @@ export const DIAL_SWEEP_DEG = 240;
 /** Dial full scale is the boat's Overdrive ceiling plus 5% headroom so Overspeed never pins the needle. */
 export const DIAL_HEADROOM = 1.05;
 
-export const dialMaxKt = (overdriveKt: number): number => Math.max(1, overdriveKt * DIAL_HEADROOM);
+/** Hard bounds for any speed on the dial; also keeps the tick loop bounded whatever the model says. */
+export const MAX_DIAL_KT = 1000;
+export const dialMaxKt = (overdriveKt: number): number => sane(overdriveKt * DIAL_HEADROOM, 1, MAX_DIAL_KT, 200 * DIAL_HEADROOM);
 export const speedFrac = (speedKt: number, overdriveKt: number): number => clamp01(speedKt / dialMaxKt(overdriveKt));
 /** Where the natural top speed sits on the dial (kept strictly inside the arc so zones never collapse). */
-export const baseFrac = (baseKt: number, overdriveKt: number): number => clamp(baseKt / dialMaxKt(overdriveKt), 0.05, 0.97);
+export const baseFrac = (baseKt: number, overdriveKt: number): number => clamp(fin(baseKt, 0) / dialMaxKt(overdriveKt), 0.05, 0.97);
 export const dialAngle = (frac: number): number => DIAL_START_DEG + clamp01(frac) * DIAL_SWEEP_DEG;
 
 /** Fill lengths for the two dial zones (0..1 each): [0, base] cool zone and [base, 1] overspeed zone. */
@@ -166,9 +177,11 @@ export function splitSpeed(kt: number): { lead: string; val: string } {
 export interface Tick { deg: number; major: boolean; kt: number }
 export function buildTicks(overdriveKt: number, stepKt = 10, majorEvery = 5): Tick[] {
   const max = dialMaxKt(overdriveKt);
+  const step = stepKt > 0 ? stepKt : 10;
+  const count = Math.min(MAX_DIAL_KT / step, Math.floor(max / step + 1e-6)); // bounded even for absurd input
   const out: Tick[] = [];
-  for (let i = 0; i * stepKt <= max + 1e-6; i++) {
-    const kt = i * stepKt;
+  for (let i = 0; i <= count; i++) {
+    const kt = i * step;
     out.push({ deg: dialAngle(kt / max), major: i % majorEvery === 0, kt });
   }
   return out;
@@ -178,7 +191,8 @@ export function buildTicks(overdriveKt: number, stepKt = 10, majorEvery = 5): Ti
 
 export const BOOST_SEGMENTS = 12; // one segment per second of tank (MAX_FUEL)
 export const READY_FUEL = 0.2; // Overdrive can be lit above this
-export const VAULT_FUEL = 0.8; // a Surge Vault (0.8 s) is affordable at or above this
+/** Spec 2.4: a Surge Vault costs 0.8 s but needs only 0.5 s in the tank (below that it is the tiny emergency hop). */
+export const VAULT_FUEL = 0.5;
 /** Segment fill resolution: 1/20 s steps. */
 export const FUEL_STEPS = 20;
 
@@ -197,7 +211,7 @@ export function fuelTone(fuel: number, overdrive: boolean): 0 | 1 | 2 {
   return 0;
 }
 
-/** 0 not usable, 1 Overdrive ready, 2 Overdrive and Surge Vault both affordable. */
+/** 0 not usable, 1 Overdrive ready (fuel > 0.2), 2 Overdrive and a Surge Vault both allowed (fuel >= 0.5). */
 export function boostReadiness(fuel: number): 0 | 1 | 2 {
   if (fuel >= VAULT_FUEL) return 2;
   if (fuel > READY_FUEL) return 1;
@@ -205,6 +219,14 @@ export function boostReadiness(fuel: number): 0 | 1 | 2 {
 }
 
 export const fmtFuel = (fuel: number): string => `${clamp(fuel, 0, MAX_FUEL).toFixed(1)}s`;
+
+// ───────────────────────────── hazards on the minimap ─────────────────────────────
+
+/** Should hazard `index` be drawn? Always-on hazards in every mode, all of them in the Gauntlet, never once detonated. */
+export function hazardShown(always: boolean | undefined, mode: string, dead: Uint8Array | null, index: number): boolean {
+  if (dead && dead[index] === 1) return false;
+  return always === true || mode === 'gauntlet';
+}
 
 // ───────────────────────────── mode panel ─────────────────────────────
 

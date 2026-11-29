@@ -275,7 +275,7 @@ export default async ({ page, log }) => {
     }
     return out;
   });
-  ok(bad.length === 0, `no visible text below 12px (${bad.join('; ') || 'none'})`);
+  ok(bad.length === 0, `no visible text below 13px, BEST tag 12px (${bad.join('; ') || 'none'})`);
   const fits = await page.evaluate(() => {
     const name = document.querySelector('.bs-name');
     const box = name.parentElement.getBoundingClientRect();

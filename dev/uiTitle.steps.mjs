@@ -5,7 +5,8 @@
  *     --wait-for "window.__ready === true" --wait 400 --steps dev/uiTitle.steps.mjs
  *
  * Writes artifacts/tw-<name>-<width>.png and logs the activation / arming / photo-action checks it makes.
- * Pass `ONLY=title|loading|pause|photo` in the environment to run a single section.
+ * Pass `ONLY=title|perf|loading|pause|photo` in the environment to run a single section (`perf` is opt-in: it is
+ * skipped unless selected).
  */
 const only = process.env.ONLY || '';
 
@@ -15,19 +16,23 @@ export default async ({ page, log }) => {
   const actions = () => page.evaluate(() => window.__actions.slice());
   const clearActions = () => page.evaluate(() => { window.__actions.length = 0; });
   const nav = async (n) => { await page.evaluate((x) => window.__nav(x), n); await page.waitForTimeout(80); };
-  const run = (k) => !only || only === k;
+  const run = (k) => (only ? only === k : k !== 'perf');
 
   if (run('title')) {
     await page.evaluate(() => window.__show('title'));
-    // two different moments of the sweep (screenshots lag the poll by a few hundred ms, hence the low thresholds)
-    const at = (lo) => page.waitForFunction((x) => Number(document.querySelector('.sw-title')?.dataset.sweep) > x, lo, { timeout: 14000 });
-    await at(0.27);
-    await shot('title-sweepA');
-    await page.waitForFunction(() => Number(document.querySelector('.sw-title')?.dataset.sweep) === -1, null, { timeout: 12000 });
-    await at(0.4);
-    await shot('title-sweepB');
-    await page.waitForFunction(() => Number(document.querySelector('.sw-title')?.dataset.sweep) === -1, null, { timeout: 12000 });
-    await page.waitForTimeout(200);
+    // Sample the sweep: the first band crosses the logo ~1.25 s after show and takes ~2.2 s. Each shot logs
+    // the time since show (screenshots lag by a few hundred ms), so the band position can be matched to it.
+    const t0 = await page.evaluate(() => performance.now());
+    const since = async () => ((await page.evaluate(() => performance.now())) - t0) / 1000;
+    const sample = ['sweep1', 'sweep2', 'sweep3', 'sweep4'];
+    await page.waitForTimeout(1500);
+    for (const name of sample) {
+      const before = await since();
+      await shot(`title-${name}`);
+      log(`  ${name} taken ${before.toFixed(2)}-${(await since()).toFixed(2)} s after show`);
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(3200); // past the sweep: idle
     await shot('title-idle');
 
     // exactly one start() per activation: click, Enter (reported as BOTH confirm and start), pad-style nav
@@ -47,6 +52,27 @@ export default async ({ page, log }) => {
     await nav('confirm');
     await nav('start');
     log('confirm+start navs ->', JSON.stringify((await actions()).filter((a) => a === 'start()')));
+  }
+
+  if (run('perf')) {
+    // Main-thread cost of the title while it idles + sweeps, vs the same title under reduced motion (no loop).
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Performance.enable');
+    const get = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+    for (const reduced of [true, false, true, false]) {
+      await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+      await page.evaluate(() => window.__show('pause'));
+      await page.waitForTimeout(400);
+      await page.evaluate(() => window.__show('title'));
+      await page.waitForTimeout(1000);
+      const a = await get();
+      await page.waitForTimeout(6500); // exactly one sweep period
+      const b = await get();
+      const sec = b.Timestamp - a.Timestamp;
+      log(reduced ? 'reduced-motion (control)' : 'animated', `script ms/s ${(((b.ScriptDuration - a.ScriptDuration) / sec) * 1000).toFixed(1)}`,
+        `task ms/s ${(((b.TaskDuration - a.TaskDuration) / sec) * 1000).toFixed(1)}`);
+    }
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
   }
 
   if (run('loading')) {

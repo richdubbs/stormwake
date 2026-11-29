@@ -161,6 +161,17 @@ export function cardPose(distance: number): CardPose {
   return { scale: 0.93, lift: 0, dim: 0.34, z: 2 };
 }
 
+/**
+ * Horizontal nudge (reference px) of a card so the enlarged selected card at either end of the row does not
+ * cover its neighbour's text: only the immediate neighbour of an end card moves, away from it.
+ */
+export function neighbourShift(index: number, selected: number, count: number, px = 10): number {
+  if (count < 2) return 0;
+  if (selected === 0 && index === 1) return px;
+  if (selected === count - 1 && index === count - 2) return -px;
+  return 0;
+}
+
 /** Index of the playable track to select when the screen opens: the last hovered one, else the first. */
 export function initialCardIndex(ids: readonly TrackId[], lastPlayable: TrackId | null, isPlayable: (id: TrackId) => boolean): number {
   if (lastPlayable !== null) {

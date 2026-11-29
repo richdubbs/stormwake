@@ -7,7 +7,7 @@ import { createTrackSample } from '../../core/types';
 import type { EventMode, TrackLayout } from '../../core/types';
 import type { TrackSpline } from '../../tracks/TrackSpline';
 import {
-  fitBounds, growBounds, newBounds, plateX, plateY, sampleStride, type Bounds, type PlateFit,
+  fitBounds, growBounds, hazardShown, newBounds, plateX, plateY, sampleStride, type Bounds, type PlateFit,
 } from './partsBLogic';
 
 export const MAP_CYAN = '#19e3ff';
@@ -56,11 +56,13 @@ export interface StaticMapInput {
   fit: PlateFit;
   width: number;
   height: number;
+  /** 1 at index i = hazard i (layout.hazards order) already detonated: not drawn. */
+  dead: Uint8Array | null;
 }
 
 /** Draw the whole static layer. `g` is a context of a canvas sized width*ps x height*ps. */
 export function drawStaticMap(g: CanvasRenderingContext2D, ps: number, a: StaticMapInput): void {
-  const { spline, layout, mode, fit, width: W, height: H } = a;
+  const { spline, layout, mode, fit, width: W, height: H, dead } = a;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.clearRect(0, 0, Math.ceil(W * ps), Math.ceil(H * ps));
   g.setTransform(ps, 0, 0, ps, 0, 0);
@@ -116,8 +118,9 @@ export function drawStaticMap(g: CanvasRenderingContext2D, ps: number, a: Static
   drawStartLine(g, spline, fit);
 
   // static hazards: always-on ones in every mode, everything in the Gauntlet
-  for (const h of layout.hazards) {
-    if (!h.always && mode !== 'gauntlet') continue;
+  for (let i = 0; i < layout.hazards.length; i++) {
+    const h = layout.hazards[i]!;
+    if (!hazardShown(h.always, mode, dead, i)) continue;
     const q = spline.sampleAt(h.branch, h.s, h.u, scratch);
     drawDiamond(g, plateX(fit, q.cx + q.rx * h.u), plateY(fit, q.cz + q.rz * h.u), 3.6);
   }

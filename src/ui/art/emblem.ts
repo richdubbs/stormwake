@@ -10,7 +10,7 @@
  *    The SVG never animates (it is rasterised once); only the small canvas is redrawn.
  */
 import { el, svg } from '../kit/dom';
-import { sweepEase } from './titleLogic';
+import { AMBIENT_FPS, sweepEase, sweepEnvelope } from './titleLogic';
 
 export type Pt = readonly [number, number];
 
@@ -233,16 +233,23 @@ export interface EmblemArt {
   /** CSS size (reference px) of the whole emblem box. */
   readonly width: number;
   readonly height: number;
-  /** Re-size the sweep canvas backing store (device px per reference px). */
+  /** Re-size the light canvases' backing stores (device px per reference px; capped internally). */
   setPixelScale(ps: number): void;
-  /** Paint the sweep canvas. `phase` 0..1 while a sweep crosses, <0 when idle (ambient shimmer only). */
+  /**
+   * Update the light layers. Cheap to call every frame: the ambient shimmer repaints at ~15 fps, and a
+   * sweep (`phase` 0..1) redraws only the band's bounding box. `phase` < 0 = no sweep running.
+   */
   paint(phase: number, t: number): void;
   dispose(): void;
 }
 
 export const EMBLEM_CSS = /* css */ `
 .sw-emblem { position: relative; pointer-events: none; }
-.sw-emblem > svg, .sw-emblem > canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.sw-emblem > svg, .sw-emblem > canvas { position: absolute; display: block; overflow: visible; }
+.sw-emblem > svg, .sw-emblem__sweep { left: 0; top: 0; width: 100%; height: 100%; }
+/* Soft light, rendered at <= 1x and upscaled; the vertical fade is a compositor mask, not a canvas pass. */
+.sw-emblem__ambient { opacity: .36; -webkit-mask-image: linear-gradient(to bottom, transparent, rgba(0,0,0,.55) 38%, #000);
+  mask-image: linear-gradient(to bottom, transparent, rgba(0,0,0,.55) 38%, #000); }
 `;
 
 const NS_ID = 'swe';
@@ -340,165 +347,205 @@ export function createEmblem(glyphWidthCss = 860): EmblemArt {
   glossG,
   svg('path', { d: faceD, fill: 'none', stroke: 'rgba(255,255,255,.55)', 'stroke-width': 0.8, 'stroke-linejoin': 'miter', 'fill-rule': 'evenodd' }));
 
-  // ── sweep canvas ───────────────────────────────────────────────────────────
-  const canvas = el('canvas', { class: 'sw-emblem__sweep' });
-  const scratch = document.createElement('canvas');
-  const g = canvas.getContext('2d')!;
-  const sg = scratch.getContext('2d')!;
+  // ── light layers (canvas) ──────────────────────────────────────────────────
+  // Two small canvases on top of the static SVG, both clipped to the letter shapes in-canvas:
+  //  - ambient: caustic shimmer in the lower, "water-lit" half. Own low-res canvas, repainted at ~15 fps.
+  //  - sweep: the periodic light band + caustic web + lens glint. Redraws ONLY the band's bounding box
+  //    (plus last frame's, to erase it) and is left untouched while idle.
+  const ambientCanvas = el('canvas', { class: 'sw-emblem__ambient' });
+  const sweepCanvas = el('canvas', { class: 'sw-emblem__sweep' });
+  const ag = ambientCanvas.getContext('2d')!;
+  const sg = sweepCanvas.getContext('2d')!;
   const glyphPath = new Path2D(layout.contours.map((c) => pathD(c.pts)).join(''));
-  let cw = 0; let ch = 0; let ps = 1;
+  // Ambient layer covers the lower ~55% of the glyph block only.
+  const A = { x: x0 - 4, y: at(0.44), w: x1 - x0 + 8, h: 0 };
+  A.h = y1 + 6 - A.y;
+  ambientCanvas.style.cssText = `left:${(((A.x - vb.x) / vb.w) * 100).toFixed(3)}%;top:${(((A.y - vb.y) / vb.h) * 100).toFixed(3)}%;`
+    + `width:${((A.w / vb.w) * 100).toFixed(3)}%;height:${((A.h / vb.h) * 100).toFixed(3)}%`;
+
+  let aw = 0; let ah = 0; let sw = 0; let sh = 0; // backing sizes (device px)
   const patA = { a: 0.5, b: 0, c: 0, d: 0.5, e: 0, f: 0 };
   const patB = { a: 0.34, b: 0, c: 0, d: 0.34, e: 0, f: 0 };
   let patternA: CanvasPattern | null = null;
   let patternB: CanvasPattern | null = null;
+  let lastAmbient = -1;
+  let dirty: { x: number; y: number; w: number; h: number } | null = null;
+  const AMBIENT_STEP = 1 / AMBIENT_FPS;
 
   let alive = true;
   whenCausticsReady((tex) => {
     if (!alive) return;
     patternA = sg.createPattern(tex, 'repeat');
     patternB = sg.createPattern(tex, 'repeat');
+    lastAmbient = -1;
   });
 
   const setPixelScale = (s: number): void => {
-    ps = Math.max(0.5, Math.min(2, s));
-    const w = Math.max(2, Math.round(widthCss * ps));
-    const h = Math.max(2, Math.round(heightCss * ps));
-    if (w === cw && h === ch) return;
-    cw = w; ch = h;
-    canvas.width = scratch.width = w;
-    canvas.height = scratch.height = h;
+    const psA = Math.max(0.5, Math.min(1, s));
+    const psS = Math.max(0.5, Math.min(1.25, s));
+    const nAw = Math.max(2, Math.round(widthCss * (A.w / vb.w) * psA));
+    const nAh = Math.max(2, Math.round(heightCss * (A.h / vb.h) * psA));
+    const nSw = Math.max(2, Math.round(widthCss * psS));
+    const nSh = Math.max(2, Math.round(heightCss * psS));
+    if (nAw === aw && nAh === ah && nSw === sw && nSh === sh) return;
+    aw = nAw; ah = nAh; sw = nSw; sh = nSh;
+    ambientCanvas.width = aw; ambientCanvas.height = ah;
+    sweepCanvas.width = sw; sweepCanvas.height = sh;
+    lastAmbient = -1;
+    dirty = null;
   };
 
-  const designToPx = (): number => cw / vb.w;
-  const setDesign = (c: CanvasRenderingContext2D): void => {
-    const s = designToPx();
-    c.setTransform(s, 0, 0, s, -vb.x * s, -vb.y * s);
-  };
-
-  /** Fill `rect` of the scratch canvas with two counter-drifting caustic layers, then mask them. */
-  const causticLayer = (
-    rx: number, ry: number, rw: number, rh: number, t: number, alpha: number,
-    mask: (c: CanvasRenderingContext2D) => void,
-  ): void => {
-    if (!patternA || !patternB) return;
-    setDesign(sg);
-    sg.globalCompositeOperation = 'source-over';
-    sg.globalAlpha = 1;
-    sg.clearRect(rx, ry, rw, rh);
+  /** Ambient caustic shimmer: two counter-drifting web layers, masked to the letters. 3 fills, ~15 fps. */
+  const paintAmbient = (t: number): boolean => {
+    if (!patternA || !patternB || !aw) return false;
+    const s = aw / A.w;
+    ag.setTransform(s, 0, 0, s, -A.x * s, -A.y * s);
     patA.e = t * 11; patA.f = t * 6;
     patB.e = -t * 8; patB.f = t * 9 + 20;
     patternA.setTransform(patA);
     patternB.setTransform(patB);
-    sg.fillStyle = patternA;
-    sg.fillRect(rx, ry, rw, rh);
-    sg.globalCompositeOperation = 'lighter';
-    sg.globalAlpha = 0.9;
-    sg.fillStyle = patternB;
-    sg.fillRect(rx, ry, rw, rh);
-    sg.globalAlpha = 1;
-    sg.globalCompositeOperation = 'destination-in';
-    mask(sg);
+    ag.globalCompositeOperation = 'copy'; // replaces the previous frame: no clearRect pass
+    ag.globalAlpha = 1;
+    ag.fillStyle = patternA;
+    ag.fillRect(A.x - 2, A.y - 2, A.w + 4, A.h + 4);
+    ag.globalCompositeOperation = 'lighter';
+    ag.globalAlpha = 0.9;
+    ag.fillStyle = patternB;
+    ag.fillRect(A.x - 2, A.y - 2, A.w + 4, A.h + 4);
+    ag.globalAlpha = 1;
+    ag.globalCompositeOperation = 'destination-in'; // keep only what lies inside the letters
+    ag.fillStyle = '#000';
+    ag.fill(glyphPath, 'evenodd');
+    ag.globalCompositeOperation = 'source-over';
+    return true;
+  };
+
+  const sweepScale = (): number => sw / vb.w;
+  const pxRect = (rx: number, ry: number, rw: number, rh: number): { x: number; y: number; w: number; h: number } => {
+    const s = sweepScale();
+    const x = Math.max(0, Math.floor((rx - vb.x) * s) - 1);
+    const y = Math.max(0, Math.floor((ry - vb.y) * s) - 1);
+    const x2 = Math.min(sw, Math.ceil((rx + rw - vb.x) * s) + 1);
+    const y2 = Math.min(sh, Math.ceil((ry + rh - vb.y) * s) + 1);
+    return { x, y, w: Math.max(0, x2 - x), h: Math.max(0, y2 - y) };
+  };
+
+  const paintSweep = (phase: number, t: number): void => {
+    if (!sw) return;
+    if (phase < 0) {
+      if (dirty) { sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(dirty.x, dirty.y, dirty.w, dirty.h); dirty = null; }
+      return;
+    }
+    const p = sweepEase(phase);
+    const env = sweepEnvelope(phase);
+    const span = x1 - x0 + CAP_H * SHEAR + 360;
+    const bx = x0 - 180 + span * p; // band centre at the baseline (it leans like the italics)
+    const lean = SHEAR * 1.25;
+    const lw = 124;
+    const hw = 134; // widest part of the band (the halo)
+    const rx = bx - hw; const rw = hw * 2 + lean * CAP_H;
+    const ry = y0 - 40; const rh = y1 + 6 - ry; // headroom above the letters for the lens glint
+    const nb = pxRect(rx, ry, rw, rh);
+    let cr = nb;
+    if (dirty) {
+      const ux = Math.min(dirty.x, nb.x); const uy = Math.min(dirty.y, nb.y);
+      cr = { x: ux, y: uy, w: Math.max(dirty.x + dirty.w, nb.x + nb.w) - ux, h: Math.max(dirty.y + dirty.h, nb.y + nb.h) - uy };
+    }
+    sg.setTransform(1, 0, 0, 1, 0, 0);
     sg.globalCompositeOperation = 'source-over';
-    // Composite onto the main canvas in device space (the letter clip was set earlier and persists).
-    const s = designToPx();
-    const sx = Math.max(0, Math.floor((rx - vb.x) * s)); const sy = Math.max(0, Math.floor((ry - vb.y) * s));
-    const sw = Math.min(cw - sx, Math.ceil(rw * s) + 1); const sh = Math.min(ch - sy, Math.ceil(rh * s) + 1);
-    if (sw <= 0 || sh <= 0) return;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = 'lighter';
-    g.globalAlpha = alpha;
-    g.drawImage(scratch, sx, sy, sw, sh, sx, sy, sw, sh);
-    g.globalAlpha = 1;
-    g.globalCompositeOperation = 'source-over';
+    sg.globalAlpha = 1;
+    sg.clearRect(cr.x, cr.y, cr.w, cr.h);
+    dirty = nb;
+
+    const s = sweepScale();
+    sg.setTransform(s, 0, 0, s, -vb.x * s, -vb.y * s);
+    sg.save();
+    sg.beginPath();
+    sg.rect(rx, y0 - 10, rw, CAP_H + 20);
+    sg.clip(); // everything below stays inside the band's box
+
+    // Caustic web, concentrated around the band (skewed gradient mask).
+    if (patternA && patternB) {
+      patA.e = t * 17; patA.f = t * 9;
+      patB.e = -t * 13; patB.f = t * 14 + 20;
+      patternA.setTransform(patA);
+      patternB.setTransform(patB);
+      const cx0 = bx - lw; const cw = lw * 2 + lean * CAP_H;
+      sg.fillStyle = patternA;
+      sg.fillRect(cx0, y0 - 10, cw, CAP_H + 20);
+      sg.globalCompositeOperation = 'lighter';
+      sg.globalAlpha = 0.9;
+      sg.fillStyle = patternB;
+      sg.fillRect(cx0, y0 - 10, cw, CAP_H + 20);
+      sg.globalAlpha = 1;
+      sg.globalCompositeOperation = 'destination-in';
+      sg.save();
+      sg.transform(1, 0, -lean, 1, lean * y1, 0);
+      const mg = sg.createLinearGradient(bx - lw, 0, bx + lw, 0);
+      mg.addColorStop(0, 'rgba(0,0,0,0)'); mg.addColorStop(0.3, `rgba(0,0,0,${0.25 * env})`); mg.addColorStop(0.5, `rgba(0,0,0,${0.35 + 0.65 * env})`);
+      mg.addColorStop(0.7, `rgba(0,0,0,${0.25 * env})`); mg.addColorStop(1, 'rgba(0,0,0,0)');
+      sg.fillStyle = mg;
+      sg.fillRect(bx - lw, y0 - 12, lw * 2, CAP_H + 24);
+      sg.restore();
+    }
+
+    // The light band itself: a wide cyan halo with a hot white core and two thin echoes.
+    sg.globalCompositeOperation = 'lighter';
+    sg.save();
+    sg.transform(1, 0, -lean, 1, lean * y1, 0);
+    const band = (cx: number, bw: number, r: number, gg: number, b: number, a: number): void => {
+      const gr = sg.createLinearGradient(cx - bw, 0, cx + bw, 0);
+      gr.addColorStop(0, `rgba(${r},${gg},${b},0)`); gr.addColorStop(0.5, `rgba(${r},${gg},${b},${(a * env).toFixed(3)})`);
+      gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+      sg.fillStyle = gr;
+      sg.fillRect(cx - bw, y0 - 12, bw * 2, CAP_H + 24);
+    };
+    band(bx, hw, 40, 200, 255, 0.5);
+    band(bx, 46, 225, 252, 255, 0.95);
+    band(bx - 78, 9, 255, 255, 255, 0.55);
+    band(bx + 66, 5, 255, 255, 255, 0.4);
+    sg.restore();
+
+    // Clip everything above to the letter shapes (inside the band's box only).
+    sg.globalCompositeOperation = 'destination-in';
+    sg.fillStyle = '#000';
+    sg.fill(glyphPath, 'evenodd');
+    sg.restore();
+
+    // Lens glint where the band crosses the top edge (unclipped, so it can bloom past the letters).
+    sg.globalCompositeOperation = 'lighter';
+    const fx = bx + lean * CAP_H * 0.9; const fy = y0 + 2;
+    const r = 26 * env;
+    if (r > 0.5) {
+      const rg = sg.createRadialGradient(fx, fy, 0, fx, fy, r);
+      rg.addColorStop(0, `rgba(255,255,255,${(0.9 * env).toFixed(3)})`); rg.addColorStop(0.3, `rgba(150,240,255,${(0.35 * env).toFixed(3)})`);
+      rg.addColorStop(1, 'rgba(25,227,255,0)');
+      sg.fillStyle = rg;
+      sg.fillRect(fx - r, fy - r, r * 2, r * 2);
+      const arm = (len: number, thick: number, vertical: boolean): void => {
+        const lg = vertical ? sg.createLinearGradient(0, fy - len, 0, fy + len) : sg.createLinearGradient(fx - len, 0, fx + len, 0);
+        lg.addColorStop(0, 'rgba(180,245,255,0)'); lg.addColorStop(0.5, `rgba(255,255,255,${(0.95 * env).toFixed(3)})`); lg.addColorStop(1, 'rgba(180,245,255,0)');
+        sg.fillStyle = lg;
+        if (vertical) sg.fillRect(fx - thick / 2, fy - len, thick, len * 2); else sg.fillRect(fx - len, fy - thick / 2, len * 2, thick);
+      };
+      arm(70 * env, 2.2, false);
+      arm(30 * env, 1.6, true);
+    }
+    sg.globalCompositeOperation = 'source-over';
   };
 
   const paint = (phase: number, t: number): void => {
-    if (!cw) return;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = 'source-over';
-    g.globalAlpha = 1;
-    g.clearRect(0, 0, cw, ch);
-    setDesign(g);
-    g.save();
-    g.clip(glyphPath, 'evenodd');
-
-    // Ambient shimmer: caustic light drifting through the lower, "water-lit" half of the chrome.
-    const ay0 = at(0.46);
-    causticLayer(x0 - 20, ay0, x1 - x0 + 60, y1 - ay0 + 10, t, 0.3, (c) => {
-      const gr = c.createLinearGradient(0, ay0, 0, y1);
-      gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.35, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,1)');
-      c.fillStyle = gr; c.fillRect(x0 - 20, ay0, x1 - x0 + 60, y1 - ay0 + 10);
-    });
-
-    let flareX = 0;
-    if (phase >= 0) {
-      setDesign(g);
-      const p = sweepEase(phase);
-      const span = x1 - x0 + CAP_H * SHEAR + 360;
-      const bx = x0 - 180 + span * p; // band centre at the baseline (it leans like the italics)
-      const lean = SHEAR * 1.25;
-      flareX = bx + lean * CAP_H * 0.9;
-      const fade = Math.sin(Math.PI * Math.min(1, Math.max(0, phase))); // in/out envelope
-      const lw = 150;
-      // Caustic web, concentrated around the band.
-      causticLayer(bx - lw - 40, y0 - 6, lw * 2 + 40 + lean * CAP_H, CAP_H + 12, t * 1.6, 0.95 * (0.35 + 0.65 * fade), (c) => {
-        c.save();
-        c.transform(1, 0, -lean, 1, lean * y1, 0);
-        const gr = c.createLinearGradient(bx - lw, 0, bx + lw, 0);
-        gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(0.3, 'rgba(0,0,0,.25)'); gr.addColorStop(0.5, 'rgba(0,0,0,1)');
-        gr.addColorStop(0.7, 'rgba(0,0,0,.25)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-        c.fillStyle = gr; c.fillRect(bx - lw, y0 - 8, lw * 2, CAP_H + 16);
-        c.restore();
-      });
-      // The light band itself: a wide cyan halo with a hot white core and a thin echo behind it.
-      setDesign(g);
-      g.globalCompositeOperation = 'lighter';
-      g.save();
-      g.transform(1, 0, -lean, 1, lean * y1, 0);
-      const band = (cx: number, hw: number, r: number, gg: number, b: number, a: number): void => {
-        const gr = g.createLinearGradient(cx - hw, 0, cx + hw, 0);
-        gr.addColorStop(0, `rgba(${r},${gg},${b},0)`); gr.addColorStop(0.5, `rgba(${r},${gg},${b},${a * fade})`);
-        gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
-        g.fillStyle = gr; g.fillRect(cx - hw, y0 - 8, hw * 2, CAP_H + 16);
-      };
-      band(bx, 130, 40, 200, 255, 0.5);
-      band(bx, 46, 225, 252, 255, 0.95);
-      band(bx - 78, 9, 255, 255, 255, 0.55);
-      band(bx + 66, 5, 255, 255, 255, 0.4);
-      g.restore();
-      g.globalCompositeOperation = 'source-over';
+    if (!sw) return;
+    if (lastAmbient < 0 || t < lastAmbient || t - lastAmbient >= AMBIENT_STEP) {
+      if (paintAmbient(t)) lastAmbient = t;
     }
-    g.restore();
-
-    // Lens glint where the band crosses the top edge (outside the letter clip, so it can bloom past it).
-    if (phase >= 0) {
-      setDesign(g);
-      const fade = Math.sin(Math.PI * Math.min(1, Math.max(0, phase)));
-      const fx = flareX; const fy = y0 + 2;
-      g.globalCompositeOperation = 'lighter';
-      const r = 26 * fade;
-      const rg = g.createRadialGradient(fx, fy, 0, fx, fy, r);
-      rg.addColorStop(0, `rgba(255,255,255,${0.9 * fade})`); rg.addColorStop(0.3, `rgba(150,240,255,${0.35 * fade})`);
-      rg.addColorStop(1, 'rgba(25,227,255,0)');
-      g.fillStyle = rg; g.fillRect(fx - r, fy - r, r * 2, r * 2);
-      const arm = (len: number, thick: number): void => {
-        const lg = g.createLinearGradient(fx - len, 0, fx + len, 0);
-        lg.addColorStop(0, 'rgba(180,245,255,0)'); lg.addColorStop(0.5, `rgba(255,255,255,${0.95 * fade})`); lg.addColorStop(1, 'rgba(180,245,255,0)');
-        g.fillStyle = lg; g.fillRect(fx - len, fy - thick / 2, len * 2, thick);
-      };
-      arm(70 * fade, 2.2);
-      g.save();
-      g.translate(fx, fy); g.rotate(Math.PI / 2); g.translate(-fx, -fy);
-      arm(30 * fade, 1.6);
-      g.restore();
-      g.globalCompositeOperation = 'source-over';
-    }
+    paintSweep(phase, t);
   };
 
   setPixelScale(1);
-  const wrap = el('div', { class: 'sw-emblem', style: `width:${widthCss}px;height:${heightCss.toFixed(1)}px` }, root, canvas);
+  const wrap = el('div', { class: 'sw-emblem', style: `width:${widthCss}px;height:${heightCss.toFixed(1)}px` }, root, ambientCanvas, sweepCanvas);
   return {
     el: wrap, width: widthCss, height: heightCss, setPixelScale, paint,
-    dispose: () => { alive = false; wrap.remove(); cw = ch = 0; patternA = patternB = null; },
+    dispose: () => { alive = false; wrap.remove(); aw = ah = sw = sh = 0; patternA = patternB = null; dirty = null; },
   };
 }

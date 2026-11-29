@@ -99,6 +99,7 @@ export function createLoadingScreen(ctx: UIContext): LoadingScreen {
   const fillX = new StyleCell(fill, 'transform');
   const boatX = new StyleCell(boat, 'transform');
   let lastPct = -1;
+  let lastV = -1; // last eased value painted: the DOM is only touched when it changed
   let done = false;
   let offFrame: (() => void) | null = null;
   let swapTimer = 0;
@@ -126,7 +127,7 @@ export function createLoadingScreen(ctx: UIContext): LoadingScreen {
 
   const tick = (dt: number): void => {
     const v = easer.step(dt);
-    paint(v);
+    if (v !== lastV) { lastV = v; paint(v); }
     if (!done && easer.done) { done = true; root.classList.add('is-done'); }
     const ev = tips.update(dt);
     if (ev === 'out') tip.classList.add('is-out');
@@ -144,6 +145,7 @@ export function createLoadingScreen(ctx: UIContext): LoadingScreen {
       done = false;
       root.classList.remove('is-done');
       lastPct = -1;
+      lastV = -1;
       sessions++;
       tips.restart();
       tips.index = (sessions * 3) % LOADING_TIPS.length;
@@ -151,7 +153,8 @@ export function createLoadingScreen(ctx: UIContext): LoadingScreen {
       tip.classList.remove('is-out');
       labelText.set(text.toUpperCase());
       retrigger(root, 'is-in');
-      paint(easer.current);
+      lastV = easer.current;
+      paint(lastV);
       offFrame?.();
       offFrame = ctx.frame(tick);
     },

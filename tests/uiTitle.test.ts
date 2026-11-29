@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ActivationGate, ArmGate, LOADING_TIPS, ORBIT_RAD_PER_PX, PHOTO_DEFAULTS, PHOTO_RANGES, ProgressEaser, SWEEP_DURATION_S,
-  SWEEP_FIRST_S, SWEEP_PERIOD_S, TipRotator, dragToOrbit, pinchToZoom, sameParams, sweepEase, sweepPhase, wheelToZoom,
+  ActivationGate, AMBIENT_FPS, ArmGate, LOADING_TIPS, ORBIT_RAD_PER_PX, PHOTO_DEFAULTS, PHOTO_RANGES, ProgressEaser,
+  SWEEP_DURATION_S, SWEEP_FIRST_S, SWEEP_PERIOD_S, TipRotator, dragToOrbit, pinchToZoom, sameParams, sweepEase,
+  sweepEnvelope, sweepPhase, wheelToZoom,
 } from '../src/ui/art/titleLogic';
 import {
   EMBLEM_WORD, bevelColor, buildFacets, insetContour, layoutWord, pathD, signedArea, type Contour, type Pt,
@@ -37,6 +38,36 @@ describe('title activation', () => {
     expect(sweepEase(0)).toBe(0);
     expect(sweepEase(1)).toBeCloseTo(1, 9);
     expect(sweepEase(0.5)).toBeCloseTo(0.5, 9);
+  });
+  it('glides: the band takes about half the sweep to cross the middle 60% of its path, and 1.2-1.7 s over the logo', () => {
+    const timeAt = (target: number): number => { // invert the ease by bisection
+      let lo = 0; let hi = 1;
+      for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (sweepEase(m) < target) lo = m; else hi = m; }
+      return (lo + hi) / 2;
+    };
+    const middle = timeAt(0.8) - timeAt(0.2);
+    expect(middle).toBeGreaterThan(0.45);
+    expect(middle).toBeLessThan(0.62);
+    // the logo occupies roughly the central 74% of the band's travel (it starts and ends off the letters)
+    const overLogo = (timeAt(0.87) - timeAt(0.13)) * SWEEP_DURATION_S;
+    expect(overLogo).toBeGreaterThan(1.2);
+    expect(overLogo).toBeLessThan(1.7);
+    // no stall at the start: the band is already moving at a useful fraction of its mean speed
+    expect((sweepEase(0.02) - sweepEase(0)) / 0.02).toBeGreaterThan(0.4);
+  });
+  it('fades the band in and out with a long plateau', () => {
+    expect(sweepEnvelope(0)).toBe(0);
+    expect(sweepEnvelope(1)).toBe(0);
+    expect(sweepEnvelope(0.5)).toBe(1);
+    expect(sweepEnvelope(0.2)).toBe(1);
+    expect(sweepEnvelope(0.05)).toBeGreaterThan(0);
+    expect(sweepEnvelope(0.05)).toBeLessThan(1);
+    let prev = 0;
+    for (let i = 0; i <= 10; i++) { const v = sweepEnvelope(i / 100); expect(v).toBeGreaterThanOrEqual(prev); prev = v; }
+  });
+  it('keeps the idle shimmer well below frame rate', () => {
+    expect(AMBIENT_FPS).toBeGreaterThanOrEqual(10);
+    expect(AMBIENT_FPS).toBeLessThanOrEqual(20);
   });
 });
 

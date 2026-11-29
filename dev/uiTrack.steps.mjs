@@ -29,7 +29,10 @@ export default async ({ page, log }) => {
     if (!n) return 'none';
     if (n.dataset.track) return `card:${n.dataset.track}`;
     if (n.classList.contains('ts-tab')) return `tab:${n.textContent.trim()}`;
-    if (n.classList.contains('sw-btn')) return n.hasAttribute('data-locked') ? (n.classList.contains('ts-lockbtn') ? 'btn:locked' : 'btn:gear') : 'btn:launch';
+    if (n.classList.contains('ts-back')) return 'btn:back';
+    if (n.classList.contains('ts-lockbtn')) return 'btn:locked';
+    if (n.classList.contains('sw-gear')) return 'btn:gear';
+    if (n.classList.contains('sw-btn')) return 'btn:launch';
     return `other:${n.className}`;
   });
   const activeTab = () => page.evaluate(() => document.querySelector('.ts-tab.is-active')?.textContent.trim() ?? 'none');
@@ -86,6 +89,9 @@ export default async ({ page, log }) => {
   await key('q', 120);
   eq(await activeTab(), 'CHAMPIONSHIP', 'Q wraps back');
   await shot('04-champ');
+  const labels = await page.evaluate(() => [...document.querySelectorAll('.ts-tile__k > span:first-child')].map((n) => n.textContent));
+  eq(labels, ['LENGTH', 'ROUNDS', 'DIFFICULTY', 'POINTS', 'MEDAL'], 'championship tab reads as a tour');
+  eq(await page.evaluate(() => document.querySelector('.ts-cta .sw-btn:not([hidden])')?.textContent.replace(/\s+/g, ' ').trim()), 'ENTERASTART TOUR', 'championship CTA label');
   await clear();
   await key('Enter', 200);
   eq(await calls('confirmTrack'), ['confirmTrack(ironvale, championship)'], 'confirm uses the active tab');
@@ -152,6 +158,35 @@ export default async ({ page, log }) => {
   await clear();
   await key('Escape', 200);
   if (!(await actions()).includes('back()')) fail(`Escape must call back(): ${JSON.stringify(await actions())}`);
+
+  // ── 8b. Back button: mouse, and keyboard (Left from the first tab, then Enter) ─────────
+  await open('track');
+  await page.click('.ts-back');
+  await page.waitForTimeout(150);
+  if (!(await actions()).includes('back()')) fail(`clicking Back must call back(): ${JSON.stringify(await actions())}`);
+  await open('track');
+  await key('ArrowUp');
+  await key('ArrowUp');
+  eq(await focus(), 'tab:ARCADE RACE', 'up, up reaches the active tab');
+  await key('ArrowLeft');
+  eq(await focus(), 'btn:back', 'left from the first tab reaches Back');
+  await shot('08-back-focus');
+  await clear();
+  await key('Enter', 200);
+  if (!(await actions()).includes('back()')) fail(`Enter on Back must call back(): ${JSON.stringify(await actions())}`);
+
+  // ── 8c. pad Start launches the selected course; a double click launches once ──────────
+  await open('track');
+  const cur = await selected();
+  await clear();
+  await page.evaluate(() => window.__nav('start'));
+  await page.waitForTimeout(200);
+  eq(await calls('confirmTrack'), [`confirmTrack(${cur}, arcade)`], 'start launches the selected course');
+  await open('track');
+  await clear();
+  await page.dblclick('.ts-card[data-track=solaris]');
+  await page.waitForTimeout(500);
+  eq((await calls('confirmTrack')).length, 1, 'double click launches exactly once');
 
   // ── 9. no locked track was ever announced; leave a clean state for the final screenshot ─
   await open('track-ironvale');

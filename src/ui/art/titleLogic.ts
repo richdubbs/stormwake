@@ -24,7 +24,9 @@ export class ActivationGate {
 
 export const SWEEP_FIRST_S = 1.25;
 export const SWEEP_PERIOD_S = 6.5;
-export const SWEEP_DURATION_S = 1.7;
+export const SWEEP_DURATION_S = 2.2;
+/** The ambient caustic shimmer is a slow drift: 15 fps is plenty and keeps the idle title cheap. */
+export const AMBIENT_FPS = 15;
 
 /**
  * Emblem sweep timeline. `elapsed` = seconds since the title was shown. Returns 0..1 while a
@@ -37,10 +39,20 @@ export function sweepPhase(elapsed: number): number {
   return w < SWEEP_DURATION_S ? w / SWEEP_DURATION_S : -1;
 }
 
-/** Easing for the sweep position (slow-fast-slow, slightly front-loaded). */
+/**
+ * Band position along its path for a sweep phase 0..1: mostly linear with soft ends, so the light
+ * glides across the whole logo at a steady pace (a cubic ease made it linger on the first letter and
+ * flash through the rest). Monotonic, 0 -> 0, 0.5 -> 0.5, 1 -> 1.
+ */
 export function sweepEase(p: number): number {
   const c = p < 0 ? 0 : p > 1 ? 1 : p;
-  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+  return 0.55 * c + 0.45 * ((1 - Math.cos(Math.PI * c)) / 2);
+}
+
+/** Band intensity over a sweep: quick fade in, long plateau, quick fade out (0..1). */
+export function sweepEnvelope(p: number): number {
+  const s = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  return s(p / 0.1) * s((1 - p) / 0.1);
 }
 
 // ───────────────────────────── pause ─────────────────────────────

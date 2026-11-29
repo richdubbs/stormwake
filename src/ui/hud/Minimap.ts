@@ -9,6 +9,9 @@
  *    Unchanged frames touch nothing.
  *  - catastrophe markers are tiny DOM elements pulsed by CSS: hidden until bus `catastrophe` 0 (warning ring),
  *    solid hazard mark after value 1 (impact).
+ *  - hazards drawn in the static layer disappear when they detonate: bus `explode` (other = index into
+ *    layout.hazards, any boat) marks them dead and the static layer is redrawn once per such event.
+ *    (`break` indexes destructibles, which are not on the minimap, so it is not used.)
  */
 import { MAX_BOATS } from '../../core/types';
 import type { EventMode, TrackLayout } from '../../core/types';
@@ -19,7 +22,7 @@ import {
   courseBounds, drawStaticMap, makeChevronSprite, plateOf,
 } from './partsBMapDraw';
 import {
-  DotGate, chevronAngle, fitBounds, hudBStats, plateX, plateY, type PlateFit,
+  DotGate, chevronAngle, fin, fitBounds, hazardShown, hudBStats, plateX, plateY, type PlateFit,
 } from './partsBLogic';
 
 const PLATE = 212; // reference px
@@ -91,6 +94,7 @@ export function createMinimap(ctx: UIContext): HudPart {
   let ringXY = new Float32Array(0);
   let lastRings = -1;
   let catMarkers: CatMarker[] = [];
+  let dead = new Uint8Array(0); // detonated hazards, indexes into layout.hazards
 
   /** Returns false when the backing store already matches the current pixel scale (resize events often come in pairs). */
   function sizeCanvases(): boolean {
@@ -109,7 +113,7 @@ export function createMinimap(ctx: UIContext): HudPart {
   function renderStatic(): void {
     if (!sg || !spline || !layout) return;
     hudBStats.minimapStatic++;
-    drawStaticMap(sg, ps, { spline, layout, mode, fit, width: SIZE, height: SIZE });
+    drawStaticMap(sg, ps, { spline, layout, mode, fit, width: SIZE, height: SIZE, dead });
   }
 
   function rebuildRings(): void {
@@ -212,6 +216,16 @@ export function createMinimap(ctx: UIContext): HudPart {
     c.root.classList.toggle('is-hit', next === 2);
   });
 
+  // Boat filter: `catastrophe` is a world event (no boat) and `explode` may be set off by any boat (rivals included),
+  // so neither is filtered by boat. Per-boat events (pickup / ring / collide) are handled in the other parts, boat 0 only.
+  const offExplode = ctx.bus.on('explode', (e) => {
+    const i = e.other;
+    if (!layout || i < 0 || i >= dead.length || dead[i] === 1) return;
+    dead[i] = 1;
+    // only redraw if that hazard was actually on the plate
+    if (hazardShown(layout.hazards[i]!.always, mode, null, i)) renderStatic();
+  });
+
   sizeCanvases();
 
   return {
@@ -222,6 +236,7 @@ export function createMinimap(ctx: UIContext): HudPart {
       mode = md;
       fit = fitBounds(courseBounds(sp), SIZE, SIZE, FIT_PAD);
       sizeCanvases(); // no-op when the scale is unchanged; the static layer is redrawn for the new course either way
+      dead = new Uint8Array(l.hazards.length); // a new race: every hazard is back
       renderStatic();
       rebuildRings();
       rebuildCatastrophes();
@@ -235,21 +250,31 @@ export function createMinimap(ctx: UIContext): HudPart {
       const s = fit.scale;
       const tx = fit.tx;
       const ty = fit.ty;
-      gate.set(0, m.playerX * s + tx, m.playerZ * s + ty, true);
-      gate.setAngle(chevronAngle(m.playerYaw));
+      // non-finite sim values must never reach the canvas: the player keeps its last spot, rivals drop out
+      const px = m.playerX * s + tx;
+      const py = m.playerZ * s + ty;
+      gate.set(0, Number.isFinite(px) ? px : gate.x[0]!, Number.isFinite(py) ? py : gate.y[0]!, true);
+      gate.setAngle(chevronAngle(fin(m.playerYaw, 0)));
       const rivals = m.rivals;
       for (let i = 0; i < SLOTS - 1; i++) {
         const r = rivals[i];
         if (!r) { gate.set(i + 1, 0, 0, false); continue; }
-        gate.set(i + 1, r.x * s + tx, r.z * s + ty, r.active);
-        if (r.active && r.color !== lastColor[i + 1]) { lastColor[i + 1] = r.color; gate.invalidate(); }
+        const rx = r.x * s + tx;
+        const ry = r.z * s + ty;
+        const ok = r.active && Number.isFinite(rx) && Number.isFinite(ry);
+        gate.set(i + 1, ok ? rx : 0, ok ? ry : 0, ok);
+        if (ok && r.color !== lastColor[i + 1]) { lastColor[i + 1] = r.color; gate.invalidate(); }
       }
-      if (mode === 'slalom' && m.ringsPassed !== lastRings) { lastRings = m.ringsPassed; drawRings(lastRings); }
+      if (mode === 'slalom') {
+        const passed = Math.max(0, Math.floor(fin(m.ringsPassed, 0)));
+        if (passed !== lastRings) { lastRings = passed; drawRings(passed); }
+      }
       if (gate.dirty) redraw();
     },
     dispose() {
       offResize();
       offCat();
+      offExplode();
       root.remove();
     },
   };
