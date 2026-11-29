@@ -352,8 +352,11 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const xm = wf.x;
     const ym = wf.y;
     const fromTop = wf.z;
-    const kind = wf.w.mod(4);
-    const widthM = wf.w.sub(kind).mul(0.0025).max(0.05); // (w - kind) / 4 centimetres -> metres
+    // w = kind + 4 * widthCm is interpolated across the triangle (float error): round before decoding or kind flickers per pixel
+    const wr = floor(wf.w.add(0.5));
+    const wq = floor(wr.mul(0.25));
+    const kind = wr.sub(wq.mul(4));
+    const widthM = wq.mul(0.01).max(0.05);
     const isLedge = step(0.5, kind).mul(step(kind, 1.5));
     const t = uTime.mul(fnode(P.flow));
     const phase = fnode(P.phase);
