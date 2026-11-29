@@ -129,8 +129,10 @@ export default async function steps({ page, log }) {
 
     // overspeed with the crackle layers and the digit-flash duplicate frozen at a bright moment
     await prepare('overspeed', '');
-    await freeze(60);
-    await shot('ev-overspeed-frozen', { x: 1480, y: 600, width: 440, height: 480 });
+    for (const [t, tag] of [[40, 'a'], [330, 'b'], [640, 'c']]) {
+      await freeze(t);
+      await shot(`ev-overspeed-frozen-${tag}`, { x: 1480, y: 600, width: 440, height: 480 });
+    }
     await thaw();
 
     // gauntlet: a mine detonates -> its diamond leaves the minimap (bus 'explode', other = hazard index)
