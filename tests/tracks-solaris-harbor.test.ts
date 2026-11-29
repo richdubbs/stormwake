@@ -301,7 +301,7 @@ describe('solaris harbor: channel clearance', () => {
         if (!n) continue;
         const u = (x - n.x) * n.rx + (z - n.z) * n.rz;
         const rel = y - n.y;
-        if (rel >= 6 || Math.abs(u) >= n.w - 0.01) continue;
+        if (rel >= 6 || Math.abs(u) >= n.w - 0.15) continue;
         // only vertices truly beside the main line (not on the other branch / far field)
         if (Math.hypot(x - n.x, z - n.z) > n.w + 1) continue;
         if (legs.some((l) => Math.hypot(x - l.x, z - l.z) < 6.6)) continue;

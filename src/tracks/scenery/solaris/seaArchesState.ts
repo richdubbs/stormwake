@@ -1,6 +1,6 @@
 /** Azure Sea-Arches: build state (lane polyline, keep-outs around other agents' work, rock builders) and ground probes. */
 import type { BuildContext } from '../kit/types';
-import { Lane, Owned, newSpots, sunVector, type Keepout, type KitRoute, type SeaState } from './seaArchesCommon';
+import { CaveCorridor, Lane, Owned, newSpots, sunVector, type Keepout, type KitRoute, type SeaState } from './seaArchesCommon';
 
 /** Sector range on the main line (SOLARIS_SECTORS.azureSeaArches) with a margin on both ends. */
 export const SEA_S0 = 1200;
@@ -38,6 +38,7 @@ export function makeSeaState(ctx: BuildContext): SeaState {
     ctx,
     kit,
     lane: new Lane(ctx, SEA_S0, SEA_S1, 5),
+    cave: new CaveCorridor(ctx),
     sun: sunVector(),
     keepouts,
     spots: newSpots(),

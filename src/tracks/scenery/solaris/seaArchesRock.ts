@@ -149,6 +149,7 @@ export function buildTube(st: SeaState, b: GeoBuilder, secs: readonly Sec[], o: 
         x += ox * d; y += oy * d * 0.6; z += oz * d;
       }
       if (o.clampLaneBelow && y < o.clampLaneBelow && st.lane.pushOut(x, z, 1.5, PO)) { x = PO.x; z = PO.z; }
+      if (st.cave.pushOut(x, y, z, PO)) { x = PO.x; z = PO.z; }
       const k = (i * cols1 + j) * 3;
       pts[k] = x; pts[k + 1] = y; pts[k + 2] = z;
 
@@ -366,6 +367,7 @@ export function scatterBoulders(
     const hl = Math.hypot(sp.nx, sp.nz) || 1;
     const x = sp.x + (sp.nx / hl) * out;
     const z = sp.z + (sp.nz / hl) * out;
+    if (st.cave.inside(x, sp.y, z, r)) continue;
     const b = st.rock(x, z);
     buildBlob(b, x, Math.max(sp.y, 0) - r * 0.28, z, r * (0.9 + rng() * 0.5), r * (0.65 + rng() * 0.35), r * (0.9 + rng() * 0.5), rng() * TAU, seedBase + k, seg, rings);
     n++;

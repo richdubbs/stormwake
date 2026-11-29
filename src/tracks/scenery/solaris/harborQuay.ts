@@ -37,10 +37,10 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
     { s: 2432, side: 1, seed: 1, scale: 1.0 },
     { s: 2548, side: 1, seed: 2, scale: 0.95 },
     { s: 2650, side: 1, seed: 3, scale: 1.0 },
-    { s: 2388, side: -1, seed: 4, scale: 0.9 },
+    { s: 2660, side: -1, seed: 4, scale: 0.9 },
   ];
   for (const site of craneSites.slice(0, lod === 2 ? 4 : lod === 1 ? 2 : 1)) {
-    const found = findSite(ctx, site.s, site.side, 4, 34, 5);
+    const found = findSite(ctx, site.s, site.side, 7, 34, 5);
     if (!found) continue;
     const d = found.d;
     const fp = found.fp;
@@ -112,8 +112,8 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
   // ───────────── lighthouse on the right-hand quay bluff ─────────────
   {
     let lh: { s: number; site: NonNullable<ReturnType<typeof findSite>> } | null = null;
-    for (const s of [2474, 2462, 2486, 2450, 2500, 2512]) {
-      const site = findSite(ctx, s, 1, 5, 30, 7, 3.2);
+    for (const s of [2414, 2420, 2408, 2456, 2464, 2426]) {
+      const site = findSite(ctx, s, 1, 7, 30, 6, 3.5);
       if (site) { lh = { s, site }; break; }
     }
     if (lh) {

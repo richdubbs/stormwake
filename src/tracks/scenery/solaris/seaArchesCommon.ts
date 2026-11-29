@@ -132,6 +132,78 @@ export class Lane {
   sAt(x: number, z: number): number { return this.sv[this.nearest(x, z)]!; }
 }
 
+/**
+ * The Grotto Vault's volume: the whole cave and exit chute path (branch 2, s 0..575) as a 25 m corridor around the cave
+ * axis, from the cave floor up to 6 m over the roof (open-air parts of the path: 40 m over the water). Nothing of ours may
+ * stand inside it; the cliff top >= 6 m above the roof is free.
+ */
+export class CaveCorridor {
+  static readonly RADIUS = 25;
+  private readonly x: Float32Array;
+  private readonly z: Float32Array;
+  private readonly floor: Float32Array;
+  private readonly roof: Float32Array;
+  readonly n: number;
+
+  constructor(ctx: BuildContext, branch = 2, s1 = 575, step = 4) {
+    const has = ctx.layout.branches.length > branch;
+    this.n = has ? Math.floor(s1 / step) + 1 : 0;
+    this.x = new Float32Array(this.n);
+    this.z = new Float32Array(this.n);
+    this.floor = new Float32Array(this.n);
+    this.roof = new Float32Array(this.n);
+    const tun = ctx.terrain.tunnels.find((t) => t.def.branch === branch);
+    for (let i = 0; i < this.n; i++) {
+      const s = i * step;
+      const f = ctx.frame(branch, s, 0);
+      const inside = tun !== undefined && s >= tun.def.s0 && s <= tun.def.s1;
+      this.x[i] = f.x; this.z[i] = f.z;
+      this.floor[i] = f.y - 6;
+      this.roof[i] = (inside ? f.y + tun.roofHeightAt(s, 0) : f.y + 34) + 6;
+    }
+  }
+
+  private nearest(x: number, z: number): number {
+    let best = -1;
+    let bd = Infinity;
+    for (let i = 0; i < this.n; i++) {
+      const dx = x - this.x[i]!; const dz = z - this.z[i]!;
+      const d = dx * dx + dz * dz;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
+  /** Horizontal distance to the cave axis (Infinity when there is no cave). */
+  distance(x: number, z: number): number {
+    if (this.n === 0) return Infinity;
+    const i = this.nearest(x, z);
+    return Math.hypot(x - this.x[i]!, z - this.z[i]!);
+  }
+
+  /** Is (x, y, z) inside the corridor volume (grown by `margin` m horizontally)? */
+  inside(x: number, y: number, z: number, margin = 0): boolean {
+    if (this.n === 0) return false;
+    const i = this.nearest(x, z);
+    return Math.hypot(x - this.x[i]!, z - this.z[i]!) < CaveCorridor.RADIUS + margin && y > this.floor[i]! && y < this.roof[i]!;
+  }
+
+  /** Pushes a point inside the corridor volume horizontally out to its wall; returns true when it moved. */
+  pushOut(x: number, y: number, z: number, out: { x: number; z: number }): boolean {
+    out.x = x; out.z = z;
+    if (this.n === 0) return false;
+    const i = this.nearest(x, z);
+    const dx = x - this.x[i]!; const dz = z - this.z[i]!;
+    const d = Math.hypot(dx, dz);
+    const lim = CaveCorridor.RADIUS + 0.4;
+    if (d >= lim || y <= this.floor[i]! || y >= this.roof[i]!) return false;
+    if (d < 1e-3) { out.x = this.x[i]! + lim; return true; }
+    out.x = this.x[i]! + (dx / d) * lim;
+    out.z = this.z[i]! + (dz / d) * lim;
+    return true;
+  }
+}
+
 /** Disposal bookkeeping for the few things this module creates itself (geometries, materials, meshes). */
 export class Owned {
   readonly geos: THREE.BufferGeometry[] = [];
@@ -165,6 +237,7 @@ export interface SeaState {
   readonly ctx: BuildContext;
   readonly kit: KitRoute;
   readonly lane: Lane;
+  readonly cave: CaveCorridor;
   readonly sun: SunVec;
   readonly keepouts: Keepout[];
   readonly spots: SpotSink;
