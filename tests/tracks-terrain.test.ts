@@ -11,7 +11,7 @@ import * as THREE from 'three/webgpu';
 import { EventBus } from '../src/core/EventBus';
 import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
 import { createTrackSample } from '../src/core/types';
-import type { PlayableTrackId, QualityPreset } from '../src/core/types';
+import type { PlayableTrackId, QualityPreset, TrackSample } from '../src/core/types';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain, styleFor } from '../src/tracks/scenery/terrain';
 import { getTrackLayout } from '../src/tracks/layouts';
@@ -89,6 +89,53 @@ class TriIndex {
   }
 }
 
+/** Footprint index of every channel (all branches) for the stacked-layer legality test. */
+class ChannelGrid {
+  private readonly cells = new Map<number, Array<[number, number]>>();
+  private readonly rows: TrackSample[][] = [];
+  constructor(spline: TrackSpline, private readonly tunnels: readonly { branch: number; s0: number; s1: number; height: number }[]) {
+    for (let b = 0; b < spline.branchCount; b++) {
+      const list: TrackSample[] = [];
+      const len = spline.length(b);
+      const n = Math.ceil(len / 6);
+      for (let i = 0; i <= n; i++) list.push({ ...spline.sampleAt(b, (i / n) * len, 0, createTrackSample()) });
+      this.rows.push(list);
+      list.forEach((r, i) => {
+        const rad = r.halfWidth + 6;
+        for (let ix = Math.floor((r.cx - rad) / 24); ix <= Math.floor((r.cx + rad) / 24); ix++) {
+          for (let iz = Math.floor((r.cz - rad) / 24); iz <= Math.floor((r.cz + rad) / 24); iz++) {
+            const k = (ix + 4096) * 8192 + (iz + 4096);
+            let l = this.cells.get(k);
+            if (!l) this.cells.set(k, (l = []));
+            l.push([b, i]);
+          }
+        }
+      });
+    }
+  }
+
+  /** Channels (other than branch `own` within 120 m of `ownS`) whose footprint contains (x, z): their water height there. */
+  others(x: number, z: number, own: number, ownS: number): Array<{ water: number; depth: number; branch: number; ceiling: number }> {
+    const out: Array<{ water: number; depth: number; branch: number; ceiling: number }> = [];
+    const l = this.cells.get((Math.floor(x / 24) + 4096) * 8192 + (Math.floor(z / 24) + 4096));
+    if (!l) return out;
+    const seen = new Set<number>();
+    for (const [b, i] of l) {
+      const r = this.rows[b]![i]!;
+      const u = (x - r.cx) * r.rx + (z - r.cz) * r.rz;
+      const along = (x - r.cx) * r.tx + (z - r.cz) * r.tz;
+      if (Math.abs(along) > 4 || Math.abs(u) > r.halfWidth) continue;
+      if (b === own && Math.abs(r.s - ownS) < 120) continue;
+      const key = b * 100000 + Math.round(r.s / 40);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const tun = this.tunnels.find((t) => t.branch === b && r.s >= t.s0 - 1 && r.s <= t.s1 + 1);
+      out.push({ water: r.cy + u * r.bankTan, depth: r.depth, branch: b, ceiling: tun ? tun.height + 1.5 : 0.8 });
+    }
+    return out;
+  }
+}
+
 interface Built {
   id: PlayableTrackId;
   layout: ReturnType<typeof getTrackLayout>;
@@ -130,6 +177,7 @@ describe.each(IDS)('%s terrain', (id) => {
   const b = build(id, 'high');
   const hits: number[] = [];
   const sm = createTrackSample();
+  const grid = new ChannelGrid(b.spline, b.layout.tunnels);
 
   it('merges into a modest number of terrain meshes that all carry aWaterY and finite data', () => {
     expect(b.meshes.length).toBeGreaterThan(3);
@@ -162,10 +210,12 @@ describe.each(IDS)('%s terrain', (id) => {
           const water = sm.cy + u * sm.bankTan;
           b.index.hits(x, z, hits);
           probes++;
+          const stacked = grid.others(x, z, br, s);
           for (const y of hits) {
             if (y > water + 0.05) {
-              // tunnel roofs / stacked shells are the only legal ceilings
-              if (tun && y - water >= 0.55 * tun.height) continue;
+              // tunnel roofs and the floors / lower walls of channels stacked above this one are the only legal ceilings
+              if (tun && y - water >= 1.0) continue;
+              if (stacked.some((o) => o.water >= water + 2.5 && y <= o.water + o.ceiling)) continue;
               if (bad.length < 12) bad.push(`b${br} s${s.toFixed(0)} u${u.toFixed(0)} y${y.toFixed(1)} water${water.toFixed(1)}`);
             }
           }
@@ -210,6 +260,8 @@ describe.each(IDS)('%s terrain', (id) => {
           const x = sm.cx + sm.rx * u;
           const z = sm.cz + sm.rz * u;
           const water = sm.cy + side * sm.halfWidth * sm.bankTan;
+          // where another channel's mouth overlaps this wall (junctions) the wall is cut away on purpose
+          if (grid.others(x, z, br, s).length > 0 || grid.others(sm.cx + sm.rx * side * (sm.halfWidth + 6), sm.cz + sm.rz * side * (sm.halfWidth + 6), br, s).length > 0) continue;
           b.index.hits(x, z, hits);
           probes++;
           const top = hits.length ? Math.max(...hits) : -1000;

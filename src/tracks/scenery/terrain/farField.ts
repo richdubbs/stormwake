@@ -29,31 +29,38 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
   const cols = Math.floor(((dist.nx - 1) * dist.cell) / mc) + 1;
   const rows = Math.floor(((dist.nz - 1) * dist.cell) / mc) + 1;
   const pts = new Float32Array(rows * cols * 3);
-  const covered = new Uint8Array(rows * cols);
-  const ground = model.ground;
   for (let j = 0; j < rows; j++) {
     for (let i = 0; i < cols; i++) {
       const x = x0 + i * mc;
       const z = z0 + j * mc;
-      let y = style.land(x, z, dist.at(x, z));
-      const c = ground.heightAt(x, z);
-      if (c > -999) {
-        covered[j * cols + i] = 1;
-        y = Math.min(y, c - 3.5);
-      }
       const k = (j * cols + i) * 3;
-      pts[k] = x; pts[k + 1] = y; pts[k + 2] = z;
+      pts[k] = x; pts[k + 1] = style.land(x, z, dist.at(x, z)); pts[k + 2] = z;
     }
   }
+  // A cell is meshed only when nothing of the course lies under it: not on ribbon coverage (the ribbons' own far ends
+  // settle exactly on the land function and continue 4 m under the fill) and not near any channel footprint.
+  const cover = model.cover;
+  const omit = new Uint8Array((rows - 1) * (cols - 1));
+  for (let j = 0; j < rows - 1; j++) {
+    for (let i = 0; i < cols - 1; i++) {
+      let hit = false;
+      for (let sy = 0; sy <= 2 && !hit; sy++) {
+        for (let sx = 0; sx <= 2; sx++) {
+          const x = x0 + (i + sx / 2) * mc;
+          const z = z0 + (j + sy / 2) * mc;
+          if (dist.at(x, z) < 14 || cover.heightAt(x, z) > -999) { hit = true; break; }
+        }
+      }
+      omit[j * (cols - 1) + i] = hit ? 1 : 0;
+    }
+  }
+  const skip = (r: number, c: number): boolean => omit[r * (cols - 1) + c] === 1;
   // rows run toward +Z and columns toward +X: colDir x rowDir = (+X) x (+Z) = -Y, so flip to face up.
   const b = ctx.kit.terrain(style.backdrop.material, 0, 0);
   const before = b.triangleCount;
   b.waterY = -1000;
-  const skip = (r: number, c: number): boolean =>
-    covered[r * cols + c] === 1 && covered[r * cols + c + 1] === 1 &&
-    covered[(r + 1) * cols + c] === 1 && covered[(r + 1) * cols + c + 1] === 1;
   b.grid(rows, cols, pts, { flip: true, skipQuad: skip });
-  // register after the coverage queries above (the fill sits under the ribbons, so heightAt still prefers them)
+  const ground = model.ground;
   for (let r = 0; r < rows - 1; r++) {
     for (let c = 0; c < cols - 1; c++) {
       if (skip(r, c)) continue;

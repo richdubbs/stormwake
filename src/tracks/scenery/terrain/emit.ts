@@ -29,13 +29,24 @@ export interface PatchWindow {
   skip?: (row: number, col: number) => boolean;
   /** Register in the ground index (default true). */
   ground?: boolean;
+  /** Debug label (only recorded when Emitter.debug is set). */
+  label?: string;
+  /**
+   * Register the quads in the coverage index (what the far-field fill must not overlap). `false` for tunnel shells;
+   * a number limits it to columns < that (the hidden apron of a wall is not coverage).
+   */
+  cover?: boolean | number;
 }
+
+export interface DebugPatch { label: string; rows: number; cols: number; pts: Float32Array; r0: number; r1: number; c0: number; c1: number; skip?: (r: number, c: number) => boolean }
 
 export class Emitter {
   triangles = 0;
   patches = 0;
+  /** Set before the pass to record every patch (tests / debugging only). */
+  debug: DebugPatch[] | null = null;
 
-  constructor(private readonly kit: SceneKit, private readonly ground: GroundIndex) {}
+  constructor(private readonly kit: SceneKit, private readonly ground: GroundIndex, private readonly cover: GroundIndex) {}
 
   add(src: PatchSource, w: PatchWindow): void {
     const { rows, cols, pts, wys } = src;
@@ -61,6 +72,7 @@ export class Emitter {
       }
     }
     const user = w.skip;
+    if (this.debug) this.debug.push({ label: w.label ?? w.kind, rows, cols, pts, r0, r1, c0, c1, ...(user ? { skip: user } : {}) });
     const skipQuad = (ti: number, tj: number): boolean => {
       const r = ra + ti;
       const c = ca + tj;
@@ -72,6 +84,7 @@ export class Emitter {
     b.grid(nr, nc, tp, { flip: w.flip, waterYs: tw, emitRows: [r0 - ra, r1 - ra], skipQuad });
     this.triangles += b.triangleCount - before;
     this.patches++;
+    const coverMax = w.cover === false ? -1 : typeof w.cover === 'number' ? w.cover : cols;
     if (w.ground !== false) {
       for (let r = r0; r < r1; r++) {
         for (let c = c0; c < c1; c++) {
@@ -84,6 +97,12 @@ export class Emitter {
             pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,
             pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!,
           );
+          if (c < coverMax) {
+            this.cover.addQuad(
+              pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,
+              pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!,
+            );
+          }
         }
       }
     }

@@ -75,7 +75,7 @@ export function buildStations(
   const subdivide = (a: number, b: number, depthLevel: number): void => {
     const ka = kOf(a);
     const kb = kOf(b);
-    if (depthLevel < 3 && b - a > 2.5 && (Math.abs(kb[0] - ka[0]) > 2.2 || Math.abs(kb[1] - ka[1]) > 0.9 || Math.abs(kb[2] - ka[2]) > 3)) {
+    if (depthLevel < 3 && b - a > 2.5 && (Math.abs(kb[0] - ka[0]) > 1.1 || Math.abs(kb[1] - ka[1]) > 0.6 || Math.abs(kb[2] - ka[2]) > 2.5)) {
       const m = (a + b) / 2;
       subdivide(a, m, depthLevel + 1);
       refined.push(m);

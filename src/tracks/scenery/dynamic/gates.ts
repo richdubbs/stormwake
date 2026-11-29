@@ -55,7 +55,7 @@ function crimsonMaterial(owned: Owned): THREE.MeshStandardNodeMaterial {
 
 function glowMaterial(owned: Owned, hex: string, u: TimeUniform): THREE.MeshBasicNodeMaterial {
   const m = owned.material(new THREE.MeshBasicNodeMaterial({ color: '#ffffff', toneMapped: false }));
-  m.colorNode = color(hex).mul(u);
+  m.colorNode = color(hex).mul(u.mul(3.0)); // HDR so the lens/strobe blooms
   return m;
 }
 
@@ -189,8 +189,8 @@ function buildDoor(ctx: BuildContext, def: GateDef, owned: Owned, crimson: THREE
     crim.box(F.m(x, dh / 2, 0.3, 0.26, dh - 0.4, 0.14));
   }
   // rivet rows along the girders
-  const rs = 0.6 / Math.max(0.5, ctx.q.density);
-  for (let i = 0; i <= nG; i += 1) {
+  const rs = 1.1 / Math.max(0.5, ctx.q.density);
+  for (let i = 0; i <= nG; i += 2) {
     const y = 0.25 + (i / nG) * (dh - 0.5);
     for (let x = -dw / 2 + 0.5; x < dw / 2 - 0.4; x += rs) steel.box(F.m(x, y + 0.11, 0.455, 0.07, 0.07, 0.04));
   }
@@ -248,12 +248,11 @@ export const buildGates: SceneryModule = (ctx) => {
       ctx.kit.custom(glowRed, p.x, p.z).sphere(new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y + 0.35, p.z), new THREE.Quaternion(), new THREE.Vector3(0.3, 0.3, 0.3)), 10, 7);
       const arm = new THREE.Group();
       arm.position.set(p.x, p.y + 0.35, p.z);
-      for (const sgn of [-1, 1]) {
-        const beam = ctx.fx.beam({ radiusBottom: 0.12, radiusTop: 2.8, height: 20, color: CRIMSON, intensity: 1.25, flicker: 0 });
-        beam.rotation.z = -sgn * Math.PI / 2;
-        arm.add(beam);
-        armBeams.push(beam);
-      }
+      // one sweeping cone per beacon (a rotating lighthouse beam); the arm turns about +Y
+      const beam = ctx.fx.beam({ radiusBottom: 0.12, radiusTop: 2.8, height: 20, color: CRIMSON, intensity: 1.25, flicker: 0 });
+      beam.rotation.z = -Math.PI / 2;
+      arm.add(beam);
+      armBeams.push(beam);
       arm.userData['dir'] = k % 2 ? 1 : -1;
       arm.userData['phase'] = (gi * 3 + k) * 1.7;
       owned.object(arm, ctx.root);

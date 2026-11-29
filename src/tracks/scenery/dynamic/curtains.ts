@@ -40,8 +40,10 @@ function buildCurtain(ctx: BuildContext, def: CurtainDef, i: number, owned: Owne
     inner.rotation.y = fr.yaw;
     owned.object(inner, ctx.root);
   }
-  // fast drip strands on both edges
-  for (const sgn of [-1, 1]) {
+  // is the curtain inside a tunnel (Ironvale intake / penstock curtains fall from the vault)?
+  const inTunnel = ctx.layout.tunnels.some((t) => t.branch === def.branch && def.s >= t.s0 && def.s <= t.s1);
+  // fast drip strands on both edges (open-air falls only: in a tunnel the walls are right there)
+  for (const sgn of inTunnel ? [] : [-1, 1]) {
     const strand = ctx.fx.waterfall({
       width: 0.9, height: H * 1.02, steps: 1, flow: 1.5, foam: 0.2, opacity: 0.7, tint: '#e8fdff',
     });
@@ -51,14 +53,20 @@ function buildCurtain(ctx: BuildContext, def: CurtainDef, i: number, owned: Owne
     owned.object(strand, ctx.root);
   }
 
-  // rock lip the water spills over (kept behind the sheet)
-  const rock = ctx.kit.terrain(solaris ? 'limestone' : 'darkConcrete', fr.x, fr.z);
-  rock.waterY = -1000;
-  const lipN = Math.max(3, Math.round(W / 3.2));
-  for (let k = 0; k <= lipN; k++) {
-    const x = -W / 2 - 1.2 + (k / lipN) * (W + 2.4);
-    const r = 1.1 + rnd() * 0.9;
-    rockBlob(rock, F.m(x, H + 0.3, -1.1 - rnd() * 0.6, r * 1.4, r * 0.8, r * 1.2, rnd() * TAU), { seed: i * 13 + k, seg: 8, rings: 5, amp: 0.25 });
+  // the lip the water spills over, kept behind the sheet: rock (Solaris cliffs) or a concrete weir beam (Ironvale)
+  if (solaris && !inTunnel) {
+    const rock = ctx.kit.terrain('limestone', fr.x, fr.z);
+    rock.waterY = -1000;
+    const lipN = Math.max(3, Math.round(W / 3.2));
+    for (let k = 0; k <= lipN; k++) {
+      const x = -W / 2 - 1.2 + (k / lipN) * (W + 2.4);
+      const r = 1.1 + rnd() * 0.9;
+      rockBlob(rock, F.m(x, H + 0.3, -1.1 - rnd() * 0.6, r * 1.4, r * 0.8, r * 1.2, rnd() * TAU), { seed: i * 13 + k, seg: 8, rings: 5, amp: 0.25, detail: ctx.q.detail });
+    }
+  } else {
+    const conc = ctx.kit.surface('darkConcrete', fr.x, fr.z);
+    conc.box(F.m(0, H + 0.4, -0.9, W + 1.6, 1.6, 2.2));
+    ctx.kit.surface('hazard', fr.x, fr.z, false).box(F.m(0, H - 0.2, 0.22, W + 1.4, 0.3, 0.05));
   }
 
   // foam collar at the foot: a wavy strip across the width, fading at both edges (uv.y)

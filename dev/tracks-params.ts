@@ -28,7 +28,7 @@ export const DEFAULTS = {
   bob: true, // stand-in water ripple (false = dead flat surface)
   water: true, waterAlpha: 0.8,
   fog: -1, // fog distance multiplier; -1 = auto (1, but 0 = off for overview); 0 = off
-  exp: 1, amb: -1, // amb: hemisphere ambient multiplier; -1 = auto (2 calm, 3.5 storm)
+  exp: 1, sun: 1, amb: -1, // amb: hemisphere ambient multiplier; -1 = auto (2 calm, 3.5 storm)
   sea: 'auto', // sea: auto | off | <y>
   pr: 1, warm: 4,
 };

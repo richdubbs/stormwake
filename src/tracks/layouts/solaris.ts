@@ -135,8 +135,8 @@ function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
     ],
     depth: [
       [0, 10], [400, 9], [480, 4.2], [1250, 4], [1342, 26], [1427, 30], [2207, 30], [2252, 20], [2700, 14],
-      [2800, 6], [3150, 5], [M.crest.d, 4.5], [p + 30, 3], [M.plungeEnd.d, 3], [M.plungeEnd.d + 45, 20],
-      [3950, 22], [4136, 10],
+      [2800, 6], [3150, 5], [M.crest.d, 4.5], [p + 30, 3], [M.plungeEnd.d, 3], [M.plungeEnd.d + 130, 20],
+      [M.plungeEnd.d + 130, 22], [4136, 10],
     ],
     flow: [
       [2690, 0], [2730, 5], [3140, 7], [3200, 5], [p - 10, 4], [p + 30, 9], [M.plungeEnd.d, 10],
@@ -150,12 +150,15 @@ function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
 /** Where the water is banked: river-like stretches yes, the flat open lagoon and the harbor basin no. */
 const BANK_SCALE: Keys = [[0, 1], [1342, 1], [1400, 0], [2700, 0], [2780, 1], [3786, 1], [3840, 0.3], [4136, 0.3]];
 
-/** Bank (deg, + raises the right side) from local curvature: banked into every turn, capped at 8.5 deg. */
+/** Banked into every turn, capped at this many degrees (set to 0 for fully flat water). */
+const MAX_BANK_DEG = 6;
+
+/** Bank (deg, + raises the right side) from local curvature: banked into every turn, capped at MAX_BANK_DEG. */
 function bankFor(stations: readonly Station[], i: number): number {
   const a = stations[Math.max(0, i - 1)]!;
   const b = stations[Math.min(stations.length - 1, i + 1)]!;
   const k = (b.heading - a.heading) / Math.max(1e-6, b.d - a.d); // rad/m, + = left
-  return clamp(k * 1300, -8.5, 8.5) * ramp(BANK_SCALE, stations[i]!.d, false);
+  return clamp(k * 1000, -MAX_BANK_DEG, MAX_BANK_DEG) * ramp(BANK_SCALE, stations[i]!.d, false);
 }
 
 // ───────────────────────────── 3. side branches ─────────────────────────────
@@ -246,7 +249,8 @@ function leapFrame(stations: readonly Station[]): { lx: number; lz: number; h: n
  * Branch 3 "Breakwater Leap": kind shortcut. Exists physically only after the Lap-2 Barge Drop: the lodged
  * barge becomes a tilted mega-ramp that launches boats straight across the harbor S-bulge, over the lower
  * breakwater, onto the elevated canal lip (+15 m) and a straight jet flume that merges into the sluice.
- * The first 270 m are the ballistic "ghost" surface under the flight path (y follows the apex).
+ * The first ~205 m are a "ghost" surface kept BELOW the flight path (the breakwater top, +9 m) so a boat that
+ * falls short hits the quay wall instead of landing on phantom water; the canal lip proper starts at s 225.
  */
 function buildBreakwaterLeap(stations: readonly Station[]): BranchDef {
   const { lx, lz, h } = leapFrame(stations);
@@ -254,8 +258,9 @@ function buildBreakwaterLeap(stations: readonly Station[]): BranchDef {
   const r = rightOf(h);
   // [t along chord, shift toward the main (left = east), y, half width]
   const rows: ReadonlyArray<readonly [number, number, number, number]> = [
-    [0, 0, 8.5, 16], [60, 0, 12.0, 18], [120, 0, 14.5, 20], [180, 0, 15.5, 20], [240, 0, 15.8, 18],
-    [290, 0, 15.6, 16], [380, 0, 15.0, 15], [440, 1, 14.6, 15], [485, 5, 13.9, 14.5], [530, 9, 12.8, 14],
+    [0, 0, 8.5, 16], [60, 0, 8.8, 18], [120, 0, 9.0, 20], [185, 0, 9.3, 20], [208, 0, 12.5, 19],
+    [226, 0, 15.2, 17], [250, 0, 15.6, 16], [300, 0, 15.4, 16], [380, 0, 15.0, 15], [440, 1, 14.6, 15],
+    [485, 5, 13.9, 14.5], [530, 9, 12.8, 14],
   ];
   const nodes: Node[] = rows.map(([t, shift, y, w]) => [
     lx + f.x * t - r.x * shift, lz + f.z * t - r.z * shift, y, w,
@@ -296,16 +301,16 @@ const PICKUPS: PickupDef[] = [
   { branch: B_MAIN, s: 1120, u: -20, kind: 'blue' }, { branch: B_MAIN, s: 1205, u: -38, kind: 'crimson' },
   // Azure Sea-Arches: wake trough, outer drift arcs, Crimson cores hanging over the two floating ramps
   { branch: B_MAIN, s: 1385, u: 0, kind: 'blue' }, { branch: B_MAIN, s: 1500, u: -24, kind: 'blue' },
-  { branch: B_MAIN, s: 1726, u: 6, kind: 'crimson', h: 7.5 }, { branch: B_MAIN, s: 1815, u: 30, kind: 'blue' },
-  { branch: B_MAIN, s: 2032, u: -4, kind: 'crimson', h: 7.5 }, { branch: B_MAIN, s: 2110, u: -28, kind: 'blue' },
-  // Grotto Vault: Apex Gold Core mid-cave, Blue cells either side, Crimson at the lip of the chute
+  { branch: B_MAIN, s: 1638, u: -15, kind: 'crimson', h: 5.6 }, { branch: B_MAIN, s: 1815, u: 30, kind: 'blue' },
+  { branch: B_MAIN, s: 2002, u: 4, kind: 'crimson', h: 5.6 }, { branch: B_MAIN, s: 2110, u: -28, kind: 'blue' },
+  // Grotto Vault: Apex Gold Core mid-cave, Blue cells either side, Crimson near the lip of the chute
   { branch: B_GROTTO, s: 150, u: -5, kind: 'blue', h: 1 }, { branch: B_GROTTO, s: 300, u: 0, kind: 'gold', h: 1.5 },
   { branch: B_GROTTO, s: 450, u: 5, kind: 'blue', h: 1 }, { branch: B_GROTTO, s: 535, u: 0, kind: 'crimson', h: 1 },
   // Bronze Colossus Harbor
   { branch: B_MAIN, s: 2380, u: -20, kind: 'blue' }, { branch: B_MAIN, s: 2470, u: -12, kind: 'blue' },
   { branch: B_MAIN, s: 2560, u: 14, kind: 'blue' }, { branch: B_MAIN, s: 2640, u: -4, kind: 'blue' },
   // Breakwater Leap: Crimson in the flight, Gold on the canal lip flume
-  { branch: B_LEAP, s: 130, u: 0, kind: 'crimson', h: 8 }, { branch: B_LEAP, s: 390, u: 0, kind: 'gold', h: 1.2 },
+  { branch: B_LEAP, s: 120, u: 0, kind: 'crimson', h: 15 }, { branch: B_LEAP, s: 390, u: 0, kind: 'gold', h: 1.2 },
   // Aqueduct sluice (jets) and canal
   { branch: B_MAIN, s: 2760, u: 0, kind: 'blue' }, { branch: B_MAIN, s: 2850, u: 8, kind: 'blue' },
   { branch: B_MAIN, s: 2940, u: -8, kind: 'blue' }, { branch: B_MAIN, s: 3030, u: 6, kind: 'blue' },
@@ -321,14 +326,16 @@ const PICKUPS: PickupDef[] = [
 ];
 
 /**
- * Ramps. wood = floating wooden jump ramps; reef = slanted mossy Grotto ramp (yawed toward the left wall);
- * barge = the lodged cargo barge (exists only after the Lap-2 impact); stone = the crest launch lip
- * (3.6 m over 32 m: ~7 deg, 4+ s of air at 150-210 kt over the 45 m drop).
+ * Ramps (every launch below was flown at 135-190 kt against the spline, see tests/tracks-solaris.test.ts).
+ * wood = floating wooden jump ramps on the drift S, yawed to follow the curve, ~2 s of air; reef = slanted
+ * mossy Grotto ramp on the left edge, lip +6.5 m, drops the boat inside the +7.5 m cave mouth; barge = the
+ * lodged cargo barge (exists only after the Lap-2 impact) pointing along the Breakwater Leap; stone = the
+ * crest launch lip (3.6 m over 32 m: ~6.4 deg, 4+ s of air at 150-210 kt over the 45 m drop).
  */
 const RAMPS: RampDef[] = [
-  { branch: B_MAIN, s: 1392, u: -30, width: 20, length: 40, height: 6, kind: 'reef', yawDeg: -20 },
-  { branch: B_MAIN, s: 1655, u: 8, width: 14, length: 26, height: 3.6, kind: 'wood' },
-  { branch: B_MAIN, s: 1962, u: -6, width: 14, length: 26, height: 3.6, kind: 'wood' },
+  { branch: B_MAIN, s: 1388, u: -38, width: 16, length: 40, height: 6.5, kind: 'reef', yawDeg: -3 },
+  { branch: B_MAIN, s: 1590, u: 4, width: 14, length: 22, height: 2.4, kind: 'wood', yawDeg: -16 },
+  { branch: B_MAIN, s: 1950, u: -4, width: 14, length: 22, height: 2.4, kind: 'wood' },
   { branch: B_MAIN, s: 2290, u: 20, width: 22, length: 30, height: 8, kind: 'barge', yawDeg: 12.6, catastrophe: BARGE_ID },
   { branch: B_MAIN, s: 3547, u: 0, width: 30, length: 32, height: 3.6, kind: 'stone' },
 ];
@@ -373,7 +380,7 @@ const OBSTACLES: ObstacleDef[] = [
 
 const DESTRUCTIBLES: DestructibleDef[] = [
   { branch: B_TEMPLE, s: 215, u: 0, width: 21, height: 6, depth: 3, kind: 'scaffold' }, // guards the Crimson core
-  { branch: B_MAIN, s: 1790, u: 10, width: 12, height: 1.2, depth: 8, kind: 'raft' },
+  { branch: B_MAIN, s: 1870, u: -8, width: 12, height: 1.2, depth: 8, kind: 'raft' },
   { branch: B_MAIN, s: 2420, u: -14, width: 7, height: 2.5, depth: 16, kind: 'pier' },
   { branch: B_MAIN, s: 2562, u: 16, width: 7, height: 2.5, depth: 16, kind: 'pier' },
   { branch: B_MAIN, s: 3335, u: 0, width: 37, height: 9, depth: 3, kind: 'masonry' }, // canal gate, Crimson behind
@@ -385,13 +392,13 @@ const RINGS: RingDef[] = [
   { branch: B_MAIN, s: 345, u: -8, h: 2.2, radius: 5.5 }, { branch: B_MAIN, s: 500, u: 12, h: 2.2, radius: 5 },
   { branch: B_MAIN, s: 598, u: -14, h: 2.2, radius: 5 }, { branch: B_MAIN, s: 735, u: 12, h: 2.2, radius: 5 },
   { branch: B_MAIN, s: 860, u: -16, h: 2.4, radius: 5 }, { branch: B_MAIN, s: 960, u: -18, h: 2.4, radius: 5 },
-  { branch: B_MAIN, s: 1010, u: -20, h: 8, radius: 6 }, // aerial: through the temple arch
+  { branch: B_MAIN, s: 1010, u: -20, h: 8, radius: 6 }, // aerial: through a toppled marble arch
   { branch: B_MAIN, s: 1110, u: -20, h: 2.4, radius: 5 }, { branch: B_MAIN, s: 1200, u: -18, h: 2.4, radius: 5 },
   { branch: B_MAIN, s: 1262, u: -10, h: 2.4, radius: 5.5 }, { branch: B_MAIN, s: 1360, u: -4, h: 2.4, radius: 5.5 },
   { branch: B_MAIN, s: 1560, u: 18, h: 2.4, radius: 5.5 },
-  { branch: B_MAIN, s: 1722, u: 6, h: 7.5, radius: 6 }, // aerial: over floating ramp A
+  { branch: B_MAIN, s: 1679, u: -25, h: 6.3, radius: 6 }, // aerial: over floating ramp A
   { branch: B_MAIN, s: 1830, u: -12, h: 2.4, radius: 5.5 }, { branch: B_MAIN, s: 1915, u: -8, h: 2.4, radius: 5.5 },
-  { branch: B_MAIN, s: 2030, u: -4, h: 7.5, radius: 6 }, // aerial: over floating ramp B
+  { branch: B_MAIN, s: 2038, u: 14, h: 6.3, radius: 6 }, // aerial: over floating ramp B
   { branch: B_MAIN, s: 2120, u: 14, h: 2.4, radius: 5.5 }, { branch: B_MAIN, s: 2200, u: 0, h: 2.4, radius: 5.5 },
   { branch: B_MAIN, s: 2300, u: -6, h: 2.4, radius: 5.5 }, { branch: B_MAIN, s: 2400, u: -16, h: 2.4, radius: 5.5 },
   { branch: B_MAIN, s: 2500, u: -10, h: 2.4, radius: 5.5 }, { branch: B_MAIN, s: 2610, u: 8, h: 2.4, radius: 5.5 },
@@ -405,14 +412,14 @@ const RINGS: RingDef[] = [
 
 /** Hazards sit on the optimal apexes; none in the first 160 m after the grid, never `always` on Solaris. */
 const HAZARDS: HazardDef[] = [
-  { branch: B_MAIN, s: 330, u: 20, kind: 'drum' }, { branch: B_MAIN, s: 598, u: 10, kind: 'mine' },
-  { branch: B_MAIN, s: 690, u: -8, kind: 'debris' }, { branch: B_MAIN, s: 905, u: -16, kind: 'mine' },
+  { branch: B_MAIN, s: 330, u: 20, kind: 'drum' }, { branch: B_MAIN, s: 598, u: -13, kind: 'mine' },
+  { branch: B_MAIN, s: 690, u: 10, kind: 'debris' }, { branch: B_MAIN, s: 905, u: -16, kind: 'mine' },
   { branch: B_MAIN, s: 1080, u: -19, kind: 'drum' }, { branch: B_MAIN, s: 1215, u: -14, kind: 'debris' },
-  { branch: B_MAIN, s: 1520, u: 20, kind: 'mine' }, { branch: B_MAIN, s: 1700, u: -2, kind: 'drum' },
+  { branch: B_MAIN, s: 1520, u: 20, kind: 'mine' }, { branch: B_MAIN, s: 1700, u: -14, kind: 'drum' },
   { branch: B_MAIN, s: 1855, u: -22, kind: 'debris' }, { branch: B_MAIN, s: 2090, u: 18, kind: 'mine' },
   { branch: B_MAIN, s: 2400, u: -10, kind: 'drum' }, { branch: B_MAIN, s: 2520, u: 12, kind: 'debris' },
-  { branch: B_MAIN, s: 2800, u: 0, kind: 'mine' }, { branch: B_MAIN, s: 3060, u: 4, kind: 'drum' },
-  { branch: B_MAIN, s: 3230, u: 0, kind: 'mine' }, { branch: B_MAIN, s: 3885, u: 8, kind: 'debris' },
+  { branch: B_MAIN, s: 2800, u: 0, kind: 'mine' }, { branch: B_MAIN, s: 3060, u: -6, kind: 'drum' },
+  { branch: B_MAIN, s: 3230, u: -5, kind: 'mine' }, { branch: B_MAIN, s: 3885, u: 8, kind: 'debris' },
   { branch: B_MAIN, s: 3960, u: -14, kind: 'mine' }, { branch: B_MAIN, s: 4040, u: 10, kind: 'drum' },
   { branch: B_TEMPLE, s: 330, u: 2, kind: 'mine' }, { branch: B_GROTTO, s: 360, u: 6, kind: 'drum' },
 ];
@@ -523,12 +530,12 @@ export const SOLARIS_LANDMARKS: Record<string, SolarisLandmark> = {
   solarArchCheckpoint: { branch: 0, s: 1250, u: 0, h: 12, note: 'Checkpoint 1 floating solar-arch gate (+15 s) on the north U-turn exit.' },
   giantArch: { branch: 0, s: 1817, u: -180, h: 48, note: 'Giant Natural Arch (see SOLARIS_STRUCTURES): the stack the S-bulge drifts around; the Grotto runs through its eastern flank.' },
   seaArchLagoon: { branch: 0, s: 1560, u: 0, h: 45, note: '90 m limestone sea-arch over the outer drift (second one at s 2110), hanging pines, rainbow-mist falls.' },
-  grottoMouth: { branch: 2, s: 12, u: 0, h: 0, note: 'Cave mouth, branch water +7.5 m above the lagoon, on the inside-left wall; reef ramp at main s 1392; 25 m waterfall curtain.' },
+  grottoMouth: { branch: 2, s: 12, u: 0, h: 0, note: 'Cave mouth, branch water +7.5 m above the lagoon, on the inside-left wall; reef ramp at main s 1388 (u -38); 25 m waterfall curtain.' },
   grottoCaveMid: { branch: 2, s: 300, u: 0, h: 1.5, note: 'Cathedral cave, straight line, Apex Gold Core.' },
-  grottoExitChute: { branch: 2, s: 575, u: 0, h: 0, note: 'Cliffside chute end, branch water +14 m above the lagoon, flings the boat west-south-west onto the main bay near s 2297.' },
+  grottoExitChute: { branch: 2, s: 530, u: 0, h: 0, note: 'Cliffside chute end, branch water +14 m above the lagoon, flings the boat west-south-west onto the main bay near s 2297.' },
   grottoSkylights: { branch: 2, s: 255, u: 0, h: 22, note: 'Two skylight shafts at branch s ~180 and ~330 piercing the cave roof (god-rays).' },
-  floatingRampA: { branch: 0, s: 1655, u: 8, h: 0, note: 'Floating wooden jump ramp A, Crimson core hanging at s 1726 (h 7.5).' },
-  floatingRampB: { branch: 0, s: 1962, u: -6, h: 0, note: 'Floating wooden jump ramp B, Crimson core hanging at s 2032 (h 7.5).' },
+  floatingRampA: { branch: 0, s: 1590, u: 4, h: 0, note: 'Floating wooden jump ramp A (yawed -16 deg), Crimson core hanging at s 1638, u -15, h 5.6.' },
+  floatingRampB: { branch: 0, s: 1950, u: -4, h: 0, note: 'Floating wooden jump ramp B, Crimson core hanging at s 2002, u 4, h 5.6.' },
   colossusArch: { branch: 0, s: 2300, u: 0, h: 25, note: 'Weathered Bronze Colossus harbor archway; pylons at u +-35.5, crane on top.' },
   harborCraneBarge: { branch: 0, s: 2330, u: 8, h: 32, note: '28 m cargo barge hanging from the rusted crane (Lap 1); snaps at the Lap-2 trigger.' },
   bargeImpact: { branch: 0, s: 2318, u: 12, h: 0, note: 'Splashdown point of the Barge Drop; radial 5.5 m wave and 20 m splash column.' },

@@ -28,9 +28,13 @@ interface D {
 
 function scaffold(d: D): void {
   const { W, Hh, Dp, F, sink, rnd } = d;
+  // Solaris: lashed timber. Ironvale: bolted steel tube scaffold with timber decking.
   const timber = sink.surface('timber');
-  const rope = sink.surface('sand', false);
+  const frame = d.solaris ? timber : sink.surface('rustSteel');
+  const brace = d.solaris ? timber : sink.surface('paintedSteel');
+  const rope = d.solaris ? sink.surface('sand', false) : sink.surface('titanium', false);
   const iron = sink.surface('rustSteel');
+  const pt = d.solaris ? 0.22 : 0.15;
   const nCols = Math.max(2, Math.round(W / 2.4) + 1);
   const zr = Math.max(0.3, Dp / 2 - 0.15);
   const rows = Dp > 0.9 ? [-zr, zr] : [0];
@@ -42,72 +46,88 @@ function scaffold(d: D): void {
   for (const z of rows) {
     for (const x of xs) {
       const lean = (rnd() - 0.5) * 0.02;
-      timber.box(F.m(x, (Hh + yb) / 2 + 0.05, z, 0.22, Hh - yb + 0.1, 0.22, 0, lean, lean));
+      frame.box(F.m(x, (Hh + yb) / 2 + 0.05, z, pt, Hh - yb + 0.1, pt, 0, lean, lean));
     }
     for (let k = 1; k <= nLev; k++) {
       const y = (k / nLev) * Hh - 0.2;
-      timber.box(F.m(0, y, z, W - 0.1, 0.13, 0.17));
-      for (const x of xs) rope.box(F.m(x, y, z, 0.27, 0.07, 0.27));
+      frame.box(F.m(0, y, z, W - 0.1, 0.13, 0.17));
+      for (const x of xs) rope.box(F.m(x, y, z, pt + 0.05, 0.07, pt + 0.05));
       // X braces in every bay of this level
       const yPrev = ((k - 1) / nLev) * Hh - 0.2;
       for (let i = 0; i < nCols - 1; i++) {
         const dir = (i + k) % 2;
-        strut(timber, d.base, xs[i + (dir ? 1 : 0)]!, k === 1 ? 0 : yPrev, z + 0.11, xs[i + (dir ? 0 : 1)]!, y, z + 0.11, 0.09);
+        strut(brace, d.base, xs[i + (dir ? 1 : 0)]!, k === 1 ? 0 : yPrev, z + 0.11, xs[i + (dir ? 0 : 1)]!, y, z + 0.11, 0.09);
       }
     }
   }
   // side braces and cross ties along the depth
   for (const x of [xs[0]!, xs[nCols - 1]!]) {
-    for (let k = 1; k <= nLev; k++) {
-      const y = (k / nLev) * Hh - 0.2;
-      if (rows.length === 2) timber.box(F.m(x, y, 0, 0.14, 0.14, Dp - 0.2));
+    if (rows.length === 2) {
+      for (let k = 1; k <= nLev; k++) frame.box(F.m(x, (k / nLev) * Hh - 0.2, 0, 0.14, 0.14, Dp - 0.2));
+      strut(brace, d.base, x, 0, rows[0]!, x, Hh - 0.2, rows[1]!, 0.09);
     }
-    if (rows.length === 2) strut(timber, d.base, x, 0, rows[0]!, x, Hh - 0.2, rows[1]!, 0.09);
   }
   // decking: planks across the top, a half landing at mid height
   const planks = Math.max(3, Math.round(Dp / 0.3));
   for (let i = 0; i < planks; i++) {
     const z = -Dp / 2 + 0.1 + ((i + 0.5) / planks) * (Dp - 0.2);
     timber.box(F.m(0, Hh - 0.04 + rnd() * 0.02, z, W + 0.2, 0.08, (Dp - 0.2) / planks - 0.03));
+    timber.box(F.m(-W / 2 + 1.3, Hh * 0.5 - 0.04, z, 2.6, 0.08, (Dp - 0.2) / planks - 0.03));
   }
-  const mid = Hh * 0.5;
-  for (let i = 0; i < planks; i++) {
-    const z = -Dp / 2 + 0.1 + ((i + 0.5) / planks) * (Dp - 0.2);
-    timber.box(F.m(-W / 2 + 1.3, mid - 0.04, z, 2.6, 0.08, (Dp - 0.2) / planks - 0.03));
-  }
-  // iron brackets and a rope ladder
+  // brackets and a ladder
   for (const x of [xs[1] ?? 0, xs[nCols - 2] ?? 0]) iron.box(F.m(x, Hh - 0.15, rows[0]!, 0.32, 0.2, 0.28));
-  rope.box(F.m(xs[0]! + 0.5, Hh * 0.5, rows[rows.length - 1]! + 0.14, 0.04, Hh, 0.04));
-  rope.box(F.m(xs[0]! + 0.9, Hh * 0.5, rows[rows.length - 1]! + 0.14, 0.04, Hh, 0.04));
+  const zl = rows[rows.length - 1]! + 0.14;
+  if (d.solaris) {
+    rope.box(F.m(xs[0]! + 0.5, Hh * 0.5, zl, 0.04, Hh, 0.04));
+    rope.box(F.m(xs[0]! + 0.9, Hh * 0.5, zl, 0.04, Hh, 0.04));
+  } else {
+    for (let y = 0.5; y < Hh; y += 0.45) iron.box(F.m(xs[0]! + 0.7, y, zl, 0.4, 0.04, 0.04));
+  }
 }
 
 // ───────────────────────────── timber jetty ─────────────────────────────
 
 function jetty(d: D): void {
-  const { W, Hh, Dp, F, sink, rnd, ctx } = d;
+  const { Hh, sink, rnd, ctx } = d;
+  // the walkway runs along its longer horizontal dimension: rotate the frame when depth > width
+  const swap = d.Dp > d.W;
+  const F = swap ? new LFrame() : d.F;
+  if (swap) F.base.copy(d.base).multiply(new THREE.Matrix4().makeRotationY(Math.PI / 2));
+  const W = swap ? d.Dp : d.W;
+  const Dp = swap ? d.W : d.Dp;
   const timber = sink.surface('timber');
   const dark = sink.surface('darkConcrete');
   const iron = sink.surface('rustSteel');
   const rope = sink.surface('sand', false);
   const seg = Math.max(6, Math.round(9 * ctx.q.detail));
-  const nB = Math.max(2, Math.round(W / 2.2) + 1);
+  const nB = Math.max(2, Math.round(W / 2.4) + 1);
   const zr = Math.max(0.3, Dp / 2 - 0.3);
+  const rowsZ = Dp > 5 ? [-zr, 0, zr] : [-zr, zr];
   for (let i = 0; i < nB; i++) {
     const x = -W / 2 + 0.25 + (i / (nB - 1)) * (W - 0.5);
-    for (const z of [-zr, zr]) {
+    for (const z of rowsZ) {
       timber.cyl(F.m(x + (rnd() - 0.5) * 0.06, -1.6, z), 0.2, 0.17, Hh + 1.45, seg, 'both');
       iron.cyl(F.m(x, Hh - 0.55, z), 0.215, 0.215, 0.07, seg, 'none');
+      dark.cyl(F.m(x, -0.45, z), 0.215, 0.2, 0.9, seg, 'none'); // wet band
     }
     timber.box(F.m(x, Hh - 0.3, 0, 0.26, 0.26, Dp - 0.1)); // bent cap
-    dark.cyl(F.m(x, -0.45, -zr), 0.215, 0.2, 0.9, seg, 'none'); // wet band
-    dark.cyl(F.m(x, -0.45, zr), 0.215, 0.2, 0.9, seg, 'none');
   }
-  for (const z of [-zr, 0, zr]) timber.box(F.m(0, Hh - 0.5, z, W, 0.22, 0.2));
-  // deck planks running across the walkway
+  for (const z of rowsZ) timber.box(F.m(0, Hh - 0.5, z, W, 0.22, 0.2));
+  // deck planks across the walkway; boards over 4 m are butt-jointed at a staggered position
   const n = Math.max(6, Math.round(W / 0.34));
   for (let i = 0; i < n; i++) {
     const x = -W / 2 + ((i + 0.5) / n) * W;
-    timber.box(F.m(x, Hh - 0.08 + rnd() * 0.02, 0, W / n - 0.035, 0.09, Dp - 0.02 - rnd() * 0.1));
+    const w = W / n - 0.035;
+    const y = Hh - 0.08 + rnd() * 0.02;
+    if (Dp > 4) {
+      const cut = (rnd() - 0.5) * Dp * 0.5;
+      const a = Dp / 2 + cut - 0.015;
+      const b = Dp / 2 - cut - 0.015;
+      timber.box(F.m(x, y, -Dp / 2 + a / 2, w, 0.09, a));
+      timber.box(F.m(x, y, Dp / 2 - b / 2, w, 0.09, b));
+    } else {
+      timber.box(F.m(x, y, 0, w, 0.09, Dp - 0.02 - rnd() * 0.1));
+    }
   }
   // kerb rails, bollards and rope fenders
   for (const z of [-Dp / 2 + 0.06, Dp / 2 - 0.06]) timber.box(F.m(0, Hh + 0.06, z, W, 0.12, 0.12));
@@ -182,7 +202,8 @@ function raft(d: D): void {
   const timber = sink.surface('timber');
   const iron = sink.surface('rustSteel');
   const rope = sink.surface('sand', false);
-  const paint = sink.surface('terracotta');
+  const paint = d.solaris ? sink.surface('terracotta') : sink.surface('paintedSteel');
+  const barrel = d.solaris ? timber : iron; // Ironvale: steel oil drums
   const seg = Math.max(7, Math.round(10 * ctx.q.detail));
   // floor planks
   const rows = Math.max(4, Math.round(Dp / 0.34));
@@ -202,7 +223,7 @@ function raft(d: D): void {
     const z = (rnd() - 0.5) * (Dp - 0.8);
     const bh = Math.min(Hh, 0.9);
     if (rnd() < 0.65) {
-      timber.cyl(F.m(x, 0.2, z), 0.36, 0.36, bh, seg, 'both');
+      barrel.cyl(F.m(x, 0.2, z), 0.36, 0.36, bh, seg, 'both');
       iron.cyl(F.m(x, 0.2 + bh * 0.2, z), 0.375, 0.375, 0.07, seg, 'none');
       iron.cyl(F.m(x, 0.2 + bh * 0.72, z), 0.375, 0.375, 0.07, seg, 'none');
     } else {
@@ -227,16 +248,20 @@ function raft(d: D): void {
 // ───────────────────────────── masonry gate ─────────────────────────────
 
 function masonry(d: D): void {
-  const { W, Hh, Dp, F, sink, rnd } = d;
-  const lime = sink.surface('limestone');
-  const marble = sink.surface('marble');
-  const plaster = sink.surface('plaster');
-  const sand = sink.surface('sand');
-  const pw = Math.max(1.3, W * 0.16);
+  const { W, Hh, Dp, F, sink, rnd, solaris } = d;
+  // Solaris: ancient limestone arcade with marble voussoirs. Ironvale: block-concrete bulkhead with steel
+  // bands and a hazard-striped cornice (same arch carving).
+  const lime = sink.surface(solaris ? 'limestone' : 'concrete');
+  const marble = sink.surface(solaris ? 'marble' : 'darkConcrete');
+  const plaster = sink.surface(solaris ? 'plaster' : 'concrete');
+  const sand = sink.surface(solaris ? 'sand' : 'darkConcrete');
+  const steel = sink.surface('rustSteel');
+  const hazard = sink.surface('hazard');
+  const pw = Math.max(1.3, Math.min(W * 0.16, 3.2));
   const span = W - 2 * pw;
   const course = 0.72;
 
-  // plinth + end piers (staggered ashlar courses) with cornice blocks
+  // plinth + end piers (staggered ashlar courses) with capital blocks
   lime.box(F.m(0, 0.35, 0, W + 0.3, 0.9, Dp + 0.2));
   const nC = Math.max(3, Math.round((Hh - 1) / course));
   const ch = (Hh - 0.9 - 0.5) / nC;
@@ -251,49 +276,64 @@ function masonry(d: D): void {
         lime.box(F.m(cx, y, 0, pw - 0.03, ch - 0.04, Dp));
       }
     }
-    marble.box(F.m(cx, Hh - 0.28, 0, pw + 0.3, 0.5, Dp + 0.3)); // capital block
+    marble.box(F.m(cx, Hh - 0.28, 0, pw + 0.3, 0.5, Dp + 0.3));
     marble.box(F.m(cx, Hh - 0.62, 0, pw + 0.12, 0.14, Dp + 0.12));
   }
 
-  // arch: voussoirs, keystone, recessed tympanum, infill wall
-  const ra = Math.max(1, span / 2 - 0.15);
-  const springY = Math.max(1.4, Hh - 0.5 - 0.6 - ra);
-  const arch = Math.min(ra, Hh - 1.2 - springY - 0.2);
-  // wall courses under the springline
-  const nW = Math.max(2, Math.round((springY - 0.8) / course));
-  const wh = (springY - 0.8) / nW;
+  // arcade: bays of ~9 m, each with a carved arch (voussoirs + keystone) on a recessed tympanum
+  const nA = Math.max(1, Math.round(span / 9));
+  const bw = span / nA;
+  const ra = Math.min(bw / 2 - 0.4, (Hh - 2.4) * 0.8);
+  const springY = Hh - 1.2 - ra - 0.55;
+  const wallTop = Math.max(1.6, Math.min(springY, Hh - 1.6));
+  const nW = Math.max(2, Math.round((wallTop - 0.8) / course));
+  const wh = (wallTop - 0.8) / nW;
   for (let c = 0; c < nW; c++) {
     const y = 0.8 + (c + 0.5) * wh;
     const nb = Math.max(2, Math.round(span / 1.5));
-    const bw = span / nb;
+    const bl = span / nb;
     for (let i = 0; i < nb; i++) {
-      const x0 = -span / 2 + (c % 2 ? (i - 0.5) * bw : i * bw);
-      const x1 = x0 + bw;
+      const x0 = -span / 2 + (c % 2 ? (i - 0.5) * bl : i * bl);
       const a = Math.max(-span / 2, x0);
-      const b = Math.min(span / 2, x1);
+      const b = Math.min(span / 2, x0 + bl);
       if (b - a < 0.3) continue;
       lime.box(F.m((a + b) / 2, y, 0, b - a - 0.03, wh - 0.04, Dp * (0.88 + rnd() * 0.06)));
     }
   }
-  // spandrel + tympanum behind the arch ring
-  sand.box(F.m(0, springY + (Hh - springY - 0.5) / 2, 0, span, Hh - springY - 0.5, Dp * 0.82));
-  if (arch > 0.8) {
-    const nV = 13;
-    const rin = arch;
-    const rout = arch + 0.55;
-    plaster.box(F.m(0, springY + rin * 0.5, 0, rin * 2, rin, Dp * 0.62));
-    for (let i = 0; i < nV; i++) {
-      const a = ((i + 0.5) / nV) * Math.PI;
-      const rm = (rin + rout) / 2;
-      const tw = ((Math.PI * rm) / nV) * 0.94;
-      const key = i === (nV - 1) / 2;
-      marble.box(F.m(Math.cos(a) * rm, springY + Math.sin(a) * rm, 0, 0.55 * (key ? 1.35 : 1), tw, Dp * (key ? 1.08 : 1), 0, 0, a));
+  const upper = Hh - 0.5 - wallTop;
+  if (upper > 0.2) sand.box(F.m(0, wallTop + upper / 2, 0, span, upper, Dp * 0.82));
+  if (ra > 0.8 && springY > 0.8) {
+    for (let k = 0; k < nA; k++) {
+      const cx = -span / 2 + (k + 0.5) * bw;
+      const nV = Math.max(9, Math.round(ra * 2.2) | 1);
+      const rin = ra;
+      const rout = ra + 0.55;
+      plaster.box(F.m(cx, springY + rin * 0.5, 0, rin * 2, rin, Dp * 0.62));
+      for (let i = 0; i < nV; i++) {
+        const a = ((i + 0.5) / nV) * Math.PI;
+        const rm = (rin + rout) / 2;
+        const tw = ((Math.PI * rm) / nV) * 0.94;
+        const key = i === (nV - 1) / 2;
+        marble.box(F.m(cx + Math.cos(a) * rm, springY + Math.sin(a) * rm, 0, 0.55 * (key ? 1.35 : 1), tw, Dp * (key ? 1.08 : 1), 0, 0, a));
+      }
+      marble.box(F.m(cx, springY - 0.1, 0, rin * 2 + 1.1, 0.2, Dp + 0.1));
     }
-    marble.box(F.m(0, springY - 0.1, 0, rin * 2 + 1.1, 0.2, Dp + 0.1));
+  }
+  // inter-bay piers carry through the wall
+  for (let k = 1; k < nA; k++) {
+    const x = -span / 2 + k * bw;
+    lime.box(F.m(x, Hh / 2 - 0.2, 0, 1.0, Hh - 0.9, Dp * 1.04));
+    marble.box(F.m(x, Hh - 0.8, 0, 1.4, 0.3, Dp * 1.1));
   }
   // top cornice
   marble.box(F.m(0, Hh - 0.25, 0, W + 0.4, 0.5, Dp + 0.3));
   marble.box(F.m(0, Hh - 0.55, 0, W + 0.2, 0.1, Dp + 0.18));
+  if (!solaris) {
+    // steel tie bands around the bulkhead and a hazard-striped cornice front
+    for (const f of [0.28, 0.6]) steel.box(F.m(0, Hh * f, 0, W + 0.1, 0.2, Dp + 0.08));
+    const n = Math.max(6, Math.round(W / 0.6));
+    for (let i = 0; i < n; i += 2) hazard.box(F.m(-W / 2 + (i + 0.5) * (W / n), Hh - 0.25, Dp / 2 + 0.16, W / n - 0.01, 0.4, 0.03));
+  }
 }
 
 // ───────────────────────────── debris ─────────────────────────────
@@ -301,7 +341,7 @@ function masonry(d: D): void {
 function debris(d: D, sink: GroupSink): void {
   const { W, Dp, F, rnd, def } = d;
   const stone = def.kind === 'masonry';
-  const timber = sink.surface(stone ? 'limestone' : 'timber');
+  const timber = sink.surface(stone ? (d.solaris ? 'limestone' : 'concrete') : 'timber');
   const n = stone ? 7 : 10;
   for (let i = 0; i < n; i++) {
     const x = (rnd() - 0.5) * W * 0.9;
@@ -374,4 +414,3 @@ export const buildDestructibles: SceneryModule = (ctx) => {
   };
   ctx.addDynamic(part);
 };
-

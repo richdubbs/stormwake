@@ -200,6 +200,8 @@ export interface BlobOptions {
   freq?: number;
   /** Horizontal strata ripple (fraction). */
   strata?: number;
+  /** Segment multiplier (QualityScale.detail); default 1. */
+  detail?: number;
 }
 
 /**
@@ -207,8 +209,9 @@ export interface BlobOptions {
  * Rows run bottom pole to top pole, smooth normals.
  */
 export function rockBlob(g: GeoBuilder, m: THREE.Matrix4, o: BlobOptions): GeoBuilder {
-  const seg = o.seg ?? 10;
-  const rings = o.rings ?? 6;
+  const det = o.detail ?? 1;
+  const seg = Math.max(6, Math.round((o.seg ?? 10) * det));
+  const rings = Math.max(4, Math.round((o.rings ?? 6) * det));
   const amp = o.amp ?? 0.28;
   const freq = o.freq ?? 1.4;
   const strata = o.strata ?? 0.05;

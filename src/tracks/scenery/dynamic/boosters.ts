@@ -16,10 +16,11 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cos, mix, mx_noise_float, saturate, sin, smoothstep, uv, vec3 } from 'three/tsl';
 import type { BoosterDef, TunnelDef } from '../../../core/types';
+import type { TunnelShellInfo } from '../terrain/api';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import {
-  ellipseTube, hash01, Owned, RibbonBatch, timeUniform, TAU, type TimeUniform,
+  hash01, Owned, RibbonBatch, strut, timeUniform, TAU, type TimeUniform,
 } from './propGeo';
 
 // ───────────────────────────── conduit sections ─────────────────────────────
@@ -50,45 +51,158 @@ function sections(ctx: BuildContext, def: BoosterDef, step: number, margin = 0):
   return out;
 }
 
-interface Dims { a: number; b: number; cy: number }
+/**
+ * Cross-section of a conduit at one section: a polyline of world points from the left foot (1.4 m under the
+ * water) over the crown to the right foot, with inward normals. It follows the real tunnel shell from the
+ * terrain pass (ctx.terrain.tunnels[].outline) when one covers the section, else a built-in stadium shape
+ * (vertical walls to the spring line, elliptical vault).
+ */
+class Cross {
+  static readonly CROWN_N = 24;
+  readonly pts = new Float32Array((Cross.CROWN_N + 5) * 3);
+  readonly nrm = new Float32Array((Cross.CROWN_N + 5) * 3);
+  count = 0;
+  sec!: Sec;
+  private readonly tmp = new Float32Array((Cross.CROWN_N + 1) * 3);
+  private readonly cum = new Float32Array(Cross.CROWN_N + 5);
+  private total = 0;
+  private readonly a3 = new THREE.Vector3();
+  private readonly b3 = new THREE.Vector3();
 
-/** Ellipse of the conduit cross-section: bottom 1.4 m under the water, top at the tunnel ceiling. */
-function conduitDims(layoutTunnels: readonly TunnelDef[], def: BoosterDef, hw: number, kind: TunnelDef['kind']): Dims {
-  let t = layoutTunnels.find((c) => c.branch === def.branch && c.kind === kind && c.s0 <= def.s1 && c.s1 >= def.s0);
-  t ??= layoutTunnels.find((c) => c.branch === def.branch && c.s0 <= def.s1 && c.s1 >= def.s0);
-  const ht = t ? t.height : Math.max(14, hw * 1.6);
-  const b = (ht + 1.0) / 2;
-  return { a: hw + 0.5, b, cy: b - 1.4 };
+  constructor(private readonly shell: TunnelShellInfo | null, private readonly fallbackRoof: number) {}
+
+  fill(sec: Sec): this {
+    this.sec = sec;
+    const P = this.pts;
+    const N = Cross.CROWN_N;
+    const shell = this.shell;
+    if (shell && sec.s >= shell.def.s0 && sec.s <= shell.def.s1) {
+      shell.outline(sec.s, N, this.tmp);
+      this.count = N + 3;
+      P[0] = this.tmp[0]!; P[1] = this.tmp[1]! - 1.4; P[2] = this.tmp[2]!;
+      for (let i = 0; i <= N; i++) { P[(i + 1) * 3] = this.tmp[i * 3]!; P[(i + 1) * 3 + 1] = this.tmp[i * 3 + 1]!; P[(i + 1) * 3 + 2] = this.tmp[i * 3 + 2]!; }
+      const e = (N + 2) * 3;
+      P[e] = this.tmp[N * 3]!; P[e + 1] = this.tmp[N * 3 + 1]! - 1.4; P[e + 2] = this.tmp[N * 3 + 2]!;
+    } else {
+      const a = sec.hw + 0.3;
+      const roof = this.fallbackRoof;
+      const spring = Math.min(roof * 0.55, 7);
+      const ry = Math.max(1, roof - spring);
+      // feet, spring points and the elliptical crown
+      this.count = 0;
+      const put = (x: number, y: number): void => {
+        const k = this.count++ * 3;
+        P[k] = sec.x + sec.rx * x + sec.ux * y;
+        P[k + 1] = sec.y + sec.uy * y;
+        P[k + 2] = sec.z + sec.rz * x + sec.uz * y;
+      };
+      put(-a, -1.4);
+      for (let i = 0; i <= N; i++) {
+        const t = Math.PI - (i / N) * Math.PI; // left spring -> crown -> right spring
+        put(Math.cos(t) * a, spring + Math.sin(t) * ry);
+      }
+      put(a, -1.4);
+    }
+    // inward normals: perpendicular to the polyline and the track direction, flipped toward the section centre
+    const n = this.count;
+    this.total = 0;
+    this.cum[0] = 0;
+    const cx = sec.x + sec.ux * 3;
+    const cy = sec.y + sec.uy * 3;
+    const cz = sec.z + sec.uz * 3;
+    for (let i = 0; i < n; i++) {
+      const a = Math.max(0, i - 1);
+      const b = Math.min(n - 1, i + 1);
+      this.a3.set(P[b * 3]! - P[a * 3]!, P[b * 3 + 1]! - P[a * 3 + 1]!, P[b * 3 + 2]! - P[a * 3 + 2]!);
+      this.b3.set(sec.tx, sec.ty, sec.tz).cross(this.a3).normalize();
+      if (this.b3.x * (cx - P[i * 3]!) + this.b3.y * (cy - P[i * 3 + 1]!) + this.b3.z * (cz - P[i * 3 + 2]!) < 0) this.b3.negate();
+      this.nrm[i * 3] = this.b3.x; this.nrm[i * 3 + 1] = this.b3.y; this.nrm[i * 3 + 2] = this.b3.z;
+      if (i > 0) {
+        this.total += Math.hypot(P[i * 3]! - P[(i - 1) * 3]!, P[i * 3 + 1]! - P[(i - 1) * 3 + 1]!, P[i * 3 + 2]! - P[(i - 1) * 3 + 2]!);
+        this.cum[i] = this.total;
+      }
+    }
+    return this;
+  }
+
+  /** Height of point i above the section's water level, measured along the ring-plane up axis. */
+  rel(i: number): number {
+    const s = this.sec;
+    return (this.pts[i * 3]! - s.x) * s.ux + (this.pts[i * 3 + 1]! - s.y) * s.uy + (this.pts[i * 3 + 2]! - s.z) * s.uz;
+  }
+
+  /** Wall point on one side (-1 left, +1 right) at height h above the water; false when the wall is lower than h. */
+  atHeight(side: number, h: number, p: THREE.Vector3, nOut: THREE.Vector3): boolean {
+    const n = this.count;
+    const step = side < 0 ? 1 : -1;
+    let i = side < 0 ? 0 : n - 1;
+    for (let k = 0; k < n - 1; k++, i += step) {
+      const j = i + step;
+      const r0 = this.rel(i);
+      const r1 = this.rel(j);
+      if (r0 <= h && r1 >= h && r1 > r0) {
+        const f = (h - r0) / (r1 - r0);
+        this.lerpAt(i, j, f, p, nOut);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Point at arc-length fraction f (0 = left foot, 1 = right foot). */
+  atFrac(f: number, p: THREE.Vector3, nOut: THREE.Vector3): void {
+    const d = Math.min(Math.max(f, 0), 1) * this.total;
+    let i = 0;
+    while (i < this.count - 2 && this.cum[i + 1]! < d) i++;
+    const seg = this.cum[i + 1]! - this.cum[i]!;
+    this.lerpAt(i, i + 1, seg > 1e-6 ? (d - this.cum[i]!) / seg : 0, p, nOut);
+  }
+
+  private lerpAt(i: number, j: number, f: number, p: THREE.Vector3, nOut: THREE.Vector3): void {
+    const P = this.pts;
+    const Nn = this.nrm;
+    p.set(P[i * 3]! + (P[j * 3]! - P[i * 3]!) * f, P[i * 3 + 1]! + (P[j * 3 + 1]! - P[i * 3 + 1]!) * f, P[i * 3 + 2]! + (P[j * 3 + 2]! - P[i * 3 + 2]!) * f);
+    nOut.set(Nn[i * 3]! + (Nn[j * 3]! - Nn[i * 3]!) * f, Nn[i * 3 + 1]! + (Nn[j * 3 + 1]! - Nn[i * 3 + 1]!) * f, Nn[i * 3 + 2]! + (Nn[j * 3 + 2]! - Nn[i * 3 + 2]!) * f).normalize();
+  }
+
+  /**
+   * Band hugging the wall (inward-facing), `width` along the track, standing `ridge` m out from the wall
+   * (0 = flat band: 2 triangles per segment; > 0 = a raised rib with sloped flanks: 4 per segment).
+   */
+  band(g: GeoBuilder, width: number, offset: number, ridge = 0): void {
+    const n = this.count;
+    const s = this.sec;
+    const rows = ridge > 0 ? 3 : 2;
+    const pts = new Float32Array(rows * n * 3);
+    const hw = width / 2;
+    for (let i = 0; i < n; i++) {
+      const px = this.pts[i * 3]!; const py = this.pts[i * 3 + 1]!; const pz = this.pts[i * 3 + 2]!;
+      const nx = this.nrm[i * 3]!; const ny = this.nrm[i * 3 + 1]!; const nz = this.nrm[i * 3 + 2]!;
+      for (let r = 0; r < rows; r++) {
+        const along = rows === 2 ? (r === 0 ? -hw : hw) : (r - 1) * hw;
+        const out = offset + (rows === 3 && r === 1 ? ridge : 0);
+        const k = (r * n + i) * 3;
+        pts[k] = px + nx * out + s.tx * along;
+        pts[k + 1] = py + ny * out + s.ty * along;
+        pts[k + 2] = pz + nz * out + s.tz * along;
+      }
+    }
+    g.grid(rows, n, pts, { flip: true });
+  }
 }
 
-const _r = new THREE.Vector3();
-const _u = new THREE.Vector3();
-const _z = new THREE.Vector3();
-
-function ringMatrix(sec: Sec, dims: Dims, out: THREE.Matrix4): THREE.Matrix4 {
-  _r.set(sec.rx, 0, sec.rz);
-  _u.set(sec.ux, sec.uy, sec.uz);
-  _z.set(-sec.tx, -sec.ty, -sec.tz);
-  out.makeBasis(_r, _u, _z);
-  out.setPosition(sec.x + sec.ux * dims.cy, sec.y + sec.uy * dims.cy, sec.z + sec.uz * dims.cy);
-  return out;
+/** The shell (terrain pass) covering this booster, if any: same kind first, then any overlapping tunnel. */
+function findShell(ctx: BuildContext, def: BoosterDef, kind: TunnelDef['kind']): TunnelShellInfo | null {
+  const list = ctx.terrain.tunnels;
+  const overlaps = (t: TunnelShellInfo): boolean => t.def.branch === def.branch && t.def.s0 <= def.s1 && t.def.s1 >= def.s0;
+  return list.find((t) => overlaps(t) && t.def.kind === kind) ?? list.find(overlaps) ?? null;
 }
 
-/** World point and inward normal on the conduit wall at ellipse parameter t. */
-function wallPoint(sec: Sec, d: Dims, t: number, p: THREE.Vector3, n: THREE.Vector3, inset = 0): void {
-  const ca = Math.cos(t);
-  const sb = Math.sin(t);
-  const lx = d.a * ca;
-  const ly = d.cy + d.b * sb;
-  const nl = Math.hypot(ca / d.a, sb / d.b) || 1;
-  const nx = -(ca / d.a) / nl;
-  const ny = -(sb / d.b) / nl;
-  p.set(
-    sec.x + sec.rx * lx + sec.ux * ly + (sec.rx * nx + sec.ux * ny) * inset,
-    sec.y + sec.uy * ly + (sec.uy * ny) * inset,
-    sec.z + sec.rz * lx + sec.uz * ly + (sec.rz * nx + sec.uz * ny) * inset,
-  );
-  n.set(sec.rx * nx + sec.ux * ny, sec.uy * ny, sec.rz * nx + sec.uz * ny);
+function fallbackRoof(ctx: BuildContext, def: BoosterDef, kind: TunnelDef['kind']): number {
+  const ts = ctx.layout.tunnels;
+  const t = ts.find((c) => c.branch === def.branch && c.kind === kind && c.s0 <= def.s1 && c.s1 >= def.s0)
+    ?? ts.find((c) => c.branch === def.branch && c.s0 <= def.s1 && c.s1 >= def.s0);
+  return t ? t.height : 16;
 }
 
 /** Ribbon polylines hugging the conduit wall (faces inward): add points, flush to end a run. */
@@ -197,6 +311,7 @@ function createPlumeMaterial(uTime: TimeUniform, tint: [number, number, number],
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
   });
   m.name = 'booster-plume';
+  m.fog = false; // additive: fog colour would be added on top
   const v = uv().y;
   const ang = uv().x.mul(TAU);
   const ph = attribute('aPh', 'float');
@@ -213,6 +328,7 @@ function createChevronMaterial(uTime: TimeUniform): THREE.MeshBasicNodeMaterial 
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
   });
   m.name = 'booster-chevron';
+  m.fog = false;
   const phase = uv().x.mul(1.0).sub(uTime.mul(0.55));
   const wave = sin(phase.mul(TAU)).mul(0.5).add(0.5);
   const edge = smoothstep(0.0, 0.3, uv().y).mul(smoothstep(0.7, 1.0, uv().y).oneMinus());
@@ -223,13 +339,11 @@ function createChevronMaterial(uTime: TimeUniform): THREE.MeshBasicNodeMaterial 
 
 // ───────────────────────────── nozzle geometry ─────────────────────────────
 
+const IDENTITY = new THREE.Matrix4();
 const _up = new THREE.Vector3(0, 1, 0);
 const _q = new THREE.Quaternion();
 const _one = new THREE.Vector3(1, 1, 1);
 const _m = new THREE.Matrix4();
-const _dv = new THREE.Vector3();
-const _cv = new THREE.Vector3();
-const _sv = new THREE.Vector3();
 
 /** Cone / cylinder along direction d starting at p (GeoBuilder cylinders stand on local +Y). */
 function coneAlong(g: GeoBuilder, p: THREE.Vector3, d: THREE.Vector3, rb: number, rt: number, h: number, seg: number, caps: 'both' | 'top' | 'bottom' | 'none' = 'both'): void {
@@ -301,77 +415,78 @@ function jetBooster(ctx: BuildContext, def: BoosterDef, idx: number, plumes: Plu
 
 // ───────────────────────────── vortex lift conduit ─────────────────────────────
 
+function wallRibbonMesh(owned: Owned, ctx: BuildContext, wr: WallRibbons, mat: THREE.Material, name: string): void {
+  wr.flush();
+  const g = wr.batch.build();
+  if (!g) return;
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.name = name;
+  mesh.renderOrder = 2;
+  mesh.userData['nonSolid'] = true;
+  owned.object(mesh, ctx.root);
+}
+
 function vortexBooster(ctx: BuildContext, def: BoosterDef, plumes: PlumeBatch, owned: Owned): void {
-  const secs = sections(ctx, def, 12, 3);
-  const hw0 = secs[0]!.hw;
-  const dims = conduitDims(ctx.layout.tunnels, def, hw0, 'vortex');
-  const seg = Math.max(20, Math.round(36 * ctx.q.detail));
-  const m = new THREE.Matrix4();
-
-  // neon ring ribs (every ~12 m) and steel collars (every third)
-  secs.forEach((sec, k) => {
-    const d: Dims = { a: sec.hw + 0.5, b: dims.b, cy: dims.cy };
-    ringMatrix(sec, d, m);
-    const neon = ctx.kit.emissive('#00F0FF', 3.2, sec.x, sec.z);
-    ellipseTube(neon, m, d.a, d.b, 0.17, seg, 5);
-    if (k % 3 === 1) {
-      const steel = ctx.kit.surface('titanium', sec.x, sec.z);
-      ellipseTube(steel, m, d.a + 0.15, d.b + 0.15, 0.42, seg, 6);
-      const rim = ctx.kit.emissive('#00F0FF', 1.6, sec.x, sec.z);
-      ellipseTube(rim, m, d.a - 0.2, d.b - 0.2, 0.06, seg, 4);
-    }
-  });
-
-  // light lines (low both sides, high both sides) with forward pulses, and two spiral strands
-  const line = (tParam: (sec: Sec) => number, halfW: number, mat: THREE.Material, step: number): void => {
-    const wr = new WallRibbons(halfW, 1 / 12);
-    const fine = sections(ctx, def, step, 3);
-    const p = new THREE.Vector3();
-    const n = new THREE.Vector3();
-    const dd: Dims = { ...dims };
-    for (const sec of fine) {
-      dd.a = sec.hw + 0.5;
-      const t = tParam(sec);
-      wallPoint(sec, dd, t, p, n, 0.12);
-      const rel = (p.x - sec.x) * sec.ux + (p.y - sec.y) * sec.uy + (p.z - sec.z) * sec.uz;
-      if (rel >= -0.1) wr.add(p, n, sec.s); else wr.flush();
-    }
-    wr.flush();
-    const g = wr.batch.build();
-    if (!g) return;
-    const mesh = new THREE.Mesh(g, mat);
-    mesh.name = 'vortex-line';
-    mesh.renderOrder = 2;
-    mesh.userData['nonSolid'] = true;
-    owned.object(mesh, ctx.root);
-  };
-  const lowT = Math.asin(Math.max(-0.9, Math.min(0.9, (1.0 - dims.cy) / dims.b)));
-  const pulse = ctx.fx.pulseStrip('#00F0FF', 0.9, 2.6);
-  const pulse2 = ctx.fx.pulseStrip('#6af4ff', 1.3, 2.0);
-  line(() => lowT, 0.18, pulse, 3);
-  line(() => Math.PI - lowT, 0.18, pulse, 3);
-  line(() => Math.PI / 2 - 0.72, 0.16, pulse2, 3);
-  line(() => Math.PI / 2 + 0.72, 0.16, pulse2, 3);
-  const period = 90;
-  line((sec) => (sec.s / period) * TAU, 0.28, pulse2, 2);
-  line((sec) => (sec.s / period) * TAU + Math.PI, 0.28, pulse2, 2);
-
-  // titanium jet-booster nozzles on both lower walls with cyan plumes
+  const cross = new Cross(findShell(ctx, def, 'vortex'), fallbackRoof(ctx, def, 'vortex'));
   const p = new THREE.Vector3();
   const n = new THREE.Vector3();
   const dir = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  const tip = new THREE.Vector3();
+
+  // neon ring ribs every ~12 m (flat emissive bands hugging the wall) and titanium collars on every third
+  const ringSecs = sections(ctx, def, 12, 3);
+  ringSecs.forEach((sec, k) => {
+    cross.fill(sec);
+    cross.band(ctx.kit.emissive('#00F0FF', 3.4, sec.x, sec.z), 0.5, 0.06);
+    if (k % 3 === 1) {
+      cross.band(ctx.kit.surface('titanium', sec.x, sec.z), 1.3, 0.02, 0.32);
+      cross.band(ctx.kit.emissive('#00F0FF', 1.8, sec.x, sec.z), 0.16, 0.36);
+    }
+  });
+
+  // light lines (low + high on both sides) and two spiral strands, with pulses chasing forward
+  const pulse = ctx.fx.pulseStrip('#00F0FF', 2.0, 2.6);
+  const pulse2 = ctx.fx.pulseStrip('#6af4ff', 2.8, 2.0);
+  const fine = sections(ctx, def, 3, 3);
+  const lines: Array<[WallRibbons, (sec: Sec) => boolean]> = [
+    [new WallRibbons(0.18, 1 / 12), () => cross.atHeight(-1, 1.0, p, n)],
+    [new WallRibbons(0.18, 1 / 12), () => cross.atHeight(1, 1.0, p, n)],
+    [new WallRibbons(0.16, 1 / 12), () => { cross.atFrac(0.36, p, n); return true; }],
+    [new WallRibbons(0.16, 1 / 12), () => { cross.atFrac(0.64, p, n); return true; }],
+  ];
+  const period = 90;
+  const spiral = [new WallRibbons(0.28, 1 / 12), new WallRibbons(0.28, 1 / 12)];
+  for (const sec of fine) {
+    cross.fill(sec);
+    for (const [wr, get] of lines) {
+      if (get(sec)) wr.add(q.copy(p).addScaledVector(n, 0.1), n, sec.s);
+      else wr.flush();
+    }
+    for (let k = 0; k < 2; k++) {
+      cross.atFrac(0.5 + 0.5 * Math.sin((sec.s / period) * TAU + k * Math.PI), p, n);
+      const rel = (p.x - sec.x) * sec.ux + (p.y - sec.y) * sec.uy + (p.z - sec.z) * sec.uz;
+      if (rel > -0.1) spiral[k]!.add(q.copy(p).addScaledVector(n, 0.12), n, sec.s);
+      else spiral[k]!.flush();
+    }
+  }
+  lines.forEach(([wr], i) => wallRibbonMesh(owned, ctx, wr, i < 2 ? pulse : pulse2, 'vortex-line'));
+  spiral.forEach((wr) => wallRibbonMesh(owned, ctx, wr, pulse2, 'vortex-spiral'));
+
+  // titanium jet-booster nozzles on both lower walls with cyan plumes
   const nozzles = sections(ctx, def, 24, 8);
   nozzles.forEach((sec, k) => {
-    const d: Dims = { a: sec.hw + 0.5, b: dims.b, cy: dims.cy };
+    cross.fill(sec);
     for (const sgn of [-1, 1]) {
-      wallPoint(sec, d, sgn > 0 ? lowT : Math.PI - lowT, p, n, 0.05);
+      if (!cross.atHeight(sgn, 1.2, p, n)) continue;
       const ti = ctx.kit.surface('titanium', p.x, p.z);
       const glow = ctx.kit.emissive('#00F0FF', 3.0, p.x, p.z);
       dir.set(sec.tx + n.x * 0.22, sec.ty + n.y * 0.22, sec.tz + n.z * 0.22).normalize();
+      p.addScaledVector(n, 0.05);
       coneAlong(ti, p, dir, 0.7, 0.7, 0.3, 10, 'both');
-      const q = p.clone().addScaledVector(dir, 0.3);
+      q.copy(p).addScaledVector(dir, 0.3);
       coneAlong(ti, q, dir, 0.55, 0.3, 1.5, 10, 'none');
-      const tip = q.clone().addScaledVector(dir, 1.5);
+      tip.copy(q).addScaledVector(dir, 1.5);
       coneAlong(glow, tip, dir, 0.3, 0.3, 0.05, 10, 'top');
       plumes.add(tip, dir, 8, 0.28, 1.9, hash01(k * 2 + (sgn > 0 ? 1 : 0) + 501));
     }
@@ -381,54 +496,45 @@ function vortexBooster(ctx: BuildContext, def: BoosterDef, plumes: PlumeBatch, o
 // ───────────────────────────── penstock ─────────────────────────────
 
 function penstockBooster(ctx: BuildContext, def: BoosterDef, owned: Owned): void {
-  const secs = sections(ctx, def, 8, 2);
-  const dims = conduitDims(ctx.layout.tunnels, def, secs[0]!.hw, 'penstock');
-  const seg = Math.max(20, Math.round(32 * ctx.q.detail));
-  const m = new THREE.Matrix4();
+  const cross = new Cross(findShell(ctx, def, 'penstock'), fallbackRoof(ctx, def, 'penstock'));
   const p = new THREE.Vector3();
   const n = new THREE.Vector3();
-  const lowT = Math.asin(Math.max(-0.9, Math.min(0.9, (1.2 - dims.cy) / dims.b)));
+  const q = new THREE.Vector3();
 
-  // flange ribs with bolt heads
-  secs.forEach((sec, k) => {
-    const d: Dims = { a: sec.hw + 0.5, b: dims.b, cy: dims.cy };
-    ringMatrix(sec, d, m);
-    const steel = ctx.kit.surface(k % 2 ? 'rustSteel' : 'paintedSteel', sec.x, sec.z);
-    ellipseTube(steel, m, d.a, d.b, 0.3, seg, 6);
+  // flange ribs (raised bands) with bolt heads at the spring line
+  sections(ctx, def, 10, 2).forEach((sec, k) => {
+    cross.fill(sec);
+    cross.band(ctx.kit.surface(k % 2 ? 'rustSteel' : 'paintedSteel', sec.x, sec.z), 0.9, 0.02, 0.3);
     const bolts = ctx.kit.surface('titanium', sec.x, sec.z, false);
-    for (let i = 0; i < 12; i++) {
-      const t = (i / 12) * TAU;
-      wallPoint(sec, d, t, p, n, -0.05);
+    for (let i = 0; i < 10; i++) {
+      cross.atFrac(0.12 + (i / 9) * 0.76, p, n);
       const rel = (p.x - sec.x) * sec.ux + (p.y - sec.y) * sec.uy + (p.z - sec.z) * sec.uz;
       if (rel < 0.3) continue;
+      p.addScaledVector(n, 0.34);
       bolts.boxAt(p.x, p.y, p.z, 0.2, 0.2, 0.2, Math.atan2(-sec.tx, -sec.tz));
     }
   });
 
-  // emergency blue strips along both lower walls (merged emissive boxes following the track)
+  // emergency blue strips along both lower walls: one merged emissive ribbon of boxes per 3 m
   const strips = sections(ctx, def, 3, 2);
-  const lowL = Math.PI - lowT;
-  for (const t of [lowT, lowL]) {
-    for (let i = 0; i < strips.length - 1; i++) {
-      const a = strips[i]!;
-      const b = strips[i + 1]!;
-      const d: Dims = { a: a.hw + 0.5, b: dims.b, cy: dims.cy };
-      wallPoint(a, d, t, p, n, 0.09);
-      const px = p.x; const py = p.y; const pz = p.z;
-      wallPoint(b, { a: b.hw + 0.5, b: dims.b, cy: dims.cy }, t, p, n, 0.09);
-      const g = ctx.kit.emissive('#2a6bff', 2.4, px, pz);
-      const dx = p.x - px; const dy = p.y - py; const dz = p.z - pz;
-      const len = Math.hypot(dx, dy, dz);
-      if (len < 0.01) continue;
-      _q.setFromUnitVectors(_up, _dv.set(dx / len, dy / len, dz / len));
-      _m.compose(_cv.set((px + p.x) / 2, (py + p.y) / 2, (pz + p.z) / 2), _q, _sv.set(0.14, len * 1.02, 0.07));
-      g.box(_m);
+  const left: THREE.Vector3[] = [];
+  const right: THREE.Vector3[] = [];
+  for (const sec of strips) {
+    cross.fill(sec);
+    left.push(cross.atHeight(-1, 1.2, p, n) ? p.clone().addScaledVector(n, 0.09) : new THREE.Vector3(sec.x, sec.y, sec.z));
+    right.push(cross.atHeight(1, 1.2, p, n) ? p.clone().addScaledVector(n, 0.09) : new THREE.Vector3(sec.x, sec.y, sec.z));
+  }
+  for (const line of [left, right]) {
+    for (let i = 0; i < line.length - 1; i++) {
+      const a = line[i]!;
+      const b = line[i + 1]!;
+      strut(ctx.kit.emissive('#2a6bff', 2.4, a.x, a.z), IDENTITY, a.x, a.y, a.z, b.x, b.y, b.z, 0.14);
     }
   }
 
   // pressure-ring chevrons on both walls: V marks pointing forward, pulsing in sequence (uv.x = s / 24)
   const chev = new RibbonBatch();
-  const pulse = ctx.fx.pulseStrip('#3a8bff', 1.0, 2.6);
+  const pulse = ctx.fx.pulseStrip('#3a8bff', 1.4, 2.6);
   const sd = new Float32Array(3 * 3);
   const pts = new Float32Array(3 * 3);
   const nrm = new Float32Array(3 * 3);
@@ -436,21 +542,23 @@ function penstockBooster(ctx: BuildContext, def: BoosterDef, owned: Owned): void
   const sv = new THREE.Vector3();
   const rows: Array<[number, number]> = [[-1.0, 2.3], [1.0, 1.5], [-1.0, 0.7]]; // [forward offset (m), height above water]
   for (const sec of sections(ctx, def, 6, 3)) {
-    const d: Dims = { a: sec.hw + 0.5, b: dims.b, cy: dims.cy };
+    cross.fill(sec);
     for (const sgn of [-1, 1]) {
-      for (let i = 0; i < 3; i++) {
+      let ok = true;
+      for (let i = 0; i < 3 && ok; i++) {
         const [fwd, y] = rows[i]!;
-        const as = Math.asin(Math.max(-0.95, Math.min(0.95, (y - d.cy) / d.b)));
-        wallPoint(sec, d, sgn > 0 ? as : Math.PI - as, p, n, 0.1);
+        if (!cross.atHeight(sgn, y, p, n)) { ok = false; break; }
+        p.addScaledVector(n, 0.1);
         pts[i * 3] = p.x + sec.tx * fwd; pts[i * 3 + 1] = p.y + sec.ty * fwd; pts[i * 3 + 2] = p.z + sec.tz * fwd;
         nrm[i * 3] = n.x; nrm[i * 3 + 1] = n.y; nrm[i * 3 + 2] = n.z;
       }
+      if (!ok) continue;
       for (let i = 0; i < 3; i++) {
         const a = Math.max(0, i - 1);
         const b = Math.min(2, i + 1);
         dp.set(pts[b * 3]! - pts[a * 3]!, pts[b * 3 + 1]! - pts[a * 3 + 1]!, pts[b * 3 + 2]! - pts[a * 3 + 2]!).normalize();
-        n.set(nrm[i * 3]!, nrm[i * 3 + 1]!, nrm[i * 3 + 2]!);
-        sv.crossVectors(n, dp).normalize().multiplyScalar(0.22);
+        q.set(nrm[i * 3]!, nrm[i * 3 + 1]!, nrm[i * 3 + 2]!);
+        sv.crossVectors(q, dp).normalize().multiplyScalar(0.22);
         sd[i * 3] = sv.x; sd[i * 3 + 1] = sv.y; sd[i * 3 + 2] = sv.z;
       }
       chev.add(pts, sd, 1 / 24, sec.s / 24);

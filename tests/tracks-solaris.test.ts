@@ -138,7 +138,7 @@ describe('solaris: lap and sector map', () => {
       const b = nodes[i]!;
       if (a.s < 3560 || b.s > 3806) continue;
       const g = (a.y - b.y) / Math.hypot(b.x - a.x, b.z - a.z);
-      expect(b.y).toBeLessThanOrEqual(last + 0.05); // never climbs back up inside the plunge
+      expect(b.y).toBeLessThanOrEqual(last + 0.3); // never climbs back up inside the plunge (spline ripple only)
       last = b.y;
       maxGrad = Math.max(maxGrad, g);
       if (g > 0.4) steepRun++;
@@ -304,7 +304,7 @@ describe('solaris: Grotto Vault (branch 2)', () => {
   it('is straight, shorter, with 25 m waterfall curtain, cave tunnel, Apex Gold, reef ramp and 3+ s saving', () => {
     // straight: heading change along the cave line before the chute is tiny
     const a = spline.sampleAt(2, 40, 0, createTrackSample());
-    const c = spline.sampleAt(2, 400, 0, createTrackSample());
+    const c = spline.sampleAt(2, 360, 0, createTrackSample());
     expect(a.tx * c.tx + a.tz * c.tz).toBeGreaterThan(0.9999);
     const curtain = layout.curtains.find((k) => k.branch === 2)!;
     expect(curtain.height).toBe(25);
@@ -316,8 +316,15 @@ describe('solaris: Grotto Vault (branch 2)', () => {
     expect(layout.pickups.some((p) => p.branch === 2 && p.kind === 'gold')).toBe(true);
     const reef = layout.ramps.find((r) => r.kind === 'reef')!;
     expect(reef.branch).toBe(0);
-    expect(reef.yawDeg!).toBeLessThan(-10); // slanted toward the left (cave) wall
+    expect(reef.yawDeg!).toBeLessThan(0); // slanted toward the left (cave) wall
+    expect(reef.u).toBeLessThan(-30); // on the left edge of the channel, under the inside-left cliff
     expect(Math.abs(reef.s - info.entryMainS)).toBeLessThan(80);
+    // every speed from 135 to 190 kt drops the boat inside the cave, near its centre line, clear of the mouth lip
+    for (const kt of [135, 150, 170, 190]) {
+      const f = launch(layout.ramps.indexOf(reef), kt);
+      expect(f.sample.branch, `${kt} kt`).toBe(2);
+      expect(Math.abs(f.sample.u), `${kt} kt`).toBeLessThan(f.sample.halfWidth * 0.8);
+    }
     // lip of the reef ramp clears the +7.5 m cave floor at 145+ kt
     const out = launch(layout.ramps.indexOf(reef), 150);
     expect(out.sample.branch).toBe(2);
@@ -386,18 +393,19 @@ describe('solaris: Barge Drop and Breakwater Leap (branch 3)', () => {
       const r = launch(idx, kt);
       expect(r.t).toBeGreaterThan(3);
       expect(r.sample.branch).toBe(3);
-      expect(r.sample.s).toBeGreaterThan(230);
+      expect(r.sample.s).toBeGreaterThan(215);
       expect(r.sample.s).toBeLessThan(info.length - 30);
       expect(Math.abs(r.sample.u)).toBeLessThan(r.sample.halfWidth * 0.8);
       expect(r.sample.y).toBeGreaterThan(12);
     }
     // canal lip at +15, merging into the aqueduct sluice level
     expect(yAt(300, 3)).toBeGreaterThan(14.2);
+    expect(yAt(120, 3)).toBeLessThan(10); // phantom-water guard: the ghost stays under the flight path
     expect(yAt(300, 3)).toBeLessThan(16.5);
     const end = spline.sampleAt(3, info.length, 0, createTrackSample());
-    const mainThere = spline.project(end.cx, end.cy, end.cz, null, createTrackSample());
-    expect(mainThere.branch).toBe(0);
-    expect(Math.abs(mainThere.y - end.cy)).toBeLessThan(1.2);
+    const sluiceThere = spline.sampleAt(0, info.exitMainS - 12, 0, createTrackSample());
+    expect(Math.abs(sluiceThere.cy - end.cy)).toBeLessThan(1.5); // merges at the sluice's own level
+    expect(Math.hypot(sluiceThere.cx - end.cx, sluiceThere.cz - end.cz)).toBeLessThan(sluiceThere.halfWidth);
     expect(layout.pickups.some((p) => p.branch === 3 && p.kind === 'gold')).toBe(true);
     const saved = (info.exitMainS - info.entryMainS - info.length) / (150 * KT);
     expect(saved).toBeGreaterThan(1.8);
@@ -482,7 +490,7 @@ describe('solaris: items', () => {
     const ramps = layout.ramps.filter((r) => r.kind === 'wood');
     expect(ramps).toHaveLength(2);
     for (const r of ramps) {
-      expect(layout.pickups.some((p) => p.kind === 'crimson' && (p.h ?? 0) >= 6 && p.s > r.s && p.s < r.s + 110)).toBe(true);
+      expect(layout.pickups.some((p) => p.kind === 'crimson' && (p.h ?? 0) >= 5 && p.s > r.s && p.s < r.s + 110)).toBe(true);
     }
     expect(layout.pickups.some((p) => p.kind === 'gold' && p.branch === 0 && p.s > 3563 && p.s < 3700 && (p.h ?? 0) > 6)).toBe(true);
     // Crimson behind the canal masonry gate

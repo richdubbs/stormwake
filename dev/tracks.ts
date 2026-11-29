@@ -253,6 +253,7 @@ function applyView(): void {
   const fogMul = params.fog >= 0 ? params.fog : view.kind === 'overview' ? 0 : 1;
   rig.env.setFog(fogMul);
   rig.env.setExposure(params.exp);
+  rig.env.setSun(params.sun);
   rig.spline.project(camera.position.x, camera.position.y, camera.position.z, null, projSample);
   lastMainS = projSample.mainS;
 }

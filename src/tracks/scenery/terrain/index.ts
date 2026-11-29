@@ -15,6 +15,7 @@ import type { BuildContext } from '../kit/types';
 import { buildChannels } from './channel';
 import { DistanceField } from './distField';
 import { Emitter } from './emit';
+import type { DebugPatch } from './emit';
 import { buildFarField } from './farField';
 import { buildTunnels } from './tunnels';
 import { ironvaleStyle } from './ironvaleStyle';
@@ -38,7 +39,9 @@ export function styleFor(id: BuildContext['id']): TerrainStyle {
   return id === 'solaris' ? solarisStyle : ironvaleStyle;
 }
 
-export function buildChannelTerrain(ctx: BuildContext, styleOverride?: TerrainStyle): TerrainBuildInfo {
+export function buildChannelTerrain(
+  ctx: BuildContext, styleOverride?: TerrainStyle, debug?: DebugPatch[],
+): TerrainBuildInfo {
   const model = ctx.terrain;
   if (!(model instanceof TerrainModel)) throw new Error('buildChannelTerrain: ctx was not made by createBuildContext');
   const style = styleOverride ?? styleFor(ctx.id);
@@ -56,7 +59,8 @@ export function buildChannelTerrain(ctx: BuildContext, styleOverride?: TerrainSt
     stations.push(buildStations(ctx.spline, ctx.layout, b, step, breaks));
   }
   const tunnelStyles = ctx.layout.tunnels.map((t, i) => style.tunnel(t, i));
-  const emitter = new Emitter(ctx.kit, model.ground);
+  const emitter = new Emitter(ctx.kit, model.ground, model.cover);
+  if (debug) emitter.debug = debug;
   const dist = new DistanceField(stations, style.fill ? 1800 : 500);
   const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles);
   buildTunnels(ctx, model, style, stations, emitter, channels.floors);

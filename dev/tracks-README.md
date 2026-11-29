@@ -3,12 +3,13 @@
 Renders the scenery runtime (`src/tracks/buildTrackRuntime.ts`) for visual QA, with a stand-in water ribbon, sky, fog,
 sun and a real `WorldState`. While `buildTrackRuntime.ts` does not exist (or cannot be imported) the page falls back to
 a debug stub that draws flat markers for rings/obstacles/ramps/pickups; the HUD then says `[STUB RUNTIME]` and
-`window.__stub === true`.
+`window.__stub === true`. If the real runtime throws (import or build), the page does the same, logs a `console.error` (so smoke exits 1) and
+puts the message in `window.__buildError`.
 
 Files: `tracks.html`, `tracks.ts` (boot, loop, globals), `tracks-params.ts` (URL table), `tracks-views.ts` (cameras),
 `tracks-env.ts` (sky/fog/sun), `tracks-water.ts` (stand-in water), `tracks-world.ts` (WorldState), `tracks-data.ts`
 (SECTORS/LANDMARKS adapters), `tracks-stub.ts` (fallback runtime), `tracks-shots.mjs` (multi-shot `--steps` script).
-(`tracks-fx.*` is a different page.)
+(`tracks-fx.*`, `tracks-gameplay.*` and `tracks-terrain.*` are other agents' smoke pages, not part of this harness.)
 
 ## Quick commands
 
@@ -32,7 +33,7 @@ TRACK_SHOTS_PARAMS="lap=2&mode=slalom&quality=medium" TRACK_SHOTS_TRACKS=solaris
   --no-webgpu --wait-for "window.__ready === true" --steps dev/tracks-shots.mjs --timeout 900000
 
 # catastrophe 0 frozen 60 % through its fall
-node scripts/smoke.mjs "dev/tracks.html?track=solaris&view=lm:barge&cat=0&catT=0.6" --no-webgpu \
+node scripts/smoke.mjs "dev/tracks.html?track=solaris&view=lm:bargeImpact&cat=0&catT=0.6" --no-webgpu \
   --wait-for "window.__ready === true" --out artifacts/tracks/barge-mid-fall.png --timeout 180000
 ```
 
@@ -94,7 +95,7 @@ for the last rendered frame. With `shadows=1` the shadow pass draws are included
 | `water` / `waterAlpha` | `1` / `0.8` | stand-in water ribbon on/off and opacity |
 | `sea` | `auto` | huge sea plane: `auto` (lowest spline y), `off`, or a world y |
 | `fog` | `-1` | fog distance multiplier; -1 = auto (1, off in overview), 0 = no fog |
-| `exp` | `1` | multiplies the catalog exposure (ACES tone mapping) |
+| `exp` / `sun` | `1` / `1` | multipliers on the catalog exposure (ACES tone mapping) and sun intensity |
 | `amb` | `-1` | hemisphere ambient multiplier; -1 = auto (2 calm, 3.5 storm) |
 | `pr` / `warm` | `1` / `4` | pixel ratio / runtime.update warm-up steps after a view or param change |
 

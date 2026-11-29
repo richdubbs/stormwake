@@ -200,12 +200,12 @@ function pylon(o: O): void {
 
   // wet band + barnacle crust around the waterline
   dark.cyl(F.m(0, -0.9, 0), R * 1.12, R * 1.1, 1.5, seg, 'none');
-  const nB = Math.round(34 * ctx.q.density) + 8;
+  const nB = Math.round(16 * ctx.q.density) + 5;
   for (let k = 0; k < nB; k++) {
     const a = rnd() * TAU;
     const y = -0.7 + rnd() * 1.3;
-    const sz = 0.07 + rnd() * 0.12;
-    crust.sphere(F.m(Math.cos(a) * R * 1.095, y, Math.sin(a) * R * 1.095, sz, sz * 0.8, sz), 6, 4);
+    const sz = 0.08 + rnd() * 0.13;
+    crust.sphere(F.m(Math.cos(a) * R * 1.095, y, Math.sin(a) * R * 1.095, sz, sz * 0.8, sz), 5, 3);
   }
 
   // rusted collar with bolts and weeping streaks
@@ -254,7 +254,7 @@ function rockSpire(o: O): void {
     rockBlob(
       i === stack.length - 1 ? crown : body,
       F.m((rnd() - 0.5) * 2 * off, b.y, (rnd() - 0.5) * 2 * off, rad, b.ry, rad, rnd() * TAU),
-      { seed: o.seed + i * 3.7, seg: 12, rings: 7, amp: 0.24, freq: 1.0, strata: 0.03 },
+      { seed: o.seed + i * 3.7, seg: 12, rings: 7, amp: 0.24, freq: 1.0, strata: 0.03, detail: o.ctx.q.detail },
     );
   });
   // jutting shelves and fins that stay inside the cylinder
@@ -264,10 +264,10 @@ function rockSpire(o: O): void {
     const d = R * (0.55 + rnd() * 0.3);
     const sz = R * (0.2 + rnd() * 0.18);
     const ry = Math.max(0.3, Math.min(sz * (1.1 + rnd() * 1.3), (H - 0.1 - y) / 1.3));
-    rockBlob(body, F.m(Math.cos(a) * d, y, Math.sin(a) * d, sz, ry, sz, rnd() * TAU), { seed: o.seed + k * 9.1, seg: 8, rings: 5, amp: 0.3 });
+    rockBlob(body, F.m(Math.cos(a) * d, y, Math.sin(a) * d, sz, ry, sz, rnd() * TAU), { seed: o.seed + k * 9.1, seg: 8, rings: 5, amp: 0.3, detail: o.ctx.q.detail });
   }
   // wet base
-  rockBlob(sink.terrain('rock', o.waterY), F.m(0, -0.9, 0, R * 1.18, 1.1, R * 1.18), { seed: o.seed * 1.3, seg: 12, rings: 5, amp: 0.2 });
+  rockBlob(sink.terrain('rock', o.waterY), F.m(0, -0.9, 0, R * 1.18, 1.1, R * 1.18), { seed: o.seed * 1.3, seg: 12, rings: 5, amp: 0.2, detail: o.ctx.q.detail });
 }
 
 // ───────────────────────────── baffle block ─────────────────────────────
@@ -610,7 +610,7 @@ function craneTower(o: O): void {
   conc.cyl(F.m(0, 0.8, 0), R, R * 0.96, 0.35, seg, 'both');
 
   // lattice bays: leaning legs, ring beams and X braces
-  const nSeg = Math.max(3, Math.round((topY - 1) / 3.6));
+  const nSeg = Math.max(3, Math.round((topY - 1) / Math.max(3.6, (topY - 1) / 14)));
   for (let i = 0; i < nSeg; i++) {
     const ya = 1 + (i / nSeg) * (topY - 1);
     const yb = 1 + ((i + 1) / nSeg) * (topY - 1);
@@ -621,8 +621,8 @@ function craneTower(o: O): void {
       const [sx1, sz1] = corners[(f + 1) % 4]!;
       strut(i % 2 === 0 ? yellow : dark, B, sx0 * ha, ya, sz0 * ha, sx0 * hb, yb, sz0 * hb, leg);
       strut(rust, B, sx0 * hb, yb, sz0 * hb, sx1 * hb, yb, sz1 * hb, 0.16);
-      strut(rust, B, sx0 * ha, ya, sz0 * ha, sx1 * hb, yb, sz1 * hb, 0.1);
-      strut(rust, B, sx1 * ha, ya, sz1 * ha, sx0 * hb, yb, sz0 * hb, 0.1);
+      if ((i + f) % 2) strut(rust, B, sx0 * ha, ya, sz0 * ha, sx1 * hb, yb, sz1 * hb, 0.1);
+      else strut(rust, B, sx1 * ha, ya, sz1 * ha, sx0 * hb, yb, sz0 * hb, 0.1);
     }
   }
   // work platform, cabin, jib stump and counterweight
@@ -636,7 +636,7 @@ function craneTower(o: O): void {
   yellow.box(F.m(-ph * 0.2, topY + 3.1, 0, ph * 2.6, 0.45, 0.6, 0.3));
   rust.box(F.m(-ph * 1.2, topY + 2.2, 0.4, ph * 0.7, 1.4, ph * 0.9, 0.3));
   // ladder rungs on the +X face
-  for (let y = 1.5; y < topY; y += 0.7) rust.box(F.m(half(y) + 0.02, y, 0, 0.05, 0.05, 0.6));
+  if (ctx.q.density >= 0.75) for (let y = 1.5; y < topY; y += 1.6) rust.box(F.m(half(y) + 0.02, y, 0, 0.05, 0.05, 0.6));
 }
 
 // ───────────────────────────── collapsed bridge wreck ─────────────────────────────

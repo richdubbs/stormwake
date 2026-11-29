@@ -39,6 +39,11 @@ export interface ProfileEnv {
   sea: number;
   /** Absolute land level of the style at world (x, z): the far end of every wall settles onto it. */
   land: (x: number, z: number) => number;
+  /**
+   * The style meshes its land function as a heightfield (far field). Walls then end on that surface exactly and
+   * continue as an apron 4 m BELOW it (hidden under the fill) instead of diving away.
+   */
+  fill: boolean;
 }
 
 /** Large + crag noise in roughly [-1.2, 1.2], zero mean. */
@@ -87,9 +92,13 @@ function outer(
   d[o + 1] = dc + 0.55 * pw + 2; h[o + 1] = hc + 0.9 + hill * 0.7 * nzAt(0.55 * pw + 2);
   d[o + 2] = dc + base; h[o + 2] = hc + hill * nzAt(base);
   const l4 = landRel(base + fl);
-  d[o + 4] = dc + base + fl; h[o + 4] = l4 + hill * 0.6 * nzAt(base + fl);
+  d[o + 4] = dc + base + fl; h[o + 4] = l4 + (env.fill && useLand ? 0 : hill * 0.6 * nzAt(base + fl));
   d[o + 3] = dc + base + 0.4 * fl; h[o + 3] = hc + (l4 - hc) * 0.55 + hill * nzAt(base + 0.4 * fl);
-  d[o + 5] = dc + base + fl + 36; h[o + 5] = Math.min(h[o + 4]!, landRel(base + fl + 36)) - 90;
+  if (env.fill && useLand) {
+    d[o + 5] = dc + base + fl + 90; h[o + 5] = landRel(base + fl + 90) - 4;
+  } else {
+    d[o + 5] = dc + base + fl + 36; h[o + 5] = Math.min(h[o + 4]!, landRel(base + fl + 36)) - 90;
+  }
 }
 
 function fillRise(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, h: { [i: number]: number }): void {

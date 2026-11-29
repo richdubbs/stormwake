@@ -14,8 +14,15 @@ import { wrapDelta } from '../../../core/math';
 import type { BranchStations } from './stations';
 
 const CELL = 32;
-const OWN_REACH = 140;
+/** Same-branch segments closer than this (along s) are the vertex's own channel: ignored for footprint tests... */
+const OWN_FOOT = 24;
+/** ...and than this for face-zone trenching (the neighbouring rows of the same wall). */
+const OWN_FACE = 90;
+/** A point counts as inside a channel footprint only when this far inside the edge (the wall's own base sits ON the edge). */
+const INSET = 0.6;
 const CLEAR = 0.45;
+/** A channel whose water is this much above another's, over its footprint, is a stacked layer (aqueduct, conduit turn): its FLOOR is exempt. */
+const STACK = 2.5;
 
 export interface SideProfiles {
   /** rows * K: final lateral distance from the channel edge (after curvature compression) and absolute y. */
@@ -90,7 +97,7 @@ export class FaceIndex {
    * True when (x, y, z) lies inside the footprint (|u| <= hw) of ANOTHER channel section and above that channel's
    * water (minus the clearance): terrain there would stand in someone else's water.
    */
-  footprintHit(x: number, y: number, z: number, ownBranch: number, ownS: number): boolean {
+  footprintHit(x: number, y: number, z: number, ownBranch: number, ownS: number, ownWater: number, layered: boolean): boolean {
     const list = this.cells.get((Math.floor(x / CELL) + 4096) * 8192 + (Math.floor(z / CELL) + 4096));
     if (!list) return false;
     for (let k = 0; k < list.length; k++) {
@@ -113,18 +120,20 @@ export class FaceIndex {
       const u = (dx * rx + dz * rz) / rl;
       if (dx * dx + dz * dz - u * u > 9) continue;
       const hw = a.hw + (c.hw - a.hw) * t;
-      if (Math.abs(u) > hw) continue;
+      if (Math.abs(u) > hw - INSET) continue;
       if (b === ownBranch) {
         const s = a.s + (c.s - a.s) * t;
         const dd = bp.stations.closed ? Math.abs(wrapDelta(s, ownS, bp.stations.length)) : Math.abs(s - ownS);
-        if (dd < OWN_REACH) continue;
+        if (dd < OWN_FOOT) continue;
       }
       const yw = a.cy + (c.cy - a.cy) * t + u * (a.bankTan + (c.bankTan - a.bankTan) * t);
+      if (layered && ownWater > yw + STACK) continue; // the floor of a channel stacked above that one
       if (y > yw - CLEAR + 0.02) return true;
     }
     return false;
   }
 
+  /** Terrain vertices of WALLS only (floors of stacked channels are exempt and never pass through here). */
   limit(x: number, y: number, z: number, ownBranch: number, ownS: number): number {
     const list = this.cells.get((Math.floor(x / CELL) + 4096) * 8192 + (Math.floor(z / CELL) + 4096));
     if (!list) return y;
@@ -150,18 +159,20 @@ export class FaceIndex {
       const along2 = dx * dx + dz * dz - u * u;
       if (along2 > 9) continue;
       const s = a.s + (c.s - a.s) * t;
-      if (b === ownBranch) {
-        const dd = bp.stations.closed ? Math.abs(wrapDelta(s, ownS, bp.stations.length)) : Math.abs(s - ownS);
-        if (dd < OWN_REACH) continue;
-      }
+      const dOwn = b === ownBranch
+        ? (bp.stations.closed ? Math.abs(wrapDelta(s, ownS, bp.stations.length)) : Math.abs(s - ownS))
+        : 1e9;
       const hw = a.hw + (c.hw - a.hw) * t;
       const au = Math.abs(u);
-      if (au <= hw) {
+      if (au <= hw - INSET) {
+        if (dOwn < OWN_FOOT) continue;
         const yw = a.cy + (c.cy - a.cy) * t + u * (a.bankTan + (c.bankTan - a.bankTan) * t);
         const allowed = yw - CLEAR;
         if (out > allowed) out = allowed;
         continue;
       }
+      if (au <= hw) continue; // the sliver between the inset and the edge belongs to the wall base itself
+      if (dOwn < OWN_FACE) continue;
       const side = u < 0 ? 0 : 1;
       const dist = au - hw;
       const y0 = this.faceY(bp, side, i, dist);

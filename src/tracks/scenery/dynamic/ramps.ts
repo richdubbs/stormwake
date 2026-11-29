@@ -143,8 +143,7 @@ function woodRamp(r: R): void {
     timber.cyl(F.m(x, -0.55, logLen / 2, 1, 1, 1, 0, Math.PI / 2), logR, logR * 0.45, 0.55, seg, 'both');
     for (const d of trestles) {
       const z = L / 2 - d * r.cA;
-      rope.torus(F.m(x, -0.55, z, 1, 1, 1, 0, Math.PI / 2), logR + 0.04, 0.045, 14, 5);
-      rope.torus(F.m(x, -0.55, z + 0.22, 1, 1, 1, 0, Math.PI / 2), logR + 0.04, 0.045, 14, 5);
+      rope.torus(F.m(x, -0.55, z, 1, 1, 1, 0, Math.PI / 2), logR + 0.04, 0.05, 10, 4);
     }
   }
 
@@ -234,7 +233,7 @@ function reefRamp(r: R): void {
       const cx = sgn * (W / 2 + 1.38 * rx + rnd() * 0.3);
       const cy = topY(r, z) - 0.2 + rad * 0.45;
       const g = rnd() < 0.45 ? moss : rock;
-      rockBlob(g, F.m(cx, cy, z, rx, rad * 0.85, rad * 1.25, rnd() * 6), { seed: seed + a * 3.1 + sgn, seg: 9, rings: 6, amp: 0.3 });
+      rockBlob(g, F.m(cx, cy, z, rx, rad * 0.85, rad * 1.25, rnd() * 6), { seed: seed + a * 3.1 + sgn, seg: 9, rings: 6, amp: 0.3, detail: r.ctx.q.detail });
     }
   }
   // a second, lower row hides the flat body walls
@@ -245,7 +244,7 @@ function reefRamp(r: R): void {
       const rx = 1.0 + rnd() * 0.8;
       const cx = sgn * (W / 2 + 0.55 * rx);
       const cy = topY(r, z) - 0.15 - 1.32 * ry;
-      rockBlob(rock, F.m(cx, cy, z, rx, ry, 1.2 + rnd() * 0.8, rnd() * 6), { seed: seed + a * 2.3 - sgn * 5, seg: 8, rings: 5, amp: 0.3 });
+      rockBlob(rock, F.m(cx, cy, z, rx, ry, 1.2 + rnd() * 0.8, rnd() * 6), { seed: seed + a * 2.3 - sgn * 5, seg: 8, rings: 5, amp: 0.3, detail: r.ctx.q.detail });
     }
   }
   // drop-off beyond the lip (tops stay below the lip height)
@@ -253,13 +252,13 @@ function reefRamp(r: R): void {
     const ry = 1.1 + rnd() * 0.8;
     const rz = 1.4 + rnd() * 0.8;
     const cy = H - 0.3 - 1.32 * ry;
-    rockBlob(rock, F.m(x, cy, -L / 2 - rz * 0.9, 1.5 + rnd() * 0.6, ry, rz, rnd() * 6), { seed: seed + x * 1.7, seg: 9, rings: 6, amp: 0.28 });
+    rockBlob(rock, F.m(x, cy, -L / 2 - rz * 0.9, 1.5 + rnd() * 0.6, ry, rz, rnd() * 6), { seed: seed + x * 1.7, seg: 9, rings: 6, amp: 0.28, detail: r.ctx.q.detail });
   }
   // submerged lead-in rocks at the approach
   for (let k = 0; k < 5; k++) {
     const x = (rnd() - 0.5) * (W + 3);
     const rad = 0.8 + rnd() * 0.7;
-    rockBlob(rock, F.m(x, -rad * 1.1, L / 2 + 0.8 + rnd() * 1.8, rad * 1.3, rad, rad * 1.1, rnd() * 6), { seed: seed + k * 5.3, seg: 8, rings: 5, amp: 0.3 });
+    rockBlob(rock, F.m(x, -rad * 1.1, L / 2 + 0.8 + rnd() * 1.8, rad * 1.3, rad, rad * 1.1, rnd() * 6), { seed: seed + k * 5.3, seg: 8, rings: 5, amp: 0.3, detail: r.ctx.q.detail });
   }
 
   // white surf lines washing over the lower part of the deck (3 cm proud, additive foam material)
@@ -681,7 +680,6 @@ export const buildRamps: SceneryModule = (ctx) => {
       const mesh = new THREE.Mesh(foamGeo, foamMat);
       mesh.name = `ramp:${i}:surf`;
       mesh.renderOrder = 2;
-      mesh.userData['nonSolid'] = false;
       owned.object(mesh, parent);
       anyFoam = true;
     }

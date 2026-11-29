@@ -8,4 +8,6 @@ export class TerrainModel implements TerrainApi {
   seaLevel = 0;
   /** Triangles of every terrain surface the pass emitted, for height queries. */
   readonly ground = new GroundIndex(16);
+  /** Quads the far-field fill must not overlap (ribbons without their hidden aprons; tunnel shells excluded). */
+  readonly cover = new GroundIndex(24);
 }

@@ -26,7 +26,7 @@ it('profile', () => {
       const agg: Record<string, number[]> = {};
       layout[key].forEach((d: { kind?: string }, i: number) => {
         const k = `${key}:${(d as { kind?: string }).kind ?? 'x'}`;
-        (agg[k] ??= []).push(one(layout, key, i, 'ultra'));
+        (agg[k] ??= []).push(one(layout, key, i, 'medium'));
       });
       for (const [k, v] of Object.entries(agg)) rows.push(`${id} ${k} n=${v.length} each=${Math.round(v.reduce((a, b) => a + b, 0) / v.length)} total=${v.reduce((a, b) => a + b, 0)}`);
     }

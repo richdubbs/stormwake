@@ -50,7 +50,7 @@ const _dummyBlend = (): WallBlend => ({
  * or its centre (RAW heights) lies inside ANOTHER channel's footprint above that channel's water.
  */
 function quadCuller(
-  faces: FaceIndex, branch: number, rows: readonly Station[], pts: Float32Array, cols: number, R: number,
+  faces: FaceIndex, branch: number, rows: readonly Station[], pts: Float32Array, cols: number, R: number, layered: boolean,
 ): (r: number, c: number) => boolean {
   const state = new Uint8Array(Math.max(1, (R - 1) * (cols - 1)));
   return (r: number, c: number): boolean => {
@@ -63,15 +63,22 @@ function quadCuller(
     const d = cc + 3;
     const s = rows[r]!.s;
     const P = pts;
-    const test = (x: number, y: number, z: number): boolean => faces.footprintHit(x, y, z, branch, s);
-    const hit =
-      test(P[a]!, P[a + 1]!, P[a + 2]!) || test(P[b]!, P[b + 1]!, P[b + 2]!) ||
-      test(P[cc]!, P[cc + 1]!, P[cc + 2]!) || test(P[d]!, P[d + 1]!, P[d + 2]!) ||
-      test((P[a]! + P[d]!) / 2, (P[a + 1]! + P[d + 1]!) / 2, (P[a + 2]! + P[d + 2]!) / 2) ||
-      test((P[a]! + P[b]!) / 2, (P[a + 1]! + P[b + 1]!) / 2, (P[a + 2]! + P[b + 2]!) / 2) ||
-      test((P[cc]! + P[d]!) / 2, (P[cc + 1]! + P[d + 1]!) / 2, (P[cc + 2]! + P[d + 2]!) / 2) ||
-      test((P[a]! + P[cc]!) / 2, (P[a + 1]! + P[cc + 1]!) / 2, (P[a + 2]! + P[cc + 2]!) / 2) ||
-      test((P[b]! + P[d]!) / 2, (P[b + 1]! + P[d + 1]!) / 2, (P[b + 2]! + P[d + 2]!) / 2);
+    const cy = rows[r]!.cy;
+    const ex = Math.max(Math.hypot(P[b]! - P[a]!, P[b + 2]! - P[a + 2]!), Math.hypot(P[d]! - P[cc]!, P[d + 2]! - P[cc + 2]!));
+    const ey = Math.max(Math.hypot(P[cc]! - P[a]!, P[cc + 2]! - P[a + 2]!), Math.hypot(P[d]! - P[b]!, P[d + 2]! - P[b + 2]!));
+    const nx = Math.min(9, Math.max(1, Math.ceil(ex / 12)));
+    const ny = Math.min(9, Math.max(1, Math.ceil(ey / 12)));
+    let hit = false;
+    for (let j = 0; j <= ny && !hit; j++) {
+      const v = j / ny;
+      for (let i = 0; i <= nx; i++) {
+        const u = i / nx;
+        const x = (P[a]! * (1 - u) + P[b]! * u) * (1 - v) + (P[cc]! * (1 - u) + P[d]! * u) * v;
+        const y = (P[a + 1]! * (1 - u) + P[b + 1]! * u) * (1 - v) + (P[cc + 1]! * (1 - u) + P[d + 1]! * u) * v;
+        const z = (P[a + 2]! * (1 - u) + P[b + 2]! * u) * (1 - v) + (P[cc + 2]! * (1 - u) + P[d + 2]! * u) * v;
+        if (faces.footprintHit(x, y, z, branch, s, cy, layered)) { hit = true; break; }
+      }
+    }
     state[id] = hit ? 2 : 1;
     return hit;
   };
@@ -131,7 +138,7 @@ function profilePass(
         style.wall(q, blend);
         const env: ProfileEnv = {
           Ns, fe, ex: st.cx + st.rx * side * st.hw, ez: st.cz + st.rz * side * st.hw, ox: st.rx * side, oz: st.rz * side,
-          yEdge, cy: st.cy, s: st.s + branch * 977, sea: style.seaLevel, land,
+          yEdge, cy: st.cy, s: st.s + branch * 977, sea: style.seaLevel, land, fill: style.fill,
         };
         const mix = blend.mix;
         if (mix < 0.002) fillProfile(blend.a, env, dA, hA);
@@ -226,12 +233,13 @@ export function buildChannels(
         fw[i * Nf + j] = w;
       }
     }
-    const floorKey = (i: number): number => matId(floorMat(i));
-    const floorCull = quadCuller(faces, branch, rows, fpts, Nf, R);
+    const floorKey = (i: number): number => matId(floorMat(i)) * 2 + (rows[i]!.tunnel >= 0 ? 1 : 0);
+    const floorCull = quadCuller(faces, branch, rows, fpts, Nf, R, true);
     for (const [r0, r1] of segmentRows(R, floorKey, (i) => rows[i]!.s, rowChunk)) {
       const mid = rows[(r0 + r1) >> 1]!;
       emitter.add({ rows: R, cols: Nf, pts: fpts, wys: fw }, {
-        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: floorMat(r0), cx: mid.cx, cz: mid.cz, skip: floorCull,
+        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: floorMat(r0), cx: mid.cx, cz: mid.cz, skip: floorCull, label: `floor b${branch}`,
+        cover: rows[r0]!.tunnel < 0,
       });
     }
 
@@ -277,7 +285,7 @@ export function buildChannels(
         const def: TunnelDef = layoutTunnels[ti]!;
         return tunnelStyles[ti]?.exterior === true && def.kind === 'intake';
       };
-      const wallCull = quadCuller(faces, branch, rows, rawPts, K, R);
+      const wallCull = quadCuller(faces, branch, rows, rawPts, K, R, false);
       const skipQuad = (r: number, col: number): boolean => {
         if (skipRow[r] === 1 && skipRow[r + 1] === 1) return true;
         if (wallCull(r, col)) return true;
@@ -290,7 +298,10 @@ export function buildChannels(
         const m = mats[r0]!;
         const src = { rows: R, cols: K, pts, wys };
         const flip = side < 0;
-        const common = { r0, r1, flip, cx: mid.cx, cz: mid.cz, skip: skipQuad };
+        const common = {
+          r0, r1, flip, cx: mid.cx, cz: mid.cz, skip: skipQuad, label: `wall b${branch} side${side}`,
+          cover: style.fill ? K - 2 : K,
+        };
         if (m.upperFrom > Ns || m.upperMaterial === m.material) {
           emitter.add(src, { ...common, c0: 0, c1: K - 1, kind: m.material });
         } else {

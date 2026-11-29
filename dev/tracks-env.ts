@@ -22,6 +22,8 @@ export interface EnvRig {
   /** fogMul: distance multiplier, 0 = no fog. */
   setFog(fogMul: number): void;
   setExposure(mult: number): void;
+  /** Multiplier on the catalog sun intensity. */
+  setSun(mult: number): void;
   setShadows(on: boolean): void;
   /** Re-centre the dome on the camera and the sun/shadow frustum on the focus point. */
   update(camera: THREE.Camera, focus: THREE.Vector3, far: number): void;
@@ -128,6 +130,9 @@ export function createEnvironment(o: EnvOptions): EnvRig {
       renderer.toneMappingExposure = baseExposure * mult;
     },
     setShadows,
+    setSun(mult: number): void {
+      sun.intensity = env.sunIntensity * mult;
+    },
     update(camera: THREE.Camera, focus: THREE.Vector3, far: number): void {
       dome.position.copy(camera.position);
       dome.scale.setScalar(Math.max(500, far * 0.85));
