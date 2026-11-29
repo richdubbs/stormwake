@@ -4,7 +4,7 @@ import { TrackSpline } from '../src/tracks/TrackSpline';
 import { createTestLayout } from '../src/tracks/testTrack';
 import {
   BOOST_SEGMENTS, DIAL_START_DEG, DIAL_SWEEP_DEG, DotGate, MAX_DIAL_KT, PACE_BRONZE, PACE_GOLD, PACE_OVER, PACE_SILVER,
-  READY_FUEL, VAULT_FUEL,
+  READY_FUEL, SLIP_STEPS, VAULT_FUEL,
   arcPath, baseFrac, boostReadiness, buildTicks, chevronAngle, comboHeat, dialAngle, dialMaxKt, displayKt,
   fin, fitBounds, fmtFuel, fuelStep, fuelTone, growBounds, hazardShown, medalPace, newBounds, plateX, plateY, polar, sampleStride, sane,
   seeded, segmentDelta, segmentFill, slipStep, speedFrac, splitSpeed, zoneFills,
@@ -378,12 +378,15 @@ describe('mode panel logic', () => {
 });
 
 describe('edge fx helpers', () => {
-  it('quantises slipstream to 20 steps and clamps', () => {
+  it('quantises slipstream to SLIP_STEPS (1/20) levels, clamps and is NaN-safe', () => {
+    expect(SLIP_STEPS).toBe(20);
     expect(slipStep(0)).toBe(0);
     expect(slipStep(1)).toBe(20);
     expect(slipStep(1.7)).toBe(20);
     expect(slipStep(-1)).toBe(0);
+    expect(slipStep(Number.NaN)).toBe(0);
     expect(slipStep(0.55)).toBe(slipStep(0.56));
+    expect(slipStep(0.02)).toBe(0); // below the first level the effect stays fully off
   });
 
   it('seeded sequence is deterministic and in [0,1)', () => {

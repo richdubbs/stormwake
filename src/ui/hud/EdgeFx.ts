@@ -5,7 +5,7 @@
  *    streak elements run on compositor-only CSS animations (individual `translate` / `scale` properties plus
  *    opacity, with per-streak STATIC values and a few fixed keyframe variants: no var() inside keyframes).
  *    Intensity (HudModel.slipstream 0..1) is the container's `opacity`, written only when the 1/20-quantised value
- *    changes. It is deliberately NOT a custom property: a changing inherited custom property would invalidate the
+ *    changes (1/20 steps). It is deliberately NOT a custom property: a changing inherited custom property would invalidate the
  *    style of every streak (and its animation) on each step.
  *  - Each streak has a dark under-stroke and the edge glow has a dark layer under the cyan one, so both read on
  *    bright water as well as on a dark storm.
@@ -18,7 +18,7 @@
  */
 import { ClassCell, StyleCell, el, retrigger } from '../kit/dom';
 import type { HudPart, UIContext } from '../types';
-import { WALL_FLASH_GAP, seeded, slipStep } from './partsBLogic';
+import { SLIP_STEPS, WALL_FLASH_GAP, seeded, slipStep } from './partsBLogic';
 
 /** Travel distances (reference px) of the three fixed keyframe variants. */
 const RUNS = [110, 150, 200] as const;
@@ -117,7 +117,7 @@ function buildStreaks(): StreakSpec[] {
   return out;
 }
 
-const SS_STR: string[] = Array.from({ length: 21 }, (_, i) => String(i / 20));
+const SS_STR: string[] = Array.from({ length: SLIP_STEPS + 1 }, (_, i) => String(i / SLIP_STEPS));
 
 export function createEdgeFx(ctx: UIContext): HudPart {
   ctx.addStyle('hudb-edgefx', CSS);

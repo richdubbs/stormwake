@@ -265,8 +265,10 @@ export function segmentDelta(prev: number, next: number, total: number): { from:
 
 // ───────────────────────────── edge fx ─────────────────────────────
 
-/** Slipstream intensity, quantised to 1/20 steps (0 = off). */
-export const slipStep = (v: number): number => Math.round(clamp01(v) * 20);
+/** Slipstream intensity levels (1/20): each change is one opacity write on the effect container. */
+export const SLIP_STEPS = 20;
+/** Slipstream intensity quantised to 1/SLIP_STEPS (0 = off). NaN-safe. */
+export const slipStep = (v: number): number => Math.round(clamp01(v) * SLIP_STEPS);
 
 /** Wall scrape flashes are throttled so a long scrape does not strobe: minimum seconds between flashes. */
 export const WALL_FLASH_GAP = 0.18;
