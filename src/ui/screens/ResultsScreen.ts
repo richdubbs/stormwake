@@ -9,7 +9,7 @@ import type { ChampionshipView, Medal, RaceResults } from '../../core/types';
 import { TRACK_BY_ID } from '../../tracks/trackCatalog';
 import { MEDAL_CSS, createMedalArt } from '../art/medals';
 import {
-  ArmGate, MEDAL_NAME, MODE_LABEL, champItems, ofLabel, UNLOCK_SUB, UNLOCK_TITLE, buttonPlan, champRowHeight, fmtMargin, headerText,
+  ArmGate, MEDAL_NAME, champItems, ofLabel, UNLOCK_SUB, UNLOCK_TITLE, buttonPlan, champRowHeight, fmtMargin, headerText,
   heroIsPosition, isSolo, kickerParts, lapView, medalFor, photoFinishView, pilotView, playerRank, positionView, rankChampionship,
   resultsKind, rewardView, ringsView, roundPips, standingViews, standingsRowHeight, timeView,
   type ButtonPlan, type ChampItem, type RewardView, type RowView,
@@ -81,6 +81,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-pos.is-plain { --rs-chrome: var(--rs-plain); --rs-glow: var(--sw-cyan-glow); }
 .rs-pos.is-dnf { --rs-chrome: var(--rs-dnf); --rs-glow: rgba(255,42,75,.5); }
 .rs-pos.is-dnf .rs-pos__num { font-size: 92px; }
+.rs-pos.is-na .rs-pos__num { font-size: 56px; padding: 22px 6px 4px 0; }
 .rs-of { margin-top: 2px; font-size: 14px; letter-spacing: .16em; text-transform: uppercase; color: var(--sw-dim); }
 
 .rs-stamp { position: relative; flex: none; width: var(--w, 132px); transform: rotate(-4deg); transform-origin: 50% 42%;
@@ -139,13 +140,14 @@ export const RESULTS_CSS = /* css */ `
 .rs[data-champ="1"] .rs-photo { padding: 5px 22px 5px 12px; }
 .rs[data-champ="1"] .rs-photo__t { font-size: 21px; }
 .rs[data-champ="1"] .rs-photo svg { width: 26px; height: 26px; }
-.rs[data-champ="1"] .rs-hints { left: 432px; }
-.rs[data-champ="1"] .sw-hints { gap: 14px; }
+.rs[data-champ="1"] .rs-hints { left: 430px; padding: 6px 10px; }
+.rs[data-champ="1"] .sw-hints { gap: 10px; }
 .rs[data-champ="1"] .rs-title { padding: 6px 32px 7px 16px; }
 .rs[data-champ="1"] .rs-card { padding: 10px 16px 12px; }
 .rs[data-champ="1"] .rs-hero { min-height: 0; }
 .rs[data-champ="1"] .rs-pos__num { font-size: 76px; padding: 4px 6px 2px 0; }
 .rs[data-champ="1"] .rs-pos.is-dnf .rs-pos__num { font-size: 62px; }
+.rs[data-champ="1"] .rs-pos.is-na .rs-pos__num { font-size: 40px; padding: 14px 6px 2px 0; }
 .rs[data-champ="1"] .rs-pos__suf { font-size: 28px; padding: 8px 2px 2px 0; }
 .rs[data-champ="1"] .rs-of { font-size: 13px; }
 .rs[data-champ="1"] .rs-rule { margin: 8px 0 8px; }
@@ -400,14 +402,14 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
       // Solo event: the medal is the hero here. Times, rings and records live in the run summary, so every
       // fact is shown once.
       const info = medal
-        ? div('rs-solo__info', div('sw-label', 'MEDAL AWARDED'), span('rs-solo__medal', MEDAL_NAME[medal]), div('rs-sub', MODE_LABEL[r.config.mode]))
+        ? div('rs-solo__info', div('sw-label', 'MEDAL AWARDED'), span('rs-solo__medal', MEDAL_NAME[medal]))
         : noMedal(r);
       card.appendChild(div(`rs-solo${medal ? '' : ' is-empty'}`, medal && medalStamp(medal, 150, false), info));
       return card;
     }
 
     const pv = positionView(r);
-    const pos = div(`rs-pos is-${pv.tier}`, span('rs-pos__num', pv.num), pv.suffix !== '' && span('rs-pos__suf', pv.suffix));
+    const pos = div(`rs-pos is-${pv.tier}${pv.valid ? '' : ' is-na'}`, span('rs-pos__num', pv.num), pv.suffix !== '' && span('rs-pos__suf', pv.suffix));
     const hero = div('rs-hero', div('', pos, div('rs-of', ofLabel(pv))),
       medal ? medalStamp(medal, compact ? 84 : 132, !compact) : noMedal(r));
     card.appendChild(hero);

@@ -58,7 +58,9 @@ describe('position and medal', () => {
       expect(v.num).toBe('—');
       expect(v.suffix).toBe('');
       expect(v.tier).toBe('plain');
+      expect(v.valid).toBe(false);
     }
+    expect(positionView(fakeResults()).valid).toBe(true);
     expect(positionView({ ...fakeResults(), position: 2.4 }).num).toBe('2');
   });
 

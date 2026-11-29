@@ -60,15 +60,17 @@ export interface PositionView {
   suffix: string; // "ST" (empty for DNF)
   tier: Tier;
   of: number; // racers in the field
+  /** False when the position is unusable (NaN, < 1): the screen shows a small dash instead of a big ordinal. */
+  valid: boolean;
 }
 
 export function positionView(r: RaceResults): PositionView {
   const of = Math.max(1, r.standings.length, r.config.opponents + 1);
-  if (r.failed) return { num: 'DNF', suffix: '', tier: 'dnf', of };
+  if (r.failed) return { num: 'DNF', suffix: '', tier: 'dnf', of, valid: true };
   const rounded = Math.round(r.position);
-  if (!Number.isFinite(rounded) || rounded < 1) return { num: '—', suffix: '', tier: 'plain', of }; // bad data: never "NaNTH"
+  if (!Number.isFinite(rounded) || rounded < 1) return { num: '—', suffix: '', tier: 'plain', of, valid: false }; // bad data: never "NaNTH"
   const pos = rounded;
-  return { num: String(pos), suffix: ordinalSuffix(pos).toUpperCase(), tier: tierForPosition(pos), of };
+  return { num: String(pos), suffix: ordinalSuffix(pos).toUpperCase(), tier: tierForPosition(pos), of, valid: true };
 }
 
 /** Line under the big position: "OF 12 RACERS", "SOLO RUN" for a lone boat, "DID NOT FINISH". */
