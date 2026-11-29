@@ -11,13 +11,14 @@ No foundation file (`src/core/types.ts`, `contracts.ts`, `EventBus.ts`, catalogs
 | `look: { yaw, pitch, zoom }` (readonly, mutated in place) | Continuous orbit axes in the `'photo'` context (zeros elsewhere). yaw +1 = right input, pitch +1 = up input, zoom +1 = dolly OUT. Feed `rig.orbit(...)` from it. |
 | `context: 'drive' \| 'menu' \| 'photo'` | Read the current context. **Default is `'menu'`: call `setContext('drive')` at race start.** |
 | `edges: { throttlePressAt, throttleReleaseAt, brakePressAt, brakeReleaseAt, boostPressAt }` (readonly, ms on the `KeyboardEvent.timeStamp` clock, -Infinity when none) | Sub-frame press/release timestamps so the Simulation can judge the Super Start (+-90 ms) and the 180 ms brake->boost combo precisely. Keys stamp at event time; pad at poll time. |
+| `setLookEnabled(on)` / `lookEnabled` | Zeroes the photo-mode `look` axes (nav edges still flow). Wire `input.setLookEnabled(!ui.photoPanelOpen)` each frame so the orbit does not fight the photo settings sliders. Restored to enabled when leaving the photo context. |
 | `releaseAll()` | Same as a focus loss (zeros `boat`, drops latches, stops rumble). |
 | `options.now` | Test clock (ms) for events lacking `timeStamp`. |
 | exports | `AIR_PITCH_UP_SIGN` (flip bow-up sign for W/Up and stick-up in one place), tuning constants, curve helpers. |
 
 Loop contract: `poll(frameDt, player.airborne)` once per rendered frame -> N fixed steps (`sim.step([im.boat, ...])`; the Simulation
 must clear `boat.reset` after consuming it) -> `endFrame(stepsRun)` -> `updateHaptics(frameDt, player)` (pass `null` in menus).
-Menu/photo nav edges are in `actions.nav` (cleared in `endFrame`): feed each to `ui.navigate(nav)`. One Enter press emits
+In menus `P` emits nav `'start'` (pause screen resumes on it); pad Start is also `'start'`. Menu/photo nav edges are in `actions.nav` (cleared in `endFrame`): feed each to `ui.navigate(nav)`. One Enter press emits
 `'confirm'` then `'start'`; `UIRoot.navigate` drops the redundant `'start'` after a consumed `'confirm'`.
 Digital throttle: a press jumps to 0.5 on the first poll and reaches 1.0 within ~25 ms (full power next frame at 60 fps); release fades in 50 ms. Analog triggers pass straight through x^1.25.
 
@@ -29,9 +30,9 @@ Additive getters for tests/debug: `currentFov`, `targetFov`, `trauma`, `shakeOff
 `camera.updateMatrixWorld()`. All tunables are in `src/camera/tuning.ts` (`CAMERA`). `orbit()` is ignored unless the orbit was
 started (`updateOrbit` auto-starts it). The bow-camera mount is a constant (the rig cannot see `IBoatVisual.cockpitAnchor`).
 
-## `createUI(opts)` -> `IUI`
+## `createUI(opts)` -> `UI extends IUI`
 
-Unchanged contract. Integration notes:
+Unchanged contract, plus `readonly photoPanelOpen: boolean` (true while the photo settings panel owns directional input). Integration notes:
 - Flow belongs to the game: screens only call `UIActions`; the game decides which `show*` comes next.
 - Call `ui.navigate(nav)` for every `actions.nav` edge from the InputManager; it returns `true` when consumed.
 - `ui.setTelemetry(stats)` renders only while `settings.showTelemetry` is on; call it at ~4 Hz.
