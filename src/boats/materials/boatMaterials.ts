@@ -328,8 +328,15 @@ export function createEmissiveMaterial(): THREE.MeshBasicNodeMaterial {
   // objects instead of clipping to one flat saturated colour
   const nV = c.rigNormalView();
   const ndv = abs(dot(nV, normalize(positionView.negate())));
-  const hotMix = smoothstep(1.2, 4.5, level).mul(0.55);
-  const ramp = mix(c.glow, vec3(1.0, 0.97, 0.9), hotMix).mul(level).mul(mix(float(0.55), float(1.0), ndv));
+  const hotMix = smoothstep(1.5, 4.5, level).mul(0.3);
+  const rampRaw = mix(c.glow, vec3(1.0, 0.97, 0.9), hotMix).mul(level).mul(mix(float(0.55), float(1.0), ndv));
+  // hue-preserving soft knee: ACES turns any channel > ~3 into white, so lime / magenta / amber conduits at 4.5 HDR lost
+  // their colour entirely. Above the knee the brightest channel is compressed, the channel RATIOS (the hue) are kept; the
+  // result still sits well above the bloom threshold, so the glow stays hot without clipping to white.
+  const peakCh = max(max(rampRaw.x, rampRaw.y), rampRaw.z);
+  const knee = float(1.5);
+  const compressed = select(peakCh.greaterThan(knee), knee.add(peakCh.sub(knee).mul(0.28)), peakCh);
+  const ramp = rampRaw.mul(compressed.div(max(peakCh, 0.0001)));
 
   // LED boost bar: segment i is lit when (i + 0.5) / 12 <= fuel01
   const segIdx = aux.x;

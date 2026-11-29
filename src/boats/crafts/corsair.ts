@@ -485,10 +485,16 @@ export const corsairCraft: CraftDef = {
       c.add('emissive', torusZ(BELL_R * 0.99, 0.009, 6, c.seg(24, 16), { pos: [sx * XN, YN, Z_EXIT + 0.008] }), { part, code: EmissiveCode.RAMP, aux: [0.12, 1.9] });
       // throat: dark liner disc over the kit's flat white disc, then a radial ember gradient (dark rim -> bright core)
       const zt = Z_EXIT - 0.62 * BELL_L;
-      c.add('trim', lathe({ profile: [[zt + 0.006, 0.005], [zt + 0.006, BELL_R * 0.54]], segs: c.seg(20, 14), center: [sx * XN, YN, 0] }), { part, code: TrimCode.MATTE });
-      const bands: [number, number, number, number][] = [[0.4, 0.53, 0.05, 0.5], [0.27, 0.4, 0.1, 0.9], [0.14, 0.27, 0.2, 1.5], [0.005, 0.14, 0.4, 2.2]];
+      c.add('trim', lathe({ profile: [[zt + 0.006, 0.005], [zt + 0.006, BELL_R * 0.54]], segs: c.seg(20, 14), center: [sx * XN, YN, 0], flip: true }), { part, code: TrimCode.MATTE });
+      const bands: [number, number, number, number][] = [];
+      const nb = c.hero ? 9 : 6;
+      for (let k = 0; k < nb; k++) {
+        const t0 = k / nb, t1 = (k + 1) / nb;
+        const f = 1 - t0 * 0.9;                    // 1 at the core, ~0.1 at the rim
+        bands.push([0.005 + 0.525 * t0, 0.53 * t1, 0.03 + 0.4 * f * f, 0.25 + 2.0 * f * f]);
+      }
       for (const [r0, r1, lo, hi] of bands) {
-        c.add('emissive', lathe({ profile: [[zt + 0.01, BELL_R * r0], [zt + 0.01, BELL_R * r1]], segs: c.seg(20, 14), center: [sx * XN, YN, 0] }), { part, code: EmissiveCode.RAMP, aux: [lo, hi] });
+        c.add('emissive', lathe({ profile: [[zt + 0.01, BELL_R * r0], [zt + 0.01, BELL_R * r1]], segs: c.seg(20, 14), center: [sx * XN, YN, 0], flip: true }), { part, code: EmissiveCode.RAMP, aux: [lo, hi] });
       }
       if (c.hero) {
         for (const dz of [-0.16, -0.26, -0.36]) c.add('trim', torusZ(BELL_R * (0.8 + dz * 0.12), 0.01, 6, c.seg(24, 16), { pos: [sx * XN, YN, Z_EXIT + dz] }), { part, code: TrimCode.WARM_STEEL });
