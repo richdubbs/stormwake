@@ -328,7 +328,15 @@ export const corsairCraft: CraftDef = {
       const outline: [number, number][] = [[hx0, hz0], [hx1, hz1], [0.6, -0.3], [0.5, -1.95]];
       const pts = (lift: number): P3[] => outline.map(([x, z]) => [x, deckY(x, z) + lift, z] as P3);
       const bot = pts(0.016);
-      const topP = pts(0.016 + 0.045);
+      const topRaw = pts(0.016 + 0.045);
+      // make the top face exactly planar (plane through corners 0, 1, 3) so ribs and edge lines lie on it
+      const pl = (() => {
+        const [a, b, d] = [topRaw[0], topRaw[1], topRaw[3]];
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        return (x: number, z: number): number => a[1] - (nx * (x - a[0]) + nz * (z - a[2])) / ny;
+      })();
+      const topP: P3[] = topRaw.map((p) => [p[0], Math.max(pl(p[0], p[2]), p[1] - 0.02), p[2]] as P3);
       const cxm = outline.reduce((s, p) => s + p[0], 0) / outline.length;
       const czm = outline.reduce((s, p) => s + p[1], 0) / outline.length;
       const shrink = (p: P3): P3 => [p[0] + (cxm - p[0]) * 0.07, p[1], p[2] + (czm - p[2]) * 0.07];

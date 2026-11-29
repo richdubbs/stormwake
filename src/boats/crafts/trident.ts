@@ -36,10 +36,10 @@ const SPT: ReadonlyArray<readonly [number, number, number, number, number, numbe
   [-2.00, 0.288, 0.228, 0.83, -0.42, 0.24],
   [-0.80, 0.336, 0.268, 0.79, -0.50, 0.22],
   [0.60, 0.350, 0.278, 0.77, -0.52, 0.22],
-  [2.00, 0.318, 0.252, 0.79, -0.44, 0.24],
-  [3.40, 0.268, 0.212, 0.83, -0.28, 0.27],
-  [4.40, 0.228, 0.180, 0.87, -0.04, 0.31],
-  [4.64, 0.216, 0.170, 0.87, 0.04, 0.33],
+  [2.00, 0.318, 0.252, 0.79, -0.30, 0.25],
+  [3.40, 0.268, 0.212, 0.83, 0.00, 0.31],
+  [4.40, 0.228, 0.180, 0.86, 0.24, 0.46],
+  [4.64, 0.216, 0.170, 0.85, 0.32, 0.52],
 ];
 const spT = (z: number): number => (z - SPZ0) / SPLEN;
 const spK = (f: (r: (typeof SPT)[number]) => number): Knots => SPT.map((r) => [spT(r[0]), f(r)] as const);
@@ -156,10 +156,10 @@ export const tridentCraft: CraftDef = {
 
       // chrome spray-rail blade along the outer chine (flat strake, 7 cm proud of the hull, tapering out aft)
       const rn = c.seg(14, 10);
-      const rz = Array.from({ length: rn }, (_, i) => -3.7 + (i / (rn - 1)) * 7.4);
+      const rz = Array.from({ length: rn }, (_, i) => -3.7 + (i / (rn - 1)) * 6.9);
       const outline: [number, number][] = [];
       for (const z of rz) outline.push([woAt(z) - 0.02, z]);
-      for (let i = rz.length - 1; i >= 0; i--) outline.push([woAt(rz[i]) + 0.07 * clamp01((rz[i] + 3.8) / 1.0) * clamp01((3.9 - rz[i]) / 0.7), rz[i]]);
+      for (let i = rz.length - 1; i >= 0; i--) outline.push([woAt(rz[i]) + 0.07 * clamp01((rz[i] + 3.8) / 1.0) * clamp01((3.3 - rz[i]) / 0.7), rz[i]]);
       const rail = plate({ outline, thickness: 0.03, bevel: 0.01, bevelSegs: 1, curveSegs: 1 });
       xf(rail, { pos: [SP_X, 0.23, 0] });
       c.addPair('trim', rail, sponson, { code: TrimCode.CHROME });
@@ -260,9 +260,9 @@ export const tridentCraft: CraftDef = {
       for (const zr of [3.62, 4.14]) {
         const top = new THREE.Vector3(b.x, b.y, zr);
         const dep = top.clone().applyMatrix4(mDep);
-        const sleeveTop = b.y + 0.16;
+        const sleeveTop = b.y + 0.13;
         c.add('trim', tube({ path: [[dep.x, b.y - 0.62, dep.z], [dep.x, sleeveTop, dep.z]], radius: 0.085, radial: c.seg(10, 8), along: 1, capEnd: true }), { code: TrimCode.GUNMETAL });
-        c.add('trim', cylinderZ(0.115, 0.115, 0.05, c.seg(12, 9), true, { rot: [Math.PI / 2, 0, 0], pos: [dep.x, sleeveTop, dep.z] }), { code: TrimCode.TITANIUM });
+        c.add('trim', cylinderZ(0.1, 0.1, 0.05, c.seg(12, 9), true, { rot: [Math.PI / 2, 0, 0], pos: [dep.x, sleeveTop, dep.z] }), { code: TrimCode.TITANIUM });
         const bot = new THREE.Vector3(dep.x, sleeveTop - 0.07, dep.z).applyMatrix4(mInv);
         c.add('trim', tube({ path: [[top.x, top.y, top.z], [bot.x, bot.y, bot.z]], radius: 0.05, radial: c.seg(8, 6), along: 1, capEnd: true }), { part: b.part, code: TrimCode.CHROME });
       }
