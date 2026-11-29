@@ -78,7 +78,7 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
     segs: around, center: [NX, NY, 0], flip: true,
   }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
   // glow disc behind the blades: its normal faces the mouth (-Z)
-  add(lathe({ profile: [[Z_FAN + 0.2, 0.01], [Z_FAN + 0.2, R_MOUTH - 0.1]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
+  add(lathe({ profile: [[Z_FAN - 0.5, 0.01], [Z_FAN - 0.5, R_MOUTH - 0.1]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
   add(ellipsoid(0.09, 0.09, 0.2, 8, { pos: [NX, NY, Z_FAN + 0.22] }), 'trim', nac, { code: TrimCode.GUNMETAL });
 
   // ───── fan (spins): broad pitched blades, a nose spinner, glowing blade edges and tip ring ─────
