@@ -182,10 +182,11 @@ export class EventRouter {
         break;
       case 'catastrophe': {
         const d = s.distance(e.x, e.y, e.z);
+        const barge = /barge/i.test(e.text);
         if (v === 0) {
-          s.sfx('bridge_shriek', 1, 1, true, e.x, e.y, e.z, soundDelay(d));
+          // the trigger is the structure failing: a bridge screams; a barge only groans (lower, softer)
+          s.sfx('bridge_shriek', barge ? 0.55 : 1, barge ? 0.72 : 1, true, e.x, e.y, e.z, soundDelay(d));
         } else {
-          const barge = /barge/i.test(e.text);
           s.sfx(barge ? 'barge_impact' : 'bridge_collapse', 1, 1, true, e.x, e.y, e.z, soundDelay(d));
         }
         break;

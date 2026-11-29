@@ -50,6 +50,9 @@ export class SfxBank {
   /** Total wall-clock ms spent rendering (for the report / audition page). */
   renderMs = 0;
   complete = false;
+  private cancelled = false;
+  /** Stop rendering (system disposed). */
+  cancel(): void { this.cancelled = true; }
 
   constructor(private readonly ctx: BaseAudioContext) {}
 
@@ -71,18 +74,19 @@ export class SfxBank {
   async renderAll(onBuffer?: (id: SfxId, b: AudioBuffer) => void, essentialDone?: () => void): Promise<void> {
     const ess = ESSENTIAL_SFX.filter((id) => SFX_RECIPES[id]);
     const rest = ALL_SFX_IDS.filter((id) => !ESSENTIAL_SFX.includes(id));
-    let budget = 0;
+    let sliceStart = performance.now();
     const step = async (id: SfxId): Promise<void> => {
+      if (this.cancelled) return;
       try {
         const b = this.renderOne(id);
         if (b) onBuffer?.(id, b);
       } catch (err) { console.warn(`[audio] sample ${id} failed to render:`, err); }
-      budget++;
-      if (budget >= 2) { budget = 0; await yieldToMain(); }
+      // keep each main-thread slice short: yield as soon as ~8 ms has been spent (single sounds can still take longer)
+      if (performance.now() - sliceStart > 8) { await yieldToMain(); sliceStart = performance.now(); }
     };
     for (const id of ess) await step(id);
     essentialDone?.();
     for (const id of rest) await step(id);
-    this.complete = true;
+    this.complete = !this.cancelled;
   }
 }

@@ -8,7 +8,7 @@
 import { EventBus } from '../src/core/EventBus';
 import { createAudioSystem, type AudioSystem } from '../src/audio/AudioEngine';
 import type { AnnouncerCue, AudioFrame, AudioMix, AudioVoiceFrame, BoatClass, MusicState } from '../src/core/types';
-import { bandRms, estimateBpm, estimatePitchRatio, signalStats } from '../src/audio/analysis';
+import { bandRms, estimateBpm, estimatePitchRatio, peakFrequency, signalStats } from '../src/audio/analysis';
 import { ALL_SFX_IDS, SFX_RECIPES } from '../src/audio/sfx/catalog';
 import { ANNOUNCER_CUES } from '../src/audio/announcer/types';
 import type { SfxId } from '../src/audio/sfx/types';
@@ -195,7 +195,7 @@ async function dopplerAndPack(): Promise<void> {
       v.x = 8; v.y = 0.5; v.z = -240 + SPEED * t; v.vx = 0; v.vy = 0; v.vz = SPEED;
     },
   });
-  baseline('doppler pass-by', r, 1e-5);
+  baseline('doppler pass-by', r, 4e-3); // the always-on wind floor is ~2e-3: the rival must be well above it
   const est = estimatePitchRatio(win(r.M, 1.0, 1.6), win(r.M, 4.4, 5.0), SR, 0, 0, 16384, 120, 3500);
   const expected = (SPEED > 0) ? ((343 / (343 + SPEED)) / (343 / (343 - SPEED))) : 1; // receding / approaching
   check('doppler: receding pitch / approaching pitch matches physics (+-12%)', Math.abs(est.ratio / expected - 1) < 0.12, `measured ${f2(est.ratio)} vs expected ${f2(expected)} (corr ${f2(est.score)})`);
@@ -203,6 +203,10 @@ async function dopplerAndPack(): Promise<void> {
   check('doppler: louder at closest approach (inverse distance)', near > far * 2.5, `${f2(db(near / far))} dB`);
   const lPass = rms(win(r.L, 2.9, 3.1)), rPass = rms(win(r.R, 2.9, 3.1));
   check('HRTF: rival 8 m to the right is louder in the right ear', rPass > lPass * 1.15, `R/L = ${f2(db(rPass / lPass))} dB`);
+  // HRTF (head shadow) gives a frequency-dependent level difference; plain equal-power panning would not
+  const ildHi = db(band(win(r.R, 2.85, 3.15), 3000, 8000) / band(win(r.L, 2.85, 3.15), 3000, 8000));
+  const ildLo = db(band(win(r.R, 2.85, 3.15), 100, 500) / band(win(r.L, 2.85, 3.15), 100, 500));
+  check('HRTF: interaural level difference grows with frequency (head shadow)', ildHi - ildLo > 3, `ILD 3-8 kHz ${f2(ildHi)} dB vs 100-500 Hz ${f2(ildLo)} dB`);
   r.sys.dispose();
 
   // pack: 11 rivals, only the nearest six get voices
@@ -216,8 +220,10 @@ async function dopplerAndPack(): Promise<void> {
       }
     },
   });
-  baseline('pack of 11 rivals', r2, 1e-5);
-  check('pack: at most 6 rival voices active', r2.stats.rivalVoices === 6, `rivalVoices=${r2.stats.rivalVoices}`);
+  baseline('pack of 11 rivals', r2, 8e-3);
+  check('pack: exactly 6 rival voices active', r2.stats.rivalVoices === 6, `rivalVoices=${r2.stats.rivalVoices}`);
+  const voiced = Array.from(r2.sys.stats.voicedRivalIds).sort((a, b) => a - b).join(',');
+  check('pack: the voiced rivals are the six nearest (ids 1-6)', voiced === '1,2,3,4,5,6', `voiced ids [${voiced}]`);
   r2.sys.dispose();
 }
 
@@ -425,6 +431,197 @@ async function nodeChurn(): Promise<void> {
   r.sys.dispose();
 }
 
+
+async function cavitationAndSlam(): Promise<void> {
+  // +2400 rpm flare measured as a pitch ratio: V8 at 4000 rpm fires at 266.7 Hz; unloaded 6400 rpm -> 426.7 Hz (x1.6)
+  const r = await render({
+    seconds: 6,
+    step(t, _dt, f) {
+      const p = f.player!;
+      p.cls = 'novice'; p.rpm = 4000; p.throttle = 1; p.speed01 = 0.6;
+      p.airborne = t >= 3 && t < 5; p.immersion = p.airborne ? 0 : 1;
+    },
+  });
+  baseline('cavitation (constant rpm)', r);
+  const est = estimatePitchRatio(win(r.M, 1.5, 2.5), win(r.M, 3.7, 4.7), SR, 0, 0, 16384, 150, 1500);
+  check('cavitation: engine pitch flares by the +2400 rpm ratio (x1.60 +-8%)', Math.abs(est.ratio / 1.6 - 1) < 0.08, `measured x${f2(est.ratio)} (corr ${f2(est.score)})`);
+  r.sys.dispose();
+
+  // splashdown slam in isolation (no landing sample involved): triggerSlam() only
+  const s = await render({
+    seconds: 4,
+    step(t, dt, f, sys) {
+      const p = f.player!;
+      p.cls = 'novice'; p.rpm = 3000; p.throttle = 0.7; p.speed01 = 0.5;
+      at(t, dt, 2.0, () => sys.triggerSlam(0.9));
+    },
+  });
+  baseline('slam only', s);
+  const before = band(win(s.M, 1.7, 1.95), 40, 100), after = band(win(s.M, 2.0, 2.2), 40, 100), later = band(win(s.M, 3.4, 3.8), 40, 100);
+  check('hull slam: 45-90 Hz burst of >= 12 dB, then decays', after > before * 4 && later < after * 0.4, `${f2(db(after / before))} dB burst, ${f2(db(later / after))} dB after 1.4 s`);
+  s.sys.dispose();
+}
+
+async function overdriveDetail(): Promise<void> {
+  // novice only (the turbine's own whine would sit in the same band as the spool-down whistle)
+  const r = await render({
+    seconds: 5,
+    step(t, _dt, f) {
+      const p = f.player!;
+      p.cls = 'novice'; p.rpm = 1200; p.throttle = 0.15; p.speed01 = 0.15; // idle-ish: a quiet engine so the clank is not masked
+      p.overdrive = t >= 1 && t < 3;
+    },
+  });
+  baseline('overdrive detail', r);
+  const clank = band(win(r.M, 1.29, 1.40), 1200, 4500), build = band(win(r.M, 1.10, 1.24), 1200, 4500);
+  check('overdrive: latch clank at ~0.30-0.35 s after the edge stands out of the build-up', clank > build * 2, `${f2(db(clank / build))} dB`);
+  const w1 = win(r.M, 3.02, 3.22), w2 = win(r.M, 3.6, 3.8);
+  const pk1 = peakFrequency(w1, SR, 0, pow2(w1.length), 800, 6000), pk2 = peakFrequency(w2, SR, 0, pow2(w2.length), 600, 6000);
+  check('overdrive: release plays a descending turbine whistle (high at the edge, lower later)', pk1.freq > 2200 && pk2.freq < pk1.freq * 0.75, `${f2(pk1.freq)} Hz -> ${f2(pk2.freq)} Hz`);
+  r.sys.dispose();
+}
+
+async function volumesAndEnvironment(): Promise<void> {
+  const mixes = async (mix: Partial<AudioMix>, sc: Omit<Scenario, 'seconds'>, seconds = 3): Promise<Rendered> => render({ seconds, mix: { ...MIX, ...mix }, ...sc });
+  const engine: Omit<Scenario, 'seconds'> = { step(_t, _dt, f) { const p = f.player!; p.cls = 'expert'; p.rpm = 8000; p.throttle = 1; p.speed01 = 0.9; } };
+  const e1 = await mixes({}, engine), e0 = await mixes({ engine: 0 }, engine), eOnly = await mixes({ sfx: 0 }, engine);
+  info.engineMixSplit = { all: rms(e1.M), engineBusOnly: rms(eOnly.M), sfxBusOnly: rms(e0.M) }; // spray + wind live on the sfx bus
+  log(`engine mix split: all=${f2(rms(e1.M))} engine-bus-only=${f2(rms(eOnly.M))} sfx-bus-only(spray+wind)=${f2(rms(e0.M))}`);
+  eOnly.sys.dispose();
+  const m0 = await mixes({ master: 0, music: 1 }, { ...engine, music: 'race' });
+  check('volume: engine fader 0 removes the engine (>= 6 dB drop; spray/wind stay on the sfx bus)', rms(e0.M) < rms(e1.M) * 0.5, `${f2(db(rms(e0.M) / rms(e1.M)))} dB`);
+  check('volume: master fader 0 is silent', rms(m0.M) < 1e-4, `rms=${f2(rms(m0.M))}`);
+  const mu1 = await mixes({}, { noPlayer: true, music: 'race', step() { /* */ } }), mu0 = await mixes({ music: 0 }, { noPlayer: true, music: 'race', step() { /* */ } });
+  check('volume: music fader 0 removes the music (>= 20 dB)', rms(mu0.M) < rms(mu1.M) * 0.1, `${f2(db(rms(mu0.M) / rms(mu1.M)))} dB`);
+  const one: Omit<Scenario, 'seconds'> = { noPlayer: true, step(t, dt, _f, sys) { at(t, dt, 0.5, () => { sys.playSfx('explosion_big'); sys.announce('go'); }); } };
+  const s1 = await mixes({}, one), s0 = await mixes({ sfx: 0, announcer: 0 }, one);
+  check('volume: sfx + announcer faders 0 silence one-shots, cue and ambience', rms(s0.M) < 5e-4 && rms(s1.M) > 5e-3, `${f2(rms(s0.M))} vs ${f2(rms(s1.M))}`);
+  for (const r of [e1, e0, m0, mu1, mu0, s1, s0]) r.sys.dispose();
+
+  // environment from AudioFrame
+  const env = (k: 'rain' | 'waterfall' | 'inTunnel', v: number, extra?: (t: number, dt: number, sys: AudioSystem) => void): Promise<Rendered> =>
+    render({ seconds: 4, noPlayer: true, step(t, dt, f, sys) { f[k] = v; extra?.(t, dt, sys); } });
+  const r0 = await env('rain', 0), r1 = await env('rain', 1);
+  check('rain: rain=1 adds a broadband hiss (> +20 dB at 4-12 kHz)', db(band(win(r1.M, 1.5, 3.5), 4000, 12000) / band(win(r0.M, 1.5, 3.5), 4000, 12000)) > 20, `${f2(db(band(win(r1.M, 1.5, 3.5), 4000, 12000) / band(win(r0.M, 1.5, 3.5), 4000, 12000)))} dB`);
+  const w0 = await env('waterfall', 0), w1 = await env('waterfall', 1);
+  const wd = db(band(win(w1.M, 1.5, 3.5), 100, 2000) / band(win(w0.M, 1.5, 3.5), 100, 2000));
+  check('waterfall: proximity=1 brings in the roar (> +15 dB at 100 Hz-2 kHz)', wd > 15, `${f2(wd)} dB`);
+  const hit = (t: number, dt: number, sys: AudioSystem): void => at(t, dt, 0.8, () => sys.playSfx('wall_hit_hard'));
+  const t0 = await env('inTunnel', 0, hit), t1 = await env('inTunnel', 1, hit);
+  const td = db(rms(win(t1.M, 1.9, 3.2)) / rms(win(t0.M, 1.9, 3.2)));
+  check('tunnel: convolution reverb lengthens the tail of a hit (> +6 dB at 1.1-2.4 s after it)', td > 6, `${f2(td)} dB`);
+  for (const r of [r0, r1, w0, w1, t0, t1]) r.sys.dispose();
+}
+
+async function lifecycleAndRobustness(): Promise<void> {
+  const errs: unknown[][] = [];
+  const origErr = console.error;
+  console.error = (...a: unknown[]) => { errs.push(a); };
+  const ok = (name: string, fn: () => void): void => { try { fn(); check(name, true); } catch (e) { check(name, false, String(e)); } };
+  try {
+    const mk = (): { ctx: OfflineAudioContext; bus: EventBus; sys: AudioSystem; f: AudioFrame } => {
+      const ctx = new OfflineAudioContext(2, SR * 3, SR); const bus = new EventBus();
+      return { ctx, bus, sys: createAudioSystem(bus, MIX, { context: ctx, seed: 3 }), f: makeFrame() };
+    };
+    const a = mk();
+    ok('lifecycle: every API is safe before unlock()', () => {
+      a.sys.update(1 / 60, a.f); a.sys.setMusic('race'); a.sys.announce('go'); a.sys.uiSound('move'); a.sys.setPaused(true); a.sys.setPaused(false);
+      a.sys.setVolumes(MIX); a.bus.emit('slam', 0, 1); a.sys.triggerSlam(1); a.sys.setWaterfallEmitters([{ x: 0, y: 0, z: -50 }]);
+    });
+    const p1 = a.sys.unlock(), p2 = a.sys.unlock();
+    check('lifecycle: unlock() twice returns one shared promise', p1 === p2);
+    await p1; await a.sys.bankComplete;
+    check('lifecycle: ready after unlock', a.sys.ready === true);
+    ok('robustness: NaN/Infinity frame fields never throw', () => {
+      const f = makeFrame();
+      const p = f.player!; p.rpm = NaN; p.throttle = NaN; p.speed01 = Infinity; p.steer = NaN; p.immersion = NaN;
+      f.listener.x = Infinity; f.listener.vx = NaN; f.listener.fx = NaN; f.rain = NaN; f.inTunnel = NaN; f.waterfall = NaN;
+      f.rivals[0]!.active = true; f.rivals[0]!.x = NaN; f.rivals[0]!.vx = NaN; f.rivals[1]!.active = true; f.rivals[1]!.rpm = NaN; f.rivals[1]!.z = -20;
+      for (let i = 0; i < 5; i++) a.sys.update(NaN, f);
+      a.sys.update(Infinity, makeFrame()); a.sys.update(0, makeFrame()); a.sys.update(-1, makeFrame());
+    });
+    ok('robustness: malformed event payloads never throw out of bus.emit()', () => {
+      for (const t of ['slam', 'launch', 'aegis', 'collide:wall', 'collide:boat', 'land', 'ring:pass', 'catastrophe', 'explode', 'splash', 'lightning', 'vault', 'pickup'] as const) {
+        a.bus.emit(t, 0, NaN, { x: NaN, y: Infinity, z: 0 }, NaN, NaN, '');
+        a.bus.emit(t, 4, Infinity, { x: 5, y: NaN, z: -Infinity }, Infinity, 1, 'barge');
+      }
+    });
+    ok('robustness: setVolumes with NaN / missing fields never throws', () => {
+      a.sys.setVolumes({ master: NaN, sfx: -5, engine: 99, music: undefined, announcer: Infinity } as unknown as AudioMix);
+      a.sys.setVolumes(MIX);
+    });
+    // after all that abuse the system must still render sane, finite audio
+    const fr = a.f; fr.player!.cls = 'pro'; fr.player!.rpm = 6000; fr.player!.throttle = 1; fr.player!.speed01 = 0.8;
+    const doRender = async (): Promise<Float32Array> => {
+      for (let t = 0; t < 2.9; t += 0.1) { const q = Math.round((t * SR) / 128); void a.ctx.suspend((q * 128) / SR).then(() => { a.sys.update(0.1, fr); return a.ctx.resume(); }); }
+      return (await a.ctx.startRendering()).getChannelData(0);
+    };
+    const out = await doRender();
+    const st = signalStats(out);
+    check('robustness: audio is still finite, audible and bounded after the abuse', st.nonFinite === 0 && st.rms > 0.005 && st.peak <= CEILING + 1e-4, `rms=${f2(st.rms)} peak=${f2(st.peak)} nonFinite=${st.nonFinite} workletErrors=${a.sys.stats.workletErrors}`);
+    ok('lifecycle: dispose() twice, then every API is a safe no-op', () => {
+      a.sys.dispose(); a.sys.dispose();
+      a.sys.update(1 / 60, a.f); a.sys.setMusic('title'); a.sys.announce('go'); a.sys.uiSound('tick'); a.sys.setPaused(true); a.sys.setVolumes(MIX);
+      a.bus.emit('explode', -1, 20, { x: 1, y: 1, z: 1 }); a.sys.playSfx('ui_tick'); a.sys.createAnalyser();
+    });
+
+    // dispose racing unlock(): must not log an error, and the bank must stop rendering
+    const b = mk();
+    const pb = b.sys.unlock();
+    await new Promise((r) => setTimeout(r, 40));
+    b.sys.dispose();
+    await pb;
+    await new Promise((r) => setTimeout(r, 600));
+    check('lifecycle: dispose() during unlock() is clean (no error logged)', errs.length === 0, errs.map((e) => String(e[0])).join(' | '));
+  } finally { console.error = origErr; }
+}
+
+async function finalLapLatch(): Promise<void> {
+  const r = await render({
+    seconds: 26, music: 'race', noPlayer: true,
+    step(t, dt, _f, sys, bus) {
+      at(t, dt, 2.0, () => bus.emit('finallap', 0));
+      at(t, dt, 8.0, () => sys.setMusic('race')); // an integrator re-asserting 'race' must not lose the +6% lift
+    },
+  });
+  baseline('final lap', r, 0.002);
+  const early = estimateBpm(win(r.M, 12, 25), SR, 100, 190);
+  check('final lap: the +6% lift (~150.5 BPM) survives a later setMusic(race)', Math.abs(early.bpm - 150.5) < 3.2, `estimate ${f2(early.bpm)} BPM, applied=${r.stats.musicApplied}`);
+  r.sys.dispose();
+}
+
+async function eventCoverage(): Promise<void> {
+  interface Ev { t: Parameters<EventBus['emit']>[0]; boat?: number; v?: number; v2?: number; other?: number; text?: string; pos?: boolean; silent?: boolean }
+  const evs: Ev[] = [
+    { t: 'slam', boat: 0, v: 0.8 }, { t: 'launch', boat: 0, v: 12 }, { t: 'land', boat: 0, v: 1, v2: 1.2 }, { t: 'overdrive:on', boat: 0 }, { t: 'overdrive:off', boat: 0, silent: true },
+    { t: 'vault', boat: 0, v: 1 }, { t: 'pickup', boat: 0, v: 0 }, { t: 'pickup', boat: 0, v: 1 }, { t: 'pickup', boat: 0, v: 2 },
+    { t: 'aegis', boat: 0, v: 0.9, other: 3 }, { t: 'collide:wall', boat: 0, v: 0.7 }, { t: 'collide:boat', boat: 0, other: 2, v: 0.7 }, { t: 'break', boat: 0, v: 1, other: 1 },
+    { t: 'explode', boat: -1, v: 20, pos: true }, { t: 'splash', boat: -1, v: 20, pos: true }, { t: 'wakejump', boat: 0 }, { t: 'megaair', boat: 0, v: 80 },
+    { t: 'superstart', boat: 0, v: 2 }, { t: 'countdown', v: 3 }, { t: 'countdown', v: 0 }, { t: 'checkpoint', boat: 0, v: 14 }, { t: 'lap', boat: 0, v: 2 },
+    { t: 'finallap', boat: 0 }, { t: 'finish', boat: 0, v: 1 }, { t: 'shortcut', boat: 0 }, { t: 'ring:pass', boat: 0, v: 3 }, { t: 'ring:miss', boat: 0 },
+    { t: 'catastrophe', v: 0, pos: true, text: 'Rail Bridge' }, { t: 'catastrophe', v: 1, pos: true, text: 'Rail Bridge' }, { t: 'gate', v: 1, pos: true },
+    { t: 'lightning', v: 1 }, { t: 'timeout', boat: 0 }, { t: 'reset', boat: 0 }, { t: 'race:start' }, { t: 'race:over', v: 1 }, { t: 'callout', v: 1, text: 'CLEAN SKIM!' },
+  ];
+  const SP = 3.6;
+  const r = await render({
+    seconds: 1 + evs.length * SP, noPlayer: true,
+    step(t, dt, _f, _sys, bus) {
+      evs.forEach((e, i) => at(t, dt, 0.5 + i * SP, () => bus.emit(e.t, e.boat ?? -1, e.v ?? 0, e.pos ? { x: 25, y: 0, z: -40 } : null, e.v2 ?? 0, e.other ?? -1, e.text ?? '')));
+    },
+  });
+  baseline('event coverage', r, 0.002);
+  const bad: string[] = [];
+  evs.forEach((e, i) => {
+    const w = win(r.M, 0.5 + i * SP + 0.03, 0.5 + i * SP + SP - 0.2);
+    const pk = signalStats(w).peak;
+    const label = `${e.t}${e.v !== undefined ? '(' + e.v + ')' : ''}`;
+    if (e.silent) { if (pk > 0.03) bad.push(`${label} should be silent, peak ${f2(pk)}`); }
+    else if (pk < 0.03) bad.push(`${label} is inaudible, peak ${f2(pk)}`);
+  });
+  check(`every EventBus event type produces its sound or cue through the real bus path (${evs.length} cases)`, bad.length === 0, bad.join('; '));
+  r.sys.dispose();
+}
+
 // ───────────────────────── run ─────────────────────────
 (async () => {
   const t0 = performance.now();
@@ -441,6 +638,12 @@ async function nodeChurn(): Promise<void> {
     if (want('sfx')) await sfxAll();
     if (want('pause')) await pauseTest();
     if (want('nodes')) await nodeChurn();
+    if (want('cav')) await cavitationAndSlam();
+    if (want('od')) await overdriveDetail();
+    if (want('vol')) await volumesAndEnvironment();
+    if (want('finallap')) await finalLapLatch();
+    if (want('events')) await eventCoverage();
+    if (want('life')) await lifecycleAndRobustness();
   } catch (e) {
     check('harness ran without throwing', false, String((e as Error)?.stack ?? e));
   }
@@ -453,6 +656,7 @@ async function nodeChurn(): Promise<void> {
     info,
   };
   log(`\nDONE ${checks.length - failed.length}/${checks.length} checks passed in ${summary.seconds}s`);
+  if (failed.length) console.error(`AUDIO CHECK FAILED: ${failed.length} of ${checks.length} checks failed:\n  ` + failed.map((c) => c.name + ' :: ' + c.detail).join('\n  '));
   (window as unknown as Record<string, unknown>).__summary = summary;
   (window as unknown as Record<string, unknown>).__ready = true;
 })();

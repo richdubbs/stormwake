@@ -7,10 +7,13 @@ const P_RPM = 0, P_THROTTLE = 1, P_SPEED = 2, P_LOAD = 3, P_UNLOAD = 4, P_BOOST 
   P_GAIN = 8, P_SLAMSEQ = 9, P_SLAMENERGY = 10;
 const EPS = [6, 0.01, 0.005, 0.01, 0.01, 0.5, 0.5, 0.0015, 0.005, 0.5, 0.004];
 
-const clamp = (x: number, a: number, b: number): number => (x < a ? a : x > b ? b : x);
+/** NaN-safe: NaN -> a, +-Infinity -> the bound. */
+const clamp = (x: number, a: number, b: number): number => (x >= a ? (x <= b ? x : b) : a);
 const smooth01 = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 export const MAX_RIVAL_VOICES = 6;
+/** Hull spray/carve bed level (sw-spray `gain`). Measured: at 1.0 the beds out-shouted the engine at speed. Tune by ear. */
+const SPRAY_LEVEL = 0.5;
 const MAX_SPEED_MS = 110; // ~214 kt: speed01 for rivals
 
 /** One engine voice: an AudioWorkletNode with cached AudioParams that are only written when they change. */
@@ -55,6 +58,7 @@ export class EngineVoice {
   }
 
   set(i: number, v: number): void {
+    if (!(v - v === 0)) return; // never hand NaN/Infinity to an AudioParam (it throws)
     if (Math.abs(v - this.last[i]!) <= EPS[i]!) return;
     this.last[i] = v;
     if (this.params) { this.params[i]!.value = v; return; }
@@ -121,6 +125,14 @@ export class EngineVoicePool {
   private readonly sprayLast = new Float32Array(SPRAY_PARAMS.length).fill(-1e9);
   /** number of rival voices that currently carry a boat (for tests / stats) */
   activeRivals = 0;
+  /** boat id carried by each rival voice (-1 = free); what the audio actually voices, for tests / the audition page */
+  readonly voicedIds = new Int32Array(MAX_RIVAL_VOICES).fill(-1);
+  private clock = 0;
+  private lastSlam = -10;
+  private wasAir = false;
+  private airStart = 0;
+  private edgeAt = 0;
+  private edgeAir = 0;
   readonly usingWorklet: boolean;
 
   constructor(
@@ -155,14 +167,14 @@ export class EngineVoicePool {
   }
 
   private setSpray(i: number, v: number, eps: number): void {
-    if (!this.sprayParams) return;
+    if (!this.sprayParams || !(v - v === 0)) return;
     if (Math.abs(v - this.sprayLast[i]!) <= eps) return;
     this.sprayLast[i] = v;
     this.sprayParams[i]!.value = v;
   }
 
   slam(boat: number, energy: number): void {
-    if (boat === 0) { this.player.slam(energy); return; }
+    if (boat === 0) { this.lastSlam = this.clock; this.player.slam(energy); return; }
     for (let i = 0; i < this.rivals.length; i++) {
       const r = this.rivals[i]!;
       if (r.voice.state === 1 && r.voice.boat === boat) { r.voice.slam(energy); return; }
@@ -173,6 +185,7 @@ export class EngineVoicePool {
   update(dt: number, now: number, frame: AudioFrame): void {
     const L = frame.listener;
     const p = frame.player;
+    this.clock = now;
 
     // ── player engine + hull spray bed ──
     if (p && p.active) {
@@ -182,8 +195,18 @@ export class EngineVoicePool {
       this.setSpray(1, clamp(p.steer, -1, 1), 0.01);
       this.setSpray(2, clamp(p.immersion, 0, 1), 0.01);
       this.setSpray(3, p.airborne ? 1 : 0, 0.5);
-      this.setSpray(4, 1, 0.01);
+      this.setSpray(4, SPRAY_LEVEL, 0.01);
+      // Splashdown fallback: if the sim never emitted land/slam for this landing, thump anyway ~80 ms after the edge.
+      const air = p.airborne;
+      if (air && !this.wasAir) this.airStart = now;
+      if (!air && this.wasAir) { this.edgeAt = now; this.edgeAir = now - this.airStart; }
+      this.wasAir = air;
+      if (this.edgeAt > 0 && now - this.edgeAt >= 0.08) {
+        if (this.lastSlam < this.edgeAt - 0.05 && this.edgeAir > 0.25) this.slam(0, clamp(0.2 + 0.2 * this.edgeAir, 0.2, 0.6));
+        this.edgeAt = 0;
+      }
     } else {
+      this.wasAir = false; this.edgeAt = 0;
       this.player.set(P_GAIN, 0);
       this.setSpray(4, 0, 0.01);
     }
@@ -195,6 +218,8 @@ export class EngineVoicePool {
       const r = rv[i]!;
       if (!r.active) continue;
       const dx = r.x - L.x, dy = r.y - L.y, dz = r.z - L.z;
+      const dd = dx * dx + dy * dy + dz * dz;
+      if (!(dd - dd === 0)) continue; // non-finite position: ignore this rival
       this.ids[n] = r.id; this.d2[n] = dx * dx + dy * dy + dz * dz; this.src[n] = i; n++;
     }
     selectNearest(this.ids, this.d2, n, this.current, MAX_RIVAL_VOICES, 0.85, this.chosen, this.scratch);
@@ -237,6 +262,7 @@ export class EngineVoicePool {
       const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
       const target = dopplerRatio(L.x, L.y, L.z, L.vx, L.vy, L.vz, r.x, r.y, r.z, r.vx, r.vy, r.vz);
       slot.dop += (target - slot.dop) * k;
+      if (!(slot.dop - slot.dop === 0)) slot.dop = 1;
       const sp = Math.sqrt(r.vx * r.vx + r.vz * r.vz) / MAX_SPEED_MS;
       const unload = r.airborne ? 1 : 0;
       vo.drive(r, sp, r.airborne ? 0.2 : 1, unload, slot.dop, 1);
@@ -247,6 +273,7 @@ export class EngineVoicePool {
       vo.dist = dist;
     }
     this.activeRivals = active;
+    for (let v = 0; v < MAX_RIVAL_VOICES; v++) { const vo = this.rivals[v]!.voice; this.voicedIds[v] = vo.state === 1 ? vo.boat : -1; }
   }
 
   dispose(): void {

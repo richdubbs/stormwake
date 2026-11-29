@@ -1,7 +1,12 @@
 import type { AudioFrame } from '../core/types';
 import type { SfxId } from './sfx/types';
 
-const clamp = (x: number, a: number, b: number): number => (x < a ? a : x > b ? b : x);
+/** NaN-safe: NaN -> a, +-Infinity -> the bound. */
+const clamp = (x: number, a: number, b: number): number => (x >= a ? (x <= b ? x : b) : a);
+const fin = (x: number, fallback: number): number => (x - x === 0 ? x : fallback);
+
+/** Storm-wind bed level. Measured: at 0.5 it out-shouted the engine at speed; the engine must lead, wind is texture. Tune by ear. */
+const WIND_LEVEL = 0.45;
 
 interface Loop { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode | null; panner: PannerNode | null }
 
@@ -72,7 +77,7 @@ export class Ambience {
       this.rain.filter!.frequency.value = this.rainHz;
     }
 
-    const windT = (0.05 + 0.55 * Math.pow(speed, 1.6) + 0.35 * air) * (1 - 0.8 * this.tunnel);
+    const windT = WIND_LEVEL * (0.05 + 0.55 * Math.pow(speed, 1.6) + 0.35 * air) * (1 - 0.8 * this.tunnel);
     this.windG += (windT - this.windG) * kf;
     if (this.wind) {
       this.wind.gain.gain.value = this.windG;
@@ -101,7 +106,7 @@ export class Ambience {
     if (this.waterfall) {
       this.waterfall.gain.gain.value = this.wfG;
       const pn = this.waterfall.panner!;
-      pn.positionX.value = wx; pn.positionY.value = wy; pn.positionZ.value = wz;
+      pn.positionX.value = fin(wx, 0); pn.positionY.value = fin(wy, 0); pn.positionZ.value = fin(wz, -25);
     }
 
     const dripT = this.tunnel * 0.8;

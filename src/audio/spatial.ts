@@ -28,6 +28,7 @@ export function dopplerRatio(
   vl = vl > limit ? limit : vl < -limit ? -limit : vl;
   vs = vs > limit ? limit : vs < -limit ? -limit : vs;
   const r = (c + vl) / (c + vs);
+  if (!(r === r)) return 1; // NaN guard (non-finite positions/velocities)
   return r < minRatio ? minRatio : r > maxRatio ? maxRatio : r;
 }
 

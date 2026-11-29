@@ -53,6 +53,8 @@ export interface AudioStats {
   cuesPlayed: number;
   cuesDropped: number;
   cuesQueued: number;
+  /** Boat id held by each of the 6 rival engine voices (-1 = free): what is actually being voiced. Live view: copy if you keep it. */
+  voicedRivalIds: Int32Array;
   /** AudioWorklet `processorerror` events seen (should always be 0). */
   workletErrors: number;
   musicState: MusicState;
@@ -81,6 +83,16 @@ export interface AudioSystem extends IAudioSystem {
   createAnalyser(): AnalyserNode | null;
 }
 
+/** SettingsStore defaults: used for any mix field that is missing or not a finite number. */
+const DEFAULT_MIX: AudioMix = { master: 0.8, sfx: 0.8, engine: 0.7, music: 0.55, announcer: 0.9 };
+function mergeMix(prev: AudioMix, next: Partial<AudioMix> | null | undefined): AudioMix {
+  const f = (a: number, b: unknown): number => (typeof b === 'number' && b - b === 0 ? b : a);
+  return {
+    master: f(prev.master, next?.master), sfx: f(prev.sfx, next?.sfx), engine: f(prev.engine, next?.engine),
+    music: f(prev.music, next?.music), announcer: f(prev.announcer, next?.announcer),
+  };
+}
+
 const EMPTY_WORKLETS: WorkletSupport = { engine: false, music: false, limiter: false };
 
 class AudioEngineImpl implements AudioSystem, RouterSink {
@@ -99,6 +111,17 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   private unlockPromise: Promise<void> | null = null;
   private visibilityHandler: (() => void) | null = null;
   private workletErrorCount = 0;
+  private live = false;
+  private queueTimer: ReturnType<typeof setInterval> | null = null;
+  private pendingCue: AnnouncerCue | null = null;
+  private pendingCueAt = 0;
+  private finalLap = false;
+  private warned = false;
+  private warnOnce(where: string, err: unknown): void {
+    if (this.warned) return;
+    this.warned = true;
+    console.warn(`[audio] error in ${where} (further errors suppressed):`, err);
+  }
   private readonly watch = (name: string, node: AudioNode): void => {
     (node as AudioWorkletNode).onprocessorerror = () => { this.workletErrorCount++; this.opts.onWorkletError?.(name); };
   };
@@ -121,12 +144,12 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
 
   private readonly statsObj: AudioStats = {
     worklets: EMPTY_WORKLETS, bankSounds: 0, bankRenderMs: 0, bankComplete: false, sfxPlayed: 0, sfxRejected: 0,
-    spatialActive: 0, rivalVoices: 0, cuesPlayed: 0, cuesDropped: 0, cuesQueued: 0, workletErrors: 0, musicState: 'off',
+    spatialActive: 0, rivalVoices: 0, cuesPlayed: 0, cuesDropped: 0, cuesQueued: 0, voicedRivalIds: new Int32Array(6).fill(-1), workletErrors: 0, musicState: 'off',
     musicApplied: 'off', paused: false, sampleRate: 0,
   };
 
   constructor(bus: EventBus, mix: AudioMix, private readonly opts: AudioSystemOptions) {
-    this.mix = { ...mix };
+    this.mix = mergeMix(DEFAULT_MIX, mix);
     this.mode = 'synth';
     this.queue = new AnnouncerQueue({
       play: (cue) => this.hostPlay(cue),
@@ -135,7 +158,13 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     this.queue.onActive = (active) => this.duck(active);
     this.router = new EventRouter(this);
     if (opts.announcerMode === 'speech') this.setAnnouncerMode('speech');
-    this.unsub = bus.onAny((e) => { if (this.isReady && !this.paused) this.router.handle(e); });
+    // never let an audio problem (or a malformed payload) propagate into the simulation's emit()
+    this.unsub = bus.onAny((e) => {
+      if (!this.isReady) return;
+      if (e.type === 'countdown' && e.value === 3) this.finalLap = false; // a new race starts
+      if (this.paused) return;
+      try { this.router.handle(e); } catch (err) { this.warnOnce('event ' + e.type, err); }
+    });
   }
 
   // ───────────────────────── IAudioSystem ─────────────────────────
@@ -157,6 +186,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     s.cuesPlayed = this.queue.played;
     s.cuesDropped = this.queue.dropped;
     s.cuesQueued = this.queue.queued;
+    if (this.pool) s.voicedRivalIds = this.pool.voicedIds;
     s.workletErrors = this.workletErrorCount;
     s.musicState = this.musicState;
     s.musicApplied = this.musicApplied;
@@ -187,6 +217,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     this.ctx = ctx;
     // 'live' = a real-time AudioContext (not an OfflineAudioContext): it needs resume() and visibility handling
     const live = this.ownsContext || (typeof (ctx as AudioContext).resume === 'function' && !('startRendering' in ctx));
+    this.live = live;
     if (live && (ctx as AudioContext).state === 'suspended') await (ctx as AudioContext).resume().catch(() => undefined);
     this.worklets = await loadWorklets(ctx);
     if (this.disposed) return;
@@ -216,7 +247,10 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
       if (id === 'ir_tunnel' && this.graph) this.graph.convolver.buffer = buf;
     }, essentialDone).then(() => undefined);
     await essential;
-    await this.voice.prepare();
+    if (this.disposed) return;
+    const voice = this.voice;
+    if (!voice) return;
+    await voice.prepare();
     if (this.disposed) return;
 
     if (live && typeof document !== 'undefined') {
@@ -228,17 +262,32 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
       };
       document.addEventListener('visibilitychange', this.visibilityHandler);
     }
+    if (live) {
+      // the announcer queue and the music duck must keep advancing even on screens that do not call update()
+      this.queueTimer = setInterval(() => {
+        const c = this.ctx;
+        if (c && !this.disposed && c.state === 'running') this.queue.update(c.currentTime);
+      }, 100);
+    }
     this.isReady = true;
     if (this.paused) this.applyPause(true);
+    if (this.pendingCue && !this.paused && performance.now() - this.pendingCueAt < 3000) this.queue.request(this.pendingCue, ctx.currentTime);
+    this.pendingCue = null;
   }
 
   update(dt: number, frame: AudioFrame): void {
     if (!this.isReady || this.disposed) return;
     const ctx = this.ctx!;
+    // a suspended/interrupted live context freezes currentTime: queueing writes there only piles up work
+    if (this.live && ctx.state !== 'running') return;
+    try { this.updateFrame(dt, frame, ctx); } catch (err) { this.warnOnce('update', err); }
+  }
+
+  private updateFrame(dt: number, frame: AudioFrame, ctx: BaseAudioContext): void {
     const now = ctx.currentTime;
     const d = dt > 0.25 ? 0.25 : dt > 0.0005 ? dt : 1 / 60;
     const L = frame.listener;
-    this.lx = L.x; this.ly = L.y; this.lz = L.z;
+    if (L.x - L.x === 0 && L.y - L.y === 0 && L.z - L.z === 0) { this.lx = L.x; this.ly = L.y; this.lz = L.z; }
     this.updateListener(L);
     if (!this.paused) {
       this.pool!.update(d, now, frame);
@@ -251,11 +300,18 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
 
   setMusic(state: MusicState): void {
     this.musicState = state;
+    if (state === 'title' || state === 'results' || state === 'off') this.finalLap = false;
     if (this.isReady && this.ctx) this.applyMusic(this.ctx.currentTime, false);
   }
 
   announce(cue: AnnouncerCue): void {
-    if (!this.isReady || !this.ctx || this.disposed) return;
+    if (this.disposed) return;
+    if (!this.isReady || !this.ctx) {
+      // asked during unlock(): remember the latest cue and say it as soon as the voice is ready (if still fresh)
+      if (this.unlockPromise) { this.pendingCue = cue; this.pendingCueAt = performance.now(); }
+      return;
+    }
+    if (this.paused) return;
     this.queue.request(cue, this.ctx.currentTime);
   }
 
@@ -265,7 +321,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   }
 
   setVolumes(mix: AudioMix): void {
-    this.mix = { ...mix };
+    this.mix = mergeMix(this.mix, mix); // non-finite or missing values keep their previous value
     if (this.graph && this.ctx) applyMix(this.graph, this.mix, this.ctx.currentTime);
   }
 
@@ -280,6 +336,9 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     this.disposed = true;
     this.isReady = false;
     this.unsub?.(); this.unsub = null;
+    if (this.queueTimer !== null) { clearInterval(this.queueTimer); this.queueTimer = null; }
+    this.pendingCue = null;
+    this.bank?.cancel();
     if (this.visibilityHandler && typeof document !== 'undefined') document.removeEventListener('visibilitychange', this.visibilityHandler);
     this.visibilityHandler = null;
     this.queue.clear();
@@ -337,7 +396,9 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   slam(boat: number, energy: number): void { this.pool?.slam(boat, energy); }
   /** RouterSink: the final lap lifts the race arrangement automatically (the integrator may also call setMusic('final')). */
   music(state: MusicState): void {
-    if (this.musicState === 'race' || this.musicState === 'intense') this.setMusic(state);
+    if (state !== 'final') return;
+    this.finalLap = true; // latched until the next countdown / title / results / off, so a later setMusic('race') keeps the lift
+    if (this.isReady && this.ctx) this.applyMusic(this.ctx.currentTime, false);
   }
   distance(x: number, y: number, z: number): number {
     const dx = x - this.lx, dy = y - this.ly, dz = z - this.lz;
@@ -349,6 +410,8 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     const l = this.ctx!.listener;
     const last = this.lastL;
     const v0 = L.x, v1 = L.y, v2 = L.z, f0 = L.fx, f1 = L.fy, f2 = L.fz, u0 = L.ux, u1 = L.uy, u2 = L.uz;
+    const sum = v0 + v1 + v2 + f0 + f1 + f2 + u0 + u1 + u2;
+    if (!(sum - sum === 0)) return; // keep the last good listener
     if (l.positionX) {
       if (Math.abs(v0 - last[0]!) > 1e-3) { l.positionX.value = v0; last[0] = v0; }
       if (Math.abs(v1 - last[1]!) > 1e-3) { l.positionY.value = v1; last[1] = v1; }
@@ -375,7 +438,8 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   private applyMusic(now: number, boosting: boolean): void {
     if (!this.musicSynth) return;
     let eff = this.musicState;
-    if (eff === 'race') {
+    if (this.finalLap && (eff === 'race' || eff === 'intense')) eff = 'final';
+    else if (eff === 'race') {
       if (boosting) this.intenseHold = now + 3.6; // ~2 bars at 142 BPM: Overdrive raises layer 3, then lets go
       if (now < this.intenseHold) eff = 'intense';
     }

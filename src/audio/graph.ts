@@ -32,12 +32,12 @@ export interface AudioGraph {
 }
 
 /** Fixed per-bus trims chosen so the default AudioMix sounds balanced. Tune by ear here. */
-export const BUS_TRIM = { master: 1, engine: 0.75, sfx: 0.85, music: 1.0, announcer: 1.0, ui: 0.9 } as const;
+export const BUS_TRIM = { master: 1, engine: 1.5, sfx: 0.85, music: 1.4, announcer: 1.0, ui: 0.9 } as const;
 export const DUCK_DB = -4;
 
 /** Perceptual-ish slider -> gain curve (0 -> silent, 1 -> unity). */
 export const volumeCurve = (v: number): number => {
-  const x = v < 0 ? 0 : v > 1 ? 1 : v;
+  const x = v >= 0 ? (v <= 1 ? v : 1) : 0; // NaN and negatives -> 0
   return x * x;
 };
 

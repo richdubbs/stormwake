@@ -62,6 +62,11 @@ export class SfxPlayer {
     const buf = this.buffers.get(id);
     if (i === undefined || !buf) { this.rejected++; return false; }
     const meta = SFX_META[id];
+    // sanitise: AudioParam writes throw on NaN/Infinity, and a bad event payload must never reach them
+    if (!(gain - gain === 0)) gain = 1;
+    if (!(rate - rate === 0) || rate <= 0) rate = 1;
+    if (!(delay - delay === 0)) delay = 0;
+    if (spatial && !(x + y + z - (x + y + z) === 0)) spatial = false;
     const ctx = this.ctx;
     const now = ctx.currentTime;
     if (now - this.last[i]! < meta.minGap || this.count[i]! >= meta.voices) { this.rejected++; return false; }
