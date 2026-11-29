@@ -99,7 +99,7 @@ export const barracudaCraft: CraftDef = {
       }, // 7 keel
     ];
     const hull: HullLoftOpts = {
-      length: HL, z0, stations: c.seg(34, 30), spans: c.hero ? [3, 3, 2, 3, 3, 1, 1] : [2, 2, 1, 2, 2, 1, 1], capStern: true, points,
+      length: HL, z0, stations: c.seg(30, 26), spans: c.hero ? [3, 3, 2, 3, 3, 1, 1] : [2, 2, 1, 2, 2, 1, 1], capStern: true, points,
     };
     c.add('paint', hullLoft(hull), { code: PaintCode.LIVERY });
     const crownF = fnOf(crownK);
@@ -350,7 +350,7 @@ export const barracudaCraft: CraftDef = {
     const prof = (zs: number[]): [number, number][] => zs.map((z) => [z, shellR(z)] as [number, number]);
     // gunmetal end sections + a glowing combustion mid-section between carbon collars
     c.addPair('trim', lathe({ profile: [[1.3, shellR(1.3), true], ...prof([1.36, 1.6, 1.75])], segs: c.seg(14, 10), center: [px, py, 0] }), ramjet, { code: TrimCode.GUNMETAL });
-    c.addPair('emissive', lathe({ profile: prof([1.75, 2.0, 2.3, 2.6, 2.95]), segs: c.seg(14, 10), center: [px, py, 0] }), ramjet, { code: EmissiveCode.RAMP, aux: [0.4, 1.5] });
+    c.addPair('emissive', lathe({ profile: prof([1.75, 2.0, 2.3, 2.6, 2.95]), segs: c.seg(14, 10), center: [px, py, 0] }), ramjet, { code: EmissiveCode.RAMP, aux: [0.4, 1.3] });
     c.addPair('trim', lathe({ profile: prof([2.95, 3.5, 3.72]), segs: c.seg(14, 10), center: [px, py, 0] }), ramjet, { code: TrimCode.GUNMETAL });
     c.addPair('trim', torusZ(rr * 1.1, 0.02, c.seg(4, 4), c.seg(14, 10), { pos: [px, py, 1.31] }), ramjet, { code: TrimCode.CARBON });
     for (const zr of [1.75, 2.95]) {
@@ -392,10 +392,10 @@ export const barracudaCraft: CraftDef = {
     const fin = c.pair({ name: 'fin', pivot: fPivot, axis: fRot.axis, angle: fRot.angle, slide: [0, 0.06, 0.1], window: [0.52, 0.96], ease: 'smooth' });
     const fSpan = 1.25;
     const fSweep = 0.14;
-    const fRootC = 0.46;
-    const fTipC = 0.2;
-    const fT0 = 0.19; // thick NACA sections: ~9 cm at the root so the fins read as real rudders edge-on from astern
-    const fT1 = 0.15;
+    const fRootC = 0.56;
+    const fTipC = 0.24;
+    const fT0 = 0.2; // thick NACA sections: ~9 cm at the root so the fins read as real rudders edge-on from astern
+    const fT1 = 0.16;
     const fPlace = fStow.clone().setPosition(fPivot[0], fPivot[1], fPivot[2]);
     const fw = wing({
       span: fSpan, rootChord: fRootC, tipChord: fTipC, sweep: fSweep, thickness: fT0, tipThickness: fT1, stations: c.seg(7, 5), half: c.seg(7, 5),
