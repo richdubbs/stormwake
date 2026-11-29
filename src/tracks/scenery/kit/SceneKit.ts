@@ -350,7 +350,7 @@ export class SceneKit {
         const bk = g.buckets[bi]!;
         const cells = cellsOf.get(bk)!;
         vbase[bi] = vb;
-        const cast = bk.castShadow ? 1 : 0;
+        const cast = bk.castShadow && !g.far ? 1 : 0; // far-field geometry (> nearR from the course) never casts
         for (let i = 0, k = 0; i < r.indices; i += 3, k++) {
           if (!keep(bk, cells[k]!)) continue;
           triCell[t] = cells[k]!;
