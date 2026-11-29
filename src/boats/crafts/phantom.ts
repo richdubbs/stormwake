@@ -113,9 +113,9 @@ export const phantomCraft: CraftDef = {
     // ───────── hull: smooth superelliptic pearl monocoque ─────────
     // Tables over t = 0 (bow) .. 1 (stern): G half beam, D deck height, K keel height.
     const T = [0, 0.05, 0.12, 0.20, 0.28, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.93, 1.0];
-    const G = [0.0, 0.10, 0.30, 0.55, 0.90, 1.22, 1.44, 1.50, 1.47, 1.36, 1.12, 0.84, 0.60];
+    const G = [0.0, 0.10, 0.30, 0.55, 0.90, 1.22, 1.44, 1.50, 1.47, 1.34, 1.08, 0.78, 0.52];
     const D = [0.22, 0.27, 0.36, 0.50, 0.63, 0.68, 0.69, 0.69, 0.65, 0.60, 0.56, 0.54, 0.54];
-    const K = [0.16, 0.05, -0.10, -0.24, -0.31, -0.35, -0.37, -0.37, -0.34, -0.29, -0.23, -0.18, -0.14];
+    const K = [0.16, 0.05, -0.10, -0.24, -0.31, -0.35, -0.37, -0.37, -0.34, -0.29, -0.22, -0.14, -0.06];
     const knots = (f: (i: number) => number): Knots => T.map((t, i) => [t, f(i)] as const);
     const H = (i: number): number => D[i] - K[i];
     const at = (f: number): Knots => knots((i) => K[i] + f * H(i));
@@ -126,11 +126,11 @@ export const phantomCraft: CraftDef = {
       capStern: true,
       points: [
         { x: 0, y: at(1.0) },
-        { x: knots((i) => 0.42 * G[i]), y: at(0.985) },
-        { x: knots((i) => 0.80 * G[i]), y: at(0.93) },
-        { x: knots((i) => 1.0 * G[i]), y: at(0.78) },
-        { x: knots((i) => 0.975 * G[i]), y: at(0.60) },
-        { x: knots((i) => 0.80 * G[i]), y: at(0.32) },
+        { x: knots((i) => 0.42 * G[i]), y: at(0.995) },
+        { x: knots((i) => 0.80 * G[i]), y: at(0.965) },
+        { x: knots((i) => 1.0 * G[i]), y: at(0.84) },
+        { x: knots((i) => 0.975 * G[i]), y: at(0.64) },
+        { x: knots((i) => 0.80 * G[i]), y: at(0.34) },
         { x: 0, y: at(0.0), sharp: true },
       ],
     };
@@ -182,15 +182,15 @@ export const phantomCraft: CraftDef = {
 
     // sculpted flush intakes on the shoulders behind the canopy (feed the central jet)
     for (const sx of [1, -1] as const) {
-      scoop(c, { at: [sx * 0.8, deckY(1.5) - 0.045, 1.5], width: 0.34, height: 0.2, depth: 0.9, part: hullP, yaw: sx * 0.07, roll: sx * -0.12, glow: true, lipCode: TrimCode.GOLD });
+      scoop(c, { at: [sx * 0.8, deckY(1.5) - 0.045, 1.5], width: 0.34, height: 0.2, depth: 0.9, part: hullP, yaw: sx * 0.07, roll: sx * -0.12, glow: false, lipCode: TrimCode.GOLD });
     }
 
     // ───────── stern: single central jet with a gold-lined ring nozzle ─────────
     const zs = c.L / 2;
-    nozzleBell(c, { at: [0, 0.10, zs], radius: 0.255, length: 0.8, part: hullP, plumeLength: 5.2, shock: 6, code: TrimCode.GOLD });
-    c.add('trim', torusZ(0.285, 0.034, c.seg(8, 6), c.seg(28, 18), { pos: [0, 0.10, zs + 0.015] }), { part: hullP, code: TrimCode.GOLD });
-    c.add('trim', torusZ(0.37, 0.04, c.seg(8, 6), c.seg(30, 20), { pos: [0, 0.10, zs - 0.01] }), { part: hullP, code: TrimCode.TITANIUM });
-    ledBar(c, { at: [0, 0.405, zs + 0.002], width: 0.52, height: 0.04, curve: 0.015, part: hullP });
+    nozzleBell(c, { at: [0, 0.17, zs], radius: 0.235, length: 0.8, part: hullP, plumeLength: 5.2, shock: 6, code: TrimCode.GOLD });
+    c.add('trim', torusZ(0.265, 0.032, c.seg(8, 6), c.seg(28, 18), { pos: [0, 0.17, zs + 0.015] }), { part: hullP, code: TrimCode.GOLD });
+    c.add('trim', torusZ(0.335, 0.036, c.seg(8, 6), c.seg(30, 20), { pos: [0, 0.17, zs - 0.01] }), { part: hullP, code: TrimCode.TITANIUM });
+    ledBar(c, { at: [0, 0.455, zs + 0.002], width: 0.46, height: 0.04, curve: 0.015, part: hullP });
 
     // integrated waist sponson rail along each flank (the stowed wings lie on it; it stays when they deploy)
     {
@@ -202,7 +202,7 @@ export const phantomCraft: CraftDef = {
 
     // ───────── foil rig: main wings ─────────
     const HS: V3 = [1.37, 0.46, -0.10]; // stowed hub (wing root hinge, on the flank at the max-beam line)
-    const HD: V3 = [1.16, 0.08, -0.10]; // deployed hub, on the strut
+    const HD: V3 = [1.16, 0.02, -0.10]; // deployed hub, on the strut
     const slideW: V3 = [HD[0] - HS[0], HD[1] - HS[1], HD[2] - HS[2]];
 
     // inner panel (swept FORWARD: negative sweep) and outer panel dimensions, authored deployed
@@ -258,11 +258,11 @@ export const phantomCraft: CraftDef = {
     }
     // hull mounted gold collar where the strut leaves the hull skin, and a pearl guide boss around it
     for (const sx of [1, -1] as const) {
-      c.add('trim', collar(c, sx * HD[0], -0.03, HD[2], 0.095, 0.33, 0.018), { part: hullP, code: TrimCode.GOLD });
+      c.add('trim', collar(c, sx * HD[0], -0.04, HD[2], 0.07, 0.29, 0.016), { part: hullP, code: TrimCode.GOLD });
       // pearl sleeve fairing: the hull slides up this blade, leaving the telescoped strut exposed below it
-      const sl = wing({ span: 0.5, rootChord: 0.78, tipChord: 0.7, thickness: 0.17, tipThickness: 0.15, stations: 3, half: c.seg(7, 6), roundTip: true, z0: HD[2] - 0.4 });
+      const sl = wing({ span: 0.3, rootChord: 0.74, tipChord: 0.62, thickness: 0.17, tipThickness: 0.14, stations: 3, half: c.seg(7, 6), roundTip: true, z0: HD[2] - 0.37 });
       xf(sl, { rot: [0, 0, -Math.PI / 2] });
-      xf(sl, { pos: [sx * HD[0], 0.28, 0] });
+      xf(sl, { pos: [sx * HD[0], 0.25, 0] });
       c.add('paint', sx > 0 ? sl : mirrorX(sl), { part: hullP, code: PaintCode.PRIMARY });
     }
 
@@ -309,6 +309,29 @@ export const phantomCraft: CraftDef = {
       c.addPair('trim', toRest(tube({ path: band, radius: 0.011, radial: c.seg(6, 4), along: 1 }), Mw), wingP, { code: TrimCode.GOLD });
     }
 
+    // hero detail: gold rib lines across the wing panels (tessellation-only extra, no rig change)
+    if (c.hero) {
+      const rib = (x: number, y0: number, zLE: number, chord: number, thick: number, camber: number): V3[] => {
+        const pts: V3[] = [];
+        for (let i = 0; i <= 12; i++) {
+          const cc = 0.08 + (0.84 * i) / 12;
+          const yt = 5 * thick * chord * (0.2969 * Math.sqrt(cc) - 0.126 * cc - 0.3516 * cc * cc + 0.2843 * cc ** 3 - 0.1036 * cc ** 4);
+          pts.push([x, y0 + camber * chord * 4 * cc * (1 - cc) + yt + 0.004, zLE + cc * chord]);
+        }
+        return pts;
+      };
+      for (const u of [0.22, 0.5, 0.78]) {
+        const ch = c0 + (c1 - c0) * u;
+        const g = tube({ path: rib(HD[0] + s1 * u, HD[1] + d1 * u, z0 + sw1 * u, ch, 0.115 - 0.01 * u, 0.012), radius: 0.006, radial: 4, along: 2 });
+        c.addPair('trim', toRest(g, Mw), wingP, { code: TrimCode.GOLD });
+      }
+      for (const u of [0.3, 0.65]) {
+        const ch = c1 + (c2 - c1) * u;
+        const g = tube({ path: rib(HD[0] + s1 + s2 * u, HD[1] + d1 + d2 * u, zTip1 + sw2 * u, ch, 0.105 - 0.025 * u, 0.012), radius: 0.005, radial: 4, along: 2 });
+        c.addPair('trim', toRest(g, Mw, Mt), tipP, { code: TrimCode.GOLD });
+      }
+    }
+
     // ───────── rear foil (centre strut + two folding halves) ─────────
     const ZT = 3.35;
     const TS: V3 = [0.14, 0.14, ZT]; // stowed hub (starboard half), inside the belly
@@ -351,7 +374,7 @@ export const phantomCraft: CraftDef = {
     }
 
     // ───────── anchors ─────────
-    c.sternAnchor([0, 0.10, zs + 0.03], hullP);
+    c.sternAnchor([0, 0.17, zs + 0.03], hullP);
     const ch = hullPath(hull, 5, 1, [0.17])[0];
     c.chines([-ch[0], ch[1], ch[2]], [ch[0], ch[1], ch[2]]);
     c.cockpit([0, 1.4, -2.95]);

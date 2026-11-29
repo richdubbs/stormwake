@@ -35,11 +35,13 @@ export const krakenCraft: CraftDef = {
     const yMid = fnOf([[0, 0.7], [0.1, 0.52], [0.3, 0.42], [1, 0.4]]);
     const yCh = fnOf([[0, 0.5], [0.05, 0.22], [0.14, 0.04], [0.4, -0.03], [1, -0.03]]);
     const yKl = fnOf([[0, 0.45], [0.05, 0.2], [0.14, -0.2], [0.3, -0.48], [0.62, -0.58], [1, -0.5]]);
+    // boat-tail: the outboard shoulder rolls inward over the last fifth so the transom is not a box
+    const tail = (t: number): number => { const k = Math.min(1, Math.max(0, (t - 0.76) / 0.24)); return k * k * (3 - 2 * k); };
     const pts: RingPoint[] = [
-      { x: KN((t) => mC(t) - 0.05), y: KN((t) => yDk(t) - 0.03) },
-      { x: KN((t) => mC(t) + 0.88 * hW(t)), y: KN((t) => yDk(t) + 0.08), sharp: true },
-      { x: KN((t) => mC(t) + hW(t)), y: KN(yMid) },
-      { x: KN((t) => mC(t) + 0.6 * hW(t)), y: KN(yCh), sharp: true },
+      { x: KN((t) => mC(t) - 0.05), y: KN((t) => yDk(t) - 0.03 - 0.05 * tail(t)) },
+      { x: KN((t) => mC(t) + 0.88 * hW(t) * (1 - 0.3 * tail(t))), y: KN((t) => yDk(t) + 0.08 - 0.13 * tail(t)), sharp: true },
+      { x: KN((t) => mC(t) + hW(t) * (1 - 0.14 * tail(t))), y: KN((t) => yMid(t) - 0.08 * tail(t)) },
+      { x: KN((t) => mC(t) + 0.6 * hW(t) * (1 - 0.1 * tail(t))), y: KN((t) => yCh(t) + 0.06 * tail(t)), sharp: true },
       { x: KN(mC), y: KN(yKl), sharp: true },
       { x: KN((t) => mC(t) - 0.8 * hW(t)), y: KN(yCh), sharp: true },
       { x: KN((t) => mC(t) - hW(t)), y: KN(yMid) },

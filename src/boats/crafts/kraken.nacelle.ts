@@ -107,6 +107,25 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
 
   // ───── flank rail for the gantry block ─────
   add(pillow(0.1, 0.14, 1.7, 0.4, 3, { pos: [NX + 0.455, 1.28, 1.35] }), 'trim', nac, { code: TrimCode.TITANIUM });
+  if (c.hero) {
+    // thrust-vectoring petals around the nozzle lip, and bolt heads around the collars
+    const petals = 12;
+    for (let i = 0; i < petals; i++) {
+      const a = (i / petals) * Math.PI * 2;
+      const pet = wing({ span: 0.2, rootChord: 0.24, tipChord: 0.17, thickness: 0.12, flat: true, roundTip: true, stations: 3, half: 3 });
+      // lies along +X (radial), chord along Z: tilt it outward a touch, then swing round the nozzle axis
+      xf(pet, { rot: [0, 0, 0.0], pos: [0.5, 0, Z_EXIT - 0.2] });
+      xf(pet, { axisAngle: [[0, 0, 1], a], pos: [NX, NY, 0] });
+      add(pet, 'trim', nac, { code: TrimCode.WARM_STEEL });
+    }
+    for (const [z, r] of [[-0.99, 0.585], [1.435, 0.485], [2.38, 0.495]] as const) {
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2;
+        add(ellipsoid(0.016, 0.016, 0.016, 5, { pos: [NX + Math.cos(a) * r, NY + Math.sin(a) * r, z] }), 'trim', nac, { code: TrimCode.CHROME });
+      }
+    }
+  }
+
   // ───── afterburner nozzle + plume (rides the nacelle part) ─────
   nozzleBell(c, { at: [sx * NX, NY, Z_EXIT], radius: 0.5, length: 0.62, part: nac, plumeLength: 7, shock: 6 });
 }

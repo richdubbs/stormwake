@@ -186,7 +186,7 @@ export const sunrunnerCraft: CraftDef = {
     const arm = c.pair({ name: 'arm', pivot: H1, axis: [0, 1, 0], angle: armYaw, window: [0.0, 0.5], ease: 'out' });
     // wing deployed orientation (starboard): span azimuth psi from +Z towards +X, rising delta, upper surface up
     const psi = THREE.MathUtils.degToRad(60);
-    const delta = THREE.MathUtils.degToRad(18);
+    const delta = THREE.MathUtils.degToRad(10);
     const spanDir = new THREE.Vector3(Math.sin(psi) * Math.cos(delta), Math.sin(delta), Math.cos(psi) * Math.cos(delta));
     const up = new THREE.Vector3(0, 1, 0);
     const normalDir = up.clone().addScaledVector(spanDir, -up.dot(spanDir)).normalize();
@@ -349,6 +349,7 @@ export const sunrunnerCraft: CraftDef = {
         const at = (f: number, dy: number): V3 => [H1[0] + dx * f, H1[1] + dy, H1[2] + dz * f];
         c.addPair('trim', tube({ path: [at(0.1, 0.17), at(0.55, 0.17)], radius: 0.04, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), arm, { code: TrimCode.GUNMETAL });
         c.addPair('trim', tube({ path: [at(0.55, 0.17), at(0.93, 0.15)], radius: 0.022, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), arm, { code: TrimCode.CHROME });
+        c.addPair('emissive', tube({ path: [at(0.1, 0.127), at(0.96, 0.123)], radius: 0.011, radial: 4, along: 1, capStart: true, capEnd: true }), arm, { code: EmissiveCode.RAMP, aux: [0.25, 4] });
         c.addPair('trim', cylinderZ(0.1, 0.1, 0.34, 14, true, { rot: [Math.PI / 2, 0, 0], pos: [H1[0], H1[1] + 0.17, H1[2]] }), arm, { code: TrimCode.CARBON });
       }
       // arm track on the flank (carbon slot)
@@ -358,14 +359,14 @@ export const sunrunnerCraft: CraftDef = {
     }
 
     // ───────── stern: carbon fascia panel, surf fin, twin nozzles, transom boost bar ─────────
-    c.add('trim', pillow(1.52, 0.42, 0.06, 0.5, 3, { pos: [0, 0.23, L / 2 + 0.012] }), { code: TrimCode.MATTE });
+    c.add('trim', pillow(1.5, 0.6, 0.06, 0.5, 3, { pos: [0, 0.32, L / 2 + 0.012] }), { code: TrimCode.MATTE });
     for (const sx of [1, -1] as const) {
       const np = sx > 0 ? nozzle.R : nozzle.L;
       nozzleBell(c, { at: [sx * 0.45, 0.25, L / 2 + 0.22], radius: 0.15, length: 0.46, part: np, plumeLength: 4.2, shock: 5 });
       // fixed telescoping sleeve the bell slides out of
       c.add('trim', ring(0.2, 0.17, 0.3, c.seg(12, 12), { pos: [sx * 0.45, 0.25, L / 2 + 0.13] }), { code: TrimCode.TITANIUM });
     }
-    ledBar(c, { at: [0, 0.56, L / 2 + 0.002], width: 1.3, height: 0.06, curve: 0.03 });
+    ledBar(c, { at: [0, 0.54, L / 2 + 0.038], width: 1.3, height: 0.06, curve: 0.03 });
     {
       // surf-fin: swept, tapered dorsal stabiliser behind the hood (amber light along its leading edge)
       const fin = wingLoft({ span: 0.44, rootChord: 0.66, tipChord: 0.2, sweep: 0.4, thickness: 0.15, tipThickness: 0.09, stations: c.seg(6, 5), half: c.seg(7, 6), capRoot: false });
