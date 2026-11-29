@@ -250,7 +250,7 @@ because the 140-190 kt landing window (u -19..+6) is the one that fits the chann
     the 55.4 m usable half width): gate 135 kt analytic, 120-185 kt real by lane/hull, nothing in at 110 kt; the Surge Vault
     route (vault at s 1345-1385) is verified from 90 kt. Two tests (`gates the reef ramp by speed with the real physics`,
     `keeps the Surge Vault route into the Grotto open`) and the `launch()` flip scan guard it.
-  * Leap flume depth 5 -> 3.0 / 2.4 / 1.9 / 1.5 over its last 150 m (floor was 2-4.8 m over the sluice water, now >= 5.5 m
+  * Leap flume depth 5 -> 3.0 / 2.4 / 1.9 / 1.5 over its last 150 m (floor was 2-4.8 m over the sluice water, now >= 5.4 m
     at s 2880-2980); the terrain probe test passes; geometry, landings (barge flights 130-190 kt land on flume s 217-480),
     merge/exit and `findChannelOverlaps` are unchanged.
   * Barge ramp 22 x 28 (was 30 long; the Leap chord origin moved 1 m with the lip), `triggerS` 2095 -> 2030, one start-corridor

@@ -12,7 +12,7 @@ import { buildFlora } from './seaArchesFlora';
 import { buildSeaRock } from './seaArchesSet';
 import { buildShore } from './seaArchesShore';
 import { makeSeaState } from './seaArchesState';
-import { createFoamMaterial } from './seaArchesWater';
+import { createFoamMaterial, finishFalls } from './seaArchesWater';
 
 export const buildSeaArches: SceneryModule = (ctx) => {
   const st = makeSeaState(ctx);
@@ -22,6 +22,7 @@ export const buildSeaArches: SceneryModule = (ctx) => {
   buildFlora(st, set);
   buildBuoys(st);
   buildShafts(st, set);
+  finishFalls(st);
   mergeFx(st);
   ctx.addDynamic({
     update() { /* everything here is static or driven by the shared fx time */ },

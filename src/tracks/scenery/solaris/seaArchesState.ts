@@ -1,5 +1,6 @@
 /** Azure Sea-Arches: build state (lane polyline, keep-outs around other agents' work, rock builders) and ground probes. */
 import type { BuildContext } from '../kit/types';
+import { WaterBatch } from './plungeWater';
 import { CaveCorridor, Lane, Owned, newSpots, sunVector, type Keepout, type KitRoute, type SeaState } from './seaArchesCommon';
 
 /** Sector range on the main line (SOLARIS_SECTORS.azureSeaArches) with a margin on both ends. */
@@ -43,6 +44,7 @@ export function makeSeaState(ctx: BuildContext): SeaState {
     keepouts,
     spots: newSpots(),
     falls: [],
+    water: new WaterBatch(),
     occupied: [],
     owned,
     foamMat: null,

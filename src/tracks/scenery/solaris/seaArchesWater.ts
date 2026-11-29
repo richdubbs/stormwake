@@ -8,6 +8,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, positionWorld, smoothstep, vec3 } from 'three/tsl';
 import { fbm3 } from '../kit/noise';
 import { strata, strataRecess } from './seaArchesRock';
+import { WaterBatch, fallWaterMaterial, type FallRow } from './plungeWater';
 import { clampN, emitFacing, lerp, sstep, type SeaState } from './seaArchesCommon';
 
 export interface FallSpec {
@@ -73,7 +74,6 @@ export function buildFall(st: SeaState, f: FallSpec, rng: () => number): void {
   // frame: foot P0, outward n, lateral X = (dz, -dx)
   const nxw = f.dx; const nzw = f.dz;
   const lxw = f.dz; const lzw = -f.dx;
-  const yaw = Math.atan2(f.dx, f.dz);
 
   // profile rows (z, y) from the water to the lip, then the lid
   const prof: Array<{ z: number; y: number; face: boolean }> = [];
@@ -165,15 +165,43 @@ export function buildFall(st: SeaState, f: FallSpec, rng: () => number): void {
     });
   }
 
-  // the animated sheet
-  const sheet = ctx.fx.waterfall({
-    width: W, height: H, steps: n, flow: 1, foam: f.foam ?? 0.6, bow, opacity: 0.88, tint: '#d4faf8',
-  });
-  const zTop = -zf0;
-  sheet.position.set(f.x + nxw * zTop, H, f.z + nzw * zTop);
-  sheet.rotation.y = yaw;
-  sheet.name = `seaArches:fall:${f.id}`;
-  st.owned.obj(sheet, ctx.root);
+  // the animated water: layered veils (back + front + foam strands) that follow the stepped profile, widen toward the
+  // base, bulge toward the viewer and have ragged edges (plungeWater.ts: one merged mesh + one TSL material for all falls)
+  {
+    const rows: FallRow[] = [];
+    const zTop = -zf0;
+    const worldAt = (fall: number, zExtra: number): [number, number, number] => {
+      const zz = zTop + sheetZ(fall) + zExtra;
+      return [f.x + nxw * zz, H - fall, f.z + nzw * zz];
+    };
+    const addRow = (fall: number, foam: number, flat: boolean): void => {
+      const [x, y, z] = worldAt(fall, 0);
+      const dz = (2 * bow * fall) / (H * H); // slope of the bow (z outward per metre of fall)
+      const tl = Math.hypot(flat ? 1 : dz, flat ? 0.12 : 1);
+      rows.push({
+        x, y, z, tx: ((flat ? 1 : dz) * nxw) / tl, ty: -(flat ? 0.12 : 1) / tl, tz: ((flat ? 1 : dz) * nzw) / tl,
+        w: W * 0.5 * (1 - 0.1 * (fall / H)), foam,
+      });
+    };
+    const perPanel = Math.max(2, Math.ceil(panelH / 7));
+    for (let p = 0; p < n; p++) {
+      for (let i = 0; i <= perPanel; i++) {
+        const fall = p * panelH + (i / perPanel) * panelH;
+        const last = p === n - 1 && i === perPanel;
+        addRow(Math.min(H, fall), last ? 1 : i === perPanel && p < n - 1 ? 0.7 : p === 0 && i === 0 ? 0.15 : 0.12 + 0.35 * (fall / H), false);
+        if (i === perPanel && p < n - 1) {
+          // the water runs out along the ledge before dropping again
+          for (let k = 1; k <= 2; k++) {
+            const [x, y, z] = worldAt(fall, (k / 3) * ledge);
+            rows.push({
+              x, y: y - 0.2, z, tx: nxw, ty: -0.12, tz: nzw, w: W * 0.5 * (1 - 0.1 * (fall / H)) * (1 + 0.06 * k), foam: 0.75,
+            });
+          }
+        }
+      }
+    }
+    st.water.fall(rows, lxw, lzw, [nxw, 0, nzw], 0.32 + 0.1 * (W / 25), q.detail, q.detail > 0.6 ? 3 : 2);
+  }
 
   // plunge point, foam collar, mist, audio, rainbow
   const pz = gap0; // the sheet enters the water gap0 in front of the foot
@@ -251,4 +279,19 @@ function buildRainbow(st: SeaState, px: number, pz: number, nx: number, nz: numb
     arc.name = `seaArches:rainbow:${k}`;
     st.owned.obj(arc, ctx.root);
   }
+}
+
+/** Builds the merged fall water mesh from every fall's rows (one draw call, one material). */
+export function finishFalls(st: SeaState): void {
+  const geo = st.water.build();
+  if (!geo) return;
+  st.owned.geo(geo);
+  const mat = st.owned.mat(fallWaterMaterial(st.ctx.fx.time));
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'seaArches:fall:merged';
+  mesh.renderOrder = 2;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.userData['nonSolid'] = true;
+  st.owned.obj(mesh, st.ctx.root);
 }

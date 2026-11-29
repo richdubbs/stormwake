@@ -6,6 +6,7 @@ import * as THREE from 'three/webgpu';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { MaterialKind } from '../../../core/contracts';
 import type { BuildContext } from '../kit/types';
+import type { WaterBatch } from './plungeWater';
 import { TRACK_BY_ID } from '../../trackCatalog';
 import { DEG } from '../../../core/math';
 
@@ -252,6 +253,8 @@ export interface SeaState {
   readonly keepouts: Keepout[];
   readonly spots: SpotSink;
   readonly falls: FallInfo[];
+  /** Every fall's water veils (merged into one mesh by finishFalls). */
+  readonly water: WaterBatch;
   /** Footprints of our own rock masses (props on the generic terrain must stay out of them). */
   readonly occupied: Array<{ x: number; z: number; r: number }>;
   readonly owned: Owned;
