@@ -81,9 +81,14 @@ export class BoatVisual implements IBoatVisual {
       if (!geo) continue;
       const mesh = new THREE.Mesh(geo, undefined);
       mesh.name = `${spec.id}:${grp}`;
-      mesh.frustumCulled = false; // parts swing outside the rest-pose bounds
+      // Parts swing outside the rest-pose bounds, so cull against one generous sphere round the whole craft.
+      // Without culling every mesh of every boat is drawn into all three shadow cascades.
+      geo.boundingSphere = new THREE.Sphere(
+        new THREE.Vector3(0, 0.6, 0), Math.max(spec.length, spec.beam) * 0.75 + 2.5,
+      );
       mesh.userData.bv = this.state;
-      mesh.castShadow = grp !== 'plume' && grp !== 'haze';
+      // The painted hull carries the silhouette; only the player's craft also casts its trim.
+      mesh.castShadow = grp === 'paint' || (grp === 'trim' && opts.detail === 'hero');
       mesh.receiveShadow = grp === 'paint' || grp === 'trim';
       if (grp === 'plume') mesh.renderOrder = 4;
       if (grp === 'haze') mesh.renderOrder = 5;
