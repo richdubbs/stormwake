@@ -14,7 +14,7 @@ export default async function run({ page, log }) {
   expect((await screen()) === 'title', 'title shown');
   await press('Enter', 400);
   let a = await actions();
-  expect(has(a, 'start('), 'Enter on title calls start()');
+  expect(a.filter((l) => l.startsWith('start(')).length === 1, 'Enter on title calls start() exactly once (InputManager emits confirm AND start)');
   expect((await screen()) === 'trackSelect', 'harness moved to track select');
 
   // tabs with E / Q, carousel with arrows
