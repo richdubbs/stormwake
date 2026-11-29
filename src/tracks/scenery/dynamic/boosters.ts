@@ -539,13 +539,42 @@ function penstockBooster(ctx: BuildContext, def: Span, owned: Owned, decor = fal
     left.push(cross.atHeight(-1, 1.2, p, n) ? p.clone().addScaledVector(n, 0.09) : new THREE.Vector3(sec.x, sec.y, sec.z));
     right.push(cross.atHeight(1, 1.2, p, n) ? p.clone().addScaledVector(n, 0.09) : new THREE.Vector3(sec.x, sec.y, sec.z));
   }
-  for (const line of [left, right]) {
+  // upper glow lines on both shoulders (the pipe must read as lit from low AND high)
+  const upL: THREE.Vector3[] = [];
+  const upR: THREE.Vector3[] = [];
+  for (const sec of strips) {
+    cross.fill(sec);
+    cross.atFrac(0.3, p, n);
+    upL.push(p.clone().addScaledVector(n, 0.1));
+    cross.atFrac(0.7, p, n);
+    upR.push(p.clone().addScaledVector(n, 0.1));
+  }
+  for (const line of [left, right, upL, upR]) {
+    const th = line === left || line === right ? 0.3 : 0.22;
     for (let i = 0; i < line.length - 1; i++) {
       const a = line[i]!;
       const b = line[i + 1]!;
-      strut(ctx.kit.emissive('#2a6bff', 2.4, a.x, a.z), IDENTITY, a.x, a.y, a.z, b.x, b.y, b.z, 0.14);
+      strut(ctx.kit.emissive('#2a6bff', 2.8, a.x, a.z), IDENTITY, a.x, a.y, a.z, b.x, b.y, b.z, th);
     }
   }
+
+  // emissive ring lamps (housing + glowing lens) on both shoulders and the crown every ~20 m, and a few spot lights
+  sections(ctx, def, 20 * thin, 3).forEach((sec, k) => {
+    cross.fill(sec);
+    const yaw = Math.atan2(-sec.tx, -sec.tz);
+    for (const f of [0.3, 0.5, 0.7]) {
+      cross.atFrac(f, p, n);
+      ctx.kit.surface('paintedSteel', sec.x, sec.z, false).boxAt(p.x + n.x * 0.2, p.y + n.y * 0.2, p.z + n.z * 0.2, 0.9, 0.9, 0.5, yaw);
+      ctx.kit.emissive('#9ac4ff', 3.8, sec.x, sec.z).boxAt(p.x + n.x * 0.5, p.y + n.y * 0.5, p.z + n.z * 0.5, 0.65, 0.65, 0.3, yaw);
+    }
+    if (k % Math.max(1, Math.round(6 / thin)) === 0) {
+      cross.atFrac(0.5, p, n);
+      ctx.lights.add({
+        x: p.x + n.x * 1.2, y: p.y + n.y * 1.2, z: p.z + n.z * 1.2, color: '#6a9bff', intensity: 1100, distance: 70,
+        spot: { dx: sec.tx, dy: sec.ty - 0.3, dz: sec.tz, angle: 0.55 }, volumetric: 0.5,
+      });
+    }
+  });
 
   // chevrons on both walls: V marks whose apex points FORWARD (along increasing s)
   const chev = new RibbonBatch();

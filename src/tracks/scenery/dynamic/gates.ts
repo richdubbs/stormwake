@@ -274,15 +274,9 @@ export const buildGates: SceneryModule = (ctx) => {
         pulse: (t) => amber.v * (((t * 4 + ph) % 1) < 0.16 ? 1 : 0),
       });
     });
-    // steam cues
+    // steam cue: the VFX mist volume only (fx.mist shells next to the penstock curtain stack up into grey bowls)
     const mist: THREE.Object3D[] = [];
-    vents.forEach((p) => {
-      const m = ctx.fx.mist({ radius: 1.5, height: 5, density: 0.55 });
-      m.position.copy(p);
-      owned.object(m, ctx.root);
-      mist.push(m);
-    });
-    ctx.mist.push({ x: fr.x, y: fr.y, z: fr.z + 0, radius: Math.max(8, def.width * 0.7), height: def.height * 0.8, density: 0.3 });
+    ctx.mist.push({ x: fr.x, y: fr.y, z: fr.z + 0, radius: Math.max(8, def.width * 0.7), height: def.height * 0.8, density: 0.2 });
 
     rigs.push({
       def, door: d.group, doorY0: fr.y + d.y0, travel: d.travel, arms, armBeams, mist, phase: gi * 2.1,

@@ -309,22 +309,41 @@ describe('start bay: crowd, villas and channel clearance', () => {
     expect(near).toBeGreaterThan(200);
   });
 
-  it('puts the harbor mouth dressing at s 420: braziers 38-41 m up, entablature fragments overhead >= 40 m', () => {
-    let overhead = 0;
-    let low = 0;
-    // nothing low between the pillars: everything inside the pillar footprint (nearest pillar face minus a metre) is overhead
+  it('has no hovering parts at the harbor mouth: nothing sits in the air between the pillars, ruins rest on the mole decks', () => {
+    // everything between the pillar faces (|u| inside the pillars) and above the water must be absent
     const inner = Math.min(...pylons.map((p) => Math.abs(p.u) - p.radius)) - 1;
     const cursor = createTrackCursor();
+    let onDeck = 0;
     for (const [x, y, z] of vertices(ultra.kit, 1)) {
-      if (Math.abs(x) > 60 || z > -405 || z < -440 || y < 5) continue; // cheap box filter before projecting
+      if (Math.abs(x) > 70 || z > -380 || z < -440 || y < 1) continue; // cheap box filter before projecting
       spline.project(x, y, z, cursor, sample);
-      if (Math.abs(sample.mainS - 420) < 12 && Math.abs(sample.u) < inner && y > 5) {
-        if (y > 40) overhead++;
-        else low++;
-      }
+      if (Math.abs(sample.mainS - 420) < 14 && Math.abs(sample.u) < inner) expect(y).toBeLessThan(0.5); // nothing over the channel
+      // marble ruins lie on the decks of the moles (deck y 3.4 .. ~7 for blocks and the toppled drum)
+      if (Math.abs(sample.u) > inner + 2 && y > 3.3 && y < 8 && Math.abs(sample.mainS - 395) < 15) onDeck++;
     }
-    expect(overhead).toBeGreaterThan(200);
-    expect(low).toBe(0); // nothing hangs low inside the mouth between the pillars (no gate across the water)
+    expect(onDeck).toBeGreaterThan(300);
+  });
+
+  it('keeps the brazier flames in explicit part bounds so the draw governor never drops them', () => {
+    const withBounds = ultra.rt.dynamics.filter((p) => p.bounds && p.bounds.objects.some((o) => o.name === 'fx:flame'));
+    expect(withBounds.length).toBe(1);
+    expect(withBounds[0]!.bounds!.objects.length).toBe(2);
+  });
+});
+
+describe('start bay: explicit part bounds (never governed away by the budget pass)', () => {
+  it('gives the yachts, crowd and marina dressing PartBounds with generous cull distances', () => {
+    const named = (n: string): THREE.Object3D => ultra.rt.root.getObjectByName(n)!;
+    const owner = (o: THREE.Object3D): { cullDist?: number; radius: number } | undefined => ultra.rt.dynamics.find((p) => p.bounds?.objects.includes(o))?.bounds;
+    const crowd = owner(named('startBay:crowd'));
+    expect(crowd?.cullDist).toBeGreaterThanOrEqual(400);
+    const buoys = owner(named('startBay:buoys'));
+    expect(buoys?.cullDist).toBeGreaterThanOrEqual(500);
+    expect(owner(named('startBay:cloth'))).toBe(buoys);
+    const yachts: THREE.Object3D[] = [];
+    ultra.rt.root.traverse((o) => { if (o.name.startsWith('startBay:yacht')) yachts.push(o); });
+    expect(yachts.length).toBeGreaterThanOrEqual(10);
+    for (const y of yachts) expect(owner(y)?.cullDist).toBeGreaterThanOrEqual(900);
   });
 });
 

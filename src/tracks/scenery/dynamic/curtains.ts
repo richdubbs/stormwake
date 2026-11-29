@@ -88,11 +88,15 @@ function buildCurtain(ctx: BuildContext, def: CurtainDef, i: number, owned: Owne
   }
 
   // mist column + ambience + VFX mist volume
-  const mist = ctx.fx.mist({ radius: Math.max(4, W * 0.42), height: Math.max(4, H * 0.45), density: 0.8 });
-  F.point(0, 0, 1.6, p);
-  mist.position.copy(p);
-  owned.object(mist, ctx.root);
-  ctx.mist.push({ x: fr.x, y: fr.y, z: fr.z, radius: Math.max(8, W * 0.7), height: Math.max(5, H * 0.55), density: 0.85 });
+  // inside tunnels the spray is the VFX mist volume only (an fx.mist shell there reads as layered plastic bowls and washes
+  // the nozzle out); open-air falls also get the rolling mist column
+  if (!inTunnel) {
+    const mist = ctx.fx.mist({ radius: Math.max(4, W * 0.42), height: Math.max(4, H * 0.45), density: 0.8 });
+    F.point(0, 0, 1.6, p);
+    mist.position.copy(p);
+    owned.object(mist, ctx.root);
+  }
+  ctx.mist.push({ x: fr.x, y: fr.y, z: fr.z, radius: Math.max(8, W * 0.7), height: Math.max(5, H * 0.55), density: inTunnel ? 0.3 : 0.85 });
   ctx.waterfalls.push({ x: fr.x, y: fr.y + H / 2, z: fr.z, radius: Math.min(90, 2.5 * H), kind: 'waterfall' });
 
   // Solaris: a spray rainbow arching over the base of the big curtains
