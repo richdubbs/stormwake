@@ -18,11 +18,11 @@ export const FLAT_WAVES: WaveSetSpec = {
   windDirDeg: 0, windSpeed: 8, swellAmp: 0, chopAmp: 0, choppiness: 0, seed: 1,
 };
 
-/** A long straight (heading -Z from the origin) closed by two wide turns. All features empty, glassy water. */
-export function createFlatLayout(lengthM = 9000, halfWidth = 70): TrackLayout {
+/** A long straight (heading -Z from the origin) closed by two wide turns. All features empty; `waves` is the swell multiplier (0 = glassy). */
+export function createFlatLayout(lengthM = 9000, halfWidth = 70, waves = 0): TrackLayout {
   const pts: SplinePoint[] = [];
   const p = (x: number, z: number): number =>
-    pts.push({ x, y: 0, z, w: halfWidth, waves: 0, wall: 'hard' });
+    pts.push({ x, y: 0, z, w: halfWidth, waves, wall: 'hard' });
   const step = 250;
   for (let z = 0; z >= -lengthM; z -= step) p(0, z);
   const R = 500;

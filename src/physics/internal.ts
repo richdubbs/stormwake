@@ -65,6 +65,8 @@ export class BoatDyn {
   wakeJumpCooldown = 0;
   righting = 0; // s of rapid self-righting left
   stuckTime = 0;
+  noHugT = 0;
+  noHug = false; // hull is on a deliberate vault flight: no surface hugging until it lands
   filterReady = false; // wave-damping filter seeded
   ceil = 0; // speed ceiling used by the drive this tick, m/s
   thrApplied = 0; // throttle actually applied this tick

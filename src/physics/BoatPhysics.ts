@@ -14,7 +14,7 @@ import { evaluateLanding, updateVault } from './SurgeVaultSystem';
 import {
   AIR_AFTERBURNER_THRUST, AIR_DRAG, AIR_PATH_FOLLOW, AIR_PITCH_MAX, AIR_PITCH_MIN, AIR_ROLL_MAX, AIR_YAW_RATE,
   ACCEL_LOW_SPEED_FLOOR, ANG_DAMP_PITCH, ANG_DAMP_ROLL, ANG_DAMP_YAW, ATTITUDE_KD, ATTITUDE_KP, BANK_SPEED_HI,
-  BANK_SPEED_LO, BRAKE_DECEL, CAVITATION_RPM, HEAVE_ZETA, LIFT_SATURATE_H, LIMIT_SPRING, OVERDRIVE_ACCEL_MUL,
+  BANK_SPEED_LO, BRAKE_DECEL, CAVITATION_RPM, HEAVE_ZETA, HUG_MAX_G, HUG_RIDE, HUG_SPEED_HI, HUG_SPEED_LO, LIFT_SATURATE_H, LIMIT_SPRING, OVERDRIVE_ACCEL_MUL,
   OVERFLOW_KICK_MUL, OVERSPEED_DECAY_AIR_KT, OVERSPEED_DECAY_CHUTE_KEEP, OVERSPEED_DECAY_WATER_KT,
   PITCH_LIMIT_DOWN, PITCH_LIMIT_UP, PLANE_SPEED_HI, PLANE_SPEED_LO, REVERSE_MAX, REVERSE_SWITCH, RIGHTING_TIME,
   ROLL_LIMIT, RPM_IDLE, RPM_MAX, SLAM_EVENT_GAP, SLAM_EVENT_MIN, SLAM_K, SLAM_THRESHOLD, SLIP_DRAG_CUT, SLIP_PULL,
@@ -166,7 +166,8 @@ export function stepBoat(
         const liftTerm = h.lift[i]! * vfp * vfp * planing;
         const Fl = liftTerm * wetF;
         const kEff = h.kb[i]! + (1.5 * liftTerm) / LIFT_SATURATE_H;
-        const c = 2 * HEAVE_ZETA * Math.sqrt(kEff * m12);
+        // Water resists a hull driven into it, but lets go of one that is leaving it (vault, ramp, crest).
+        const c = 2 * HEAVE_ZETA * Math.sqrt(kEff * m12) * (vn < 0 ? 1 : 0.12);
         let Fn = Fl - c * vn;
         const minFn = -Fb * ny; // the water cannot pull the hull down
         if (Fn < minFn) Fn = minFn;
@@ -227,7 +228,11 @@ export function stepBoat(
   s.immersion = wetShare > 1 ? 1 : wetShare;
   d.sternWet = sternSum > 1 ? 1 : sternSum;
   const wetTarget = smoothstep(0.08, 0.55, sternSum);
-  d.wetT += (wetTarget - d.wetT) * (1 - Math.exp(-dt * 35));
+  d.wetT += (wetTarget - d.wetT) * (1 - Math.exp(-dt * (wetTarget > d.wetT ? 30 : 4)));
+  if (d.noHug && !d.inFlight) {
+    d.noHugT -= dt;
+    if (d.noHugT <= 0) d.noHug = false;
+  }
   if (wetCount === 0) d.flightTicks++;
   else d.flightTicks = 0;
   if (!d.inFlight) {
@@ -243,6 +248,7 @@ export function stepBoat(
     }
   } else if (wetCount > 0) {
     d.inFlight = false;
+    d.noHug = false;
     evaluateLanding(ctx, d);
     s.airTime = 0;
   } else {
@@ -334,6 +340,25 @@ export function stepBoat(
     Tz += ox * ay - oy * ax;
   }
 
+  // ── Arcade surface hugging: a hull that rises above its ride height over a crest is pulled back onto the
+  // water by a spring (class dependent: Novice sticks, Expert skips). Not applied during a vault flight; ramp
+  // launches escape it through the vertical-speed and clearance fades. ──
+  if (h.feel.hug > 0 && !tumbling && !d.noHug && d.vaultPhase === 0 && speedRel > HUG_SPEED_LO) {
+    const dev = pos.y - d.waterY - HUG_RIDE;
+    if (dev > 0) {
+      const fhl = Math.sqrt(fx * fx + fz * fz) || 1;
+      const slopeF = -(d.waterNx * fx + d.waterNz * fz) / fhl / (d.waterNy || 1);
+      const vyRel = vy - slopeF * hSpeed;
+      const fade = (1 - smoothstep(1.0, 2.4, dev)) * (1 - smoothstep(2.5, 5.5, vyRel)) *
+        smoothstep(HUG_SPEED_LO, HUG_SPEED_HI, speedRel);
+      const kk = h.feel.hug;
+      // never accelerate a hull that is already dropping onto the water
+      let a = (kk * dev * smoothstep(-2, 0, vyRel) + 1.4 * Math.sqrt(kk) * (vyRel > 0 ? vyRel : 0)) * fade;
+      if (a > HUG_MAX_G * GRAVITY) a = HUG_MAX_G * GRAVITY;
+      Fy -= mass * a;
+    }
+  }
+
   // ── Lateral grip (chine bite) ──
   {
     const vlat = rvx * rx + vy * ry + rvz * rz;
@@ -403,7 +428,12 @@ export function stepBoat(
     else if (s.pitch < PITCH_LIMIT_DOWN) Tbp += Ip * LIMIT_SPRING * (PITCH_LIMIT_DOWN - s.pitch);
     if (s.roll > ROLL_LIMIT) Tbr -= Ir * LIMIT_SPRING * (s.roll - ROLL_LIMIT);
     else if (s.roll < -ROLL_LIMIT) Tbr += Ir * LIMIT_SPRING * (-ROLL_LIMIT - s.roll);
-    if (d.righting > 0) Tby -= Iy * 3 * wY;
+    if (d.righting > 0) {
+      // Rapid self-righting also swings the bow back toward the direction of travel.
+      let aY2 = -3 * wY;
+      if (hSpeed > 8) aY2 += 5 * clamp(Math.atan2(fz * vx - fx * vz, fx * vx + fz * vz), -1.4, 1.4);
+      Tby += Iy * aY2;
+    }
   }
   // Angular damping (always on).
   Tbp -= Ip * ANG_DAMP_PITCH * wP;
@@ -529,7 +559,8 @@ export function finalizeBoat(ctx: SimContext, d: BoatDyn, dt: number): void {
 
   // Engine rpm: tracks speed, spikes when the propeller unloads in the air (cavitation flare).
   const ceil = d.ceil > 1 ? d.ceil : d.hull.baseSpeed;
-  const load = clamp(s.forwardSpeed / ceil, 0, 1.25);
+  let load = clamp(s.forwardSpeed / ceil, 0, 1.25);
+  load += (1 - d.wetT) * Math.max(0, 0.85 - load); // an unloaded engine revs freely
   const thr = d.thrApplied;
   let target = RPM_IDLE + (RPM_MAX - CAVITATION_RPM - RPM_IDLE) * clamp(0.14 + 0.86 * Math.pow(load, 0.85) * (0.4 + 0.6 * thr) + 0.12 * thr, 0, 1);
   if (thr > 0.05 || s.overdrive) target += (1 - d.wetT) * CAVITATION_RPM;

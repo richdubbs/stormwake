@@ -121,6 +121,10 @@ export const PITCH_LIMIT_DOWN = -34 * DEG;
 export const ROLL_LIMIT = 52 * DEG;
 export const LIMIT_SPRING = 70; // 1/s^2 per rad past a limit
 export const RIGHTING_TIME = 1.4;
+export const HUG_MAX_G = 6; // cap on the hug acceleration, multiples of g
+export const HUG_RIDE = 0.2; // m above the water at which the hug pull starts
+export const HUG_SPEED_LO = 25; // m/s
+export const HUG_SPEED_HI = 55;
 export const SLIP_FUEL_RATE = 0.35;
 export const SLIP_MIN = 12;
 export const SLIP_MAX = 48;
@@ -141,11 +145,12 @@ export interface ClassFeel {
   gripCap: number; // lateral accel capacity relative to the yaw-rate accel target
   yawAuthority: number; // 1/s
   wobble: number; // extra chop-induced attitude noise multiplier on the PD
+  hug: number; // arcade surface-hugging spring, 1/s^2, pulls a hull that rises above its ride height back to the water
 }
 export const CLASS_FEEL: Record<'novice' | 'pro' | 'expert', ClassFeel> = {
-  novice: { grip: 6.2, gripCap: 1.18, yawAuthority: 8.5, wobble: 0.6 },
-  pro: { grip: 5.0, gripCap: 0.96, yawAuthority: 10.5, wobble: 1 },
-  expert: { grip: 3.8, gripCap: 0.84, yawAuthority: 13, wobble: 1.5 },
+  novice: { grip: 6.2, gripCap: 1.18, yawAuthority: 8.5, wobble: 0.6, hug: 420 },
+  pro: { grip: 5.0, gripCap: 0.96, yawAuthority: 10.5, wobble: 1, hug: 240 },
+  expert: { grip: 3.8, gripCap: 0.84, yawAuthority: 13, wobble: 1.5, hug: 110 },
 };
 /** Lateral acceleration target of the yaw-rate controller (m/s^2) from the handling rating. */
 export const aLatFor = (handling: number): number => 20 + 1.8 * handling;

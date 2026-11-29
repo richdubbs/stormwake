@@ -127,6 +127,8 @@ function launch(ctx: SimContext, d: BoatDyn): void {
   // The boat is leaving the water: skip the coyote grace.
   d.airSince = VAULT_COYOTE + 1;
   d.inFlight = false; // flight counting restarts when every probe has actually dried
+  d.noHug = true;
+  d.noHugT = 0.8; // expires if the hull never actually leaves the water
 
   const style = kind === KIND_EMERGENCY ? 4 : kind === KIND_DIVE ? 2 : kind === KIND_DOUBLE ? 3 : apex < 5.5 ? 0 : 1;
   ctx.ev.x = s.position.x;
