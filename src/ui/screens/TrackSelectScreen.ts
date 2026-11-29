@@ -230,6 +230,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
   let modeIdx = 0;
   let sel = 0;
   let paintTimer = 0;
+  const paintTimers: number[] = [];
   let stopFrame: (() => void) | null = null;
   const fitCache = new Map<TrackId, number>();
 
@@ -553,11 +554,23 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
 
   // ── painting and animation ───────────────────────────────────────────────────
 
+  /** Paint (or repaint after a resize) the selected card at once and the others a few frames later. */
   function ensurePainted(): void {
+    cancelPaints();
     const scale = ctx.pixelScale();
-    for (const c of cards) {
-      if (Math.abs(c.art.paintedScale - Math.max(1, Math.min(3, scale))) > 0.02) c.art.paint(scale);
-    }
+    const want = Math.max(1, Math.min(3, scale));
+    const order = [cards[sel]!, ...cards.filter((c) => c.index !== sel)];
+    order.forEach((c, i) => {
+      const paint = (): void => { if (Math.abs(c.art.paintedScale - want) > 0.02) c.art.paint(scale); };
+      if (i === 0) paint();
+      else paintTimers.push(window.setTimeout(paint, i * 20));
+    });
+  }
+
+  function cancelPaints(): void {
+    for (const id of paintTimers) window.clearTimeout(id);
+    paintTimers.length = 0;
+    window.clearTimeout(paintTimer);
   }
 
   function startFrames(): void {
@@ -603,7 +616,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     },
     hide(): void {
       visible = false;
-      window.clearTimeout(paintTimer);
+      cancelPaints();
       stopFrames();
     },
     onNav(nav: UINav): boolean {
@@ -616,7 +629,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     },
     dispose(): void {
       visible = false;
-      window.clearTimeout(paintTimer);
+      cancelPaints();
       stopFrames();
       dispose.dispose();
       for (const c of cards) c.art.dispose();
