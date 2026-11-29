@@ -400,10 +400,8 @@ export class SceneKit {
         const c = castN[p]!;
         const n = noCastN[p]!;
         if (c === 0 || n === 0) continue;
-        if (c * 4 >= n && n <= foldMax) fold[p] = 1; // the few thin non-casters join the casting mesh
-        else if (c <= foldMax && c * 4 <= n) fold[p] = 0; // a few tiny casters join the non-casting mesh
-        else if (n * 4 <= c) fold[p] = 1;
-        else if (c * 4 <= n) fold[p] = 0;
+        if (n <= foldMax) fold[p] = 1; // the thin non-casters join the casting mesh (a few extra small shadows)
+        else if (c * 4 <= foldMax) fold[p] = 0; // a few tiny casters join the non-casting mesh (their shadows are lost)
       }
       // 5. bucket the triangle indices by output slot (chunk, flag) with a counting sort
       const slotIds = new Map<number, number>();

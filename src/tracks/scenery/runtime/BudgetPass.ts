@@ -13,25 +13,48 @@
  */
 import * as THREE from 'three/webgpu';
 import type { PartBounds } from '../kit/types';
-import type { BudgetConfig } from './budgetConfig';
+import { cosmeticDrops, type BudgetConfig } from './budgetConfig';
 import type { RuntimeParts } from './context';
 import { VisibilityManager } from './Visibility';
 
-/** Cull distance per metre of object radius: an object smaller than ~6 px (fov 62, 1080p) is not worth a draw call. */
-const CULL_PER_RADIUS = 285;
 const MIN_CULL = 250;
+
+type ObjectClass = 'solid' | 'gameplay' | 'water' | 'beam' | 'fx';
+const GAMEPLAY = /^(checkpoint|gate|gantry|rings|pickups|hazards|ramp|obstacle|destructible|curtain|jet-|booster|barge-drop|mole:)/;
+const WATER = /sheet|waterfall|cascade|wallWater|:fall|grotto-water|outflow:sheets/i;
+const BEAM = /beam|shaft|searchlight|floodBeams|grotto-cores|grotto-streaks/i;
+
+/** Importance class of a non-kit mesh: decides how far it is drawn. */
+export function classifyObject(name: string, mat: THREE.Material): ObjectClass {
+  if (GAMEPLAY.test(name)) return 'gameplay';
+  if (mat.name === 'fx:waterfall' || WATER.test(name)) return 'water';
+  if (mat.name === 'fx:beam' || BEAM.test(name)) return 'beam';
+  if (mat.transparent) return 'fx';
+  return 'solid';
+}
+
+/** Cull distance of an object of class `cls` and radius `r` (metres): apparent-size rule, capped per class. */
+export function objectCull(cls: ObjectClass, r: number, cfg: BudgetConfig): number {
+  const bySize = (r * 2 * cfg.pixelsPerRadian) / cfg.objectPixelFloor;
+  const cap = cls === 'fx' ? cfg.fxCull : cls === 'beam' ? cfg.beamCull : cls === 'gameplay' ? cfg.gameplayCull : cfg.staticCull;
+  // gameplay objects are announced early (obstacles, gates, pickups): never less than 600 m
+  const floor = cls === 'gameplay' ? 600 : MIN_CULL;
+  return Math.min(cfg.staticCull, cap, Math.max(floor, bySize));
+}
 
 export interface BudgetPassStats {
   staticEntries: number;
   objectEntries: number;
   instancedEntries: number;
   singlePassMaterials: number;
+  /** Cosmetic meshes dropped by the preset. */
+  dropped: number;
 }
 
 export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
   const vis = new VisibilityManager();
   const cfg = parts.budget;
-  const stats: BudgetPassStats = { staticEntries: 0, objectEntries: 0, instancedEntries: 0, singlePassMaterials: 0 };
+  const stats: BudgetPassStats = { staticEntries: 0, objectEntries: 0, instancedEntries: 0, singlePassMaterials: 0, dropped: 0 };
 
   // 1. static kit chunks
   const kitMeshes = new Set<THREE.Object3D>();
@@ -71,6 +94,7 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
 
   // 3. automatic regions for everything else
   const seenMaterials = new Set<THREE.Material>();
+  const dropRes = cosmeticDrops(parts.ctx.quality);
   parts.root.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -78,12 +102,19 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
     for (const m of list) {
       if (seenMaterials.has(m)) continue;
       seenMaterials.add(m);
-      if (m.transparent && m.side === THREE.DoubleSide && m.blending === THREE.AdditiveBlending && !m.forceSinglePass) {
+      // additive: order independent, exact. Normal blending: single-layer sheets / soft shells of one tint, order is immaterial.
+      if (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) {
         m.forceSinglePass = true;
         stats.singlePassMaterials++;
       }
     }
     if (kitMeshes.has(o) || explicit.has(o) || o.userData.budgetIgnore) return;
+    if (dropRes.length > 0 && dropRes.some((re) => re.test(o.name))) {
+      o.layers.mask = 0;
+      o.visible = false;
+      stats.dropped++;
+      return;
+    }
     const geo = mesh.geometry;
     if (!geo.boundingSphere) geo.computeBoundingSphere();
     const gs = geo.boundingSphere!;
@@ -92,16 +123,18 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
       // instance size (not the spread of the instances) decides how far the flock / field stays worth drawing
       const sc = instanceMaxScale(im);
       const size = gs.radius * sc;
+      const imat = Array.isArray(mesh.material) ? mesh.material[0]! : mesh.material;
       vis.addObject(o, {
         cx: 0, cy: 0, cz: 0, radius: 0, instanced: im,
-        cullDist: Math.min(cfg.staticCull, Math.max(MIN_CULL, CULL_PER_RADIUS * size)),
+        cullDist: objectCull(classifyObject(o.name, imat), size, cfg),
         frustum: true,
       });
       stats.instancedEntries++;
     } else {
+      const mat = Array.isArray(mesh.material) ? mesh.material[0]! : mesh.material;
       vis.addObject(o, {
         cx: gs.center.x, cy: gs.center.y, cz: gs.center.z, radius: gs.radius,
-        cullDist: Math.min(cfg.staticCull, Math.max(MIN_CULL, CULL_PER_RADIUS * gs.radius)),
+        cullDist: objectCull(classifyObject(namePath(o), mat), gs.radius, cfg),
         frustum: !mesh.frustumCulled,
       });
     }
@@ -118,6 +151,14 @@ export function chunkCull(edge: number, label: string, cfg: BudgetConfig): numbe
   const d = (edge * cfg.pixelsPerRadian) / cfg.pixelFloor;
   const min = label.startsWith('emissive') ? Math.max(cfg.minChunkCull, cfg.emissiveCull) : cfg.minChunkCull;
   return Math.min(cfg.staticCull, Math.max(min, d));
+}
+
+/** The mesh's own name, or its nearest named ancestor below the runtime root (fx meshes inside a gameplay group inherit its name). */
+function namePath(o: THREE.Object3D): string {
+  let n = o.name;
+  let p = o.parent;
+  while ((n === '' || n.startsWith('fx:')) && p && !p.name.startsWith('track:')) { n = n === '' ? p.name : `${p.name}/${n}`; p = p.parent; }
+  return n;
 }
 
 function instanceMaxScale(im: THREE.InstancedMesh): number {

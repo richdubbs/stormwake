@@ -32,8 +32,14 @@ export interface BudgetConfig {
   emissiveCull: number;
   /** Casting chunks stop casting shadows when the nearest point of their AABB is farther than this. */
   shadowDist: number;
-  /** Animated/dynamic parts without explicit bounds: hide when farther than this (centre distance - radius). */
-  partCull: number;
+  /** Animated / placed objects: hidden when their apparent size drops below this many pixels (12 = 6 px radius at 1080p). */
+  objectPixelFloor: number;
+  /** Decorative effects (mist, spray, foam, glows, sparks, flames, wisps, motes): never drawn beyond this. */
+  fxCull: number;
+  /** Light shafts: never drawn beyond this. */
+  beamCull: number;
+  /** Gameplay objects (gates, gantry, pickups, rings, hazards, obstacles): never drawn beyond this. */
+  gameplayCull: number;
 }
 
 export const budgetOverrides: Partial<BudgetConfig> = {};
@@ -43,20 +49,39 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
   const scale = quality === 'ultra' ? 1 : quality === 'high' ? 0.97 : quality === 'medium' ? 0.9 : 0.8;
   const base: BudgetConfig = {
     cellLen: 250,
-    nearR: 300,
+    nearR: 500,
     farSectors: 12,
     minChunkTris: 100000,
     maxSpan: 3000,
     maxGap: 1500,
-    foldTriangles: 12000,
-    farPalette: false,
+    foldTriangles: 16000,
+    farPalette: true,
     staticCull: fogFar * 1.08 * scale,
     pixelsPerRadian: 900,
     pixelFloor: 1.2 / (quality === 'ultra' ? 1 : quality === 'high' ? 1 : quality === 'medium' ? 0.8 : 0.6),
     minChunkCull: 450,
     emissiveCull: 800,
     shadowDist: 320,
-    partCull: 700,
+    objectPixelFloor: 20,
+    fxCull: Math.min(700, fogFar * 0.45),
+    beamCull: Math.min(1500, fogFar * 0.8),
+    gameplayCull: Math.min(1500, fogFar * 0.9),
   };
   return { ...base, ...budgetOverrides };
+}
+
+/**
+ * Purely cosmetic animated families (mesh name patterns) that a preset drops entirely: they are still built by their
+ * modules but never drawn, so draws and triangles fall as the preset drops. Names are the modules' own mesh names.
+ */
+export const COSMETIC_MEDIUM: readonly RegExp[] = [
+  /^world:gulls$/, /^colonnade:fish$/, /:crowd$/, /:buoys$/, /:buoyLamps$/, /^world:wakes$/,
+];
+export const COSMETIC_LOW: readonly RegExp[] = [
+  ...COSMETIC_MEDIUM, /^world:(sailboats|ferry|rotors|pennants)$/, /^colonnade:kelp$/, /:motes$/, /^ironvale:(gondolas|steam)$/,
+  /^gorge:(sparks|blinkers)$/, /^intake:wisps$/,
+];
+
+export function cosmeticDrops(quality: QualityPreset): readonly RegExp[] {
+  return quality === 'low' ? COSMETIC_LOW : quality === 'medium' ? COSMETIC_MEDIUM : [];
 }

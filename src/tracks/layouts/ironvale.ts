@@ -214,18 +214,17 @@ function sideBranch(
 }
 
 // ── Branch 1: FLOODGATE SLUICE #4 / PENSTOCK (secret shortcut) ──
-// Raised gate mouth on the right (island) side of the chute at s 1840, 8 m above the water. The whole mouth strip
-// (u +22, half-width 15 -> u 7..37) lies INSIDE the 40 m chute half-width, so a Surge Vault from the chute lands on it
-// without crossing the main wall and project() hands the hull over to the stacked branch. It is a steel penstock that
-// runs straight on above the right half of the chute for 340 m (room for the 130-225 kt vault flights to land), then
-// sweeps right in two R=250 m arcs across the "island"
-// enclosed by the lower canyon (S-run, W-run, N-leg) and fires out of a cliffside nozzle on the N-leg at world
-// (-205, 11, 680), 23 m inside the right edge of the main channel, heading 18 deg west of north. Radii stay >= 250 m so a
-// boat at the booster's 175 kt (v^2/R = 32 m/s^2) stays inside the hull grip limit. Numbers solved offline
-// (nozzle position, heading, length 1102 m).
+// Raised gate mouth on the right (island) side of the chute at s 1840, 8.5 m above the water. The whole mouth strip
+// (u +25.5, half-width 13.5 -> u 12..39) lies INSIDE the 40 m chute half-width, so a Surge Vault from the chute lands
+// on it without crossing the main wall and project() hands the hull over to the stacked branch. The penstock runs
+// straight on above the right half of the chute for 340 m (room for the 130-225 kt vault flights to land), then sweeps right
+// through a 59 deg arc (R 250), a 63 m straight and a 93 deg arc (R 250) across the "island" enclosed by the lower canyon
+// (S-run, W-run, N-leg) and fires out of a cliffside nozzle on the N-leg at world (-190, 11, 750), heading 28 deg west of
+// north, at the edge of the main channel. Radii stay >= 250 m so a boat at the booster's 175 kt (v^2/R = 32 m/s^2) stays
+// inside the hull grip limit. Numbers solved offline (nozzle position, heading, length 1066 m).
 const PEN = {
-  mouthU: 22, ledge: 340, bend1R: 250, bend1Deg: 87.775, run1: 55.278, hookR: 250, hookDeg: 74.225,
-  mouthRise: 8, noseY: 11, exitS: 3310,
+  mouthU: 25.5, ledge: 340, bend1R: 250, bend1Deg: 59.213, run1: 62.582, hookR: 250, hookDeg: 92.787,
+  mouthRise: 8.5, noseY: 11, exitS: 3240,
 } as const;
 
 function buildPenstock(): SideBuild {
@@ -236,7 +235,7 @@ function buildPenstock(): SideBuild {
   const total = a2 + PEN.hookR * PEN.hookDeg * DEG;
   const yAt = smoothedProfile([[0, yMouth], [60, yMouth], [260, 19.5], [total, PEN.noseY]], () => 40);
   const env: Envelope = {
-    w: [[0, 15], [60, 15], [100, 13], [total - 60, 13], [total - 20, 14], [total, 15]],
+    w: [[0, 13.5], [60, 13.5], [100, 13], [total - 60, 13], [total - 20, 14], [total, 15]],
     wall: [[0, 'hard' as WallKind]],
     waves: [[0, 0.2]],
     flow: [[0, 4], [60, 10], [total, 10]],
@@ -591,9 +590,9 @@ export function createIronvaleLayout(): TrackLayout {
     { s: SPEC.cp2, bonus: 16, name: 'Canyon Steel Arch' },
     { s: 3880, bonus: 14, name: 'Vortex Mouth Arch' },
   ];
-  // The gate spans the penstock's whole width at s 8 (half-width 15: 2 x (15 - 0.4) is the widest the shared footprint
+  // The gate spans the penstock's whole width at s 8 (half-width 13.5: 2 x (13.5 - 0.4) is the widest the shared footprint
   // test allows, leaving 0.4 m each side, less than a hull beam) and its full 16 m tunnel height.
-  const gates: GateDef[] = [{ branch: B.penstock, s: 8, u: 0, id: 'sluice4', width: 29, height: 16, period: 14, openFraction: 0.5 }];
+  const gates: GateDef[] = [{ branch: B.penstock, s: 8, u: 0, id: 'sluice4', width: 26.2, height: 16, period: 14, openFraction: 0.5 }];
   const curtains: CurtainDef[] = [
     ...[140, 230, 330, 420].map((s) => ({ branch: B.main, s, u: 0, width: 40, height: 24 })),
     { branch: B.penstock, s: 16, u: 0, width: 24, height: 11 },

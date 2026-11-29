@@ -95,3 +95,38 @@ export function summarize(values: readonly number[]): { median: number; p95: num
   const at = (p: number): number => s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))]!;
   return { median: at(0.5), p95: at(0.95), max: s[s.length - 1]!, mean: s.reduce((a, b) => a + b, 0) / s.length };
 }
+
+export interface MergeCandidate {
+  /** Shared material (identity), geometry attribute layout and whether the transforms are static. */
+  material: string;
+  layout: string;
+  count: number;
+  triangles: number;
+  names: string[];
+}
+
+/**
+ * Meshes of the runtime that could be merged into one draw: same material INSTANCE, same geometry attribute layout and
+ * index type, not instanced, `matrixAutoUpdate` false or never moved (identity-parented), same shadow flags. Reports groups
+ * of two or more, largest first. Diagnostic: merging is only safe when the shader does not depend on object space.
+ */
+export function findMergeCandidates(root: THREE.Object3D, skip?: (o: THREE.Object3D) => boolean): MergeCandidate[] {
+  const groups = new Map<string, MergeCandidate>();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as THREE.InstancedMesh).isInstancedMesh || Array.isArray(m.material) || (skip && skip(o))) return;
+    const g = m.geometry;
+    const layout = Object.keys(g.attributes).sort().map((k) => `${k}:${g.attributes[k]!.itemSize}`).join(',') + `|${g.index ? g.index.array.constructor.name : 'none'}`;
+    const key = `${m.material.uuid}|${layout}|${m.castShadow ? 1 : 0}${m.receiveShadow ? 1 : 0}`;
+    let c = groups.get(key);
+    if (!c) {
+      c = { material: m.material.name || m.material.type, layout, count: 0, triangles: 0, names: [] };
+      groups.set(key, c);
+    }
+    c.count++;
+    c.triangles += triangleCount(g);
+    if (c.names.length < 6) c.names.push(o.name || '(unnamed)');
+  });
+  return [...groups.values()].filter((c) => c.count > 1).sort((a, b) => b.count - a.count);
+}

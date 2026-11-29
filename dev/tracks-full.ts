@@ -731,7 +731,15 @@ W.__pick = (x: number, y: number, all = false): Record<string, unknown>[] => {
     const r2 = (v: number): number => Math.round(v * 100) / 100;
     let aWaterY: number | null = null;
     if (wy && f) aWaterY = r2(wy.getX(f.a));
+    // the hit triangle's world-space corners (merged kit meshes are baked in world space, matrixWorld is identity)
+    let tri: number[][] | null = null;
+    const pos = m.geometry?.attributes['position'] as THREE.BufferAttribute | undefined;
+    if (f && pos && !(m as THREE.InstancedMesh).isInstancedMesh) {
+      const v = new THREE.Vector3();
+      tri = [f.a, f.b, f.c].map((i) => { v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld); return [r2(v.x), r2(v.y), r2(v.z)]; });
+    }
     return {
+      triangle: tri,
       name: m.name || '(unnamed)', material: mat?.name || mat?.type, distance: r2(hit.distance),
       point: [r2(hit.point.x), r2(hit.point.y), r2(hit.point.z)],
       faceNormal: f ? [r2(f.normal.x), r2(f.normal.y), r2(f.normal.z)] : null,

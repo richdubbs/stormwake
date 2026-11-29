@@ -26,13 +26,16 @@ describe('chase budget', () => {
       const draws: number[] = []; const tris: number[] = []; const cast: number[] = []; const kitD: number[] = []; const kitT: number[] = [];
       const fam = new Map<string, { n: number; t: number }>();
       let N = 0;
+      const only = process.env.BONLY ? process.env.BONLY.split(',').map(Number) : null;
       for (let s = 50; s < spline.mainLength - 20; s += 100) {
+        if (only && !only.includes(s)) continue;
         const cam = chaseCamera(spline, s);
         for (let k = 0; k < 3; k++) rt.update(1 / 30, 60, cam, null);
         rt.group.updateMatrixWorld(true);
         const c = countView(rt.group, cam);
         draws.push(c.draws); tris.push(c.triangles); cast.push(c.casterDraws); const kc = countView(rt.group, cam, (o) => o.name.startsWith('kit:')); kitD.push(kc.draws); kitT.push(kc.triangles);
         N++;
+        if (process.env.BVIEWS === '1') { const kc2 = kitD[kitD.length - 1]; console.log(`  s=${s} draws ${c.draws} kit ${kc2} other ${c.draws - kc2!} tris ${Math.round(c.triangles / 1000)}k`); }
         if (FAM) {
           rt.group.traverseVisible((o) => {
             const m = o as THREE.Mesh;

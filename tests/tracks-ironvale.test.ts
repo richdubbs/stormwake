@@ -227,7 +227,7 @@ describe('ironvale: floodgate sluice #4 and the penstock shortcut', () => {
     const mouth = at(12, 0, B.penstock);
     const below = spline.project(mouth.cx, 0, mouth.cz, null, createTrackSample());
     expect(mouth.cy - below.y).toBeGreaterThan(7.5); // must Surge Vault up into it (within the 9-14 m vault apex)
-    expect(mouth.cy - below.y).toBeLessThan(8.6); // within plain-vault reach of every class (novice loft 0.92 -> 10.6 m)
+    expect(mouth.cy - below.y).toBeLessThan(9.1); // 8.5 m at the lip of the mouth, 9 m 12 m on; within vault reach of every class (novice 10.6 m)
     const nozzle = at(pen.length, 0, B.penstock);
     const gorge = IRONVALE_SECTORS.ironGorge!;
     const nozzleMain = spline.project(nozzle.cx, nozzle.cy, nozzle.cz, null, createTrackSample());
@@ -568,7 +568,7 @@ describe('ironvale: integration with the sim and AI rules', () => {
     const below = spline.project(mouth.cx, 0, mouth.cz, null, createTrackSample());
     const rise = mouth.cy - below.y;
     expect(rise).toBeGreaterThan(7);
-    expect(rise).toBeLessThanOrEqual(8.5); // Surge Vault apex 11.5 m x loft 0.92..1.14 (flat water)
+    expect(rise).toBeLessThanOrEqual(8.6); // Surge Vault apex 11.5 m x loft 0.92..1.14 (flat water)
     // 340 m of straight penstock beside the chute leaves room for the 130-225 kt flights to land.
     for (const s of [40, 120, 200, 300]) expect(Math.abs(at(s, 0, B.penstock).cx - mouth.cx), `s=${s}`).toBeLessThan(1);
   });

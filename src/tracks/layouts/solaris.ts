@@ -133,8 +133,8 @@ function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
     // y is overwritten with pchip() below; kept here so toPoints has a baseline
     y: [[0, 0]],
     w: [
-      [0, 47.5], [300, 47.5], [400, 36], [420, 34], [450, 34], [776, 34], [900, 37], [1100, 41], [1280, 46],
-      [1342, 52], [1400, 58], [1520, 58], [1700, 56], [1900, 54], [2100, 52], [2207, 46], [2252, 44], [2300, 42], [2420, 43],
+      [0, 47.5], [300, 47.5], [400, 32], [420, 30], [450, 34], [776, 34], [900, 37], [1100, 41], [1280, 46],
+      [1342, 52], [1400, 57], [1520, 57], [1700, 56], [1900, 54], [2100, 52], [2207, 46], [2252, 44], [2300, 42], [2420, 43],
       [2650, 40], [2700, 36], [2800, 30], [2990, 25], [3150, 21], [3300, 20], [p, 20], [p + 30, 23],
       [M.plungeEnd.d, 26], [M.plungeEnd.d + 50, 45], [3900, 55], [4000, 53], [4136, 47.5],
     ],
@@ -246,8 +246,8 @@ function buildGrotto(stations: readonly Station[], M: Record<MarkName, Mark>): B
   // [t along axis, right shift, half width]. The cave water climbs at a constant 1.1 % from +7.5 m at the mouth to
   // +14 m at the chute end (y = 7.5 + 6.5 t / 575): a gentle sluice up through the cathedral.
   const rows: ReadonlyArray<readonly [number, number, number]> = [
-    [0, 0, 11], [24, 0, 13], [60, 0, 15], [120, 0, 16], [180, 0, 16], [240, 0, 16], [300, 0, 16],
-    [360, 0, 15.5], [420, 0, 15], [480, 1.0, 14], [530, 4.3, 13], [575, 8.5, 12],
+    [0, 0, 15], [24, 0, 17], [60, 0, 19], [120, 0, 20], [180, 0, 20], [240, 0, 19], [300, 0, 17],
+    [360, 0, 16], [420, 0, 15], [480, 1.0, 14], [530, 4.3, 13], [575, 8.5, 12],
   ];
   const nodes: Node[] = rows.map(([t, shift, w]) => [
     ox + f.x * t + r.x * shift, oz + f.z * t + r.z * shift, 7.5 + 6.5 * (t / 575), w,
@@ -360,7 +360,7 @@ const PICKUPS: PickupDef[] = [
  * crest launch lip (3.6 m over 32 m: ~6.4 deg, 4+ s of air at 150-210 kt over the 45 m drop).
  */
 const RAMPS: RampDef[] = [
-  { branch: B_MAIN, s: 1388, u: -38, width: 16, length: 40, height: 6.5, kind: 'reef', yawDeg: -3 },
+  { branch: B_MAIN, s: 1388, u: -44, width: 22, length: 40, height: 6.5, kind: 'reef', yawDeg: -1.5 },
   { branch: B_MAIN, s: 1590, u: 4, width: 14, length: 22, height: 2.4, kind: 'wood', yawDeg: -16 },
   { branch: B_MAIN, s: 1950, u: -4, width: 14, length: 22, height: 2.4, kind: 'wood' },
   { branch: B_MAIN, s: 2290, u: 20, width: 22, length: 30, height: 8, kind: 'barge', yawDeg: 12.6, catastrophe: BARGE_ID },
@@ -369,15 +369,15 @@ const RAMPS: RampDef[] = [
 
 const OBSTACLES: ObstacleDef[] = [
   // Twin marble pillars of the harbor mouth
-  { branch: B_MAIN, s: 420, u: -30, radius: 3.5, height: 40, kind: 'pylon' },
-  { branch: B_MAIN, s: 420, u: 30, radius: 3.5, height: 40, kind: 'pylon' },
+  { branch: B_MAIN, s: 420, u: -25.4, radius: 4, height: 40, kind: 'pylon' },
+  { branch: B_MAIN, s: 420, u: 25.4, radius: 4, height: 40, kind: 'pylon' },
   // Colonnade archway columns on both banks of the S (templeArches) and toppled drums in the water
-  { branch: B_MAIN, s: 480, u: -29.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 480, u: 29.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 600, u: -29.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 600, u: 29.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 720, u: -29.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 720, u: 29.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 480, u: -27.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 480, u: 27.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 600, u: -27.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 600, u: 27.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 720, u: -27.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 720, u: 27.5, radius: 2.4, height: 16, kind: 'column' },
   { branch: B_MAIN, s: 545, u: 12, radius: 2.2, height: 2.5, kind: 'column' },
   { branch: B_MAIN, s: 655, u: -10, radius: 2.2, height: 2.5, kind: 'column' },
   // Fallen colonnade piers inside the Inner Temple Run
@@ -386,7 +386,7 @@ const OBSTACLES: ObstacleDef[] = [
   { branch: B_TEMPLE, s: 310, u: 5, radius: 2, height: 4, kind: 'column' },
   { branch: B_TEMPLE, s: 355, u: -5, radius: 2, height: 4, kind: 'column' },
   // Lagoon rocks hugging the outer drift
-  { branch: B_MAIN, s: 1470, u: -42, radius: 5, height: 4, kind: 'rock' },
+  { branch: B_MAIN, s: 1540, u: -50, radius: 5, height: 4, kind: 'rock' },
   { branch: B_MAIN, s: 1840, u: 44, radius: 5, height: 5, kind: 'rock' },
   { branch: B_MAIN, s: 2120, u: -44, radius: 5, height: 4, kind: 'rock' },
   // Bronze Colossus archway legs, harbor cranes and dry-dock piers
@@ -550,9 +550,9 @@ export const SOLARIS_LANDMARKS: Record<string, SolarisLandmark> = {
   startGantry: { branch: 0, s: 0, u: 0, h: 0, note: 'Floating carbon-and-steel gantry with cyan/gold cloth banners; 95 m runway.' },
   marinaDocks: { branch: 0, s: 170, u: 58, h: 0, note: 'Spectator docks and white yachts rocking on the starboard shore, s 40-400.' },
   villaCliffs: { branch: 0, s: 230, u: -72, h: 0, note: 'Port side: 110 m limestone cliffs with whitewashed terracotta villas, s 0-420.' },
-  harborMouthPillars: { branch: 0, s: 420, u: 0, h: 0, note: 'Twin marble pillars (obstacles at u +-30) where the bay narrows to 60 m.' },
+  harborMouthPillars: { branch: 0, s: 420, u: 0, h: 0, note: 'Twin marble pillars (obstacles at u +-25.4, r 4) where the bay narrows to 60 m.' },
   colonnadeRuins: { branch: 0, s: 600, u: 0, h: 0, note: 'Drowned temple: flagstones, toppled fluted columns and bronze braziers 4 m under the keel.' },
-  templeArches: { branch: 0, s: 600, u: 0, h: 12, note: 'Three marble archways over the banked S at s 480, 600, 720 (columns are obstacles at u +-29.5).' },
+  templeArches: { branch: 0, s: 600, u: 0, h: 12, note: 'Three marble archways over the banked S at s 480, 600, 720 (columns are obstacles at u +-27.5).' },
   innerTempleBridge: { branch: 1, s: 215, u: 0, h: 3, note: 'Destructible wooden scaffold bridge across the Inner Temple Run; Crimson core behind it at s 262.' },
   solarArchCheckpoint: { branch: 0, s: 1250, u: 0, h: 12, note: 'Checkpoint 1 floating solar-arch gate (+15 s) on the north U-turn exit.' },
   giantArch: { branch: 0, s: 1817, u: -180, h: 48, note: 'Giant Natural Arch (see SOLARIS_STRUCTURES): the stack the S-bulge drifts around; the Grotto runs through its eastern flank.' },
