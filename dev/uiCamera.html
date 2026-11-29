@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>STORMWAKE camera rig check</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1420; color: #eaf6ff; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; }
+      canvas { display: block; width: 100%; height: 100%; }
+      #hud { position: fixed; left: 10px; top: 8px; padding: 6px 8px; background: rgba(4, 10, 18, 0.62); border-radius: 4px; white-space: pre; pointer-events: none; }
+      #help { position: fixed; left: 10px; bottom: 8px; padding: 4px 8px; background: rgba(4, 10, 18, 0.62); border-radius: 4px; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="hud"></div>
+    <div id="help">C cycle camera · L look back (hold) · J jump · O overdrive · X slam · A aegis hit · 1-9 scenarios (see dev/uiCamera.ts)</div>
+    <script type="module" src="./uiCamera.ts"></script>
+  </body>
+</html>

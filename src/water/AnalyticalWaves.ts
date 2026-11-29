@@ -200,10 +200,12 @@ export class WaterField implements WaterSampler {
         prev = node;
       }
       if (!bestNode || Math.abs(y - bestNode.y) > 6) continue;
+      // Faded rather than cut, so a steep spillway shows no step where a wake runs out of height reach.
+      const level = 1 - smoothstep(4.5, 6, Math.abs(y - bestNode.y));
       const age = t - bestNode.t;
       if (age > 4) continue;
       const amp = 0.6 * Math.min(1.3, bestNode.speed / 55) * bestNode.strength *
-        Math.exp(-bestAlong / 70) * smoothstep(1, 8, bestAlong) * (1 - smoothstep(2.4, 4, age));
+        Math.exp(-bestAlong / 70) * smoothstep(1, 8, bestAlong) * (1 - smoothstep(2.4, 4, age)) * level;
       if (amp < 0.005) continue;
       const arm = Math.min(22, bestNode.beam * 0.5 + KELVIN_TAN * bestAlong);
       const ridge = (bestLateral - arm) / 1.5;
@@ -230,7 +232,8 @@ export class WaterField implements WaterSampler {
       if (!e.active) continue;
       const age = t - e.t0;
       if (age < 0 || age > e.duration || Math.abs(y - e.baseY) > 12) continue;
-      const envelope = smoothstep(0, 0.35, age) * (1 - smoothstep(e.duration * 0.65, e.duration, age));
+      const envelope = smoothstep(0, 0.35, age) * (1 - smoothstep(e.duration * 0.65, e.duration, age)) *
+        (1 - smoothstep(9, 12, Math.abs(y - e.baseY)));
       const front = e.speed * age;
       const dx = x - e.x;
       const dz = z - e.z;

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>announcer probe</title>
+  </head>
+  <body style="margin:0;background:#000;color:#9fe;font:12px monospace">
+    <pre id="out">rendering...</pre>
+    <script type="module">
+      // Runs the REAL announcer voice (formant synthesis + broadcast chain: EQ, compressor, saturation,
+      // 180 ms slapback) in Chrome through an OfflineAudioContext and checks the processed output.
+      //   node scripts/smoke.mjs dev/audio-announcer-probe.html --no-webgpu --wait-for "window.__ready === true" --eval "window.__result" --timeout 90000
+      // window.__pcm holds the processed audio (16-bit, base64, one entry per cue) for dev/audio-asr.py.
+      import { createAnnouncerVoice } from '../src/audio/announcer/AnnouncerVoice.ts';
+      import { renderAnnouncerCue } from '../src/audio/announcer/render.ts';
+      import { ANNOUNCER_CUES, ANNOUNCER_TEXT } from '../src/audio/announcer/types.ts';
+
+      const SR = 48000;
+      const SLOT = 3.2; // seconds per cue slot: longest cue 2.4 s plus the slapback tail
+      const LEAD = 0.1;
+
+      const b64 = (i16) => {
+        const u8 = new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength);
+        let s = '';
+        for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+        return btoa(s);
+      };
+      const rms = (x, a, b) => { let s = 0; const n = Math.max(1, b - a); for (let i = a; i < b; i++) s += x[i] * x[i]; return Math.sqrt(s / n); };
+
+      async function main() {
+        const result = { ok: false, sampleRate: SR, errors: [], cues: {} };
+        window.__result = result;
+        window.__pcm = { sampleRate: SR, cues: {} };
+
+        // ── all 18 cues sequentially, one slot each ──
+        const ctx = new OfflineAudioContext(2, Math.ceil(SLOT * ANNOUNCER_CUES.length * SR), SR);
+        const voice = createAnnouncerVoice(ctx, ctx.destination);
+        const stamps = [];
+        const t0 = performance.now();
+        await voice.prepare(() => stamps.push(performance.now()));
+        result.prepareMs = +(performance.now() - t0).toFixed(1);
+        // longest gap between consecutive progress callbacks = longest main-thread slice (one cue render)
+        let maxSlice = stamps.length ? stamps[0] - t0 : 0;
+        for (let i = 1; i < stamps.length; i++) maxSlice = Math.max(maxSlice, stamps[i] - stamps[i - 1]);
+        result.maxSliceMs = +maxSlice.toFixed(1);
+        result.progressCalls = stamps.length;
+
+        const returned = {};
+        ANNOUNCER_CUES.forEach((cue, i) => { returned[cue] = voice.play(cue, LEAD + i * SLOT); });
+        const rt0 = performance.now();
+        const buf = await ctx.startRendering();
+        result.renderMs = +(performance.now() - rt0).toFixed(1);
+        const L = buf.getChannelData(0), R = buf.getChannelData(1);
+
+        let maxPeak = 0, nonFinite = 0, minDur = 99, maxDur = 0;
+        ANNOUNCER_CUES.forEach((cue, i) => {
+          const a = Math.floor((LEAD + i * SLOT) * SR - 0.02 * SR);
+          const dur = voice.duration(cue);
+          const endIdx = Math.floor((LEAD + i * SLOT + dur) * SR);
+          const slotEnd = Math.min(L.length, Math.floor((i + 1) * SLOT * SR));
+          let peak = 0, bad = 0;
+          for (let k = a; k < slotEnd; k++) {
+            const l = L[k], r = R[k];
+            if (!Number.isFinite(l) || !Number.isFinite(r)) { bad++; continue; }
+            const m = Math.max(Math.abs(l), Math.abs(r));
+            if (m > peak) peak = m;
+          }
+          const dry = renderAnnouncerCue(cue, SR);
+          let dryPeak = 0;
+          for (let k = 0; k < dry.length; k++) dryPeak = Math.max(dryPeak, Math.abs(dry[k]));
+          // slapback window: 20..200 ms after the dry cue ends should still hold energy (the echo of the last word)
+          const echoRms = rms(L, endIdx + Math.floor(0.02 * SR), endIdx + Math.floor(0.2 * SR));
+          // the tail must have died away before the slot ends (no runaway feedback)
+          const tailRms = rms(L, slotEnd - Math.floor(0.3 * SR), slotEnd);
+          const bodyRms = rms(L, a, endIdx);
+          result.cues[cue] = {
+            text: ANNOUNCER_TEXT[cue],
+            dur: +dur.toFixed(3), returnedDur: +returned[cue].toFixed(3),
+            dryPeak: +dryPeak.toFixed(4),
+            peak: +peak.toFixed(4), rms: +bodyRms.toFixed(4), echoRms: +echoRms.toFixed(5), tailRms: +tailRms.toExponential(2),
+            nonFinite: bad,
+          };
+          maxPeak = Math.max(maxPeak, peak); nonFinite += bad;
+          minDur = Math.min(minDur, dur); maxDur = Math.max(maxDur, dur);
+          // processed audio for the ASR proxy: cue + 0.6 s of tail
+          const b = Math.min(L.length, endIdx + Math.floor(0.6 * SR));
+          const pcm = new Int16Array(b - a);
+          for (let k = a; k < b; k++) pcm[k - a] = Math.max(-32768, Math.min(32767, Math.round(L[k] * 32767)));
+          window.__pcm.cues[cue] = b64(pcm);
+        });
+        result.maxPeak = +maxPeak.toFixed(4);
+        result.nonFinite = nonFinite;
+        result.minDur = +minDur.toFixed(3);
+        result.maxDur = +maxDur.toFixed(3);
+
+        // ── stop(): cut a long cue mid-way, it must fall silent quickly ──
+        {
+          const c2 = new OfflineAudioContext(2, Math.ceil(2.5 * SR), SR);
+          const v2 = createAnnouncerVoice(c2, c2.destination);
+          await v2.prepare();
+          v2.play('outOfMind', 0.1);
+          c2.suspend(0.6).then(() => { v2.stop(0.05); c2.resume(); });
+          const b2 = await c2.startRendering();
+          const x = b2.getChannelData(0);
+          const before = rms(x, Math.floor(0.3 * SR), Math.floor(0.55 * SR));
+          // the stop at 0.6 s fades in 50 ms; the 180 ms echo of what was already played may still ring
+          const after = rms(x, Math.floor(1.05 * SR), Math.floor(1.6 * SR));
+          result.stop = { before: +before.toFixed(4), after: +after.toFixed(5), ok: after < 0.05 * before };
+          v2.dispose();
+        }
+
+        // ── dispose(): further play() is a no-op, nothing throws ──
+        voice.dispose();
+        result.disposedPlay = voice.play('go');
+
+        const bad = [];
+        if (result.nonFinite) bad.push('non-finite samples');
+        if (result.maxPeak > 1) bad.push('peak > 1');
+        if (!result.stop.ok) bad.push('stop() did not silence the voice');
+        for (const [cue, c] of Object.entries(result.cues)) {
+          if (c.dur <= 0) bad.push(`${cue}: zero duration`);
+          if (c.tailRms > 1e-3) bad.push(`${cue}: tail did not decay`);
+          if (c.echoRms < 1e-4) bad.push(`${cue}: no slapback energy after the cue`);
+          if (Math.abs(c.dur - c.returnedDur) > 1e-6) bad.push(`${cue}: play() duration mismatch`);
+        }
+        result.problems = bad;
+        result.ok = bad.length === 0;
+        document.getElementById('out').textContent = JSON.stringify({ ...result, cues: undefined }, null, 1)
+          + '\n' + Object.entries(result.cues).map(([k, c]) => `${k.padEnd(15)} dur ${c.dur}s peak ${c.peak} rms ${c.rms}`).join('\n');
+        return result;
+      }
+
+      main().catch((e) => {
+        console.error('announcer probe failed:', e && e.stack ? e.stack : e);
+        if (window.__result) { window.__result.ok = false; window.__result.errors.push(String(e)); }
+      }).finally(() => { window.__ready = true; });
+    </script>
+  </body>
+</html>
