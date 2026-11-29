@@ -185,7 +185,7 @@ describe('ironvale spillway: animation and disposal', () => {
     for (const p of b.parts.dynamics) p.dispose();
     b.parts.dynamics.length = 0;
     const left: string[] = [];
-    b.root.traverse((o) => { if (o.name.startsWith('fx:') || o.name === 'spillway-foam') left.push(o.name); });
+    b.root.traverse((o) => { if (o.name.startsWith('fx:') || o.name.startsWith('spillway-')) left.push(o.name); });
     expect(left).toEqual([]);
     b.parts.kit.dispose();
     b.parts.fx.dispose();
