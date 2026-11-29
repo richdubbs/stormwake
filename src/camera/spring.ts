@@ -49,11 +49,15 @@ export class SpringChannel {
     this.t0 = value;
   }
 
-  /** Advance dt seconds toward target (target is assumed to have moved linearly since the last step). */
-  step(target: number, dt: number): number {
+  /**
+   * Advance dt seconds toward target (target is assumed to have moved linearly since the last step).
+   * feedForward is the part of the target's velocity that the spring should track without lag
+   * (x'' = -k (x - T) - c (x' - feedForward)); leave 0 for a plain spring.
+   */
+  step(target: number, dt: number, feedForward = 0): number {
     if (!(dt > SPRING_MIN_DT) || !Number.isFinite(target)) return this.x;
     const tv = (target - this.t0) / dt;
-    const lag = this.cOverK * tv;
+    const lag = this.cOverK * (tv - (Number.isFinite(feedForward) ? feedForward : 0));
     const h0 = this.x - this.t0 + lag;
     const hv0 = this.v - tv;
     const a = this.a;

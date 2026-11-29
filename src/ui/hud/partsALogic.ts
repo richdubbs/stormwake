@@ -1,0 +1,368 @@
+/**
+ * Pure, DOM-free logic behind the "A" HUD parts (PositionPanel, CheckpointClock, CalloutFeed, StartSequence).
+ * Everything here is unit-tested in tests/uiHudA.test.ts and allocation-free on the per-frame paths.
+ */
+
+// ───────────────────────────── time formatting ─────────────────────────────
+
+const PAD2: string[] = Array.from({ length: 60 }, (_, i) => (i < 10 ? `0${i}` : String(i)));
+const PAD3: string[] = Array.from({ length: 1000 }, (_, i) => (i < 10 ? `00${i}` : i < 100 ? `0${i}` : String(i)));
+
+/** Whole milliseconds of a time in seconds, truncated like a stopwatch (never rounds up). Invalid or negative -> 0. */
+export function toMs(seconds: number): number {
+  if (!(seconds > 0) || seconds > 1e9) return 0;
+  return Math.floor(seconds * 1000 + 1e-6);
+}
+
+/** "m:ss.mmm" for a millisecond count: byte-identical to kit fmtTime(s, 3) but with no intermediate allocations. */
+export function fmtClockMs(ms: number): string {
+  const total = ms > 0 ? ms : 0;
+  const s = (total / 1000) | 0;
+  const m = (s / 60) | 0;
+  return `${m}:${PAD2[s - m * 60]}.${PAD3[total - s * 1000]}`;
+}
+
+/** Tenths of a second, truncated (24.83 -> 248). Invalid or negative -> 0. */
+export function toDeci(seconds: number): number {
+  if (!(seconds > 0) || seconds > 1e8) return 0;
+  return Math.floor(seconds * 10 + 1e-6);
+}
+
+/** 248 -> "24.8". */
+export function fmtDeci(ds: number): string {
+  const d = ds > 0 ? ds : 0;
+  const whole = (d / 10) | 0;
+  return `${whole}.${d - whole * 10}`;
+}
+
+// ───────────────────────────── position / lap ─────────────────────────────
+
+export type PositionTrend = 'gain' | 'loss' | 'same';
+
+/** Compare two race positions. `prev <= 0` means "unknown yet" and never counts as a change. */
+export function positionTrend(prev: number, next: number): PositionTrend {
+  if (!(prev > 0) || !(next > 0) || prev === next) return 'same';
+  return next < prev ? 'gain' : 'loss';
+}
+
+/** 1/2/3 for the podium places (metallic badge), 0 for everything else. */
+export function medalOf(position: number): 0 | 1 | 2 | 3 {
+  return position === 1 ? 1 : position === 2 ? 2 : position === 3 ? 3 : 0;
+}
+
+/** Position clamped to something displayable: 1..max(1, racerCount). */
+export function clampPosition(position: number, racerCount: number): number {
+  const max = racerCount >= 1 ? racerCount | 0 : 1;
+  const p = position | 0;
+  return p < 1 ? 1 : p > max ? max : p;
+}
+
+/** The lap number to display: 1..lapCount (the sim may report lapCount + 1 at the flag). */
+export function clampLap(lap: number, lapCount: number): number {
+  const max = lapCount >= 1 ? lapCount | 0 : 1;
+  const l = lap | 0;
+  return l < 1 ? 1 : l > max ? max : l;
+}
+
+// ───────────────────────────── checkpoint clock ─────────────────────────────
+
+export const URGENT_BELOW = 6;
+
+export function isUrgent(t: number): boolean { return t >= 0 && t < URGENT_BELOW; }
+
+/** Whole-second index shown by the clock (floor of the remaining seconds). */
+export function wholeSecond(t: number): number { return t > 0 ? Math.floor(t) : 0; }
+
+/**
+ * True when the clock just counted down across a whole second while under the urgent threshold.
+ * `prevWhole` is the previous whole second, or -1 when unknown (first frame, clock re-enabled).
+ * Bonus time (the clock jumping up) never ticks.
+ */
+export function shouldTick(prevWhole: number, t: number): boolean {
+  if (!isUrgent(t) || prevWhole < 0) return false;
+  return wholeSecond(t) < prevWhole;
+}
+
+/** "+15.0s" (the big part of the banner); empty when the checkpoint granted no time. */
+export function extendedBonusText(bonus: number): string {
+  return bonus > 0 ? `+${bonus.toFixed(1)}s` : '';
+}
+
+/** "+15.0s EXTENDED!" (or "CHECKPOINT!" when no time was granted). */
+export function extendedText(bonus: number): string {
+  return bonus > 0 ? `${extendedBonusText(bonus)} EXTENDED!` : 'CHECKPOINT!';
+}
+
+export const TIMEOUT_TEXT = 'TIME EXTENDED FAIL — RACE OVER!';
+
+/** Events carry boat = -1 when unspecified; the player is boat 0. */
+export function isPlayerBoat(boat: number): boolean { return boat === 0 || boat === -1; }
+
+// ───────────────────────────── start sequence ─────────────────────────────
+
+/** A countdown beat is assumed to last one second; the emerald window is its final 180 ms. */
+export const BEAT_SEC = 1;
+export const SWEET_SEC = 0.18;
+export const GO_HOLD_SEC = 0.9;
+export const RESULT_SEC = 1.5;
+/** Resolution of the `--t` custom property (written only when the step changes). */
+export const T_STEPS = 120;
+
+/** Fraction of the beat (0..1) at which the emerald window opens. */
+export function sweetStart(beatSec = BEAT_SEC, windowSec = SWEET_SEC): number {
+  const w = windowSec / beatSec;
+  return w >= 1 ? 0 : w <= 0 ? 1 : 1 - w;
+}
+
+export function inSweetSpot(t: number, beatSec = BEAT_SEC, windowSec = SWEET_SEC): boolean {
+  return t >= sweetStart(beatSec, windowSec);
+}
+
+export interface RingArc {
+  /** SVG stroke-dasharray for a ring drawn with pathLength="100", starting at 12 o'clock and running clockwise. */
+  dashArray: string;
+  /** SVG stroke-dashoffset for the same ring. */
+  dashOffset: number;
+  /** Start / sweep of the arc in degrees clockwise from 12 o'clock. */
+  startDeg: number;
+  sweepDeg: number;
+}
+
+/** The emerald window on the ring: the last `windowSec` of the beat, ending exactly at 12 o'clock. */
+export function sweetArc(beatSec = BEAT_SEC, windowSec = SWEET_SEC): RingArc {
+  const a = sweetStart(beatSec, windowSec);
+  const dash = (1 - a) * 100;
+  return {
+    dashArray: `${+dash.toFixed(3)} ${+(200 - dash).toFixed(3)}`,
+    dashOffset: -a * 100,
+    startDeg: a * 360,
+    sweepDeg: (1 - a) * 360,
+  };
+}
+
+/** The draining sweep at beat fraction t: it starts full and the head crosses the window at the very end. */
+export function sweepArc(t: number): RingArc {
+  const c = t < 0 ? 0 : t > 1 ? 1 : t;
+  const dash = (1 - c) * 100;
+  return { dashArray: `${+dash.toFixed(3)} 200`, dashOffset: -c * 100, startDeg: c * 360, sweepDeg: (1 - c) * 360 };
+}
+
+export function countdownLabel(n: number): string {
+  return n >= 1 ? String(n | 0) : n === 0 ? 'GO!' : '';
+}
+
+export type StartExpect = 'brake' | 'throttle' | 'none';
+
+export function startPrompt(expect: StartExpect): string {
+  return expect === 'brake' ? 'HOLD BRAKE' : expect === 'throttle' ? 'THROTTLE!' : 'BOOST TAP ON GO';
+}
+
+/** Banner for the `superstart` event: value 0 none | 1 good | 2 super, fuel = seconds granted. */
+export function superStartText(rating: number, fuel: number): string {
+  if (rating >= 2) return fuel > 0 ? `SUPER START! +${fuel.toFixed(1)}s` : 'SUPER START!';
+  if (rating === 1) return fuel > 0 ? `GOOD START +${fuel.toFixed(1)}s` : 'GOOD START';
+  return 'MISSED START';
+}
+
+export function clamp01(v: number): number { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+// ───────────────────────────── callout feed ─────────────────────────────
+
+/** 0 cyan | 1 gold | 2 crimson | 3 white (matches the `callout` event). */
+export type CalloutStyle = 0 | 1 | 2 | 3;
+/** 0 small | 1 normal | 2 big */
+export type CalloutSize = 0 | 1 | 2;
+
+export function clampStyle(v: number): CalloutStyle {
+  const s = v | 0;
+  return s === 1 ? 1 : s === 2 ? 2 : s === 3 ? 3 : 0;
+}
+
+/** "LAP 2" for the lap event, or '' when it must not show (single lap, the final lap, or nonsense). */
+export function lapBannerText(newLap: number, lapCount: number): string {
+  const lap = newLap | 0;
+  if (lapCount <= 1 || lap < 2 || lap >= lapCount) return '';
+  return `LAP ${lap}`;
+}
+
+/**
+ * Remembers the last few banner texts so a callout and a derived event for the same thing (the sim's own
+ * 'FINAL LAP' callout plus the finallap event) show once. Fixed ring, no allocation beyond the upper-cased key.
+ */
+export class CalloutDedup {
+  private readonly texts: string[];
+  private readonly times: number[];
+  private head = 0;
+
+  constructor(readonly windowSec = 1, size = 8) {
+    this.texts = new Array<string>(size).fill('');
+    this.times = new Array<number>(size).fill(Number.NEGATIVE_INFINITY);
+  }
+
+  /** True when `text` should be shown (and records it); false for an identical text inside the window. */
+  accept(text: string, now: number): boolean {
+    const key = text.toUpperCase();
+    for (let i = 0; i < this.texts.length; i++) {
+      if (this.texts[i] === key && now - this.times[i]! <= this.windowSec) return false;
+    }
+    this.texts[this.head] = key;
+    this.times[this.head] = now;
+    this.head = (this.head + 1) % this.texts.length;
+    return true;
+  }
+
+  reset(): void {
+    this.texts.fill('');
+    this.times.fill(Number.NEGATIVE_INFINITY);
+    this.head = 0;
+  }
+}
+
+/**
+ * Pool bookkeeping for the callout stack. `size` pre-built nodes; at most `capacity` are visible at once
+ * (rank 0 = newest on top). Older banners keep their node while they fade out, so the pool is larger than
+ * the capacity. Pure numbers: the DOM layer mirrors `active` and `rank`.
+ */
+export class CalloutQueue {
+  readonly active: Uint8Array;
+  readonly rank: Int8Array;
+  readonly age: Float32Array;
+  readonly hold: Float32Array;
+  private readonly seq: Float64Array;
+  private counter = 0;
+
+  constructor(readonly size = 6, readonly capacity = 3) {
+    this.active = new Uint8Array(size);
+    this.rank = new Int8Array(size);
+    this.age = new Float32Array(size);
+    this.hold = new Float32Array(size);
+    this.seq = new Float64Array(size);
+  }
+
+  /** Claim a pool entry for a new banner that lives `holdSec` seconds. Returns its index. */
+  push(holdSec: number): number {
+    // Prefer the entry that has been idle the longest (lowest seq) so a still-fading node is rarely recycled.
+    let idx = -1;
+    for (let i = 0; i < this.size; i++) {
+      if (!this.active[i] && (idx < 0 || this.seq[i]! < this.seq[idx]!)) idx = i;
+    }
+    if (idx < 0) { // everything is active (only possible if capacity >= size): recycle the oldest
+      idx = 0;
+      for (let i = 1; i < this.size; i++) if (this.seq[i]! < this.seq[idx]!) idx = i;
+    }
+    this.active[idx] = 1;
+    this.age[idx] = 0;
+    this.hold[idx] = holdSec;
+    this.seq[idx] = ++this.counter;
+    this.rerank();
+    return idx;
+  }
+
+  /** Advance time. Returns true when any banner expired (ranks of the rest are updated). */
+  tick(dt: number): boolean {
+    let changed = false;
+    for (let i = 0; i < this.size; i++) {
+      if (!this.active[i]) continue;
+      this.age[i] = this.age[i]! + dt;
+      if (this.age[i]! >= this.hold[i]!) { this.active[i] = 0; changed = true; }
+    }
+    if (changed) this.rerank();
+    return changed;
+  }
+
+  get activeCount(): number {
+    let n = 0;
+    for (let i = 0; i < this.size; i++) n += this.active[i]!;
+    return n;
+  }
+
+  clear(): void {
+    this.active.fill(0);
+    this.rank.fill(0);
+    this.age.fill(0);
+    this.hold.fill(0);
+  }
+
+  /** rank = number of newer active banners; anything pushed past `capacity` is retired (fades out). */
+  private rerank(): void {
+    for (let i = 0; i < this.size; i++) {
+      if (!this.active[i]) continue;
+      let r = 0;
+      for (let j = 0; j < this.size; j++) if (this.active[j] && this.seq[j]! > this.seq[i]!) r++;
+      if (r >= this.capacity) this.active[i] = 0;
+      else this.rank[i] = r;
+    }
+  }
+}
+
+/** Visual scale of a banner by rank (0 = newest) and the gap between stacked banners, in reference px. */
+export const STACK_SCALE: readonly number[] = [1, 0.8, 0.62];
+export const STACK_GAP = 4;
+/** Rendered heights per CalloutSize (small / normal / big), used to stack banners without measuring the DOM. */
+export const SIZE_HEIGHT: readonly number[] = [42, 60, 88];
+
+/** Size class for an explicit callout text: FINAL LAP / FINISH are big, "LAP n" small, the rest normal. */
+export function calloutSizeFor(text: string): CalloutSize {
+  const t = text.toUpperCase();
+  if (t === 'FINAL LAP' || t.startsWith('FINISH')) return 2;
+  if (t.startsWith('LAP ')) return 0;
+  return 1;
+}
+
+/** How long a banner stays before it fades (seconds). */
+export function calloutHold(size: CalloutSize): number { return size === 2 ? 2.2 : size === 0 ? 1.2 : 1.5; }
+
+/**
+ * Top offset (px) of every active banner so a stack of different-height banners never overlaps:
+ * rank r sits below the scaled heights of the r newer banners. Inactive entries are left untouched.
+ */
+export function stackOffsets(q: CalloutQueue, heights: ArrayLike<number>, out: Float32Array): void {
+  let y = 0;
+  for (let r = 0; r < q.capacity; r++) {
+    let idx = -1;
+    for (let i = 0; i < q.size; i++) if (q.active[i] && q.rank[i] === r) { idx = i; break; }
+    if (idx < 0) continue;
+    out[idx] = y;
+    y += heights[idx]! * (STACK_SCALE[r] ?? 0.6) + STACK_GAP;
+  }
+}
+
+/** Two-slot replace-or-stack bookkeeping for the "+15.0s EXTENDED!" banners under the clock. */
+export class ExtendedSlots {
+  readonly on = [false, false];
+  readonly old = [false, false];
+  readonly age = [0, 0];
+  private last = -1;
+
+  constructor(readonly holdSec = 1.25) {}
+
+  /** Start a banner; returns the slot to fill. The previous one (if still showing) becomes `old`. */
+  push(): number {
+    const slot = this.last === 0 ? 1 : 0;
+    if (this.last >= 0 && this.on[this.last]) this.old[this.last] = true;
+    this.on[slot] = true;
+    this.old[slot] = false;
+    this.age[slot] = 0;
+    this.last = slot;
+    return slot;
+  }
+
+  /** Returns true when a banner expired. Old banners leave sooner so the stack never lingers. */
+  tick(dt: number): boolean {
+    let changed = false;
+    for (let i = 0; i < 2; i++) {
+      if (!this.on[i]) continue;
+      const a = this.age[i]! + dt;
+      this.age[i] = a;
+      if (a >= (this.old[i] ? this.holdSec * 0.55 : this.holdSec)) { this.on[i] = false; changed = true; }
+    }
+    return changed;
+  }
+
+  clear(): void {
+    this.on[0] = this.on[1] = false;
+    this.old[0] = this.old[1] = false;
+    this.age[0] = this.age[1] = 0;
+    this.last = -1;
+  }
+}

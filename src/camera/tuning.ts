@@ -49,13 +49,16 @@ export const CAMERA = {
     pitchBiasDeg: -3,
     /** Share of the jump / chute pitch-down applied (no pull-back, the mount is rigid). */
     framingPitchScale: 0.5,
-    shakeGain: 1.4,
-    /** Blend rate (1/s) into and out of the bow pose. */
-    blendRate: 11,
+    shakeGain: 1.3,
   },
+
+  /** 1 = chase arms are measured from the stern (spec 8.1: "8.2 m aft ... of the stern"); 0 = from the boat origin. */
+  armFromStern: 1,
 
   /** Heave rejection: fraction of the boat's vertical motion replaced by the spring-filtered height. */
   heaveReject: 0.65,
+  /** Share of the track's own climb / descent rate that the heave filter tracks without lag (ramps, chutes). */
+  slopeFeed: 0.7,
   /** Camera arm yaw follows the boat heading rigidly up to this rate (rad/s); only tumbles exceed it. */
   maxYawRate: 3.4,
   /** Share of boat roll added to the camera banking (total still limited to carve.bankDeg). */
@@ -111,6 +114,10 @@ export const CAMERA = {
     minBoatDist: 1.5,
     /** Smallest fraction of the boat->camera segment kept when pulling in from a wall. */
     minSegment: 0.35,
+    /** Walls are ignored while the boat is further than this outside the channel edge. */
+    wallBoatSlack: 2,
+    /** Largest sideways slide applied to the camera by the wall clamp. */
+    maxWallShift: 15,
     liftAttackRate: 20, // 1/s
     liftReleaseRate: 3, // 1/s
   },
