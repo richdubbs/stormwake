@@ -109,7 +109,7 @@ export const spectreCraft: CraftDef = {
     const RISE = 0.58;
 
     // ───────── rig ─────────
-    const rotVec: V3 = [0, -0.46, 0.6]; // starboard sponson: roll inward ~34 deg (about +Z) + toe-out ~26 deg (about -Y)
+    const rotVec: V3 = [0, -0.46, 0.76]; // starboard sponson: roll inward ~43 deg (about +Z) + toe-out ~26 deg (about -Y)
     const rotAxis = UNIT(rotVec);
     const rotAngle = Math.hypot(rotVec[0], rotVec[1], rotVec[2]);
     const spon = c.pair({
@@ -137,34 +137,45 @@ export const spectreCraft: CraftDef = {
     // ───────── cockpit ─────────
     canopy(c, { at: [0, 0.71, -0.72], length: 2.15, width: 0.62, height: 0.74, rake: 0.8 });
 
-    // ───────── flank intakes: dark mouth, chrome lip, glowing vanes (starboard, mirrored) ─────────
+    // ───────── flank intakes: a lofted cheek ramp that swells out of the flank and fades back into it, with a dark mouth,
+    // chrome lip and glowing vanes sitting in its crest (starboard, mirrored) ─────────
     {
-      const zc = 1.55;
+      const zc = 1.5;
       const th = 0.5;
-      const P = body.point(zc, th, 0.004);
-      const nrm = body.normal(zc, th);
-      const ez: V3 = [0, 0, 1];
-      const ey = UNIT(CROSS(ez, nrm)); // up along the flank surface (right-handed basis nrm, ey, ez)
-      const a = 0.37, b = 0.15;
-      c.addMirrored('trim', orient(ellipsoid(0.03, b, a, c.seg(12, 8)), P, nrm, ey, ez), { code: TrimCode.MATTE });
-      // cheek fairing swelling aft of the mouth so it reads as a scoop
-      {
-        const P2 = body.point(zc + 0.78, th, 0.0);
-        const n2 = body.normal(zc + 0.78, th);
-        const e2 = UNIT(CROSS(ez, n2));
-        c.addMirrored('paint', orient(ellipsoid(0.07, b + 0.03, 0.62, c.seg(14, 9)), P2, n2, e2, ez), { code: PaintCode.LIVERY });
-      }
+      const SINK = 0.05; // the cheek lens is centred this far inside the skin so its edges stay buried on the curved flank
+      const prot = pchip([[zc - 0.6, 0.004], [zc - 0.42, 0.04], [zc - 0.2, 0.06], [zc + 0.3, 0.062], [zc + 0.75, 0.048], [zc + 1.1, 0.026], [zc + 1.5, 0.004]]);
+      const hv = pchip([[zc - 0.6, 0.1], [zc - 0.42, 0.19], [zc - 0.2, 0.215], [zc + 0.3, 0.215], [zc + 0.75, 0.16], [zc + 1.1, 0.09], [zc + 1.5, 0.02]]);
+      const cheekZ = [zc - 0.6, zc - 0.42, zc - 0.2, zc + 0.1, zc + 0.4, zc + 0.75, zc + 1.1, zc + 1.5];
+      const sts: SectionStation[] = cheekZ.map((z) => {
+        const P = body.point(z, th, -SINK);
+        const n = body.normal(z, th);
+        return { z, cx: P[0], cy: P[1], rx: prot(z) + SINK, rt: hv(z), rb: hv(z), n: 2.4, roll: Math.atan2(n[1], n[0]) };
+      });
+      c.addMirrored('paint', fuselage({ stations: sts, around: c.seg(16, 12), subdivide: hero ? 1 : 0, capStart: true, capEnd: true }), { code: PaintCode.LIVERY });
+      // surface point on the crest of the cheek at (z, v) with an extra offset `lift` above it
+      const crest = (z: number, v: number, lift: number): V3 => {
+        const P = body.point(z, th);
+        const n = body.normal(z, th);
+        const ey = UNIT(CROSS([0, 0, 1], n));
+        const f = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(v) / hv(z), 2.4)), 1 / 2.4);
+        const off = -SINK + (prot(z) + SINK) * f + lift;
+        return [P[0] + ey[0] * v + n[0] * off, P[1] + ey[1] * v + n[1] * off, z];
+      };
+      const a = 0.3, b = 0.125;
+      const n0 = body.normal(zc, th);
+      const ey0 = UNIT(CROSS([0, 0, 1], n0));
+      const P0 = crest(zc, 0, 0);
+      // dark mouth: a flat ellipsoid pressed into the crest
+      c.addMirrored('trim', orient(ellipsoid(0.028, b, a, c.seg(12, 8)), [P0[0] - n0[0] * 0.012, P0[1] - n0[1] * 0.012, P0[2]], n0, ey0, [0, 0, 1]), { code: TrimCode.MATTE });
       const lip: V3[] = [];
-      const k = c.seg(24, 16);
+      const k = c.seg(22, 16);
       for (let i = 0; i <= k; i++) {
         const t = (i / k) * Math.PI * 2;
-        const ca = Math.cos(t) * (a + 0.02), sb = Math.sin(t) * (b + 0.02);
-        lip.push([P[0] + ey[0] * sb + ez[0] * ca + nrm[0] * 0.018, P[1] + ey[1] * sb + ez[1] * ca + nrm[1] * 0.018, P[2] + ey[2] * sb + ez[2] * ca + nrm[2] * 0.018]);
+        lip.push(crest(zc + Math.cos(t) * (a + 0.015), Math.sin(t) * (b + 0.015), 0.006));
       }
-      c.addMirrored('trim', tube({ path: lip, radius: 0.017, radial: c.seg(8, 6), along: 1 }), { code: TrimCode.CHROME });
+      c.addMirrored('trim', tube({ path: lip, radius: 0.015, radial: c.seg(7, 5), along: 1 }), { code: TrimCode.CHROME });
       for (let v = -1; v <= 1; v++) {
-        const o = v * 0.07;
-        const vane: V3[] = [-0.27, 0, 0.27].map((dz) => [P[0] + ey[0] * o + nrm[0] * 0.034, P[1] + ey[1] * o + nrm[1] * 0.034, P[2] + dz] as V3);
+        const vane: V3[] = [-0.22, 0, 0.22].map((dz) => crest(zc + dz, v * 0.06, 0.03));
         c.addMirrored('emissive', tube({ path: vane, radius: 0.008, radial: 4, along: 2 }), { code: EmissiveCode.RAMP, aux: [0.3, 2.3] });
       }
     }
@@ -182,8 +193,9 @@ export const spectreCraft: CraftDef = {
     for (const z of [2.4, 2.8, 3.2]) {
       c.add('emissive', tube({ path: body.ring(z, c.seg(24, 18), 0.004), radius: 0.011, radial: c.seg(4, 4), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.25, 2.3] });
     }
+    // dark seated bands between the glowing rings (read as grooves in the chrome skin, not as wire hoops)
     for (const z of [2.2, 2.6, 3.0]) {
-      c.add('trim', tube({ path: body.ring(z, c.seg(24, 18), 0.012), radius: 0.017, radial: c.seg(5, 5), along: 1 }), { code: TrimCode.CHROME });
+      c.add('trim', tube({ path: body.ring(z, c.seg(24, 18), 0.0), radius: 0.024, radial: c.seg(4, 4), along: 1 }), { code: TrimCode.GUNMETAL });
     }
     // glowing shoulder conduits: foredeck and behind the canopy
     for (const sx of [1, -1] as const) {
@@ -304,7 +316,7 @@ export const spectreCraft: CraftDef = {
     const Z_H = Z_COL1 - 0.01;
     const LZ = 0.62;
     const N_PET = 12;
-    const OPEN = 1.5;
+    const OPEN = 1.1; // net ~ +23 deg outward of the axis from a 40 deg closed lean: a blossom cone, not a flat star
     const groups: PartId[] = [];
     for (let g = 0; g < 6; g++) {
       const phiC = Math.PI / 6 + (g * Math.PI) / 3; // centre angle of this pair
@@ -324,7 +336,7 @@ export const spectreCraft: CraftDef = {
     }
 
     // plume: rides the collar so it follows the telescoping shroud
-    c.nozzle({ pos: [0, POD_Y, 4.5], part: collar, radius: 0.62, length: 8.5, shock: 7 });
+    c.nozzle({ pos: [0, POD_Y, 4.5], part: collar, radius: 0.62, length: 8.5, shock: 9 });
 
     // ───────── anchors ─────────
     c.sternAnchor([0, 0.05, 4.0]);

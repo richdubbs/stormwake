@@ -22,7 +22,7 @@ import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
 import { conduit, ledBar, nozzleBell } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { xf } from '../kit/grid';
-import type { PartId } from '../kit/rig';
+import { ROOT, type PartId } from '../kit/rig';
 import { cylinderZ, ellipsoid, lathe, torusZ, tube } from '../kit/shapes';
 import type { CraftDef } from './CraftDef';
 import { buildCabin } from './corsair.cabin';
@@ -48,6 +48,11 @@ type Role = 'top' | 'outer' | 'bottom' | 'inner';
 const ROLE_ROT: Record<Role, number> = { top: 0, outer: -Math.PI / 2, bottom: Math.PI, inner: Math.PI / 2 };
 
 /** Point of the shroud cone at axial coordinate s (0..LP), angle phi from +Y toward +X, `inset` toward the axis. Local frame. */
+/** Pointed planform: an angle at axial position s is pulled toward the petal centre line (1 at the hinge, TIP_TAPER at the tip). */
+const TIP_TAPER = 0.24;
+const APEX = 0.075; // extra length of the pointed centre of each petal tip
+const taper = (s: number): number => 1 + (TIP_TAPER - 1) * Math.pow(s / LP, 0.8);
+
 function cone(s: number, phi: number, inset: number): P3 {
   const a = AB + (AT - AB) * (s / LP) - inset;
   const r = a / COS_HALF;
@@ -65,8 +70,15 @@ function shellPanel(c: CraftBuilder, angles: number[], movable: boolean): { body
   const gap = 1.2;
   const ang = angles.map((d, i) => ((i === 0 ? d + gap : i === angles.length - 1 ? d - gap : d) * Math.PI) / 180);
   const body = new Facets();
-  const ring = (s: number, inset: number): P3[] => ang.map((a) => cone(s, a, inset));
+  const ring = (s: number, inset: number): P3[] => ang.map((a) => cone(s, movable ? a * taper(s) : a, inset));
   const o0 = ring(0, 0), o1 = ring(LP, 0), i0 = ring(0, th), i1 = ring(LP, th);
+  if (movable) {
+    // pointed petal: the middle vertex of the tip ring is pushed out along the axis
+    const mid = (n: number): number => Math.floor(n / 2);
+    const bump = (r: P3[]): void => { const m = mid(r.length); r[m] = [r[m][0], r[m][1], r[m][2] + APEX]; };
+    bump(o1);
+    bump(i1);
+  }
   const all: P3[] = [...o0, ...o1, ...i0, ...i1];
   let cx = 0, cy = 0, cz = 0;
   for (const p of all) { cx += p[0]; cy += p[1]; cz += p[2]; }
@@ -87,8 +99,8 @@ function shellPanel(c: CraftBuilder, angles: number[], movable: boolean): { body
     for (let k = 0; k < nrib; k++) {
       const s0 = LP * ((k + 1) / (nrib + 1));
       for (let j = 0; j < n - 1; j++) {
-        const m0 = cone(s0, ang[j] + (ang[j + 1] - ang[j]) * 0.12, -0.008);
-        const m1 = cone(s0, ang[j] + (ang[j + 1] - ang[j]) * 0.88, -0.008);
+        const m0 = cone(s0, (ang[j] + (ang[j + 1] - ang[j]) * 0.12) * taper(s0), -0.008);
+        const m1 = cone(s0, (ang[j] + (ang[j + 1] - ang[j]) * 0.88) * taper(s0), -0.008);
         bar(body, m0, m1, 0.007, 0.006);
       }
     }
@@ -97,7 +109,7 @@ function shellPanel(c: CraftBuilder, angles: number[], movable: boolean): { body
     for (let k = 0; k < 7; k++) {
       const s0 = 0.06 + k * ((LP - 0.14) / 6);
       for (const a of [ang[0] + 0.07, ang[n - 1] - 0.07]) {
-        const p = cone(s0, a, -0.012);
+        const p = cone(s0, a * taper(s0), -0.012);
         bar(body, p, [p[0], p[1], p[2] + 0.013], 0.011, 0.006);
       }
     }
@@ -114,15 +126,18 @@ function shellPanel(c: CraftBuilder, angles: number[], movable: boolean): { body
   const edges: Geo[] = [];
   const lift = 0.012;
   const line = (a: number, r: number): void => {
-    const p0 = cone(0.03, a, -lift), p1 = cone(LP - 0.015, a, -lift);
+    const k = movable ? taper(LP - 0.015) : 1;
+    const p0 = cone(0.03, a, -lift), p1 = cone(LP - 0.015, a * k, -lift);
     edges.push(tube({ path: [p0, p1], radius: r, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }));
   };
   line(ang[0] + 0.02, 0.0085);
   line(ang[n - 1] - 0.02, 0.0085);
   if (movable) {
     // glowing tip bar across the petal end
-    const q0 = cone(LP - 0.012, ang[0] + 0.03, -lift), q1 = cone(LP - 0.012, ang[n - 1] - 0.03, -lift);
-    edges.push(tube({ path: [q0, cone(LP - 0.012, 0, -lift), q1], radius: 0.007, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }));
+    const tk = taper(LP - 0.012);
+    const q0 = cone(LP - 0.012, (ang[0] + 0.03) * tk, -lift), q1 = cone(LP - 0.012, (ang[n - 1] - 0.03) * tk, -lift);
+    const qm = cone(LP - 0.012, 0, -lift);
+    edges.push(tube({ path: [q0, [qm[0], qm[1], qm[2] + APEX * 0.9], q1], radius: 0.007, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }));
   }
   return { body: body.geometry(), glow, edges };
 }
@@ -133,8 +148,10 @@ export const corsairCraft: CraftDef = {
   build(c: CraftBuilder): void {
     // ───────── hull: planar stealth facets ─────────
     const hull = new Facets();
-    buildHull(hull);
+    const hullDark = new Facets();
+    buildHull(hull, hullDark);
     c.add('paint', hull.geometry(), { code: PaintCode.LIVERY });
+    c.add('trim', hullDark.geometry(), { code: TrimCode.CARBON });
 
     // ───────── cockpit ─────────
     buildCabin(c);
@@ -142,12 +159,12 @@ export const corsairCraft: CraftDef = {
     // ───────── glowing facet-edge conduits (RAMP: dim idle, ignite with the morph) ─────────
     const last = LAST;
     for (const side of [1, -1] as const) {
-      conduit(c, edgeLine(1, side, 2, last, [0, 0.008, 0]), 0.0125);         // spine edge
-      conduit(c, edgeLine(2, side, 1, last, [0.004, 0.009, 0]), 0.0125);     // gunwale
-      conduit(c, edgeLine(3, side, 2, last, [0.008, 0.0, 0]), 0.009);        // side kink
+      conduit(c, edgeLine(1, side, 2, last, [0, 0.008, 0]), 0.0125, ROOT, 2.2);   // spine edge
+      conduit(c, edgeLine(2, side, 1, last, [0.004, 0.009, 0]), 0.0125, ROOT, 2.2);     // gunwale
+      conduit(c, edgeLine(3, side, 2, last, [0.008, 0.0, 0]), 0.009, ROOT, 1.8);       // side kink
     }
-    conduit(c, edgeLine(0, 1, 0, 2, [0, 0.008, 0]), 0.012);                 // nose ridge
-    conduit(c, [[0, deckY(0, 2.2) + 0.008, 2.2], [0, deckY(0, 3.2) + 0.008, 3.2], [0, deckY(0, 4.0) + 0.008, 4.0]], 0.012);
+    conduit(c, edgeLine(0, 1, 0, 2, [0, 0.008, 0]), 0.012, ROOT, 2.2);                 // nose ridge
+    conduit(c, [[0, deckY(0, 2.2) + 0.008, 2.2], [0, deckY(0, 3.2) + 0.008, 3.2], [0, deckY(0, 4.0) + 0.008, 4.0]], 0.012, ROOT, 2.2);
 
     // ───────── radar-absorbent sawtooth along the aft gunwale (B-2 style), starboard authored then mirrored ─────────
     {
@@ -209,7 +226,7 @@ export const corsairCraft: CraftDef = {
           [[xv - hw, my0 + 0.01, z0 - 0.03], [xv + hw, my0 + 0.01, z0 - 0.03], [xv + hw, yt, zt - 0.02], [xv - hw, yt, zt - 0.02]],
           false, true,
         );
-        c.addMirrored('emissive', vane.geometry(), { code: EmissiveCode.RAMP, aux: [0.3, 3.4] });
+        c.addMirrored('emissive', vane.geometry(), { code: EmissiveCode.RAMP, aux: [0.3, 2.2] });
       }
       // engine-bay vent slats on the spine plateau (each side of the ridge)
       const vx0 = 0.09, vx1 = 0.42;
@@ -233,7 +250,7 @@ export const corsairCraft: CraftDef = {
           [vq(vx0 + 0.03, zs + 0.006, 0.034), vq(vx1 - 0.03, zs + 0.006, 0.034), vq(vx1 - 0.03, zs + 0.044, 0.034), vq(vx0 + 0.03, zs + 0.044, 0.034)],
           false, true,
         );
-        c.addMirrored('emissive', sl.geometry(), { code: EmissiveCode.RAMP, aux: [0.18, 2.8] });
+        c.addMirrored('emissive', sl.geometry(), { code: EmissiveCode.RAMP, aux: [0.18, 2.0] });
       }
     }
 
@@ -250,7 +267,7 @@ export const corsairCraft: CraftDef = {
       fin.solid(root, tipP, true, true);
       c.addMirrored('paint', fin.geometry(), { code: PaintCode.SECONDARY });
       const e = (a: P3, b: P3, r: number): void => {
-        c.addMirrored('emissive', tube({ path: [a, b], radius: r, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.3, 4.2] });
+        c.addMirrored('emissive', tube({ path: [a, b], radius: r, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.3, 2.4] });
       };
       const up = (p: P3): P3 => [p[0] + 0.012, p[1] + 0.012, p[2]];
       e(up(tipP[1]), up(tipP[2]), 0.011);
@@ -315,12 +332,12 @@ export const corsairCraft: CraftDef = {
     const hv: P3 = [hx1 - hx0, hy1 - hy0, hz1 - hz0];
     const hl = Math.hypot(hv[0], hv[1], hv[2]);
     const fin = c.pair({
-      name: 'fin', pivot: hinge, axis: [hv[0] / hl, hv[1] / hl, hv[2] / hl], angle: -2.5, window: [0.0, 0.48], ease: 'out',
+      name: 'fin', pivot: hinge, axis: [hv[0] / hl, hv[1] / hl, hv[2] / hl], angle: -2.2, window: [0.0, 0.48], ease: 'out',
     });
-    const petalTop = c.part({ name: 'petalTop', pivot: [0, YN + AB, Z_H], axis: [1, 0, 0], angle: -1.15, window: [0.18, 0.7], ease: 'smooth' });
-    const petalOut = c.pair({ name: 'petalOut', pivot: [XN + AB, YN, Z_H], axis: [0, 1, 0], angle: 1.15, window: [0.24, 0.76], ease: 'smooth' });
-    const petalIn = c.pair({ name: 'petalIn', pivot: [XN - AB, YN, Z_H], axis: [0, 1, 0], angle: -0.42, window: [0.28, 0.8], ease: 'smooth' });
-    const petalBot = c.part({ name: 'petalBot', pivot: [0, YN - AB, Z_H], axis: [1, 0, 0], angle: 0.8, window: [0.32, 0.84], ease: 'smooth' });
+    const petalTop = c.part({ name: 'petalTop', pivot: [0, YN + AB, Z_H], axis: [1, 0, 0], angle: -1.32, window: [0.18, 0.7], ease: 'smooth' });
+    const petalOut = c.pair({ name: 'petalOut', pivot: [XN + AB, YN, Z_H], axis: [0, 1, 0], angle: 1.32, window: [0.24, 0.76], ease: 'smooth' });
+    const petalIn = c.pair({ name: 'petalIn', pivot: [XN - AB, YN, Z_H], axis: [0, 1, 0], angle: -0.4, window: [0.28, 0.8], ease: 'smooth' });
+    const petalBot = c.part({ name: 'petalBot', pivot: [0, YN - AB, Z_H], axis: [1, 0, 0], angle: 0.98, window: [0.32, 0.84], ease: 'smooth' });
     const collar = c.pair({ name: 'collar', pivot: [XN, YN, Z_EXIT], slide: [0, 0, COLLAR_SLIDE], window: [0.52, 1.0], ease: 'out' });
 
     // ───────── canard fin panels (on the fin pair) ─────────
@@ -345,7 +362,7 @@ export const corsairCraft: CraftDef = {
       c.addPair('paint', slab.geometry(), fin, { code: PaintCode.LIVERY });
       // glowing leading / trailing edge lines + hinge barrel
       const edge = (a: P3, b: P3, r: number, code: number): void => {
-        c.addPair('emissive', tube({ path: [a, b], radius: r, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), fin, { code, aux: [0.25, 4.0] });
+        c.addPair('emissive', tube({ path: [a, b], radius: r, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), fin, { code, aux: [0.25, 2.4] });
       };
       const t3 = topP.map(shrink);
       const t = t3.map((p) => [p[0], p[1] + 0.006, p[2]] as P3);
@@ -360,11 +377,20 @@ export const corsairCraft: CraftDef = {
         const at = (t: number): P3 => [hx0 + (hx1 - hx0) * t, hy0 + (hy1 - hy0) * t + 0.004, hz0 + (hz1 - hz0) * t];
         c.addPair('trim', tube({ path: [at(u - half), at(u + half)], radius: 0.021, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), fin, { code: TrimCode.MATTE });
       }
-      // ember glow on the underside: shows once the panel has flipped up
+      // underside: dark inset plate with three thin ember lines (visible once the panel has flipped up)
       const under = new Facets();
-      const ub = pts(0.012).map((p): P3 => [p[0] + (cxm - p[0]) * 0.24, p[1], p[2] + (czm - p[2]) * 0.24]);
+      const ub = pts(0.012).map((p): P3 => [p[0] + (cxm - p[0]) * 0.1, p[1], p[2] + (czm - p[2]) * 0.1]);
       under.poly(ub, [cxm, ub[0][1] + 1, czm]);
-      c.addPair('emissive', under.geometry(), fin, { code: EmissiveCode.RAMP, aux: [0.03, 0.9] });
+      c.addPair('trim', under.geometry(), fin, { code: TrimCode.MATTE });
+      const ul = new Facets();
+      const bp = pts(0.008);
+      for (const u of [0.22, 0.5, 0.78]) {
+        const l3 = (a: P3, b: P3, k: number): P3 => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+        const h0 = l3(bp[0], bp[1], u), i0 = l3(bp[3], bp[2], u);
+        const inw = (p: P3, q: P3): P3 => { const d = Math.hypot(q[0] - p[0], q[2] - p[2]) || 1; return [p[0] + (q[0] - p[0]) / d * 0.1, p[1], p[2] + (q[2] - p[2]) / d * 0.1]; };
+        bar(ul, inw(h0, i0), inw(i0, h0), 0.007, 0.004);
+      }
+      c.addPair('emissive', ul.geometry(), fin, { code: EmissiveCode.RAMP, aux: [0.03, 1.8] });
       // span-wise ribs on the top face (wing ribs)
       const ribs = new Facets();
       const nr = c.hero ? 6 : 3;
@@ -456,8 +482,14 @@ export const corsairCraft: CraftDef = {
     for (const sx of [1, -1] as const) {
       const part: PartId = sx > 0 ? collar.R : collar.L;
       nozzleBell(c, { at: [sx * XN, YN, Z_EXIT], radius: BELL_R, length: BELL_L, part, plumeLength: 6.2, rings: 2, shock: 8, code: TrimCode.GUNMETAL });
-      c.add('emissive', torusZ(BELL_R * 0.99, 0.013, 6, c.seg(24, 16), { pos: [sx * XN, YN, Z_EXIT + 0.008] }), { part, code: EmissiveCode.RAMP, aux: [0.8, 5.0] });
-      c.add('emissive', torusZ(BELL_R * 0.55, 0.012, 6, c.seg(20, 14), { pos: [sx * XN, YN, Z_EXIT - 0.1] }), { part, code: EmissiveCode.HOT });
+      c.add('emissive', torusZ(BELL_R * 0.99, 0.009, 6, c.seg(24, 16), { pos: [sx * XN, YN, Z_EXIT + 0.008] }), { part, code: EmissiveCode.RAMP, aux: [0.12, 1.9] });
+      // throat: dark liner disc over the kit's flat white disc, then a radial ember gradient (dark rim -> bright core)
+      const zt = Z_EXIT - 0.62 * BELL_L;
+      c.add('trim', lathe({ profile: [[zt + 0.006, 0.005], [zt + 0.006, BELL_R * 0.54]], segs: c.seg(20, 14), center: [sx * XN, YN, 0] }), { part, code: TrimCode.MATTE });
+      const bands: [number, number, number, number][] = [[0.4, 0.53, 0.05, 0.5], [0.27, 0.4, 0.1, 0.9], [0.14, 0.27, 0.2, 1.5], [0.005, 0.14, 0.4, 2.2]];
+      for (const [r0, r1, lo, hi] of bands) {
+        c.add('emissive', lathe({ profile: [[zt + 0.01, BELL_R * r0], [zt + 0.01, BELL_R * r1]], segs: c.seg(20, 14), center: [sx * XN, YN, 0] }), { part, code: EmissiveCode.RAMP, aux: [lo, hi] });
+      }
       if (c.hero) {
         for (const dz of [-0.16, -0.26, -0.36]) c.add('trim', torusZ(BELL_R * (0.8 + dz * 0.12), 0.01, 6, c.seg(24, 16), { pos: [sx * XN, YN, Z_EXIT + dz] }), { part, code: TrimCode.WARM_STEEL });
       }
@@ -472,8 +504,8 @@ export const corsairCraft: CraftDef = {
         else c.addMirrored(grp, geo, { ...opts, part: partR });
       };
       add('paint', g.body, { code: PaintCode.PRIMARY });
-      if (g.glow) add('emissive', g.glow, { code: EmissiveCode.RAMP, aux: [0.1, 2.4] });
-      g.edges.forEach((e) => add('emissive', e, { code: EmissiveCode.RAMP, aux: [0.35, 5.0] }));
+      if (g.glow) add('emissive', g.glow, { code: EmissiveCode.RAMP, aux: [0.1, 1.8] });
+      g.edges.forEach((e) => add('emissive', e, { code: EmissiveCode.RAMP, aux: [0.35, 2.4] }));
       // hinge barrel along the base chord of the centre facets
       const hb = tube({ path: [[-AB * 0.2, AB + 0.014, 0.0], [AB * 0.2, AB + 0.014, 0.0]], radius: 0.024, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true });
       add('trim', hb, { code: TrimCode.TITANIUM });
@@ -493,7 +525,7 @@ export const corsairCraft: CraftDef = {
       c.addMirrored('paint', panel.body, { code: PaintCode.PRIMARY });
       for (const e of panel.edges) {
         xf(e, { rot: [0, 0, -r], pos: [XN, YN, Z_H] });
-        c.addMirrored('emissive', e, { code: EmissiveCode.RAMP, aux: [0.3, 4.0] });
+        c.addMirrored('emissive', e, { code: EmissiveCode.RAMP, aux: [0.3, 2.2] });
       }
     }
 
@@ -507,8 +539,8 @@ export const corsairCraft: CraftDef = {
         true, true,
       );
       c.add('paint', st.geometry(), { code: PaintCode.SECONDARY });
-      c.add('emissive', tube({ path: [[0, 0.72, z0 + 0.1], [0, 0.545, z1 - 0.05]], radius: 0.01, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
-      c.add('emissive', tube({ path: [[0, 0.2, z0 + 0.1], [0, 0.4, z1 - 0.03]], radius: 0.01, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+      c.add('emissive', tube({ path: [[0, 0.72, z0 + 0.1], [0, 0.545, z1 - 0.05]], radius: 0.01, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.3, 2.4] });
+      c.add('emissive', tube({ path: [[0, 0.2, z0 + 0.1], [0, 0.4, z1 - 0.03]], radius: 0.01, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.3, 2.4] });
     }
 
     // ───────── anchors ─────────

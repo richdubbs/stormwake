@@ -75,7 +75,7 @@ export function deckY(x: number, z: number): number {
 }
 
 /** Build every planar hull facet (both sides + transom cap). */
-export function buildHull(f: Facets): void {
+export function buildHull(f: Facets, dark: Facets = f): void {
   const n = SECTIONS.length;
   for (let i = 0; i < n - 1; i++) {
     const A = ring(SECTIONS[i]);
@@ -83,8 +83,10 @@ export function buildHull(f: Facets): void {
     for (let k = 0; k < A.length - 1; k++) {
       const quad: P3[] = [A[k], A[k + 1], B[k + 1], B[k]];
       const inside: P3 = [0, (SECTIONS[i].yr + SECTIONS[i].yk) * 0.5, (SECTIONS[i].z + SECTIONS[i + 1].z) * 0.5];
-      f.poly(quad, inside);
-      f.poly(mirrorPts(quad), inside);
+      // value contrast: the lower side band and every other deck-flank panel go into the darker material
+      const target = k === 3 || k === 4 || (k === 1 && i % 2 === 1) ? dark : f;
+      target.poly(quad, inside);
+      target.poly(mirrorPts(quad), inside);
     }
   }
   // transom cap (convex octagon-ish fan)

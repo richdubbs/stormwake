@@ -234,10 +234,10 @@ export const valkyrieCraft: CraftDef = {
     // ram-air slots on the cowling shoulders
     {
       const rz = [[1.3, 0.01, 0.01], [1.46, 0.05, 0.03], [1.75, 0.062, 0.034], [1.9, 0.01, 0.01]];
-      c.addMirrored('paint', fuselage({
+      c.addMirrored('trim', fuselage({
         stations: rz.map(([z, rx, rt]) => ({ z, cx: 0.33, cy: cowlSurf(0.33, z) - 0.012, rx, rt, rb: 0.03, n: 2.6 })),
         around: c.seg(8, 6), subdivide: 1, capStart: true, capEnd: true,
-      }), { code: PaintCode.PRIMARY });
+      }), { code: TrimCode.GUNMETAL });
       c.addMirrored('trim', tube({ path: [[0.33, cowlSurf(0.33, 1.5) + 0.03, 1.5], [0.33, cowlSurf(0.33, 1.78) + 0.03, 1.78]], radius: 0.008, radial: 4, along: 1, capStart: true, capEnd: true }), { code: TrimCode.GOLD });
     }
 
@@ -247,14 +247,14 @@ export const valkyrieCraft: CraftDef = {
     const hingeZ = 3.74;
     const IT = { z0: 0.7, z1: 1.92 };
     const itT = tOfZ((IT.z0 + IT.z1) / 2);
-    const FACE = 0.075; // module thickness (outer face flush with the undented flank plane)
+    const FACE = 0.085; // module thickness (outer face flush with the undented flank plane)
     const flareA = Math.atan2(fFlare(itT), fSheerY(itT) - y4(itT)); // topsides lean (outward normal tilts down)
     const itYc = (flankYA(itT) + flankYB(itT)) / 2;
     const itX = chordX(itT, itYc) + belly(itT) - FACE; // x of the module's flat back
     const dist = 0.62; // the module slides out horizontally (world +x) on rods that follow the same line
     const intake = c.pair({
       name: 'intake', pivot: [itX + FACE, itYc, IT.z0 + 0.55], slide: [dist, 0, 0],
-      axis: [Math.sin(flareA), Math.cos(flareA), 0], angle: -0.45, scale: [1, 1.3, 1.1], window: [0.0, 0.42], ease: 'out',
+      axis: [Math.sin(flareA), Math.cos(flareA), 0], angle: -0.45, scale: [1, 1.35, 1.14], window: [0.0, 0.42], ease: 'out',
     });
     const sleeve = c.pair({ name: 'sleeve', pivot: [0.52, 0.34, 4.3], slide: [0, 0, 0.42], window: [0.12, 0.55], ease: 'out' });
     const carriage = c.pair({ name: 'carriage', pivot: [0.2, 0.99, 3.75], slide: [0.36, 0, 0], window: [0.22, 0.62], ease: 'smooth' });
@@ -264,7 +264,7 @@ export const valkyrieCraft: CraftDef = {
     // ───────── flank intakes: swing open and slide wide on rods, glow cyan ─────────
     {
       const L0 = IT.z0;
-      const HH = 0.15; // module half-height
+      const HH = 0.172; // module half-height
       const st = [
         { z: L0, rx: FACE, rt: HH },
         { z: L0 + 0.12, rx: FACE + 0.006, rt: HH + 0.006 },
@@ -297,9 +297,9 @@ export const valkyrieCraft: CraftDef = {
             mP[o3 + 2] = L0 - 0.004;
           }
         }
-        mine('emissive', gridToGeometry(mP, 5, 3, {}), { code: EmissiveCode.RAMP, aux: [0.14, 2.4] });
+        mine('emissive', gridToGeometry(mP, 5, 3, {}), { code: EmissiveCode.RAMP, aux: [0.12, 1.3] });
       }
-      mine('emissive', tube({ path: loopPath(FACE * 0.72, HH * 0.94, 3, c.seg(12, 10)).map((p) => [p[0] + FACE * 0.5, p[1], L0 - 0.012] as V3), radius: 0.009, radial: 4, along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 5.0] });
+      mine('emissive', tube({ path: loopPath(FACE * 0.72, HH * 0.94, 3, c.seg(12, 10)).map((p) => [p[0] + FACE * 0.5, p[1], L0 - 0.012] as V3), radius: 0.009, radial: 4, along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 2.0] });
       mine('trim', tube({ path: loopPath(FACE * 0.9, HH * 1.02, 3, c.seg(12, 10)).map((p) => [p[0] + FACE * 0.5, p[1], L0 - 0.006] as V3), radius: 0.013, radial: 5, along: 1 }), { code: TrimCode.CARBON });
       // louvre panel on the outer face: a big emissive area crossed by dark carbon bars
       {
@@ -319,7 +319,7 @@ export const valkyrieCraft: CraftDef = {
           }
         }
         // rows along +z, columns along +y: dI x dJ = -x, so flip to face outward
-        mine('emissive', gridToGeometry(P, rows, cols, { flip: true }), { code: EmissiveCode.RAMP, aux: [0.14, 2.4] });
+        mine('emissive', gridToGeometry(P, rows, cols, { flip: true }), { code: EmissiveCode.RAMP, aux: [0.12, 1.3] });
         for (let k = 0; k < 6; k++) {
           const z = vz0 + 0.05 + k * ((vz1 - vz0 - 0.1) / 5);
           const pth: V3[] = [-0.122, 0, 0.122].map((y) => [outerX(z, y) + 0.008, y, z] as V3);
@@ -334,24 +334,26 @@ export const valkyrieCraft: CraftDef = {
           const u = (z - L0) / (IT.z1 - L0);
           pth.push([0.5 * lerpK(st, u, 'rx') + 0.004, sy * (lerpK(st, u, 'rt') * 0.96 + 0.004), z]);
         }
-        mine('emissive', tube({ path: pth, radius: 0.009, radial: 4, along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.18, 5.0] });
+        mine('emissive', tube({ path: pth, radius: 0.009, radial: 4, along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.18, 2.0] });
       }
       // glowing underlay over the whole flat back (lights the open bay and the gap)
-      mine('emissive', gridToGeometry(new Float32Array([-0.004, -0.14, L0 + 0.03, -0.004, 0.14, L0 + 0.03, -0.004, -0.1, IT.z1 - 0.2, -0.004, 0.1, IT.z1 - 0.2]), 2, 2, {}), { code: EmissiveCode.RAMP, aux: [0.12, 2.8] });
-      // hinged carriage: two rods that run in world +x, two cross bars, lugs and a vertical hinge pin
+      mine('emissive', gridToGeometry(new Float32Array([-0.004, -0.14, L0 + 0.03, -0.004, 0.14, L0 + 0.03, -0.004, -0.1, IT.z1 - 0.2, -0.004, 0.1, IT.z1 - 0.2]), 2, 2, {}), { code: EmissiveCode.RAMP, aux: [0.1, 1.4] });
+      // hinged carriage: two telescoping legs (fat sleeve + rod + gold joint ring) running in world +x, a stout cross bar,
+      // lug blocks and a vertical hinge pin with gold knuckles
+      const SL = 0.4; // sleeve length (local, along the rod line)
       for (const rz of [L0 + 0.26, L0 + 0.85]) {
-        mine('trim', tube({ path: [[-1.1 * hx, -1.1 * hy, rz], [0.0, 0, rz]], radius: 0.02, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.TITANIUM });
-        mine('trim', pillow(0.07, 0.1, 0.09, 0.5, 1, { pos: [-0.02, 0, rz] }), { code: TrimCode.GUNMETAL });
+        mine('trim', tube({ path: [[0, 0, rz], [-SL * hx, -SL * hy, rz]], radius: 0.055, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.GUNMETAL });
+        mine('trim', tube({ path: [[-SL * hx, -SL * hy, rz], [-1.25 * hx, -1.25 * hy, rz]], radius: 0.036, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.CHROME });
+        mine('trim', tube({ path: [[-(SL - 0.02) * hx, -(SL - 0.02) * hy, rz], [-(SL + 0.03) * hx, -(SL + 0.03) * hy, rz]], radius: 0.066, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.GOLD });
+        mine('trim', pillow(0.07, 0.12, 0.12, 0.5, 1, { pos: [-0.02, 0, rz] }), { code: TrimCode.GUNMETAL });
       }
-      for (const d of [0.3, 0.62]) {
-        mine('trim', tube({ path: [[-d * hx, -d * hy, L0 + 0.26], [-d * hx, -d * hy, L0 + 0.85]], radius: 0.014, radial: 5, along: 1, capStart: true, capEnd: true }), { code: TrimCode.TITANIUM });
-      }
-      mine('trim', tube({ path: [[-0.05, -0.14, L0 + 0.55], [-0.05, 0.14, L0 + 0.55]], radius: 0.028, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.TITANIUM });
-      for (const sy of [-1, 1]) mine('trim', tube({ path: [[-0.05, sy * 0.125, L0 + 0.55], [-0.05, sy * 0.15, L0 + 0.55]], radius: 0.036, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.GOLD });
+      mine('trim', tube({ path: [[-0.5 * hx, -0.5 * hy, L0 + 0.26], [-0.5 * hx, -0.5 * hy, L0 + 0.85]], radius: 0.03, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.TITANIUM });
+      mine('trim', tube({ path: [[-0.05, -0.17, L0 + 0.55], [-0.05, 0.17, L0 + 0.55]], radius: 0.03, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.TITANIUM });
+      for (const sy of [-1, 1]) mine('trim', tube({ path: [[-0.05, sy * 0.15, L0 + 0.55], [-0.05, sy * 0.18, L0 + 0.55]], radius: 0.04, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.GOLD });
       // fixed hardware in the pocket (both sides): glowing bay floor, socket collars, glow conduits (revealed when the module leaves)
-      c.addMirrored('emissive', place(bayPatch(st, L0, c.seg(10, 8), -0.02)), { code: EmissiveCode.RAMP, aux: [0.03, 2.2] });
+      c.addMirrored('emissive', place(bayPatch(st, L0, c.seg(10, 8), -0.02)), { code: EmissiveCode.RAMP, aux: [0.03, 1.2] });
       for (const rz of [L0 + 0.26, L0 + 0.85]) {
-        const col = lathe({ profile: [[-0.03, 0.045], [-0.004, 0.045], [0.008, 0.034]], segs: c.seg(14, 10), capEnd: true });
+        const col = lathe({ profile: [[-0.03, 0.072], [-0.004, 0.072], [0.008, 0.06]], segs: c.seg(14, 10), capEnd: true });
         xf(col, { rot: [0, Math.PI / 2, 0] }); // lathe axis Z -> local +x
         xf(col, { rot: [0, 0, flareA] }); // lay it along world +x (the rod line)
         xf(col, { pos: [0, 0, rz] });
@@ -364,7 +366,7 @@ export const valkyrieCraft: CraftDef = {
           const u = (z - L0) / (IT.z1 - L0);
           pth.push([-0.012, sy * 0.8 * lerpK(st, u, 'rt'), z]);
         }
-        c.addMirrored('emissive', place(tube({ path: pth, radius: 0.008, radial: 4, along: 1, capStart: true, capEnd: true })), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
+        c.addMirrored('emissive', place(tube({ path: pth, radius: 0.008, radial: 4, along: 1, capStart: true, capEnd: true })), { code: EmissiveCode.RAMP, aux: [0.2, 2.0] });
       }
     }
 
@@ -447,6 +449,14 @@ export const valkyrieCraft: CraftDef = {
     // gold rim round the insert panel, diffuser fins between the nozzles
     c.add('trim', tube({ path: loopPath(0.925, 0.425, 5, c.seg(26, 18)).map((q) => [q[0], q[1] + 0.36, 4.2 + 0.016] as V3), radius: 0.009, radial: 4, along: 1 }), { code: TrimCode.GOLD });
     for (const fx of [-0.09, 0, 0.09]) c.add('trim', pillow(0.016, 0.3, 0.1, 0.5, 1, { pos: [fx, 0.2, 4.26] }), { code: TrimCode.TITANIUM });
+    // ribbed heat-shield bands on the transom wings either side of the insert panel
+    for (const sx of [1, -1]) {
+      const nr = c.hero ? 5 : 3;
+      for (let k = 0; k < nr; k++) {
+        const x = sx * (0.955 + k * (c.hero ? 0.034 : 0.05));
+        c.add('trim', tube({ path: [[x, 0.3, 4.2 + 0.006], [x, 0.66, 4.2 + 0.006]], radius: 0.013, radial: 4, along: 1, capStart: true, capEnd: true }), { code: TrimCode.TITANIUM });
+      }
+    }
     if (c.hero) {
       for (const sx of [1, -1]) {
         for (let k = 0; k < 10; k++) {
@@ -464,6 +474,17 @@ export const valkyrieCraft: CraftDef = {
         const t = tOfZ(z);
         const pth: V3[] = [0.3, 0.42, 0.54, 0.64].map((yy) => [sx * (flankX(t, yy) + 0.012), yy, z] as V3);
         glow(c, pth, 0.009);
+        // recessed housing: dark backplate with two slim gold rails; the conduit sits proud in the channel
+        if (sx > 0) {
+          const hp = new Float32Array(2 * 2 * 3);
+          [0.27, 0.67].forEach((yy, i) => [-0.032, 0.032].forEach((dz, j) => {
+            hp[(i * 2 + j) * 3] = flankX(t, yy) + 0.004; hp[(i * 2 + j) * 3 + 1] = yy; hp[(i * 2 + j) * 3 + 2] = z + dz;
+          }));
+          c.addMirrored('trim', gridToGeometry(hp, 2, 2, {}), { code: TrimCode.MATTE });
+          for (const dz of [-0.034, 0.034]) {
+            c.addMirrored('trim', tube({ path: [[flankX(t, 0.27) + 0.006, 0.27, z + dz], [flankX(t, 0.67) + 0.006, 0.67, z + dz]], radius: 0.007, radial: 3, along: 1, capStart: true, capEnd: true }), { code: TrimCode.GOLD });
+          }
+        }
       }
     }
 
@@ -495,7 +516,7 @@ export const valkyrieCraft: CraftDef = {
 
 /** Cheap RAMP-emissive conduit (one ring per path point). */
 function glow(c: CraftBuilder, path: ReadonlyArray<V3>, radius: number): void {
-  c.add('emissive', tube({ path, radius, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
+  c.add('emissive', tube({ path, radius, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.2, 2.2] });
 }
 
 function lerpK(st: ReadonlyArray<{ z: number; rx: number; rt: number }>, u: number, key: 'rx' | 'rt'): number {
@@ -519,7 +540,7 @@ function bayPatch(st: ReadonlyArray<{ z: number; rx: number; rt: number }>, z0: 
   const L = st[st.length - 1].z - st[0].z;
   for (let i = 0; i < rows; i++) {
     const z = z0 + 0.04 + (i / (rows - 1)) * 1.05;
-    const rt = lerpK(st, (z - st[0].z) / L, 'rt') * 1.05;
+    const rt = lerpK(st, (z - st[0].z) / L, 'rt') * 1.04;
     for (let j = 0; j < nCol; j++) {
       const o3 = (i * nCol + j) * 3;
       P[o3] = xOff;

@@ -12,11 +12,11 @@ interface CSec { z: number; wb: number; wm: number; hm: number; wt: number; ht: 
 
 /** glass sections (base half width, shoulder, top) bow -> stern; widths are fractions of the plateau half width. */
 const GLASS: ReadonlyArray<CSec> = [
-  { z: -2.98, wb: 0.06, wm: 0.05, hm: 0.015, wt: 0.03, ht: 0.03 },
-  { z: -2.40, wb: 0.80, wm: 0.72, hm: 0.15, wt: 0.34, ht: 0.30 },
-  { z: -1.62, wb: 0.96, wm: 0.84, hm: 0.32, wt: 0.42, ht: 0.64 },
-  { z: -0.80, wb: 0.98, wm: 0.80, hm: 0.29, wt: 0.36, ht: 0.59 },
-  { z: -0.05, wb: 0.86, wm: 0.58, hm: 0.16, wt: 0.17, ht: 0.30 },
+  { z: -2.98, wb: 0.06, wm: 0.05, hm: 0.012, wt: 0.03, ht: 0.03 },
+  { z: -2.40, wb: 0.80, wm: 0.72, hm: 0.12, wt: 0.34, ht: 0.24 },
+  { z: -1.62, wb: 0.96, wm: 0.84, hm: 0.22, wt: 0.42, ht: 0.50 },
+  { z: -0.80, wb: 0.98, wm: 0.80, hm: 0.20, wt: 0.36, ht: 0.46 },
+  { z: -0.05, wb: 0.86, wm: 0.58, hm: 0.12, wt: 0.17, ht: 0.24 },
 ];
 /** opaque dorsal fairing continuing the glass roofline back into the deck. */
 const FAIR: ReadonlyArray<CSec> = [
@@ -25,7 +25,7 @@ const FAIR: ReadonlyArray<CSec> = [
   { z: 2.05, wb: 0.40, wm: 0.26, hm: 0.03, wt: 0.05, ht: 0.03 },
 ];
 
-const SINK = 0.012;
+const SINK = 0.035;
 
 function ringOf(s: CSec): P3[] {
   const sec = secAt(s.z);
@@ -62,7 +62,7 @@ export function buildCabin(c: CraftBuilder): { baseY: number } {
   // ── opaque sill band (dark skin) + double-layer smoked glass over shoulders and roof ──
   const sill = new Facets();
   const gRings = skin(sill, GLASS, [0, 4]);
-  c.add('paint', sill.geometry(), { code: PaintCode.PRIMARY });
+  c.add('paint', sill.geometry(), { code: PaintCode.LIVERY });
   const glass = new Facets();
   skin(glass, GLASS, [1, 2, 3]);
   skin(glass, GLASS, [1, 2, 3], 0.955);
@@ -129,14 +129,14 @@ export function buildCabin(c: CraftBuilder): { baseY: number } {
   const cx = 0;
   const dashZ = -2.12;
   c.add('trim', pillow(0.62, 0.05, 1.5, 0.9, 3, { pos: [cx, cy + 0.02, -1.5] }), { code: TrimCode.MATTE });
-  c.add('trim', ellipsoid(0.27, 0.085, 0.2, c.seg(10, 8), { pos: [cx, cy + 0.13, dashZ], rot: [0.3, 0, 0] }), { code: TrimCode.CARBON });
-  c.add('emissive', pillow(0.26, 0.012, 0.13, 0.6, 2, { pos: [cx, cy + 0.178, dashZ + 0.03], rot: [0.3, 0, 0] }), { code: EmissiveCode.DASH });
+  c.add('trim', ellipsoid(0.27, 0.085, 0.2, c.seg(10, 8), { pos: [cx, cy + 0.1, dashZ], rot: [0.3, 0, 0] }), { code: TrimCode.CARBON });
+  c.add('emissive', pillow(0.26, 0.012, 0.13, 0.6, 2, { pos: [cx, cy + 0.148, dashZ + 0.03], rot: [0.3, 0, 0] }), { code: EmissiveCode.DASH });
   for (const sx of [-1, 1]) {
-    c.add('emissive', pillow(0.075, 0.012, 0.085, 0.6, 2, { pos: [cx + sx * 0.18, cy + 0.165, dashZ + 0.05], rot: [0.3, 0, 0] }), { code: EmissiveCode.DASH });
+    c.add('emissive', pillow(0.075, 0.012, 0.085, 0.6, 2, { pos: [cx + sx * 0.18, cy + 0.135, dashZ + 0.05], rot: [0.3, 0, 0] }), { code: EmissiveCode.DASH });
   }
-  c.add('trim', torusZ(0.09, 0.013, 5, c.seg(14, 10), { pos: [cx, cy + 0.22, dashZ + 0.24], rot: [-0.7, 0, 0] }), { code: TrimCode.MATTE });
+  c.add('trim', torusZ(0.09, 0.013, 5, c.seg(14, 10), { pos: [cx, cy + 0.19, dashZ + 0.24], rot: [-0.7, 0, 0] }), { code: TrimCode.MATTE });
   const pz = -1.5;
-  const py = cy - 0.1; // pilot sits low in the tub
+  const py = cy - 0.26; // pilot sits low in the tub
   c.add('trim', ellipsoid(0.2, 0.16, 0.27, c.seg(10, 8), { pos: [cx, py + 0.12, pz + 0.22], rot: [-0.25, 0, 0] }), { code: TrimCode.CARBON });
   c.add('trim', ellipsoid(0.15, 0.21, 0.12, c.seg(12, 8), { pos: [cx, py + 0.26, pz + 0.1], rot: [0.18, 0, 0] }), { code: TrimCode.SUIT });
   c.add('trim', ellipsoid(0.21, 0.065, 0.085, c.seg(10, 8), { pos: [cx, py + 0.4, pz + 0.08] }), { code: TrimCode.SUIT });
