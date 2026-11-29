@@ -242,7 +242,7 @@ describe('ironvale: floodgate sluice #4 and the penstock shortcut', () => {
     expect(mainSpan - pen.length).toBeGreaterThanOrEqual(120);
     const booster = layout.boosters.find((b) => b.kind === 'penstock')!;
     expect(booster.branch).toBe(B.penstock);
-    // Boat at 150 kt (77.2 m/s) through the pipe with the booster, then ~110 m of nozzle flight, versus the
+    // Boat at 150 kt (77.2 m/s) through the pipe with the booster, then ~86 m of nozzle flight, versus the
     // same water on the main line at 77.2 m/s (the generic suite uses 78 m/s).
     const v0 = 150 * KT;
     let v = v0;
@@ -255,8 +255,8 @@ describe('ironvale: floodgate sluice #4 and the penstock shortcut', () => {
       x += v * dt;
       t += dt;
     }
-    t += 110 / v;
-    const landingMainS = 3382; // where the shared ballistic exit lands on the N-leg
+    t += 86 / v;
+    const landingMainS = 3253; // where the shared ballistic exit lands on the N-leg
     const tMain = (landingMainS - pen.entryMainS) / v0;
     expect(tMain - t).toBeGreaterThan(4.4);
     expect(tMain - t).toBeLessThan(6);

@@ -193,13 +193,13 @@ const fwd = (h: number): { x: number; z: number } => ({ x: -Math.sin(h), z: -Mat
 
 /**
  * Branch 1 "Inner Temple Run": kind alt, tight left. A narrow, straighter water-level line through fallen
- * colonnade piers that starts in the left edge of the main channel just past the harbor-mouth pillars (s 452;
+ * colonnade piers that starts in the left edge of the main channel just past the harbor-mouth pillars (s 446;
  * the main bends right here, boats just keep going straight), cuts the inside of the Colonnade S and of the first third of the north U-turn, and drops back into
  * the main channel left of its centre. Same water level as the main loop (follows its hump).
  */
 function buildInnerTempleRun(stations: readonly Station[], yKeys: Keys, wavesKeys: Keys): BranchDef {
   const xz: ReadonlyArray<readonly [number, number, number]> = [
-    [-35, -452, 22], [-41, -505, 14], [-48, -575, 12], [-54, -685, 11.5], [-64, -795, 11.5],
+    [-35, -446, 18], [-41, -500, 14], [-48, -575, 12], [-54, -685, 11.5], [-64, -795, 11.5],
     [-78, -858, 13], [-92, -905, 18],
   ];
   // Same water level AND swell as the main sheet beside it (taken at the nearest main station).
@@ -218,7 +218,7 @@ function buildInnerTempleRun(stations: readonly Station[], yKeys: Keys, wavesKey
   });
   return {
     name: 'Inner Temple Run', kind: 'alt', closed: false, risk: 0.55, targetSpeedKt: 125,
-    entryS: 456, exitS: 962,
+    entryS: 450, exitS: 962,
     points,
   };
 }

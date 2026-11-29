@@ -218,13 +218,13 @@ function sideBranch(
 // (u +25.5, half-width 13.5 -> u 12..39) lies INSIDE the 40 m chute half-width, so a Surge Vault from the chute lands
 // on it without crossing the main wall and project() hands the hull over to the stacked branch. The penstock runs
 // straight on above the right half of the chute for 340 m (room for the 130-225 kt vault flights to land), then sweeps right
-// through a 59 deg arc (R 250), a 63 m straight and a 93 deg arc (R 250) across the "island" enclosed by the lower canyon
-// (S-run, W-run, N-leg) and fires out of a cliffside nozzle on the N-leg at world (-190, 11, 750), heading 28 deg west of
-// north, at the edge of the main channel. Radii stay >= 250 m so a boat at the booster's 175 kt (v^2/R = 32 m/s^2) stays
-// inside the hull grip limit. Numbers solved offline (nozzle position, heading, length 1066 m).
+// through a 66 deg arc (R 250), a 76 m straight and a 79 deg arc (R 250) across the "island" enclosed by the lower canyon
+// (S-run, W-run, N-leg) and fires out of a cliffside nozzle on the N-leg at world (-190, 7.5, 775), 6 m over the river,
+// heading 35 deg west of north, just outside the main channel's right edge. Radii stay >= 250 m so a boat at the booster's
+// 175 kt (v^2/R = 32 m/s^2) stays inside the hull grip limit. Numbers solved offline (nozzle position, heading, length 1049 m).
 const PEN = {
-  mouthU: 25.5, ledge: 340, bend1R: 250, bend1Deg: 59.213, run1: 62.582, hookR: 250, hookDeg: 92.787,
-  mouthRise: 8.5, noseY: 11, exitS: 3240,
+  mouthU: 25.5, ledge: 340, bend1R: 250, bend1Deg: 66.022, run1: 76.296, hookR: 250, hookDeg: 78.978,
+  mouthRise: 8.5, noseY: 7.5, exitS: 3215,
 } as const;
 
 function buildPenstock(): SideBuild {
@@ -611,7 +611,7 @@ export function createIronvaleLayout(): TrackLayout {
     pickups: buildPickups(), ramps: buildRamps(), obstacles: buildObstacles(), destructibles: buildDestructibles(),
     rings: buildRings(), hazards: buildHazards(),
     boosters: [
-      { branch: B.penstock, s0: 40, s1: 420, accel: 8.5, maxKt: 175, kind: 'penstock' },
+      { branch: B.penstock, s0: 40, s1: 600, accel: 12, maxKt: 180, kind: 'penstock' },
       { branch: B.main, s0: r1(S.vortex0! + 40), s1: r1(S.vortex1! - 20), accel: 7, maxKt: 178, kind: 'vortex' },
     ],
     gates, curtains, tunnels,

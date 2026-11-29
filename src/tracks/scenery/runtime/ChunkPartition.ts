@@ -47,6 +47,7 @@ export class SplinePartition implements ChunkPartition {
   readonly centreZ: number;
   private readonly sx: Float32Array;
   private readonly sz: Float32Array;
+  private readonly sy: Float32Array;
   private readonly ss: Float32Array;
   private readonly grid = new Map<number, number[]>();
   private readonly ring: number;
@@ -60,13 +61,15 @@ export class SplinePartition implements ChunkPartition {
     const nodes = spline.samples(0);
     const xs: number[] = [];
     const zs: number[] = [];
+    const ys: number[] = [];
     const ss: number[] = [];
     let next = 0;
     for (const n of nodes) {
-      if (n.s >= next) { xs.push(n.x); zs.push(n.z); ss.push(n.s); next = n.s + step; }
+      if (n.s >= next) { xs.push(n.x); zs.push(n.z); ys.push(n.y); ss.push(n.s); next = n.s + step; }
     }
     this.sx = Float32Array.from(xs);
     this.sz = Float32Array.from(zs);
+    this.sy = Float32Array.from(ys);
     this.ss = Float32Array.from(ss);
     for (let i = 0; i < xs.length; i++) {
       const k = this.cellKey(Math.floor(xs[i]! / GRID), Math.floor(zs[i]! / GRID));
@@ -81,15 +84,19 @@ export class SplinePartition implements ChunkPartition {
 
   private cellKey(ix: number, iz: number): number { return (ix + 8192) * 16384 + (iz + 8192); }
 
-  /** Nearest main-line sample (index) within `nearR`, or -1. */
-  private nearest(x: number, z: number): number {
+  /**
+   * Nearest main-line sample (index) within `nearR` metres horizontally, or -1. Height counts too (0.7 x), so stacked
+   * channels (cave above lagoon, spiral lift) bin to the sector they belong to.
+   */
+  private nearest(x: number, y: number, z: number): number {
     const ix = Math.floor(x / GRID);
     const iz = Math.floor(z / GRID);
     let best = -1;
-    let bestD = this.opts.nearR * this.opts.nearR;
+    const lim = this.opts.nearR * this.opts.nearR;
+    let bestScore = Infinity;
     for (let r = 0; r <= this.ring; r++) {
-      // ring r cannot hold anything closer than (r - 1) * GRID
-      if (best >= 0 && (r - 1) * GRID > Math.sqrt(bestD)) break;
+      // ring r cannot hold anything horizontally closer than (r - 1) * GRID
+      if (best >= 0 && (r - 1) * GRID > Math.sqrt(bestScore)) break;
       for (let dx = -r; dx <= r; dx++) {
         for (let dz = -r; dz <= r; dz++) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
@@ -99,8 +106,11 @@ export class SplinePartition implements ChunkPartition {
             const i = list[k]!;
             const ex = this.sx[i]! - x;
             const ez = this.sz[i]! - z;
-            const d = ex * ex + ez * ez;
-            if (d < bestD) { bestD = d; best = i; }
+            const h2 = ex * ex + ez * ez;
+            if (h2 > lim) continue;
+            const ey = (this.sy[i]! - y) * 0.7;
+            const d = h2 + ey * ey;
+            if (d < bestScore) { bestScore = d; best = i; }
           }
         }
       }
@@ -108,8 +118,8 @@ export class SplinePartition implements ChunkPartition {
     return best;
   }
 
-  classify(x: number, _y: number, z: number): number {
-    const i = this.nearest(x, z);
+  classify(x: number, y: number, z: number): number {
+    const i = this.nearest(x, y, z);
     if (i >= 0) return Math.min(this.cellCount - 1, Math.floor(this.ss[i]! / this.cellLen));
     const a = Math.atan2(z - this.centreZ, x - this.centreX); // -PI..PI
     const sector = Math.min(this.farSectors - 1, Math.floor(((a + Math.PI) / (2 * Math.PI)) * this.farSectors));

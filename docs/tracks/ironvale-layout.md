@@ -25,7 +25,7 @@ The start line is the world origin, heading -Z (north), at +72 m.
    x=0, z 0..-480                           |       |   sluice #4 mouth (330,261)
         |                                   |       |    \  penstock: 340 m beside the chute,
    start line (0,0) <--- final run          |       |     \_ then two R250 arcs across the island
-        ^                                   |       |      island    \_ nozzle (-205,680)
+        ^                                   |       |      island    \_ nozzle (-190,775)
    vortex silo, centre (-92,80)             |   basin end (360,698)       |
    R=92, 1.25 turns CCW, 0 -> 72 m          |       |                     |
         ^                                   |  S-run, corner 1 (flume alt)|
@@ -146,34 +146,38 @@ in position, tangent and height (test `closes in position, heading and height`).
 | # | Name | Kind | Entry main s | Exit main s | Length | Risk | Target kt |
 | --: | :-- | :-- | --: | --: | --: | --: | --: |
 | 0 | Main | main | | | 4680.1 | 0 | 150 |
-| 1 | Floodgate Sluice #4 | shortcut, `requiresBoost` | 1840 | 3310 | 1102.4 | 0.85 | 168 |
+| 1 | Floodgate Sluice #4 | shortcut, `requiresBoost` | 1840 | 3215 | 1049.3 | 0.85 | 168 |
 | 2 | Gantry Graveyard Inside Lane | alt | 790.6 | 1280 | 365.5 | 0.5 | 150 |
 | 3 | Anvil Bend Flume | alt | 2322 | 2705 | 305.7 | 0.45 | 145 |
 
 ### Branch 1: floodgate sluice #4 and the penstock
 
-* Entry: a raised ledge on the right (island) side of the chute at main s 1840, world (338, 261), **8 m** above the water
-  (y 29.5 vs 21.5). The whole mouth strip (centre u +22, half width 15, so u 7..37) lies inside the 40 m chute half-width:
-  no part of it pokes through the main wall, so a vault from the chute lands on it and `project()` hands the hull over
-  (a boat on the water below stays on the main line: lip tolerance 2.5 m). 8 m is inside every class's plain-vault reach
-  (apex 11.5 m x loft 0.92 / 1.0 / 1.14, `src/physics/tuning.ts`); no feeder ramp is needed and none is authored.
-* Gate `sluice4` at branch s 8: width 29 (2 x (15 - 0.4): the widest the shared footprint test allows, 0.4 m each side), height 16
-  (= the penstock tunnel height), period 14 s, `openFraction` 0.5. `src/physics/world/gates.ts` opens a gate while
+* Entry: a raised ledge on the right (island) side of the chute at main s 1840, world (334.5, 261), **8.5 m** above the water
+  (y 30.0 vs 21.5; 9 m twelve metres on as the chute drops). The whole mouth strip (centre u +25.5, half width 13.5, so u 12..39)
+  lies inside the 40 m chute half-width: no part of it pokes through the main wall, so a vault from the chute lands on it and
+  `project()` hands the hull over (a boat on the water below stays on the main line: lip tolerance 2.5 m). 8.5 m is inside
+  every class's vault reach (apex 11.5 m x loft 0.92 / 1.0 / 1.14, `src/physics/tuning.ts`; the novice AI uses a Dive-Vault for
+  it); no feeder ramp is needed and none is authored. The strip stays inside x 312-350, the window the spillway scenery
+  test reserves for the floating ledge (underside 5.4 m over the flume).
+* Gate `sluice4` at branch s 8: width 26.2 (2 x (13.5 - 0.4): the widest the shared footprint test allows, 0.4 m each side),
+  height 16 (= the penstock tunnel height), period 14 s, `openFraction` 0.5. `src/physics/world/gates.ts` opens a gate while
   `(t + index * 0.37 * period) % period < openFraction * period`; there is one gate (index 0), so it is open 0-7 s, shut
   7-14 s of every 14 s, eased over 0.35 s, "passable" at openness >= 0.5. `src/ai` uses the same rule. A water curtain at s 16.
-* Interior: steel penstock, tunnel kind `penstock` (height 16, s 12 -> end), half width 15 at the mouth narrowing to 13,
-  booster `penstock` s 40-420 (8.5 m/s^2, cap 175 kt; `src/physics/world/boosters.ts` pushes along the 3D tangent, fading
-  out within 4 m/s of the cap), flow 10 m/s. It dives from +29.5 to +19.5 between s 60 and 260, then runs at ~1 % to +11.0.
+* Interior: steel penstock, tunnel kind `penstock` (height 16, s 12 -> end), half width 13.5 at the mouth narrowing to 13,
+  booster `penstock` s 40-600 (12 m/s^2, cap 180 kt; `src/physics/world/boosters.ts` pushes along the 3D tangent, fading
+  out within 4 m/s of the cap), flow 10 m/s. It dives from +30 to +19.5 between s 60 and 260, then runs at ~1.5 % to +7.5.
 * Route: 340 m straight ahead above the right half of the chute (room for 130-225 kt flights to touch down: the AI wants a
-  landing within 165 m of the mouth, a human at 225 kt flies ~330 m), then an 88 deg right arc (R 250), 55 m straight and a
-  74 deg right arc (R 250) across the gorge island into the nozzle at world (-205, 11.0, 680), heading 18 deg west of north.
-  Every radius is >= 250 m (v^2/R = 32 m/s^2 at 175 kt, inside the hull grip limit; the first draft's R 55 hook scraped
-  the walls at speed). The nozzle is 23 m inside the right edge of the main channel.
-* Exit: the shared ballistic test (78 m/s, 1.43 s, 112 m) lands at main s 3384, u = -14.1 of half width 32. Gold Cores at
-  branch s 551 (mid-pipe) and s 1088 (nozzle lip); blue cells, a crimson core, a masonry barricade; curtain at the nozzle.
-* Saving: main span 1470 (3310 - 1840) vs pipe 1102 m, 5.2 s faster at 150 kt including the booster (landing 3384 on the main
-  route vs the pipe plus 112 m of flight; tests `saves about 5.1 s`). The nozzle is past the rail bridge, so shortcut takers
+  landing within 165 m of the mouth, a human at 225 kt flies ~330 m), then a 66 deg right arc (R 250), 76 m straight and a
+  79 deg right arc (R 250) across the gorge island into the nozzle at world (-190, 7.5, 775), 6 m over the river, heading
+  35 deg west of north, just outside the main channel's right edge. Every radius is >= 250 m (v^2/R = 34 m/s^2 at the 180 kt
+  cap, inside the hull grip limit; the first draft's R 55 hook scraped the walls at speed).
+* Exit: the shared ballistic test (78 m/s, 1.10 s, 86 m) lands at main s 3253, u = -13.3 of half width 32. Gold Cores at
+  branch s 525 (mid-pipe) and s 1035 (nozzle lip); blue cells, a crimson core, a masonry barricade; curtain at the nozzle.
+* Saving: main span 1375 (3215 - 1840) vs pipe 1049 m; ~4.9 s faster at 150 kt including the booster (landing 3253 on the
+  main route vs the pipe plus 86 m of flight; test `saves about 5 s`). The nozzle is past the rail bridge, so shortcut takers
   never meet the lap-2 collapse; a boat that arrives while the gate is shut bounces off it (see section 12).
+* Scenery coupling: the nozzle position was chosen so the gorge-wall props (`tests/tracks-ironvale-gorge.test.ts`) keep
+  clear; a nozzle further up the N-leg (z <= 750) puts a wall rib inside the pipe's footprint.
 
 ### Branch 2: Gantry Graveyard Inside Lane (alt)
 
@@ -204,7 +208,7 @@ leave the main channel through a hard or soft wall, **the main wall is `open` at
   3.2-3.4 m; they throw a boat 24-48 m high and 280-530 m, down to the basin), baffle block obstacles alternating at |u| = 33
   on T1 and 30 on T2, crimson core above the last ramp, gold core above the lip. They sit left of the spine on purpose: the AI
   reads any ramp whose axis leads to a branch mouth (<= 260 m ahead, across <= 14 + 0.12 x along) as that branch's feeder and
-  then drives it instead of vaulting; with the mouth at u +22 only ramps at u <= -10 stay clear of that rule.
+  then drives it instead of vaulting; with the mouth centre at u +25.5 the ramps at u -10 (s 1700-1800) stay clear of that rule.
 * Gorge: `railcar` ramp (s 2806, height 1.6 m: a 90-200 m hop that lands before the corner; `catastrophe: 'bridgeCollapse'`), `wreck` obstacle for the tilted LEFT steel arch (s 2796,
   u -18, same catastrophe), bridge pylons as `pier` obstacles at u +/-31, listing fuel `barge`s, `rock`s, a `stone` apron.
 * Rapids: eight fuel `drum` hazards, ALL `always: true`, s 3545-3790; oil `barge`s at s 3570 and 3705; `reef` ramp s 3540 (a hop over the drum field).
@@ -251,27 +255,34 @@ Reservoir `waves` up to 1.7, `wall` soft in the open middle; tunnels 0.25; chute
   a lap takes ~72-85 s for the AI. The shared par times (race 170 s, slalom 62-78 s, gauntlet 66-84 s) were set from the brief
   and assume a human using Overdrive and clean lines; the spiral alone costs ~5 s against a 150 kt line.
 * The two alt mouths need `open` walls (section 6): scenery that reads `wall` (terrain channel generator) shows a gap there.
+* Scenery coupling of the integration pass: (1) the penstock strip (u 12..39) now hangs over the right half of the chute for
+  340 m, so the menu flyover camera (28 +/- 14 m over the water, +/-16 m lateral drift) is lifted by the terrain safety net at
+  s ~1980 (a 4 m step, `tests/tracks-runtime.test.ts` limit 3 m; the same test also sees a 3.7 m clamp in the vortex at s 4360
+  that does not depend on this layout); (2) the spillway test's "floating ledge" window (x 312-350, underside > 5 m) is met
+  by the 8.5 m ledge, strip x 321-348; (3) the gorge-wall prop test is only clean with the nozzle at (-190, 775): a nozzle at
+  z <= 750 lands inside a wall rib's footprint.
 
 ## 12. Sim and AI verification (integration pass)
 
 Checked against `src/physics` and `src/ai` with headless rigs (scripted boats and the AI director on the real layout and
 `TRACK_BY_ID.ironvale.waves`). The repeatable parts are in `tests/tracks-ironvale.test.ts` ("integration with the sim and AI rules").
 
-* **(a) Vault reach.** Plain Surge Vault (hold 0.27 s, apex 11.5 m x loft) vs an 8 m ledge. Scripted boats (Valkyrie novice,
-  Barracuda pro, Spectre expert) at 130 / 160 / 190 / 225 kt, pressing 100-220 m before the mouth, starting at u 10 / 18 / 26 with
-  -3 / 0 / +3 deg of heading (36 combinations per cell): 21-29 of 36 ended on branch 1 without a tumble (novice 27-29, pro
-  27-29, expert 26 at 130-190 kt and 21 at 225 kt). The misses are the edge cases (u 10 drifting left, u 26 drifting right, or an
-  expert's very long 225 kt flight); the centre line (u 18, 0 deg) lands from every press distance at 130-190 kt for all
-  three classes. Runs through the whole pipe (booster, both arcs, nozzle, landing on the N-leg) finished without a tumble.
-  The first draft (mouth +9.5 m, S-bend after 30 m) worked for humans but the AI aborted every attempt; see (b).
+* **(a) Vault reach.** Plain Surge Vault (hold 0.27 s, apex 11.5 m x loft) vs an 8.5 m ledge. Scripted boats (Valkyrie novice,
+  Barracuda pro, Spectre expert) at 130 / 160 / 190 / 225 kt, pressing 100-220 m before the mouth, starting at u 14 / 22 / 30
+  with -3 / 0 / +3 deg of heading (36 combinations per cell): 16-23 of 36 ended on branch 1 without a tumble (novice and pro
+  21-23, expert 21 at 130 kt falling to 16 at 225 kt). The misses are the edge cases (u 14 with 3 deg of left drift leaves the
+  strip, u 30 with right drift hits the main wall, or an expert's very long 225 kt flight); aimed at the strip centre (u 22,
+  0 deg) it lands from every press distance at 130-190 kt for all three classes: the window is about +/-6 m wide and 120 m
+  long. The first draft (mouth +9.5 m, S-bend after 30 m) worked for humans but the AI aborted every attempt; see (b).
 * **(b) Mouth inside the main channel.** The AI plans a "corridor" to a branch mouth and refuses a vault whose strip pokes through
-  the main wall (it must be 4.2 m above the ledge when it crosses the wall plane). With the strip at u 7..37 inside the 40 m
-  half-width it vaults on its own: over ~35 AI laps (shortcut hunters; spectre, valkyrie, barracuda) it entered the pipe 8 times (3 of 3
-  started vaults landed; the others were high baffle-ramp flights that the strip caught), crossed it in ~16 s, left the nozzle at
-  150-164 kt and never tumbled there (the rapids drums cause the AI's tumbles). It also reads any ramp leading to the mouth as a feeder; hence the spine
+  the main wall (it must be 4.2 m above the ledge when it crosses the wall plane). With the strip at u 12..39 inside the 40 m
+  half-width it vaults on its own: over 16 AI laps (four shortcut-hunter runs; spectre, valkyrie, barracuda) it entered the pipe 3 times
+  (3 vaults started, 2 landed on the strip, 1 fell short), crossed it in ~14 s and left the nozzle at ~151-153 kt without a
+  tumble (the AI's tumbles are the rapids drums); the other approaches were refused by its own timing checks (shut gate, late
+  press), not by geometry. It also reads any ramp leading to the mouth as a feeder; hence the spine
   ramps at u -10 (section 7).
 * **(c) Gate.** Boxes in the sim are `width` across x 1.6 m along x `height` from the branch water, blocking while openness < 0.5.
-  Width 29 / height 16 spans the 30 m x 16 m cross-section. A scripted boat arriving at t = 8.5 s into the cycle hit the shut
+  Width 26.2 / height 16 spans the 27 m x 16 m cross-section. A scripted boat arriving at t = 8.5 s into the cycle hit the shut
   gate and was thrown back to 33 kt on the chute edge; one arriving in the open window went through at 166 kt. A boat flying high off a baffle ramp over the strip is also handed to
   the branch and meets the gate in whatever state it is in (one such flight was bounced off a shut gate at 30 kt). The AI only
   attempts the vault if the gate stays open over its arrival window (+/-0.9 s).

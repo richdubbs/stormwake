@@ -35,7 +35,7 @@ Key world coordinates (from the spline; `branch`/`s`/`u` are what `SOLARIS_LANDM
 | startGantry (start/finish line) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | marinaDocks (starboard shore) | 0 | 170 | 58 | 170 | 58 | 0 | -170 |
 | villaCliffs (port side, 110 m cliff) | 0 | 230 | -72 | 230 | -72 | 0 | -230 |
-| harborMouthPillars (obstacles at u +-25.4, r 4) | 0 | 420 | 0 | 420 | 0 | 0 | -420 |
+| harborMouthPillars (obstacles at u +-30, r 3.5) | 0 | 420 | 0 | 420 | 0 | 0 | -420 |
 | colonnadeRuins / templeArches (3 arches at s 480, 600, 720) | 0 | 600 | 0 | 600 | 51 | 3.8 | -590 |
 | innerTempleBridge (scaffold, Crimson behind at s 262) | 1 | 215 | 0 | 664 | -52 | 8.4 | -638 |
 | solarArchCheckpoint (CP1) | 0 | 1250 | 0 | 1250 | -329 | 12.3 (gate top) | -851 |
@@ -73,7 +73,7 @@ just outside the left edge of the bay) and `plungeHeadwall`. Each is checked aga
 
 | sector | s | y | half width | waves x | depth | wall | notes |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| Start Bay, Marina Promenade | 0-420 | 0 | 47.5 (95 m runway), narrowing to 30 at the pillars | 0.55-0.6 | 10-9 | soft | villa cliffs port, docks and yachts starboard |
+| Start Bay, Marina Promenade | 0-420 | 0 | 47.5 (95 m runway), narrowing to 34 (68 m mouth, 37.2 at s 380) at the pillars | 0.55-0.6 | 10-9 | soft | villa cliffs port, docks and yachts starboard |
 | Sunken Colonnade | 420-1280 | 0 -> +8 (s 770-1000) -> 0 | 34-46 | 0.45-0.5 | 4 | soft, hard from 1100 | banked S (6 deg), 4 m deep, CP1 at 1250 |
 | Azure Sea-Arches | 1280-2250 | 0 | 46-57 (57 at the Grotto reef ramp, s 1400-1520) | 0.8-1.7 (1.45 m swells at s 1700-1900) | 26-30 | hard, open 1400-2180 | open lagoon, Grotto, floating ramps |
 | Bronze Colossus Harbor | 2250-2700 | 0 | 44-36 | 0.8-0.4 | 20-14 | hard | quays, barge, cranes, dry docks |
@@ -109,13 +109,13 @@ A boat leaving the lip at 130-190 kt is airborne **4.0-4.5 s** (the spec's 4.2 s
 | br | name | kind | length | main span | entry -> exit | risk | target kt |
 | :-: | :-- | :-- | --: | :-- | :-- | --: | --: |
 | 0 | Solaris Lap | main, closed | 4151.6 | | | 0 | 150 |
-| 1 | Inner Temple Run | alt | 458.1 | 456 -> 962 (506) | left lane just past the harbor pillars -> left of the north U-turn | 0.55 | 125 |
+| 1 | Inner Temple Run | alt | 464.1 | 450 -> 962 (512) | left lane just past the harbor pillars -> left of the north U-turn | 0.55 | 125 |
 | 2 | Grotto Vault | shortcut, requiresBoost | 575.4 | 1449 -> 2315 (866) | reef ramp, s 1388 -> cave mouth s 1467 | 0.8 | 165 |
 | 3 | Breakwater Leap | shortcut | 531.9 | 2302 -> 3065 (763) | barge ramp, s 2290 (Laps 2-3), or a Surge Vault onto its +8.5 m ledge | 0.9 | 170 |
 
-* **Inner Temple Run.** Water level, no ramp: leave the main channel by its left lane at s ~456, just past the harbor
-  pillars and the first column pair (the main bends right there, so you simply keep going straight; the mouth is
-  22 m wide and narrows to 12-14). It is straight, leans west of the S-curve (which bulges 51 m east) and rejoins
+* **Inner Temple Run.** Water level, no ramp: leave the main channel by its left lane at s ~446-450, just past the harbor
+  pillars (u +-30, r 3.5) and ahead of the first column pair (s 480, u +-29.5; the main bends right there, so you
+  simply keep going straight; the mouth is 18 m wide and narrows to 12-14). It is straight, leans west of the S-curve (which bulges 51 m east) and rejoins
   left of centre in the north U-turn at s ~962: about **0.6 s** shorter at 150 kt but slower (tight pier slalom).
   Its sheet is flat and equal to the main's (height and swell) wherever the corridors touch.
   Contains four fallen-pier obstacles, a mine, the destructible **scaffold bridge** (s 215) and the **Crimson core
@@ -204,14 +204,16 @@ Cave-takers on Lap 2 land at s 2303-2348 right as it hits.
   `waves` multiplier at its ends and the main has no bank where they touch; the Leap flume is a clean stack (>= 4.5 m above
   the sluice over every overlap) instead of a merge.
 * **Mouths**: Grotto mouth 4 m inside the main half width (main widened to 57 there), Leap mouth 18 m inside, both rise
-  <= 9 m (vault reach) and both have a ramp; the alt mouth is level, 3-5 m past the main's edge (the generic entry test
-  needs it outside) and its corridor (22 m wide, tapering) overlaps the main so boats just drive in. Solaris has no gates.
+  <= 9 m (vault reach) and both have a ramp; the alt mouth is level, ~1-4 m past the main's edge (the generic entry test
+  needs it outside) and its corridor (18 m wide, tapering) overlaps the main so boats just drive in. Solaris has no gates.
   `CheckpointDef` s = 0 is the finish and matches `RaceSession` (it pays when a lap completes).
 * **AI** (12 AI boats, 3 laps on the real layout, no crashes, race finishes in ~190 s; solo lap 2 about 66-70 s): the AI
   takes the Inner Temple Run often, the Grotto occasionally (requiresBoost) and the Leap by Surge Vault; 0 stuck
-  resets solo, 14-25 in a 12-boat pack (mostly the s 400-500 funnel: a 95 m bay squeezes into the 60 m pillar mouth and the Inner Temple Run fork; widening
-  the mouth to half width 34 with pillars at u +-30, r 3.5 and columns at +-29.5 cut those resets and wall hits by more than half, but the
-  start-bay scenery test hard-codes the pillars at u 25.4, so that change is left for the scenery owner to adopt). It ignores catastrophe-gated ramps as feeding
+  resets solo, 9-18 per 12-boat race (the s 380-520 funnel: a 95 m bay squeezes into the harbor mouth and the Inner Temple Run fork). The mouth is now 34 half
+  width with pillars at u +-30 r 3.5 and columns at +-29.5, and the alt mouth sits at s 446 (18 m wide): over 3 seeds of 12-boat
+  3-lap races, impacts >= 0.3 at s 380-520 fell from 61-77 to 38-49 per race, stuck resets there from ~20-25 to 6-12, light buoy
+  scrapes from ~680 to 200-370, and the alt, previously never entered (0 boat-samples), is now driven 450-590 samples per race.
+  (The old 25.4 / r 4 pillars left a 21 m half gap against the AI's 24.6 m line cap; the wider mouth leaves 26 m.) It ignores catastrophe-gated ramps as feeding
   ramps, so it never uses the barge ramp itself.
 * **Pace**: corners of R 150-180 (about 2.4 km of the lap) cap corner speed at 110-145 kt, so an AI lap is ~66 s against a
   51.7 s/lap race par (155 s for 3 laps). Par is the catalogue's number; human drifting or a looser plan (larger U-turn

@@ -18,8 +18,6 @@ import * as THREE from 'three/webgpu';
 const HYST = 0.04; // show again at cull * (1 - HYST)
 
 const _pv = new THREE.Matrix4();
-const _frustum = new THREE.Frustum();
-const _sphere = new THREE.Sphere();
 
 export interface RegionOptions {
   /** Hide when the camera is farther than this from the region surface. */
@@ -43,6 +41,11 @@ export interface ObjectRegion extends RegionOptions {
   frustum?: boolean;
 }
 
+const len3 = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z);
+const max3 = (a: number, b: number, c: number): number => (a > b ? (a > c ? a : c) : (b > c ? b : c));
+/** Largest axis scale of a matrix (column lengths). */
+const scaleOf = (e: ArrayLike<number>): number => max3(len3(e[0]!, e[1]!, e[2]!), len3(e[4]!, e[5]!, e[6]!), len3(e[8]!, e[9]!, e[10]!));
+
 const enum Kind { Static = 0, Object = 1 }
 
 export class VisibilityManager {
@@ -62,6 +65,10 @@ export class VisibilityManager {
   private readonly inst: Array<THREE.InstancedMesh | null> = [];
   private readonly layerMask: number[] = [];
   private _hidden = 0;
+  /** Camera position of the running update (a typed array: passing doubles around would box them). */
+  private readonly cp = new Float64Array(3);
+  /** The six frustum planes (a, b, c, d) of the running update. */
+  private readonly fp = new Float64Array(24);
   private frame = 0;
   /** Instanced regions are refreshed every `refresh` updates (rotating subset). */
   refresh = 8;
@@ -125,7 +132,7 @@ export class VisibilityManager {
     let rr = 0;
     for (let k = 0; k < count; k++) {
       const o = k * 16;
-      const sc = Math.max(Math.hypot(a[o]!, a[o + 1]!, a[o + 2]!), Math.hypot(a[o + 4]!, a[o + 5]!, a[o + 6]!), Math.hypot(a[o + 8]!, a[o + 9]!, a[o + 10]!));
+      const sc = max3(len3(a[o]!, a[o + 1]!, a[o + 2]!), len3(a[o + 4]!, a[o + 5]!, a[o + 6]!), len3(a[o + 8]!, a[o + 9]!, a[o + 10]!));
       // sphere centre of the instance (geometry sphere centre transformed)
       const gx = gs.center.x, gy = gs.center.y, gz = gs.center.z;
       const px = a[o]! * gx + a[o + 4]! * gy + a[o + 8]! * gz + a[o + 12]!;
@@ -140,19 +147,20 @@ export class VisibilityManager {
     if (count === 0 || minX === Infinity) { this.cr[i] = 0; this.cx[i] = 0; this.cy[i] = -1e6; this.cz[i] = 0; return; }
     const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2, cz = (minZ + maxZ) / 2;
     this.cx[i] = cx; this.cy[i] = cy; this.cz[i] = cz;
-    this.cr[i] = Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) / 2;
+    this.cr[i] = len3(maxX - minX, maxY - minY, maxZ - minZ) / 2;
   }
 
   /** Distance from (px,py,pz) to static entry i's region (0 inside). */
   private staticDistance(i: number, px: number, py: number, pz: number): number {
     if (!Number.isNaN(this.box[i * 6]!)) {
       const b = i * 6;
-      const dx = Math.max(this.box[b]! - px, 0, px - this.box[b + 3]!);
-      const dy = Math.max(this.box[b + 1]! - py, 0, py - this.box[b + 4]!);
-      const dz = Math.max(this.box[b + 2]! - pz, 0, pz - this.box[b + 5]!);
-      return Math.hypot(dx, dy, dz);
+      const dx = max3(this.box[b]! - px, 0, px - this.box[b + 3]!);
+      const dy = max3(this.box[b + 1]! - py, 0, py - this.box[b + 4]!);
+      const dz = max3(this.box[b + 2]! - pz, 0, pz - this.box[b + 5]!);
+      return len3(dx, dy, dz);
     }
-    return Math.max(0, Math.hypot(px - this.cx[i]!, py - this.cy[i]!, pz - this.cz[i]!) - this.cr[i]!);
+    const dd = len3(px - this.cx[i]!, py - this.cy[i]!, pz - this.cz[i]!) - this.cr[i]!;
+    return dd > 0 ? dd : 0;
   }
 
   /** Distance from the point to entry i (object entries use the current matrixWorld). */
@@ -163,8 +171,8 @@ export class VisibilityManager {
     const wx = e[0]! * lx + e[4]! * ly + e[8]! * lz + e[12]!;
     const wy = e[1]! * lx + e[5]! * ly + e[9]! * lz + e[13]!;
     const wz = e[2]! * lx + e[6]! * ly + e[10]! * lz + e[14]!;
-    const s = Math.max(Math.hypot(e[0]!, e[1]!, e[2]!), Math.hypot(e[4]!, e[5]!, e[6]!), Math.hypot(e[8]!, e[9]!, e[10]!));
-    return Math.max(0, Math.hypot(px - wx, py - wy, pz - wz) - this.cr[i]! * s);
+    const dd = len3(px - wx, py - wy, pz - wz) - this.cr[i]! * scaleOf(e);
+    return dd > 0 ? dd : 0;
   }
 
   /** Whether entry i is currently shown by the manager. */
@@ -178,34 +186,93 @@ export class VisibilityManager {
     camera.updateWorldMatrix(true, false);
     const e = camera.matrixWorld.elements;
     _pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    _frustum.setFromProjectionMatrix(_pv, camera.coordinateSystem);
-    this.run(e[12]!, e[13]!, e[14]!, true);
+    // frustum planes (Gribb-Hartmann), normalised, in a typed array: three's Frustum would box its arguments every call
+    const m = _pv.elements;
+    const q = this.fp;
+    let o = 0;
+    for (let k = 0; k < 2; k++) {
+      for (let sgn = -1; sgn <= 1; sgn += 2) {
+        const a = m[3]! + sgn * m[k]!, b = m[7]! + sgn * m[4 + k]!, c = m[11]! + sgn * m[8 + k]!, d = m[15]! + sgn * m[12 + k]!;
+        const inv = 1 / Math.sqrt(a * a + b * b + c * c);
+        q[o] = a * inv; q[o + 1] = b * inv; q[o + 2] = c * inv; q[o + 3] = d * inv;
+        o += 4;
+      }
+    }
+    // far / near: row3 - row2 (far) and row3 + row2 (near, WebGL) or row2 (near, WebGPU); reversed depth swaps them
+    const reversed = (camera as THREE.PerspectiveCamera).reversedDepth === true;
+    const gpu = camera.coordinateSystem === THREE.WebGPUCoordinateSystem;
+    for (let pass = 0; pass < 2; pass++) {
+      const far = (pass === 0) !== reversed;
+      let a: number, b: number, c: number, d: number;
+      if (far) { a = m[3]! - m[2]!; b = m[7]! - m[6]!; c = m[11]! - m[10]!; d = m[15]! - m[14]!; }
+      else if (gpu && !reversed) { a = m[2]!; b = m[6]!; c = m[10]!; d = m[14]!; }
+      else if (reversed) { a = m[3]! - m[2]!; b = m[7]! - m[6]!; c = m[11]! - m[10]!; d = m[15]! - m[14]!; }
+      else { a = m[3]! + m[2]!; b = m[7]! + m[6]!; c = m[11]! + m[10]!; d = m[15]! + m[14]!; }
+      const inv = 1 / Math.sqrt(a * a + b * b + c * c);
+      q[o] = a * inv; q[o + 1] = b * inv; q[o + 2] = c * inv; q[o + 3] = d * inv;
+      o += 4;
+    }
+    this.cp[0] = e[12]!; this.cp[1] = e[13]!; this.cp[2] = e[14]!;
+    this.run(true);
   }
 
   /** Distance-only update from a position (tests). */
-  updateAt(px: number, py: number, pz: number): void { this.run(px, py, pz, false); }
+  updateAt(px: number, py: number, pz: number): void {
+    this.cp[0] = px; this.cp[1] = py; this.cp[2] = pz;
+    this.run(false);
+  }
 
-  private run(px: number, py: number, pz: number, useFrustum: boolean): void {
+  private run(useFrustum: boolean): void {
+    const px = this.cp[0]!, py = this.cp[1]!, pz = this.cp[2]!;
     this.frame++;
     let hidden = 0;
-    const refresh = Math.max(1, this.refresh);
+    const refresh = this.refresh > 1 ? this.refresh : 1;
     const phase = this.frame % refresh;
+    const box = this.box;
     for (let i = 0; i < this.n; i++) {
       const fl = this.flags[i]!;
       if (this.inst[i] !== null && (i % refresh) === phase) this.refreshInstanced(i);
-      const d = this.distanceTo(i, px, py, pz);
+      // distance from the camera to the entry (inlined: a function returning a double would box it every call)
+      let d: number;
+      let wx = 0, wy = 0, wz = 0, sc = 1; // object entries: world centre and scale (the frustum test reuses them)
+      if (this.kind[i] === Kind.Static) {
+        const b = i * 6;
+        if (!Number.isNaN(box[b]!)) {
+          const ax = box[b]! - px, bx = px - box[b + 3]!;
+          const ay = box[b + 1]! - py, by = py - box[b + 4]!;
+          const az = box[b + 2]! - pz, bz = pz - box[b + 5]!;
+          const dx = ax > bx ? (ax > 0 ? ax : 0) : (bx > 0 ? bx : 0);
+          const dy = ay > by ? (ay > 0 ? ay : 0) : (by > 0 ? by : 0);
+          const dz = az > bz ? (az > 0 ? az : 0) : (bz > 0 ? bz : 0);
+          d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        } else {
+          const ex = px - this.cx[i]!, ey = py - this.cy[i]!, ez = pz - this.cz[i]!;
+          d = Math.sqrt(ex * ex + ey * ey + ez * ez) - this.cr[i]!;
+          if (d < 0) d = 0;
+        }
+      } else {
+        const e = this.obj[i]!.matrixWorld.elements;
+        const lx = this.cx[i]!, ly = this.cy[i]!, lz = this.cz[i]!;
+        wx = e[0]! * lx + e[4]! * ly + e[8]! * lz + e[12]!;
+        wy = e[1]! * lx + e[5]! * ly + e[9]! * lz + e[13]!;
+        wz = e[2]! * lx + e[6]! * ly + e[10]! * lz + e[14]!;
+        const s0 = e[0]! * e[0]! + e[1]! * e[1]! + e[2]! * e[2]!;
+        const s1 = e[4]! * e[4]! + e[5]! * e[5]! + e[6]! * e[6]!;
+        const s2 = e[8]! * e[8]! + e[9]! * e[9]! + e[10]! * e[10]!;
+        sc = Math.sqrt(s0 > s1 ? (s0 > s2 ? s0 : s2) : (s1 > s2 ? s1 : s2));
+        const ex = px - wx, ey = py - wy, ez = pz - wz;
+        d = Math.sqrt(ex * ex + ey * ey + ez * ez) - this.cr[i]! * sc;
+        if (d < 0) d = 0;
+      }
       const c = this.cull[i]!;
       const was = this.state[i] === 1;
       let show = was ? d <= c : d <= c * (1 - HYST);
       if (show && useFrustum && (fl & 1) !== 0) {
-        const o = this.obj[i]!;
-        const e = o.matrixWorld.elements;
-        const lx = this.cx[i]!, ly = this.cy[i]!, lz = this.cz[i]!;
-        _sphere.center.set(
-          e[0]! * lx + e[4]! * ly + e[8]! * lz + e[12]!, e[1]! * lx + e[5]! * ly + e[9]! * lz + e[13]!, e[2]! * lx + e[6]! * ly + e[10]! * lz + e[14]!,
-        );
-        _sphere.radius = this.cr[i]! * Math.max(Math.hypot(e[0]!, e[1]!, e[2]!), Math.hypot(e[4]!, e[5]!, e[6]!), Math.hypot(e[8]!, e[9]!, e[10]!)) + 2;
-        if (!_frustum.intersectsSphere(_sphere)) show = false;
+        const r = this.cr[i]! * sc + 2;
+        const fp = this.fp;
+        for (let k = 0; k < 24; k += 4) {
+          if (fp[k]! * wx + fp[k + 1]! * wy + fp[k + 2]! * wz + fp[k + 3]! < -r) { show = false; break; }
+        }
       }
       if (show !== was) {
         this.state[i] = show ? 1 : 0;
