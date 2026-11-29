@@ -61,7 +61,7 @@ const S_DRUM = 0, S_SNARE = 1, S_PERC = 2, S_BASS1 = 3, S_BASS2 = 4, S_STAB = 5,
   S_ARP = 8, S_BELL = 9, S_HAT2 = 10, S_BRASS = 11, S_FX = 12;
 
 // static mix balance per stem, sends and sidechain depth
-const MIXG = [0.458, 0.283, 0.368, 0.547, 0.377, 0.408, 0.094, 0.125, 0.205, 0.071, 1.283, 0.187, 0.55];
+const MIXG = [0.436, 0.283, 0.368, 0.689, 0.462, 0.406, 0.094, 0.125, 0.206, 0.071, 1.283, 0.187, 0.55];
 const REV_SEND = [0.035, 0.2, 0.06, 0, 0, 0.14, 0.24, 0.12, 0.1, 0.34, 0.02, 0.1, 0.2];
 const DLY_SEND = [0, 0.04, 0, 0, 0, 0.16, 0, 0.3, 0.46, 0.4, 0, 0.1, 0];
 const DUCK_AMT = [0, 0, 0, 0.5, 0.42, 0.3, 0.5, 0.12, 0.14, 0.04, 0, 0.25, 0];
@@ -78,7 +78,7 @@ setT(ST_FINAL, S_HAT2, 1); setT(ST_FINAL, S_BRASS, 1);
 setT(ST_RESULTS, S_PERC, 1.0); setT(ST_RESULTS, S_PAD, 1.3); setT(ST_RESULTS, S_ARP, 0.8);
 setT(ST_RESULTS, S_BELL, 1.1); setT(ST_RESULTS, S_FX, 1);
 // loudness compensation per state (layers add up, so denser states are trimmed)
-const STATE_TRIM = [1, 1.11, 1.06, 0.955, 0.9, 1.5];
+const STATE_TRIM = [1, 1.11, 1.06, 0.955, 0.9, 1.58];
 
 // ---------------------------------------------------------------------------------------------------
 // shared tables / tiny helpers
@@ -126,15 +126,16 @@ function bpat(str) {
   for (let i = 0; i < str.length && k < 16; i++) {
     const c = str[i];
     if (c === ' ') continue;
-    a[k++] = c === '0' ? 0 : c === 'o' ? 12 : c === '5' ? 7 : c === '7' ? 10 : c === '4' ? 5 : c === '3' ? 3 : c === 'u' ? 19 : -99;
+    // 0 root, o octave, 5 fifth, v the chord's own 7th (10 or 11 semitones), t the chord's own 3rd (3 or 4)
+    a[k++] = c === '0' ? 0 : c === 'o' ? 12 : c === '5' ? 7 : c === 'v' ? 100 : c === 't' ? 101 : -99;
   }
   return a;
 }
 
 // drums (L2). bar variant per bar of the 8-bar loop
-const KICKS = [pat('9.7. .... ..9. ....'), pat('9.7. ..5. ..9. ....'), pat('9.7. .... .... ....'), pat('9.7. ...6 ..9. .5..')];
+const KICKS = [pat('9.5. .... 9.7. ....'), pat('9.5. ..4. 9.7. ....'), pat('9.5. .... 9... ....'), pat('9.5. ...5 9.7. .6..')];
 const SNARES = [pat('.... 9..2 .2.. 9..2'), pat('.... 9.2. ...2 9.2.'), pat('.... 9..2 ..5. 9577'), pat('.... 9..2 .2.. 9.5.')];
-const HATS = [pat('8.5. 7.5. 8.5. 7...'), pat('8.5. 7.5. 8.5. ....')];
+const HATS = [pat('9.3. 7.3. 9.3. 7...'), pat('9.3. 7.3. 9.3. ....')];
 const OPENH = [pat('.... .... .... ..8.'), pat('.... ..6. .... ..8.'), pat('.... .... .... ....')];
 const BAR_KICK = [0, 1, 0, 3, 0, 1, 0, 2];
 const BAR_SNARE = [0, 1, 0, 3, 0, 1, 0, 2];
@@ -147,8 +148,8 @@ const P_RIM = pat('.... 4... .... 4...');
 const P_HAT = pat('..4. ..3. ..4. ..3.');
 const R_KICK = pat('6... .... 5... ....');
 // basses
-const BASS1 = [bpat('0..0 ..o. 0..0 ..5.'), bpat('0..0 ..o. 0..o ..7.')];
-const BASS2 = [bpat('0.0o 0.50 0.0o 0.75'), bpat('00.o 0.50 00.o 0.4.')];
+const BASS1 = [bpat('0..0 ..o. 0..0 ..5.'), bpat('0..0 ..o. 0..o ..v.')];
+const BASS2 = [bpat('0.0o 0.50 0.0o 0.5v'), bpat('00.o 0.50 00.o 0.5.')];
 // stabs / brass
 const STABS = [pat('..9. .6.. ..9. 5.7.'), pat('..9. ..7. .9.. ..8.')];
 const BRASS = [pat('9..7 ..6. 8... 7.6.'), pat('9..7 ..6. ..8. 7.6.')];
@@ -271,6 +272,7 @@ class SwMusic extends AudioWorkletProcessor {
     this.tickLen1 = (sr * 60) / (BASE_BPM * 8);
     this.tickLen = this.tickLen1;
     this.tempoMul = 1;
+    this.patBar = 0; this.patChord = CH_MAIN;
     this.activeState = 0; this.patState = 0; this.requested = 0; this.layerMask = 0;
     this.fadeLen = 1; this.fadePos = 0; this.fadeGain = 1;
     this.stemMask = 0xffff;
@@ -496,6 +498,7 @@ class SwMusic extends AudioWorkletProcessor {
     const st = this.patState;
     const bi = this.bar & 7;
     const stepLen = 2 * this.tickLen;
+    this.patBar = bi; this.patChord = st === ST_RESULTS ? CH_RES : CH_MAIN;
     // riser through the last beat of a bar if a step up is pending
     if (s === 12 && !this.stopping && st !== ST_OFF) {
       const rq = this.requested;
@@ -574,12 +577,13 @@ class SwMusic extends AudioWorkletProcessor {
   }
 
   bassSeq(v, pattern, s, root, stepLen, stem) {
-    const off = pattern[s];
+    let off = pattern[s];
     if (off === -99) return;
+    if (off >= 100) { const tn = this.patChord.tones, b = this.patBar * 4; off = off === 100 ? tn[b + 3] - tn[b] : tn[b + 1] - tn[b]; }
     let len = 1;
     while (len < 4 && s + len < 16 && pattern[s + len] === -99) len++;
     if (this.gTgt[stem] <= 0) return;
-    const vel = off === 12 ? 0.8 : (s & 3) === 0 ? 1 : 0.85;
+    const vel = (s & 3) === 0 ? 1 : off === 12 ? 0.55 : 0.5;
     this.trigBass(v, root + off, vel, len * stepLen * 0.92);
   }
 

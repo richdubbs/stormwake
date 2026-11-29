@@ -244,10 +244,9 @@ describe('physical SFX catalog: thunder', () => {
     expect(riseTime('thunder_close')).toBeLessThan(0.03);
     expect(peakTime('thunder_far')).toBeGreaterThan(0.35);
     expect(riseTime('thunder_far')).toBeGreaterThan(0.15);
-    // crack = broadband high-frequency burst in the first 60 ms
-    const hf = (id: PhysicalSfxId) => bandRms(mono(id), SR, 0, 2048, 1500, 9000);
-    const lf = (id: PhysicalSfxId) => bandRms(mono(id), SR, 0, 2048, 30, 300);
-    expect(hf('thunder_close') / lf('thunder_close')).toBeGreaterThan(hf('thunder_far') / lf('thunder_far') * 3);
+    // crack = broadband high-frequency burst at the very start (centroid of the first 43 ms), far has none
+    expect(spectralCentroid(mono('thunder_close'), SR, 0, 2048)).toBeGreaterThan(spectralCentroid(mono('thunder_far'), SR, 0, 2048) * 3);
+    expect(spectralCentroid(mono('thunder_close'), SR, 0, 2048)).toBeGreaterThan(1500);
     // ...and that crack is brief: a second later the high band has collapsed by >30 dB
     const x = mono('thunder_close');
     expect(bandRms(x, SR, 0, 2048, 1500, 9000) / bandRms(x, SR, at(1.0), 2048, 1500, 9000)).toBeGreaterThan(30);

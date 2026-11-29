@@ -112,12 +112,17 @@ function pink(st, o, w) {
   return out * 0.11;
 }
 
-function readParam(parameters, name, def, lo, hi) {
+/** sanitised read of a (k-rate length-1 or a-rate length-128) param into dst[idx]; returns nothing (no boxing) */
+function readInto(dst, idx, parameters, name, def, lo, hi) {
   const a = parameters[name];
-  if (a === undefined || a === null || a.length === 0) return def;
-  const v = a[0];
-  if (v !== v) return def;
-  return v < lo ? lo : v > hi ? hi : v;
+  let v = def;
+  if (a !== undefined && a !== null && a.length > 0) {
+    v = a[0];
+    if (v !== v) v = def;
+    else if (v < lo) v = lo;
+    else if (v > hi) v = hi;
+  }
+  dst[idx] = v;
 }
 
 const clampN = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
@@ -137,10 +142,15 @@ function bqZero(c, o) {
   c[o + 5] = 0;
   c[o + 6] = 0;
 }
-function bqLP(c, o, fc, q, sr) {
-  const w = (TAU * clampN(fc, 10, sr * 0.45)) / sr;
+// Filter design: parameters travel in a scratch Float64Array d = [fc, q (or gain dB for shelves), sampleRate]
+// so no boxed doubles are passed around (no allocation on the audio thread).
+function bqLP(c, o, d) {
+  const sr = d[2];
+  let fc = d[0];
+  if (fc > sr * 0.45) fc = sr * 0.45; else if (fc < 10) fc = 10;
+  const w = (TAU * fc) / sr;
   const cs = Math.cos(w);
-  const al = Math.sin(w) / (2 * q);
+  const al = Math.sin(w) / (2 * d[1]);
   const a0 = 1 / (1 + al);
   c[o] = (1 - cs) * 0.5 * a0;
   c[o + 1] = (1 - cs) * a0;
@@ -148,10 +158,13 @@ function bqLP(c, o, fc, q, sr) {
   c[o + 3] = -2 * cs * a0;
   c[o + 4] = (1 - al) * a0;
 }
-function bqHP(c, o, fc, q, sr) {
-  const w = (TAU * clampN(fc, 10, sr * 0.45)) / sr;
+function bqHP(c, o, d) {
+  const sr = d[2];
+  let fc = d[0];
+  if (fc > sr * 0.45) fc = sr * 0.45; else if (fc < 10) fc = 10;
+  const w = (TAU * fc) / sr;
   const cs = Math.cos(w);
-  const al = Math.sin(w) / (2 * q);
+  const al = Math.sin(w) / (2 * d[1]);
   const a0 = 1 / (1 + al);
   c[o] = (1 + cs) * 0.5 * a0;
   c[o + 1] = -(1 + cs) * a0;
@@ -160,10 +173,13 @@ function bqHP(c, o, fc, q, sr) {
   c[o + 4] = (1 - al) * a0;
 }
 /** band-pass, constant 0 dB peak gain */
-function bqBP(c, o, fc, q, sr) {
-  const w = (TAU * clampN(fc, 10, sr * 0.45)) / sr;
+function bqBP(c, o, d) {
+  const sr = d[2];
+  let fc = d[0];
+  if (fc > sr * 0.45) fc = sr * 0.45; else if (fc < 10) fc = 10;
+  const w = (TAU * fc) / sr;
   const cs = Math.cos(w);
-  const al = Math.sin(w) / (2 * q);
+  const al = Math.sin(w) / (2 * d[1]);
   const a0 = 1 / (1 + al);
   c[o] = al * a0;
   c[o + 1] = 0;
@@ -171,10 +187,13 @@ function bqBP(c, o, fc, q, sr) {
   c[o + 3] = -2 * cs * a0;
   c[o + 4] = (1 - al) * a0;
 }
-function bqLS(c, o, fc, gainDb, sr) {
-  const w = (TAU * clampN(fc, 10, sr * 0.45)) / sr;
+function bqLS(c, o, d) {
+  const sr = d[2];
+  let fc = d[0];
+  if (fc > sr * 0.45) fc = sr * 0.45; else if (fc < 10) fc = 10;
+  const w = (TAU * fc) / sr;
   const cs = Math.cos(w);
-  const A = Math.pow(10, gainDb / 40);
+  const A = Math.pow(10, d[1] / 40);
   const s = 2 * Math.sqrt(A) * (Math.sin(w) / (2 * 0.7071));
   const a0 = 1 / (A + 1 + (A - 1) * cs + s);
   c[o] = A * (A + 1 - (A - 1) * cs + s) * a0;
@@ -183,10 +202,13 @@ function bqLS(c, o, fc, gainDb, sr) {
   c[o + 3] = -2 * (A - 1 + (A + 1) * cs) * a0;
   c[o + 4] = (A + 1 + (A - 1) * cs - s) * a0;
 }
-function bqHS(c, o, fc, gainDb, sr) {
-  const w = (TAU * clampN(fc, 10, sr * 0.45)) / sr;
+function bqHS(c, o, d) {
+  const sr = d[2];
+  let fc = d[0];
+  if (fc > sr * 0.45) fc = sr * 0.45; else if (fc < 10) fc = 10;
+  const w = (TAU * fc) / sr;
   const cs = Math.cos(w);
-  const A = Math.pow(10, gainDb / 40);
+  const A = Math.pow(10, d[1] / 40);
   const s = 2 * Math.sqrt(A) * (Math.sin(w) / (2 * 0.7071));
   const a0 = 1 / (A + 1 - (A - 1) * cs + s);
   c[o] = A * (A + 1 + (A - 1) * cs + s) * a0;
@@ -291,6 +313,9 @@ class SwEngine extends AudioWorkletProcessor {
 
     // storage
     this.bq = new Float64Array(B_NSLOT);
+    this.dsc = new Float64Array(4); // filter-design scratch [fc, q|gainDb, sampleRate]
+    this.dsc[2] = sr;
+    this.rd = new Float64Array(12); // sanitised params of the current quantum
     this.pk = new Float64Array(7);
     const dlLen = pow2AtLeast(Math.ceil(0.06 * sr) + 8);
     this.dlMask = dlLen - 1;
@@ -325,7 +350,11 @@ class SwEngine extends AudioWorkletProcessor {
     }
     this.v8det = 1.0058 + 0.0008 * rnd(rs);
     this.v8lfoInc = (0.55 + 0.2 * rnd(rs)) / sr;
-    this.tbRatio = 1.5 + 0.0037 + 0.002 * rnd(rs);
+    this.tbPh = new Float64Array(6);
+    this.tbMul = new Float64Array(6);
+    const ratio = 1.5 + 0.0037 + 0.002 * rnd(rs);
+    const mulInit = [1, ratio, 1.0071, 2, 3, 2 * ratio];
+    for (let i = 0; i < 6; i++) this.tbMul[i] = mulInit[i];
     this.initPh = new Float64Array(16);
     for (let i = 0; i < 16; i++) this.initPh[i] = 0.5 + 0.5 * rnd(rs);
 
@@ -375,20 +404,21 @@ class SwEngine extends AudioWorkletProcessor {
     this.v12cy = this.initPh[9]; this.v12dc = 0; this.v12cl = 0; this.dl12w = 0; this.v12r1 = 0; this.v12r2 = 0;
     this.v12g = 0.3; this.v12In = 0.1; this.v12Ro = 0.1; this.v12bias0 = sclip(0.06);
     // voice 2 (turbine)
-    this.tbA = this.initPh[10]; this.tbB = this.initPh[11]; this.tbC = this.initPh[12]; this.tbWob = 0;
-    this.tbr1 = 0; this.tbr2 = 0; this.tbLfo = this.initPh[13]; this.tbJet = 0.2;
+    for (let i = 0; i < 6; i++) this.tbPh[i] = this.initPh[10 + i];
+    this.tbWob = 0;
+    this.tbr1 = 0; this.tbr2 = 0; this.tbLfo = this.initPh[9]; this.tbJet = 0.2;
     // scream / wind
     this.scrOn = false; this.scrF = 3000; this.scrP1 = 0; this.scrP2 = 0; this.scrTr = 0; this.dlSw = 0; this.scrCl = 0; this.gust = 0;
     // roar / boost whine
     this.roarOn = false; this.flut = 0; this.bwP1 = 0; this.bwP2 = 0;
     this.lastSeq = 0; this.prevBoost = false;
     // static filters
-    const sr = this.sr;
-    bqLP(this.bq, B_V8PRE, 4300, 0.7, sr);
-    bqLP(this.bq, B_V12PRE, 7000, 0.7, sr);
-    bqBP(this.bq, B_CRACK, 950, 0.9, sr);
-    bqHP(this.bq, B_WIND1, 1700, 0.7, sr);
-    bqHP(this.bq, B_WIND2, 1700, 0.7, sr);
+    const dsc = this.dsc;
+    dsc[0] = 4300; dsc[1] = 0.7; bqLP(this.bq, B_V8PRE, dsc);
+    dsc[0] = 7000; dsc[1] = 0.7; bqLP(this.bq, B_V12PRE, dsc);
+    dsc[0] = 950; dsc[1] = 0.9; bqBP(this.bq, B_CRACK, dsc);
+    dsc[0] = 1700; dsc[1] = 0.7; bqHP(this.bq, B_WIND1, dsc);
+    bqHP(this.bq, B_WIND2, dsc);
     this.control();
   }
 
@@ -402,7 +432,7 @@ class SwEngine extends AudioWorkletProcessor {
 
   /** once per BLK samples: recompute filter coefficients / slow-moving amplitudes from the smoothed state */
   control() {
-    const sr = this.sr, bqp = this.bq;
+    const bqp = this.bq, dsc = this.dsc;
     if (this.dip < 1e-6) this.dip = 0;
     if (this.dipS < 1e-6) this.dipS = 0;
     if (this.slamEnv < 1e-4) this.slamEnv = 0;
@@ -419,9 +449,9 @@ class SwEngine extends AudioWorkletProcessor {
 
     // ----- load colouring: low-end/muffled in the water, raw/bright when out of it; darkened while slam-loaded
     const loadEff = Math.max(this.loadS, this.slamEnv) * (1 - uF);
-    bqLS(bqp, B_LS, 170, 3.8 * loadEff - 1.6 * (1 - loadEff), sr);
-    bqHS(bqp, B_HS, 3200, -4.5 * loadEff + 2.5 * (1 - loadEff), sr);
-    bqLP(bqp, B_LPT, this.slamEnv > 0 ? 16000 * Math.pow(0.07, this.slamEnv) : 16000, 0.7, sr);
+    dsc[0] = 170; dsc[1] = 3.8 * loadEff - 1.6 * (1 - loadEff); bqLS(bqp, B_LS, dsc);
+    dsc[0] = 3200; dsc[1] = -4.5 * loadEff + 2.5 * (1 - loadEff); bqHS(bqp, B_HS, dsc);
+    dsc[0] = this.slamEnv > 0 ? 16000 * Math.pow(0.07, this.slamEnv) : 16000; dsc[1] = 0.7; bqLP(bqp, B_LPT, dsc);
 
     // ----- class voices
     const gv = this.gv;
@@ -435,16 +465,15 @@ class SwEngine extends AudioWorkletProcessor {
       this.v8scA = (0.012 + 0.05 * thr * (0.3 + 0.7 * tRpm)) * smooth01(rpmC / 800);
     }
     if (gv[1] > 0 || tc === 1) {
-      const fc = (600 + 2900 * Math.min(1, tRpm)) * dop;
-      bqBP(bqp, B_INTAKE, fc, 8 + 4 * thr, sr);
-      bqBP(bqp, B_RAMJET, (700 + 1800 * thr) * dop, 0.9, sr);
+      dsc[0] = (600 + 2900 * Math.min(1, tRpm)) * dop; dsc[1] = 8 + 4 * thr; bqBP(bqp, B_INTAKE, dsc);
+      dsc[0] = (700 + 1800 * thr) * dop; dsc[1] = 0.9; bqBP(bqp, B_RAMJET, dsc);
       this.v12In = 0.9 * (0.1 + 0.28 * thr * (0.5 + 0.5 * tRpm));
       this.v12Ro = 0.9 * (thr * Math.sqrt(thr)) * (0.5 + 0.5 * spd) * 0.42;
       this.v12g = 0.3 + 0.1 * thr;
     }
     if (gv[2] > 0 || tc === 2) {
       const thrust = 0.15 + 0.55 * thr + 0.3 * spd;
-      bqLP(bqp, B_JET, 500 + 5500 * thrust, 0.9, sr);
+      dsc[0] = 500 + 5500 * thrust; dsc[1] = 0.9; bqLP(bqp, B_JET, dsc);
       this.tbJet = 0.1 + 0.45 * Math.pow(thrust, 1.3);
     }
 
@@ -457,7 +486,7 @@ class SwEngine extends AudioWorkletProcessor {
       }
       const sw = 0.5 * uF + 0.5 * this.scrSw;
       this.scrF = Math.min((2300 + 1700 * sw) * dop, this.fmax * 0.8);
-      bqBP(bqp, B_SCR, this.scrF, 3, sr);
+      dsc[0] = this.scrF; dsc[1] = 3; bqBP(bqp, B_SCR, dsc);
     } else if (this.scrOn) {
       this.scrOn = false;
     }
@@ -466,8 +495,8 @@ class SwEngine extends AudioWorkletProcessor {
     if (this.bEnv > 0.001) {
       if (!this.roarOn) { this.roarOn = true; bqZero(bqp, B_ROAR1); bqZero(bqp, B_ROAR2); }
       const fl = 1 + 4.5 * this.flut;
-      bqBP(bqp, B_ROAR1, 1900 * fl * dop, 3, sr);
-      bqBP(bqp, B_ROAR2, 3300 * (1 + 0.5 * (fl - 1)) * dop, 4, sr);
+      dsc[0] = 1900 * fl * dop; dsc[1] = 3; bqBP(bqp, B_ROAR1, dsc);
+      dsc[0] = 3300 * (1 + 0.5 * (fl - 1)) * dop; dsc[1] = 4; bqBP(bqp, B_ROAR2, dsc);
     } else if (this.roarOn) {
       this.roarOn = false;
     }
@@ -483,7 +512,9 @@ class SwEngine extends AudioWorkletProcessor {
 
     // ----- silent-voice fast path: gain 0 and the smoothed gain has fallen away. Nothing else is read:
     // wake() re-snaps every smoothed value to the then-current params and re-syncs the edge detectors.
-    this.tGain = readParam(parameters, 'gain', 1, 0, 2);
+    const rd = this.rd;
+    readInto(rd, 8, parameters, 'gain', 1, 0, 2);
+    this.tGain = rd[8];
     if (this.tGain <= 0 && this.gS < 1e-4) {
       for (let c = 0; c < nch; c++) out[c].fill(0);
       this.asleep = true;
@@ -492,17 +523,21 @@ class SwEngine extends AudioWorkletProcessor {
     }
 
     // ----- read + sanitise params
-    this.tRpm = readParam(parameters, 'rpm', 900, 0, 16000);
-    this.tThr = readParam(parameters, 'throttle', 0, 0, 1);
-    this.tSpd = readParam(parameters, 'speed', 0, 0, 1);
-    this.tLoad = readParam(parameters, 'load', 1, 0, 1);
-    this.tUn = readParam(parameters, 'unload', 0, 0, 1);
-    this.tDop = readParam(parameters, 'doppler', 1, 0.25, 4);
-    const boost = readParam(parameters, 'boost', 0, 0, 1);
-    this.tCls = readParam(parameters, 'cls', 0, 0, 2);
-    const seq = Math.round(readParam(parameters, 'slamSeq', 0, 0, 1e6));
-    const slamE = readParam(parameters, 'slamEnergy', 0, 0, 1);
-    const boostOn = boost > 0.5;
+    readInto(rd, 0, parameters, 'rpm', 900, 0, 16000);
+    readInto(rd, 1, parameters, 'throttle', 0, 0, 1);
+    readInto(rd, 2, parameters, 'speed', 0, 0, 1);
+    readInto(rd, 3, parameters, 'load', 1, 0, 1);
+    readInto(rd, 4, parameters, 'unload', 0, 0, 1);
+    readInto(rd, 5, parameters, 'boost', 0, 0, 1);
+    readInto(rd, 6, parameters, 'cls', 0, 0, 2);
+    readInto(rd, 7, parameters, 'doppler', 1, 0.25, 4);
+    readInto(rd, 9, parameters, 'slamSeq', 0, 0, 1e6);
+    readInto(rd, 10, parameters, 'slamEnergy', 0, 0, 1);
+    this.tRpm = rd[0]; this.tThr = rd[1]; this.tSpd = rd[2]; this.tLoad = rd[3]; this.tUn = rd[4];
+    this.tCls = rd[6]; this.tDop = rd[7];
+    const boostOn = rd[5] > 0.5;
+    const seq = Math.round(rd[9]);
+    const slamE = rd[10];
 
     if (this.asleep) {
       this.wake();
@@ -781,10 +816,11 @@ class SwEngine extends AudioWorkletProcessor {
 
   // ───────── voice 2: expert jet turbine ─────────
   voiceTurbine(m) {
-    const rs = this.rs, bqp = this.bq, isr = this.isr, pkS = this.pk;
+    const rs = this.rs, bqp = this.bq, isr = this.isr, pk = this.pk, ph = this.tbPh, mul = this.tbMul;
     const kDop = this.kDop, kThr = this.kThr, kTr = this.kTr, kBP = this.kBP, kG = this.kG2, core = this.kCore;
-    const aRum2 = this.aRum2, aWob = this.aWob, fmax = this.fmax, ratio = this.tbRatio, tbJet = this.tbJet;
-    let pA = this.tbA, pB = this.tbB, pC = this.tbC, wob = this.tbWob, r1 = this.tbr1, r2 = this.tbr2, lfo = this.tbLfo;
+    const aRum2 = this.aRum2, aWob = this.aWob, fmax = this.fmax, tbJet = this.tbJet;
+    let wob = this.tbWob, r1 = this.tbr1, r2 = this.tbr2, lfo = this.tbLfo;
+    let p0 = pk[0], p1 = pk[1], p2 = pk[2], p3 = pk[3], p4 = pk[4], p5 = pk[5], p6 = pk[6];
     for (let i = 0; i < m; i++) {
       const dop = kDop[i], thr = kThr[i], bP = kBP[i];
       let tC = kTr[i] + 0.1 * bP;
@@ -792,21 +828,32 @@ class SwEngine extends AudioWorkletProcessor {
       wob += aWob * (rnd(rs) - wob);
       let f1 = (800 + 4000 * tC) * dop * (1 + 0.2 * wob);
       if (f1 > fmax * 0.95) f1 = fmax * 0.95;
-      pA += f1 * isr; if (pA >= 1) pA -= 1;
-      pB += f1 * ratio * isr; if (pB >= 1) pB -= 1;
-      pC += f1 * 1.0071 * isr; if (pC >= 1) pC -= 1;
-      let wv = 0.3 * sinp(pA) + 0.2 * sinp(pB) + 0.12 * sinp(pC);
-      if (f1 * 2 < fmax) { let h = pA * 2; h -= h | 0; wv += 0.1 * sinp(h); }
-      if (f1 * 3 < fmax) { let h = pA * 3; h -= h | 0; wv += 0.05 * sinp(h); }
-      if (f1 * ratio * 2 < fmax) { let h = pB * 2; h -= h | 0; wv += 0.06 * sinp(h); }
+      // two spools (non-integer ratio ~1.5 + a slightly detuned blade-pass partial) with harmonics
+      let wv = 0;
+      for (let k = 0; k < 6; k++) {
+        const fk = f1 * mul[k];
+        let p = ph[k] + fk * isr;
+        if (p >= 1) p -= 1;
+        ph[k] = p;
+        if (fk < fmax) wv += TB_AMP[k] * sinp(p);
+      }
       const hiF = f1 > 2500 ? (f1 > 5500 ? 1 : (f1 - 2500) * (1 / 3000)) : 0;
       const hi = 1 - 0.35 * (hiF * hiF * (3 - 2 * hiF));
       let wl = 0.55 * tC + 0.25 * thr + 0.2 * bP;
       if (wl > 1) wl = 1;
       const whLvl = (0.55 + 0.45 * wl) * hi;
 
-      // roaring pink-noise thrust whose spectrum and level follow throttle
-      const jt = bq(bqp, B_JET, pink(pkS, 0, rnd(rs)));
+      // roaring pink-noise thrust whose spectrum and level follow throttle (Kellet pink, inlined)
+      const wn = rnd(rs);
+      p0 = 0.99886 * p0 + wn * 0.0555179;
+      p1 = 0.99332 * p1 + wn * 0.0750759;
+      p2 = 0.969 * p2 + wn * 0.153852;
+      p3 = 0.8665 * p3 + wn * 0.3104856;
+      p4 = 0.55 * p4 + wn * 0.5329522;
+      p5 = -0.7616 * p5 - wn * 0.016898;
+      const pnk = (p0 + p1 + p2 + p3 + p4 + p5 + p6 + wn * 0.5362) * 0.11;
+      p6 = wn * 0.115926;
+      const jt = bq(bqp, B_JET, pnk);
       // combustor rumble with slow lumps
       r1 += aRum2 * (rnd(rs) - r1);
       r2 += aRum2 * (r1 - r2);
@@ -815,7 +862,8 @@ class SwEngine extends AudioWorkletProcessor {
 
       core[i] += kG[i] * (TB_WHINE * whLvl * wv + TB_JET * tbJet * jt + TB_RUM * rum) * TRIM_TB;
     }
-    this.tbA = pA; this.tbB = pB; this.tbC = pC; this.tbWob = wob; this.tbr1 = r1; this.tbr2 = r2; this.tbLfo = lfo;
+    pk[0] = p0; pk[1] = p1; pk[2] = p2; pk[3] = p3; pk[4] = p4; pk[5] = p5; pk[6] = p6;
+    this.tbWob = wob; this.tbr1 = r1; this.tbr2 = r2; this.tbLfo = lfo;
   }
 
   /** load / slam colouring EQ: kCore -> kBus */
@@ -1004,14 +1052,19 @@ const TRIM_V8 = 0.27, V8_COMB = 0.85, V8_RUM = 1.0, V8_WHINE = 0.9, V8_POP = 1.2
 const TRIM_V12 = 0.235, V12_COMB = 0.85, V12_INTAKE = 1.0, V12_ROAR = 1.0, V12_RUM = 1.0;
 const TRIM_TB = 0.56, TB_WHINE = 0.8, TB_JET = 1.1, TB_RUM = 1.0;
 const V12_RATIO = [1, 1.0048, 0.9953, 1.0107];
+const TB_AMP = [0.3, 0.2, 0.12, 0.1, 0.05, 0.06];
 const V12_AMP = [0.34, 0.28, 0.28, 0.22];
 const SCR_PAIR = 0.6, SCR_HOLLOW = 3.6, SCR_WIND = 0.55;
 const SLAM_SUB = 0.8, SLAM_NOISE = 4.0;
-const PUNCH = 0.5, HYDRO = 0.16, CLANK = 0.22, ROAR = 1.7, BWHINE = 0.05, WHISTLE = 0.3;
+const PUNCH = 0.5, HYDRO = 0.16, CLANK = 0.22, ROAR = 1.7, BWHINE = 0.05, WHISTLE = 0.38;
 
 // ═════════════════════════════════════ sw-spray ═════════════════════════════════════
+//
+// Hull-carve / water-spray bed. Per channel (independent noise => decorrelated stereo):
+//   pink -> band-pass ~350 Hz (churn)   white -> band-pass ~2.4 kHz (chine hiss)   + faint lap, + airborne rush.
+// Level / pan targets are recomputed per block and ramped linearly across it.
 
-const SB_CH = 0, SB_HS = 14, SB_AH = 28, SB_AL = 42; // per channel: churn BP, hiss BP, air HP, air LP  (L at +0, R at +7)
+const SB_CH = 0, SB_HS = 7, SB_AH = 14, SB_AL = 21, SB_CHAN = 28; // per-channel biquad bank (7 doubles each), channel stride 28
 
 class SwSpray extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -1028,36 +1081,52 @@ class SwSpray extends AudioWorkletProcessor {
     this.isr = 1 / sr;
     this.rs = new Int32Array(1);
     this.rs[0] = mixSeed(seed ^ 0x5bd1e995);
-    this.bq = new Float64Array(56);
-    this.pk = new Float64Array(14);
-    this.aSpd = onePoleA(0.04, sr);
-    this.aSteer = onePoleA(0.08, sr);
-    this.aImm = onePoleA(0.05, sr);
-    this.aAirAtk = onePoleA(0.025, sr);
-    this.aAirRel = onePoleA(0.07, sr);
-    this.aGain = onePoleA(0.02, sr);
+    this.bq = new Float64Array(SB_CHAN * 2);
+    this.dsc = new Float64Array(4);
+    this.dsc[2] = sr;
+    this.rd = new Float64Array(8);
+    this.pk = new Float64Array(14); // pink state per channel
+    this.lap = new Float64Array(4); // lap-of-water filter states [L1, L2, R1, R2]
+    this.sg = new Float64Array(8); // current gains per channel [churn, hiss, lap, air] x2
+    this.sd = new Float64Array(8); // per-sample gain increments
+    this.sL = new Float64Array(BLK);
+    this.sR = new Float64Array(BLK);
+    // control-rate (once per block) smoothing coefficients
+    const blkT = BLK / sr;
+    this.cSpd = 1 - Math.exp(-blkT / 0.04);
+    this.cSteer = 1 - Math.exp(-blkT / 0.08);
+    this.cImm = 1 - Math.exp(-blkT / 0.05);
+    this.cAirAtk = 1 - Math.exp(-blkT / 0.025);
+    this.cAirRel = 1 - Math.exp(-blkT / 0.07);
     this.aLap = onePoleF(190, sr);
+    this.aGain = onePoleA(0.02, sr);
+    this.aGust = onePoleA(0.25, sr);
     this.fadeInc = 1 / (0.02 * sr);
     this.tSpd = 0; this.tSteer = 0; this.tImm = 1; this.tAir = 0; this.tGain = 1;
-    this.asleep = true;
+    this.asleep = true; // starts asleep; the first audible quantum wakes it cleanly
     this.resetState();
   }
 
   resetState() {
     this.bq.fill(0);
     this.pk.fill(0);
+    this.lap.fill(0);
+    this.sg.fill(0);
+    this.sd.fill(0);
+    this.sL.fill(0);
+    this.sR.fill(0);
     this.spdS = this.tSpd; this.steerS = this.tSteer; this.immS = this.tImm; this.airS = this.tAir;
     this.gS = 0; this.fade = 0;
-    this.lapL = 0; this.lapL2 = 0; this.lapR = 0; this.lapR2 = 0; this.lapPh = 0; this.lapPh2 = 0.37; this.gust = 0;
-    this.gCl = 0; this.gCr = 0; this.gHl = 0; this.gHr = 0; this.gAl = 0; this.gAr = 0; this.gLl = 0; this.gLr = 0;
-    this.dCl = 0; this.dCr = 0; this.dHl = 0; this.dHr = 0; this.dAl = 0; this.dAr = 0; this.dLl = 0; this.dLr = 0;
+    this.lapPh = 0; this.lapPh2 = 0.37; this.gust = 0; this.swell = 0.55;
     this.primed = false;
-    const sr = this.sr;
+    this.actC = 0; this.actH = 0; this.actA = 0;
+    const dsc = this.dsc;
     for (let c = 0; c < 2; c++) {
-      bqBP(this.bq, SB_CH + c * 7, 350, 1.3, sr);
-      bqBP(this.bq, SB_HS + c * 7, 2400, 2.2, sr);
-      bqHP(this.bq, SB_AH + c * 7, 900, 0.7, sr);
-      bqLP(this.bq, SB_AL + c * 7, 7000, 0.7, sr);
+      const o = c * SB_CHAN;
+      dsc[0] = 350; dsc[1] = 1.3; bqBP(this.bq, o + SB_CH, dsc);
+      dsc[0] = 2400; dsc[1] = 2.2; bqBP(this.bq, o + SB_HS, dsc);
+      dsc[0] = 900; dsc[1] = 0.7; bqHP(this.bq, o + SB_AH, dsc);
+      dsc[0] = 7000; dsc[1] = 0.7; bqLP(this.bq, o + SB_AL, dsc);
     }
   }
 
@@ -1068,11 +1137,15 @@ class SwSpray extends AudioWorkletProcessor {
     this.asleep = false;
   }
 
-  /** compute the per-block target gains / filter centres from the smoothed state */
+  /** once per block: smooth the params, compute per-channel gain targets (ramped across the block) and band centres */
   control() {
-    const sr = this.sr, bqp = this.bq;
+    const bqp = this.bq, dsc = this.dsc, sg = this.sg, sd = this.sd;
+    this.spdS += this.cSpd * (this.tSpd - this.spdS);
+    this.steerS += this.cSteer * (this.tSteer - this.steerS);
+    this.immS += this.cImm * (this.tImm - this.immS);
+    this.airS += (this.tAir > this.airS ? this.cAirAtk : this.cAirRel) * (this.tAir - this.airS);
     const spd = this.spdS, steer = this.steerS, imm = this.immS, air = this.airS;
-    const sa = Math.abs(steer);
+    const sa = steer < 0 ? -steer : steer;
     // band centres rise a little with speed / hard carving
     const fc = 300 + 160 * spd;
     const fh = 2400 * (1 + 0.15 * spd + 0.08 * sa);
@@ -1081,28 +1154,33 @@ class SwSpray extends AudioWorkletProcessor {
     const hiss = SP_HISS * Math.pow(spd, 1.8) * (1 + 0.6 * sa) * wet;
     const lap = SP_LAP * (0.5 + 0.5 * imm) * (1 - air);
     const airL = SP_AIR * air * Math.pow(spd, 1.2);
-    // panning: image follows steer, with a little extra level on the side being carved into
+    // panning: the image follows steer, with a little extra level on the side being carved into
     const ang = (0.7 * steer + 1) * 0.7853981633974483;
     const gl = 1.4142135623730951 * Math.cos(ang) * (1 + 0.12 * (steer < 0 ? -steer : 0));
     const gr = 1.4142135623730951 * Math.sin(ang) * (1 + 0.12 * (steer > 0 ? steer : 0));
-    const nCl = churn * gl, nCr = churn * gr, nHl = hiss * gl, nHr = hiss * gr;
-    const nLl = lap * (0.8 + 0.2 * gl), nLr = lap * (0.8 + 0.2 * gr);
-    const nAl = airL * (0.7 + 0.3 * gl), nAr = airL * (0.7 + 0.3 * gr);
+    const blk = BLK;
+    // targets: [churn, hiss, lap, air] for L then R
+    const t0 = churn * gl, t1 = hiss * gl, t2 = lap * (0.8 + 0.2 * gl), t3 = airL * (0.7 + 0.3 * gl);
+    const t4 = churn * gr, t5 = hiss * gr, t6 = lap * (0.8 + 0.2 * gr), t7 = airL * (0.7 + 0.3 * gr);
     if (!this.primed) {
-      this.gCl = nCl; this.gCr = nCr; this.gHl = nHl; this.gHr = nHr; this.gAl = nAl; this.gAr = nAr; this.gLl = nLl; this.gLr = nLr;
+      sg[0] = t0; sg[1] = t1; sg[2] = t2; sg[3] = t3; sg[4] = t4; sg[5] = t5; sg[6] = t6; sg[7] = t7;
       this.primed = true;
     }
-    const inv = 1 / BLK;
-    this.dCl = (nCl - this.gCl) * inv; this.dCr = (nCr - this.gCr) * inv;
-    this.dHl = (nHl - this.gHl) * inv; this.dHr = (nHr - this.gHr) * inv;
-    this.dAl = (nAl - this.gAl) * inv; this.dAr = (nAr - this.gAr) * inv;
-    this.dLl = (nLl - this.gLl) * inv; this.dLr = (nLr - this.gLr) * inv;
-    this.activeChurn = churn > 1e-5 || this.gCl > 1e-5 || this.gCr > 1e-5;
-    this.activeHiss = hiss > 1e-5 || this.gHl > 1e-5 || this.gHr > 1e-5;
-    this.activeAir = airL > 1e-5 || this.gAl > 1e-5 || this.gAr > 1e-5;
+    const inv = 1 / blk;
+    sd[0] = (t0 - sg[0]) * inv; sd[1] = (t1 - sg[1]) * inv; sd[2] = (t2 - sg[2]) * inv; sd[3] = (t3 - sg[3]) * inv;
+    sd[4] = (t4 - sg[4]) * inv; sd[5] = (t5 - sg[5]) * inv; sd[6] = (t6 - sg[6]) * inv; sd[7] = (t7 - sg[7]) * inv;
+    // gate layers that are fully off (also keeps their filters from running)
+    this.actC = churn > 1e-5 || sg[0] > 1e-5 || sg[4] > 1e-5 ? 1 : 0;
+    this.actH = hiss > 1e-5 || sg[1] > 1e-5 || sg[5] > 1e-5 ? 1 : 0;
+    this.actA = airL > 1e-5 || sg[3] > 1e-5 || sg[7] > 1e-5 ? 1 : 0;
+    // slow lap swell
+    this.lapPh += 0.31 * BLK * this.isr; if (this.lapPh >= 1) this.lapPh -= 1;
+    this.lapPh2 += 0.83 * BLK * this.isr; if (this.lapPh2 >= 1) this.lapPh2 -= 1;
+    this.swell = 0.55 + 0.3 * sinp(this.lapPh) + 0.15 * sinp(this.lapPh2);
     for (let c = 0; c < 2; c++) {
-      bqBP(bqp, SB_CH + c * 7, fc, 1.3, sr);
-      bqBP(bqp, SB_HS + c * 7, fh, 2.2, sr);
+      const o = c * SB_CHAN;
+      dsc[0] = fc; dsc[1] = 1.3; bqBP(bqp, o + SB_CH, dsc);
+      dsc[0] = fh; dsc[1] = 2.2; bqBP(bqp, o + SB_HS, dsc);
     }
   }
 
@@ -1114,87 +1192,121 @@ class SwSpray extends AudioWorkletProcessor {
     if (n === 0) return true;
     const nch = out.length;
 
-    this.tGain = readParam(parameters, 'gain', 1, 0, 2);
+    const rd = this.rd;
+    readInto(rd, 4, parameters, 'gain', 1, 0, 2);
+    this.tGain = rd[4];
     if (this.tGain <= 0 && this.gS < 1e-4) {
       for (let c = 0; c < nch; c++) out[c].fill(0);
       this.asleep = true;
       this.gS = 0;
       return true;
     }
-    this.tSpd = readParam(parameters, 'speed', 0, 0, 1);
-    this.tSteer = readParam(parameters, 'steer', 0, -1, 1);
-    this.tImm = readParam(parameters, 'immersion', 1, 0, 1);
-    this.tAir = readParam(parameters, 'air', 0, 0, 1);
+    readInto(rd, 0, parameters, 'speed', 0, 0, 1);
+    readInto(rd, 1, parameters, 'steer', 0, -1, 1);
+    readInto(rd, 2, parameters, 'immersion', 1, 0, 1);
+    readInto(rd, 3, parameters, 'air', 0, 0, 1);
+    this.tSpd = rd[0]; this.tSteer = rd[1]; this.tImm = rd[2]; this.tAir = rd[3];
     if (this.asleep) this.wake();
 
-    const oR = nch > 1 ? out[1] : null;
+    const oR = nch > 1 ? out[1] : oL;
     let pos = 0;
     while (pos < n) {
       const m = n - pos < BLK ? n - pos : BLK;
       this.control();
-      this.render(oL, oR, pos, m);
+      this.chanWater(0, m);
+      this.chanWater(1, m);
+      if (this.actA !== 0) { this.chanAir(0, m); this.chanAir(1, m); }
+      this.finish(oL, oR, pos, m, nch > 1);
       pos += m;
     }
     for (let c = 2; c < nch; c++) out[c].set(oL);
     return true;
   }
 
-  render(oL, oR, pos, m) {
-    const isr = this.isr, bqp = this.bq, rs = this.rs, pk = this.pk;
-    const tSpd = this.tSpd, tSteer = this.tSteer, tImm = this.tImm, tAir = this.tAir;
+  /** churn + hiss + lap for one channel -> sL / sR (overwrites) */
+  chanWater(c, m) {
+    const rs = this.rs, bqp = this.bq, sg = this.sg, sd = this.sd, pk = this.pk, lap = this.lap;
+    const buf = c === 0 ? this.sL : this.sR;
+    const bo = c * SB_CHAN, gi = c * 4, po = c * 7, lo = c * 2;
+    const actC = this.actC !== 0, actH = this.actH !== 0, aLap = this.aLap, swell = this.swell;
+    const dC = sd[gi], dH = sd[gi + 1], dL = sd[gi + 2];
+    let gC = sg[gi], gH = sg[gi + 1], gL = sg[gi + 2];
+    let b0 = pk[po], b1 = pk[po + 1], b2 = pk[po + 2], b3 = pk[po + 3], b4 = pk[po + 4], b5 = pk[po + 5], b6 = pk[po + 6];
+    let l1 = lap[lo], l2 = lap[lo + 1];
     for (let i = 0; i < m; i++) {
-      this.spdS += this.aSpd * (tSpd - this.spdS);
-      this.steerS += this.aSteer * (tSteer - this.steerS);
-      this.immS += this.aImm * (tImm - this.immS);
-      this.airS += (tAir > this.airS ? this.aAirAtk : this.aAirRel) * (tAir - this.airS);
-      this.gS += this.aGain * (this.tGain - this.gS);
-      this.fade += this.fadeInc; if (this.fade > 1) this.fade = 1;
-      this.gCl += this.dCl; this.gCr += this.dCr; this.gHl += this.dHl; this.gHr += this.dHr;
-      this.gAl += this.dAl; this.gAr += this.dAr; this.gLl += this.dLl; this.gLr += this.dLr;
-
-      // decorrelated L/R noise: white + pink per channel
-      const wl = rnd(rs), wr = rnd(rs);
-      let l = 0, r = 0;
-      if (this.activeChurn) {
-        l += this.gCl * bq(bqp, SB_CH, pink(pk, 0, wl));
-        r += this.gCr * bq(bqp, SB_CH + 7, pink(pk, 7, wr));
+      gC += dC; gH += dH; gL += dL;
+      let v = 0;
+      if (actC) {
+        // wake churn: Kellet pink noise (inlined) -> ~350 Hz band-pass
+        const w = rnd(rs);
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.969 * b2 + w * 0.153852;
+        b3 = 0.8665 * b3 + w * 0.3104856;
+        b4 = 0.55 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.016898;
+        const pnk = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+        b6 = w * 0.115926;
+        v += gC * bq(bqp, bo + SB_CH, pnk);
       }
-      if (this.activeHiss) {
-        l += this.gHl * bq(bqp, SB_HS, rnd(rs));
-        r += this.gHr * bq(bqp, SB_HS + 7, rnd(rs));
-      }
-      // faint lap of water: very low-passed noise with slow swell
-      this.lapPh += 0.31 * isr; if (this.lapPh >= 1) this.lapPh -= 1;
-      this.lapPh2 += 0.83 * isr; if (this.lapPh2 >= 1) this.lapPh2 -= 1;
-      const swell = 0.55 + 0.3 * sinp(this.lapPh) + 0.15 * sinp(this.lapPh2);
-      this.lapL += this.aLap * (rnd(rs) - this.lapL); this.lapL2 += this.aLap * (this.lapL - this.lapL2);
-      this.lapR += this.aLap * (rnd(rs) - this.lapR); this.lapR2 += this.aLap * (this.lapR - this.lapR2);
-      l += this.gLl * swell * this.lapL2;
-      r += this.gLr * swell * this.lapR2;
-      // airborne: faint rushing air
-      if (this.activeAir) {
-        this.gust += 0.0006 * (rnd(rs) - this.gust);
-        const gu = 1 + 6 * this.gust;
-        l += this.gAl * gu * bq(bqp, SB_AL, bq(bqp, SB_AH, rnd(rs)));
-        r += this.gAr * gu * bq(bqp, SB_AL + 7, bq(bqp, SB_AH + 7, rnd(rs)));
-      }
-      const g = this.gS * this.fade;
-      l *= g; r *= g;
-      if (!(l > -1e4 && l < 1e4 && r > -1e4 && r < 1e4)) {
-        this.wake();
-        oL[pos + i] = 0;
-        if (oR) oR[pos + i] = 0;
-        continue;
-      }
-      oL[pos + i] = SP_CEIL * sclip(l * SP_INV);
-      if (oR) oR[pos + i] = SP_CEIL * sclip(r * SP_INV);
+      if (actH) v += gH * bq(bqp, bo + SB_HS, rnd(rs)); // sharp chine hiss: white -> ~2.4 kHz band-pass
+      // very faint lap of water: heavily low-passed noise with a slow swell
+      l1 += aLap * (rnd(rs) - l1);
+      l2 += aLap * (l1 - l2);
+      v += gL * swell * l2;
+      buf[i] = v;
     }
+    sg[gi] = gC; sg[gi + 1] = gH; sg[gi + 2] = gL;
+    pk[po] = b0; pk[po + 1] = b1; pk[po + 2] = b2; pk[po + 3] = b3; pk[po + 4] = b4; pk[po + 5] = b5; pk[po + 6] = b6;
+    lap[lo] = l1; lap[lo + 1] = l2;
+  }
+
+  /** airborne: faint rushing-air layer, added to sL / sR */
+  chanAir(c, m) {
+    const rs = this.rs, bqp = this.bq, sg = this.sg, sd = this.sd;
+    const buf = c === 0 ? this.sL : this.sR;
+    const bo = c * SB_CHAN, gi = c * 4 + 3;
+    const dA = sd[gi];
+    let gA = sg[gi];
+    const aGust = this.aGust;
+    let gust = this.gust;
+    for (let i = 0; i < m; i++) {
+      gA += dA;
+      gust += aGust * (rnd(rs) - gust);
+      buf[i] += gA * (1 + 40 * gust) * bq(bqp, bo + SB_AL, bq(bqp, bo + SB_AH, rnd(rs)));
+    }
+    sg[gi] = gA;
+    this.gust = gust;
+  }
+
+  finish(oL, oR, pos, m, stereo) {
+    const sL = this.sL, sR = this.sR;
+    const aGain = this.aGain, tGain = this.tGain, fadeInc = this.fadeInc;
+    let gS = this.gS, fade = this.fade, bad = false;
+    for (let i = 0; i < m; i++) {
+      gS += aGain * (tGain - gS);
+      fade += fadeInc;
+      if (fade > 1) fade = 1;
+      const g = gS * fade;
+      const l = sL[i] * g, r = sR[i] * g;
+      if (!(l > -1e4 && l < 1e4 && r > -1e4 && r < 1e4)) {
+        bad = true;
+        oL[pos + i] = 0;
+        if (stereo) oR[pos + i] = 0;
+      } else {
+        oL[pos + i] = SP_CEIL * sclip(l * SP_INV);
+        if (stereo) oR[pos + i] = SP_CEIL * sclip(r * SP_INV);
+      }
+    }
+    this.gS = gS;
+    this.fade = fade;
+    if (bad) this.wake();
   }
 }
 
 const SP_CEIL = 0.78;
 const SP_INV = 1 / SP_CEIL;
-const SP_CHURN = 1.6, SP_HISS = 0.85, SP_LAP = 0.5, SP_AIR = 0.25;
+const SP_CHURN = 1.25, SP_HISS = 0.7, SP_LAP = 0.5, SP_AIR = 0.25;
 
 registerProcessor('sw-engine', SwEngine);
 registerProcessor('sw-spray', SwSpray);

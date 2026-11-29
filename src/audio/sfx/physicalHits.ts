@@ -199,7 +199,7 @@ const break_shatter: SfxRecipe = {
       const u = rng.next();
       const t = 0.004 + 0.95 * (-0.28 * Math.log(1 - u * (1 - Math.exp(-0.95 / 0.28))));
       const f = 1800 * Math.pow(5.4, Math.pow(rng.next(), 0.8));
-      const tau = 0.012 + 0.075 * (1 - Math.log(f / 1800) / Math.log(5.4)) * rng.next();
+      const tau = 0.008 + 0.05 * (1 - Math.log(f / 1800) / Math.log(5.4)) * rng.next();
       const a = Math.pow(rng.next(), 2) * 0.55 * Math.exp(-t / 0.5);
       addPing(out, t * sr, f, tau, a, sr, rng.next() * TAU);
     }
@@ -207,8 +207,8 @@ const break_shatter: SfxRecipe = {
     for (let i = 0; i < 12; i++) {
       const t = 0.01 + 0.5 * rng.next() * rng.next();
       const f = 2300 * Math.pow(2.6, rng.next());
-      addPing(out, t * sr, f, 0.06 + 0.12 * rng.next(), 0.35 * Math.exp(-t / 0.5), sr, rng.next() * TAU);
-      addPing(out, t * sr, f * 2.76, 0.03 + 0.05 * rng.next(), 0.18 * Math.exp(-t / 0.5), sr, rng.next() * TAU);
+      addPing(out, t * sr, f, 0.025 + 0.05 * rng.next(), 0.35 * Math.exp(-t / 0.5), sr, rng.next() * TAU);
+      addPing(out, t * sr, f * 2.76, 0.015 + 0.025 * rng.next(), 0.18 * Math.exp(-t / 0.5), sr, rng.next() * TAU);
     }
     return finish(sr, [out]);
   },

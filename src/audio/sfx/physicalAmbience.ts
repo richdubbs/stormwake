@@ -93,7 +93,7 @@ const thunder_far: SfxRecipe = {
     addInto(L, subL); addInto(R, subR);
     for (const ch of [L, R]) {
       addInto(ch, rumble(rng, N, sr, { attack: 0.5, baseTau: 1.7, fc0: 260, fc1: 58, fcT: 2.2, rolls: 7, rollFrom: 0.5, rollTo: 3.4, rollAmp: 0.95, at: 0.05, gain: 1.2 }));
-      addInto(ch, noiseLayer(rng, N, sr, { fc0: 520, fc1: 240, sweepT: 1.5, q: 0.7, at: 0.1, attack: 0.5, tau: 0.8, gain: 0.22 }));
+      addInto(ch, noiseLayer(rng, N, sr, { fc0: 480, fc1: 230, sweepT: 1.5, q: 1.4, at: 0.1, attack: 0.5, tau: 0.8, gain: 0.12 }));
     }
     // ping-pong tail of the rumble: a long, dark, alternating wash
     const core = rumble(rng, nSamples(sr, 3.3), sr, { attack: 0.55, baseTau: 1.2, fc0: 220, fc1: 60, fcT: 1.5, rolls: 4, rollFrom: 0.5, rollTo: 2.4, rollAmp: 0.9, at: 0.05, gain: 0.9 });
@@ -129,11 +129,11 @@ function rainChannel(rng: Rng, n: number, sr: number): Float32Array {
   const plops = Math.round(secs * 85);
   for (let i = 0; i < plops; i++) {
     const a = 0.14 + 0.45 * Math.pow(rng.next(), 2);
-    addBubble(out, rng.next() * n, 650 + 2600 * Math.pow(rng.next(), 1.3), 0.55, 0.003 + 0.008 * rng.next(), a, sr, true);
+    addBubble(out, rng.next() * n, 650 + 2600 * Math.pow(rng.next(), 1.3), 0.3, 0.003 + 0.008 * rng.next(), a, sr, true);
   }
   // 4. occasional fat drips off structures / leaves
   const fat = Math.round(secs * 5);
-  for (let i = 0; i < fat; i++) addBubble(out, rng.next() * n, 900 + 1500 * rng.next(), 0.7, 0.012 + 0.012 * rng.next(), 0.3 + 0.25 * rng.next(), sr, true);
+  for (let i = 0; i < fat; i++) addBubble(out, rng.next() * n, 900 + 1500 * rng.next(), 0.45, 0.012 + 0.012 * rng.next(), 0.3 + 0.25 * rng.next(), sr, true);
   // 5. patter body: band-limited rumble of rain on the surface far around
   const body = white(rng, n);
   biqCirc(body, 'bandpass', sr, 520, 0.6);
@@ -246,7 +246,7 @@ const loop_drips: SfxRecipe = {
     for (const tt of times) {
       const f = 850 + 1700 * rng.next();
       const a = 0.55 + 0.45 * rng.next();
-      addBubble(dry, tt * sr, f, 0.9, 0.012 + 0.018 * rng.next(), a, sr);
+      addBubble(dry, tt * sr, f, 0.6, 0.012 + 0.018 * rng.next(), a, sr);
       addPing(dry, tt * sr, f * 2.35, 0.005, a * 0.3, sr, rng.next() * TAU);
       addTick(dry, rng, tt * sr, a * 0.4, 6);
       envPts.push({ t: tt, a });
@@ -261,12 +261,19 @@ const loop_drips: SfxRecipe = {
       const [el, er] = rollingEcho(one, sr, { delay: 0.112 + 0.02 * rng.next(), repeats: 3, feedback: 0.52, lp0: 3800, lpFall: 0.62, bleed: 0.25, dryPan: pans[k]!, jitter: 0.01, rng });
       for (let i = 0; i < el.length; i++) { const j = (s0 + i) % n; L[j]! += el[i]!; R[j]! += er[i]!; }
     }
-    // diffuse tunnel reverb: independent noise whose level follows the drips' decaying energy
+    // diffuse tunnel reverb: independent noise whose level follows the drips' decaying energy. The energy
+    // arrives with a pre-delay and a soft 30 ms build-up (never a hard-edged noise burst) and decays
+    // 0.36 s per e-fold, summed circularly so the last drips' tails wrap onto the start.
     const env = new Float32Array(n);
+    const att = Math.round(0.03 * sr), pre = Math.round(0.012 * sr);
+    const len = Math.round(2.0 * sr);
     for (const p of envPts) {
-      const i0 = Math.round(p.t * sr);
-      const len = Math.round(1.3 * sr);
-      for (let i = 0; i < len; i++) { const j = (i0 + i) % n; env[j]! += p.a * 0.09 * Math.exp(-i / (0.36 * sr)); }
+      const i0 = Math.round(p.t * sr) + pre;
+      for (let i = 0; i < len; i++) {
+        const j = (i0 + i) % n;
+        const rise = i < att ? 0.5 - 0.5 * Math.cos(Math.PI * i / att) : 1;
+        env[j]! += p.a * 0.034 * rise * Math.exp(-i / (0.36 * sr));
+      }
     }
     for (const ch of [L, R]) {
       const wn = white(rng, n); biqCirc(wn, 'lowpass', sr, 2600, 0.7); hp4Circ(wn, sr, 220); normRms(wn, 1);

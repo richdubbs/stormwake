@@ -564,8 +564,8 @@ export function addDroplets(outs: Float32Array[], rng: Rng, sr: number, o: Dropl
     const size = Math.log(o.fHi / f) / Math.log(o.fHi / o.fLo); // 1 = biggest
     const tau = o.tauLo + (o.tauHi - o.tauLo) * size * (0.6 + 0.4 * rng.next());
     const a = o.amp * (0.25 + 0.75 * rng.next() * rng.next() + 0.6 * size * rng.next()) * (o.ampTau ? Math.exp(-(t - o.t0) / o.ampTau) : 1);
-    if (outs.length === 1) addBubble(outs[0]!, t * sr, f, o.rise ?? 0.5, tau, a, sr);
-    else addBubbleStereo(outs[0]!, outs[1]!, t * sr, f, o.rise ?? 0.5, tau, a, sr, rng.bi());
+    if (outs.length === 1) addBubble(outs[0]!, t * sr, f, o.rise ?? 0.3, tau, a, sr);
+    else addBubbleStereo(outs[0]!, outs[1]!, t * sr, f, o.rise ?? 0.3, tau, a, sr, rng.bi());
   }
 }
 

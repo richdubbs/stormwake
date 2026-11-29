@@ -16,13 +16,17 @@ import { thump } from './physicalImpacts';
  * at its own stereo position, plus a noisy click that excites everything. Truncated at 4.5 time
  * constants (-39 dB) with a short fade, which keeps the cost of long ring-outs bounded.
  */
-function clang(L: Float32Array, R: Float32Array, rng: Rng, sr: number, at: number, base: number, amp: number, tauScale = 1, ratios: number[] = PLATE_RATIOS, modes = 8): void {
+function clang(L: Float32Array, R: Float32Array, rng: Rng, sr: number, at: number, base: number, amp: number, tauScale = 1, ratios: number[] = PLATE_RATIOS, modes = 8, bright = 0.3): void {
   const t0 = at * sr;
   for (let j = 0; j < modes; j++) {
     const r = ratios[j % ratios.length]! * (1 + (rng.next() - 0.5) * 0.02);
     const tau = (0.4 * tauScale) / (1 + 0.9 * j);
     const a = amp * Math.pow(0.8, j) * (0.6 + 0.8 * rng.next());
     addPingStereo(L, R, t0, base * r, tau, a, sr, rng.next() * TAU, rng.bi() * 0.7, 4.5);
+  }
+  // bright steel \"clack\": short high pings (1.6-6.5 kHz) riding on the strike
+  for (let j = 0; j < 5 && bright > 0; j++) {
+    addPingStereo(L, R, t0, 1600 * Math.pow(4, rng.next()), 0.003 + 0.011 * rng.next(), amp * bright * (0.5 + rng.next()), sr, rng.next() * TAU, rng.bi() * 0.7, 5);
   }
   // the transient: noisy click that excites everything
   addTick(L, rng, t0, amp * 1.1, 24);
@@ -136,10 +140,10 @@ const bridge_collapse: SfxRecipe = {
       [0.0, 210, 0.7], [0.11, 340, 0.55], [0.27, 150, 0.8], [0.4, 460, 0.5], [0.52, 260, 0.75], [0.68, 120, 0.9], [0.83, 380, 0.5],
       [0.97, 180, 0.8], [1.08, 90, 1.0], [1.16, 290, 0.7], [1.24, 140, 0.9], [1.30, 70, 1.0],
     ];
-    for (const [t, base, a] of clangs) clang(L, R, rng, sr, t, base, a * 0.5, 1.1 + 0.7 * (base < 160 ? 1 : 0), PLATE_RATIOS, 8);
+    for (const [t, base, a] of clangs) clang(L, R, rng, sr, t, base, a * 0.5, 1.1 + 0.7 * (base < 160 ? 1 : 0), PLATE_RATIOS, 8, 0.9);
     // tearing steel: swept resonant screech + dense grinding crackle
     for (const ch of [L, R]) {
-      addInto(ch, noiseLayer(rng, n, sr, { fc0: 1800, fc1: 420, sweepT: 1.2, q: 5, at: 0.0, attack: 0.05, hold: 0.9, tau: 0.12, gain: 0.5 }));
+      addInto(ch, noiseLayer(rng, n, sr, { fc0: 2400, fc1: 600, sweepT: 1.2, q: 4, at: 0.0, attack: 0.05, hold: 0.9, tau: 0.12, gain: 0.8 }));
       addCrackle(ch, rng, sr, { t0: 0.0, t1: 1.6, rate: (t) => 260 + 160 * smoothstep(0.2, 1.3, t), maxRate: 450, fLo: 700, fHi: 6500, tauLo: 0.0005, tauHi: 0.004, amp: (t) => (t < 1.35 ? 1.0 : 1.0 * Math.exp(-(t - 1.35) / 0.2)), skew: 2.2 });
       // snapping cables: pitch-falling twangs
     }
@@ -169,7 +173,7 @@ const bridge_collapse: SfxRecipe = {
       const und = slowNoise(rng, n, sr, 0.9, false);
       for (let i = 0; i < n; i++) wash[i]! *= Math.max(0.25, 1 + 0.3 * und[i]!);
       addInto(ch, wash);
-      const foam = white(rng, n); hp4(foam, sr, 3000); normRms(foam, 0.45);
+      const foam = white(rng, n); hp4(foam, sr, 3000); normRms(foam, 0.3);
       addInto(ch, shapeExp(foam, sr, { at: TS + 0.1, attack: 0.2, hold: 0.5, tau: 1.35 }));
     }
     // 3. falling water + debris after the splash
@@ -249,7 +253,7 @@ function gate(open: boolean): SfxRecipe {
       const mot = (t: number): number => smoothstep(t0, t0 + 0.12, t) * (1 - smoothstep(t1 - 0.1, t1, t));
       const out = new Float32Array(n);
       // hydraulic rumble (pink, low) + oily mid hiss
-      const rum = noiseLayer(rng, n, sr, { mode: 'lp', fc0: open ? 150 : 190, fc1: open ? 110 : 90, sweepT: 1.0, q: 0.8, tau: 1000, gain: open ? 0.7 : 0.6, pinkSrc: true });
+      const rum = noiseLayer(rng, n, sr, { mode: 'lp', fc0: open ? 150 : 190, fc1: open ? 110 : 90, sweepT: 1.0, q: 0.8, tau: 1000, gain: open ? 0.45 : 0.5, pinkSrc: true });
       const rm = slowNoise(rng, n, sr, 11, false);
       for (let i = 0; i < n; i++) rum[i]! *= mot(i / sr) * Math.max(0.2, 1 + 0.35 * rm[i]!);
       addInto(out, rum);
@@ -266,18 +270,18 @@ function gate(open: boolean): SfxRecipe {
         const f = f0 + (f1 - f0) * u * (2 - u) * (open ? 1 : 1) + 3 * ripple[i]!;
         let s = 0;
         for (let h = 0; h < 4; h++) { ph[h]! += (f * (h + 1) * (h === 2 ? 1.01 : 1)) / sr; s += tsin(ph[h]!) * Math.pow(0.55, h); }
-        out[i]! += (open ? 0.28 : 0.16) * s * mot(t) * (0.7 + 0.3 * (0.5 + 0.5 * Math.sin(t * TAU * 21)));
+        out[i]! += (open ? 0.2 : 0.13) * s * mot(t) * (0.7 + 0.3 * (0.5 + 0.5 * Math.sin(t * TAU * 21)));
       }
       // steel clanks
       if (open) {
-        clang(L, R, rng, sr, 0.0, 520, 2.4, 0.55, PLATE_RATIOS, 8); // latch release
-        clang(L, R, rng, sr, 0.075, 880, 1.0, 0.4, PLATE_RATIOS, 6);
-        clang(L, R, rng, sr, t1 + 0.01, 190, 1.2, 0.8, CHAOS_RATIOS, 8); // stop
+        clang(L, R, rng, sr, 0.0, 520, 3.4, 0.55, PLATE_RATIOS, 8, 0.7); // latch release
+        clang(L, R, rng, sr, 0.075, 880, 1.4, 0.4, PLATE_RATIOS, 6, 0.6);
+        clang(L, R, rng, sr, t1 + 0.01, 190, 2.0, 0.8, CHAOS_RATIOS, 8, 0.5); // stop
         addInto(out, thump(n, sr, rng, { at: t1 + 0.01, f0: 92, f1: 56, pitchTau: 0.04, ampTau: 0.12, drive: 1.2, subGain: 0.7, bodyFc0: 600, bodyFc1: 160, bodyTau: 0.06, bodyGain: 0.5 }));
       } else {
-        clang(L, R, rng, sr, 0.0, 700, 1.2, 0.4, PLATE_RATIOS, 6); // release
-        clang(L, R, rng, sr, t1 + 0.012, 150, 2.6, 1.0, CHAOS_RATIOS, 9); // the slam
-        clang(L, R, rng, sr, t1 + 0.014, 430, 1.8, 0.6, PLATE_RATIOS, 8);
+        clang(L, R, rng, sr, 0.0, 700, 1.6, 0.4, PLATE_RATIOS, 6, 0.6); // release
+        clang(L, R, rng, sr, t1 + 0.012, 150, 3.0, 1.0, CHAOS_RATIOS, 9, 0.6); // the slam
+        clang(L, R, rng, sr, t1 + 0.014, 430, 2.4, 0.6, PLATE_RATIOS, 8, 0.8);
         addInto(out, thump(n, sr, rng, { at: t1 + 0.012, f0: 78, f1: 38, pitchTau: 0.06, ampTau: 0.2, drive: 1.5, subGain: 1.2, bodyFc0: 900, bodyFc1: 140, bodyTau: 0.1, bodyGain: 0.9, crackGain: 0.5, crackHz: 1600 }));
       }
       for (let i = 0; i < n; i++) out[i]! += 0.5 * (L[i]! + R[i]!);
