@@ -719,8 +719,9 @@ export class RaceSession implements IRaceSession {
           : totalTime <= this.parBronze ? 'bronze' : null;
       }
     }
+    // A photo finish is the player's own: a close pair further up the order does not raise the banner.
     let photo = false;
-    if (this.n > 1) {
+    if (this.n > 1 && (rank[0] === 0 || rank[1] === 0)) {
       const a = this.progress[rank[0]!]!;
       const b = this.progress[rank[1]!]!;
       photo = a.finished && b.finished && b.finishTime - a.finishTime <= PHOTO_FINISH_GAP;
