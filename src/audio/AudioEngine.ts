@@ -17,7 +17,7 @@ import { AnnouncerQueue } from './AnnouncerQueue';
 import { Ambience } from './Ambience';
 import { EngineVoicePool } from './EngineVoices';
 import { EventRouter, type RouterSink } from './eventRouter';
-import { applyMix, buildGraph, DUCK_DB, type AudioGraph } from './graph';
+import { applyMix, buildGraph, DUCK_DB, volumeCurve, type AudioGraph } from './graph';
 import { createReactiveMusic, type ReactiveMusic } from './ReactiveMusicSynth';
 import { SfxBank } from './SfxBank';
 import { SfxPlayer } from './SfxPlayer';
@@ -492,7 +492,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   private hostPlay(cue: AnnouncerCue): number {
     if (this.mode === 'speech' && this.speech) {
       const dur = 0.35 + ANNOUNCER_TEXT[cue].length * 0.075;
-      this.speech.speak(cue, Math.min(1, this.mix.announcer * this.mix.master), undefined, () => this.queue.cueEnded(this.now()));
+      this.speech.speak(cue, Math.min(1, volumeCurve(this.mix.announcer) * volumeCurve(this.mix.master) * 1.5), undefined, () => this.queue.cueEnded(this.now()));
       return dur;
     }
     return this.voice ? this.voice.play(cue) : 0;
