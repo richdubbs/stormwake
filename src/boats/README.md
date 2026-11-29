@@ -40,8 +40,8 @@ sculpting above the waterline, but give the hull a believable keel/step below it
   anchor), `scoop({at,width,height,depth})`, `strut`, `conduit(path, radius, part)`, `fan({at,radius,part})`, `needle`.
 * `CraftBuilder` (`c`): `c.add(group, geo, {part, code, aux})`; `c.addMirrored` (geo + X mirror, same part); `c.addPair(group, geoStarboard,
   pair)` (geo to pair.R, mirror to pair.L); `c.part(opts)` -> id; `c.pair(opts)` -> `{R, L}` (opts describe the starboard side, the
-  port side is mirrored automatically; `parentPair` parents R to R and L to L); `c.nozzle(def)`; `c.sternAnchor(pos)`, `c.chines(left, right)`,
-  `c.cockpit(pos)`; `c.seg(n, min)` scales tessellation (rival x1, hero x1.6); `c.hero` boolean.
+  port side is mirrored automatically; `parentPair` parents R to R and L to L); `c.nozzle(def)`; `c.sternAnchor(pos, part?)`, `c.chines(left, right, part?)`,
+  `c.cockpit(pos, part?)` (pass a rig part when the hull itself moves, e.g. a lifting body); `c.seg(n, min)` scales tessellation (rival x1, hero x1.6); `c.hero` boolean.
 
 Part options: `{name, parent, pivot, axis, angle, slide, scale, window:[t0,t1], ease:'smooth'|'out'|'in'|'linear', spin:{axis,rate}, steer:{axis,angle}}`.
 `angle` / `slide` / `scale` are reached at morph = 1 and overshoot linearly to ~1.12. `window` staggers the part inside the 0..1 morph
@@ -50,7 +50,7 @@ Part options: `{name, parent, pivot, axis, angle, slide, scale, window:[t0,t1], 
 
 ## Material codes (kit/codes.ts)
 
-`paint`: `PaintCode.LIVERY` (decal atlas, use for the main hull and big skin panels), `PRIMARY`, `SECONDARY`, `ACCENT`, `GLOW`. `trim`:
+`paint`: `PaintCode.LIVERY` (decal atlas, use for the main hull and big skin panels), `PRIMARY`, `SECONDARY`, `ACCENT`, `GLOW`, `HELMET` (readable pilot-helmet colour: the first of accent / secondary bright enough, else off-white). `trim`:
 `CARBON` (twill), `TITANIUM` (brushed), `CHROME` (mirror), `MATTE`, `GOLD`, `SUIT`, `HELMET`, `HAZARD`, `GUNMETAL`, `VISOR`, `WARM_STEEL`. `emissive`:
 `RAMP` (conduit: idle 0.2 -> 4.5 HDR with the morph; `aux:[idle,peak]` overrides), `LED`, `DASH`, `HOT` (nozzle throat), `STEADY` (`aux:[level,0]`).
 The decal atlas projects the REST-pose position, so decals ride the part they are on. Surfaces facing +/-Z (transom, stem) get plain primary paint. The atlas covers y in [-0.7, 1.1]; `PaintCode.LIVERY` surfaces above 1.1 m sample the clamped top row, so use `PRIMARY` / `SECONDARY` / `ACCENT` for tall parts (tail struts, stabilisers, end-plates).
@@ -86,3 +86,14 @@ npx tsc --noEmit
 Screenshots use the WebGL2 fallback (WebGPU canvases cannot be captured in the cloud container). READ every PNG you make and criticise it as an AAA
 art director: silhouette, proportions, gaps, floating parts, intersections, shading artefacts, whether the morph is dramatic. Iterate. The livery art is produced by
 a separate painter (until it lands you may see a debug stripe pattern); ignore livery art, judge the 3D form. Do not edit files you do not own.
+
+## Shared-shader behaviour worth knowing (materials/boatMaterials.ts)
+
+* RAMP emissives (conduits, intakes, cores) go through a hue-preserving soft knee (above ~1.5 the brightest channel is compressed, channel
+  ratios kept), so 4.5 HDR lime / crimson / amber still reads as lime / crimson / amber after tone mapping instead of clipping to white. Thin lines
+  can still use peak 2-2.5 for a crisper look; large glowing volumes should use ~1.5-2.5. The LED bar, nozzle throat (`HOT`) and plume use the same knee.
+* Plumes: `c.nozzle({shock})` sets the number of Mach/shock diamonds; `rings` adds soft glow-coloured plasma rings. Hero builds also get a `haze`
+  mesh (heat shimmer, one extra draw call that re-samples the framebuffer) generated automatically: crafts never add to it.
+* Spin parts (`spin: {axis, rate}`) are clamped to 14 rad/s effective (anything faster strobes at 60 fps); choose blade counts accordingly.
+* `wing()` caps its root by default (`capRoot: false` skips it when the root is buried in a hull or hinge).
+* The glowing dash screens sit on the dash hood surface (cy + ~0.29 above the canopy base); `canopy()` scales the pilot to fit the glass height.
