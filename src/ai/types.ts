@@ -13,7 +13,7 @@ export interface AIRaceInfo {
   progress: readonly RacerProgress[];
   /** Boat id the camera follows (rubber banding and stability assist are measured against it). */
   playerId: number;
-  /** false during grid/countdown/finished: the AI idles with brakes/throttle neutral. */
+  /** false during grid/countdown/failed: the AI idles. true while racing, and also after the player finished while rivals can still cross the line (finished boats idle via progress[i].finished). */
   racing: boolean;
   lapCount: number;
   /** Simulation time, s. */
