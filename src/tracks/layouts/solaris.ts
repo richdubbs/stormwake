@@ -400,7 +400,7 @@ const DESTRUCTIBLES: DestructibleDef[] = [
   { branch: B_MAIN, s: 3335, u: 0, width: 37, height: 9, depth: 3, kind: 'masonry' }, // canal gate, Crimson behind
 ];
 
-/** 34 rings in course order (all on the main line); ground rings hug the racing line, 6 aerial rings (h >= 6). */
+/** 33 rings in course order (all on the main line); ground rings hug the racing line, 5 aerial rings (h >= 6). */
 const RINGS: RingDef[] = [
   { branch: B_MAIN, s: 170, u: -10, h: 2.2, radius: 5.5 }, { branch: B_MAIN, s: 260, u: 12, h: 2.2, radius: 5.5 },
   { branch: B_MAIN, s: 345, u: -8, h: 2.2, radius: 5.5 }, { branch: B_MAIN, s: 500, u: 12, h: 2.2, radius: 5 },
@@ -420,7 +420,7 @@ const RINGS: RingDef[] = [
   { branch: B_MAIN, s: 3040, u: 0, h: 2.4, radius: 5 }, { branch: B_MAIN, s: 3220, u: 0, h: 2.4, radius: 5 },
   { branch: B_MAIN, s: 3420, u: 0, h: 2.4, radius: 5 },
   { branch: B_MAIN, s: 3652, u: 0, h: 22, radius: 7 }, // aerial: the 45 m plunge
-  { branch: B_MAIN, s: 3742, u: 0, h: 30, radius: 7 }, { branch: B_MAIN, s: 3832, u: 0, h: 32, radius: 7 },
+  { branch: B_MAIN, s: 3742, u: 0, h: 29, radius: 7 }, // aerial: mid-flight, tuned for 150-190 kt
   { branch: B_MAIN, s: 3935, u: 12, h: 2.4, radius: 5.5 }, { branch: B_MAIN, s: 4040, u: -14, h: 2.4, radius: 5.5 },
 ];
 

@@ -1,0 +1,187 @@
+# SOLARIS COVE: layout reference (track 1)
+
+Authoring file: `src/tracks/layouts/solaris.ts` (`createSolarisLayout()`), tests in `tests/tracks-solaris.test.ts`
+and the generic suite `tests/tracks-layout.test.ts`. All distances are **real main-spline arc length** `s` in metres
+(`u` is the lateral offset, **+ right of travel**, so the port/left cliffs are at `u < 0`). World axes: x east, z
+south (boats start at the origin heading -Z = north), y up. The lap is 4151.6 m (spec 4150 m, +0.04 %).
+
+## 1. Plan view
+
+An anticlockwise **elongated racetrack**: two straights about 350 m apart joined by two R 175 U-turns. The island
+(limestone, villas, the Giant Arch, the Grotto) is the land between the legs, so it is always on the **left/port**
+side of the boat.
+
+```
+ north  (z = -930)             x = -350 .......... x = 0
+          .--- north U-turn R 175, centre (-175,-767) ---.
+         /   Solar Arch (CP1) s1250                       \   <- Colonnade hump +8 m, banked S-curve (s 420-776)
+        |    Giant Natural Arch (-349,-359) in the island  |      main bulges EAST, Inner Temple Run cuts WEST
+   WEST LEG (south-bound)                          EAST LEG (north-bound)
+   x ~ -330                                           x ~ 0
+   s1427 reef ramp -> Grotto mouth (island side)      start line / finish at (0,0), s = 0, 95 m runway
+   s1427-2207 Grotto S-bulge (main swings 190 m west) cliffs + villas on the port (west) side of the bay
+   s2252-2973 Harbor S-bulge (main swings 172 m east) s3794-4152 cove sprint (left apex, right apex)
+   barge ramp / Breakwater Leap flume (west of bulge) s3563-3794 five 9 m plunge steps at x = 41
+        |                                                  ^
+         \   south U-turn R 175, centre (-134, 605) = the stone canal (+18 -> +45 m)   crest (41,570), s3563
+          '---------- sluice s2700-3150 climbs 0 -> +18 ------------------------------'
+ south  (z = +780)
+```
+
+Key world coordinates (from the spline; `branch`/`s`/`u` are what `SOLARIS_LANDMARKS` stores):
+
+| landmark | br | s | u | main s | x | y | z |
+| :-- | :-: | --: | --: | --: | --: | --: | --: |
+| startGantry (start/finish line) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| marinaDocks (starboard shore) | 0 | 170 | 58 | 170 | 58 | 0 | -170 |
+| villaCliffs (port side, 110 m cliff) | 0 | 230 | -72 | 230 | -72 | 0 | -230 |
+| harborMouthPillars (obstacles at u +-25.4) | 0 | 420 | 0 | 420 | 0 | 0 | -420 |
+| colonnadeRuins / templeArches (3 arches at s 480, 600, 720) | 0 | 600 | 0 | 600 | 51 | 3.8 | -590 |
+| innerTempleBridge (scaffold, Crimson behind at s 262) | 1 | 215 | 0 | 664 | -52 | 8.4 | -638 |
+| solarArchCheckpoint (CP1) | 0 | 1250 | 0 | 1250 | -329 | 12.3 (gate top) | -851 |
+| seaArchLagoon (first 90 m arch) | 0 | 1560 | 0 | 1560 | -390 | 0 | -555 |
+| giantArch (stack at the S-bulge drift centre) | 0 | 1817 | -180 | 1817 | -349 | 0 | -359 |
+| grottoMouth (+7.5 m) | 2 | 12 | 0 | 1467 | -300 | 7.6 | -644 |
+| grottoSkylights (shafts at cave s ~180 and ~330) | 2 | 255 | 0 | 1825 | -293 | 8.9 (floor) | -401 |
+| grottoCaveMid (Apex Gold) | 2 | 300 | 0 | 1891 | -292 | 9.5 | -356 |
+| grottoExitChute (+13.5 .. +14 m) | 2 | 530 | 0 | 2230 | -289 | 13.5 | -126 |
+| floatingRampA / B | 0 | 1590 / 1950 | 4 / -4 | 1590 / 1950 | -414 / -475 | 0 | -537 / -236 |
+| colossusArch (Bronze archway, pylons u +-35.5) | 0 | 2300 | 0 | 2300 | -319 | 0 | 51 |
+| harborCraneBarge (hangs 32 m up, Lap 1) | 0 | 2330 | 8 | 2330 | -314 | 0 (+32) | 83 |
+| bargeImpact (splashdown) | 0 | 2318 | 12 | 2318 | -324 | 0 | 73 |
+| bargeRamp (lodged barge, Laps 2-3) | 0 | 2290 | 20 | 2290 | -341 | 0 | 47 |
+| dryDockPiers | 0 | 2560 | 0 | 2560 | -156 | 0 | 246 |
+| aqueductStart (sluice foot) | 0 | 2700 | 0 | 2700 | -165 | 0 | 381 |
+| aqueductGate (CP2) | 0 | 3100 | 0 | 3100 | -268 | 17.3 | 717 |
+| aqueductEnd (top of sluice) | 0 | 3150 | 0 | 3150 | -231 | 18.0 | 750 |
+| canalRun (mid canal) | 0 | 3330 | 0 | 3330 | -59 | 30.3 | 763 |
+| brokenParapet (left/cliff side) | 0 | 3400 | 20 | 3400 | 11 | 39 | 735 |
+| plungeCrest (lip) | 0 | 3563 | 0 | 3563 | 41 | 45.0 | 570 |
+| plungeSteps | 0 | 3680 | 0 | 3680 | 41 | 27.1 (water) | 459 |
+| plungePool | 0 | 3860 | 0 | 3860 | 38 | 0 | 288 |
+| coveSprint | 0 | 3990 | 0 | 3990 | 8 | 0 | 161 |
+| finishGantry (strobe arches) | 0 | 4125 | 0 | 4125 | 0 | 0 | 27 |
+| yachtRow (starboard anchorage; also s 0-300) | 0 | 4020 | 62 | 4020 | 65 | 0 | 124 |
+
+`SOLARIS_STRUCTURES` (world geometry the spline does not give): `giantArch` (centre -349, -359; opening faces
+north-south; 78 m span, 96 m high, 46 m deep), `seaArchA` (-390, -555) and `seaArchB` (-356, -133) straddling the
+channel, `solarArch`, `colossusArch` (62 m clear between the pylons, 50 m high), `aqueductGate`, `lowerBreakwater`
+(rock mole under the Leap flight path, 215 m long, 7 m high), `leapFlume`, `villaCliffWall` (460 m, 110 m high,
+just outside the left edge of the bay) and `plungeHeadwall`. Each is checked against its spline anchor in the tests.
+
+## 2. Sector map and water profile (main line)
+
+| sector | s | y | half width | waves x | depth | wall | notes |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| Start Bay, Marina Promenade | 0-420 | 0 | 47.5 (95 m runway), narrowing to 30 at the pillars | 0.55-0.6 | 10-9 | soft | villa cliffs port, docks and yachts starboard |
+| Sunken Colonnade | 420-1280 | 0 -> +8 (s 770-1000) -> 0 | 34-46 | 0.45-0.5 | 4 | soft, hard from 1100 | banked S (6 deg), 4 m deep, CP1 at 1250 |
+| Azure Sea-Arches | 1280-2250 | 0 | 46-54 | 0.8-1.7 (1.45 m swells at s 1700-1900) | 26-30 | hard, open 1400-2180 | open lagoon, Grotto, floating ramps |
+| Bronze Colossus Harbor | 2250-2700 | 0 | 44-36 | 0.8-0.4 | 20-14 | hard | quays, barge, cranes, dry docks |
+| Aqueduct sluice | 2700-3150 | 0 -> +18 (accelerating) | 36-21 | 0.4-0.15 | 14-5 | hard | jets 2735-3150, flow 5-7 m/s, CP2 at 3100 |
+| Stone canal | 3150-3563 | +18 -> +45 | 21-20 | 0.15-0.1 | 5 | hard | jets 3165-3500, flow 4 m/s, masonry gate 3335 |
+| Stepped plunge | 3563-3794 | +45 -> 0 in five 9 m steps | 20-26 | 0.1-0.3 | 3 | hard | slope 1 on the drops, flow 7-10 m/s |
+| Plunge pool + cove sprint | 3794-4152 | 0 | 44-55-47.5 | 1.0-0.55 | 5-21-10 | soft | landing zone 3843-4010, double apex |
+
+Banking is derived from curvature (into every turn, 6 deg max, `MAX_BANK_DEG` in the file) and is zero over the
+open lagoon and the harbor basin (flat water). `slope` is only overridden on the plunge; elsewhere it is the
+derived gradient value (0 on the sluice and canal).
+
+## 3. Spec reconciliation: "+18 m aqueduct" vs "45 m canal and plunge"
+
+Spec 6.3 Sector 3 says boats are lifted **+18 m** up the sluice; Sector 4 says the stone canal runs **45 m** above
+the bay and ends in a **45 m stepped plunge** while still headed "Elev +18 -> 0". Both cannot hold at the same
+place, so the layout keeps every number and orders them:
+
+1. The sluice (s 2700-3150) climbs 0 -> **+18 m** and the surface is exactly +18 at the Sector 3 / Sector 4 border (s 3150).
+2. The canal then keeps climbing on a second jet-boosted stage (s 3165-3500), 18 -> **+45 m** crest at s 3507.
+3. A stone launch lip (`stone` ramp, 3.6 m over 32 m, s 3531-3563) sits on the crest; the **45 m plunge** is five
+   9 m steps over s 3563-3794 (terraces 29 m, drops 14 m, `slope` 1 on the drops, max gradient 1.0).
+4. The plunge pool and cove sprint are at 0 m. "+18 -> 0" is therefore honoured as "from the sector border
+   lip height to the cove", and "45 m above the bay" as the canal crest. No channel overlaps another in plan.
+
+A boat leaving the lip at 130-190 kt is airborne **4.0-4.5 s** (the spec's 4.2 s) and lands at s 3843-4010 in the
+44-55 m wide pool and sprint (verified by ballistic flights in the tests). The rings and Apex Gold are placed on the
+165 kt flight path.
+
+## 4. Branches and how each shortcut is entered
+
+| br | name | kind | length | main span | entry -> exit | risk | target kt |
+| :-: | :-- | :-- | --: | :-- | :-- | --: | --: |
+| 0 | Solaris Lap | main, closed | 4151.6 | | | 0 | 150 |
+| 1 | Inner Temple Run | alt | 485.8 | 428 -> 962 (534) | left lane at the harbor mouth -> left of the north U-turn | 0.55 | 125 |
+| 2 | Grotto Vault | shortcut, requiresBoost | 575.4 | 1449 -> 2315 (866) | reef ramp, s 1388 -> cave mouth s 1467 | 0.8 | 165 |
+| 3 | Breakwater Leap | shortcut | 530.9 | 2302 -> 3000 (698) | barge ramp, s 2290 (Laps 2-3 only) | 0.9 | 170 |
+
+* **Inner Temple Run.** Water level, no ramp: leave the main channel by its left lane at s ~428 (u -30) and drive in.
+  It is narrow (half width 11.5-14) and straight, leans west of the S-curve (which bulges 51 m east) and rejoins
+  left of centre in the north U-turn at s ~962: about **0.6 s** shorter at 150 kt but slower (tight pier slalom).
+  Contains four fallen-pier obstacles, a mine, the destructible **scaffold bridge** (s 215) and the **Crimson core
+  (+9 s)** behind it (s 262), two Blue cells.
+* **Grotto Vault.** Raised +7.5 m sea cave cut through the island's west flank, **mouth on the inside-left wall
+  (u -47)**. Enter by driving the left lane (u -38..-46) at s ~1380 and hitting the slanted reef ramp (center s 1388,
+  u -38, lip +6.5 m, yaw -3) at **>= 135 kt**, or with a Surge Vault from the lagoon edge (apex 9-14 m). A 25 m
+  waterfall curtain (branch s 14) covers the mouth. The flight lands in the cave 87-240 m in, within +-8 m of the
+  centre line at 135-190 kt. The cave is a straight cathedral (half width 15-16), water +7.5 -> +14 at a constant
+  1.1 %, skylights at branch s ~180 and ~330, the **Apex Gold Core** at s 300, tunnel `cave` s 16-505. It ends
+  in a cliffside chute (+14 m, bending 3 deg west) that flings the boat ~140 m onto the main bay at main s
+  2303-2348 (u -19..+6 across 140-190 kt). Distance saving at 150 kt is **3.8 s** (866 m of main S-bulge versus
+  575 m of cave plus flight); the main route also loses speed in its R 180 drift arcs and the cave gives the
+  Gold Core's 2.5 s Hyper-Surge, which together make up the spec's ~4.2 s.
+* **Breakwater Leap.** Only after the Lap-2 Barge Drop: the lodged barge (`barge` ramp, 22 x 30 m, 8 m tall,
+  yaw +12.6, `catastrophe: 'barge-drop'`) sits on the right half of the harbor channel (u +20) pointing along the
+  west-leg axis while the main line swings 172 m east. At 130-190 kt a boat is airborne 3.2-4.9 s over the lower
+  breakwater and lands on the canal lip flume (branch s 209-460, +15 m) in the centre of the channel; the flume
+  carries a jet booster (accel 9) and merges into the sluice at s ~2967 (+12.8 m). Distance saving at 150 kt is
+  **2.2 s**; it also skips the harbor S and the foot of the sluice. A Crimson core hangs in the flight (branch
+  s 120, h 15) and an Apex Gold sits on the flume (s 390).
+  The first ~205 m of this branch are a *ghost* surface at +9 m (kept under the flight path on purpose).
+
+Landing from every branch exit was flown at 140-190 kt: the Grotto and Leap exits land on branch 0 inside the
+channel; the Inner Temple Run exit merges at the same water level.
+
+## 5. Catastrophe: Barge Drop (Lap 2)
+
+`catastrophes[0]` id `barge-drop`, `triggerLap` 2, `triggerS` 2095, `impactDelay` 2.5 s (the 30 m fall). A 150 kt
+leader passes 2095, the cable snaps, and 2.5 s later (192 m on) the barge hits the harbor at world (-323.6, 0, 72.9)
+= main s 2318, u +12, about 30 m ahead of the pack. Waves: a radial `ring` of **5.5 m** (speed 24 m/s, crest half
+width 16, max radius 230, 11 s, `baseY` 0) plus a 2.4 m slosh ring (speed 15, 0.9 s delay, radius 150). Aftermath
+(catastrophe-tagged): the barge **ramp** and two **obstacles** (`wreck` at s 2312 u 33, `barge` hull at s 2338 u 35).
+Cave-takers on Lap 2 land at s 2303-2348 right as it hits.
+
+## 6. Items summary
+
+* **Pickups 45** (34 Blue, 8 Crimson, 3 Gold): three alternating Blue in the start corridor (s 170/215/260), two on
+  the Colonnade S, Crimson behind the scaffold (br 1), a cliff-chicane Crimson (s 1205, u -38), Crimson cores 5.6 m up
+  over each floating ramp (s 1638 u -15; s 2002 u +4: each within the 3.8 m / 4.5 m magnet of the 135-190 kt paths),
+  Grotto Gold + Crimson, Leap Crimson + Gold, sluice and canal Blue lines, Crimson behind the masonry gate, Gold above
+  the crest (s 3598, h 11) and Crimson mid-plunge (s 3695, h 29), five Blue at the cove apexes.
+* **Rings 33**, all on the main line, in course order from s 170; 5 aerial (through the temple arch at s 1010,
+  one over each floating ramp, two over the plunge at s 3652/3742 on the 150-190 kt path); radius 5-7.
+* **Hazards 20** (mine/drum/debris), on the inside of each arc, none in s 50-250, none `always`.
+* **Ramps 5**: reef (1388), wood x2 (1590 yaw -16, 1950), barge (2290, catastrophe), stone crest lip (3547).
+* **Obstacles 28**, **destructibles 5** (scaffold, raft, two wooden piers, masonry gate), **curtains 3** (Grotto mouth
+  25 m, sea-arch fall at s 1905, canal parapet spill at s 3270), **tunnel** (Grotto cave), **boosters 3** (sluice jets
+  8 m/s^2 to 190 kt, canal jets 6 m/s^2 to 205 kt, flume jets), no gates.
+* **Checkpoints** (s, bonus): 0 Finish Line +14, 1250 Solar Arch +15, 1900 Sea Arch Gate +14, 2520 Colossus Dock +14,
+  3100 Aqueduct Gate +16, 3430 Canal Gate +14. `initialCountdown` 28 s: a driver averaging 80 % of 132 kt (54.3 m/s)
+  reaches CP1 with 6.7 s left, never runs out over 3 laps, and the minimum slack stays under 18 s.
+* `startS` 90. Pars: race 155 s (2:35, average 156 kt over 3 laps), slalom [58, 64, 72] and gauntlet [60, 67, 76]
+  for one lap.
+
+## 7. Known limitations and notes for other teams
+
+* The planar Turtle plan was solved for closure (see the header of `solaris.ts`); changing any arc breaks it
+  (the test asserts closure < 1 cm). Real `s` is planar distance plus the vertical arc length, +15.8 m after the plunge.
+* Banking: capped at 6 deg because the scenery terrain pass probes "terrain above banked water" within 5 cm and failed
+  at 8.5 deg; set `MAX_BANK_DEG` to 0 for flat water.
+* Branch 3's ghost surface (branch s < 205, y +8.5..+9.3) is a spline convenience, not water: the sim should treat
+  it as breakwater rock/quay (it is deliberately below the flight path so a short jump hits it, not phantom water).
+* `Grotto Vault` has `requiresBoost` (the reef ramp wants >= 135 kt); `Breakwater Leap` does not set it but only
+  exists on Laps 2-3 and needs 130+ kt. AI `targetSpeedKt` for the main line (150) is optimistic through the R 172-180
+  S-bulges and U-turns; a curvature-based AI speed limit is advisable.
+* Only the Grotto has a `tunnel`; skylight positions are in `SOLARIS_LANDMARKS.grottoSkylights` (two shafts).
+* The main-route / cave time difference quoted in the spec (4.2 s) is 3.8 s of pure distance at 150 kt here, the rest
+  is speed loss in the main drift and the Gold Core's Hyper-Surge (a sim behaviour, not data).
+* Overspeed boats from the crest (210 kt, 4.6 s of air) land near s 4077 about 41 m right of the track centre line, 75 m before
+  the finish; at 225 kt they land at s 4126 (26 m before the line), still inside the channel. The sprint S moves the
+  racing line 41 m west of the plunge axis, so fast jumpers steer in the air.
