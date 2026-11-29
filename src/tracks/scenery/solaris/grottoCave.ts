@@ -279,7 +279,7 @@ function piers(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: number
       const roof = cave.roofH(sec, side * inner);
       if (roof > 0) {
         const yTop = sec.cy + roof + 0.9;
-        const yBot = sec.cy - 3.5;
+        const yBot = sec.cy - 0.8; // rooted just under the cave water (the real surface hides it): nothing solid below HOVER_MIN of the main lagoon
         cave.at(sec, uc, 0, P);
         if (!nearSkylight(d, P.x, P.z, R + 3)) {
           column(d.lime(P.x, P.z, sec.cy), P.x, P.z, yBot, yTop, {
@@ -445,7 +445,7 @@ function waterline(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: nu
       const oz = (k === 0 ? 0 : (rnd() - 0.5) * 3) * sec.tz;
       const rr = k === 0 ? r : r * (0.5 + 0.3 * rnd());
       const ll = k === 0 ? len : len * (0.35 + 0.4 * rnd());
-      speleothem(d.lime(P.x, P.z, sec.cy), P.x + ox * 3, sec.cy - 2.4, P.z + oz * 3, ll + 2.4, rr, true, {
+      speleothem(d.lime(P.x, P.z, sec.cy), P.x + ox * 3, sec.cy - 0.8, P.z + oz * 3, ll + 0.8, rr, true, {
         seed: ss * 2 + k, seg: d.sg(6), rings: d.sg(4), lx: (rnd() - 0.5) * 0.7, lz: (rnd() - 0.5) * 0.7, rough: 0.4,
       });
     }

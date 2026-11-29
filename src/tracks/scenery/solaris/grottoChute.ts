@@ -53,7 +53,7 @@ export function buildChute(G: GrottoCtx): void {
     return Math.min(floor - 0.4, HOVER_MIN + 1.9);
   };
   /** Over the main water a piece whose lowest point is under HOVER_MIN is dropped (the flume's first metres hug the shoaling floor). */
-  const lowInMain = (x: number, z: number, yLow: number): boolean => yLow < HOVER_MIN && M.beyond(x, z) < 0.6;
+  const lowInMain = (x: number, z: number, yLow: number, reach = 0): boolean => yLow < HOVER_MIN && M.beyond(x, z) < 0.6 + reach;
   const SOFFIT = soffitAt(fEnd);
 
   // ── west flume wall: coursed ashlar from the soffit up to the coping ──
@@ -66,7 +66,7 @@ export function buildChute(G: GrottoCtx): void {
       const f = ctx.frame(cave.branch, sm, 0, 0);
       const y0 = soffitAt(f);
       const courseH = (f.y + 2.4 - y0) / courses;
-      const missing = (k >= courses - 2 && rnd() < 0.18) || lowInMain(f.cx + f.rx * (f.halfWidth + 0.5), f.cz + f.rz * (f.halfWidth + 0.5), y0 + courseH * k); // ruined top courses
+      const missing = (k >= courses - 2 && rnd() < 0.18) || lowInMain(f.cx + f.rx * (f.halfWidth + 0.5), f.cz + f.rz * (f.halfWidth + 0.5), y0 + courseH * k, len * 0.5 + 0.8); // ruined top courses, and none low over the main water
       if (!missing) {
         const off = f.halfWidth + 0.5 + (rnd() - 0.5) * 0.12;
         stone.box(xf(f.cx + f.rx * off, y0 + courseH * (k + 0.5), f.cz + f.rz * off, 0.95, courseH * 0.95, len * 0.98, f.yaw));
@@ -131,7 +131,7 @@ export function buildChute(G: GrottoCtx): void {
     const r = 0.25 + rnd() * 0.4;
     // pointing down from the soffit: stalactite from grottoRock would need a roof section, use a cone
     const ln = 0.4 + rnd() * 0.6;
-    if (lowInMain(x, z, soffitAt(f) - 0.5 - ln)) continue;
+    if (lowInMain(x, z, soffitAt(f) - 0.5 - ln, r + 0.3)) continue;
     lime(x, z, 0).cyl(xf(x, soffitAt(f) - 0.5 - ln, z), 0.03, r, ln + 0.4, 6, 'none');
   }
   // vines + ferns hanging from the soffit edge on the bay side
@@ -141,7 +141,7 @@ export function buildChute(G: GrottoCtx): void {
     const off = f.halfWidth + 0.5 + rnd() * 0.6;
     const x = f.cx + f.rx * off;
     const z = f.cz + f.rz * off;
-    if (lowInMain(x, z, soffitAt(f) - 2.2)) continue;
+    if (lowInMain(x, z, soffitAt(f) - 2.2, 1.6)) continue;
     vine(leaf(x, z), leaf(x, z), x, soffitAt(f) + 1.2, z, 1.4 + rnd() * 1.6, rnd, 0.6);
     if (rnd() < 0.5) fernClump(leaf(x, z), x, soffitAt(f) + 2.6 + rnd() * 3, z, 4, 0.9, i, rnd, true);
   }

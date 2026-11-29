@@ -267,20 +267,22 @@ describe.each([['ultra'], ['medium']] as const)('lane clearance (%s)', (q) => {
 });
 
 describe.each([['ultra'], ['medium']] as const)('main channel footprint (%s)', (q) => {
-  it('puts no solid in the main water: <= FLOOR_MAX above it, or hanging >= HOVER_MIN (cave lane and shell exempt)', () => {
+  it('puts no solid in the main water: <= FLOOR_MAX above it, or hanging >= HOVER_MIN', () => {
     const env = q === 'ultra' ? ultra : medium;
     const m = { u: 0, hw: 0, water: 0 };
-    const loc: Located = { s: 0, u: 0, water: 0, hw: 0 };
     const bad: string[] = [];
     let inside = 0;
     for (const mesh of env.meshes) {
       if (mesh.userData['nonSolid'] === true) continue;
       const pos = mesh.geometry.getAttribute('position');
+      // only vertices some triangle uses (grid quads can be skipped, their vertices stay in the buffer)
+      const used = new Uint8Array(pos.count);
+      const idx = mesh.geometry.getIndex();
+      if (idx) for (let i = 0; i < idx.count; i++) used[idx.getX(i)] = 1; else used.fill(1);
       for (let i = 0; i < pos.count; i++) {
+        if (!used[i]) continue;
         const x = pos.getX(i); const y = pos.getY(i); const z = pos.getZ(i);
         if (!mainSpot(x, z, m) || Math.abs(m.u) > m.hw) continue;
-        // the cave's own lane and shell stand on the generic rock: exempt
-        if (locate(x, z, loc) && loc.s >= 0 && loc.s <= cave.s1 + 1 && Math.abs(loc.u) <= loc.hw + 0.6) continue;
         inside++;
         const rel = y - m.water;
         if (rel > FLOOR_MAX + 0.05 && rel < HOVER_MIN - 0.1 && bad.length < 10) {
