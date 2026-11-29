@@ -281,54 +281,64 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
 
   // ─────────── waterfall ───────────
 
+  /** The waterfall shader; the parameters are constants for a normal material and per-vertex attributes for the merged palette variant. */
+  const setupWaterfall = (
+    m: THREE.MeshBasicNodeMaterial,
+    P: { flow: NodeLike; foam: NodeLike; opacity: NodeLike; phase: NodeLike; base: THREE.Node<'vec3'> },
+  ): void => {
+    m.transparent = true;
+    m.depthWrite = false;
+    m.side = THREE.DoubleSide;
+    m.name = 'fx:waterfall';
+    const wf = attribute('aWf', 'vec4');
+    const across = uv().x; // 0..1
+    const toBottom = uv().y; // metres to the bottom of this panel
+    const xm = wf.x;
+    const ym = wf.y;
+    const fromTop = wf.z;
+    const isLedge = wf.w;
+    const t = uTime.mul(P.flow);
+    const speed = 8.5;
+    const phase = float(P.phase);
+
+    const s1 = vnoise(vec2(xm.mul(2.2).add(phase), ym.sub(t.mul(speed)).mul(0.2)));
+    const s2 = vnoise(vec2(xm.mul(6.1), ym.sub(t.mul(speed * 1.37)).mul(0.46)));
+    let streak = s1.mul(0.55).add(s2.mul(0.45));
+    if (rich) {
+      const s3 = vnoise(vec2(xm.mul(15.0).add(11.3), ym.sub(t.mul(speed * 1.9)).mul(1.1)));
+      streak = s1.mul(0.42).add(s2.mul(0.34)).add(s3.mul(0.24));
+    }
+    // ledge water runs along the terrace (the noise coordinate keeps flowing outward)
+    const streakDense = smoothstep(0.32, 0.78, streak);
+    const foamK = float(P.foam);
+    const foamStreak = smoothstep(float(0.8).sub(foamK.mul(0.3)), 0.97, streak);
+    const bottomSplash = smoothstepRev(2.6, 0.0, toBottom).mul(vnoise(vec2(xm.mul(1.7), uTime.mul(1.9))).mul(0.55).add(0.55));
+    const topLip = smoothstep(0.0, 1.4, fromTop);
+    const foamAmt = clamp01(
+      foamStreak.mul(0.85).add(bottomSplash.mul(foamK.mul(0.7).add(0.45))).add(isLedge.mul(0.7)).add(foamK.mul(0.12)),
+    );
+
+    const baseC = P.base;
+    const deep = baseC.mul(vec3(0.62, 0.88, 0.94));
+    const lit = mix(deep, baseC, streakDense.mul(0.8).add(0.1));
+    const col = mix(lit, vec3(1.18, 1.2, 1.2), foamAmt);
+    m.colorNode = col.add(vec3(0.05, 0.1, 0.1).mul(topLip.oneMinus().mul(0.6)));
+
+    const edge = across.min(across.oneMinus());
+    const rag = vnoise(vec2(ym.mul(0.9), phase)).mul(0.04);
+    const edgeFade = smoothstep(0.0, 0.07, edge.sub(rag));
+    let a = mix(float(0.68), float(1.0), streakDense.mul(0.6).add(foamAmt.mul(0.7)));
+    a = a.mul(mix(float(0.55), float(1), topLip)).mul(edgeFade).mul(P.opacity);
+    m.opacityNode = clamp01(a);
+  };
+
   const waterfallMaterial = (flow: number, foam: number, tint: string, opacity: number): THREE.Material =>
     cacheMat(`wf|${flow}|${foam}|${tint}|${opacity}`, () => {
       const m = new THREE.MeshBasicNodeMaterial();
-      m.transparent = true;
-      m.depthWrite = false;
-      m.side = THREE.DoubleSide;
-      m.name = 'fx:waterfall';
-      const wf = attribute('aWf', 'vec4');
-      const across = uv().x; // 0..1
-      const toBottom = uv().y; // metres to the bottom of this panel
-      const xm = wf.x;
-      const ym = wf.y;
-      const fromTop = wf.z;
-      const isLedge = wf.w;
-      const t = uTime.mul(flow);
-      const speed = 8.5;
-      const phase = float(Math.abs(hashStr(tint)) % 97);
-
-      const s1 = vnoise(vec2(xm.mul(2.2).add(phase), ym.sub(t.mul(speed)).mul(0.2)));
-      const s2 = vnoise(vec2(xm.mul(6.1), ym.sub(t.mul(speed * 1.37)).mul(0.46)));
-      let streak = s1.mul(0.55).add(s2.mul(0.45));
-      if (rich) {
-        const s3 = vnoise(vec2(xm.mul(15.0).add(11.3), ym.sub(t.mul(speed * 1.9)).mul(1.1)));
-        streak = s1.mul(0.42).add(s2.mul(0.34)).add(s3.mul(0.24));
-      }
-      // ledge water runs along the terrace (the noise coordinate keeps flowing outward)
-      const streakDense = smoothstep(0.32, 0.78, streak);
-      const foamK = float(foam);
-      const foamStreak = smoothstep(float(0.8).sub(foamK.mul(0.3)), 0.97, streak);
-      const bottomSplash = smoothstepRev(2.6, 0.0, toBottom).mul(vnoise(vec2(xm.mul(1.7), uTime.mul(1.9))).mul(0.55).add(0.55));
-      const topLip = smoothstep(0.0, 1.4, fromTop);
-      const foamAmt = clamp01(
-        foamStreak.mul(0.85).add(bottomSplash.mul(foamK.mul(0.7).add(0.45))).add(isLedge.mul(0.7)).add(foamK.mul(0.12)),
-      );
-
       const base = srgb(tint);
-      const baseC = vec3(base.r, base.g, base.b);
-      const deep = baseC.mul(vec3(0.62, 0.88, 0.94));
-      const lit = mix(deep, baseC, streakDense.mul(0.8).add(0.1));
-      const col = mix(lit, vec3(1.18, 1.2, 1.2), foamAmt);
-      m.colorNode = col.add(vec3(0.05, 0.1, 0.1).mul(topLip.oneMinus().mul(0.6)));
-
-      const edge = across.min(across.oneMinus());
-      const rag = vnoise(vec2(ym.mul(0.9), phase)).mul(0.04);
-      const edgeFade = smoothstep(0.0, 0.07, edge.sub(rag));
-      let a = mix(float(0.68), float(1.0), streakDense.mul(0.6).add(foamAmt.mul(0.7)));
-      a = a.mul(mix(float(0.55), float(1), topLip)).mul(edgeFade).mul(opacity);
-      m.opacityNode = clamp01(a);
+      const phase = Math.abs(hashStr(tint)) % 97;
+      setupWaterfall(m, { flow, foam, opacity, phase, base: vec3(base.r, base.g, base.b) });
+      meta.set(m, { kind: 'waterfall', p: [flow, foam, opacity, phase], c: [base.r, base.g, base.b] });
       return m;
     });
 
@@ -347,32 +357,40 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
 
   // ─────────── beam ───────────
 
+  const setupBeam = (
+    m: THREE.MeshBasicNodeMaterial,
+    P: { color: THREE.Node<'vec3'>; intensity: NodeLike; flicker: NodeLike; local: THREE.Node<'vec3'>; origin: THREE.Node<'vec3'> },
+  ): void => {
+    m.transparent = true;
+    m.depthWrite = false;
+    m.blending = THREE.AdditiveBlending;
+    m.side = THREE.DoubleSide;
+    m.fog = false;
+    m.name = 'fx:beam';
+    const h01 = uv().y;
+    const viewDir = normalize(positionView.negate());
+    const facing = abs(dot(normalView, viewDir));
+    const fres = pow(facing, 1.35).mul(0.9).add(0.1);
+    const along = smoothstep(0.0, 0.05, h01).mul(pow(h01.oneMinus(), 1.15));
+    const ang = atan(P.local.z, P.local.x);
+    const phase = hash21(vec2(P.origin.x.mul(0.137), P.origin.z.mul(0.291))).mul(20);
+    const dust = vnoise(vec2(ang.mul(1.7).add(phase), h01.mul(3.0).sub(uTime.mul(0.35))));
+    const dustK = mix(float(0.78), float(1.22), dust);
+    const flick = float(1).add(
+      sin(uTime.mul(9.0).add(phase)).mul(0.5).add(sin(uTime.mul(23.7).add(phase.mul(1.9))).mul(0.5)).mul(float(P.flicker).mul(0.35)),
+    );
+    const dist = positionView.length();
+    const nearFade = smoothstep(1.5, 9.0, dist);
+    m.colorNode = P.color.mul(P.intensity);
+    m.opacityNode = clamp01(fres.mul(along).mul(dustK).mul(flick).mul(nearFade).mul(0.55));
+  };
+
   const beamMaterial = (color: string, intensity: number, flicker: number): THREE.Material =>
     cacheMat(`bm|${color}|${intensity}|${flicker}`, () => {
       const m = new THREE.MeshBasicNodeMaterial();
-      m.transparent = true;
-      m.depthWrite = false;
-      m.blending = THREE.AdditiveBlending;
-      m.side = THREE.DoubleSide;
-      m.fog = false;
-      m.name = 'fx:beam';
-      const h01 = uv().y;
-      const viewDir = normalize(positionView.negate());
-      const facing = abs(dot(normalView, viewDir));
-      const fres = pow(facing, 1.35).mul(0.9).add(0.1);
-      const along = smoothstep(0.0, 0.05, h01).mul(pow(h01.oneMinus(), 1.15));
-      const ang = atan(positionLocal.z, positionLocal.x);
-      const phase = hash21(vec2(modelPosition.x.mul(0.137), modelPosition.z.mul(0.291))).mul(20);
-      const dust = vnoise(vec2(ang.mul(1.7).add(phase), h01.mul(3.0).sub(uTime.mul(0.35))));
-      const dustK = mix(float(0.78), float(1.22), dust);
-      const flick = float(1).add(
-        sin(uTime.mul(9.0).add(phase)).mul(0.5).add(sin(uTime.mul(23.7).add(phase.mul(1.9))).mul(0.5)).mul(flicker * 0.35),
-      );
-      const dist = positionView.length();
-      const nearFade = smoothstep(1.5, 9.0, dist);
       const c = srgb(color);
-      m.colorNode = vec3(c.r, c.g, c.b).mul(intensity);
-      m.opacityNode = clamp01(fres.mul(along).mul(dustK).mul(flick).mul(nearFade).mul(0.55));
+      setupBeam(m, { color: vec3(c.r, c.g, c.b), intensity, flicker, local: positionLocal, origin: modelPosition });
+      meta.set(m, { kind: 'beam', p: [intensity, flicker, 0, 0], c: [c.r, c.g, c.b] });
       return m;
     });
 
@@ -389,40 +407,48 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
 
   // ─────────── flame ───────────
 
+  const setupFlame = (
+    m: THREE.MeshBasicNodeMaterial,
+    P: { color: THREE.Node<'vec3'>; intensity: NodeLike; origin: THREE.Node<'vec3'> },
+  ): void => {
+    m.transparent = true;
+    m.depthWrite = false;
+    m.blending = THREE.AdditiveBlending;
+    m.side = THREE.DoubleSide;
+    m.fog = false;
+    m.name = 'fx:flame';
+    const h = uv().y;
+    const x = uv().x.mul(2).sub(1);
+    const phase = hash21(vec2(P.origin.x.mul(0.173), P.origin.z.mul(0.311))).mul(30);
+    const t = uTime;
+    const n1 = vnoise(vec2(x.mul(1.5).add(phase), h.mul(2.2).sub(t.mul(2.7))));
+    const n2 = vnoise(vec2(x.mul(3.6).sub(phase), h.mul(4.6).sub(t.mul(4.3))));
+    const n = n1.mul(0.62).add(n2.mul(0.38));
+    const sway = n.sub(0.5).mul(0.9).mul(h);
+    const xs = x.add(sway);
+    const halfW = pow(h.oneMinus(), 0.62).mul(0.95);
+    const d = abs(xs).div(halfW.max(0.001));
+    const tongue = vnoise(vec2(x.mul(2.4).add(phase.mul(0.7)), t.mul(3.1)));
+    const cutH = float(1).sub(pow(abs(xs), 1.5)).mul(tongue.mul(0.4).add(0.6));
+    const tip = smoothstepRev(cutH, cutH.sub(0.32), h);
+    const body = smoothstepRev(1.0, 0.2, d).mul(tip);
+    const core = pow(clamp01(d.oneMinus()), 1.4).mul(pow(h.oneMinus(), 0.9)).mul(1.15);
+    const heat = clamp01(core.mul(0.85).add(n.sub(0.5).mul(0.3)).add(body.mul(0.18)));
+    const mid = P.color;
+    const hot = mix(mid, vec3(1.25, 1.1, 0.8), 0.6);
+    const low = mid.mul(vec3(0.6, 0.2, 0.1));
+    let col = mix(low, mid, smoothstep(0.05, 0.45, heat));
+    col = mix(col, hot, smoothstep(0.62, 0.98, heat));
+    m.colorNode = col.mul(P.intensity);
+    m.opacityNode = clamp01(body.mul(smoothstep(0.0, 0.06, h)).mul(1.1));
+  };
+
   const flameMaterial = (color: string, intensity: number): THREE.Material =>
     cacheMat(`fl|${color}|${intensity}`, () => {
       const m = new THREE.MeshBasicNodeMaterial();
-      m.transparent = true;
-      m.depthWrite = false;
-      m.blending = THREE.AdditiveBlending;
-      m.side = THREE.DoubleSide;
-      m.fog = false;
-      m.name = 'fx:flame';
-      const h = uv().y;
-      const x = uv().x.mul(2).sub(1);
-      const phase = hash21(vec2(modelPosition.x.mul(0.173), modelPosition.z.mul(0.311))).mul(30);
-      const t = uTime;
-      const n1 = vnoise(vec2(x.mul(1.5).add(phase), h.mul(2.2).sub(t.mul(2.7))));
-      const n2 = vnoise(vec2(x.mul(3.6).sub(phase), h.mul(4.6).sub(t.mul(4.3))));
-      const n = n1.mul(0.62).add(n2.mul(0.38));
-      const sway = n.sub(0.5).mul(0.9).mul(h);
-      const xs = x.add(sway);
-      const halfW = pow(h.oneMinus(), 0.62).mul(0.95);
-      const d = abs(xs).div(halfW.max(0.001));
-      const tongue = vnoise(vec2(x.mul(2.4).add(phase.mul(0.7)), t.mul(3.1)));
-      const cutH = float(1).sub(pow(abs(xs), 1.5)).mul(tongue.mul(0.4).add(0.6));
-      const tip = smoothstepRev(cutH, cutH.sub(0.32), h);
-      const body = smoothstepRev(1.0, 0.2, d).mul(tip);
-      const core = pow(clamp01(d.oneMinus()), 1.4).mul(pow(h.oneMinus(), 0.9)).mul(1.15);
-      const heat = clamp01(core.mul(0.85).add(n.sub(0.5).mul(0.3)).add(body.mul(0.18)));
       const c = srgb(color);
-      const mid = vec3(c.r, c.g, c.b);
-      const hot = mix(mid, vec3(1.25, 1.1, 0.8), 0.6);
-      const low = mid.mul(vec3(0.6, 0.2, 0.1));
-      let col = mix(low, mid, smoothstep(0.05, 0.45, heat));
-      col = mix(col, hot, smoothstep(0.62, 0.98, heat));
-      m.colorNode = col.mul(intensity);
-      m.opacityNode = clamp01(body.mul(smoothstep(0.0, 0.06, h)).mul(1.1));
+      setupFlame(m, { color: vec3(c.r, c.g, c.b), intensity, origin: modelPosition });
+      meta.set(m, { kind: 'flame', p: [intensity, 0, 0, 0], c: [c.r, c.g, c.b] });
       return m;
     });
 
@@ -506,26 +532,34 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
 
   // ─────────── mist ───────────
 
+  const setupMist = (
+    m: THREE.MeshBasicNodeMaterial,
+    P: { color: THREE.Node<'vec3'>; density: NodeLike; local: THREE.Node<'vec3'> },
+  ): void => {
+    m.transparent = true;
+    m.depthWrite = false;
+    m.side = THREE.DoubleSide;
+    m.name = 'fx:mist';
+    const h01 = uv().y;
+    const viewDir = normalize(positionView.negate());
+    const facing = abs(dot(normalView, viewDir));
+    const fres = pow(facing, 1.1);
+    const p = P.local;
+    const swirl = uTime.mul(0.12);
+    const n1 = vnoise(vec2(p.x.mul(0.21).add(p.y.mul(0.045)).add(swirl), p.z.mul(0.21).sub(uTime.mul(0.1)).sub(p.y.mul(0.06))));
+    const n2 = vnoise(vec2(p.z.mul(0.43).sub(swirl.mul(1.6)).add(7.3), p.x.mul(0.43).add(p.y.mul(0.11)).sub(uTime.mul(0.22))));
+    const n = n1.mul(0.6).add(n2.mul(0.4));
+    const vert = smoothstep(0.0, 0.2, h01).mul(pow(h01.oneMinus(), 0.9));
+    m.colorNode = P.color.mul(mix(float(0.9), float(1.12), n));
+    m.opacityNode = clamp01(fres.mul(vert).mul(smoothstep(0.18, 0.85, n)).mul(float(P.density).mul(0.85)));
+  };
+
   const mistMaterial = (tint: string, density: number): THREE.Material =>
     cacheMat(`mi|${tint}|${density}`, () => {
       const m = new THREE.MeshBasicNodeMaterial();
-      m.transparent = true;
-      m.depthWrite = false;
-      m.side = THREE.DoubleSide;
-      m.name = 'fx:mist';
-      const h01 = uv().y;
-      const viewDir = normalize(positionView.negate());
-      const facing = abs(dot(normalView, viewDir));
-      const fres = pow(facing, 1.1);
-      const p = positionLocal;
-      const swirl = uTime.mul(0.12);
-      const n1 = vnoise(vec2(p.x.mul(0.21).add(p.y.mul(0.045)).add(swirl), p.z.mul(0.21).sub(uTime.mul(0.1)).sub(p.y.mul(0.06))));
-      const n2 = vnoise(vec2(p.z.mul(0.43).sub(swirl.mul(1.6)).add(7.3), p.x.mul(0.43).add(p.y.mul(0.11)).sub(uTime.mul(0.22))));
-      const n = n1.mul(0.6).add(n2.mul(0.4));
-      const vert = smoothstep(0.0, 0.2, h01).mul(pow(h01.oneMinus(), 0.9));
       const c = srgb(tint);
-      m.colorNode = vec3(c.r, c.g, c.b).mul(mix(float(0.9), float(1.12), n));
-      m.opacityNode = clamp01(fres.mul(vert).mul(smoothstep(0.18, 0.85, n)).mul(density * 0.85));
+      setupMist(m, { color: vec3(c.r, c.g, c.b), density, local: positionLocal });
+      meta.set(m, { kind: 'mist', p: [density, 0, 0, 0], c: [c.r, c.g, c.b] });
       return m;
     });
 
@@ -556,27 +590,32 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
 
   // ─────────── rainbow ───────────
 
+  const setupRainbow = (m: THREE.MeshBasicNodeMaterial, intensity: NodeLike): void => {
+    m.transparent = true;
+    m.depthWrite = false;
+    m.side = THREE.FrontSide; // tube shells: the camera sees the near half from either side
+    m.fog = false;
+    m.blending = THREE.AdditiveBlending;
+    m.name = 'fx:rainbow';
+    // Tube convention (THREE.TorusGeometry): uv.x runs along the arc, uv.y = tube angle / 2PI with the outer
+    // edge at 0 and the inner edge at 0.5. Radial position across the band = (1 - cos v) / 2 -> red outside, violet inside.
+    const v = uv().y.mul(Math.PI * 2);
+    const band = cos(v).mul(-0.5).add(0.5).mul(0.78);
+    const spec = cos(band.add(vec3(0.0, 0.33, 0.67)).mul(Math.PI * 2)).mul(0.5).add(0.5);
+    const pastel = mix(vec3(1, 1, 1), spec, 0.8);
+    const along = smoothstep(0.0, 0.14, uv().x).mul(smoothstepRev(1.0, 0.86, uv().x));
+    const viewDir = normalize(positionView.negate());
+    const facing = abs(dot(normalView, viewDir));
+    const shimmer = vnoise(vec2(uv().x.mul(9.0).add(uTime.mul(0.25)), uv().y.mul(3.0))).mul(0.35).add(0.75);
+    m.colorNode = pastel.mul(intensity);
+    m.opacityNode = clamp01(along.mul(pow(facing, 1.1)).mul(shimmer).mul(0.55));
+  };
+
   const rainbowMaterial = (intensity: number): THREE.Material =>
     cacheMat(`rb|${intensity}`, () => {
       const m = new THREE.MeshBasicNodeMaterial();
-      m.transparent = true;
-      m.depthWrite = false;
-      m.side = THREE.FrontSide; // tube shells: the camera sees the near half from either side
-      m.fog = false;
-      m.blending = THREE.AdditiveBlending;
-      m.name = 'fx:rainbow';
-      // Tube convention (THREE.TorusGeometry): uv.x runs along the arc, uv.y = tube angle / 2PI with the outer
-      // edge at 0 and the inner edge at 0.5. Radial position across the band = (1 - cos v) / 2 -> red outside, violet inside.
-      const v = uv().y.mul(Math.PI * 2);
-      const band = cos(v).mul(-0.5).add(0.5).mul(0.78);
-      const spec = cos(band.add(vec3(0.0, 0.33, 0.67)).mul(Math.PI * 2)).mul(0.5).add(0.5);
-      const pastel = mix(vec3(1, 1, 1), spec, 0.8);
-      const along = smoothstep(0.0, 0.14, uv().x).mul(smoothstepRev(1.0, 0.86, uv().x));
-      const viewDir = normalize(positionView.negate());
-      const facing = abs(dot(normalView, viewDir));
-      const shimmer = vnoise(vec2(uv().x.mul(9.0).add(uTime.mul(0.25)), uv().y.mul(3.0))).mul(0.35).add(0.75);
-      m.colorNode = pastel.mul(intensity);
-      m.opacityNode = clamp01(along.mul(pow(facing, 1.1)).mul(shimmer).mul(0.55));
+      setupRainbow(m, intensity);
+      meta.set(m, { kind: 'rainbow', p: [intensity, 0, 0, 0], c: [1, 1, 1] });
       return m;
     });
 
