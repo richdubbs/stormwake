@@ -6,7 +6,6 @@
 import type * as THREE from 'three/webgpu';
 import { gridToGeometry, makeGeometry, mergeSimple, type GridOpts } from '../kit/grid';
 import type { HullLoftOpts } from '../kit/hull';
-import { hullPath } from '../kit/hull';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 
 type Vec = [number, number, number];
@@ -197,16 +196,6 @@ export function boltLine(surf: Surface, out: V3, u0: number, u1: number, v: numb
     sites.push({ p: addv(surf(u, v), mul(n, lift)), n });
   }
   return sites;
-}
-
-/** Closed outline of a hull section at parameter t (deck centre -> starboard keel -> port -> back). */
-export function sectionRing(o: HullLoftOpts, t: number, off: V3 = [0, 0, 0]): V3[] {
-  const K = o.points.length;
-  const pts: V3[] = [];
-  for (let k = 0; k < K; k++) pts.push(hullPath(o, k, 1, [t], off)[0]);
-  for (let k = K - 2; k >= 1; k--) pts.push(hullPath(o, k, -1, [t], off)[0]);
-  pts.push(pts[0]);
-  return pts;
 }
 
 /** Rounded rectangle path in the XZ plane (for coamings / frames). */
