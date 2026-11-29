@@ -499,7 +499,8 @@ export class Racer {
     distance: number,
   ): boolean {
     const b = this.boat;
-    if (b.frozen) {
+    if (b.frozen || b.finished) {
+      // Finished boats cruise on; their race distance is frozen, which must not look like "no progress".
       this.slowT = this.offT = this.flipT = this.noProgT = 0;
       this.progMark = distance;
       return false;

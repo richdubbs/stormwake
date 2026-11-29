@@ -172,7 +172,7 @@ export function buildHull(spec: BoatSpec): HullModel {
     inertiaRoll: mass * ((spec.beam * spec.beam + 2.2) / 12) * 1.6,
     radius, halfSpan: Math.max(0, L2 - radius),
     lx, ly, lz, draft, share, kb, hmax, area, lift, dragF, dragL, mass12, sternW,
-    trim: k.trimDeg * DEG, feel, aLat: aLatFor(spec.handling),
+    trim: k.trimDeg * DEG, feel, aLat: aLatFor(spec.handling, spec.baseKt),
     accelMax: ACCEL_BASE + ACCEL_PER_POINT * spec.accel,
     baseSpeed: baseKt, overdriveSpeed: odKt,
     boostBurn: 1.25 - spec.boostEff * 0.025,

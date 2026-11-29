@@ -153,4 +153,5 @@ export const CLASS_FEEL: Record<'novice' | 'pro' | 'expert', ClassFeel> = {
   expert: { grip: 3.8, gripCap: 0.84, yawAuthority: 13, wobble: 1.5, hug: 110 },
 };
 /** Lateral acceleration target of the yaw-rate controller (m/s^2) from the handling rating. */
-export const aLatFor = (handling: number): number => 20 + 1.8 * handling;
+/** Faster craft are built for more lateral load, so Expert hulls are not out-cornered by Novices at their own speed. */
+export const aLatFor = (handling: number, baseKt = 136): number => 20 + 1.8 * handling + 0.28 * (baseKt - 136);
