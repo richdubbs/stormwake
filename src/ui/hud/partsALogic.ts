@@ -115,7 +115,7 @@ export function sweetStart(beatSec = BEAT_SEC, windowSec = SWEET_SEC): number {
 }
 
 export function inSweetSpot(t: number, beatSec = BEAT_SEC, windowSec = SWEET_SEC): boolean {
-  return t >= sweetStart(beatSec, windowSec);
+  return t + 1e-9 >= sweetStart(beatSec, windowSec);
 }
 
 export interface RingArc {

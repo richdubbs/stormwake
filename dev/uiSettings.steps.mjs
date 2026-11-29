@@ -82,12 +82,12 @@ async function keys({ page, log }) {
   // resolution slider: Down, then Left x3 (1.00 -> 0.85) and Right back
   await page.keyboard.press('ArrowDown'); await sleep(page, 150);
   check(log, (await focusedText(page))?.startsWith('RESOLUTION'), `ArrowDown focuses the resolution row (${await focusedText(page)})`);
-  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowLeft'); await sleep(page, 60); }
+  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowLeft'); await sleep(page, 140); } // >1 frame apart: the input manager latches one nav edge per frame
   s = await store(page);
   check(log, Math.abs(s.resolutionScale - 0.85) < 1e-9, `resolution scale 0.85 (${s.resolutionScale})`);
   const readout = await page.evaluate(() => document.querySelector('.sw-set__row--sliderstack .sw-value')?.textContent);
   check(log, readout === '0.85x', `readout shows 0.85x (${readout})`);
-  await page.keyboard.press('ArrowRight'); await sleep(page, 60);
+  await page.keyboard.press('ArrowRight'); await sleep(page, 140);
   s = await store(page);
   check(log, Math.abs(s.resolutionScale - 0.9) < 1e-9, `ArrowRight steps to 0.90 (${s.resolutionScale})`);
 
@@ -155,7 +155,7 @@ async function keys({ page, log }) {
   // controls page: rows are navigable and scroll into view
   await page.keyboard.press('KeyQ'); await sleep(page, 450);
   check(log, (await activeTab(page)) === 'controls', 'Q from GRAPHICS wraps to CONTROLS');
-  for (let i = 0; i < 12; i++) { await page.keyboard.press('ArrowDown'); await sleep(page, 60); }
+  for (let i = 0; i < 12; i++) { await page.keyboard.press('ArrowDown'); await sleep(page, 140); }
   await sleep(page, 600);
   const vis = await page.evaluate(() => {
     const f = document.querySelector('.sw-set__bind.is-focus');

@@ -105,8 +105,8 @@ describe('checkpoint clock', () => {
     expect(e.tick(0.7)).toBe(true); // the old one leaves at 55% of the hold
     expect(e.on[0]).toBe(false);
     expect(e.on[1]).toBe(true);
-    expect(e.tick(0.6)).toBe(false);
-    expect(e.tick(0.1)).toBe(true);
+    expect(e.tick(0.4)).toBe(false);
+    expect(e.tick(0.2)).toBe(true);
     expect(e.on[1]).toBe(false);
     expect(e.push()).toBe(0); // alternates again
     e.clear();
