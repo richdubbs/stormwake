@@ -180,12 +180,27 @@ export const barracudaCraft: CraftDef = {
     const canard = c.pair({
       name: 'canard', pivot: cPivot, axis: cRot.axis, angle: cRot.angle, window: [0.04, 0.46], ease: 'out',
     });
+    // carbon main plane + emerald trailing-edge flap split by a slot (breaks the plank, adds the livery colour)
     const cw = wing({
-      span: cSpan, rootChord: cRoot, tipChord: cTip, sweep: cSweep, thickness: 0.1, tipThickness: 0.06, camber: 0.0,
+      span: cSpan, rootChord: cRoot * 0.66, tipChord: cTip * 0.62, sweep: cSweep, thickness: 0.1, tipThickness: 0.06, camber: 0.0,
       stations: c.seg(6, 5), half: c.seg(7, 5),
     });
     cw.applyMatrix4(cStow.clone().setPosition(cPivot[0], cPivot[1], cPivot[2]));
     c.addPair('trim', cw, canard, { code: TrimCode.CARBON });
+    {
+      // main TE(s) = cRoot*0.66 + (cSweep - (cRoot*0.66 - cTip*0.62)) s ; total TE(s) = cRoot + (cSweep - (cRoot - cTip)) s
+      const mTE0 = cRoot * 0.66;
+      const mTE1 = cTip * 0.62 + cSweep;
+      const tTE0 = cRoot;
+      const tTE1 = cTip + cSweep;
+      const gap = 0.025;
+      const fl = wing({
+        span: cSpan * 0.97, rootChord: tTE0 - (mTE0 + gap), tipChord: Math.max(0.03, tTE1 - (mTE1 + gap)), sweep: (mTE1 + gap) - (mTE0 + gap), z0: mTE0 + gap,
+        thickness: 0.07, tipThickness: 0.05, stations: c.seg(5, 4), half: c.seg(6, 5),
+      });
+      fl.applyMatrix4(cStow.clone().setPosition(cPivot[0], cPivot[1], cPivot[2]));
+      c.addPair('paint', fl, canard, { code: PaintCode.PRIMARY });
+    }
     // neon-lime leading-edge strip, vertical hinge pin + chrome collar
     c.addPair('emissive', tube({ path: [wingPoint(cStow, cPivot, [0, 0, -0.008]), wingPoint(cStow, cPivot, [cSpan * 0.97, 0, cSweep * 0.97 - 0.008])], radius: 0.01, radial: 5, along: 1 }), canard, { code: EmissiveCode.RAMP, aux: [0.6, PK] });
     c.addPair('trim', cylinderZ(0.06, 0.06, 0.12, 10, true, { rot: [-Math.PI / 2, 0, 0], pos: [cPivot[0] - 0.05, cPivot[1] - 0.07, cPivot[2] + 0.07] }), canard, { code: TrimCode.TITANIUM });
@@ -273,8 +288,10 @@ export const barracudaCraft: CraftDef = {
       c.add('trim', cowl, { part: spine, code: TrimCode.CARBON });
       c.add('trim', lathe({ profile: [[3.4, 0.22], [3.88, 0.19]], segs: c.seg(16, 12), center: [sx * px, py, 0], flip: true }), { part: spine, code: TrimCode.MATTE });
       c.add('trim', torusZ(0.205, 0.016, c.seg(4, 4), c.seg(14, 10), { pos: [sx * px, py, 3.87] }), { part: spine, code: TrimCode.GUNMETAL });
+      // dark combustor floor so the lifted cowls do not show the spine's green end cap
+      c.add('trim', lathe({ profile: [[3.462, 0.001], [3.462, 0.226]], segs: c.seg(14, 10), center: [sx * px, py, 0] }), { part: spine, code: TrimCode.MATTE });
     }
-    c.add('emissive', pillow(0.02, 0.4, 0.34, 0.6, 2, { pos: [0, py, 3.72] }), { part: spine, code: EmissiveCode.STEADY, aux: [1.3, 0] });
+    c.add('emissive', pillow(0.016, 0.34, 0.12, 0.6, 2, { pos: [0, py, 3.8] }), { part: spine, code: EmissiveCode.STEADY, aux: [0.9, 0] });
     // underside panel (carbon) so the lifted spine looks finished
     c.add('trim', pillow(1.0, 0.03, 3.1, 0.35, 3, { pos: [0, spBot - 0.02, 2.0] }), { part: spine, code: TrimCode.CARBON });
     // underside cross-ribs + a soft lime under-glow strip (reads when the spine is lifted)
