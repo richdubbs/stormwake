@@ -135,7 +135,7 @@ export interface CardPose {
 
 /** Selected card is large and raised; neighbours step back. `distance` = |index - selected|. */
 export function cardPose(distance: number): CardPose {
-  const d = Math.max(0, Math.round(distance));
+  const d = Math.round(Math.abs(distance));
   if (d === 0) return { scale: 1.12, lift: 12, dim: 0, z: 5 };
   if (d === 1) return { scale: 0.96, lift: 0, dim: 0.26, z: 3 };
   return { scale: 0.93, lift: 0, dim: 0.34, z: 2 };

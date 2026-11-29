@@ -250,7 +250,14 @@ export default async ({ page, log }) => {
       if (countdown) { m.countdownT = (i * dt) % 1; m.countdown = 3 - ((((i * dt) | 0)) % 4); m.startExpect = m.countdown % 2 ? 'brake' : 'throttle'; }
     };
     const out = { perCall: {}, mutations: {} };
-    const time = (label, fn) => { fn(0); const t0 = performance.now(); for (let i = 1; i <= N; i++) fn(i); out.perCall[label] = +(((performance.now() - t0) / N) * 1000).toFixed(2); };
+    // warm up the JIT, then take the median of 5 runs of N calls (microseconds per call)
+    const time = (label, fn) => {
+      for (let i = 0; i < 2000; i++) fn(i);
+      const runs = [];
+      for (let r = 0; r < 5; r++) { const t0 = performance.now(); for (let i = 1; i <= N; i++) fn(i); runs.push(((performance.now() - t0) / N) * 1000); }
+      runs.sort((a, b) => a - b);
+      out.perCall[label] = +runs[2].toFixed(2);
+    };
 
     // changing model, racing
     setup('racing');

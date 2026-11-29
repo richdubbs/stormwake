@@ -125,6 +125,8 @@ export function createUI(opts: UIOptions): IUI {
     onResize: (fn) => { resizeFns.push(fn); return () => { const i = resizeFns.indexOf(fn); if (i >= 0) resizeFns.splice(i, 1); }; },
     sound,
     openSettings: () => openDrawer(),
+    closeSettings: () => closeDrawer(),
+    focus: (node) => scope.focus(node, false),
     settingsOpen: () => drawer !== null && drawer.isOpen,
     frame: onFrame,
     addStyle,
@@ -226,6 +228,7 @@ export function createUI(opts: UIOptions): IUI {
       drawer.close();
       sound('back');
       win.setTimeout(() => { if (drawer && !drawer.isOpen) drawer.el.hidden = true; }, 380);
+      gear.hidden = !SETTINGS_SCREENS.includes(current);
       scope.clear();
       scope.ensure(screens[current]?.defaultFocus?.() ?? null);
     }
@@ -234,6 +237,7 @@ export function createUI(opts: UIOptions): IUI {
     const d = getDrawer();
     if (d.isOpen) return;
     d.el.hidden = false;
+    gear.hidden = true; // the drawer owns the top-right corner while open
     scope.clear();
     d.open();
     sound('select');

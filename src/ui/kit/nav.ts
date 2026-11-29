@@ -152,6 +152,8 @@ export class NavScope {
   confirm(): boolean {
     const cur = this.current;
     if (!cur || !cur.isConnected) return false;
+    // A stale current (its screen/drawer was hidden meanwhile) must never be activated blindly.
+    if (!this.list().includes(cur)) { this.ensure(null); return true; }
     const h = handlers.get(cur);
     if (h?.confirm) h.confirm();
     else cur.click();

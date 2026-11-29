@@ -352,7 +352,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
       class: 'ts-card', role: 'option', aria: { selected: false, label: `${track.name}${track.playable ? '' : ', locked'}` },
       style: `--i:${index};--acc:${track.card.accent}`,
     }, el('div', { class: 'ts-card__enter' }, pose));
-    if (!track.playable) { rootEl.setAttribute('data-locked', ''); rootEl.setAttribute('aria-disabled', 'true'); }
+    if (!track.playable) rootEl.setAttribute('data-locked', '');
     rootEl.setAttribute('data-track', track.id);
     const ref: CardRef = { track, index, root: rootEl, badge, art, nextAt: 0 };
 
@@ -418,7 +418,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
 
   function stepCard(i: number, dir: -1 | 1): boolean {
     const n = stepIndex(i, dir, cards.length);
-    if (n === i) { retrigger(cards[i]!.root.querySelector<HTMLElement>('.ts-card__pose')!, dir < 0 ? 'ts-bump-l' : 'ts-bump-r'); return true; }
+    if (n === i) { retrigger(cards[i]!.root, dir < 0 ? 'ts-bump-l' : 'ts-bump-r'); return true; }
     const ok = focusNode(cards[n]!.root);
     if (ok) ctx.sound('move');
     return ok;
@@ -460,7 +460,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
 
   function applyPoses(): void {
     for (const c of cards) {
-      const p = cardPose(Math.abs(c.index - sel));
+      const p = cardPose(c.index - sel);
       const s = c.root.style;
       s.setProperty('--sc', String(p.scale));
       s.setProperty('--lift', String(p.lift));

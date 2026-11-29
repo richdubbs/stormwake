@@ -23,6 +23,10 @@ export interface UIContext {
   /** Play a UI sound (also done automatically for nav moves/selects made through kit controls). */
   sound(kind: UISound): void;
   openSettings(): void;
+  /** Close the settings drawer (plays the back sound, restores focus). No-op when closed. */
+  closeSettings(): void;
+  /** Move the navigation focus (`is-focus`) to an element, e.g. after a tab switch. Silent. */
+  focus(node: HTMLElement | null): void;
   /** True while the settings drawer is open (screens should ignore background clicks then). */
   settingsOpen(): boolean;
   /**

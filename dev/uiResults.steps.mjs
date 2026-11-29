@@ -66,9 +66,9 @@ export default async ({ page, log }) => {
       const t = a.effect?.getComputedTiming();
       const target = a.effect?.target;
       if (!t || !target || !target.closest?.('.rs')) continue;
-      if (!Number.isFinite(t.iterations) || target.closest('.rs-confetti, .rs-reward__rays')) continue;
+      if (t.iterations !== 1 || target.closest('.rs-confetti, .rs-reward__rays')) continue; // idle loops and confetti are decoration, not entrance
       const end = t.delay + t.duration * t.iterations;
-      if (end > max) { max = end; who = `${a.animationName} @ ${target.className}`; }
+      if (end > max) { max = end; who = `${a.animationName} @ ${String(target.className?.baseVal ?? target.className)}`; }
     }
     return { max, who };
   }, 'results-champ-won');

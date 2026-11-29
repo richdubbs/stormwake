@@ -73,14 +73,22 @@ export const UI_CSS = /* css */ `
 .sw-glow-cyan { text-shadow: 0 0 14px var(--sw-cyan-glow), 0 0 2px rgba(25,227,255,.9); }
 .sw-shadow { text-shadow: 0 2px 0 rgba(0,0,0,.55), 0 0 18px rgba(0,0,0,.65); }
 
-/* ── bevelled panel: chamfered corners, 1.5px gradient edge, frosted-carbon fill ─── */
-.sw-panel { --cut: 16px; --bw: 1.5px; --edge: var(--sw-cyan); position: relative; isolation: isolate; pointer-events: auto;
-  background: linear-gradient(135deg, var(--edge) 0%, rgba(255,255,255,.12) 22%, var(--edge) 55%, rgba(255,255,255,.05) 80%, var(--edge) 100%);
-  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
-.sw-panel::before { content: ""; position: absolute; inset: var(--bw); z-index: -1;
-  background: linear-gradient(160deg, rgba(14,26,40,.80), rgba(5,10,17,.72));
-  -webkit-backdrop-filter: blur(9px) saturate(1.25); backdrop-filter: blur(9px) saturate(1.25);
-  clip-path: polygon(calc(var(--cut) - .6px) 0, 100% 0, 100% calc(100% - var(--cut) + .6px), calc(100% - var(--cut) + .6px) 100%, 0 100%, 0 calc(var(--cut) - .6px)); }
+/* ── bevelled panel: chamfered corners, 1.5px gradient edge, frosted-carbon fill ───
+   Structure: ::before = translucent fill (with the real backdrop blur), ::after = hollow edge ring.
+   Neither the panel itself nor any ancestor uses clip-path/mask/filter, otherwise the element becomes a
+   backdrop root and backdrop-filter would blur nothing. Content is therefore NOT clipped to the chamfer:
+   keep content out of the 16px corner cuts (use padding). */
+.sw-panel { --cut: 16px; --bw: 1.5px; --edge: var(--sw-cyan); --k: .62px; position: relative; isolation: isolate; pointer-events: auto; }
+.sw-panel::before { content: ""; position: absolute; inset: var(--bw); z-index: -1; pointer-events: none;
+  background: linear-gradient(160deg, rgba(14,26,40,.74), rgba(5,10,17,.62));
+  -webkit-backdrop-filter: blur(10px) saturate(1.3); backdrop-filter: blur(10px) saturate(1.3);
+  clip-path: polygon(calc(var(--cut) + var(--k) - var(--bw)) 0, 100% 0, 100% calc(100% - var(--cut) - var(--k) + var(--bw)), calc(100% - var(--cut) - var(--k) + var(--bw)) 100%, 0 100%, 0 calc(var(--cut) + var(--k) - var(--bw))); }
+.sw-panel::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(135deg, var(--edge) 0%, rgba(255,255,255,.14) 22%, var(--edge) 55%, rgba(255,255,255,.06) 80%, var(--edge) 100%);
+  clip-path: polygon(evenodd,
+    var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut), var(--cut) 0,
+    calc(var(--cut) + var(--k)) var(--bw), calc(100% - var(--bw)) var(--bw), calc(100% - var(--bw)) calc(100% - var(--cut) - var(--k)),
+    calc(100% - var(--cut) - var(--k)) calc(100% - var(--bw)), var(--bw) calc(100% - var(--bw)), var(--bw) calc(var(--cut) + var(--k)), calc(var(--cut) + var(--k)) var(--bw)); }
 .sw-panel--amber { --edge: var(--sw-amber); } .sw-panel--crimson { --edge: var(--sw-crimson); }
 .sw-panel--gold { --edge: var(--sw-gold); } .sw-panel--emerald { --edge: var(--sw-emerald); }
 .sw-panel--flat::before { backdrop-filter: none; -webkit-backdrop-filter: none; }
