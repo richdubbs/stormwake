@@ -254,7 +254,7 @@ export const RESULTS_CSS = /* css */ `
   animation: rs-in-right .5s var(--sw-ease-out) .9s backwards; }
 .rs-reward:not(.is-champion):not(.is-complete) .rs-unlock { margin-top: 0; }
 .rs-unlock__art { position: relative; display: flex; align-items: center; justify-content: center; width: 132px; height: 61px; filter: drop-shadow(0 0 10px rgba(255,208,0,.5)); }
-.rs-unlock__art::before { content: ""; position: absolute; inset: -14px -10px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,226,120,.55), rgba(255,208,0,0)); opacity: 0; animation: sw-pulse 2.4s ease-in-out 1.2s 6 reverse; }
+.rs-unlock__art::before { content: ""; position: absolute; inset: -14px -10px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,226,120,.55), rgba(255,208,0,0)); opacity: 0; z-index: -1; animation: sw-pulse 2.4s ease-in-out 1.2s 6; }
 .rs-unlock__lock { position: absolute; left: -6px; top: -8px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: #1c1300;
   background: var(--rs-gold); border-radius: 50%; box-shadow: 0 0 12px rgba(255,208,0,.7); animation: sw-pop .5s var(--sw-ease-out) 1s backwards; }
 .rs-unlock__lock::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 3px solid var(--sw-gold); opacity: 0; animation: rs-shock .6s ease-out 1s backwards; }
