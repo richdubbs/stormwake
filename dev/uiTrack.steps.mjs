@@ -164,6 +164,7 @@ export default async ({ page, log }) => {
   await page.click('.ts-back');
   await page.waitForTimeout(150);
   if (!(await actions()).includes('back()')) fail(`clicking Back must call back(): ${JSON.stringify(await actions())}`);
+  await page.mouse.move(640, 300); // a parked pointer would re-focus whatever sits under it when the screen reopens
   await open('track');
   await key('ArrowUp');
   await key('ArrowUp');
