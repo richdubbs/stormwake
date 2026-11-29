@@ -296,12 +296,12 @@ export const phantomCraft: CraftDef = {
 
     // ───────── foil rig: main wings ─────────
     const HS: V3 = [1.37, 0.46, -0.10]; // stowed hub (wing root hinge, on the flank at the max-beam line)
-    const HD: V3 = [1.16, -0.08, -0.10]; // deployed hub, on the strut
+    const HD: V3 = [1.16, 0.09, -0.10]; // deployed hub, on the strut
     const slideW: V3 = [HD[0] - HS[0], HD[1] - HS[1], HD[2] - HS[2]];
 
     // inner panel (swept FORWARD: negative sweep) and outer panel dimensions, authored deployed
-    const s1 = 2.1, c0 = 0.68, c1 = 0.48, sw1 = -0.8, d1 = 0.13;
-    const s2 = 1.2, c2 = 0.22, d2 = 0.22;
+    const s1 = 2.1, c0 = 0.68, c1 = 0.48, sw1 = -0.8, d1 = 0.11;
+    const s2 = 1.2, c2 = 0.22, d2 = 0.17;
     const sw2 = ((sw1 + 0.25 * (c1 - c0)) / s1) * s2 - 0.25 * (c2 - c1); // straight quarter-chord with the inner panel
     const z0 = HD[2] - c0 / 2; // leading edge at the root
     // stow yaw: align the inner panel's quarter-chord line with the flank (slightly inboard to follow the hull taper)
@@ -457,9 +457,9 @@ export const phantomCraft: CraftDef = {
     // ───────── rear foil (centre strut + two folding halves) ─────────
     const ZT = 3.35;
     const TS: V3 = [0.14, 0.14, ZT]; // stowed hub (starboard half), inside the belly
-    const TD: V3 = [0.14, -0.1, ZT];
+    const TD: V3 = [0.14, 0.04, ZT];
     const slideT: V3 = [TD[0] - TS[0], TD[1] - TS[1], 0];
-    const ts1 = 2.2, tc0 = 0.78, tc1 = 0.36, tsw = -0.42, td = 0.26;
+    const ts1 = 2.2, tc0 = 0.78, tc1 = 0.36, tsw = -0.42, td = 0.2;
     const tz0 = ZT - tc0 / 2;
     const tphi = Math.atan2(-(tsw + 0.25 * (tc1 - tc0)), ts1);
     const thetaT = Math.PI / 2 - tphi; // stowed pointing forward along the keel line, inside the belly
