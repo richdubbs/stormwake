@@ -50,16 +50,31 @@ export class AIWorld {
   readonly hazX: Float64Array;
   readonly hazZ: Float64Array;
   readonly hazAlways: Uint8Array;
+  readonly hazBranch: Int16Array;
+  readonly hazS: Float64Array;
+  readonly hazU: Float64Array;
   readonly obsX: Float64Array;
   readonly obsZ: Float64Array;
   readonly obsR: Float64Array;
   readonly obsCat: Int16Array;
+  readonly obsBranch: Int16Array;
+  readonly obsS: Float64Array;
+  readonly obsU: Float64Array;
   readonly desX: Float64Array;
   readonly desZ: Float64Array;
   readonly desR: Float64Array;
+  readonly desBranch: Int16Array;
+  readonly desS: Float64Array;
+  readonly desU: Float64Array;
   readonly gateX: Float64Array;
   readonly gateZ: Float64Array;
   readonly gateR: Float64Array;
+  readonly gateBranch: Int16Array;
+  readonly gateS: Float64Array;
+  readonly gateU: Float64Array;
+  readonly rampBranch: Int16Array;
+  readonly rampS: Float64Array;
+  readonly rampU: Float64Array;
   readonly pickX: Float64Array;
   readonly pickZ: Float64Array;
   readonly pickY: Float64Array;
@@ -90,11 +105,17 @@ export class AIWorld {
     this.hazX = new Float64Array(hz.length);
     this.hazZ = new Float64Array(hz.length);
     this.hazAlways = new Uint8Array(hz.length);
+    this.hazBranch = new Int16Array(hz.length);
+    this.hazS = new Float64Array(hz.length);
+    this.hazU = new Float64Array(hz.length);
     hz.forEach((h, i) => {
       place(h.branch, h.s, h.u, p);
       this.hazX[i] = p.x;
       this.hazZ[i] = p.z;
       this.hazAlways[i] = h.always ? 1 : 0;
+      this.hazBranch[i] = h.branch;
+      this.hazS[i] = h.s;
+      this.hazU[i] = h.u;
     });
 
     const ob = layout.obstacles;
@@ -102,34 +123,52 @@ export class AIWorld {
     this.obsZ = new Float64Array(ob.length);
     this.obsR = new Float64Array(ob.length);
     this.obsCat = new Int16Array(ob.length);
+    this.obsBranch = new Int16Array(ob.length);
+    this.obsS = new Float64Array(ob.length);
+    this.obsU = new Float64Array(ob.length);
     ob.forEach((o, i) => {
       place(o.branch, o.s, o.u, p);
       this.obsX[i] = p.x;
       this.obsZ[i] = p.z;
       this.obsR[i] = o.radius;
       this.obsCat[i] = catIndex(o.catastrophe);
+      this.obsBranch[i] = o.branch;
+      this.obsS[i] = o.s;
+      this.obsU[i] = o.u;
     });
 
     const de = layout.destructibles;
     this.desX = new Float64Array(de.length);
     this.desZ = new Float64Array(de.length);
     this.desR = new Float64Array(de.length);
+    this.desBranch = new Int16Array(de.length);
+    this.desS = new Float64Array(de.length);
+    this.desU = new Float64Array(de.length);
     de.forEach((d, i) => {
       place(d.branch, d.s, d.u, p);
       this.desX[i] = p.x;
       this.desZ[i] = p.z;
       this.desR[i] = Math.max(d.width, d.depth) * 0.5;
+      this.desBranch[i] = d.branch;
+      this.desS[i] = d.s;
+      this.desU[i] = d.u;
     });
 
     const ga = layout.gates;
     this.gateX = new Float64Array(ga.length);
     this.gateZ = new Float64Array(ga.length);
     this.gateR = new Float64Array(ga.length);
+    this.gateBranch = new Int16Array(ga.length);
+    this.gateS = new Float64Array(ga.length);
+    this.gateU = new Float64Array(ga.length);
     ga.forEach((g, i) => {
       place(g.branch, g.s, g.u, p);
       this.gateX[i] = p.x;
       this.gateZ[i] = p.z;
       this.gateR[i] = g.width * 0.5;
+      this.gateBranch[i] = g.branch;
+      this.gateS[i] = g.s;
+      this.gateU[i] = g.u;
     });
 
     const pk = layout.pickups;
@@ -154,9 +193,15 @@ export class AIWorld {
     this.ramps = layout.ramps.map((r) => createRampPose(r, spline));
     this.rampR = new Float64Array(this.ramps.length);
     this.rampCat = new Int16Array(this.ramps.length);
+    this.rampBranch = new Int16Array(this.ramps.length);
+    this.rampS = new Float64Array(this.ramps.length);
+    this.rampU = new Float64Array(this.ramps.length);
     this.ramps.forEach((r, i) => {
       this.rampR[i] = Math.hypot(r.def.width * 0.5, r.def.length * 0.5);
       this.rampCat[i] = catIndex(r.def.catastrophe);
+      this.rampBranch[i] = r.def.branch;
+      this.rampS[i] = r.def.s;
+      this.rampU[i] = r.def.u;
     });
 
     const cs = layout.catastrophes;

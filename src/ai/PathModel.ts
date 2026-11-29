@@ -15,9 +15,9 @@ import { GRAVITY, createTrackSample, type TrackSample } from '../core/types';
 import type { TrackSpline } from '../tracks/TrackSpline';
 
 export const PATH_DS = 4; // m between samples
-/** Vertical curvature below which a crest launches a fast boat (1/m) and the speed used to size that flight (m/s). */
+/** Vertical curvature below which a crest may launch a fast boat (1/m). */
 export const CREST_KV = -1.2e-3;
-export const FLIGHT_SPEED = 70;
+
 
 export interface LineStyle {
   /** Share of the minimum-curvature line that is used (1 = full width arcs). */
@@ -57,8 +57,8 @@ export class BranchGeometry {
   readonly kc: Float32Array;
   /** Vertical curvature d(grade)/ds, 1/m: strongly negative on a crest (boats leave the water there). */
   readonly kv: Float32Array;
-  /** Distance (m) a fast boat leaving the surface at this sample flies before touching down; 0 = no takeoff. */
-  readonly flight: Float32Array;
+  /** 1 where a fast boat may leave the surface (strong crest). */
+  readonly takeoff: Uint8Array;
   private readonly tx: Float32Array;
   private readonly tz: Float32Array;
 
@@ -79,7 +79,7 @@ export class BranchGeometry {
     this.grade = new Float32Array(n);
     this.kc = new Float32Array(n);
     this.kv = new Float32Array(n);
-    this.flight = new Float32Array(n);
+    this.takeoff = new Uint8Array(n);
     this.tx = new Float32Array(n);
     this.tz = new Float32Array(n);
     const q = createTrackSample();
@@ -115,36 +115,34 @@ export class BranchGeometry {
       gv[i] = span > 0 ? (this.grade[b]! - this.grade[a]!) / span : 0;
     }
     this.smooth(gv, this.kv, 3);
-    this.computeFlights();
+    for (let i = 0; i < n; i++) this.takeoff[i] = this.kv[i]! < CREST_KV ? 1 : 0;
   }
 
-  /** Ballistic flight length from every crest sample at a nominal speed (a boat above this speed leaves the water). */
-  private computeFlights(): void {
+  /**
+   * Ballistic flight length (m) of a boat that leaves the surface at sample i at horizontal speed v (m/s);
+   * 0 when it would not actually leave the water there.
+   */
+  flightFrom(i: number, v: number): number {
+    if (this.takeoff[i] === 0) return 0;
     const n = this.n;
-    const vc = FLIGHT_SPEED;
-    for (let i = 0; i < n; i++) {
-      if (this.kv[i]! >= CREST_KV) continue;
-      const g0 = this.grade[i]!;
-      const y0 = this.cy[i]!;
-      let maxClear = 0;
-      for (let k = 1; k <= 60; k++) {
-        const t = k * 0.1;
-        const x = vc * t;
-        const f = x / this.ds;
-        const j0 = Math.floor(f);
-        const fr = f - j0;
-        const a = this.closed ? (i + j0) % n : Math.min(i + j0, n - 1);
-        const b = this.closed ? (i + j0 + 1) % n : Math.min(i + j0 + 1, n - 1);
-        const surf = this.cy[a]! * (1 - fr) + this.cy[b]! * fr;
-        const clear = y0 + vc * g0 * t - 0.5 * GRAVITY * t * t - surf;
-        if (clear > maxClear) maxClear = clear;
-        if (k > 2 && maxClear > 0.8 && clear < 0.2) {
-          this.flight[i] = x;
-          break;
-        }
-        if (!this.closed && i + j0 >= n - 1) break;
-      }
+    const g0 = this.grade[i]!;
+    const y0 = this.cy[i]!;
+    let maxClear = 0;
+    for (let k = 1; k <= 70; k++) {
+      const t = k * 0.1;
+      const x = v * t;
+      const f = x / this.ds;
+      const j0 = Math.floor(f);
+      const fr = f - j0;
+      const a = this.closed ? (i + j0) % n : Math.min(i + j0, n - 1);
+      const b = this.closed ? (i + j0 + 1) % n : Math.min(i + j0 + 1, n - 1);
+      const surf = this.cy[a]! * (1 - fr) + this.cy[b]! * fr;
+      const clear = y0 + v * g0 * t - 0.5 * GRAVITY * t * t - surf;
+      if (clear > maxClear) maxClear = clear;
+      if (k > 2 && maxClear > 0.8 && clear < 0.2) return x;
+      if (!this.closed && i + j0 >= n - 1) break;
     }
+    return 0;
   }
 
   /** Clamp (open) or wrap (closed) a sample index. */
@@ -265,7 +263,13 @@ export function buildLine(geo: BranchGeometry, umc: Float32Array, st: LineStyle)
     u[0] = 0;
     u[n - 1] = 0;
   }
-  // Curvature of the offset polyline (Menger curvature over +-3 samples), then smoothed.
+  lineCurvature(geo, u, k);
+  return { u, k };
+}
+
+/** Signed curvature of the offset polyline (Menger curvature over +-3 samples, then smoothed) into `k`. */
+export function lineCurvature(geo: BranchGeometry, u: Float32Array, k: Float32Array): void {
+  const n = geo.n;
   const m = 3;
   for (let i = 0; i < n; i++) {
     const a = geo.idx(i - m);
@@ -286,8 +290,59 @@ export function buildLine(geo: BranchGeometry, umc: Float32Array, st: LineStyle)
   const tk = new Float32Array(n);
   geo.smooth(k, tk, Math.max(1, Math.round(12 / geo.ds)));
   for (let i = 0; i < n; i++) k[i] = tk[i]!;
+}
+
+/** A static thing the line must keep clear of: path distance, lateral position and the clearance radius needed. */
+export interface LineItem { s: number; u: number; r: number }
+
+/**
+ * Copy of `base` with smooth bumps that clear every item (to the side that costs less lateral movement and fits the
+ * corridor). Items are processed in the order given; later ones see the earlier bumps.
+ */
+export function shapeLine(geo: BranchGeometry, base: LineData, items: readonly LineItem[], st: LineStyle): LineData {
+  const n = geo.n;
+  const u = Float32Array.from(base.u);
+  const lim = limits(geo, st.margin, st.cap);
+  for (const it of items) {
+    const uAt = geo.at(u, it.s);
+    if (Math.abs(uAt - it.u) >= it.r) continue;
+    const lAt = geo.at(lim, it.s);
+    const candL = it.u - it.r;
+    const candR = it.u + it.r;
+    const okL = candL >= -lAt;
+    const okR = candR <= lAt;
+    let target: number;
+    if (okL && okR) target = Math.abs(candL - uAt) <= Math.abs(candR - uAt) ? candL : candR;
+    else if (okL) target = candL;
+    else if (okR) target = candR;
+    else target = clamp(uAt >= it.u ? candR : candL, -lAt, lAt); // no room: squeeze past, the probes will brake
+    const delta = target - uAt;
+    const f0 = geo.fidx(it.s);
+    const span = Math.ceil(100 / geo.ds);
+    for (let k = -span; k <= span; k++) {
+      const a = k * geo.ds; // + after the item
+      let w: number;
+      if (a < 0) w = smooth01((a + 80) / 55);
+      else w = 1 - smooth01((a - 10) / 25);
+      if (w <= 0) continue;
+      const idx = geo.closed ? (((Math.round(f0) + k) % n) + n) % n : Math.round(f0) + k;
+      if (idx < 0 || idx >= n) continue;
+      u[idx] = clamp(u[idx]! + delta * w, -lim[idx]!, lim[idx]!);
+    }
+  }
+  if (!geo.closed) {
+    u[0] = 0;
+    u[n - 1] = 0;
+  }
+  const k = new Float32Array(n);
+  lineCurvature(geo, u, k);
   return { u, k };
 }
+
+const smooth01 = (x: number): number => {
+  const t = x < 0 ? 0 : x > 1 ? 1 : x;
+  return t * t * (3 - 2 * t);
+};
 
 const INSIDE_REF_R = 200;
 
@@ -303,6 +358,8 @@ export interface ProfileParams {
   floor: number;
   /** Yaw rate cap at low speed, rad/s. */
   yawLow: number;
+  /** Top speed used to size crest flights (the boat cannot brake while airborne), m/s. */
+  flightSpeed: number;
 }
 
 /** Fastest-safe speed per sample, with the braking envelope applied. */
@@ -318,7 +375,7 @@ export function buildProfile(geo: BranchGeometry, line: LineData, p: ProfilePara
   // Crests: the hull leaves the water there and cannot brake for a while, so the envelope must be met before them.
   const noBrake = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    const f = geo.flight[i]!;
+    const f = geo.flightFrom(i, p.flightSpeed);
     if (f > 0) {
       const zone = Math.ceil(f / geo.ds) + 2;
       for (let k = 0; k <= zone; k++) noBrake[geo.idx(i + k)] = 1;
