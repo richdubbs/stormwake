@@ -257,7 +257,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
       it.f2 = [d.f2[0] * fScale, d.f2[1] * fScale, d.f2[2] * fScale, F4 * fScale, F5 * fScale];
       it.b2 = [d.b2![0], d.b2![1], d.b2![2], B4, B5];
     }
-    if (d.nasal) { it.fnp = d.nasal[0]; it.fnz = d.nasal[1]; it.bnp = 160; it.bnz = 200; }
+    if (d.nasal) { it.fnp = d.nasal[0]; it.fnz = d.nasal[1]; it.bnp = 90; it.bnz = 160; }
   }
 
   // ── 4. static tracks (hold-and-glide) ──
@@ -298,7 +298,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
     const d = it.d;
     if (isVowelish(d)) return [OQ_BY_STRESS[stressIdx(it)], TL_BY_STRESS[stressIdx(it)]];
     switch (d.cls) {
-      case 'nasal': return [0.6, 2];
+      case 'nasal': return [0.6, 8];
       case 'glide': case 'liquid': return [0.56, 4];
       case 'fric': return d.voiced ? [0.72, 10] : [0.6, 6];
       case 'h': return [0.85, 12];
@@ -355,7 +355,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
     if (d.cls === 'fric' && d.noise) pushNoise(it.t0, it.t1, d.noise);
     else if (d.cls === 'stop' && d.noise) {
       let bands: ReadonlyArray<NoiseBand> = d.noise;
-      if (d.place === 'vel' && it.loc2) bands = [[it.loc2, 650, 0], [Math.min(4200, it.loc3! + 100), 850, -2], [4400, 1800, -12]];
+      if (d.place === 'vel' && it.loc2) bands = [[it.loc2, 650, 6], [Math.min(4200, it.loc3! + 100), 850, 2], [4400, 1800, -18]];
       pushNoise(it.tRel, it.tBe, bands);
     } else if (d.cls === 'affr' && d.noise) pushNoise(it.tRel, it.t1, d.noise);
   }

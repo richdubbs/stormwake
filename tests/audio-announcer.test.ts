@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnnouncerCue } from '../src/core/types';
 import { Biquad } from '../src/audio/dsp';
-import { magnitudeSpectrum, signalStats, spectralCentroid } from '../src/audio/analysis';
+import { magnitudeSpectrum, signalStats } from '../src/audio/analysis';
 import { renderAnnouncerCue, renderAnnouncerCueDetailed, renderSegments } from '../src/audio/announcer/render';
 import { compileSegments, type SegSpec } from '../src/audio/announcer/sequencer';
 import { ANNOUNCER_SCRIPTS } from '../src/audio/announcer/scripts';
@@ -134,6 +134,15 @@ function f0Of(x: Float32Array, fromSec: number, toSec: number, lo = 70, hi = 400
   const dd = y0 - 2 * y1 + y2;
   const off = Math.abs(dd) < 1e-20 ? 0 : (0.5 * (y0 - y2)) / dd;
   return SR / (best + off);
+}
+
+/** Spectral centroid of the 0-8 kHz band (what a 16 kHz listener / recogniser sees; the synth is full band). */
+function centroid8k(x: Float32Array, start: number, n = 4096): number {
+  const spec = magnitudeSpectrum(x, start, n);
+  const bin = SR / n;
+  let num = 0, den = 1e-20;
+  for (let k = 1; k < spec.length && k * bin < 8000; k++) { num += k * bin * spec[k]! ** 2; den += spec[k]! ** 2; }
+  return num / den;
 }
 
 const rmsRange = (x: Float32Array, a: number, b: number): number => {
@@ -350,21 +359,22 @@ describe('voicing and F0', () => {
 
 describe('fricatives', () => {
   const fric = (ph: string): Float32Array => renderSegments([{ ph, dur: 300, stress: 2 }], SR, { peak: 0 });
-  const centroid = (x: Float32Array): number => spectralCentroid(x, SR, Math.floor(0.12 * SR), 4096);
+  const centroid = (x: Float32Array): number => centroid8k(x, Math.floor(0.12 * SR), 4096);
   const rms = (x: Float32Array): number => rmsRange(x, 100, 230);
 
   it('/s/ is high and bright, /sh/ is lower, /f/ and /th/ are weak and flat', () => {
     const s = fric('s'), sh = fric('sh'), f = fric('f'), th = fric('th');
     debug(`centroids s ${centroid(s).toFixed(0)} sh ${centroid(sh).toFixed(0)} f ${centroid(f).toFixed(0)} th ${centroid(th).toFixed(0)}`);
     expect(centroid(s)).toBeGreaterThan(5000);
-    expect(centroid(sh)).toBeGreaterThan(2500);
+    expect(centroid(sh)).toBeGreaterThan(3000);
+    expect(centroid(sh)).toBeLessThan(4800);
     expect(centroid(sh)).toBeLessThan(centroid(s) - 1200);
     // f / th: much weaker than s and sh
     expect(rms(f)).toBeLessThan(0.45 * rms(s));
     expect(rms(th)).toBeLessThan(0.45 * rms(s));
     // ... and spectrally flat: 1-3 kHz and 5-8 kHz within 9 dB of each other (s/sh are far from flat)
     const flat = (x: Float32Array): number => 10 * Math.log10(bandPower(x, 100, 200, 1000, 3000) / bandPower(x, 100, 200, 5000, 8000));
-    expect(Math.abs(flat(f))).toBeLessThan(9);
+    expect(Math.abs(flat(f))).toBeLessThan(7);
     expect(Math.abs(flat(th))).toBeLessThan(9);
     expect(Math.abs(flat(s))).toBeGreaterThan(10);
   });
@@ -401,18 +411,18 @@ describe('plosives: closure gap, burst, aspiration', () => {
     });
   }
 
-  it('burst spectra follow place: /t/ is high (> 3.5 kHz), /k/ is mid and below /t/, /p/ is below /t/', () => {
+  it('burst spectra follow place: /t/ is high (> 3.3 kHz), /k/ is mid and below /t/, /p/ is lowest', () => {
     const cent = (ph: string): number => {
       const { x, stop } = frame(ph);
       const start = Math.floor(((stop.tRel + 1) / 1000) * SR);
-      return spectralCentroid(x, SR, start, 1024);
+      return centroid8k(x, start, 1024);
     };
     const t = cent('t'), k = cent('k'), p = cent('p');
     debug(`burst centroids p ${p.toFixed(0)} t ${t.toFixed(0)} k ${k.toFixed(0)}`);
-    expect(t).toBeGreaterThan(3500);
+    expect(t).toBeGreaterThan(3300);
     expect(k).toBeLessThan(t - 500);
-    expect(k).toBeGreaterThan(1200);
-    expect(p).toBeLessThan(t);
+    expect(k).toBeGreaterThan(1500);
+    expect(p).toBeLessThan(k);
   });
 
   it('voiceless stops are aspirated (long VOT) and voiced stops are not', () => {

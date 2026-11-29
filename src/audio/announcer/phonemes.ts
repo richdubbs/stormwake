@@ -81,9 +81,9 @@ export const PHONEMES: Readonly<Record<string, PhonemeDef>> = {
   r: { cls: 'liquid', voiced: true, f: [310, 1060, 1380], b: [75, 100, 120], av: 0.85, dur: 70 },
   l: { cls: 'liquid', voiced: true, f: [330, 1050, 2880], b: [60, 100, 280], av: 0.8, dur: 70 },
   // ── nasals (murmur formants; pole/zero give the antiresonance) ──
-  m: { cls: 'nasal', voiced: true, f: [330, 1270, 2130], b: [150, 300, 300], av: 0.6, place: 'lab', nasal: [280, 1050], dur: 80 },
-  n: { cls: 'nasal', voiced: true, f: [330, 1340, 2470], b: [150, 300, 300], av: 0.6, place: 'alv', nasal: [280, 1700], dur: 75 },
-  ng: { cls: 'nasal', voiced: true, f: [330, 2300, 2750], b: [150, 300, 300], av: 0.6, place: 'vel', nasal: [280, 2900], dur: 85 },
+  m: { cls: 'nasal', voiced: true, f: [300, 1270, 2130], b: [60, 220, 220], av: 0.6, place: 'lab', nasal: [260, 1050], dur: 80 },
+  n: { cls: 'nasal', voiced: true, f: [300, 1340, 2470], b: [60, 260, 260], av: 0.6, place: 'alv', nasal: [260, 1700], dur: 75 },
+  ng: { cls: 'nasal', voiced: true, f: [300, 2300, 2750], b: [60, 260, 260], av: 0.6, place: 'vel', nasal: [260, 2900], dur: 85 },
   // ── fricatives (formants listed are the locus carried into the neighbouring vowel) ──
   s: { cls: 'fric', voiced: false, f: [250, 1750, 2800], b: [90, 150, 200], av: 0, place: 'alv', noise: S_NOISE, nlevel: 0.92, dur: 110 },
   z: { cls: 'fric', voiced: true, f: [250, 1750, 2800], b: [90, 150, 200], av: 0.42, place: 'alv', noise: S_NOISE, nlevel: 0.3, dur: 90 },
@@ -96,7 +96,7 @@ export const PHONEMES: Readonly<Record<string, PhonemeDef>> = {
   h: { cls: 'h', voiced: false, f: [500, 1500, 2500], b: [150, 150, 200], av: 0, dur: 80 },
   // ── plosives: `dur` in a script is the CLOSURE length; burst + aspiration are appended ──
   p: { cls: 'stop', voiced: false, f: [230, 950, 2150], b: [90, 150, 200], av: 0, place: 'lab', nlevel: 1.2, burstMs: 14, dur: 60,
-    noise: [[800, 1200, 10], [2000, 1800, 2], [4000, 3000, -6]] },
+    noise: [[700, 1200, 14], [1800, 1800, 4], [3800, 3000, -10]] },
   t: { cls: 'stop', voiced: false, f: [250, 1750, 2800], b: [90, 150, 200], av: 0, place: 'alv', nlevel: 1.3, burstMs: 26, dur: 55,
     noise: [[3600, 1300, -2], [5400, 1700, 0], [7400, 2400, -3]] },
   k: { cls: 'stop', voiced: false, f: [230, 1700, 2400], b: [90, 150, 200], av: 0, place: 'vel', nlevel: 4.5, burstMs: 28, dur: 60,
