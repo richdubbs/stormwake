@@ -78,22 +78,22 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
     segs: around, center: [NX, NY, 0], flip: true,
   }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
   // glow disc behind the blades: its normal faces the mouth (-Z)
-  add(lathe({ profile: [[Z_FAN - 0.5, 0.01], [Z_FAN - 0.5, R_MOUTH - 0.1]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
+  add(lathe({ profile: [[Z_FAN + 0.2, 0.01], [Z_FAN + 0.2, R_MOUTH - 0.1]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
   add(ellipsoid(0.09, 0.09, 0.2, 8, { pos: [NX, NY, Z_FAN + 0.22] }), 'trim', nac, { code: TrimCode.GUNMETAL });
 
   // ───── fan (spins): broad pitched blades, a nose spinner, glowing blade edges and tip ring ─────
-  const blades = c.hero ? 12 : 8;
+  const blades = c.hero ? 10 : 7;
   add(ellipsoid(0.11, 0.11, 0.26, c.seg(8, 8), { pos: [NX, NY, Z_FAN - 0.1] }), 'trim', p.fan, { code: TrimCode.TITANIUM });
   if (c.hero) add(torusZ(0.115, 0.022, 4, 14, { pos: [NX, NY, Z_FAN + 0.02] }), 'trim', p.fan, { code: TrimCode.GUNMETAL });
   for (let i = 0; i < blades; i++) {
     const a = (i / blades) * Math.PI * 2;
     const place = (g: THREE.BufferGeometry): THREE.BufferGeometry => {
-      xf(g, { pos: [0.08, 0, -0.1], rot: [0.78, 0, 0] });
+      xf(g, { pos: [0.08, 0, -0.1], rot: [0.9, 0, 0] });
       return xf(g, { axisAngle: [[0, 0, 1], a], pos: [NX, NY, Z_FAN] });
     };
-    add(place(wing({ span: 0.37, rootChord: 0.3, tipChord: 0.23, thickness: 0.075, tipThickness: 0.06, twist: -0.22, stations: 3, half: c.hero ? 4 : 3 })), 'trim', p.fan, { code: TrimCode.GUNMETAL });
+    add(place(wing({ span: 0.37, rootChord: 0.24, tipChord: 0.18, thickness: 0.075, tipThickness: 0.06, twist: -0.2, stations: 3, half: c.hero ? 4 : 3 })), 'trim', p.fan, { code: TrimCode.MATTE });
     // glowing leading edge of every blade
-    add(place(wing({ span: 0.37, rootChord: 0.032, tipChord: 0.03, thickness: 0.55, tipThickness: 0.55, twist: -0.22, flat: true, roundTip: false, stations: 2, half: 2 })), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 2.8] });
+    add(place(wing({ span: 0.37, rootChord: 0.032, tipChord: 0.03, thickness: 0.55, tipThickness: 0.55, twist: -0.2, flat: true, roundTip: false, stations: 2, half: 2 })), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 2.8] });
   }
   add(torusZ(R_MOUTH - 0.06, 0.02, 3, c.seg(18, 16), { pos: [NX, NY, Z_FAN] }), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 3.0] });
 
