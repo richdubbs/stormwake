@@ -140,6 +140,18 @@ class Shell implements TunnelShellInfo {
   }
 }
 
+/** Exterior skin thickness (m) around shells that ask for it (caves). */
+const SKIN_T = 3.5;
+
+function inTri2(x: number, z: number, ax: number, az: number, bx: number, bz: number, cx: number, cz: number): boolean {
+  const d1 = (x - bx) * (az - bz) - (ax - bx) * (z - bz);
+  const d2 = (x - cx) * (bz - cz) - (bx - cx) * (z - cz);
+  const d3 = (x - ax) * (cz - az) - (cx - ax) * (z - az);
+  const neg = d1 < 0 || d2 < 0 || d3 < 0;
+  const pos = d1 > 0 || d2 > 0 || d3 > 0;
+  return !(neg && pos);
+}
+
 /** Number of outline columns per quality (upper outline + the two underwater wall points). */
 const outlineCols = (detail: number): number => 2 * Math.round(10 + 14 * detail) + 1;
 
@@ -195,18 +207,35 @@ export function buildTunnels(
     const loops: Array<{ k: (typeof sky)[number]; verts: number[] }> = [];
     for (const k of sky) {
       const mine = new Set<number>();
+      const roofMin = (rs: Station): number => waterAt(rs, 0) + def.height * 0.5;
+      let nearest = -1;
+      let nearestD = Infinity;
       for (let i = 0; i + 1 < R; i++) {
         const rs = rows[r0 + i]!;
-        if (Math.hypot(rs.cx - k.x, rs.cz - k.z) > k.radius + 40) continue;
+        if (Math.hypot(rs.cx - k.x, rs.cz - k.z) > k.radius + 30) continue;
         for (let c = 0; c + 1 < cols; c++) {
           const o0 = (i * cols + c) * 3;
-          const o1 = ((i + 1) * cols + c + 1) * 3;
-          const qx = (pts[o0]! + pts[o1]!) / 2;
-          const qz = (pts[o0 + 2]! + pts[o1 + 2]!) / 2;
-          const qy = (pts[o0 + 1]! + pts[o1 + 1]!) / 2;
-          if (Math.hypot(qx - k.x, qz - k.z) < k.radius && qy > waterAt(rs, 0) + def.height * 0.5) mine.add(i * (cols - 1) + c);
+          const o1 = (i * cols + c + 1) * 3;
+          const o2 = ((i + 1) * cols + c) * 3;
+          const o3 = ((i + 1) * cols + c + 1) * 3;
+          const qy = (pts[o0 + 1]! + pts[o3 + 1]!) / 2;
+          if (qy <= roofMin(rs)) continue;
+          const qx = (pts[o0]! + pts[o3]!) / 2;
+          const qz = (pts[o0 + 2]! + pts[o3 + 2]!) / 2;
+          const dc = Math.hypot(qx - k.x, qz - k.z);
+          if (dc < nearestD) { nearestD = dc; nearest = i * (cols - 1) + c; }
+          // the quad belongs to the hole when its centre or any corner is inside the circle, or it covers the axis:
+          // coarse quads (low quality) still get a hole, a slightly larger one
+          let inside = dc < k.radius;
+          for (const o of [o0, o1, o2, o3]) if (Math.hypot(pts[o]! - k.x, pts[o + 2]! - k.z) < k.radius) inside = true;
+          if (!inside) {
+            inside = inTri2(k.x, k.z, pts[o0]!, pts[o0 + 2]!, pts[o1]!, pts[o1 + 2]!, pts[o2]!, pts[o2 + 2]!) ||
+              inTri2(k.x, k.z, pts[o1]!, pts[o1 + 2]!, pts[o3]!, pts[o3 + 2]!, pts[o2]!, pts[o2 + 2]!);
+          }
+          if (inside) mine.add(i * (cols - 1) + c);
         }
       }
+      if (mine.size === 0 && nearest >= 0) mine.add(nearest);
       if (mine.size === 0) continue;
       const edgeVerts = new Set<number>();
       for (const id of mine) {
@@ -229,6 +258,61 @@ export function buildTunnels(
         ...(skipHole ? { skip: skipHole } : {}),
       });
     }
+    // exterior skin: the shell pushed outward by SKIN_T (every second outline column), facing out, so the cave reads
+    // as enclosed rock from above and from gaps in the cliff; skylight mouths stay open, the portal opening stays free
+    const skin = ts.exterior;
+    let skinTop: Float32Array | null = null;
+    const outDir = (st: Station, i: number, c: number, o: number, out: [number, number]): void => {
+      const dxr = (pts[o]! - st.cx) * st.rx + (pts[o + 2]! - st.cz) * st.rz;
+      let nu = dxr;
+      let nh = pts[o + 1]! - (waterAt(st, 0) + def.height * 0.4);
+      if (c === 0 || c === cols - 1) { nu = Math.sign(dxr); nh = -0.2; }
+      const l = Math.hypot(nu, nh) || 1;
+      out[0] = nu / l; out[1] = nh / l;
+      void i;
+    };
+    const dir: [number, number] = [0, 0];
+    if (skin) {
+      const sc: number[] = [];
+      for (let c = 0; c < cols; c += 2) sc.push(c);
+      if (sc[sc.length - 1] !== cols - 1) sc.push(cols - 1);
+      const nc = sc.length;
+      skinTop = new Float32Array(R * nc * 3);
+      for (let i = 0; i < R; i++) {
+        const st = rows[r0 + i]!;
+        for (let j = 0; j < nc; j++) {
+          const c = sc[j]!;
+          const o = (i * cols + c) * 3;
+          outDir(st, i, c, o, dir);
+          const q = (i * nc + j) * 3;
+          skinTop[q] = pts[o]! + st.rx * dir[0] * SKIN_T;
+          skinTop[q + 1] = pts[o + 1]! + dir[1] * SKIN_T;
+          skinTop[q + 2] = pts[o + 2]! + st.rz * dir[0] * SKIN_T;
+        }
+      }
+      const sw2 = new Float32Array(R * nc).fill(-1000);
+      const holes = loops.map(({ k, verts }) => {
+        let rmax = 0;
+        for (const v of verts) rmax = Math.max(rmax, Math.hypot(pts[v * 3]! - k.x, pts[v * 3 + 2]! - k.z));
+        return { k, r: rmax + 2 };
+      });
+      const skinSkip = (r: number, c: number): boolean => {
+        for (const h of holes) {
+          for (const [rr, cc] of [[r, c], [r + 1, c], [r, c + 1], [r + 1, c + 1]] as const) {
+            const q = (rr * nc + cc) * 3;
+            if (Math.hypot(skinTop![q]! - h.k.x, skinTop![q + 2]! - h.k.z) < h.r) return true;
+          }
+        }
+        return false;
+      };
+      for (const [a, b] of segmentRows(R, () => 0, (i) => rows[r0 + i]!.s, chunkOf, 240)) {
+        const mid = rows[r0 + ((a + b) >> 1)]!;
+        emitter.add({ rows: R, cols: nc, pts: skinTop, wys: sw2 }, {
+          r0: a, r1: b, c0: 0, c1: nc - 1, flip: false, kind: ts.material, cx: mid.cx, cz: mid.cz, label: `skin t${ti}`, cover: false,
+          ...(holes.length ? { skip: skinSkip } : {}),
+        });
+      }
+    }
     for (const { k, verts } of loops) {
       verts.sort((p, q) => {
         const ap = Math.atan2(pts[p * 3 + 2]! - k.z, pts[p * 3]! - k.x);
@@ -236,23 +320,31 @@ export function buildTunnels(
         return ap - aq;
       });
       const n = verts.length;
-      if (n < 5) continue;
+      if (n < 3) continue;
       let yRoof = -Infinity;
-      for (const v of verts) yRoof = Math.max(yRoof, pts[v * 3 + 1]!);
+      let rhoMax = 0;
+      for (const v of verts) {
+        yRoof = Math.max(yRoof, pts[v * 3 + 1]!);
+        rhoMax = Math.max(rhoMax, Math.hypot(pts[v * 3]! - k.x, pts[v * 3 + 2]! - k.z));
+      }
       k.yRoof = yRoof;
-      // clifftop: the highest ribbon surface around the shaft mouth, or the style's rise
-      let top = yRoof + 6;
-      const probeR = k.radius * 3 + 3;
-      for (let a = 0; a < 6; a++) {
-        const g = model.ground.heightAt(k.x + Math.cos(a * 1.047) * probeR, k.z + Math.sin(a * 1.047) * probeR);
-        if (g > top) top = g;
+      // mouth radius at the clifftop: a funnel (2.4 x the hole, never smaller than 1.35 x the actual rim), capped so the
+      // ribbon quads that leave the shaft top open (channel.ts uses 3.4 x radius + 3) always contain it
+      const mouth = Math.min(k.radius * 3.4 + 2, Math.max(k.radius * 2.4, rhoMax * 1.35));
+      k.mouth = mouth;
+      // clifftop: the highest surface around the mouth (ribbons above the roof, island fill), never a stub
+      let top = -Infinity;
+      const ring = mouth + 6;
+      for (let a = 0; a < 12; a++) {
+        const g = model.ground.heightAt(k.x + Math.cos(a * 0.5236) * ring, k.z + Math.sin(a * 0.5236) * ring);
+        if (g > yRoof + 2 && g > top) top = g;
       }
       if (style.fill) top = Math.max(top, land(k.x, k.z));
+      if (!(top > yRoof + 8)) top = yRoof + 14;
       k.yTop = top + 0.4;
-      const rowsN = 6;
+      const rowsN = 7;
       const sp = new Float32Array(rowsN * (n + 1) * 3);
       const sw = new Float32Array(rowsN * (n + 1)).fill(-1000);
-      const rTop = k.radius * 2.4;
       for (let j = 0; j <= n; j++) {
         const v = verts[j % n]!;
         const vx = pts[v * 3]!; const vy = pts[v * 3 + 1]!; const vz = pts[v * 3 + 2]!;
@@ -260,8 +352,9 @@ export function buildTunnels(
         const rho = Math.hypot(vx - k.x, vz - k.z);
         for (let r = 0; r < rowsN; r++) {
           const t = r / (rowsN - 1);
-          const rr = rho + (rTop - rho) * Math.pow(t, 1.6);
-          const wob = r === 0 ? 0 : (fbm3(vx * 0.2 + r, vy * 0.2, vz * 0.2, 2) - 0.5) * 1.6 * t;
+          // starts EXACTLY on the hole rim (t = 0) and only goes up and outward from there, so nothing hangs below the roof
+          const rr = rho + (mouth - rho) * Math.pow(t, 1.5);
+          const wob = r === 0 ? 0 : (fbm3(vx * 0.2 + r, vy * 0.2, vz * 0.2, 2) - 0.5) * 1.4 * Math.sin(Math.PI * t * 0.9);
           const o = (r * (n + 1) + j) * 3;
           sp[o] = k.x + Math.cos(th) * (rr + wob);
           sp[o + 1] = vy + (k.yTop - vy) * t;
@@ -281,7 +374,7 @@ export function buildTunnels(
       const i = end === 0 ? 0 : R - 1;
       const st = rows[r0 + i]!;
       const lip = new Float32Array(2 * cols * 3);
-      const lipW = 1.8;
+      const lipW = skin ? SKIN_T : 1.8;
       for (let c = 0; c < cols; c++) {
         const o = (i * cols + c) * 3;
         // outward direction = from the opening centre (u = 0, a third up the wall) through the outline point

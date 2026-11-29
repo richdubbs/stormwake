@@ -31,6 +31,8 @@ export interface Skylight {
   x: number; z: number;
   /** World y of the hole in the cave roof and of the clifftop opening. */
   yRoof: number; yTop: number;
+  /** Radius of the funnel at the clifftop (m); the funnel widens from the hole rim to it. Set once the shaft is meshed. */
+  mouth?: number;
   /** Radius at the roof (m); the shaft widens toward the top. */
   radius: number;
   tunnel: number; // index into layout.tunnels

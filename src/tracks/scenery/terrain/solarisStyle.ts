@@ -144,7 +144,7 @@ export const solarisStyle: TerrainStyle = {
   },
 
   tunnel(def: TunnelDef): TunnelStyle {
-    if (def.kind === 'cave') return { material: 'limestone', floorMaterial: 'sand', spring: 0.45, rough: 2.8, shape: 'rock', exterior: false };
+    if (def.kind === 'cave') return { material: 'limestone', floorMaterial: 'sand', spring: 0.45, rough: 2.8, shape: 'rock', exterior: true };
     return { material: 'concrete', floorMaterial: 'darkConcrete', spring: 0.5, rough: 0.2, shape: 'vault', exterior: false };
   },
 
@@ -162,5 +162,5 @@ export const solarisStyle: TerrainStyle = {
     return out;
   },
 
-  backdrop: { kind: 'islands', material: 'limestone', accent: 'mossRock', minH: 25, maxH: 140, near: 500, far: 3000, count: 34 },
+  backdrop: { kind: 'islands', material: 'limestone', accent: 'mossRock', minH: 25, maxH: 140, near: 500, far: 3000, count: 20 },
 };

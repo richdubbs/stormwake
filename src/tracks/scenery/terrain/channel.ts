@@ -110,6 +110,20 @@ function triY(x: number, z: number, P: Float32Array, a: number, b: number, c: nu
   return P[a + 1]! + (P[b + 1]! - P[a + 1]!) * u + (P[c + 1]! - P[a + 1]!) * v;
 }
 
+/** Majority filter over +-half neighbours (ties keep the row's own key): removes runs shorter than ~half + 1 rows. */
+function modeFilter(keys: readonly number[], half: number): number[] {
+  const out = keys.slice();
+  for (let i = 0; i < keys.length; i++) {
+    const counts = new Map<number, number>();
+    for (let k = Math.max(0, i - half); k <= Math.min(keys.length - 1, i + half); k++) counts.set(keys[k]!, (counts.get(keys[k]!) ?? 0) + 1);
+    let best = keys[i]!;
+    let bc = counts.get(best)!;
+    for (const [k, c] of counts) if (c > bc) { best = k; bc = c; }
+    out[i] = best;
+  }
+  return out;
+}
+
 export interface WallPoints { pts: Float32Array; K: number; R: number }
 
 interface BranchPass {
@@ -159,7 +173,7 @@ function profilePass(
         const q: WallQuery = {
           branch, s: st.s, mainS: st.mainS, side, hw: st.hw, cy: st.cy, yEdge, depth: st.depth, wall: st.wall,
           slope: st.slope, seaLevel: style.seaLevel,
-          soft: smoothstep(0, 44, st.hardDist), open: st.wall === 'open' ? smoothstep(0, 44, st.nonOpenDist) : 0,
+          soft: smoothstep(0, 80, st.hardDist), open: st.wall === 'open' ? smoothstep(0, 80, st.nonOpenDist) : 0,
         };
         delete blend.c;
         blend.softMix = 0;
@@ -219,9 +233,10 @@ export function buildChannels(
   const K = nodeCount(Ns);
   const crestCol = crestNode(Ns);
   const matIds = new Map<string, number>();
+  const matNames: MaterialKind[] = [];
   const matId = (m: MaterialKind): number => {
     let v = matIds.get(m);
-    if (v === undefined) { v = matIds.size + 1; matIds.set(m, v); }
+    if (v === undefined) { v = matIds.size + 1; matIds.set(m, v); matNames.push(m); }
     return v;
   };
   const layoutTunnels = ctx.layout.tunnels;
@@ -274,12 +289,13 @@ export function buildChannels(
         fw[i * Nf + j] = w;
       }
     }
-    const floorKey = (i: number): number => matId(floorMat(i)) * 2 + (rows[i]!.tunnel >= 0 ? 1 : 0);
+    const floorKeys = modeFilter(rows.map((_, i) => matId(floorMat(i)) * 2 + (rows[i]!.tunnel >= 0 ? 1 : 0)), 4);
+    const floorKey = (i: number): number => floorKeys[i]!;
     const floorCull = quadCuller(faces, branch, rows, fpts, Nf, R, true);
     for (const [r0, r1] of segmentRows(R, floorKey, (i) => rows[i]!.s, rowChunk)) {
       const mid = rows[(r0 + r1) >> 1]!;
       emitter.add({ rows: R, cols: Nf, pts: fpts, wys: fw }, {
-        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: floorMat(r0), cx: mid.cx, cz: mid.cz, skip: floorCull, label: `floor b${branch}`,
+        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz, skip: floorCull, label: `floor b${branch}`,
         cover: rows[r0]!.tunnel < 0,
       });
     }
@@ -320,11 +336,17 @@ export function buildChannels(
       }
       tCarve += performance.now() - tc0;
       const te0 = performance.now();
-      const wallKey = (i: number): number => {
-        const m = mats[i]!;
+      // material runs shorter than ~9 rows (a few rows where two designs hand over) are absorbed by their neighbours: they
+      // would otherwise show as a wedge of the wrong rock across huge outer quads
+      const specOfKey = new Map<number, WallSpec>();
+      const rawKeys = mats.map((m) => {
         const split = m.upperFrom > Ns || m.upperMaterial === m.material ? 0 : Math.min(crestCol, WET_NODES + 3 * m.upperFrom - 1);
-        return (matId(m.material) * 64 + matId(m.upperMaterial)) * 64 + split;
-      };
+        const k = (matId(m.material) * 64 + matId(m.upperMaterial)) * 64 + split;
+        if (!specOfKey.has(k)) specOfKey.set(k, m);
+        return k;
+      });
+      const wallKeys = modeFilter(rawKeys, 4);
+      const wallKey = (i: number): number => wallKeys[i]!;
       const tunnelExterior = (ti: number): boolean => {
         const def: TunnelDef = layoutTunnels[ti]!;
         return tunnelStyles[ti]?.exterior === true && def.kind === 'intake';
@@ -341,7 +363,7 @@ export function buildChannels(
           const d = c2 + 3;
           const P = rawPts;
           for (const k of skylights) {
-            const rr = k.radius * 2.4 + 2;
+            const rr = k.radius * 3.4 + 3;
             // a triangle covering the axis above the roof must go; so must small quads whose corners / centre lie in the mouth
             const y0 = triY(k.x, k.z, P, a, b2, c2);
             const y1 = triY(k.x, k.z, P, b2, d, c2);
@@ -362,7 +384,7 @@ export function buildChannels(
       };
       for (const [r0, r1] of segmentRows(R, wallKey, (i) => rows[i]!.s, rowChunk)) {
         const mid = rows[(r0 + r1) >> 1]!;
-        const m = mats[r0]!;
+        const m = specOfKey.get(wallKey(r0))!;
         const src = { rows: R, cols: K, pts, wys };
         const flip = side < 0;
         const common = {

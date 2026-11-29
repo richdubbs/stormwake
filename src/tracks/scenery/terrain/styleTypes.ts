@@ -99,7 +99,7 @@ export interface TunnelStyle {
   rough: number;
   /** 'vault' = straight walls + elliptical vault, 'round' = circular pipe, 'rock' = irregular cave. */
   shape: 'vault' | 'round' | 'rock';
-  /** Build the exterior rock/concrete mass (cap + headwalls) so the portal reads from outside. */
+  /** Build a thin exterior skin (3.5 m outward, facing out) so the shell is closed from above and from gaps in the cliff. */
   exterior: boolean;
 }
 
@@ -130,6 +130,11 @@ export interface BackdropSpec {
 }
 
 export interface TerrainStyle {
+  /**
+   * Optional per-row seabed depth override for open sections the layout gives a deep floor (e.g. the Solaris Grotto exit
+   * flume): returns the depth (m under the local water) at `s` of a branch of length `length`.
+   */
+  depthAt?(branch: number, s: number, length: number, depth: number): number;
   readonly seaLevel: number;
   /**
    * Absolute elevation of the surrounding land at (x, z); `dist` = metres to the nearest channel edge, `inside` = 0..1 inside the closed main loop (the infield). Wall profiles settle

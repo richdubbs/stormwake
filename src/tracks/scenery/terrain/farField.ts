@@ -8,6 +8,7 @@
  *  - otherwise (Solaris): low-poly sea stacks and islands scattered 500 m - 3 km from the course.
  * Everything goes into ONE builder per material (a fixed kit chunk) so it costs a draw call or two, not one per chunk.
  */
+import * as THREE from 'three/webgpu';
 import { clamp, smoothstep } from '../../../core/math';
 import { fbm3, ridged3 } from '../kit/noise';
 import type { BuildContext } from '../kit/types';
@@ -76,7 +77,10 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
   }
   const skip = (r: number, c: number): boolean => omit[r * (cols - 1) + c] === 1;
   // rows run toward +Z and columns toward +X: colDir x rowDir = (+X) x (+Z) = -Y, so flip to face up.
-  const b = ctx.kit.terrain(style.backdrop.material, 0, 0);
+  // Solaris' infield island casts shadows onto the bay (it is near the course and shares the main terrain meshes);
+  // Ironvale's plateau/mountain fill is far field: own bucket, outside every shadow cascade
+  const casts = style.fillRegion === 'inside';
+  const b = ctx.kit.terrain(style.backdrop.material, 0, 0, casts);
   const before = b.triangleCount;
   b.waterY = -1000;
   b.grid(rows, cols, pts, { flip: true, skipQuad: skip });
@@ -92,7 +96,7 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
         pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!);
     }
   }
-  for (const { i, j, k } of holes) addHoleRing(ctx, model, style, pts, cols, i, j, k, dist);
+  for (const { i, j, k } of holes) addHoleRing(ctx, model, style, pts, cols, i, j, k, dist, casts);
   return b.triangleCount - before;
 }
 
@@ -103,7 +107,7 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
  */
 function addHoleRing(
   ctx: BuildContext, model: TerrainModel, style: TerrainStyle, pts: Float32Array, cols: number, ci: number, cj: number,
-  k: { x: number; z: number; yTop: number; radius: number }, dist: DistanceField,
+  k: { x: number; z: number; yTop: number; radius: number; mouth?: number }, dist: DistanceField, casts: boolean,
 ): void {
   void dist;
   const P = (i: number, j: number): [number, number, number] => {
@@ -124,7 +128,7 @@ function addHoleRing(
   for (let a = 0; a < N; a++) angles.push(-Math.PI + (a / N) * Math.PI * 2);
   for (const a of cornerAngles) angles.push(a);
   angles.sort((p, q) => p - q);
-  const rTop = k.radius * 2.4;
+  const rTop = k.mouth ?? k.radius * 2.4;
   const rowsN = 5;
   const n = angles.length;
   const rp = new Float32Array(rowsN * (n + 1) * 3);
@@ -149,7 +153,7 @@ function addHoleRing(
     }
   }
   // rows run outward, columns around by increasing atan2: (tangent) x (outward) = up, so no flip
-  const b = ctx.kit.terrain(style.backdrop.material, 0, 0);
+  const b = ctx.kit.terrain(style.backdrop.material, 0, 0, casts);
   b.waterY = -1000;
   b.grid(rowsN, n + 1, rp, { closeCols: true, flip: false });
   model.ground.addGrid(rowsN, n + 1, rp);
@@ -162,8 +166,8 @@ function buildIslands(ctx: BuildContext, model: TerrainModel, style: TerrainStyl
   const cx = (dist.minX + dist.maxX) / 2;
   const cz = (dist.minZ + dist.maxZ) / 2;
   const reach = Math.max(dist.maxX - dist.minX, dist.maxZ - dist.minZ) / 2 + spec.far;
-  const segs = Math.max(12, Math.round(22 * ctx.q.detail));
-  const rings = Math.max(4, Math.round(7 * ctx.q.detail));
+  const segs = Math.max(9, Math.round(14 * ctx.q.detail));
+  const rings = Math.max(4, Math.round(6 * ctx.q.detail));
   const sea = style.seaLevel;
   let triangles = 0;
   let made = 0;
@@ -200,10 +204,34 @@ function buildIslands(ctx: BuildContext, model: TerrainModel, style: TerrainStyl
     }
     // rows run from the summit (j = 0) outward; (colDir = around, rowDir = outward) faces up when columns go
     // counter-clockwise seen from above, i.e. increasing theta with z = sin: flip depends on that handedness.
-    const b = ctx.kit.terrain(kind, 0, 0);
+    // far field: its own bucket, outside the shadow cascades; flat shaded so the stacks read faceted like the sector
+    // modules' own islands (the grid's smooth normals made pale domes)
+    const b = ctx.kit.terrain(kind, 0, 0, false);
     b.waterY = sea;
     const before = b.triangleCount;
-    b.grid(rings + 1, segs + 1, pts, { closeCols: true, flip: false });
+    const tris: number[] = [];
+    const P = (j: number, i: number): [number, number, number] => {
+      const o = (j * (segs + 1) + (i % segs)) * 3;
+      return [pts[o]!, pts[o + 1]!, pts[o + 2]!];
+    };
+    const addTri = (a: number[], bb: number[], c: number[]): void => {
+      const ux = bb[0]! - a[0]!; const uy = bb[1]! - a[1]!; const uz = bb[2]! - a[2]!;
+      const vx = c[0]! - a[0]!; const vy = c[1]! - a[1]!; const vz = c[2]! - a[2]!;
+      if (Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) < 1e-3) return;
+      tris.push(a[0]!, a[1]!, a[2]!, bb[0]!, bb[1]!, bb[2]!, c[0]!, c[1]!, c[2]!);
+    };
+    for (let j = 0; j < rings; j++) {
+      for (let i = 0; i < segs; i++) {
+        const A = P(j, i); const B = P(j, i + 1); const C = P(j + 1, i); const D = P(j + 1, i + 1);
+        addTri(A, B, C);
+        addTri(B, D, C);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
+    geo.computeVertexNormals(); // non-indexed: one normal per face = flat shading
+    b.add(geo);
+    geo.dispose();
     model.ground.addGrid(rings + 1, segs + 1, pts);
     triangles += b.triangleCount - before;
     made++;
