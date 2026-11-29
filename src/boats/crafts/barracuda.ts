@@ -283,13 +283,13 @@ export const barracudaCraft: CraftDef = {
     const py = 0.6;
     for (const sx of [1, -1] as const) {
       const cowl = lathe({
-        profile: [[3.3, 0.245], [3.5, 0.243], [3.7, 0.228], [3.86, 0.208, true]], segs: c.seg(16, 12), center: [sx * px, py, 0],
+        profile: [[3.3, 0.274], [3.5, 0.272], [3.68, 0.246], [3.86, 0.208, true]], segs: c.seg(16, 12), center: [sx * px, py, 0],
       });
       c.add('trim', cowl, { part: spine, code: TrimCode.CARBON });
       c.add('trim', lathe({ profile: [[3.4, 0.22], [3.88, 0.19]], segs: c.seg(16, 12), center: [sx * px, py, 0], flip: true }), { part: spine, code: TrimCode.MATTE });
       c.add('trim', torusZ(0.205, 0.016, c.seg(4, 4), c.seg(14, 10), { pos: [sx * px, py, 3.87] }), { part: spine, code: TrimCode.GUNMETAL });
       // dark combustor floor so the lifted cowls do not show the spine's green end cap
-      c.add('trim', lathe({ profile: [[3.462, 0.001], [3.462, 0.226]], segs: c.seg(14, 10), center: [sx * px, py, 0] }), { part: spine, code: TrimCode.MATTE });
+      c.add('trim', lathe({ profile: [[3.462, 0.001], [3.462, 0.226]], segs: c.seg(14, 10), center: [sx * px, py, 0], flip: true }), { part: spine, code: TrimCode.MATTE });
     }
     c.add('emissive', pillow(0.016, 0.34, 0.12, 0.6, 2, { pos: [0, py, 3.8] }), { part: spine, code: EmissiveCode.STEADY, aux: [0.9, 0] });
     // underside panel (carbon) so the lifted spine looks finished
@@ -314,8 +314,8 @@ export const barracudaCraft: CraftDef = {
       const frontY = spTopF(0.55) + 0.02;
       const pitch = Math.atan2(hy - frontY, hz - 0.55);
       const len = Math.hypot(hy - frontY, hz - 0.55);
-      const lip = c.part({ name: 'lip', parent: spine, pivot: [0, hy, hz], axis: [1, 0, 0], angle: 0.9, window: [0.45, 0.8], ease: 'out' });
-      const lg = plate({ outline: [[-0.07, hz - len], [0.07, hz - len], [0.21, hz], [-0.21, hz]], thickness: 0.03, bevel: 0.009 });
+      const lip = c.part({ name: 'lip', parent: spine, pivot: [0, hy, hz], axis: [1, 0, 0], angle: 0.75, window: [0.45, 0.8], ease: 'out' });
+      const lg = plate({ outline: [[-0.09, hz - len], [0.09, hz - len], [0.27, hz], [-0.27, hz]], thickness: 0.055, bevel: 0.016 });
       lg.translate(0, 0, -hz);
       xf(lg, { rot: [-pitch, 0, 0] });
       xf(lg, { pos: [0, hy, hz] });
