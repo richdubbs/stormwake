@@ -1,14 +1,15 @@
 /**
  * Solaris Bronze Colossus Harbor (sector 3): headless build of the harbor module on the real layout with the runtime's own
- * BuildContext. Checks the triangle budget, registered dynamic parts / lights / mist, clearance of the channel,
- * the Barge Drop phases (armed hang, fall, exact lodged landing, aftermath hand-over) and clean disposal.
+ * BuildContext. Checks the triangle budget, registered dynamic parts / lights / mist / waterfalls, clearance of the racing
+ * channel, the Barge Drop phases (armed hang, fall, exact lodged landing, hand-over to the ramp group, splash timeline),
+ * the hull identity with dynamic/ramps.ts, the catastrophe-gated mole and clean disposal.
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
 import { EventBus } from '../src/core/EventBus';
 import type { CatastropheRuntime, WorldState } from '../src/core/contracts';
-import type { QualityPreset, TrackLayout } from '../src/core/types';
+import type { MistVolume, QualityPreset, TrackLayout } from '../src/core/types';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { createRampPose } from '../src/tracks/ramps';
 import { TrackSpline } from '../src/tracks/TrackSpline';
@@ -16,9 +17,10 @@ import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
 import { buildObstacles } from '../src/tracks/scenery/dynamic/obstacles';
 import { buildRamps } from '../src/tracks/scenery/dynamic/ramps';
-import type { BuildContext, DynamicPart, LightSource, SceneryModule } from '../src/tracks/scenery/kit/types';
+import type { AmbienceSource, BuildContext, DynamicPart, LightSource } from '../src/tracks/scenery/kit/types';
 import { buildHarbor } from '../src/tracks/scenery/solaris/harbor';
-import { createTrackSample, type MistVolume } from '../src/core/types';
+
+const T = 180000;
 
 interface Built {
   ctx: BuildContext;
@@ -26,8 +28,10 @@ interface Built {
   spline: TrackSpline;
   root: THREE.Group;
   parts: DynamicPart[];
+  harborParts: DynamicPart[];
   lights: LightSource[];
   mist: MistVolume[];
+  waterfalls: AmbienceSource[];
   kitTriangles: number;
   kitMeshes: number;
   dynamicTriangles: number;
@@ -39,7 +43,7 @@ function triCount(g: THREE.BufferGeometry): number {
   return g.getIndex() ? g.getIndex()!.count / 3 : g.getAttribute('position').count / 3;
 }
 
-/** Build terrain (for ctx.ground) + the gameplay ramps/obstacles + the harbor module. */
+/** Terrain (for ctx.ground) + optionally the gameplay ramps/obstacles, then the harbor module. */
 function build(quality: QualityPreset, withGameplay = false): Built {
   const layout = getTrackLayout('solaris');
   const spline = new TrackSpline(layout.branches);
@@ -58,29 +62,29 @@ function build(quality: QualityPreset, withGameplay = false): Built {
     buildObstacles(ctx);
     rt.kit.flush(rt.root);
   }
-  const beforeParts = rt.dynamics.length;
-  let dynBefore = 0;
-  rt.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) dynBefore += triCount(m.geometry); });
-  const mod: SceneryModule = buildHarbor;
-  mod(ctx);
+  const before = rt.dynamics.length;
+  const meshesBefore = new Set<THREE.Object3D>();
+  rt.root.traverse((o) => meshesBefore.add(o));
+  buildHarbor(ctx);
   const group = new THREE.Group();
   const stats = rt.kit.flush(group);
   for (const c of [...group.children]) rt.root.add(c);
-  let dynAfter = 0;
-  rt.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) dynAfter += triCount(m.geometry); });
+  let dyn = 0;
+  rt.root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && !meshesBefore.has(o) && !m.name.startsWith('kit:')) dyn += triCount(m.geometry);
+  });
   const camera = new THREE.PerspectiveCamera();
-  const mine = (): DynamicPart[] => rt.dynamics.slice(beforeParts);
   return {
-    ctx, layout, spline, root: rt.root, parts: rt.dynamics, lights, mist: rt.mist,
-    kitTriangles: stats.triangles, kitMeshes: stats.meshes,
-    dynamicTriangles: dynAfter - dynBefore - stats.triangles,
+    ctx, layout, spline, root: rt.root, parts: rt.dynamics, harborParts: rt.dynamics.slice(before), lights,
+    mist: rt.mist, waterfalls: rt.waterfalls,
+    kitTriangles: stats.triangles, kitMeshes: stats.meshes, dynamicTriangles: dyn,
     update(time, world) {
       for (const p of rt.dynamics) p.update(1 / 60, time, camera, world);
       rt.fx.update(time, camera);
     },
     dispose() {
-      for (const p of mine()) p.dispose();
-      for (const p of rt.dynamics.slice(0, beforeParts)) p.dispose();
+      for (const p of rt.dynamics) p.dispose();
       rt.dynamics.length = 0;
       rt.kit.dispose();
       terrainGroup.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
@@ -101,49 +105,59 @@ function makeWorld(layout: TrackLayout): WorldState {
   };
 }
 
+const barge = (b: Built): THREE.Group => b.root.getObjectByName('barge-drop:barge') as THREE.Group;
+const catIndex = (b: Built): number => b.layout.catastrophes.findIndex((c) => c.id === 'barge-drop');
+
 describe('solaris harbor: budget and registration', () => {
-  it('stays within the triangle budget at ultra and about half at medium; registers parts, lights and mist', { timeout: 120000 }, () => {
+  it('stays within the triangle budget (70k at ultra, about two thirds at medium); registers parts, lights, mist, waterfalls', { timeout: T }, () => {
     const ultra = build('ultra');
     const total = ultra.kitTriangles + ultra.dynamicTriangles;
-    console.log(`harbor ultra: kit ${ultra.kitTriangles} tris in ${ultra.kitMeshes} meshes, dynamic ${ultra.dynamicTriangles}`);
-    expect(total).toBeGreaterThan(8000);
+    expect(total).toBeGreaterThan(30000);
     expect(total).toBeLessThanOrEqual(70000);
-    expect(ultra.parts.length).toBeGreaterThanOrEqual(1);
-    expect(ultra.lights.length).toBeGreaterThanOrEqual(2);
-    expect(ultra.mist.length).toBeGreaterThanOrEqual(2);
+    expect(ultra.kitMeshes).toBeLessThanOrEqual(16);
+    expect(ultra.harborParts.length).toBeGreaterThanOrEqual(3);
+    // sparks (2), pylon torches (2), lighthouse, mole beacon
+    expect(ultra.lights.length).toBeGreaterThanOrEqual(6);
+    expect(ultra.mist.length).toBeGreaterThanOrEqual(4);
+    expect(ultra.waterfalls.length).toBeGreaterThanOrEqual(2);
+    for (const m of ultra.mist) {
+      expect(Number.isFinite(m.x + m.y + m.z + m.radius + m.height + m.density)).toBe(true);
+      expect(m.density).toBeGreaterThanOrEqual(0);
+      expect(m.density).toBeLessThanOrEqual(1);
+    }
     ultra.dispose();
     const medium = build('medium');
     const mt = medium.kitTriangles + medium.dynamicTriangles;
-    console.log(`harbor medium: kit ${medium.kitTriangles}, dynamic ${medium.dynamicTriangles}`);
     expect(mt).toBeLessThan(total * 0.75);
     medium.dispose();
+    const low = build('low');
+    expect(low.kitTriangles + low.dynamicTriangles).toBeLessThan(mt);
+    low.dispose();
   });
 });
 
 describe('solaris harbor: Barge Drop phases', () => {
-  const cats = (b: Built): { cat: CatastropheRuntime; idx: number } => {
-    const idx = b.layout.catastrophes.findIndex((c) => c.id === 'barge-drop');
-    return { cat: undefined as unknown as CatastropheRuntime, idx };
-  };
-
-  it('hangs in phase 0 (also with world === null), falls and lands exactly in the lodged ramp pose, then hands over', () => {
+  it('hangs in phase 0 (also with world === null), falls, lands exactly in the lodged ramp pose and hands over', { timeout: T }, () => {
     const b = build('high', true);
-    const { idx } = cats(b);
+    const idx = catIndex(b);
     expect(idx).toBeGreaterThanOrEqual(0);
     const def = b.layout.ramps.find((r) => r.catastrophe === 'barge-drop')!;
     const pose = createRampPose(def, b.spline);
-    const barge = b.root.getObjectByName('barge-drop:barge') as THREE.Group;
-    expect(barge).toBeTruthy();
+    const g = barge(b);
+    expect(g).toBeTruthy();
     const world = makeWorld(b.layout);
 
     b.update(10, null);
-    expect(barge.visible).toBe(true);
-    expect(barge.position.y).toBeGreaterThan(20);
+    expect(g.visible).toBe(true);
+    expect(g.position.y).toBeGreaterThan(20);
     b.update(10, world);
-    const hangY = barge.position.y;
-    expect(hangY).toBeGreaterThan(20);
+    expect(g.position.y).toBeGreaterThan(20);
+    // the barge sways in phase 0 (not frozen)
+    const q0 = g.quaternion.clone();
+    b.update(14, world);
+    expect(g.quaternion.angleTo(q0)).toBeGreaterThan(1e-4);
+    expect(b.root.getObjectByName('mole:gated')?.visible ?? false).toBe(false);
 
-    // falling: starts high, ends at the pose
     const c = world.catastrophes[idx]!;
     c.phase = 1;
     c.triggeredAt = 100;
@@ -152,83 +166,186 @@ describe('solaris harbor: Barge Drop phases', () => {
     for (const t of [100, 100.6, 101.2, 101.8, 102.3]) {
       world.time = t;
       b.update(t, world);
-      expect(barge.visible).toBe(true);
-      expect(barge.position.y).toBeLessThan(prevY);
-      prevY = barge.position.y;
+      expect(g.visible).toBe(true);
+      expect(g.position.y).toBeLessThan(prevY);
+      prevY = g.position.y;
     }
     world.time = 102.5;
     b.update(102.5, world);
-    expect(barge.position.x).toBeCloseTo(pose.x, 4);
-    expect(barge.position.y).toBeCloseTo(pose.y, 4);
-    expect(barge.position.z).toBeCloseTo(pose.z, 4);
-    const yaw = new THREE.Euler().setFromQuaternion(barge.quaternion, 'YXZ');
-    expect(Math.abs(yaw.x)).toBeLessThan(1e-6);
-    expect(Math.abs(yaw.z)).toBeLessThan(1e-6);
-    expect(Math.cos(yaw.y - Math.atan2(-pose.fx, -pose.fz))).toBeCloseTo(1, 6);
+    expect(g.position.x).toBeCloseTo(pose.x, 4);
+    expect(g.position.y).toBeCloseTo(pose.y, 4);
+    expect(g.position.z).toBeCloseTo(pose.z, 4);
+    const e = new THREE.Euler().setFromQuaternion(g.quaternion, 'YXZ');
+    expect(Math.abs(e.x)).toBeLessThan(1e-6);
+    expect(Math.abs(e.z)).toBeLessThan(1e-6);
+    expect(Math.cos(e.y - Math.atan2(-pose.fx, -pose.fz))).toBeCloseTo(1, 6);
 
-    // aftermath: the harbor barge group hides, the ramp group of dynamic/ramps.ts shows (same hull), splash fades out
+    // impacted: the harbor barge hides, the ramp group of dynamic/ramps.ts shows; splash plays then fades; mole appears
     c.phase = 2;
     world.time = 103;
     b.update(103, world);
-    expect(barge.visible).toBe(false);
+    expect(g.visible).toBe(false);
     const splash = b.root.getObjectByName('barge-splash')!;
     expect(splash.visible).toBe(true);
+    expect(b.root.getObjectByName('mole:gated')?.visible).toBe(true);
     world.time = 140;
     b.update(140, world);
     expect(splash.visible).toBe(false);
     const rampGroup = b.root.children.find((o) => o.name.startsWith('ramp:') && o.name.endsWith(':barge'));
     expect(rampGroup?.visible).toBe(true);
+
+    // back to armed (new race): intact hanging barge again
+    c.phase = 0;
+    c.triggeredAt = -1;
+    c.impactAt = -1;
+    b.update(150, world);
+    expect(g.visible).toBe(true);
+    expect(g.position.y).toBeGreaterThan(20);
+    expect(b.root.getObjectByName('mole:gated')?.visible).toBe(false);
     b.dispose();
   });
 
-  it('the hull of the falling barge is the ramp hull: its deck plane matches the physics wedge in the lodged pose', () => {
+  it('the falling barge hull IS the ramp hull: every vertex of the lodged ramp group exists in the barge group at the pose', { timeout: T }, () => {
     const b = build('high', true);
-    const def = b.layout.ramps.find((r) => r.catastrophe === 'barge-drop')!;
-    const pose = createRampPose(def, b.spline);
-    const barge = b.root.getObjectByName('barge-drop:barge') as THREE.Group;
     const world = makeWorld(b.layout);
-    const idx = b.layout.catastrophes.findIndex((c) => c.id === 'barge-drop');
+    const idx = catIndex(b);
     const c = world.catastrophes[idx]!;
     c.phase = 1; c.triggeredAt = 5; c.impactAt = 7.5; world.time = 7.5;
     b.update(7.5, world);
-    barge.updateMatrixWorld(true);
-    // no vertex of the barge group may sit below the hull bottom or above the pose's top by more than the cargo allows
-    let maxY = -Infinity;
+    const g = barge(b);
+    g.updateMatrixWorld(true);
+    const rampGroup = b.root.children.find((o) => o.name.startsWith('ramp:') && o.name.endsWith(':barge')) as THREE.Group;
+    expect(rampGroup).toBeTruthy();
+    const key = (x: number, y: number, z: number): string => `${Math.round(x / 0.02)},${Math.round(y / 0.02)},${Math.round(z / 0.02)}`;
+    const mine = new Set<string>();
     const v = new THREE.Vector3();
-    barge.traverse((o) => {
+    g.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (!m.isMesh || (m.material as THREE.Material).name === 'barge-sparks') return;
+      if (!m.isMesh) return;
       const pos = m.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-        maxY = Math.max(maxY, v.y);
+        mine.add(key(v.x, v.y, v.z));
       }
     });
-    expect(maxY).toBeGreaterThan(pose.y + def.height);
+    let checked = 0;
+    let missing = 0;
+    rampGroup.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m.userData['nonSolid'] === true) return;
+      if ((m.material as THREE.Material).name === 'prop-foam') return;
+      const pos = m.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        checked++;
+        let found = false;
+        for (let dx = -1; dx <= 1 && !found; dx++) {
+          for (let dy = -1; dy <= 1 && !found; dy++) {
+            for (let dz = -1; dz <= 1 && !found; dz++) {
+              if (mine.has(key(v.x + dx * 0.02, v.y + dy * 0.02, v.z + dz * 0.02))) found = true;
+            }
+          }
+        }
+        if (!found) missing++;
+      }
+    });
+    expect(checked).toBeGreaterThan(500);
+    expect(missing).toBe(0);
     b.dispose();
   });
 });
 
 describe('solaris harbor: channel clearance', () => {
-  it('keeps every static prop and the hanging barge clear of the racing channel below the clearance height', () => {
+  it('keeps every static prop clear of the racing channel below 6 m above the water (set-piece legs excepted)', { timeout: T }, () => {
     const b = build('high');
-    const q = createTrackSample();
+    const main = b.spline.samples(0).filter((n) => n.s >= 2200 && n.s <= 3200);
+    // bucket the main samples on a 24 m grid for a fast nearest lookup
+    const cell = 24;
+    const grid = new Map<string, typeof main>();
+    const keyOf = (x: number, z: number): string => `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+    for (const n of main) {
+      const k = keyOf(n.x, n.z);
+      const list = grid.get(k) ?? [];
+      list.push(n);
+      grid.set(k, list);
+    }
+    const nearest = (x: number, z: number): (typeof main)[number] | null => {
+      let best: (typeof main)[number] | null = null;
+      let bd = Infinity;
+      const cx = Math.floor(x / cell);
+      const cz = Math.floor(z / cell);
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dz = -2; dz <= 2; dz++) {
+          for (const n of grid.get(`${cx + dx},${cz + dz}`) ?? []) {
+            const d = (n.x - x) * (n.x - x) + (n.z - z) * (n.z - z);
+            if (d < bd) { bd = d; best = n; }
+          }
+        }
+      }
+      return best;
+    };
+    // the colossus legs (obstacles at u +-35.5, s 2300) are deliberate set-pieces inside the channel
+    const legs = [-35.5, 35.5].map((u) => b.ctx.frame(0, 2300, u, 0));
     const meshes: THREE.Mesh[] = [];
     b.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.name.startsWith('kit:')) meshes.push(m); });
-    let bad = 0;
+    expect(meshes.length).toBeGreaterThan(5);
     let checked = 0;
-    const v = new THREE.Vector3();
+    const bad: string[] = [];
     for (const m of meshes) {
       const pos = m.geometry.getAttribute('position');
-      for (let i = 0; i < pos.count; i += 3) {
-        v.fromBufferAttribute(pos, i);
-        b.spline.project(v.x, v.y, v.z, { branch: 0, s: 0, mainS: 0, lastGood: 0 } as never, q);
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const n = nearest(x, z);
+        if (!n) continue;
+        const u = (x - n.x) * n.rx + (z - n.z) * n.rz;
+        const rel = y - n.y;
+        if (rel >= 6 || Math.abs(u) >= n.w - 0.01) continue;
+        // only vertices truly beside the main line (not on the other branch / far field)
+        if (Math.hypot(x - n.x, z - n.z) > n.w + 1) continue;
+        if (legs.some((l) => Math.hypot(x - l.x, z - l.z) < 7.0)) continue;
         checked++;
-        void q;
+        if (bad.length < 5) bad.push(`s ${n.s.toFixed(0)} u ${u.toFixed(2)} hw ${n.w.toFixed(1)} rel ${rel.toFixed(2)} (${m.name})`);
       }
     }
-    expect(checked).toBeGreaterThan(0);
-    expect(bad).toBe(0);
+    expect(bad, bad.join('; ')).toEqual([]);
+    expect(checked).toBe(0);
     b.dispose();
+  });
+
+  it('keeps the hanging barge and its crane at least 20 m above the water, clear of the arch ring', { timeout: T }, () => {
+    const b = build('high');
+    b.update(10, null);
+    const g = barge(b);
+    g.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(g);
+    expect(box.min.y).toBeGreaterThan(20);
+    b.dispose();
+  });
+});
+
+describe('solaris harbor: disposal', () => {
+  it('disposes its geometry and removes its objects from the runtime root', { timeout: T }, () => {
+    const b = build('high', true);
+    const names = ['barge-drop:barge', 'barge-splash', 'mole:gated'];
+    const owned: THREE.BufferGeometry[] = [];
+    for (const n of names) b.root.getObjectByName(n)?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) owned.push(m.geometry); });
+    expect(owned.length).toBeGreaterThan(5);
+    let disposed = 0;
+    for (const g of owned) g.addEventListener('dispose', () => { disposed++; });
+    for (const p of b.harborParts) p.dispose();
+    for (const n of names) expect(b.root.getObjectByName(n), n).toBeUndefined();
+    expect(disposed).toBeGreaterThanOrEqual(Math.floor(owned.length * 0.9));
+    b.parts.length = 0;
+    b.dispose();
+  });
+
+  it('builds at every quality without throwing', { timeout: T }, () => {
+    for (const q of ['ultra', 'high', 'medium', 'low'] as const) {
+      const b = build(q);
+      b.update(1, null);
+      b.dispose();
+    }
   });
 });
