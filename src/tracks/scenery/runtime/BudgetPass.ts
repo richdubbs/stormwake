@@ -74,12 +74,20 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
   parts.root.updateMatrixWorld(true);
   const explicit = new Set<THREE.Object3D>();
   const worldToLocal = new THREE.Vector3();
+  const dropExplicit = cosmeticDrops(parts.ctx.quality);
   for (const part of parts.dynamics) {
     const b: PartBounds | undefined = part.bounds;
     if (!b) continue;
     for (const o of b.objects) {
       if (explicit.has(o)) continue;
       explicit.add(o);
+      // explicit bounds never exempt an object from the preset's cosmetic families (crowds, buoys... on medium / low)
+      if (dropExplicit.length > 0 && dropExplicit.some((re) => re.test(o.name))) {
+        o.layers.mask = 0;
+        o.visible = false;
+        stats.dropped++;
+        continue;
+      }
       o.updateWorldMatrix(true, false);
       worldToLocal.set(b.x, b.y, b.z).applyMatrix4(new THREE.Matrix4().copy(o.matrixWorld).invert());
       vis.addObject(o, {

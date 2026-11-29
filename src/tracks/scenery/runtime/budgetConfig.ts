@@ -117,7 +117,7 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     fxCull: Math.min(700, fogFar * 0.45) * fx,
     beamCull: Math.min(1500, fogFar * 0.8) * (tier >= 2 ? 0.7 : 1),
     gameplayCull: Math.min(1100, fogFar * 0.9),
-    gameplayMinCull: [600, 600, 450, 350][tier]!,
+    gameplayMinCull: [450, 450, 450, 350][tier]!,
   };
   return { ...base, ...globalOverrides(), ...budgetOverrides };
 }
