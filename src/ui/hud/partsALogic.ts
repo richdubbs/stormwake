@@ -83,6 +83,24 @@ export function shouldTick(prevWhole: number, t: number): boolean {
   return wholeSecond(t) < prevWhole;
 }
 
+/**
+ * Tracks the whole-second boundary of the checkpoint clock and says when a tick (visual pop + audible `tick`)
+ * is due: once per whole second under the urgent threshold, never on the first frame after reset / re-enable,
+ * never when bonus time pushes the clock up.
+ */
+export class ClockTicker {
+  private whole = -1;
+
+  /** Feed the current clock value; returns true when a tick is due. */
+  feed(t: number): boolean {
+    const due = shouldTick(this.whole, t);
+    this.whole = wholeSecond(t);
+    return due;
+  }
+
+  reset(): void { this.whole = -1; }
+}
+
 /** "+15.0s" (the big part of the banner); empty when the checkpoint granted no time. */
 export function extendedBonusText(bonus: number): string {
   return bonus > 0 ? `+${bonus.toFixed(1)}s` : '';
@@ -100,11 +118,14 @@ export function isPlayerBoat(boat: number): boolean { return boat === 0 || boat 
 
 // ───────────────────────────── start sequence ─────────────────────────────
 
-/** A countdown beat is assumed to last one second; the emerald window is its final 180 ms. */
+/** A countdown beat is assumed to last one second until one has been measured; the window is its final 180 ms. */
 export const BEAT_SEC = 1;
 export const SWEET_SEC = 0.18;
-export const GO_HOLD_SEC = 0.9;
-export const RESULT_SEC = 1.5;
+export const GO_HOLD_SEC = 0.6;
+export const RESULT_SEC = 1.0;
+/** The measured beat length is clamped to this range (seconds). */
+export const MIN_BEAT_SEC = 0.4;
+export const MAX_BEAT_SEC = 2;
 /** Resolution of the `--t` custom property (written only when the step changes). */
 export const T_STEPS = 120;
 
@@ -147,6 +168,67 @@ export function sweepArc(t: number): RingArc {
   return { dashArray: `${+dash.toFixed(3)} 200`, dashOffset: -c * 100, startDeg: c * 360, sweepDeg: (1 - c) * 360 };
 }
 
+/**
+ * HudModel does not say how long a countdown beat lasts, so measure it: accumulate dt while `countdown` holds a
+ * value and divide by how far `countdownT` advanced. Until a beat has been measured it is BEAT_SEC (1 s). The
+ * estimate is refined once half a beat has been seen and again when the beat ends, and clamped to 0.4..2 s.
+ */
+export class BeatClock {
+  /** Current best estimate of one beat in seconds. */
+  beatSec = BEAT_SEC;
+  /** True once at least one beat has been measured. */
+  measured = false;
+  private beat = -2;
+  private firstT = 0;
+  private lastT = 0;
+  private elapsed = 0;
+  private refined = false;
+
+  /** Feed one frame while counting (beat >= 0). Returns true when the estimate changed. */
+  feed(beat: number, t: number, dt: number): boolean {
+    if (beat !== this.beat) {
+      const changed = this.beat >= 0 && beat >= 0 ? this.estimate() : false;
+      this.beat = beat;
+      this.firstT = t;
+      this.lastT = t;
+      this.elapsed = 0;
+      this.refined = false;
+      return changed;
+    }
+    this.elapsed += dt;
+    this.lastT = t;
+    if (!this.refined && t - this.firstT >= 0.5) {
+      this.refined = true;
+      return this.estimate();
+    }
+    return false;
+  }
+
+  /** Forget the beat in progress (countdown ended or restarted). The measured length is kept: it is a property of the game. */
+  reset(): void {
+    this.beat = -2;
+    this.firstT = this.lastT = this.elapsed = 0;
+    this.refined = false;
+  }
+
+  private estimate(): boolean {
+    const span = this.lastT - this.firstT;
+    if (span < 0.45 || !(this.elapsed > 0)) return false;
+    const est = Math.min(MAX_BEAT_SEC, Math.max(MIN_BEAT_SEC, this.elapsed / span));
+    const changed = !this.measured || Math.abs(est - this.beatSec) > 0.004;
+    this.beatSec = est;
+    this.measured = true;
+    return changed;
+  }
+}
+
+export type SnapAction = 'brake' | 'throttle';
+
+/** The window marks the moment to snap TO the opposite pedal: brake now -> throttle at the end of the beat. 'none' -> boost tap. */
+export function snapAction(expect: StartExpect): SnapAction {
+  return expect === 'throttle' ? 'brake' : 'throttle';
+}
+
 export function countdownLabel(n: number): string {
   return n >= 1 ? String(n | 0) : n === 0 ? 'GO!' : '';
 }
@@ -177,6 +259,60 @@ export type CalloutSize = 0 | 1 | 2;
 export function clampStyle(v: number): CalloutStyle {
   const s = v | 0;
   return s === 1 ? 1 : s === 2 ? 2 : s === 3 ? 3 : 0;
+}
+
+/** Longest banner text drawn; the rest is cut with an ellipsis so the font never drops below its minimum. */
+export const MAX_CALLOUT_CHARS = 36;
+
+export function ellipsize(text: string, max = MAX_CALLOUT_CHARS): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** Texts that StartSequence already renders from the superstart event (it is their single renderer). */
+export function isSuperStartText(text: string): boolean {
+  const t = text.trimStart().toUpperCase();
+  return t.startsWith('SUPER START') || t.startsWith('GOOD START') || t.startsWith('MISSED START');
+}
+
+/**
+ * Small fixed ring of pending events (cap entries, oldest dropped on overflow) so a burst of events costs one
+ * cheap push each and the DOM work is spread over frames. No allocation after construction.
+ */
+export class EventRing {
+  readonly texts: string[];
+  readonly nums: Float32Array;
+  readonly flags: Uint8Array;
+  private head = 0;
+  count = 0;
+
+  constructor(readonly cap = 8) {
+    this.texts = new Array<string>(cap).fill('');
+    this.nums = new Float32Array(cap);
+    this.flags = new Uint8Array(cap);
+  }
+
+  /** Append; returns true when the oldest entry had to be dropped. */
+  push(text: string, num: number, flag: number): boolean {
+    let dropped = false;
+    if (this.count === this.cap) { this.head = (this.head + 1) % this.cap; this.count--; dropped = true; }
+    const i = (this.head + this.count) % this.cap;
+    this.texts[i] = text;
+    this.nums[i] = num;
+    this.flags[i] = flag;
+    this.count++;
+    return dropped;
+  }
+
+  /** Index of the oldest entry (read texts/nums/flags at it, then drop()), or -1 when empty. */
+  oldest(): number { return this.count > 0 ? this.head : -1; }
+
+  drop(): void {
+    if (this.count === 0) return;
+    this.head = (this.head + 1) % this.cap;
+    this.count--;
+  }
+
+  clear(): void { this.head = 0; this.count = 0; }
 }
 
 /** "LAP 2" for the lap event, or '' when it must not show (single lap, the final lap, or nonsense). */

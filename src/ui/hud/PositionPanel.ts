@@ -16,16 +16,16 @@ const CSS = /* css */ `
 .hA-bwrap { position: relative; z-index: 2; }
 .hA-badge { --cut: 22px; --bw: 2.5px; display: flex; align-items: center; gap: 4px; min-height: 124px; padding: 0 30px 0 12px; transform-origin: 10% 30%;
   --edge-bg: linear-gradient(135deg, #d4f4ff, #3d7d99 48%, #bfeaff);
-  --fill: linear-gradient(160deg, rgba(10,22,34,.80), rgba(3,9,15,.64));
+  --fill: linear-gradient(160deg, rgba(10,22,34,.90), rgba(3,9,15,.86));
   --lt-fill: linear-gradient(180deg, #ffffff 0%, #e4f1f9 43%, #8fa9bd 52%, #d6e6f1 100%); --lt-g: rgba(25,227,255,.38); }
 .hA-badge[data-rank="1"] { --edge-bg: linear-gradient(135deg, #fff7c2, #ffd000 38%, #9a6b00 62%, #ffe680);
-  --fill: linear-gradient(160deg, rgba(46,32,3,.82), rgba(12,8,0,.66));
+  --fill: linear-gradient(160deg, rgba(46,32,3,.92), rgba(12,8,0,.88));
   --lt-fill: linear-gradient(180deg, #fffbe0 0%, #ffe45c 40%, #cf9300 52%, #ffd651 100%); --lt-g: rgba(255,196,0,.55); }
 .hA-badge[data-rank="2"] { --edge-bg: linear-gradient(135deg, #ffffff, #9fb2c4 40%, #6c7f91 62%, #edf4fa);
-  --fill: linear-gradient(160deg, rgba(28,38,50,.82), rgba(7,11,17,.66));
+  --fill: linear-gradient(160deg, rgba(28,38,50,.92), rgba(7,11,17,.88));
   --lt-fill: linear-gradient(180deg, #ffffff 0%, #e8f0f7 42%, #94a8bb 52%, #dfe9f2 100%); --lt-g: rgba(200,220,240,.45); }
 .hA-badge[data-rank="3"] { --edge-bg: linear-gradient(135deg, #ffd9b0, #d98a4a 40%, #7d3f10 62%, #f2b27a);
-  --fill: linear-gradient(160deg, rgba(44,22,6,.82), rgba(12,6,1,.66));
+  --fill: linear-gradient(160deg, rgba(44,22,6,.92), rgba(12,6,1,.88));
   --lt-fill: linear-gradient(180deg, #ffe6cc 0%, #f4aa68 40%, #b05f1c 52%, #e99a56 100%); --lt-g: rgba(255,140,60,.5); }
 .hA-badge__num { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 116px; letter-spacing: -.03em; --lt-sw: 10px; --lt-gr: 20px; }
 .hA-badge__side { align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; padding: 16px 0 18px; margin-left: -4px; }
@@ -52,24 +52,23 @@ const CSS = /* css */ `
 /* ── lap + timers ── */
 .hA-info { --cut: 12px; margin-top: 10px; min-width: 244px; padding: 9px 18px 10px 17px; display: flex; flex-direction: column; gap: 2px; }
 .hA-lapline { display: flex; align-items: baseline; gap: 9px; padding-bottom: 6px; margin-bottom: 3px; border-bottom: 1px solid rgba(130,225,255,.24); transform-origin: 0 60%; }
+.hA-info .hA-lbl { color: #b4cfe2; }
 .hA-lapline .hA-lbl { font-size: 15px; letter-spacing: .2em; color: var(--sw-cyan); }
 .hA-lapno { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 28px; line-height: 1; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.7), 0 0 10px rgba(0,0,0,.8); display: inline-block; transform-origin: 40% 60%; }
-.hA-lapof { font-family: var(--sw-mono); font-style: normal; font-weight: 700; font-size: 18px; color: var(--sw-dim); text-shadow: 0 1px 0 rgba(0,0,0,.7); }
+.hA-lapof { font-family: var(--sw-mono); font-style: normal; font-weight: 700; font-size: 18px; color: #b4cfe2; text-shadow: 0 1px 0 rgba(0,0,0,.7); }
 .hA-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; transform-origin: 0 60%; }
-.hA-v { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0; text-align: right; min-width: 8ch; contain: layout style;
+.hA-v { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0; text-align: right; min-width: 9ch; contain: layout style;
   text-shadow: 0 1px 0 rgba(0,0,0,.75), 0 0 9px rgba(0,0,0,.85); transition: opacity .3s; }
 .hA-v--lap { font-size: 32px; line-height: 1.12; color: #fff; }
-.hA-v--tot { font-size: 21px; line-height: 1.2; color: #d3e6f3; }
-.hA-v--best { font-size: 16px; line-height: 1.3; color: #a9c4d8; font-weight: 700; }
+.hA-v--tot { font-size: 21px; line-height: 1.2; color: #dcecf7; }
+.hA-v--best { font-size: 16px; line-height: 1.3; color: #b4cfe2; font-weight: 700; }
 .hA-row--best { margin-top: 2px; }
-.hA-row--best .hA-lbl { color: #7f9fb6; }
 .hA-pos.is-grid .hA-v { opacity: .5; }
 
 .hA-pos.is-solo .hA-bwrap { display: none; }
-.hA-pos.is-solo .hA-info { margin-top: 0; min-width: 300px; padding: 11px 20px 12px 19px; }
-.hA-pos.is-solo .hA-v--lap { font-size: 44px; }
-.hA-pos.is-solo .hA-v--tot { font-size: 28px; }
-.hA-pos.is-solo .hA-v--best { font-size: 19px; }
+.hA-pos.is-solo .hA-info { margin-top: 0; padding: 11px 20px 12px 19px; }
+.hA-pos.is-solo .hA-row--tot, .hA-pos.is-solo .hA-row--best { display: none; }
+.hA-pos.is-solo .hA-v--lap { font-size: 44px; line-height: 1.1; }
 .hA-pos.is-solo .hA-row .hA-lbl { font-size: 14px; }
 
 .hA-bump { animation: hA-bump .5s cubic-bezier(.2,1.5,.4,1) both; }
@@ -112,8 +111,9 @@ export function createPositionPanel(ctx: UIContext): HudPart {
   const lapT = cellSpan('hA-v hA-v--lap', '0:00.000');
   const totT = cellSpan('hA-v hA-v--tot', '0:00.000');
   const bestT = cellSpan('hA-v hA-v--best', '0:00.000');
-  const rowLap = el('div', { class: 'hA-row' }, el('span', { class: 'hA-lbl' }, 'LAP TIME'), lapT.el);
-  const rowTot = el('div', { class: 'hA-row' }, el('span', { class: 'hA-lbl' }, 'TOTAL'), totT.el);
+  const lapLbl = cellSpan('hA-lbl', 'LAP TIME');
+  const rowLap = el('div', { class: 'hA-row' }, lapLbl.el, lapT.el);
+  const rowTot = el('div', { class: 'hA-row hA-row--tot' }, el('span', { class: 'hA-lbl' }, 'TOTAL'), totT.el);
   const rowBest = el('div', { class: 'hA-row hA-row--best hA-off' }, el('span', { class: 'hA-lbl' }, 'BEST LAP'), bestT.el);
   const info = el('div', { class: 'hA-plate hA-info' }, lapLine, rowLap, rowTot, rowBest);
 
@@ -149,6 +149,7 @@ export function createPositionPanel(ctx: UIContext): HudPart {
     update(m: HudModel) {
       const solo = m.racerCount <= 1;
       soloCell.set(solo);
+      lapLbl.cell.set(solo && m.lapCount <= 1 ? 'TIME' : 'LAP TIME');
       gridCell.set(m.phase === 'countdown' || m.phase === 'grid');
 
       if (!solo) {

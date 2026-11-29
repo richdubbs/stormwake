@@ -12,7 +12,7 @@ export const KIT_CSS = /* css */ `
   background: var(--edge-bg, linear-gradient(135deg, #19e3ff, rgba(25,227,255,.35) 55%, #19e3ff));
   clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
 .hA-plate::before { content: ""; position: absolute; inset: var(--bw); z-index: -1;
-  background: var(--fill, linear-gradient(160deg, rgba(8,17,28,.78), rgba(3,8,14,.62)));
+  background: var(--fill, linear-gradient(160deg, rgba(8,17,28,.90), rgba(3,8,14,.86)));
   clip-path: polygon(calc(var(--cut) - .8px) 0, 100% 0, 100% calc(100% - var(--cut) + .8px), calc(100% - var(--cut) + .8px) 100%, 0 100%, 0 calc(var(--cut) - .8px)); }
 
 /* outlined gradient text: .hA-lt__o draws the dark stroke + glow and sizes the box, .hA-lt__f overlays the fill */
@@ -25,7 +25,7 @@ export const KIT_CSS = /* css */ `
 
 .hA-off { display: none !important; }
 .hA-disp { font-family: var(--sw-display); font-style: italic; font-weight: 800; font-stretch: condensed; text-transform: uppercase; }
-.hA-lbl { font-family: var(--sw-display); font-style: italic; font-weight: 700; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: var(--sw-dim); }
+.hA-lbl { font-family: var(--sw-display); font-style: italic; font-weight: 700; font-size: 13px; letter-spacing: .16em; text-transform: uppercase; color: #b4cfe2; }
 `;
 
 export function ensureKit(ctx: UIContext): void { ctx.addStyle('hudA-kit', KIT_CSS); }

@@ -82,7 +82,7 @@ export const CAMERA = {
 
   framing: {
     airStart: 0.4, // s: framing starts once airtime exceeds this
-    airFull: 0.65, // s: ... and is at full strength here (the spring below then closes the gap in ~0.3 s)
+    airFull: 0.5, // s: ... and is at full strength here (the spring below then closes the gap in ~0.3 s)
     omega: 10, // rad/s, critically damped spring of pull-back / pitch-down / framing weight
     pullBack: 2.8, // m
     pitchMinDeg: 8,

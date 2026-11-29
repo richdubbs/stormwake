@@ -4,7 +4,7 @@
  *   HUDB=shots  node scripts/smoke.mjs dev/ui.html --no-webgpu --steps dev/uiHudB.steps.mjs
  *   HUDB=events ...   ring:pass / ring:miss / pickup / catastrophe / collide:wall mid-animation screenshots
  *   HUDB=perf   ...   ms per updateHUD call, DOM mutations + canvas redraws over 300 unchanged frames
- *   (default: all; also HUDB=resize)  Output PNGs: artifacts/hudb-*.png
+ *   (default: all; also HUDB=resize|trace)  Output PNGs: artifacts/hudb-*.png
  *
  * The harness loop is frozen (rAF stubbed) before scripted model updates so it cannot fight the script;
  * CSS animations are paused at fixed times through the Web Animations API for deterministic mid-animation shots.
@@ -14,7 +14,7 @@ const SIZES = ['1280x720', '1920x1080'];
 
 export default async function steps({ page, log }) {
   const what = (process.env.HUDB || 'all').split(',');
-  const want = (k) => (what.includes('all') && k !== 'resize') || what.includes(k);
+  const want = (k) => (what.includes('all') && k !== 'resize' && k !== 'trace') || what.includes(k);
   const base = new URL(page.url()).origin;
   const open = async (scenario, size) => {
     const [w, h] = size.split('x').map(Number);
@@ -126,6 +126,56 @@ export default async function steps({ page, log }) {
     await freeze(150);
     await shot('ev-catastrophe-hit', { x: 1520, y: 30, width: 400, height: 350 });
     await thaw();
+  }
+
+  if (want('trace')) {
+    // Main-thread rendering cost of CSS animations: CDP trace of a quiet 2.5 s window per state (harness loop frozen,
+    // model unchanged, so what is measured is purely the cost of the running animations).
+    const cdp = await page.context().newCDPSession(page);
+    const NAMES = new Set(['UpdateLayoutTree', 'RecalculateStyles', 'Layout', 'PrePaint', 'Paint', 'UpdateLayer', 'Commit']);
+    const traceWindow = async (ms) => {
+      const events = [];
+      const onData = (d) => events.push(...d.value);
+      cdp.on('Tracing.dataCollected', onData);
+      const done = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
+      await cdp.send('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline', transferMode: 'ReportEvents' });
+      await page.waitForTimeout(ms);
+      await cdp.send('Tracing.end');
+      await done;
+      cdp.off('Tracing.dataCollected', onData);
+      const sum = {};
+      for (const e of events) if (e.ph === 'X' && NAMES.has(e.name)) sum[e.name] = (sum[e.name] || 0) + (e.dur || 0) / 1000;
+      const total = Object.values(sum).reduce((a, b) => a + b, 0);
+      return { totalMs: +total.toFixed(1), UpdateLayoutTree: +((sum.UpdateLayoutTree || 0) + (sum.RecalculateStyles || 0)).toFixed(1), Paint: +((sum.Paint || 0) + (sum.PrePaint || 0)).toFixed(1), Layout: +(sum.Layout || 0).toFixed(1) };
+    };
+    // [scenario, label, one-time tweak, per-tick drive (runs every 16 ms with m, t)]
+    const driveRacing = 'm.speedKt = 130 + 40 * Math.sin(t * 0.9); m.fuel = 6 + 4 * Math.sin(t * 0.7); m.rpm01 = 0.6 + 0.3 * Math.sin(t * 1.9);';
+    const states = [
+      ['racing', 'baseline: static model, no effects', '', ''],
+      ['racing', 'driving: speed/fuel/rpm changing, no slipstream', '', driveRacing],
+      ['racing', 'driving + slipstream varying 0..1', '', `${driveRacing} m.slipstream = 0.5 + 0.5 * Math.sin(t * 1.3);`],
+      ['racing', 'slipstream pinned at 1 (static)', 'm.slipstream = 1;', ''],
+      ['overspeed', 'overspeed (digits+arcs+bolts+heat), static', '', ''],
+      ['overdrive', 'overdrive (chip + bar burn), static', '', ''],
+      ['racing', 'hyper+airborne, static', 'm.hyperSurge = 2; m.airborne = true; m.airTime = 1.1; m.fuel = 12;', ''],
+      ['slalom', 'slalom combo x12 (heat 4), static', 'm.ringCombo = 12; m.totalTime = 40; m.penaltyTime = 0;', ''],
+    ];
+    const res = {};
+    for (const [scenario, label, tweak, drive] of states) {
+      await prepare(scenario, tweak);
+      if (drive) {
+        await page.evaluate((d) => {
+          const t0 = performance.now();
+          // eslint-disable-next-line no-new-func
+          const f = new Function('m', 't', d);
+          window.__drive = setInterval(() => { f(window.__hb.m, (performance.now() - t0) / 1000); window.__hb.upd(0.016); }, 16);
+        }, drive);
+      }
+      await page.waitForTimeout(400);
+      res[label] = await traceWindow(2500);
+      await page.evaluate(() => clearInterval(window.__drive));
+    }
+    log('TRACE (ms of main-thread style/layout/paint per 2.5 s)', JSON.stringify(res, null, 1));
   }
 
   if (want('resize')) {

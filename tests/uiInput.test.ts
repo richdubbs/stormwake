@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/EventBus';
 import {
-  AIR_PITCH_UP_SIGN, brakeCurve, createInputManager, mergeMaxMagnitude, pitchCurve, rampToward,
-  rescaleDeadzone, smoothAxis, steerCurve, throttleCurve, type InputContext, type InputManager,
+  AIR_PITCH_UP_SIGN, brakeCurve, createInputManager, KEY_THROTTLE_FALL_S, KEY_THROTTLE_INITIAL, KEY_THROTTLE_RISE_S,
+  mergeMaxMagnitude, pitchCurve, rampToward, rescaleDeadzone, smoothAxis, steerCurve, throttleCurve,
+  type InputContext, type InputManager,
 } from '../src/core/InputManager';
 import { KT, type BoatInput, type BoatState, type UINav } from '../src/core/types';
 
@@ -158,21 +159,59 @@ describe('response curves', () => {
 // ───────────────────────────── keyboard bindings ─────────────────────────────
 
 describe('keyboard bindings (drive)', () => {
-  it('throttle ramps over ~80 ms through the x^1.25 curve and releases faster', () => {
+  it('digital throttle bites at once: the first poll is already >= 0.5 linear, full power within ~50 ms', () => {
+    expect(KEY_THROTTLE_INITIAL).toBeGreaterThanOrEqual(0.5);
+    for (const dt of [1, 5, 8, 16, 33]) {
+      const h = harness();
+      h.key('down', 'KeyW');
+      h.poll(dt);
+      expect(h.im.boat.throttle, `first poll at ${dt} ms`).toBeGreaterThanOrEqual(throttleCurve(0.5) - 1e-12);
+      expect(h.im.boat.throttle).toBeCloseTo(throttleCurve(Math.min(1, KEY_THROTTLE_INITIAL + dt / 1000 / KEY_THROTTLE_RISE_S)), 9);
+    }
+    // five 60 fps frames: >= 0.42 on the very first, 1.0 by the second
     const h = harness();
     h.key('down', 'KeyW');
-    h.poll(40);
-    expect(h.im.boat.throttle).toBeCloseTo(throttleCurve(0.5), 9);
-    h.im.endFrame();
-    h.poll(40);
-    expect(h.im.boat.throttle).toBe(1);
-    h.im.endFrame();
+    const seen: number[] = [];
+    for (let i = 0; i < 5; i++) seen.push(h.frame(16)[0]!.throttle);
+    expect(seen[0]).toBeGreaterThanOrEqual(0.42);
+    expect(seen[1]).toBe(1);
+    // ~50 ms of 8 ms frames
+    const g = harness();
+    g.key('down', 'KeyW');
+    let t = 0;
+    while (g.frame(8)[0]!.throttle < 1) t += 8;
+    expect(t).toBeLessThanOrEqual(24);
+  });
+
+  it('digital throttle releases over 50 ms, and a re-press while it is fading bites again', () => {
+    const h = harness();
+    h.key('down', 'KeyW');
+    for (let i = 0; i < 5; i++) h.frame(16);
     h.key('up', 'KeyW');
     h.poll(25);
-    expect(h.im.boat.throttle).toBeCloseTo(throttleCurve(0.5), 9);
+    expect(h.im.boat.throttle).toBeCloseTo(throttleCurve(1 - 0.025 / KEY_THROTTLE_FALL_S), 9);
     h.im.endFrame();
+    h.key('down', 'KeyW');
+    h.poll(1);
+    expect(h.im.boat.throttle).toBeGreaterThanOrEqual(throttleCurve(KEY_THROTTLE_INITIAL) - 1e-12);
+    h.im.endFrame();
+    h.key('up', 'KeyW');
     h.poll(100);
     expect(h.im.boat.throttle).toBe(0);
+  });
+
+  it('a 5 ms throttle tap is latched and still bites >= 0.42 for the next frame, then fades out within a few frames', () => {
+    for (const ms of [8, 16, 33]) {
+      const h = harness();
+      h.frame(ms);
+      h.key('down', 'KeyW', ms * 0.2);
+      h.key('up', 'KeyW', ms * 0.2 + 5);
+      const f = h.frame(ms, false, 4);
+      for (const step of f) expect(step.throttle, `${ms} ms frame`).toBeGreaterThanOrEqual(throttleCurve(0.5) - 1e-12);
+      let frames = 0;
+      while (h.frame(ms)[0]!.throttle > 0 && frames < 10) frames++;
+      expect((frames + 1) * ms).toBeLessThanOrEqual(KEY_THROTTLE_FALL_S * 1000 + ms); // gone within the 50 ms fall
+    }
   });
 
   it('W and ArrowUp, S and ArrowDown, A/D and arrows are alternates', () => {
@@ -368,12 +407,12 @@ describe('keyboard bindings (drive)', () => {
 // ───────────────────────────── edge handling ─────────────────────────────
 
 describe('sub-frame taps are never lost', () => {
-  // steer is smoothed (45 ms) so it fades rather than switching off: it only gets the "shown" half of the check
+  // steer (45 ms smoothing) and throttle (50 ms release fall) fade rather than switch off: they only get the "shown" half
   const sim: Array<[string, string, (b: BoatInput) => boolean, boolean]> = [
     ['boost', 'ShiftLeft', (b) => b.boost, true],
     ['jump', 'Space', (b) => b.jump, true],
     ['brake', 'KeyS', (b) => b.brake > 0, true],
-    ['throttle', 'KeyW', (b) => b.throttle > 0, true],
+    ['throttle', 'KeyW', (b) => b.throttle > 0, false],
     ['steer right', 'KeyD', (b) => b.steer > 0, false],
     ['reset', 'KeyR', (b) => b.reset, true],
   ];
@@ -557,6 +596,119 @@ describe('brake -> boost / jump reaches the simulation in order', () => {
       expect(pick(h.im.boat)).toBe(true);
     });
   }
+});
+
+describe('edge timestamps (InputManager.edges)', () => {
+  it('start at -Infinity and are one stable object', () => {
+    const h = harness();
+    const e = h.im.edges;
+    expect(e).toEqual({
+      throttlePressAt: -Infinity, throttleReleaseAt: -Infinity, brakePressAt: -Infinity, brakeReleaseAt: -Infinity,
+      boostPressAt: -Infinity,
+    });
+    h.key('down', 'KeyW', 5);
+    h.frame(16);
+    expect(h.im.edges).toBe(e);
+  });
+
+  it('carry the event timestamp of throttle / brake / boost presses and releases, even for a sub-frame tap', () => {
+    const h = harness();
+    h.key('down', 'KeyW', 101.25);
+    h.key('up', 'KeyW', 106.5); // a 5 ms tap before any poll
+    expect(h.im.edges.throttlePressAt).toBe(101.25);
+    expect(h.im.edges.throttleReleaseAt).toBe(106.5);
+    h.key('down', 'ArrowDown', 120);
+    h.key('up', 'ArrowDown', 140.5);
+    expect(h.im.edges.brakePressAt).toBe(120);
+    expect(h.im.edges.brakeReleaseAt).toBe(140.5);
+    h.key('down', 'KeyJ', 150);
+    expect(h.im.edges.boostPressAt).toBe(150);
+    expect(h.frame(16)[0]!.throttle).toBeGreaterThan(0); // and the tap is still latched for the sim
+  });
+
+  it('use control edges: a second key for the same control neither restamps the press nor the release', () => {
+    const h = harness();
+    h.key('down', 'KeyW', 10);
+    h.key('down', 'ArrowUp', 20);
+    h.key('up', 'KeyW', 30);
+    expect(h.im.edges.throttlePressAt).toBe(10);
+    expect(h.im.edges.throttleReleaseAt).toBe(-Infinity);
+    h.key('up', 'ArrowUp', 40);
+    expect(h.im.edges.throttleReleaseAt).toBe(40);
+    h.key('down', 'ShiftLeft', 50);
+    h.key('down', 'ShiftRight', 55);
+    expect(h.im.edges.boostPressAt).toBe(50);
+  });
+
+  it('keep the real times when a boost press is deferred behind a brake tap (the sim still sees brake first)', () => {
+    const h = harness();
+    h.frame(33);
+    h.key('down', 'KeyS', 10);
+    h.key('up', 'KeyS', 14);
+    h.key('down', 'ShiftLeft', 20);
+    const a = h.frame(33), b = h.frame(33);
+    expect(a.every((s) => s.brake === 1 && !s.boost)).toBe(true); // ordering unchanged
+    expect(b.every((s) => s.brake === 0 && s.boost)).toBe(true);
+    expect(h.im.edges.brakeReleaseAt).toBe(14);
+    expect(h.im.edges.boostPressAt).toBe(20);
+    expect(h.im.edges.boostPressAt - h.im.edges.brakeReleaseAt).toBe(6);
+  });
+
+  it('are only written by driving: UI-context presses are not stamped, keys already held on entry are stamped "now"', () => {
+    const h = harness('menu');
+    h.key('down', 'KeyW', 5); // menu 'up'
+    h.key('down', 'ShiftLeft', 6); // not a menu key
+    expect(h.im.edges.throttlePressAt).toBe(-Infinity);
+    expect(h.im.edges.boostPressAt).toBe(-Infinity);
+    h.setClock(500);
+    h.im.setContext('drive');
+    expect(h.im.edges.boostPressAt).toBe(500);
+    expect(h.im.edges.throttlePressAt).toBe(-Infinity); // W was consumed by the menu
+  });
+
+  it('a focus loss stamps the release of a held throttle and brake at the current time', () => {
+    const h = harness();
+    h.key('down', 'KeyW', 100);
+    h.key('down', 'KeyS', 110);
+    h.setClock(900);
+    h.fire('blur');
+    expect(h.im.edges.throttleReleaseAt).toBe(900);
+    expect(h.im.edges.brakeReleaseAt).toBe(900);
+    expect(h.im.edges.throttlePressAt).toBe(100);
+  });
+
+  it('come from the pad too: trigger hysteresis, Gamepad.timestamp when given, the clock otherwise', () => {
+    const h = harness();
+    const pad = makePad() as FakePad & { timestamp?: number };
+    h.setPads([pad]);
+    h.frame(16);
+    pad.timestamp = 777;
+    setBtn(pad, 7, 0.5);
+    h.poll(16);
+    expect(h.im.edges.throttlePressAt).toBe(777);
+    h.im.endFrame();
+    setBtn(pad, 7, 0.2); // inside the hysteresis band: still down
+    h.poll(16);
+    h.im.endFrame();
+    expect(h.im.edges.throttleReleaseAt).toBe(-Infinity);
+    pad.timestamp = 800;
+    setBtn(pad, 7, 0.05);
+    h.poll(16);
+    h.im.endFrame();
+    expect(h.im.edges.throttleReleaseAt).toBe(800);
+    delete pad.timestamp;
+    h.setClock(1234);
+    setBtn(pad, 6, 1);
+    setBtn(pad, 5, true);
+    h.poll(16);
+    expect(h.im.edges.brakePressAt).toBe(1234);
+    expect(h.im.edges.boostPressAt).toBe(1234);
+    h.im.endFrame();
+    h.setClock(1300);
+    setBtn(pad, 6, 0);
+    h.poll(16);
+    expect(h.im.edges.brakeReleaseAt).toBe(1300);
+  });
 });
 
 describe('simultaneous and held keys', () => {

@@ -32,6 +32,14 @@
  *  - Brake tap -> boost/jump inside ONE poll interval would hand the simulation "brake and boost" in one step. The
  *    manager shows the brake for that frame and defers the boost/jump press by one frame, so the sim sees the brake
  *    before the press. A tap is detected from event order (a sequence counter), the 180 ms window from event stamps.
+ *  - Digital throttle has no artificial latency: the first poll that sees a press already outputs
+ *    KEY_THROTTLE_INITIAL (0.5 linear, 0.42 after the curve), full power follows within ~25 ms, release falls over
+ *    50 ms. Analog triggers go straight through the x^1.25 curve. A digital brake is instantly 1.
+ *  - `edges` (additive) holds the latest throttle/brake press+release and boost press timestamps, in ms on the clock
+ *    of KeyboardEvent.timeStamp (-Infinity until the first). Keys stamp them at event time, the pad at poll time
+ *    (Gamepad.timestamp when present), so the Simulation can judge the Super Start with sub-frame precision. They are
+ *    the true times even when a boost press is deferred a frame behind a brake tap. Per control, not per key (a second
+ *    key for a held control stamps nothing); keys already down when 'drive' starts are stamped at that moment.
  *  - `boat.reset` is set on the press edge and is NOT cleared here: the Simulation clears it after consuming. It is
  *    only zeroed when the context leaves 'drive', on focus loss, or when the manager is disposed.
  *  - Gamepad buttons have no events, so they are sampled once per poll (a pad tap shorter than a frame is invisible).

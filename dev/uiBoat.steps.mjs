@@ -22,7 +22,7 @@ export default async ({ page, log }) => {
   const open = async (boat, livery = 0, extra = '') => {
     await page.mouse.move(640, 250); // park the pointer in the clear centre (hover would move the focus)
     await page.evaluate(([b, l]) => window.__ui.showBoatSelect({ mode: 'arcade', trackId: 'solaris', boat: b, livery: l }), [boat, livery]);
-    await settle(220);
+    await settle(480); // UIRoot swallows confirm/start and clicks for 320 ms after a screen switch
     if (extra) await page.evaluate(extra);
   };
   const focusClass = (sel) => page.evaluate((s) => !!document.querySelector(s)?.classList.contains('is-focus'), sel);
@@ -74,10 +74,13 @@ export default async ({ page, log }) => {
   await clear();
   await key('ArrowLeft');
   a = await acts();
-  const iPm = a.indexOf('previewMorph(false)');
   const iHv = a.indexOf('hoverBoat(kraken, 0, false)');
-  ok(iPm >= 0 && iHv > iPm, 'moving to another craft auto-switches the preview off (previewMorph(false) before hoverBoat)');
-  ok(!(await odOn()), 'toggle shows OFF after the craft changed');
+  const iPm = a.indexOf('previewMorph(true)');
+  ok(iHv >= 0 && iPm > iHv, 'paging to another craft keeps the preview on: previewMorph(true) re-emitted after hoverBoat');
+  ok(await odOn(), 'toggle still shows ON for the new craft');
+  ok((await page.evaluate(() => document.querySelector('.bs-morph-text')?.textContent ?? '')).startsWith('Side jet nacelles'), 'caption shows the new craft\'s spec.morph (Kraken)');
+  await key('KeyT');
+  ok(!(await odOn()), 'T switches it off again');
 
   // ── 4. wrap-around ────────────────────────────────────────────────────────────────────────────────────
   await key('ArrowRight'); // phantom
@@ -188,18 +191,35 @@ export default async ({ page, log }) => {
   ok(a.includes('confirmBoat(phantom, 2, true)') && !a.some((l) => l === 'uiSound(lock)'), 'unlocked Phantom + gold confirms: confirmBoat(phantom, 2, true)');
   await settle(1800);
 
-  // ── 11. mouse: hover previews, click selects, double-click confirms, buttons work ──────────────────────
+  // ── 11. mouse: hover only highlights; click selects, double-click confirms, buttons work ───────────────
+  // opening with the pointer parked over card 01 must not override the remembered craft
+  await page.mouse.move(96, 575);
+  await clear();
+  await page.evaluate(() => window.__ui.showBoatSelect({ mode: 'arcade', trackId: 'solaris', boat: 'trident', livery: 1 }));
+  await settle(480);
+  a = await acts();
+  ok(only(a, 'hoverBoat').length === 1 && a.includes('hoverBoat(trident, 1, false)'), 'opening with the pointer over card 01 keeps the remembered craft (hover does not select)');
+  ok((await selectedCard()) === 4, 'selected card is still Trident');
   await open('valkyrie', 0);
   await clear();
-  await page.hover('.bs-card:nth-child(4)'); // 4th card (child 1 is the selection bracket)
-  await settle();
+  await page.mouse.move(250, 575, { steps: 4 }); // over card 02
+  await page.mouse.move(700, 575, { steps: 6 });
+  await page.hover('.bs-chipw:nth-child(3)');
+  await page.mouse.move(1000, 662, { steps: 8 }); // down to CONFIRM CRAFT
+  await settle(200);
   a = await acts();
-  ok(a.includes('hoverBoat(sunrunner, 0, false)'), 'hovering a card previews it (hoverBoat)');
+  ok(only(a, 'hoverBoat').length === 0 && only(a, 'confirmBoat').length === 0, 'moving the pointer over cards, chips and down to confirm reports no hoverBoat');
+  ok((await selectedCard()) === 0, 'hover left the selection on Valkyrie');
   await clear();
-  await page.hover('.bs-chipw:nth-child(2)');
+  await page.click('.bs-card:nth-child(4)'); // 4th card (child 1 is the selection bracket)
   await settle();
   a = await acts();
-  ok(a.includes('hoverBoat(sunrunner, 1, false)'), 'hovering a livery chip previews it');
+  ok(a.includes('hoverBoat(sunrunner, 0, false)'), 'clicking a card selects it (hoverBoat)');
+  await clear();
+  await page.click('.bs-chipw:nth-child(2)');
+  await settle();
+  a = await acts();
+  ok(a.includes('hoverBoat(sunrunner, 1, false)'), 'clicking a livery chip selects it');
   await clear();
   await page.click('.bs-od');
   await settle();
@@ -209,7 +229,8 @@ export default async ({ page, log }) => {
   await page.dblclick('.bs-card:nth-child(5)');
   await settle();
   a = await acts();
-  ok(a.includes('previewMorph(false)') && a.includes('confirmBoat(barracuda, 1, false)'), 'double-click confirms the craft (preview switched off on the way)');
+  ok(only(a, 'confirmBoat').length === 1 && a.includes('confirmBoat(barracuda, 1, false)'), 'double-click confirms the craft exactly once');
+  ok(a.includes('previewMorph(false)'), 'the preview is switched off when the screen hides');
   await settle(1800);
   await open('corsair', 0);
   await clear();
@@ -220,10 +241,48 @@ export default async ({ page, log }) => {
   await settle(1800);
   await open('kraken', 0);
   await clear();
+  await page.evaluate(() => { const c = document.querySelector('.bs-conf'); c.click(); c.click(); });
+  await settle();
+  a = await acts();
+  ok(only(a, 'confirmBoat').length === 1, 'two activations in the same instant reach confirmBoat once');
+  await settle(1800);
+  await open('kraken', 0);
+  await clear();
   await page.click('.bs-back');
   await settle();
   a = await acts();
   ok(a.includes('back()'), 'clicking BACK calls actions.back()');
+
+  // ── 12. pad Start confirms (nav 'start'), once ─────────────────────────────────────────────────────────
+  await open('sunrunner', 2);
+  await clear();
+  await page.evaluate(() => window.__nav('start'));
+  await settle();
+  a = await acts();
+  ok(only(a, 'confirmBoat').length === 1 && a.includes('confirmBoat(sunrunner, 2, false)'), "nav 'start' (pad Start) confirms the craft");
+  await settle(1800);
+
+  // ── 13. layout: centred wrapper, text sizes, no overflow of the longest names ───────────────────────────
+  await open('ironclad', 0);
+  const bad = await page.evaluate(() => {
+    const out = [];
+    for (const n of document.querySelectorAll('.bs *')) {
+      const cs = getComputedStyle(n);
+      if (!n.childNodes.length || ![...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim())) continue;
+      if (n.closest('[hidden]') || cs.display === 'none') continue;
+      const px = parseFloat(cs.fontSize);
+      if (px < 12) out.push(`${n.className || n.tagName} ${px}px`);
+    }
+    return out;
+  });
+  ok(bad.length === 0, `no visible text below 12px (${bad.join('; ') || 'none'})`);
+  const fits = await page.evaluate(() => {
+    const name = document.querySelector('.bs-name');
+    const box = name.parentElement.getBoundingClientRect();
+    const r = name.getBoundingClientRect();
+    return r.right <= box.right + 1;
+  });
+  ok(fits, 'IRONCLAD MK-IV fits inside the info panel');
 
   log(`all ${checks} checks passed`);
 };

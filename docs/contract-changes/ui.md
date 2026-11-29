@@ -10,6 +10,7 @@ No foundation file (`src/core/types.ts`, `contracts.ts`, `EventBus.ts`, catalogs
 | `endFrame(stepsRun?: number)` | `endFrame()` = the frame's fixed steps ran. **`endFrame(0)` when no fixed step ran** keeps the `boat.*` latches so a tap is never lost on 240 Hz displays. Compatible with the interface. |
 | `look: { yaw, pitch, zoom }` (readonly, mutated in place) | Continuous orbit axes in the `'photo'` context (zeros elsewhere). yaw +1 = right input, pitch +1 = up input, zoom +1 = dolly OUT. Feed `rig.orbit(...)` from it. |
 | `context: 'drive' \| 'menu' \| 'photo'` | Read the current context. **Default is `'menu'`: call `setContext('drive')` at race start.** |
+| `edges: { throttlePressAt, throttleReleaseAt, brakePressAt, brakeReleaseAt, boostPressAt }` (readonly, ms on the `KeyboardEvent.timeStamp` clock, -Infinity when none) | Sub-frame press/release timestamps so the Simulation can judge the Super Start (+-90 ms) and the 180 ms brake->boost combo precisely. Keys stamp at event time; pad at poll time. |
 | `releaseAll()` | Same as a focus loss (zeros `boat`, drops latches, stops rumble). |
 | `options.now` | Test clock (ms) for events lacking `timeStamp`. |
 | exports | `AIR_PITCH_UP_SIGN` (flip bow-up sign for W/Up and stick-up in one place), tuning constants, curve helpers. |
@@ -18,7 +19,7 @@ Loop contract: `poll(frameDt, player.airborne)` once per rendered frame -> N fix
 must clear `boat.reset` after consuming it) -> `endFrame(stepsRun)` -> `updateHaptics(frameDt, player)` (pass `null` in menus).
 Menu/photo nav edges are in `actions.nav` (cleared in `endFrame`): feed each to `ui.navigate(nav)`. One Enter press emits
 `'confirm'` then `'start'`; `UIRoot.navigate` drops the redundant `'start'` after a consumed `'confirm'`.
-Digital throttle ramps 0 -> 1 in 80 ms (so the x^1.25 curve means something): Super Start thresholds should allow for it.
+Digital throttle: a press jumps to 0.5 on the first poll and reaches 1.0 within ~25 ms (full power next frame at 60 fps); release fades in 50 ms. Analog triggers pass straight through x^1.25.
 
 ## `createChaseCameraRig(camera, bus)` -> `ChaseCameraRig extends IChaseCameraRig`
 

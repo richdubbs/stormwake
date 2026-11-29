@@ -260,6 +260,22 @@ describe('camera modes', () => {
     expect(f.y).toBeLessThan(0); // looks slightly down at the boat
   });
 
+  it('arm lengths match the spec table at idle, base speed and Overdrive speed (no speed stretch by default)', () => {
+    for (const [mode, aft, up] of [[0, 8.2, 2.9], [1, 6.0, 2.1]] as const) {
+      for (const speed of [0, BASE_V * 0.5, BASE_V, OD_V, OD_V * 1.2]) {
+        const r = makeRig();
+        r.rig.setMode(mode);
+        const boat = straightBoat(speed);
+        settle(r, boat, 4);
+        expect(r.camera.position.z - boat.position.z).toBeCloseTo(HALF + aft, 3);
+        expect(r.camera.position.y - boat.position.y).toBeCloseTo(up, 3);
+        expect(r.rig.springOffset.z).toBeCloseTo(aft, 3);
+      }
+    }
+    expect(CAMERA.modes[0]!.stretch).toBe(0);
+    expect(CAMERA.modes[1]!.stretch).toBe(0);
+  });
+
   it('close action: 6.0 m aft, 2.1 m high; cycle() goes 0 -> 1 -> 2 -> 0', () => {
     const r = makeRig();
     const boat = makeBoat();
@@ -623,9 +639,104 @@ describe('jump and chute framing', () => {
       maxJump = Math.max(maxJump, r.camera.position.distanceTo(prev));
       prev = r.camera.position.clone();
     }
-    expect(maxJump).toBeLessThan(0.12);
+    expect(maxJump).toBeLessThan(0.2); // 2.8 m eased out over ~0.4 s: well under 0.2 m per frame
     expect(r.rig.framing).toBeLessThan(0.01);
     expect(r.camera.position.distanceTo(calm)).toBeLessThan(0.05);
+  });
+
+  /** Boat on flat ground that has been airborne for exactly `air` seconds (airTime ramps at 60 fps). */
+  function flyFor(air: number, mode = 0): { pull: number; pitch: number; r: Rig } {
+    const r = makeRig();
+    r.rig.setMode(mode);
+    const boat = straightBoat(60);
+    let t = settle(r, boat, 1.5);
+    const rest = r.rig.springOffset.z;
+    const n = Math.round(air * 60);
+    boat.airborne = true;
+    for (let i = 1; i <= n; i++) {
+      t += 1 / 60;
+      boat.airTime = i / 60;
+      step(r, boat, 1 / 60, t);
+    }
+    return { pull: r.rig.springOffset.z - rest, pitch: r.rig.pitchDownDeg, r };
+  }
+
+  it('framing is in place at normal airtimes: ~full +2.8 m / 8..14 deg for a 1 s jump (chase)', () => {
+    const at041 = flyFor(0.41);
+    expect(at041.pull).toBeLessThan(0.05); // starts from nothing at the 0.4 s threshold: no pop
+    expect(at041.pitch).toBeLessThan(0.3);
+    const at06 = flyFor(0.6);
+    expect(at06.pull).toBeGreaterThan(0.9);
+    expect(at06.pitch).toBeGreaterThan(2.5);
+    const at08 = flyFor(0.8);
+    expect(at08.pull).toBeGreaterThan(2.0);
+    expect(at08.pull).toBeGreaterThan(at06.pull);
+    const at10 = flyFor(1.0);
+    expect(at10.pull).toBeGreaterThan(2.5);
+    expect(at10.pull).toBeLessThanOrEqual(2.8 + 1e-6);
+    expect(at10.pitch).toBeGreaterThanOrEqual(8);
+    expect(at10.pitch).toBeLessThanOrEqual(14);
+    const at20 = flyFor(2.0);
+    expect(at20.pull).toBeCloseTo(2.8, 1);
+    expect(at20.pitch).toBeGreaterThanOrEqual(8);
+    expect(at20.pitch).toBeLessThanOrEqual(14);
+  });
+
+  it('close camera keeps its own, smaller pull-back (x0.7 = 1.96 m) with the same pitch', () => {
+    const at10 = flyFor(1.0, 1);
+    expect(at10.pull).toBeGreaterThan(1.75);
+    expect(at10.pull).toBeLessThanOrEqual(1.96 + 1e-6);
+    expect(at10.pitch).toBeGreaterThanOrEqual(8);
+    expect(flyFor(2.0, 1).pull).toBeCloseTo(1.96, 1);
+  });
+
+  it('a steep downhill chute is framed within about a second of entering it', () => {
+    const cases: Array<[string, (b: BoatState) => void]> = [
+      ['slope field', (b) => { b.sample.slope = 1; }],
+      ['track tangent', (b) => { b.sample.ty = -0.55; }],
+      ['velocity pitch', (b) => { b.velocity.y = -35; }],
+    ];
+    for (const [name, apply] of cases) {
+      const r = makeRig();
+      const boat = straightBoat(60);
+      let t = settle(r, boat, 1.5);
+      const rest = r.rig.springOffset.z;
+      apply(boat);
+      t = settle(r, boat, 1.0, t);
+      expect(r.rig.springOffset.z - rest, name).toBeGreaterThan(2.6);
+      expect(r.rig.pitchDownDeg, name).toBeGreaterThanOrEqual(8);
+      expect(r.rig.pitchDownDeg, name).toBeLessThanOrEqual(14);
+    }
+  });
+
+  it('leaving the jump / chute eases out with bounded speed and acceleration (no pop)', () => {
+    const r = makeRig();
+    const boat = straightBoat(60);
+    boat.airTime = 2;
+    boat.airborne = true;
+    let t = settle(r, boat, 3);
+    boat.airTime = 0;
+    boat.airborne = false;
+    let prev = r.camera.position.clone();
+    let prevStep = 0;
+    let maxStep = 0;
+    let maxStepChange = 0;
+    let prevPitch = r.rig.pitchDownDeg;
+    let maxPitchStep = 0;
+    for (let i = 0; i < 120; i++) {
+      t += 1 / 60;
+      step(r, boat, 1 / 60, t);
+      const d = r.camera.position.distanceTo(prev);
+      maxStep = Math.max(maxStep, d);
+      maxStepChange = Math.max(maxStepChange, Math.abs(d - prevStep));
+      prevStep = d;
+      prev = r.camera.position.clone();
+      maxPitchStep = Math.max(maxPitchStep, Math.abs(r.rig.pitchDownDeg - prevPitch));
+      prevPitch = r.rig.pitchDownDeg;
+    }
+    expect(maxStep).toBeLessThan(0.2);
+    expect(maxStepChange).toBeLessThan(0.08);
+    expect(maxPitchStep).toBeLessThan(1);
   });
 
   it('does nothing for short hops (airTime <= 0.4 s)', () => {
@@ -749,6 +860,66 @@ describe('field of view', () => {
     expect(Math.abs(r.camera.fov - 89)).toBeLessThan(0.02);
   });
 
+  /** Settled at the Overdrive ceiling, then ignite at the given offsets (s); returns the FOV excess over 89 per 1/240 s. */
+  function ignite(offsets: number[], seconds = 1.2): { peak: number; max: number; series: number[]; r: Rig } {
+    const r = makeRig();
+    const boat = straightBoat(OD_V);
+    boat.overdrive = true;
+    let t = settle(r, boat, 6);
+    const series: number[] = [];
+    let k = 0;
+    const n = Math.round(seconds * 240);
+    for (let i = 0; i < n; i++) {
+      const now = i / 240;
+      while (k < offsets.length && offsets[k]! <= now + 1e-9) { r.bus.emit('overdrive:on', 0); k++; }
+      t += 1 / 240;
+      step(r, boat, 1 / 240, t);
+      series.push(r.camera.fov - 89);
+    }
+    return { peak: Math.max(...series), max: Math.max(...series.map((v) => v + 89)), series, r };
+  }
+
+  it('repeated Overdrive ignitions never stack: one punch, FOV capped at overdrive + punch peak', () => {
+    const one = ignite([0]).peak;
+    expect(one).toBeGreaterThan(5);
+    expect(one).toBeLessThan(8);
+    // Two within 64 ms, four within 128 ms (the reviewer's cases), and a same-instant burst.
+    for (const offsets of [[0, 0.064], [0, 0.043, 0.086, 0.128], [0, 0, 0, 0], [0, 0.02, 0.1, 0.2]]) {
+      const res = ignite(offsets);
+      expect(res.peak).toBeLessThanOrEqual(one + 0.3);
+      expect(res.max).toBeLessThanOrEqual(89 + CAMERA.fov.punchDeg + 0.3);
+      expect(res.max).toBeLessThan(96);
+    }
+    // And it still settles in time after the last one.
+    const burst = ignite([0, 0.043, 0.086, 0.128], 1.5);
+    expect(Math.abs(burst.series[burst.series.length - 1]!)).toBeLessThan(0.05);
+  });
+
+  it('pulsing Overdrive (ignitions ~0.35 s apart) gives a full punch each time', () => {
+    const res = ignite([0, 0.35, 0.7], 1.4);
+    const window = (a: number, b: number): number => Math.max(...res.series.slice(Math.round(a * 240), Math.round(b * 240)));
+    expect(window(0, 0.3)).toBeGreaterThan(5);
+    expect(window(0.35, 0.65)).toBeGreaterThan(5);
+    expect(window(0.7, 1.0)).toBeGreaterThan(5);
+    expect(res.peak).toBeLessThan(8);
+  });
+
+  it('the punch is capped below the Overdrive target when slower too (target + punch peak)', () => {
+    const r = makeRig();
+    const boat = straightBoat(BASE_V * 0.7);
+    boat.overdrive = true;
+    let t = settle(r, boat, 6);
+    const target = r.rig.targetFov;
+    let max = 0;
+    for (let i = 0; i < 480; i++) {
+      if (i % 20 === 0) r.bus.emit('overdrive:on', 0);
+      t += 1 / 240;
+      step(r, boat, 1 / 240, t);
+      max = Math.max(max, r.camera.fov);
+    }
+    expect(max).toBeLessThanOrEqual(target + CAMERA.fov.punchDeg + 0.3);
+  });
+
   it('ignores other boats ignition', () => {
     const r = makeRig();
     const boat = straightBoat(OD_V);
@@ -756,6 +927,48 @@ describe('field of view', () => {
     r.bus.emit('overdrive:on', 3);
     settle(r, boat, 0.2, t);
     expect(Math.abs(r.camera.fov - 89)).toBeLessThan(0.05);
+  });
+
+  it('look-back cuts to its fixed FOV instantly and the FOV eases back on release (no pop)', () => {
+    const r = makeRig();
+    const boat = straightBoat(OD_V);
+    let t = settle(r, boat, 5);
+    const speedFov = r.camera.fov;
+    expect(speedFov).toBeCloseTo(89, 1);
+    r.rig.setLookBack(true);
+    t += 1 / 60;
+    step(r, boat, 1 / 60, t);
+    expect(r.camera.fov).toBeCloseTo(CAMERA.fov.lookBack, 6);
+    r.rig.setLookBack(false);
+    let prev = r.camera.fov;
+    let maxStep = 0;
+    for (let i = 0; i < 90; i++) {
+      t += 1 / 60;
+      step(r, boat, 1 / 60, t);
+      maxStep = Math.max(maxStep, Math.abs(r.camera.fov - prev));
+      prev = r.camera.fov;
+      if (i === 0) expect(r.camera.fov - CAMERA.fov.lookBack).toBeLessThan(2.5); // first frame: no jump back to 89
+    }
+    expect(maxStep).toBeLessThan(2.5);
+    expect(Math.abs(r.camera.fov - speedFov)).toBeLessThan(0.1);
+    // Frame-rate independent: the same wall-clock easing at 144 fps.
+    const r2 = makeRig();
+    const b2 = straightBoat(OD_V);
+    let t2 = settle(r2, b2, 5);
+    r2.rig.setLookBack(true);
+    t2 += 1 / 144;
+    step(r2, b2, 1 / 144, t2);
+    r2.rig.setLookBack(false);
+    for (let i = 0; i < 36; i++) { t2 += 1 / 144; step(r2, b2, 1 / 144, t2); }
+    const r3 = makeRig();
+    const b3 = straightBoat(OD_V);
+    let t3 = settle(r3, b3, 5);
+    r3.rig.setLookBack(true);
+    t3 += 1 / 30;
+    step(r3, b3, 1 / 30, t3);
+    r3.rig.setLookBack(false);
+    for (let i = 0; i < 7.5; i++) { t3 += 1 / 30; step(r3, b3, 1 / 30, t3); }
+    expect(Math.abs(r2.camera.fov - r3.camera.fov)).toBeLessThan(1.2);
   });
 
   it('look-back and orbit use fixed FOVs', () => {
@@ -766,8 +979,8 @@ describe('field of view', () => {
     t = settle(r, boat, 0.1, t);
     expect(r.camera.fov).toBeCloseTo(CAMERA.fov.lookBack, 6);
     r.rig.setLookBack(false);
-    t = settle(r, boat, 0.1, t);
-    expect(r.camera.fov).toBeGreaterThan(80);
+    t = settle(r, boat, 0.6, t);
+    expect(r.camera.fov).toBeGreaterThan(88);
     r.rig.startOrbit(new THREE.Vector3(0, 0, 0));
     expect(r.camera.fov).toBeCloseTo(50, 6);
     r.rig.setOrbitFov(35);

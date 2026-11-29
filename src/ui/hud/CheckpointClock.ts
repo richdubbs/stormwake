@@ -9,15 +9,15 @@ import type { HudPart, UIContext } from '../types';
 import type { HudModel } from '../../core/types';
 import { cellSpan, ensureKit, layeredText } from './partsAKit';
 import {
-  ExtendedSlots, TIMEOUT_TEXT, extendedBonusText, fmtDeci, isPlayerBoat, isUrgent, shouldTick, toDeci, wholeSecond,
+  ClockTicker, EventRing, ExtendedSlots, TIMEOUT_TEXT, extendedBonusText, fmtDeci, isPlayerBoat, isUrgent, toDeci,
 } from './partsALogic';
 
 const CSS = /* css */ `
 .hA-cc { position: absolute; left: 0; right: 0; top: var(--sw-safe, 32px); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
 
-.hA-ccplate { --cut: 16px; --bw: 2.5px; min-width: 214px; padding: 4px 24px 4px; display: flex; flex-direction: column; align-items: center; transform-origin: 50% 40%;
+.hA-ccplate { --cut: 16px; --bw: 2.5px; padding: 4px 24px 4px; display: flex; flex-direction: column; align-items: center; transform-origin: 50% 40%;
   --edge-bg: linear-gradient(135deg, #c8f8ff, #19e3ff 38%, #0b8fb4 66%, #7df9ff);
-  --fill: linear-gradient(180deg, rgba(8,18,30,.80), rgba(3,8,14,.66));
+  --fill: linear-gradient(180deg, rgba(8,18,30,.90), rgba(3,8,14,.88));
   --lt-fill: linear-gradient(180deg, #ffffff 0%, #eaf9ff 42%, #9fd0e4 52%, #f2fbff 100%); --lt-g: rgba(25,227,255,.55); }
 .hA-ccplate::after { content: ""; position: absolute; inset: 0; z-index: 0; opacity: 0; pointer-events: none;
   background: radial-gradient(ellipse at 50% 50%, rgba(150,255,200,.7), rgba(255,208,0,.32) 55%, transparent 78%); }
@@ -25,15 +25,18 @@ const CSS = /* css */ `
 .hA-cclabel { display: block; max-width: 196px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: -2px; letter-spacing: .3em; font-size: 13px; color: var(--sw-cyan); text-shadow: 0 1px 0 rgba(0,0,0,.7); }
 .hA-ccplate.is-named .hA-cclabel { color: #8dffbf; }
 .hA-ccbody { display: flex; justify-content: center; }
+/* reserve "100.0" so the plate never changes width; shorter values centre inside the box */
+.hA-ccnum { min-width: 5ch; text-align: center; }
+.hA-ccnum .hA-lt__f { right: 0; }
 .hA-ccdigits { display: flex; align-items: baseline; justify-content: center; transform-origin: 50% 60%; }
 .hA-ccnum { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 62px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; --lt-sw: 8px; --lt-gr: 18px; }
 .hA-ccunit { font-family: var(--sw-display); font-style: italic; font-weight: 800; font-size: 29px; margin-left: -6px; --lt-sw: 6px; --lt-gr: 10px; }
 
 .hA-ccplate.is-urgent { --edge-bg: linear-gradient(135deg, #ffc2cb, #ff2a4b 38%, #9c0f27 66%, #ff7b90);
-  --fill: linear-gradient(180deg, rgba(58,5,16,.84), rgba(20,2,7,.70));
+  --fill: linear-gradient(180deg, rgba(58,5,16,.92), rgba(20,2,7,.88));
   --lt-fill: linear-gradient(180deg, #fff1f3 0%, #ff7a90 42%, #e5193c 52%, #ff5570 100%); --lt-g: rgba(255,42,75,.85);
   animation: sw-pulse-scale .62s ease-in-out infinite; }
-.hA-ccplate.is-urgent .hA-cclabel { color: #ff8a9c; }
+.hA-ccplate.is-urgent .hA-cclabel { color: #ffc2cc; }
 .hA-ccplate.is-urgent .hA-ccdigits { animation: hA-urgent .62s ease-in-out infinite; }
 .hA-ccplate.hA-tick .hA-ccdigits { animation: hA-tick .26s ease-out; }
 .hA-ccplate.is-urgent.hA-tick .hA-ccdigits { animation: hA-tick .26s ease-out, hA-urgent .62s ease-in-out infinite; }
@@ -45,9 +48,9 @@ const CSS = /* css */ `
 .hA-ext, .hA-fail { position: absolute; left: 0; right: 0; top: 6px; display: flex; justify-content: center; transform-origin: 50% 0; }
 .hA-ext { opacity: 0; --lt-g: rgba(39,224,143,.8); }
 .hA-ext[data-s="on"] { opacity: 1; }
-.hA-ext[data-s="old"] { opacity: .5; transform: translateY(66px) scale(.8); transition: transform .3s var(--sw-ease-spring), opacity .3s; }
+.hA-ext[data-s="old"] { opacity: 0; transition: opacity .25s ease-out; }
 .hA-ext[data-s="out"] { opacity: 0; transform: translateY(-34px); transition: opacity .45s ease-in, transform .45s ease-in; }
-.hA-ext[data-s="outold"] { opacity: 0; transform: translateY(66px) scale(.8); transition: opacity .3s; }
+.hA-ext[data-s="outold"] { opacity: 0; }
 .hA-ext__in { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; padding: 2px 64px 3px; }
 .hA-ext__in::before { content: ""; position: absolute; left: 0; right: 0; top: 6%; bottom: 0; z-index: -1;
   background: linear-gradient(90deg, transparent 0, rgba(3,8,14,.55) 15%, rgba(3,8,14,.55) 85%, transparent 100%); }
@@ -60,7 +63,7 @@ const CSS = /* css */ `
 
 .hA-fail { --lt-g: rgba(255,42,75,.8); }
 .hA-fail__plate { --cut: 14px; --bw: 2px; padding: 8px 30px 9px; --edge-bg: linear-gradient(135deg, #ffc2cb, #ff2a4b 40%, #9c0f27 70%, #ff7b90);
-  --fill: linear-gradient(180deg, rgba(60,4,15,.86), rgba(22,2,7,.74)); animation: hA-slam .5s cubic-bezier(.2,1.3,.35,1) both; }
+  --fill: linear-gradient(180deg, rgba(60,4,15,.92), rgba(22,2,7,.88)); animation: hA-slam .5s cubic-bezier(.2,1.3,.35,1) both; }
 .hA-fail__t { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 26px; letter-spacing: .04em; white-space: pre; --lt-sw: 6px; --lt-gr: 12px;
   --lt-fill: linear-gradient(180deg, #fff1f3 0%, #ff7a90 42%, #e5193c 52%, #ff5570 100%); }
 
@@ -114,7 +117,9 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
   const ext = new ExtendedSlots(1.25);
 
   let lastDs = -1;
-  let lastWhole = -1;
+  const ticker = new ClockTicker();
+  // incoming checkpoint events are queued and applied at most 2 per update() so a burst costs one reflow per banner
+  const pending = new EventRing(8);
   let urgentNow = false;
   let labelName = '';
   let labelHold = 0;
@@ -157,13 +162,13 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
     fail.classList.remove('hA-off'); // the slam animation starts when the banner becomes displayed
   }
 
-  bus.add(ctx.bus.on('checkpoint', (e) => { if (isPlayerBoat(e.boat)) showExtended(e.value, e.text); }));
+  bus.add(ctx.bus.on('checkpoint', (e) => { if (isPlayerBoat(e.boat)) pending.push(e.text, e.value, 0); }));
   bus.add(ctx.bus.on('timeout', (e) => { if (isPlayerBoat(e.boat)) showFail(); }));
 
   return {
     el: root,
     start() {
-      lastDs = -1; lastWhole = -1; urgentNow = false; labelName = ''; labelHold = 0;
+      lastDs = -1; ticker.reset(); pending.clear(); urgentNow = false; labelName = ''; labelHold = 0;
       refreshLabel();
       ext.clear();
       used[0] = used[1] = false;
@@ -183,12 +188,16 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
           urgentNow = isUrgent(t);
           urgentCell.set(urgentNow);
           refreshLabel();
-          if (shouldTick(lastWhole, t)) retrigger(plate, 'hA-tick');
-          lastWhole = wholeSecond(t);
+          if (ticker.feed(t)) { retrigger(plate, 'hA-tick'); ctx.sound('tick'); } // visual pop + the audible tick, once per whole second
         }
       } else {
         lastDs = -1;
-        lastWhole = -1;
+        ticker.reset();
+      }
+      for (let n = 0; n < 2 && pending.count > 0; n++) {
+        const i = pending.oldest();
+        showExtended(pending.nums[i]!, pending.texts[i]!);
+        pending.drop();
       }
       if (ext.tick(dt)) syncSlots();
       if (labelHold > 0) { labelHold -= dt; if (labelHold <= 0) { labelHold = 0; refreshLabel(); } }

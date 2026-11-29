@@ -6,7 +6,7 @@
  *        --eval "window.__scenario('air')" --out artifacts/cam-air.png
  *
  * window.__scenario(name) places the boat, simulates a few seconds at 60 Hz and freezes the frame:
- *   chase close bow carve air chute lookback wall overdrive podium
+ *   chase close bow carve air hop chute lookback wall overdrive podium
  * Live mode (default): the boat laps the track, the camera mode cycles every 8 s.
  * Keys: C cycle camera, L hold look-back, J jump, O overdrive, X slam, A aegis hit, R snap, Space freeze.
  */
@@ -315,6 +315,12 @@ function scenario(name: string): unknown {
       jump(7, 2.2);
       runFrames(110); // 1.8 s into a 2.2 s flight
       break;
+    case 'hop': // a normal ~1 s jump, captured at 0.95 s of airtime (framing should be nearly full)
+      reset(180, kt * 0.9, 0);
+      runFrames(60);
+      jump(3.5, 1.2);
+      runFrames(57);
+      break;
     case 'chute':
       reset(300, kt * 0.9, 0);
       runFrames(152); // ends mid-plunge (the test track drops 12 m around s = 425..450)
@@ -335,8 +341,8 @@ function scenario(name: string): unknown {
       reset(150, kt * 0.9, 0);
       sim.speed = spec.overdriveKt * KT;
       runFrames(240);
-      bus.emit('overdrive:on', 0);
-      runFrames(6);
+      // Pulse Overdrive three times in 80 ms: FOV must show ONE punch (~89 + 6.5), not a stack.
+      runFrames(6, 1 / 60, (i) => { if (i % 2 === 0) bus.emit('overdrive:on', 0); });
       break;
     case 'podium': {
       reset(150, 0, 0);
