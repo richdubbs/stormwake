@@ -171,7 +171,7 @@ function seep(W: WallBuilder, s: number, side: Side, h0: number, drop: number, r
 type OutfallKind = 'pipe' | 'culvert' | 'twin' | 'weir';
 
 /** Big drainage outfall: concrete headwall, pipe / box culvert mouth, trash rack, streaming water, splash, mist, audio. */
-function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, kind: OutfallKind, rnd: Rnd): boolean {
+function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, kind: OutfallKind, _rnd: Rnd): boolean {
   if (!W.place(s, side, h)) return false;
   const { F, ctx } = W;
   W.record('outfall', s, side, h, kind === 'weir' ? 4.6 : 3.9 + (kind === 'culvert' ? -1.5 : 0));
@@ -217,9 +217,6 @@ function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, ki
     lip = F.point(0, -hwY + 0.45, 3.2, new THREE.Vector3());
     sheetW = hwX * 1.6;
   }
-  // rust runs under the headwall
-  const nRun = 2 + Math.floor(rnd() * 2);
-  for (let i = 0; i < nRun; i++) W.decal(i % 2 ? W.carbon : W.darkc, (rnd() - 0.5) * (hwX * 1.6), -hwY - 1.2 - rnd() * 1.2, 0.25 + rnd() * 0.6, 2.4 + rnd() * 2.6, 0.12);
   // the water: sheet from the lip down to the river
   const water = W.edgeWater(s, side);
   const drop = Math.max(1.2, lip.y - water + 0.5);

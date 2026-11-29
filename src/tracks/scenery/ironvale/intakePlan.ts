@@ -7,7 +7,7 @@
  * outline always comes from `ctx.terrain.tunnels[i].outline` so ribs hug the generic shell exactly.
  */
 import type { BuildContext } from '../kit/types';
-import type { TF, V3 } from './intakeKit';
+import type { TF } from './intakeKit';
 
 export interface Shell {
   /** Crown height above the water (m). */
@@ -131,4 +131,3 @@ export function planRuns(ctx: BuildContext): Run[] {
   return runs;
 }
 
-export const intakeLane = (tf: TF, u: number, h: number, d = 0): V3 => tf.p(u, h, d);

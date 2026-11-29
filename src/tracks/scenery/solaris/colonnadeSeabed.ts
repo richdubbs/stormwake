@@ -92,7 +92,8 @@ export function buildSeabed(sh: Shared): void {
         lyingShaft(out, F2, 1.05, 0, 0.95, 0, len, 90 + idx, detail, { taperFrom: 0.3, taperTo: 0.9 });
         if (rnd() < 0.7) lyingShaft(out, F2, 1.0, 0.2, 0.9, len + 0.5, len + 2.8, 91 + idx, detail, { ragged: true, taperFrom: 0.9, taperTo: 1 });
       } else if (k < 0.82 && sp.cap >= 2.5) {
-        fallenCapital(out, new LF(sp.x, sp.y + 0.95, sp.z, rnd() * TAU, Math.PI / 2, rnd() * 0.6), 1.05, detail);
+        // lying on its side the abacus corners reach 1.4 x the half size above the axis
+        fallenCapital(out, new LF(sp.x, sp.y + 0.7, sp.z, rnd() * TAU, Math.PI / 2, rnd() * 0.6), 0.78, detail);
       } else if (sp.cap >= 2.3) {
         drum(out, new LF(sp.x, sp.y - 0.15, sp.z, rnd() * TAU, (rnd() - 0.5) * 0.4, rnd() < 0.5 ? Math.PI / 2 : 0), 1.1, rr(rnd, 1.0, 1.6), 100 + idx, detail, 'limestone');
       }

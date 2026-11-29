@@ -13,7 +13,6 @@
  * approach (-Z = forward, into the silo).
  */
 import * as THREE from 'three/webgpu';
-import { clamp } from '../../../core/math';
 import { latticeArch, LocalFrame } from '../dynamic/gateKit';
 import type { BuildContext } from '../kit/types';
 import { IRONVALE_STRUCTURES } from '../../layouts/ironvale';
@@ -52,7 +51,6 @@ export function buildLock(ctx: BuildContext, reg: OutflowReg): LockInfo {
   const M = ctx.frame(0, SEC.mouth, 0, 0);
   const y0 = ctx.frame(0, SEC.mouth - 14, 0, 0).y;
   const L = new Pose(ctx, M.x, y0, M.z, M.yaw);
-  const lf = new LocalFrame(M.x, y0, M.z, M.yaw);
   const roofY = ROOF_H;
 
   // the shell opening at the mouth, in local (x right, y up)
@@ -87,12 +85,12 @@ export function buildLock(ctx: BuildContext, reg: OutflowReg): LockInfo {
   };
   const info: LockInfo = { L, yaw: M.yaw, y0, zv: ZV, roofY, sIn, sFace, op: opF, cyc, rc };
 
-  buildHall(ctx, reg, info, rnd);
+  buildHall(ctx, info);
   for (const side of [-1, 1] as const) {
     buildLockWall(ctx, reg, info, side, I_SA0, I_SA1, 0, rnd);
     buildLockWall(ctx, reg, info, side, I_SA1, I_SA2, 1, rnd);
   }
-  buildPortal(ctx, reg, info, op, lf, rMax, lat, rnd);
+  buildPortal(ctx, reg, info, op, rMax, lat, rnd);
   return info;
 }
 
@@ -111,7 +109,7 @@ export function hallHalfWidth(ctx: BuildContext, s: number): number {
   return best + 3.5;
 }
 
-function buildHall(ctx: BuildContext, reg: OutflowReg, I: LockInfo, rnd: () => number): void {
+function buildHall(ctx: BuildContext, I: LockInfo): void {
   const { L, y0 } = I;
   const conc = L.surf('concrete');
   const dark = L.surf('darkConcrete');
@@ -167,9 +165,6 @@ function buildHall(ctx: BuildContext, reg: OutflowReg, I: LockInfo, rnd: () => n
     const f = ctx.frame(0, s, 0, 0);
     ctx.lights.add({ x: f.x, y: y0 + ROOF_H - 5, z: f.z, color: '#2fe8ff', intensity: 900, distance: 60, pulse: (t) => 0.9 + 0.1 * Math.sin(t * 2.3 + i) });
   }
-  void widths;
-  void rnd;
-  void reg;
 }
 
 // ───────────────────────────── lock walls with gate leaves ─────────────────────────────
@@ -329,7 +324,7 @@ function galleryPlant(ctx: BuildContext, reg: OutflowReg, P: Pose, len: number, 
 
 // ───────────────────────────── portal ─────────────────────────────
 
-function buildPortal(ctx: BuildContext, reg: OutflowReg, I: LockInfo, opMouth: Array<[number, number]>, lf: LocalFrame, rMax: number, lat: (z: number) => number, rnd: () => number): void {
+function buildPortal(ctx: BuildContext, reg: OutflowReg, I: LockInfo, opMouth: Array<[number, number]>, rMax: number, lat: (z: number) => number, rnd: () => number): void {
   const { L, op, cyc, roofY } = I;
   const conc = L.surf('concrete');
   const dark = L.surf('darkConcrete');
@@ -341,7 +336,6 @@ function buildPortal(ctx: BuildContext, reg: OutflowReg, I: LockInfo, opMouth: A
   const cyan = L.emi('cyan');
   const cyanSoft = L.emi('cyanSoft');
   const amber = L.emi('amber');
-  const ice = L.emi('ice');
   const W = 52;
   const yb = -6;
 
@@ -389,7 +383,6 @@ function buildPortal(ctx: BuildContext, reg: OutflowReg, I: LockInfo, opMouth: A
   }
   // steel lattice portal arch standing in front of the surround
   const nLat = Math.max(14, Math.round(24 * ctx.q.detail));
-  void lf;
   const lzA = lat(I.zv + 6);
   const lfA = new LocalFrame(L.x + Math.cos(I.yaw) * lzA, L.y, L.z - Math.sin(I.yaw) * lzA, I.yaw);
   latticeArch(steel, lfA, rMax + 8, rMax + 8, cyc, 2.6, nLat, 0.5, I.zv + 4.2);
@@ -442,6 +435,4 @@ function buildPortal(ctx: BuildContext, reg: OutflowReg, I: LockInfo, opMouth: A
     ctx.kit.custom(beaconMat, bp.x, bp.z).sphereAt(bp.x, bp.y, bp.z, 0.95, 0.95, 0.95, 10, 7);
     ctx.lights.add({ x: bp.x, y: bp.y, z: bp.z, color: CRIMSON, intensity: 900, distance: 55, pulse: (t) => 0.25 + 0.75 * Math.pow(Math.sin(t * 3.4) * 0.5 + 0.5, 3) });
   }
-  void ice;
-  void clamp;
 }

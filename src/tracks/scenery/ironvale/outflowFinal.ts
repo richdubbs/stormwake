@@ -10,9 +10,9 @@
 import * as THREE from 'three/webgpu';
 import type { BuildContext } from '../kit/types';
 import type { OutflowReg } from './outflowReg';
-import { HALF_PI, Pose, Section, blockText, segs } from './outflowKit';
+import { Pose, Section, blockText } from './outflowKit';
 
-export function buildFinal(ctx: BuildContext, reg: OutflowReg): void {
+export function buildFinal(ctx: BuildContext, _reg: OutflowReg): void {
   const shell = ctx.terrain.tunnels.find((t) => t.def.kind === 'intake' && t.def.branch === 0 && t.def.s0 > 4000);
   if (!shell) return;
   const sec = new Section(ctx, shell);
@@ -94,7 +94,4 @@ export function buildFinal(ctx: BuildContext, reg: OutflowReg): void {
   const lp = G.pt(0, -8.5, 3, new THREE.Vector3());
   ctx.lights.add({ x: lp.x, y: lp.y, z: lp.z, color: '#2fe8ff', intensity: 700, distance: 50 });
   ctx.lights.add({ x: lp.x, y: lp.y + 5, z: lp.z - 20, color: '#ffa030', intensity: 600, distance: 50 });
-  void HALF_PI;
-  void segs;
-  void reg;
 }

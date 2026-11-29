@@ -226,12 +226,12 @@ export function buildLift(ctx: BuildContext, reg: OutflowReg): void {
     ctx.lights.add({ x: f.x, y: f.y + 8, z: f.z, color: '#00f0ff', intensity: 620, distance: 44, pulse: (t) => 0.92 + 0.08 * Math.sin(t * 2.1 + i * 1.3) });
   }
 
-  skySlot(ctx, reg, sec, shell.def.s1, rnd);
+  skySlot(ctx, reg, sec, shell.def.s1);
 }
 
 // ───────────────────────────── sky-slot ─────────────────────────────
 
-function skySlot(ctx: BuildContext, reg: OutflowReg, sec: Section, sEnd: number, rnd: () => number): void {
+function skySlot(ctx: BuildContext, reg: OutflowReg, sec: Section, sEnd: number): void {
   const sSlot = sEnd - 64;
   sec.fill(sSlot);
   const K = (kind: MaterialKind) => ctx.kit.surface(kind, sec.x, sec.z);
@@ -251,11 +251,8 @@ function skySlot(ctx: BuildContext, reg: OutflowReg, sec: Section, sEnd: number,
   sec.band(g, 0.5 - (slotW / total) / 2, 0.5 + (slotW / total) / 2, slotLen, 0.1, 0, 4);
   // steel frame around the slot, cross bars and cable hangers
   for (const side of [-1, 1]) {
-    for (const e of [-0.5, 0.5]) {
-      const f = 0.5 + side * (slotW / total) * 0.62;
-      sec.band(K('paintedSteel'), f - 0.006, f + 0.006, slotLen + 1.6, 0.05, 0.5, 2);
-      void e;
-    }
+    const f = 0.5 + side * (slotW / total) * 0.62;
+    sec.band(K('paintedSteel'), f - 0.006, f + 0.006, slotLen + 1.6, 0.05, 0.5, 2);
   }
   for (const along of [-1, 1]) {
     const wp = wallPose(ctx, sec, 0.5, along * (slotLen / 2 + 0.6), 0.1);
@@ -274,5 +271,4 @@ function skySlot(ctx: BuildContext, reg: OutflowReg, sec: Section, sEnd: number,
     x: p.x, y: p.y - 4, z: p.z, color: '#a9c8ff', intensity: 1400, distance: 60,
     pulse: (tm) => 0.55 + 0.25 * Math.sin(tm * 1.1) + (Math.sin(tm * 7.3) > 0.93 ? 1.6 : 0),
   });
-  void rnd;
 }

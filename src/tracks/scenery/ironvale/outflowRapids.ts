@@ -13,7 +13,6 @@
  *   spray         ctx.mist volumes over the whitewater, steam vents
  */
 import * as THREE from 'three/webgpu';
-import { clamp } from '../../../core/math';
 import { xf } from '../kit/GeoBuilder';
 import type { BuildContext } from '../kit/types';
 import { rockBlob } from '../dynamic/propGeo';
@@ -251,7 +250,7 @@ function pipeline(ctx: BuildContext, reg: OutflowReg, side: -1 | 1, sA: number, 
 // ───────────────────────────── shelves with beached barges, pump station ─────────────────────────────
 
 /** Brace trusses and a deck bolted to the wall: local +Z into the channel, deck top at y = 0. */
-function shelf(F: Pose, ctx: BuildContext, lowLocal: THREE.Vector3, halfLen: number, depth: number, rnd: () => number): void {
+function shelf(F: Pose, lowLocal: THREE.Vector3, halfLen: number, depth: number, rnd: () => number): void {
   const conc = F.surf('concrete');
   const dark = F.surf('darkConcrete');
   const rust = F.surf('rustSteel');
@@ -275,7 +274,6 @@ function shelf(F: Pose, ctx: BuildContext, lowLocal: THREE.Vector3, halfLen: num
     F.box(steel, x, 0.85, depth - 1.7, 0.09, 1.2, 0.09);
   }
   F.box(steel, 0, 1.4, depth - 1.7, halfLen * 2, 0.07, 0.07);
-  void ctx;
 }
 
 /** Wall point at h = 1.2 m above the water, in the shelf pose's local coordinates. */
@@ -300,7 +298,7 @@ function shelfBarge(ctx: BuildContext, reg: OutflowReg, s: number, side: -1 | 1,
   const low = lowAnchor(ctx, F, s, side);
   const halfLen = 20;
   const depth = 11.5;
-  shelf(F, ctx, low, halfLen, depth, rnd);
+  shelf(F, low, halfLen, depth, rnd);
   // the barge lies along the shelf, listing hard toward the channel
   const L = 27 - variant * 3;
   const b = 3.5;
@@ -381,7 +379,7 @@ function pumpStation(ctx: BuildContext, reg: OutflowReg, s: number, side: -1 | 1
   const h = 11;
   const { pose: F } = shelfPose(ctx, s, side, h, 0);
   const low = lowAnchor(ctx, F, s, side);
-  shelf(F, ctx, low, 11, 9.5, rnd);
+  shelf(F, low, 11, 9.5, rnd);
   const conc = F.surf('concrete');
   const dark = F.surf('darkConcrete');
   const steel = F.surf('paintedSteel');
@@ -516,5 +514,4 @@ function spray(ctx: BuildContext, rnd: () => number): void {
       ctx.mist.push({ x: f.x, y: f.y, z: f.z, radius: 10 + rnd() * 7, height: 5 + rnd() * 3, density: 0.45 + rnd() * 0.35 });
     }
   }
-  void clamp;
 }

@@ -6,7 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { xf } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart } from '../kit/types';
-import type { Env, Own, V3 } from './intakeKit';
+import type { Env, Own } from './intakeKit';
 import { TF } from './intakeKit';
 import type { IntakeMats } from './intakeFx';
 import type { Run } from './intakePlan';
@@ -182,4 +182,3 @@ export function buildRibLights(
   return refs;
 }
 
-export const lampPoint = (tf: TF, u: number, h: number): V3 => tf.p(u, h, 0);

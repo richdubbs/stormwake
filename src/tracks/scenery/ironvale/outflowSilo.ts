@@ -146,7 +146,6 @@ function drumRelief(d: DrumCtx): void {
       wp.box(cy, 0, y, 0.5, 15.6, 1.1, 0.14);
     }
   }
-  void I;
 }
 
 /** One tapered buttress pier (local +Z radially outward) with plinth, capital, cyan slot and grooves. */
