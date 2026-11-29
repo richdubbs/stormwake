@@ -77,6 +77,9 @@ export function cameraBasis(): CameraBasis {
   };
 }
 
+/** How much spray is thinned over the course ahead in the chase view (0 = not at all). */
+const COURSE_CLEARING = 0.62;
+
 /**
  * Opacity multiplier that keeps the player's boat readable from a chase camera: spray hanging
  * between the lens and the boat is thinned, but only where it would cover the boat on screen. The
@@ -104,8 +107,17 @@ export function chaseSeeThrough(
   // Over the hull the falloff is squared: hundreds of sprites overlap there, and merely scaling
   // their opacity would still add up to a solid wall. Squared, they drop under the discard limit.
   const overHull = float(1).sub(active.mul(covering));
+  // The course ahead: a wide band above the hull, out to where rivals race, stays readable through a pack's
+  // spray (spec 10.2: nothing may hide the incoming waves and ramps). It does not depend on `between`, which
+  // only reaches water nearer than the player's own boat.
+  const rise = clip.xy.div(max(clip.w, 0.1)).sub(boatClip.xy.div(max(boatClip.w, 0.1)));
+  const lane = float(1).sub(smoothstep(0.3, 1.05, rise.x.mul(aspect).abs()))
+    .mul(smoothstep(-0.04, 0.14, rise.y))
+    .mul(float(1).sub(smoothstep(0.5, 0.95, rise.y)));
+  const reach = float(1).sub(smoothstep(55, 110, distance));
+  const overCourse = float(1).sub(lane.mul(reach).mul(chase).mul(COURSE_CLEARING));
   // `spread` is the share of the thinning that also applies away from the hull.
-  return overHull.mul(overHull).mul(float(1).sub(active.mul(spread)));
+  return overHull.mul(overHull).mul(float(1).sub(active.mul(spread))).mul(overCourse);
 }
 
 /** 0..1 haze amount at a distance. */

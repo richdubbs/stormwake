@@ -732,8 +732,9 @@ function createFragment(
     const coverage = saturate(
       whitecap.mul(u.windiness.mul(0.3).add(0.74))
         // Without the ripple simulation the analytic wake foam has to carry the whole wake.
-        .add(waveFoam.mul(res.swe ? 0.72 : 1.1))
-        .add(sweFoam.mul(0.84))
+        // A full pack lays a dozen wakes in one channel: kept low so it never turns into a white carpet.
+        .add(waveFoam.mul(res.swe ? 0.5 : 0.85))
+        .add(sweFoam.mul(0.6))
         .add(plunge.mul(1.25))
         .add(wallLap)
         .add(galeFoam.mul(1.15))
