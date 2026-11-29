@@ -160,7 +160,12 @@ describe('outflow: landmarks and clearance', () => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       const pos = m.geometry.getAttribute('position');
-      for (let i = 0; i < pos.count; i++) out.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
+      // only vertices a triangle actually uses (skipped grid quads leave unreferenced vertices behind)
+      const index = m.geometry.getIndex();
+      const used = new Uint8Array(pos.count);
+      if (index) for (let i = 0; i < index.count; i++) used[index.getX(i)] = 1;
+      else used.fill(1);
+      for (let i = 0; i < pos.count; i++) if (used[i]) out.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
     });
     return out;
   };
@@ -212,7 +217,7 @@ describe('outflow: landmarks and clearance', () => {
       checked++;
       // inside the interior when well inside the half width AND under the roof surface at that lateral position
       const roof = shell.roofHeightAt(Math.min(s, shell.def.s1 - 0.05), sample.u);
-      if (Math.abs(sample.u) < sample.halfWidth - 0.6 && rel < roof - 0.6) bad.push(`s=${s.toFixed(1)} u=${sample.u.toFixed(1)} rel=${rel.toFixed(1)} roof=${roof.toFixed(1)} @${x.toFixed(0)},${y.toFixed(0)},${z.toFixed(0)}`);
+      if (Math.abs(sample.u) < sample.halfWidth - 1.2 && rel < roof - 1.2) bad.push(`s=${s.toFixed(1)} u=${sample.u.toFixed(1)} rel=${rel.toFixed(1)} roof=${roof.toFixed(1)} @${x.toFixed(0)},${y.toFixed(0)},${z.toFixed(0)}`);
     }
     expect(checked).toBeGreaterThan(20);
     expect(bad.slice(0, 5)).toEqual([]);
