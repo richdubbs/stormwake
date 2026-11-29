@@ -134,7 +134,7 @@ export function ledBar(c: CraftBuilder, o: LedBarOpts): void {
     const u = (i + 0.5) / LED_SEGMENTS * 2 - 1; // -1..1
     const x = bx + u * (o.width / 2 - pitch / 2);
     const y = by + curve * u * u;
-    const g = pillow(pitch * 0.8, h, 0.03, 0.8, 2, { pos: [x, y, bz + 0.004], rot: [0, 0, -u * curve * 1.4] });
+    const g = pillow(pitch * 0.8, h, 0.03, 0.8, c.hero ? 2 : 1.5, { pos: [x, y, bz + 0.004], rot: [0, 0, -u * curve * 1.4] });
     c.add('emissive', g, { part, code: EmissiveCode.LED, aux: [i, 0] });
   }
 }
@@ -255,9 +255,9 @@ export function strut(c: CraftBuilder, a: V3, b: V3, radius: number, sleevePart:
   c.add('trim', tube({ path: [mid, b], radius: radius * 0.55, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { part: rodPart, code: TrimCode.CHROME });
 }
 
-/** Glowing energy conduit along a path (emissive RAMP: 0.2 -> 4.5 HDR with the morph). */
-export function conduit(c: CraftBuilder, path: ReadonlyArray<V3>, radius: number, part: PartId = ROOT, peak = 4.5): void {
-  c.add('emissive', tube({ path, radius, radial: c.seg(6, 5), along: 3, capStart: true, capEnd: true }), { part, code: EmissiveCode.RAMP, aux: [0.2, peak] });
+/** Glowing energy conduit along a path (emissive RAMP: 0.2 -> 4.5 HDR with the morph). `along` = samples per path segment (lower it on long runs to save triangles). */
+export function conduit(c: CraftBuilder, path: ReadonlyArray<V3>, radius: number, part: PartId = ROOT, peak = 4.5, along = 3): void {
+  c.add('emissive', tube({ path, radius, radial: c.seg(6, 5), along, capStart: true, capEnd: true }), { part, code: EmissiveCode.RAMP, aux: [0.2, peak] });
 }
 
 export interface FanOpts {

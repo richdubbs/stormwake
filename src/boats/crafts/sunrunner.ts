@@ -85,7 +85,7 @@ export const sunrunnerCraft: CraftDef = {
     const hull: HullLoftOpts = {
       length: L,
       stations: c.seg(28, 30),
-      spans: [2, 2, 2, 2, 2, 2, 1],
+      spans: c.hero ? [2, 2, 2, 2, 2, 2, 1] : [2, 2, 2, 2, 1, 2, 1],
       capStern: true,
       points: [
         { x: 0, y: knots((t) => deckYk(t)) },
@@ -105,7 +105,8 @@ export const sunrunnerCraft: CraftDef = {
     c.add('paint', hullLoft(hull), { code: PaintCode.LIVERY });
 
     // sheer rub-rail in carbon: reads the S-curve in side view
-    const rt = Array.from({ length: c.seg(30, 20) }, (_, i) => 0.04 + (i / (c.seg(30, 20) - 1)) * 0.94);
+    const nRail = c.seg(22, 16);
+    const rt = Array.from({ length: nRail }, (_, i) => 0.04 + (i / (nRail - 1)) * 0.94);
     for (const side of [1, -1] as const) {
       c.add('trim', tube({ path: hullPath(hull, 4, side, rt, [0.004, 0.0, 0]), radius: 0.022, radial: c.seg(6, 5), along: 1 }), { code: TrimCode.CARBON });
     }
@@ -128,7 +129,7 @@ export const sunrunnerCraft: CraftDef = {
         { z: -4.1, cy: 0.47, rx: 0.15, rt: 0.02, rb: 0.02, n: 2.6 },
         { z: -4.14, cy: 0.58, rx: 0.045, rt: 0.014, rb: 0.014, n: 2 },
       ];
-      c.add('trim', fuselage({ stations: sts, around: c.seg(12, 8), subdivide: c.hero ? 2 : 1, capEnd: true }), { code: TrimCode.CARBON });
+      c.add('trim', fuselage({ stations: sts, around: c.seg(10, 8), subdivide: c.hero ? 2 : 0, capEnd: true }), { code: TrimCode.CARBON });
     }
 
     // ───────── canopy (small wraparound bubble) + scaled pilot ─────────
@@ -271,7 +272,7 @@ export const sunrunnerCraft: CraftDef = {
     }
     // heat-shimmer fins either side of the core (static, hidden under the hood, glowing when hot)
     {
-      const nF = c.hero ? 12 : 4;
+      const nF = c.hero ? 12 : 3;
       for (let i = 0; i < nF; i++) {
         const z = 1.45 + (i / (nF - 1)) * 1.4;
         for (const sx of [1, -1]) {
