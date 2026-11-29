@@ -7,6 +7,7 @@
 import * as THREE from 'three/webgpu';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { LFrame } from '../dynamic/propGeo';
+import { spillRows } from '../solaris/plungeWater';
 import { aimSpot } from '../kit/types'; // sector:lights
 import { EMI, PLATEAU, loft, numerals, post, strut as lstrut, type Sw } from './spillwayKit';
 
@@ -166,45 +167,28 @@ function buildFall(sw: Sw, g: GateDef, rimD: number, lipX: number, lipY: number,
   const nx = toX / l;
   const nz = toZ / l;
   const run = Math.max(0, rimD - baseD);
-  const tilt = Math.atan2(run, fall);
-  const length = Math.hypot(run, fall);
-  const yawMesh = Math.atan2(nx, nz);
   const W = g.width;
-
-  const mk = (width: number, flow: number, foam: number, opacity: number, shift: number, tint: string): THREE.Mesh => {
-    const m = ctx.fx.waterfall({ width, height: length, steps: 1, flow, foam, opacity, tint });
-    m.position.set(lipX + nx * (0.5 + shift), lipY + 0.2, lipZ + nz * (0.5 + shift));
-    m.rotation.order = 'YXZ';
-    m.rotation.y = yawMesh;
-    m.rotation.x = -tilt;
-    sw.owned.object(m, ctx.root);
-    return m;
-  };
-  mk(W - 0.6, 1.35, 0.85, 0.88, 0, '#dff3ff');
-  mk(W - 3.5, 1.9, 1.0, 0.55, 0.45, '#ffffff');
-  mk(Math.max(4, W * 0.4), 0.9, 0.9, 0.5, 0.9, '#cfe8f5');
-
-  // boiling base: foam collar on the chute water, a mist column and the big VFX volume
   const bx = lipX + nx * (rimD - baseD + 0.6 + 1.4);
   const bz = lipZ;
-  const bandHalf = W / 2 + 1.5;
-  for (let band = 0; band < 1; band++) {
-    const n = 12;
-    const pts = new Float32Array((n + 1) * 3);
-    const sd = new Float32Array((n + 1) * 3);
-    for (let k = 0; k <= n; k++) {
-      const t = k / n;
-      pts[k * 3] = lipX + nx * (rimD - baseD + 0.9 + band * 1.2);
-      pts[k * 3 + 1] = waterY + 0.18 + band * 0.02;
-      pts[k * 3 + 2] = bz + (t - 0.5) * 2 * bandHalf * (g.side > 0 ? 1 : 1);
-      sd[k * 3] = nx * (band === 0 ? 1.7 : 1.0);
-      sd[k * 3 + 1] = 0;
-      sd[k * 3 + 2] = 0;
-    }
-    sw.foam.add(pts, sd, 0.25);
+
+  // pouring sheets with thickness (shared with the Solaris plunge): layered convex veils with noise-ragged edges that widen
+  // toward the base, foam strands, and a parabolic leave-the-lip path that lands on the wall foot
+  const T = Math.sqrt((2 * fall) / 9.81);
+  const v0 = Math.max(1.2, run / T);
+  const lx = -nz;
+  const lz = nx;
+  const pref: [number, number, number] = [nx, 0.25, nz];
+  const rows = spillRows(lipX + nx * 0.4, lipY + 0.15, lipZ, nx, nz, fall, v0, W * 0.5 - 0.5, 18);
+  sw.water.fall(rows, lx, lz, pref, 0.28, ctx.q.density >= 0.7 ? 1 : 0.6, ctx.q.density >= 0.7 ? 4 : 2);
+  const rows2 = spillRows(lipX + nx * 0.6, lipY + 0.15, lipZ, nx, nz, fall, v0 * 0.96, W * 0.28, 18);
+  sw.water.fall(rows2, lx, lz, pref, 0.4, 0.6, 2);
+  // impact foam bank at the base (stream-aligned patches) and a lit slot under the gate leaf is built in the bay
+  const bandHalf = W / 2 + 1.0;
+  for (let k = 0; k < 2; k++) {
+    sw.patches.patch(bx - nx * (0.5 + k * 3.0), waterY + 0.2, bz + (k - 0.5) * W * 0.3, nx, nz, 7 + k * 5, g.s * 0.31 + k * 4.7 + bandHalf);
   }
   const mistH = Math.min(30, 8 + fall * 0.3);
-  const m = ctx.fx.mist({ radius: 6.5 + W * 0.28, height: mistH, density: 0.5 });
+  const m = ctx.fx.mist({ radius: 5 + W * 0.22, height: mistH * 0.7, density: 0.3 });
   m.position.set(bx - nx * 1.5, waterY, bz);
   sw.owned.object(m, ctx.root);
   ctx.mist.push({ x: bx, y: waterY, z: bz, radius: 14 + fall * 0.25, height: Math.min(46, 12 + fall * 0.6), density: 0.85 });

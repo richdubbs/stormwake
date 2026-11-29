@@ -46,7 +46,7 @@ export function buildChambers(G: GrottoCtx, ledges: readonly Ledge[], avoid: Rea
 
   // ── 1. stalactite curtains across the crown at each chamber gate ──
   for (const sc of stations) {
-    const across = Math.max(8, Math.round(15 * dens));
+    const across = Math.max(8, Math.round(13 * dens));
     for (let i = 0; i < across; i++) {
       const f = (i + 0.5) / across;
       const s = clamp(sc + (rnd() - 0.5) * 3.2, cave.s0 + 2, cave.s1 - 2);

@@ -83,7 +83,7 @@ export function buildBeacons(ctx: BuildContext, course: Course, acc: Accum, mats
     const ph = rng();
     const sp = BEACON_SPIN * lerp(0.85, 1.2, rng());
     px.push(head.x); py.push(head.y); pz.push(head.z); phase.push(ph); spin.push(sp);
-    acc.halos.add(head.x, head.y, head.z, 7.5, ph, HALO_BEACON, sp, ...linRgb(CRIMSON, 3.1));
+    acc.halos.add(head.x, head.y, head.z, 5.5, ph, HALO_BEACON, sp, ...linRgb(CRIMSON, 2.2));
     const ph2 = ph * TAU;
     ctx.lights.add({
       x: head.x, y: head.y + 0.4, z: head.z, color: CRIMSON, intensity: 720, distance: 62, volumetric: 0.6, // sector:lights
@@ -99,10 +99,10 @@ export function buildBeacons(ctx: BuildContext, course: Course, acc: Accum, mats
 
   // two opposed fan beams per beacon, one instanced mesh
   const n = px.length;
-  const fanGeo = own.geo(makeFanGeometry(n * 2));
-  const fan = new THREE.InstancedMesh(fanGeo, mats.fanBeam, Math.max(1, n * 2));
+  const fanGeo = own.geo(makeFanGeometry(n * 4));
+  const fan = new THREE.InstancedMesh(fanGeo, mats.fanBeam, Math.max(1, n * 4));
   fan.name = 'ironvale:beaconFans';
-  fan.count = n * 2;
+  fan.count = n * 4;
   fan.frustumCulled = false;
   fan.castShadow = false;
   fan.receiveShadow = false;
@@ -112,8 +112,11 @@ export function buildBeacons(ctx: BuildContext, course: Course, acc: Accum, mats
   const write = (t: number): void => {
     for (let i = 0; i < n; i++) {
       const th = t * spin[i]! + phase[i]! * TAU;
-      fan.setMatrixAt(i * 2, xf(px[i]!, py[i]!, pz[i]!, 1, 1, 1, th, -0.04, 0, m));
-      fan.setMatrixAt(i * 2 + 1, xf(px[i]!, py[i]!, pz[i]!, 1, 1, 1, th + Math.PI, -0.04, 0, m));
+      // two opposed beams, each with a wider, dimmer ghost trailing the sweep so the beam smears like light in rain
+      fan.setMatrixAt(i * 4, xf(px[i]!, py[i]!, pz[i]!, 1, 1, 1, th, -0.04, 0, m));
+      fan.setMatrixAt(i * 4 + 1, xf(px[i]!, py[i]!, pz[i]!, 1.35, 1.6, 1.15, th - 0.2, -0.04, 0, m));
+      fan.setMatrixAt(i * 4 + 2, xf(px[i]!, py[i]!, pz[i]!, 1, 1, 1, th + Math.PI, -0.04, 0, m));
+      fan.setMatrixAt(i * 4 + 3, xf(px[i]!, py[i]!, pz[i]!, 1.35, 1.6, 1.15, th + Math.PI - 0.2, -0.04, 0, m));
     }
     fan.instanceMatrix.needsUpdate = true;
   };
@@ -125,13 +128,17 @@ export function buildBeacons(ctx: BuildContext, course: Course, acc: Accum, mats
 
 /** Flattened cone along local -Z (base at the origin), per-instance phase attribute for the beam shader. */
 function makeFanGeometry(instances: number): THREE.BufferGeometry {
-  const g = new THREE.CylinderGeometry(4.6, 0.35, FAN_LEN, 5, 2, true);
+  const g = new THREE.CylinderGeometry(5.4, 0.3, FAN_LEN, 6, 1, true);
   g.translate(0, FAN_LEN / 2, 0);
   g.rotateX(-Math.PI / 2);
   g.scale(1, 0.34, 1);
   const ph = new Float32Array(Math.max(1, instances));
   for (let i = 0; i < ph.length; i++) ph[i] = hashN(i * 3 + 1) * 6.283;
   g.setAttribute('aBeam', new THREE.InstancedBufferAttribute(ph, 1));
+  // per-instance strength: the sharp beam is 1, its trailing ghost 0.35
+  const fanK = new Float32Array(ph.length);
+  for (let i = 0; i < fanK.length; i++) fanK[i] = i % 2 === 0 ? 1 : 0.35;
+  g.setAttribute('aFan', new THREE.InstancedBufferAttribute(fanK, 1));
   g.computeBoundingSphere();
   return g;
 }

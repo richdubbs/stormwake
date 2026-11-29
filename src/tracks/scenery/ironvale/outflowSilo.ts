@@ -123,7 +123,7 @@ function drumWall(d: DrumCtx): void {
     }
     const am = d.ang[(c0 + c1) >> 1]!;
     const [mx, mz] = P(d, d.ro, am);
-    const g = kit(am > 3.5 ? 'darkConcrete' : 'concrete', mx, mz);
+    const g = kit('concrete', mx, mz);
     facedGrid(g, rows, cols, pts, Math.cos(am), 0, Math.sin(am), undefined, { skipQuad: (_r, c) => d.blocked[c0 + c] === true });
   }
 }
@@ -265,7 +265,7 @@ function crown(d: DrumCtx): void {
     ringBand(ctx.kit.emissive('#00F0FF', 1.8, d.cx + rr, d.cz), rp.m(0, 0, 0), { rIn: rr, rOut: rr + 0.5, a0: 0, a1: TAU, z0: -0.1, z1: 0, seg: n / 2, skip: ['in', 'out', 'ends', 'back'] });
   }
   // pressure-relief stacks: tapered lathe stacks with red/white bands, platform ring and amber lamp, steam above
-  const stacks = dens(ctx, 5, 3);
+  const stacks = dens(ctx, 4, 3);
   for (let k = 0; k < stacks; k++) {
     const a = ((k + 0.37 * rnd()) / stacks) * TAU + 0.35;
     const r = 96 + rnd() * 8;
@@ -405,7 +405,7 @@ function shaft(d: DrumCtx): void {
     }
     const am = (((c + 0.5) * per) / n) * TAU;
     const [mx, mz] = P(d, R_SHAFT, am);
-    facedGrid(ctx.kit.surface('darkConcrete', mx, mz), rows, cols, pts, -Math.cos(am), 0, -Math.sin(am));
+    facedGrid(ctx.kit.surface('concrete', mx, mz), rows, cols, pts, -Math.cos(am), 0, -Math.sin(am));
   }
   // cyan ring lights every 13 m and a glowing sump
   for (let y = bot + 10; y < top - 6; y += 22) {
@@ -425,10 +425,23 @@ function shaft(d: DrumCtx): void {
   for (const [y, rr, spd] of [[bot + (top - bot) * 0.34, 52, 0.55], [bot + (top - bot) * 0.68, 52, -0.42]] as const) {
     const rp = new Pose(ctx, d.cx, y, d.cz, 0, -HALF_PI, 0);
     reg.rotors.add(rp.m(0, 0, 0), rr, spd, d.rnd() * TAU);
-    const hub = ctx.kit.surface('titanium', d.cx, d.cz, false);
+    const hub = ctx.kit.surface('concrete', d.cx, d.cz, false);
     hub.cyl(new Pose(ctx, d.cx, y - 30, d.cz).m(0, 0, 0), 5, 5, 60, 12, 'both');
     ctx.lights.add({ x: d.cx, y: y + 6, z: d.cz, color: '#00f0ff', intensity: 1800, distance: 110 });
   }
+  // vertical cyan light strips down the shaft wall, so no wall face is left unlit
+  const strips = dens(ctx, 24, 12);
+  for (let k = 0; k < strips; k++) {
+    const a = ((k + 0.5) / strips) * TAU;
+    const [sx, sz] = P(d, R_SHAFT - 0.3, a);
+    const sp = new Pose(ctx, sx, bot + (top - bot) / 2, sz, Math.atan2(-Math.cos(a), -Math.sin(a)));
+    sp.box(sp.emi('cyanSoft'), 0, 0, 0, 0.7, top - bot - 8, 0.16);
+  }
+  // oculus: a rotor turning just above the crown opening (the land fill closes the shaft below deck level), with a lit hub ring
+  const orp = new Pose(ctx, d.cx, DECK_Y + 1.2, d.cz, 0, -HALF_PI, 0);
+  reg.rotors.add(orp.m(0, 0, 0), R_SHAFT - 6, 0.35, d.rnd() * TAU);
+  ctx.kit.surface('concrete', d.cx, d.cz, false).cyl(new Pose(ctx, d.cx, DECK_Y - 3, d.cz).m(0, 0, 0), 4.5, 4.5, 4.4, 14, 'both');
+  ctx.lights.add({ x: d.cx, y: DECK_Y + 8, z: d.cz, color: '#00f0ff', intensity: 1600, distance: 120 });
   const spindle = ctx.kit.surface('paintedSteel', d.cx, d.cz);
   spindle.cyl(new Pose(ctx, d.cx, bot, d.cz).m(0, 0, 0), 2.6, 2.6, top - bot - 10, 10, 'both');
 }

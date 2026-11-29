@@ -16,7 +16,7 @@
  * Counts scale with `ctx.q.density`; nothing here is animated.
  */
 import { fbm3 } from '../kit/noise';
-import { Env, Frame, groundStats, lerp, quad, startBayReport } from './startBayCommon';
+import { Env, Frame, facade, groundStats, lerp, quad, startBayReport } from './startBayCommon';
 import { buildBellTower, buildChapel, buildHouse, tree, type HouseSpec, type RoofKind } from './startBayHouse';
 import { makeShore } from './startBayMarina';
 
@@ -368,16 +368,14 @@ export function buildVillas(env: Env): void {
     tree(env, p.x, p.z, 'shrub', 0.7 + rnd() * 1.0, rnd);
     i++;
   }
-  // bougainvillea tumbling over the terrace walls
-  const em = env.e('#d6338a', 1.15);
+  // ivy / vine curtains hanging over the terrace walls (green foliage quads: no emissive specks)
+  const vine = env.g('foliage');
   for (let i = 0; i < Math.round(20 * env.dens); i++) {
     const row = rows[Math.floor(rnd() * Math.min(7, rows.length))]!;
     const s = S_MIN + rnd() * (S_MAX - S_MIN);
     const k = rowK(row, s);
     if (k !== k) continue;
-    const f = env.at(s, -(k - WALL_OUT + 0.3), 0);
-    const F = new Frame(f.x, row.y + 0.3, f.z, Math.atan2(-f.rx, -f.rz));
-    em.sphere(F.m(0, 0.0, 0, 0.9 + rnd() * 0.5, 0.45, 0.8), 5, 2);
-    em.sphere(F.m(0.9, -0.5, -0.2, 0.7, 0.8, 0.5), 5, 2);
+    const f = env.at(s, -(k - WALL_OUT + 0.05), 0);
+    facade(vine, null, f.rx, f.rz, f.x, row.y + 0.3 - 0.9, f.z, 2.4 + rnd() * 1.6, 1.8, 0.06);
   }
 }

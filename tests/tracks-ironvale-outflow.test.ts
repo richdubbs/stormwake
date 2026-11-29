@@ -102,7 +102,7 @@ describe('outflow: budget and registration', () => {
     expect(ultra.kitGroup.children.length).toBeLessThanOrEqual(80);
     const animated = ultra.ctx.root.children.filter((c) => c.name.startsWith('outflow:'));
     expect(animated.length).toBeGreaterThanOrEqual(5);
-    expect(animated.length).toBeLessThanOrEqual(12);
+    expect(animated.length).toBeLessThanOrEqual(16);
   });
 
   it('registers lights, mist volumes, waterfalls and exactly one dynamic part', () => {

@@ -160,7 +160,7 @@ export function buildNozzle(sw: Sw): void {
   const spray: Array<[number, number, number, number]> = [[0, -17, 11, 22], [-6, -24, 14, 28], [6, -26, 13, 24]];
   for (const [lx, lzz, r, h] of spray) {
     const p = F.point(lx, 0, lzz, new THREE.Vector3());
-    const m = ctx.fx.mist({ radius: r, height: h, density: 0.8 });
+    const m = ctx.fx.mist({ radius: r * 0.7, height: h * 0.8, density: 0.3 });
     m.position.set(p.x, waterY + 2, p.z);
     sw.owned.object(m, ctx.root);
   }

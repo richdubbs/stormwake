@@ -242,11 +242,10 @@ export function buildDoors(env: Env, endS: number, mats: IntakeMats, own: Own, p
       x: lp[0], y: lp[1], z: lp[2], color: '#a8c8ff', intensity: 1600, distance: 90,
       pulse: (t) => 0.78 + 0.14 * Math.sin(t * 0.9) + (Math.sin(t * 0.47) > 0.97 ? 0.5 : 0),
     });
-    const mp = t0.p(0, 0.3, -7);
-    ctx.mist.push({ x: mp[0], y: mp[1], z: mp[2], radius: 20, height: 9, density: 0.34 });
+    // door-yard mist stays beside the racing line (|u| >= 17), never over it
     for (const sd of [-1, 1]) {
-      const q = t0.p(sd * 14, 0.3, 3);
-      ctx.mist.push({ x: q[0], y: q[1], z: q[2], radius: 11, height: 8, density: 0.3 });
+      const q = t0.p(sd * 19, 0.3, 3);
+      ctx.mist.push({ x: q[0], y: q[1], z: q[2], radius: 5, height: 6, density: 0.2 });
     }
     pools.add('crimson', pc[0], t0.y + 0.2, pc[2] + 8 * t0.fz, 6);
     const wp = t0.p(0, 0.3, -2);

@@ -98,7 +98,7 @@ export class RotorSet {
 
   build(ctx: BuildContext, owner: Owner): void {
     if (this.defs.length === 0) return;
-    const blades = ctx.q.quality === 'low' ? 5 : ctx.q.quality === 'medium' ? 6 : 7;
+    const blades = ctx.q.quality === 'low' ? 4 : ctx.q.quality === 'medium' ? 5 : 6;
     const geo = buildRotorGeometry(blades, ctx.q.detail);
     owner.geo(geo.body);
     owner.geo(geo.glow);

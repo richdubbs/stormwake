@@ -11,6 +11,8 @@ import { TF, beamWorld, drawText } from './intakeKit';
 import { aimSpot } from '../kit/types'; // sector:lights
 import type { IntakeMats } from './intakeFx';
 import type { BeaconRig } from './intakeLights';
+import { AMBER } from './intakeDecals';
+import type { Decals } from './intakeDecals';
 import type { Run } from './intakePlan';
 import { sectionPolyline } from './intakeVault';
 
@@ -34,7 +36,7 @@ function notch(run: Run, tf: TF, N: number, off: number, hFoot: number): Array<[
   return pts;
 }
 
-export function buildFacade(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig): FacadeRefs {
+export function buildFacade(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig, decals: Decals): FacadeRefs {
   const ctx = env.ctx;
   const conc = env.g('concrete');
   const dark = env.g('darkConcrete');
@@ -169,6 +171,18 @@ export function buildFacade(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig
     const rz0 = zFront + 8; const rz1 = zB - 8;
     dark.box(xf(0, roofY + 0.04, (rz0 + rz1) / 2, 7, 0.08, rz1 - rz0));
     for (let z = rz0 + 3; z < rz1 - 3; z += 14) hazardG.box(xf(0, roofY + 0.1, z, 0.35, 0.04, 5));
+  }
+
+  // ── flood washes on the side faces so the block is not a black wall: a fixture and an amber wash every 38 m ──
+  for (const sx of [-1, 1]) {
+    for (let z = zFront + 30; z < z1 - 14; z += 38) {
+      glowE.box(xf(sx * (HALF_W - 1.0), roofY - 0.2, z, 1.6, 0.5, 1.2));
+      decals.wash(sx * (HALF_W + 0.1), z - 11, sx * (HALF_W + 0.1), z + 11, baseY + TOP_H - 3, baseY + TOP_H - 22, AMBER);
+    }
+  }
+  for (const u of [-28, -14, 14, 28]) {
+    const a = tfD.p(u - 9, 0, 0.45); const b = tfD.p(u + 9, 0, 0.45);
+    decals.wash(a[0], a[2], b[0], b[2], baseY + 40, baseY + 27, AMBER);
   }
 
   // ── huge portal gantry above the doors ──

@@ -244,13 +244,16 @@ function powerhouse(ctx: BuildContext, acc: Accum, own: Own, sp: Spot, snap: (v:
 function switchyard(ctx: BuildContext, acc: Accum, sp: Spot, rng: () => number, stats: SiteStats): void {
   const base = sp.yMin - 0.4;
   const conc = concB(ctx, sp.x, sp.z);
-  const dark = darkB(ctx, sp.x, sp.z);
   const steel = steelB(ctx, sp.x, sp.z);
   const amber = emAmber(ctx, sp.x, sp.z);
   const W = 64;
   const D = 52;
-  dark.box(xf(sp.x, base + 0.45, sp.z, W + 4, 1.4 + (sp.yMax - sp.yMin), D + 4));
-  conc.box(xf(sp.x, base + 1.2, sp.z, W, 0.3, D));
+  // pale concrete pad (not a black slab) with a kerb; the relay kiosk below carries lit windows
+  conc.box(xf(sp.x, base + 0.4, sp.z, W + 3, 1.2 + (sp.yMax - sp.yMin), D + 3));
+  conc.box(xf(sp.x, base + 1.2, sp.z, W + 0.6, 0.35, D + 0.6));
+  conc.box(xf(sp.x + W / 2 - 8, base + 3.4, sp.z - D / 2 + 7, 9, 4.4, 6));
+  conc.box(xf(sp.x + W / 2 - 8, base + 5.8, sp.z - D / 2 + 7, 9.6, 0.5, 6.6));
+  for (let i = 0; i < 3; i++) wallQuad(emCold(ctx, sp.x, sp.z), sp.x + W / 2 - 11 + i * 3, base + 3.7, sp.z - D / 2 + 7 + 3.05, 0, 1, 1.8, 1.3);
   const wires: number[][] = [];
   for (let r = 0; r < 2; r++) {
     for (let c = 0; c < 4; c++) {

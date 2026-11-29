@@ -27,13 +27,15 @@ export function buildDrips(ctx: BuildContext, runs: Run[], mats: IntakeMats, own
   const rnd = ctx.rng('intake:drips');
   const dens = ctx.q.density;
   const fam: Family[] = [
-    { width: 0.5, flow: 1.35, foam: 0.3, items: [] },
-    { width: 0.9, flow: 1.0, foam: 0.45, items: [] },
+    { width: 0.2, flow: 1.55, foam: 0.2, items: [] },
+    { width: 0.32, flow: 1.2, foam: 0.3, items: [] },
+    { width: 0.5, flow: 0.95, foam: 0.35, items: [] },
   ];
   const HEIGHT = 26;
   const rings: number[] = [];
   const curtains = ctx.layout.curtains.map((c) => c.s);
   const fm = new TF(ctx);
+  const placed: number[] = [];
   let n = 0;
   for (const run of runs) {
     const bays = bayList(run);
@@ -42,17 +44,20 @@ export function buildDrips(ctx: BuildContext, runs: Run[], mats: IntakeMats, own
       const count = rnd() < 0.3 * dens ? 2 : 1;
       for (let c = 0; c < count; c++) {
         const s = bay.a + (bay.b - bay.a) * (0.18 + rnd() * 0.64);
-        if (curtains.some((cs) => Math.abs(cs - s) < 5.5)) continue;
+        // never stack with a curtain (they are seen from behind: keep 16 m before and 4 m after) and keep at most 2 per 20 m
+        if (curtains.some((cs) => s > cs - 16 && s < cs + 4)) continue;
+        if (placed.filter((ps) => Math.abs(ps - s) < 10).length >= 2) continue;
+        placed.push(s);
         fm.set(s);
         const side = rnd() < 0.5 ? -1 : 1;
         const u = side * (9 + rnd() * 10.5);
         const roofY = fm.y + roofAt(run.shell, fm.hw, u);
-        const f = fam[(bi + c + Math.floor(rnd() * 2)) % 2]!;
+        const f = fam[(bi + c + Math.floor(rnd() * 3)) % 3]!;
         const x = fm.wx(u); const z = fm.wz(u);
         f.items.push(x, roofY - 0.08, z, fm.yaw, (roofY - 0.08 - fm.y - 0.1) / HEIGHT);
-        rings.push(x, fm.y + 0.14, z, 1.1 + rnd() * 1.0);
+        rings.push(x, fm.y + 0.14, z, 0.45 + rnd() * 0.4);
         n++;
-        if (n % 4 === 0) ctx.mist.push({ x, y: fm.y + 0.3, z, radius: 3.4, height: 3.6, density: 0.26 });
+        if (Math.abs(u) >= 17 && n % 3 === 0) ctx.mist.push({ x, y: fm.y + 0.3, z, radius: 2.2, height: 2.5, density: 0.16 });
         if (n % 5 === 0) ctx.waterfalls.push({ x, y: fm.y + 4, z, radius: 13, kind: 'waterfall' });
       }
     });
@@ -60,7 +65,7 @@ export function buildDrips(ctx: BuildContext, runs: Run[], mats: IntakeMats, own
 
   for (const f of fam) {
     if (f.items.length === 0) continue;
-    const proto = ctx.fx.waterfall({ width: f.width, height: HEIGHT, steps: 1, flow: f.flow, foam: f.foam, opacity: 0.82, tint: '#cfe3ee' });
+    const proto = ctx.fx.waterfall({ width: f.width, height: HEIGHT, steps: 1, flow: f.flow, foam: f.foam, opacity: 0.6, tint: '#cfe3ee' });
     const cnt = f.items.length / 5;
     const mesh = new THREE.InstancedMesh(proto.geometry, proto.material, cnt);
     mesh.name = 'intake:strands';
@@ -114,11 +119,11 @@ export function buildDrips(ctx: BuildContext, runs: Run[], mats: IntakeMats, own
   const wisps: number[] = [];
   const front = runs.find((r) => r.id === 'intake');
   if (front) {
-    const spots: Array<[number, number]> = [[78, -19], [150, 19], [205, -20], [298, 19], [405, -20], [468, 19]];
+    const spots: Array<[number, number]> = [[78, -21], [205, -21], [298, 21], [405, -21]];
     for (const [s, u] of spots) {
       fm.set(s);
       wisps.push(fm.wx(u), fm.y + 0.2, fm.wz(u));
-      ctx.mist.push({ x: fm.wx(u), y: fm.y + 0.3, z: fm.wz(u), radius: 6, height: 7, density: s > 440 ? 0.3 : 0.22 });
+      ctx.mist.push({ x: fm.wx(u), y: fm.y + 0.3, z: fm.wz(u), radius: 3.2, height: 5, density: 0.18 });
     }
   }
   if (wisps.length > 0) {

@@ -333,6 +333,6 @@ export function buildSeaRock(st: SeaState): RockSet {
   buildStackField(st, rng, set);
   // boulders fallen at every pier and stack foot
   const rb = ctx.rng('seaArches:boulders');
-  scatterBoulders(st, st.spots.feet, Math.round(38 * ctx.q.density), 1.4, 4.0, rb, 500);
+  scatterBoulders(st, st.spots.feet, Math.round(28 * ctx.q.density), 1.4, 4.0, rb, 500);
   return set;
 }

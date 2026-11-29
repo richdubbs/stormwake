@@ -125,6 +125,22 @@ export function buildDam(sw: Sw): DamInfo {
       o[2] = arcZ(th, r);
     }, { flip: sgn > 0 });
 
+    // ---- lit gallery-window band near the foot of the face and a tall lit valve tower at the abutment end ----------------------
+    loft(emi(EMI.amber, cxm, czm), n + 1, 2, (i, j, o) => {
+      const th = thAt(i);
+      const r = ru + 0.14;
+      o[0] = arcX(th, r); o[1] = lv(0.2) + (j === 0 ? 0 : 1.1); o[2] = arcZ(th, r);
+    }, { flip: sgn > 0 });
+    {
+      const th = thAt(n) - sgn * 0.05;
+      const tx0 = arcX(th, R);
+      const tz0 = arcZ(th, R);
+      darkC(tx0, tz0).cylAt(tx0, PLATEAU - 3, tz0, 7.5, 5.2, 62, 12, 'none');
+      conc(tx0, tz0).cylAt(tx0, PLATEAU + 58, tz0, 8.2, 8.2, 2.4, 12, 'both');
+      for (let k = 0; k < 6; k++) emi(EMI.amber, tx0, tz0).cylAt(tx0, PLATEAU + 6 + k * 8.5, tz0, 6.9 - k * 0.38, 6.8 - k * 0.38, 1.5, 12, 'none');
+      emi(EMI.red, tx0, tz0).sphereAt(tx0, PLATEAU + 62.5, tz0, 0.9, 0.9, 0.9, 8, 6);
+      ctx.lights.add({ x: tx0, y: PLATEAU + 40, z: tz0, color: '#ffb347', intensity: 1600, distance: 120 });
+    }
     // ---- inspection galleries (dark arched openings with a pale frame) -----------------------------------------------------------------
     const gal = Math.max(2, Math.round(5 * ctx.q.density));
     for (let k = 0; k < gal; k++) {
@@ -178,7 +194,7 @@ export function buildDam(sw: Sw): DamInfo {
       const txt = sgn > 0 ? '180' : '700';
       const hh = 14;
       const total = txt.length * (hh * 0.55 + hh * 0.3) - hh * 0.3;
-      numerals({ hazard: hazard(x, z), plate: carbon(x, z) }, txt, x - dirx * total / 2, lv(0.34), z - dirz * total / 2, dirx, dirz, hh, 0.5);
+      numerals({ hazard: emi(EMI.amber, x, z), plate: carbon(x, z) }, txt, x - dirx * total / 2, lv(0.34), z - dirz * total / 2, dirx, dirz, hh, 0.5);
     }
   }
 

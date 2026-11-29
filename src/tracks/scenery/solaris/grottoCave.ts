@@ -224,7 +224,7 @@ function stalactites(d: Dress): void {
         seed: s * 3 + k, seg: d.sg(r > 0.6 ? 8 : len > 3 ? 6 : 5), rings: d.sg(len > 5 ? 6 : len > 3 ? 4 : 3), lx: (rnd() - 0.5) * len * 0.12, lz: (rnd() - 0.5) * len * 0.12,
       });
     }
-    s += (13 + rnd() * 28) / d.density;
+    s += (19 + rnd() * 32) / d.density;
     // a giant chandelier cluster over the crown every 60-90 m
     if (s > chand) {
       const ss = clamp(chand, cave.s0 + 6, cave.s1 - 6);
@@ -249,7 +249,7 @@ function stalactites(d: Dress): void {
     }
   }
   // soda straws between the clusters
-  const nStraw = Math.round(30 * d.density);
+  const nStraw = Math.round(18 * d.density);
   for (let i = 0; i < nStraw; i++) {
     const ss = cave.s0 + 6 + rnd() * (cave.s1 - cave.s0 - 12);
     const sec = cave.section(ss);

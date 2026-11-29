@@ -8,6 +8,7 @@ import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import type { BuildContext } from '../kit/types';
 import { IRONVALE_STRUCTURES } from '../../layouts/ironvale';
 import { Owned, RibbonBatch, type TimeUniform } from '../dynamic/propGeo';
+import { FoamBatch, WaterBatch } from '../solaris/plungeWater';
 
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -109,6 +110,9 @@ export interface Sw {
   owned: Owned;
   /** ribbons of animated white water (aprons, plunge collars) merged into one mesh */
   foam: RibbonBatch;
+  /** layered pouring-water sheets (merged, one mesh) and impact foam patches */
+  water: WaterBatch;
+  patches: FoamBatch;
   /** time driver of the sector's own TSL materials (advanced by the sector's DynamicPart) */
   time: TimeUniform;
 }

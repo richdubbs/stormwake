@@ -621,7 +621,9 @@ const lin = (hex: string): THREE.Color => new THREE.Color(hex);
 const hash1 = (p: F1): F1 => fract(sin(p.mul(12.9898)).mul(43758.5453));
 
 /** Additive cone material: soft fresnel edges, rain streaks drifting down through the shaft. */
-function beamMaterial(T: F1, color: string, gain: number, strength: number, rain: number, name: string): THREE.MeshBasicNodeMaterial {
+function beamMaterial(
+  T: F1, color: string, gain: number, strength: number, rain: number, name: string, fan = false,
+): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial();
   m.name = name;
   m.transparent = true;
@@ -634,15 +636,21 @@ function beamMaterial(T: F1, color: string, gain: number, strength: number, rain
   const phase = attribute('aBeam', 'float');
   const viewDir = normalize(positionView.negate());
   const facing = abs(dot(normalView, viewDir));
-  const fres = pow(facing, 1.45).mul(0.9).add(0.1);
-  const along = smoothstep(0.0, 0.05, h01).mul(pow(h01.oneMinus(), 1.1));
+  // radial gradient: opaque only where the shell faces the eye, exactly zero at the silhouette (no hard cone edge)
+  const radial = pow(facing, 2.1);
+  // longitudinal gradient: soft start at the lamp, long smooth fade to nothing at the open far end (no capped tip)
+  const along = smoothstep(0.0, 0.16, h01).mul(pow(h01.oneMinus(), 1.6));
   const streak = mx_noise_float(vec3(around.mul(31).add(phase.mul(7)), positionWorld.y.mul(0.16).add(T.mul(8.5)), phase)).mul(0.5).add(0.5);
-  const rainK = mix(float(1), streak.mul(1.6).add(0.2), rain);
+  const billow = mx_noise_float(vec3(around.mul(4.5).add(phase), h01.mul(3.2).sub(T.mul(0.35)), phase.mul(1.7))).mul(0.5).add(0.5);
+  const rainK = mix(float(1), streak.mul(1.4).add(0.25), rain).mul(billow.mul(0.8).add(0.5));
   const flick = sin(T.mul(9).add(phase.mul(17))).mul(0.5).add(sin(T.mul(23.7).add(phase.mul(31))).mul(0.5)).mul(0.05).add(1);
-  const nearFade = smoothstep(2.0, 14.0, positionView.length());
+  // thinner / dimmer close to the camera, fully developed from ~45 m
+  const nearFade = smoothstep(5.0, 45.0, positionView.length());
   const c = lin(color);
   m.colorNode = vec3(c.r, c.g, c.b).mul(gain);
-  m.opacityNode = clamp(fres.mul(along).mul(rainK).mul(flick).mul(nearFade).mul(strength), 0, 1);
+  let op = radial.mul(along).mul(rainK).mul(flick).mul(nearFade).mul(strength);
+  if (fan) op = op.mul(attribute('aFan', 'float'));
+  m.opacityNode = clamp(op, 0, 1);
   return m;
 }
 
@@ -677,14 +685,17 @@ export function makeWorldMaterials(ctx: BuildContext): WorldMaterials {
     const hp = attribute('aHalo', 'vec4');
     const col = attribute('aColor', 'vec3');
     const mv = cameraViewMatrix.mul(vec4(centre, 1));
-    const size = hp.x;
+    const distV = mv.z.negate();
+    // never bigger than ~9 % of the viewing distance: close glares stay small instead of filling the frame
+    const size = hp.x.min(distV.mul(0.09).max(0.6));
     const q = positionGeometry.xy;
-    const push = size.mul(0.4).min(6);
+    const push = size.mul(0.6).min(8);
     halo.vertexNode = cameraProjectionMatrix.mul(vec4(mv.x.add(q.x.mul(size)), mv.y.add(q.y.mul(size)), mv.z.add(push), 1));
 
     const d = uv().sub(0.5).mul(2);
     const r = d.length();
-    const glow = pow(clamp(r.oneMinus(), 0, 1), 2.3).mul(0.8).add(pow(clamp(r.mul(3).oneMinus(), 0, 1), 2)).mul(0.6);
+    const falloff = smoothstep(0.0, 1.0, clamp(r.oneMinus(), 0, 1));
+    const glow = pow(falloff, 2.6).mul(0.7).add(pow(clamp(r.mul(3).oneMinus(), 0, 1), 2.5)).mul(0.55);
     const phase = hp.y;
     const mode = hp.z;
     const sodium = sin(T.mul(phase.mul(3).add(5.5)).add(phase.mul(40))).mul(0.06).add(0.94);
@@ -693,14 +704,15 @@ export function makeWorldMaterials(ctx: BuildContext): WorldMaterials {
     const toCam = cameraPosition.sub(centre);
     const dirA = toCam.x.mul(sin(T.mul(hp.w).add(phase.mul(6.283)))).negate().sub(toCam.z.mul(cos(T.mul(hp.w).add(phase.mul(6.283)))));
     const align = abs(dirA).div(toCam.xz.length().max(0.001));
-    const beacon = pow(clamp(align, 0, 1), 7).mul(0.95).add(0.12).mul(L.mul(3).add(1));
+    const beacon = pow(clamp(align, 0, 1), 7).mul(0.6).add(0.1).mul(L.mul(3).add(1));
     const sel0 = step(0.5, mode).oneMinus();
     const sel1 = step(0.5, mode).mul(step(1.5, mode).oneMinus());
     const sel2 = step(1.5, mode).mul(step(2.5, mode).oneMinus());
     const sel3 = step(2.5, mode);
     const inten = sodium.mul(sel0).add(air.mul(sel1)).add(beacon.mul(sel2)).add(sel3);
     const dist = mv.z.negate();
-    const fade = smoothstep(8.0, 70.0, dist).mul(smoothstep(1800.0, 3600.0, dist).oneMinus());
+    const nearEnd = mix(float(70.0), float(140.0), sel2);
+    const fade = smoothstep(8.0, nearEnd, dist).mul(smoothstep(1800.0, 3600.0, dist).oneMinus());
     halo.colorNode = col.mul(inten).mul(glow);
     halo.opacityNode = clamp(glow.mul(inten).mul(fade).mul(0.9), 0, 1);
   }
@@ -718,8 +730,8 @@ export function makeWorldMaterials(ctx: BuildContext): WorldMaterials {
     win.colorNode = tint.mul(level.mul(2.6).add(L.mul(14)));
   }
 
-  const floodBeam = beamMaterial(T, AMBER, 0.9, 0.14, 0.85, 'ironvale:floodBeam');
-  const fanBeam = beamMaterial(T, CRIMSON, 1.6, 0.55, 0.35, 'ironvale:fanBeam');
+  const floodBeam = beamMaterial(T, AMBER, 0.9, 0.16, 0.85, 'ironvale:floodBeam');
+  const fanBeam = beamMaterial(T, CRIMSON, 1.3, 0.34, 0.35, 'ironvale:fanBeam', true);
 
   const all = [lens, halo, win, floodBeam, fanBeam];
   return {

@@ -139,7 +139,7 @@ export function buildRampBeacons(st: SeaState): void {
     const lm = SOLARIS_LANDMARKS[key];
     if (!lm) continue;
     for (const side of [-1, 1] as const) {
-      for (const ds of [-10, 16]) {
+      for (const ds of [-10]) {
         const f = ctx.frame(0, lm.s + ds, 0);
         const u = side * (f.halfWidth + 4.5);
         const x = f.cx + f.rx * u; const z = f.cz + f.rz * u;

@@ -146,11 +146,6 @@ function pergola(env: Env, F: Frame, o: HouseSpec, rnd: () => number, y: number,
   timber.box(F.m(x, y + 2.5, z, 0.1, 0.07, pd + 0.2));
   const fol = env.g('foliage');
   fol.sphere(F.m(x + (rnd() - 0.5) * 0.4, y + 2.62, z, pw * 0.5, 0.26, pd * 0.45), 5, 2);
-  if (o.lod > 0.85) {
-    const em = env.e('#d6338a', 1.15);
-    em.sphere(F.m(x - pw * 0.25, y + 2.68, z + pd * 0.15, 0.52, 0.3, 0.5), 6, 3);
-    em.sphere(F.m(x + pw * 0.3, y + 2.66, z - pd * 0.12, 0.45, 0.28, 0.45), 6, 3);
-  }
 }
 
 function awning(env: Env, F: Frame, o: HouseSpec): void {

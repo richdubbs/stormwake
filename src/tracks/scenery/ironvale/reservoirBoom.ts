@@ -85,22 +85,23 @@ export function buildDebrisBoom(ctx: BuildContext, rig: Rig, owner: Owner): { pa
           if (u + len > outerEdge + 0.8) break;
           const p = at(side * (u + len / 2), row * rowDs);
           if (!inHull(p.x, p.z, len / 2)) {
-            logs.push({ x: p.x, y: p.y - 0.05, z: p.z, yaw: p.yaw + (rnd() - 0.5) * 0.05, len, dia: 0.9 + rnd() * 0.45, phase: rnd() * TAU, amp: 1 });
+            logs.push({ x: p.x, y: p.y - 0.05, z: p.z, yaw: p.yaw + (rnd() - 0.5) * 0.05, len, dia: 1.35 + rnd() * 0.5, phase: rnd() * TAU, amp: 1 });
           }
-          u += len + 0.15 + rnd() * 0.3;
+          u += len + 0.1 + rnd() * 0.2;
         }
       }
     }
   }
 
   // float drums riding on the log rows every ~8 m
-  const drumColors = [new THREE.Color(1.0, 0.5, 0.12), new THREE.Color(0.2, 0.42, 0.75), new THREE.Color(1, 0.62, 0.16), new THREE.Color(0.85, 0.85, 0.8)];
+  // bright (HDR) float colours so the drums read as orange / yellow / white floats, not black cans
+  const drumColors = [new THREE.Color(2.6, 1.0, 0.25), new THREE.Color(2.4, 1.6, 0.3), new THREE.Color(2.6, 1.0, 0.25), new THREE.Color(2.2, 2.2, 2.1)];
   if (rafts.length) {
     for (const side of [-1, 1]) {
-      for (let u = gapHalf + 4; u < outerEdge - 2; u += 7 + rnd() * 3) {
+      for (let u = gapHalf + 2.5; u < outerEdge - 1.5; u += 4.2 + rnd() * 1.6) {
         const p = at(side * u, (rnd() < 0.5 ? -1 : 1) * rowDs);
         if (inHull(p.x, p.z, 1)) continue;
-        drums.push({ x: p.x, y: p.y + 0.5, z: p.z, yaw: rnd() * TAU, len: 0.9, dia: 0.75, phase: rnd() * TAU, amp: 1, color: drumColors[Math.floor(rnd() * drumColors.length)]! });
+        drums.push({ x: p.x, y: p.y + 0.9, z: p.z, yaw: rnd() * TAU, len: 1.3, dia: 1.05, phase: rnd() * TAU, amp: 1, color: drumColors[Math.floor(rnd() * drumColors.length)]! });
       }
     }
   }
@@ -212,7 +213,7 @@ export function buildDebrisBoom(ctx: BuildContext, rig: Rig, owner: Owner): { pa
         let prev = at(side * (gapHalf + 0.2), sgn * (depth / 2 + 0.15));
         for (let u = gapHalf + 3.2; u < outerEdge + 3; u += 3.2) {
           const cur = at(side * Math.min(u, outerEdge), sgn * (depth / 2 + 0.15));
-          tube(steel, IDENT, prev.x, prev.y + 0.34, prev.z, cur.x, cur.y + 0.34, cur.z, 0.05, 0.05, 3, 'none');
+          tube(steel, IDENT, prev.x, prev.y + 0.45, prev.z, cur.x, cur.y + 0.45, cur.z, 0.1, 0.1, 4, 'none');
           prev = cur;
         }
       }
@@ -241,6 +242,21 @@ export function buildDebrisBoom(ctx: BuildContext, rig: Rig, owner: Owner): { pa
       tube(steel, IDENT, base.x, base.y + 1.4, base.z, end.x, end.y + 0.34, end.z, 0.07, 0.07, 3, 'none');
     }
   }
+  // boat-gap markers: four tall hazard posts with amber lamps at the inner ends of the innermost rafts (the gap stays open)
+  if (rafts.length) {
+    const g0 = at(0, 0);
+    rig.at(g0.x, g0.z);
+    const hz = rig.g('hazard', false);
+    for (const side of [-1, 1]) {
+      for (const sgn of [-1, 1]) {
+        const p = at(side * (gapHalf + 0.9), sgn * (depth / 2 + 1.4));
+        tube(hz, IDENT, p.x, p.y - 0.8, p.z, p.x, p.y + 5.2, p.z, 0.3, 0.22, 5, 'none');
+        rig.e('#ffb23a', 3.2).box(xf(p.x, p.y + 5.4, p.z, 0.7, 0.7, 0.7));
+        rig.e('#ff2a1a', 4.5).box(xf(p.x, p.y + 6.2, p.z, 0.5, 0.5, 0.5));
+        if (sgn < 0) ctx.lights.add({ x: p.x, y: p.y + 5.5, z: p.z, color: '#ffb23a', intensity: 600, distance: 40, pulse: (t) => 0.7 + 0.3 * Math.sin(t * 3 + side) });
+      }
+    }
+  }
   // cross-chains over every raft joint (upstream log row to downstream log row), with shackle plates
   if (joints.length) {
     const j0 = at(joints[0]!);
@@ -250,8 +266,8 @@ export function buildDebrisBoom(ctx: BuildContext, rig: Rig, owner: Owner): { pa
       const a = at(uj, -rowDs);
       const b = at(uj, rowDs);
       const m = at(uj, 0);
-      tube(steel, IDENT, a.x, a.y + 0.35, a.z, m.x, m.y + 1.55, m.z, 0.06, 0.06, 3, 'none');
-      tube(steel, IDENT, m.x, m.y + 1.55, m.z, b.x, b.y + 0.35, b.z, 0.06, 0.06, 3, 'none');
+      tube(steel, IDENT, a.x, a.y + 0.5, a.z, m.x, m.y + 1.55, m.z, 0.11, 0.11, 4, 'none');
+      tube(steel, IDENT, m.x, m.y + 1.55, m.z, b.x, b.y + 0.5, b.z, 0.11, 0.11, 4, 'none');
       steel.box(xf(m.x, m.y + 1.6, m.z, 0.45, 0.2, 0.45));
     }
   }

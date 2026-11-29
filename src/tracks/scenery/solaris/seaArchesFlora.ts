@@ -178,7 +178,7 @@ export function buildFlora(st: SeaState, set: RockSet): void {
   };
 
   // 1. pines draped along ledges of arches, stacks and cliff slabs (lean outward, reach for the sun)
-  const ledges = take(st.spots.ledges.filter((s) => safe(s.x, s.y, s.z)), Math.round(50 * dens), rng);
+  const ledges = take(st.spots.ledges.filter((s) => safe(s.x, s.y, s.z)), Math.round(40 * dens), rng);
   for (const s of ledges) {
     const hl = Math.hypot(s.nx, s.nz) || 1;
     const cl = st.lane.clearance(s.x, s.z);
@@ -193,7 +193,7 @@ export function buildFlora(st: SeaState, set: RockSet): void {
   }
 
   // 2. crowns: pines and shrubs on top of stacks and arches
-  const tops = take(st.spots.tops.filter((s) => safe(s.x, s.y, s.z) && (st.lane.clearance(s.x, s.z) > 8 || s.y > 40)), Math.round(34 * dens), rng);
+  const tops = take(st.spots.tops.filter((s) => safe(s.x, s.y, s.z) && (st.lane.clearance(s.x, s.z) > 8 || s.y > 40)), Math.round(26 * dens), rng);
   for (const s of tops) {
     const h = 9 + rng() * 11;
     const tilt = (rng() - 0.5) * 0.5;
@@ -218,7 +218,7 @@ export function buildFlora(st: SeaState, set: RockSet): void {
   for (const s of take(ledges, Math.round(20 * dens), rng)) vine(f, { ...s, y: s.y + 1.0 }, Math.min(6 + rng() * 14, Math.max(3, s.y - 27)), rng);
 
   // 5. trees and shrubs on the island itself (clifftop lips and the slope above the lagoon), kept out of our rock
-  const nIsland = Math.round(64 * dens);
+  const nIsland = Math.round(34 * dens);
   let placed = 0;
   for (let tries = 0; tries < nIsland * 24 && placed < nIsland; tries++) {
     const s = 1290 + rng() * 940;
@@ -251,8 +251,8 @@ export function buildFlora(st: SeaState, set: RockSet): void {
 function buildPlateau(st: SeaState, dens: number, rng: () => number): void {
   const ctx = st.ctx;
   const q = ctx.q;
-  const nRibs = Math.round(9 * dens);
-  const nRocks = Math.round(34 * dens);
+  const nRibs = Math.round(5 * dens);
+  const nRocks = Math.round(14 * dens);
   const seg = Math.max(5, Math.round(7 * q.detail));
   const rings = Math.max(3, Math.round(4 * q.detail));
   const pick = (): { x: number; z: number; g: number } | null => {

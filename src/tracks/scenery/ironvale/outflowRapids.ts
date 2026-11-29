@@ -446,7 +446,7 @@ function flareBurner(ctx: BuildContext, reg: OutflowReg, s: number, side: -1 | 1
 // ───────────────────────────── rock gardens ─────────────────────────────
 
 function rockGardens(ctx: BuildContext, reg: OutflowReg, rnd: () => number): void {
-  const clusters = dens(ctx, 9, 5);
+  const clusters = dens(ctx, 8, 5);
   for (let c = 0; c < clusters; c++) {
     const s = S0 + 6 + ((S1 - S0 - 12) * (c + rnd() * 0.8)) / clusters;
     const side: -1 | 1 = rnd() < 0.5 ? -1 : 1;
@@ -465,7 +465,7 @@ function rockGardens(ctx: BuildContext, reg: OutflowReg, rnd: () => number): voi
       const sx = rr * (0.9 + rnd() * 0.3);
       const sz = rr * (0.9 + rnd() * 0.3);
       rockBlob(g, xf(e.x, wy + rr * 0.3, e.z, sx, rr * 0.7, sz, rnd() * TAU, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3), {
-        seed: c * 17 + k * 5 + 3, seg: 13, rings: 8, amp: 0.3, freq: 1.3 + rnd() * 0.5, strata: 0.05 + rnd() * 0.05, detail: ctx.q.detail,
+        seed: c * 17 + k * 5 + 3, seg: 11, rings: 7, amp: 0.3, freq: 1.3 + rnd() * 0.5, strata: 0.05 + rnd() * 0.05, detail: ctx.q.detail,
       });
       // breaking water: a foam ring at the waterline, a churned tail downstream and a spray puff
       const rad = Math.max(sx, sz) * 1.25;

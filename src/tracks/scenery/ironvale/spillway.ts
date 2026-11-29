@@ -13,6 +13,8 @@ import type { WorldState } from '../../../core/contracts';
 import type { DynamicPart, SceneryModule } from '../kit/types';
 import { Owned, RibbonBatch, createFoamMaterial, timeUniform } from '../dynamic/propGeo';
 import { xf } from '../kit/GeoBuilder';
+import { FoamBatch, WaterBatch, fallWaterMaterial } from '../solaris/plungeWater';
+import { foamRibbonMaterial } from '../solaris/plungeFx';
 import { buildBasin } from './spillwayBasin';
 import { buildChute } from './spillwayChute';
 import { PIER, buildDam } from './spillwayDam';
@@ -26,7 +28,7 @@ export const buildSpillway: SceneryModule = (ctx) => {
   const prof = new Prof(ctx);
   const sw: Sw = {
     ctx, prof, gaps: [], hooks: { warnBars: [] },
-    owned: new Owned(), foam: new RibbonBatch(), time: timeUniform(),
+    owned: new Owned(), foam: new RibbonBatch(), water: new WaterBatch(), patches: new FoamBatch(), time: timeUniform(),
   };
   for (const side of [1, -1] as const) sw.gaps.push({ side, s0: PIER.s0 - 2, s1: PIER.s1 + 2 });
   buildDam(sw);
@@ -44,6 +46,23 @@ export const buildSpillway: SceneryModule = (ctx) => {
     mesh.name = 'spillway-foam';
     mesh.renderOrder = 2;
     sw.owned.object(mesh, ctx.root);
+  }
+
+  const wGeo = sw.water.build();
+  if (wGeo) {
+    const wm = new THREE.Mesh(wGeo, sw.owned.material(fallWaterMaterial(ctx.fx.time)));
+    wm.name = 'spillway-falls';
+    wm.renderOrder = 3;
+    wm.userData['nonSolid'] = true;
+    sw.owned.object(wm, ctx.root);
+  }
+  const pGeo = sw.patches.build();
+  if (pGeo) {
+    const pm = new THREE.Mesh(pGeo, sw.owned.material(foamRibbonMaterial(ctx.fx.time, 0.9, 6)));
+    pm.name = 'spillway-foam-patches';
+    pm.renderOrder = 2;
+    pm.userData['nonSolid'] = true;
+    sw.owned.object(pm, ctx.root);
   }
 
   // sluice warning bars: emissive HDR panels strobing with the gate alarm

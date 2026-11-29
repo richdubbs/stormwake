@@ -152,7 +152,7 @@ function buildTower(
   acc.halos.add(px + _f.x * 2.2, py + _f.y * 2.2, pz + _f.z * 2.2, halo, phase, HALO_SODIUM, 0, cr, cg, cb);
   const len = Math.hypot(tf.x - px, tf.y - py, tf.z - pz);
   acc.flood.add(px + _f.x * 0.8, py + _f.y * 0.8, pz + _f.z * 0.8, _f.x, _f.y, _f.z, len * 1.02, cols * 0.45, Math.min(14, len * 0.085 + 2.5), phase,
-    Math.max(8, Math.round(11 * detail)), 3);
+    Math.max(8, Math.round(11 * detail)), 1);
   const ph1 = rng() * TAU;
   const ph2 = rng() * TAU;
   const dipAt = 0.1 + rng() * 0.8;

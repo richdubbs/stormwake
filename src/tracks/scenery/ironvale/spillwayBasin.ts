@@ -163,19 +163,7 @@ function buildBoil(sw: Sw): void {
     }
   }
   // tall mist columns flanking the line (never on the centre) and the big volumes
-  const spots: Array<{ s: number; u: number; r: number; h: number }> = [
-    { s: 1618, u: 31, r: 9, h: 34 }, { s: 1622, u: -31, r: 9, h: 30 },
-    { s: 1930, u: 30, r: 12, h: 56 }, { s: 1945, u: -31, r: 13, h: 60 }, { s: 1985, u: 31, r: 11, h: 50 },
-    { s: 2030, u: -30, r: 11, h: 46 }, { s: 2080, u: 31, r: 11, h: 42 }, { s: 2140, u: -29, r: 10, h: 36 },
-    { s: 2170, u: 30, r: 10, h: 38 }, { s: 2205, u: -30, r: 9, h: 30 },
-  ];
-  const tmp = new THREE.Vector3();
-  for (const m of spots) {
-    prof.p(m.s, m.u, 0, tmp);
-    const mesh = ctx.fx.mist({ radius: m.r, height: m.h, density: 0.55 });
-    mesh.position.set(tmp.x, tmp.y, tmp.z);
-    sw.owned.object(mesh, ctx.root);
-  }
+  // no fx.mist columns here: the VFX package renders the ctx.mist volumes below (hard-rimmed fx drums read as silos)
   const vol = (s: number, radius: number, height: number, density: number): void => {
     prof.p(s, 0, 0, tmp);
     ctx.mist.push({ x: tmp.x, y: tmp.y, z: tmp.z, radius, height, density });

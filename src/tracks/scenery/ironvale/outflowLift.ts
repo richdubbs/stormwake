@@ -76,10 +76,13 @@ export function buildLift(ctx: BuildContext, reg: OutflowReg): void {
     const wander = 0.5 + 0.5 * Math.sin(k * 0.42);
     const f0 = 0.13 + 0.2 * wander;
     const f1 = f0 + 0.54;
-    const ribM = ctx.q.quality === 'low' ? 10 : 15;
-    sec.band(K(k % 2 ? 'rustSteel' : 'paintedSteel'), f0, f1, 0.9, 0.04, 0.36, ribM);
-    // cyan strip on the rib's crest (thin, flat)
-    sec.band(E('cyanSoft'), f0 + 0.02, f1 - 0.02, 0.1, 0.42, 0, ribM);
+    const ribM = ctx.q.quality === 'low' ? 8 : 12;
+    // irregular rhythm: some ribs are missing or lose their crest light so the climb does not repeat at constant spacing
+    const hk = ((k * 0.618034 + 0.31) % 1);
+    if (hk > 0.14) {
+      sec.band(K(k % 2 ? 'rustSteel' : 'paintedSteel'), f0, f1, 0.9, 0.04, 0.36, ribM);
+      if (hk < 0.78) sec.band(E('cyanSoft'), f0 + 0.02, f1 - 0.02, 0.1, 0.42, 0, ribM);
+    }
 
     // ───── crown tube light between ring and rib (a low side tube on alternate steps) ─────
     for (const [ds, f, len2] of [[0.22, 0.5, 3.8], [0.8, k % 4 === 1 ? 0.2 : 0.8, 3.0]] as const) {
@@ -227,6 +230,7 @@ export function buildLift(ctx: BuildContext, reg: OutflowReg): void {
   }
 
   skySlot(ctx, reg, sec, shell.def.s1);
+  flowStreaks(ctx, reg, shell.def.s0, shell.def.s1, rnd);
 }
 
 // ───────────────────────────── sky-slot ─────────────────────────────
@@ -271,4 +275,27 @@ function skySlot(ctx: BuildContext, reg: OutflowReg, sec: Section, sEnd: number)
     x: p.x, y: p.y - 4, z: p.z, color: '#a9c8ff', intensity: 1400, distance: 60,
     pulse: (tm) => 0.55 + 0.25 * Math.sin(tm * 1.1) + (Math.sin(tm * 7.3) > 0.93 ? 1.6 : 0),
   });
+}
+
+// ───────────────────────────── flow streaks on the lift water ─────────────────────────────
+
+/** Thin additive cyan dashes racing along the current, 4 cm above the banked water (one ribbon mesh, scrolling shader). */
+function flowStreaks(ctx: BuildContext, reg: OutflowReg, s0: number, s1: number, rnd: () => number): void {
+  const n = dens(ctx, 44, 16);
+  for (let i = 0; i < n; i++) {
+    const len = 12 + rnd() * 34;
+    const sA = s0 + 12 + (s1 - s0 - 24 - len) * ((i + rnd() * 0.8) / n);
+    const hw = ctx.frame(0, sA, 0, 0).halfWidth;
+    const u = (rnd() * 2 - 1) * (hw - 3.5);
+    const segs = Math.max(3, Math.round(len / 2.6));
+    const pts = new Float32Array((segs + 1) * 3);
+    const sides = new Float32Array((segs + 1) * 3);
+    const w = 0.09 + rnd() * 0.16;
+    for (let k = 0; k <= segs; k++) {
+      const f = ctx.frame(0, sA + (len * k) / segs, u + Math.sin(k * 0.7 + i) * 0.5, 0.05);
+      pts[k * 3] = f.x; pts[k * 3 + 1] = f.y; pts[k * 3 + 2] = f.z;
+      sides[k * 3] = f.rx * w; sides[k * 3 + 1] = 0; sides[k * 3 + 2] = f.rz * w;
+    }
+    reg.strips.streak.add(pts, sides, 0.25, i * 1.37);
+  }
 }

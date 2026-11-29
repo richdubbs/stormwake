@@ -217,9 +217,11 @@ export function buildBargeDrop(ctx: BuildContext, arch: ColossusInfo, owned: Own
   const sink = owned.sink(new GroupSink(ctx.materials, ctx.q.castShadow));
   buildBargeRampHull(ctx, rampIndex, sink, new LFrame());
   const A = new THREE.Vector3(0, def.height / 2 + 15.5, 0); // bridle apex (local)
+  // bridle padeyes sit on the tops of the tall hull flanks (flank height above the deck: 2.8 m at the bow to 5.8 m at the lip)
+  const flankLift = (d: number): number => 2.8 + 3.0 * (d / deck.S) + 0.5;
   const padeyes = [
-    deck.p(-(def.width / 2 + 0.35), 1.3, 1.0), deck.p(def.width / 2 + 0.35, 1.3, 1.0),
-    deck.p(-(def.width / 2 + 0.35), deck.S - 1.3, 1.0), deck.p(def.width / 2 + 0.35, deck.S - 1.3, 1.0),
+    deck.p(-(def.width / 2 + 0.3), 1.3, flankLift(1.3)), deck.p(def.width / 2 + 0.3, 1.3, flankLift(1.3)),
+    deck.p(-(def.width / 2 + 0.3), deck.S - 1.3, flankLift(deck.S - 1.3)), deck.p(def.width / 2 + 0.3, deck.S - 1.3, flankLift(deck.S - 1.3)),
   ];
   addBargeExtras(ctx, sink, deck, rnd, A, padeyes);
   const group = sink.flush('barge-drop:barge');

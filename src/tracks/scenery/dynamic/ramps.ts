@@ -20,7 +20,7 @@ import { xf } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import {
-  createFoamMaterial, GroupSink, KitSink, LFrame, Owned, RibbonBatch, rockBlob, timeUniform, type Sink,
+  createFoamMaterial, GroupSink, KitSink, LFrame, Owned, RibbonBatch, rockBlob, strut, timeUniform, type Sink,
 } from './propGeo';
 
 // ───────────────────────────── ramp context ─────────────────────────────
@@ -429,21 +429,190 @@ function approachBeacons(r: R): void {
 
 // ───────────────────────────── BARGE ─────────────────────────────
 
+// sector:harbor ─ the Solaris lodged barge: a colossal half-sunken hull. Everything is outside or flush with the physics wedge
+// (decks <= 1.5 cm proud); the tall torn flanks, crumpled bow, spilled cargo and foam skirts sit beside it.
+function bargeHero(r: R): void {
+  const { W, L, H, S, sink, rnd, F } = r;
+  const dens = Math.max(0.4, r.ctx.q.density);
+  const steel = sink.surface('rustSteel');
+  const painted = sink.surface('paintedSteel');
+  const dark = sink.surface('concrete');
+  const hazard = sink.surface('hazard');
+  const timber = sink.surface('timber');
+  const terra = sink.surface('terracotta');
+  const rope = sink.surface('sand', false);
+  const depth = r.depth + 0.6;
+  const hl = L / 2;
+  const hA = 2.8; // flank height above the deck at the water end
+  const hL = 5.8; // ... and at the lip end
+  const flankH = (a: number): number => hA + (hL - hA) * ((a + hl) / L);
+  body(dark, r, 0, W, -depth);
+
+  // ── deck: long planks along the slope with butt joints; steel hatch covers with hazard borders (all <= 1.5 cm proud)
+  const nPl = Math.max(8, Math.round(W / 0.62));
+  const pw = W / nPl;
+  const T = 0.12;
+  for (let i = 0; i < nPl; i++) {
+    const x = -W / 2 + (i + 0.5) * pw;
+    const cut = S * (0.3 + rnd() * 0.4);
+    for (const [d0, d1] of [[0, cut], [cut, S]] as const) {
+      const top = -rnd() * 0.01;
+      timber.box(slabM(r, x, (d0 + d1) / 2, top - T / 2, pw - 0.04, T, d1 - d0 - 0.04));
+    }
+  }
+  const hatch = (xc: number, dc: number, w: number, l: number): void => {
+    steel.box(slabM(r, xc, dc, 0.012 - 0.03, w, 0.06, l));
+    for (const sx of [-1, 1]) hazard.box(slabM(r, xc + sx * (w / 2 - 0.17), dc, 0.016 - 0.015, 0.34, 0.03, l));
+    for (const sz of [-1, 1]) hazard.box(slabM(r, xc, dc + sz * (l / 2 - 0.17), 0.016 - 0.015, w - 0.68, 0.03, 0.34));
+    const nx = Math.max(2, Math.round(w / 1.3));
+    const nz = Math.max(2, Math.round(l / 1.3));
+    for (let i = 0; i < nx; i++) for (const sz of [-1, 1]) steel.box(slabM(r, xc - w / 2 + 0.7 + (i * (w - 1.4)) / (nx - 1), dc + sz * (l / 2 - 0.45), 0.02, 0.12, 0.03, 0.12));
+    for (let i = 0; i < nz; i++) for (const sx of [-1, 1]) steel.box(slabM(r, xc + sx * (w / 2 - 0.45), dc - l / 2 + 0.7 + (i * (l - 1.4)) / (nz - 1), 0.02, 0.12, 0.03, 0.12));
+  };
+  hatch(-W * 0.2, S * 0.3, 5.2, 4.2);
+  hatch(W * 0.2, S * 0.58, 4.4, 3.6);
+  if (S > 20) hatch(-W * 0.14, S * 0.84, 3.2, 2.8);
+  // alternating hazard / dark kerb strips along both deck edges and a heavy lip band
+  const nE = Math.max(6, Math.round(S / 1.5));
+  for (const sgn of [-1, 1]) {
+    for (let i = 0; i < nE; i++) (i % 2 ? dark : hazard).box(slabM(r, sgn * (W / 2 - 0.3), (i + 0.5) * (S / nE), 0.0, 0.5, 0.02, S / nE - 0.02));
+  }
+  const bands = Math.max(4, Math.round(W / 0.9));
+  for (let i = 0; i < bands; i++) (i % 2 ? dark : hazard).box(slabM(r, -W / 2 + (i + 0.5) * (W / bands), S - 0.45, 0.0, W / bands - 0.02, 0.025, 0.9));
+
+  // ── tall torn flanks (outside the footprint), strakes, ribs, seams, flaps and hanging cables
+  for (const sgn of [-1, 1]) {
+    const x = sgn * (W / 2 + 0.3);
+    const xo = sgn * (W / 2 + 0.3 + 0.25);
+    const pts: number[] = [-hl, -depth, hl, -depth];
+    const nTop = 14;
+    for (let k = 0; k <= nTop; k++) {
+      const a = hl - (k / nTop) * L;
+      const edge = k === 0 || k === nTop;
+      const tear = edge ? 0 : rnd() < 0.3 ? -(0.8 + rnd() * 1.7) : (rnd() - 0.5) * 0.5;
+      pts.push(a, lerpA(r, a) + flankH(a) + tear);
+    }
+    sideProfile(painted, r, x, 0.5, pts);
+    for (const k of [0.8, 1.9, 3.0]) {
+      const d0 = S * Math.max(0, (k + 0.5 - hA) / (hL - hA));
+      if (S - d0 < 3) continue;
+      steel.box(slabM(r, sgn * (W / 2 + 0.62), (d0 + S) / 2, k, 0.16, 0.24, S - d0));
+    }
+    const ribStep = 3.2;
+    for (let d = 1.0; d < S - 0.5; d += ribStep) {
+      const z = L / 2 - d * r.cA;
+      const y1 = topY(r, z) + flankH(-z) - 0.45;
+      const y0 = -depth + 0.4;
+      steel.box(F.m(xo + sgn * 0.08, (y0 + y1) / 2, z, 0.2, y1 - y0, 0.36));
+    }
+    for (let d = 1.6; d < S - 0.5; d += 1.8) {
+      for (const k of [0.45, 1.5]) steel.box(slabM(r, sgn * (W / 2 + 0.58), d, k, 0.12, 0.12, 0.12));
+    }
+    // hazard-striped belt near the lip end
+    for (let i = 0; i < 6; i++) (i % 2 ? dark : hazard).box(slabM(r, sgn * (W / 2 + 0.58), S - 1.0 - i * 1.4, 2.5, 0.1, 0.55, 1.38));
+    // torn flaps leaning out of the broken top edge
+    for (let k = 0; k < 3; k++) {
+      const d = S * (0.2 + 0.28 * k + rnd() * 0.1);
+      const z = L / 2 - d * r.cA;
+      const y = topY(r, z) + flankH(-z) - 1.1;
+      painted.box(F.m(sgn * (W / 2 + 0.75), y, z, 0.12, 1.5 + rnd(), 2.0 + rnd(), 0, 0, sgn * (0.5 + rnd() * 0.5)));
+    }
+    // cables hanging from the flank tops into the water, one slack hawser looped over the side
+    for (let k = 0; k < 3; k++) {
+      const d = S * (0.25 + 0.27 * k);
+      const z = L / 2 - d * r.cA;
+      const y = topY(r, z) + flankH(-z) - 0.3;
+      strut(rope, F.base, xo, y, z, xo + sgn * (0.5 + rnd() * 1.2), y - 3.5 - rnd() * 2.5, z + (rnd() - 0.5) * 1.5, 0.1);
+    }
+  }
+
+  // ── crumpled bow: buckled plates and a sunken knuckle beyond the water end, outside the footprint
+  {
+    const run = 1.5;
+    const ang = Math.atan2(depth - 0.045, run);
+    const len = Math.hypot(depth - 0.045, run);
+    steel.box(F.m(0, -(depth + 0.045) / 2 - 0.05, L / 2 + run / 2, W + 0.8, 0.16, len, 0, ang));
+    for (const sgn of [-1, 1]) {
+      for (let k = 0; k < 4; k++) {
+        const z = L / 2 + 0.6 + k * 1.1 + rnd();
+        const x = sgn * (W / 2 + 0.9 + rnd() * 2.0);
+        const y = -0.7 + rnd() * 2.3;
+        (k % 2 ? steel : painted).box(F.m(x, y, z, 2.6 + rnd() * 2, 0.16, 2.0 + rnd() * 1.5, rnd() * 3, (rnd() - 0.5) * 0.9, sgn * (0.4 + rnd() * 0.8)));
+      }
+    }
+  }
+
+  // ── lip back wall with bulkhead ribs and dark hatches (as the Ironvale-neutral hull, but painted plate)
+  {
+    const wallH = H - 0.045 + depth;
+    const yc = (H - 0.045 - depth) / 2;
+    const zb = -L / 2 - 0.15;
+    painted.box(F.m(0, yc, zb, W + 0.8, wallH, 0.3));
+    const nRib = Math.max(2, Math.round(W / 3.2));
+    for (let i = 0; i <= nRib; i++) steel.box(F.m(-W / 2 + (i / nRib) * W, yc, zb - 0.4, 0.3, wallH, 0.5));
+    for (const f of [0.18, 0.5, 0.82]) steel.box(F.m(0, -depth + wallH * f, zb - 0.4, W + 0.6, 0.38, 0.5));
+    const nh = Math.max(1, Math.round(W / 14));
+    for (let i = 0; i < nh; i++) {
+      const xh = nh === 1 ? W * 0.18 : -W / 2 + ((i + 0.5) / nh) * W;
+      dark.box(F.m(xh, -depth + wallH * 0.42, zb - 0.03, 2.4, Math.min(2.2, wallH * 0.3), 0.34));
+    }
+  }
+
+  // ── spilled cargo: half-sunk containers, crates and drums around the hull, and a debris line along both waterlines
+  const nCont = Math.max(3, Math.round(6 * dens));
+  const cm = [painted, terra, steel, hazard];
+  for (let k = 0; k < nCont; k++) {
+    const sgn = k % 3 === 2 ? -1 : 1;
+    const x = sgn * (W / 2 + 3 + rnd() * 6);
+    const z = -L / 2 + 1 + rnd() * (L + 3);
+    cm[k % cm.length]!.box(F.m(x, -0.5 + rnd() * 0.9, z, 2.4, 2.4, 6.0, rnd() * 3, (rnd() - 0.5) * 0.4, (rnd() - 0.5) * 0.6));
+  }
+  for (let k = 0; k < Math.max(4, Math.round(9 * dens)); k++) {
+    const sgn = rnd() < 0.5 ? -1 : 1;
+    const s = 0.7 + rnd() * 0.8;
+    timber.box(F.m(sgn * (W / 2 + 1.5 + rnd() * 7), -0.1 + rnd() * 0.3, -L / 2 + rnd() * (L + 6), s, s, s, rnd() * 3, (rnd() - 0.5) * 0.7, (rnd() - 0.5) * 0.7));
+  }
+  for (let k = 0; k < 4; k++) {
+    const sgn = rnd() < 0.5 ? -1 : 1;
+    dark.cyl(F.m(sgn * (W / 2 + 1.5 + rnd() * 6), 0.0, -L / 2 + rnd() * (L + 4), 1, 1, 1, 0, (rnd() - 0.5) * 1.5, (rnd() - 0.5) * 1.5), 0.36, 0.36, 0.9, 8, 'both');
+  }
+
+  // ── foam skirts: surf along both hull sides and across the buckled bow
+  const p = new THREE.Vector3();
+  const e = F.base.elements;
+  for (const sgn of [-1, 1]) {
+    const n = 12;
+    const fp = new Float32Array(n * 3);
+    const sd = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const z = L / 2 + 3.0 - (i / (n - 1)) * (L + 3.4);
+      F.point(sgn * (W / 2 + 1.05 + 0.25 * Math.sin(i * 1.7 + sgn)), 0.07, z, p);
+      fp[i * 3] = p.x; fp[i * 3 + 1] = p.y; fp[i * 3 + 2] = p.z;
+      const hw = 0.9 + 0.3 * Math.sin(i * 2.3 + sgn);
+      sd[i * 3] = e[0]! * hw; sd[i * 3 + 1] = e[1]! * hw; sd[i * 3 + 2] = e[2]! * hw;
+    }
+    r.foam.add(fp, sd, 0.4);
+  }
+  {
+    const n = 12;
+    const fp = new Float32Array(n * 3);
+    const sd = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      F.point(-W / 2 - 1.5 + (i / (n - 1)) * (W + 3.0), 0.07, L / 2 + 2.6 + 0.4 * Math.sin(i * 1.3), p);
+      fp[i * 3] = p.x; fp[i * 3 + 1] = p.y; fp[i * 3 + 2] = p.z;
+      sd[i * 3] = e[8]! * 1.1; sd[i * 3 + 1] = e[9]! * 1.1; sd[i * 3 + 2] = e[10]! * 1.1;
+    }
+    r.foam.add(fp, sd, 0.4);
+  }
+}
+
 function bargeRamp(r: R): void {
+  if (r.solaris) { bargeHero(r); return; } // sector:harbor: the Solaris Barge Drop hull (shared with the falling barge)
   const { W, L, H, S, sink, rnd, ctx } = r;
   const steel = sink.surface('rustSteel');
   const painted = sink.surface('paintedSteel');
-  const dark = sink.surface(r.solaris ? 'concrete' : 'darkConcrete'); // sector:harbor: nothing pure black under the Solaris sun
+  const dark = sink.surface('darkConcrete');
   const hazard = sink.surface('hazard');
-  // sector:harbor (Solaris): the big flat areas are planking / painted plate; rust steel stays on plates, rivets and trim
-  const timber = sink.surface('timber');
-  const deckMat = (ia: number, ib: number): GeoBuilder => {
-    if (!r.solaris) return steel;
-    const h = (Math.imul(ia + 7, 73856093) ^ Math.imul(ib + 13, 19349663)) >>> 0;
-    const k = (h % 100) / 100;
-    return k < 0.12 ? painted : k < 0.3 ? steel : timber;
-  };
-  const hullMat = r.solaris ? painted : steel;
   const depth = r.depth + 0.6;
   const dens = Math.max(0.4, ctx.q.density);
 
@@ -464,8 +633,7 @@ function bargeRamp(r: R): void {
       const top = -rnd() * 0.01;
       const sx = pw - 0.05;
       const sz = pl - 0.05;
-      const plateMat = rnd() < 0.12 ? painted : steel;
-      (r.solaris ? deckMat(ia, ib) : plateMat).box(slabM(r, x, d, top - T / 2, sx, T, sz));
+      (rnd() < 0.12 ? painted : steel).box(slabM(r, x, d, top - T / 2, sx, T, sz));
       // rivets along the two long edges (flush strip heads, 2 cm proud)
       const nr = Math.max(2, Math.floor((sz - 0.4) / rs) + 1);
       for (const e of [-1, 1]) {
@@ -482,7 +650,7 @@ function bargeRamp(r: R): void {
   const hl = L / 2;
   for (const sgn of [-1, 1]) {
     const x = sgn * (W / 2 + 0.2);
-    sideProfile(hullMat, r, x, 0.4, [-hl, -depth, hl, -depth, hl, H + bw, -hl, bw]);
+    sideProfile(steel, r, x, 0.4, [-hl, -depth, hl, -depth, hl, H + bw, -hl, bw]);
     steel.box(slabM(r, x, S / 2, bw * r.cA + 0.09, 0.62, 0.18, S + 0.05));
     for (let d = 0.8; d < S; d += 3.0) {
       const z = L / 2 - d * r.cA;
@@ -512,7 +680,7 @@ function bargeRamp(r: R): void {
     const wallH = H - 0.045 + depth;
     const yc = (H - 0.045 - depth) / 2;
     const zb = -L / 2 - 0.15;
-    hullMat.box(r.F.m(0, yc, zb, W + 0.8, wallH, 0.3));
+    steel.box(r.F.m(0, yc, zb, W + 0.8, wallH, 0.3));
     const nRib = Math.max(2, Math.round(W / 3.2));
     for (let i = 0; i <= nRib; i++) {
       const x = -W / 2 + (i / nRib) * W;
