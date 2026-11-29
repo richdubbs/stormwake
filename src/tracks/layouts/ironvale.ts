@@ -560,7 +560,7 @@ function buildObstacles(): ObstacleDef[] {
   for (let i = 0; i < 8; i++) out.push(ob('baffle', 1620 + i * 30, i % 2 === 0 ? -33 : 33, 3, 5.5));
   out.push(ob('baffle', 1905, -30, 3, 5), ob('baffle', 1925, 30, 3, 5));
   // Gorge: rocks, listing fuel barges, bridge pylons, the fallen arch.
-  out.push(ob('rock', 2370, -24, 4, 6.4), ob('rock', 3010, 22, 4, 6.4), ob('rock', 3260, 18, 4.5, 7), ob('rock', 3410, 20, 4, 6.4));
+  out.push(ob('rock', 2370, -24, 4, 6.4), ob('rock', 3010, 22, 4, 6.4), ob('rock', 3410, 20, 4, 6.4));
   out.push(ob('barge', 2930, 22, 8, 5), ob('barge', 3340, -22, 8, 5));
   out.push(ob('pier', SPEC.bridgeS, -31, 5.2, 34), ob('pier', SPEC.bridgeS, 31, 5.2, 34));
   // The tilted LEFT steel arch of the fallen bridge: a solid cylinder (r 9), so "weave under the arch" is realised as weaving
@@ -593,7 +593,7 @@ function buildHazards(): HazardDef[] {
     out.push(hz('mine', s, u));
   }
   // Debris chains (Gauntlet only): across the boom, in the gorge.
-  for (const [s, u] of [[1238, -14], [1238, 12], [2880, -8], [3250, 16], [1350, 20]] as const) out.push(hz('debris', s, u));
+  for (const [s, u] of [[1238, -14], [1238, 12], [2880, -8], [3395, -8], [1350, 20]] as const) out.push(hz('debris', s, u));
   // Outflow rapids: fuel drums are live in EVERY mode.
   for (const [s, u] of [[3545, -14], [3575, 12], [3605, -6], [3640, 16], [3665, -18], [3700, 4], [3745, -12], [3790, 14]] as const) {
     out.push(hz('drum', s, u, true));

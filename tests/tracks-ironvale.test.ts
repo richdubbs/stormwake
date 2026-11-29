@@ -672,6 +672,18 @@ describe('ironvale: integration with the sim and AI rules', () => {
     expect(shut.maxPipeS).toBeLessThan(30);
   });
 
+  it('keeps the sluice nozzle landing zone free of obstacles and hazards (main s 3225-3305)', () => {
+    // Scripted boats leave the nozzle at 120-160 kt and come down on the N-leg between s ~3215 and 3245, u -4..+24.
+    for (const o of layout.obstacles.filter((x) => x.branch === 0)) expect(o.s < 3225 || o.s > 3305, `obstacle ${o.kind} s=${o.s}`).toBe(true);
+    for (const h of layout.hazards.filter((x) => x.branch === 0)) expect(h.s < 3225 || h.s > 3305, `hazard ${h.kind} s=${h.s}`).toBe(true);
+    for (const r of layout.ramps.filter((x) => x.branch === 0)) expect(r.s + r.length / 2 < 3225 || r.s - r.length / 2 > 3305, `ramp ${r.kind} s=${r.s}`).toBe(true);
+    // The nozzle itself points within ~30 deg of the channel direction there (it was 36 deg).
+    const n = at(spline.length(B.penstock) - 0.01, 0, B.penstock);
+    const m = spline.project(n.cx, n.cy - 7, n.cz, null, createTrackSample());
+    const dot = n.tx * m.tx + n.tz * m.tz;
+    expect(Math.acos(Math.min(1, dot / Math.hypot(n.tx, n.tz) / Math.hypot(m.tx, m.tz))) * 180 / Math.PI).toBeLessThan(30);
+  });
+
   it('does not let any ramp pose as a feeder for the sluice mouth (the vault is the way in)', () => {
     // Same association rule as AIWorld.buildMouth: a ramp whose axis leads to the mouth within 260 m and 14 + 0.12 x along.
     const mouth = at(0, 0, B.penstock);
