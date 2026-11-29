@@ -376,9 +376,10 @@ export function createPlumeMaterial(): THREE.MeshBasicNodeMaterial {
   // Vertex: stretch along the axis by plumeLen, breathe radially, pinch / bulge for shock diamonds.
   const radial = positionGeometry.sub(center);
   const axisVec = center.sub(origin);
-  const diamonds = cos(u.mul(6.2831853 * 5.0).sub(t.mul(9.0)));
+  const shockN = select(attribute('aAux', 'vec2').x.greaterThan(0.5), attribute('aAux', 'vec2').x, float(5.0));
+  const diamonds = cos(u.mul(shockN).mul(6.2831853).sub(t.mul(9.0)));
   const isRing = step(PlumeCode.RING - 0.5, code);
-  const shockMod = float(1.0).add(diamonds.mul(0.13).mul(oneMinus(isRing)).mul(oneMinus(u)));
+  const shockMod = float(1.0).add(diamonds.mul(0.24).mul(oneMinus(isRing)).mul(oneMinus(u)));
   const flick = float(1.0).add(sin(t.mul(71.0).add(u.mul(23.0))).mul(0.045));
   const radScale = mix(float(0.55), float(1.0), c.plume).mul(shockMod).mul(flick);
   const on = step(0.002, c.plume);
@@ -406,13 +407,13 @@ export function createPlumeMaterial(): THREE.MeshBasicNodeMaterial {
   const midCol = c.glow.mul(float(1.9).add(dia.mul(2.2)));
   const outerCol = c.glow.mul(0.85);
   const startFade = smoothstep(0.0, 0.07, u); // no hard disc where the plume leaves the nozzle
-  const ringCol = mix(white, c.glow, 0.5).mul(3.2);
+  const ringCol = mix(white, c.glow, 0.78).mul(1.9);
   let col: N = ringCol;
   col = select(isCore.greaterThan(0.5), coreCol, col);
   col = select(isMid.greaterThan(0.5), midCol, col);
   col = select(isOuter.greaterThan(0.5), outerCol, col);
   const intensity = edge.mul(along).mul(startFade).mul(c.plume).mul(mix(float(0.7), float(1.0), c.throttle));
-  const ringI = pow(facing, 0.6).mul(c.plume);
+  const ringI = pow(facing, 1.3).mul(c.plume);
   const finalI = select(code.greaterThan(2.5), ringI, intensity);
   m.colorNode = vec4(col.mul(finalI), 1.0);
   return m;

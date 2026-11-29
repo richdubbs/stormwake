@@ -211,13 +211,13 @@ export class CraftBuilder {
         prof.push([u * d.length * ly.lScale, r]);
       }
       const g = lathe({ profile: prof, segs });
-      this.addPlumeGeometry('plume', g, part, ly.code, m, d.pos);
+      this.addPlumeGeometry('plume', g, part, ly.code, m, d.pos, shock);
     }
     for (let k = 0; k < (d.rings ?? 0); k++) {
       const zr = d.length * (0.12 + 0.18 * k);
-      const g = torusZ(d.radius * (1.1 + 0.04 * k), d.radius * 0.1, 6, this.seg(20, 14));
+      const g = torusZ(d.radius * (1.1 + 0.04 * k), d.radius * 0.17, 8, this.seg(20, 14));
       xf(g, { pos: [0, 0, zr] });
-      this.addPlumeGeometry('plume', g, part, PlumeCode.RING, m, d.pos);
+      this.addPlumeGeometry('plume', g, part, PlumeCode.RING, m, d.pos, shock);
     }
     if (this.hero) {
       // heat shimmer: a wide, soft, flattened cone trailing the plume (distorts the framebuffer behind it)
@@ -227,18 +227,18 @@ export class CraftBuilder {
         const u = i / (hr - 1);
         hp.push([u * d.length * 1.5, d.radius * (1.1 + 1.6 * Math.sin(Math.min(1, u * 1.3) * Math.PI * 0.5)) * (1 - 0.35 * u * u) + 1e-4]);
       }
-      this.addPlumeGeometry('haze', lathe({ profile: hp, segs: this.seg(12, 10) }), part, 0, m, d.pos);
+      this.addPlumeGeometry('haze', lathe({ profile: hp, segs: this.seg(12, 10) }), part, 0, m, d.pos, shock);
     }
     return plumeIdx;
   }
 
-  private addPlumeGeometry(group: 'plume' | 'haze', g: THREE.BufferGeometry, part: PartId, code: number, m: THREE.Matrix4, origin: V3): void {
+  private addPlumeGeometry(group: 'plume' | 'haze', g: THREE.BufferGeometry, part: PartId, code: number, m: THREE.Matrix4, origin: V3, shock = 5): void {
     // Axis point per vertex (local): (0, 0, z) for lathe/torus about Z; torus ring centre is (0,0,z-mean) so
     // use the vertex z (the radial vector is then x,y which is correct for rings around the axis).
     const a = this.acc[group];
     const p = g.getAttribute('position') as THREE.BufferAttribute;
     const base = a.center.length / 3;
-    this.add(group, g.clone(), { part, code });
+    this.add(group, g.clone(), { part, code, aux: [shock, 0] }); // aux.x = number of shock diamonds
     // fix up center/origin + transform positions/normals into rest frame
     const nrm = new THREE.Matrix3().getNormalMatrix(m);
     const v = this._v;

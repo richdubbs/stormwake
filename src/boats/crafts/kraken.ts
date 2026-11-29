@@ -157,7 +157,7 @@ export const krakenCraft: CraftDef = {
       name: 'jawU', pivot: [NX, NY + 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: 1.15, window: [0.0, 0.42], ease: 'out', parentPair: nac,
     });
     const jawL = c.pair({
-      name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -1.05, window: [0.05, 0.47], ease: 'out', parentPair: nac,
+      name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -0.95, window: [0.05, 0.47], ease: 'out', parentPair: nac,
     });
     // armoured flank door on each hull: hinged along its top edge, swings out to uncover a glowing gill vent
     gillDoors(c, hullOpts);

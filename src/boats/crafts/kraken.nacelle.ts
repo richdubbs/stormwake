@@ -76,9 +76,9 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
   add(lathe({
     profile: [[Z_FAN - 0.12, R_MOUTH - 0.026], [Z_FAN + 0.04, R_MOUTH - 0.034], [Z_FAN + 0.2, R_MOUTH - 0.1]],
     segs: around, center: [NX, NY, 0], flip: true,
-  }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 3.4] });
+  }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
   // glow disc behind the blades: its normal faces the mouth (-Z)
-  add(lathe({ profile: [[Z_FAN + 0.2, 0.01], [Z_FAN + 0.2, R_MOUTH - 0.1]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 3.2] });
+  add(lathe({ profile: [[Z_FAN + 0.2, 0.01], [Z_FAN + 0.2, R_MOUTH - 0.1]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
   add(ellipsoid(0.09, 0.09, 0.2, 8, { pos: [NX, NY, Z_FAN + 0.22] }), 'trim', nac, { code: TrimCode.GUNMETAL });
 
   // ───── fan (spins): broad pitched blades, a nose spinner, glowing blade edges and tip ring ─────
@@ -93,9 +93,9 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
     };
     add(place(wing({ span: 0.37, rootChord: 0.3, tipChord: 0.23, thickness: 0.075, tipThickness: 0.06, twist: -0.22, stations: 3, half: c.hero ? 4 : 3 })), 'trim', p.fan, { code: TrimCode.GUNMETAL });
     // glowing leading edge of every blade
-    add(place(wing({ span: 0.37, rootChord: 0.032, tipChord: 0.03, thickness: 0.55, tipThickness: 0.55, twist: -0.22, flat: true, roundTip: false, stations: 2, half: 2 })), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 4.2] });
+    add(place(wing({ span: 0.37, rootChord: 0.032, tipChord: 0.03, thickness: 0.55, tipThickness: 0.55, twist: -0.22, flat: true, roundTip: false, stations: 2, half: 2 })), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 2.8] });
   }
-  add(torusZ(R_MOUTH - 0.06, 0.02, 3, c.seg(18, 16), { pos: [NX, NY, Z_FAN] }), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 4.5] });
+  add(torusZ(R_MOUTH - 0.06, 0.02, 3, c.seg(18, 16), { pos: [NX, NY, Z_FAN] }), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 3.0] });
 
   // ───── jaws: closed two-piece hooked beak in the rest pose ─────
   const jaw = (up: boolean): THREE.BufferGeometry => {
