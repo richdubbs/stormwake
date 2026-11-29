@@ -145,7 +145,7 @@ export interface BoltSite { p: V3; n: V3 }
 /**
  * Hex bolt heads (flat shaded, one merged geometry): base radius r, standing `h` above the surface.
  */
-export function bolts(sites: ReadonlyArray<BoltSite>, r: number, h: number): THREE.BufferGeometry {
+export function bolts(sites: ReadonlyArray<BoltSite>, r: number, h: number, sides = 6): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const uv: number[] = [];
@@ -164,7 +164,7 @@ export function bolts(sites: ReadonlyArray<BoltSite>, r: number, h: number): THR
     const t1 = norm(cross(n, ref));
     const t2 = cross(n, t1);
     const ring = (rad: number, hh: number, i: number): Vec => {
-      const a = (i / 6) * Math.PI * 2;
+      const a = (i / sides) * Math.PI * 2;
       return [
         s.p[0] + t1[0] * Math.cos(a) * rad + t2[0] * Math.sin(a) * rad + n[0] * hh,
         s.p[1] + t1[1] * Math.cos(a) * rad + t2[1] * Math.sin(a) * rad + n[1] * hh,
@@ -172,7 +172,7 @@ export function bolts(sites: ReadonlyArray<BoltSite>, r: number, h: number): THR
       ];
     };
     const top: Vec = [s.p[0] + n[0] * h, s.p[1] + n[1] * h, s.p[2] + n[2] * h];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < sides; i++) {
       const a0 = ring(r, 0, i), a1 = ring(r, 0, i + 1);
       const b0 = ring(r * 0.72, h * 0.8, i), b1 = ring(r * 0.72, h * 0.8, i + 1);
       const mid = addv(addv(a0, a1), addv(b0, b1));

@@ -174,3 +174,131 @@ export function halfShell(
   breakCol[dome + 1] = true;
   return gridToGeometry(P, M, N, { closedCols: true, breakCol, capStart, capEnd });
 }
+
+// ───────────────────────────── creased hull loft ─────────────────────────────
+// Local copy of kit/hull.ts hullLoft with one fix: the kit samples every run (the stretch between two sharp points)
+// at frac = s / segs for s < segs, so the END point of each run is never emitted as a column of that run and the
+// quad between the last sample and the crease is skipped (single-span runs vanish completely, longer runs lose their
+// last 1 / spans). Here each run also emits its end point as a final column, so creases close up.
+
+import type { HullLoftOpts } from '../kit/hull';
+
+export function creasedHull(o: HullLoftOpts): THREE.BufferGeometry {
+  const K = o.points.length;
+  const fx = o.points.map((p) => fnOf(p.x));
+  const fy = o.points.map((p) => fnOf(p.y));
+  const sharpS = o.points.map((p) => !!p.sharp);
+  const [t0, t1] = o.tRange ?? [0, 1];
+  const nSt = o.stations ?? 24;
+  const ts: number[] = o.stationsT ? [...o.stationsT] : Array.from({ length: nSt }, (_, i) => t0 + ((t1 - t0) * i) / (nSt - 1));
+  const M = ts.length;
+  const z0 = o.z0 ?? -o.length / 2;
+  const R = 2 * K - 2;
+  const ringIdx: number[] = [];
+  const ringSide: number[] = [];
+  for (let k = 0; k < K; k++) { ringIdx.push(k); ringSide.push(1); }
+  for (let k = K - 2; k >= 1; k--) { ringIdx.push(k); ringSide.push(-1); }
+  const sharp = ringIdx.map((k) => sharpS[k]);
+  const spanSeg = (k: number): number => {
+    const s = o.spans ?? 2;
+    const a = typeof s === 'number' ? s : (s[Math.min(k, s.length - 1)] ?? 2);
+    return Math.max(1, Math.round(a));
+  };
+  const sharpAt = sharp.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
+  const start = sharpAt.length ? sharpAt[0] : 0;
+  const order = Array.from({ length: R }, (_, i) => (start + i) % R);
+  const runStarts: number[] = [];
+  if (sharpAt.length === 0) runStarts.push(0);
+  else for (let i = 0; i < R; i++) if (sharp[order[i]]) runStarts.push(i);
+  const spanOf = (rotI: number): number => {
+    const ka = ringIdx[order[rotI]];
+    const kb = ringIdx[order[(rotI + 1) % R]];
+    return spanSeg(Math.min(ka, kb));
+  };
+  const colRunStart: boolean[] = [];
+  const colSpec: { rot: number; frac: number }[] = [];
+  const periodic = sharpAt.length === 0;
+  for (let r = 0; r < runStarts.length; r++) {
+    const a = runStarts[r];
+    const b = periodic ? R : runStarts[r + 1] ?? R;
+    for (let i = a; i < b; i++) {
+      const segs = spanOf(i);
+      for (let s = 0; s < segs; s++) {
+        colSpec.push({ rot: i, frac: s / segs });
+        colRunStart.push(i === a && s === 0 && !periodic);
+      }
+    }
+    if (!periodic && r < runStarts.length - 1) {
+      // the run's end point (the next crease) as its own column
+      colSpec.push({ rot: b - 1, frac: 1 });
+      colRunStart.push(false);
+    }
+  }
+  const N = colSpec.length;
+  const P = new Float32Array(M * N * 3);
+  const px = new Array<number>(R);
+  const py = new Array<number>(R);
+  const tmp: number[] = [0, 0];
+  for (let i = 0; i < M; i++) {
+    const t = ts[i];
+    for (let r = 0; r < R; r++) {
+      const k = ringIdx[r];
+      px[r] = fx[k](t) * ringSide[r];
+      py[r] = fy[k](t);
+    }
+    for (let c = 0; c < N; c++) {
+      const { rot, frac } = colSpec[c];
+      sampleSpanLocal(order, rot, frac, px, py, sharp, R, periodic, tmp);
+      const o3 = (i * N + c) * 3;
+      P[o3] = tmp[0];
+      P[o3 + 1] = tmp[1];
+      P[o3 + 2] = z0 + t * o.length;
+    }
+  }
+  return gridToGeometry(P, M, N, { breakCol: colRunStart, closedCols: true, capStart: o.capBow, capEnd: o.capStern });
+}
+
+function sampleSpanLocal(
+  order: number[], rot: number, frac: number, px: number[], py: number[], sharp: boolean[],
+  R: number, periodic: boolean, out: number[],
+): void {
+  const idx = (r: number): number => order[((r % R) + R) % R];
+  const i1 = idx(rot);
+  const i2 = idx(rot + 1);
+  const ax = px[i1], ay = py[i1], bx = px[i2], by = py[i2];
+  const dx = bx - ax, dy = by - ay;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-12) { out[0] = ax; out[1] = ay; return; }
+  const tan = (r: number, towards: number): [number, number] => {
+    const ip = idx(r);
+    if (!periodic && sharp[ip]) {
+      const q = idx(towards);
+      const ux = px[q] - px[ip], uy = py[q] - py[ip];
+      const l = Math.hypot(ux, uy) || 1;
+      return [ux / l, uy / l];
+    }
+    const pm = idx(r - 1);
+    const pn = idx(r + 1);
+    const ux0 = px[ip] - px[pm], uy0 = py[ip] - py[pm];
+    const ux1 = px[pn] - px[ip], uy1 = py[pn] - py[ip];
+    const l0 = Math.hypot(ux0, uy0) || 1;
+    const l1 = Math.hypot(ux1, uy1) || 1;
+    const tx = ux0 / l0 + ux1 / l1;
+    const ty = uy0 / l0 + uy1 / l1;
+    const l = Math.hypot(tx, ty);
+    return l < 1e-9 ? [ux1 / l1, uy1 / l1] : [tx / l, ty / l];
+  };
+  const startIsCrease = !periodic && sharp[i1];
+  const endIsCrease = !periodic && sharp[i2];
+  const t1 = startIsCrease ? ([dx / d, dy / d] as [number, number]) : tan(rot, rot + 1);
+  const t2 = endIsCrease ? ([dx / d, dy / d] as [number, number]) : tan(rot + 1, rot);
+  const s = frac;
+  const s2 = s * s;
+  const s3 = s2 * s;
+  const h00 = 2 * s3 - 3 * s2 + 1;
+  const h10 = s3 - 2 * s2 + s;
+  const h01 = -2 * s3 + 3 * s2;
+  const h11 = s3 - s2;
+  out[0] = h00 * ax + h10 * d * t1[0] + h01 * bx + h11 * d * t2[0];
+  out[1] = h00 * ay + h10 * d * t1[1] + h01 * by + h11 * d * t2[1];
+}

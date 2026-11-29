@@ -129,7 +129,7 @@ export const spectreCraft: CraftDef = {
     const rotAxis = UNIT(rotVec);
     const rotAngle = Math.hypot(rotVec[0], rotVec[1], rotVec[2]);
     const spon = c.pair({
-      name: 'spon', pivot: HINGE, axis: rotAxis, angle: rotAngle, slide: [0, 0, -0.3], window: [0.05, 0.6], ease: 'smooth',
+      name: 'spon', pivot: HINGE, axis: rotAxis, angle: rotAngle, slide: [0, 0, -0.3], window: [0.04, 0.62], ease: 'smooth',
     });
     const stab = c.part({ name: 'stab', pivot: [0, STAB_Y, STRUT_Z], slide: [0, RISE, 0], window: [0.2, 0.78], ease: 'smooth' });
     const collar = c.part({ name: 'collar', pivot: [0, POD_Y, 3.7], slide: [0, 0, 0.32], window: [0.28, 0.66], ease: 'out' });
@@ -163,6 +163,13 @@ export const spectreCraft: CraftDef = {
       const ey = UNIT(CROSS(ez, nrm)); // up along the flank surface (right-handed basis nrm, ey, ez)
       const a = 0.37, b = 0.15;
       c.addMirrored('trim', orient(ellipsoid(0.03, b, a, c.seg(12, 8)), P, nrm, ey, ez), { code: TrimCode.MATTE });
+      // cheek fairing swelling aft of the mouth so it reads as a scoop
+      {
+        const P2 = body.point(zc + 0.78, th, 0.0);
+        const n2 = body.normal(zc + 0.78, th);
+        const e2 = UNIT(CROSS(ez, n2));
+        c.addMirrored('paint', orient(ellipsoid(0.07, b + 0.03, 0.62, c.seg(14, 9)), P2, n2, e2, ez), { code: PaintCode.LIVERY });
+      }
       const lip: V3[] = [];
       const k = c.seg(24, 16);
       for (let i = 0; i <= k; i++) {
@@ -249,10 +256,10 @@ export const spectreCraft: CraftDef = {
 
     // ───────── sponsons + pylons (rig pair) ─────────
     const sponSec = new Section({
-      cy: [[-4.1, 0.2], [-3.2, 0.17], [-2.6, 0.16], [-1.25, 0.16]],
-      rx: [[-4.1, 0.01], [-3.85, 0.08], [-3.35, 0.17], [-2.6, 0.225], [-1.8, 0.235], [-1.25, 0.18]],
-      rt: [[-4.1, 0.01], [-3.85, 0.075], [-3.35, 0.16], [-2.6, 0.23], [-1.8, 0.25], [-1.25, 0.2]],
-      rb: [[-4.1, 0.01], [-3.85, 0.1], [-3.35, 0.2], [-2.6, 0.27], [-1.8, 0.28], [-1.25, 0.22]],
+      cy: [[-4.1, 0.2], [-3.2, 0.17], [-2.6, 0.15], [-1.25, 0.15]],
+      rx: [[-4.1, 0.01], [-3.85, 0.075], [-3.35, 0.16], [-2.6, 0.21], [-1.8, 0.22], [-1.25, 0.17]],
+      rt: [[-4.1, 0.01], [-3.85, 0.07], [-3.35, 0.15], [-2.6, 0.205], [-1.8, 0.22], [-1.25, 0.18]],
+      rb: [[-4.1, 0.01], [-3.85, 0.09], [-3.35, 0.19], [-2.6, 0.24], [-1.8, 0.25], [-1.25, 0.2]],
       n: [[-4.1, 2.2], [-2.6, 2.4], [-1.25, 3.0]],
     }, SPON_X);
     const sponZ = [-4.1, -3.95, -3.75, -3.45, -3.05, -2.65, -2.25, -1.85, -1.5, -1.25];
@@ -280,6 +287,10 @@ export const spectreCraft: CraftDef = {
     c.addPair('emissive', tube({
       path: [[0.1, HINGE[1] + 0.052, -3.0], [0.9, HINGE[1] + 0.03, -2.85], [SPON_X - 0.1, HINGE[1] - 0.07, -2.75]], radius: 0.009, radial: 4, along: c.seg(3, 2),
     }), spon, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+
+    // nav lights on the extremities (always on)
+    c.addPair('emissive', ellipsoid(0.028, 0.028, 0.05, 6, { pos: [SPON_X, 0.65, -1.5] }), spon, { code: EmissiveCode.STEADY, aux: [2.5, 0] });
+    c.addMirrored('emissive', ellipsoid(0.026, 0.026, 0.05, 6, { pos: [1.65, STAB_Y - 0.1 + 0.29, 3.5 + 0.35] }), { part: stab, code: EmissiveCode.STEADY, aux: [2.5, 0] });
 
     // hinge barrels (fixed) at the fuselage flank
     c.addMirrored('trim', capsuleZ(0.105, 1.1, c.seg(10, 8), { pos: HINGE }), { code: TrimCode.CHROME });
@@ -321,7 +332,7 @@ export const spectreCraft: CraftDef = {
     // ───────── anchors ─────────
     c.sternAnchor([0, 0.05, 4.0]);
     c.chines([-SPON_X, 0.0, -3.5], [SPON_X, 0.0, -3.5]);
-    c.cockpit([0, 1.65, -2.2]);
+    c.cockpit([0, 1.55, -2.3]);
   },
 };
 
@@ -336,6 +347,7 @@ function petalGrid(c: CraftBuilder, phi: number, zh: number, cy: number, rh: num
   const M = c.seg(7, 6);
   const K = c.seg(6, 5);
   const half = 0.292; // half-angle at the hinge (rad); > pi/12 so neighbours overlap
+  const halfTip = 0.44; // flares wider toward the tip so the open petals read as blades, not needles
   const spiral = 0.34;
   const bulge = 0.035;
   const t0 = 0.026;
@@ -355,7 +367,7 @@ function petalGrid(c: CraftBuilder, phi: number, zh: number, cy: number, rh: num
   for (let i = 0; i < M; i++) {
     const u = i / (M - 1);
     const rc = rh + (rt - rh) * u - bulge * Math.sin(Math.PI * u) + radialOff;
-    const hw = half * (1 - 0.22 * u);
+    const hw = half + (halfTip - half) * u;
     const th = t0 * (1 - 0.6 * u);
     for (let j = 0; j < N; j++) {
       let w: number;

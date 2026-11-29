@@ -14,11 +14,11 @@
  */
 import * as THREE from 'three/webgpu';
 import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
-import { canopy, ledBar, nozzleBell, scoop } from '../kit/components';
+import { canopy, conduit, ledBar, nozzleBell, scoop } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { xf } from '../kit/grid';
 import { hullLoft, hullPath, type HullLoftOpts, type HullPoint } from '../kit/hull';
-import { cylinderZ, ellipsoid, fuselage, lathe, pillow, torusZ, tube, wing } from '../kit/shapes';
+import { cylinderZ, ellipsoid, fuselage, lathe, plate, pillow, torusZ, tube, wing } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 
@@ -43,27 +43,35 @@ function relativeRotation(stow: THREE.Matrix4, dep: THREE.Matrix4): { axis: V3; 
   return { axis: [q.x / s, q.y / s, q.z / s], angle };
 }
 
+/** Transform a wing-local point into the rest frame of a stowed wing placed at `pivot`. */
+const wingPoint = (m: THREE.Matrix4, pivot: V3, p: V3): V3 => {
+  const v = new THREE.Vector3(...p).applyMatrix4(m);
+  return [v.x + pivot[0], v.y + pivot[1], v.z + pivot[2]];
+};
+
 export const barracudaCraft: CraftDef = {
   build(c: CraftBuilder): void {
     const L = c.L;
     const bowLen = 0.45; // the lower-jaw splitter reaches past the snout
     const z0 = -L / 2 + bowLen;
     const HL = L - bowLen;
+    const zOf = (t: number): number => z0 + t * HL;
+    const tOf = (z: number): number => (z - z0) / HL;
 
     // ───────────── hull control lines ─────────────
     const T = [0, 0.03, 0.1, 0.18, 0.26, 0.38, 0.52, 0.62, 0.7, 0.85, 1.0];
     const sheerX = [0, 0.06, 0.22, 0.43, 0.68, 0.95, 1.12, 1.19, 1.21, 1.13, 1.0];
-    const sheerY = [0.5, 0.49, 0.47, 0.46, 0.45, 0.43, 0.41, 0.4, 0.39, 0.39, 0.4];
+    const sheerY = [0.55, 0.54, 0.51, 0.48, 0.46, 0.43, 0.41, 0.4, 0.39, 0.39, 0.4];
     const chineX = [0, 0.04, 0.17, 0.35, 0.6, 0.88, 1.05, 1.11, 1.12, 1.04, 0.92];
-    const chineY = [0.27, 0.21, 0.13, 0.08, 0.05, 0.03, 0.01, -0.01, -0.02, -0.02, -0.02];
+    const chineY = [0.3, 0.23, 0.14, 0.08, 0.05, 0.03, 0.01, -0.01, -0.02, -0.02, -0.02];
     const flankX = sheerX.map((s, i) => (s + chineX[i]) / 2 + 0.03 * Math.min(1, s / 0.9));
     const flankY = sheerY.map((s, i) => (s + chineY[i]) / 2);
     const edgeX = sheerX.map((s) => s * 0.9);
     const edgeY = sheerY.map((s, i) => s + [0.01, 0.02, 0.04, 0.06, 0.08, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09][i]);
     const midX = sheerX.map((s) => s * 0.5);
-    // the afterdeck is a U-shaped engine well (centre low) that the dorsal spine closes over
-    const crownK: Knots = [[0, 0.51], [0.03, 0.52], [0.1, 0.55], [0.18, 0.59], [0.26, 0.63], [0.38, 0.67], [0.52, 0.69], [0.585, 0.67], [0.64, 0.45], [0.72, 0.33], [0.85, 0.3], [1, 0.3]];
-    const midK: Knots = [[0, 0.5], [0.03, 0.51], [0.1, 0.52], [0.18, 0.54], [0.26, 0.56], [0.38, 0.57], [0.52, 0.58], [0.585, 0.56], [0.64, 0.5], [0.72, 0.46], [0.85, 0.45], [1, 0.45]];
+    // the afterdeck is a flat-floored engine well (centre low) that the dorsal spine closes over
+    const crownK: Knots = [[0, 0.57], [0.03, 0.58], [0.1, 0.6], [0.18, 0.62], [0.26, 0.64], [0.38, 0.67], [0.52, 0.69], [0.585, 0.67], [0.64, 0.45], [0.72, 0.34], [0.85, 0.31], [1, 0.3]];
+    const midK: Knots = [[0, 0.55], [0.03, 0.56], [0.1, 0.56], [0.18, 0.56], [0.26, 0.57], [0.38, 0.57], [0.52, 0.58], [0.585, 0.56], [0.64, 0.5], [0.72, 0.4], [0.85, 0.36], [1, 0.36]];
     const strakeX = [0, 0.02, 0.1, 0.2, 0.32, 0.46, 0.54, 0.58, 0.58, 0.55, 0.5];
 
     const points: HullPoint[] = [
@@ -75,12 +83,12 @@ export const barracudaCraft: CraftDef = {
       { x: zip(T, chineX), y: zip(T, chineY), sharp: true }, // 5 chine
       {
         x: zip(T, strakeX),
-        y: [[0, 0.16], [0.1, -0.05], [0.26, -0.22], [0.5, -0.3], [0.545, -0.3], [0.565, -0.2], [0.75, -0.22], [0.77, -0.12], [1, -0.12]],
+        y: [[0, 0.18], [0.1, -0.05], [0.26, -0.22], [0.5, -0.3], [0.545, -0.3], [0.565, -0.2], [0.75, -0.22], [0.77, -0.12], [1, -0.12]],
         sharp: true,
       }, // 6 bottom strake (twin-step bottom)
       {
         x: 0,
-        y: [[0, 0.22], [0.1, -0.12], [0.26, -0.34], [0.5, -0.44], [0.545, -0.44], [0.565, -0.3], [0.75, -0.32], [0.77, -0.2], [1, -0.2]],
+        y: [[0, 0.24], [0.1, -0.12], [0.26, -0.34], [0.5, -0.44], [0.545, -0.44], [0.565, -0.3], [0.75, -0.32], [0.77, -0.2], [1, -0.2]],
         sharp: true,
       }, // 7 keel
     ];
@@ -88,12 +96,11 @@ export const barracudaCraft: CraftDef = {
       length: HL, z0, stations: c.seg(40, 32), spans: c.hero ? [3, 3, 2, 3, 3, 1, 1] : [2, 2, 1, 2, 2, 1, 1], capStern: true, points,
     };
     c.add('paint', hullLoft(hull), { code: PaintCode.LIVERY });
-    const tOf = (z: number): number => (z - z0) / HL;
-    const deckY = (z: number): number => fnOf(crownK)(tOf(z));
     const crownF = fnOf(crownK);
-    const sheerXf = fnOf(zip(T, sheerX));
+    const deckY = (z: number): number => crownF(tOf(z));
     const edgeXf = fnOf(zip(T, edgeX));
     const edgeYf = fnOf(zip(T, edgeY));
+    const flankXf = fnOf(zip(T, flankX));
 
     /** Point on the starboard flank panel (sheer -> flank -> chine) and its outward normal. */
     const flankPt = (t: number, u: number, off = 0): { p: V3; n: V3 } => {
@@ -106,19 +113,26 @@ export const barracudaCraft: CraftDef = {
       const nx = -dy / l, ny = dx / l;
       return { p: [a[0] + dx * uu + nx * off, a[1] + dy * uu + ny * off, a[2]], n: [nx, ny, 0] };
     };
+    /** Yaw of the flank surface (it flares outward aft). */
+    const flankYaw = (t: number): number => Math.atan2(flankXf(t + 0.02) - flankXf(t - 0.02), 0.04 * HL);
 
-    // ───────────── sheer rails, chine strakes, spray rail (exposed carbon) ─────────────
-    const nr = c.seg(26, 18);
+    // ───────────── sheer rails, chine strakes (exposed carbon) ─────────────
+    const nr = c.seg(18, 14);
     const rt = Array.from({ length: nr }, (_, i) => 0.05 + (i / (nr - 1)) * 0.94);
     for (const side of [1, -1] as const) {
-      c.add('trim', tube({ path: hullPath(hull, 3, side, rt, [0.014, 0.012, 0]), radius: 0.032, radial: c.seg(8, 6), along: 1 }), { code: TrimCode.CARBON });
-      c.add('trim', tube({ path: hullPath(hull, 5, side, rt.slice(3), [0.018, 0.016, 0]), radius: 0.03, radial: c.seg(8, 6), along: 1 }), { code: TrimCode.CARBON });
+      c.add('trim', tube({ path: hullPath(hull, 3, side, rt, [0.014, 0.012, 0]), radius: 0.032, radial: c.seg(7, 6), along: 1 }), { code: TrimCode.CARBON });
+      c.add('trim', tube({ path: hullPath(hull, 5, side, rt.slice(2), [0.018, 0.016, 0]), radius: 0.03, radial: c.seg(7, 6), along: 1 }), { code: TrimCode.CARBON });
+    }
+    // glowing hull-rib conduits (ignite with the morph): deck-edge line forward, flank line aft
+    for (const side of [1, -1] as const) {
+      conduit(c, hullPath(hull, 2, side, [0.13, 0.2, 0.28, 0.36, 0.43], [-0.025 * side, 0.012, 0]), 0.011);
+      conduit(c, hullPath(hull, 4, side, [0.56, 0.66, 0.78, 0.9, 0.98], [0.02, 0.0, 0]), 0.011);
     }
 
     // ───────────── foredeck carbon crest + cockpit ─────────────
     const cz = -0.62;
     const crestSt = [-3.8, -3.3, -2.6, -2.0].map((z, i) => ({
-      z, cx: 0, cy: deckY(z) + 0.012, rx: [0.03, 0.09, 0.14, 0.17][i], rt: [0.012, 0.03, 0.04, 0.04][i], rb: 0.03, n: 2.6,
+      z, cx: 0, cy: deckY(z) + 0.012, rx: [0.03, 0.08, 0.1, 0.1][i], rt: [0.012, 0.035, 0.05, 0.05][i], rb: 0.03, n: 2.6,
     }));
     c.add('trim', fuselage({ stations: crestSt, around: c.seg(10, 8), subdivide: c.hero ? 2 : 1 }), { code: TrimCode.CARBON });
     canopy(c, { at: [0, deckY(cz) - 0.005, cz], length: 2.3, width: 0.88, height: 0.5, rake: 0.7 });
@@ -134,46 +148,48 @@ export const barracudaCraft: CraftDef = {
 
     // ───────────── canard pectoral fins ─────────────
     // Stowed: folded flat on the bow shoulders, raked back like folded fins. Deployed: swing out and droop, tips biting the water.
-    const tC = 0.2;
-    const cRootX = edgeXf(tC) + 0.04;
-    const cRootZ = zT(tC);
-    const cRootY = edgeYf(tC) + 0.03;
-    const cPivot: V3 = [cRootX, cRootY, cRootZ];
+    const tC = 0.23;
+    const cPivot: V3 = [edgeXf(tC) + 0.05, edgeYf(tC) + 0.035, zOf(tC)];
     const cSpan = 1.5;
-    const shoulderSlope = 0.2; // deck falls outboard
-    const cStow = wingBasis([0.3, -0.04, 0.95], [-0.95, shoulderSlope * 0.9, 0.3]);
-    const cDep = wingBasis([0.82, -0.5, 0.28], [-0.1, 0.18, 1]);
+    const cStow = wingBasis([0.3, -0.05, 0.95], [-0.95, 0.2, 0.3]);
+    const cDep = wingBasis([0.84, -0.44, 0.28], [-0.1, 0.18, 1]);
     const cRot = relativeRotation(cStow, cDep);
     const canard = c.pair({
       name: 'canard', pivot: cPivot, axis: cRot.axis, angle: cRot.angle, window: [0.04, 0.46], ease: 'out',
     });
     const cw = wing({
-      span: cSpan, rootChord: 0.38, tipChord: 0.12, sweep: 0.0, thickness: 0.09, tipThickness: 0.07, camber: 0.0,
+      span: cSpan, rootChord: 0.46, tipChord: 0.15, sweep: 0.0, thickness: 0.085, tipThickness: 0.07, camber: 0.0,
       stations: c.seg(6, 5), half: c.seg(7, 5),
     });
     cw.applyMatrix4(cStow.clone().setPosition(cPivot[0], cPivot[1], cPivot[2]));
     c.addPair('trim', cw, canard, { code: TrimCode.CARBON });
-    // hinge pin (vertical)
-    c.addPair('trim', cylinderZ(0.05, 0.05, 0.14, 10, true, { rot: [-Math.PI / 2, 0, 0], pos: [cPivot[0] - 0.05, cPivot[1] - 0.07, cPivot[2] + 0.05] }), canard, { code: TrimCode.TITANIUM });
+    // neon-lime leading-edge strip + vertical hinge pin
+    c.addPair('emissive', tube({ path: [wingPoint(cStow, cPivot, [0, 0, -0.008]), wingPoint(cStow, cPivot, [cSpan * 0.96, 0, -0.008])], radius: 0.01, radial: 5, along: 1 }), canard, { code: EmissiveCode.RAMP, aux: [0.7, 3.6] });
+    c.addPair('trim', cylinderZ(0.055, 0.055, 0.14, 10, true, { rot: [-Math.PI / 2, 0, 0], pos: [cPivot[0] - 0.04, cPivot[1] - 0.07, cPivot[2] + 0.04] }), canard, { code: TrimCode.TITANIUM });
 
-    // ───────────── flank cheek intakes + gill vents ─────────────
+    // ───────────── flank cheek intakes, cheek plates + gill vents ─────────────
     {
       const m = flankPt(0.345, 0.45, 0.01);
       for (const sx of [1, -1] as const) {
         scoop(c, { at: [sx * (m.p[0] + 0.02), m.p[1], m.p[2]], width: 0.3, height: 0.2, depth: 0.8, roll: -sx * 0.12, yaw: -sx * 0.1, glow: true });
       }
+      const gt = 0.47;
+      const pc = flankPt(gt, 0.45, 0.0);
+      const pAng = Math.atan2(pc.n[1], pc.n[0]);
+      for (const sx of [1, -1] as const) {
+        c.add('trim', ellipsoid(0.03, 0.17, 0.5, c.seg(12, 8), { pos: [sx * pc.p[0], pc.p[1], pc.p[2]], rot: [0, sx * flankYaw(gt), sx > 0 ? pAng : Math.PI - pAng] }), { code: TrimCode.CARBON });
+      }
     }
     for (const sx of [1, -1] as const) {
       for (let g = 0; g < 4; g++) {
-        const t = 0.425 + g * 0.026;
-        const a = flankPt(t, 0.12, 0.012);
-        const b = flankPt(t + 0.012, 0.85, 0.012);
+        const t = 0.43 + g * 0.026;
+        const a = flankPt(t, 0.2, 0.03);
+        const b = flankPt(t + 0.012, 0.78, 0.03);
         const pa: V3 = [sx * a.p[0], a.p[1], a.p[2]];
         const pb: V3 = [sx * b.p[0], b.p[1], b.p[2]];
-        const pm: V3 = [(pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, (pa[2] + pb[2]) / 2];
-        c.add('trim', tube({ path: [pa, pm, pb], radius: 0.018, radiusB: 0.012, radial: 6, along: 2, up: [sx, 0, 0], capStart: true, capEnd: true }), { code: TrimCode.MATTE });
-        const ga: V3 = [pa[0] + sx * 0.012, pa[1] - 0.01, pa[2] - 0.004];
-        const gb: V3 = [pb[0] + sx * 0.012, pb[1] + 0.01, pb[2] - 0.004];
+        c.add('trim', tube({ path: [pa, pb], radius: 0.018, radiusB: 0.011, radial: 6, along: 1, up: [sx, 0, 0], capStart: true, capEnd: true }), { code: TrimCode.MATTE });
+        const ga: V3 = [pa[0] + sx * 0.011, pa[1] - 0.012, pa[2] - 0.003];
+        const gb: V3 = [pb[0] + sx * 0.011, pb[1] + 0.012, pb[2] - 0.003];
         c.add('emissive', tube({ path: [ga, gb], radius: 0.008, radiusB: 0.005, radial: 5, along: 1, up: [sx, 0, 0] }), { code: EmissiveCode.RAMP, aux: [0.2, 3.2] });
       }
     }
@@ -184,33 +200,41 @@ export const barracudaCraft: CraftDef = {
     const spZ = [0.6, 0.8, 1.1, 1.5, 2.0, 2.6, 3.2, 3.7, 3.95];
     const spRx = [0.16, 0.34, 0.52, 0.62, 0.66, 0.63, 0.57, 0.52, 0.5];
     const spTop = [0.66, 0.88, 1.0, 1.06, 1.04, 0.99, 0.93, 0.88, 0.86];
-    const spBot = 0.38;
-    const spSt = spZ.map((z, i) => ({ z, cx: 0, cy: spBot + 0.05, rx: spRx[i], rt: spTop[i] - spBot - 0.05, rb: 0.05, n: i === spZ.length - 1 ? 3.4 : 2.8 }));
+    const spBot = 0.3;
+    const spSt = spZ.map((z, i) => ({ z, cx: 0, cy: spBot + 0.08, rx: spRx[i], rt: spTop[i] - spBot - 0.08, rb: 0.08, n: i === spZ.length - 1 ? 3.4 : 2.8 }));
     c.add('paint', fuselage({ stations: spSt, around: c.seg(20, 14), subdivide: c.hero ? 2 : 1, capStart: true, capEnd: true }), { part: spine, code: PaintCode.LIVERY });
-    // carbon crest ridge along the top of the spine
-    const crestSp = spZ.slice(1).map((z, i) => ({ z, cx: 0, cy: spTop[i + 1] - 0.045, rx: 0.075, rt: 0.06, rb: 0.04, n: 2.4 }));
+    // carbon crest ridge along the top of the spine + carbon base skirt rails + shark dorsal blade
+    const crestSp = spZ.slice(1).map((z, i) => ({ z, cx: 0, cy: spTop[i + 1] - 0.045, rx: 0.07, rt: 0.06, rb: 0.04, n: 2.4 }));
     c.add('trim', fuselage({ stations: crestSp, around: c.seg(10, 8), subdivide: c.hero ? 2 : 1 }), { part: spine, code: TrimCode.CARBON });
+    for (const sx of [1, -1] as const) {
+      c.add('trim', tube({ path: spZ.slice(1, -1).map((z, i) => [sx * spRx[i + 1] * 0.985, spBot + 0.1, z] as V3), radius: 0.024, radial: c.seg(7, 6), along: 1 }), { part: spine, code: TrimCode.CARBON });
+    }
+    const dorsal = wing({ span: 0.4, rootChord: 1.5, tipChord: 0.5, sweep: 0.8, thickness: 0.06, tipThickness: 0.05, stations: c.seg(5, 4), half: c.seg(6, 5), roundTip: true });
+    xf(dorsal, { rot: [0, 0, Math.PI / 2], pos: [0, 0.96, 1.7] });
+    c.add('trim', dorsal, { part: spine, code: TrimCode.CARBON });
+    c.add('emissive', tube({ path: [[0, 0.99, 1.69], [0, 1.2, 2.2], [0, 1.34, 2.45]], radius: 0.009, radial: 5, along: 2 }), { part: spine, code: EmissiveCode.RAMP, aux: [0.5, 3.4] });
     // underside panel (carbon) so the lifted spine looks finished
     c.add('trim', pillow(1.0, 0.03, 3.3, 0.35, 3, { pos: [0, spBot - 0.02, 2.3] }), { part: spine, code: TrimCode.CARBON });
     // ram-air louvres on the spine flanks (dark slots)
     for (const sx of [1, -1] as const) {
       for (let g = 0; g < 3; g++) {
-        const z = 1.35 + g * 0.2;
-        const x = sx * 0.585;
-        c.add('trim', tube({ path: [[x, 0.7, z], [x + sx * 0.005, 0.84, z - 0.07]], radius: 0.014, radiusB: 0.02, radial: 6, along: 1, up: [sx, 0, 0], capStart: true, capEnd: true }), { part: spine, code: TrimCode.MATTE });
+        const z = 1.2 + g * 0.2;
+        c.add('trim', tube({ path: [[sx * 0.585, 0.7, z], [sx * 0.59, 0.84, z - 0.07]], radius: 0.014, radiusB: 0.02, radial: 6, along: 1, up: [sx, 0, 0], capStart: true, capEnd: true }), { part: spine, code: TrimCode.MATTE });
       }
     }
 
     // hydraulic struts: sleeves stay on the hull, chrome rods ride the spine
     const struts: [number, number, number][] = [[0.5, 1.5, 0.74], [-0.5, 1.5, 0.74], [0.5, 3.0, 0.64], [-0.5, 3.0, 0.64]];
     for (const [sx, sz, top] of struts) {
-      c.add('trim', tube({ path: [[sx, 0.38, sz], [sx, top, sz]], radius: 0.05, radial: c.seg(10, 8), along: 1, capStart: true, capEnd: true }), { code: TrimCode.CARBON });
+      c.add('trim', tube({ path: [[sx, 0.3, sz], [sx, top, sz]], radius: 0.05, radial: c.seg(10, 8), along: 1, capStart: true, capEnd: true }), { code: TrimCode.CARBON });
+      c.add('trim', ellipsoid(0.085, 0.03, 0.085, c.seg(10, 8), { pos: [sx, 0.4, sz] }), { code: TrimCode.TITANIUM });
       c.add('trim', torusZ(0.056, 0.014, 6, c.seg(14, 10), { rot: [Math.PI / 2, 0, 0], pos: [sx, top, sz] }), { code: TrimCode.CHROME });
       c.add('emissive', torusZ(0.054, 0.007, 5, c.seg(14, 10), { rot: [Math.PI / 2, 0, 0], pos: [sx, top - 0.09, sz] }), { code: EmissiveCode.STEADY, aux: [1.2, 0] });
       c.add('trim', tube({ path: [[sx, -0.3, sz], [sx, 0.62, sz]], radius: 0.028, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { part: spine, code: TrimCode.CHROME });
     }
 
-    // ───────────── ramjets ─────────────
+    // ───────────── engine well floor + ramjets ─────────────
+    c.add('trim', plate({ outline: [[-0.5, 1.9], [0.5, 1.9], [0.5, 4.38], [-0.5, 4.38]], thickness: 0.03, bevel: 0.008 }), { code: TrimCode.CARBON, });
     const px = 0.26;
     const rr = 0.17;
     const py = 0.6;
@@ -228,11 +252,11 @@ export const barracudaCraft: CraftDef = {
     for (const zr of [1.85, 2.4, 2.95]) {
       c.addPair('emissive', torusZ(rr * 1.16 + (zr > 2.8 ? -0.02 : 0), 0.011, 5, c.seg(18, 12), { pos: [px, py, zr] }), ramjet, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
     }
-    c.addPair('emissive', tube({ path: [[px, py + rr * 1.18, 1.5], [px, py + rr * 1.2, 2.5], [px, py + rr * 1.05, 3.5]], radius: 0.012, radial: c.seg(6, 5), along: 3 }), ramjet, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+    c.addPair('emissive', tube({ path: [[px, py + rr * 1.18, 1.5], [px, py + rr * 1.2, 2.5], [px, py + rr * 1.05, 3.5]], radius: 0.012, radial: c.seg(6, 5), along: 2 }), ramjet, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
     const nv = c.hero ? 8 : 6;
     for (let i = 0; i < nv; i++) {
       const a = (i / nv) * Math.PI * 2;
-      const v = wing({ span: rr * 0.86, rootChord: 0.16, tipChord: 0.1, thickness: 0.06, twist: 0.7, stations: 3, half: 4, flat: true });
+      const v = wing({ span: rr * 0.86, rootChord: 0.16, tipChord: 0.1, thickness: 0.06, twist: 0.7, stations: 2, half: 3, flat: true });
       xf(v, { pos: [rr * 0.1, 0, -0.08], axisAngle: [[0, 0, 1], a] });
       xf(v, { pos: [px, py, 1.62] });
       c.addPair('emissive', v, vane, { code: EmissiveCode.RAMP, aux: [0.4, 3.8] });
@@ -249,29 +273,26 @@ export const barracudaCraft: CraftDef = {
 
     // ───────────── rudder fins ─────────────
     // Stowed: flat carbon strakes lying along the afterdeck edge; deployed: flipped up into tall fins canted outward.
-    const fx = 0.9;
     const fz = 3.72;
-    const fy = edgeYf(tOf(fz)) + 0.025;
+    const fPivot: V3 = [0.98, edgeYf(tOf(fz)) + 0.03, fz];
     const fStow = wingBasis([0, 0, -1], [-1, 0, 0]);
     const fDep = wingBasis([0.26, 0.93, 0.27], [0, 0.28, 1]);
     const fRot = relativeRotation(fStow, fDep);
-    const fin = c.pair({ name: 'fin', pivot: [fx, fy, fz], axis: fRot.axis, angle: fRot.angle, slide: [0, 0.06, 0.1], window: [0.52, 0.96], ease: 'smooth' });
+    const fin = c.pair({ name: 'fin', pivot: fPivot, axis: fRot.axis, angle: fRot.angle, slide: [0, 0.06, 0.1], window: [0.52, 0.96], ease: 'smooth' });
+    const fSpan = 1.25;
+    const fSweep = 0.12;
     const fw = wing({
-      span: 1.2, rootChord: 0.46, tipChord: 0.2, sweep: 0.1, thickness: 0.07, tipThickness: 0.05, stations: c.seg(7, 5), half: c.seg(7, 5),
+      span: fSpan, rootChord: 0.6, tipChord: 0.26, sweep: fSweep, thickness: 0.07, tipThickness: 0.05, stations: c.seg(7, 5), half: c.seg(7, 5),
     });
-    fw.applyMatrix4(fStow.clone().setPosition(fx, fy, fz));
+    fw.applyMatrix4(fStow.clone().setPosition(fPivot[0], fPivot[1], fPivot[2]));
     c.addPair('trim', fw, fin, { code: TrimCode.CARBON });
-    c.addPair('trim', cylinderZ(0.04, 0.04, 0.2, 8, true, { rot: [0, Math.PI / 2, 0], pos: [fx - 0.2, fy + 0.02, fz] }), fin, { code: TrimCode.TITANIUM });
+    c.addPair('emissive', tube({ path: [wingPoint(fStow, fPivot, [0, 0, -0.01]), wingPoint(fStow, fPivot, [fSpan * 0.96, 0, fSweep * 0.96 - 0.01])], radius: 0.011, radial: 5, along: 1 }), fin, { code: EmissiveCode.RAMP, aux: [0.7, 3.8] });
+    c.addPair('trim', cylinderZ(0.045, 0.045, 0.24, 8, true, { rot: [0, Math.PI / 2, 0], pos: [fPivot[0] - 0.26, fPivot[1] + 0.03, fPivot[2]] }), fin, { code: TrimCode.TITANIUM });
 
     // ───────────── transom + anchors ─────────────
-    ledBar(c, { at: [0, 0.18, L / 2 + 0.002], width: 1.5, height: 0.06, curve: 0.03 });
+    ledBar(c, { at: [0, 0.16, L / 2 + 0.002], width: 1.5, height: 0.06, curve: 0.03 });
     c.sternAnchor([0, 0.1, L / 2]);
-    const chL = hullPath(hull, 5, -1, [0.22])[0];
-    const chR = hullPath(hull, 5, 1, [0.22])[0];
-    c.chines(chL, chR);
+    c.chines(hullPath(hull, 5, -1, [0.22])[0], hullPath(hull, 5, 1, [0.22])[0]);
     c.cockpit([0, crownF(tOf(-2.1)) + 0.9, -2.1]);
-    void sheerXf;
   },
 };
-
-function zT(t: number): number { return -4.4 + 0.45 + t * (8.8 - 0.45); }

@@ -14,8 +14,8 @@ interface CSec { z: number; wb: number; wm: number; hm: number; wt: number; ht: 
 const GLASS: ReadonlyArray<CSec> = [
   { z: -2.98, wb: 0.06, wm: 0.05, hm: 0.015, wt: 0.03, ht: 0.03 },
   { z: -2.40, wb: 0.80, wm: 0.72, hm: 0.15, wt: 0.34, ht: 0.30 },
-  { z: -1.62, wb: 0.96, wm: 0.84, hm: 0.30, wt: 0.42, ht: 0.58 },
-  { z: -0.80, wb: 0.98, wm: 0.80, hm: 0.27, wt: 0.36, ht: 0.54 },
+  { z: -1.62, wb: 0.96, wm: 0.84, hm: 0.32, wt: 0.42, ht: 0.64 },
+  { z: -0.80, wb: 0.98, wm: 0.80, hm: 0.29, wt: 0.36, ht: 0.59 },
   { z: -0.05, wb: 0.86, wm: 0.58, hm: 0.16, wt: 0.17, ht: 0.30 },
 ];
 /** opaque dorsal fairing continuing the glass roofline back into the deck. */

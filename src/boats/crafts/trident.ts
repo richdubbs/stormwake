@@ -19,8 +19,8 @@ import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 import { mirrorRing, ringLoft, type RingPoint } from './trident.loft';
 
-/** Sponson axis (starboard). Outer spray-rail edge = SP_X + 0.44 + 0.07 = 1.80 m = half the stowed beam. */
-const SP_X = 1.29;
+/** Sponson axis (starboard). Outer spray-rail edge = SP_X + 0.35 + 0.07 = 1.80 m = half the stowed beam. */
+const SP_X = 1.38;
 /** Each sponson slides this far outward at morph = 1 (total widening 0.55 m). */
 const WIDEN = 0.275;
 
@@ -28,17 +28,17 @@ const WIDEN = 0.275;
 const SPZ0 = -4.7;
 const SPLEN = 9.34;
 const SPT: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
-  [-4.70, 0.012, 0.010, 0.50, 0.44, 0.46],
-  [-4.42, 0.075, 0.060, 0.58, 0.30, 0.40],
-  [-3.80, 0.170, 0.130, 0.70, 0.02, 0.30],
-  [-3.00, 0.270, 0.205, 0.80, -0.25, 0.26],
-  [-2.00, 0.360, 0.285, 0.83, -0.42, 0.24],
-  [-0.80, 0.420, 0.335, 0.79, -0.50, 0.22],
-  [0.60, 0.440, 0.350, 0.77, -0.52, 0.22],
-  [2.00, 0.440, 0.350, 0.79, -0.52, 0.22],
-  [3.40, 0.420, 0.335, 0.87, -0.50, 0.22],
-  [4.40, 0.385, 0.305, 0.90, -0.46, 0.22],
-  [4.64, 0.370, 0.295, 0.89, -0.45, 0.22],
+  [-4.70, 0.010, 0.008, 0.50, 0.44, 0.46],
+  [-4.42, 0.060, 0.048, 0.58, 0.30, 0.40],
+  [-3.80, 0.136, 0.104, 0.70, 0.02, 0.30],
+  [-3.00, 0.216, 0.164, 0.80, -0.25, 0.26],
+  [-2.00, 0.288, 0.228, 0.83, -0.42, 0.24],
+  [-0.80, 0.336, 0.268, 0.79, -0.50, 0.22],
+  [0.60, 0.352, 0.280, 0.77, -0.52, 0.22],
+  [2.00, 0.352, 0.280, 0.79, -0.52, 0.22],
+  [3.40, 0.336, 0.268, 0.87, -0.50, 0.22],
+  [4.40, 0.308, 0.244, 0.90, -0.46, 0.22],
+  [4.64, 0.296, 0.236, 0.89, -0.45, 0.22],
 ];
 const spT = (z: number): number => (z - SPZ0) / SPLEN;
 const spK = (f: (r: (typeof SPT)[number]) => number): Knots => SPT.map((r) => [spT(r[0]), f(r)] as const);
@@ -134,19 +134,19 @@ export const tridentCraft: CraftDef = {
 
     // sponson transom: gold foil heat-shield plate + glowing diffuser slit
     {
-      const g = pillow(0.46, 0.3, 0.03, 0.6, 3, { pos: [SP_X, 0.5, 4.64 + 0.01] });
+      const g = pillow(0.34, 0.3, 0.03, 0.6, 3, { pos: [SP_X + 0.03, 0.5, 4.64 + 0.01] });
       c.addPair('trim', g, sponson, { code: TrimCode.GOLD });
-      const e = pillow(0.4, 0.028, 0.03, 0.7, 3, { pos: [SP_X, 0.71, 4.64 + 0.01] });
+      const e = pillow(0.3, 0.028, 0.03, 0.7, 3, { pos: [SP_X + 0.03, 0.72, 4.64 + 0.01] });
       c.addPair('emissive', e, sponson, { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
     }
 
     // ───────── bridging deck: cambered, arched airfoil slab that slides with each sponson and tucks into the pod ─────────
     {
       const deck = mirrorX(wing({
-        span: 1.5, rootChord: 3.9, tipChord: 4.5, sweep: -1.5, z0: -1.2, thickness: 0.04, tipThickness: 0.034, camber: 0.022,
+        span: 1.5, rootChord: 3.0, tipChord: 4.2, sweep: -1.2, z0: 0.0, thickness: 0.045, tipThickness: 0.035, camber: 0.02,
         dihedral: 0.1, curve: 0.1, stations: c.seg(7, 6), half: c.seg(9, 7), roundTip: true,
       }));
-      xf(deck, { pos: [SP_X + 0.16, 0.6, 0] });
+      xf(deck, { pos: [SP_X + 0.16, 0.64, 0] });
       c.addPair('paint', deck, sponson, { code: PaintCode.LIVERY });
     }
 
@@ -157,7 +157,7 @@ export const tridentCraft: CraftDef = {
     canopy(c, { at: [0, 1.0, -1.55], length: 2.2, width: 0.78, height: 0.5, rake: 0.7 });
 
     // ───────── cross-arm rams: carbon sleeve on the pod, chrome rod on the sponson (telescopes by WIDEN) ─────────
-    for (const [z, y] of [[2.7, 0.6], [4.0, 0.6]] as const) {
+    for (const [z, y] of [[-1.9, 0.64], [4.0, 0.6]] as const) {
       for (const sx of [1, -1] as const) {
         const sp = sx > 0 ? sponson.R : sponson.L;
         c.add('trim', cylinderZ(0.1, 0.1, 0.9, c.seg(12, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [0, y, z] }), { code: TrimCode.GUNMETAL });
@@ -199,10 +199,9 @@ export const tridentCraft: CraftDef = {
       c.addPair('paint', fin, wlet, { code: PaintCode.SECONDARY });
     }
 
-    // tunnel intake scoops on the deck leading edge (move with the sponsons, glowing vanes ignite with the morph)
+    // fuselage side intakes feeding the tunnel (glowing vanes ignite with the morph)
     for (const sx of [1, -1] as const) {
-      const sp = sx > 0 ? sponson.R : sponson.L;
-      scoop(c, { at: [sx * 0.95, 0.67, -2.02], width: 0.42, height: 0.2, depth: 0.7, part: sp, glow: true });
+      scoop(c, { at: [sx * 0.5, 0.72, -1.0], width: 0.2, height: 0.3, depth: 0.8, glow: true, yaw: sx * 0.05 });
     }
 
     // glowing conduits along the pod flanks

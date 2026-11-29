@@ -1,6 +1,6 @@
 /**
  * KRAKEN-9 gantry: the heavy swing arm that carries each nacelle (hazard hinge column on the hull deck, lofted truss arm with
- * collars and a hydraulic ram, hinge block on the nacelle flank) and the aft four-bar brace link.
+ * collars and a hydraulic ram, hinge block that rides the nacelle's flank rail).
  * Authored on the starboard side and mirrored for the port side.
  */
 import * as THREE from 'three/webgpu';
@@ -10,7 +10,7 @@ import { mirrorX, xf } from '../kit/grid';
 import { ROOT, type PartId } from '../kit/rig';
 import { cylinderZ, pillow, torusZ, tube } from '../kit/shapes';
 import type { V3 } from '../kit/spline';
-import { B0, HS, PM } from './kraken.layout';
+import { HS, PM } from './kraken.layout';
 
 type Group = Parameters<CraftBuilder['add']>[0];
 
@@ -65,7 +65,7 @@ export function buildGantry(c: CraftBuilder, sx: 1 | -1, part: PartId): void {
   add(cylY(0.19, 0.19, 0.66, seg, [HS[0], HS[1] + 0.06, HS[2]]), 'trim', part, TrimCode.CHROME);
   add(cylY(0.31, 0.31, 0.3, seg, [HS[0], 1.13, HS[2]]), 'trim', part, TrimCode.HAZARD);
   add(torusZ(0.31, 0.028, 5, seg, { rot: [Math.PI / 2, 0, 0], pos: [HS[0], 1.44, HS[2]] }), 'trim', part, TrimCode.TITANIUM);
-  add(cylY(0.17, 0.17, 0.06, seg, [HS[0], 1.46, HS[2]]), 'trim', part, TrimCode.CHROME);
+  add(cylY(0.17, 0.17, 0.06, seg, [HS[0], 1.46, HS[2]]), 'trim', part, TrimCode.GUNMETAL);
 
   // truss arm from the hub to the flank block
   const S: V3 = [HS[0], 1.28, HS[2]];
@@ -97,20 +97,4 @@ export function buildGantry(c: CraftBuilder, sx: 1 | -1, part: PartId): void {
   // hinge block on the nacelle flank (the arm's fork) with a chrome pin
   add(pillow(0.36, 0.34, 0.6, 0.45, 3, { pos: [PM[0] + 0.08, PM[1], PM[2]] }), 'trim', part, TrimCode.HAZARD);
   add(cylY(0.075, 0.075, 0.5, 8, [PM[0] + 0.06, PM[1] - 0.25, PM[2]]), 'trim', part, TrimCode.CHROME);
-}
-
-/** Aft brace link: fixed hinge sleeve on the hull deck + the link itself (hub, sleeve, rod, eye). */
-export function buildBrace(c: CraftBuilder, sx: 1 | -1, part: PartId, A: V3): void {
-  const add = (g: THREE.BufferGeometry, group: Group, p: PartId, code: number): void => {
-    c.add(group, sx > 0 ? g : mirrorX(g), { part: p, code });
-  };
-  const seg = c.seg(10, 8);
-  add(cylY(0.3, 0.3, 0.06, seg, [A[0], 0.8, A[2]]), 'trim', ROOT, TrimCode.TITANIUM);
-  add(cylY(0.23, 0.23, 0.3, seg, [A[0], 0.84, A[2]]), 'trim', ROOT, TrimCode.HAZARD);
-  add(cylY(0.15, 0.15, 0.5, seg, [A[0], 0.98, A[2]]), 'trim', part, TrimCode.CHROME);
-  add(cylY(0.25, 0.25, 0.24, seg, [A[0], A[1] - 0.12, A[2]]), 'trim', part, TrimCode.HAZARD);
-  const mid: V3 = [lerp(A[0], B0[0], 0.5), A[1], lerp(A[2], B0[2], 0.5)];
-  add(tube({ path: [[A[0], A[1], A[2]], mid], radius: 0.075, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), 'trim', part, TrimCode.CARBON);
-  add(tube({ path: [mid, [B0[0], B0[1], B0[2]]], radius: 0.045, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), 'trim', part, TrimCode.CHROME);
-  add(torusZ(0.1, 0.025, 4, 8, { rot: [Math.PI / 2, 0, 0], pos: [B0[0], B0[1], B0[2]] }), 'trim', part, TrimCode.TITANIUM);
 }

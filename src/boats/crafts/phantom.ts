@@ -1,4 +1,335 @@
+/**
+ * 09 APEX PHANTOM: experimental hydrofoil ground-effect prototype (champions only).
+ * Morph (spec): swept-forward hydrofoil wings unfold from both flanks, lifting the craft above the chop.
+ *
+ * Rig (10 morph parts, identical for rival and hero):
+ *   rod R/L      telescoping foil strut (scale about its hidden top), [0.04, 0.46]
+ *   wing R/L     inner panel: folded flat along the flank in the stowed pose, yaws out and drops on the strut, [0.04, 0.46]
+ *   tip R/L      outer panel (child of wing): flips out from under the inner panel, [0.30, 0.72]
+ *   tailRod      centre rear-foil strut (scale), [0.18, 0.55]
+ *   tailFoil R/L rear foil halves: slide out of the belly while yawing to span, [0.26, 0.68]
+ *   hull         whole upper body (canopy, jet, LED, fins, anchors, plume) rises 0.38 m on the struts, [0.50, 1.00]
+ *
+ * Authoring trick: every moving part is DESIGNED in its deployed pose and the stowed (rest) geometry is
+ * derived by applying the inverse of the part's morph matrix chain (`toRest`), so the deployed pose is exact.
+ */
+import * as THREE from 'three/webgpu';
+import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
+import { canopy, conduit, ledBar, nozzleBell } from '../kit/components';
+import type { CraftBuilder } from '../kit/craftBuilder';
+import { makeGeometry, xf } from '../kit/grid';
+import { hullLoft, hullPath, type HullLoftOpts } from '../kit/hull';
+import type { PartId } from '../kit/rig';
+import { ellipsoid, fuselage, torusZ, tube, wing } from '../kit/shapes';
+import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
-import { placeholderCraft } from './placeholder';
 
-export const phantomCraft: CraftDef = placeholderCraft;
+// ───────────────────────────── kinematic helpers (build time only) ─────────────────────────────
+
+/** Matrix of a rig part at morph = 1: T(pivot + slide) * R(axis, angle) * T(-pivot). */
+function motion(pivot: V3, axis: V3, angle: number, slide: V3 = [0, 0, 0]): THREE.Matrix4 {
+  const m = new THREE.Matrix4().makeTranslation(pivot[0] + slide[0], pivot[1] + slide[1], pivot[2] + slide[2]);
+  m.multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(...axis).normalize(), angle));
+  m.multiply(new THREE.Matrix4().makeTranslation(-pivot[0], -pivot[1], -pivot[2]));
+  return m;
+}
+
+/** Matrix of a scale-about-pivot part at morph = 1. */
+function scaleMotion(pivot: V3, s: V3): THREE.Matrix4 {
+  const m = new THREE.Matrix4().makeTranslation(pivot[0], pivot[1], pivot[2]);
+  m.multiply(new THREE.Matrix4().makeScale(s[0], s[1], s[2]));
+  m.multiply(new THREE.Matrix4().makeTranslation(-pivot[0], -pivot[1], -pivot[2]));
+  return m;
+}
+
+/** Geometry authored in the DEPLOYED pose -> rest (stowed) pose, through the part's matrix chain (parent first). */
+function toRest(g: THREE.BufferGeometry, ...chain: THREE.Matrix4[]): THREE.BufferGeometry {
+  const m = new THREE.Matrix4();
+  for (const c of chain) m.multiply(c);
+  g.applyMatrix4(m.invert());
+  return g;
+}
+
+const pt = (m: THREE.Matrix4, p: V3): V3 => {
+  const v = new THREE.Vector3(...p).applyMatrix4(m.clone().invert());
+  return [v.x, v.y, v.z];
+};
+
+/** Closed elliptical ring (collar) in the XZ plane. */
+function collar(c: CraftBuilder, cx: number, cy: number, cz: number, a: number, b: number, r: number): THREE.BufferGeometry {
+  const n = c.seg(16, 12);
+  const path: V3[] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = (i / n) * Math.PI * 2;
+    path.push([cx + Math.cos(t) * a, cy, cz + Math.sin(t) * b]);
+  }
+  return tube({ path, radius: r, radial: c.seg(6, 5), along: 1 });
+}
+
+/** Flat fan cap closing an open airfoil root. `ring` runs around the section; `n` is the wanted outward normal. */
+function fanCap(ring: V3[], n: V3): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const cx = ring.reduce((s, p) => s + p[0], 0) / ring.length;
+  const cy = ring.reduce((s, p) => s + p[1], 0) / ring.length;
+  const cz = ring.reduce((s, p) => s + p[2], 0) / ring.length;
+  pos.push(cx, cy, cz); nor.push(n[0], n[1], n[2]); uv.push(0.5, 0.5);
+  for (const p of ring) { pos.push(p[0], p[1], p[2]); nor.push(n[0], n[1], n[2]); uv.push(0.5, 0.5); }
+  const N = ring.length;
+  for (let j = 0; j < N; j++) {
+    const a = 0, b = 1 + j, d = 1 + ((j + 1) % N);
+    const ax = pos[b * 3] - pos[0], ay = pos[b * 3 + 1] - pos[1], az = pos[b * 3 + 2] - pos[2];
+    const bx = pos[d * 3] - pos[0], by = pos[d * 3 + 1] - pos[1], bz = pos[d * 3 + 2] - pos[2];
+    const gx = ay * bz - az * by, gy = az * bx - ax * bz, gz = ax * by - ay * bx;
+    if (gx * n[0] + gy * n[1] + gz * n[2] >= 0) idx.push(a, b, d); else idx.push(a, d, b);
+  }
+  return makeGeometry(pos, nor, uv, idx);
+}
+
+/** NACA-lens section ring at the root of a wing() panel (matches wing(): s = 0, no twist). */
+function airfoilRing(x: number, y0: number, zLE: number, chord: number, thick: number, camber: number, half: number): V3[] {
+  const N = half * 2;
+  const th = thick * chord;
+  const ring: V3[] = [];
+  for (let j = 0; j < N; j++) {
+    const phi = (Math.PI * j) / half;
+    const cc = (1 + Math.cos(phi)) / 2;
+    const top = phi <= Math.PI;
+    const yt = 5 * th * (0.2969 * Math.sqrt(cc) - 0.126 * cc - 0.3516 * cc * cc + 0.2843 * cc ** 3 - 0.1036 * cc ** 4);
+    const yc = camber * chord * 4 * cc * (1 - cc);
+    ring.push([x, y0 + yc + (top ? yt : -yt), zLE + cc * chord]);
+  }
+  return ring;
+}
+
+// ───────────────────────────── craft ─────────────────────────────
+
+export const phantomCraft: CraftDef = {
+  build(c: CraftBuilder): void {
+    const LIFT = 0.38;
+
+    // ───────── hull: smooth superelliptic pearl monocoque ─────────
+    // Tables over t = 0 (bow) .. 1 (stern): G half beam, D deck height, K keel height.
+    const T = [0, 0.04, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.0];
+    const G = [0.0, 0.16, 0.46, 0.90, 1.18, 1.36, 1.46, 1.46, 1.34, 1.10, 0.78, 0.50];
+    const D = [0.30, 0.34, 0.41, 0.53, 0.64, 0.65, 0.65, 0.645, 0.62, 0.58, 0.54, 0.50];
+    const K = [0.14, 0.06, -0.08, -0.24, -0.31, -0.34, -0.35, -0.34, -0.30, -0.22, -0.18, -0.14];
+    const knots = (f: (i: number) => number): Knots => T.map((t, i) => [t, f(i)] as const);
+    const H = (i: number): number => D[i] - K[i];
+    const at = (f: number): Knots => knots((i) => K[i] + f * H(i));
+    const hull: HullLoftOpts = {
+      length: c.L,
+      stations: c.seg(40, 30),
+      spans: c.hero ? 3 : 2,
+      capStern: true,
+      points: [
+        { x: 0, y: at(1.0) },
+        { x: knots((i) => 0.42 * G[i]), y: at(0.96) },
+        { x: knots((i) => 0.80 * G[i]), y: at(0.82) },
+        { x: knots((i) => 1.0 * G[i]), y: at(0.64) },
+        { x: knots((i) => 0.975 * G[i]), y: at(0.48) },
+        { x: knots((i) => 0.80 * G[i]), y: at(0.26) },
+        { x: 0, y: at(0.0), sharp: true },
+      ],
+    };
+    const fD = fnOf(knots((i) => D[i]));
+    const tOf = (z: number): number => (z + c.L / 2) / c.L;
+    const deckY = (z: number): number => fD(tOf(z));
+
+    // the whole upper body: slides up on the foil struts (last and slowest stage of the morph)
+    const hullP: PartId = c.part({ name: 'hull', slide: [0, LIFT, 0], window: [0.5, 1.0], ease: 'smooth' });
+    c.add('paint', hullLoft(hull), { part: hullP, code: PaintCode.LIVERY });
+
+    // gold line work and glowing seams (hull mounted)
+    const tl = Array.from({ length: c.seg(20, 14) }, (_, i) => 0.11 + (i / (c.seg(20, 14) - 1)) * 0.80);
+    for (const side of [1, -1] as const) {
+      c.add('trim', tube({ path: hullPath(hull, 4, side, tl, [0.0, 0.0, 0]), radius: 0.011, radial: c.seg(6, 4), along: 1 }), { part: hullP, code: TrimCode.GOLD });
+      // glowing conduit along the crown shoulder, beside the canopy
+      const ts = Array.from({ length: c.seg(18, 12) }, (_, i) => 0.16 + (i / (c.seg(18, 12) - 1)) * 0.78);
+      conduit(c, hullPath(hull, 1, side, ts, [0, 0.008, 0]), 0.011, hullP);
+    }
+
+    // ───────── cockpit ─────────
+    const cz = -0.55;
+    canopy(c, { at: [0, deckY(cz) - 0.03, cz], length: 2.7, width: 0.92, height: 0.5, rake: 0.85, part: hullP, frameCode: TrimCode.GOLD });
+
+    // dorsal spine: flowing tail fairing behind the canopy
+    {
+      const sts = [0.3, 0.9, 1.7, 2.6, 3.4, 4.1].map((z, i) => {
+        const w = [0.05, 0.27, 0.27, 0.2, 0.12, 0.04][i];
+        const h = [0.01, 0.13, 0.15, 0.12, 0.08, 0.02][i];
+        return { z, cy: deckY(z) - 0.02, rx: w, rt: h, rb: 0.06, n: 2.5 };
+      });
+      c.add('paint', fuselage({ stations: sts, around: c.seg(14, 10), subdivide: c.hero ? 1 : 0 }), { part: hullP, code: PaintCode.LIVERY });
+    }
+
+    // twin slender tail fins, canted out, hull mounted
+    {
+      const fin = wing({
+        span: 0.78, rootChord: 1.05, tipChord: 0.34, sweep: 0.62, thickness: 0.07, tipThickness: 0.04,
+        stations: c.seg(6, 5), half: c.seg(7, 5), z0: 0, camber: 0,
+      });
+      xf(fin, { rot: [0, 0, Math.PI / 2] });
+      xf(fin, { axisAngle: [[0, 0, 1], -0.2] });
+      xf(fin, { pos: [0.36, deckY(3.0) - 0.07, 2.95] });
+      c.addMirrored('paint', fin, { part: hullP, code: PaintCode.PRIMARY });
+      c.addMirrored('emissive', tube({
+        path: [[0.4, deckY(3.1) + 0.02, 3.0], [0.5, deckY(3.4) + 0.3, 3.45], [0.58, deckY(3.6) + 0.62, 3.95]], radius: 0.008, radial: c.seg(5, 4), along: 3,
+      }), { part: hullP, code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+    }
+
+    // ───────── stern: single central jet with a gold-lined ring nozzle ─────────
+    const zs = c.L / 2;
+    nozzleBell(c, { at: [0, 0.10, zs], radius: 0.21, length: 0.7, part: hullP, plumeLength: 5.2, shock: 6, code: TrimCode.GOLD });
+    c.add('trim', torusZ(0.235, 0.03, c.seg(8, 6), c.seg(28, 18), { pos: [0, 0.10, zs + 0.015] }), { part: hullP, code: TrimCode.GOLD });
+    c.add('trim', torusZ(0.31, 0.035, c.seg(8, 6), c.seg(30, 20), { pos: [0, 0.10, zs - 0.01] }), { part: hullP, code: TrimCode.TITANIUM });
+    ledBar(c, { at: [0, 0.385, zs + 0.002], width: 0.52, height: 0.04, curve: 0.015, part: hullP });
+
+    // ───────── foil rig: main wings ─────────
+    const HS: V3 = [1.40, 0.28, 0.42]; // stowed hub (wing root hinge, on the flank beside the max-beam line)
+    const HD: V3 = [1.16, -0.10, 0.42]; // deployed hub, on the strut
+    const slideW: V3 = [HD[0] - HS[0], HD[1] - HS[1], HD[2] - HS[2]];
+
+    // inner panel (swept FORWARD: negative sweep) and outer panel dimensions, authored deployed
+    const s1 = 1.9, c0 = 0.64, c1 = 0.44, sw1 = -0.72, d1 = 0.14;
+    const s2 = 0.95, c2 = 0.2, sw2 = -0.5, d2 = 0.26;
+    const z0 = HD[2] - c0 / 2; // leading edge at the root
+    // stow yaw: align the inner panel's quarter-chord line with the flank (slightly inboard to follow the hull taper)
+    const phi = Math.atan2(-(sw1 + 0.25 * (c1 - c0)), s1);
+    const beta = 0.12;
+    const theta = Math.PI / 2 + beta - phi;
+    const AY: V3 = [0, 1, 0];
+    const Mw = motion(HS, AY, -theta, slideW);
+
+    // fold hinge of the outer panel (in the deployed frame), offset below the inner panel so the folded panel stacks beneath
+    const zTip1 = z0 + sw1;
+    const Q: V3 = [HD[0] + s1, HD[1] + d1 - 0.05, zTip1 + c1 / 2];
+    const aI = Math.atan2(d1, s1), aO = Math.atan2(d2, s2);
+    const unfold = Math.PI + (aO - aI);
+    const Qrest = pt(Mw, Q);
+    const axisRest = new THREE.Vector3(0, 0, 1).transformDirection(Mw.clone().invert());
+    const AT: V3 = [axisRest.x, axisRest.y, axisRest.z];
+    const Mt = motion(Qrest, AT, unfold);
+
+    // rod (telescoping strut): scale about its hidden top
+    const yT = 0.42;
+    const rodBotD = HD[1] - 0.05;
+    const rodBotS = HS[1] - 0.05;
+    const kRod = (yT - rodBotD) / (yT - rodBotS);
+    const rodPivot: V3 = [HD[0], yT, HD[2]];
+    const Mrod = scaleMotion(rodPivot, [1, kRod, 1]);
+
+    const rod = c.pair({ name: 'rod', pivot: rodPivot, scale: [1, kRod, 1], window: [0.04, 0.46], ease: 'smooth' });
+    const wingP = c.pair({ name: 'wing', pivot: HS, axis: AY, angle: -theta, slide: slideW, window: [0.04, 0.46], ease: 'smooth' });
+    const tipP = c.pair({ name: 'tip', parentPair: wingP, pivot: Qrest, axis: AT, angle: unfold, window: [0.3, 0.72], ease: 'out' });
+
+    // strut blade (pearl airfoil pylon) with gold collars
+    {
+      const blade = wing({
+        span: yT - rodBotD, rootChord: 0.5, tipChord: 0.42, thickness: 0.15, tipThickness: 0.15, camber: 0,
+        stations: 3, half: c.seg(7, 6), roundTip: false, z0: HD[2] - 0.25,
+      });
+      xf(blade, { rot: [0, 0, -Math.PI / 2] });
+      xf(blade, { pos: [HD[0], yT, 0] });
+      c.addPair('paint', toRest(blade, Mrod), rod, { code: PaintCode.PRIMARY });
+    }
+    // hull mounted gold collar where the strut leaves the hull skin, and a pearl guide boss around it
+    for (const sx of [1, -1] as const) {
+      c.add('trim', collar(c, sx * HD[0], -0.07, HD[2], 0.085, 0.3, 0.017), { part: hullP, code: TrimCode.GOLD });
+      c.add('paint', ellipsoid(0.12, 0.08, 0.34, c.seg(12, 8), { pos: [sx * HD[0], -0.04, HD[2]] }), { part: hullP, code: PaintCode.PRIMARY });
+    }
+
+    // wing hub (root fairing) on the wing part
+    {
+      const hubG = ellipsoid(0.14, 0.085, 0.42, c.seg(14, 8), { pos: [HD[0], HD[1], HD[2]] });
+      c.addPair('paint', toRest(hubG, Mw), wingP, { code: PaintCode.PRIMARY });
+      c.addPair('trim', toRest(collar(c, HD[0], HD[1] + 0.07, HD[2], 0.1, 0.31, 0.017), Mw), wingP, { code: TrimCode.GOLD });
+    }
+
+    // inner panel
+    const stn = c.seg(9, 7), hf = c.seg(8, 6);
+    {
+      const g = wing({
+        span: s1, rootChord: c0, tipChord: c1, sweep: sw1, dihedral: d1, thickness: 0.12, tipThickness: 0.11, camber: 0.012,
+        stations: stn, half: hf, roundTip: false, z0,
+      });
+      xf(g, { pos: [HD[0], HD[1], 0] });
+      c.addPair('paint', toRest(g, Mw), wingP, { code: PaintCode.PRIMARY });
+      // flat cap at the inner tip (the flipped outer panel hinges here)
+      const ring = airfoilRing(HD[0] + s1, HD[1] + d1, zTip1, c1, 0.11, 0.012, hf);
+      c.addPair('paint', toRest(fanCap(ring, [1, 0, 0]), Mw), wingP, { code: PaintCode.PRIMARY });
+      // gold leading-edge strip and glowing LE conduit (ignites with the morph)
+      const le = (u: number): V3 => [HD[0] + s1 * u, HD[1] + d1 * u + 0.005, z0 + sw1 * u + 0.012];
+      const lePath = [0.04, 0.3, 0.6, 0.97].map(le);
+      c.addPair('emissive', toRest(tube({ path: lePath, radius: 0.013, radial: c.seg(6, 5), along: 3, capStart: true, capEnd: true }), Mw), wingP, { code: EmissiveCode.RAMP, aux: [0.2, 4.8] });
+    }
+    // outer panel (flips out from beneath)
+    {
+      const g = wing({
+        span: s2, rootChord: c1, tipChord: c2, sweep: sw2, dihedral: d2, thickness: 0.105, tipThickness: 0.08, camber: 0.012,
+        stations: stn, half: hf, roundTip: true, z0: zTip1,
+      });
+      xf(g, { pos: [HD[0] + s1, HD[1] + d1, 0] });
+      c.addPair('paint', toRest(g, Mw, Mt), tipP, { code: PaintCode.PRIMARY });
+      const ring = airfoilRing(HD[0] + s1, HD[1] + d1, zTip1, c1, 0.105, 0.012, hf);
+      c.addPair('paint', toRest(fanCap(ring, [-1, 0, 0]), Mw, Mt), tipP, { code: PaintCode.PRIMARY });
+      const x0 = HD[0] + s1, y0 = HD[1] + d1;
+      const le = (u: number): V3 => [x0 + s2 * u, y0 + d2 * u + 0.005, zTip1 + sw2 * u + 0.012];
+      c.addPair('emissive', toRest(tube({ path: [0.04, 0.35, 0.7, 0.93].map(le), radius: 0.012, radial: c.seg(6, 5), along: 3, capStart: true, capEnd: true }), Mw, Mt), tipP, { code: EmissiveCode.RAMP, aux: [0.2, 4.8] });
+      // gold hinge collar at the fold
+      const hinge = tube({ path: [[x0 - 0.02, y0 - 0.05, zTip1 + 0.02], [x0 - 0.02, y0 - 0.05, zTip1 + c1 - 0.02]], radius: 0.02, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true });
+      c.addPair('trim', toRest(hinge, Mw), wingP, { code: TrimCode.GOLD });
+    }
+
+    // ───────── rear foil (centre strut + two folding halves) ─────────
+    const ZT = 3.35;
+    const TS: V3 = [0.14, 0.10, ZT]; // stowed hub (starboard half), inside the belly
+    const TD: V3 = [0.14, -0.10, ZT];
+    const slideT: V3 = [TD[0] - TS[0], TD[1] - TS[1], 0];
+    const ts1 = 1.1, tc0 = 0.42, tc1 = 0.22, tsw = -0.22, td = 0.2;
+    const tz0 = ZT - tc0 / 2;
+    const tphi = Math.atan2(-(tsw + 0.25 * (tc1 - tc0)), ts1);
+    const thetaT = Math.PI / 2 - tphi + 0.0; // stowed pointing forward along the keel line
+    const MtW = motion(TS, AY, -thetaT, slideT);
+    const yT2 = 0.42;
+    const rb2D = TD[1] - 0.05, rb2S = TS[1] - 0.05;
+    const k2 = (yT2 - rb2D) / (yT2 - rb2S);
+    const rodT: V3 = [0, yT2, ZT];
+    const Mrod2 = scaleMotion(rodT, [1, k2, 1]);
+    const tailRod = c.part({ name: 'tailRod', pivot: rodT, scale: [1, k2, 1], window: [0.18, 0.55], ease: 'smooth' });
+    const tailFoil = c.pair({ name: 'tailFoil', pivot: TS, axis: AY, angle: -thetaT, slide: slideT, window: [0.26, 0.68], ease: 'smooth' });
+    {
+      const blade = wing({
+        span: yT2 - rb2D, rootChord: 0.42, tipChord: 0.36, thickness: 0.15, tipThickness: 0.15,
+        stations: 3, half: c.seg(7, 6), roundTip: false, z0: ZT - 0.21,
+      });
+      xf(blade, { rot: [0, 0, -Math.PI / 2] });
+      xf(blade, { pos: [0, yT2, 0] });
+      c.add('paint', toRest(blade, Mrod2), { part: tailRod, code: PaintCode.PRIMARY });
+      c.add('trim', collar(c, 0, -0.1, ZT, 0.075, 0.26, 0.015), { part: hullP, code: TrimCode.GOLD });
+      c.add('paint', ellipsoid(0.1, 0.07, 0.3, c.seg(12, 8), { pos: [0, -0.07, ZT] }), { part: hullP, code: PaintCode.PRIMARY });
+      // centre hub (both halves meet here)
+      c.add('paint', toRest(ellipsoid(0.2, 0.07, 0.3, c.seg(12, 8), { pos: [0, TD[1], ZT] }), Mrod2), { part: tailRod, code: PaintCode.PRIMARY });
+    }
+    {
+      const g = wing({
+        span: ts1, rootChord: tc0, tipChord: tc1, sweep: tsw, dihedral: td, thickness: 0.1, tipThickness: 0.08, camber: 0.01,
+        stations: c.seg(7, 5), half: c.seg(7, 5), roundTip: true, z0: tz0,
+      });
+      xf(g, { pos: [TD[0], TD[1], 0] });
+      c.addPair('paint', toRest(g, MtW), tailFoil, { code: PaintCode.PRIMARY });
+      const le = (u: number): V3 => [TD[0] + ts1 * u, TD[1] + td * u + 0.005, tz0 + tsw * u + 0.01];
+      c.addPair('emissive', toRest(tube({ path: [0.05, 0.35, 0.65, 0.92].map(le), radius: 0.011, radial: c.seg(6, 5), along: 3, capStart: true, capEnd: true }), MtW), tailFoil, { code: EmissiveCode.RAMP, aux: [0.2, 4.8] });
+    }
+
+    // ───────── anchors ─────────
+    c.sternAnchor([0, 0.10, zs + 0.03], hullP);
+    const ch = hullPath(hull, 5, 1, [0.17])[0];
+    c.chines([-ch[0], ch[1], ch[2]], [ch[0], ch[1], ch[2]]);
+    c.cockpit([0, 1.4, -2.95]);
+
+    void Mt;
+  },
+};
