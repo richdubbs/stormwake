@@ -84,7 +84,7 @@ export const sunrunnerCraft: CraftDef = {
     // ───────── hull: pillowy dome deck, S-curve sheer, deep-V bow flattening aft, twin steps at t = 0.57 / 0.78 ─────────
     const hull: HullLoftOpts = {
       length: L,
-      stations: c.seg(32, 30),
+      stations: c.seg(28, 30),
       spans: [2, 2, 2, 2, 2, 2, 1],
       capStern: true,
       points: [
@@ -162,7 +162,7 @@ export const sunrunnerCraft: CraftDef = {
       const rx = [0.1, 0.5, 0.64, 0.66, 0.66, 0.65, 0.62, 0.5, 0.34, 0.2];
       c.add('trim', fuselage({
         stations: zs.map((z, i) => ({ z, cy: deckY(z) + 0.012, rx: rx[i], rt: 0.02, rb: 0.02, n: 5 })),
-        around: c.seg(14, 12), subdivide: 1, capStart: true, capEnd: true,
+        around: c.seg(12, 12), subdivide: c.hero ? 1 : 0, capStart: true, capEnd: true,
       }), { code: TrimCode.MATTE });
     }
 
@@ -199,7 +199,7 @@ export const sunrunnerCraft: CraftDef = {
 
     // hood hinge brackets: static carbon clevis blocks on the pan, visible once the halves swing open
     for (const sx of [1, -1] as const) {
-      for (const z of [0.55, 1.25, 1.95, 2.65]) {
+      for (const z of c.hero ? [0.55, 1.25, 1.95, 2.65] : [0.7, 1.7, 2.65]) {
         c.add('trim', pillow(0.1, 0.09, 0.16, 0.6, 2, { pos: [sx * hingeX, deckY(z) + 0.05, z] }), { code: TrimCode.CARBON });
       }
     }
@@ -207,7 +207,7 @@ export const sunrunnerCraft: CraftDef = {
     // ───────── engine hood: two clamshell halves ─────────
     {
       const zA = 0.05, zB = 3.25;
-      const nRows = c.seg(17, 18);
+      const nRows = c.seg(15, 18);
       const hK = pchip([[0, 0.03], [0.08, 0.22], [0.22, 0.4], [0.45, 0.47], [0.7, 0.42], [0.88, 0.22], [1, 0.04]]);
       const wK = pchip([[0, 0.14], [0.12, 0.4], [0.35, 0.58], [0.6, 0.6], [0.85, 0.46], [1, 0.26]]);
       const hoodRows = Array.from({ length: nRows }, (_, i) => {
@@ -235,7 +235,7 @@ export const sunrunnerCraft: CraftDef = {
       // carbon piping along the hood shoulder
       const pipeZ = Array.from({ length: c.seg(9, 7) }, (_, i) => 0.45 + (i / (c.seg(9, 7) - 1)) * 2.5);
       c.addPair('trim', tube({ path: pipeZ.map((z) => skin(z, 0.1)), radius: 0.011, radial: c.seg(5, 4), along: 1 }), cowl, { code: TrimCode.CARBON });
-      for (const th of [0.42, 0.56, 0.7]) {
+      for (const th of c.hero ? [0.42, 0.56, 0.7] : [0.46, 0.68]) {
         const path = [2.2, 2.35, 2.5, 2.65].map((z) => skin(z, th));
         c.addPair('emissive', tube({ path, radius: 0.011, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }), cowl, { code: EmissiveCode.RAMP, aux: [1.3, 4.5] });
       }
@@ -252,7 +252,7 @@ export const sunrunnerCraft: CraftDef = {
         around: c.seg(14, 12), subdivide: c.hero ? 3 : 1, capEnd: true,
       }), { part: core, code: EmissiveCode.RAMP, aux: [0.3, 5] });
       // inner turbine rings: titanium bands around the glowing core
-      const ringZ = [1.3, 1.62, 1.94, 2.26, 2.58, 2.84];
+      const ringZ = c.hero ? [1.3, 1.62, 1.94, 2.26, 2.58, 2.84] : [1.35, 1.8, 2.25, 2.7];
       const radiusAt = (z: number): number => {
         for (let i = 0; i < sts.length - 1; i++) if (z <= sts[i + 1].z) { const f = (z - sts[i].z) / (sts[i + 1].z - sts[i].z); return sts[i].r + (sts[i + 1].r - sts[i].r) * f; }
         return 0.02;
@@ -271,7 +271,7 @@ export const sunrunnerCraft: CraftDef = {
     }
     // heat-shimmer fins either side of the core (static, hidden under the hood, glowing when hot)
     {
-      const nF = c.hero ? 12 : 6;
+      const nF = c.hero ? 12 : 4;
       for (let i = 0; i < nF; i++) {
         const z = 1.45 + (i / (nF - 1)) * 1.4;
         for (const sx of [1, -1]) {
@@ -286,13 +286,13 @@ export const sunrunnerCraft: CraftDef = {
       const x = sx * 0.86;
       const z = 0.5;
       const yy = deckAt(x, z);
-      c.add('paint', ellipsoid(0.16, 0.09, 0.5, c.seg(12, 8), { pos: [x, yy - 0.01, z + 0.22] }), { code: PaintCode.SECONDARY });
+      c.add('paint', ellipsoid(0.16, 0.09, 0.5, c.seg(9, 8), { pos: [x, yy - 0.01, z + 0.22] }), { code: PaintCode.SECONDARY });
       scoop(c, { at: [x, yy + 0.02, z - 0.04], width: 0.26, height: 0.15, depth: 0.5, yaw: sx * 0.05, glow: true });
     }
 
     // ───────── sponsons: arms + gull-wing fairings ─────────
     {
-      const nS = c.seg(14, 12);
+      const nS = c.seg(12, 12);
       const yTE = (s: number): number => sheerY(SP.z0 + SP.span * s) - 0.03;
       const tipRound = (s: number): number => (s < 0.8 ? 1 : Math.sqrt(Math.max(0.0004, 1 - Math.pow((s - 0.8) / 0.2, 2))));
       const chord = (s: number): number => 0.54 * (0.5 + 0.55 * sstep(0, 0.3, s)) * (1 - 0.6 * sstep(0.15, 1, s)) * tipRound(s);
@@ -362,7 +362,7 @@ export const sunrunnerCraft: CraftDef = {
       const np = sx > 0 ? nozzle.R : nozzle.L;
       nozzleBell(c, { at: [sx * 0.45, 0.25, L / 2 + 0.22], radius: 0.15, length: 0.46, part: np, plumeLength: 4.2, shock: 5 });
       // fixed telescoping sleeve the bell slides out of
-      c.add('trim', ring(0.2, 0.17, 0.3, c.seg(16, 12), { pos: [sx * 0.45, 0.25, L / 2 + 0.13] }), { code: TrimCode.TITANIUM });
+      c.add('trim', ring(0.2, 0.17, 0.3, c.seg(12, 12), { pos: [sx * 0.45, 0.25, L / 2 + 0.13] }), { code: TrimCode.TITANIUM });
     }
     ledBar(c, { at: [0, 0.56, L / 2 + 0.002], width: 1.3, height: 0.06, curve: 0.03 });
     {
