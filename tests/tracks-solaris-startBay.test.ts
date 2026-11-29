@@ -22,6 +22,8 @@ import type { LightSource } from '../src/tracks/scenery/kit/types';
 
 const layout = getTrackLayout('solaris');
 const spline = new TrackSpline(layout.branches);
+/** The harbor-mouth pylon obstacles, read from the live layout (the start bay dresses exactly these). */
+const pylons = layout.obstacles.filter((o) => o.branch === 0 && o.kind === 'pylon' && Math.abs(o.s - 420) < 8);
 
 interface Built {
   rt: RuntimeParts;
@@ -244,7 +246,7 @@ describe('start bay: crowd, villas and channel clearance', () => {
       expect(x.k).toBeGreaterThan(spline.sampleAt(0, Math.max(0, Math.min(420, x.s)), 0, sample).halfWidth + 8); // clear of the channel
     }
     expect(medium.villas.length).toBeLessThan(v.length * 0.75);
-    expect(medium.villas.length).toBeGreaterThanOrEqual(24);
+    expect(medium.villas.length).toBeGreaterThan(v.length * 0.25);
   });
 
   it('keeps all low static geometry out of the racing channel (except the dressed pillar obstacles)', () => {
@@ -254,7 +256,7 @@ describe('start bay: crowd, villas and channel clearance', () => {
       if (y > 26 || y < -3) continue;
       spline.project(x, y, z, cursor, sample);
       checked++;
-      const nearPillar = Math.abs(sample.mainS - 420) < 10 && Math.abs(Math.abs(sample.u) - 25.4) < 5.2;
+      const nearPillar = pylons.some((p) => Math.abs(sample.mainS - p.s) < 10 && Math.abs(sample.u - p.u) < p.radius + 1.8);
       if (nearPillar) continue;
       expect(Math.abs(sample.u)).toBeGreaterThan(sample.halfWidth - 0.35);
     }
@@ -291,14 +293,32 @@ describe('start bay: crowd, villas and channel clearance', () => {
     expect(Math.abs(y1)).toBeLessThan(0.5);
   });
 
+  it('dresses the live pylon obstacles: two of them, and the carving stays inside their collision radius at boat height', () => {
+    expect(pylons.length).toBe(2);
+    const axes = pylons.map((p) => { const f = spline.sampleAt(0, p.s, p.u, createTrackSample()); return { x: f.cx + f.rx * p.u, z: f.cz + f.rz * p.u, r: p.radius }; });
+    let near = 0;
+    for (const [x, y, z] of vertices(ultra.kit, 1)) {
+      if (y < 3 || y > 32 || z > -405 || z < -435) continue;
+      for (const a of axes) {
+        const d = Math.hypot(x - a.x, z - a.z);
+        if (d > a.r + 3) continue;
+        near++;
+        expect(d).toBeLessThanOrEqual(y < 8 ? a.r + 0.02 : a.r * 1.12); // the shaft may swell slightly higher up, above any hull
+      }
+    }
+    expect(near).toBeGreaterThan(200);
+  });
+
   it('puts the harbor mouth dressing at s 420: braziers 38-41 m up, entablature fragments overhead >= 40 m', () => {
     let overhead = 0;
     let low = 0;
+    // nothing low between the pillars: everything inside the pillar footprint (nearest pillar face minus a metre) is overhead
+    const inner = Math.min(...pylons.map((p) => Math.abs(p.u) - p.radius)) - 1;
     const cursor = createTrackCursor();
     for (const [x, y, z] of vertices(ultra.kit, 1)) {
-      if (Math.abs(x) > 40 || z > -405 || z < -436 || y < 5) continue; // cheap box filter before projecting
+      if (Math.abs(x) > 60 || z > -405 || z < -440 || y < 5) continue; // cheap box filter before projecting
       spline.project(x, y, z, cursor, sample);
-      if (Math.abs(sample.mainS - 420) < 12 && Math.abs(sample.u) < 20 && y > 5) {
+      if (Math.abs(sample.mainS - 420) < 12 && Math.abs(sample.u) < inner && y > 5) {
         if (y > 40) overhead++;
         else low++;
       }

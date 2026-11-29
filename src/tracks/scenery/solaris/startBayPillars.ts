@@ -1,7 +1,7 @@
 /**
  * Start Bay: the monumental twin-pillar marble harbor mouth at main s ~ 420 (landmark `harborMouthPillars`).
  *
- * The two pylon OBSTACLES of the layout (s 420, u +-25.4, R 4, H 40) already exist (dynamic/obstacles.ts builds a
+ * The two pylon OBSTACLES of the layout (read live from `layout.obstacles`, currently s 420, u +-30, R 3.5, H 40) already exist (dynamic/obstacles.ts builds a
  * banded marble shaft, bronze collars, frieze, cornice and a brass bowl for them and they are what boats collide
  * with). This module DRESSES them instead of duplicating them: a moulded base, a carved fluted shell around the
  * shaft (never wider than the collision radius R), drum-joint bands, a Corinthian-style capital with volutes and an
@@ -24,7 +24,7 @@ function pillarSpecs(env: Env): Pillar[] {
     (o: ObstacleDef) => o.branch === 0 && o.kind === 'pylon' && Math.abs(o.s - S_MOUTH) < 8,
   );
   if (list.length >= 2) return list.map((o) => ({ s: o.s, u: o.u, R: o.radius, H: o.height }));
-  return [-25.4, 25.4].map((u) => ({ s: S_MOUTH, u, R: 4, H: 40 }));
+  return [-30, 30].map((u) => ({ s: S_MOUTH, u, R: 3.5, H: 40 })); // layout fallback (no pylons defined)
 }
 
 /** Radius of the obstacle pylon's own banded shaft at height y (mirrors dynamic/obstacles.ts pylonMonument). */
@@ -38,7 +38,7 @@ function shaftRadius(p: Pillar, y: number): number {
 /** Fluted shell radius: ridge radius of my carved shell (>= the shaft, <= the collision radius at the water line). */
 function ridgeRadius(p: Pillar, y: number, t: number): number {
   const r = shaftRadius(p, y) * 1.1 * (1 + 0.022 * Math.sin(Math.PI * t));
-  return y < 6 ? Math.min(r, p.R) : r;
+  return y < 8 ? Math.min(r, p.R) : r; // within boat height the carving never exceeds the collision radius
 }
 
 export function buildPillar(env: Env, p: Pillar, keep: Keep): void {
@@ -93,7 +93,7 @@ export function buildPillar(env: Env, p: Pillar, keep: Keep): void {
     if (k % 2 === 0) continue;
     const yk = y0 + (k / (nb + 1)) * (y1 - y0);
     if (yk < yA + 1 || yk > yB - 1) continue;
-    const r = ridgeRadius(p, yk, (yk - yA) / (yB - yA)) + 0.07;
+    const r = Math.min(ridgeRadius(p, yk, (yk - yA) / (yB - yA)) + 0.07, yk < 8 ? p.R : Infinity);
     lime.cyl(F.m(0, yk - 0.28, 0), r, r, 0.56, seg, 'none');
   }
 
@@ -118,7 +118,7 @@ export function buildPillar(env: Env, p: Pillar, keep: Keep): void {
   lime.box(F.m(0, y1 - 0.3 - 0.45, 0, ab - 0.5, 0.14, ab - 0.5));
 
   // brazier flame + light in the brass bowl (the obstacle builds the bowl; fx.flame adds the fire)
-  const flame = nonSolid(ctx.fx.flame({ height: 7.5, width: 5.2, color: '#ff8a22', intensity: 1.8 }));
+  const flame = nonSolid(ctx.fx.flame({ height: 7.5, width: R * 1.5, color: '#ff8a22', intensity: 1.8 }));
   flame.position.set(f.x, f.y + H - 0.7, f.z);
   keep.obj(flame, ctx.root);
   const phase = p.u * 0.37;
@@ -158,13 +158,14 @@ function entablature(
 }
 
 /** Hovering entablature fragments, keystone and rubble over the gap between the pillars (>= 40 m up). */
-function buildFloaters(env: Env, H: number): void {
+function buildFloaters(env: Env, H: number, pu: number): void {
   const rnd = env.rng('mouth-floaters');
   const f0 = env.at(S_MOUTH, 0, 0);
   const wy = f0.y;
   const specs: Array<{ x: number; y: number; len: number; roll: number; pitch: number; right: boolean; yaw: number }> = [
-    { x: -17.5, y: H + 9.5, len: 21, roll: 0.05, pitch: 0.025, right: true, yaw: 0.03 },
-    { x: 15.5, y: H + 12.5, len: 17, roll: -0.07, pitch: -0.03, right: false, yaw: -0.05 },
+    // each fragment overhangs its pillar and reaches toward the middle, leaving a gap over the channel centre
+    { x: -(pu - 7.9), y: H + 9.5, len: 21, roll: 0.05, pitch: 0.025, right: true, yaw: 0.03 },
+    { x: pu - 9.9, y: H + 12.5, len: 17, roll: -0.07, pitch: -0.03, right: false, yaw: -0.05 },
   ];
   for (const sp of specs) {
     const F = new Frame(f0.x, wy, f0.z, f0.yaw);
@@ -193,7 +194,7 @@ function buildFloaters(env: Env, H: number): void {
   // rubble blocks drifting between the fragments
   for (let i = 0; i < 7; i++) {
     const side = i % 2 === 0 ? -1 : 1;
-    const x = side * (4 + rnd() * 18);
+    const x = side * (4 + rnd() * Math.max(8, pu - 8));
     const y = wy + H + 6 + rnd() * 16;
     const z = (rnd() - 0.5) * 6;
     const s = 0.8 + rnd() * 1.4;
@@ -313,8 +314,9 @@ export function buildHarborMouth(env: Env, spots: CrowdSpot[]): DynamicPart {
   const keep = new Keep();
   const specs = pillarSpecs(env);
   let H = 40;
-  for (const p of specs) { buildPillar(env, p, keep); H = p.H; }
-  buildFloaters(env, H);
+  let pu = 30;
+  for (const p of specs) { buildPillar(env, p, keep); H = p.H; pu = Math.abs(p.u); }
+  buildFloaters(env, H, pu);
   buildMole(env, -1, spots);
   buildMole(env, 1, spots);
   return {

@@ -52,7 +52,7 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
   const kit = new SceneKit(materials, {
     chunk: 400, castShadow: q.castShadow, ...(budget.enabled ? { partition } : {}),
     grouping: {
-      minChunkTris: budget.minChunkTris, maxSpan: budget.maxSpan, maxGap: budget.maxGap, foldTriangles: budget.foldTriangles,
+      minChunkTris: budget.minChunkTris, maxChunksPerMaterial: budget.maxChunksPerMaterial, maxSpan: budget.maxSpan, maxGap: budget.maxGap, foldTriangles: budget.foldTriangles,
       farPalette: budget.farPalette,
     },
   });

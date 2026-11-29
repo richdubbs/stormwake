@@ -2,8 +2,9 @@
  * Start Bay (Marina Promenade) shared helpers: local frames, the static-geometry router, flat quads and struts,
  * terrain sampling that tolerates holes, and the dispose bookkeeping used by the animated families.
  *
- * Every static builder of the start bay is routed into ONE spatial chunk per material (`CHUNK_X/CHUNK_Z`): the
- * whole bay is 420 m long, so a single bucket per material keeps the module to ~15 static draw calls.
+ * Every static builder of the start bay is anchored in ONE spatial chunk per material (`CHUNK_X/CHUNK_Z`): the whole bay
+ * is 420 m long, so one bucket per material keeps the builder count small. (The kit may re-partition triangles by
+ * centroid at flush; nothing here depends on the anchor.)
  */
 import * as THREE from 'three/webgpu';
 import type { MaterialKind } from '../../../core/contracts';

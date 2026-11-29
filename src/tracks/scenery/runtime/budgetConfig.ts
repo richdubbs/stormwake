@@ -16,6 +16,8 @@ export interface BudgetConfig {
   farSectors: number;
   /** A static chunk is closed once it holds this many triangles (neighbouring cells of one material are packed). */
   minChunkTris: number;
+  /** A material is cut into about this many chunks at most (heavy materials split, light ones stay whole). */
+  maxChunksPerMaterial: number;
   /** A static chunk never spans more than this many metres of main line. */
   maxSpan: number;
   /** A gap larger than this between a material's cells starts a new chunk. */
@@ -52,28 +54,35 @@ function globalOverrides(): Partial<BudgetConfig> {
   return g.__tracksBudget ?? {};
 }
 
+/**
+ * Per-quality tuning. Everything scales with the preset: the lower it is, the sooner decorative effects and small
+ * detail leave the frame, the nearer the textured field ends (the far palette starts closer), the fewer shadows.
+ */
 export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): BudgetConfig {
   const fogFar = TRACK_BY_ID[id].environment.fogFar;
-  const scale = quality === 'ultra' ? 1 : quality === 'high' ? 0.97 : quality === 'medium' ? 0.9 : 0.8;
+  const tier = quality === 'ultra' ? 0 : quality === 'high' ? 1 : quality === 'medium' ? 2 : 3;
+  const fogScale = [1, 0.97, 0.9, 0.8][tier]!;
+  const fx = [1, 1, 0.65, 0.4][tier]!;
   const base: BudgetConfig = {
     enabled: true,
     cellLen: 250,
-    nearR: 500,
+    nearR: [500, 500, 350, 250][tier]!,
     farSectors: 12,
-    minChunkTris: 100000,
+    minChunkTris: [100000, 100000, 60000, 60000][tier]!,
+    maxChunksPerMaterial: [0, 0, 3, 3][tier]!,
     maxSpan: 3000,
     maxGap: 1500,
     foldTriangles: 16000,
     farPalette: true,
-    staticCull: fogFar * 1.08 * scale,
+    staticCull: fogFar * 1.08 * fogScale,
     pixelsPerRadian: 900,
-    pixelFloor: 1.2 / (quality === 'ultra' ? 1 : quality === 'high' ? 1 : quality === 'medium' ? 0.8 : 0.6),
-    minChunkCull: 450,
-    emissiveCull: 800,
-    shadowDist: 320,
-    objectPixelFloor: 20,
-    fxCull: Math.min(700, fogFar * 0.45),
-    beamCull: Math.min(1500, fogFar * 0.8),
+    pixelFloor: [1.2, 1.2, 1.8, 2.8][tier]!,
+    minChunkCull: [450, 450, 350, 250][tier]!,
+    emissiveCull: [800, 800, 600, 450][tier]!,
+    shadowDist: [320, 320, 260, 0][tier]!,
+    objectPixelFloor: [20, 20, 30, 45][tier]!,
+    fxCull: Math.min(700, fogFar * 0.45) * fx,
+    beamCull: Math.min(1500, fogFar * 0.8) * (tier >= 2 ? 0.7 : 1),
     gameplayCull: Math.min(1500, fogFar * 0.9),
   };
   return { ...base, ...globalOverrides(), ...budgetOverrides };

@@ -50,6 +50,11 @@ export interface ChunkPartition {
 export interface KitGrouping {
   /** Close a chunk once it holds at least this many triangles. */
   minChunkTris: number;
+  /**
+   * A material is cut into at most about this many chunks (its chunk size is max(minChunkTris / 4, triangles / this)
+   * when that is smaller than minChunkTris): heavy materials split so culling can save triangles, light ones stay whole.
+   */
+  maxChunksPerMaterial?: number;
   /** A chunk never spans more than this many metres of `order` (first to last cell start). */
   maxSpan: number;
   /** A gap between consecutive non-empty cells larger than this starts a new chunk. */
@@ -366,12 +371,14 @@ export class SceneKit {
       const cellTris = new Map<number, number>();
       for (let i = 0; i < totalTris; i++) cellTris.set(triCell[i]!, (cellTris.get(triCell[i]!) ?? 0) + 1);
       const cells = [...cellTris.keys()].map((id) => ({ id, o: part.order(id), n: cellTris.get(id)! })).sort((a, b) => a.o - b.o);
+      const K = gp.maxChunksPerMaterial ?? 0;
+      const minTris = K > 0 ? Math.min(gp.minChunkTris, Math.max(gp.minChunkTris / 4, totalTris / K)) : gp.minChunkTris;
       interface Pack { first: number; last: number; o0: number; o1: number; n: number }
       const packs: Pack[] = [];
       let cur: Pack | null = null;
       for (let k = 0; k < cells.length; k++) {
         const c = cells[k]!;
-        if (cur && (cur.n >= gp.minChunkTris || c.o - cur.o1 > gp.maxGap || c.o - cur.o0 > gp.maxSpan)) { packs.push(cur); cur = null; }
+        if (cur && (cur.n >= minTris || c.o - cur.o1 > gp.maxGap || c.o - cur.o0 > gp.maxSpan)) { packs.push(cur); cur = null; }
         if (!cur) cur = { first: k, last: k, o0: c.o, o1: c.o, n: 0 };
         cur.last = k; cur.o1 = c.o; cur.n += c.n;
       }
@@ -380,7 +387,7 @@ export class SceneKit {
       for (let p = packs.length - 1; p > 0; p--) {
         const a = packs[p - 1]!;
         const b = packs[p]!;
-        if (b.n < gp.minChunkTris * 0.35 && b.o0 - a.o1 <= gp.maxGap && b.o1 - a.o0 <= gp.maxSpan * 1.5) {
+        if (b.n < minTris * 0.35 && b.o0 - a.o1 <= gp.maxGap && b.o1 - a.o0 <= gp.maxSpan * 1.5) {
           a.last = b.last; a.o1 = b.o1; a.n += b.n; packs.splice(p, 1);
         }
       }

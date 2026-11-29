@@ -22,7 +22,7 @@ import { TrackSpline } from '../src/tracks/TrackSpline';
 import { SceneKit, type ChunkPartition } from '../src/tracks/scenery/kit/SceneKit';
 import { chaseCamera, countView, findMergeCandidates, summarize } from '../src/tracks/scenery/runtime/budget';
 import { budgetConfig, cosmeticDrops } from '../src/tracks/scenery/runtime/budgetConfig';
-import { classifyObject, objectCull } from '../src/tracks/scenery/runtime/BudgetPass';
+import { apparentSize, classifyObject, objectCull } from '../src/tracks/scenery/runtime/BudgetPass';
 import { SplinePartition } from '../src/tracks/scenery/runtime/ChunkPartition';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
 import { VisibilityManager } from '../src/tracks/scenery/runtime/Visibility';
@@ -311,7 +311,10 @@ describe('object classes', () => {
     expect(classifyObject('destructible:2:pier', new THREE.MeshBasicMaterial())).toBe('gameplay');
     expect(classifyObject('startBay:yacht0:hull', new THREE.MeshBasicMaterial())).toBe('solid');
     expect(objectCull('fx', 300, cfg)).toBeLessThanOrEqual(cfg.fxCull);
-    expect(objectCull('water', 127, cfg)).toBeGreaterThan(objectCull('solid', 5, cfg));
+    expect(objectCull('water', 250, cfg)).toBeGreaterThan(objectCull('solid', 10, cfg));
+    const thread = new THREE.PlaneGeometry(0.7, 41);
+    const sheet = new THREE.PlaneGeometry(40, 20);
+    expect(apparentSize(thread)).toBeLessThan(apparentSize(sheet) / 3); // a thin water thread is not as visible as its height says
     expect(objectCull('solid', 0.3, cfg)).toBeGreaterThanOrEqual(250);
     expect(objectCull('gameplay', 1, cfg)).toBeGreaterThanOrEqual(600);
   });

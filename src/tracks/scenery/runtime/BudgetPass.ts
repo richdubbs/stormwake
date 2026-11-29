@@ -33,9 +33,12 @@ export function classifyObject(name: string, mat: THREE.Material): ObjectClass {
   return 'solid';
 }
 
-/** Cull distance of an object of class `cls` and radius `r` (metres): apparent-size rule, capped per class. */
-export function objectCull(cls: ObjectClass, r: number, cfg: BudgetConfig): number {
-  const bySize = (r * 2 * cfg.pixelsPerRadian) / cfg.objectPixelFloor;
+/**
+ * Cull distance of an object of class `cls` and apparent size `size` (metres: see `apparentSize`): the distance at which it
+ * projects to `objectPixelFloor` pixels, capped per class.
+ */
+export function objectCull(cls: ObjectClass, size: number, cfg: BudgetConfig): number {
+  const bySize = (size * cfg.pixelsPerRadian) / cfg.objectPixelFloor;
   const cap = cls === 'fx' ? cfg.fxCull : cls === 'beam' ? cfg.beamCull : cls === 'gameplay' ? cfg.gameplayCull : cfg.staticCull;
   // gameplay objects are announced early (obstacles, gates, pickups): never less than 600 m
   const floor = cls === 'gameplay' ? 600 : MIN_CULL;
@@ -123,7 +126,7 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
     if (im.isInstancedMesh) {
       // instance size (not the spread of the instances) decides how far the flock / field stays worth drawing
       const sc = instanceMaxScale(im);
-      const size = gs.radius * sc;
+      const size = apparentSize(geo) * sc;
       const imat = Array.isArray(mesh.material) ? mesh.material[0]! : mesh.material;
       vis.addObject(o, {
         cx: 0, cy: 0, cz: 0, radius: 0, instanced: im,
@@ -135,7 +138,7 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
       const mat = Array.isArray(mesh.material) ? mesh.material[0]! : mesh.material;
       vis.addObject(o, {
         cx: gs.center.x, cy: gs.center.y, cz: gs.center.z, radius: gs.radius,
-        cullDist: objectCull(classifyObject(namePath(o), mat), gs.radius, cfg),
+        cullDist: objectCull(classifyObject(namePath(o), mat), apparentSize(geo), cfg),
         frustum: !mesh.frustumCulled,
       });
     }
@@ -160,6 +163,17 @@ function namePath(o: THREE.Object3D): string {
   let p = o.parent;
   while ((n === '' || n.startsWith('fx:')) && p && !p.name.startsWith('track:')) { n = n === '' ? p.name : `${p.name}/${n}`; p = p.parent; }
   return n;
+}
+
+/**
+ * Apparent size of a geometry: the geometric mean of its two largest bounding-box extents, so a 0.7 m wide, 40 m tall
+ * water thread counts as ~5 m (what reads at a distance), not as its 40 m diagonal.
+ */
+export function apparentSize(geo: THREE.BufferGeometry): number {
+  if (!geo.boundingBox) geo.computeBoundingBox();
+  const b = geo.boundingBox!;
+  const d = [b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z].sort((x, y) => y - x);
+  return Math.sqrt(Math.max(d[0]!, 0.1) * Math.max(d[1]!, 0.1));
 }
 
 function instanceMaxScale(im: THREE.InstancedMesh): number {
