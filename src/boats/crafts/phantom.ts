@@ -112,10 +112,10 @@ export const phantomCraft: CraftDef = {
 
     // ───────── hull: smooth superelliptic pearl monocoque ─────────
     // Tables over t = 0 (bow) .. 1 (stern): G half beam, D deck height, K keel height.
-    const T = [0, 0.04, 0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.0];
-    const G = [0.0, 0.16, 0.46, 0.90, 1.18, 1.36, 1.46, 1.46, 1.34, 1.10, 0.78, 0.50];
-    const D = [0.30, 0.34, 0.41, 0.53, 0.64, 0.65, 0.65, 0.645, 0.62, 0.58, 0.54, 0.50];
-    const K = [0.14, 0.06, -0.08, -0.24, -0.31, -0.34, -0.35, -0.34, -0.30, -0.22, -0.18, -0.14];
+    const T = [0, 0.05, 0.12, 0.20, 0.28, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.93, 1.0];
+    const G = [0.0, 0.10, 0.30, 0.55, 0.90, 1.22, 1.44, 1.50, 1.44, 1.28, 1.02, 0.76, 0.56];
+    const D = [0.22, 0.27, 0.36, 0.50, 0.63, 0.68, 0.69, 0.69, 0.65, 0.59, 0.54, 0.51, 0.50];
+    const K = [0.16, 0.05, -0.10, -0.24, -0.31, -0.35, -0.37, -0.37, -0.34, -0.29, -0.23, -0.18, -0.14];
     const knots = (f: (i: number) => number): Knots => T.map((t, i) => [t, f(i)] as const);
     const H = (i: number): number => D[i] - K[i];
     const at = (f: number): Knots => knots((i) => K[i] + f * H(i));
@@ -126,11 +126,11 @@ export const phantomCraft: CraftDef = {
       capStern: true,
       points: [
         { x: 0, y: at(1.0) },
-        { x: knots((i) => 0.42 * G[i]), y: at(0.96) },
-        { x: knots((i) => 0.80 * G[i]), y: at(0.82) },
-        { x: knots((i) => 1.0 * G[i]), y: at(0.64) },
-        { x: knots((i) => 0.975 * G[i]), y: at(0.48) },
-        { x: knots((i) => 0.80 * G[i]), y: at(0.26) },
+        { x: knots((i) => 0.42 * G[i]), y: at(0.985) },
+        { x: knots((i) => 0.80 * G[i]), y: at(0.93) },
+        { x: knots((i) => 1.0 * G[i]), y: at(0.78) },
+        { x: knots((i) => 0.975 * G[i]), y: at(0.60) },
+        { x: knots((i) => 0.80 * G[i]), y: at(0.32) },
         { x: 0, y: at(0.0), sharp: true },
       ],
     };
@@ -152,12 +152,12 @@ export const phantomCraft: CraftDef = {
     }
 
     // ───────── cockpit ─────────
-    const cz = -0.55;
-    canopy(c, { at: [0, deckY(cz) - 0.03, cz], length: 2.7, width: 0.92, height: 0.5, rake: 0.85, part: hullP, frameCode: TrimCode.GOLD });
+    const cz = -0.4;
+    canopy(c, { at: [0, deckY(cz) - 0.03, cz], length: 3.0, width: 0.96, height: 0.62, rake: 0.85, part: hullP, frameCode: TrimCode.GOLD });
 
     // dorsal spine: flowing tail fairing behind the canopy
     {
-      const sts = [0.3, 0.9, 1.7, 2.6, 3.4, 4.1].map((z, i) => {
+      const sts = [0.8, 1.4, 2.1, 2.8, 3.5, 4.1].map((z, i) => {
         const w = [0.05, 0.27, 0.27, 0.2, 0.12, 0.04][i];
         const h = [0.01, 0.13, 0.15, 0.12, 0.08, 0.02][i];
         return { z, cy: deckY(z) - 0.02, rx: w, rt: h, rb: 0.06, n: 2.5 };
@@ -188,48 +188,56 @@ export const phantomCraft: CraftDef = {
     ledBar(c, { at: [0, 0.385, zs + 0.002], width: 0.52, height: 0.04, curve: 0.015, part: hullP });
 
     // ───────── foil rig: main wings ─────────
-    const HS: V3 = [1.40, 0.28, 0.42]; // stowed hub (wing root hinge, on the flank beside the max-beam line)
-    const HD: V3 = [1.16, -0.10, 0.42]; // deployed hub, on the strut
+    const HS: V3 = [1.38, 0.46, -0.10]; // stowed hub (wing root hinge, on the flank at the max-beam line)
+    const HD: V3 = [1.16, 0.08, -0.10]; // deployed hub, on the strut
     const slideW: V3 = [HD[0] - HS[0], HD[1] - HS[1], HD[2] - HS[2]];
 
     // inner panel (swept FORWARD: negative sweep) and outer panel dimensions, authored deployed
-    const s1 = 1.9, c0 = 0.64, c1 = 0.44, sw1 = -0.72, d1 = 0.14;
-    const s2 = 0.95, c2 = 0.2, sw2 = -0.5, d2 = 0.26;
+    const s1 = 2.1, c0 = 0.72, c1 = 0.5, sw1 = -0.8, d1 = 0.15;
+    const s2 = 1.2, c2 = 0.22, d2 = 0.34;
+    const sw2 = ((-0.8 + 0.25 * (0.5 - 0.72)) / 2.1) * 1.2 - 0.25 * (0.22 - 0.5); // straight quarter-chord with the inner panel
     const z0 = HD[2] - c0 / 2; // leading edge at the root
     // stow yaw: align the inner panel's quarter-chord line with the flank (slightly inboard to follow the hull taper)
     const phi = Math.atan2(-(sw1 + 0.25 * (c1 - c0)), s1);
-    const beta = 0.12;
-    const theta = Math.PI / 2 + beta - phi;
+    const beta = 0.1;
+    const theta = -(Math.PI / 2 + beta + phi); // aft-stowed: the tip trails along the flank
     const AY: V3 = [0, 1, 0];
     const Mw = motion(HS, AY, -theta, slideW);
 
-    // fold hinge of the outer panel (in the deployed frame), offset below the inner panel so the folded panel stacks beneath
+    // Outer panel: telescopes out along the (straight) quarter-chord line from under the inner panel, kinking up
+    // into its dihedral. All expressed in the deployed frame first, then rotated into the wing's rest frame.
     const zTip1 = z0 + sw1;
-    const Q: V3 = [HD[0] + s1, HD[1] + d1 - 0.05, zTip1 + c1 / 2];
+    const mC4 = (sw1 + 0.25 * (c1 - c0)) / s1; // quarter-chord slope dz/dx (negative = forward)
+    const lamX = 1.24; // telescope travel along x
+    const sd: V3 = [lamX, lamX * (d1 / s1) + 0.06, lamX * mC4]; // rest -> deployed slide, deployed frame
     const aI = Math.atan2(d1, s1), aO = Math.atan2(d2, s2);
-    const unfold = Math.PI + (aO - aI);
-    const Qrest = pt(Mw, Q);
-    const axisRest = new THREE.Vector3(0, 0, 1).transformDirection(Mw.clone().invert());
-    const AT: V3 = [axisRest.x, axisRest.y, axisRest.z];
-    const Mt = motion(Qrest, AT, unfold);
+    const kink = aO - aI;
+    const Rw = new THREE.Matrix4().extractRotation(Mw).invert(); // deployed -> rest direction map
+    const toRestDir = (v: V3): V3 => { const r = new THREE.Vector3(...v).applyMatrix4(Rw); return [r.x, r.y, r.z]; };
+    const Q: V3 = [HD[0] + s1, HD[1] + d1, zTip1 + c1 / 2]; // outer root, deployed
+    const slideRest = toRestDir(sd);
+    const AT = toRestDir([0, 0, 1]);
+    const Qr = pt(Mw, Q);
+    const tipPivot: V3 = [Qr[0] - slideRest[0], Qr[1] - slideRest[1], Qr[2] - slideRest[2]];
+    const Mt = motion(tipPivot, AT, kink, slideRest);
 
     // rod (telescoping strut): scale about its hidden top
-    const yT = 0.42;
-    const rodBotD = HD[1] - 0.05;
-    const rodBotS = HS[1] - 0.05;
+    const yT = 0.52;
+    const rodBotD = -0.3;
+    const rodBotS = 0.2;
     const kRod = (yT - rodBotD) / (yT - rodBotS);
     const rodPivot: V3 = [HD[0], yT, HD[2]];
     const Mrod = scaleMotion(rodPivot, [1, kRod, 1]);
 
     const rod = c.pair({ name: 'rod', pivot: rodPivot, scale: [1, kRod, 1], window: [0.04, 0.46], ease: 'smooth' });
     const wingP = c.pair({ name: 'wing', pivot: HS, axis: AY, angle: -theta, slide: slideW, window: [0.04, 0.46], ease: 'smooth' });
-    const tipP = c.pair({ name: 'tip', parentPair: wingP, pivot: Qrest, axis: AT, angle: unfold, window: [0.3, 0.72], ease: 'out' });
+    const tipP = c.pair({ name: 'tip', parentPair: wingP, pivot: tipPivot, axis: AT, angle: kink, slide: slideRest, window: [0.3, 0.72], ease: 'out' });
 
     // strut blade (pearl airfoil pylon) with gold collars
     {
       const blade = wing({
-        span: yT - rodBotD, rootChord: 0.5, tipChord: 0.42, thickness: 0.15, tipThickness: 0.15, camber: 0,
-        stations: 3, half: c.seg(7, 6), roundTip: false, z0: HD[2] - 0.25,
+        span: yT - rodBotD, rootChord: 0.56, tipChord: 0.46, thickness: 0.14, tipThickness: 0.14, camber: 0,
+        stations: 3, half: c.seg(7, 6), roundTip: false, z0: HD[2] - 0.28,
       });
       xf(blade, { rot: [0, 0, -Math.PI / 2] });
       xf(blade, { pos: [HD[0], yT, 0] });
@@ -237,22 +245,22 @@ export const phantomCraft: CraftDef = {
     }
     // hull mounted gold collar where the strut leaves the hull skin, and a pearl guide boss around it
     for (const sx of [1, -1] as const) {
-      c.add('trim', collar(c, sx * HD[0], -0.07, HD[2], 0.085, 0.3, 0.017), { part: hullP, code: TrimCode.GOLD });
-      c.add('paint', ellipsoid(0.12, 0.08, 0.34, c.seg(12, 8), { pos: [sx * HD[0], -0.04, HD[2]] }), { part: hullP, code: PaintCode.PRIMARY });
+      c.add('trim', collar(c, sx * HD[0], -0.03, HD[2], 0.095, 0.33, 0.018), { part: hullP, code: TrimCode.GOLD });
+      c.add('paint', ellipsoid(0.13, 0.08, 0.38, c.seg(12, 8), { pos: [sx * HD[0], -0.01, HD[2]] }), { part: hullP, code: PaintCode.PRIMARY });
     }
 
     // wing hub (root fairing) on the wing part
     {
-      const hubG = ellipsoid(0.14, 0.085, 0.42, c.seg(14, 8), { pos: [HD[0], HD[1], HD[2]] });
+      const hubG = ellipsoid(0.15, 0.09, 0.5, c.seg(14, 8), { pos: [HD[0], HD[1], HD[2]] });
       c.addPair('paint', toRest(hubG, Mw), wingP, { code: PaintCode.PRIMARY });
-      c.addPair('trim', toRest(collar(c, HD[0], HD[1] + 0.07, HD[2], 0.1, 0.31, 0.017), Mw), wingP, { code: TrimCode.GOLD });
+      c.addPair('trim', toRest(collar(c, HD[0], HD[1] + 0.075, HD[2], 0.11, 0.37, 0.018), Mw), wingP, { code: TrimCode.GOLD });
     }
 
     // inner panel
     const stn = c.seg(9, 7), hf = c.seg(8, 6);
     {
       const g = wing({
-        span: s1, rootChord: c0, tipChord: c1, sweep: sw1, dihedral: d1, thickness: 0.12, tipThickness: 0.11, camber: 0.012,
+        span: s1, rootChord: c0, tipChord: c1, sweep: sw1, dihedral: d1, thickness: 0.115, tipThickness: 0.105, camber: 0.012,
         stations: stn, half: hf, roundTip: false, z0,
       });
       xf(g, { pos: [HD[0], HD[1], 0] });
@@ -278,23 +286,24 @@ export const phantomCraft: CraftDef = {
       const x0 = HD[0] + s1, y0 = HD[1] + d1;
       const le = (u: number): V3 => [x0 + s2 * u, y0 + d2 * u + 0.005, zTip1 + sw2 * u + 0.012];
       c.addPair('emissive', toRest(tube({ path: [0.04, 0.35, 0.7, 0.93].map(le), radius: 0.012, radial: c.seg(6, 5), along: 3, capStart: true, capEnd: true }), Mw, Mt), tipP, { code: EmissiveCode.RAMP, aux: [0.2, 4.8] });
-      // gold hinge collar at the fold
-      const hinge = tube({ path: [[x0 - 0.02, y0 - 0.05, zTip1 + 0.02], [x0 - 0.02, y0 - 0.05, zTip1 + c1 - 0.02]], radius: 0.02, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true });
-      c.addPair('trim', toRest(hinge, Mw), wingP, { code: TrimCode.GOLD });
+      // gold sleeve band around the inner tip where the outer panel telescopes out
+      const band = airfoilRing(x0 - 0.02, y0, zTip1 - 0.012, c1 + 0.024, 0.118, 0.012, hf);
+      band.push(band[0]);
+      c.addPair('trim', toRest(tube({ path: band, radius: 0.011, radial: c.seg(6, 4), along: 1 }), Mw), wingP, { code: TrimCode.GOLD });
     }
 
     // ───────── rear foil (centre strut + two folding halves) ─────────
     const ZT = 3.35;
-    const TS: V3 = [0.14, 0.10, ZT]; // stowed hub (starboard half), inside the belly
-    const TD: V3 = [0.14, -0.10, ZT];
+    const TS: V3 = [0.14, 0.14, ZT]; // stowed hub (starboard half), inside the belly
+    const TD: V3 = [0.14, 0.0, ZT];
     const slideT: V3 = [TD[0] - TS[0], TD[1] - TS[1], 0];
-    const ts1 = 1.1, tc0 = 0.42, tc1 = 0.22, tsw = -0.22, td = 0.2;
+    const ts1 = 1.7, tc0 = 0.6, tc1 = 0.3, tsw = -0.3, td = 0.36;
     const tz0 = ZT - tc0 / 2;
     const tphi = Math.atan2(-(tsw + 0.25 * (tc1 - tc0)), ts1);
     const thetaT = Math.PI / 2 - tphi + 0.0; // stowed pointing forward along the keel line
     const MtW = motion(TS, AY, -thetaT, slideT);
     const yT2 = 0.42;
-    const rb2D = TD[1] - 0.05, rb2S = TS[1] - 0.05;
+    const rb2D = -0.3, rb2S = 0.12;
     const k2 = (yT2 - rb2D) / (yT2 - rb2S);
     const rodT: V3 = [0, yT2, ZT];
     const Mrod2 = scaleMotion(rodT, [1, k2, 1]);
@@ -308,8 +317,8 @@ export const phantomCraft: CraftDef = {
       xf(blade, { rot: [0, 0, -Math.PI / 2] });
       xf(blade, { pos: [0, yT2, 0] });
       c.add('paint', toRest(blade, Mrod2), { part: tailRod, code: PaintCode.PRIMARY });
-      c.add('trim', collar(c, 0, -0.1, ZT, 0.075, 0.26, 0.015), { part: hullP, code: TrimCode.GOLD });
-      c.add('paint', ellipsoid(0.1, 0.07, 0.3, c.seg(12, 8), { pos: [0, -0.07, ZT] }), { part: hullP, code: PaintCode.PRIMARY });
+      c.add('trim', collar(c, 0, -0.16, ZT, 0.08, 0.28, 0.016), { part: hullP, code: TrimCode.GOLD });
+      c.add('paint', ellipsoid(0.11, 0.07, 0.32, c.seg(12, 8), { pos: [0, -0.13, ZT] }), { part: hullP, code: PaintCode.PRIMARY });
       // centre hub (both halves meet here)
       c.add('paint', toRest(ellipsoid(0.2, 0.07, 0.3, c.seg(12, 8), { pos: [0, TD[1], ZT] }), Mrod2), { part: tailRod, code: PaintCode.PRIMARY });
     }
@@ -330,6 +339,5 @@ export const phantomCraft: CraftDef = {
     c.chines([-ch[0], ch[1], ch[2]], [ch[0], ch[1], ch[2]]);
     c.cockpit([0, 1.4, -2.95]);
 
-    void Mt;
   },
 };

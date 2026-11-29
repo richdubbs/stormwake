@@ -54,6 +54,25 @@ function windingAgreement(g: THREE.BufferGeometry): number {
   return tot ? ok / tot : 1;
 }
 
+/** Edges used by exactly one triangle (positions compared with a 0.1 mm tolerance): holes / slits in the surface. */
+function openEdges(g: THREE.BufferGeometry): number {
+  const p = g.getAttribute('position') as THREE.BufferAttribute;
+  const ix = g.getIndex() as THREE.BufferAttribute;
+  const key = (i: number): string => `${Math.round(p.getX(i) * 1e4)},${Math.round(p.getY(i) * 1e4)},${Math.round(p.getZ(i) * 1e4)}`;
+  const m = new Map<string, number>();
+  const add = (a: number, b: number): void => {
+    const ka = key(a);
+    const kb = key(b);
+    if (ka === kb) return;
+    const k = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+    m.set(k, (m.get(k) ?? 0) + 1);
+  };
+  for (let i = 0; i < ix.count; i += 3) { add(ix.getX(i), ix.getX(i + 1)); add(ix.getX(i + 1), ix.getX(i + 2)); add(ix.getX(i + 2), ix.getX(i)); }
+  let open = 0;
+  for (const v of m.values()) if (v === 1) open++;
+  return open;
+}
+
 describe('kit geometry', () => {
   it('pchip is monotone and exact at knots', () => {
     const f = pchip([[0, 0], [0.5, 1], [0.55, 3], [1, 3]]);
@@ -87,6 +106,29 @@ describe('kit geometry', () => {
       expect(windingAgreement(g)).toBeGreaterThan(0.97);
     });
   }
+
+  it('creased hull lofts are watertight (no slits along chines, keel or gunwale)', () => {
+    for (const spans of [[1, 1, 1], [1, 2, 1], [2, 3, 2]]) {
+      const g = hullLoft({
+        length: 8, stations: 16, capStern: true, spans,
+        points: [
+          { x: 0, y: 0.6 }, { x: [[0, 0], [0.3, 1.0], [1, 1.2]], y: 0.45, sharp: true },
+          { x: [[0, 0], [0.3, 0.8], [1, 1.1]], y: [[0, 0.1], [1, -0.05]], sharp: true }, { x: 0, y: [[0, 0.1], [0.4, -0.5], [1, -0.3]], sharp: true },
+        ],
+      });
+      expect(openEdges(g), `spans ${spans}`).toBe(0);
+    }
+    // crease-free ring (periodic) too
+    const smooth = hullLoft({ length: 6, stations: 12, capStern: true, points: [{ x: 0, y: 0.5 }, { x: [[0, 0], [0.5, 0.9], [1, 0.8]], y: 0.2 }, { x: 0, y: -0.3 }] });
+    expect(openEdges(smooth)).toBe(0);
+  });
+
+  it('closed solids are watertight', () => {
+    expect(openEdges(fuselage({ stations: [{ z: 0, rx: 0.05 }, { z: 1, rx: 0.5 }, { z: 2.5, rx: 0.3 }], capEnd: true, capStart: true }))).toBe(0);
+    expect(openEdges(tube({ path: [[0, 0, 0], [1, 0.5, 0], [2, 0.5, 1]], radius: 0.1, radial: 8, capStart: true, capEnd: true }))).toBe(0);
+    expect(openEdges(ellipsoid(0.5, 0.3, 1, 12))).toBe(0);
+    expect(openEdges(lathe({ profile: [[0, 0.3], [1, 0.5, true], [2, 0.2]], segs: 12, capStart: true, capEnd: true }))).toBe(0);
+  });
 
   it('mirrorX keeps normals outward and winding consistent', () => {
     const g = wing({ span: 2, rootChord: 0.8, tipChord: 0.3, sweep: 0.5 });

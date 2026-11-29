@@ -94,16 +94,23 @@ export interface LatheOpts {
 }
 
 export function lathe(o: LatheOpts): THREE.BufferGeometry {
-  const M = o.profile.length;
   const N = o.segs ?? 16;
   const [cx, cy, cz] = o.center ?? [0, 0, 0];
   const sx = o.sx ?? 1;
   const sy = o.sy ?? 1;
-  const P = new Float32Array(M * N * 3);
+  // A crease point is emitted twice (end of one smooth run, start of the next) so the surface stays closed with a hard edge.
+  const rows: [number, number][] = [];
   const breakRow: boolean[] = [];
+  const last = o.profile.length - 1;
+  o.profile.forEach(([z, r, crease], i) => {
+    rows.push([z, r]);
+    breakRow.push(false);
+    if (crease && i > 0 && i < last) { rows.push([z, r]); breakRow.push(true); }
+  });
+  const M = rows.length;
+  const P = new Float32Array(M * N * 3);
   for (let i = 0; i < M; i++) {
-    const [z, r, crease] = o.profile[i];
-    breakRow.push(!!crease);
+    const [z, r] = rows[i];
     for (let j = 0; j < N; j++) {
       const th = Math.PI / 2 - (2 * Math.PI * j) / N;
       const o3 = (i * N + j) * 3;

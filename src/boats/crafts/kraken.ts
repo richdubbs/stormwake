@@ -154,7 +154,8 @@ function gillDoors(c: CraftBuilder, hull: RingLoftOpts, mC: (t: number) => numbe
   void mC; void hW;
   const lerp3 = (a: number[], b: number[], k: number): number[] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
   const slab = (kTop: number, kBot: number, out: number, inn: number, zPad: number): THREE.BufferGeometry => {
-    const P = new Float32Array(ts.length * 4 * 3);
+    // 4 flat faces, each its own pair of columns (the kit's crease semantics drop the strip between runs otherwise)
+    const P = new Float32Array(ts.length * 8 * 3);
     for (let i = 0; i < ts.length; i++) {
       const u = lerp3(p2[i], p1[i], kTop);
       const d = lerp3(p2[i], p3[i], kBot);
@@ -168,9 +169,15 @@ function gillDoors(c: CraftBuilder, hull: RingLoftOpts, mC: (t: number) => numbe
         [u[0] + nx * out, u[1] + ny * out], [d[0] + nx * out, d[1] + ny * out],
         [d[0] + nx * inn, d[1] + ny * inn], [u[0] + nx * inn, u[1] + ny * inn],
       ];
-      for (let j = 0; j < 4; j++) { P[(i * 4 + j) * 3] = ring[j][0]; P[(i * 4 + j) * 3 + 1] = ring[j][1]; P[(i * 4 + j) * 3 + 2] = z; }
+      for (let f = 0; f < 4; f++) {
+        for (let e = 0; e < 2; e++) {
+          const q = ring[(f + e) % 4];
+          const o3 = (i * 8 + f * 2 + e) * 3;
+          P[o3] = q[0]; P[o3 + 1] = q[1]; P[o3 + 2] = z;
+        }
+      }
     }
-    return gridToGeometry(P, ts.length, 4, { closedCols: true, breakCol: [true, true, true, true], capStart: true, capEnd: true });
+    return gridToGeometry(P, ts.length, 8, { closedCols: true, breakCol: [true, false, true, false, true, false, true, false], capStart: true, capEnd: true });
   };
   const mid = Math.floor(ts.length / 2);
   const top = lerp3(p2[mid], p1[mid], 0.3);

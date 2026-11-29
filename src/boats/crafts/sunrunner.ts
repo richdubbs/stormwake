@@ -23,7 +23,7 @@ import type { CraftBuilder } from '../kit/craftBuilder';
 import { hullLoft, hullPath, type HullLoftOpts } from '../kit/hull';
 import { xf } from '../kit/grid';
 import { ROOT } from '../kit/rig';
-import { capsuleZ, cylinderZ, ellipsoid, fuselage, pillow, superEllipsoid, torusZ, tube } from '../kit/shapes';
+import { capsuleZ, cylinderZ, ellipsoid, fuselage, pillow, superEllipsoid, torusZ, tube, wing as wingLoft } from '../kit/shapes';
 import { pchip, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 import { halfShell, nacaP, sponsonLoft, sstep } from './sunrunner.parts';
@@ -53,7 +53,7 @@ export const sunrunnerCraft: CraftDef = {
     const hullX = (s: number): number => SP.x0 + 0.1 * s * s + 0.06 * Math.pow(s, 4);
     const sOf = (z: number): number => clamp01((z - SP.z0) / SP.span);
 
-    const flankTable = pchip([[0, 0], [0.03, 0.22], [0.08, 0.46], [0.15, 0.68], [0.25, 0.84], [0.35, 0.92], [0.45, 0.93]]);
+    const flankTable = pchip([[0, 0], [0.03, 0.24], [0.08, 0.5], [0.15, 0.74], [0.25, 0.9], [0.35, 0.97], [0.45, 0.96]]);
     const flankX = (t: number): number => {
       if (t <= 0.45) return flankTable(t);
       const base = hullX(sOf(zOf(t))) + 0.02;
@@ -84,7 +84,7 @@ export const sunrunnerCraft: CraftDef = {
     // ───────── hull: pillowy dome deck, S-curve sheer, deep-V bow flattening aft, twin steps at t = 0.57 / 0.78 ─────────
     const hull: HullLoftOpts = {
       length: L,
-      stations: c.seg(36, 30),
+      stations: c.seg(32, 30),
       spans: [2, 2, 2, 2, 2, 2, 1],
       capStern: true,
       points: [
@@ -110,17 +110,18 @@ export const sunrunnerCraft: CraftDef = {
       c.add('trim', tube({ path: hullPath(hull, 4, side, rt, [0.004, 0.0, 0]), radius: 0.022, radial: c.seg(6, 5), along: 1 }), { code: TrimCode.CARBON });
     }
 
-    // ───────── bow: playful upturned splitter ─────────
-    c.add('trim', fuselage({
-      stations: [
-        { z: -3.0, cy: 0.27, rx: 0.5, rt: 0.022, rb: 0.022, n: 3.4 },
-        { z: -3.5, cy: 0.3, rx: 0.36, rt: 0.022, rb: 0.022, n: 3.2 },
-        { z: -3.85, cy: 0.36, rx: 0.22, rt: 0.022, rb: 0.022, n: 3 },
-        { z: -4.0, cy: 0.46, rx: 0.11, rt: 0.02, rb: 0.02, n: 2.6 },
-        { z: -4.04, cy: 0.54, rx: 0.03, rt: 0.012, rb: 0.012, n: 2 },
-      ],
-      around: c.seg(12, 8), subdivide: c.hero ? 2 : 1, capEnd: true,
-    }), { code: TrimCode.CARBON });
+    // ───────── bow: playful upturned splitter (carbon blade with a cream top skin) ─────────
+    {
+      const sts = [
+        { z: -2.9, cy: 0.25, rx: 0.6, rt: 0.026, rb: 0.026, n: 3.4 },
+        { z: -3.45, cy: 0.27, rx: 0.5, rt: 0.026, rb: 0.026, n: 3.2 },
+        { z: -3.85, cy: 0.31, rx: 0.37, rt: 0.026, rb: 0.026, n: 3 },
+        { z: -4.0, cy: 0.37, rx: 0.27, rt: 0.024, rb: 0.024, n: 2.8 },
+        { z: -4.1, cy: 0.47, rx: 0.15, rt: 0.02, rb: 0.02, n: 2.6 },
+        { z: -4.14, cy: 0.58, rx: 0.045, rt: 0.014, rb: 0.014, n: 2 },
+      ];
+      c.add('trim', fuselage({ stations: sts, around: c.seg(12, 8), subdivide: c.hero ? 2 : 1, capEnd: true }), { code: TrimCode.CARBON });
+    }
 
     // ───────── canopy (small wraparound bubble) + scaled pilot ─────────
     const cz = -0.95;
@@ -142,8 +143,8 @@ export const sunrunnerCraft: CraftDef = {
     // ───────── engine bay pan on the deck ─────────
     const panTop = (z: number): number => deckY(z) + 0.032;
     {
-      const zs = [0.0, 0.25, 0.6, 1.0, 1.5, 2.0, 2.5, 3.0, 3.3, 3.45];
-      const rx = [0.1, 0.5, 0.64, 0.66, 0.66, 0.65, 0.62, 0.52, 0.36, 0.2];
+      const zs = [0.0, 0.25, 0.6, 1.0, 1.5, 2.0, 2.5, 2.9, 3.15, 3.3];
+      const rx = [0.1, 0.5, 0.64, 0.66, 0.66, 0.65, 0.62, 0.5, 0.34, 0.2];
       c.add('trim', fuselage({
         stations: zs.map((z, i) => ({ z, cy: deckY(z) + 0.012, rx: rx[i], rt: 0.02, rb: 0.02, n: 5 })),
         around: c.seg(14, 12), subdivide: 1, capStart: true, capEnd: true,
@@ -153,7 +154,7 @@ export const sunrunnerCraft: CraftDef = {
     // ───────── rig ─────────
     const hingeX = 0.62;
     const hingeY = deckY(1.7) + 0.015;
-    const hingeSlope = (deckY(3.4) - deckY(0.05)) / 3.35;
+    const hingeSlope = (deckY(3.25) - deckY(0.05)) / 3.2;
     const cowl = c.pair({
       name: 'cowl', pivot: [hingeX, hingeY, 1.7], axis: [0, hingeSlope, 1], angle: -1.9, slide: [0.04, 0.0, 0], window: [0.12, 0.62], ease: 'smooth',
     });
@@ -183,8 +184,8 @@ export const sunrunnerCraft: CraftDef = {
 
     // ───────── engine hood: two clamshell halves ─────────
     {
-      const zA = 0.05, zB = 3.4;
-      const nRows = c.seg(20, 18);
+      const zA = 0.05, zB = 3.25;
+      const nRows = c.seg(17, 18);
       const hK = pchip([[0, 0.03], [0.08, 0.22], [0.22, 0.4], [0.45, 0.47], [0.7, 0.42], [0.88, 0.22], [1, 0.04]]);
       const wK = pchip([[0, 0.14], [0.12, 0.4], [0.35, 0.58], [0.6, 0.6], [0.85, 0.46], [1, 0.26]]);
       const hoodRows = Array.from({ length: nRows }, (_, i) => {
@@ -199,7 +200,7 @@ export const sunrunnerCraft: CraftDef = {
       c.addPair('trim', sh.lip, cowl, { code: TrimCode.CARBON });
       c.addPair('trim', sh.base, cowl, { code: TrimCode.CARBON });
       // hinge barrel along the outer base edge (rides the hood)
-      const bar = Array.from({ length: 6 }, (_, i): V3 => [hingeX, hingeY + 0.012, 0.5 + (i * 2.6) / 5]);
+      const bar = Array.from({ length: 6 }, (_, i): V3 => [hingeX, hingeY + 0.012, 0.5 + (i * 2.4) / 5]);
       c.addPair('trim', tube({ path: bar, radius: 0.02, radial: c.seg(6, 5), along: 2, capStart: true, capEnd: true }), cowl, { code: TrimCode.CHROME });
       // heat vents: glowing amber louvres on the hood shoulder (hint of the core while stowed, flare in Overdrive)
       const skin = (z: number, thFrac: number): V3 => {
@@ -210,7 +211,7 @@ export const sunrunnerCraft: CraftDef = {
         return [seam + w * Math.pow(Math.cos(th), e), deckY(z) + 0.015 + h * Math.pow(Math.sin(th), e), z];
       };
       for (const th of [0.42, 0.56, 0.7]) {
-        const path = [2.3, 2.45, 2.6, 2.75].map((z) => skin(z, th));
+        const path = [2.2, 2.35, 2.5, 2.65].map((z) => skin(z, th));
         c.addPair('emissive', tube({ path, radius: 0.011, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }), cowl, { code: EmissiveCode.RAMP, aux: [1.3, 4.5] });
       }
     }
@@ -223,7 +224,7 @@ export const sunrunnerCraft: CraftDef = {
       ];
       c.add('emissive', fuselage({
         stations: sts.map((s) => ({ z: s.z, cy: coreY(s.z), rx: s.r, n: 2.2 })),
-        around: c.seg(16, 12), subdivide: c.hero ? 3 : 2, capEnd: true,
+        around: c.seg(14, 12), subdivide: c.hero ? 3 : 1, capEnd: true,
       }), { part: core, code: EmissiveCode.RAMP, aux: [0.3, 5] });
       // inner turbine rings: titanium bands around the glowing core
       const ringZ = [1.3, 1.62, 1.94, 2.26, 2.58, 2.84];
@@ -274,7 +275,7 @@ export const sunrunnerCraft: CraftDef = {
       const thick = (s: number): number => {
         const nose = 0.1 + 0.9 * sstep(0, 0.32, s);
         const tip = Math.sqrt(Math.max(0, 1 - Math.pow(s, 6)));
-        return 0.2 * nose * (1 - 0.4 * s) * tip;
+        return 0.25 * nose * (1 - 0.3 * s) * tip;
       };
       const around = c.seg(8, 8);
       const wg = sponsonLoft({ z0: SP.z0, span: SP.span, stations: nS, around, xc: wingX, yTE, yLE, thick });
@@ -318,13 +319,21 @@ export const sunrunnerCraft: CraftDef = {
       }
     }
 
-    // ───────── stern: carbon fascia panel, twin nozzles, transom boost bar ─────────
-    c.add('trim', pillow(1.7, 0.44, 0.06, 0.55, 3, { pos: [0, 0.22, L / 2 + 0.012] }), { code: TrimCode.MATTE });
+    // ───────── stern: carbon fascia panel, surf fin, twin nozzles, transom boost bar ─────────
+    c.add('trim', pillow(1.78, 0.42, 0.06, 0.5, 3, { pos: [0, 0.23, L / 2 + 0.012] }), { code: TrimCode.MATTE });
     for (const sx of [1, -1] as const) {
       const np = sx > 0 ? nozzle.R : nozzle.L;
       nozzleBell(c, { at: [sx * 0.45, 0.25, L / 2 + 0.3], radius: 0.15, length: 0.46, part: np, plumeLength: 4.2, shock: 5 });
     }
-    ledBar(c, { at: [0, 0.54, L / 2 + 0.002], width: 1.3, height: 0.06, curve: 0.03 });
+    ledBar(c, { at: [0, 0.56, L / 2 + 0.002], width: 1.3, height: 0.06, curve: 0.03 });
+    {
+      // surf-fin: swept, tapered dorsal stabiliser behind the hood (amber light along its leading edge)
+      const fin = wingLoft({ span: 0.5, rootChord: 0.62, tipChord: 0.2, sweep: 0.42, thickness: 0.085, tipThickness: 0.05, stations: c.seg(6, 5), half: c.seg(7, 6) });
+      xf(fin, { rot: [0, 0, Math.PI / 2], pos: [0, deckY(3.45) - 0.06, 3.22] });
+      c.add('paint', fin, { code: PaintCode.SECONDARY });
+      const f0 = deckY(3.45) - 0.06;
+      c.add('emissive', tube({ path: [[0, f0 + 0.1, 3.215], [0, f0 + 0.28, 3.3], [0, f0 + 0.45, 3.5]], radius: 0.012, radial: c.seg(5, 4), along: 3, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.8, 3.5] });
+    }
 
     // ───────── emissive conduits along the flank ribs ─────────
     for (const sx of [1, -1] as const) {

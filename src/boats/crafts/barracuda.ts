@@ -60,9 +60,9 @@ export const barracudaCraft: CraftDef = {
 
     // ───────────── hull control lines ─────────────
     const T = [0, 0.03, 0.1, 0.18, 0.26, 0.38, 0.52, 0.62, 0.7, 0.85, 1.0];
-    const sheerX = [0, 0.06, 0.22, 0.43, 0.68, 0.95, 1.12, 1.19, 1.21, 1.13, 1.0];
+    const sheerX = [0, 0.05, 0.17, 0.34, 0.6, 0.93, 1.12, 1.19, 1.21, 1.13, 1.0];
     const sheerY = [0.55, 0.54, 0.51, 0.48, 0.46, 0.43, 0.41, 0.4, 0.39, 0.39, 0.4];
-    const chineX = [0, 0.04, 0.17, 0.35, 0.6, 0.88, 1.05, 1.11, 1.12, 1.04, 0.92];
+    const chineX = [0, 0.035, 0.14, 0.3, 0.54, 0.85, 1.05, 1.11, 1.12, 1.04, 0.92];
     const chineY = [0.3, 0.23, 0.14, 0.08, 0.05, 0.03, 0.01, -0.01, -0.02, -0.02, -0.02];
     const flankX = sheerX.map((s, i) => (s + chineX[i]) / 2 + 0.03 * Math.min(1, s / 0.9));
     const flankY = sheerY.map((s, i) => (s + chineY[i]) / 2);
@@ -70,7 +70,7 @@ export const barracudaCraft: CraftDef = {
     const edgeY = sheerY.map((s, i) => s + [0.01, 0.02, 0.04, 0.06, 0.08, 0.09, 0.09, 0.09, 0.09, 0.09, 0.09][i]);
     const midX = sheerX.map((s) => s * 0.5);
     // the afterdeck is a flat-floored engine well (centre low) that the dorsal spine closes over
-    const crownK: Knots = [[0, 0.57], [0.03, 0.58], [0.1, 0.6], [0.18, 0.62], [0.26, 0.64], [0.38, 0.67], [0.52, 0.69], [0.585, 0.67], [0.64, 0.45], [0.72, 0.34], [0.85, 0.31], [1, 0.3]];
+    const crownK: Knots = [[0, 0.57], [0.03, 0.58], [0.1, 0.6], [0.18, 0.63], [0.26, 0.66], [0.38, 0.68], [0.52, 0.69], [0.585, 0.67], [0.64, 0.45], [0.72, 0.34], [0.85, 0.31], [1, 0.3]];
     const midK: Knots = [[0, 0.55], [0.03, 0.56], [0.1, 0.56], [0.18, 0.56], [0.26, 0.57], [0.38, 0.57], [0.52, 0.58], [0.585, 0.56], [0.64, 0.5], [0.72, 0.4], [0.85, 0.36], [1, 0.36]];
     const strakeX = [0, 0.02, 0.1, 0.2, 0.32, 0.46, 0.54, 0.58, 0.58, 0.55, 0.5];
 
@@ -145,10 +145,19 @@ export const barracudaCraft: CraftDef = {
     c.add('trim', fuselage({ stations: jawSt, around: c.seg(12, 8), subdivide: c.hero ? 1 : 0, capEnd: true }), { part: jaw, code: TrimCode.CARBON });
     c.add('paint', ellipsoid(0.035, 0.022, 0.2, c.seg(10, 6), { pos: [0, 0.196, -4.28] }), { part: jaw, code: PaintCode.ACCENT });
     c.add('trim', cylinderZ(0.035, 0.035, 0.46, 8, true, { rot: [0, Math.PI / 2, 0], pos: [-0.23, 0.16, -3.3] }), { code: TrimCode.TITANIUM });
+    // barracuda teeth: a row of chrome fangs along each jaw edge
+    for (const sx of [1, -1] as const) {
+      const nt = c.hero ? 5 : 3;
+      for (let i = 0; i < nt; i++) {
+        const z = -4.0 + (i / (nt - 1 || 1)) * 0.75;
+        const x = sx * (0.07 + (z + 4.0) * 0.16 + 0.03);
+        c.add('trim', cylinderZ(0.016, 0.002, 0.11, 5, true, { rot: [-2.68, 0, 0], pos: [x, 0.18, z + 0.1] }), { part: jaw, code: TrimCode.CHROME });
+      }
+    }
 
     // ───────────── canard pectoral fins ─────────────
     // Stowed: folded flat on the bow shoulders, raked back like folded fins. Deployed: swing out and droop, tips biting the water.
-    const tC = 0.23;
+    const tC = 0.25;
     const cPivot: V3 = [edgeXf(tC) + 0.05, edgeYf(tC) + 0.035, zOf(tC)];
     const cSpan = 1.5;
     const cStow = wingBasis([0.3, -0.05, 0.95], [-0.95, 0.2, 0.3]);
@@ -158,7 +167,7 @@ export const barracudaCraft: CraftDef = {
       name: 'canard', pivot: cPivot, axis: cRot.axis, angle: cRot.angle, window: [0.04, 0.46], ease: 'out',
     });
     const cw = wing({
-      span: cSpan, rootChord: 0.46, tipChord: 0.15, sweep: 0.0, thickness: 0.11, tipThickness: 0.08, camber: 0.0,
+      span: cSpan, rootChord: 0.42, tipChord: 0.14, sweep: 0.0, thickness: 0.11, tipThickness: 0.08, camber: 0.0,
       stations: c.seg(6, 5), half: c.seg(7, 5),
     });
     cw.applyMatrix4(cStow.clone().setPosition(cPivot[0], cPivot[1], cPivot[2]));
@@ -237,7 +246,7 @@ export const barracudaCraft: CraftDef = {
     }
 
     // ───────────── engine well floor + ramjets ─────────────
-    c.add('trim', plate({ outline: [[-0.5, 1.9], [0.5, 1.9], [0.5, 4.38], [-0.5, 4.38]], thickness: 0.03, bevel: 0.008 }), { code: TrimCode.CARBON, });
+    c.add('trim', xf(plate({ outline: [[-0.5, 1.9], [0.5, 1.9], [0.5, 4.38], [-0.5, 4.38]], thickness: 0.03, bevel: 0.008 }), { pos: [0, 0.318, 0] }), { code: TrimCode.CARBON });
     const px = 0.26;
     const rr = 0.17;
     const py = 0.6;

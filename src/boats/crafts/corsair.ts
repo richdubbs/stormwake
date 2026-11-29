@@ -1,16 +1,22 @@
 /**
- * 06 CORSAIR V12: stealth-faceted jet cutter.
+ * 06 CORSAIR V12: stealth-faceted jet cutter (F-117 / B-2 inspired).
  * Morph (spec): faceted radar-stealth rear panels fold open like fighter thrust-vector petals; twin
  * magenta-white plasma rings ignite with roaring shock diamonds.
  *
- * Built (like an F-117) from planar facets: the hull is a table of cross-sections joined by flat quads
- * (corsair.hull.ts / corsair.facet.ts). Rig (10 morph parts, identical for rival and hero):
- *   fin R/L        canard panels folded onto the foredeck unfold outward over the flank hinge   [0.00, 0.48]
- *   petalTop       upper petals of BOTH nozzles tilt up about the transom-wide hinge            [0.18, 0.70]
- *   petalOut R/L   outer petals swing out                                                       [0.24, 0.76]
- *   petalIn  R/L   inner petals swing in (limited by the other nozzle)                          [0.28, 0.80]
- *   petalBot       lower petals of both nozzles drop                                            [0.32, 0.84]
- *   collar R/L     the inner nozzle collar (bell + plasma core + plume) telescopes aft         [0.52, 1.00]
+ * Construction: every hull surface is a planar facet. The hull is a table of cross-sections joined by flat
+ * quads (corsair.hull.ts), the canopy is a faceted pane stack with a carbon cage (corsair.cabin.ts); both are
+ * flat shaded through the Facets polygon mesher (corsair.facet.ts), because hullLoft smooths across stations
+ * and leaves a gap along sharp creases. Static dressing: glowing RAMP conduits along the facet edges,
+ * aft-deck intake scoops with vanes, engine-bay vent slats, canted twin tail fins, tail stinger, boost-bar LED.
+ *
+ * Rig (10 morph parts, identical for rival and hero; windows are [start, end] inside the 0..1 morph):
+ *   fin R/L        canard panels folded flat on the foredeck beside the canopy swing out over the flank hinge   [0.00, 0.48]
+ *   petalTop       upper petals of BOTH nozzles tilt up about a transom-wide hinge                              [0.18, 0.70]
+ *   petalOut R/L   outer petals swing outward                                                                   [0.24, 0.76]
+ *   petalIn  R/L   inner petals swing inward (limited by the other nozzle and the stinger)                      [0.28, 0.80]
+ *   petalBot       lower petals of both nozzles drop                                                            [0.32, 0.84]
+ *   collar R/L     inner nozzle collar (bell, plasma ring, nozzle anchor + plume) telescopes 0.42 m aft         [0.52, 1.00]
+ * Each nozzle shroud is a 16-gon: 4 movable 3-facet petals plus 4 thin static ribs on the diagonals.
  */
 import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
 import { conduit, ledBar, nozzleBell } from '../kit/components';

@@ -99,6 +99,9 @@ export function hullLoft(o: HullLoftOpts): THREE.BufferGeometry {
         colRunStart.push(i === a && s === 0 && !periodic);
       }
     }
+    // Close the run on the crease point that ends it (a duplicate of the next run's first column, with its own
+    // one-sided normal) so there is no unjoined strip along the crease.
+    if (!periodic) { colSpec.push({ rot: b - 1, frac: 1 }); colRunStart.push(false); }
   }
   const N = colSpec.length;
 
@@ -127,7 +130,9 @@ export function hullLoft(o: HullLoftOpts): THREE.BufferGeometry {
 
   return gridToGeometry(P, M, N, {
     breakCol: colRunStart,
-    closedCols: true,
+    // with creases every run is explicitly closed (the last column coincides with the first); only a crease-free
+    // ring needs the wrap-around seam
+    closedCols: periodic,
     capStart: o.capBow,
     capEnd: o.capStern,
     uvScale: o.uvScale,
@@ -168,7 +173,9 @@ function sampleSpan(
     const tx = ux0 / l0 + ux1 / l1;
     const ty = uy0 / l0 + uy1 / l1;
     const l = Math.hypot(tx, ty);
-    return l < 1e-9 ? [ux1 / l1, uy1 / l1] : [tx / l, ty / l];
+    // A folded ring (the bow stem: the section collapses onto a line) has no defined tangent; a zero tangent is
+    // symmetric, so starboard and port samples coincide exactly and the stem stays closed.
+    return l < 1e-9 ? [0, 0] : [tx / l, ty / l];
   };
   // At a crease the OUTER neighbour belongs to the next run, so interior tangents at run ends are clamped
   // to the span itself: ends of runs that are creases use the span chord direction on that side.

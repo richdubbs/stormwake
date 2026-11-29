@@ -51,12 +51,20 @@ export function ringLoft(o: RingLoftOpts): THREE.BufferGeometry {
   const colRot: number[] = [];
   const colFrac: number[] = [];
   const colRunStart: boolean[] = [];
+  // Every run (sharp point .. next sharp point) ends with a duplicate column AT the next sharp point, so the surface is
+  // closed right up to the crease (the kit's hullLoft stops one sub-span short and leaves a slit). The next run's first column
+  // sits at the same position with its own one-sided normal: a hard edge.
   for (let r = 0; r < K; r++) {
     const segs = spanSeg(order[r]);
     for (let s = 0; s < segs; s++) {
       colRot.push(r);
       colFrac.push(s / segs);
       colRunStart.push(s === 0 && sharp[order[r]]);
+    }
+    if (sharp[order[(r + 1) % K]]) {
+      colRot.push(r);
+      colFrac.push(1);
+      colRunStart.push(false);
     }
   }
   const N = colRot.length;
