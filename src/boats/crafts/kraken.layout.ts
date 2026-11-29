@@ -25,6 +25,3 @@ export const GANTRY_LIFT = 0.18;
 export const GANTRY_SLIDE_X = 0.22;
 /** The nacelle also telescopes aft through its saddle on rails (m). */
 export const NAC_SLIDE_Z = 0.4;
-
-/** Hull centreline x of the sidehull amidships. */
-export const HULL_CX = 1.44;

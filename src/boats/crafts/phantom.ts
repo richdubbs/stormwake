@@ -187,7 +187,7 @@ export const phantomCraft: CraftDef = {
 
     // sculpted flush intakes on the shoulders behind the canopy (feed the central jet)
     for (const sx of [1, -1] as const) {
-      scoop(c, { at: [sx * 0.8, deckY(1.5) - 0.02, 1.45], width: 0.44, height: 0.28, depth: 1.0, part: hullP, yaw: sx * 0.07, roll: sx * -0.12, glow: false, lipCode: TrimCode.GOLD });
+      scoop(c, { at: [sx * 0.8, deckY(1.5) - 0.02, 1.45], width: 0.44, height: 0.28, depth: 1.0, part: hullP, yaw: sx * 0.07, roll: sx * -0.12, glow: false, lipCode: TrimCode.TITANIUM });
     }
 
     // ───────── stern: single central jet with a gold-lined ring nozzle ─────────

@@ -133,7 +133,7 @@ export const krakenCraft: CraftDef = {
       name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -0.75, window: [0.05, 0.47], ease: 'out', parentPair: nac,
     });
     // armoured flank door on each hull: hinged along its top edge, swings out to uncover a glowing gill vent
-    gillDoors(c, hullOpts, mC, hW);
+    gillDoors(c, hullOpts);
     const fan = c.pair({ name: 'fan', pivot: [NX, NY, Z_FAN], spin: { axis: [0, 0, 1], rate: 30 }, parentPair: nac });
 
     buildCradles(c, (z) => yDk((z - Z_BOW) / (Z_STERN - Z_BOW)) - 0.06);
@@ -156,7 +156,7 @@ export const krakenCraft: CraftDef = {
  * A long armour door on each hull's outer flank. The door is a thin lofted slab that follows the hull's flank lines, hinged
  * along its top edge; beneath it a glowing gill vent (emissive ramp) is revealed when it swings out. 
  */
-function gillDoors(c: CraftBuilder, hull: RingLoftOpts, mC: (t: number) => number, hW: (t: number) => number): void {
+function gillDoors(c: CraftBuilder, hull: RingLoftOpts): void {
   const t0 = 0.4;
   const t1 = 0.8;
   const n = c.seg(6, 5);
@@ -164,7 +164,6 @@ function gillDoors(c: CraftBuilder, hull: RingLoftOpts, mC: (t: number) => numbe
   const p1 = ringPath(hull, 1, ts);
   const p2 = ringPath(hull, 2, ts);
   const p3 = ringPath(hull, 3, ts);
-  void mC; void hW;
   const lerp3 = (a: number[], b: number[], k: number): number[] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
   const slab = (kTop: number, kBot: number, out: number, inn: number, zPad: number): THREE.BufferGeometry => {
     // 4 flat faces, each its own pair of columns (the kit's crease semantics drop the strip between runs otherwise)

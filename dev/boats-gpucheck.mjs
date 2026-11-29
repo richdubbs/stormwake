@@ -3,6 +3,9 @@
  * Render craft through the REAL WebGPU backend (offscreen, render target + readback) and save PNGs; prints shader errors.
  *   node dev/boats-gpucheck.mjs --boat valkyrie,trident|all --morph 0,1 --views three4,side --detail hero --size 960x540 --out artifacts/gpu
  *   add --webgl to use the WebGL2 backend instead.
+ *   close-ups: --spin <deg> (orbit the camera round the boat; 180 = from astern, 110..125 + three4 = rear three-quarter)
+ *              --zoom <k> (distance multiplier, <1 = closer)  --look x,y,z (look-at point in boat space, default 0,0.4,0)
+ *              --fov <deg>  --od 0|1 (force overdrive flag; default morph > 0.5)  --time <s>  --tag <suffix for file names>
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -21,6 +24,13 @@ const livery = Number(flag('livery', '0'));
 const [w, h] = flag('size', '960x540').split('x').map(Number);
 const out = resolve(flag('out', 'artifacts/gpu'));
 const useWebGL = argv.includes('--webgl');
+const spin = Number(flag('spin', '0'));
+const zoom = Number(flag('zoom', '1'));
+const fov = Number(flag('fov', '32'));
+const look = flag('look') ? flag('look').split(',').map(Number) : undefined;
+const odFlag = flag('od');
+const timeFlag = flag('time');
+const tag = flag('tag', '');
 mkdirSync(out, { recursive: true });
 if (!process.env.CHROME_PATH && process.platform === 'linux') process.env.CHROME_PATH = '/opt/pw-browsers/chromium-1243/chrome-linux64/chrome';
 
@@ -41,8 +51,8 @@ try {
   console.log('backend =', await page.evaluate(() => window.__check.backend));
   for (const boat of boats) for (const morph of morphs) for (const view of views) {
     const t0 = Date.now();
-    const r = await page.evaluate((req) => window.__check.render(req), { boat, morph, view, detail, livery, od: morph > 0.5, w, h });
-    const name = `${boat}_m${morph}_L${livery}_${view}${useWebGL ? '_gl' : ''}.png`;
+    const r = await page.evaluate((req) => window.__check.render(req), { boat, morph, view, detail, livery, od: odFlag === null ? morph > 0.5 : odFlag === '1', w, h, spin, zoom, fov, look, time: timeFlag === null ? undefined : Number(timeFlag) });
+    const name = `${boat}_m${morph}_L${livery}_${view}${spin ? '_s' + spin : ''}${tag}${useWebGL ? '_gl' : ''}.png`;
     writeFileSync(resolve(out, name), Buffer.from(r.png.split(',')[1], 'base64'));
     console.log(`saved ${name}  draw=${r.draw}  ${((Date.now() - t0) / 1000).toFixed(1)}s` + (r.errors.length ? `  ERRORS ${r.errors.length}` : ''));
     for (const e of r.errors.slice(0, 3)) console.log('   E:', e);

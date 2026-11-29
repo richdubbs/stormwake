@@ -10,7 +10,11 @@ import { BOAT_BY_ID } from '../src/boats/boatCatalog';
 import type { BoatId } from '../src/core/types';
 import type { BoatVisualFrame } from '../src/core/contracts';
 
-interface Req { boat: BoatId; morph: number; view: string; detail: 'hero' | 'rival'; livery: number; od: boolean; w: number; h: number; time?: number }
+interface Req {
+  boat: BoatId; morph: number; view: string; detail: 'hero' | 'rival'; livery: number; od: boolean; w: number; h: number; time?: number;
+  /** camera yaw around the boat (degrees), distance multiplier, and look-at point for close-ups */
+  spin?: number; zoom?: number; look?: [number, number, number]; fov?: number;
+}
 
 const renderer = new THREE.WebGPURenderer({ antialias: false });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -38,15 +42,18 @@ const errors: string[] = [];
 const origError = console.error;
 console.error = (...a: unknown[]) => { errors.push(a.map(String).join(' ').slice(0, 400)); origError(...a); };
 
-function place(view: string, L: number): void {
-  const d = L * 1.35;
-  const t = new THREE.Vector3(0, 0.4, 0);
+function place(view: string, L: number, r: Req): void {
+  const d = L * 1.35 * (r.zoom ?? 1);
+  const t = new THREE.Vector3(...(r.look ?? [0, 0.4, 0]));
   const p: Record<string, [number, number, number]> = {
     three4: [d * 0.62, d * 0.4, -d * 0.62], side: [d * 1.0, d * 0.12, 0], front: [0, d * 0.2, -d * 1.0],
     rear: [0, d * 0.25, d * 1.0], top: [0.001, d * 1.2, 0.001],
   };
   const v = p[view] ?? p.three4;
-  cam.position.set(v[0], v[1], v[2]);
+  const sp = ((r.spin ?? 0) * Math.PI) / 180;
+  const cs = Math.cos(sp), sn = Math.sin(sp);
+  cam.position.set(t.x + v[0] * cs - v[2] * sn, t.y + v[1] - 0.4 * 0 , t.z + v[0] * sn + v[2] * cs);
+  cam.fov = r.fov ?? 32;
   cam.up.set(0, 1, view === 'top' ? -1 : 0);
   cam.lookAt(t);
 }
@@ -60,7 +67,8 @@ async function render(r: Req): Promise<{ png: string; errors: string[]; backend:
   f.morph = r.morph; f.overdrive = r.od; f.time = r.time ?? 2; f.throttle = r.od ? 1 : 0.5;
   for (let i = 0; i < 20; i++) { f.time += 1 / 60; v.update(f); }
   cam.aspect = r.w / r.h; cam.updateProjectionMatrix();
-  place(r.view, spec.length);
+  place(r.view, spec.length, r);
+  cam.updateProjectionMatrix();
   if (!rt || rt.width !== r.w || rt.height !== r.h) {
     rt?.dispose();
     rt = new THREE.RenderTarget(r.w, r.h, { type: THREE.UnsignedByteType, samples: 1 });
