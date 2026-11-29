@@ -554,7 +554,7 @@ function penstockBooster(ctx: BuildContext, def: Span, owned: Owned, decor = fal
     for (let i = 0; i < line.length - 1; i++) {
       const a = line[i]!;
       const b = line[i + 1]!;
-      strut(ctx.kit.emissive('#2a6bff', 2.8, a.x, a.z), IDENTITY, a.x, a.y, a.z, b.x, b.y, b.z, th);
+      strut(ctx.kit.emissive('#2a6bff', 2.4, a.x, a.z), IDENTITY, a.x, a.y, a.z, b.x, b.y, b.z, th);
     }
   }
 
@@ -564,8 +564,8 @@ function penstockBooster(ctx: BuildContext, def: Span, owned: Owned, decor = fal
     const yaw = Math.atan2(-sec.tx, -sec.tz);
     for (const f of [0.3, 0.5, 0.7]) {
       cross.atFrac(f, p, n);
-      ctx.kit.surface('paintedSteel', sec.x, sec.z, false).boxAt(p.x + n.x * 0.2, p.y + n.y * 0.2, p.z + n.z * 0.2, 0.9, 0.9, 0.5, yaw);
-      ctx.kit.emissive('#9ac4ff', 3.8, sec.x, sec.z).boxAt(p.x + n.x * 0.5, p.y + n.y * 0.5, p.z + n.z * 0.5, 0.65, 0.65, 0.3, yaw);
+      ctx.kit.surface('paintedSteel', sec.x, sec.z).boxAt(p.x + n.x * 0.2, p.y + n.y * 0.2, p.z + n.z * 0.2, 0.9, 0.9, 0.5, yaw);
+      ctx.kit.emissive('#2a6bff', 2.4, sec.x, sec.z).boxAt(p.x + n.x * 0.5, p.y + n.y * 0.5, p.z + n.z * 0.5, 0.65, 0.65, 0.3, yaw);
     }
     if (k % Math.max(1, Math.round(6 / thin)) === 0) {
       cross.atFrac(0.5, p, n);

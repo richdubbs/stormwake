@@ -230,8 +230,8 @@ function woodRamp(r: R): void {
 
   // readability: painted centre / guide stripes, a bright chequered lip band and an approach band (all <= 2 cm proud)
   {
-    const cyan = sink.surface('canvasCyan', false);
-    const gold = sink.surface('canvasGold', false);
+    const cyan = iron; // rust-steel and hazard yellow are already in the chunk: no extra materials (draw budget)
+    const gold = sink.surface('hazard');
     for (const sgn of [-1, 1]) slab(gold, r, sgn * (W / 2 - 0.75), S / 2, 0.015, 0.3, 0.02, S - 1.6);
     slab(cyan, r, 0, S / 2, 0.015, 0.5, 0.02, S - 1.6);
     const nb = Math.max(4, Math.round(W / 0.7));
@@ -408,8 +408,8 @@ function reefRamp(r: R): void {
 function approachBeacons(r: R): void {
   const { W, L, F, sink, rnd, ctx } = r;
   const timber = sink.surface('timber');
-  const brass = sink.surface('brass', false);
-  const lamp = sink.emissive('#ffcf6a', 3.4);
+  const brass = sink.surface('rustSteel');
+  const lamp = sink.emissive('#ff9b26', 2.6);
   const rock = sink.terrain('rock', r.waterY);
   const v = new THREE.Vector3();
   for (const sgn of [-1, 1]) {
@@ -722,7 +722,7 @@ function bargeRamp(r: R): void {
       const z = L / 2 - (S - 0.6) * r.cA;
       const y = topY(r, z) + bw;
       steel.cyl(r.F.m(x, y + 0.1, z), 0.07, 0.07, 1.4, 6, 'both');
-      sink.emissive(sgn < 0 ? '#ff3b2a' : '#ffb84a', 3.6).sphere(r.F.m(x, y + 1.65, z, 0.24, 0.28, 0.24), 8, 6);
+      sink.emissive('#ffb02e', 3.2).sphere(r.F.m(x, y + 1.65, z, 0.24, 0.28, 0.24), 8, 6);
       const v = r.F.point(x, y + 1.65, z, new THREE.Vector3());
       r.lamps.push({ x: v.x, y: v.y, z: v.z, color: sgn < 0 ? '#ff3b2a' : '#ffb84a' });
       // foam wake along the hull side and around the bow
@@ -780,12 +780,11 @@ function stoneRamp(r: R): void {
   // Solaris: sun-bleached limestone with marble trim and a mosaic inlay. Ironvale: a poured concrete outfall apron
   // with steel-faced edge beams and a hazard-striped centre line.
   const lime = sink.surface(r.solaris ? 'limestone' : 'concrete');
-  const plaster = sink.surface(r.solaris ? 'plaster' : 'darkConcrete');
   const sandB = sink.surface(r.solaris ? 'sand' : 'concrete');
   const marble = sink.surface(r.solaris ? 'marble' : 'darkConcrete');
   const mosaic = sink.surface(r.solaris ? 'mosaic' : 'hazard');
-  const dark = sink.surface('darkConcrete');
-  const brass = sink.surface(r.solaris ? 'bronze' : 'rustSteel', false);
+  const dark = sink.surface(r.solaris ? 'sand' : 'darkConcrete');
+  const brass = sink.surface(r.solaris ? 'bronze' : 'rustSteel');
   const steel = sink.surface('rustSteel');
   const depth = r.depth;
 
@@ -793,7 +792,7 @@ function stoneRamp(r: R): void {
   body(dark, r, 0, W, -depth);
 
   // paving at a readable scale (3 x 2.4 m blocks) with a mix of tones
-  paving(r, -W / 2, W / 2, 0, [lime, sandB, plaster, marble], r.solaris ? [6, 2, 1.6, 0.5] : [7, 1.4, 0, 0], 3.0, 2.4, brass);
+  paving(r, -W / 2, W / 2, 0, [lime, sandB, marble], r.solaris ? [6, 2, 0.5] : [7, 1.4, 0], 3.0, 2.4, brass);
 
   // bevelled lip: marble nosing with a bronze edge strip (3 cm under the plane at the very edge)
   slab(marble, r, 0, S - 0.32, -0.006, W, 0.05, 0.64);
@@ -838,7 +837,7 @@ function stoneRamp(r: R): void {
       const xc = sgn * (x0 + wd / 2);
       sideProfile(lime, r, xc, wd, [-L / 2, -depth, L / 2, -depth, L / 2, H + 0.4 - 0.05, -L / 2, 0.4 - 0.05]);
       const a = sgn > 0 ? x0 : -x1;
-      paving(r, a, a + wd, 0.4, [lime, sandB, plaster], [6, 2, 1.5], 3.0, 2.4, brass);
+      paving(r, a, a + wd, 0.4, [lime, sandB], [6, 2], 3.0, 2.4, brass);
       // coping + stained joints at the outer end
       slab(marble, r, xc, S / 2, 0.46, wd, 0.06, S);
     }
@@ -929,7 +928,7 @@ function railcarRamp(r: R): void {
     char.box(slabM(r, (rnd() - 0.5) * W * 0.7, S * (0.2 + 0.6 * rnd()), 0.002, 2.4 + rnd() * 2.6, 0.02, 1.8 + rnd() * 2.4, rnd() * 3));
   }
   // glowing embers scattered over the scorch (2 cm proud)
-  const ember = sink.emissive('#ff6a1a', 4);
+  const ember = sink.emissive('#ffb02e', 3.2);
   for (let k = 0; k < 16; k++) slab(ember, r, (rnd() - 0.5) * W * 0.8, S * (0.1 + 0.8 * rnd()), 0.02, 0.12, 0.012, 0.12);
 
   // side sills (I-beams) and stake pockets outside the footprint
