@@ -254,7 +254,7 @@ export function buildLoco(p: Parts, rnd: Rnd, quality: number): void {
   }
 }
 
-export function buildTanker(p: Parts, rnd: Rnd, quality: number): void {
+export function buildTanker(p: Parts, _rnd: Rnd, quality: number): void {
   const L = 12.6;
   const seg = quality > 0.85 ? 9 : 6;
   for (const sx of [-1, 1]) bogie(p, sx * 4.4, 2, seg);
@@ -283,10 +283,9 @@ export function buildTanker(p: Parts, rnd: Rnd, quality: number): void {
   // peeling placard panels
   p.hazard.boxAt(-0.4, 2.75, 1.5, 2.2, 0.8, 0.03);
   p.red.boxAt(-0.4, 2.75, -1.5, 1.6, 0.9, 0.03);
-  void rnd;
 }
 
-export function buildFlatcar(p: Parts, rnd: Rnd, quality: number): void {
+export function buildFlatcar(p: Parts, _rnd: Rnd, quality: number): void {
   const L = 14.2;
   const seg = quality > 0.85 ? 9 : 6;
   for (const sx of [-1, 1]) bogie(p, sx * 5.0, 2, seg);
@@ -308,7 +307,6 @@ export function buildFlatcar(p: Parts, rnd: Rnd, quality: number): void {
   // stanchions and lashing chains
   for (const sx of [-6.4, 6.9]) for (const sg of [-1, 1]) p.rust.boxAt(sx, 1.9, sg * 1.45, 0.1, 1.2, 0.1);
   for (const sg of [-1, 1]) member(p.dark, null, cx - 5, 1.4, sg * 1.3, cx - 4.4, 3.2, sg * 1.5, 0.05, 0.05);
-  void rnd;
 }
 
 // ───────────────────────────── steel lattice pylon ─────────────────────────────
@@ -323,7 +321,7 @@ export interface TowerParts {
 /** Riveted lattice column (4 corner posts, ring frames, V-bracing, gusset blocks). `base` maps column-local to the target. */
 export function latticeColumn(
   tp: TowerParts, base: THREE.Matrix4 | null, cx: number, cz: number, y0: number, y1: number,
-  wx0: number, wz0: number, wx1: number, wz1: number, panel: number, post: number, rnd: Rnd, damaged = false,
+  wx0: number, wz0: number, wx1: number, wz1: number, panel: number, post: number, _rnd: Rnd, damaged = false,
 ): void {
   const n = Math.max(1, Math.round((y1 - y0) / panel));
   const hx = (t: number): number => (wx0 + (wx1 - wx0) * t) / 2;
@@ -363,7 +361,6 @@ export function latticeColumn(
       tp.dark.box(m);
     }
   }
-  void rnd;
 }
 
 // ───────────────────────────── pylon legs (shared with the pier obstacle builder) ─────────────────────────────

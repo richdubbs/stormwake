@@ -714,7 +714,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
     }
   };
 
-  const updateCables = (tau: number, ts: number, D: number): void => {
+  const updateCables = (ts: number, D: number): void => {
     const ce = smooth01((ts - 0.1 * D) / (0.72 * D));
     for (let c = 0; c < 2; c++) {
       const phi = c * 1.7;
@@ -733,7 +733,6 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
       tubes.set(c * 2 + 1, cableMain[c]!, CABLE_R);
     }
     tubes.flush();
-    void tau;
   };
 
   const updateHangers = (ts: number, D: number): void => {
@@ -809,7 +808,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
         lastKey = key;
         for (let i = 0; i < bodies.length; i++) evalBody(bodies[i]!, tau, ts, tImp);
         writeBatches();
-        updateCables(tau, ts, D);
+        updateCables(ts, D);
         updateHangers(ts, D);
       }
       // ── visibility and effect gates ──
@@ -857,7 +856,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   // initial pose (intact)
   for (const b of bodies) evalBody(b, 0, -1, -1);
   writeBatches();
-  updateCables(0, -1, baseFall);
+  updateCables(-1, baseFall);
   updateHangers(-1, baseFall);
   ctx.addDynamic(part);
 

@@ -5,7 +5,6 @@
  */
 import * as THREE from 'three/webgpu';
 import type { BuildContext } from '../kit/types';
-import { xf } from '../kit/GeoBuilder';
 import { KitSink, LFrame } from '../dynamic/propGeo';
 import { type BlinkerBatch, blinkPulse, type Canyon, lerp, member, sagLine, tubePath, zoneX, ZONE_Z } from './gorgeCommon';
 
@@ -25,7 +24,7 @@ export interface TowerHandles {
 
 /** One transmission pylon in its local frame (origin on the footing plane centre, +X lateral across the canyon). */
 function buildTower(
-  _ctx: BuildContext, sink: KitSink, F: LFrame, H: number, facing: -1 | 1, rnd: () => number, out: { tips: THREE.Vector3[]; apex: THREE.Vector3 },
+  _ctx: BuildContext, sink: KitSink, F: LFrame, H: number, facing: -1 | 1, _rnd: () => number, out: { tips: THREE.Vector3[]; apex: THREE.Vector3 },
 ): void {
   const steel = sink.surface('paintedSteel');
   const dark = sink.surface('darkConcrete');
@@ -99,8 +98,6 @@ function buildTower(
   }
   // aviation-orange paint bands on the crown
   hazard.box(F.m(0, H * 0.9, 0, wt * 1.8, 1.0, wt * 1.8));
-  void rnd;
-  void xf;
 }
 
 /** Find the rim plateau on one side and a firm tower base on it. */

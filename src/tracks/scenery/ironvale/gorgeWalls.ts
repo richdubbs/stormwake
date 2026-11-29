@@ -173,7 +173,7 @@ type OutfallKind = 'pipe' | 'culvert' | 'twin' | 'weir';
 /** Big drainage outfall: concrete headwall, pipe / box culvert mouth, trash rack, streaming water, splash, mist, audio. */
 function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, kind: OutfallKind, rnd: Rnd): boolean {
   if (!W.place(s, side, h)) return false;
-  const { F, smp, ctx } = W;
+  const { F, ctx } = W;
   W.record('outfall', s, side, h, kind === 'weir' ? 4.6 : 3.9 + (kind === 'culvert' ? -1.5 : 0));
   const hwX = (kind === 'weir' ? 3.4 : kind === 'culvert' ? 1.5 * r + 1.2 : 1.35 * r + 1.0);
   const hwY = (kind === 'weir' ? 1.3 : kind === 'culvert' ? 1.1 * r + 0.9 : 1.35 * r + 1.0);
@@ -230,7 +230,6 @@ function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, ki
   W.rings.push(new THREE.Matrix4().compose(new THREE.Vector3(land.x, water + 0.14, land.z), new THREE.Quaternion(), new THREE.Vector3(rad, 1, rad)));
   ctx.waterfalls.push({ x: lip.x, y: lip.y, z: lip.z, radius: 26 + r * 12, kind: 'waterfall' });
   if (r >= 1.0 || kind === 'weir') ctx.mist.push({ x: land.x, y: water, z: land.z, radius: 4.5 + r * 2.2, height: 4 + r * 1.8, density: 0.3 + 0.08 * Math.min(r, 3) });
-  void smp;
   return true;
 }
 
