@@ -29,12 +29,13 @@ export class EngineVoice {
   readyAt = 0;
   dist = 0;
 
-  constructor(ctx: BaseAudioContext, seed: number, useWorklet: boolean) {
+  constructor(ctx: BaseAudioContext, seed: number, useWorklet: boolean, watch?: (name: string, node: AudioNode) => void) {
     if (useWorklet) {
       const n = new AudioWorkletNode(ctx, ENGINE_PROCESSOR, {
         numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { seed },
       });
       this.node = n;
+      watch?.('engine', n);
       this.params = ENGINE_PARAMS.map((p) => n.parameters.get(p.name)!);
     } else {
       this.params = null;
@@ -122,18 +123,22 @@ export class EngineVoicePool {
   activeRivals = 0;
   readonly usingWorklet: boolean;
 
-  constructor(ctx: BaseAudioContext, engineOut: AudioNode, sprayOut: AudioNode, useWorklet: boolean, seed = 1) {
+  constructor(
+    ctx: BaseAudioContext, engineOut: AudioNode, sprayOut: AudioNode, useWorklet: boolean, seed = 1,
+    watch?: (name: string, node: AudioNode) => void,
+  ) {
     this.usingWorklet = useWorklet;
-    this.player = new EngineVoice(ctx, seed, useWorklet);
+    this.player = new EngineVoice(ctx, seed, useWorklet, watch);
     this.player.node.connect(engineOut);
     if (useWorklet) {
       const s = new AudioWorkletNode(ctx, SPRAY_PROCESSOR, { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2], processorOptions: { seed: seed + 100 } });
+      watch?.('spray', s);
       s.connect(sprayOut);
       this.spray = s;
       this.sprayParams = SPRAY_PARAMS.map((p) => s.parameters.get(p.name)!);
     }
     for (let i = 0; i < MAX_RIVAL_VOICES; i++) {
-      const voice = new EngineVoice(ctx, seed + 1 + i, useWorklet);
+      const voice = new EngineVoice(ctx, seed + 1 + i, useWorklet, watch);
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass'; lp.frequency.value = 20000; lp.Q.value = 0.5;
       const panner = ctx.createPanner();

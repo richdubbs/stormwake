@@ -34,6 +34,8 @@ export interface AudioSystemOptions {
   seed?: number;
   /** Start in the browser-TTS announcer mode (opt-in; default 'synth'). */
   announcerMode?: AnnouncerMode;
+  /** Called when an AudioWorklet processor throws (also counted in `stats.workletErrors`). */
+  onWorkletError?: (processor: string) => void;
 }
 
 export type AnnouncerMode = 'synth' | 'speech';
@@ -50,6 +52,8 @@ export interface AudioStats {
   cuesPlayed: number;
   cuesDropped: number;
   cuesQueued: number;
+  /** AudioWorklet `processorerror` events seen (should always be 0). */
+  workletErrors: number;
   musicState: MusicState;
   musicApplied: MusicState;
   paused: boolean;
@@ -72,6 +76,8 @@ export interface AudioSystem extends IAudioSystem {
   playSfxAt(id: SfxId, x: number, y: number, z: number, gain?: number): boolean;
   /** Fire the splashdown thump on the player's engine voice (also done automatically on land/slam events). */
   triggerSlam(energy: number): void;
+  /** A level-meter tap on the final (post-limiter) output; null before unlock. The caller owns/disconnects it. */
+  createAnalyser(): AnalyserNode | null;
 }
 
 const EMPTY_WORKLETS: WorkletSupport = { engine: false, music: false, limiter: false };
@@ -91,6 +97,10 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   private unsub: (() => void) | null = null;
   private unlockPromise: Promise<void> | null = null;
   private visibilityHandler: (() => void) | null = null;
+  private workletErrorCount = 0;
+  private readonly watch = (name: string, node: AudioNode): void => {
+    (node as AudioWorkletNode).onprocessorerror = () => { this.workletErrorCount++; this.opts.onWorkletError?.(name); };
+  };
 
   private isReady = false;
   private paused = false;
@@ -110,7 +120,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
 
   private readonly statsObj: AudioStats = {
     worklets: EMPTY_WORKLETS, bankSounds: 0, bankRenderMs: 0, bankComplete: false, sfxPlayed: 0, sfxRejected: 0,
-    spatialActive: 0, rivalVoices: 0, cuesPlayed: 0, cuesDropped: 0, cuesQueued: 0, musicState: 'off',
+    spatialActive: 0, rivalVoices: 0, cuesPlayed: 0, cuesDropped: 0, cuesQueued: 0, workletErrors: 0, musicState: 'off',
     musicApplied: 'off', paused: false, sampleRate: 0,
   };
 
@@ -145,6 +155,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     s.cuesPlayed = this.queue.played;
     s.cuesDropped = this.queue.dropped;
     s.cuesQueued = this.queue.queued;
+    s.workletErrors = this.workletErrorCount;
     s.musicState = this.musicState;
     s.musicApplied = this.musicApplied;
     s.paused = this.paused;
@@ -179,9 +190,9 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     if (this.disposed) return;
 
     const seed = this.opts.seed ?? 1;
-    const g = buildGraph(ctx, this.mix, this.worklets.limiter);
+    const g = buildGraph(ctx, this.mix, this.worklets.limiter, this.watch);
     this.graph = g;
-    this.pool = new EngineVoicePool(ctx, g.engineBus, g.sfxBus, this.worklets.engine, seed);
+    this.pool = new EngineVoicePool(ctx, g.engineBus, g.sfxBus, this.worklets.engine, seed, this.watch);
     this.bank = new SfxBank(ctx);
     this.player = new SfxPlayer(ctx, g.sfxBus, g.uiBus, this.bank.buffers, seed + 7);
     this.amb = new Ambience(ctx, g.sfxBus, g.tunnelSend);
@@ -189,6 +200,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     if (this.worklets.music) {
       try {
         this.musicSynth = createReactiveMusic(ctx, g.musicBus);
+        this.watch('music', this.musicSynth.node);
         this.musicSynth.setState(this.musicState);
         this.musicApplied = this.musicState;
       } catch (err) { console.warn('[audio] music unavailable:', err); }
@@ -294,6 +306,13 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     return this.isReady && !!this.player && this.player.play(id, gain, 1, true, x, y, z, 0);
   }
   triggerSlam(energy: number): void { this.pool?.slam(0, energy); }
+  createAnalyser(): AnalyserNode | null {
+    if (!this.ctx || !this.graph) return null;
+    const a = this.ctx.createAnalyser();
+    a.fftSize = 2048; a.smoothingTimeConstant = 0.6;
+    this.graph.limiter.connect(a);
+    return a;
+  }
 
   setAnnouncerMode(mode: AnnouncerMode): void {
     if (mode === this.mode) return;

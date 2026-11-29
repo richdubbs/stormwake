@@ -140,3 +140,52 @@ export function estimateBpm(x: ArrayLike<number>, sr: number, minBpm = 70, maxBp
   const off = Math.abs(d) < 1e-20 ? 0 : (0.5 * (y0 - y2)) / d;
   return { bpm: 60 / ((best + off) * hopSec), strength: bestV / (total / (lagMax - lagMin + 1)) };
 }
+
+/**
+ * Pitch ratio f_b / f_a between two harmonic-ish signals, independent of which harmonic dominates:
+ * log-frequency spectra (spectral peaks only) are cross-correlated over a +-0.7 octave shift.
+ */
+export function estimatePitchRatio(
+  a: ArrayLike<number>, b: ArrayLike<number>, sr: number, startA = 0, startB = 0, n = 16384, lo = 120, hi = 4000,
+): { ratio: number; score: number } {
+  const bpo = 96;
+  const flo = lo / 2, fhi = hi * 2;
+  const K = Math.floor(bpo * Math.log2(fhi / flo));
+  const grid = (x: ArrayLike<number>, start: number): Float64Array => {
+    const spec = magnitudeSpectrum(x, start, n);
+    const binHz = sr / n;
+    const v = new Float64Array(K);
+    for (let k = 0; k < K; k++) {
+      const f = flo * Math.pow(2, k / bpo);
+      const pos = f / binHz;
+      const i = Math.min(spec.length - 2, Math.floor(pos));
+      const fr = pos - i;
+      // take the max over the bin neighbourhood the grid cell spans so narrow harmonics survive
+      v[k] = Math.log(1e-7 + Math.max(spec[i]! * (1 - fr) + spec[i + 1]! * fr, spec[Math.max(0, i - 1)]!, spec[i + 2] ?? 0) );
+    }
+    // flatten: subtract a moving average so only peaks remain
+    const out = new Float64Array(K);
+    const w = 24;
+    for (let k = 0; k < K; k++) {
+      let s = 0, c = 0;
+      for (let j = Math.max(0, k - w); j <= Math.min(K - 1, k + w); j++) { s += v[j]!; c++; }
+      out[k] = Math.max(0, v[k]! - s / c);
+    }
+    return out;
+  };
+  const A = grid(a, startA), B = grid(b, startB);
+  const maxShift = Math.round(0.7 * bpo);
+  let best = 0, bestS = -1;
+  const scores = new Float64Array(2 * maxShift + 1);
+  for (let s = -maxShift; s <= maxShift; s++) {
+    let acc = 0, na = 1e-12, nb = 1e-12;
+    for (let k = Math.max(0, -s); k < Math.min(K, K - s); k++) { const x = A[k]!, y = B[k + s]!; acc += x * y; na += x * x; nb += y * y; }
+    const sc = acc / Math.sqrt(na * nb);
+    scores[s + maxShift] = sc;
+    if (sc > bestS) { bestS = sc; best = s; }
+  }
+  const y0 = scores[best + maxShift - 1] ?? bestS, y1 = bestS, y2 = scores[best + maxShift + 1] ?? bestS;
+  const d = y0 - 2 * y1 + y2;
+  const off = Math.abs(d) < 1e-12 ? 0 : (0.5 * (y0 - y2)) / d;
+  return { ratio: Math.pow(2, (best + off) / bpo), score: bestS };
+}

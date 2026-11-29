@@ -51,7 +51,9 @@ export function applyMix(g: AudioGraph, mix: AudioMix, now: number): void {
   set(g.uiBus, BUS_TRIM.ui * volumeCurve(mix.sfx));
 }
 
-export function buildGraph(ctx: BaseAudioContext, mix: AudioMix, workletLimiter: boolean): AudioGraph {
+export function buildGraph(
+  ctx: BaseAudioContext, mix: AudioMix, workletLimiter: boolean, watch?: (name: string, node: AudioNode) => void,
+): AudioGraph {
   const gain = (v: number): GainNode => { const n = ctx.createGain(); n.gain.value = v; return n; };
   const master = gain(0), gameGroup = gain(1), engineBus = gain(0), sfxBus = gain(0), musicBus = gain(0), musicDuck = gain(1);
   const musicPause = gain(1), announcerBus = gain(0), uiBus = gain(0), tunnelSend = gain(0), reverbReturn = gain(0.9);
@@ -79,6 +81,7 @@ export function buildGraph(ctx: BaseAudioContext, mix: AudioMix, workletLimiter:
   let extra: AudioNode[] = [];
   if (workletLimiter) {
     const node = new AudioWorkletNode(ctx, LIMITER_PROCESSOR, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2] });
+    watch?.('limiter', node);
     master.connect(node);
     node.connect(ctx.destination);
     limiter = node;

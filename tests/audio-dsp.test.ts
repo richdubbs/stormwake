@@ -91,3 +91,22 @@ describe('dsp toolkit', () => {
     expect(Math.abs(r.bpm - 142)).toBeLessThan(2);
   });
 });
+
+describe('estimatePitchRatio', () => {
+  it('recovers a known pitch shift of a harmonic tone, whichever harmonic dominates', async () => {
+    const { estimatePitchRatio } = await import('../src/audio/analysis');
+    const tone = (f0: number, shapeSeed: number) => {
+      const b = makeBuffer(SR, 0.6);
+      for (let h = 1; h <= 14; h++) {
+        const amp = h === 3 ? 1.5 : 1 / h;
+        for (let i = 0; i < b.length; i++) b[i] += amp * Math.sin((2 * Math.PI * f0 * h * i) / SR + shapeSeed * h);
+      }
+      return b;
+    };
+    const a = tone(180, 0.3);
+    for (const r of [0.62, 0.8, 1.0, 1.3, 1.5]) {
+      const est = estimatePitchRatio(a, tone(180 * r, 1.1), SR, 0, 0);
+      expect(Math.abs(est.ratio / r - 1)).toBeLessThan(0.02);
+    }
+  });
+});
