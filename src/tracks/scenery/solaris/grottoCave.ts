@@ -637,7 +637,7 @@ function skylightDressing(d: Dress): void {
       vine(d.leaf(x, z), d.leaf(x, z), x, k.yRoof - 0.3, z, 3 + rnd() * 7, rnd, 0.9);
     }
     // outside: a ring of ferns, shrubs and a few leaning pines around the clifftop opening
-    const topR = k.radius * 2.4 + 1.5;
+    const topR = (k.mouth ?? k.radius * 2.4) + 1.5; // the funnel opens to `mouth` at the clifftop
     const nT = Math.max(4, Math.round(7 * d.density));
     for (let i = 0; i < nT; i++) {
       const a = (i / nT) * TAU + rnd() * 0.5;

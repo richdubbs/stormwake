@@ -97,7 +97,9 @@ export function buildFloodlightTowers(ctx: BuildContext, course: Course, acc: Ac
     if (taken.some((t) => Math.hypot(t.x - site.x, t.z - site.z) < 55)) continue;
     taken.push({ x: site.x, z: site.z });
     acc.taken.push({ x: site.x, z: site.z, r: 14 });
-    buildTower(ctx, plan, site, acc, rng, stats, nth);
+    // reduced presets: every other 4-leg lattice becomes the lighter 3-leg kind (still a 60-80 m silhouette)
+    const eff: TowerPlan = ctx.q.density < 0.75 && plan.kind === 'lattice4' && nth % 2 === 0 ? { ...plan, kind: 'lattice3' } : plan;
+    buildTower(ctx, eff, site, acc, rng, stats, nth);
   }
   return stats;
 }
@@ -111,7 +113,8 @@ function buildTower(
   if (plan.kind === 'mast') H = lerp(52, 66, rng()) + (tall ? 6 : 0);
   else if (plan.kind === 'lattice3') H = lerp(62, 80, rng()) + (tall ? 8 : 0);
   else H = lerp(76, 100, rng());
-  const lampN = plan.kind === 'mast' ? 6 + Math.round(rng() * 6) : plan.kind === 'lattice3' ? 9 + Math.round(rng() * 6) : 12 + Math.round(rng() * 12);
+  const lampBase = plan.kind === 'mast' ? 6 + Math.round(rng() * 6) : plan.kind === 'lattice3' ? 9 + Math.round(rng() * 6) : 12 + Math.round(rng() * 12);
+  const lampN = Math.max(6, Math.round(lampBase * (0.55 + 0.45 * ctx.q.density)));
   const g = steelB(ctx, site.x, site.z);
   const conc = concB(ctx, site.x, site.z);
   const detail = ctx.q.detail;
@@ -185,7 +188,7 @@ function aircraft(ctx: BuildContext, acc: Accum, x: number, y: number, z: number
 function buildLattice(
   g: GeoBuilder, conc: GeoBuilder, site: Site, baseY: number, H: number, n: 3 | 4, baseW: number, rng: () => number, detail: number,
 ): number {
-  const bays = Math.max(4, Math.round((H / (n === 4 ? 14.5 : 13.5)) * (0.4 + 0.6 * detail)));
+  const bays = Math.max(4, Math.round((H / (n === 4 ? 14.5 : 13.5)) * Math.pow(detail, 1.2)));
   const baseR = n === 4 ? baseW * Math.SQRT2 : baseW * 1.15;
   const topR = baseR * 0.3;
   const rot = n === 4 ? Math.PI / 4 : Math.PI / 2 + (rng() - 0.5) * 0.5;
@@ -216,7 +219,7 @@ function buildLattice(
       strut3(g, cx(i, a), yy(i), cz(i, a), cx(i + 1, b), yy(i + 1), cz(i + 1, b), w0 * 0.62, w1 * 0.62);
     }
   }
-  for (let i = 0; i <= bays; i += i === 0 ? 1 : 3) {
+  for (let i = 0; i <= bays; i += i === 0 ? 1 : detail >= 0.85 ? 3 : 4) {
     for (let k = 0; k < n; k++) {
       const k1 = (k + 1) % n;
       const w = 0.12 + 0.22 * (rs[i]! / baseR);
@@ -225,7 +228,7 @@ function buildLattice(
   }
   // mid service deck, top platform, spire for the aircraft lamp
   const mid = Math.max(2, Math.round(bays * 0.55));
-  platform(g, site.x, baseY - 0.4 + ys[mid]!, site.z, rs[mid]! + 1.2, 0.8, false);
+  if (detail >= 0.85) platform(g, site.x, baseY - 0.4 + ys[mid]!, site.z, rs[mid]! + 1.2, 0.8, false);
   const topY = baseY - 0.4 + H;
   platform(g, site.x, topY, site.z, topR + 1.7, 1.0, true);
   strut3(g, site.x, topY, site.z, site.x, topY + 4.6, site.z, 0.13, 0.08);

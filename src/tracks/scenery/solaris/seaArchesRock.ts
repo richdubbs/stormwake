@@ -368,6 +368,7 @@ export function scatterBoulders(
     const x = sp.x + (sp.nx / hl) * out;
     const z = sp.z + (sp.nz / hl) * out;
     if (st.cave.inside(x, sp.y, z, r)) continue;
+    if (st.lane.clearance(x, z) < r * 1.9 + 0.5) continue; // a boulder's footprint (up to 1.4 r, rough) never reaches the channel
     const b = st.rock(x, z);
     buildBlob(b, x, Math.max(sp.y, 0) - r * 0.28, z, r * (0.9 + rng() * 0.5), r * (0.65 + rng() * 0.35), r * (0.9 + rng() * 0.5), rng() * TAU, seedBase + k, seg, rings);
     n++;

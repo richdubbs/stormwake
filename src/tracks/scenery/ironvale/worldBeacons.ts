@@ -77,7 +77,8 @@ export function buildBeacons(ctx: BuildContext, course: Course, acc: Accum, mats
     if (plan.tier === 1 && hashN(nth * 17 + 5) > keep) continue;
     const site = findRim(ctx, course, plan.s, plan.side, { dMin: plan.dMin ?? 6, setback: plan.setback ?? 3, minRise: 8, reach: 0.8 });
     if (!site || site.relief > 4) continue;
-    const head = buildUnit(ctx, plan.kind, site, rng);
+    // reduced presets: the railed gallery becomes a plain post
+    const head = buildUnit(ctx, plan.kind === 'catwalk' && ctx.q.density < 0.75 ? 'post' : plan.kind, site, rng);
     acc.taken.push({ x: site.x, z: site.z, r: 7 });
     const ph = rng();
     const sp = BEACON_SPIN * lerp(0.85, 1.2, rng());

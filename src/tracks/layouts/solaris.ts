@@ -157,8 +157,15 @@ function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
   };
 }
 
-/** Where the water is banked: river-like stretches yes, the flat open lagoon and the harbor basin no. */
-const BANK_SCALE: Keys = [[0, 1], [1342, 1], [1400, 0], [2700, 0], [2780, 1], [3786, 1], [3840, 0.3], [4136, 0.3]];
+/**
+ * Where the water is banked: river-like stretches yes; the flat open lagoon, the harbor basin and the two places the
+ * Inner Temple Run touches the main corridor no (two sheets that meet must be within 0.4 m, tests/tracks-water).
+ */
+const BANK_SCALE: Keys = [
+  [0, 1], [380, 1], [415, 0], [500, 0], [540, 1], // flat where the Inner Temple Run leaves the main (s 417-483)
+  [850, 1], [880, 0], [1000, 0], [1050, 1], // and where it rejoins in the U-turn (s 900-984)
+  [1342, 1], [1400, 0], [2700, 0], [2780, 1], [3786, 1], [3840, 0.3], [4136, 0.3],
+];
 
 /** Banked into every turn, capped at this many degrees (set to 0 for fully flat water). */
 const MAX_BANK_DEG = 6;
@@ -190,12 +197,13 @@ const fwd = (h: number): { x: number; z: number } => ({ x: -Math.sin(h), z: -Mat
  * in), cuts the inside of the Colonnade S and of the first third of the north U-turn, and drops back into
  * the main channel left of its centre. Same water level as the main loop (follows its hump).
  */
-function buildInnerTempleRun(stations: readonly Station[], yKeys: Keys): BranchDef {
+function buildInnerTempleRun(stations: readonly Station[], yKeys: Keys, wavesKeys: Keys): BranchDef {
   const xz: ReadonlyArray<readonly [number, number, number]> = [
     [-38, -424, 14], [-44, -485, 12.5], [-49, -575, 12], [-54, -685, 11.5], [-64, -795, 11.5],
     [-78, -858, 13], [-92, -905, 18],
   ];
-  const nodes: Node[] = xz.map(([x, z, w]) => {
+  // Same water level AND swell as the main sheet beside it (taken at the nearest main station).
+  const points: SplinePoint[] = xz.map(([x, z, w]) => {
     let best = Infinity;
     let bd = 0;
     for (const st of stations) {
@@ -203,12 +211,15 @@ function buildInnerTempleRun(stations: readonly Station[], yKeys: Keys): BranchD
       const dist = Math.hypot(st.x - x, st.z - z);
       if (dist < best) { best = dist; bd = st.d; }
     }
-    return [x, z, pchip(yKeys, bd), w];
+    return {
+      x, z, w, y: Math.round(pchip(yKeys, bd) * 100) / 100, waves: Math.round(ramp(wavesKeys, bd) * 100) / 100,
+      depth: 3.5, wall: 'soft',
+    };
   });
   return {
     name: 'Inner Temple Run', kind: 'alt', closed: false, risk: 0.55, targetSpeedKt: 125,
     entryS: 428, exitS: 962,
-    points: nodesToPoints(nodes, { waves: 0.3, depth: 3.5, wall: 'soft' }),
+    points,
   };
 }
 
@@ -262,7 +273,9 @@ function leapFrame(stations: readonly Station[]): { lx: number; lz: number; h: n
 /**
  * Branch 3 "Breakwater Leap": kind shortcut. Exists physically only after the Lap-2 Barge Drop: the lodged
  * barge becomes a tilted mega-ramp that launches boats straight across the harbor S-bulge, over the lower
- * breakwater, onto the elevated canal lip (+15 m) and a straight jet flume that merges into the sluice.
+ * breakwater, onto the elevated canal lip (+15 m) and a straight jet flume. The flume climbs to +19 m so it stays
+ * a real stacked sheet >= 4.5 m above the sluice (tests/tracks-water allows no 0.4-4 m crossings); it ends in a
+ * ~1 s ballistic drop onto the sluice at main s 3041-3062.
  * The first ~205 m are a "ghost" surface kept BELOW the flight path (the breakwater top, +9 m) so a boat that
  * falls short hits the quay wall instead of landing on phantom water; the canal lip proper starts at s 225.
  */
@@ -273,15 +286,15 @@ function buildBreakwaterLeap(stations: readonly Station[]): BranchDef {
   // [t along chord, shift toward the main (left = east), y, half width]
   const rows: ReadonlyArray<readonly [number, number, number, number]> = [
     [0, 0, 8.5, 16], [60, 0, 8.8, 18], [120, 0, 9.0, 20], [185, 0, 9.3, 20], [208, 0, 12.5, 19],
-    [226, 0, 15.2, 17], [250, 0, 15.6, 16], [300, 0, 15.4, 16], [380, 0, 15.0, 15], [440, 1, 14.6, 15],
-    [485, 5, 13.9, 14.5], [530, 9, 12.8, 14],
+    [226, 0, 15.2, 17], [250, 0, 15.6, 16], [300, 0, 15.4, 16], [380, 0, 15.0, 15], [440, 1, 16.0, 15],
+    [485, 5, 17.2, 14.5], [530, 9, 19.0, 14],
   ];
   const nodes: Node[] = rows.map(([t, shift, y, w]) => [
     lx + f.x * t - r.x * shift, lz + f.z * t - r.z * shift, y, w,
   ]);
   return {
     name: 'Breakwater Leap', kind: 'shortcut', closed: false, risk: 0.9, targetSpeedKt: 170,
-    entryS: 2302, exitS: 3000,
+    entryS: 2302, exitS: 3050, // landing flown at 140-190 kt: main s 3041-3062
     points: nodesToPoints(nodes, { waves: 0.12, depth: 5, wall: 'hard', flow: 3 }),
   };
 }
@@ -469,7 +482,7 @@ export function createSolarisLayout(): TrackLayout {
   };
   const branches: BranchDef[] = [
     main,
-    buildInnerTempleRun(stations, yKeys),
+    buildInnerTempleRun(stations, yKeys, env.waves!),
     buildGrotto(stations, marks),
     buildBreakwaterLeap(stations),
   ];

@@ -133,6 +133,8 @@ export function buildFall(st: SeaState, f: FallSpec, rng: () => number): void {
       let wx = f.x + lxw * X + nxw * z;
       let wz = f.z + lzw * X + nzw * z;
       if (st.cave.pushOut(wx, y, wz, PO)) { wx = PO.x; wz = PO.z; } // buried tails must not reach into the Grotto
+      // the bed (ledges + bow + buttress outset reach ~11 m lane-ward of the foot) must never cross the channel edge
+      if (y < 30 && st.lane.pushOut(wx, wz, 0.8, PO)) { wx = PO.x; wz = PO.z; }
       pts[k] = wx;
       pts[k + 1] = y;
       pts[k + 2] = wz;

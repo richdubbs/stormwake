@@ -105,8 +105,9 @@ describe('ironvale world: budget and content', () => {
   it('stays within 60k triangles at ultra and about half at medium', () => {
     expect(ultra.total).toBeGreaterThan(15000);
     expect(ultra.total).toBeLessThanOrEqual(60000);
-    expect(medium.total).toBeLessThanOrEqual(31000);
-    expect(medium.total).toBeLessThan(ultra.total * 0.75);
+    // about half of ultra, honestly (not a raised ceiling)
+    expect(medium.total).toBeLessThanOrEqual(30000);
+    expect(medium.total).toBeLessThanOrEqual(ultra.total * 0.56);
   });
 
   it('stays inside its budget on the lowest preset too', () => {

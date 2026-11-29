@@ -56,7 +56,7 @@ export function buildMouth(G: GrottoCtx): void {
     const dl = Math.hypot(dx, dy) || 1;
     dx /= dl; dy /= dl;
     const wx = sec.x[i]! * 0.07; const wz = sec.z[i]! * 0.07;
-    const wob = 0.72 + 0.56 * fbm3(wx + s * 0.05, h * 0.09, wz + 3.1, 3);
+    const wob = 0.85 + 0.3 * fbm3(wx + s * 0.05, h * 0.09, wz + 3.1, 3);
     const w = (0.78 + 0.22 * Math.sin((Math.PI * i) / N)) * wob;
     u += dx * T * w;
     h += dy * T * w;
@@ -76,7 +76,7 @@ export function buildMouth(G: GrottoCtx): void {
   // ── 1. portal massif: loft of rings (front shoulder, brow, flank taper) ──
   const path: ReadonlyArray<readonly [number, number]> = [
     [front, 0], [front - 0.3, 1.4], [front - 0.9, 3.6], [front - 0.2, 6.2], [front + 1.6, 8.0], [front + 6, 8.6], [front + 12, 8.0],
-    [cave.s0 - 0.1, 7.0], [24, 5.8], [34, 4.8], [46, 4.0], [60, 3.2], [72, 2.4], [82, 0.4],
+    [cave.s0 - 0.1, 7.0], [24, 6.6], [34, 6.0], [44, 5.4], [54, 4.6], [62, 2.2], [68, 0.4],
   ];
   const pts = new Float32Array(path.length * cols * 3);
   path.forEach(([s, T], r) => {

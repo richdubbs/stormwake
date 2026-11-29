@@ -41,9 +41,16 @@ export function buildChute(G: GrottoCtx): void {
   const dark = K.surface('darkConcrete', false);
   const gold = K.emissive('#ffc43e', 1.15);
   const amber = K.emissive('#ffb347', 1.9);
-  /** Underside of the flume at station f: 0.5 m under the channel floor (the branch is 8 m deep). */
-  const soffitAt = (y: number): number => y - 8.5;
-  const SOFFIT = soffitAt(fEnd.y);
+  /**
+   * Underside of the flume at a station: 0.4 m under the terrain floor of the channel (the terrain shoals the open flume
+   * from 8 m to 0.6 m deep toward the lip), but never higher than 6.2 m above the bay so the lane under it keeps its clearance.
+   */
+  const soffitAt = (f: { cx: number; cz: number; y: number }): number => {
+    const g = ctx.ground.heightAt(f.cx, f.cz);
+    const floor = g > f.y - 12 && g < f.y + 1 ? g : f.y - 8;
+    return Math.min(floor - 0.4, 6.2);
+  };
+  const SOFFIT = soffitAt(fEnd);
 
   // ── west flume wall: coursed ashlar from the soffit up to the coping ──
   const courses = 5;
@@ -53,7 +60,7 @@ export function buildChute(G: GrottoCtx): void {
       const len = 3.2 + rnd() * 2.6;
       const sm = Math.min(sEnd - 0.5, s + len * 0.5);
       const f = ctx.frame(cave.branch, sm, 0, 0);
-      const y0 = soffitAt(f.y);
+      const y0 = soffitAt(f);
       const courseH = (f.y + 2.4 - y0) / courses;
       const missing = k >= courses - 2 && rnd() < 0.18; // ruined top courses
       if (!missing) {
@@ -79,8 +86,8 @@ export function buildChute(G: GrottoCtx): void {
     const x = f.cx + f.rx * off;
     const z = f.cz + f.rz * off;
     const r = 0.9 + rnd() * 1.6;
-    blob(lime(x, z, 0), x, soffitAt(f.y) + 0.4 + rnd() * 2.4, z, r, r * 0.8, r * 1.3, f.yaw + rnd(), 400 + i, sg(7), sg(4), 0.34);
-    if (rnd() < 0.6) blob(moss(x, z, 0), x, soffitAt(f.y) + 1.8 + rnd() * 3, z, r * 0.8, r * 0.3, r * 1.0, rnd() * TAU, 430 + i, sg(6), sg(3), 0.3);
+    blob(lime(x, z, 0), x, soffitAt(f) + 0.4 + rnd() * 2.4, z, r, r * 0.8, r * 1.3, f.yaw + rnd(), 400 + i, sg(7), sg(4), 0.34);
+    if (rnd() < 0.6) blob(moss(x, z, 0), x, soffitAt(f) + 1.8 + rnd() * 3, z, r * 0.8, r * 0.3, r * 1.0, rnd() * TAU, 430 + i, sg(6), sg(3), 0.3);
   }
 
   // ── soffit: shallow vault under the flume, with ribs and stalactite corbels ──
@@ -93,7 +100,7 @@ export function buildChute(G: GrottoCtx): void {
     for (let c = 0; c < uCols; c++) {
       const a = (c / (uCols - 1)) * 2 - 1;
       const u = a * (f.halfWidth + 0.9);
-      const y = soffitAt(f.y) - 0.5 * (1 - a * a) - 0.15 * (fbm3(f.cx * 0.2 + c, s * 0.15, 1, 2) - 0.5) * 4;
+      const y = soffitAt(f) - 0.5 * (1 - a * a) - 0.15 * (fbm3(f.cx * 0.2 + c, s * 0.15, 1, 2) - 0.5) * 4;
       const k = (r * uCols + c) * 3;
       sp[k] = f.cx + f.rx * u; sp[k + 1] = y; sp[k + 2] = f.cz + f.rz * u;
     }
@@ -102,7 +109,7 @@ export function buildChute(G: GrottoCtx): void {
   for (let i = 0; i < 5; i++) {
     const s = sStart + 8 + i * ((sEnd - sStart - 16) / 4);
     const f = ctx.frame(cave.branch, s, 0, 0);
-    stone.box(xf(f.cx, soffitAt(f.y) - 0.55, f.cz, (f.halfWidth + 1.2) * 2, 0.5, 0.7, f.yaw));
+    stone.box(xf(f.cx, soffitAt(f) - 0.55, f.cz, (f.halfWidth + 1.2) * 2, 0.5, 0.7, f.yaw));
   }
   for (let i = 0; i < Math.round(6 * dens); i++) {
     const s = sStart + 4 + rnd() * (sEnd - sStart - 12);
@@ -113,7 +120,7 @@ export function buildChute(G: GrottoCtx): void {
     const r = 0.25 + rnd() * 0.4;
     // pointing down from the soffit: stalactite from grottoRock would need a roof section, use a cone
     const ln = 0.8 + rnd() * 1.8;
-    lime(x, z, 0).cyl(xf(x, soffitAt(f.y) - 0.5 - ln, z), 0.03, r, ln + 0.4, 6, 'none');
+    lime(x, z, 0).cyl(xf(x, soffitAt(f) - 0.5 - ln, z), 0.03, r, ln + 0.4, 6, 'none');
   }
   // vines + ferns hanging from the soffit edge on the bay side
   for (let i = 0; i < Math.round(6 * dens); i++) {
@@ -122,8 +129,8 @@ export function buildChute(G: GrottoCtx): void {
     const off = f.halfWidth + 0.5 + rnd() * 0.6;
     const x = f.cx + f.rx * off;
     const z = f.cz + f.rz * off;
-    vine(leaf(x, z), leaf(x, z), x, soffitAt(f.y) + 1.2, z, 1.4 + rnd() * 1.6, rnd, 0.6);
-    if (rnd() < 0.5) fernClump(leaf(x, z), x, soffitAt(f.y) + 2.6 + rnd() * 3, z, 4, 0.9, i, rnd, true);
+    vine(leaf(x, z), leaf(x, z), x, soffitAt(f) + 1.2, z, 1.4 + rnd() * 1.6, rnd, 0.6);
+    if (rnd() < 0.5) fernClump(leaf(x, z), x, soffitAt(f) + 2.6 + rnd() * 3, z, 4, 0.9, i, rnd, true);
   }
 
   // ── spout: lip slab with a rounded nose, body, gargoyle, pylons ──
@@ -141,13 +148,13 @@ export function buildChute(G: GrottoCtx): void {
   marble.box(F.m(0, -1.85, -0.1, wide * 2 + 0.9, 0.3, 0.5)); // cornice under the lip
 
   // gargoyle: mane of rays around a marble disc, brow, nose, eyes, jaws with teeth and a spout tongue
-  const gy = -4.8;
+  const gy = -4.1;
   const mz = -0.5;
   marble.cyl(F.m(0, gy, mz, 1, 1, 1, 0, -Math.PI / 2, 0), 2.1, 2.1, 0.6, sg(14));
   const rays = 10;
   for (let i = 0; i < rays; i++) {
     const a = (i / rays) * TAU;
-    marble.cyl(F.m(Math.cos(a) * 2.2, gy + Math.sin(a) * 2.2, mz, 1, 1, 1, 0, 0, a - Math.PI / 2), 0.42, 0.0, 1.5 + (i % 2) * 0.5, 5, 'none');
+    marble.cyl(F.m(Math.cos(a) * 2.2, gy + Math.sin(a) * 2.2, mz, 1, 1, 1, 0, 0, a - Math.PI / 2), 0.42, 0.0, 1.1 + (i % 2) * 0.4, 5, 'none');
   }
   marble.box(F.m(0, gy + 0.85, mz - 0.55, 2.8, 0.45, 0.9)); // brow
   marble.box(F.m(0, gy + 0.2, mz - 0.7, 0.5, 1.3, 0.8, 0, 0.25)); // nose

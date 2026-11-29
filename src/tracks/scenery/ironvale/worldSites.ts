@@ -123,7 +123,7 @@ export function buildSites(ctx: BuildContext, course: Course, acc: Accum, mats: 
   }
 
   // ── switchyard on the gorge island ──
-  if (dens >= 0.45) {
+  if (dens >= 0.6) {
     const sy = flatSpot(ctx, course, 70, 650, 28, 4.5, 70, 260);
     if (sy && isFree(acc, sy.x, sy.z, 50)) {
       switchyard(ctx, acc, sy, rng, stats);
@@ -161,7 +161,7 @@ function powerhouse(ctx: BuildContext, acc: Accum, own: Own, sp: Spot, snap: (v:
   conc.box(xf(bx, base + 1.8 + Hh + 6.2, bz, 5, 1.6, L - 6));
   cyanE.boxAt(bx, base + 1.8 + Hh + 7.2, bz, 3.6, 0.5, L - 8);
   // lit tall bays down both long faces (flush quads) and pilasters between them
-  const bays = Math.round(L / 8);
+  const bays = Math.round(L / (ctx.q.density >= 0.75 ? 8 : 11));
   for (let i = 0; i < bays; i++) {
     const z = bz - L / 2 + (i + 0.5) * (L / bays);
     for (const sx of [-1, 1]) {
@@ -176,7 +176,7 @@ function powerhouse(ctx: BuildContext, acc: Accum, own: Own, sp: Spot, snap: (v:
     const z = bz - 26 + k * 26;
     const y = base + 1.8 + 7 + (k % 2) * 0.0;
     steel.cyl(xf(bx - Wd / 2 - 0.4, y, z, 1, 1, 1, 0, 0, Math.PI / 2), 2.2, 2.2, 46, 12, 'bottom');
-    for (let j = 0; j < 5; j++) dark.box(xf(bx - Wd / 2 - 7 - j * 9, base + 1.8 + 2.6, z, 1.6, 5.4, 4.6));
+    for (let j = 0; j < (ctx.q.density >= 0.75 ? 5 : 3); j++) dark.box(xf(bx - Wd / 2 - 7 - j * 9, base + 1.8 + 2.6, z, 1.6, 5.4, 4.6));
   }
   // cyan diagnostic strips: eaves, ridge and plinth line (merged into the module's one strip mesh)
   for (const sx of [-1, 1]) {
