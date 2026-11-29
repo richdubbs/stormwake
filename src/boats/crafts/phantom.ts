@@ -175,14 +175,19 @@ export const phantomCraft: CraftDef = {
       xf(fin, { axisAngle: [[0, 0, 1], -0.14] });
       xf(fin, { pos: [0.42, deckY(3.0) - 0.07, 3.0] });
       c.addMirrored('paint', fin, { part: hullP, code: PaintCode.PRIMARY });
-      c.addMirrored('emissive', tube({
-        path: [[0.44, deckY(3.1) + 0.02, 3.05], [0.5, deckY(3.4) + 0.22, 3.5], [0.56, deckY(3.6) + 0.46, 3.95]], radius: 0.008, radial: c.seg(5, 4), along: 3,
-      }), { part: hullP, code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+      // glowing gold leading-edge line (authored in wing space, then the same transforms as the fin)
+      const le = tube({
+        path: [0.04, 0.35, 0.7, 0.96].map((u) => [0.66 * u, 0.0, 0.66 * u - 0.004] as V3), radius: 0.008, radial: c.seg(5, 4), along: 3, capStart: true, capEnd: true,
+      });
+      xf(le, { rot: [0, 0, Math.PI / 2] });
+      xf(le, { axisAngle: [[0, 0, 1], -0.14] });
+      xf(le, { pos: [0.42, deckY(3.0) - 0.07, 3.0] });
+      c.addMirrored('emissive', le, { part: hullP, code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
     }
 
     // sculpted flush intakes on the shoulders behind the canopy (feed the central jet)
     for (const sx of [1, -1] as const) {
-      scoop(c, { at: [sx * 0.8, deckY(1.5) - 0.045, 1.5], width: 0.34, height: 0.2, depth: 0.9, part: hullP, yaw: sx * 0.07, roll: sx * -0.12, glow: false, lipCode: TrimCode.GOLD });
+      scoop(c, { at: [sx * 0.8, deckY(1.5) - 0.02, 1.45], width: 0.44, height: 0.28, depth: 1.0, part: hullP, yaw: sx * 0.07, roll: sx * -0.12, glow: false, lipCode: TrimCode.GOLD });
     }
 
     // ───────── stern: single central jet with a gold-lined ring nozzle ─────────
