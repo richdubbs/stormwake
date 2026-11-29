@@ -144,7 +144,14 @@ export const krakenCraft: CraftDef = {
 
     // ═════════════════════════ cockpit ═════════════════════════
     const zc = -3.05;
-    c.add('paint', ellipsoid(0.5, 0.12, 1.1, c.seg(14, 10), { pos: [0, 0.98, zc] }), { code: PaintCode.SECONDARY });
+    c.add('paint', ellipsoid(0.48, 0.11, 1.06, c.seg(14, 10), { pos: [0, 0.98, zc] }), { code: PaintCode.PRIMARY });
+    // hazard band around the cockpit surround instead of a solid gold dish
+    const ringN = c.seg(18, 12);
+    const surround: V3[] = Array.from({ length: ringN + 1 }, (_, i) => {
+      const a = (i / ringN) * Math.PI * 2;
+      return [Math.cos(a) * 0.485, 0.99, zc + Math.sin(a) * 1.06] as V3;
+    });
+    c.add('trim', tube({ path: surround, radius: 0.026, radial: c.seg(5, 4), along: 1 }), { code: TrimCode.HAZARD });
     canopy(c, { at: [0, 1.03, zc], length: 1.85, width: 0.82, height: 0.5, rake: 0.65 });
 
     // ═════════════════════════ rig: gantry swing arms, nacelles, jaws, vent hoods, fans ═════════════════════════
@@ -157,7 +164,7 @@ export const krakenCraft: CraftDef = {
       name: 'jawU', pivot: [NX, NY + 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: 1.15, window: [0.0, 0.42], ease: 'out', parentPair: nac,
     });
     const jawL = c.pair({
-      name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -1.0, window: [0.05, 0.47], ease: 'out', parentPair: nac,
+      name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -0.9, window: [0.05, 0.47], ease: 'out', parentPair: nac,
     });
     // armoured flank door on each hull: hinged along its top edge, swings out to uncover a glowing gill vent
     gillDoors(c, hullOpts);
@@ -184,15 +191,13 @@ export const krakenCraft: CraftDef = {
  * along its top edge; beneath it a glowing gill vent (emissive ramp) is revealed when it swings out. 
  */
 function gillDoors(c: CraftBuilder, hull: RingLoftOpts): void {
-  const t0 = 0.4;
-  const t1 = 0.8;
-  const n = c.seg(6, 5);
-  const ts = Array.from({ length: n }, (_, i) => t0 + ((t1 - t0) * i) / (n - 1));
-  const p1 = ringPath(hull, 1, ts);
-  const p2 = ringPath(hull, 2, ts);
-  const p3 = ringPath(hull, 3, ts);
   const lerp3 = (a: number[], b: number[], k: number): number[] => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-  const slab = (kTop: number, kBot: number, out: number, inn: number, zPad: number): THREE.BufferGeometry => {
+  /** A thin box that follows the hull flank between t = ta..tb (n stations), from line kTop (near the gunwale) to kBot (toward the chine). */
+  const slab = (ta: number, tb: number, n: number, kTop: number, kBot: number, out: number, inn: number, zPad: number): THREE.BufferGeometry => {
+    const ts = Array.from({ length: n }, (_, i) => ta + ((tb - ta) * i) / (n - 1));
+    const p1 = ringPath(hull, 1, ts);
+    const p2 = ringPath(hull, 2, ts);
+    const p3 = ringPath(hull, 3, ts);
     // 4 flat faces, each its own pair of columns (the kit's crease semantics drop the strip between runs otherwise)
     const P = new Float32Array(ts.length * 8 * 3);
     for (let i = 0; i < ts.length; i++) {
@@ -218,14 +223,28 @@ function gillDoors(c: CraftBuilder, hull: RingLoftOpts): void {
     }
     return gridToGeometry(P, ts.length, 8, { closedCols: true, breakCol: [true, false, true, false, true, false, true, false], capStart: true, capEnd: true });
   };
-  const mid = Math.floor(ts.length / 2);
-  const top = lerp3(p2[mid], p1[mid], 0.2);
+  const T0 = 0.4;
+  const T1 = 0.8;
+  const mid = ringPath(hull, 2, [(T0 + T1) / 2])[0];
+  const mid1 = ringPath(hull, 1, [(T0 + T1) / 2])[0];
+  const top = lerp3(mid, mid1, 0.2);
   const door = c.pair({
     name: 'gill', pivot: [top[0], top[1], top[2]], axis: [0, 0, 1], angle: 1.15, window: [0.28, 0.78], ease: 'smooth',
   });
-  c.add('paint', slab(0.2, 0.7, 0.05, 0.0, 0), { part: door.R, code: PaintCode.LIVERY });
-  c.add('paint', mirrorX(slab(0.2, 0.7, 0.05, 0.0, 0)), { part: door.L, code: PaintCode.LIVERY });
-  const vent = slab(0.28, 0.62, 0.014, 0.0, 0.06);
-  c.add('emissive', vent, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
-  c.add('emissive', mirrorX(slab(0.28, 0.62, 0.014, 0.0, 0.06)), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+  const both = (grp: 'paint' | 'trim' | 'emissive', mk: () => THREE.BufferGeometry, o: { code: number; aux?: readonly [number, number] }, rigged: boolean): void => {
+    if (rigged) {
+      c.add(grp, mk(), { part: door.R, ...o });
+      c.add(grp, mirrorX(mk()), { part: door.L, ...o });
+    } else {
+      c.addMirrored(grp, mk(), o);
+    }
+  };
+  // thick armour door with raised carbon ribs, and a wide glowing gill vent underneath
+  both('paint', () => slab(T0, T1, c.seg(6, 5), 0.2, 0.7, 0.09, 0.0, 0), { code: PaintCode.LIVERY }, true);
+  const ribs = c.hero ? 6 : 4;
+  for (let i = 0; i < ribs; i++) {
+    const ta = T0 + 0.035 + ((T1 - T0 - 0.09) * i) / (ribs - 1);
+    both('trim', () => slab(ta, ta + 0.022, 2, 0.25, 0.65, 0.14, 0.06, 0), { code: TrimCode.CARBON }, true);
+  }
+  both('emissive', () => slab(T0 + 0.01, T1 - 0.01, c.seg(6, 5), 0.24, 0.66, 0.016, 0.0, 0), { code: EmissiveCode.RAMP, aux: [0.25, 3.0] }, false);
 }

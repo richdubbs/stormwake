@@ -13,7 +13,7 @@ import * as THREE from 'three/webgpu';
 import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
 import { canopy, conduit, ledBar } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
-import { mirrorX, xf, xfMatrix } from '../kit/grid';
+import { gridToGeometry, mirrorX, xf, xfMatrix } from '../kit/grid';
 import { ROOT } from '../kit/rig';
 import { cylinderZ, ellipsoid, lathe, pillow, plate, tube, wing } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
@@ -64,9 +64,12 @@ function sponsonRing(): RingPoint[] {
 /** Local x of the sponson outer chine / inner wall at z (for rails and conduits). */
 const woAt = (z: number): number => fnOf(spK((r) => r[1]))(spT(z));
 const wiAt = (z: number): number => fnOf(spK((r) => r[2]))(spT(z));
+const chAt = (z: number): number => fnOf(spK((r) => r[5]))(spT(z));
+/** Height of the inner top edge (where the tunnel wall meets the deck line). */
+const inTopAt = (z: number): number => fnOf(spK((r) => r[3] - 0.05 * clamp01(r[2] / 0.3)))(spT(z));
 
 // ───────────── bridging deck planform (wing(): root at the sponson, tip tucked inside the pod) ─────────────
-const DECK = { span: 1.5, rc: 3.0, tc: 4.2, sweep: -1.2, z0: 0.0, th0: 0.055, th1: 0.042, camber: 0.015, dih: 0.1, curve: 0.1, x0: SP_X + 0.16, y0: 0.64 };
+const DECK = { span: 1.5, rc: 3.0, tc: 4.2, sweep: -1.2, z0: 0.0, th0: 0.055, th1: 0.042, camber: 0.015, dih: 0.1, curve: 0.1, x0: SP_X + 0.16, y0: 0.5 };
 /** Deck surface height (starboard side, rest pose) at world x, z: upper or lower surface; null outside the planform. */
 function deckY(x: number, z: number, upper: boolean): number | null {
   const s = (DECK.x0 - x) / DECK.span;
@@ -164,23 +167,37 @@ export const tridentCraft: CraftDef = {
       xf(rail, { pos: [SP_X, 0.23, 0] });
       c.addPair('trim', rail, sponson, { code: TrimCode.CHROME });
 
+      // dark gunmetal tunnel liner on the inner wall: contrast against the bright outer paint so the opening gap reads, and a
+      // dark ground for the glow conduits (flat vertical strip, normal facing the tunnel)
+      {
+        const lz = Array.from({ length: c.seg(16, 12) }, (_, i) => -2.4 + (i / (c.seg(16, 12) - 1)) * 6.8);
+        const P = new Float32Array(lz.length * 2 * 3);
+        lz.forEach((z, i) => {
+          const lo = chAt(z) + 0.04;
+          const hi = chAt(z) + 0.55 * (inTopAt(z) - chAt(z));
+          const x = SP_X - wiAt(z) - 0.012;
+          P.set([x, lo, z, x, hi, z], i * 6);
+        });
+        c.addPair('trim', gridToGeometry(P, lz.length, 2), sponson, { code: TrimCode.GUNMETAL });
+      }
+
       // glowing ground-effect conduits on the inner (tunnel) wall: three runs, white-hot at full morph
       const inner = (y: number): V3[] => rz.map((z) => [SP_X - wiAt(z) - 0.004, y, z] as V3);
       const tz = rz.filter((z) => z > -2.5);
       const innerT = (y: number): V3[] => tz.map((z) => [SP_X - wiAt(z) - 0.004, y, z] as V3);
-      c.addPair('emissive', tube({ path: innerT(0.33), radius: 0.03, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.25, 7] });
-      c.addPair('emissive', tube({ path: innerT(0.5), radius: 0.022, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 6] });
+      c.addPair('emissive', tube({ path: innerT(0.31), radius: 0.03, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.25, 7] });
+      c.addPair('emissive', tube({ path: innerT(0.41), radius: 0.022, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 6] });
       c.addPair('emissive', tube({ path: inner(0.66), radius: 0.014, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 6] });
 
       // light-up tunnel floor: a glowing ground-effect cushion band hugging the foot of the inner wall (travels with the sponson,
       // so the dark water between it and the pod visibly opens up as the tunnel widens)
       const fz = Array.from({ length: c.seg(12, 9) }, (_, i) => -0.9 + (i / (c.seg(12, 9) - 1)) * 5.1);
       const band: [number, number][] = [];
-      for (const z of fz) band.push([-0.75 * wiAt(z) - 0.02, z]);
-      for (let i = fz.length - 1; i >= 0; i--) band.push([-0.75 * wiAt(fz[i]) - 0.02 - 0.46 * clamp01((4.3 - fz[i]) / 0.8) * clamp01((fz[i] + 0.9) / 0.5), fz[i]]);
+      for (const z of fz) band.push([-0.82 * wiAt(z) - 0.02, z]);
+      for (let i = fz.length - 1; i >= 0; i--) band.push([-0.82 * wiAt(fz[i]) - 0.02 - 0.46 * clamp01((4.3 - fz[i]) / 0.8) * clamp01((fz[i] + 0.9) / 0.5), fz[i]]);
       const floor = plate({ outline: band, thickness: 0.014, bevel: 0.004, bevelSegs: 1, curveSegs: 1 });
-      xf(floor, { pos: [SP_X, 0.045, 0] });
-      c.addPair('emissive', floor, sponson, { code: EmissiveCode.RAMP, aux: [0.12, 4.5] });
+      xf(floor, { pos: [SP_X, 0.085, 0] });
+      c.addPair('emissive', floor, sponson, { code: EmissiveCode.RAMP, aux: [0.1, 1.8] });
     }
 
     // bow position lights on the sponson ridges
@@ -272,9 +289,9 @@ export const tridentCraft: CraftDef = {
     {
       const fence = wing({ span: 0.64, rootChord: 1.56, tipChord: 0.52, sweep: 1.04, thickness: 0.04, tipThickness: 0.03, stations: 5, half: 5, flat: true });
       xf(fence, { rot: [0, 0, Math.PI / 2], pos: [0.8, 1.1, 3.0] });
-      // gold paint body (a full mirror-gold slab blows out to cream against the sky once it is splayed open) with carbon ribs and
+      // gold paint body (GLOW stays gold in every livery; a full mirror-gold slab blows out to cream against the sky once it is splayed open) with carbon ribs and
       // a gold-foil leading-edge blade
-      c.addPair('paint', fence, shield, { code: PaintCode.ACCENT });
+      c.addPair('paint', fence, shield, { code: PaintCode.GLOW });
       for (const h of [0.14, 0.3, 0.46]) {
         const zl = 3.0 + 1.04 * (h / 0.64);
         c.addPair('trim', pillow(0.012, 0.022, 4.56 - zl - 0.14, 0.4, 2, { pos: [0.8 + 0.03, 1.1 + h, (zl + 4.56) / 2 + 0.02] }), shield, { code: TrimCode.CARBON });

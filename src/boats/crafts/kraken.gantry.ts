@@ -59,14 +59,14 @@ export function buildGantry(c: CraftBuilder, sx: 1 | -1, part: PartId): void {
   const seg = c.seg(10, 9);
 
   // fixed sleeve on the hull deck: the column telescopes out of it
-  add(cylY(0.31, 0.31, 0.06, seg, [HS[0], HS[1] - 0.04, HS[2]]), 'trim', ROOT, TrimCode.TITANIUM);
+  add(cylY(0.28, 0.28, 0.06, seg, [HS[0], HS[1] - 0.04, HS[2]]), 'trim', ROOT, TrimCode.TITANIUM);
   // (the sleeve is sunk into the hull so the column can lift 0.4 m and stay engaged)
-  add(cylY(0.27, 0.27, 0.56, seg, [HS[0], 0.6, HS[2]]), 'trim', ROOT, TrimCode.HAZARD);
+  add(cylY(0.24, 0.24, 0.56, seg, [HS[0], 0.6, HS[2]]), 'trim', ROOT, TrimCode.HAZARD);
   // column (rides the part): chrome ram + hazard hub collar the arm bolts to
-  add(cylY(0.19, 0.19, 0.98, seg, [HS[0], 0.6, HS[2]]), 'trim', part, TrimCode.CHROME);
-  add(cylY(0.31, 0.31, 0.26, seg, [HS[0], 1.18, HS[2]]), 'trim', part, TrimCode.HAZARD);
-  add(torusZ(0.31, 0.028, 5, seg, { rot: [Math.PI / 2, 0, 0], pos: [HS[0], 1.44, HS[2]] }), 'trim', part, TrimCode.TITANIUM);
-  add(cylY(0.17, 0.17, 0.06, seg, [HS[0], 1.46, HS[2]]), 'trim', part, TrimCode.GUNMETAL);
+  add(cylY(0.17, 0.17, 0.98, seg, [HS[0], 0.6, HS[2]]), 'trim', part, TrimCode.CHROME);
+  add(cylY(0.27, 0.27, 0.26, seg, [HS[0], 1.18, HS[2]]), 'trim', part, TrimCode.HAZARD);
+  add(torusZ(0.27, 0.028, 5, seg, { rot: [Math.PI / 2, 0, 0], pos: [HS[0], 1.44, HS[2]] }), 'trim', part, TrimCode.TITANIUM);
+  add(cylY(0.15, 0.15, 0.06, seg, [HS[0], 1.46, HS[2]]), 'trim', part, TrimCode.GUNMETAL);
 
   // truss arm from the hub to the flank block
   const S: V3 = [HS[0], 1.28, HS[2]];

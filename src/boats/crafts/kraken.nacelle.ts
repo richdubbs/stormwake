@@ -11,7 +11,7 @@ import type { CraftBuilder } from '../kit/craftBuilder';
 import { mirrorX, xf } from '../kit/grid';
 import type { PartId } from '../kit/rig';
 import { ellipsoid, fuselage, lathe, pillow, torusZ, tube, wing, type SectionStation } from '../kit/shapes';
-import { fnOf } from '../kit/spline';
+import { fnOf, type V3 } from '../kit/spline';
 import { NX, NY, R_MOUTH, Z_EXIT, Z_FAN, Z_LIP } from './kraken.layout';
 
 export interface NacelleParts { nac: PartId; jawU: PartId; jawL: PartId; fan: PartId }
@@ -139,12 +139,33 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
   nozzleBell(c, { at: [sx * NX, NY, Z_EXIT], radius: 0.5, length: 0.62, part: nac, plumeLength: 7, shock: 6 });
 }
 
-/** Static cradle pylons under the nacelle (stay on the hull when the nacelle swings out). `deckAt(z)` = hull deck height at x ~ NX. */
+/** Cheap flat box (8 triangles) of size w x h x d centred at `at`, rotated by Euler `rot`. */
+function box(w: number, h: number, d: number, at: V3, rot: V3 = [0, 0, 0]): THREE.BufferGeometry {
+  const g = wing({ span: w, rootChord: d, tipChord: d, thickness: h / d, tipThickness: h / d, flat: true, roundTip: false, stations: 2, half: 2 });
+  xf(g, { pos: [-w / 2, 0, -d / 2] });
+  return xf(g, { rot, pos: [at[0], at[1], at[2]] });
+}
+
+/**
+ * Static docking cradles under the nacelle (they stay on the hull when the nacelle lifts and swings out): a base flange bolted
+ * to the deck, a narrow carbon pedestal, two hazard cheek clamps that hug the nacelle, and a rail along the deck that ties the
+ * cradles together. `deckAt(z)` = hull deck height at x ~ NX.
+ */
 export function buildCradles(c: CraftBuilder, deckAt: (z: number) => number): void {
+  const nacR = (z: number): number => (z < 1 ? 0.5 : 0.465);
   for (const z of [0.05, 2.0]) {
-    const bottom = deckAt(z) - 0.06;
-    const top = NY - 0.5 + 0.03;
-    const g = pillow(0.52, top - bottom, 0.56, 0.45, 3, { pos: [NX, (top + bottom) / 2, z] });
-    c.addMirrored('trim', g, { code: TrimCode.HAZARD });
+    const y0 = deckAt(z);
+    const r = nacR(z);
+    const bottom = NY - r + 0.02;
+    c.addMirrored('trim', box(0.64, 0.06, 0.66, [NX, y0, z]), { code: TrimCode.TITANIUM });
+    c.addMirrored('trim', box(0.3, bottom - (y0 + 0.03), 0.4, [NX, (bottom + y0 + 0.03) / 2, z]), { code: TrimCode.CARBON });
+    const th = 0.6;
+    for (const sd of [1, -1] as const) {
+      const rc = r + 0.025;
+      const g = box(0.3, 0.06, 0.5, [NX + sd * rc * Math.sin(th), NY - rc * Math.cos(th), z], [0, 0, sd * th]);
+      c.addMirrored('trim', g, { code: TrimCode.HAZARD });
+    }
   }
+  const rail: V3[] = [-0.4, 1.0, 2.5].map((z) => [NX, deckAt(z) + 0.05, z] as V3);
+  c.addMirrored('trim', tube({ path: rail, radius: 0.032, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }), { code: TrimCode.TITANIUM });
 }

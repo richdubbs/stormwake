@@ -17,7 +17,7 @@ export const Z_FAN = -0.95;
 export const R_MOUTH = 0.52;
 
 /** Gantry: vertical hinge column on the hull deck (x, z used) and the hinge block on the nacelle flank. */
-export const HS: V3 = [1.74, 0.86, -0.95];
+export const HS: V3 = [1.8, 0.86, -0.75];
 export const PM: V3 = [1.58, 1.28, 1.2];
 /** Swing angle of the arm (rad): the nacelle, fixed to the arm's hinge block, yaws by the same angle. */
 export const GANTRY_ANGLE = 0.5;

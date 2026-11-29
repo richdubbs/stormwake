@@ -187,10 +187,10 @@ export const sunrunnerCraft: CraftDef = {
 
     // ───────── rig ─────────
     const hingeX = 0.62;
-    const hingeY = deckY(1.7) + 0.06;
+    const hingeY = deckY(1.7) + 0.07;
     const hingeSlope = (deckY(3.3) - deckY(0.05)) / 3.25;
     const cowl = c.pair({
-      name: 'cowl', pivot: [hingeX, hingeY, 1.7], axis: [0, hingeSlope, 1], angle: -1.8, slide: [0.0, 0.0, 0], window: [0.16, 0.7], ease: 'smooth',
+      name: 'cowl', pivot: [hingeX, hingeY, 1.7], axis: [0, hingeSlope, 1], angle: -2.05, slide: [0.0, 0.0, 0], window: [0.16, 0.7], ease: 'smooth',
     });
     const coreY = (z: number): number => panTop(z) + 0.07;
     const CORE_RISE = 0.34;
@@ -217,10 +217,13 @@ export const sunrunnerCraft: CraftDef = {
     const wing = c.pair({ name: 'wing', parentPair: arm, pivot: H2, axis: wa.axis, angle: wa.angle, window: [0.3, 0.92], ease: 'smooth' });
     const nozzle = c.pair({ name: 'nozzle', pivot: [0.45, 0.25, L / 2 + 0.22], slide: [0, 0, 0.26], axis: [0, 1, 0], angle: 0.14, window: [0.6, 1], ease: 'out' });
 
-    // hood hinge brackets: static carbon clevis blocks on the pan, visible once the halves swing open
+    // hood hinge posts: static carbon pillars from the deck up to the hinge axis, visible once the halves swing open
+    const axisY = (z: number): number => hingeY + hingeSlope * (z - 1.7);
+    const hingeZ = c.hero ? [0.55, 1.25, 1.95, 2.65] : [0.7, 1.7, 2.65];
     for (const sx of [1, -1] as const) {
-      for (const z of c.hero ? [0.55, 1.25, 1.95, 2.65] : [0.7, 1.7, 2.65]) {
-        c.add('trim', pillow(0.1, 0.09, 0.16, 0.6, 2, { pos: [sx * hingeX, deckY(z) + 0.05, z] }), { code: TrimCode.CARBON });
+      for (const z of hingeZ) {
+        const yb = deckAt(hingeX, z) - 0.012, yt = axisY(z) + 0.035;
+        c.add('trim', pillow(0.1, yt - yb, 0.16, 0.6, 2, { pos: [sx * hingeX, (yt + yb) / 2, z] }), { code: TrimCode.CARBON });
       }
     }
 
@@ -242,8 +245,13 @@ export const sunrunnerCraft: CraftDef = {
       c.addPair('paint', sh.endTail, cowl, { code: PaintCode.PRIMARY });
       c.addPair('paint', sh.endNose, cowl, { code: PaintCode.PRIMARY });
       // hinge barrel along the outer base edge (rides the hood)
-      const bar = Array.from({ length: 6 }, (_, i): V3 => [hingeX, hingeY + 0.012, 0.5 + (i * 2.4) / 5]);
-      c.addPair('trim', tube({ path: bar, radius: 0.02, radial: c.seg(6, 5), along: 2, capStart: true, capEnd: true }), cowl, { code: TrimCode.CHROME });
+      const bar = Array.from({ length: 6 }, (_, i): V3 => { const z = 0.5 + (i * 2.4) / 5; return [hingeX, axisY(z), z]; });
+      c.addPair('trim', tube({ path: bar, radius: 0.022, radial: c.seg(6, 5), along: 2, capStart: true, capEnd: true }), cowl, { code: TrimCode.CHROME });
+      // hinge ears: carbon struts tie the leaf's base edge to the barrel (they ride the leaf)
+      for (const z of hingeZ) {
+        const edge: V3 = [seam + wK(uOf(z)) - 0.02, hoodY0(z) + 0.03, z];
+        c.addPair('trim', tube({ path: [edge, [hingeX, axisY(z), z]], radius: 0.02, radial: c.seg(6, 5), along: 1, capStart: true, capEnd: true }), cowl, { code: TrimCode.CARBON });
+      }
       const e = 2 / nExp;
       /** Point on the outer (off = 0) or inner (off = thick) skin at height z, quadrant fraction f (0 crown .. 1 base). */
       const skinAt = (z: number, f: number, off: number): V3 => {
