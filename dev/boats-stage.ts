@@ -399,6 +399,8 @@ export interface Water {
   target: THREE.Object3D;
   uTime: THREE.UniformNode<'float', number>;
   uPool: THREE.UniformNode<'float', number>;
+  /** Distance from the camera at which the water starts to blend into the horizon colour. */
+  uFarStart: THREE.UniformNode<'float', number>;
   dispose(): void;
 }
 
@@ -408,6 +410,7 @@ function createWater(reflScale: number): Water {
 
   const uTime = uniform(0);
   const uPool = uniform(11); // radius of the lighter "studio pool" under the boat(s), m
+  const uFarStart = uniform(190);
 
   const px = positionWorld.x;
   const pz = positionWorld.z;
@@ -445,7 +448,7 @@ function createWater(reflScale: number): Water {
   let col = mix(body, refl.rgb.mul(1.08), clamp(fres, 0, 1));
   col = col.add(c3('#ffe3bf').mul(sunGlint));
   // blend into the horizon colour far away so that the plane edge never shows
-  const far = smoothstep(190, 520, positionWorld.xz.sub(cameraPosition.xz).length());
+  const far = smoothstep(uFarStart, uFarStart.add(330), positionWorld.xz.sub(cameraPosition.xz).length());
   col = mix(col, skyColor(normalize(vec3(dx, 0.0005, dz))), far);
 
   const material = new THREE.MeshBasicNodeMaterial();
@@ -457,7 +460,7 @@ function createWater(reflScale: number): Water {
   mesh.name = 'studioWater';
 
   return {
-    mesh, target: refl.target, uTime, uPool,
+    mesh, target: refl.target, uTime, uPool, uFarStart,
     dispose() { mesh.geometry.dispose(); material.dispose(); refl.dispose(); },
   };
 }
@@ -475,6 +478,8 @@ export interface StageOptions {
   aa?: boolean;
   /** Mirror resolution scale (default 0.6). */
   reflScale?: number;
+  /** Vertical field of view in degrees (default 32). */
+  fov?: number;
 }
 
 export interface FrameInfo { drawCalls: number; triangles: number; frameCalls: number; backend: 'webgpu' | 'webgl2'; bloomActive: boolean }
@@ -516,7 +521,7 @@ export async function createStage(opts: StageOptions): Promise<Stage> {
   const backend: 'webgpu' | 'webgl2' = (renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'webgpu' : 'webgl2';
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(32, window.innerWidth / window.innerHeight, 0.1, 3000);
+  const camera = new THREE.PerspectiveCamera(opts.fov ?? 32, window.innerWidth / window.innerHeight, 0.1, 3000);
 
   // background: direction-based dusk gradient (also what the mirror reflects)
   scene.backgroundNode = Fn(() => skyColor(normalize(positionLocal)))();
@@ -567,6 +572,7 @@ export async function createStage(opts: StageOptions): Promise<Stage> {
     setRes(v) { res = v; applyPixelRatio(); renderer.setSize(window.innerWidth, window.innerHeight); },
     updateLights(target) {
       // camera-relative rig: every view gets a warm key from the camera's front-right-above and a cool rim from behind-left
+      water.uFarStart.value = Math.max(190, camera.position.distanceTo(target) * 1.7);
       camera.getWorldDirection(_fwd);
       _fwd.y = 0;
       if (_fwd.lengthSq() < 1e-4) { _fwd.copy(camera.up).setY(0).negate(); }

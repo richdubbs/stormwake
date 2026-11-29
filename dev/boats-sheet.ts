@@ -3,7 +3,8 @@
  * dev/boats-sheet.html?morph=<0..1.12>&view=<three4|side|top|front|rear>&livery=<0..3>&detail=hero|rival&od=0|1&cols=3
  *
  * Extra parameters: fuel, wet, throttle, speed, spin (deg, all boats), bloom, anim (all boats oscillate in unison),
- * zoom, t (fixed sim time), overlay (header chip), labels (name tags), spacing (metres, overrides the automatic grid),
+ * zoom, fov (16: narrower than the single studio's 32 so that near and far rows are close to the same scale), t (fixed sim time),
+ * overlay (header chip), labels (name tags), spacing (metres, overrides the automatic grid),
  * res, exposure, backend=auto|webgl|webgpu.
  * The grid is aligned to the SCREEN of the chosen view (first roster entry top-left, reading order = roster order) while
  * every craft keeps its normal orientation (bow = -Z), so each cell shows the same angle as dev/boats.html would.
@@ -254,8 +255,8 @@ function layout(): void {
   let lmax = 0;
   let bmax = 0;
   for (const b of BOATS) { lmax = Math.max(lmax, b.length); bmax = Math.max(bmax, b.beam); }
-  const colStep = params.spacing ?? (1.5 * lmax * Math.abs(Math.sin(az)) + 2.6 * bmax * Math.abs(Math.cos(az)));
-  const rowStep = params.spacing ?? (1.5 * lmax * Math.abs(Math.cos(az)) + 2.8 * bmax * Math.abs(Math.sin(az)));
+  const colStep = params.spacing ?? (1.5 * lmax * Math.abs(Math.sin(az)) + 2.2 * bmax * Math.abs(Math.cos(az)));
+  const rowStep = params.spacing ?? ((top ? 1.55 : 1.9) * lmax * Math.abs(Math.cos(az)) + 2.6 * bmax * Math.abs(Math.sin(az)));
   const cols = Math.min(params.cols, BOATS.length);
   const rows = Math.ceil(BOATS.length / cols);
   const yaw = params.spin * DEG;
@@ -345,7 +346,7 @@ function buildLabels(): void {
     const el = document.createElement('div');
     el.style.cssText = [
       'position:absolute', 'left:0', 'top:0', 'will-change:transform', 'text-align:center', 'white-space:nowrap',
-      'font:600 13px/1.15 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif', 'letter-spacing:.07em', 'color:#f2f7ff',
+      'font:600 clamp(11px,1.75vh,20px)/1.15 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif', 'letter-spacing:.07em', 'color:#f2f7ff',
       'background:rgba(6,12,22,.62)', 'border:1px solid rgba(160,200,255,.22)', 'border-radius:5px', 'padding:3px 9px 4px',
       'text-shadow:0 1px 2px rgba(0,0,0,.85)',
     ].join(';');
@@ -353,7 +354,7 @@ function buildLabels(): void {
     name.textContent = `${String(b.roster).padStart(2, '0')}  ${b.name}`;
     const sub = document.createElement('div');
     sub.textContent = `${b.cls.toUpperCase()} · ${b.hull}`;
-    sub.style.cssText = `font:600 10px/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.1em;color:${CLASS_COLOR[b.cls]};margin-top:1px`;
+    sub.style.cssText = `font:600 clamp(9px,1.25vh,14px)/1.2 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.1em;color:${CLASS_COLOR[b.cls]};margin-top:1px`;
     el.append(name, sub);
     labelLayer.appendChild(el);
     labelEls.push(el);
@@ -364,7 +365,7 @@ async function main(): Promise<void> {
   hud = makeHud();
   buildLabels();
   stage = await createStage({ container: document.body, backend: readBackend(q), res: params.res, bloom: params.bloom, exposure: params.exposure,
-    aa: readFlag(q, 'aa', true), reflScale: readNumber(q, 'refl', 0.6, 0.2, 1) });
+    aa: readFlag(q, 'aa', true), reflScale: readNumber(q, 'refl', 0.6, 0.2, 1), fov: readNumber(q, 'fov', 16, 8, 60) });
   if (params.anim) spring.reset(params.morph);
   buildAll();
   await compile();
