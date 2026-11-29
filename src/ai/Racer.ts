@@ -40,7 +40,7 @@ const OTHER_TAKE: readonly number[] = [0.1, 0.25, 0.45];
 const CLS_INDEX: Record<BoatClass, number> = { novice: 0, pro: 1, expert: 2 };
 
 /** Safety multiplier on the hull's lateral acceleration capacity used by the speed profile, per class. */
-export const LAT_SAFETY: Record<BoatClass, number> = { novice: 0.9, pro: 0.85, expert: 0.7 };
+export const LAT_SAFETY: Record<BoatClass, number> = { novice: 0.9, pro: 0.85, expert: 0.78 };
 /** Fraction of the real braking deceleration the profile counts on. */
 export const BRAKE_USE = 0.62;
 /** Slip-angle governor: degrees of free slip, speed cut per further degree, and the largest cut. */
@@ -63,12 +63,15 @@ const VAULT_CLEARANCE = 5.5;
 const APEX_BIAS = 0.7;
 /** How far toward the wall the run-up line may extend (share of the half width). */
 /** Allowed lateral miss of the predicted touch-down, as a share of the branch half width. */
-const LAND_LATERAL = 0.7;
-const CORRIDOR_U = 0.78;
+const LAND_LATERAL = 1.0;
+const CORRIDOR_U = 0.42;
 /** Hull height above the ledge needed when crossing the main wall plane (project() then hands over to the branch). */
 const CROSS_CLEAR = 4.2;
+/** Run-up steering: cross-track gain (1/s) and course-error gain (1/s). */
+const CORR_K = 0.35;
+const CORR_GAIN = 2.2;
 /** How far (m) the flight line may miss the centre of the branch mouth. */
-const MOUTH_LATERAL = 4.5;
+const MOUTH_LATERAL = 6.5;
 /** In-flight bend: hull yaw off the velocity (rad) per metre of predicted touch-down error, its limit, and the error (m)
  * beyond which the afterburner is lit to act on it. */
 const AIR_BEND = 0.045;
@@ -80,8 +83,8 @@ const AIM_FAR = 0;
 const AIM_READY = 1;
 const AIM_OFF = 2;
 const AIM_PASSED = 3;
-/** Speed (m/s) of the run-up to a vaulted shortcut. */
-const APPROACH_VAULT_SPEED = 46;
+/** Speed (m/s) of the run-up to a vaulted shortcut, per class. */
+const VAULT_RUNUP_SPEED: Record<BoatClass, number> = { novice: 56, pro: 50, expert: 44 };
 const PROBE_ANGLE = 30 * Math.PI / 180;
 const INF = 1e9;
 
@@ -147,7 +150,8 @@ export class Racer {
   /** Debug telemetry: last speed target (m/s). */
   dbgVt = 0;
   dbgAbort = '';
-  dbgWhy = '';
+  /** Why the last press check said no (diagnostics): 1 planted, 2 straight, 3 mouth line, 4 wall crossing, 5+ aim state. */
+  dbgWhy = 0;
   get dbgPlan(): number { return this.planState; }
   get dbgAimErr(): number { return this.aimErr; }
   get dbgCorr(): number[] { return [this.cpx, this.cpz, this.cdx, this.cdz, this.corrStart, this.corrD]; }
@@ -207,6 +211,8 @@ export class Racer {
   private landTick = 0;
   private landShort = false;
   private landErr = 0;
+  private mouthErr = 0;
+  private mouthAhead = 0;
   private rampTarget = -1;
 
   // stuck / recovery
@@ -235,8 +241,8 @@ export class Racer {
     this.boostGreed = r();
     this.cornerFactor = CORNER_FACTOR[this.cls] * (archetype === 'bruiser' ? 1.015 : archetype === 'apexCarver' ? 1.005 : 1);
     this.noiseAmp = STEER_NOISE[this.cls];
-    // A hull below its planing speed porpoises: run up to a vault at a speed it is comfortable at.
-    this.approachSpeed = clamp(0.76 * this.hull.baseSpeed, APPROACH_VAULT_SPEED, 68);
+    // Chop makes a hull hop more the faster it goes (outriggers most): run up at a speed where it stays planted.
+    this.approachSpeed = VAULT_RUNUP_SPEED[this.cls];
     this.gripAcc = this.hull.aLat * CLASS_FEEL[this.cls].gripCap;
     this.gripRate = CLASS_FEEL[this.cls].grip;
     const nb = ctx.spline.branchCount;
@@ -460,6 +466,10 @@ export class Racer {
       const aCap = this.hull.aLat * Math.min(1, CLASS_FEEL[this.cls].gripCap) * 1.0;
       const lim = clamp(aCap / (vEff * yawMax), 0.4, 1);
       steer = clamp(steer, -lim, lim);
+      if ((this.planState === P_APPROACH || this.planState === P_JUMP) && this.planMouth && this.planRamp < 0
+        && this.isRaised(this.planMouth) && v > 20) {
+        steer = this.corridorSteer(v, yawMax);
+      }
     }
     // noise
     this.noiseT -= dt;
@@ -579,6 +589,29 @@ export class Racer {
       return true;
     }
     return false;
+  }
+
+  /**
+   * Run-up to a vault: course error plus cross-track term (Stanley), on the velocity rather than the hull heading, with
+   * a gentle gain. Pure pursuit to a point up the line over-steers at this speed on chop.
+   */
+  private corridorSteer(v: number, yawMax: number): number {
+    const b = this.boat;
+    const vx = b.velocity.x;
+    const vz = b.velocity.z;
+    const vh = Math.hypot(vx, vz) || 1;
+    const hx = vx / vh;
+    const hz = vz / vh;
+    // Course error: angle from the velocity to the line direction (right positive).
+    const th = Math.atan2(hx * this.cdz - hz * this.cdx, hx * this.cdx + hz * this.cdz);
+    // Cross-track error: + = right of the line.
+    const e = (b.position.x - this.cpx) * -this.cdz + (b.position.z - this.cpz) * this.cdx;
+    const a = (b.position.x - this.cpx) * this.cdx + (b.position.z - this.cpz) * this.cdz;
+    void a;
+    // Course error toward the line direction, less the angle that closes the cross-track error (bounded by the clamp below).
+    let cmd = th - Math.atan((CORR_K * e) / Math.max(v, 20));
+    cmd = clamp(cmd, -0.5, 0.5);
+    return clamp((CORR_GAIN * cmd) / yawMax, -0.75, 0.75);
   }
 
   // ───────────────────────────── pure pursuit ─────────────────────────────
@@ -1228,7 +1261,7 @@ export class Racer {
       if (Math.abs(u) > CORRIDOR_U * mg.hw[bi]!) break;
       back = t;
     }
-    this.corrStart = Math.max(back, 24);
+    this.corrStart = clamp(back, 40, 110);
     return true;
   }
 
@@ -1286,7 +1319,7 @@ export class Racer {
       return;
     }
     if (st !== AIM_READY) {
-      this.dbgWhy = `aim${st} e=${this.aimErr.toFixed(1)}`;
+      this.dbgWhy = 5 + st;
       return;
     } // not at the launch point yet: keep following the run-up line
     // The flight line has to pass through the mouth centre, a launch distance before it (a late or sideways press
@@ -1300,9 +1333,9 @@ export class Racer {
       const along = (ex * vx + ez * vz) / vh;
       const across = Math.abs((ex * vz - ez * vx) / vh);
       const dPre = Math.hypot(this.cpx - m.ex, this.cpz - m.ez);
-      if (across > MOUTH_LATERAL || along < dPre * 0.7 || along > dPre + 45) {
-        this.dbgWhy = `mouth across=${across.toFixed(1)} along=${along.toFixed(0)} dPre=${dPre.toFixed(0)}`;
-        if (along < dPre * 0.7 - 10) this.abortPlan(ctx, 'late');
+      if (across > MOUTH_LATERAL || along < dPre * 0.55 || along > dPre + 60) {
+        this.dbgWhy = 3;
+        if (along < dPre * 0.55 - 8) this.abortPlan(ctx, 'late');
         return;
       }
     }
@@ -1315,20 +1348,20 @@ export class Racer {
         const tc = Math.max(room, 0) / vlat;
         const yc = this.planVyT * tc - 0.5 * GRAVITY * tc * tc;
         if (yc < m.rise + CROSS_CLEAR) {
-          this.dbgWhy = 'cross';
+          this.dbgWhy = 4;
           return;
         }
       }
     }
     // The vault needs a wet hull and a settled vertical speed (the launch adds to whatever the hull has).
-    if (b.airTime > 0.05 || b.airborne || b.immersion < 0.2 || b.velocity.y > 5 || b.velocity.y < -6) {
-      this.dbgWhy = 'planted';
+    if (b.airTime > 0.05 || b.airborne || b.immersion < 0.15 || b.velocity.y > 6 || b.velocity.y < -7) {
+      this.dbgWhy = 1;
       return;
     }
     if (v < 26 || b.fuel < VAULT_MIN_FUEL) return;
     // Travelling straight: a turning hull keeps rotating the velocity through the charge and the flight.
-    if (Math.abs(b.angularVelocity.y) > 0.2 || Math.abs(b.steer) > 0.4) {
-      this.dbgWhy = 'straight';
+    if (Math.abs(b.angularVelocity.y) > 0.3 || Math.abs(b.steer) > 0.6) {
+      this.dbgWhy = 2;
       return;
     }
     if (m.gate >= 0 && !this.gateOpenOnArrival(ctx, m, time, Math.max(dE, 0), v)) {
@@ -1553,6 +1586,14 @@ export class Racer {
       // Heading for a branch: find where the ballistic arc comes down relative to the branch centre-line.
       const bg = ctx.paths.geo(m.branch);
       const mainY = m.ey - m.rise;
+      {
+        // Where will the flight line cross the mouth? (+ = to the right of the mouth centre)
+        const vh0 = Math.hypot(vx, vz) || 1;
+        const ex = m.ex - b.position.x;
+        const ez = m.ez - b.position.z;
+        this.mouthAhead = (ex * vx + ez * vz) / vh0;
+        this.mouthErr = (ex * vz - ez * vx) / vh0;
+      }
       let near = -1;
       let inside = false;
       for (let k = 1; k <= 40; k++) {
@@ -1635,7 +1676,8 @@ export class Racer {
     const vf = vx * this.hfx + vz * this.hfz;
     const vr = vx * this.hrx + vz * this.hrz;
     const slip = Math.atan2(vr, Math.max(vf, 1));
-    const target = this.planState === P_AIR && this.planMouth ? clamp(AIR_BEND * this.landErr, -AIR_BEND_MAX, AIR_BEND_MAX) : 0;
+    const ctrl = this.mouthAhead > 8 ? this.mouthErr : this.landErr;
+    const target = this.planState === P_AIR && this.planMouth ? clamp(AIR_BEND * ctrl, -AIR_BEND_MAX, AIR_BEND_MAX) : 0;
     return clamp((slip - target) * 2.2, -0.4, 0.4);
   }
 
@@ -1658,7 +1700,7 @@ export class Racer {
       // The vault flight is ballistic: afterburner thrust follows the hull and would bend the path. Use it only to
       // bridge a gap, i.e. when the touch-down is predicted short of the branch (and for the Dive-Vault's press).
       if (this.planState === P_DIVE) want = true;
-      else if (this.planState === P_AIR && (this.landShort || Math.abs(this.landErr) > AIR_FIX_ERR)) want = true;
+      else if (this.planState === P_AIR && (this.landShort || Math.abs(this.mouthAhead > 8 ? this.mouthErr : this.landErr) > AIR_FIX_ERR)) want = true;
       if (want) {
         input.boost = true;
         return;

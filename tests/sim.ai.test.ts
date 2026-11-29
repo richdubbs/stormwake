@@ -185,46 +185,67 @@ describe('AI pack race', () => {
 // ───────────────────────────── 3. the Ledge vault ─────────────────────────────
 
 describe('Shortcut Hunter', () => {
-  it('vaults onto the raised Ledge, lands on it and rejoins the main line', () => {
-    // Chop makes the hull hop; the hunter waits for a planted hull, so give it several laps to line one up.
-    let reached = false;
-    let rejoined = false;
-    let maxLap = 0;
-    const attempts: string[] = [];
-    for (const seed of [11, 12, 13]) {
-      const h = createHarness({ boats: ['phantom'], archetypes: ['shortcutHunter'], laps: 7, seed, fuel: 12 });
-      const b = h.rig.boats[0]!;
-      let onLedge = false;
-      let ticks = 0;
-      const limit = Math.round((38 * 7 * 1.8) / FIXED_DT);
-      while (!h.allFinished() && ticks < limit && !rejoined) {
-        // A hunter that keeps a full tank: top it up (this test is about the vault, not fuel economy).
-        if (b.fuel < 8) h.rig.sim.grantFuel(b, 12 - b.fuel);
-        h.step();
-        ticks++;
-        if (b.sample.branch === 1) {
-          if (!onLedge) maxLap = Math.max(maxLap, h.progress[0]!.lap);
-          onLedge = true;
-          reached = true;
-        } else if (onLedge && b.sample.branch === 0) {
-          rejoined = true;
+  it('vaults onto the raised Ledge: at least 70% of the attempts of every class end on it, without crashing', () => {
+    // Novice / Pro / Expert craft, default chop, four seeds each, six laps with the tank topped up (this test is about
+    // the vault, not fuel economy). Everything is seeded: the numbers below are deterministic.
+    const classes: BoatId[] = ['valkyrie', 'barracuda', 'spectre', 'phantom'];
+    const rows: string[] = [];
+    let attempts = 0;
+    let landed = 0;
+    let approaches = 0;
+    for (const id of classes) {
+      let cAttempts = 0;
+      let cLanded = 0;
+      for (const seed of [11, 12, 13, 14]) {
+        const h = createHarness({ boats: [id], archetypes: ['shortcutHunter'], laps: 6, seed, fuel: 12 });
+        const b = h.rig.boats[0]!;
+        let onLedge = false;
+        let entries = 0;
+        let rejoins = 0;
+        let minLedgeSpeed = Infinity;
+        let tumbled = false;
+        let ticks = 0;
+        const limit = Math.round((38 * 6 * 1.8) / FIXED_DT);
+        while (!h.allFinished() && ticks < limit) {
+          if (b.fuel < 8) h.rig.sim.grantFuel(b, 12 - b.fuel);
+          h.step();
+          ticks++;
+          if (b.sample.branch === 1) {
+            if (!onLedge) entries++;
+            onLedge = true;
+            if (b.speed < minLedgeSpeed) minLedgeSpeed = b.speed;
+            if (b.tumble > 0) tumbled = true;
+          } else if (onLedge) {
+            onLedge = false;
+            rejoins++;
+          }
         }
+        const st = h.director.stats;
+        cAttempts += st.vaultsStarted;
+        cLanded += st.vaultLandedOnBranch;
+        approaches += st.approaches;
+        expect(checkFinite(b), `${id}/${seed} finite`).toBe(true);
+        expect(h.allFinished(), `${id}/${seed} finishes`).toBe(true);
+        expect(h.director.stuckResets, `${id}/${seed} resets`).toBe(0);
+        expect(tumbled, `${id}/${seed} tumbled on the ledge`).toBe(false);
+        // Every time it got onto the ledge it came back down onto the main line.
+        expect(rejoins, `${id}/${seed} rejoins`).toBeGreaterThanOrEqual(entries - (onLedge ? 1 : 0));
+        // No crash into the ledge wall: it never nearly stops up there.
+        if (entries > 0) expect(minLedgeSpeed, `${id}/${seed} slowest on the ledge`).toBeGreaterThan(22);
+        expect(h.maxWallRun[0]!, `${id}/${seed} longest wall ride`).toBeLessThan(4);
       }
-      attempts.push(`seed ${seed}: vaults=${h.director.stats.vaultsStarted} landed=${h.director.stats.vaultLandedOnBranch} onLedge=${onLedge} rejoined=${rejoined} resets=${h.director.stuckResets}`);
-      expect(checkFinite(b)).toBe(true);
-      if (rejoined) {
-        // It must be a healthy boat afterwards: still moving along the course.
-        for (let i = 0; i < 360; i++) h.step();
-        expect(b.speed).toBeGreaterThan(15);
-        expect(Math.abs(b.sample.u)).toBeLessThan(b.sample.halfWidth + 15);
-      }
-      if (rejoined) break;
+      rows.push(`${id}: ${cLanded}/${cAttempts}`);
+      expect(cLanded, `${id} lands on the ledge at least once`).toBeGreaterThanOrEqual(1);
+      expect(cLanded / Math.max(cAttempts, 1), `${id} success rate`).toBeGreaterThanOrEqual(0.7);
+      attempts += cAttempts;
+      landed += cLanded;
     }
-    log(`[AI hunter] ${attempts.join(' | ')}`);
-    expect(reached, 'the hunter got onto the Ledge (branch 1)').toBe(true);
-    expect(rejoined, 'and came back down onto the main line').toBe(true);
-    void maxLap;
-  }, 120_000);
+    log(`[AI hunter] landed/attempts ${rows.join('  ')}  total ${landed}/${attempts}  (${approaches} approaches)`);
+    // It must really try: not pass by never vaulting.
+    expect(attempts).toBeGreaterThanOrEqual(12);
+    expect(attempts).toBeGreaterThanOrEqual(0.5 * approaches);
+    expect(landed / attempts).toBeGreaterThanOrEqual(0.7);
+  }, 300_000);
 
   it('does not attempt a vault without enough fuel', () => {
     const h = createHarness({ boats: ['valkyrie'], archetypes: ['shortcutHunter'], laps: 2, seed: 2, fuel: 0 });
