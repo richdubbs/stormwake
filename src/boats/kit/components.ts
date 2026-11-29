@@ -86,14 +86,18 @@ export function canopy(c: CraftBuilder, o: CanopyOpts): void {
     xf(g, { pos: [px, cy, pz] });
     c.add(group, g, { part, code });
   };
-  addP('trim', ellipsoid(Wc * 0.25, 0.17, 0.28, c.seg(10, 8), { pos: [px, cy + 0.12, pz + 0.2], rot: [-0.25, 0, 0] }), TrimCode.CARBON);
-  addP('trim', ellipsoid(0.16, 0.22, 0.13, c.seg(12, 8), { pos: [px, cy + 0.26, pz + 0.1], rot: [0.18, 0, 0] }), TrimCode.SUIT);
-  addP('trim', ellipsoid(0.22, 0.07, 0.09, c.seg(10, 8), { pos: [px, cy + 0.41, pz + 0.08] }), TrimCode.SUIT);
+  // bucket seat (smaller than before so the pilot is not sitting in an egg), then a more human figure:
+  // pelvis, torso, neck, wide shoulders, upper arms to the yoke, helmet with a distinct visor band
+  addP('trim', ellipsoid(Wc * 0.2, 0.11, 0.24, c.seg(10, 8), { pos: [px, cy + 0.07, pz + 0.2], rot: [-0.25, 0, 0] }), TrimCode.CARBON);
+  addP('trim', ellipsoid(0.15, 0.1, 0.14, c.seg(10, 8), { pos: [px, cy + 0.15, pz + 0.12] }), TrimCode.SUIT); // pelvis
+  addP('trim', ellipsoid(0.15, 0.2, 0.12, c.seg(12, 8), { pos: [px, cy + 0.28, pz + 0.1], rot: [0.14, 0, 0] }), TrimCode.SUIT);
+  addP('trim', ellipsoid(0.24, 0.065, 0.085, c.seg(10, 8), { pos: [px, cy + 0.41, pz + 0.085] }), TrimCode.SUIT); // shoulders
+  addP('trim', capsuleZ(0.04, 0.09, 6, { pos: [px, cy + 0.465, pz + 0.07], rot: [Math.PI / 2, 0, 0] }), TrimCode.SUIT); // neck
   for (const sx of [-1, 1]) {
-    addP('trim', capsuleZ(0.04, 0.4, 6, { pos: [px + sx * 0.17, cy + 0.33, pz - 0.1], rot: [-0.5, sx * 0.1, 0] }), TrimCode.SUIT);
+    addP('trim', capsuleZ(0.04, 0.4, 6, { pos: [px + sx * 0.19, cy + 0.33, pz - 0.1], rot: [-0.5, sx * 0.1, 0] }), TrimCode.SUIT);
   }
-  addP('paint', ellipsoid(0.105, 0.12, 0.125, c.seg(14, 10), { pos: [px, cy + 0.54, pz + 0.05] }), PaintCode.HELMET);
-  addP('trim', ellipsoid(0.085, 0.045, 0.085, c.seg(10, 8), { pos: [px, cy + 0.54, pz - 0.035] }), TrimCode.VISOR);
+  addP('paint', ellipsoid(0.105, 0.115, 0.125, c.seg(14, 10), { pos: [px, cy + 0.545, pz + 0.05] }), PaintCode.HELMET);
+  addP('trim', ellipsoid(0.098, 0.04, 0.075, c.seg(10, 8), { pos: [px, cy + 0.545, pz - 0.05] }), TrimCode.VISOR);
 }
 
 function kn(k: Knots, t: number): number {

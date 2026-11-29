@@ -109,6 +109,18 @@ function commonNodes(): CommonNodes {
   };
 }
 
+/**
+ * Hue-preserving soft knee: above `knee` the brightest channel is compressed by `slope` while the channel RATIOS stay
+ * fixed. ACES sends any channel above ~3 to white, so un-compressed HDR emissives (lime, crimson, amber at 3-6x) lost
+ * their colour; this keeps them coloured and still far above the bloom threshold.
+ */
+function hueKnee(col: N, knee: number, slope: number): N {
+  const peak = max(max(col.x, col.y), col.z);
+  const k = float(knee);
+  const compressed = select(peak.greaterThan(k), k.add(peak.sub(k).mul(slope)), peak);
+  return col.mul(compressed.div(max(peak, 0.0001)));
+}
+
 /** Distance (m) from the camera to the fragment. */
 const viewDistance = (): N => positionView.z.negate();
 
@@ -330,13 +342,7 @@ export function createEmissiveMaterial(): THREE.MeshBasicNodeMaterial {
   const ndv = abs(dot(nV, normalize(positionView.negate())));
   const hotMix = smoothstep(1.5, 4.5, level).mul(0.3);
   const rampRaw = mix(c.glow, vec3(1.0, 0.97, 0.9), hotMix).mul(level).mul(mix(float(0.55), float(1.0), ndv));
-  // hue-preserving soft knee: ACES turns any channel > ~3 into white, so lime / magenta / amber conduits at 4.5 HDR lost
-  // their colour entirely. Above the knee the brightest channel is compressed, the channel RATIOS (the hue) are kept; the
-  // result still sits well above the bloom threshold, so the glow stays hot without clipping to white.
-  const peakCh = max(max(rampRaw.x, rampRaw.y), rampRaw.z);
-  const knee = float(1.5);
-  const compressed = select(peakCh.greaterThan(knee), knee.add(peakCh.sub(knee).mul(0.28)), peakCh);
-  const ramp = rampRaw.mul(compressed.div(max(peakCh, 0.0001)));
+  const ramp = hueKnee(rampRaw, 1.5, 0.28);
 
   // LED boost bar: segment i is lit when (i + 0.5) / 12 <= fuel01
   const segIdx = aux.x;
@@ -344,7 +350,7 @@ export function createEmissiveMaterial(): THREE.MeshBasicNodeMaterial {
   const low = step(c.fuel01, 0.14);
   const blink = mix(float(1.0), step(0.0, sin(t.mul(16.0))), low);
   const hot = smoothstep(float(LED_SEGMENTS * 0.62), float(LED_SEGMENTS - 1), segIdx);
-  const ledOn = mix(c.glow, vec3(1.0, 0.32, 0.08), hot).mul(3.4);
+  const ledOn = hueKnee(mix(c.glow, vec3(1.0, 0.32, 0.08), hot).mul(3.4), 1.6, 0.25);
   const ledOff = c.glow.mul(0.035);
   const led = mix(ledOff, ledOn, lit.mul(blink));
 
@@ -353,7 +359,7 @@ export function createEmissiveMaterial(): THREE.MeshBasicNodeMaterial {
   const dash = mix(c.glow, vec3(1.0, 0.72, 0.25), 0.35).mul(float(1.8).add(bars.mul(1.6)));
 
   // HOT throat
-  const hotCol = mix(c.glow, vec3(1.0, 0.96, 0.9), 0.75).mul(float(1.2).add(c.throttle.mul(2.2)).add(c.energy.mul(2.0)));
+  const hotCol = hueKnee(mix(c.glow, vec3(1.0, 0.96, 0.9), 0.4).mul(float(1.2).add(c.throttle.mul(2.0)).add(c.energy.mul(2.0))), 1.5, 0.22);
 
   const steady = c.glow.mul(aux.x);
 
@@ -408,7 +414,7 @@ export function createPlumeMaterial(): THREE.MeshBasicNodeMaterial {
   const white = vec3(1.0, 0.97, 0.9);
   // Intensities stay moderate (core ~2.5-6 with diamond peaks) and the hue is kept in every layer: a very high white
   // core clips the whole plume to one flat white and loses the livery's glow colour and the diamond pattern.
-  const hotTint = mix(white, c.glow, 0.45); // never fully white: the glow colour survives in the core
+  const hotTint = mix(white, c.glow, 0.72); // mostly glow colour: a white tint over crimson / lime turns pastel pink / cream
   const necks = float(0.5).add(dia.mul(0.5)); // dark necks between the shock diamonds
   const coreCol = mix(hotTint, c.glow, smoothstep(0.0, 0.7, u)).mul(float(1.5).add(dia.mul(4.6)).mul(necks.mul(0.6).add(0.4)));
   const midCol = c.glow.mul(float(1.9).add(dia.mul(2.2)));
@@ -422,7 +428,7 @@ export function createPlumeMaterial(): THREE.MeshBasicNodeMaterial {
   const intensity = edge.mul(along).mul(startFade).mul(c.plume).mul(mix(float(0.7), float(1.0), c.throttle));
   const ringI = pow(facing, 1.3).mul(c.plume);
   const finalI = select(code.greaterThan(2.5), ringI, intensity);
-  m.colorNode = vec4(col.mul(finalI), 1.0);
+  m.colorNode = vec4(hueKnee(col, 1.4, 0.3).mul(finalI), 1.0);
   return m;
 }
 
