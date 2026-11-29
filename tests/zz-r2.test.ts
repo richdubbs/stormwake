@@ -1,0 +1,56 @@
+import { describe, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import { EventBus } from '../src/core/EventBus';
+import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
+import type { PlayableTrackId, QualityPreset } from '../src/core/types';
+import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { TrackSpline } from '../src/tracks/TrackSpline';
+import { chaseCamera, countView, summarize } from '../src/tracks/scenery/runtime/budget';
+import { budgetOverrides } from '../src/tracks/scenery/runtime/budgetConfig';
+import { lastStats } from '../src/tracks/scenery/runtime/BudgetPass';
+
+const proc = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process;
+const Q = (proc.env.BQ ?? 'high') as QualityPreset;
+const OV = proc.env.BOV ? JSON.parse(proc.env.BOV) : {};
+const FAM = proc.env.BFAM === '1';
+describe('r2', () => {
+  for (const id of ['solaris', 'ironvale'] as PlayableTrackId[]) {
+    it(`measure ${id}`, () => {
+      Object.assign(budgetOverrides, OV);
+      const layout = getTrackLayout(id);
+      const spline = new TrackSpline(layout.branches);
+      const t0 = performance.now();
+      const rt = buildTrackRuntime({ layout, spline, materials: createFlatMaterialLibrary(), quality: Q, bus: new EventBus() });
+      const ms = performance.now() - t0;
+      rt.setMode('arcade');
+      const draws: number[] = []; const tris: number[] = []; const cast: number[] = [];
+      const fam = new Map<string, { n: number; t: number }>();
+      let N = 0;
+      for (let s = 50; s < spline.mainLength - 20; s += 100) {
+        const cam = chaseCamera(spline, s);
+        for (let k = 0; k < 3; k++) rt.update(1 / 30, 60, cam, null);
+        rt.group.updateMatrixWorld(true);
+        const c = countView(rt.group, cam);
+        draws.push(c.draws); tris.push(c.triangles); cast.push(c.casterDraws);
+        N++;
+        if (FAM) rt.group.traverseVisible((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          const one = countView(m, cam, (x) => x === m);
+          if (one.draws === 0) return;
+          let key = (o.name || '(unnamed)').replace(/[0-9]+(\.[0-9]+)?/g, '#').split(':').slice(0, 2).join(':');
+          if (o.name.startsWith('kit:')) key = o.name.replace(/:[^:]*$/, '');
+          if (o.name.startsWith('merged:')) key = o.name.replace(/:[^:]*$/, '').replace(/#.*/, '');
+          const f = fam.get(key) ?? { n: 0, t: 0 }; f.n += one.draws; f.t += one.triangles; fam.set(key, f);
+        });
+      }
+      const d = summarize(draws), t = summarize(tris), cs = summarize(cast);
+      console.log(`${id} ${Q} build ${ms.toFixed(0)}ms | draws med ${d.median} p95 ${d.p95} max ${d.max} | tris med ${Math.round(t.median / 1000)}k p95 ${Math.round(t.p95 / 1000)}k | casters med ${cs.median} | merge ${JSON.stringify({ ...lastStats?.merge, rejectedNames: undefined })} ${JSON.stringify(OV)}`);
+      if (proc.env.BREJ === '1') console.log(JSON.stringify(lastStats?.merge?.rejectedNames, null, 1));
+      if (FAM) console.log([...fam.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 60).map(([k, e]) => `${(e.n / N).toFixed(1).padStart(6)} draws ${(e.t / N / 1000).toFixed(0).padStart(5)}k tris ${k}`).join('\n'));
+      rt.dispose();
+      for (const k of Object.keys(OV)) delete (budgetOverrides as Record<string, unknown>)[k];
+    }, 240000);
+  }
+});

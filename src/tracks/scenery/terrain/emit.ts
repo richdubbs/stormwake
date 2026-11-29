@@ -68,6 +68,9 @@ export class Emitter {
 
   constructor(private readonly kit: SceneKit, private readonly ground: GroundIndex, private readonly cover: GroundIndex) {}
 
+  /** Highest terrain surface emitted so far at or below `y` at (x, z); -1000 when none (the ribbons of earlier branches). */
+  groundBelow(x: number, z: number, y: number): number { return this.ground.heightBelow(x, z, y); }
+
   add(src: PatchSource, w: PatchWindow): void {
     const { rows, cols, pts, wys } = src;
     const r0 = Math.max(0, w.r0);

@@ -292,8 +292,17 @@ function bargeRamp(r: R): void {
   const { W, L, H, S, sink, rnd, ctx } = r;
   const steel = sink.surface('rustSteel');
   const painted = sink.surface('paintedSteel');
-  const dark = sink.surface('darkConcrete');
+  const dark = sink.surface(r.solaris ? 'concrete' : 'darkConcrete'); // sector:harbor: nothing pure black under the Solaris sun
   const hazard = sink.surface('hazard');
+  // sector:harbor (Solaris): the big flat areas are planking / painted plate; rust steel stays on plates, rivets and trim
+  const timber = sink.surface('timber');
+  const deckMat = (ia: number, ib: number): GeoBuilder => {
+    if (!r.solaris) return steel;
+    const h = (Math.imul(ia + 7, 73856093) ^ Math.imul(ib + 13, 19349663)) >>> 0;
+    const k = (h % 100) / 100;
+    return k < 0.12 ? painted : k < 0.3 ? steel : timber;
+  };
+  const hullMat = r.solaris ? painted : steel;
   const depth = r.depth + 0.6;
   const dens = Math.max(0.4, ctx.q.density);
 
@@ -314,7 +323,8 @@ function bargeRamp(r: R): void {
       const top = -rnd() * 0.01;
       const sx = pw - 0.05;
       const sz = pl - 0.05;
-      (rnd() < 0.12 ? painted : steel).box(slabM(r, x, d, top - T / 2, sx, T, sz));
+      const plateMat = rnd() < 0.12 ? painted : steel;
+      (r.solaris ? deckMat(ia, ib) : plateMat).box(slabM(r, x, d, top - T / 2, sx, T, sz));
       // rivets along the two long edges (flush strip heads, 2 cm proud)
       const nr = Math.max(2, Math.floor((sz - 0.4) / rs) + 1);
       for (const e of [-1, 1]) {
@@ -331,7 +341,7 @@ function bargeRamp(r: R): void {
   const hl = L / 2;
   for (const sgn of [-1, 1]) {
     const x = sgn * (W / 2 + 0.2);
-    sideProfile(steel, r, x, 0.4, [-hl, -depth, hl, -depth, hl, H + bw, -hl, bw]);
+    sideProfile(hullMat, r, x, 0.4, [-hl, -depth, hl, -depth, hl, H + bw, -hl, bw]);
     steel.box(slabM(r, x, S / 2, bw * r.cA + 0.09, 0.62, 0.18, S + 0.05));
     for (let d = 0.8; d < S; d += 3.0) {
       const z = L / 2 - d * r.cA;
@@ -361,7 +371,7 @@ function bargeRamp(r: R): void {
     const wallH = H - 0.045 + depth;
     const yc = (H - 0.045 - depth) / 2;
     const zb = -L / 2 - 0.15;
-    steel.box(r.F.m(0, yc, zb, W + 0.8, wallH, 0.3));
+    hullMat.box(r.F.m(0, yc, zb, W + 0.8, wallH, 0.3));
     const nRib = Math.max(2, Math.round(W / 3.2));
     for (let i = 0; i <= nRib; i++) {
       const x = -W / 2 + (i / nRib) * W;

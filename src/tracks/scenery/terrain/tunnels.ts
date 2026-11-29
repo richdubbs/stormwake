@@ -301,9 +301,9 @@ export function buildTunnels(
           for (const o of q) {
             const x = skinTop![o]!; const y = skinTop![o + 1]!; const z = skinTop![o + 2]!;
             cx += x / 4; cy += y / 4; cz += z / 4;
-            if (faces.footprintHit(x, y, z, def.branch, st.s, st.cy, false)) return true;
+            if (faces.footprintHit(x, y, z, def.branch, st.s, st.cy, ts.stacked === true)) return true;
           }
-          if (faces.footprintHit(cx, cy, cz, def.branch, st.s, st.cy, false)) return true;
+          if (faces.footprintHit(cx, cy, cz, def.branch, st.s, st.cy, ts.stacked === true)) return true;
         }
         // skylights: the skin leaves open exactly what the shell roof leaves open (skin column j spans shell columns 2j..2j+2)
         if (omitted.size === 0) return false;

@@ -11,6 +11,7 @@ import {
   type Sector, type Stn,
 } from './plungeKit';
 import { CANAL_S0, CANAL_S1, type CanalInfo } from './plungeCanal';
+import { spillRows } from './plungeWater';
 
 type Rnd = () => number;
 
@@ -25,7 +26,7 @@ export function buildCanalDress(sec: Sector, info: CanalInfo, rnd: Rnd): void {
 // ───────────────────────────── lion-head spouts ─────────────────────────────
 
 function lionSpouts(sec: Sector, rnd: Rnd): void {
-  const { ctx, falls } = sec;
+  const { ctx } = sec;
   const lf = new LF();
   const count = 5;
   for (let i = 0; i < count; i++) {
@@ -49,12 +50,12 @@ function lionSpouts(sec: Sector, rnd: Rnd): void {
     br.box(lf.m(0.15, y - 0.26, 0, 0.24, 0.12, 0.12));
     // the carved water basin under the spout (a shallow marble shell on the wall)
     mb.box(lf.m(0.0, y - 0.62, 0, 0.5, 0.12, 0.9, 0, 0, 0));
-    // the jet: a thin sheet falling into the canal
+    // the jet: a thin ribbon thrown from the mouth that arcs into the canal, with a splash at the water
     const fall = Math.max(1.2, y - 0.4);
-    falls.jet.push({
-      x: x + st.rx * 0.46, y: ey + y - 0.3, z: z + st.rz * 0.46, yaw: st.yaw + HALF_PI,
-      sx: 1, sy: fall / 3, sz: 1,
-    });
+    const jet = spillRows(x + st.rx * 0.44, ey + y - 0.3, z + st.rz * 0.44, st.rx, st.rz, fall, 0.9, 0.2, 6);
+    sec.water.fall(jet, st.tx, st.tz, [st.rx, 0.2, st.rz], 0.9, ctx.q.density, 0);
+    const jb = jet[jet.length - 1]!;
+    sec.foam.patch(jb.x, ey + 0.2, jb.z, st.rx, st.rz, 1.6, i * 2.3 + 11);
   }
 }
 

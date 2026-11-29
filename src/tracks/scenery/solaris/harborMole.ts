@@ -128,13 +128,13 @@ export function buildMole(ctx: BuildContext, owned: Owned): void {
   // static part (beyond the main channel)
   const mid = center[Math.floor((k0 + n) / 2)]!;
   const k = new KitSink(ctx.kit, mid.x, mid.z);
-  emit({ L: k.surface('limestone'), D: k.surface('darkConcrete'), Br: k.surface('bronze'), Brass: k.surface('brass') }, k0, n - 1, k0 > 0);
+  emit({ L: k.surface('limestone'), D: k.surface('concrete'), Br: k.surface('bronze'), Brass: k.surface('brass') }, k0, n - 1, k0 > 0);
 
   // gated part (inside the main channel's right half): present from phase 2 only
   let gated: THREE.Group | null = null;
   if (k0 >= 1) {
     const sink = owned.sink(new GroupSink(ctx.materials, ctx.q.castShadow));
-    emit({ L: sink.surface('limestone'), D: sink.surface('darkConcrete'), Br: sink.surface('bronze'), Brass: sink.surface('brass') }, 0, k0, false);
+    emit({ L: sink.surface('limestone'), D: sink.surface('concrete'), Br: sink.surface('bronze'), Brass: sink.surface('brass') }, 0, k0, false);
     gated = sink.flush('mole:gated');
     gated.visible = false;
     ctx.root.add(gated);

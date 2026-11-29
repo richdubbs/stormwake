@@ -34,6 +34,8 @@ function buildBarge(ctx: BuildContext, canyon: Canyon, s: number, side: -1 | 1, 
   const steel = sink.surface('rustSteel');
   const paint = sink.surface('paintedSteel');
   const dark = sink.surface('darkConcrete');
+  // darkConcrete reads pure black under the storm lighting of the full stack: broad surfaces use lighter kinds
+  const conc = sink.surface('concrete');
   const hazard = sink.surface('hazard');
   const carbon = dark;
   const detail = ctx.q.detail;
@@ -48,14 +50,14 @@ function buildBarge(ctx: BuildContext, canyon: Canyon, s: number, side: -1 | 1, 
   dark.box(F.m(0, -2.35, 0.9, hb * 1.0, 0.12, LEN - 3));
   // wet waterline band and weld seams / ribs on the hull side
   for (const sg of [-1, 1]) {
-    dark.box(F.m(sg * (hb * 0.97), -0.3, 0.9, 0.12, 0.9, LEN - 5.2));
+    conc.box(F.m(sg * (hb * 0.97), -0.3, 0.9, 0.12, 0.9, LEN - 5.2));
     for (let z = -LEN / 2 + 3; z < LEN / 2 - 1.5; z += 4.2) steel.box(F.m(sg * (hb + 0.04), 0.6, z, 0.12, 2.4, 0.2));
     // hazard-striped gunwale band
     const n = 6;
-    for (let i = 0; i < n; i++) (i % 2 ? dark : hazard).box(F.m(sg * (hb - 0.12), deckY - 0.06, -LEN / 2 + 4 + (i + 0.5) * ((LEN - 7) / n), 0.34, 0.14, (LEN - 7) / n - 0.05));
+    for (let i = 0; i < n; i++) (i % 2 ? conc : hazard).box(F.m(sg * (hb - 0.12), deckY - 0.06, -LEN / 2 + 4 + (i + 0.5) * ((LEN - 7) / n), 0.34, 0.14, (LEN - 7) / n - 0.05));
   }
   // deck, hatch coamings and the forward cargo hatch under a tarp
-  dark.box(F.m(0, deckY - 0.05, 0.9, hb * 2 - 0.2, 0.1, LEN - 3));
+  paint.box(F.m(0, deckY - 0.05, 0.9, hb * 2 - 0.2, 0.1, LEN - 3));
   const zs = [-5.2, 1.0];
   // domed fuel tanks (2 across x 2 along), hazard bands, hatches
   const prof = [0.01, 0, 1.78, 0, 1.82, 0.12, 1.82, 2.5, 1.7, 2.95, 1.2, 3.35, 0.5, 3.55, 0.01, 3.6];
@@ -85,7 +87,7 @@ function buildBarge(ctx: BuildContext, canyon: Canyon, s: number, side: -1 | 1, 
     const b = A(sg * 0.9, deckY + 3.1, zs[1]! + 2.2);
     pipeBetween(steel, a.x, a.y, a.z, b.x, b.y, b.z, 0.04, 5, 'none');
   }
-  dark.box(F.m(0, deckY + 3.0, -2.1, 1.2, 0.06, zs[1]! - zs[0]! + 4.4));
+  paint.box(F.m(0, deckY + 3.0, -2.1, 1.2, 0.06, zs[1]! - zs[0]! + 4.4));
   // pump house + funnel at the stern, glazing, door
   paint.box(F.m(0, deckY + 1.5, LEN / 2 - 3.4, hb * 1.5, 3.0, 4.0));
   steel.box(F.m(0, deckY + 3.12, LEN / 2 - 3.4, hb * 1.6, 0.24, 4.4));

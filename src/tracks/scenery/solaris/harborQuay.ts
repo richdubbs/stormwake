@@ -16,7 +16,7 @@ function builders(ctx: BuildContext, x: number, z: number): YardBuilders {
   return {
     timber: k.surface('timber'), bronze: k.surface('bronze'), brass: k.surface('brass'), rust: k.surface('rustSteel'),
     lime: k.surface('limestone'), plaster: k.surface('plaster'), terra: k.surface('terracotta'),
-    dark: k.surface('darkConcrete'), rope: k.surface('sand', false), glow: k.emissive('#ffb347', 2.8),
+    dark: k.surface('concrete'), rope: k.surface('sand', false), glow: k.emissive('#ffb347', 2.8),
   };
 }
 

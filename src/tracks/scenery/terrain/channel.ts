@@ -22,6 +22,10 @@ import type { FloorSpec, SkipRange, TerrainStyle, TunnelStyle, WallBlend, WallQu
 import { makeSpec } from './styleTypes';
 import type { Skylight } from './api';
 
+/** A floor more than this many metres over the ground below it gets a mirrored underside; probes across the channel (fractions of hw). */
+const UNDER_GAP = 4;
+const UNDER_PROBES = [0, -0.6, 0.6] as const;
+
 export interface ChannelOptions {
   Ns: number;
   Nf: number;
@@ -266,6 +270,7 @@ export function buildChannels(
     // ───────────── floor ─────────────
     const fpts = new Float32Array(R * Nf * 3);
     const fw = new Float32Array(R * Nf);
+    const fwNever = new Float32Array(R * Nf).fill(-1000);
     for (let i = 0; i < R; i++) {
       const st = rows[i]!;
       const spec = floorSpecs[i]!;
@@ -288,6 +293,29 @@ export function buildChannels(
         fw[i * Nf + j] = w;
       }
     }
+    // ───────────── underside of RAISED channels ─────────────
+    // A channel whose floor hangs more than UNDER_GAP over the ground below it (an elevated flume, an aqueduct canal, the penstock
+    // mouth over the chute) is seen from underneath: the floor above is one-sided and would be culled, leaving only the (double
+    // sided) water ribbon. Emit the same floor mirrored (faces down, never wet: aWaterY = -1000) so there is solid matter under the
+    // water from every angle.
+    const under = new Uint8Array(R);
+    for (let i = 0; i < R; i++) {
+      const st = rows[i]!;
+      if (st.tunnel >= 0) continue; // tunnel shells are closed tubes with their own floor
+      let low = Infinity;
+      for (let j = 0; j < Nf; j++) low = Math.min(low, fpts[(i * Nf + j) * 3 + 1]!);
+      let ground = style.seaSurface ?? -1000;
+      for (const o of UNDER_PROBES) {
+        const x = st.cx + st.rx * o * st.hw;
+        const z = st.cz + st.rz * o * st.hw;
+        ground = Math.max(ground, emitter.groundBelow(x, z, low - 0.3));
+        // the style's land (far field) counts only away from every channel (inside one it is a carved-out cell)
+        if (dist.at(x, z) > 6) ground = Math.max(ground, style.land(x, z, dist.at(x, z), dist.inside(x, z)));
+      }
+      if (ground > -999 && low - ground > UNDER_GAP) under[i] = 1;
+    }
+    // grow/shrink to whole runs (no 1-row blinks), then keep only runs of >= 3 rows
+    const underRun = modeFilter(Array.from(under), 2);
     const floorKeys = modeFilter(rows.map((_, i) => matId(floorMat(i)) * 2 + (rows[i]!.tunnel >= 0 ? 1 : 0)), 4);
     const floorKey = (i: number): number => floorKeys[i]!;
     const floorCull = quadCuller(faces, branch, rows, fpts, Nf, R, true);
@@ -297,6 +325,13 @@ export function buildChannels(
         r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz, skip: floorCull, label: `floor b${branch}`,
         cover: rows[r0]!.tunnel < 0,
       });
+      if (underRun[r0] === 1 || underRun[r1] === 1 || underRun[(r0 + r1) >> 1] === 1) {
+        emitter.add({ rows: R, cols: Nf, pts: fpts, wys: fwNever }, {
+          r0, r1, c0: 0, c1: Nf - 1, flip: true, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
+          skip: (r, c) => underRun[r] !== 1 || underRun[r + 1] !== 1 || floorCull(r, c), label: `underside b${branch}`,
+          ground: false, cover: false,
+        });
+      }
     }
 
     // ───────────── walls ─────────────

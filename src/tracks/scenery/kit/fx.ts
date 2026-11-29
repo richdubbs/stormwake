@@ -50,6 +50,19 @@ export interface RainbowArcOptions {
   intensity?: number;
 }
 
+/** ADDITIVE (tracks/budget): how to merge meshes that use one of the fx library's materials (see FxLibrary.mergeInfo). */
+export interface FxMergeInfo {
+  /** Material the merged mesh uses (a palette variant shared by the whole family; the same material for cloth). */
+  variant: THREE.Material;
+  /** Constant per-vertex attributes the merged geometry must carry: name -> values (the item size is values.length). */
+  attributes: Record<string, number[]>;
+  /** The variant reads `aLocal` (the mesh's object-space position) / `aOrigin` (the object's world origin) per vertex. */
+  local: boolean;
+  origin: boolean;
+  /** Only valid for meshes whose world matrix is the identity (geometry baked in world space, like cloth batches). */
+  identityOnly: boolean;
+}
+
 export interface FxLibrary {
   /**
    * Animated falling-water sheet. Local frame: width along X, the top edge at y = 0 falling to
@@ -81,6 +94,13 @@ export interface FxLibrary {
   rainbowArc(o: RainbowArcOptions): THREE.Mesh;
   /** ADDED. The shared time uniform in seconds (wrapped at 7200) for custom TSL materials that must sync with fx. */
   readonly time: { value: number };
+  /**
+   * ADDITIVE (tracks/budget). For a material this library made for waterfall / beam / flame / mist / rainbowArc / cloth meshes: the
+   * palette variant plus the per-vertex data a merged mesh needs; null for any other material. Normal materials are unchanged.
+   */
+  mergeInfo?(material: THREE.Material): FxMergeInfo | null;
+  /** ADDITIVE (tracks/budget). The pulse strip shader reading colour / speed / intensity per vertex (`color`, `aPulse`). */
+  pulsePalette?(): THREE.Material;
   /** Called once per frame before render. */
   update(time: number, camera: THREE.Camera): void;
   dispose(): void;

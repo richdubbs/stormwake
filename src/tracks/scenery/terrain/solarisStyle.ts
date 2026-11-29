@@ -112,6 +112,7 @@ function shoreDesign(m: number, q: WallQuery): WallSpec {
 
 export const solarisStyle: TerrainStyle = {
   seaLevel: 0,
+  seaSurface: 0,
   softBlend: 80,
   fill: true,
   fillRegion: 'inside',

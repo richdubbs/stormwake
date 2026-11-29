@@ -55,7 +55,7 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
   const bronze = sink.surface('bronze');
   const brass = sink.surface('brass');
   const lime = sink.surface('limestone');
-  const dark = sink.surface('darkConcrete');
+  const dark = sink.surface('concrete');
   const rust = sink.surface('rustSteel');
   const glow = sink.emissive('#ffb347', 2.8);
   const q = ctx.q;

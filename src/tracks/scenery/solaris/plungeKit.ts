@@ -7,6 +7,7 @@ import * as THREE from 'three/webgpu';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext } from '../kit/types';
+import type { FoamBatch, WaterBatch } from './plungeWater';
 
 export const MAIN = 0;
 export const TAU = Math.PI * 2;
@@ -244,18 +245,8 @@ export function stnIndex(stns: readonly Stn[], s: number): number {
   return Math.max(0, Math.min(stns.length - 1, Math.round(((s - s0) / (s1 - s0)) * (stns.length - 1))));
 }
 
-/** Placement lists for the shared animated fx sheets; each list becomes ONE instanced draw (see plunge.ts). */
+/** Placement lists for the shared animated fx families (soft mist columns, rainbows); each list becomes ONE instanced draw. */
 export interface FallSets {
-  /** Narrow spill ribbons from broken parapets (2 m x 30 m class, scaled per instance). */
-  spill: Place[];
-  /** Flat sheets sliding over the coping / spouts (same class as `spill`). */
-  chute: Place[];
-  /** Lion-head spout jets (0.6 m x 3 m class). */
-  jet: Place[];
-  /** Side cascades on the cliff cheeks of the plunge (6 m wide, 45 m tall, 5 steps class). */
-  cascade: Place[];
-  /** Whitewater sheets lying on each 9 m drop (channel wide, one panel class). */
-  drop: Place[];
   /** Soft mist columns (fx.mist class, 8 m radius x 28 m tall, scaled). */
   mist: Place[];
   /** Spray rainbow arcs. */
@@ -263,7 +254,7 @@ export interface FallSets {
 }
 
 export function newFallSets(): FallSets {
-  return { spill: [], chute: [], jet: [], cascade: [], drop: [], mist: [], rainbow: [] };
+  return { mist: [], rainbow: [] };
 }
 
 /** What every sub-builder of the sector shares. */
@@ -271,6 +262,10 @@ export interface Sector {
   ctx: BuildContext;
   owner: Owner;
   falls: FallSets;
+  /** Every cascade, spill, jet, chute and the stepped whitewater sheet: one merged mesh, one material. */
+  water: WaterBatch;
+  /** Foam strips and splash patches: one merged mesh. */
+  foam: FoamBatch;
 }
 
 /** Cumulative-weight picker: index chosen from a weight list by r in [0, 1). */

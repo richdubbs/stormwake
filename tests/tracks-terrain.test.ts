@@ -128,12 +128,13 @@ class ChannelGrid {
       const r = this.rows[b]![i]!;
       const u = (x - r.cx) * r.rx + (z - r.cz) * r.rz;
       const along = (x - r.cx) * r.tx + (z - r.cz) * r.tz;
-      if (Math.abs(along) > 4 || Math.abs(u) > r.halfWidth) continue;
+      const tun = this.tunnels.find((t) => t.branch === b && r.s >= t.s0 - 1 && r.s <= t.s1 + 1);
+      // a tunnel's exterior skin stands up to 3.5 m outside its shell (SKIN_T): it still belongs to that stacked tube
+      if (Math.abs(along) > 4 || Math.abs(u) > r.halfWidth + (tun ? 4 : 0)) continue;
       if (b === own && Math.abs(r.s - ownS) < 120) continue;
       const key = b * 100000 + Math.round(r.s / 40);
       if (seen.has(key)) continue;
       seen.add(key);
-      const tun = this.tunnels.find((t) => t.branch === b && r.s >= t.s0 - 1 && r.s <= t.s1 + 1);
       out.push({ water: r.cy + u * r.bankTan, depth: r.depth, branch: b, ceiling: tun ? tun.height + 9 : 0.8 });
     }
     return out;
@@ -383,6 +384,53 @@ describe.each(IDS)('%s terrain', (id) => {
     }
     // patches also end at chunk / length limits (long runs of one kind are cut), so only genuinely tiny stray runs count
     expect(shortRuns.length, shortRuns.slice(0, 8).join('\n')).toBeLessThan(8);
+  }, T);
+
+  it('has a unit, finite normal on every terrain vertex (the forge triplanar divides by the sum of |n|^4)', () => {
+    let bad = 0;
+    let vertices = 0;
+    for (const m of b.meshes) {
+      const n = m.geometry.getAttribute('normal');
+      expect(n, m.name).toBeDefined();
+      for (let i = 0; i < n.count; i++) {
+        const x = n.getX(i); const y = n.getY(i); const z = n.getZ(i);
+        const l = Math.hypot(x, y, z);
+        vertices++;
+        if (!Number.isFinite(l) || Math.abs(l - 1) > 0.02) bad++;
+      }
+    }
+    expect(vertices).toBeGreaterThan(10000);
+    expect(bad, `${bad} of ${vertices} terrain normals are zero / non-unit / non-finite`).toBe(0);
+  }, T);
+
+  it('closes raised channels from below: a mirrored, never-wet floor under every channel hanging > 4 m over the ground', () => {
+    const under = b.debug.filter((p) => p.label.startsWith('underside'));
+    // Solaris has raised flumes / canals (Breakwater Leap, the aqueduct, the Grotto exit); Ironvale only the penstock mouth strip
+    // and the alt-line mouth sill, and never its main chute / reservoir / gorge floors
+    if (id === 'solaris') expect(under.length).toBeGreaterThan(2);
+    for (const p of under) expect(p.label, 'main-line floors in Ironvale sit in the ground').not.toBe(id === 'ironvale' ? 'underside b0' : '');
+    const caster = new THREE.Raycaster();
+    const dir = new THREE.Vector3(0, 1, 0);
+    const from = new THREE.Vector3();
+    let probes = 0;
+    for (const p of under) {
+      let tried = 0;
+      for (let r = p.r0; r < p.r1 && tried < 6; r += 7) {
+        const c = Math.floor((p.cols - 1) / 2);
+        if (p.skip?.(r, c)) continue;
+        const o = (r * p.cols + c) * 3;
+        from.set(p.pts[o]!, p.pts[o + 1]! - 3, p.pts[o + 2]!);
+        caster.set(from, dir);
+        const hit = caster.intersectObjects(b.meshes, false)[0];
+        expect(hit, `${p.label} row ${r}: nothing above a camera 3 m under the floor`).toBeDefined();
+        expect(hit!.distance, `${p.label} row ${r}`).toBeGreaterThan(2.4);
+        expect(hit!.distance, `${p.label} row ${r}`).toBeLessThan(3.6);
+        expect(hit!.face!.normal.y, `${p.label} row ${r}: the underside faces down`).toBeLessThan(-0.5);
+        tried++;
+        probes++;
+      }
+    }
+    if (id === 'solaris') expect(probes).toBeGreaterThan(8);
   }, T);
 
   it('is deterministic', () => {

@@ -9,10 +9,11 @@
 import * as THREE from 'three/webgpu';
 import type { ClothPlacement } from '../kit/fx';
 import type { BuildContext } from '../kit/types';
-import { foamRibbonMaterial } from './plungeFx';
+import { cheekRun, type FallRow } from './plungeWater';
+import { fbm3 } from '../kit/noise';
 import {
   blob, edgeX, edgeY, edgeZ, groundMax, HALF_PI, LF, MAIN, stationAt, TAU,
-  type Sector, type Stn,
+  type Sector,
 } from './plungeKit';
 
 export interface DropInfo { sTop: number; sBot: number; yTop: number; yBot: number }
@@ -52,34 +53,37 @@ function sheetRows(drops: readonly DropInfo[]): number[] {
   return rows;
 }
 
-function sheetGeometry(ctx: BuildContext, drops: readonly DropInfo[], cols: number): THREE.BufferGeometry {
+/** The whitewater sheet hugging the real stepped water surface: positions / uv / aF in the plungeWater layout. */
+function addSheet(sec: Sector, drops: readonly DropInfo[], cols: number): void {
+  const { ctx } = sec;
   const rows = sheetRows(drops);
   const pos: number[] = [];
   const uvs: number[] = [];
-  const wf: number[] = [];
+  const aF: number[] = [];
   const idx: number[] = [];
   let acc = 0;
   let px = 0; let py = 0; let pz = 0;
   rows.forEach((s, r) => {
     const f = ctx.frame(MAIN, s, 0);
     const hw = f.halfWidth - 0.35;
-    let toBottom = 60;
-    let kind = 0;
+    let foam = 0.14;
     for (const d of drops) {
-      if (s >= d.sTop - 1.6 && s <= d.sBot + 2) kind = 1;
-      if (s >= d.sTop - 3 && s <= d.sBot) toBottom = Math.min(toBottom, d.sBot - s);
+      if (s >= d.sTop - 1.6 && s <= d.sBot + 2) foam = Math.max(foam, 0.8);
+      if (s >= d.sBot - 2 && s <= d.sBot + 6) foam = 1;
     }
     for (let c = 0; c <= cols; c++) {
       const a = c / cols;
-      const u = (a * 2 - 1) * hw;
+      // ragged banks: the sheet breaks up at the channel edges instead of ending on a straight line
+      const rag = (fbm3(s * 0.21, a * 3.3, 4.1, 2) - 0.5) * 0.9;
+      const u = (a * 2 - 1) * (hw - (c === 0 || c === cols ? Math.abs(rag) : 0));
       const p = ctx.frame(MAIN, s, u, 0.17);
       if (c === 0) {
         if (r > 0) acc += Math.hypot(p.x - px, p.y - py, p.z - pz);
         px = p.x; py = p.y; pz = p.z;
       }
       pos.push(p.x, p.y, p.z);
-      uvs.push(a, toBottom);
-      wf.push(u + hw, acc, r === 0 ? 0 : 6, kind);
+      uvs.push(a, r / (rows.length - 1));
+      aF.push(acc, hw * 2, foam, 0.37);
     }
   });
   for (let r = 0; r < rows.length - 1; r++) {
@@ -88,55 +92,34 @@ function sheetGeometry(ctx: BuildContext, drops: readonly DropInfo[], cols: numb
       idx.push(i0, i0 + cols + 1, i0 + 1, i0 + 1, i0 + cols + 1, i0 + cols + 2);
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setAttribute('aWf', new THREE.Float32BufferAttribute(wf, 4));
-  g.setIndex(idx);
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
+  sec.water.raw(pos, uvs, aF, idx);
 }
 
 /** Foam strips (uv.x flow metres, uv.y across, aEnd hump) at the lips and the churning bases of the drops. */
-function foamGeometry(ctx: BuildContext, drops: readonly DropInfo[], cols: number): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const uvs: number[] = [];
-  const end: number[] = [];
-  const idx: number[] = [];
+function addFoamStrips(sec: Sector, drops: readonly DropInfo[], cols: number): void {
+  const { ctx } = sec;
   const strip = (s0: number, s1: number, lift: number, shrink: number): void => {
-    const rows = Math.max(3, Math.ceil((s1 - s0) / 1.2));
-    const base = pos.length / 3;
-    for (let r = 0; r <= rows; r++) {
-      const s = s0 + ((s1 - s0) * r) / rows;
+    const rows = Math.max(3, Math.ceil((s1 - s0) / 1.2)) + 1;
+    const pos: number[] = [];
+    const uvs: number[] = [];
+    const end: number[] = [];
+    for (let r = 0; r < rows; r++) {
+      const s = s0 + ((s1 - s0) * r) / (rows - 1);
       const hw = ctx.frame(MAIN, s, 0).halfWidth - shrink;
       for (let c = 0; c <= cols; c++) {
         const a = c / cols;
         const p = ctx.frame(MAIN, s, (a * 2 - 1) * hw, lift);
         pos.push(p.x, p.y, p.z);
-        uvs.push(s - s0 + c * 0.0, a);
-        end.push(Math.sin((r / rows) * Math.PI));
+        uvs.push(s - s0, a);
+        end.push(Math.sin((r / (rows - 1)) * Math.PI));
       }
     }
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const i0 = base + r * (cols + 1) + c;
-        idx.push(i0, i0 + cols + 1, i0 + 1, i0 + 1, i0 + cols + 1, i0 + cols + 2);
-      }
-    }
+    sec.foam.grid(rows, cols + 1, pos, uvs, end);
   };
   for (const d of drops) {
     strip(d.sTop - 2.2, d.sTop + 3.2, 0.24, 0.5); // the white lip
     strip(d.sBot - 2, d.sBot + 11, 0.24, 0.3); // the churn at the base
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setAttribute('aEnd', new THREE.Float32BufferAttribute(end, 1));
-  g.setIndex(idx);
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
 }
 
 // ───────────────────────────── masonry at the lips and the crest ─────────────────────────────
@@ -234,66 +217,57 @@ function crest(sec: Sector): void {
 
 // ───────────────────────────── side cascades following the cliff ledges ─────────────────────────────
 
-interface PathPt { du: number; y: number }
-
-function cheekPath(ctx: BuildContext, st: Stn, side: 1 | -1): PathPt[] {
-  const raw: PathPt[] = [];
-  let top = 0;
-  for (let du = 0; du <= 30; du += 1) {
-    const y = ctx.ground.heightAt(edgeX(st, side, du), edgeZ(st, side, du));
-    raw.push({ du, y });
-    if (y > raw[top]!.y + 0.01) top = raw.length - 1;
-  }
-  // keep the descending path from the highest point back to the edge, merging nearly collinear samples
-  const path: PathPt[] = [raw[top]!];
-  for (let i = top - 1; i >= 0; i--) {
-    const cur = raw[i]!;
-    const last = path[path.length - 1]!;
-    const prev = path[path.length - 2];
-    if (prev) {
-      const a1 = Math.atan2(last.y - prev.y, last.du - prev.du);
-      const a2 = Math.atan2(cur.y - last.y, cur.du - last.du);
-      if (Math.abs(a1 - a2) < 0.3 && Math.hypot(cur.du - prev.du, cur.y - prev.y) < 7) { path[path.length - 1] = cur; continue; }
-    }
-    path.push(cur);
-  }
-  return path;
-}
-
+/**
+ * Cascades on the cheeks: the water is SIMULATED down the real terrain profile (it hugs the ledges, leaves convex edges
+ * ballistically, lands with a splash patch and runs on), then lofted as layered, widening, ragged ribbons.
+ */
 function cascades(sec: Sector, rnd: () => number): void {
-  const { ctx, falls } = sec;
+  const { ctx } = sec;
   const spots: Array<{ s: number; side: 1 | -1 }> = [
     { s: 3604, side: -1 }, { s: 3668, side: 1 }, { s: 3722, side: -1 }, { s: 3752, side: 1 },
   ];
   for (const sp of spots) {
     const st = stationAt(ctx, sp.s);
-    const path = cheekPath(ctx, st, sp.side);
     const ey = edgeY(st, sp.side);
-    if (path.length < 2 || path[0]!.y - ey < 7) continue;
-    // inward horizontal direction (toward the channel)
-    const hx = -sp.side * st.rx;
-    const hz = -sp.side * st.rz;
-    const yaw = Math.atan2(-hx, -hz);
-    const width = 3.4 + rnd() * 2.4;
-    let lastOffset = 0;
-    for (let i = 0; i + 1 < path.length; i++) {
-      const a = path[i]!;
-      const b = path[i + 1]!;
-      const lh = a.du - b.du;
-      const dy = a.y - b.y;
-      const L = Math.hypot(lh, dy);
-      if (L < 0.8) continue;
-      const alpha = Math.atan2(dy, lh);
-      const nx = Math.sin(alpha);
-      const ny = Math.cos(alpha);
-      const lift = 0.3;
-      const ax = edgeX(st, sp.side, a.du) + hx * nx * lift;
-      const az = edgeZ(st, sp.side, a.du) + hz * nx * lift;
-      falls.cascade.push({ x: ax, y: a.y + ny * lift, z: az, yaw, pitch: HALF_PI - alpha, sx: width / 4.5, sy: L / 10, sz: 1 });
-      lastOffset = b.du;
+    const surf = (du: number): number => ctx.ground.heightAt(edgeX(st, sp.side, du), edgeZ(st, sp.side, du));
+    // start where the cliff meets its first flat shoulder above the edge (not far out on the plateau)
+    let top = 0;
+    let topY = surf(0);
+    for (let du = 0.5; du <= 22; du += 0.5) {
+      const y = surf(du);
+      if (y > topY + 0.01) { topY = y; top = du; }
+      if (y - ey > 8 && surf(du + 2) - y < 0.5) break; // first level shoulder
     }
-    const bx = edgeX(st, sp.side, lastOffset + 0.5);
-    const bz = edgeZ(st, sp.side, lastOffset + 0.5);
+    if (topY - ey < 7) continue;
+    const run = cheekRun(surf, top, 0.35, Math.max(1.3, (top + (topY - ey)) / 30));
+    if (run.pts.length < 4) continue;
+    const hx = -sp.side * st.rx; // inward horizontal direction (toward the channel)
+    const hz = -sp.side * st.rz;
+    const w0 = (1.7 + rnd() * 1.2) * 0.5 * 2; // half width 1.7 .. 2.9
+    const rows: FallRow[] = [];
+    run.pts.forEach((p, i) => {
+      const nxt = run.pts[Math.min(run.pts.length - 1, i + 1)]!;
+      const prv = run.pts[Math.max(0, i - 1)]!;
+      const dh = prv.du - nxt.du; // inward metres
+      const dy = nxt.y - prv.y;
+      const l = Math.hypot(dh, dy) || 1;
+      const lift = p.air ? 0 : 0.18;
+      const q = i / (run.pts.length - 1);
+      rows.push({
+        x: edgeX(st, sp.side, p.du) + hx * lift, y: p.y + (p.air ? 0 : 0.14), z: edgeZ(st, sp.side, p.du) + hz * lift,
+        tx: (hx * dh) / l, ty: dy / l, tz: (hz * dh) / l,
+        w: w0 * (1 + 0.5 * q + (p.air ? 0.18 : 0)), foam: p.foam,
+      });
+    });
+    sec.water.fall(rows, st.tx, st.tz, [hx * 0.5, 0.85, hz * 0.5], 0.35, ctx.q.density, ctx.q.density > 0.7 ? 2 : 1);
+    // splash patches where it lands on a ledge, and a bigger one where it meets the channel
+    run.splashes.forEach((sp2, k) => {
+      sec.foam.patch(edgeX(st, sp.side, sp2.du) + hx * 0.8, sp2.y + 0.1, edgeZ(st, sp.side, sp2.du) + hz * 0.8, hx, hz, 2.4 + w0 * 0.5, sp.s + k * 3.1);
+    });
+    const last = run.pts[run.pts.length - 1]!;
+    sec.foam.patch(edgeX(st, sp.side, 1.6), ey + 0.2, edgeZ(st, sp.side, 1.6), hx, hz, 4.6 + w0 * 0.4, sp.s * 0.7);
+    const bx = edgeX(st, sp.side, Math.max(last.du, 0.5) + 0.5);
+    const bz = edgeZ(st, sp.side, Math.max(last.du, 0.5) + 0.5);
     ctx.mist.push({ x: bx, y: ey, z: bz, radius: 7, height: 9, density: 0.55 });
   }
 }
@@ -329,26 +303,15 @@ function cheekRocks(sec: Sector, rnd: () => number): void {
 
 export interface StepsResult { drops: DropInfo[] }
 
-export function buildSteps(sec: Sector, sheetMat: THREE.Material): StepsResult {
-  const { ctx, owner } = sec;
+export function buildSteps(sec: Sector): StepsResult {
+  const { ctx } = sec;
   const rnd = ctx.rng('plunge:steps');
   const drops = findDrops(ctx);
   const cols = Math.max(8, Math.round(10 * ctx.q.detail));
 
-  // the whitewater sheet and the foam strips
-  const sheet = new THREE.Mesh(owner.geo(sheetGeometry(ctx, drops, cols)), sheetMat);
-  sheet.name = 'plunge:sheet';
-  sheet.renderOrder = 2;
-  sheet.castShadow = false;
-  sheet.receiveShadow = false;
-  owner.obj(sheet, ctx.root);
-  const foamMat = owner.mat(foamRibbonMaterial(ctx.fx.time, 0.95, 6));
-  const foam = new THREE.Mesh(owner.geo(foamGeometry(ctx, drops, cols)), foamMat);
-  foam.name = 'plunge:foam';
-  foam.renderOrder = 3;
-  foam.castShadow = false;
-  foam.receiveShadow = false;
-  owner.obj(foam, ctx.root);
+  // the whitewater sheet (into the merged water mesh) and the foam strips (into the merged foam mesh)
+  addSheet(sec, drops, cols);
+  addFoamStrips(sec, drops, Math.max(6, Math.round(7 * ctx.q.detail)));
 
   lipMasonry(sec, drops, rnd);
   crest(sec);

@@ -40,6 +40,7 @@ export function installBudgetPartition(parts: RuntimeParts): void {
     minChunkTris: b.minChunkTris, maxChunksPerMaterial: b.maxChunksPerMaterial, maxSpan: b.maxSpan, maxGap: b.maxGap,
     foldTriangles: b.foldTriangles, minCasterTris: b.minCasterTris, farPalette: b.farPalette, emissivePalette: true,
   });
+  if (parts.fx.pulsePalette) parts.kit.setPulsePalette(parts.fx.pulsePalette());
 }
 
 /** FNV-1a over a string: stable seed from `${layoutId}:${salt}`. */

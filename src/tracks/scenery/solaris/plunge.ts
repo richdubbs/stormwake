@@ -13,39 +13,56 @@
  * mist, rainbows, crowds, screens) are one draw per family and run entirely on the shared fx time uniform, so the
  * DynamicPart below only gates visibility by distance and owns disposal.
  */
-import type * as THREE from 'three/webgpu';
+import * as THREE from 'three/webgpu';
 import type { DynamicPart, SceneryModule } from '../kit/types';
 import { buildCanal } from './plungeCanal';
 import { buildCove } from './plungeCove';
 import { instancedFx, newFallSets, Owner, type Sector } from './plungeKit';
+import { foamRibbonMaterial } from './plungeFx';
 import { buildPool } from './plungePool';
 import { buildSteps } from './plungeSteps';
+import { FoamBatch, WaterBatch, fallWaterMaterial } from './plungeWater';
 
 export const buildPlunge: SceneryModule = (ctx) => {
   const owner = new Owner();
   const falls = newFallSets();
-  const sec: Sector = { ctx, owner, falls };
+  const water = new WaterBatch();
+  const foam = new FoamBatch();
+  const sec: Sector = { ctx, owner, falls, water, foam };
   const fx = ctx.fx;
 
-  // fx classes (shared geometry + material; the instanced families below re-use them, fx owns their disposal)
-  const spillSrc = fx.waterfall({ width: 2, height: 30, steps: 1, flow: 1.1, foam: 0.65, opacity: 0.88, tint: '#e0fdff', bow: 3 });
-  const jetSrc = fx.waterfall({ width: 0.6, height: 3, steps: 1, flow: 1.7, foam: 0.3, opacity: 0.8, tint: '#eafdff', bow: 0.7 });
-  const cascadeSrc = fx.waterfall({ width: 4.5, height: 10, steps: 1, flow: 1.4, foam: 0.7, opacity: 0.86, tint: '#cdf6f4' });
-  // material for the whitewater sheet that plungeSteps lofts along the real stepped water surface (fx attribute layout)
-  const sheetSrc = fx.waterfall({ width: 40, height: 20, steps: 1, flow: 1.7, foam: 0.75, opacity: 0.82, tint: '#d4f8f5' });
+  // fx classes for the soft mist columns and the rainbows (shared geometry + material; the instanced families below
+  // re-use them and fx owns their disposal). Everything that falls is our own merged water mesh (plungeWater.ts).
   const mistSrc = fx.mist({ radius: 8, height: 28, density: 0.7 });
   const rainbowSrc = fx.rainbowArc({ radius: 20, thickness: 2.4, intensity: 0.6 });
 
   buildCanal(sec);
-  buildSteps(sec, sheetSrc.material as THREE.Material);
+  buildSteps(sec);
   buildPool(sec);
   buildCove(sec);
 
+  // one mesh + one material for every cascade / spill / jet / chute / the stepped sheet, one for all foam
+  const waterGeo = water.build();
+  if (waterGeo) {
+    const mesh = new THREE.Mesh(owner.geo(waterGeo), owner.mat(fallWaterMaterial(ctx.fx.time)));
+    mesh.name = 'plunge:water';
+    mesh.renderOrder = 2;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    owner.obj(mesh, ctx.root);
+  }
+  const foamGeo = foam.build();
+  if (foamGeo) {
+    const mesh = new THREE.Mesh(owner.geo(foamGeo), owner.mat(foamRibbonMaterial(ctx.fx.time, 0.95, 6)));
+    mesh.name = 'plunge:foam';
+    mesh.renderOrder = 3;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    owner.obj(mesh, ctx.root);
+  }
+
   const families: THREE.Object3D[] = [];
   const add = (m: THREE.Object3D | null): void => { if (m) families.push(m); };
-  add(instancedFx(owner, ctx.root, spillSrc, [...falls.spill, ...falls.chute], 'plunge:spills'));
-  add(instancedFx(owner, ctx.root, jetSrc, falls.jet, 'plunge:jets'));
-  add(instancedFx(owner, ctx.root, cascadeSrc, falls.cascade, 'plunge:cascades'));
   add(instancedFx(owner, ctx.root, mistSrc, falls.mist, 'plunge:mist'));
   add(instancedFx(owner, ctx.root, rainbowSrc, falls.rainbow, 'plunge:rainbows'));
 

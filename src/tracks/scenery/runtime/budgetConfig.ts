@@ -26,6 +26,10 @@ export interface BudgetConfig {
   foldTriangles: number;
   /** Casting chunks smaller than this many triangles do not cast shadows (negligible shadow, real shadow-pass draws). */
   minCasterTris: number;
+  /** Merge proven-static meshes of one material / fx family into per-window meshes (StaticMerge.ts). */
+  merge: boolean;
+  /** Chunk spans (m of main line) the merge tries per group; it keeps the one that draws least over the chase views. */
+  mergeSpans: readonly number[];
   /** Far-field triangles (see ChunkPartition) use one vertex-coloured LOD material (look change, off by default). */
   farPalette: boolean;
   /** Static chunks (kit meshes) are hidden when the nearest point of their AABB is farther than this from the camera. */
@@ -76,6 +80,8 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     maxSpan: 3000,
     maxGap: 1500,
     foldTriangles: 16000,
+    merge: true,
+    mergeSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
     minCasterTris: [2500, 2500, 6000, 0][tier]!,
     farPalette: true,
     staticCull: fogFar * 1.08 * fogScale,

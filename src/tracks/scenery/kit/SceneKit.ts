@@ -63,6 +63,11 @@ export interface KitGrouping {
   foldTriangles?: number;
   /** A casting chunk with fewer triangles than this stops casting (its shadows are negligible, its shadow-pass draws are not). Default 0. */
   minCasterTris?: number;
+  /**
+   * Optional chunk planner (ADDITIVE, budget): given a material group's cells it returns the chunk SPAN in metres of `order`
+   * (1e9 = one chunk); cells are then packed by span alone. Replaces minChunkTris / maxSpan / maxGap / maxChunksPerMaterial.
+   */
+  plan?: (info: PlanInfo) => number;
   /** Merge all `emissive()` buckets into one palette material (default true). */
   emissivePalette?: boolean;
   /**
@@ -71,6 +76,15 @@ export interface KitGrouping {
    * (the kind's mean albedo) instead of their textured PBR materials. Default false.
    */
   farPalette?: boolean;
+}
+
+/** What a chunk planner sees of one material group: its cells along the course (sorted by `o`), with triangle counts and tight boxes. */
+export interface PlanInfo {
+  label: string;
+  far: boolean;
+  /** Area-weighted mean triangle size of the group (metres). */
+  edge: number;
+  cells: ReadonlyArray<{ o: number; n: number; box: Float64Array }>;
 }
 
 /** One mesh built by `flush`, with what the visibility manager needs. */
@@ -106,6 +120,8 @@ interface Bucket {
   tint: [number, number, number] | null;
   /** Linear mean albedo of the kind (surface / terrain buckets), used by the far-field palette. */
   albedo: [number, number, number] | null;
+  /** Pulse strip parameters (linear rgb, speed, intensity) of a `custom()` material made by fx.pulseStrip. */
+  pulse: [number, number, number, number, number] | null;
 }
 
 export interface KitOptions {
@@ -164,6 +180,7 @@ export class SceneKit {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private palette: THREE.Material | null = null;
   private far: THREE.Material | null = null;
+  private pulseMaterial: THREE.Material | null = null;
 
   constructor(readonly materials: MaterialLibrary, opts: KitOptions = {}) {
     this.chunk = opts.chunk ?? 400;
@@ -171,6 +188,12 @@ export class SceneKit {
     this.partition = opts.partition ?? null;
     this.grouping = { ...DEFAULT_GROUPING, ...opts.grouping };
   }
+
+  /**
+   * ADDITIVE (budget): the shared pulse strip material (fx.pulsePalette). When set (and a partition is installed), every
+   * `custom()` bucket made from an `fx.pulseStrip` material is merged into ONE mesh set with colour / speed / intensity per vertex.
+   */
+  setPulsePalette(m: THREE.Material | null): void { this.pulseMaterial = m; }
 
   /** Install (or clear) the spatial partition used by `flush`, and optionally the grouping limits. */
   setPartition(p: ChunkPartition | null, grouping?: Partial<KitGrouping>): void {
@@ -181,13 +204,14 @@ export class SceneKit {
   private get(
     matKey: string, label: string, x: number, z: number, material: () => THREE.Material, terrain: boolean, cast: boolean,
     tint: [number, number, number] | null = null, kind: MaterialKind | null = null,
+    pulse: Bucket['pulse'] = null,
   ): GeoBuilder {
     const cx = Math.floor(x / this.chunk);
     const cz = Math.floor(z / this.chunk);
     const full = `${matKey}|${cast ? 1 : 0}|${cx}|${cz}`;
     let b = this.buckets.get(full);
     if (!b) {
-      b = { builder: new GeoBuilder(), material: material(), matKey, label, terrain, cx, cz, castShadow: cast, tint, albedo: kind ? albedoOf(kind) : null };
+      b = { builder: new GeoBuilder(), material: material(), matKey, label, terrain, cx, cz, castShadow: cast, tint, albedo: kind ? albedoOf(kind) : null, pulse };
       this.buckets.set(full, b);
     }
     return b.builder;
@@ -215,7 +239,9 @@ export class SceneKit {
 
   /** Your own material (TSL node material etc.). Identity-keyed; the kit never disposes it. */
   custom(material: THREE.Material, x: number, z: number, castShadow = false): GeoBuilder {
-    return this.get(`c:${material.uuid}`, `custom:${material.name || material.type}`, x, z, () => material, false, castShadow);
+    const pu = material.userData?.pulse as { color: [number, number, number]; speed: number; intensity: number } | undefined;
+    const pulse: Bucket['pulse'] = pu ? [pu.color[0], pu.color[1], pu.color[2], pu.speed, pu.intensity] : null;
+    return this.get(`c:${material.uuid}`, `custom:${material.name || material.type}`, x, z, () => material, false, castShadow, null, null, pulse);
   }
 
   /** Custom material on terrain-style geometry (adds the aWaterY attribute). */
@@ -312,7 +338,7 @@ export class SceneKit {
       cellsOf.set(b, cells);
     }
     // 1. group the buckets by material identity (cast flag and anchor chunk no longer matter)
-    interface Group { material: THREE.Material; label: string; terrain: boolean; palette: boolean; far: boolean; buckets: Bucket[] }
+    interface Group { material: THREE.Material; label: string; terrain: boolean; palette: boolean; far: boolean; pulse?: boolean; buckets: Bucket[] }
     const groups = new Map<string, Group>();
     const addTo = (key: string, b: Bucket, make: () => Group): void => {
       let g = groups.get(key);
@@ -323,6 +349,10 @@ export class SceneKit {
       const emissive = b.tint !== null && gp.emissivePalette !== false;
       if (emissive) {
         addTo('palette', b, () => ({ material: this.paletteMaterial(), label: 'emissive', terrain: false, palette: true, far: false, buckets: [] }));
+        continue;
+      }
+      if (b.pulse && this.pulseMaterial) {
+        addTo('pulse', b, () => ({ material: this.pulseMaterial!, label: 'pulse', terrain: false, palette: true, far: false, pulse: true, buckets: [] }));
         continue;
       }
       addTo(b.matKey, b, () => ({ material: b.material, label: b.label, terrain: b.terrain, palette: false, far: false, buckets: [] }));
@@ -374,22 +404,51 @@ export class SceneKit {
       for (let i = 0; i < totalTris; i++) cellTris.set(triCell[i]!, (cellTris.get(triCell[i]!) ?? 0) + 1);
       const cells = [...cellTris.keys()].map((id) => ({ id, o: part.order(id), n: cellTris.get(id)! })).sort((a, b) => a.o - b.o);
       const K = gp.maxChunksPerMaterial ?? 0;
-      const minTris = K > 0 ? Math.min(gp.minChunkTris, Math.max(gp.minChunkTris / 4, totalTris / K)) : gp.minChunkTris;
+      let minTris = K > 0 ? Math.min(gp.minChunkTris, Math.max(gp.minChunkTris / 4, totalTris / K)) : gp.minChunkTris;
+      let maxSpan = gp.maxSpan;
+      let maxGap = gp.maxGap;
+      let planned = false;
+      if (gp.plan) {
+        // tight box per cell and the group's mean triangle size, for the planner
+        const boxes = new Map<number, Float64Array>();
+        let sumA = 0;
+        let sumAe = 0;
+        for (let ti = 0; ti < totalTris; ti++) {
+          const r = raws[triSrc[ti]!]!;
+          const f = triFirst[ti]!;
+          const a = r.idx[f]! * 3, b = r.idx[f + 1]! * 3, c = r.idx[f + 2]! * 3;
+          let bx = boxes.get(triCell[ti]!);
+          if (!bx) { bx = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]); boxes.set(triCell[ti]!, bx); }
+          for (const v of [a, b, c]) {
+            const x = r.pos[v]!, y = r.pos[v + 1]!, z = r.pos[v + 2]!;
+            if (x < bx[0]!) bx[0] = x; if (y < bx[1]!) bx[1] = y; if (z < bx[2]!) bx[2] = z;
+            if (x > bx[3]!) bx[3] = x; if (y > bx[4]!) bx[4] = y; if (z > bx[5]!) bx[5] = z;
+          }
+          const ux = r.pos[b]! - r.pos[a]!, uy = r.pos[b + 1]! - r.pos[a + 1]!, uz = r.pos[b + 2]! - r.pos[a + 2]!;
+          const vx = r.pos[c]! - r.pos[a]!, vy = r.pos[c + 1]! - r.pos[a + 1]!, vz = r.pos[c + 2]! - r.pos[a + 2]!;
+          const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+          const area = 0.5 * Math.sqrt(cx * cx + cy * cy + cz * cz);
+          sumA += area;
+          sumAe += area * Math.sqrt(2 * area);
+        }
+        const span = gp.plan({ label: g.label, far: g.far, edge: sumA > 0 ? sumAe / sumA : 0, cells: cells.map((c) => ({ o: c.o, n: c.n, box: boxes.get(c.id)! })) });
+        minTris = Infinity; maxSpan = span; maxGap = span * 0.7; planned = true;
+      }
       interface Pack { first: number; last: number; o0: number; o1: number; n: number }
       const packs: Pack[] = [];
       let cur: Pack | null = null;
       for (let k = 0; k < cells.length; k++) {
         const c = cells[k]!;
-        if (cur && (cur.n >= minTris || c.o - cur.o1 > gp.maxGap || c.o - cur.o0 > gp.maxSpan)) { packs.push(cur); cur = null; }
+        if (cur && (cur.n >= minTris || c.o - cur.o1 > maxGap || c.o - cur.o0 > maxSpan)) { packs.push(cur); cur = null; }
         if (!cur) cur = { first: k, last: k, o0: c.o, o1: c.o, n: 0 };
         cur.last = k; cur.o1 = c.o; cur.n += c.n;
       }
       if (cur) packs.push(cur);
       // a thin tail joins its predecessor when that keeps the chunk compact
-      for (let p = packs.length - 1; p > 0; p--) {
+      for (let p = packs.length - 1; p > 0 && !planned; p--) {
         const a = packs[p - 1]!;
         const b = packs[p]!;
-        if (b.n < minTris * 0.35 && b.o0 - a.o1 <= gp.maxGap && b.o1 - a.o0 <= gp.maxSpan * 1.5) {
+        if (b.n < minTris * 0.35 && b.o0 - a.o1 <= maxGap && b.o1 - a.o0 <= maxSpan * 1.5) {
           a.last = b.last; a.o1 = b.o1; a.n += b.n; packs.splice(p, 1);
         }
       }
@@ -459,6 +518,7 @@ export class SceneKit {
         const uv = new Float32Array(nv * 2);
         const wy = g.terrain ? new Float32Array(nv) : null;
         const col = g.palette ? new Float32Array(nv * 3) : null;
+        const pul = g.pulse ? new Float32Array(nv * 2) : null;
         for (let v = 0; v < nv; v++) {
           const gv = used[v]!;
           let lo = 0;
@@ -472,8 +532,9 @@ export class SceneKit {
           if (wy) wy[v] = r.wy[lv]!;
           if (col) {
             const bk = g.buckets[lo]!;
-            const tint = (g.far ? bk.albedo : bk.tint)!;
+            const tint = (g.pulse ? bk.pulse : g.far ? bk.albedo : bk.tint)!;
             col[v * 3] = tint[0]; col[v * 3 + 1] = tint[1]; col[v * 3 + 2] = tint[2];
+            if (pul) { pul[v * 2] = bk.pulse![3]; pul[v * 2 + 1] = bk.pulse![4]; }
           }
           remap[gv] = -1; // reset for the next slot
         }
@@ -483,6 +544,7 @@ export class SceneKit {
         geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
         if (wy) geo.setAttribute('aWaterY', new THREE.BufferAttribute(wy, 1));
         if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        if (pul) geo.setAttribute('aPulse', new THREE.BufferAttribute(pul, 2));
         geo.setIndex(new THREE.BufferAttribute(nv < 65536 ? Uint16Array.from(idx) : idx, 1));
         geo.computeBoundingBox();
         geo.computeBoundingSphere();

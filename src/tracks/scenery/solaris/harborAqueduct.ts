@@ -48,7 +48,7 @@ function crossing(ctx: BuildContext, s: number): void {
   const F = new LFrame(f.x, f.y, f.z, f.yaw);
   const k = new KitSink(ctx.kit, f.x, f.z);
   const L = k.surface('limestone');
-  const D = k.surface('darkConcrete');
+  const D = k.surface('concrete');
   const Br = k.surface('bronze');
   const a = f.halfWidth + 3.4;
   const ys = 11;
@@ -110,7 +110,7 @@ function seaBay(
   const F = new LFrame();
   F.base.copy(F0.base).multiply(new THREE.Matrix4().makeTranslation(0, 0, -3.6)); // origin on the drop face plane (d ~ 3.7)
   const L = k.surface('limestone');
-  const D = k.surface('darkConcrete');
+  const D = k.emissive('#5b686c', 0.85); // recessed niche fill: lit by itself, never black in shadow
   const Br = k.surface('bronze');
   const top = 0.62;
   const bottom = seabed - 1.0 - yWater; // local y of the foundation
@@ -137,12 +137,12 @@ function seaBay(
     if (!narrow) {
       const pm = F.m(xc, y0, -0.7, 1, 1, 1);
       L.prism(pm, panelProfile(OPEN, w, hArchT, ht, 0, aseg), 1.4);
-      D.prism(F.m(xc, y0, -0.02, 1, 1, 1), nicheProfile(w, 0, hArchT, aseg), 0.04);
+      D.prism(F.m(xc, y0, -1.3, 1, 1, 1), nicheProfile(w, 0, hArchT, aseg), 0.06);
     } else {
       for (let a = 0; a < nArch; a++) {
         const cx = xc + (a - 0.5) * (OPEN / 2);
         L.prism(F.m(cx, y0, -0.7, 1, 1, 1), panelProfile(OPEN / 2, w, hArchT, ht, 0, aseg), 1.4);
-        D.prism(F.m(cx, y0, -0.02, 1, 1, 1), nicheProfile(w, 0, hArchT, aseg), 0.04);
+        D.prism(F.m(cx, y0, -1.3, 1, 1, 1), nicheProfile(w, 0, hArchT, aseg), 0.06);
       }
     }
     // cornice band at the top of the tier (projects outward)
@@ -243,7 +243,7 @@ function arcade(ctx: BuildContext, owned: Owned): void {
       const F = new LFrame(p.x, f.y, p.z, yaw);
       const k = sink(p.x, p.z);
       const L = k.surface('limestone');
-      const D = k.surface('darkConcrete');
+      const D = k.emissive('#5b686c', 0.85);
       const zc = new THREE.Vector3(0, 0, 1).transformDirection(F.base);
 
       if (sea) {
@@ -273,8 +273,8 @@ function arcade(ctx: BuildContext, owned: Owned): void {
         if (showFull) {
           const pm = new THREE.Matrix4().multiplyMatrices(F.base, xf(xc, 0, -0.23, 1, 1, 1, 0, 0, 0, new THREE.Matrix4()));
           L.prism(pm, panel, 0.46);
-          const dm = new THREE.Matrix4().multiplyMatrices(F.base, xf(xc, 0, -0.52, 1, 1, 1, 0, 0, 0, new THREE.Matrix4()));
-          D.prism(dm, niche, 0.04);
+          const dm = new THREE.Matrix4().multiplyMatrices(F.base, xf(xc, 0, -0.4, 1, 1, 1, 0, 0, 0, new THREE.Matrix4()));
+          D.prism(dm, niche, 0.06);
         }
         // second tier: merlon parapet above the cornice
         for (let m = 0; m < 2; m++) L.box(F.m(xc - OPEN / 4 + m * (OPEN / 2), pierH + 1.4, -0.26, OPEN * 0.34, 1.9, 0.52));

@@ -122,7 +122,7 @@ class WallBuilder {
 // ───────────────────────────── features ─────────────────────────────
 
 /** Counterfort buttress: three stepped, tapering segments hugging the face plus a corbelled cap. */
-function rib(W: WallBuilder, s: number, side: Side, rnd: Rnd, density: number): boolean {
+function rib(W: WallBuilder, s: number, side: Side, rnd: Rnd): boolean {
   const top = 21 + rnd() * 6;
   const w = 1.7 + rnd() * 0.6;
   let any = false;
@@ -136,12 +136,12 @@ function rib(W: WallBuilder, s: number, side: Side, rnd: Rnd, density: number): 
     const wk = w * (1 - 0.14 * k);
     if (k === 0) W.record('rib', s, side, (y0 + y1) / 2, prot + 0.5);
     W.conc.box(W.F.m(0, 0, prot - 1.9, wk, y1 - y0 + 0.25, 3.8));
-    if (k === 0) W.darkc.box(W.F.m(0, -(y1 - y0) / 2 + 1.6, prot, wk + 0.3, 0.5, 0.35)); // splash-zone plinth band
-    if (density > 0.9 && k === 1) W.darkc.box(W.F.m(0, (y1 - y0) / 2, prot, wk + 0.18, 0.2, 0.3)); // lift joint
+    // rust-stained splash-zone band (readable under the storm: darkConcrete goes pure black in the full stack)
+    if (k === 0) W.rust.box(W.F.m(0, -(y1 - y0) / 2 + 1.6, prot, wk + 0.3, 0.5, 0.35));
   }
   if (!W.place(s, side, top + 0.4)) return any;
   W.conc.box(W.F.m(0, 0, -0.35, w + 0.9, 0.9, 3.0));
-  W.darkc.box(W.F.m(0, -0.62, 0.1, w + 0.7, 0.34, 2.2));
+  W.rust.box(W.F.m(0, -0.62, 0.1, w + 0.7, 0.34, 2.2));
   return any;
 }
 
@@ -164,7 +164,7 @@ function seep(W: WallBuilder, s: number, side: Side, h0: number, drop: number, r
   for (let i = 0; i < nPieces; i++) {
     const hh = h0 - (i + 0.5) * (drop / nPieces);
     if (hh < 0.2 || !W.place(s, side, hh)) continue;
-    W.decal(i % 2 ? W.carbon : W.darkc, xo + (rnd() - 0.5) * 0.3, 0, wd * (1 - 0.15 * i), drop / nPieces + 0.2, 0.07 + 0.01 * i);
+    W.decal(i % 2 ? W.darkc : W.rust, xo + (rnd() - 0.5) * 0.3, 0, wd * (1 - 0.15 * i), drop / nPieces + 0.2, 0.07 + 0.01 * i);
   }
 }
 
@@ -179,7 +179,7 @@ function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, ki
   const hwY = (kind === 'weir' ? 1.3 : kind === 'culvert' ? 1.1 * r + 0.9 : 1.35 * r + 1.0);
   // headwall with a drip course and cap
   W.conc.box(F.m(0, 0, -0.55, hwX * 2, hwY * 2, 2.3));
-  W.darkc.box(F.m(0, -hwY + 0.2, 0.1, hwX * 2 + 0.3, 0.45, 1.4));
+  W.rust.box(F.m(0, -hwY + 0.2, 0.1, hwX * 2 + 0.3, 0.45, 1.4));
   W.conc.box(F.m(0, hwY + 0.12, 0.2, hwX * 2 + 0.7, 0.36, 1.7));
   W.conc.box(F.m(-hwX - 0.12, 0, 0.15, 0.3, hwY * 2 + 0.2, 1.6));
   W.conc.box(F.m(hwX + 0.12, 0, 0.15, 0.3, hwY * 2 + 0.2, 1.6));
@@ -243,7 +243,7 @@ function drain(W: WallBuilder, s: number, side: Side, h: number, rnd: Rnd): bool
   const water = W.edgeWater(s, side);
   const drop = Math.max(0.8, lip.y - water + 0.4);
   W.strand(lip, r * 1.7 + 0.1, drop, 0.5 + drop * 0.04, 1.1, 0.5);
-  W.decal(W.darkc, (rnd() - 0.5) * 0.2, -r - 1.2, 0.2 + rnd() * 0.3, 2.2 + rnd() * 2, 0.09);
+  W.decal(W.rust, (rnd() - 0.5) * 0.2, -r - 1.2, 0.2 + rnd() * 0.3, 2.2 + rnd() * 2, 0.09);
   return true;
 }
 
@@ -274,7 +274,7 @@ function platform(W: WallBuilder, s: number, side: Side, h: number, len: number,
   W.record('platform', s, side, h, dep + 0.2);
   const lv = W.level;
   const P = (x: number, y: number, z: number, sx: number, sy: number, sz: number): THREE.Matrix4 => W.F.m(x, y, z, sx, sy, sz, 0, lv, 0);
-  W.darkc.box(P(0, 0, dep / 2 - 0.3, len, 0.1, dep + 0.6));
+  W.paint.box(P(0, 0, dep / 2 - 0.3, len, 0.1, dep + 0.6));
   for (const z of [dep - 0.1, 0.1]) W.rust.box(P(0, -0.1, z, len, 0.2, 0.1));
   for (const x of [-len / 2 + 0.1, 0, len / 2 - 0.1]) W.rust.box(P(x, -0.1, dep / 2, 0.1, 0.2, dep));
   // railings: posts, rails, kick plate on the open edges
@@ -372,7 +372,7 @@ function stair(W: WallBuilder, s: number, side: Side, h0: number, flights: numbe
       W.rust.box(W.F.m(xa + dir * t * run, -rise / 2 + t * rise + 0.5, 1.45, 0.04, 1.0, 0.04));
     }
     // landing at the top of the flight
-    W.darkc.box(W.F.m(xb + dir * 0.9, rise / 2 - 0.05, 0.8, 1.8, 0.1, 1.5));
+    W.paint.box(W.F.m(xb + dir * 0.9, rise / 2 - 0.05, 0.8, 1.8, 0.1, 1.5));
     for (const dz of [0.1, 1.5]) W.rust.box(W.F.m(xb + dir * 0.9, rise / 2 - 0.2, dz, 1.8, 0.15, 0.08));
     W.rust.box(W.F.m(xb + dir * 1.8, rise / 2 + 0.5, 0.8, 0.05, 1.0, 1.5));
     x0 = -x0;
@@ -398,7 +398,7 @@ function footbridge(W: WallBuilder, s: number, deckH: number, rnd: Rnd): { s: nu
   W.sink.x = zoneX(c.cx);
   W.sink.z = ZONE_Z;
   const rust = W.rust;
-  const dark = W.darkc;
+  const dark = W.paint;
   const conc = W.conc;
   const N = Math.max(8, Math.round(span / 4.6));
   const dx = span / N;
@@ -464,7 +464,7 @@ export function buildWalls(ctx: BuildContext, canyon: Canyon): WallHandles {
       const cluster = Math.sin(s * 0.011 + side * 1.9) + Math.sin(s * 0.0043) * 0.6;
       const gap = cluster > 0 ? 19 + rnd() * 9 : 52 + rnd() * 26;
       if (rnd() < 0.3 + dens * 0.7 && bridgeClear(s, 24)) {
-        if (rib(W, s, side, rnd, dens)) {
+        if (rib(W, s, side, rnd)) {
           handles.ribs++;
           if (prev > 0 && s - prev < 30 && cluster > 0) cornice(W, prev, s, side, 22.4);
           prev = s;

@@ -251,12 +251,25 @@ function buildClothGeometry(list: readonly ClothPlacement[], cols: number, rows:
 
 // ───────────────────────────── the library ─────────────────────────────
 
+type NodeLike = number | THREE.Node<'float'>;
+const fnode = (x: NodeLike): THREE.Node<'float'> => (typeof x === 'number' ? float(x) : x);
+
+/** Per-material parameters of the mesh-returning fx materials, for the merged palette variants (see FxLibrary.mergeInfo). */
+interface MergeMeta {
+  kind: 'waterfall' | 'beam' | 'flame' | 'mist' | 'rainbow' | 'cloth' | 'pulse';
+  /** aFxP (vec4) and aFxC (linear rgb) values of this material. */
+  p: [number, number, number, number];
+  c: [number, number, number];
+}
+
 export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => {
   const uTime = uniform(0).setGroup(renderGroup);
   /** Cheap setting: fewer noise layers on low/medium. */
   const rich = q.quality === 'ultra' || q.quality === 'high';
   const segDetail = (n: number): number => Math.max(6, Math.round(n * q.detail));
 
+  const meta = new WeakMap<THREE.Material, MergeMeta>();
+  const variants = new Map<string, THREE.Material>();
   const materials = new Map<string, THREE.Material>();
   const geometries = new Map<string, THREE.BufferGeometry>();
   const ownedGeo: THREE.BufferGeometry[] = [];
@@ -299,7 +312,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const isLedge = wf.w;
     const t = uTime.mul(P.flow);
     const speed = 8.5;
-    const phase = float(P.phase);
+    const phase = fnode(P.phase);
 
     const s1 = vnoise(vec2(xm.mul(2.2).add(phase), ym.sub(t.mul(speed)).mul(0.2)));
     const s2 = vnoise(vec2(xm.mul(6.1), ym.sub(t.mul(speed * 1.37)).mul(0.46)));
@@ -310,7 +323,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     }
     // ledge water runs along the terrace (the noise coordinate keeps flowing outward)
     const streakDense = smoothstep(0.32, 0.78, streak);
-    const foamK = float(P.foam);
+    const foamK = fnode(P.foam);
     const foamStreak = smoothstep(float(0.8).sub(foamK.mul(0.3)), 0.97, streak);
     const bottomSplash = smoothstepRev(2.6, 0.0, toBottom).mul(vnoise(vec2(xm.mul(1.7), uTime.mul(1.9))).mul(0.55).add(0.55));
     const topLip = smoothstep(0.0, 1.4, fromTop);
@@ -377,7 +390,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const dust = vnoise(vec2(ang.mul(1.7).add(phase), h01.mul(3.0).sub(uTime.mul(0.35))));
     const dustK = mix(float(0.78), float(1.22), dust);
     const flick = float(1).add(
-      sin(uTime.mul(9.0).add(phase)).mul(0.5).add(sin(uTime.mul(23.7).add(phase.mul(1.9))).mul(0.5)).mul(float(P.flicker).mul(0.35)),
+      sin(uTime.mul(9.0).add(phase)).mul(0.5).add(sin(uTime.mul(23.7).add(phase.mul(1.9))).mul(0.5)).mul(fnode(P.flicker).mul(0.35)),
     );
     const dist = positionView.length();
     const nearFade = smoothstep(1.5, 9.0, dist);
@@ -512,6 +525,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
       const col = mix(aCA, aCB, stripe).mul(weave).mul(fold);
       m.colorNode = mix(col, col.mul(0.35), hem);
       m.emissiveNode = col.mul(0.1);
+      meta.set(m, { kind: 'cloth', p: [0, 0, 0, 0], c: [1, 1, 1] });
       return m;
     });
 
@@ -551,7 +565,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const n = n1.mul(0.6).add(n2.mul(0.4));
     const vert = smoothstep(0.0, 0.2, h01).mul(pow(h01.oneMinus(), 0.9));
     m.colorNode = P.color.mul(mix(float(0.9), float(1.12), n));
-    m.opacityNode = clamp01(fres.mul(vert).mul(smoothstep(0.18, 0.85, n)).mul(float(P.density).mul(0.85)));
+    m.opacityNode = clamp01(fres.mul(vert).mul(smoothstep(0.18, 0.85, n)).mul(fnode(P.density).mul(0.85)));
   };
 
   const mistMaterial = (tint: string, density: number): THREE.Material =>
@@ -585,8 +599,27 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
       const glow = pow(chase, 3).mul(0.8).add(0.28);
       const c = srgb(color);
       m.colorNode = vec3(c.r, c.g, c.b).mul(glow.mul(intensity));
+      // ADDITIVE (budget): the kit folds every strip drawn through kit.custom() into ONE palette material (pulsePalette)
+      m.userData.pulse = { color: [c.r, c.g, c.b], speed, intensity };
+      meta.set(m, { kind: 'pulse', p: [speed, intensity, 0, 0], c: [c.r, c.g, c.b] });
       return m;
     });
+
+  /** The pulse strip shader with colour, speed and intensity read per vertex (`color` = linear rgb, `aPulse` = speed, intensity). */
+  const pulsePalette = (): THREE.Material => {
+    let m = variants.get('pulse');
+    if (!m) {
+      const mm = new THREE.MeshBasicNodeMaterial();
+      mm.name = 'fx:pulseStrip';
+      const pu = attribute('aPulse', 'vec2');
+      const x = uv().x;
+      const chase = cos(x.sub(uTime.mul(pu.x)).mul(Math.PI * 2)).mul(0.5).add(0.5);
+      const glow = pow(chase, 3).mul(0.8).add(0.28);
+      mm.colorNode = attribute('color', 'vec3').mul(glow.mul(pu.y));
+      variants.set('pulse', (m = mm));
+    }
+    return m;
+  };
 
   // ─────────── rainbow ───────────
 
@@ -635,6 +668,45 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     return mesh;
   };
 
+  // ─────────── merge variants (ADDITIVE, budget pass) ───────────
+
+  /**
+   * The palette variant of a mesh-returning fx material: the same shader with its parameters (colour, intensity, flow...) and
+   * its object-space inputs (position, object origin) read from per-vertex attributes, so meshes of DIFFERENT materials of
+   * one family can be merged into one draw. Normal materials are untouched.
+   */
+  const variantOf = (kind: MergeMeta['kind'], mat: THREE.Material): THREE.Material => {
+    if (kind === 'cloth') return mat;
+    if (kind === 'pulse') return pulsePalette();
+    let v = variants.get(kind);
+    if (v) return v;
+    const m = new THREE.MeshBasicNodeMaterial();
+    const p = attribute('aFxP', 'vec4');
+    const c = attribute('aFxC', 'vec3');
+    const local = attribute('aLocal', 'vec3');
+    const origin = attribute('aOrigin', 'vec3');
+    if (kind === 'waterfall') setupWaterfall(m, { flow: p.x, foam: p.y, opacity: p.z, phase: p.w, base: c });
+    else if (kind === 'beam') setupBeam(m, { color: c, intensity: p.x, flicker: p.y, local, origin });
+    else if (kind === 'flame') setupFlame(m, { color: c, intensity: p.x, origin });
+    else if (kind === 'mist') setupMist(m, { color: c, density: p.x, local });
+    else setupRainbow(m, p.x);
+    variants.set(kind, (v = m));
+    return v;
+  };
+
+  const mergeInfo: NonNullable<FxLibrary['mergeInfo']> = (material) => {
+    const mt = meta.get(material);
+    if (!mt) return null;
+    const attributes: Record<string, number[]> = mt.kind === 'cloth' ? {} : mt.kind === 'pulse' ? { color: [...mt.c], aPulse: [mt.p[0], mt.p[1]] } : { aFxP: [...mt.p], aFxC: [...mt.c] };
+    return {
+      variant: variantOf(mt.kind, material),
+      attributes,
+      local: mt.kind === 'beam' || mt.kind === 'mist',
+      origin: mt.kind === 'beam' || mt.kind === 'flame',
+      identityOnly: mt.kind === 'cloth',
+    };
+  };
+
   // ─────────── per-frame + teardown ───────────
 
   const update: FxLibrary['update'] = (time) => {
@@ -645,6 +717,8 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     if (disposed) return;
     disposed = true;
     for (const m of materials.values()) m.dispose();
+    for (const m of variants.values()) m.dispose();
+    variants.clear();
     for (const g of geometries.values()) g.dispose();
     for (const g of ownedGeo) g.dispose();
     materials.clear();
@@ -654,7 +728,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
 
   return {
     waterfall, beam, flame, cloth, mist, pulseStrip, rainbow, update, dispose,
-    clothBatch, rainbowArc, time: uTime,
+    clothBatch, rainbowArc, time: uTime, mergeInfo, pulsePalette,
   };
 };
 

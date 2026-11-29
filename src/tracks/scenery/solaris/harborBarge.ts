@@ -71,7 +71,7 @@ function addBargeExtras(
   const bronze = sink.surface('bronze');
   const brass = sink.surface('brass');
   const terra = sink.surface('terracotta');
-  const dark = sink.surface('darkConcrete');
+  const dark = sink.surface('concrete');
   const sand = sink.surface('sand', false);
   const lime = sink.surface('limestone');
   const { W, S } = deck;

@@ -100,7 +100,7 @@ describe('solaris plunge: budgets and registrations', () => {
 
   it('the real terrain gives the canal a drop: arcade, parapet and spill ribbons are built', () => {
     const b = get('ultra', true);
-    expect(b.root.getObjectByName('plunge:spills')).toBeTruthy();
+    expect(b.root.getObjectByName('plunge:water')).toBeTruthy();
     // one waterfall source per spill ribbon on top of the plunge steps and the pool
     expect(b.rt.waterfalls.length).toBeGreaterThanOrEqual(14);
     expect(b.kitTris).toBeGreaterThan(40000);
@@ -111,7 +111,7 @@ describe('solaris plunge: budgets and registrations', () => {
     const drop = get('ultra', false);
     const total = drop.kitTris + drop.dynamicTris;
     expect(total).toBeLessThanOrEqual(70000);
-    expect(drop.root.getObjectByName('plunge:spills')).toBeTruthy();
+    expect(drop.root.getObjectByName('plunge:water')).toBeTruthy();
     // arcade + parapet add a lot of masonry on top of the wall skins
     expect(drop.kitTris).toBeGreaterThan(get('ultra', true).kitTris * 0.5);
   });
@@ -138,7 +138,7 @@ describe('solaris plunge: budgets and registrations', () => {
     expect(b.kitMeshes.length).toBeLessThanOrEqual(44);
     const dyn: string[] = [];
     b.root.traverse((o) => { if (o.name.startsWith('plunge:')) dyn.push(o.name); });
-    for (const n of ['plunge:sheet', 'plunge:foam', 'plunge:cauldron', 'plunge:mist', 'plunge:crowd', 'plunge:screens']) {
+    for (const n of ['plunge:water', 'plunge:foam', 'plunge:cauldron', 'plunge:mist', 'plunge:crowd', 'plunge:screens']) {
       expect(dyn).toContain(n);
     }
     expect(dyn.length).toBeLessThanOrEqual(16);

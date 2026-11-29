@@ -13,6 +13,7 @@ import {
   type Sector, type Stn,
 } from './plungeKit';
 import { buildCanalDress } from './plungeCanalDress';
+import { flatRows, spillRows } from './plungeWater';
 import type { BuildContext } from '../kit/types';
 
 export const CANAL_S0 = 3150;
@@ -208,25 +209,31 @@ function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () =
     const m = lf.m(1.3 + rnd() * 1.3, 0.72 + sz * 0.4, along, sz * 1.3, sz * 0.8, sz, rnd() * 3, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.4);
     (k % 3 === 0 ? mk : lime).box(m);
   }
-  // water: a flat sheet sliding over the coping and the spout, then the ribbon(s) falling down the cliff face
+  // water: a chute sliding over the coping and the spout, then ribbons that leave the lip on a parabola, widen and
+  // break into foam on the sea (layered veils + foam strands, ragged edges, splash patch)
   const ey = edgeY(st, 1);
   const ribbons = g.w >= 5 ? 2 : 1;
   const fall = Math.max(12, Math.min(46, ey + 0.8 - Math.max(groundBelow - 2, -2)));
+  const rowsN = ctx.q.density > 0.7 ? 10 : 7;
   for (let r = 0; r < ribbons; r++) {
     const wr = ribbons === 1 ? Math.min(3.6, g.w * 0.62) : (r === 0 ? 1.7 : 2.5);
     const off = ribbons === 1 ? 0 : (r === 0 ? -g.w * 0.22 : g.w * 0.2);
     const ax = st.x + st.rx * (st.hw + 0) + st.tx * off;
     const az = st.z + st.rz * (st.hw + 0) + st.tz * off;
-    // flat chute over the coping + spout: top edge at the water edge, flowing outward (+right)
-    falls.chute.push({ x: ax - st.rx * 0.35, y: ey + 0.9, z: az - st.rz * 0.35, yaw: st.yaw - HALF_PI, pitch: HALF_PI, sx: wr / 2, sy: 8.0 / 30, sz: 1 });
-    // the falling ribbon at the lip of the spout
+    // flat chute over the coping + spout: from the water edge out to the lip, flowing outward (+right)
+    const chute = flatRows(ax - st.rx * 0.35, ey + 0.86, az - st.rz * 0.35, st.rx, st.rz, 8.0, wr / 2, 5);
+    sec.water.strip(chute, st.tx, st.tz, [0, 1, 0], { lat: 0, wScale: 1, nOff: 0.02, seed: 40 + r + st.s * 0.01, cols: 3, foamK: 1 }, 0.1);
+    // the falling ribbon: thrown off the lip, bending into a free fall
     const fx = ax + st.rx * 7.7;
     const fz = az + st.rz * 7.7;
-    falls.spill.push({ x: fx, y: ey + 0.8, z: fz, yaw: st.yaw + HALF_PI, sx: wr / 2, sy: fall / 30, sz: 1.7 });
-    const yb = ey + 0.8 - fall;
-    ctx.mist.push({ x: fx + st.rx * 4, y: Math.max(yb, 0), z: fz + st.rz * 4, radius: 6 + wr * 1.5, height: 11, density: 0.65 });
+    const rows = spillRows(fx, ey + 0.82, fz, st.rx, st.rz, fall, 2.4, wr / 2, rowsN);
+    sec.water.fall(rows, st.tx, st.tz, [st.rx, 0.1, st.rz], 0.7, ctx.q.density, ctx.q.density > 0.7 ? 2 : 1);
+    const bot = rows[rows.length - 1]!;
+    const yb = bot.y;
+    sec.foam.patch(bot.x, Math.max(yb, 0) + 0.15, bot.z, st.rx, st.rz, 5 + wr * 1.4, g.s + r * 5);
+    ctx.mist.push({ x: bot.x, y: Math.max(yb, 0), z: bot.z, radius: 6 + wr * 1.5, height: 11, density: 0.65 });
     ctx.waterfalls.push({ x: fx, y: ey + 0.8 - fall / 2, z: fz, radius: 55, kind: 'waterfall' });
-    if (r === 0 && g.w >= 4.4) falls.mist.push({ x: fx + st.rx * 4, y: Math.max(yb, 0) - 1, z: fz + st.rz * 4, sx: 0.42, sy: 0.35, sz: 0.42 });
+    if (r === 0 && g.w >= 4.4) falls.mist.push({ x: bot.x, y: Math.max(yb, 0) - 1, z: bot.z, sx: 0.42, sy: 0.35, sz: 0.42 });
   }
 }
 

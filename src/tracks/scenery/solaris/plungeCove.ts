@@ -177,7 +177,7 @@ function dock(
   const nr = 7;
   for (let i = 0; i <= nr; i++) steel.box(lf.m(-W / 2 + 0.25, 1.22, -len / 2 + (len * i) / nr, 0.08, 0.9, 0.08));
   steel.box(lf.m(-W / 2 + 0.25, 1.68, 0, 0.1, 0.07, len));
-  const banners = 3;
+  const banners = 2;
   for (let i = 0; i < banners; i++) {
     const pair = CLOTH_PAIRS[(i + Math.floor(rnd() * 3)) % CLOTH_PAIRS.length]!;
     const p = lf.p(-W / 2 - 0.05, 1.7, -len / 2 + (len * (i + 0.5)) / banners);
@@ -291,7 +291,7 @@ function masts(sec: Sector, rnd: Rnd, cloth: ClothPlacement[]): void {
       mast.cyl(xf(x, 1.2, z), 0.2, 0.1, H, 6, 'both');
       ctx.kit.emissive('#ffd98a', 3.0, x, z).sphere(xf(x, 1.2 + H + 0.2, z, 0.3), 6, 4);
       tops[side]!.push({ x, y: 1.2 + H, z });
-      if (rnd() < 0.3) {
+      if (rnd() < 0.15) {
         const pair = CLOTH_PAIRS[Math.floor(rnd() * CLOTH_PAIRS.length)]!;
         cloth.push({ x, y: 1.2 + H - 0.4, z, yaw: st.yaw + (side > 0 ? HALF_PI : -HALF_PI) + Math.PI, width: 1.4, height: 5.2, colorA: pair[0], colorB: pair[1], stripes: 4, flutter: 1.3 });
       }

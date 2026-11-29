@@ -107,6 +107,8 @@ export interface TunnelStyle {
   shape: 'vault' | 'round' | 'rock';
   /** Build a thin exterior skin (3.5 m outward, facing out) so the shell is closed from above and from gaps in the cliff. */
   exterior: boolean;
+  /** The tube hangs over another channel's water (the penstock over the chute): its skin is not culled by that channel's footprint. */
+  stacked?: boolean;
 }
 
 export interface SkylightSpec {
@@ -144,6 +146,8 @@ export interface TerrainStyle {
    */
   depthAt?(layout: TrackLayout, branch: number, s: number, length: number, depth: number): number;
   readonly seaLevel: number;
+  /** Absolute y of an open water plane that lies under raised channels (Solaris' sea); absent when there is none (Ironvale). */
+  readonly seaSurface?: number;
   /**
    * Absolute elevation of the surrounding land at (x, z); `dist` = metres to the nearest channel edge, `inside` = 0..1 inside the closed main loop (the infield). Wall profiles settle
    * onto it at their far end; with `fill` the far-field pass also meshes it (mountains, plateaus) under/around the course.

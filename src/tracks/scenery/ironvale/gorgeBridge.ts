@@ -313,7 +313,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
     let idx = 0;
     for (const b of bodies) { verts += b.parts[key].vertexCount; idx += b.parts[key].triangleCount * 3; }
     if (verts === 0) continue;
-    const bm = new THREE.BatchedMesh(bodies.length, verts + 16, idx + 48, ctx.materials.surface(PART_MATERIAL[key]));
+    const bm = new THREE.BatchedMesh(bodies.length, verts, idx, ctx.materials.surface(PART_MATERIAL[key]));
     bm.name = `gorge:bridge:${key}`;
     bm.frustumCulled = false;
     bm.perObjectFrustumCulled = false;

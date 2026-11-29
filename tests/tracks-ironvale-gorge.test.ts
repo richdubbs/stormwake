@@ -384,6 +384,47 @@ describe('ironvale gorge: the bridgeCollapse catastrophe', () => {
   });
 });
 
+describe('ironvale gorge: normals (the forge triplanar weights divide by |n|^4)', () => {
+  /** Count vertices of a mesh whose normal is non-finite or not unit length (unused BatchedMesh slack counts). */
+  function badNormals(mesh: THREE.Mesh): number {
+    const n = mesh.geometry.getAttribute('normal');
+    if (!n) return 0;
+    let bad = 0;
+    for (let i = 0; i < n.count; i++) {
+      const l = Math.hypot(n.getX(i), n.getY(i), n.getZ(i));
+      if (!Number.isFinite(l) || Math.abs(l - 1) > 0.02) bad++;
+    }
+    return bad;
+  }
+
+  it('gives every vertex of every gorge mesh (batched bridge, kit chunks, cables, splash) a finite unit normal in all phases', () => {
+    const t0 = 50;
+    const fall = cat.impactDelay;
+    const worlds: Array<WorldState | null> = [null, worldAt(1, t0 + fall * 0.5, t0, t0 + fall), worldAt(2, t0 + fall + 1.5, t0, t0 + fall), worldAt(2, t0 + 200, t0, t0 + fall)];
+    for (const b of [ultra, medium]) {
+      for (const w of worlds) {
+        updateAll(b, w, w ? w.time : 0);
+        let meshes = 0;
+        b.root.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh || !(o.name.startsWith('gorge') || o.name.startsWith('kit:'))) return;
+          meshes++;
+          expect(badNormals(mesh), o.name).toBe(0);
+        });
+        expect(meshes).toBeGreaterThan(10);
+      }
+    }
+  });
+
+  it('allocates BatchedMesh storage exactly (no zero-filled spare vertices) for the three deck materials', () => {
+    for (const key of ['rust', 'dark', 'hazard']) {
+      const bm = ultra.root.getObjectByName(`gorge:bridge:${key}`) as THREE.BatchedMesh;
+      expect(bm, key).toBeTruthy();
+      expect(badNormals(bm as unknown as THREE.Mesh), key).toBe(0);
+    }
+  });
+});
+
 describe('ironvale gorge: disposal', () => {
   it('disposes its own geometry and leaves nothing of the module in the scene', () => {
     const b = build('high');

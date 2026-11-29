@@ -123,7 +123,7 @@ export const ironvaleStyle: TerrainStyle = {
     let soft: WallSpec;
     if (m < 560) {
       hard = dam(106, q);
-      hard.upperMaterial = 'darkConcrete'; hard.upperFrom = 3; hard.ledge = 1.4; hard.rough = 1.1;
+      hard.upperMaterial = 'concrete'; hard.upperFrom = 3; hard.ledge = 1.4; hard.rough = 1.1;
       soft = embankment(106, q);
     } else if (m < 1330) {
       const rim = 72 + 24 + 30 * (0.5 + 0.5 * Math.sin(m * 0.0071 + (q.side > 0 ? 1.7 : 0))) + 14 * smoothstep(1000, 1330, m);
@@ -161,7 +161,8 @@ export const ironvaleStyle: TerrainStyle = {
   floor(q: FloorQuery): FloorSpec {
     const m = q.mainS;
     const chute = m > 1380 && m < 2330 && q.branch === 0;
-    const material: MaterialKind = chute || q.wall === 'hard' ? 'darkConcrete' : 'rock';
+    // the bed under the water is a large surface too: plain concrete (darkConcrete's albedo reads as black under the storm light)
+    const material: MaterialKind = chute || q.wall === 'hard' ? 'concrete' : 'rock';
     return { material, edge: q.wall === 'hard' ? 0.62 : 0.9, ripple: chute ? 0.05 : 0.35 };
   },
 
@@ -172,11 +173,11 @@ export const ironvaleStyle: TerrainStyle = {
   tunnel(def: TunnelDef): TunnelStyle {
     switch (def.kind) {
       case 'intake':
-        return { material: 'concrete', floorMaterial: 'darkConcrete', spring: 0.52, rough: 0.15, shape: 'vault', exterior: true };
+        return { material: 'concrete', floorMaterial: 'concrete', spring: 0.52, rough: 0.15, shape: 'vault', exterior: true };
       case 'penstock':
-        return { material: 'paintedSteel', floorMaterial: 'paintedSteel', spring: 0.5, rough: 0.05, shape: 'round', exterior: false };
+        return { material: 'paintedSteel', floorMaterial: 'paintedSteel', spring: 0.5, rough: 0.05, shape: 'round', exterior: true, stacked: true };
       case 'vortex':
-        return { material: 'darkConcrete', floorMaterial: 'darkConcrete', spring: 0.5, rough: 0.1, shape: 'round', exterior: false };
+        return { material: 'concrete', floorMaterial: 'concrete', spring: 0.5, rough: 0.1, shape: 'round', exterior: false };
       default:
         return { material: 'rock', floorMaterial: 'rock', spring: 0.5, rough: 2.2, shape: 'rock', exterior: false };
     }
