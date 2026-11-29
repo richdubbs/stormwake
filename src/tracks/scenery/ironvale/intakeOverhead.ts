@@ -76,7 +76,7 @@ export function buildOverhead(env: Env, run: Run, mats: IntakeMats): OverheadRef
     steel.box(fm.m(0, gh, 0, span * 2, 0.8, 0.12));
     steel.box(fm.m(0, gh - 0.46, 0, span * 2, 0.12, 0.5));
     // stiffeners along the web
-    for (let i = -6; i <= 6; i += 2) steel.box(fm.m(i * 2.2, gh, 0.1, 0.1, 0.75, 0.06));
+    for (let i = -6; i <= 6; i += 4) steel.box(fm.m(i * 2.2, gh, 0.1, 0.1, 0.75, 0.06));
     // end trucks with wheels
     for (const sd of [-1, 1] as const) {
       carbon.box(fm.m(sd * RUNWAY_U, RUNWAY_H - 1.05, 0, 0.9, 1.5, 2.2));

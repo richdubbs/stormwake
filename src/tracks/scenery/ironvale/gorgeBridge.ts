@@ -21,7 +21,7 @@ import type { BuildContext, DynamicPart } from '../kit/types';
 import { KitSink, LFrame } from '../dynamic/propGeo';
 import { BRIDGE } from './gorgeBridgeSpec';
 import {
-  buildBoxcar, buildDeckSection, buildFlatcar, buildLoco, buildTanker, latticeColumn, newParts, PART_KEYS,
+  buildBoxcar, buildDeckSection, buildFlatcar, buildLoco, buildPylonLegs, buildTanker, newParts, PART_KEYS,
   TRACK_Z, type PartKey, type Parts,
 } from './gorgeBridgeGeo';
 import {
@@ -38,14 +38,14 @@ const PART_MATERIAL: Record<PartKey, MaterialKind> = {
   rust: 'rustSteel', dark: 'darkConcrete', paint: 'paintedSteel', glass: 'glass', hazard: 'hazard',
 };
 const CABLE_Z = 6.95;
-const LEG_Z = 7.2;
+const LEG_Z = BRIDGE.legZ;
 const CABLE_TOP = BRIDGE.towerTop + 0.5;
 const CABLE_SAG = 8.6;
 const CABLE_R = 0.24;
 const HANGER_COUNT = 20;
 const HANGER_DX = 3;
 const HANGER_X0 = -28.5;
-const BREAK_Y = 25.5;
+const BREAK_Y = BRIDGE.breakY;
 const MAIN_N = 48;
 const SIDE_N = 10;
 const TUBE_SEG = 6;
@@ -278,18 +278,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
 
   // the pylon top (above BREAK_Y) of the LEFT tower: body-local origin = its pivot on the break plane
   const tx = -BRIDGE.pylonU;
-  const widthAt = (y: number): [number, number] => {
-    const t = clamp01((y - BRIDGE.footTop) / (BRIDGE.towerTop - BRIDGE.footTop));
-    return [lerp(3.0, 1.9, t), lerp(2.0, 1.4, t)];
-  };
   type TP = { rust: GeoBuilder; dark: GeoBuilder; hazard: GeoBuilder };
-  const towerLegs = (tp: TP, base: THREE.Matrix4 | null, cx: number, y0: number, y1: number, damaged: boolean): void => {
-    for (const sz of [-1, 1]) {
-      const [a0, b0] = widthAt(y0);
-      const [a1, b1] = widthAt(y1);
-      latticeColumn(tp, base, cx, sz * LEG_Z, y0, y1, a0, b0, a1, b1, 4.3, 0.36, rndB, damaged && sz > 0);
-    }
-  };
   const portalFrame = (tp: TP, base: THREE.Matrix4 | null, cx: number, ya: number, yb: number): void => {
     for (const y of [ya, yb]) member(tp.rust, base, cx, y, -LEG_Z, cx, y, LEG_Z, 0.62, 0.62, 1, 0, 0);
     member(tp.rust, base, cx, ya, -LEG_Z + 0.9, cx, yb, LEG_Z - 0.9, 0.3, 0.3, 1, 0, 0);
@@ -313,7 +302,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   const pivotBase = new THREE.Matrix4().makeTranslation(-tx, -BREAK_Y, 0);
   addBody('pylonTop', pose(tx, BREAK_Y, 0), pose(tx - 0.4, BREAK_Y - 0.7, 0.3, 0.12, 0.08, 0.86), 0.0, 1.7, 0.05, 0.0, (p) => {
     const tp: TP = { rust: p.rust, dark: p.dark, hazard: p.hazard };
-    towerLegs(tp, pivotBase, tx, BREAK_Y, BRIDGE.towerTop - 0.4, false);
+    buildPylonLegs(tp, pivotBase, tx, BREAK_Y, BRIDGE.towerTop - 0.4, false, rndB);
     portalFrame(tp, pivotBase, tx, 31.0, 36.0);
     saddles(tp, pivotBase, tx);
   });
@@ -354,7 +343,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   const hazard = sink.surface('hazard');
   const carbon = sink.surface('carbon');
   const kitTp: TP = { rust, dark: darkc, hazard };
-  const stumpRnd = ctx.rng('gorge:stump');
+  const stumpRnd = ctx.rng('gorge:hangers');
 
   // towers: base plates on the concrete feet, lattice legs, portals, saddles; the left one stops at the break
   for (const side of [-1, 1]) {
@@ -363,23 +352,13 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
       darkc.box(Fb.m(cx, BRIDGE.footTop + 0.18, sz * LEG_Z, 3.9, 0.4, 2.7));
       for (const dx of [-1.4, 1.4]) for (const dz of [-0.9, 0.9]) rust.box(Fb.m(cx + dx, BRIDGE.footTop + 0.52, sz * LEG_Z + dz, 0.22, 0.28, 0.22));
     }
-    const yTop = side < 0 ? BREAK_Y : BRIDGE.towerTop - 0.4;
-    towerLegs(kitTp, Fb.base, cx, BRIDGE.footTop + 0.35, yTop, side < 0);
+    // the lattice legs up to BRIDGE.legSplit (and the left stump) belong to the pier obstacles (dynamic/obstacles.ts,
+    // sector:gorge), so each pylon is drawn once; this module adds the crown of the right pylon and the portal frames
+    if (side > 0) buildPylonLegs(kitTp, Fb.base, cx, BRIDGE.legSplit, BRIDGE.towerTop - 0.4, false, rndB);
     portalFrame(kitTp, Fb.base, cx, 13.6, 17.4);
     if (side > 0) {
       portalFrame(kitTp, Fb.base, cx, 31.0, 36.0);
       saddles(kitTp, Fb.base, cx);
-    } else {
-      // jagged stump: bent posts, ring remnants and torn gussets above the break plane
-      for (const sz of [-1, 1]) {
-        const [a, b] = widthAt(BREAK_Y);
-        for (const [px, pz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-          const up = 0.7 + stumpRnd() * 1.9;
-          const bend = 0.35 + stumpRnd() * 0.8;
-          member(rust, Fb.base, cx + px * a * 0.47, BREAK_Y, sz * LEG_Z + pz * b * 0.47, cx + px * (a * 0.47 + bend * px * 0.6), BREAK_Y + up, sz * LEG_Z + pz * (b * 0.47 + bend), 0.3, 0.3, px, 0, pz);
-        }
-        member(rust, Fb.base, cx - a * 0.47, BREAK_Y + 0.15, sz * LEG_Z, cx + a * 0.3, BREAK_Y + 1.1, sz * LEG_Z + b * 0.5, 0.2, 0.2);
-      }
     }
     // warning lamps (red aircraft blink) on the crowns; low portal lamps on the stump
     const ph = side < 0 ? 0.0 : 0.37;

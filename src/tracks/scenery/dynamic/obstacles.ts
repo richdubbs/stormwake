@@ -17,6 +17,7 @@ import {
   bandArc, flatCyl, GroupSink, KitSink, LFrame, Owned, rockBlob, strut, TAU, type Sink,
 } from './propGeo';
 import { BRIDGE, layoutHasRailBridge } from '../ironvale/gorgeBridgeSpec'; // sector:gorge
+import { buildPylonLegs, buildPylonStump } from '../ironvale/gorgeBridgeGeo'; // sector:gorge
 
 interface O {
   ctx: BuildContext;
@@ -529,6 +530,12 @@ function bridgePier(o: O): void {
     conc.box(Ft.m(0, shaftTop + 0.75, 0, R * 1.45, 1.5, R * 3.62));
     dark.box(Ft.m(0, shaftTop + 0.12, 0, R * 1.52, 0.26, R * 3.7));
     for (const z of [-R * 1.35, R * 1.35]) conc.box(Ft.m(0, shaftTop - 0.2, z, R * 1.2, 0.9, R * 0.9));
+    // the riveted lattice legs up to the collision height (the LEFT pylon breaks at BRIDGE.breakY and ends in a jagged
+    // stump); the gorge module adds the portals, saddles, cables and the part of the left pylon that topples
+    const left = o.def.u < 0;
+    const tp = { rust: steel, dark, hazard };
+    buildPylonLegs(tp, Ft.base, 0, BRIDGE.footTop + 0.35, left ? BRIDGE.breakY : BRIDGE.legSplit, left, rnd);
+    if (left) buildPylonStump(steel, Ft.base, 0, rnd);
     return;
   }
   // bearing cap, steel saddles and bridge girder stubs reaching toward the centre line

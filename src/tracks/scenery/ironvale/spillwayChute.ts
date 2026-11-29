@@ -204,7 +204,7 @@ export function buildChute(sw: Sw): void {
         const pxn = wn[0] + prof.rxAt(nxt) * side * 0.45;
         if (ok[k1] && nxt - s > 0.1) {
           const st = steel(x, z);
-          post(st, px, top, z, top + 1.15, 0.1);
+          if (dens >= 0.7 || i % 2 === 0) post(st, px, top, z, top + 1.15, 0.1);
           strut(st, px, top + 1.15, z, pxn, topAbs[k1]! + 1.15, wn[2], 0.09);
           if (dens >= 0.7) strut(st, px, top + 0.62, z, pxn, topAbs[k1]! + 0.62, wn[2], 0.05);
         }

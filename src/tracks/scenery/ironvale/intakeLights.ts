@@ -81,8 +81,11 @@ export class BeaconRig implements DynamicPart {
 
   finish(ctx: BuildContext, own: Own): void {
     if (this.count === 0) return;
+    // the fx beam material on a light cone geometry of our own (10 x 4 segments: ~80 triangles per cone)
     const beam = ctx.fx.beam({ radiusBottom: 0.1, radiusTop: 2.4, height: 14, color: '#ff1a2b', intensity: 2.6, flicker: 0.05 });
-    const mesh = new THREE.InstancedMesh(beam.geometry, beam.material, this.count * 2);
+    const geo = own.geo(new THREE.CylinderGeometry(2.4, 0.1, 14, ctx.q.detail >= 0.8 ? 10 : 8, 4, true));
+    geo.translate(0, 7, 0);
+    const mesh = new THREE.InstancedMesh(geo, beam.material, this.count * 2);
     mesh.name = 'intake:beacons';
     mesh.renderOrder = beam.renderOrder;
     mesh.frustumCulled = false;

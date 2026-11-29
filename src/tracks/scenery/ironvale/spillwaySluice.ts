@@ -137,7 +137,7 @@ export function buildSluice(sw: Sw): void {
   };
   for (let k = 0; k < 3; k++) {
     const base = F.point(-Lw / 2 + 4 + k * 12.5, yc + 4.4, -2.2, new THREE.Vector3());
-    for (let h = 0; h < 4; h++) {
+    for (let h = 0; h < (ctx.q.density >= 0.7 ? 4 : 2); h++) {
       const q = base.clone();
       q.z += (h - 1.5) * 1.6;
       q.y += (h % 2) * 1.5;

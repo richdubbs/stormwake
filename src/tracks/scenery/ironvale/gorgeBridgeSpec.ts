@@ -18,6 +18,12 @@ export const BRIDGE = {
   footTop: 9.5,
   /** Top of the steel towers (cable saddles). */
   towerTop: 36.8,
+  /** Lateral (along-canyon) offset of the two lattice legs of each pylon from the pylon axis. */
+  legZ: 7.2,
+  /** The weakened LEFT pylon breaks here (its top topples); stump above this level. */
+  breakY: 25.5,
+  /** The pier obstacle's steel legs are drawn up to here (inside the obstacle's collision height); the gorge module adds the rest. */
+  legSplit: 34.4,
   /** Deck width across the direction of travel. */
   deckWidth: 12,
   /** Catastrophe id in layout.catastrophes. */

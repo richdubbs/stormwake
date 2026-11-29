@@ -161,7 +161,7 @@ export function buildRibs(env: Env, run: Run, mats: IntakeMats): void {
       }
       faceGrid(g, rows, 2, pts, tf.p(0, 8, 0));
     };
-    if (main || rich || (ctx.q.density >= 0.4 && k % 2 === 0)) {
+    if (main || (ctx.q.density >= 0.4 && k % 2 === 0)) {
       let a = 0; let b = sec.n - 1;
       while (a < b && Math.abs(sec.u[a]!) > 12) a++;
       while (b > a && Math.abs(sec.u[b]!) > 12) b--;
@@ -249,7 +249,7 @@ export function buildRoof(env: Env, run: Run): void {
       const ua = Math.max(-hw + 0.4, edges[e]!);
       const ub = Math.min(hw - 0.4, edges[e + 1]!);
       if (ub - ua < 0.8) continue;
-      const cols = 4;
+      const cols = 3;
       const pts = new Float32Array(2 * cols * 3);
       for (let r = 0; r < 2; r++) {
         const f = r === 0 ? f0 : f1;
@@ -262,6 +262,22 @@ export function buildRoof(env: Env, run: Run): void {
         }
       }
       faceGrid(dark, 2, cols, pts, f0.p(0, 6, 0));
+    }
+  }
+
+  // expansion joints: thin dark seams from the wall foot over the vault, every second bay (high detail only)
+  if (ctx.q.detail >= 0.8) {
+    const jbuf = new Float32Array(31 * 2);
+    for (let i = 0; i + 1 < run.ribs.length; i += 2) {
+      const s = run.ribs[i]! + 0.3 * (run.ribs[i + 1]! - run.ribs[i]!);
+      tf.set(s);
+      const sec = sectionPolyline(run, tf, 30, 0.5, jbuf);
+      const pts = new Float32Array(sec.n * 2 * 3);
+      for (let k = 0; k < sec.n; k++) {
+        pts.set(tf.p(sec.u[k]! + sec.nu[k]! * 0.07, sec.h[k]! + sec.nh[k]! * 0.07, -0.07), (k * 2) * 3);
+        pts.set(tf.p(sec.u[k]! + sec.nu[k]! * 0.07, sec.h[k]! + sec.nh[k]! * 0.07, 0.07), (k * 2 + 1) * 3);
+      }
+      faceGrid(dark, sec.n, 2, pts, tf.p(0, 8, 0));
     }
   }
 

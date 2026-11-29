@@ -108,7 +108,7 @@ export function buildFacade(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig
   for (let z = zA + merlonStep; z < zB - 2; z += merlonStep) { merlon(x0, z); merlon(x1, z); }
 
   // ── ventilation stacks, machine hall, transformer yard, deck crane ──
-  const stacks = ctx.q.density >= 0.7 ? 8 : ctx.q.density >= 0.4 ? 4 : 2;
+  const stacks = ctx.q.density >= 0.7 ? 6 : ctx.q.density >= 0.4 ? 4 : 2;
   for (let i = 0; i < stacks; i++) {
     const z = zFront + 50 + (i * (zB - zFront - 100)) / Math.max(1, stacks - 1) + (rnd() - 0.5) * 8;
     const x = (i % 2 === 0 ? -1 : 1) * (38 + rnd() * 6);

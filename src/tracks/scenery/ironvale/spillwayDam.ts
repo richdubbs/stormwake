@@ -245,7 +245,7 @@ function buildCrest(sw: Sw, thN: number): void {
       }, { flip: sgn > 0 });
     }
     // road markings: hazard centre dashes
-    for (let i = 0; i < n; i += 1) {
+    for (let i = 0; i < n; i += ctx.q.density >= 0.7 ? 1 : 2) {
       const th = thAt(i) + sgn * 0.003;
       const x = arcX(th, R);
       const z = arcZ(th, R);
@@ -506,6 +506,7 @@ function buildPiersAndBridge(sw: Sw): void {
   const xo = arcX(0, 0) + (prof.hw(1420) + 0.45);
   const span = xo - xi;
   const rise = 21;
+  const nCol = ctx.q.density >= 0.7 ? 8 : 6;
   const ys = CREST_Y - 24.5;
   const zb = zc;
   for (const off of [-9.5, 9.5]) {
@@ -525,16 +526,16 @@ function buildPiersAndBridge(sw: Sw): void {
       o[2] = zb + off + 1.7 * sel[0]!;
     }, { flip: true });
     // spandrel columns and cross-beams
-    for (let k = 1; k < 8; k++) {
-      const t = k / 8;
+    for (let k = 1; k < nCol; k++) {
+      const t = k / nCol;
       const x = lerp(xi, xo, t);
       const yc = ys + rise * (1 - (2 * t - 1) * (2 * t - 1)) + 1.4;
       const hh = CREST_Y - 1.8 - yc;
       conc(x, zb).boxAt(x, yc + hh / 2, zb + off, 1.8, hh, 2.6);
     }
   }
-  for (let k = 1; k < 8; k++) {
-    const t = k / 8;
+  for (let k = 1; k < nCol; k++) {
+    const t = k / nCol;
     const x = lerp(xi, xo, t);
     const yc = ys + rise * (1 - (2 * t - 1) * (2 * t - 1)) + 1.4;
     const hh = CREST_Y - 1.8 - yc;

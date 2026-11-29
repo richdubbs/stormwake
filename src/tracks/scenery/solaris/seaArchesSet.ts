@@ -103,9 +103,9 @@ export function buildArches(st: SeaState, rng: () => number, set: RockSet): void
     const gr = groundRange(ctx, g.x + ex * Ac, g.z + ez * Ac, ex, ez, d.x, d.z, 14, g.depth / 2);
     // the generic island plateau is 55-90 m: the crown has to stand well above it to read as a colossal arch
     const crown = Math.max(g.height, Math.max(gl.max, gr.max) + 64);
-    // nudged 8 m west and kept to the layout depth so the east pier clears the Grotto's second skylight shaft
+    // nudged 8 m west / 12 m north of the layout centre so the east pier stays clear of the Grotto's second skylight shaft
     placeArch(st, {
-      id: 'giantArch', cx: g.x - 8, cz: g.z, dirX: d.x, dirZ: d.z, span: g.span, pierW: 34, pierD: g.depth, crownT: 24, crownD: 34,
+      id: 'giantArch', cx: g.x - 8, cz: g.z - 12, dirX: d.x, dirZ: d.z, span: g.span, pierW: 34, pierD: g.depth, crownT: 24, crownD: 34,
       crownY: crown, spring: crown - 24 - g.span * 0.66, seed: 1.7, skew: 4,
     }, rng, set);
   }

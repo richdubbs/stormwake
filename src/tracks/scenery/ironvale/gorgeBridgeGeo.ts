@@ -5,7 +5,8 @@
  */
 import * as THREE from 'three/webgpu';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
-import { member } from './gorgeCommon';
+import { BRIDGE } from './gorgeBridgeSpec';
+import { lerp, member } from './gorgeCommon';
 
 /** Material classes of the bridge (each becomes one draw call in the batched deck). */
 export type PartKey = 'rust' | 'dark' | 'paint' | 'glass' | 'hazard';
@@ -362,4 +363,39 @@ export function latticeColumn(
     }
   }
   void rnd;
+}
+
+// ───────────────────────────── pylon legs (shared with the pier obstacle builder) ─────────────────────────────
+
+const clamp01 = (x: number): number => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+/** Leg cross-section (x across the span, z along the canyon) at height y above the water. */
+export function pylonWidthAt(y: number): [number, number] {
+  const t = clamp01((y - BRIDGE.footTop) / (BRIDGE.towerTop - BRIDGE.footTop));
+  return [lerp(3.0, 1.9, t), lerp(2.0, 1.4, t)];
+}
+
+/** Both lattice legs (z = +/- legZ) of the pylon on axis x = cx between heights y0 and y1; `damaged` buckles the upstream leg. */
+export function buildPylonLegs(tp: TowerParts, base: THREE.Matrix4 | null, cx: number, y0: number, y1: number, damaged: boolean, rnd: Rnd): void {
+  for (const sz of [-1, 1]) {
+    const [a0, b0] = pylonWidthAt(y0);
+    const [a1, b1] = pylonWidthAt(y1);
+    latticeColumn(tp, base, cx, sz * BRIDGE.legZ, y0, y1, a0, b0, a1, b1, 4.3, 0.36, rnd, damaged && sz > 0);
+  }
+}
+
+/** Jagged stump above the break plane of the toppled left pylon: bent posts, torn rings. Always reaches >= 2.2 m above the break. */
+export function buildPylonStump(rust: GeoBuilder, base: THREE.Matrix4 | null, cx: number, rnd: Rnd): void {
+  const by = BRIDGE.breakY;
+  for (const sz of [-1, 1]) {
+    const [a, b] = pylonWidthAt(by);
+    let k = 0;
+    for (const [px, pz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+      const up = (k === 0 && sz > 0 ? 2.2 : 0.7) + rnd() * 1.6;
+      const bend = 0.35 + rnd() * 0.8;
+      member(rust, base, cx + px * a * 0.47, by, sz * BRIDGE.legZ + pz * b * 0.47, cx + px * (a * 0.47 + bend * px * 0.6), by + up, sz * BRIDGE.legZ + pz * (b * 0.47 + bend), 0.3, 0.3, px, 0, pz);
+      k++;
+    }
+    member(rust, base, cx - a * 0.47, by + 0.15, sz * BRIDGE.legZ, cx + a * 0.3, by + 1.1, sz * BRIDGE.legZ + b * 0.5, 0.2, 0.2);
+  }
 }

@@ -171,6 +171,62 @@ describe('Solaris Azure Sea-Arches', { timeout: 120000 }, () => {
     expect(maxReef).toBeLessThanOrEqual(-1.5);
   });
 
+  it('builds colossal arches (crowns >= 90 m over the channel, the Giant Arch well above the island plateau)', () => {
+    const b = get('high');
+    const lime = b.materials.surface('limestone');
+    let maxY = -Infinity;
+    for (const m of b.meshes) {
+      if (m.material !== lime) continue;
+      m.geometry.computeBoundingBox();
+      maxY = Math.max(maxY, m.geometry.boundingBox!.max.y);
+    }
+    expect(maxY).toBeGreaterThanOrEqual(120);
+    // a crown over the channel at s ~1560 (arch A) and ~2110 (arch B) reaches >= 90 m above the water
+    const s = createTrackSample();
+    const v = new THREE.Vector3();
+    const crown = new Map<number, number>();
+    for (const m of b.meshes) {
+      if (m.material !== lime) continue;
+      const pos = m.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        if (v.y < 60) continue;
+        b.spline.project(v.x, v.y, v.z, null, s);
+        if (s.branch !== 0 || Math.abs(s.u) > s.halfWidth + 25) continue;
+        for (const key of [1560, 2110]) if (Math.abs(s.mainS - key) < 45) crown.set(key, Math.max(crown.get(key) ?? 0, v.y));
+      }
+    }
+    expect(crown.get(1560) ?? 0).toBeGreaterThanOrEqual(90);
+    expect(crown.get(2110) ?? 0).toBeGreaterThanOrEqual(90);
+  });
+
+  it('builds the human layer: sand shoals, whitewashed plaster + terracotta roofs, boats / timber, a lit lighthouse', () => {
+    const b = get('high');
+    const used = new Set(b.meshes.map((m) => m.material));
+    for (const kind of ['sand', 'plaster', 'terracotta', 'timber', 'foliage', 'limestone', 'mossRock'] as const) {
+      expect(used.has(b.materials.surface(kind)), kind).toBe(true);
+    }
+    expect(b.lights.some((l) => l.pulse !== undefined && l.y > 30)).toBe(true);
+    expect(b.meshes.some((m) => (m.material as THREE.MeshStandardNodeMaterial).emissiveIntensity > 0)).toBe(true);
+  });
+
+  it('keeps clear of the Grotto skylight shafts (funnel mouth radius 2.4 x r)', () => {
+    const b = get('high');
+    const v = new THREE.Vector3();
+    expect(b.ctx.terrain.skylights.length).toBeGreaterThan(0);
+    for (const sl of b.ctx.terrain.skylights) {
+      let inside = 0;
+      for (const mesh of b.meshes) {
+        const pos = mesh.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i);
+          if (v.y > sl.yRoof - 2 && Math.hypot(v.x - sl.x, v.z - sl.z) < sl.radius * 2.4 + 3) inside++;
+        }
+      }
+      expect(inside, `skylight at ${sl.x.toFixed(0)},${sl.z.toFixed(0)}`).toBe(0);
+    }
+  });
+
   it('bobs the buoys on one InstancedMesh, outside the lane, with no allocation-dependent state', () => {
     const b = get('high');
     let inst: THREE.InstancedMesh | null = null;

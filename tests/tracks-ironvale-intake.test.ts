@@ -67,6 +67,20 @@ function build(quality: QualityPreset = 'ultra', terrain = true): Built {
   };
 }
 
+/** Triangles of everything the module added to the root besides the kit chunks (instanced meshes count every instance). */
+function dynamicTriangles(b: Built): number {
+  let n = 0;
+  const kit = new Set<THREE.Object3D>(b.kitMeshes);
+  b.root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || kit.has(o) || !m.name.startsWith('intake:')) return;
+    const g = m.geometry;
+    const tris = g.getIndex() ? g.getIndex()!.count / 3 : g.getAttribute('position').count / 3;
+    n += tris * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1);
+  });
+  return n;
+}
+
 function eachVertex(meshes: THREE.Mesh[], step: number, fn: (x: number, y: number, z: number, mat: THREE.Material) => void): void {
   for (const m of meshes) {
     const pos = m.geometry.getAttribute('position');
@@ -103,7 +117,7 @@ describe('ironvale start tunnel', () => {
 
   it('stays within the triangle budget (<= 70k at ultra) and keeps the draw-call count small', () => {
     expect(ultra.triangles).toBeGreaterThan(20_000);
-    expect(ultra.triangles).toBeLessThanOrEqual(70_000);
+    expect(ultra.triangles + dynamicTriangles(ultra)).toBeLessThanOrEqual(70_000);
     expect(ultra.kitMeshes.length).toBeLessThanOrEqual(22);
     const instanced = ultra.rt.root.children.filter((c) => (c as THREE.InstancedMesh).isInstancedMesh).length;
     const direct = ultra.rt.root.children.filter((c) => (c as THREE.Mesh).isMesh && !(c as THREE.InstancedMesh).isInstancedMesh).length - ultra.kitMeshes.length;

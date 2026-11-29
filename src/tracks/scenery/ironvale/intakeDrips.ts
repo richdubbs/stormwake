@@ -78,7 +78,7 @@ export function buildDrips(ctx: BuildContext, runs: Run[], mats: IntakeMats, own
   }
 
   // splash rings: merged annuli lying on the water, uv.x around, uv.y 0 (inner) .. 1 (outer)
-  const seg = Math.max(8, Math.round(14 * ctx.q.detail));
+  const seg = Math.max(8, Math.round(11 * ctx.q.detail));
   const nr = rings.length / 4;
   if (nr > 0) {
     const pos = new Float32Array(nr * (seg + 1) * 2 * 3);

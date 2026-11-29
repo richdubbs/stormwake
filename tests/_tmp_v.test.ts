@@ -1,30 +1,19 @@
 import { it } from 'vitest';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { makeHarness } from './tracks-props.test';
-import { buildPlunge } from '../src/tracks/scenery/solaris/plunge';
-import { buildCanal } from '../src/tracks/scenery/solaris/plungeCanal';
-import { Owner, newFallSets } from '../src/tracks/scenery/solaris/plungeKit';
-it('prof', () => {
+it('cams', () => {
   const h = makeHarness(getTrackLayout('solaris'), 'ultra');
-  h.runTerrain();
   const ctx = h.ctx;
-  const lines: string[] = [];
-  for (const s of [3160, 3200, 3300, 3400, 3500, 3540, 3620, 3700, 3790]) {
-    const c = ctx.frame(0, s, 0);
-    for (const side of [1, -1]) {
-      const row: string[] = [`s${s} y${c.y.toFixed(1)} ${side > 0 ? 'R' : 'L'}:`];
-      for (const du of [0, 0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96]) {
-        const p = ctx.frame(0, s, side * (c.halfWidth + du));
-        row.push(`${du}:${(ctx.ground.heightAt(p.x, p.z) - p.y).toFixed(0)}`);
-      }
-      lines.push(row.join(' '));
-    }
-  }
-  console.log(lines.join('\n'));
-  const sec = { ctx, owner: new Owner(), falls: newFallSets() };
-  const info = buildCanal(sec);
-  console.log('DROP stations', info.drop.filter(Boolean).length, '/', info.drop.length);
-  console.log('DROPS', info.drop.map((d) => (d ? 1 : 0)).join(''));
-  console.log('BASE', info.base.filter((_, i) => i % 6 === 0).map((b) => b.toFixed(0)).join(' '));
-  void buildPlunge;
-}, 120000);
+  const out: string[] = [];
+  const cam = (name: string, s: number, u: number, dh: number, ts: number, tu: number, tdh: number): void => {
+    const a = ctx.frame(0, s, u, dh); const b = ctx.frame(0, ts, tu, tdh);
+    out.push(`${name}: cam:${a.x.toFixed(0)},${a.y.toFixed(0)},${a.z.toFixed(0)},${b.x.toFixed(0)},${b.y.toFixed(0)},${b.z.toFixed(0)}`);
+  };
+  cam('arcade1', 3250, 60, 5, 3280, 3, -12);
+  cam('arcade2', 3380, 55, 10, 3400, 3, -15);
+  cam('arcade3', 3300, 40, 25, 3330, 3, -10);
+  cam('parapetClose', 3400, 14, 4, 3402, 30, -2);
+  cam('chaseBP', 3380, 12, 3, 3430, 12, 1);
+  cam('arcadeWide', 3350, 130, 40, 3350, 5, -15);
+  console.log(out.join('\n'));
+});

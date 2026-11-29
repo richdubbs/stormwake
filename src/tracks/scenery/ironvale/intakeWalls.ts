@@ -109,7 +109,7 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
       wq(wallAmber, f0, f1, side, 12.55, 12.8, 0.1);
 
       // ladder-tray rungs (top and underside quads)
-      const rungs = tiny ? 0 : Math.max(lite ? 1 : 2, Math.round(len / (2.7 / Math.max(0.5, dens))));
+      const rungs = tiny ? 0 : Math.max(lite ? 1 : 2, Math.round(len / (3.4 / Math.max(0.5, dens))));
       for (let k = 0; k < rungs; k++) {
         fm.set(lerpS(bay, (k + 0.5) / rungs));
         const a = fm.p(side * (fm.hw - 0.12), 10.9, -0.07); const b = fm.p(side * (fm.hw - 0.72), 10.9, -0.07);
@@ -119,7 +119,7 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
       }
 
       // wet streaks: upper ones hang from the cornice, lower ones fall from the catwalk
-      const nStreak = dens >= 0.7 ? 4 : 2;
+      const nStreak = dens >= 0.7 ? 3 : 2;
       for (let k = 0; k < nStreak; k++) {
         const upper = k % 2 === 0;
         fm.set(lerpS(bay, 0.1 + rnd() * 0.8));
@@ -192,7 +192,7 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
     }
 
     // valve station on the wall pipe (every fourth bay, alternating sides)
-    if (bi % (dens >= 0.7 ? 4 : tiny ? 14 : 8) === 2) {
+    if (bi % (dens >= 0.7 ? 5 : tiny ? 14 : 8) === 2) {
       const side = (bi / 4) % 2 < 1 ? 1 : -1;
       fm.set(lerpS(bay, 0.45));
       const u = side * (fm.hw - 0.62);
@@ -210,7 +210,7 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
 
     // ladders from the water to the catwalk
     if (ladderBays.has(bi) && !tiny) {
-      for (const side of [-1, 1] as const) {
+      for (const side of [bi % 2 === 0 ? -1 : 1] as const) {
         fm.set(lerpS(bay, 0.88));
         const u = side * (fm.hw - 0.3);
         for (const dd of [-0.25, 0.25]) steel.box(fm.m(u, DECK_H / 2 + 0.2, dd, 0.08, DECK_H + 0.8, 0.07));

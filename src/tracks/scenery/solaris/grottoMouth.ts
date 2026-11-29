@@ -141,7 +141,7 @@ export function buildMouth(G: GrottoCtx): void {
   }
   gridFacing(lime(portal.cx + portal.tx * (front - 12 - cave.s0), portal.cz + portal.tz * (front - 12 - cave.s0), 0), sillRows, sillCols, sp, portal.tx * -0.4, 1, portal.tz * -0.4);
   // reef boulders on the slope and moss caps
-  const nB = Math.round(8 * dens);
+  const nB = Math.round(6 * dens);
   for (let i = 0; i < nB; i++) {
     const t = Math.pow(rnd(), 0.8);
     const s = front + 0.4 - 22 * (1 - t);
@@ -166,6 +166,24 @@ export function buildMouth(G: GrottoCtx): void {
     const r = 2.0 + rnd() * 3.4;
     blob(lime(q.x, q.z, -1000), q.x, q.y - r * 0.1, q.z, r * 1.2, r * 0.7, r, rnd() * TAU, 200 + i, sg(7), sg(4), 0.38);
     blob(moss(q.x, q.z, -1000), q.x, q.y + r * 0.3, q.z, r * 1.0, r * 0.3, r * 0.85, rnd() * TAU, 230 + i, sg(6), sg(3), 0.3);
+  }
+  // strata ledges on both jambs: flat lenses jutting from the face, mossy on top, a fern here and there
+  for (const jamb of [-1, 1] as const) {
+    const nL = Math.max(2, Math.round(4 * dens));
+    for (let k = 0; k < nL; k++) {
+      const h = 5 + k * 6 + rnd() * 3;
+      const s = front + 0.5 + rnd() * 12;
+      const sec = cave.section(Math.max(cave.s0, s));
+      const shift = s < cave.s0 ? s - cave.s0 : 0;
+      const u = jamb * (sec.hw + 5.5 + rnd() * 2.5);
+      const x = sec.cx + sec.rx * u + sec.tx * shift;
+      const z = sec.cz + sec.rz * u + sec.tz * shift;
+      const y = waterC + h;
+      const L = 2.2 + rnd() * 2.4;
+      blob(lime(x, z, -1000), x, y, z, 1.5 + rnd() * 0.7, 0.4, L, portal.yaw, 500 + jamb * 10 + k, sg(7), sg(3), 0.22);
+      blob(moss(x, z, -1000), x, y + 0.3, z, 1.2, 0.18, L * 0.85, portal.yaw, 520 + k, sg(6), sg(3), 0.26);
+      if (rnd() < 0.6) fernClump(leaf(x, z), x, y + 0.4, z, 4, 1.1, k, rnd);
+    }
   }
   const nP = Math.max(3, Math.round(5 * dens));
   for (let i = 0; i < nP; i++) {
