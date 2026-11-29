@@ -93,7 +93,7 @@ const CSS = /* css */ `
 .hb-sg.is-over .hb-sg__over { opacity: 1; animation: hb-sg-over .26s steps(2, jump-none) infinite alternate; }
 @keyframes hb-sg-over { 0% { transform: translateX(-1px) scale(1); } 100% { transform: translateX(1px) scale(1.04); } }
 .hb-sg__fuel { position: absolute; left: 0; width: 100%; top: 157px; display: flex; justify-content: center; align-items: center; gap: 5px;
-  font-family: var(--sw-mono); font-weight: 800; font-size: 21px; line-height: 22px; white-space: nowrap; color: #fff;
+  font-family: var(--sw-mono); font-weight: 800; font-size: 21px; line-height: 22px; letter-spacing: 0; font-variant-numeric: tabular-nums; white-space: nowrap; color: #fff;
   text-shadow: 0 2px 0 rgba(0,0,0,.7), 1px 0 0 #02080e, -1px 0 0 #02080e, 0 0 10px rgba(0,0,0,.8); }
 .hb-sg__bolt { width: 11px; height: 17px; flex: none; fill: var(--bc2); stroke: rgba(2,8,14,.85); stroke-width: 1.2px; filter: drop-shadow(0 0 4px var(--bc3)); }
 .hb-sg__fuelv { display: inline-block; min-width: 5ch; text-align: right; }

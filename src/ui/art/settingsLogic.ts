@@ -264,8 +264,8 @@ export const PHOTO_BINDINGS: readonly BindingRow[] = [
     feel: 'Q or Z dolly in, E or X dolly out. RT dollies in, LT out. The mouse wheel zooms too.' },
   { id: 'hideui', action: 'Hide UI', keys: ['H'], pad: [],
     feel: 'Fade out the photo-mode interface for a clean frame. Any other key brings it back.' },
-  { id: 'capture', action: 'Capture', keys: ['ENTER', 'NUM ↵', 'SPACE'], pad: ['A'],
-    feel: 'Take the shot while the camera is live.' },
+  { id: 'capture', action: 'Capture', keys: ['ENTER', 'SPACE'], pad: ['A'],
+    feel: 'Take the shot while the camera is live. Numpad Enter works too.' },
   { id: 'controls', action: 'Photo Controls', keys: ['T'], pad: ['X', 'Y'],
     feel: 'Switch between orbiting the camera and the field of view, depth of field and exposure panel.' },
 ];

@@ -35,6 +35,7 @@ started (`updateOrbit` auto-starts it). The bow-camera mount is a constant (the 
 Unchanged contract, plus `readonly photoPanelOpen: boolean` (true while the photo settings panel owns directional input). Integration notes:
 - Flow belongs to the game: screens only call `UIActions`; the game decides which `show*` comes next.
 - Call `ui.navigate(nav)` for every `actions.nav` edge from the InputManager; it returns `true` when consumed.
+- Optional "press any key" on the title: while `ui.screen === 'title'` the game loop may call `ui.navigate('start')` when `input.actions.anyPressed` is true (the title ignores everything else; it starts exactly once per activation).
 - `ui.setTelemetry(stats)` renders only while `settings.showTelemetry` is on; call it at ~4 Hz.
 - HUD events consumed from the bus (player = `boat` 0, or -1 for table-wide): `callout`, `checkpoint`, `timeout`, `finallap`, `lap`,
   `finish`, `superstart`, `ring:pass`, `ring:miss`, `pickup`, `collide:wall`, `catastrophe`.

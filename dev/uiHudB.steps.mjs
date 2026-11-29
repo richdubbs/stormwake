@@ -127,6 +127,12 @@ export default async function steps({ page, log }) {
     await shot('ev-catastrophe-hit', { x: 1520, y: 30, width: 400, height: 350 });
     await thaw();
 
+    // overspeed with the crackle layers and the digit-flash duplicate frozen at a bright moment
+    await prepare('overspeed', '');
+    await freeze(60);
+    await shot('ev-overspeed-frozen', { x: 1480, y: 600, width: 440, height: 480 });
+    await thaw();
+
     // gauntlet: a mine detonates -> its diamond leaves the minimap (bus 'explode', other = hazard index)
     await prepare('gauntlet', '');
     await shot('ev-gauntlet-hazards-before', { x: 1520, y: 30, width: 400, height: 350 });

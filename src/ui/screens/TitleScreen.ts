@@ -71,9 +71,9 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
     el('span', { class: 'sw-title__tagbg' }),
     el('span', { class: 'sw-badge' }, 'PHASE I'),
     el('span', { class: 'sw-title__dot' }),
-    'SOLARIS COVE',
+    el('span', {}, 'SOLARIS COVE'),
     el('span', { class: 'sw-title__dot' }),
-    'IRONVALE SPILLWAY');
+    el('span', {}, 'IRONVALE SPILLWAY'));
   const top = el('div', { class: 'sw-title__top' }, emblemBox, tag);
 
   const chev = (): HTMLElement => el('span', { class: 'sw-title__chev' }, el('i', {}, '▶'), el('i', {}, '▶'), el('i', {}, '▶'));

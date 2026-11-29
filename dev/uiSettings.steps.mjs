@@ -59,6 +59,14 @@ async function shots({ page, log }) {
     const file = `artifacts/settings-${PAGES[i]}-${tag}${backdrop === 'track' ? '' : '-dark'}${input === 'pad' ? '-pad' : ''}.png`;
     await page.screenshot({ path: file });
     log('shot', file);
+    if (PAGES[i] === 'controls') {
+      // run focus to the end of the list so the PHOTO MODE section is on screen
+      for (let k = 0; k < 24; k++) { await page.evaluate(() => window.__nav('down')); await sleep(page, 40); }
+      await sleep(page, 400);
+      const photo = file.replace('-controls-', '-controls-photo-');
+      await page.screenshot({ path: photo });
+      log('shot', photo);
+    }
   }
 }
 

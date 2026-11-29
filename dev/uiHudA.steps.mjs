@@ -248,6 +248,43 @@ export default async ({ page, log }) => {
   await shot('stack-big-on-top');
   await wait(2400);
 
+  // (8) start results belong to StartSequence only: the sim's own callout texts for them are skipped, others pass
+  await wait(2000);
+  await emit('callout', 0, 1, null, 0, -1, 'SUPER START +9s!');
+  await emit('callout', 0, 1, null, 0, -1, 'GOOD START +3.0s');
+  await emit('callout', 0, 2, null, 0, -1, 'MISSED START');
+  await wait(250);
+  log('SUPER START / GOOD START / MISSED START callouts show (expect 0):', await count('.hA-cb.is-on'));
+  await emit('callout', 0, 0, null, 0, -1, 'SUPER SKIM +0.5s');
+  await wait(250);
+  log('SUPER SKIM callout still shows (expect 1):', await count('.hA-cb.is-on'));
+  await wait(1900);
+  await emit('callout', 0, 3, null, 0, -1, 'A VERY LONG CALLOUT TEXT THAT KEEPS GOING AND GOING FOREVER');
+  await wait(250);
+  log('long callout font-size / text (expect >= 20px, ellipsis):', await page.evaluate(() => { const n = document.querySelector('.hA-cb.is-on .hA-cb__t'); return [getComputedStyle(n).fontSize, n.textContent.slice(0, 40)]; }));
+  await shot('callout-long');
+  await wait(1900);
+
+  // (12) every infinite animation in my parts animates transform / opacity only
+  await show('hud-first', 300);                                   // gold badge sheen
+  await ov({ checkpointTime: 3.2 });                              // urgent clock: heartbeat + pulse
+  await wait(200);
+  await ov({ phase: 'countdown', countdown: 3, countdownT: 0.93, startExpect: 'brake' }); // ring in its window: hot pulse
+  await wait(250);
+  const infinite = await page.evaluate(() => {
+    const out = {};
+    for (const a of document.getAnimations()) {
+      const tgt = a.effect && a.effect.target; if (!tgt || !tgt.closest || !tgt.closest('.hA-cc, .hA-pos, .hA-cf, .hA-ss')) continue;
+      if (a.effect.getTiming().iterations !== Infinity) continue;
+      const props = new Set();
+      for (const kf of a.effect.getKeyframes()) for (const key of Object.keys(kf)) if (!['offset', 'easing', 'composite', 'computedOffset'].includes(key)) props.add(key);
+      out[a.animationName || 'transition'] = [...props];
+    }
+    return out;
+  });
+  log('infinite animations in the A parts (expect only transform/opacity):', JSON.stringify(infinite));
+  await ov(null);
+
   // (9) event bursts: 100 distinct callouts + 100 checkpoints in one frame
   const burst = await page.evaluate(async () => {
     const bus = window.__bus; const m = window.__m;

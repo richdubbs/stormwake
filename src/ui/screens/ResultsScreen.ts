@@ -190,7 +190,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-table { padding: 8px 10px 10px; --edge: var(--sw-cyan); animation: rs-in-right .5s var(--sw-ease-out) .14s backwards; }
 .rs-ph { display: flex; align-items: baseline; justify-content: space-between; height: 30px; padding: 2px 6px 0; }
 .rs-ph h2 { font-size: 21px; letter-spacing: .08em; }
-.rs-cols, .rs-row__in { display: grid; grid-template-columns: 30px 6px minmax(0,1.1fr) minmax(0,1fr) 80px 72px 76px; column-gap: 5px; align-items: center; }
+.rs-cols, .rs-row__in { display: grid; grid-template-columns: 30px 6px 108px minmax(0,1fr) 80px 72px 76px; column-gap: 5px; align-items: center; }
 .rs-cols { height: 22px; padding: 0 4px; white-space: nowrap; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--sw-dim); border-bottom: 1px solid rgba(130,225,255,.35); }
 .rs-cols span:nth-child(n+5) { text-align: right; }
 .rs-cols span:first-child { text-align: center; }
@@ -207,13 +207,13 @@ export const RESULTS_CSS = /* css */ `
 .rs-c-chip { width: 6px; height: calc(var(--rs-row) - 12px); background: var(--chip, #fff); box-shadow: 0 0 8px var(--chip, #fff); }
 .rs-c-pilot { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .rs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rs-c-craft { font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--sw-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-c-craft { font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: #c4dbea; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-c-lap, .rs-c-time, .rs-c-gap { font-size: 14px; text-align: right; white-space: nowrap; }
-.rs-c-lap { color: var(--sw-dim); }
+.rs-c-lap { color: #c4dbea; }
 .rs-c-lap.is-fl { color: #d3b3ff; text-shadow: 0 0 10px rgba(138,92,255,.7); }
 .rs-c-lap.is-fl::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; background: var(--sw-violet); transform: rotate(45deg); box-shadow: 0 0 6px var(--sw-violet); }
 .rs-c-time { color: var(--sw-ink); }
-.rs-c-gap { color: var(--sw-dim); }
+.rs-c-gap { color: #c4dbea; }
 .rs-row.is-dnf .rs-c-time { color: #ff7d92; }
 .rs-row.is-dnf .rs-c-gap, .rs-row.is-dnf .rs-c-lap, .rs-row.is-dnf .rs-c-craft { opacity: .8; font-style: italic; }
 .rs-row.is-dnf .rs-c-pilot { opacity: .9; }
@@ -228,10 +228,10 @@ export const RESULTS_CSS = /* css */ `
 .rs-sum__row { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 14px; min-height: 52px; padding: 6px 4px; border-bottom: 1px solid rgba(130,225,255,.16);
   animation: rs-in-right .42s var(--sw-ease-out) backwards; animation-delay: calc(.34s + var(--i, 0) * 80ms); }
 .rs-sum__row:last-child { border-bottom: 0; }
-.rs-sum__k { font-size: 14px; letter-spacing: .16em; text-transform: uppercase; color: var(--sw-dim); }
+.rs-sum__k { font-size: 14px; letter-spacing: .16em; text-transform: uppercase; color: #c4dbea; }
 .rs-sum__v { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 28px; color: #fff; min-width: 0; }
 .rs-sum__v small { font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--sw-dim); font-family: var(--sw-display); font-style: italic; font-weight: 700; }
-.rs-sum__v.is-bad { color: #ff7d92; }
+.rs-sum__v.is-bad { color: #ff9aab; }
 .rs-sum__row--final { min-height: 64px; background: linear-gradient(90deg, rgba(25,227,255,.16), transparent); }
 .rs-sum__row--final .rs-sum__v { font-size: 40px; }
 .rs-gauge { display: flex; gap: 3px; width: 100%; }
@@ -289,6 +289,7 @@ export const RESULTS_CSS = /* css */ `
 .sw-btn.is-armed::before { background: linear-gradient(180deg, #e0213f, #8f0e27); }
 .rs-armbar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #fff; transform-origin: left; transform: scaleX(0); pointer-events: none; }
 .sw-btn.is-armed .rs-armbar { animation: rs-arm ${ARM_MS}ms linear forwards; }
+.rs-hints .sw-key { font-size: 13px; }
 .rs.is-committed .rs-actions { opacity: .45; transition: opacity .15s; }
 .rs.is-committed .rs-actions .sw-btn { pointer-events: none; filter: saturate(.35); transform: none; }
 .rs-hints { position: absolute; left: var(--sw-safe); bottom: 38px; padding: 6px 14px 6px 12px; background: rgba(5,10,17,.62); border-left: 3px solid var(--sw-cyan); animation: rs-in-up .4s var(--sw-ease-out) 1.2s backwards; }

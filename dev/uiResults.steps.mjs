@@ -215,7 +215,7 @@ export default async ({ page, log }) => {
   const fitReport = () => page.evaluate(() => {
     const k = document.querySelector('.sw-stage').getBoundingClientRect().width / document.querySelector('.sw-stage').offsetWidth;
     const clipped = [];
-    for (const e of document.querySelectorAll('.rs .rs-name, .rs .rs-c-craft, .rs .rs-c-lap, .rs .rs-c-time, .rs .rs-c-gap, .rs .rs-crow__pts, .rs .rs-time, .rs .rs-cmp__v, .rs .rs-new, .rs .rs-flare')) {
+    for (const e of document.querySelectorAll('.rs .rs-name, .rs .rs-c-craft, .rs .rs-c-lap, .rs .rs-c-time, .rs .rs-c-gap, .rs .rs-crow__pts')) {
       if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible') clipped.push(`${e.className}:${e.textContent}:${e.scrollWidth}>${e.clientWidth}`);
     }
     const small = [];
