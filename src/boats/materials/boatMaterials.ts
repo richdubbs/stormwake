@@ -76,7 +76,7 @@ function objColor(read: (b: BoatShaderState) => THREE.Color): N {
 
 interface CommonNodes {
   time: N; morph: N; energy: N; plume: N; plumeLen: N; fuel01: N; wetness: N; throttle: N; speed01: N;
-  primary: N; secondary: N; accent: N; glow: N; metalness: N; roughness: N; flake: N; iridescence: N; ext: N;
+  primary: N; secondary: N; accent: N; glow: N; helmet: N; metalness: N; roughness: N; flake: N; iridescence: N; ext: N;
   rigPos: (p: N) => N;
   rigNormalView: () => N;
   code: N;
@@ -90,12 +90,17 @@ function commonNodes(): CommonNodes {
   const M = arr.element(attribute('aPart', 'float').toInt());
   const rigPos = (p: N): N => M.mul(vec4(p, 1.0)).xyz;
   const rigNormalView = (): N => transformNormalToView(M.mul(vec4(normalGeometry, 0.0)).xyz).toVarying('v_boatNormalView').normalize();
+  const accentN = objColor((b) => b.accent);
+  const secondaryN = objColor((b) => b.secondary);
+  const lum = (col: N): N => dot(col, vec3(0.2126, 0.7152, 0.0722));
+  // readable helmet: accent if bright enough, else secondary, else off-white (dark liveries gave black-on-black pilots)
+  const helmetN = select(lum(accentN).greaterThan(0.12), accentN, select(lum(secondaryN).greaterThan(0.12), secondaryN, vec3(0.9, 0.9, 0.92)));
   return {
     time: objFloat((b) => b.time), morph: objFloat((b) => b.morph), energy: objFloat((b) => b.energy),
     plume: objFloat((b) => b.plume), plumeLen: objFloat((b) => b.plumeLen), fuel01: objFloat((b) => b.fuel01, 1),
     wetness: objFloat((b) => b.wetness), throttle: objFloat((b) => b.throttle), speed01: objFloat((b) => b.speed01),
-    primary: objColor((b) => b.primary), secondary: objColor((b) => b.secondary),
-    accent: objColor((b) => b.accent), glow: objColor((b) => b.glow),
+    primary: objColor((b) => b.primary), secondary: secondaryN,
+    accent: accentN, glow: objColor((b) => b.glow), helmet: helmetN,
     metalness: objFloat((b) => b.metalness), roughness: objFloat((b) => b.roughness),
     flake: objFloat((b) => b.flake), iridescence: objFloat((b) => b.iridescence),
     ext: uniform(new THREE.Vector2(8, 1.3)).onObjectUpdate(({ object }: { object: THREE.Object3D }) => bvOf(object).ext),
@@ -158,7 +163,7 @@ export function createPaintMaterial(tex: THREE.Texture): THREE.MeshPhysicalNodeM
   let col: N = select(code.lessThan(0.5), tex3,
     select(code.lessThan(1.5), c.primary,
       select(code.lessThan(2.5), c.secondary,
-        select(code.lessThan(3.5), c.accent, c.glow))));
+        select(code.lessThan(3.5), c.accent, select(code.lessThan(4.5), c.glow, c.helmet)))));
   col = col.mul(mix(float(1.0), float(0.8), c.wetness));
   m.colorNode = col;
   m.metalnessNode = c.metalness;
@@ -230,8 +235,9 @@ export function createTrimMaterial(): THREE.MeshPhysicalNodeMaterial {
   albedo = select(code.equal(TrimCode.CHROME), vec3(0.96, 0.97, 1.0), albedo);
   albedo = select(code.equal(TrimCode.MATTE), vec3(0.018, 0.018, 0.022), albedo);
   albedo = select(code.equal(TrimCode.GOLD), vec3(1.0, 0.78, 0.34), albedo);
-  albedo = select(code.equal(TrimCode.SUIT), vec3(0.035, 0.04, 0.055), albedo);
-  albedo = select(code.equal(TrimCode.HELMET), c.accent, albedo);
+  // race suit: dark but tinted by the livery's secondary colour so the pilot reads against the seat
+  albedo = select(code.equal(TrimCode.SUIT), mix(vec3(0.045, 0.05, 0.065), c.secondary.mul(0.55), 0.6), albedo);
+  albedo = select(code.equal(TrimCode.HELMET), c.helmet, albedo);
   albedo = select(code.equal(TrimCode.HAZARD), hazard, albedo);
   albedo = select(code.equal(TrimCode.GUNMETAL), gunmetal, albedo);
   albedo = select(code.equal(TrimCode.VISOR), vec3(0.005, 0.006, 0.008), albedo);
@@ -317,7 +323,13 @@ export function createEmissiveMaterial(): THREE.MeshBasicNodeMaterial {
   const peak = select(aux.y.greaterThan(0.0), aux.y, float(4.5));
   const flow = sin(uvv.x.mul(34.0).sub(t.mul(13.0))).mul(0.5).add(0.5);
   const pulse = float(1.0).add(flow.mul(0.22).mul(c.energy));
-  const ramp = c.glow.mul(mix(idle, peak, c.energy).mul(pulse));
+  const level = mix(idle, peak, c.energy).mul(pulse);
+  // very hot emissives desaturate toward white-hot and carry a little form shading, so big glowing volumes read as
+  // objects instead of clipping to one flat saturated colour
+  const nV = c.rigNormalView();
+  const ndv = abs(dot(nV, normalize(positionView.negate())));
+  const hotMix = smoothstep(1.2, 4.5, level).mul(0.55);
+  const ramp = mix(c.glow, vec3(1.0, 0.97, 0.9), hotMix).mul(level).mul(mix(float(0.55), float(1.0), ndv));
 
   // LED boost bar: segment i is lit when (i + 0.5) / 12 <= fuel01
   const segIdx = aux.x;

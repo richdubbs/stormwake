@@ -91,7 +91,7 @@ export function canopy(c: CraftBuilder, o: CanopyOpts): void {
   for (const sx of [-1, 1]) {
     addP('trim', capsuleZ(0.04, 0.4, 6, { pos: [px + sx * 0.17, cy + 0.33, pz - 0.1], rot: [-0.5, sx * 0.1, 0] }), TrimCode.SUIT);
   }
-  addP('paint', ellipsoid(0.105, 0.12, 0.125, c.seg(14, 10), { pos: [px, cy + 0.54, pz + 0.05] }), PaintCode.ACCENT);
+  addP('paint', ellipsoid(0.105, 0.12, 0.125, c.seg(14, 10), { pos: [px, cy + 0.54, pz + 0.05] }), PaintCode.HELMET);
   addP('trim', ellipsoid(0.085, 0.045, 0.085, c.seg(10, 8), { pos: [px, cy + 0.54, pz - 0.035] }), TrimCode.VISOR);
 }
 

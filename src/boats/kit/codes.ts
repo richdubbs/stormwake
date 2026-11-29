@@ -17,6 +17,8 @@ export const PaintCode = {
   ACCENT: 3,
   /** Flat glow-colour painted panel (no emission); for tinted trim pieces. */
   GLOW: 4,
+  /** Pilot helmet: the first of accent / secondary that is bright enough to read against a dark seat (else off-white). */
+  HELMET: 5,
 } as const;
 
 /** trim group: technical materials. */
