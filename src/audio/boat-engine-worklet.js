@@ -465,6 +465,16 @@ class SwEngine extends AudioWorkletProcessor {
     if (n === 0) return true;
     const nch = out.length;
 
+    // ----- silent-voice fast path: gain 0 and the smoothed gain has fallen away. Nothing else is read:
+    // wake() re-snaps every smoothed value to the then-current params and re-syncs the edge detectors.
+    this.tGain = readParam(parameters, 'gain', 1, 0, 2);
+    if (this.tGain <= 0 && this.gS < 1e-4) {
+      for (let c = 0; c < nch; c++) out[c].fill(0);
+      this.asleep = true;
+      this.gS = 0;
+      return true;
+    }
+
     // ----- read + sanitise params
     this.tRpm = readParam(parameters, 'rpm', 900, 0, 16000);
     this.tThr = readParam(parameters, 'throttle', 0, 0, 1);
@@ -472,23 +482,12 @@ class SwEngine extends AudioWorkletProcessor {
     this.tLoad = readParam(parameters, 'load', 1, 0, 1);
     this.tUn = readParam(parameters, 'unload', 0, 0, 1);
     this.tDop = readParam(parameters, 'doppler', 1, 0.25, 4);
-    this.tGain = readParam(parameters, 'gain', 1, 0, 2);
     const boost = readParam(parameters, 'boost', 0, 0, 1);
     this.tCls = readParam(parameters, 'cls', 0, 0, 2);
     const seq = Math.round(readParam(parameters, 'slamSeq', 0, 0, 1e6));
     const slamE = readParam(parameters, 'slamEnergy', 0, 0, 1);
     const boostOn = boost > 0.5;
 
-    // ----- silent-voice fast path: gain 0 and the smoothed gain has fallen away
-    if (this.tGain <= 0 && this.gS < 1e-4) {
-      for (let c = 0; c < nch; c++) out[c].fill(0);
-      this.asleep = true;
-      // keep the smoothed state valid (so waking is clean) and keep edge detectors in sync (no stale events)
-      this.rpmS = this.tRpm; this.thrS = this.tThr; this.spdS = this.tSpd; this.loadS = this.tLoad;
-      this.dopS = this.tDop; this.uF = this.tUn; this.uS = this.tUn; this.scrSw = this.tUn;
-      this.lastSeq = seq; this.prevBoost = boostOn; this.gS = 0;
-      return true;
-    }
     if (this.asleep) {
       this.wake();
       this.lastSeq = seq;
@@ -549,7 +548,7 @@ class SwEngine extends AudioWorkletProcessor {
       this.dip *= this.dipDec;
       this.dipS += this.aDip * (this.dip - this.dipS);
       this.slamEnv *= this.slamDec;
-      const roarT = boostOn && this.bt >= 0.33 ? 1 : 0; // the roar lights up right after the 0.30 s latch clank
+      const roarT = boostOn && this.bt >= 0.42 ? 1 : 0; // the roar lights up right after the 0.30 s latch clank
       this.bEnv += (roarT ? this.aBatk : this.aBrel) * (roarT - this.bEnv);
       this.bP += (boostOn ? this.aBP : this.aBPrel) * ((boostOn ? 1 : 0) - this.bP);
       this.bt += isr; this.ft += isr; this.st += isr;
@@ -662,7 +661,7 @@ class SwEngine extends AudioWorkletProcessor {
           let h2 = this.hPh * 2; h2 -= h2 | 0;
           let env = 1 - Math.exp(-t / 0.02);
           if (t > 0.3) env *= (0.36 - t) / 0.06;
-          bus += HYDRO * env * (0.75 + 0.25 * sinp(this.hAm)) * (sinp(this.hPh) + 0.25 * sinp(h2) + 0.05 * rnd(rs));
+          bus += HYDRO * env * (0.75 + 0.25 * sinp(this.hAm)) * (sinp(this.hPh) + 0.12 * sinp(h2) + 0.04 * rnd(rs));
         }
         // metallic latch clank at 0.30 s
         if (!this.clankDone && t >= 0.3) {
@@ -885,7 +884,7 @@ const V12_RATIO = [1, 1.0048, 0.9953, 1.0107];
 const V12_AMP = [0.34, 0.28, 0.28, 0.22];
 const SCR_PAIR = 0.5, SCR_HOLLOW = 3.0, SCR_WIND = 1.0;
 const SLAM_SUB = 0.8, SLAM_NOISE = 4.0;
-const PUNCH = 0.5, HYDRO = 0.16, CLANK = 0.12, ROAR = 1.7, BWHINE = 0.05, WHISTLE = 0.3;
+const PUNCH = 0.5, HYDRO = 0.16, CLANK = 0.22, ROAR = 1.7, BWHINE = 0.05, WHISTLE = 0.3;
 
 // ═════════════════════════════════════ sw-spray ═════════════════════════════════════
 
@@ -992,18 +991,17 @@ class SwSpray extends AudioWorkletProcessor {
     if (n === 0) return true;
     const nch = out.length;
 
+    this.tGain = readParam(parameters, 'gain', 1, 0, 2);
+    if (this.tGain <= 0 && this.gS < 1e-4) {
+      for (let c = 0; c < nch; c++) out[c].fill(0);
+      this.asleep = true;
+      this.gS = 0;
+      return true;
+    }
     this.tSpd = readParam(parameters, 'speed', 0, 0, 1);
     this.tSteer = readParam(parameters, 'steer', 0, -1, 1);
     this.tImm = readParam(parameters, 'immersion', 1, 0, 1);
     this.tAir = readParam(parameters, 'air', 0, 0, 1);
-    this.tGain = readParam(parameters, 'gain', 1, 0, 2);
-
-    if (this.tGain <= 0 && this.gS < 1e-4) {
-      for (let c = 0; c < nch; c++) out[c].fill(0);
-      this.asleep = true;
-      this.spdS = this.tSpd; this.steerS = this.tSteer; this.immS = this.tImm; this.airS = this.tAir; this.gS = 0;
-      return true;
-    }
     if (this.asleep) this.wake();
 
     const oR = nch > 1 ? out[1] : null;
