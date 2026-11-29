@@ -487,7 +487,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const geo = cacheGeo(`bmg|${o.radiusBottom}|${o.radiusTop}|${o.height}|${seg}`, () => buildShaftGeometry(o.radiusBottom, o.radiusTop, o.height, seg, 8));
     // a fatter shaft fades further out (the camera sits inside / beside it); quantised to a few levels so materials stay shared
     const r = Math.max(o.radiusBottom, o.radiusTop);
-    const near = o.nearFade ?? (r < 1.5 ? 5 : r < 5 ? 9 : r < 12 ? 14 : 20);
+    const near = o.nearFade ?? 9; void r;
     const mesh = new THREE.Mesh(geo, beamMaterial(o.color, o.intensity, o.flicker ?? 0.15, nearKey(Math.max(0.5, near))));
     mesh.name = 'fx:beam';
     mesh.castShadow = false;
@@ -661,7 +661,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const seg = segDetail(28);
     const geo = cacheGeo(`mig|${o.radius}|${o.height}|${seg}`, () => buildShaftGeometry(o.radius, o.radius * 1.35, o.height, seg, 6));
     // wisps fade out near the camera; bigger columns start fading further out (quantised so materials stay shared)
-    const near = o.nearFade ?? (o.radius < 1.5 ? 3.5 : o.radius < 4 ? 5.5 : o.radius < 8 ? 8 : 11);
+    const near = o.nearFade ?? 8;
     const mesh = new THREE.Mesh(geo, mistMaterial(o.tint ?? '#eef6f8', o.density ?? 1, nearKey(Math.max(0.5, near))));
     mesh.name = 'fx:mist';
     mesh.castShadow = false;
