@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>STORMWAKE UI harness</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #02060b; color: #eaf6ff; }
+      #app, #ui { position: fixed; inset: 0; }
+      #ui { pointer-events: none; }
+      #app canvas { display: block; width: 100%; height: 100%; }
+      #log { position: fixed; left: 8px; bottom: 8px; font: 11px/1.3 monospace; color: #9f9; background: rgba(0,0,0,.55); padding: 4px 6px; z-index: 9; pointer-events: none; max-width: 40vw; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="ui"></div>
+    <div id="log" hidden></div>
+    <script type="module" src="./ui.ts"></script>
+  </body>
+</html>
