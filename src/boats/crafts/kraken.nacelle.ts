@@ -76,13 +76,13 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
   add(lathe({
     profile: [[Z_FAN - 0.12, R_MOUTH - 0.026], [Z_FAN + 0.04, R_MOUTH - 0.034], [Z_FAN + 0.2, R_MOUTH - 0.1]],
     segs: around, center: [NX, NY, 0], flip: true,
-  }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
+  }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 2.4] });
   // glow disc behind the blades: its normal faces the mouth (-Z)
-  add(lathe({ profile: [[Z_FAN + 0.2, 0.01], [Z_FAN + 0.2, R_MOUTH - 0.1]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 1.9] });
+  add(lathe({ profile: [[Z_FAN + 0.2, 0.01], [Z_FAN + 0.2, R_MOUTH - 0.1]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 2.4] });
   add(ellipsoid(0.09, 0.09, 0.2, 8, { pos: [NX, NY, Z_FAN + 0.22] }), 'trim', nac, { code: TrimCode.GUNMETAL });
 
   // ───── fan (spins): broad pitched blades, a nose spinner, glowing blade edges and tip ring ─────
-  const blades = c.hero ? 10 : 7;
+  const blades = c.hero ? 9 : 6;
   add(ellipsoid(0.11, 0.11, 0.26, c.seg(8, 8), { pos: [NX, NY, Z_FAN - 0.1] }), 'trim', p.fan, { code: TrimCode.TITANIUM });
   if (c.hero) add(torusZ(0.115, 0.022, 4, 14, { pos: [NX, NY, Z_FAN + 0.02] }), 'trim', p.fan, { code: TrimCode.GUNMETAL });
   for (let i = 0; i < blades; i++) {
@@ -91,28 +91,37 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
       xf(g, { pos: [0.08, 0, -0.1], rot: [0.9, 0, 0] });
       return xf(g, { axisAngle: [[0, 0, 1], a], pos: [NX, NY, Z_FAN] });
     };
-    add(place(wing({ span: 0.37, rootChord: 0.24, tipChord: 0.18, thickness: 0.075, tipThickness: 0.06, twist: -0.2, stations: 3, half: c.hero ? 4 : 3 })), 'trim', p.fan, { code: TrimCode.MATTE });
+    add(place(wing({ span: 0.37, rootChord: 0.21, tipChord: 0.16, thickness: 0.075, tipThickness: 0.06, twist: -0.2, stations: 3, half: c.hero ? 4 : 3 })), 'trim', p.fan, { code: TrimCode.MATTE });
     // glowing leading edge of every blade
     add(place(wing({ span: 0.37, rootChord: 0.032, tipChord: 0.03, thickness: 0.55, tipThickness: 0.55, twist: -0.2, flat: true, roundTip: false, stations: 2, half: 2 })), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 2.8] });
   }
   add(torusZ(R_MOUTH - 0.06, 0.02, 3, c.seg(18, 16), { pos: [NX, NY, Z_FAN] }), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.5, 3.0] });
 
   // ───── jaws: closed two-piece hooked beak in the rest pose ─────
+  // The seam sits below the axis: a tall upper jaw and a shallow chin scoop, so the open mouth is not masked by the chin.
+  const SEAM = NY - 0.2;
   const jaw = (up: boolean): THREE.BufferGeometry => {
     const rm = R_MOUTH + 0.025;
-    const e = (dz: number, r: number, dy: number): SectionStation => ({
-      z: Z_LIP + dz, cx: NX, cy: NY + dy, rx: r, rt: up ? r : r * 0.2, rb: up ? r * 0.2 : r, n: 2.3,
-    });
+    // section of the cone (axis-centred circle of radius r at offset dy) cut by the flat seam plane
+    const e = (dz: number, r: number, dy: number): SectionStation => {
+      const ay = NY + dy;
+      const hw = Math.sqrt(Math.max(1e-4, r * r - (SEAM - ay) * (SEAM - ay)));
+      if (up) {
+        if (ay - r >= SEAM - 0.03) return { z: Z_LIP + dz, cx: NX, cy: ay, rx: r, rt: r, rb: r, n: 2.3 };
+        return { z: Z_LIP + dz, cx: NX, cy: SEAM, rx: Math.max(0.03, hw), rt: ay + r - SEAM, rb: 0.03, n: 2.3 };
+      }
+      return { z: Z_LIP + dz, cx: NX, cy: SEAM, rx: Math.max(0.03, hw), rt: 0.03, rb: SEAM - (ay - r), n: 2.3 };
+    };
     const st = up
       ? [e(-1.1, 0.02, -0.12), e(-0.98, 0.1, -0.1), e(-0.76, 0.25, -0.06), e(-0.46, 0.4, -0.02), e(-0.1, rm - 0.04, 0), e(0.03, rm, 0)]
-      : [e(-0.66, 0.02, 0.05), e(-0.58, 0.12, 0.04), e(-0.44, 0.27, 0.02), e(-0.26, 0.41, 0.0), e(-0.08, rm - 0.04, 0), e(0.03, rm, 0)];
+      : [e(-0.6, 0.27, 0), e(-0.5, 0.37, 0), e(-0.36, 0.44, 0), e(-0.18, 0.5, 0), e(-0.06, rm - 0.015, 0), e(0.03, rm, 0)];
     return fuselage({ stations: st, around, capEnd: true });
   };
   add(jaw(true), 'paint', p.jawU, { code: PaintCode.PRIMARY });
   add(jaw(false), 'paint', p.jawL, { code: PaintCode.PRIMARY });
   // hazard-yellow beak tips
   add(ellipsoid(0.05, 0.05, 0.16, 7, { pos: [NX, NY - 0.12, Z_LIP - 1.04] }), 'paint', p.jawU, { code: PaintCode.SECONDARY });
-  add(ellipsoid(0.045, 0.045, 0.14, 7, { pos: [NX, NY + 0.05, Z_LIP - 0.62] }), 'paint', p.jawL, { code: PaintCode.SECONDARY });
+  add(ellipsoid(0.045, 0.04, 0.1, 6, { pos: [NX, SEAM - 0.07, Z_LIP - 0.58] }), 'paint', p.jawL, { code: PaintCode.SECONDARY });
 
   // ───── flank rail for the gantry block ─────
   add(pillow(0.1, 0.14, 1.7, 0.4, 3, { pos: [NX + 0.455, 1.28, 1.35] }), 'trim', nac, { code: TrimCode.TITANIUM });

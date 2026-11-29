@@ -90,3 +90,25 @@ export function chamferSquare(a: number, ch: number): [number, number][] {
   const e = a - ch;
   return [[a, -e], [a, e], [e, a], [-e, a], [-a, e], [-a, -e], [-e, -a], [e, -a]];
 }
+
+/** Flat-shaded square bar between two points (cage members, faceted rather than tubular). */
+export function bar(f: Facets, a: P3, b: P3, w: number, h: number): void {
+  const d: P3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const l = Math.hypot(d[0], d[1], d[2]);
+  if (l < 1e-6) return;
+  const n: P3 = [d[0] / l, d[1] / l, d[2] / l];
+  // side = n x up (falls back to x when the bar is vertical)
+  let sx = n[1] * 0 - n[2] * 1, sy = n[2] * 0 - n[0] * 0, sz = n[0] * 1 - n[1] * 0;
+  let sl = Math.hypot(sx, sy, sz);
+  if (sl < 1e-4) { sx = 1; sy = 0; sz = 0; sl = 1; }
+  sx /= sl; sy /= sl; sz /= sl;
+  const ux = n[1] * sz - n[2] * sy, uy = n[2] * sx - n[0] * sz, uz = n[0] * sy - n[1] * sx;
+  const cap = (p: P3): P3[] => [
+    [p[0] - sx * w - ux * h, p[1] - sy * w - uy * h, p[2] - sz * w - uz * h],
+    [p[0] + sx * w - ux * h, p[1] + sy * w - uy * h, p[2] + sz * w - uz * h],
+    [p[0] + sx * w + ux * h, p[1] + sy * w + uy * h, p[2] + sz * w + uz * h],
+    [p[0] - sx * w + ux * h, p[1] - sy * w + uy * h, p[2] - sz * w + uz * h],
+  ];
+  f.solid(cap(a), cap(b), true, true);
+}
+

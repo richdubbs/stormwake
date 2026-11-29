@@ -71,7 +71,7 @@ export const krakenCraft: CraftDef = {
     c.addMirrored('emissive', tube({ path: ringPath(hullOpts, 3, cts, [0.012, 0.0, 0]), radius: 0.014, radial: c.seg(6, 5), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
     c.addMirrored('emissive', tube({ path: ringPath(hullOpts, 2, cts, [0.012, 0.0, 0]), radius: 0.012, radial: c.seg(6, 5), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
     // bow ridge blade: carbon spine with a hazard-striped ram tip, sunk into the stem; flush hazard plates on the foredeck
-    const bz = [-4.94, -4.6, -4.2, -3.7, -3.3];
+    const bz = [-4.8, -4.55, -4.2, -3.7, -3.3];
     const bladeSt: SectionStation[] = bz.map((z, i) => {
       const t = (z - Z_BOW) / (Z_STERN - Z_BOW);
       return { z, cx: mC(t), cy: yDk(t) - 0.08, rx: [0.01, 0.07, 0.13, 0.12, 0.03][i], rt: [0.02, 0.1, 0.15, 0.1, 0.02][i], rb: 0.12, n: 1.8 };
@@ -157,7 +157,7 @@ export const krakenCraft: CraftDef = {
       name: 'jawU', pivot: [NX, NY + 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: 1.15, window: [0.0, 0.42], ease: 'out', parentPair: nac,
     });
     const jawL = c.pair({
-      name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -0.95, window: [0.05, 0.47], ease: 'out', parentPair: nac,
+      name: 'jawL', pivot: [NX, NY - 0.46, Z_LIP - 0.02], axis: [1, 0, 0], angle: -1.0, window: [0.05, 0.47], ease: 'out', parentPair: nac,
     });
     // armoured flank door on each hull: hinged along its top edge, swings out to uncover a glowing gill vent
     gillDoors(c, hullOpts);
@@ -221,7 +221,7 @@ function gillDoors(c: CraftBuilder, hull: RingLoftOpts): void {
   const mid = Math.floor(ts.length / 2);
   const top = lerp3(p2[mid], p1[mid], 0.2);
   const door = c.pair({
-    name: 'gill', pivot: [top[0], top[1], top[2]], axis: [0, 0, 1], angle: 1.05, window: [0.28, 0.78], ease: 'smooth',
+    name: 'gill', pivot: [top[0], top[1], top[2]], axis: [0, 0, 1], angle: 1.15, window: [0.28, 0.78], ease: 'smooth',
   });
   c.add('paint', slab(0.2, 0.7, 0.05, 0.0, 0), { part: door.R, code: PaintCode.LIVERY });
   c.add('paint', mirrorX(slab(0.2, 0.7, 0.05, 0.0, 0)), { part: door.L, code: PaintCode.LIVERY });

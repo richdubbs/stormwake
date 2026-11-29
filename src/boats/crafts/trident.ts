@@ -9,12 +9,13 @@
  * Cross-arm rams (sleeve on the pod, chrome rod on the sponson) telescope with the widening. Three plasma barrels lie on the
  * cowl tail and lift on pistons between gold foil heat-shield fences that hinge open.
  */
+import * as THREE from 'three/webgpu';
 import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
-import { canopy, conduit, ledBar, nozzleBell, scoop } from '../kit/components';
+import { canopy, conduit, ledBar } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
-import { mirrorX, xf } from '../kit/grid';
+import { mirrorX, xf, xfMatrix } from '../kit/grid';
 import { ROOT } from '../kit/rig';
-import { cylinderZ, ellipsoid, lathe, pillow, plate, ring, tube, wing } from '../kit/shapes';
+import { cylinderZ, ellipsoid, lathe, pillow, plate, tube, wing } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 import { mirrorRing, ringLoft, type RingPoint } from './trident.loft';
@@ -34,11 +35,11 @@ const SPT: ReadonlyArray<readonly [number, number, number, number, number, numbe
   [-3.00, 0.216, 0.164, 0.80, -0.25, 0.26],
   [-2.00, 0.288, 0.228, 0.83, -0.42, 0.24],
   [-0.80, 0.336, 0.268, 0.79, -0.50, 0.22],
-  [0.60, 0.352, 0.280, 0.77, -0.52, 0.22],
-  [2.00, 0.352, 0.280, 0.79, -0.52, 0.22],
-  [3.40, 0.336, 0.268, 0.87, -0.50, 0.22],
-  [4.40, 0.308, 0.244, 0.90, -0.46, 0.22],
-  [4.64, 0.296, 0.236, 0.89, -0.45, 0.22],
+  [0.60, 0.350, 0.278, 0.77, -0.52, 0.22],
+  [2.00, 0.318, 0.252, 0.79, -0.44, 0.24],
+  [3.40, 0.268, 0.212, 0.83, -0.28, 0.27],
+  [4.40, 0.228, 0.180, 0.87, -0.04, 0.31],
+  [4.64, 0.216, 0.170, 0.87, 0.04, 0.33],
 ];
 const spT = (z: number): number => (z - SPZ0) / SPLEN;
 const spK = (f: (r: (typeof SPT)[number]) => number): Knots => SPT.map((r) => [spT(r[0]), f(r)] as const);
@@ -111,6 +112,27 @@ function podRing(): RingPoint[] {
   ]);
 }
 
+/**
+ * Plasma bell: like the kit's nozzleBell, but the throat is a RAMP emissive (dark at rest, ignites with the morph) instead of an
+ * always-white HOT disc, and the shell is gunmetal. Registers the nozzle anchor + Overdrive plume through c.nozzle.
+ */
+function plasmaBell(c: CraftBuilder, o: { at: V3; radius: number; length: number; part: number; plumeLength: number; shock: number }): void {
+  const [x, y, z] = o.at;
+  const r = o.radius;
+  const len = o.length;
+  const segs = c.seg(16, 10);
+  const center: V3 = [x, y, z];
+  c.add('trim', lathe({
+    profile: [[-len, r * 0.78], [-len * 0.7, r * 0.7], [-len * 0.35, r * 0.8], [-len * 0.08, r * 0.97], [0, r * 1.04, true], [0.012, r * 0.98, true]],
+    segs, capEnd: false, center,
+  }), { part: o.part, code: TrimCode.GUNMETAL });
+  c.add('trim', lathe({
+    profile: [[-len * 0.98, r * 0.5], [-len * 0.6, r * 0.62], [-len * 0.2, r * 0.82], [0, r * 0.95]], segs, flip: true, center,
+  }), { part: o.part, code: TrimCode.WARM_STEEL });
+  c.add('emissive', lathe({ profile: [[-len * 0.62, r * 0.01], [-len * 0.62, r * 0.52]], segs: c.seg(14, 8), center }), { part: o.part, code: EmissiveCode.RAMP, aux: [0.04, 7] });
+  c.nozzle({ pos: o.at, part: o.part, radius: o.radius * 0.92, length: o.plumeLength, shock: o.shock, dir: [0, 0, 1] });
+}
+
 export const tridentCraft: CraftDef = {
   build(c: CraftBuilder): void {
     const L = c.L; // 9.4
@@ -119,10 +141,10 @@ export const tridentCraft: CraftDef = {
     // ───────── rig parts (9 morph parts; root = pod / cowl / ram sleeves) ─────────
     // Sponsons widen first on hydraulic rams; winglets and heat-shield fences follow; the plasma barrels lift last, middle highest.
     const sponson = c.pair({ name: 'sponson', pivot: [SP_X, 0.4, 0], slide: [WIDEN, 0, 0], window: [0, 0.58], ease: 'smooth' });
-    const wlet = c.pair({ name: 'winglet', pivot: [SP_X + 0.24, 0.78, 3.2], axis: [0, 0, 1], angle: -0.54, window: [0.2, 0.62], ease: 'out', parentPair: sponson });
+    const wlet = c.pair({ name: 'winglet', pivot: [SP_X + 0.17, 0.74, 3.2], axis: [0, 0, 1], angle: -0.76, window: [0.2, 0.62], ease: 'out', parentPair: sponson });
     const shield = c.pair({ name: 'shield', pivot: [0.8, 1.1, 3.9], axis: [0, 0, 1], angle: -1.05, slide: [0.04, 0.0, 0], window: [0.3, 0.74], ease: 'smooth' });
-    const nozSide = c.pair({ name: 'nozzle', pivot: [0.56, 1.2, 3.35], axis: [1, 0, 0], angle: -0.38, slide: [0, 0.2, 0.04], window: [0.42, 0.92], ease: 'smooth' });
-    const nozMid = c.part({ name: 'nozzleC', pivot: [0, 1.3, 3.35], axis: [1, 0, 0], angle: -0.56, slide: [0, 0.4, 0.06], window: [0.5, 1.0], ease: 'smooth' });
+    const nozSide = c.pair({ name: 'nozzle', pivot: [0.56, 1.2, 3.5], axis: [1, 0, 0], angle: -0.42, slide: [0, 0.34, 0.04], window: [0.42, 0.92], ease: 'smooth' });
+    const nozMid = c.part({ name: 'nozzleC', pivot: [0, 1.3, 3.5], axis: [1, 0, 0], angle: -0.5, slide: [0, 0.46, 0.06], window: [0.5, 1.0], ease: 'smooth' });
 
     // ───────── sponsons: creased needle hulls (flat tunnel wall, tumblehome topsides, V keel) ─────────
     {
@@ -132,19 +154,33 @@ export const tridentCraft: CraftDef = {
       xf(body, { pos: [SP_X, 0, 0] });
       c.addPair('paint', body, sponson, { code: PaintCode.LIVERY });
 
-      // chrome spray-rail blade along the outer chine (flat strake, 7 cm proud of the hull)
-      const rz = Array.from({ length: c.seg(14, 10) }, (_, i) => -3.7 + (i / (c.seg(14, 10) - 1)) * 8.0);
+      // chrome spray-rail blade along the outer chine (flat strake, 7 cm proud of the hull, tapering out aft)
+      const rn = c.seg(14, 10);
+      const rz = Array.from({ length: rn }, (_, i) => -3.7 + (i / (rn - 1)) * 7.4);
       const outline: [number, number][] = [];
       for (const z of rz) outline.push([woAt(z) - 0.02, z]);
-      for (let i = rz.length - 1; i >= 0; i--) outline.push([woAt(rz[i]) + 0.07 * clamp01((rz[i] + 3.8) / 1.0), rz[i]]);
-      const rail = plate({ outline, thickness: 0.03, bevel: 0.01, curveSegs: 2 });
-      xf(rail, { pos: [SP_X, 0.215, 0] });
+      for (let i = rz.length - 1; i >= 0; i--) outline.push([woAt(rz[i]) + 0.07 * clamp01((rz[i] + 3.8) / 1.0) * clamp01((3.9 - rz[i]) / 0.7), rz[i]]);
+      const rail = plate({ outline, thickness: 0.03, bevel: 0.01, bevelSegs: 1, curveSegs: 1 });
+      xf(rail, { pos: [SP_X, 0.23, 0] });
       c.addPair('trim', rail, sponson, { code: TrimCode.CHROME });
 
-      // glowing ground-effect conduits on the inner (tunnel) wall: ignite with the morph
+      // glowing ground-effect conduits on the inner (tunnel) wall: three runs, white-hot at full morph
       const inner = (y: number): V3[] => rz.map((z) => [SP_X - wiAt(z) - 0.004, y, z] as V3);
-      c.addPair('emissive', tube({ path: inner(0.34), radius: 0.02, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
-      c.addPair('emissive', tube({ path: inner(0.52), radius: 0.013, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
+      const tz = rz.filter((z) => z > -2.5);
+      const innerT = (y: number): V3[] => tz.map((z) => [SP_X - wiAt(z) - 0.004, y, z] as V3);
+      c.addPair('emissive', tube({ path: innerT(0.33), radius: 0.03, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.25, 7] });
+      c.addPair('emissive', tube({ path: innerT(0.5), radius: 0.022, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 6] });
+      c.addPair('emissive', tube({ path: inner(0.66), radius: 0.014, radial: c.seg(6, 5), along: 1 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 6] });
+
+      // light-up tunnel floor: a glowing ground-effect cushion band hugging the foot of the inner wall (travels with the sponson,
+      // so the dark water between it and the pod visibly opens up as the tunnel widens)
+      const fz = Array.from({ length: c.seg(12, 9) }, (_, i) => -0.9 + (i / (c.seg(12, 9) - 1)) * 5.1);
+      const band: [number, number][] = [];
+      for (const z of fz) band.push([-0.75 * wiAt(z) - 0.02, z]);
+      for (let i = fz.length - 1; i >= 0; i--) band.push([-0.75 * wiAt(fz[i]) - 0.02 - 0.46 * clamp01((4.3 - fz[i]) / 0.8) * clamp01((fz[i] + 0.9) / 0.5), fz[i]]);
+      const floor = plate({ outline: band, thickness: 0.014, bevel: 0.004, bevelSegs: 1, curveSegs: 1 });
+      xf(floor, { pos: [SP_X, 0.045, 0] });
+      c.addPair('emissive', floor, sponson, { code: EmissiveCode.RAMP, aux: [0.12, 4.5] });
     }
 
     // bow position lights on the sponson ridges
@@ -152,12 +188,12 @@ export const tridentCraft: CraftDef = {
 
     // sponson transom: gold foil heat-shield plate + glowing diffuser slit
     {
-      const g = pillow(0.34, 0.3, 0.03, 0.2, 3, { pos: [SP_X + 0.03, 0.5, 4.64 + 0.01] });
+      const g = pillow(0.28, 0.26, 0.03, 0.2, 2, { pos: [SP_X + 0.02, 0.58, 4.64 + 0.01] });
       c.addPair('trim', g, sponson, { code: TrimCode.GOLD });
       for (const k of [-1, 0, 1]) {
-        c.addPair('trim', pillow(0.03, 0.22, 0.02, 0.2, 2, { pos: [SP_X + 0.03 + k * 0.095, 0.5, 4.64 + 0.026] }), sponson, { code: TrimCode.MATTE });
+        c.addPair('trim', pillow(0.025, 0.2, 0.02, 0.2, 2, { pos: [SP_X + 0.02 + k * 0.08, 0.58, 4.64 + 0.026] }), sponson, { code: TrimCode.MATTE });
       }
-      const e = pillow(0.3, 0.028, 0.03, 0.7, 3, { pos: [SP_X + 0.03, 0.72, 4.64 + 0.01] });
+      const e = pillow(0.26, 0.028, 0.03, 0.7, 3, { pos: [SP_X + 0.02, 0.76, 4.64 + 0.01] });
       c.addPair('emissive', e, sponson, { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
     }
 
@@ -191,10 +227,10 @@ export const tridentCraft: CraftDef = {
     for (const [z, y] of [[-1.9, 0.64], [4.0, 0.6]] as const) {
       for (const sx of [1, -1] as const) {
         const sp = sx > 0 ? sponson.R : sponson.L;
-        c.add('trim', cylinderZ(0.1, 0.1, 0.9, c.seg(12, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [0, y, z] }), { code: TrimCode.GUNMETAL });
-        c.add('trim', ring(0.14, 0.1, 0.06, c.seg(16, 10), { rot: [0, Math.PI / 2, 0], pos: [sx * 0.5, y, z] }), { code: TrimCode.TITANIUM });
-        c.add('trim', pillow(0.1, 0.26, 0.3, 0.5, 3, { pos: [sx * (SP_X - wiAt(z) + 0.01), y, z] }), { part: sp, code: TrimCode.CHROME });
-        c.add('trim', cylinderZ(0.065, 0.065, 1.1, c.seg(10, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [sx * 0.4, y, z] }), { part: sp, code: TrimCode.CHROME });
+        c.add('trim', cylinderZ(0.13, 0.13, 0.9, c.seg(12, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [0, y, z] }), { code: TrimCode.GUNMETAL });
+        c.add('trim', cylinderZ(0.19, 0.19, 0.08, c.seg(14, 10), true, { rot: [0, Math.PI / 2, 0], pos: [sx * 0.46, y, z] }), { code: TrimCode.TITANIUM });
+        c.add('trim', pillow(0.12, 0.3, 0.34, 0.5, 3, { pos: [sx * (SP_X - wiAt(z) + 0.01), y, z] }), { part: sp, code: TrimCode.CHROME });
+        c.add('trim', cylinderZ(0.088, 0.088, 1.1, c.seg(10, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [sx * 0.4, y, z] }), { part: sp, code: TrimCode.CHROME });
       }
     }
 
@@ -213,16 +249,37 @@ export const tridentCraft: CraftDef = {
       c.add('trim', lathe({
         profile: [[3.58, b.r * 0.86], [3.62, b.r * 0.9, true], [4.1, b.r * 0.9, true], [4.14, b.r * 0.84]], segs: c.seg(16, 10), center: [b.x, b.y, 0],
       }), { part: b.part, code: TrimCode.GOLD });
-      nozzleBell(c, { at: [b.x, b.y, zs + 0.18], radius: b.r, length: 0.55, part: b.part, plumeLength: b.plume, shock: 5, code: TrimCode.GUNMETAL });
-      // lift piston: chrome rod rides the barrel, down into the cowl
-      c.add('trim', tube({ path: [[b.x, b.y - 0.04, 4.0], [b.x, b.y - 0.7, 4.0]], radius: 0.032, radial: c.seg(8, 6), along: 1, capEnd: true }), { part: b.part, code: TrimCode.CHROME });
+      plasmaBell(c, { at: [b.x, b.y, zs + 0.18], radius: b.r, length: 0.55, part: b.part, plumeLength: b.plume, shock: 5 });
+
+      // two hydraulic pistons per barrel. The carbon sleeves stand on the cowl hidden inside the barrel at rest; the chrome rods ride
+      // the barrel and are authored so that they come out exactly VERTICAL in the deployed pose (rest pose is solved with the rig matrix).
+      c.rig.evaluate(1, 0, 0, 0);
+      const mDep = c.rig.matrices[b.part].clone();
+      c.rig.evaluate(0, 0, 0, 0);
+      const mInv = mDep.clone().invert();
+      for (const zr of [3.62, 4.14]) {
+        const top = new THREE.Vector3(b.x, b.y, zr);
+        const dep = top.clone().applyMatrix4(mDep);
+        const sleeveTop = b.y + 0.16;
+        c.add('trim', tube({ path: [[dep.x, b.y - 0.62, dep.z], [dep.x, sleeveTop, dep.z]], radius: 0.085, radial: c.seg(10, 8), along: 1, capEnd: true }), { code: TrimCode.GUNMETAL });
+        c.add('trim', cylinderZ(0.115, 0.115, 0.05, c.seg(12, 9), true, { rot: [Math.PI / 2, 0, 0], pos: [dep.x, sleeveTop, dep.z] }), { code: TrimCode.TITANIUM });
+        const bot = new THREE.Vector3(dep.x, sleeveTop - 0.07, dep.z).applyMatrix4(mInv);
+        c.add('trim', tube({ path: [[top.x, top.y, top.z], [bot.x, bot.y, bot.z]], radius: 0.05, radial: c.seg(8, 6), along: 1, capEnd: true }), { part: b.part, code: TrimCode.CHROME });
+      }
     }
 
     // ───────── gold foil heat-shield tail fins flanking the barrels (hinge outward as they lift) ─────────
     {
       const fence = wing({ span: 0.64, rootChord: 1.56, tipChord: 0.52, sweep: 1.04, thickness: 0.04, tipThickness: 0.03, stations: 5, half: 5, flat: true });
       xf(fence, { rot: [0, 0, Math.PI / 2], pos: [0.8, 1.1, 3.0] });
-      c.addPair('trim', fence, shield, { code: TrimCode.GOLD });
+      // gold paint body (a full mirror-gold slab blows out to cream against the sky once it is splayed open) with carbon ribs and
+      // a gold-foil leading-edge blade
+      c.addPair('paint', fence, shield, { code: PaintCode.ACCENT });
+      for (const h of [0.14, 0.3, 0.46]) {
+        const zl = 3.0 + 1.04 * (h / 0.64);
+        c.addPair('trim', pillow(0.012, 0.022, 4.56 - zl - 0.14, 0.4, 2, { pos: [0.8 + 0.03, 1.1 + h, (zl + 4.56) / 2 + 0.02] }), shield, { code: TrimCode.CARBON });
+      }
+      c.addPair('trim', tube({ path: [[0.8, 1.1, 3.0], [0.8, 1.42, 3.52], [0.8, 1.74, 4.04]], radius: 0.014, radial: c.seg(6, 5), along: 2, capEnd: true }), shield, { code: TrimCode.GOLD });
       // chrome hinge pin along the fence base (sits on the hinge axis, so it only turns in place)
       c.addPair('trim', tube({ path: [[0.8, 1.1, 3.05], [0.8, 1.1, 4.5]], radius: 0.032, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), shield, { code: TrimCode.CHROME });
       if (c.hero) {
@@ -234,16 +291,32 @@ export const tridentCraft: CraftDef = {
       c.addPair('emissive', ellipsoid(0.03, 0.03, 0.03, 6, { pos: [0.8, 1.72, 4.46] }), shield, { code: EmissiveCode.STEADY, aux: [3, 0] });
     }
 
-    // ───────── sharp winglets on the sponson shoulders (they flare outward) ─────────
+    // ───────── sharp winglets on the sponson shoulders: crimson razor blades that tuck in over the deck and flare out ─────────
     {
-      const fin = wing({ span: 0.62, rootChord: 1.2, tipChord: 0.38, sweep: 0.8, thickness: 0.05, tipThickness: 0.03, stations: 4, half: 5, flat: true });
-      xf(fin, { rot: [0, 0, Math.PI / 2 + 0.3], pos: [SP_X + 0.24, 0.78, 2.9] });
-      c.addPair('paint', fin, wlet, { code: PaintCode.SECONDARY });
+      const T = { rot: [0, 0, Math.PI / 2 + 0.5] as V3, pos: [SP_X + 0.17, 0.74, 2.9] as V3 };
+      const fin = wing({ span: 0.85, rootChord: 1.5, tipChord: 0.4, sweep: 1.05, thickness: 0.09, tipThickness: 0.05, stations: 5, half: 6 });
+      xf(fin, T);
+      c.addPair('paint', fin, wlet, { code: PaintCode.PRIMARY });
+      // chrome leading-edge blade + glowing root strip
+      const m = xfMatrix(T);
+      const le = [0.02, 0.35, 0.7, 0.98].map((u) => new THREE.Vector3(0.85 * u, 0.012, 1.05 * u).applyMatrix4(m).toArray() as V3);
+      c.addPair('trim', tube({ path: le, radius: 0.016, radial: c.seg(8, 6), along: 3, capEnd: true }), wlet, { code: TrimCode.CHROME });
+      const root = [0.08, 0.32].map((u) => new THREE.Vector3(0.85 * u, 0.0, 1.05 * u + 0.55).applyMatrix4(m).toArray() as V3);
+      c.addPair('emissive', tube({ path: root, radius: 0.016, radial: c.seg(6, 5), along: 2, capEnd: true }), wlet, { code: EmissiveCode.RAMP, aux: [0.3, 6] });
     }
 
-    // dorsal engine intakes right behind the canopy (glowing vanes ignite with the morph)
+    // flush dorsal engine ducts right behind the canopy: dark inset mouth with three glowing vanes (no protruding lip)
     for (const sx of [1, -1] as const) {
-      scoop(c, { at: [sx * 0.3, 1.0, -0.38], width: 0.24, height: 0.17, depth: 1.1, glow: true });
+      const roll = -sx * 0.16;
+      const mouth = plate({ outline: [[-0.075, -0.3], [0.075, -0.3], [0.1, 0.85], [-0.1, 0.85]], thickness: 0.022, bevel: 0.006, bevelSegs: 1, curveSegs: 1 });
+      xf(mouth, { rot: [0, 0, roll], pos: [sx * 0.15, 0.985, 0] });
+      c.add('trim', mouth, { code: TrimCode.MATTE });
+      for (const k of [-1, 0, 1]) {
+        const vane = pillow(0.012, 0.014, 1.0, 0.5, 2, { pos: [k * 0.04, 0.0, 0.28] });
+        xf(vane, { rot: [0, 0, roll] });
+        xf(vane, { pos: [sx * 0.15, 0.995, 0] });
+        c.add('emissive', vane, { code: EmissiveCode.RAMP, aux: [0.3, 6] });
+      }
     }
     // ground-effect conduits along the pod chines + needle probe on the nose
     for (const sx of [1, -1] as const) {
@@ -252,7 +325,7 @@ export const tridentCraft: CraftDef = {
         const t = pdT(z);
         path.push([sx * 0.74 * fnOf(pdK((r) => r[1]))(t) + sx * 0.004, fnOf(pdK((r) => r[4]))(t) - 0.004, z]);
       }
-      conduit(c, path, 0.015, ROOT);
+      c.add('emissive', tube({ path, radius: 0.015, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.2, 5] });
     }
     c.add('trim', tube({ path: [[0, 0.665, -3.93], [0, 0.665, -4.45]], radius: [[0, 0.02], [1, 0.004]], radial: c.seg(8, 6), along: 2 }), { code: TrimCode.CHROME });
 
