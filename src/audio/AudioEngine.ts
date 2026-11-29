@@ -194,7 +194,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     this.graph = g;
     this.pool = new EngineVoicePool(ctx, g.engineBus, g.sfxBus, this.worklets.engine, seed, this.watch);
     this.bank = new SfxBank(ctx);
-    this.player = new SfxPlayer(ctx, g.sfxBus, g.uiBus, this.bank.buffers, seed + 7);
+    this.player = new SfxPlayer(ctx, g.sfxBus, g.uiBus, this.bank.buffers, this.bank.trims, seed + 7);
     this.amb = new Ambience(ctx, g.sfxBus, g.tunnelSend);
     if (this.pendingEmitters) this.amb.setWaterfallEmitters(this.pendingEmitters);
     if (this.worklets.music) {

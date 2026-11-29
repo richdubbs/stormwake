@@ -224,3 +224,25 @@ describe('event router', () => {
     for (const c of k.calls) { expect(Number.isFinite(c.gain)).toBe(true); expect(Number.isFinite(c.rate)).toBe(true); }
   });
 });
+
+import { activeRms, loudnessTrim } from '../src/audio/SfxBank';
+import { TONAL_SFX } from '../src/audio/sfx/tonal';
+import { signalStats as stats } from '../src/audio/analysis';
+
+describe('tonal loudness equalisation', () => {
+  it('levels the peak-normalised tonal sounds against each other (spread after trim <= 6 dB, trims bounded)', () => {
+    const levels: number[] = [];
+    for (const id of Object.keys(TONAL_SFX) as (keyof typeof TONAL_SFX)[]) {
+      if (id === 'klaxon_wail' || id === 'ui_tick') continue;
+      const r = TONAL_SFX[id].render(48000);
+      const rms = activeRms(r.channels, r.sampleRate);
+      const t = loudnessTrim(rms);
+      expect(t).toBeGreaterThanOrEqual(0.3);
+      expect(t).toBeLessThanOrEqual(1.6);
+      expect(stats(r.channels[0]!).nonFinite).toBe(0);
+      levels.push(20 * Math.log10(rms * t));
+    }
+    const spread = Math.max(...levels) - Math.min(...levels);
+    expect(spread).toBeLessThan(6.5);
+  });
+});

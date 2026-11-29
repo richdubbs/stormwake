@@ -5,11 +5,11 @@
  * modulators are periodic) rather than crossfaded, so the loop point is statistically identical to
  * any other point: no level dip, no seam, no audible period besides the loop length itself.
  */
-import { Rng, addInto, smoothstep, softClip, TAU } from '../dsp';
+import { Rng, addInto, softClip, TAU } from '../dsp';
 import type { SfxRecipe } from './types';
 import {
-  addBubble, addCrackle, addPing, addTick, biq, biqCirc, bump, finish, hp4, hp4Circ, lp4Circ, noiseLayer, normRms, nSamples,
-  panGains, pink, pinkCirc, rollingEcho, shapeExp, slowNoise, subBoom, sweepFilter, white,
+  addBubble, addCrackle, addPing, addTick, biq, biqCirc, bump, burst, finish, hp4Circ, lp4Circ, noiseLayer, normRms, nSamples,
+  pink, pinkCirc, rollingEcho, slowNoise, subBoom, sweepFilter, white,
 } from './physicalHelpers';
 
 /* Thunder ---------------------------------------------------------------------------------------- */
@@ -59,21 +59,19 @@ const thunder_close: SfxRecipe = {
     // shared "core": the crack and the first boom, which then bounce around the canyon as darker echoes
     const coreLen = nSamples(sr, 2.4);
     const core = new Float32Array(coreLen);
-    const ck = white(rng, coreLen); hp4(ck, sr, 900); normRms(ck, 1.5);
-    addInto(core, shapeExp(ck, sr, { attack: 0.0003, tau: 0.011 }));
-    const ck2 = white(rng, coreLen); biq(ck2, 'bandpass', sr, 2600, 0.7); normRms(ck2, 0.9);
-    addInto(core, shapeExp(ck2, sr, { attack: 0.0003, tau: 0.045 }));
-    addTick(core, rng, 0, 1.2, 14);
+    addInto(core, burst(rng, coreLen, sr, { hp: 900, attack: 0.0003, tau: 0.011, gain: 4.2 }));
+    addInto(core, burst(rng, coreLen, sr, { bp: 2600, q: 0.7, attack: 0.0003, tau: 0.045, gain: 2.0 }));
+    addTick(core, rng, 0, 3.2, 14);
     addInto(core, noiseLayer(rng, coreLen, sr, { mode: 'lp', fc0: 1000, fc1: 140, sweepT: 0.22, expSweep: true, q: 0.75, at: 0.008, attack: 0.012, tau: 0.45, gain: 1.0, pinkSrc: true }));
-    addInto(core, subBoom(coreLen, sr, { f0: 72, f1: 36, pitchTau: 0.12, ampTau: 0.55, drive: 1.3, at: 0.012, attack: 0.012, gain: 0.6 }));
-    const [eL, eR] = rollingEcho(core, sr, { delay: 0.37, repeats: 4, feedback: 0.55, lp0: 2600, lpFall: 0.6, bleed: 0.2, dryPan: 0, dryGain: 0.7 });
+    addInto(core, subBoom(coreLen, sr, { f0: 72, f1: 36, pitchTau: 0.12, ampTau: 0.55, drive: 1.3, at: 0.012, attack: 0.012, gain: 0.5 }));
+    const [eL, eR] = rollingEcho(core, sr, { delay: 0.37, repeats: 4, feedback: 0.55, lp0: 2600, lpFall: 0.6, bleed: 0.2, dryPan: 0, dryGain: 1.0 });
     addInto(L, eL); addInto(R, eR);
 
     // long rolling rumble (independent per side, own swells) = the "stereo" of the roll
     for (const ch of [L, R]) {
-      addInto(ch, rumble(rng, N, sr, { attack: 0.06, baseTau: 1.35, fc0: 420, fc1: 70, fcT: 1.4, rolls: 6, rollFrom: 0.3, rollTo: 2.3, rollAmp: 0.9, at: 0.02, gain: 1.25 }));
+      addInto(ch, rumble(rng, N, sr, { attack: 0.06, baseTau: 1.35, fc0: 420, fc1: 70, fcT: 1.4, rolls: 6, rollFrom: 0.3, rollTo: 2.3, rollAmp: 0.9, at: 0.02, gain: 0.8 }));
       // crack tearing: dense crackle that falls away in the first half second
-      addCrackle(ch, rng, sr, { t0: 0.004, t1: 0.55, rate: (t) => 2200 * Math.exp(-t / 0.09) + 150, maxRate: 2400, fLo: 500, fHi: 5200, tauLo: 0.0003, tauHi: 0.002, amp: (t) => 1.1 * Math.exp(-t / 0.18), skew: 2.2 });
+      addCrackle(ch, rng, sr, { t0: 0.004, t1: 0.55, rate: (t) => 2200 * Math.exp(-t / 0.09) + 150, maxRate: 2400, fLo: 500, fHi: 5200, tauLo: 0.0003, tauHi: 0.002, amp: (t) => 1.6 * Math.exp(-t / 0.18), skew: 2.2 });
     }
     // second-generation echoes of the rumble itself (ping-pong, dark, long)
     const rm = rumble(rng, nSamples(sr, 2.2), sr, { attack: 0.1, baseTau: 0.9, fc0: 300, fc1: 80, fcT: 1.0, rolls: 3, rollFrom: 0.2, rollTo: 1.4, rollAmp: 0.8, at: 0.05, gain: 0.7 });
@@ -117,20 +115,20 @@ function rainChannel(rng: Rng, n: number, sr: number): Float32Array {
   const out = new Float32Array(n);
   // 1. hiss bed (bubble/impact noise of countless tiny drops), gently breathing
   const bed = white(rng, n);
-  hp4Circ(bed, sr, 1800); biqCirc(bed, 'lowpass', sr, 11500, 0.7); normRms(bed, 0.34);
+  hp4Circ(bed, sr, 1800); biqCirc(bed, 'lowpass', sr, 11500, 0.7); normRms(bed, 0.24);
   modulate(bed, slowNoise(rng, n, sr, 1.6), 0.14);
   addInto(out, bed);
   // 2. droplet ticks: dense, tiny, bright, heavy-tailed amplitude
   const secs = n / sr;
-  const ticks = Math.round(secs * 2100);
+  const ticks = Math.round(secs * 1700);
   for (let i = 0; i < ticks; i++) {
     const a = 0.05 + 0.95 * Math.pow(rng.next(), 3.2);
-    addPing(out, rng.next() * n, 2400 + 6600 * rng.next(), 0.00025 + 0.001 * rng.next(), a * 0.55, sr, rng.next() * TAU, true);
+    addPing(out, rng.next() * n, 2400 + 6600 * rng.next(), 0.00025 + 0.001 * rng.next(), a * 0.85, sr, rng.next() * TAU, true);
   }
   // 3. plops: larger drops, bubble chirps in the low kHz
   const plops = Math.round(secs * 85);
   for (let i = 0; i < plops; i++) {
-    const a = 0.12 + 0.35 * Math.pow(rng.next(), 2);
+    const a = 0.14 + 0.45 * Math.pow(rng.next(), 2);
     addBubble(out, rng.next() * n, 650 + 2600 * Math.pow(rng.next(), 1.3), 0.55, 0.003 + 0.008 * rng.next(), a, sr, true);
   }
   // 4. occasional fat drips off structures / leaves
@@ -190,7 +188,7 @@ const loop_wind: SfxRecipe = {
     whistle(740, 14, 0.3, 0.26, swirl2);
     whistle(1180, 18, 0.25, 0.13, swirl);
     // air hiss
-    const air = white(rng, n); hp4Circ(air, sr, 3200); biqCirc(air, 'lowpass', sr, 9000, 0.7); normRms(air, 0.13);
+    const air = white(rng, n); hp4Circ(air, sr, 3200); biqCirc(air, 'lowpass', sr, 9000, 0.7); normRms(air, 0.09);
     modulate(air, gust, 0.45);
     addInto(out, air);
     return finish(sr, [out], { loop: true });
@@ -241,8 +239,8 @@ const loop_drips: SfxRecipe = {
     const L = new Float32Array(n), R = new Float32Array(n);
     // drips: bubble plink + bright tick + a high "glass" partial. Kept off the loop seam so the wrap is a calm bed.
     const times: number[] = [];
-    let t = 0.45;
-    while (t < 4.85) { times.push(t); t += 0.5 + 1.1 * rng.next(); }
+    let t = 0.5;
+    while (t < 4.7) { times.push(t); t += 0.38 + 0.85 * rng.next(); }
     const envPts: { t: number; a: number }[] = [];
     const pans: number[] = [];
     for (const tt of times) {
@@ -260,15 +258,15 @@ const loop_drips: SfxRecipe = {
       const one = new Float32Array(Math.round(0.25 * sr));
       const s0 = Math.round(tt * sr);
       for (let i = 0; i < one.length; i++) one[i] = dry[s0 + i]!;
-      const [el, er] = rollingEcho(one, sr, { delay: 0.118 + 0.02 * rng.next(), repeats: 4, feedback: 0.5, lp0: 3800, lpFall: 0.62, bleed: 0.25, dryPan: pans[k]!, jitter: 0.01, rng });
+      const [el, er] = rollingEcho(one, sr, { delay: 0.112 + 0.02 * rng.next(), repeats: 3, feedback: 0.52, lp0: 3800, lpFall: 0.62, bleed: 0.25, dryPan: pans[k]!, jitter: 0.01, rng });
       for (let i = 0; i < el.length; i++) { const j = (s0 + i) % n; L[j]! += el[i]!; R[j]! += er[i]!; }
     }
     // diffuse tunnel reverb: independent noise whose level follows the drips' decaying energy
     const env = new Float32Array(n);
     for (const p of envPts) {
       const i0 = Math.round(p.t * sr);
-      const len = Math.round(1.4 * sr);
-      for (let i = 0; i < len; i++) { const j = (i0 + i) % n; env[j]! += p.a * 0.09 * Math.exp(-i / (0.42 * sr)); }
+      const len = Math.round(1.3 * sr);
+      for (let i = 0; i < len; i++) { const j = (i0 + i) % n; env[j]! += p.a * 0.09 * Math.exp(-i / (0.36 * sr)); }
     }
     for (const ch of [L, R]) {
       const wn = white(rng, n); biqCirc(wn, 'lowpass', sr, 2600, 0.7); hp4Circ(wn, sr, 220); normRms(wn, 1);
@@ -277,7 +275,6 @@ const loop_drips: SfxRecipe = {
       const rt = pinkCirc(rng, n, sr); lp4Circ(rt, sr, 420); normRms(rt, 0.012);
       addInto(ch, rt);
     }
-    void pans; void panGains;
     return finish(sr, [L, R], { loop: true });
   },
 };
@@ -309,8 +306,10 @@ function tunnelIr(sr: number, seconds: number): [Float32Array, Float32Array] {
     biq(l1, 'lowpass', sr, split[0]!, 0.7071);
     biq(l2, 'lowpass', sr, split[1]!, 0.7071);
     biq(l3, 'lowpass', sr, split[2]!, 0.7071);
-    const bands = [l1, l2.map((v, i) => v - l1[i]!), l3.map((v, i) => v - l2[i]!), w.map((v, i) => v - l3[i]!)];
-    const gains = [1.35, 1.0, 0.8, 0.55]; // gentle spectral tilt: concrete is bright but air eats the top
+    // complementary split, done in place from the top band down: w <- w - l3, l3 <- l3 - l2, l2 <- l2 - l1
+    for (let i = 0; i < n; i++) { w[i] = w[i]! - l3[i]!; l3[i] = l3[i]! - l2[i]!; l2[i] = l2[i]! - l1[i]!; }
+    const bands = [l1, l2, l3, w];
+    const gains = [0.8, 0.92, 1.0, 1.0]; // energy density (gain^2 x RT60) is flat within ~2.5 dB across bands, so low-heavy programme material is not boosted
     for (let b = 0; b < 4; b++) {
       const dec = Math.pow(10, -3 / (rt60[b]! * sr)); // amplitude per sample for -60 dB at RT60
       let g = gains[b]!;
@@ -357,4 +356,3 @@ const ir_tunnel: SfxRecipe = {
 
 export const AMBIENCE_SFX = { thunder_close, thunder_far, loop_rain, loop_wind, loop_waterfall, loop_drips, ir_tunnel } satisfies Record<string, SfxRecipe>;
 
-void smoothstep;

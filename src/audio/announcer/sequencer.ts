@@ -5,7 +5,7 @@
  * onsets after voiceless obstruents, anticipatory nasalisation and the F0 contour.
  */
 import {
-  NP, P_F0, P_AV, P_AH, P_AF, P_FMOD, P_OQ, P_TL, P_F1, P_B1, P_FNP, P_FNZ, P_BNP, P_BNZ, P_PF, P_PB, P_PA,
+  NP, P_F0, P_AV, P_AH, P_AF, P_FMOD, P_OQ, P_TL, P_HF, P_F1, P_B1, P_FNP, P_FNZ, P_BNP, P_BNZ, P_PF, P_PB, P_PA,
   defaultFrame,
 } from './klatt';
 import { PHONEMES, F4, F5, B4, B5, type PhonemeDef, type NoiseBand } from './phonemes';
@@ -91,7 +91,7 @@ const OQ_BY_STRESS = [0.62, 0.57, 0.5] as const;
 const TL_BY_STRESS = [8, 4, 0] as const;
 
 /** Aspiration level (cascade) of voiceless stops, linear. */
-const ASP_LEVEL = 0.42;
+const ASP_LEVEL = 0.6;
 /** Devoiced-sonorant noise level. */
 const DEVOICE_LEVEL = 0.34;
 /** Reference level for fricative/burst noise: parallel amplitude of nlevel 1. */
@@ -294,6 +294,20 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
     }
   };
 
+  /** Scale of the voiced high-frequency branch: full for vowels, little for murmur and closure voicing. */
+  const hfScale = (it: Item): number => {
+    const d = it.d;
+    if (isVowelish(d)) return 1;
+    switch (d.cls) {
+      case 'glide': case 'liquid': return 0.85;
+      case 'nasal': return 0.15;
+      case 'fric': return d.voiced ? 0.3 : 0.5;
+      case 'stop': return d.voiced ? 0.15 : 1;
+      case 'affr': return 0.6;
+      default: return 1;
+    }
+  };
+
   const pushStatic = (tA: number, tB: number, it: Item, atEnd: boolean): void => {
     const f = it.f, b = it.b;
     const useF = atEnd && it.f2 ? it.f2 : f;
@@ -301,7 +315,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
     const tt = atEnd ? tB : tA;
     for (let r = 0; r < 5; r++) { K(P_F1 + r).add(tt, useF[r]!); K(P_B1 + r).add(tt, useB[r]!); }
     const [oq, tl] = sourceShape(it);
-    K(P_OQ).add(tt, oq); K(P_TL).add(tt, tl);
+    K(P_OQ).add(tt, oq); K(P_TL).add(tt, tl); K(P_HF).add(tt, hfScale(it));
     K(P_FNP).add(tt, it.fnp); K(P_FNZ).add(tt, it.fnz); K(P_BNP).add(tt, it.bnp); K(P_BNZ).add(tt, it.bnz);
   };
 

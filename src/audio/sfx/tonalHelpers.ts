@@ -124,10 +124,23 @@ export function gateEnv(sr: number, on: number, rel: number, attack: number, dro
   return env;
 }
 
+/**
+ * Multiply `buf` by `env` (and zero whatever lies beyond the envelope). The last 3 ms of the enveloped
+ * range get a linear fade so a voice that is cut off while still ringing can never click.
+ */
 export function applyEnv(buf: Float32Array, env: ArrayLike<number>, gain = 1): Float32Array {
   const n = Math.min(buf.length, env.length);
   for (let i = 0; i < n; i++) buf[i] = buf[i]! * env[i]! * gain;
   for (let i = n; i < buf.length; i++) buf[i] = 0;
+  const nf = Math.min(n >> 2, 144); // ~3 ms at 48 kHz (never more than a quarter of a very short voice)
+  for (let k = 0; k < nf; k++) buf[n - 1 - k] = buf[n - 1 - k]! * (k / nf);
+  return buf;
+}
+
+/** Linear fade over the last `sec` seconds of a voice (so truncating a still-ringing voice never clicks). */
+export function fadeTail(buf: Float32Array, sr: number, sec: number): Float32Array {
+  const nf = Math.min(buf.length, Math.max(1, Math.round(sec * sr)));
+  for (let k = 0; k < nf; k++) buf[buf.length - 1 - k] = buf[buf.length - 1 - k]! * (k / nf);
   return buf;
 }
 
@@ -174,13 +187,13 @@ export function bellTone(
     }
   }
   attackRamp(out, sr, o.attack ?? 0.0015);
-  return out;
+  return fadeTail(out, sr, 0.006);
 }
 
 /**
  * Two-operator FM voice (sine carrier, sine modulator). `freq` may be a constant or a per-sample Hz curve.
  * Modulation index decays with `indexTau`, amplitude with `ampTau` (both 1/e times; 0 = no decay).
- * The index is clamped so that sideband k = index+1 stays below 0.46*sr.
+ * The index is clamped so that sideband k = index+2 stays below 0.46*sr.
  */
 export function fmTone(
   sr: number, freq: number | ArrayLike<number>, seconds: number,
@@ -190,7 +203,8 @@ export function fmTone(
   const out = new Float32Array(len);
   const det = cents(o.cents ?? 0);
   const fTop = (typeof freq === 'number' ? freq : maxOf(freq, len)) * det;
-  const idxMax = Math.max(0, (0.46 * sr - fTop) / (o.ratio * Math.max(1, fTop)) - 1);
+  // sideband k has weight J_k(index): significant out to k ~ index + 2, so keep fc + (index + 2) * fm under 0.46 sr
+  const idxMax = Math.max(0, (0.46 * sr - fTop) / (o.ratio * Math.max(1, fTop)) - 2);
   let idx = Math.min(o.index, idxMax) / TAU;
   const idxD = o.indexTau > 0 ? Math.exp(-1 / (o.indexTau * sr)) : 1;
   const ampD = o.ampTau > 0 ? Math.exp(-1 / (o.ampTau * sr)) : 1;
@@ -204,7 +218,7 @@ export function fmTone(
     amp *= ampD;
   }
   attackRamp(out, sr, o.attack ?? 0.0015);
-  return out;
+  return fadeTail(out, sr, 0.006);
 }
 
 function maxOf(a: ArrayLike<number>, len: number): number {
@@ -399,7 +413,7 @@ export function brassChord(sr: number, freqs: readonly number[], on: number, rel
   for (const f of freqs) {
     for (let s = 0; s < saws; s++) {
       const c = saws === 1 ? 0 : (s / (saws - 1) - 0.5) * spread;
-      const saw = sawBlep(sr, len, f, { cents: c, mul, phase: ((s * 0.37 + f * 0.0013) % 1) });
+      const saw = sawBlep(sr, len, f, { cents: c, mul, phase: 0.02 * s }); // in phase at the onset: punchy stab
       for (let i = 0; i < len; i++) buf[i] = buf[i]! + saw[i]! * norm;
     }
   }
@@ -504,7 +518,7 @@ export function sparkle(
     const t = t0 + (t1 - t0) * u;
     const f = fLo * Math.pow(fHi / fLo, rng.next());
     const dur = tau * 7;
-    const g = bellTone(sr, f, dur, [{ ratio: 1, amp: 1, t60: tau * 6.9 }, { ratio: 2.76, amp: 0.25, t60: tau * 3 }], { attack: 0.0008 });
+    const g = bellTone(sr, f, dur, [{ ratio: 1, amp: 1, t60: tau * 6.9 }, { ratio: 2.76, amp: 0.25, t60: tau * 3 }], { attack: 0.0008, maxHz: 11500 });
     bus.add(g, Math.round(t * sr), gain * (0.5 + 0.5 * rng.next()), rng.bi() * 0.8);
   }
 }

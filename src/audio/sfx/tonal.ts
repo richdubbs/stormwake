@@ -6,7 +6,7 @@
  *
  * Key centre is C (stingers share C / G / E pitch classes so overlapping cues stay consonant).
  */
-import { Rng, pingPong, reverbStereo, smoothstep } from '../dsp';
+import { Rng, addInto, pingPong, reverbStereo, smoothstep } from '../dsp';
 import type { RenderedSound, SfxRecipe, TonalSfxId } from './types';
 import {
   Bus, applyEnv, bellTone, brassChord, curve, curveFn, filt, finish, fmTone, gateEnv, noise, noteHz, percEnv,
@@ -55,6 +55,19 @@ const GLASS: readonly BellPartial[] = [
   { ratio: 5.4, amp: 0.04, t60: 0.08 },
 ];
 
+/**
+ * ring_chime: like MARIMBA but a little longer (T60 0.5 s on the fundamental) plus a very short, pure
+ * "mallet" partial at ~6x. Every component is a sine of known pitch, so it retunes cleanly with playbackRate;
+ * the highest partial is 3.1 kHz (6.8 kHz even at +19 semitones).
+ */
+const RING: readonly BellPartial[] = [
+  { ratio: 1, amp: 1, t60: 0.5 },
+  { ratio: 2, amp: 0.26, t60: 0.32 },
+  { ratio: 3.01, amp: 0.08, t60: 0.18 },
+  { ratio: 4.07, amp: 0.1, t60: 0.1 },
+  { ratio: 5.98, amp: 0.07, t60: 0.035 },
+];
+
 const C2 = noteHz('C2');
 
 // ---------------------------------------------------------------------------------------------------
@@ -69,8 +82,9 @@ const ui_tick = rec(0.025, (sr, n) => {
   const b = bellTone(sr, 1150, 0.022, [{ ratio: 1, amp: 0.5, t60: 0.02 }], { attack: 0.0003 });
   const nz = filt(noise(Math.round(0.0025 * sr), rng), sr, 'highpass', 1800);
   applyEnv(nz, percEnv(sr, 0.0025, 0.0002, 0.0007), 0.6);
-  for (let i = 0; i < a.length && i + at < n; i++) out[i + at] = a[i]! + b[i]!;
-  for (let i = 0; i < nz.length && i + at < n; i++) out[i + at] = out[i + at]! + nz[i]!;
+  addInto(out, a, at);
+  addInto(out, b, at);
+  addInto(out, nz, at);
   return finish(sr, n, [out], { fadeOut: 0.004 });
 });
 
@@ -87,7 +101,7 @@ const ui_select = rec(0.16, (sr, n) => {
     const s = sineStack(sr, f, on + rel, [1, 0.28, 0.12]);
     applyEnv(s, gateEnv(sr, on, rel, 0.003, 0.06), gain);
     const o = Math.round(at * sr);
-    for (let i = 0; i < s.length && i + o < n; i++) out[i + o] = out[i + o]! + s[i]!;
+    addInto(out, s, o);
   };
   blip(noteHz('C6'), 0.72, 0, 0.034, 0.04);
   blip(noteHz('G6'), 1, 0.07, 0.04, 0.05);
@@ -109,14 +123,14 @@ const ui_lock = rec(0.45, (sr, n) => {
   applyEnv(thunk, percEnv(sr, 0.26, 0.002, 0.055), 1.2);
   const click = filt(noise(Math.round(0.014 * sr), rng), sr, 'lowpass', 1800);
   applyEnv(click, percEnv(sr, 0.014, 0.0005, 0.004), 0.7);
-  for (let i = 0; i < thunk.length; i++) out[i] = out[i]! + thunk[i]!;
-  for (let i = 0; i < click.length; i++) out[i] = out[i]! + click[i]!;
+  addInto(out, thunk);
+  addInto(out, click);
   // chord stab
   const chord = brassChord(sr, [noteHz('C4'), noteHz('G4'), noteHz('C5'), noteHz('E5')], 0.07, 0.33, {
     attack: 0.004, saws: 2, spread: 12, cutoffStart: 700, cutoffPeak: 5200, cutoffSus: 1100, cutoffTau: 0.06, q: 0.8,
   });
   const o = Math.round(0.012 * sr);
-  for (let i = 0; i < chord.length && i + o < n; i++) out[i + o] = out[i + o]! + chord[i]! * 0.9;
+  addInto(out, chord, o, 0.9);
   return finish(sr, n, [out], { fadeOut: 0.008 });
 });
 
@@ -127,7 +141,7 @@ const ui_lock = rec(0.45, (sr, n) => {
 const beep_count = rec(0.22, (sr, n) => {
   const p = pulseBlep(sr, n, 880, 0.45);
   const sn = sineStack(sr, 880, n / sr);
-  for (let i = 0; i < n; i++) p[i] = p[i]! + sn[i]! * 0.35;
+  addInto(p, sn, 0, 0.35);
   filt(p, sr, 'lowpass', 6500);
   applyEnv(p, gateEnv(sr, 0.17, 0.05, 0.0015));
   return finish(sr, n, [p], { fadeOut: 0.004 });
@@ -136,7 +150,7 @@ const beep_count = rec(0.22, (sr, n) => {
 const beep_go = rec(0.65, (sr, n) => {
   const f1 = noteHz('C#6');
   const mix = new Float32Array(n);
-  const add = (s: Float32Array, g: number): void => { for (let i = 0; i < n; i++) mix[i] = mix[i]! + s[i]! * g; };
+  const add = (s: Float32Array, g: number): void => addInto(mix, s, 0, g);
   // centre voices carry the pitch; the +-6 cent partners only thicken it (they can never cancel the centre)
   add(pulseBlep(sr, n, f1, 0.45), 0.9);
   add(pulseBlep(sr, n, f1, 0.45, { cents: -6, phase: 0.3 }), 0.3);
@@ -172,7 +186,7 @@ const goodstart_ping = rec(0.5, (sr, n) => {
   // shimmer = two copies detuned +-4 cents (slow beating), one per side
   bus.add(bellTone(sr, f, 0.5, part, { cents: -4 }), 0, 0.6, -0.6);
   bus.add(bellTone(sr, f, 0.5, part, { cents: +4 }), 0, 0.6, 0.6);
-  const zing = fmTone(sr, f * 2, 0.12, { ratio: 1.4, index: 3, indexTau: 0.02, ampTau: 0.04 });
+  const zing = filt(fmTone(sr, f * 2, 0.12, { ratio: 1.4, index: 2.2, indexTau: 0.02, ampTau: 0.04 }), sr, 'lowpass', 8000);
   bus.add(zing, 0, 0.22, 0);
   sparkle(bus, sr, rng, 0.015, 0.3, 7, 4200, 9000, 0.1, 0.03);
   echoSend(bus, sr, 0.085, 0.45, 3, 5500, 0.3);
@@ -200,7 +214,7 @@ const pickup_blue = rec(0.65, (sr, n) => {
     bus.add(r, o, gain[k]! * 0.55, pan[k]! + 0.35);
   });
   // air: a high band of noise that swells under the arpeggio
-  const air = filt(filt(noise(n, rng), sr, 'highpass', 5200, 0.7), sr, 'lowpass', 11000, 0.7);
+  const air = filt(filt(noise(n, rng), sr, 'highpass', 5200, 0.7), sr, 'lowpass', 9500, 0.7);
   const swell = curveFn(sr, n, (t) => { const u = t / 0.65; return Math.pow(Math.sin(Math.PI * Math.min(1, u * 1.15)), 2) * (1 - u * 0.4); }, 32);
   applyEnv(air, swell, 0.045);
   bus.add(air, 0, 1, 0);
@@ -216,7 +230,7 @@ const pickup_crimson = rec(0.8, (sr, n) => {
       attack: 0.008, saws: 3, spread: 22, cutoffStart: 500, cutoffPeak: 4300, cutoffSus: 1500, cutoffTau: 0.05, q: 1.1, drive: 1.5,
     });
     const o = Math.round(at * sr);
-    for (let i = 0; i < v.length && i + o < n; i++) out[i + o] = out[i + o]! + v[i]! * g;
+    addInto(out, v, o, g);
   };
   mk(noteHz('C4'), 0, 0.075, 0.08, 0.85);
   mk(noteHz('E4'), 0.1, 0.075, 0.08, 0.9);
@@ -225,7 +239,7 @@ const pickup_crimson = rec(0.8, (sr, n) => {
   // heavy: sub thump + low-passed noise "burst" on the first hit
   const sub = sineStack(sr, curve(sr, sampleCount(sr, 0.6), [[0, C2 * 1.5], [0.3, C2]], { log: true }), 0.6, [1, 0.2]);
   applyEnv(sub, percEnv(sr, 0.6, 0.01, 0.18), 0.55);
-  for (let i = 0; i < sub.length && i < n; i++) out[i] = out[i]! + sub[i]!;
+  addInto(out, sub);
   const bus = new Bus(n);
   const [l, r] = widen(out, sr, { baseMs: 9, depthMs: 1.5, rateHz: 0.6, mix: 0.25 });
   bus.addLR(l, r);
@@ -315,8 +329,8 @@ const lap_chime = rec(0.5, (sr, n) => {
     bus.add(bellTone(sr, f, dur, MARIMBA, { cents: -4, t60Scale: t60 }), o, g, -0.3);
     bus.add(bellTone(sr, f, dur, MARIMBA, { cents: +4, t60Scale: t60 }), o, g, 0.3);
   };
-  note(noteHz('G5'), 0, 0.5, 0.8, 0.8);
-  note(noteHz('C6'), 0.11, 0.39, 1, 1.1);
+  note(noteHz('G5'), 0, 0.5, 0.8, 0.9);
+  note(noteHz('C6'), 0.11, 0.39, 1, 1.7);
   const hi = bellTone(sr, noteHz('C7'), 0.3, [{ ratio: 1, amp: 1, t60: 0.2 }, { ratio: 2.76, amp: 0.25, t60: 0.1 }]);
   bus.add(hi, Math.round(0.115 * sr), 0.14, 0.25);
   return finish(sr, n, [bus.l, bus.r], { fadeOut: 0.05 });
@@ -330,15 +344,15 @@ const finallap_alert = rec(1.0, (sr, n) => {
     const f = curve(sr, len, [[0, f0], [0.12, f0 * 1.25], [0.34, f0 * 1.9]], { log: true });
     const b = new Float32Array(len);
     const s1 = sawBlep(sr, len, f, { cents: -9 });
-    const s2 = sawBlep(sr, len, f, { cents: +9, phase: 0.4 });
-    const p = pulseBlep(sr, len, f, 0.3, { phase: 0.7 });
+    const s2 = sawBlep(sr, len, f, { cents: +9, phase: 0.03 });
+    const p = pulseBlep(sr, len, f, 0.3, { phase: 0.06 });
     for (let i = 0; i < len; i++) b[i] = s1[i]! * 0.5 + s2[i]! * 0.5 + p[i]! * 0.35;
     sweepFilter(b, sr, 'lowpass', (i) => 2400 + 2600 * Math.min(1, i / sr / 0.2), 0.9);
     filt(b, sr, 'peak', 1900, 1.3, 5);
     saturate(b, 2.2);
     applyEnv(b, gateEnv(sr, on, rel, 0.005, 0.38));
     const o = Math.round(at * sr);
-    for (let i = 0; i < len && i + o < n; i++) out[i + o] = out[i + o]! + b[i]!;
+    addInto(out, b, o);
   };
   stab(0.02, 540);
   stab(0.52, 540 * Math.pow(2, 2 / 12));
@@ -355,7 +369,7 @@ const finish_fanfare = rec(2.2, (sr, n) => {
   const hit = (freqs: number[], at: number, on: number, rel: number, o: Parameters<typeof brassChord>[4], g = 1): void => {
     const v = brassChord(sr, freqs, on, rel, o);
     const off = Math.round(at * sr);
-    for (let i = 0; i < v.length && i + off < n; i++) brass[i + off] = brass[i + off]! + v[i]! * g;
+    addInto(brass, v, off, g);
   };
   const punchy = { attack: 0.01, saws: 3, spread: 16, cutoffStart: 600, cutoffPeak: 5200, cutoffSus: 2200, cutoffTau: 0.07, q: 0.9, drive: 1.3 } as const;
   const [Ab3, Eb4, Ab4, C5, Eb5] = [noteHz('Ab3'), noteHz('Eb4'), noteHz('Ab4'), noteHz('C5'), noteHz('Eb5')];
@@ -368,8 +382,8 @@ const finish_fanfare = rec(2.2, (sr, n) => {
   hit([Ab3, Eb4, Ab4, C5, Eb5], 0.39, 0.3, 0.05, punchy, 1.0);
   hit([Bb3, F4, Bb4, D5, F5], 0.75, 0.3, 0.05, punchy, 1.05);
   // resolution: big C major, longer filter blat, long release
-  const big = { ...punchy, attack: 0.012, cutoffPeak: 6000, cutoffSus: 2800, cutoffTau: 0.25, droop: 1.6 };
-  hit([noteHz('C3'), noteHz('G3'), noteHz('C4'), noteHz('E4'), noteHz('G4'), noteHz('C5'), noteHz('E5'), noteHz('G5'), noteHz('C6')], 1.11, 0.62, 0.45, big, 1.2);
+  const big = { ...punchy, attack: 0.012, cutoffPeak: 6000, cutoffSus: 2800, cutoffTau: 0.25, droop: 6 };
+  hit([noteHz('C3'), noteHz('G3'), noteHz('C4'), noteHz('E4'), noteHz('G4'), noteHz('C5'), noteHz('E5'), noteHz('G5'), noteHz('C6')], 1.11, 0.62, 0.45, big, 1.5);
   const bus = new Bus(n);
   const [l, r] = widen(brass, sr, { baseMs: 12, depthMs: 3, rateHz: 0.6, mix: 0.42 });
   bus.addLR(l, r);
@@ -393,14 +407,14 @@ const fail_buzzer = rec(1.4, (sr, n) => {
     [0.8, 196], [1.28, 98],
   ], { log: true, smooth: true });
   const mix = new Float32Array(n);
-  const voices: Array<[number, number, number]> = [[-20, 0.35, 0.2], [0, 0.8, 0.5], [20, 0.35, 0.8]];
+  const voices: Array<[number, number, number]> = [[-20, 0.35, 0.02], [0, 0.8, 0], [20, 0.35, 0.04]];
   for (const [c, g, ph] of voices) {
     const s = sawBlep(sr, n, f, { cents: c, phase: ph });
-    for (let i = 0; i < n; i++) mix[i] = mix[i]! + s[i]! * g;
+    addInto(mix, s, 0, g);
   }
   const half = Float64Array.from(f, (v) => v * 0.5);
-  const sub = pulseBlep(sr, n, half, 0.5, { phase: 0.1 });
-  for (let i = 0; i < n; i++) mix[i] = mix[i]! + sub[i]! * 0.14;
+  const sub = pulseBlep(sr, n, half, 0.5);
+  addInto(mix, sub, 0, 0.14);
   sweepFilter(mix, sr, 'lowpass', (i) => 3300 - 2500 * smoothstep(0, 1.3, i / sr), 1.2);
   // buzz: ~30 Hz amplitude chop + a dip at each step so the three "womps" read separately
   for (let i = 0; i < n; i++) {
@@ -422,13 +436,7 @@ const fail_buzzer = rec(1.4, (sr, n) => {
 
 /** Pure marimba / bell note at C5 = 523.25 Hz. The engine retunes it with playbackRate (up to ~+19 st). */
 const ring_chime = rec(0.5, (sr, n) => {
-  const rng = new Rng(0x5149);
-  const out = bellTone(sr, 523.25, 0.5, MARIMBA, { attack: 0.0015 });
-  // soft mallet "tick": 3 ms of band-limited noise (nothing above ~5 kHz, so +19 st stays below Nyquist)
-  const tick = filt(filt(noise(Math.round(0.004 * sr), rng), sr, 'highpass', 1200), sr, 'lowpass', 4500);
-  applyEnv(tick, percEnv(sr, 0.004, 0.0004, 0.0012), 0.16);
-  for (let i = 0; i < tick.length && i < n; i++) out[i] = out[i]! + tick[i]!;
-  filt(out, sr, 'lowpass', 7000, 0.6);
+  const out = bellTone(sr, 523.25, 0.5, RING, { attack: 0.0015 });
   return finish(sr, n, [out], { fadeOut: 0.03 });
 });
 
@@ -439,21 +447,21 @@ const ring_miss = rec(0.7, (sr, n) => {
   const zf = curve(sr, zl, [[0, 2600], [0.22, 150]], { log: true });
   const zap = fmTone(sr, zf, 0.3, { ratio: 1, index: 2.8, indexTau: 0.12, ampTau: 0.1, attack: 0.002 });
   filt(zap, sr, 'lowpass', 6000);
-  for (let i = 0; i < zl; i++) out[i] = out[i]! + zap[i]! * 0.85;
+  addInto(out, zap, 0, 0.85);
   // crimson buzz: detuned saws sliding down, 45 Hz chop, saturated
   const bl = sampleCount(sr, 0.62);
   const bf = curve(sr, bl, [[0, 120], [0.55, 70]], { log: true });
   const buzz = new Float32Array(bl);
-  for (const [c, g, ph] of [[-30, 0.5, 0.1], [0, 0.6, 0.5], [30, 0.5, 0.8]] as const) {
+  for (const [c, g, ph] of [[-30, 0.5, 0.02], [0, 0.6, 0], [30, 0.5, 0.04]] as const) {
     const s = sawBlep(sr, bl, bf, { cents: c, phase: ph });
-    for (let i = 0; i < bl; i++) buzz[i] = buzz[i]! + s[i]! * g;
+    addInto(buzz, s, 0, g);
   }
   sweepFilter(buzz, sr, 'lowpass', (i) => 1700 - 1100 * Math.min(1, i / sr / 0.55), 1.4);
   for (let i = 0; i < bl; i++) buzz[i] = buzz[i]! * (1 - 0.5 * (0.5 + 0.5 * sinCyc(45 * (i / sr))));
   saturate(buzz, 2.6);
   applyEnv(buzz, percEnv(sr, 0.62, 0.02, 0.22), 1);
   const o = Math.round(0.07 * sr);
-  for (let i = 0; i < bl && i + o < n; i++) out[i + o] = out[i + o]! + buzz[i]! * 0.8;
+  addInto(out, buzz, o, 0.8);
   return finish(sr, n, [out], { fadeOut: 0.03 });
 });
 
@@ -514,9 +522,9 @@ const reset_zap = rec(0.45, (sr, n) => {
   const blip = sineStack(sr, bf, 0.13, [1, 0.25]);
   applyEnv(blip, percEnv(sr, 0.13, 0.0006, 0.028), 1);
   const o = sl;
-  for (let i = 0; i < bl && i + o < n; i++) out[i + o] = out[i + o]! + blip[i]! * 0.95;
+  addInto(out, blip, o, 0.95);
   const click = filt(noise(Math.round(0.002 * sr), rng), sr, 'highpass', 2000);
-  for (let i = 0; i < click.length && i + o < n; i++) out[i + o] = out[i + o]! + click[i]! * 0.35;
+  addInto(out, click, o, 0.35);
   return finish(sr, n, [out], { fadeOut: 0.012 });
 });
 
@@ -528,14 +536,14 @@ const reset_zap = rec(0.45, (sr, n) => {
 const callout_0 = rec(0.22, (sr, n) => {
   const rng = new Rng(0xca110);
   const out = new Float32Array(n);
-  const glass: readonly BellPartial[] = [{ ratio: 1, amp: 1, t60: 0.2 }, { ratio: 2, amp: 0.2, t60: 0.1 }, { ratio: 3.5, amp: 0.07, t60: 0.06 }];
+  const glass: readonly BellPartial[] = [{ ratio: 1, amp: 1, t60: 0.3 }, { ratio: 2, amp: 0.2, t60: 0.14 }, { ratio: 3.5, amp: 0.07, t60: 0.08 }];
   const put = (s: Float32Array, at: number, g: number): void => {
     const o = Math.round(at * sr);
-    for (let i = 0; i < s.length && i + o < n; i++) out[i + o] = out[i + o]! + s[i]! * g;
+    addInto(out, s, o, g);
   };
   put(bellTone(sr, noteHz('A6'), 0.2, glass), 0, 0.8);
   put(bellTone(sr, noteHz('E7'), 0.15, glass), 0.06, 1);
-  const air = filt(noise(Math.round(0.09 * sr), rng), sr, 'highpass', 6500);
+  const air = filt(filt(noise(Math.round(0.09 * sr), rng), sr, 'highpass', 6500), sr, 'lowpass', 10000);
   applyEnv(air, percEnv(sr, 0.09, 0.004, 0.02), 0.2);
   put(air, 0, 1);
   return finish(sr, n, [out], { fadeOut: 0.03 });
@@ -544,22 +552,23 @@ const callout_0 = rec(0.22, (sr, n) => {
 /** gold: warm bell dyad C6 + G6 with a short top shimmer. */
 const callout_1 = rec(0.22, (sr, n) => {
   const out = new Float32Array(n);
-  const warm: readonly BellPartial[] = [{ ratio: 1, amp: 1, t60: 0.24 }, { ratio: 2, amp: 0.35, t60: 0.16 }, { ratio: 3, amp: 0.12, t60: 0.1 }, { ratio: 4.1, amp: 0.06, t60: 0.06 }];
+  const warm: readonly BellPartial[] = [{ ratio: 1, amp: 1, t60: 0.34 }, { ratio: 2, amp: 0.35, t60: 0.22 }, { ratio: 3, amp: 0.12, t60: 0.14 }, { ratio: 4.1, amp: 0.06, t60: 0.08 }];
   const a = bellTone(sr, noteHz('C6'), 0.22, warm, { cents: -3 });
   const b = bellTone(sr, noteHz('G6'), 0.22, warm, { cents: +3 });
-  for (let i = 0; i < n; i++) out[i] = a[i]! + b[i]! * 0.8;
+  addInto(out, a);
+  addInto(out, b, 0, 0.8);
   return finish(sr, n, [out], { fadeOut: 0.03 });
 });
 
 /** crimson: gritty low saw growl, bending down. */
 const callout_2 = rec(0.22, (sr, n) => {
-  const f = curve(sr, n, [[0, 200], [0.18, 150]], { log: true });
+  const f = curve(sr, n, [[0, 138], [0.18, 98]], { log: true });
   const mix = new Float32Array(n);
-  for (const [c, ph] of [[-14, 0.1], [14, 0.6]] as const) {
+  for (const [c, ph] of [[-14, 0], [14, 0.03]] as const) {
     const s = sawBlep(sr, n, f, { cents: c, phase: ph });
-    for (let i = 0; i < n; i++) mix[i] = mix[i]! + s[i]! * 0.5;
+    addInto(mix, s, 0, 0.5);
   }
-  sweepFilter(mix, sr, 'lowpass', (i) => 1500 - 700 * Math.min(1, i / sr / 0.2), 1.1);
+  sweepFilter(mix, sr, 'lowpass', (i) => 780 - 330 * Math.min(1, i / sr / 0.2), 1.1);
   saturate(mix, 2);
   applyEnv(mix, gateEnv(sr, 0.12, 0.1, 0.006, 0.2));
   return finish(sr, n, [mix], { fadeOut: 0.02 });
@@ -572,7 +581,7 @@ const callout_3 = rec(0.22, (sr, n) => {
     const s = sineStack(sr, 1000, 0.07, [1, 0.12]);
     applyEnv(s, gateEnv(sr, 0.03, 0.04, 0.004, 0.05), g);
     const o = Math.round(at * sr);
-    for (let i = 0; i < s.length && i + o < n; i++) out[i + o] = out[i + o]! + s[i]!;
+    addInto(out, s, o);
   };
   pip(0, 0.9);
   pip(0.1, 0.7);
@@ -603,7 +612,7 @@ const klaxon_wail = rec(2.6, (sr, n) => {
     [pulseBlep(sr, n, f, 0.28, { phase: 0.62 }), 0.32],
     [pulseBlep(sr, n, half, 0.5, { phase: 0.17 }), 0.12],
   ];
-  for (const [s, g] of layers) for (let i = 0; i < n; i++) mix[i] = mix[i]! + s[i]! * g;
+  for (const [s, g] of layers) addInto(mix, s, 0, g);
   filt(mix, sr, 'lowpass', 6500, 0.7);
   filt(mix, sr, 'peak', 2300, 1.2, 5);
   saturate(mix, 2.4);

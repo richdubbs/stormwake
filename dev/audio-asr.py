@@ -3,29 +3,33 @@
 ASR intelligibility proxy for the STORMWAKE announcer voice.
 
 Nobody on the team can listen to the synthesised announcer, so this script feeds the 18 cue WAVs
-to pocketsphinx (CMU Sphinx, bundles the en-us acoustic model + CMU dictionary) and reports what a
-speech recogniser makes of them:
+to pocketsphinx (CMU Sphinx; the wheel bundles the en-us acoustic model + CMU dictionary) and
+reports what a speech recogniser makes of them:
 
-  (a) free-form decoding with the stock en-us 3-gram language model,
-  (b) closed-set decoding with a JSGF grammar holding the 18 cue phrases plus acoustic-neighbour
-      distractors (a confusion matrix over that set), and
-  (c) forced-phrase scoring ("rank mode"): the audio is scored against every candidate phrase on its
-      own and the true phrase's rank / margin is reported (less binary than top-1).
+  free    free-form decoding with the stock en-us 3-gram language model (hard: isolated shouted
+          words, no context; even espeak-ng scores poorly, see --engine espeak),
+  c18     closed-set decoding with a JSGF grammar of just the 18 cue phrases ("which cue was that?"),
+  c82     closed-set decoding against the 18 cues plus ~64 acoustic-neighbour distractors
+          ("storm break", "tree", "make a hair" ...), which punishes single wrong phonemes. With
+          --rank it also reports the position of the true phrase in the decoder's n-best list.
 
-This is a PROXY, not a listening test: a recogniser trained on natural speech can pass speech
-humans find odd, and fail speech humans find fine. Use it to catch gross problems (a wrong vowel, a
-missing plosive) and to track relative improvements, not as proof of intelligibility.
+Every cue is decoded under N padding conditions (different low-level noise floors, because exact
+digital silence confuses the recogniser's cepstral mean normalisation) and the per-cue hit counts
+are reported, since one decode of a short utterance is noisy.
 
-Setup (venv recommended, never commit WAVs):
+This is a PROXY, not a listening test: a recogniser trained on natural speech can accept speech
+humans find odd and reject speech humans find fine. Use it to catch gross problems (a wrong vowel,
+a missing plosive) and to track relative changes, not as proof of intelligibility.
+
+Setup (venv recommended; never commit WAVs):
     python3 -m venv venv && ./venv/bin/pip install pocketsphinx numpy scipy
-Export the cues first (dry voice at 48 kHz):
-    STORMWAKE_EXPORT_DIR=/tmp/wav npx vitest run tests/audio-announcer.test.ts -t "export"
-Run:
+Export the cues (dry voice, 48 kHz) and run:
+    STORMWAKE_EXPORT_DIR=/tmp/wav npx vitest run tests/audio-announcer.test.ts -t export
     ./venv/bin/python -I dev/audio-asr.py /tmp/wav [--rank] [--label dry] [--json out.json]
-    ./venv/bin/python -I dev/audio-asr.py --engine espeak [--rank]     # calibration reference (needs espeak-ng)
+    ./venv/bin/python -I dev/audio-asr.py --engine espeak [--rank]    # calibration (needs espeak-ng)
 
-WAV files must be named <cue>.wav with <cue> being the AnnouncerCue ids below. Any sample rate is
-accepted (resampled to 16 kHz with scipy if installed, else ffmpeg).
+WAV files are <cue>.wav (16-bit PCM, any rate: resampled to 16 kHz with scipy if installed, else
+ffmpeg). <cue> is an AnnouncerCue id (listed in CUES below).
 """
 from __future__ import annotations
 
@@ -85,22 +89,21 @@ DISTRACTORS: list[str] = [
     "face over", "ace over", "race clover",
 ]
 
-# legitimate alternative pronunciations that the stock dictionary lacks (reduced "your", aegis with schwa-i)
+# legitimate pronunciation variants the stock dictionary lacks (reduced "your"/"you're")
 EXTRA_PRON = [
     "your(3) Y ER",
     "you're(3) Y ER",
     "aegis(2) IY JH IH S",
 ]
 
-PAD_SEC = 0.35
 SR = 16000
+PAD_SEC = 0.5
+NOISE_LSB = 3.0  # rms of the padding noise floor, in 16-bit LSB
 
 
 def load_wav_mono(path: str) -> tuple[int, np.ndarray]:
     with wave.open(path) as w:
-        sr = w.getframerate()
-        ch = w.getnchannels()
-        sw = w.getsampwidth()
+        sr, ch, sw = w.getframerate(), w.getnchannels(), w.getsampwidth()
         raw = w.readframes(w.getnframes())
     if sw != 2:
         raise SystemExit(f"{path}: need 16-bit PCM")
@@ -121,33 +124,34 @@ def to_16k(sr: int, x: np.ndarray) -> np.ndarray:
     except ImportError:
         pass
     with tempfile.TemporaryDirectory() as td:
-        src = os.path.join(td, "in.wav")
-        dst = os.path.join(td, "out.wav")
+        src, dst = os.path.join(td, "in.wav"), os.path.join(td, "out.wav")
         with wave.open(src, "wb") as w:
             w.setnchannels(1)
             w.setsampwidth(2)
             w.setframerate(sr)
             w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
         subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-ar", str(SR), dst], check=True)
-        _, y = load_wav_mono(dst)
-        return y
+        return load_wav_mono(dst)[1]
 
 
-def to_pcm(x16: np.ndarray, gain_to_peak: float | None = None) -> bytes:
-    y = x16
-    if gain_to_peak:
-        p = float(np.max(np.abs(y))) or 1.0
-        y = y * (gain_to_peak / p)
-    pad = np.zeros(int(PAD_SEC * SR))
-    y = np.concatenate([pad, y, pad])
+def make_pcm(x16: np.ndarray, peak: float, seed: int) -> bytes:
+    """Level, pad with a noise floor (deterministic per seed) and convert to 16-bit raw."""
+    rng = np.random.default_rng(seed)
+    y = x16 * (peak / (float(np.max(np.abs(x16))) or 1.0))
+    n = int(PAD_SEC * SR)
+    floor = lambda: rng.normal(0.0, NOISE_LSB / 32768.0, n)  # noqa: E731
+    y = np.concatenate([floor(), y, floor()])
     return (np.clip(y, -1, 1) * 32767).astype("<i2").tobytes()
 
 
 def espeak_wavs(outdir: str) -> None:
+    say = {"stormwake": "Stormwake", "aegisSmash": "Ee jis smash"}
     for cue, phrase in CUES.items():
-        text = {"stormwake": "Stormwake", "aegisSmash": "Ee jis smash", "outOfMind": "You're out of your mind",
-                "overdrive": "Overdrive", "checkpoint": "Checkpoint"}.get(cue, phrase)
-        subprocess.run(["espeak-ng", "-v", "en-us", "-s", "150", "-w", os.path.join(outdir, cue + ".wav"), text], check=True)
+        subprocess.run(["espeak-ng", "-v", "en-us", "-s", "150", "-w", os.path.join(outdir, cue + ".wav"), say.get(cue, phrase)], check=True)
+
+
+def norm(s: str) -> str:
+    return s.replace("'", "").strip()
 
 
 class Recogniser:
@@ -163,16 +167,17 @@ class Recogniser:
         with open(dict_path, "w", encoding="utf-8") as f:
             f.write(text.rstrip("\n") + "\n" + "\n".join(EXTRA_PRON) + "\n")
         common = dict(samprate=SR, loglevel="FATAL", dict=dict_path)
-        self.free = Decoder(**common)
-        # wide beams so single-phrase forced scoring does not prune the true path away
-        self.forced = Decoder(beam=1e-120, wbeam=1e-100, pbeam=1e-120, **common)
-        self._rank_names: dict[str, str] = {}
-        phrases = list(CUES.values()) + DISTRACTORS
-        jsgf = "#JSGF V1.0;\ngrammar cues;\npublic <cue> = " + " | ".join(phrases) + ";\n"
-        self.grammar = Decoder(**common)
-        self.grammar.add_jsgf_string("cues", jsgf)
-        self.grammar.activate_search("cues")
-        self.phrases = phrases
+
+        def grammar(name: str, phrases: list[str]):
+            d = Decoder(**common)
+            d.add_jsgf_string(name, f"#JSGF V1.0;\ngrammar {name};\npublic <cue> = " + " | ".join(phrases) + ";\n")
+            d.activate_search(name)
+            return d
+
+        self.free_dec = Decoder(**common)
+        self.c18 = grammar("c18", list(CUES.values()))
+        self.phrases82 = list(CUES.values()) + DISTRACTORS
+        self.c82 = grammar("c82", self.phrases82)
 
     @staticmethod
     def _run(dec, pcm: bytes):
@@ -181,43 +186,44 @@ class Recogniser:
         dec.end_utt()
         return dec.hyp()
 
-    def free_form(self, pcm: bytes) -> str:
-        h = self._run(self.free, pcm)
+    def free(self, pcm: bytes) -> str:
+        h = self._run(self.free_dec, pcm)
         return h.hypstr if h else ""
 
-    def closed_set(self, pcm: bytes) -> str:
-        h = self._run(self.grammar, pcm)
+    def closed(self, dec, pcm: bytes) -> str:
+        h = self._run(dec, pcm)
         return h.hypstr if h else ""
 
-    def rank(self, pcm: bytes) -> list[tuple[str, float]]:
-        out: list[tuple[str, float]] = []
-        for i, ph in enumerate(self.phrases):
-            name = self._rank_names.get(ph)
-            if name is None:
-                name = f"p{i}"
-                self.forced.add_jsgf_string(name, f"#JSGF V1.0;\ngrammar {name};\npublic <p> = {ph};\n")
-                self._rank_names[ph] = name
-            self.forced.activate_search(name)
-            h = self._run(self.forced, pcm)
-            out.append((ph, h.best_score if h else -1.0))
-        out.sort(key=lambda kv: kv[1], reverse=True)
-        return out
-
-
-def word_hit_rate(ref: str, hyp: str) -> float:
-    r = ref.replace("'", "").split()
-    h = set(hyp.replace("'", "").split())
-    return sum(1 for w in r if w in h) / max(1, len(r))
+    def nbest_rank(self, pcm: bytes, truth: str, limit: int = 400) -> tuple[int, float, str]:
+        """Position (1-based) of `truth` among the distinct n-best hypotheses of the c82 grammar,
+        the score margin to the best other phrase, and that best other phrase."""
+        self._run(self.c82, pcm)
+        seen: list[tuple[str, float]] = []
+        names: set[str] = set()
+        for i, nb in enumerate(self.c82.nbest()):
+            if i >= limit:
+                break
+            if nb is None or nb.hypstr in names or not nb.hypstr:
+                continue
+            names.add(nb.hypstr)
+            seen.append((nb.hypstr, nb.best_score))
+        pos = next((i for i, (h, _) in enumerate(seen) if norm(h) == norm(truth)), None)
+        if pos is None:
+            return 999, -1.0, seen[0][0] if seen else ""
+        others = [(h, sc) for i, (h, sc) in enumerate(seen) if i != pos]
+        best_other = others[0] if others else ("", 0.0)
+        return pos + 1, seen[pos][1] - best_other[1], best_other[0]
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("wavdir", nargs="?", help="directory with <cue>.wav files")
     ap.add_argument("--engine", choices=["wavs", "espeak"], default="wavs")
-    ap.add_argument("--rank", action="store_true", help="forced-phrase ranking against every candidate (slower)")
-    ap.add_argument("--label", default="", help="label printed in the header")
-    ap.add_argument("--json", help="write results to this file")
-    ap.add_argument("--normalise", type=float, default=0.0, help="re-normalise 16 kHz audio to this peak (0 = off)")
+    ap.add_argument("--rank", action="store_true", help="also n-best rank of the true phrase in the c82 grammar")
+    ap.add_argument("--conditions", type=int, default=3, help="padding/noise-floor conditions per cue")
+    ap.add_argument("--peak", type=float, default=0.5, help="peak level of the 16 kHz audio fed to the recogniser")
+    ap.add_argument("--label", default="")
+    ap.add_argument("--json", help="write per-cue results here")
     args = ap.parse_args()
 
     tmp = None
@@ -230,6 +236,7 @@ def main() -> int:
         ap.error("wavdir required")
 
     rec = Recogniser()
+    N = args.conditions
     rows = []
     for cue, phrase in CUES.items():
         path = os.path.join(wavdir, cue + ".wav")
@@ -237,46 +244,50 @@ def main() -> int:
             print(f"missing {path}", file=sys.stderr)
             continue
         sr, x = load_wav_mono(path)
-        pcm = to_pcm(to_16k(sr, x), args.normalise or None)
-        free = rec.free_form(pcm)
-        closed = rec.closed_set(pcm)
-        row = {
-            "cue": cue, "ref": phrase, "free": free, "closed": closed,
-            "free_ok": free.replace("'", "") == phrase.replace("'", ""),
-            "free_words": word_hit_rate(phrase, free),
-            "closed_ok": closed.replace("'", "") == phrase.replace("'", ""),
-        }
+        x16 = to_16k(sr, x)
+        hits = {"free": 0, "c18": 0, "c82": 0}
+        heard = {"free": [], "c18": [], "c82": []}
+        ranks, margins = [], []
+        for seed in range(N):
+            pcm = make_pcm(x16, args.peak, seed + 1)
+            f, c1, c2 = rec.free(pcm), rec.closed(rec.c18, pcm), rec.closed(rec.c82, pcm)
+            for k, v in (("free", f), ("c18", c1), ("c82", c2)):
+                hits[k] += norm(v) == norm(phrase)
+                heard[k].append(v)
+            if args.rank:
+                r, m, _ = rec.nbest_rank(pcm, phrase)
+                ranks.append(r)
+                margins.append(m)
+        row = {"cue": cue, "ref": phrase, "hits": hits, "heard": heard, "n": N}
         if args.rank:
-            ranked = rec.rank(pcm)
-            names = [p for p, _ in ranked]
-            pos = names.index(phrase)
-            row["rank"] = pos + 1
-            row["top"] = ranked[0][0]
-            row["margin"] = round(ranked[pos][1] - (ranked[1][1] if pos == 0 else ranked[0][1]), 4)
+            row["ranks"] = ranks
+            row["margins"] = [round(m, 4) for m in margins]
         rows.append(row)
 
-    hdr = f"== ASR proxy {('[' + args.label + '] ') if args.label else ''}engine={args.engine} candidates={len(rec.phrases)} (18 cues + {len(DISTRACTORS)} distractors)"
-    print(hdr)
-    w = max(len(r["ref"]) for r in rows) + 1
-    print(f"{'cue':<15}{'reference':<{w}}{'free-form hypothesis':<34}{'closed-set':<26}" + ("rank  margin" if args.rank else ""))
-    for r in rows:
-        mark_f = "ok " if r["free_ok"] else ("~  " if r["free_words"] >= 0.5 else "-  ")
-        line = f"{r['cue']:<15}{r['ref']:<{w}}{mark_f}{r['free'][:30]:<31}{('OK ' if r['closed_ok'] else 'X  ') + r['closed'][:22]:<26}"
-        if args.rank:
-            line += f"{r['rank']:>3}   {r['margin']:+.3f}" + ("" if r["rank"] == 1 else f"  top={r['top']}")
-        print(line)
-    n = len(rows)
-    free_ok = sum(r["free_ok"] for r in rows)
-    closed_ok = sum(r["closed_ok"] for r in rows)
-    print(f"free-form exact: {free_ok}/{n}   mean word hit-rate: {np.mean([r['free_words'] for r in rows]):.2f}")
-    print(f"closed-set top-1: {closed_ok}/{n}")
+    print(f"== ASR proxy {('[' + args.label + '] ') if args.label else ''}engine={args.engine}  conditions/cue={N}  c82 candidates={len(rec.phrases82)}")
+    head = f"{'cue':<15}{'reference':<25}{'free':<5} {'c18':<5} {'c82':<5}  most common c82 / c18 / free hypothesis"
     if args.rank:
-        r1 = sum(r["rank"] == 1 for r in rows)
-        r3 = sum(r["rank"] <= 3 for r in rows)
-        print(f"forced-phrase rank 1: {r1}/{n}   within top-3: {r3}/{n}   mean rank: {np.mean([r['rank'] for r in rows]):.1f} of {len(rec.phrases)}")
-    wrong = [(r["cue"], r["closed"]) for r in rows if not r["closed_ok"]]
-    if wrong:
-        print("closed-set confusions (true -> heard): " + "; ".join(f"{c} -> '{h}'" for c, h in wrong))
+        head += "   [n-best rank]"
+    print(head)
+
+    def mode(xs: list[str]) -> str:
+        return max(set(xs), key=xs.count) if xs else ""
+
+    for r in rows:
+        h = r["hits"]
+        line = f"{r['cue']:<15}{r['ref']:<25}{h['free']}/{N}  {h['c18']}/{N}  {h['c82']}/{N}   "
+        line += f"{mode(r['heard']['c82'])!r} / {mode(r['heard']['c18'])!r} / {mode(r['heard']['free'])!r}"
+        if args.rank:
+            line += "   " + ",".join(str(k) for k in r["ranks"])
+        print(line)
+    tot = len(rows) * N
+    s = {k: sum(r["hits"][k] for r in rows) for k in ("free", "c18", "c82")}
+    full = {k: sum(1 for r in rows if r["hits"][k] == N) for k in s}
+    print(f"decodes correct: free {s['free']}/{tot}  c18 {s['c18']}/{tot}  c82 {s['c82']}/{tot}")
+    print(f"cues correct in every condition: free {full['free']}/{len(rows)}  c18 {full['c18']}/{len(rows)}  c82 {full['c82']}/{len(rows)}")
+    if args.rank:
+        allr = [k for r in rows for k in r["ranks"]]
+        print(f"n-best rank of true phrase: top-1 {sum(k == 1 for k in allr)}/{len(allr)}  top-3 {sum(k <= 3 for k in allr)}/{len(allr)}  (rank 999 = not in n-best)")
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(rows, f, indent=1)

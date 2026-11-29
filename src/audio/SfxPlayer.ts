@@ -40,6 +40,7 @@ export class SfxPlayer {
     private readonly sfxOut: AudioNode,
     private readonly uiOut: AudioNode,
     private readonly buffers: Map<SfxId, AudioBuffer>,
+    private readonly trims: Map<SfxId, number>,
     seed = 3,
   ) {
     this.rng = new Rng(seed);
@@ -71,7 +72,7 @@ export class SfxPlayer {
     src.buffer = buf;
     src.playbackRate.value = r;
     const g = ctx.createGain();
-    g.gain.value = meta.gain * gain;
+    g.gain.value = meta.gain * (this.trims.get(id) ?? 1) * gain;
     src.connect(g);
     const when = now + (delay > 0 ? delay : 0);
     let slot: Slot | null = null;

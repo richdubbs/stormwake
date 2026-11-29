@@ -35,7 +35,7 @@ const wall_scrape: SfxRecipe = {
     const g2 = sweepFilter(white(rng, n), sr, 'bp', (t) => 3350 * (1 + 0.12 * wob2[Math.min(n - 1, (t * sr) | 0)]!), 8);
     const g3 = sweepFilter(white(rng, n), sr, 'bp', (t) => 290 * (1 + 0.2 * wob3[Math.min(n - 1, (t * sr) | 0)]!), 1.4);
     normRms(g1, 1); normRms(g2, 0.8); normRms(g3, 1.1);
-    const grit = white(rng, n); bandLimit(grit, sr, 700, 6500); normRms(grit, 0.9);
+    const grit = white(rng, n); bandLimit(grit, sr, 700, 4200); normRms(grit, 0.9);
     for (let i = 0; i < n; i++) out[i] = g1[i]! + g2[i]! + g3[i]! + grit[i]!;
     // stick-slip chop (~60-90 Hz with jitter) and a slow pressure wobble
     const jit = slowNoise(rng, n, sr, 15, false);
@@ -43,14 +43,15 @@ const wall_scrape: SfxRecipe = {
     for (let i = 0; i < n; i++) {
       ph += (72 + 22 * jit[i]!) / sr;
       const saw = ph - Math.floor(ph);
-      const chop = 0.45 + 0.55 * Math.pow(1 - saw, 1.5);
+      const v = 1 - saw;
+      const chop = 0.45 + 0.55 * v * Math.sqrt(v);
       out[i]! *= chop * (0.85 + 0.15 * wob1[i]!);
     }
     shapeFn(out, sr, (t) => (t < 0.02 ? t / 0.02 : t < 0.5 ? 1 : Math.exp(-(t - 0.5) / 0.07)));
     // sparks: sparse bright ticks / chips
     addCrackle(out, rng, sr, {
-      t0: 0.0, t1: 0.66, rate: (t) => 560 - 240 * t, maxRate: 600, fLo: 2200, fHi: 9500, tauLo: 0.0003, tauHi: 0.002,
-      amp: (t) => (t < 0.5 ? 1.7 : 1.7 * Math.exp(-(t - 0.5) / 0.08)), skew: 3.2,
+      t0: 0.0, t1: 0.66, rate: (t) => 460 - 200 * t, maxRate: 500, fLo: 2600, fHi: 10500, tauLo: 0.0003, tauHi: 0.002,
+      amp: (t) => (t < 0.5 ? 3.6 : 3.6 * Math.exp(-(t - 0.5) / 0.08)), skew: 3.4,
     });
     // impact chunk at the start
     addInto(out, thump(n, sr, rng, { f0: 130, f1: 70, pitchTau: 0.03, ampTau: 0.07, subGain: 0.5, bodyFc0: 700, bodyFc1: 200, bodyTau: 0.05, bodyGain: 0.6, crackGain: 0.5, crackHz: 2000 }));
@@ -132,15 +133,16 @@ const aegis_smash: SfxRecipe = {
     const hits: [number, number, number][] = [[0, 1, 300], [0.034, 0.75, 410], [0.081, 0.6, 250], [0.15, 0.42, 520], [0.26, 0.28, 340]];
     for (const [t, a, base] of hits) {
       const ex = strike(rng, n, sr, t, a, 0.003);
-      addInto(L, modalRing(ex, sr, buildModes(rng, base, PLATE_RATIOS, 0.38, { count: 11, damp: 0.45, ampFall: 0.82 })), 0, 0.5);
-      addInto(R, modalRing(ex, sr, buildModes(rng, base * 1.012, PLATE_RATIOS, 0.38, { count: 11, damp: 0.45, ampFall: 0.82 })), 0, 0.5);
+      addInto(L, modalRing(ex, sr, buildModes(rng, base, PLATE_RATIOS, 0.38, { count: 11, damp: 0.45, ampFall: 0.82 })), 0, 0.42);
+      addInto(R, modalRing(ex, sr, buildModes(rng, base * 1.012, PLATE_RATIOS, 0.38, { count: 11, damp: 0.45, ampFall: 0.82 })), 0, 0.42);
     }
     const low = strike(rng, n, sr, 0.005, 1, 0.005);
-    addInto(L, modalRing(low, sr, buildModes(rng, 138, CHAOS_RATIOS, 0.55, { count: 6, damp: 0.6 })), 0, 0.4);
-    addInto(R, modalRing(low, sr, buildModes(rng, 141, CHAOS_RATIOS, 0.55, { count: 6, damp: 0.6 })), 0, 0.4);
+    addInto(L, modalRing(low, sr, buildModes(rng, 138, CHAOS_RATIOS, 0.55, { count: 6, damp: 0.6 })), 0, 0.18);
+    addInto(R, modalRing(low, sr, buildModes(rng, 141, CHAOS_RATIOS, 0.55, { count: 6, damp: 0.6 })), 0, 0.18);
     // shockwave: sub boom + blast noise falling in pitch
-    const th = thump(n, sr, rng, { f0: 68, f1: 31, pitchTau: 0.1, ampTau: 0.35, drive: 1.5, subGain: 1.15, bodyFc0: 2600, bodyFc1: 120, bodyTau: 0.11, bodyFcTau: 0.1, bodyGain: 0.9, crackGain: 0.6, crackHz: 1800 });
-    addInto(L, th); addInto(R, th);
+    const th = thump(n, sr, rng, { f0: 68, f1: 31, pitchTau: 0.1, ampTau: 0.35, drive: 1.5, subGain: 1.7, bodyFc0: 2600, bodyFc1: 120, bodyTau: 0.11, bodyFcTau: 0.1, bodyGain: 0.7, crackGain: 0.6, crackHz: 1800 });
+    const sub2 = subBoom(n, sr, { f0: 52, f1: 30, pitchTau: 0.18, ampTau: 0.5, drive: 1.2, attack: 0.008, gain: 0.8 });
+    addInto(L, th); addInto(R, th); addInto(L, sub2); addInto(R, sub2);
     for (const ch of [L, R]) {
       addInto(ch, noiseLayer(rng, n, sr, { mode: 'lp', fc0: 360, fc1: 110, sweepT: 0.3, expSweep: true, q: 0.8, attack: 0.004, tau: 0.22, gain: 0.7 }));
       // spark shower, independent per side
@@ -226,7 +228,7 @@ const explosion_small: SfxRecipe = {
     const n = nSamples(sr, 1.4);
     const rng = new Rng(0x8e18);
     const out = new Float32Array(n);
-    addInto(out, subBoom(n, sr, { f0: 78, f1: 34, pitchTau: 0.1, ampTau: 0.38, drive: 1.5, gain: 1.15 }));
+    addInto(out, subBoom(n, sr, { f0: 82, f1: 38, pitchTau: 0.09, ampTau: 0.36, drive: 1.5, gain: 1.15 }));
     addInto(out, fireball(rng, n, sr, { fc0: 6000, fc1: 260, fcTau: 0.25, tau: 0.22, gain: 1.1, amHz: 38, amDepth: 0.3 }));
     const ck = white(rng, n); hp4(ck, sr, 2000); normRms(ck, 0.9);
     addInto(out, shapeExp(ck, sr, { attack: 0.0005, tau: 0.006 }));
@@ -247,8 +249,8 @@ const explosion_big: SfxRecipe = {
     const rng = new Rng(0x9f19);
     const L = new Float32Array(n), R = new Float32Array(n);
     // seismic sub: 60 -> 30 Hz boom, a second rolling boom, and a long deep decay
-    const b1 = subBoom(n, sr, { f0: 62, f1: 29, pitchTau: 0.3, ampTau: 1.0, drive: 1.3, attack: 0.004, gain: 1.2 });
-    const b2 = subBoom(n, sr, { f0: 50, f1: 28, pitchTau: 0.3, ampTau: 0.8, drive: 1.2, at: 0.34, attack: 0.02, gain: 0.55 });
+    const b1 = subBoom(n, sr, { f0: 56, f1: 27, pitchTau: 0.17, ampTau: 1.0, drive: 1.3, attack: 0.004, gain: 1.25 });
+    const b2 = subBoom(n, sr, { f0: 46, f1: 26, pitchTau: 0.2, ampTau: 0.8, drive: 1.2, at: 0.34, attack: 0.02, gain: 0.6 });
     const b3 = subBoom(n, sr, { f0: 96, f1: 44, pitchTau: 0.08, ampTau: 0.3, drive: 1.5, gain: 0.7 });
     addInto(L, b1); addInto(R, b1); addInto(L, b2, 0, 0.9); addInto(R, b2, 0, 1.1); addInto(L, b3); addInto(R, b3);
     for (const ch of [L, R]) {

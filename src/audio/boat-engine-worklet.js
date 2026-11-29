@@ -228,6 +228,15 @@ const V8_PAT = [0.5, -0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5];
 const V8_PATJ = [0.6, -0.4, 0.3, -0.6, 0.5, -0.3, -0.2, 0.1];
 
 // ═════════════════════════════════════ sw-engine ═════════════════════════════════════
+//
+// Architecture: process() walks the 128-frame quantum in blocks of BLK samples. Per block:
+//   control()  filter coefficients / slow amplitudes from the smoothed state
+//   prep()     per-sample param smoothing -> block buffers (k*), class crossfade weights
+//   voice*()   active class voices accumulate into kCore (locals for hot state, no per-sample calls with
+//              boxed doubles, no allocation)
+//   shape()    load / slam colouring EQ  kCore -> kBus
+//   layer*()   cavitation, slam, Overdrive layers add into kBus
+//   finish()   gain, soft limiter, NaN guard -> output
 
 class SwEngine extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -273,8 +282,6 @@ class SwEngine extends AudioWorkletProcessor {
     this.aThrFast = onePoleA(0.008, sr);
     this.aThrSlow = onePoleA(0.15, sr);
     this.popDec = Math.exp(-1 / (0.0035 * sr));
-    this.slamAmpDec = Math.exp(-1 / (0.12 * sr));
-    this.thumpDec = Math.exp(-1 / (0.06 * sr));
     this.aThump = onePoleF(380, sr);
     this.aGust = onePoleA(0.06, sr);
     this.aFlut = onePoleF(14, sr);
@@ -297,6 +304,11 @@ class SwEngine extends AudioWorkletProcessor {
     this.cph = new Float64Array(5);
     this.cenv = new Float64Array(5);
     this.gv = new Float64Array(3);
+    this.kRpm = new Float64Array(BLK); this.kThr = new Float64Array(BLK); this.kSpd = new Float64Array(BLK);
+    this.kDop = new Float64Array(BLK); this.kTr = new Float64Array(BLK); this.kUF = new Float64Array(BLK);
+    this.kSw = new Float64Array(BLK); this.kBenv = new Float64Array(BLK); this.kBP = new Float64Array(BLK);
+    this.kG0 = new Float64Array(BLK); this.kG1 = new Float64Array(BLK); this.kG2 = new Float64Array(BLK);
+    this.kGain = new Float64Array(BLK); this.kCore = new Float64Array(BLK); this.kBus = new Float64Array(BLK);
 
     // per-engine personality (seeded; survives wake)
     let sj = 0;
@@ -319,7 +331,7 @@ class SwEngine extends AudioWorkletProcessor {
 
     // targets (set every quantum)
     this.tRpm = 900; this.tThr = 0; this.tSpd = 0; this.tLoad = 1; this.tUn = 0; this.tDop = 1; this.tGain = 1;
-    this.tCls = 0; this.tSlamE = 0;
+    this.tCls = 0; this.sAmp = 0;
     this.boostOn = false;
     this.asleep = true; // a new voice starts asleep; the first audible quantum wakes it cleanly
     this.resetState();
@@ -335,6 +347,8 @@ class SwEngine extends AudioWorkletProcessor {
     this.cph.fill(0);
     this.cenv.fill(0);
     this.v12p.fill(0);
+    this.kCore.fill(0);
+    this.kBus.fill(0);
     // smoothed params
     this.rpmS = this.tRpm; this.thrS = this.tThr; this.spdS = this.tSpd; this.loadS = this.tLoad;
     this.dopS = this.tDop; this.gS = 0; this.fade = 0;
@@ -343,15 +357,17 @@ class SwEngine extends AudioWorkletProcessor {
     this.bEnv = 0; this.bP = 0;
     const c = clampN(Math.round(this.tCls), 0, 2);
     this.gv[0] = c === 0 ? 1 : 0; this.gv[1] = c === 1 ? 1 : 0; this.gv[2] = c === 2 ? 1 : 0;
-    // event clocks
-    this.bt = 99; this.ft = 99; this.st = 99; this.sAmp = 0; this.sPh = 0; this.clankDone = true;
-    this.clickPrev = 0; this.pPh = 0; this.hPh = 0; this.hPh2 = 0; this.hAm = 0; this.wPh0 = 0; this.wPh1 = 0;
+    this.act0 = 0; this.act1 = 0; this.act2 = 0; this.thrDrop = 0;
+    // event clocks (block-start copies *B are used by the layers)
+    this.bt = 99; this.ft = 99; this.st = 99; this.btB = 99; this.ftB = 99; this.stB = 99;
+    this.clankDone = true; this.clickPrev = 0;
+    this.sPh = 0; this.pPh = 0; this.hPh = 0; this.hAm = 0; this.wPh0 = 0; this.wPh1 = 0;
     this.thump1 = 0; this.thump2 = 0;
     // voice 0 (V8)
     this.v8p0 = this.initPh[0]; this.v8slot = 0; this.v8ampT = 1; this.v8amp = 1; this.v8offT = 0; this.v8off = 0;
     this.v8pa = this.initPh[1]; this.v8pb = this.initPh[2]; this.v8ph = this.initPh[3]; this.v8pl = this.initPh[4];
     this.v8dc = 0; this.v8cl = 0; this.dl8w = 0; this.v8r1 = 0; this.v8r2 = 0; this.scPh = 0; this.scPh2 = 0;
-    this.v8ampD = 0.2; this.v8jitD = 0.03; this.v8g = 0.45; this.v8rumG = 0.1; this.v8scA = 0.02;
+    this.v8ampD = 0.2; this.v8jitD = 0.03; this.v8g = 0.3; this.v8rumG = 0.1; this.v8scA = 0.02;
     this.v8bias0 = sclip(0.32);
     this.crT = 0; this.popE = 0; this.thrFa = this.tThr; this.thrSl = this.tThr;
     // voice 1 (V12)
@@ -360,7 +376,7 @@ class SwEngine extends AudioWorkletProcessor {
     this.v12g = 0.3; this.v12In = 0.1; this.v12Ro = 0.1; this.v12bias0 = sclip(0.06);
     // voice 2 (turbine)
     this.tbA = this.initPh[10]; this.tbB = this.initPh[11]; this.tbC = this.initPh[12]; this.tbWob = 0;
-    this.tbr1 = 0; this.tbr2 = 0; this.tbLfo = this.initPh[13]; this.tbJet = 0.2; this.tbWh = 0.15;
+    this.tbr1 = 0; this.tbr2 = 0; this.tbLfo = this.initPh[13]; this.tbJet = 0.2;
     // scream / wind
     this.scrOn = false; this.scrF = 3000; this.scrP1 = 0; this.scrP2 = 0; this.scrTr = 0; this.dlSw = 0; this.scrCl = 0; this.gust = 0;
     // roar / boost whine
@@ -373,7 +389,6 @@ class SwEngine extends AudioWorkletProcessor {
     bqBP(this.bq, B_CRACK, 950, 0.9, sr);
     bqHP(this.bq, B_WIND1, 1700, 0.7, sr);
     bqHP(this.bq, B_WIND2, 1700, 0.7, sr);
-    bqLP(this.bq, B_SLAMLP, 16000, 0.7, sr);
     this.control();
   }
 
@@ -410,7 +425,8 @@ class SwEngine extends AudioWorkletProcessor {
 
     // ----- class voices
     const gv = this.gv;
-    if (gv[0] > 0) {
+    const tc = this.tCls < 0.5 ? 0 : this.tCls < 1.5 ? 1 : 2; // a voice about to fade in needs valid coefficients
+    if (gv[0] > 0 || tc === 0) {
       const low = 1 - smooth01((rpmC - 1500) / 4500);
       this.v8ampD = 0.1 + 0.3 * low;
       this.v8jitD = 0.012 + 0.05 * low;
@@ -418,7 +434,7 @@ class SwEngine extends AudioWorkletProcessor {
       this.v8rumG = 0.12 + 0.2 * thr;
       this.v8scA = (0.012 + 0.05 * thr * (0.3 + 0.7 * tRpm)) * smooth01(rpmC / 800);
     }
-    if (gv[1] > 0) {
+    if (gv[1] > 0 || tc === 1) {
       const fc = (600 + 2900 * Math.min(1, tRpm)) * dop;
       bqBP(bqp, B_INTAKE, fc, 8 + 4 * thr, sr);
       bqBP(bqp, B_RAMJET, (700 + 1800 * thr) * dop, 0.9, sr);
@@ -426,7 +442,7 @@ class SwEngine extends AudioWorkletProcessor {
       this.v12Ro = 0.9 * (thr * Math.sqrt(thr)) * (0.5 + 0.5 * spd) * 0.42;
       this.v12g = 0.3 + 0.1 * thr;
     }
-    if (gv[2] > 0) {
+    if (gv[2] > 0 || tc === 2) {
       const thrust = 0.15 + 0.55 * thr + 0.3 * spd;
       bqLP(bqp, B_JET, 500 + 5500 * thrust, 0.9, sr);
       this.tbJet = 0.1 + 0.45 * Math.pow(thrust, 1.3);
@@ -519,370 +535,477 @@ class SwEngine extends AudioWorkletProcessor {
     while (pos < n) {
       const m = n - pos < BLK ? n - pos : BLK;
       this.control();
-      this.render(o0, pos, m);
+      this.renderBlock(out[0], pos, m);
       pos += m;
     }
     for (let c = 1; c < nch; c++) out[c].set(o0);
     return true;
   }
 
-  render(o, pos, m) {
-    const isr = this.isr, sr = this.sr, bqp = this.bq, rs = this.rs, gv = this.gv;
-    const boostOn = this.boostOn;
+  renderBlock(o, pos, m) {
+    this.prep(m);
+    this.kCore.fill(0, 0, m);
+    if (this.act0 !== 0) this.voiceV8(m);
+    if (this.act1 !== 0) this.voiceV12(m);
+    if (this.act2 !== 0) this.voiceTurbine(m);
+    this.shape(m);
+    if (this.scrOn) this.layerScream(m);
+    if (this.stB < 0.9) this.layerSlam(m);
+    if (this.btB < 0.56) this.layerBoost(m);
+    if (this.cenv[0] > 1e-4 || (!this.clankDone && this.btB + m * this.isr >= 0.3)) this.layerClank(m);
+    if (this.roarOn) this.layerRoar(m);
+    if (this.ftB < 1.75) this.layerWhistle(m);
+    this.finish(o, pos, m);
+  }
+
+  /** per-sample parameter smoothing -> block buffers; advances the event clocks */
+  prep(m) {
+    const isr = this.isr;
+    const tRpm = this.tRpm, tThr = this.tThr, tSpd = this.tSpd, tLoad = this.tLoad, tUn = this.tUn, tDop = this.tDop, tGain = this.tGain;
+    const aRpm = this.aRpm, aThr = this.aThr, aSpd = this.aSpd, aLoad = this.aLoad, aDop = this.aDop, aGain = this.aGain;
+    const aUatk = this.aUatk, aUrel = this.aUrel, aUslow = this.aUslow, aScrSw = this.aScrSw, aDip = this.aDip;
+    const dipDec = this.dipDec, slamDec = this.slamDec, fadeInc = this.fadeInc, xf = this.xfStep;
+    const aThrFast = this.aThrFast, aThrSlow = this.aThrSlow;
+    const bOn = this.boostOn ? 1 : 0;
+    const roarT = this.boostOn && this.bt >= 0.42 ? 1 : 0; // the roar lights up right after the 0.30 s latch clank
+    const aB = roarT === 1 ? this.aBatk : this.aBrel;
+    const aP = bOn === 1 ? this.aBP : this.aBPrel;
     const cls = this.tCls < 0.5 ? 0 : this.tCls < 1.5 ? 1 : 2;
-    const xfStep = this.xfStep;
-    const fmax = this.fmax;
-    const tUn = this.tUn;
-
+    const kRpm = this.kRpm, kThr = this.kThr, kSpd = this.kSpd, kDop = this.kDop, kTr = this.kTr, kUF = this.kUF, kSw = this.kSw;
+    const kBenv = this.kBenv, kBP = this.kBP, kG0 = this.kG0, kG1 = this.kG1, kG2 = this.kG2, kGain = this.kGain;
+    let rpmS = this.rpmS, thrS = this.thrS, spdS = this.spdS, loadS = this.loadS, dopS = this.dopS, gS = this.gS;
+    let uF = this.uF, uS = this.uS, scrSw = this.scrSw, dip = this.dip, dipS = this.dipS, slamEnv = this.slamEnv;
+    let bEnv = this.bEnv, bP = this.bP, fade = this.fade, thrFa = this.thrFa, thrSl = this.thrSl;
+    let g0 = this.gv[0], g1 = this.gv[1], g2 = this.gv[2];
+    let any0 = 0, any1 = 0, any2 = 0;
     for (let i = 0; i < m; i++) {
-      // ---- param smoothing
-      this.rpmS += this.aRpm * (this.tRpm - this.rpmS);
-      this.thrS += this.aThr * (this.tThr - this.thrS);
-      this.spdS += this.aSpd * (this.tSpd - this.spdS);
-      this.loadS += this.aLoad * (this.tLoad - this.loadS);
-      this.dopS += this.aDop * (this.tDop - this.dopS);
-      this.gS += this.aGain * (this.tGain - this.gS);
-      const uF = (this.uF += (tUn > this.uF ? this.aUatk : this.aUrel) * (tUn - this.uF));
-      this.uS += this.aUslow * (uF - this.uS);
-      this.scrSw += this.aScrSw * (uF - this.scrSw);
-      this.dip *= this.dipDec;
-      this.dipS += this.aDip * (this.dip - this.dipS);
-      this.slamEnv *= this.slamDec;
-      const roarT = boostOn && this.bt >= 0.42 ? 1 : 0; // the roar lights up right after the 0.30 s latch clank
-      this.bEnv += (roarT ? this.aBatk : this.aBrel) * (roarT - this.bEnv);
-      this.bP += (boostOn ? this.aBP : this.aBPrel) * ((boostOn ? 1 : 0) - this.bP);
-      this.bt += isr; this.ft += isr; this.st += isr;
-      if (this.bt > 99) this.bt = 99;
-      if (this.ft > 99) this.ft = 99;
-      if (this.st > 99) this.st = 99;
-      this.fade += this.fadeInc;
-      if (this.fade > 1) this.fade = 1;
-      this.thrFa += this.aThrFast * (this.tThr - this.thrFa);
-      this.thrSl += this.aThrSlow * (this.tThr - this.thrSl);
+      rpmS += aRpm * (tRpm - rpmS);
+      thrS += aThr * (tThr - thrS);
+      spdS += aSpd * (tSpd - spdS);
+      loadS += aLoad * (tLoad - loadS);
+      dopS += aDop * (tDop - dopS);
+      gS += aGain * (tGain - gS);
+      uF += (tUn > uF ? aUatk : aUrel) * (tUn - uF);
+      const od = uF - uS;
+      uS += aUslow * od;
+      scrSw += aScrSw * (uF - scrSw);
+      dip *= dipDec;
+      dipS += aDip * (dip - dipS);
+      slamEnv *= slamDec;
+      bEnv += aB * (roarT - bEnv);
+      bP += aP * (bOn - bP);
+      fade += fadeInc;
+      if (fade > 1) fade = 1;
+      thrFa += aThrFast * (tThr - thrFa);
+      thrSl += aThrSlow * (tThr - thrSl);
 
-      const thr = this.thrS, spd = this.spdS, dop = this.dopS;
-      const bEnv = this.bEnv;
-
-      // ---- effective rpm: unload flare (+2400 with a little overshoot) and slam load-dip
-      const flare = 2400 * (uF + 0.14 * Math.max(0, uF - this.uS));
-      let rpmEff = (this.rpmS + flare) * (1 - this.dipS);
+      // effective rpm: unload flare (+2400 with a little overshoot) and the slam load-dip
+      const flare = 2400 * (uF + (od > 0 ? 0.14 * od : 0));
+      let rpmEff = (rpmS + flare) * (1 - dipS);
       if (rpmEff < 0) rpmEff = 0;
-      const tRpm = clampN((rpmEff - 900) / 8600, 0, 1.4);
-      const run = smooth01((rpmEff - 150) / 550);
+      let tr = (rpmEff - 900) * (1 / 8600);
+      tr = tr < 0 ? 0 : tr > 1.4 ? 1.4 : tr;
+      let rr = (rpmEff - 150) * (1 / 550);
+      rr = rr < 0 ? 0 : rr > 1 ? 1 : rr;
+      const run = rr * rr * (3 - 2 * rr);
 
-      // ---- class crossfade
-      for (let k = 0; k < 3; k++) {
-        const g = gv[k];
-        if (k === cls) { if (g < 1) gv[k] = g + xfStep > 1 ? 1 : g + xfStep; }
-        else if (g > 0) gv[k] = g - xfStep < 0 ? 0 : g - xfStep;
-      }
+      // class crossfade
+      if (cls === 0) { if (g0 < 1) { g0 += xf; if (g0 > 1) g0 = 1; } } else if (g0 > 0) { g0 -= xf; if (g0 < 0) g0 = 0; }
+      if (cls === 1) { if (g1 < 1) { g1 += xf; if (g1 > 1) g1 = 1; } } else if (g1 > 0) { g1 -= xf; if (g1 < 0) g1 = 0; }
+      if (cls === 2) { if (g2 < 1) { g2 += xf; if (g2 > 1) g2 = 1; } } else if (g2 > 0) { g2 -= xf; if (g2 < 0) g2 = 0; }
+      kG0[i] = g0 * (1.5 - 0.5 * g0 * g0) * run;
+      kG1[i] = g1 * (1.5 - 0.5 * g1 * g1) * run;
+      kG2[i] = g2 * (1.5 - 0.5 * g2 * g2) * run;
+      if (g0 > 0) any0 = 1;
+      if (g1 > 0) any1 = 1;
+      if (g2 > 0) any2 = 1;
 
-      // ---- engine core (mix of active class voices)
-      let core = 0;
-      if (gv[0] > 0) {
-        const g = gv[0];
-        let dt = (rpmEff * dop) / 15 * isr; // firing Hz = rpm/60*4 -> /sr
-        if (dt > 0.4) dt = 0.4;
-        core += g * (1.5 - 0.5 * g * g) * this.voiceV8(dt, tRpm, thr, spd, rpmEff, dop) * run;
-      }
-      if (gv[1] > 0) {
-        const g = gv[1];
-        let dt = (rpmEff * dop) / 10 * isr; // firing Hz = rpm/60*6
-        if (dt > 0.4) dt = 0.4;
-        core += g * (1.5 - 0.5 * g * g) * this.voiceV12(dt, tRpm, thr, spd, dop) * run;
-      }
-      if (gv[2] > 0) {
-        const g = gv[2];
-        core += g * (1.5 - 0.5 * g * g) * this.voiceTurbine(tRpm, thr, spd, dop) * run;
-      }
-      core = bq(bqp, B_LS, core);
-      core = bq(bqp, B_HS, core);
-      core = bq(bqp, B_LPT, core);
-
-      let bus = core;
-
-      // ---- prop cavitation: hollow scream + rushing wind (bypass the load EQ)
-      if (this.scrOn) {
-        const nz = rnd(rs);
-        // hollow, comb-resonant noise
-        const D = clampN(sr / this.scrF, 2, this.maxD);
-        const del = readFrac(this.dlS, this.dlMask, this.dlSw, D);
-        this.scrCl += 0.55 * (del - this.scrCl);
-        const cin = nz * 0.12 + this.scrCl * 0.9;
-        this.dlS[this.dlSw] = cin;
-        this.dlSw = (this.dlSw + 1) & this.dlMask;
-        const hollow = bq(bqp, B_SCR, cin);
-        // inharmonic sine pair sweeping up
-        const sw = 0.5 * uF + 0.5 * this.scrSw;
-        const f1 = Math.min((2400 + 1500 * sw) * dop, fmax);
-        const f2 = Math.min(f1 * 1.376, fmax);
-        this.scrP1 += f1 * isr; if (this.scrP1 >= 1) this.scrP1 -= 1;
-        this.scrP2 += f2 * isr; if (this.scrP2 >= 1) this.scrP2 -= 1;
-        this.scrTr += 31 * isr; if (this.scrTr >= 1) this.scrTr -= 1;
-        const trem = 0.8 + 0.2 * sinp(this.scrTr);
-        const pair = 0.5 * sinp(this.scrP1) + 0.32 * sinp(this.scrP2);
-        const scrLvl = uF * (0.55 + 0.45 * thr);
-        // rushing wind: high-passed noise, level ~ unload * (0.3 + 0.7 speed)
-        const wn = bq(bqp, B_WIND2, bq(bqp, B_WIND1, rnd(rs)));
-        this.gust += this.aGust * (rnd(rs) - this.gust);
-        const wind = wn * uF * (0.3 + 0.7 * spd) * (1 + 0.8 * this.gust) * 0.5;
-        bus += scrLvl * trem * (SCR_PAIR * pair + SCR_HOLLOW * hollow) + SCR_WIND * wind;
-      }
-
-      // ---- splashdown: hull slam sub + water thump
-      if (this.st < 0.9) {
-        const t = this.st;
-        const f = 45 + 45 * Math.exp(-t / 0.045);
-        this.sPh += f * isr; if (this.sPh >= 1) this.sPh -= 1;
-        const env = (1 - Math.exp(-t / 0.003)) * Math.exp(-t / 0.12);
-        const th = Math.exp(-t / 0.06) * (1 - Math.exp(-t / 0.0008));
-        this.thump1 += this.aThump * (rnd(rs) - this.thump1);
-        this.thump2 += this.aThump * (this.thump1 - this.thump2);
-        bus += this.sAmp * (SLAM_SUB * env * sinp(this.sPh) + SLAM_NOISE * th * this.thump2);
-      }
-
-      // ---- Overdrive
-      if (this.bt < 0.8) {
-        const t = this.bt;
-        // 55 Hz sub-bass drop punch: 110 -> 55 Hz dive
-        if (t < 0.56) {
-          const fp = 55 * (1 + Math.exp(-t / 0.09));
-          this.pPh += fp * isr; if (this.pPh >= 1) this.pPh -= 1;
-          let env = (1 - Math.exp(-t / 0.004)) * (t < 0.12 ? 1 : Math.exp(-(t - 0.12) / 0.1));
-          if (t > 0.5) env *= (0.56 - t) / 0.06;
-          let ph2 = this.pPh * 2; ph2 -= ph2 | 0;
-          bus += PUNCH * env * (sinp(this.pPh) + 0.3 * sinp(ph2));
-        }
-        // hydraulic whine 300 -> 1200 Hz over 0..0.30 s
-        if (t < 0.36) {
-          const fh = Math.min(300 * Math.pow(4, t / 0.3) * dop, fmax);
-          this.hPh += fh * isr; if (this.hPh >= 1) this.hPh -= 1;
-          this.hAm += 41 * isr; if (this.hAm >= 1) this.hAm -= 1;
-          let h2 = this.hPh * 2; h2 -= h2 | 0;
-          let env = 1 - Math.exp(-t / 0.02);
-          if (t > 0.3) env *= (0.36 - t) / 0.06;
-          bus += HYDRO * env * (0.75 + 0.25 * sinp(this.hAm)) * (sinp(this.hPh) + 0.12 * sinp(h2) + 0.04 * rnd(rs));
-        }
-        // metallic latch clank at 0.30 s
-        if (!this.clankDone && t >= 0.3) {
-          this.clankDone = true;
-          for (let k = 0; k < 5; k++) { this.cenv[k] = CLANK_A[k]; this.cph[k] = 0; }
-        }
-      }
-      if (this.cenv[0] > 1e-4) {
-        let c = 0;
-        for (let k = 0; k < 5; k++) {
-          const f = Math.min(CLANK_F[k] * dop, fmax);
-          let p = this.cph[k] + f * isr; if (p >= 1) p -= 1;
-          this.cph[k] = p;
-          c += this.cenv[k] * sinp(p);
-          this.cenv[k] *= this.cdec[k];
-        }
-        const ck = rnd(rs);
-        c += 4.5 * (ck - this.clickPrev) * this.cenv[4];
-        this.clickPrev = ck;
-        bus += CLANK * c;
-      } else if (this.cenv[0] > 0) {
-        this.cenv.fill(0);
-      }
-      if (this.roarOn) {
-        const nz = rnd(rs);
-        this.flut += this.aFlut * (rnd(rs) - this.flut);
-        const r = bq(bqp, B_ROAR1, nz) + 0.85 * bq(bqp, B_ROAR2, nz);
-        // layered turbine-like whine on every class
-        const wf = Math.min((1500 + 2600 * Math.min(1.2, tRpm) + 500 * this.bP) * dop, fmax * 0.9);
-        this.bwP1 += wf * isr; if (this.bwP1 >= 1) this.bwP1 -= 1;
-        this.bwP2 += wf * 1.5 * isr; if (this.bwP2 >= 1) this.bwP2 -= 1;
-        const wh = 0.6 * sinp(this.bwP1) + 0.28 * sinp(this.bwP2);
-        bus += bEnv * ((0.75 + 0.25 * spd) * ROAR * r + BWHINE * wh);
-      }
-      // spool-down whistle on the falling edge
-      if (this.ft < 1.75) {
-        const t = this.ft;
-        const fw = Math.min((600 + 4400 * Math.exp(-t / 0.3)) * dop, fmax);
-        this.wPh0 += fw * isr; if (this.wPh0 >= 1) this.wPh0 -= 1;
-        this.wPh1 += fw * 1.0072 * isr; if (this.wPh1 >= 1) this.wPh1 -= 1;
-        let env = Math.exp(-t / 0.42) * (1 - Math.exp(-t / 0.003));
-        if (t > 1.5) env *= (1.75 - t) / 0.25;
-        bus += WHISTLE * env * (sinp(this.wPh0) + 0.8 * sinp(this.wPh1));
-      }
-
-      // ---- output: gain, hard soft-limit, NaN guard
-      const x = bus * this.gS * this.fade;
-      if (!(x > -1e4 && x < 1e4)) {
-        this.wake();
-        o[pos + i] = 0;
-        continue;
-      }
-      o[pos + i] = OUT_CEIL * sclip(x * INV_CEIL);
+      kRpm[i] = rpmEff; kThr[i] = thrS; kSpd[i] = spdS; kDop[i] = dopS; kTr[i] = tr; kUF[i] = uF;
+      kSw[i] = 0.5 * uF + 0.5 * scrSw; kBenv[i] = bEnv; kBP[i] = bP; kGain[i] = gS * fade;
     }
+    this.rpmS = rpmS; this.thrS = thrS; this.spdS = spdS; this.loadS = loadS; this.dopS = dopS; this.gS = gS;
+    this.uF = uF; this.uS = uS; this.scrSw = scrSw; this.dip = dip; this.dipS = dipS; this.slamEnv = slamEnv;
+    this.bEnv = bEnv; this.bP = bP; this.fade = fade; this.thrFa = thrFa; this.thrSl = thrSl;
+    this.gv[0] = g0; this.gv[1] = g1; this.gv[2] = g2;
+    this.act0 = any0; this.act1 = any1; this.act2 = any2;
+    this.thrDrop = thrSl - thrFa;
+    // clocks: layers read the block-start copies and derive per-sample time from them
+    this.btB = this.bt; this.ftB = this.ft; this.stB = this.st;
+    const adv = m * isr;
+    this.bt = this.bt + adv > 99 ? 99 : this.bt + adv;
+    this.ft = this.ft + adv > 99 ? 99 : this.ft + adv;
+    this.st = this.st + adv > 99 ? 99 : this.st + adv;
   }
 
   // ───────── voice 0: novice V8 / supercharged ─────────
-  voiceV8(dt, tRpm, thr, spd, rpmEff, dop) {
-    const rs = this.rs, bqp = this.bq, isr = this.isr;
-    let p0 = this.v8p0 + dt;
-    if (p0 >= 1) {
-      p0 -= 1;
-      const s = (this.v8slot + 1) & 7;
-      this.v8slot = s;
-      this.v8ampT = 1 + this.v8ampD * this.v8pat[s] + 0.03 * rnd(rs);
-      this.v8offT = this.v8jitD * this.v8patJ[s];
+  voiceV8(m) {
+    const rs = this.rs, bqp = this.bq, isr = this.isr, dl = this.dl8, mask = this.dlMask, maxD = this.maxD;
+    const pat = this.v8pat, patJ = this.v8patJ;
+    const kRpm = this.kRpm, kDop = this.kDop, kThr = this.kThr, kSpd = this.kSpd, kTr = this.kTr, kBenv = this.kBenv;
+    const kG = this.kG0, core = this.kCore;
+    const ampD = this.v8ampD, jitD = this.v8jitD, combG = this.v8g, rumG = this.v8rumG * V8_RUM;
+    const scA = this.v8scA * V8_WHINE, det = this.v8det, lfoInc = this.v8lfoInc, bias0 = this.v8bias0;
+    const aDc = this.aDc, aRum = this.aRum, popDec = this.popDec, fmaxS = this.fmax * 0.8;
+    let p0 = this.v8p0, slot = this.v8slot, ampT = this.v8ampT, amp = this.v8amp, offT = this.v8offT, off = this.v8off;
+    let pa = this.v8pa, pb = this.v8pb, ph = this.v8ph, pl = this.v8pl, dc = this.v8dc, cl = this.v8cl, w = this.dl8w;
+    let r1 = this.v8r1, r2 = this.v8r2, sc1 = this.scPh, sc2 = this.scPh2, crT = this.crT, popE = this.popE;
+    // throttle-lift pops / crackle trigger (block rate)
+    if (crT <= 0 && this.thrDrop > 0.25 && kRpm[0] > 2500) crT = 0.18 + 0.45 * Math.min(1, this.thrDrop);
+    for (let i = 0; i < m; i++) {
+      const rpmEff = kRpm[i], dop = kDop[i], thr = kThr[i], spd = kSpd[i], tRpm = kTr[i];
+      let dt = rpmEff * dop * (1 / 15) * isr; // firing Hz = rpm/60*4
+      if (dt > 0.4) dt = 0.4;
+      p0 += dt;
+      if (p0 >= 1) {
+        p0 -= 1;
+        slot = (slot + 1) & 7;
+        ampT = 1 + ampD * pat[slot] + 0.03 * rnd(rs);
+        offT = jitD * patJ[slot];
+      }
+      const aA = dt * 6 > 0.5 ? 0.5 : dt * 6;
+      const aO = dt * 4 > 0.5 ? 0.5 : dt * 4;
+      amp += aA * (ampT - amp);
+      const offNew = off + aO * (offT - off);
+      let dtA = dt + (offNew - off);
+      off = offNew;
+      if (dtA < 1e-6) dtA = 1e-6;
+      pa += dtA;
+      if (pa >= 1) pa -= 1; else if (pa < 0) pa += 1;
+      const dtb = dt * det;
+      pb += dtb;
+      if (pb >= 1) pb -= 1;
+      ph += dt * 0.5;
+      if (ph >= 1) ph -= 1;
+      pl += lfoInc;
+      if (pl >= 1) pl -= 1;
+      const pw = 0.38 + 0.08 * sinp(pl);
+
+      const saw = 2 * pa - 1 - blep(pa, dtA);
+      const pul = pulseBlep(pb, dtb, pw);
+      let x = amp * (0.5 * saw + 0.42 * pul + 0.4 * sinp(pa) + 0.16 * sinp(ph));
+      x = bq(bqp, B_V8PRE, x);
+      const drive = 1.3 + 1.9 * thr + 0.9 * kBenv[i];
+      let y = sclip(drive * x + 0.32) - bias0;
+      dc += aDc * (y - dc);
+      y -= dc;
+
+      // resonant exhaust comb, tuned an octave above the firing fundamental so it tracks rpm
+      let D = 0.5 / dt;
+      if (D > maxD) D = maxD; else if (D < 2) D = 2;
+      const del = readFrac(dl, mask, w, D);
+      cl += 0.55 * (del - cl);
+      const yc = y + combG * cl;
+      dl[w] = yc;
+      w = (w + 1) & mask;
+      y = yc * V8_COMB;
+
+      // low rumble
+      r1 += aRum * (rnd(rs) - r1);
+      r2 += aRum * (r1 - r2);
+      y += rumG * r2;
+
+      // supercharger whine (rises with rpm / throttle)
+      const sf = Math.min((500 + 2400 * (tRpm > 1.2 ? 1.2 : tRpm)) * dop, fmaxS);
+      sc1 += sf * isr; if (sc1 >= 1) sc1 -= 1;
+      sc2 += sf * 2 * isr; if (sc2 >= 1) sc2 -= 1;
+      y += scA * (sinp(sc1) + 0.4 * sinp(sc2));
+
+      y *= (0.42 + 0.58 * thr) * (0.9 + 0.1 * spd) * TRIM_V8;
+
+      // throttle-lift pops
+      if (crT > 0) {
+        crT -= isr;
+        if (rnd(rs) > 0.9985) popE = (0.45 + 0.55 * Math.abs(rnd(rs))) * (0.5 + 0.5 * Math.min(1, tRpm + 0.3));
+      }
+      if (popE > 1e-4) {
+        y += V8_POP * popE * bq(bqp, B_CRACK, rnd(rs));
+        popE *= popDec;
+      } else popE = 0;
+
+      core[i] += kG[i] * y;
     }
-    this.v8p0 = p0;
-    const aA = dt * 6 > 0.5 ? 0.5 : dt * 6;
-    const aO = dt * 4 > 0.5 ? 0.5 : dt * 4;
-    const amp = (this.v8amp += aA * (this.v8ampT - this.v8amp));
-    const offOld = this.v8off;
-    const offNew = offOld + aO * (this.v8offT - offOld);
-    this.v8off = offNew;
-    let dtA = dt + (offNew - offOld);
-    if (dtA < 1e-6) dtA = 1e-6;
-    let pa = this.v8pa + dtA;
-    if (pa >= 1) pa -= 1; else if (pa < 0) pa += 1;
-    this.v8pa = pa;
-    const dtb = dt * this.v8det;
-    let pb = this.v8pb + dtb;
-    if (pb >= 1) pb -= 1;
-    this.v8pb = pb;
-    let ph = this.v8ph + dt * 0.5;
-    if (ph >= 1) ph -= 1;
-    this.v8ph = ph;
-    let pl = this.v8pl + this.v8lfoInc;
-    if (pl >= 1) pl -= 1;
-    this.v8pl = pl;
-    const pw = 0.38 + 0.08 * sinp(pl);
-
-    const saw = 2 * pa - 1 - blep(pa, dtA);
-    const pul = pulseBlep(pb, dtb, pw);
-    let x = amp * (0.5 * saw + 0.42 * pul + 0.4 * sinp(pa) + 0.16 * sinp(ph));
-    x = bq(bqp, B_V8PRE, x);
-    const drive = 1.3 + 1.9 * thr + 0.9 * this.bEnv;
-    let y = sclip(drive * x + 0.32) - this.v8bias0;
-    this.v8dc += this.aDc * (y - this.v8dc);
-    y -= this.v8dc;
-
-    // resonant exhaust comb, tuned an octave above the firing fundamental so it tracks rpm
-    let D = 0.5 / dt;
-    if (D > this.maxD) D = this.maxD; else if (D < 2) D = 2;
-    const del = readFrac(this.dl8, this.dlMask, this.dl8w, D);
-    this.v8cl += 0.55 * (del - this.v8cl);
-    const yc = y + this.v8g * this.v8cl;
-    this.dl8[this.dl8w] = yc;
-    this.dl8w = (this.dl8w + 1) & this.dlMask;
-    y = yc * V8_COMB;
-
-    // rumble
-    this.v8r1 += this.aRum * (rnd(rs) - this.v8r1);
-    this.v8r2 += this.aRum * (this.v8r1 - this.v8r2);
-    y += this.v8rumG * V8_RUM * this.v8r2;
-
-    // supercharger whine
-    const sf = Math.min((500 + 2400 * Math.min(1.2, tRpm)) * dop, this.fmax * 0.8);
-    this.scPh += sf * isr; if (this.scPh >= 1) this.scPh -= 1;
-    this.scPh2 += sf * 2 * isr; if (this.scPh2 >= 1) this.scPh2 -= 1;
-    y += this.v8scA * V8_WHINE * (sinp(this.scPh) + 0.4 * sinp(this.scPh2));
-
-    // throttle-lift pops / crackle
-    if (this.crT <= 0 && this.thrSl - this.thrFa > 0.25 && rpmEff > 2500) {
-      this.crT = 0.18 + 0.45 * Math.min(1, this.thrSl - this.thrFa);
-    }
-    if (this.crT > 0) {
-      this.crT -= isr;
-      if (rnd(rs) > 0.9985) this.popE = (0.45 + 0.55 * Math.abs(rnd(rs))) * (0.5 + 0.5 * Math.min(1, tRpm + 0.3));
-    }
-    if (this.popE > 1e-4) {
-      y += V8_POP * this.popE * bq(bqp, B_CRACK, rnd(rs));
-      this.popE *= this.popDec;
-    } else this.popE = 0;
-
-    return y * (0.42 + 0.58 * thr) * (0.9 + 0.1 * spd) * TRIM_V8;
+    this.v8p0 = p0; this.v8slot = slot; this.v8ampT = ampT; this.v8amp = amp; this.v8offT = offT; this.v8off = off;
+    this.v8pa = pa; this.v8pb = pb; this.v8ph = ph; this.v8pl = pl; this.v8dc = dc; this.v8cl = cl; this.dl8w = w;
+    this.v8r1 = r1; this.v8r2 = r2; this.scPh = sc1; this.scPh2 = sc2; this.crT = crT; this.popE = popE;
   }
 
   // ───────── voice 1: pro V12 / ramjet interceptor ─────────
-  voiceV12(dt, tRpm, thr, spd, dop) {
-    const rs = this.rs, bqp = this.bq, p = this.v12p;
-    let saws = 0;
-    for (let k = 0; k < 4; k++) {
-      const dtk = dt * V12_RATIO[k];
-      let ph = p[k] + dtk;
-      if (ph >= 1) ph -= 1;
-      p[k] = ph;
-      saws += V12_AMP[k] * (2 * ph - 1 - blep(ph, dtk));
+  voiceV12(m) {
+    const rs = this.rs, bqp = this.bq, p = this.v12p, isr = this.isr, dl = this.dl12, mask = this.dlMask, maxD = this.maxD;
+    const kRpm = this.kRpm, kDop = this.kDop, kThr = this.kThr, kBenv = this.kBenv, kG = this.kG1, core = this.kCore;
+    const combG = this.v12g, inG = this.v12In * V12_INTAKE, roG = this.v12Ro * V12_ROAR, bias0 = this.v12bias0;
+    const aDc = this.aDc, aRum = this.aRum;
+    let cy = this.v12cy, dc = this.v12dc, cl = this.v12cl, w = this.dl12w, r1 = this.v12r1, r2 = this.v12r2;
+    for (let i = 0; i < m; i++) {
+      const dop = kDop[i], thr = kThr[i];
+      let dt = kRpm[i] * dop * (1 / 10) * isr; // firing Hz = rpm/60*6
+      if (dt > 0.4) dt = 0.4;
+      let saws = 0;
+      for (let k = 0; k < 4; k++) {
+        const dtk = dt * V12_RATIO[k];
+        let ph = p[k] + dtk;
+        if (ph >= 1) ph -= 1;
+        p[k] = ph;
+        saws += V12_AMP[k] * (2 * ph - 1 - blep(ph, dtk));
+      }
+      // slow growl AM at the engine-cycle rate (rpm/120 Hz)
+      cy += dt * (1 / 12);
+      if (cy >= 1) cy -= 1;
+      let x = saws * (1 + 0.07 * sinp(cy)) + 0.36 * sinp(p[0]);
+      x = bq(bqp, B_V12PRE, x);
+      const drive = 1.2 + 1.8 * thr + 0.7 * kBenv[i];
+      let y = sclip(drive * x + 0.06) - bias0;
+      dc += aDc * (y - dc);
+      y -= dc;
+
+      let D = 1 / dt;
+      if (D > maxD) D = maxD; else if (D < 2) D = 2;
+      const del = readFrac(dl, mask, w, D);
+      cl += 0.5 * (del - cl);
+      const yc = y + combG * cl;
+      dl[w] = yc;
+      w = (w + 1) & mask;
+      y = yc * V12_COMB;
+
+      // rising high-Q intake resonance excited by noise, plus ramjet roar growing with throttle
+      y += inG * bq(bqp, B_INTAKE, rnd(rs));
+      y += roG * bq(bqp, B_RAMJET, rnd(rs));
+      r1 += aRum * (rnd(rs) - r1);
+      r2 += aRum * (r1 - r2);
+      y += (0.1 + 0.18 * thr) * V12_RUM * r2;
+
+      core[i] += kG[i] * y * (0.42 + 0.58 * thr) * TRIM_V12;
     }
-    // slow growl AM at the engine-cycle rate (rpm/120 Hz)
-    let cy = this.v12cy + dt * (1 / 12);
-    if (cy >= 1) cy -= 1;
-    this.v12cy = cy;
-    let x = saws * (1 + 0.07 * sinp(cy)) + 0.36 * sinp(p[0]);
-    x = bq(bqp, B_V12PRE, x);
-    const drive = 1.2 + 1.8 * thr + 0.7 * this.bEnv;
-    let y = sclip(drive * x + 0.06) - this.v12bias0;
-    this.v12dc += this.aDc * (y - this.v12dc);
-    y -= this.v12dc;
-
-    let D = 1 / dt;
-    if (D > this.maxD) D = this.maxD; else if (D < 2) D = 2;
-    const del = readFrac(this.dl12, this.dlMask, this.dl12w, D);
-    this.v12cl += 0.5 * (del - this.v12cl);
-    const yc = y + this.v12g * this.v12cl;
-    this.dl12[this.dl12w] = yc;
-    this.dl12w = (this.dl12w + 1) & this.dlMask;
-    y = yc * V12_COMB;
-
-    const nz = rnd(rs);
-    // rising high-Q intake resonance excited by noise + ramjet roar
-    y += this.v12In * V12_INTAKE * bq(bqp, B_INTAKE, nz);
-    y += this.v12Ro * V12_ROAR * bq(bqp, B_RAMJET, rnd(rs));
-    // rumble
-    this.v12r1 += this.aRum * (rnd(rs) - this.v12r1);
-    this.v12r2 += this.aRum * (this.v12r1 - this.v12r2);
-    y += (0.1 + 0.18 * thr) * V12_RUM * this.v12r2;
-
-    return y * (0.42 + 0.58 * thr) * TRIM_V12;
+    this.v12cy = cy; this.v12dc = dc; this.v12cl = cl; this.dl12w = w; this.v12r1 = r1; this.v12r2 = r2;
   }
 
   // ───────── voice 2: expert jet turbine ─────────
-  voiceTurbine(tRpm, thr, spd, dop) {
-    const rs = this.rs, bqp = this.bq, isr = this.isr;
-    const tC = Math.min(1.4, tRpm + 0.1 * this.bP);
-    this.tbWob += this.aWob * (rnd(rs) - this.tbWob);
-    const f1 = Math.min((800 + 4000 * tC) * dop * (1 + 0.2 * this.tbWob), this.fmax * 0.95);
-    let pA = this.tbA + f1 * isr; if (pA >= 1) pA -= 1;
-    this.tbA = pA;
-    let pB = this.tbB + f1 * this.tbRatio * isr; if (pB >= 1) pB -= 1;
-    this.tbB = pB;
-    let pC = this.tbC + f1 * 1.0071 * isr; if (pC >= 1) pC -= 1;
-    this.tbC = pC;
-    let w = 0.3 * sinp(pA) + 0.2 * sinp(pB) + 0.12 * sinp(pC);
-    const lim = this.fmax;
-    if (f1 * 2 < lim) { let h = pA * 2; h -= h | 0; w += 0.1 * sinp(h); }
-    if (f1 * 3 < lim) { let h = pA * 3; h -= h | 0; w += 0.05 * sinp(h); }
-    if (f1 * this.tbRatio * 2 < lim) { let h = pB * 2; h -= h | 0; w += 0.06 * sinp(h); }
-    const hi = 1 - 0.35 * smooth01((f1 - 2500) / 3000);
-    const whLvl = (0.55 + 0.45 * Math.min(1, 0.55 * tC + 0.25 * thr + 0.2 * this.bP)) * hi;
+  voiceTurbine(m) {
+    const rs = this.rs, bqp = this.bq, isr = this.isr, pkS = this.pk;
+    const kDop = this.kDop, kThr = this.kThr, kTr = this.kTr, kBP = this.kBP, kG = this.kG2, core = this.kCore;
+    const aRum2 = this.aRum2, aWob = this.aWob, fmax = this.fmax, ratio = this.tbRatio, tbJet = this.tbJet;
+    let pA = this.tbA, pB = this.tbB, pC = this.tbC, wob = this.tbWob, r1 = this.tbr1, r2 = this.tbr2, lfo = this.tbLfo;
+    for (let i = 0; i < m; i++) {
+      const dop = kDop[i], thr = kThr[i], bP = kBP[i];
+      let tC = kTr[i] + 0.1 * bP;
+      if (tC > 1.4) tC = 1.4;
+      wob += aWob * (rnd(rs) - wob);
+      let f1 = (800 + 4000 * tC) * dop * (1 + 0.2 * wob);
+      if (f1 > fmax * 0.95) f1 = fmax * 0.95;
+      pA += f1 * isr; if (pA >= 1) pA -= 1;
+      pB += f1 * ratio * isr; if (pB >= 1) pB -= 1;
+      pC += f1 * 1.0071 * isr; if (pC >= 1) pC -= 1;
+      let wv = 0.3 * sinp(pA) + 0.2 * sinp(pB) + 0.12 * sinp(pC);
+      if (f1 * 2 < fmax) { let h = pA * 2; h -= h | 0; wv += 0.1 * sinp(h); }
+      if (f1 * 3 < fmax) { let h = pA * 3; h -= h | 0; wv += 0.05 * sinp(h); }
+      if (f1 * ratio * 2 < fmax) { let h = pB * 2; h -= h | 0; wv += 0.06 * sinp(h); }
+      const hiF = f1 > 2500 ? (f1 > 5500 ? 1 : (f1 - 2500) * (1 / 3000)) : 0;
+      const hi = 1 - 0.35 * (hiF * hiF * (3 - 2 * hiF));
+      let wl = 0.55 * tC + 0.25 * thr + 0.2 * bP;
+      if (wl > 1) wl = 1;
+      const whLvl = (0.55 + 0.45 * wl) * hi;
 
-    // roaring pink-noise thrust whose spectrum and level follow throttle
-    const jt = bq(bqp, B_JET, pink(this.pk, 0, rnd(rs)));
-    // combustor rumble with slow lumps
-    this.tbr1 += this.aRum2 * (rnd(rs) - this.tbr1);
-    this.tbr2 += this.aRum2 * (this.tbr1 - this.tbr2);
-    this.tbLfo += 9 * isr; if (this.tbLfo >= 1) this.tbLfo -= 1;
-    const rum = this.tbr2 * (0.6 + 0.4 * sinp(this.tbLfo)) * (0.5 + 0.5 * thr);
+      // roaring pink-noise thrust whose spectrum and level follow throttle
+      const jt = bq(bqp, B_JET, pink(pkS, 0, rnd(rs)));
+      // combustor rumble with slow lumps
+      r1 += aRum2 * (rnd(rs) - r1);
+      r2 += aRum2 * (r1 - r2);
+      lfo += 9 * isr; if (lfo >= 1) lfo -= 1;
+      const rum = r2 * (0.6 + 0.4 * sinp(lfo)) * (0.5 + 0.5 * thr);
 
-    return (TB_WHINE * whLvl * w + TB_JET * this.tbJet * jt + TB_RUM * rum) * TRIM_TB;
+      core[i] += kG[i] * (TB_WHINE * whLvl * wv + TB_JET * tbJet * jt + TB_RUM * rum) * TRIM_TB;
+    }
+    this.tbA = pA; this.tbB = pB; this.tbC = pC; this.tbWob = wob; this.tbr1 = r1; this.tbr2 = r2; this.tbLfo = lfo;
+  }
+
+  /** load / slam colouring EQ: kCore -> kBus */
+  shape(m) {
+    const bqp = this.bq, core = this.kCore, bus = this.kBus;
+    for (let i = 0; i < m; i++) {
+      let x = core[i] + 1e-18; // tiny offset keeps filter states out of denormal range
+      x = bq(bqp, B_LS, x);
+      x = bq(bqp, B_HS, x);
+      bus[i] = bq(bqp, B_LPT, x);
+    }
+  }
+
+  // ───────── prop cavitation: hollow scream + rushing wind (bypass the load EQ) ─────────
+  layerScream(m) {
+    const rs = this.rs, bqp = this.bq, isr = this.isr, dl = this.dlS, mask = this.dlMask, bus = this.kBus;
+    const kUF = this.kUF, kSw = this.kSw, kThr = this.kThr, kSpd = this.kSpd, kDop = this.kDop;
+    const fmax = this.fmax, aGust = this.aGust;
+    const D = clampN(this.sr / this.scrF, 2, this.maxD);
+    let w = this.dlSw, cl = this.scrCl, p1 = this.scrP1, p2 = this.scrP2, tr = this.scrTr, gust = this.gust;
+    for (let i = 0; i < m; i++) {
+      const uF = kUF[i], thr = kThr[i], spd = kSpd[i], dop = kDop[i], sw = kSw[i];
+      // hollow, comb-resonant noise
+      const del = readFrac(dl, mask, w, D);
+      cl += 0.55 * (del - cl);
+      const cin = rnd(rs) * 0.12 + cl * 0.9;
+      dl[w] = cin;
+      w = (w + 1) & mask;
+      const hollow = bq(bqp, B_SCR, cin);
+      // inharmonic sine pair sweeping up
+      let f1 = (2400 + 1500 * sw) * dop;
+      if (f1 > fmax) f1 = fmax;
+      let f2 = f1 * 1.376;
+      if (f2 > fmax) f2 = fmax;
+      p1 += f1 * isr; if (p1 >= 1) p1 -= 1;
+      p2 += f2 * isr; if (p2 >= 1) p2 -= 1;
+      tr += 31 * isr; if (tr >= 1) tr -= 1;
+      const trem = 0.8 + 0.2 * sinp(tr);
+      const pair = 0.5 * sinp(p1) + 0.32 * sinp(p2);
+      const scrLvl = uF * (0.55 + 0.45 * thr);
+      // rushing wind: high-passed noise, level ~ unload * (0.3 + 0.7 speed)
+      const wn = bq(bqp, B_WIND2, bq(bqp, B_WIND1, rnd(rs)));
+      gust += aGust * (rnd(rs) - gust);
+      const wind = wn * uF * (0.3 + 0.7 * spd) * (1 + 0.8 * gust) * 0.5;
+      bus[i] += scrLvl * trem * (SCR_PAIR * pair + SCR_HOLLOW * hollow) + SCR_WIND * wind;
+    }
+    this.dlSw = w; this.scrCl = cl; this.scrP1 = p1; this.scrP2 = p2; this.scrTr = tr; this.gust = gust;
+  }
+
+  // ───────── splashdown: 45..90 Hz hull slam + water thump ─────────
+  layerSlam(m) {
+    const rs = this.rs, isr = this.isr, bus = this.kBus, st0 = this.stB, amp = this.sAmp, aT = this.aThump;
+    let ph = this.sPh, t1 = this.thump1, t2 = this.thump2;
+    for (let i = 0; i < m; i++) {
+      const t = st0 + i * isr;
+      const f = 45 + 45 * Math.exp(-t * (1 / 0.045));
+      ph += f * isr; if (ph >= 1) ph -= 1;
+      const env = (1 - Math.exp(-t * (1 / 0.003))) * Math.exp(-t * (1 / 0.12));
+      const th = Math.exp(-t * (1 / 0.06)) * (1 - Math.exp(-t * (1 / 0.0008)));
+      t1 += aT * (rnd(rs) - t1);
+      t2 += aT * (t1 - t2);
+      bus[i] += amp * (SLAM_SUB * env * sinp(ph) + SLAM_NOISE * th * t2);
+    }
+    this.sPh = ph; this.thump1 = t1; this.thump2 = t2;
+  }
+
+  // ───────── Overdrive rising edge: 55 Hz drop punch + hydraulic whine ─────────
+  layerBoost(m) {
+    const rs = this.rs, isr = this.isr, bus = this.kBus, bt0 = this.btB, kDop = this.kDop, fmax = this.fmax;
+    let pPh = this.pPh, hPh = this.hPh, hAm = this.hAm;
+    for (let i = 0; i < m; i++) {
+      const t = bt0 + i * isr;
+      // sub-bass punch: 110 -> 55 Hz dive
+      if (t < 0.56) {
+        const fp = 55 * (1 + Math.exp(-t * (1 / 0.09)));
+        pPh += fp * isr; if (pPh >= 1) pPh -= 1;
+        let env = (1 - Math.exp(-t * (1 / 0.004))) * (t < 0.12 ? 1 : Math.exp(-(t - 0.12) * (1 / 0.1)));
+        if (t > 0.5) env *= (0.56 - t) * (1 / 0.06);
+        let ph2 = pPh * 2; ph2 -= ph2 | 0;
+        bus[i] += PUNCH * env * (sinp(pPh) + 0.3 * sinp(ph2));
+      }
+      // hydraulic whine 300 -> 1200 Hz over 0..0.30 s
+      if (t < 0.36) {
+        let fh = 300 * Math.pow(4, t * (1 / 0.3)) * kDop[i];
+        if (fh > fmax) fh = fmax;
+        hPh += fh * isr; if (hPh >= 1) hPh -= 1;
+        hAm += 41 * isr; if (hAm >= 1) hAm -= 1;
+        let h2 = hPh * 2; h2 -= h2 | 0;
+        let env = 1 - Math.exp(-t * (1 / 0.02));
+        if (t > 0.3) env *= (0.36 - t) * (1 / 0.06);
+        bus[i] += HYDRO * env * (0.75 + 0.25 * sinp(hAm)) * (sinp(hPh) + 0.12 * sinp(h2) + 0.04 * rnd(rs));
+      }
+    }
+    this.pPh = pPh; this.hPh = hPh; this.hAm = hAm;
+  }
+
+  // ───────── metallic latch clank at 0.30 s after the rising edge ─────────
+  layerClank(m) {
+    const rs = this.rs, isr = this.isr, bus = this.kBus, bt0 = this.btB, kDop = this.kDop, fmax = this.fmax;
+    const cph = this.cph, cenv = this.cenv, cdec = this.cdec;
+    let clickPrev = this.clickPrev;
+    for (let i = 0; i < m; i++) {
+      if (!this.clankDone && bt0 + i * isr >= 0.3) {
+        this.clankDone = true;
+        for (let k = 0; k < 5; k++) { cenv[k] = CLANK_A[k]; cph[k] = 0; }
+      }
+      if (cenv[0] > 1e-4) {
+        const dop = kDop[i];
+        let c = 0;
+        for (let k = 0; k < 5; k++) {
+          let f = CLANK_F[k] * dop;
+          if (f > fmax) f = fmax;
+          let p = cph[k] + f * isr; if (p >= 1) p -= 1;
+          cph[k] = p;
+          c += cenv[k] * sinp(p);
+          cenv[k] *= cdec[k];
+        }
+        const ck = rnd(rs);
+        c += 4.5 * (ck - clickPrev) * cenv[4];
+        clickPrev = ck;
+        bus[i] += CLANK * c;
+      }
+    }
+    if (cenv[0] <= 1e-4 && cenv[0] > 0) cenv.fill(0);
+    this.clickPrev = clickPrev;
+  }
+
+  // ───────── Overdrive roar (+ turbine-like whine layered on every class) ─────────
+  layerRoar(m) {
+    const rs = this.rs, bqp = this.bq, isr = this.isr, bus = this.kBus, fmax = this.fmax, aFlut = this.aFlut;
+    const kBenv = this.kBenv, kSpd = this.kSpd, kTr = this.kTr, kBP = this.kBP, kDop = this.kDop;
+    let flut = this.flut, p1 = this.bwP1, p2 = this.bwP2;
+    for (let i = 0; i < m; i++) {
+      const nz = rnd(rs);
+      flut += aFlut * (rnd(rs) - flut);
+      const r = bq(bqp, B_ROAR1, nz) + 0.85 * bq(bqp, B_ROAR2, nz);
+      const tr = kTr[i] > 1.2 ? 1.2 : kTr[i];
+      let wf = (1500 + 2600 * tr + 500 * kBP[i]) * kDop[i];
+      if (wf > fmax * 0.9) wf = fmax * 0.9;
+      p1 += wf * isr; if (p1 >= 1) p1 -= 1;
+      p2 += wf * 1.5 * isr; if (p2 >= 1) p2 -= 1;
+      const wh = 0.6 * sinp(p1) + 0.28 * sinp(p2);
+      bus[i] += kBenv[i] * ((0.75 + 0.25 * kSpd[i]) * ROAR * r + BWHINE * wh);
+    }
+    this.flut = flut; this.bwP1 = p1; this.bwP2 = p2;
+  }
+
+  // ───────── spool-down whistle on the falling edge ─────────
+  layerWhistle(m) {
+    const isr = this.isr, bus = this.kBus, ft0 = this.ftB, kDop = this.kDop, fmax = this.fmax;
+    let p0 = this.wPh0, p1 = this.wPh1;
+    for (let i = 0; i < m; i++) {
+      const t = ft0 + i * isr;
+      let fw = (600 + 4400 * Math.exp(-t * (1 / 0.3))) * kDop[i];
+      if (fw > fmax) fw = fmax;
+      p0 += fw * isr; if (p0 >= 1) p0 -= 1;
+      p1 += fw * 1.0072 * isr; if (p1 >= 1) p1 -= 1;
+      let env = Math.exp(-t * (1 / 0.42)) * (1 - Math.exp(-t * (1 / 0.003)));
+      if (t > 1.5) env *= (1.75 - t) * (1 / 0.25);
+      bus[i] += WHISTLE * env * (sinp(p0) + 0.8 * sinp(p1));
+    }
+    this.wPh0 = p0; this.wPh1 = p1;
+  }
+
+  /** gain, hard soft-limit, NaN / blow-up guard */
+  finish(o, pos, m) {
+    const bus = this.kBus, kGain = this.kGain;
+    let bad = false;
+    for (let i = 0; i < m; i++) {
+      const x = bus[i] * kGain[i];
+      if (!(x > -1e4 && x < 1e4)) {
+        bad = true;
+        o[pos + i] = 0;
+      } else {
+        o[pos + i] = OUT_CEIL * sclip(x * INV_CEIL);
+      }
+    }
+    if (bad) this.wake();
   }
 }
 
 // level constants (calibrated by measurement; see tests/audio-engine-worklet.test.ts)
 const OUT_CEIL = 0.95;
 const INV_CEIL = 1 / OUT_CEIL;
-const TRIM_V8 = 0.27, V8_COMB = 0.85, V8_RUM = 1.0, V8_WHINE = 0.9, V8_POP = 0.5;
+const TRIM_V8 = 0.27, V8_COMB = 0.85, V8_RUM = 1.0, V8_WHINE = 0.9, V8_POP = 1.2;
 const TRIM_V12 = 0.235, V12_COMB = 0.85, V12_INTAKE = 1.0, V12_ROAR = 1.0, V12_RUM = 1.0;
-const TRIM_TB = 0.66, TB_WHINE = 0.5, TB_JET = 1.0, TB_RUM = 1.0;
+const TRIM_TB = 0.56, TB_WHINE = 0.8, TB_JET = 1.1, TB_RUM = 1.0;
 const V12_RATIO = [1, 1.0048, 0.9953, 1.0107];
 const V12_AMP = [0.34, 0.28, 0.28, 0.22];
-const SCR_PAIR = 0.5, SCR_HOLLOW = 3.0, SCR_WIND = 1.0;
+const SCR_PAIR = 0.6, SCR_HOLLOW = 3.6, SCR_WIND = 0.55;
 const SLAM_SUB = 0.8, SLAM_NOISE = 4.0;
 const PUNCH = 0.5, HYDRO = 0.16, CLANK = 0.22, ROAR = 1.7, BWHINE = 0.05, WHISTLE = 0.3;
 
@@ -955,13 +1078,13 @@ class SwSpray extends AudioWorkletProcessor {
     const fh = 2400 * (1 + 0.15 * spd + 0.08 * sa);
     const wet = imm * (1 - air);
     const churn = SP_CHURN * spd * wet;
-    const hiss = SP_HISS * Math.pow(spd, 1.8) * (1 + 1.1 * sa) * wet;
+    const hiss = SP_HISS * Math.pow(spd, 1.8) * (1 + 0.6 * sa) * wet;
     const lap = SP_LAP * (0.5 + 0.5 * imm) * (1 - air);
     const airL = SP_AIR * air * Math.pow(spd, 1.2);
     // panning: image follows steer, with a little extra level on the side being carved into
-    const ang = (0.8 * steer + 1) * 0.7853981633974483;
-    const gl = 1.4142135623730951 * Math.cos(ang) * (1 + 0.25 * (steer < 0 ? -steer : 0));
-    const gr = 1.4142135623730951 * Math.sin(ang) * (1 + 0.25 * (steer > 0 ? steer : 0));
+    const ang = (0.7 * steer + 1) * 0.7853981633974483;
+    const gl = 1.4142135623730951 * Math.cos(ang) * (1 + 0.12 * (steer < 0 ? -steer : 0));
+    const gr = 1.4142135623730951 * Math.sin(ang) * (1 + 0.12 * (steer > 0 ? steer : 0));
     const nCl = churn * gl, nCr = churn * gr, nHl = hiss * gl, nHr = hiss * gr;
     const nLl = lap * (0.8 + 0.2 * gl), nLr = lap * (0.8 + 0.2 * gr);
     const nAl = airL * (0.7 + 0.3 * gl), nAr = airL * (0.7 + 0.3 * gr);
@@ -1071,7 +1194,7 @@ class SwSpray extends AudioWorkletProcessor {
 
 const SP_CEIL = 0.78;
 const SP_INV = 1 / SP_CEIL;
-const SP_CHURN = 3.0, SP_HISS = 1.6, SP_LAP = 0.5, SP_AIR = 0.9;
+const SP_CHURN = 1.6, SP_HISS = 0.85, SP_LAP = 0.5, SP_AIR = 0.25;
 
 registerProcessor('sw-engine', SwEngine);
 registerProcessor('sw-spray', SwSpray);

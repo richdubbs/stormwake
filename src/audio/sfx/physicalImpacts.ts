@@ -8,7 +8,7 @@
 import { Rng, addInto, makeBuffer, smoothstep, TAU } from '../dsp';
 import type { SfxRecipe } from './types';
 import {
-  addBubble, addDroplets, addPing, addTick, bandLimit, biq, bump, finish, hp4, noiseLayer, normRms, nSamples,
+  addBubble, addDroplets, addPing, addTick, biq, bump, burst, finish, hp4, noiseLayer, normRms, nSamples,
   panInto, pink, shapeExp, shapeFn, slowNoise, subBoom, sweepFilter, white,
 } from './physicalHelpers';
 
@@ -28,11 +28,7 @@ export function thump(n: number, sr: number, rng: Rng, o: ThumpOpts): Float32Arr
     }));
   }
   if ((o.crackGain ?? 0) > 0) {
-    const c = white(rng, n);
-    bandLimit(c, sr, o.crackHz ?? 1800, 9000);
-    normRms(c, o.crackGain!);
-    shapeExp(c, sr, { at: o.at, attack: 0.0004, tau: 0.004 });
-    addInto(out, c);
+    addInto(out, burst(rng, n, sr, { at: o.at, hp: o.crackHz ?? 1800, lp: 9000, attack: 0.0004, tau: 0.004, gain: o.crackGain }));
     addTick(out, rng, (o.at ?? 0) * sr, 0.8 * (o.crackGain ?? 0), 10);
   }
   return out;
