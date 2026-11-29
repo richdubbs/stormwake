@@ -3,18 +3,19 @@
  *
  * Everything that follows the beat is one CSS custom property, `--t` (0..1 through the current beat), written on
  * the stack element in 1/120 steps through a StyleCell: the numeral's scale/opacity, the draining sweep arc and the
- * head dot are pure CSS calc() of it, so a frame that does not cross a step touches nothing. The window is the last
- * 180 ms of the beat, drawn in the colour of the action to snap TO (brake now -> emerald throttle at the end,
- * throttle now -> amber brake). HudModel carries no beat length, so BeatClock measures it from dt and countdownT and
- * the window fraction (`--wa`) follows. Prompt, result and visibility only change on beat / expectation / event changes.
+ * head dot are pure CSS calc() of it, so a frame that does not cross a step touches nothing. The window (`--wa` to
+ * `--wb`) surrounds the moment the numeral starts to fade, which is when the sim judges the pedal snap, and is drawn
+ * in the colour of the pedal to snap TO; after the last snap it moves to the end of beat 1 for the Boost tap on GO.
+ * HudModel carries no beat length, so BeatClock measures it from dt and countdownT. Prompt, result and visibility
+ * only change on beat / expectation / event changes.
  */
 import { AttrCell, ClassCell, Disposer, StyleCell, el, retrigger, svg } from '../kit/dom';
 import type { HudPart, UIContext } from '../types';
 import type { HudModel } from '../../core/types';
 import { ensureKit, layeredText } from './partsAKit';
 import {
-  BEAT_SEC, BeatClock, GO_HOLD_SEC, RESULT_SEC, SWEET_SEC, T_STEPS, clamp01, countdownLabel, inSweetSpot, isPlayerBoat,
-  snapAction, startPrompt, superStartText, sweetStart,
+  BEAT_SEC, BeatClock, GO_HOLD_SEC, RESULT_SEC, T_STEPS, beatPedal, clamp01, countdownLabel, inWindow, isPlayerBoat,
+  startPrompt, superStartText, windowFrom, windowTo,
 } from './partsALogic';
 
 const RADIUS = 86;
@@ -22,12 +23,12 @@ const CIRC = 2 * Math.PI * RADIUS;
 
 const CSS = /* css */ `
 .hA-ss { position: absolute; inset: 0; pointer-events: none; }
-.hA-ss__stack { --C: ${CIRC.toFixed(3)}; --wa: ${sweetStart(BEAT_SEC, SWEET_SEC).toFixed(4)}; --t: 0; --ring: #19e3ff; --win: #27e08f; --res: #fff; --burst: #7dffb4;
-  --wd: calc((1 - var(--wa)) * var(--C) * 1px); --wo: calc(var(--wa) * var(--C) * -1px);
+.hA-ss__stack { --C: ${CIRC.toFixed(3)}; --wa: ${windowFrom(3, 0, BEAT_SEC).toFixed(4)}; --wb: ${windowTo(3, 0, BEAT_SEC).toFixed(4)}; --t: 0; --ring: #19e3ff; --win: #27e08f; --res: #fff; --burst: #7dffb4;
+  --wd: calc((var(--wb) - var(--wa)) * var(--C) * 1px); --wo: calc(var(--wa) * var(--C) * -1px);
   position: absolute; left: 50%; top: 41%; width: 0; height: 0; }
 .hA-ss__stack[data-expect="brake"] { --ring: #ffb21a; }
 .hA-ss__stack[data-expect="throttle"] { --ring: #27e08f; }
-/* the window is the colour of the pedal to snap TO at the end of the beat, so it never matches the sweep */
+/* the window is the colour of the pedal to snap TO inside it */
 .hA-ss__stack[data-snap="brake"] { --win: #ffb21a; }
 .hA-ss__stack[data-snap="throttle"] { --win: #27e08f; }
 .hA-ss__stack[data-res="2"] { --res: #ffd000; --burst: #ffd84a; }
@@ -54,6 +55,7 @@ const CSS = /* css */ `
 .hA-ss__core { stroke: #fff; stroke-width: 3.5; opacity: .92; }
 .hA-ss__mark { transform-origin: 100px 100px; }
 .hA-ss__mark--start { transform: rotate(calc(var(--wa) * 360deg)); }
+.hA-ss__mark--end { transform: rotate(calc(var(--wb) * 360deg)); }
 .hA-ss__mkc { stroke: #04080f; stroke-width: 8; }
 .hA-ss__mkw { stroke: #fff; stroke-width: 3.5; }
 .hA-ss__headwrap { position: absolute; inset: 0; transform: rotate(calc(var(--t) * 360deg)); }
@@ -114,7 +116,7 @@ export function createStartSequence(ctx: UIContext): HudPart {
   const ringSvg = svg('svg', { class: 'hA-ss__svg', viewBox: '0 0 200 200', 'aria-hidden': 'true' },
     circ('hA-ss__base'), circ('hA-ss__glow'), circ('hA-ss__rim', 96), circ('hA-ss__rim', 76),
     circ('hA-ss__sweep'), circ('hA-ss__wglow'), circ('hA-ss__wcase'), circ('hA-ss__sweet'), circ('hA-ss__core'),
-    // start of the window (rotates with --wa) and its end cap at 12 o'clock, each a dark casing under a white bar
+    // start and end of the window (rotated by --wa and --wb), each a dark casing under a white bar
     svg('g', { class: 'hA-ss__mark hA-ss__mark--start' }, mark(14)),
     svg('g', { class: 'hA-ss__mark hA-ss__mark--end' }, mark(17, true)));
   const ringIn = el('div', { class: 'hA-ss__ringin' }, el('div', { class: 'hA-ss__disc' }), ringSvg,
@@ -149,6 +151,7 @@ export function createStartSequence(ctx: UIContext): HudPart {
   const resAttr = new AttrCell(stack, 'data-res');
   const tStyle = new StyleCell(stack, '--t');
   const waStyle = new StyleCell(stack, '--wa');
+  const wbStyle = new StyleCell(stack, '--wb');
   const snapAttr = new AttrCell(stack, 'data-snap');
   const beatClock = new BeatClock();
 
@@ -198,8 +201,7 @@ export function createStartSequence(ctx: UIContext): HudPart {
         t = m.countdownT;
         if (beat >= 0) {
           seenBeat = beat;
-          // measure the beat length from dt and countdownT; the window fraction follows
-          if (beatClock.feed(beat, clamp01(t), dt)) waStyle.set(sweetStart(beatClock.beatSec).toFixed(4));
+          beatClock.feed(beat, clamp01(t), dt); // the window is placed in beat fractions
         } else beatClock.reset();
       } else {
         beatClock.reset();
@@ -244,12 +246,16 @@ export function createStartSequence(ctx: UIContext): HudPart {
           if (beat === 0) retrigger(burst, 'hA-ss-burst');
         }
       }
-      hotCell.set(counting && beat > 0 && !resShow && inSweetSpot(t, beatClock.beatSec));
+      // Before the 3 appears the ring previews its window.
+      const windowBeat = beat > 0 ? beat : 3;
+      waStyle.set(windowFrom(windowBeat, t, beatClock.beatSec).toFixed(4));
+      wbStyle.set(windowTo(windowBeat, t, beatClock.beatSec).toFixed(4));
+      snapAttr.set(beatPedal(windowBeat));
+      hotCell.set(counting && beat > 0 && !resShow && inWindow(beat, t, beatClock.beatSec));
 
       if (counting && m.startExpect !== lastExpect) {
         lastExpect = m.startExpect;
         expectAttr.set(m.startExpect);
-        snapAttr.set(snapAction(m.startExpect));
         promptLT.set(startPrompt(m.startExpect));
         retrigger(prompt, 'hA-ss-pop');
       }

@@ -30,15 +30,18 @@ export class AttractDirector {
     this.cutPending = true;
   }
 
+  /** Returns true on the frame the whole run of shots wraps around. */
   update(
     dt: number, time: number, camera: THREE.PerspectiveCamera, world: World,
     boats: readonly BoatController[],
-  ): void {
+  ): boolean {
+    let wrapped = false;
     this.elapsed += dt;
     this.total += dt;
     if (this.elapsed > SHOTS[this.index]!.seconds) {
       this.elapsed = 0;
       this.index = (this.index + 1) % SHOTS.length;
+      wrapped = this.index === 0;
       this.subject = (this.subject + 5) % Math.max(1, boats.length);
       this.cutPending = true;
     }
@@ -84,5 +87,6 @@ export class AttractDirector {
       camera.fov = 62;
       camera.updateProjectionMatrix();
     }
+    return wrapped;
   }
 }

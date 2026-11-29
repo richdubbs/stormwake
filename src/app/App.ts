@@ -10,12 +10,12 @@ import { createInputManager, type InputManager } from '../core/InputManager';
 import { clamp } from '../core/math';
 import { SettingsStore } from '../core/SettingsStore';
 import {
-  createBoatInput, FIXED_DT, KT, type BoatId, type GameMode, type PhotoParams, type PlayableTrackId,
+  createBoatInput, FIXED_DT, KT, type BoatId, type GameMode, type PhotoParams, type MusicState, type PlayableTrackId,
   type QualityPreset, type RaceConfig, type TrackId, type UISound,
 } from '../core/types';
 import { BOAT_BY_ID } from '../boats/boatCatalog';
 import { createChaseCameraRig, type ChaseCameraRig } from '../camera/ChaseCameraRig';
-import { loadChampionship, startChampionship } from '../game/Championship';
+import { loadChampionship, startChampionship, type Championship } from '../game/Championship';
 import { defaultRaceConfig, hashSeed } from '../game/config';
 import { createRaceSession, type RaceSession } from '../game/RaceSession';
 import { createVFXSystem } from '../rendering/GPUVFXSystem';
@@ -50,8 +50,8 @@ export interface ActiveRace {
   /** Real seconds since the player's event ended; -1 while it is still running. */
   endedFor: number;
   resultsShown: boolean;
-  finalised: boolean;
-  records: { newLap: boolean; newTotal: boolean };
+  /** Seconds the pack-battle music layer has disagreed with the player's position. */
+  musicHold: number;
   prevS: number;
   prevBranch: number;
   lensTimer: number;
@@ -64,6 +64,8 @@ export interface AppOptions {
 }
 
 const GOLD = '#ffd000';
+/** One ceiling for every craft, so speed blur starts near 150 kt (spec 8.2) whatever boat is driven. */
+const SPEED_EFFECT_CEILING_KT = 234;
 const NO_AMBIENCE = { tunnel: 0, waterfall: 0 };
 /** Resolves after the browser has had a chance to paint (with a timer fallback for hidden tabs). */
 const yieldFrame = (): Promise<void> => new Promise((resolve) => {
@@ -102,6 +104,11 @@ export class App implements UIActions {
   private hoverTimer = 0;
   private loadToken = 0;
   private championship: IChampionship | null = null;
+  /** Craft the player has confirmed once although it would replace a saved tour. */
+  private replaceTourWith: BoatId | null = null;
+  private music: MusicState = 'off';
+  private snapCamera = false;
+  private soundHintShown = false;
   private attempt = 0;
   private stepsRun = 0;
   private lastFrameAt = 0;
@@ -144,7 +151,16 @@ export class App implements UIActions {
       quality, resolutionScale: settings.settings.resolutionScale, bus,
       forceWebGL: this.options.forceWebGL,
     });
-    pipeline.resize(window.innerWidth, window.innerHeight);
+    // Registered this early so a resize during the rest of the boot is not lost.
+    const resize = (): void => {
+      pipeline.resize(window.innerWidth, window.innerHeight);
+      if (this.stage) {
+        this.stage.camera.aspect = window.innerWidth / Math.max(1, window.innerHeight);
+        this.stage.camera.updateProjectionMatrix();
+      }
+    };
+    window.addEventListener('resize', resize);
+    resize();
     mark(`renderer (${pipeline.isWebGPU ? 'WebGPU' : 'WebGL2'})`);
 
     ui.showLoading(0.15, 'Forging materials');
@@ -163,8 +179,11 @@ export class App implements UIActions {
     this.stage = new Stage(pipeline, materials, vfx);
     this.rig = createChaseCameraRig(this.stage.camera, bus);
     this.rig.setMode(settings.settings.cameraMode);
-    bindEffects(bus, this.stage);
-    bindEffects(this.attractBus, this.stage);
+    bindEffects(bus, this.stage, () => this.state === 'race');
+    bindEffects(this.attractBus, this.stage, () => false);
+    bus.on('reset', (e) => {
+      if (e.boat === 0) this.snapCamera = true;
+    });
     this.worlds = new WorldCache({
       renderer: pipeline.renderer, materials, bus, quality: () => this.settings.settings.quality,
     });
@@ -190,15 +209,16 @@ export class App implements UIActions {
   }
 
   private listen(): void {
-    window.addEventListener('resize', () => this.stage.pipeline.resize(window.innerWidth, window.innerHeight));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.state === 'race') this.pause();
     });
-    // Browsers only start audio from a real gesture, so unlock from the first one directly.
+    // Browsers only start audio from a real gesture, so unlock from inside one until it takes.
     const unlock = (): void => {
-      void this.audio.unlock();
-      window.removeEventListener('pointerdown', unlock);
-      window.removeEventListener('keydown', unlock);
+      void this.audio.unlock().then(() => {
+        if (!this.audio.ready) return;
+        window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('keydown', unlock);
+      });
     };
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
@@ -222,7 +242,7 @@ export class App implements UIActions {
     }
     pipeline.setResolutionScale(s.resolutionScale);
     this.audio.setVolumes(s.volumes);
-    this.input.setRumbleEnabled(s.rumble);
+    this.input.setRumbleEnabled(s.rumble && this.state !== 'results');
     if (this.rig.mode !== s.cameraMode) this.rig.setMode(s.cameraMode);
   }
 
@@ -252,7 +272,8 @@ export class App implements UIActions {
   private handleActions(): void {
     const state = this.state;
     const a = this.input.actions;
-    if (state === 'title' && a.anyPressed) this.ui.navigate('start');
+    // Keys with a menu meaning (arrows, Enter, Esc) take the normal route, so they can reach the gear.
+    if (state === 'title' && a.anyPressed && a.nav.length === 0) this.ui.navigate('start');
     for (let i = 0; i < a.nav.length; i++) this.ui.navigate(a.nav[i]!);
     if (state === 'race') {
       if (a.pause) this.pause();
@@ -279,6 +300,28 @@ export class App implements UIActions {
     this.simMs += performance.now() - started;
   }
 
+  /** Drops every engine, spray and rival voice: nothing renders (or updates audio) during a load. */
+  private silenceVoices(): void {
+    this.audio.update(1 / 60, this.audioFrame.build(1 / 60, this.stage.camera, [], false, NO_AMBIENCE, 0));
+  }
+
+  private setMusic(state: MusicState): void {
+    this.music = state;
+    this.audio.setMusic(state);
+  }
+
+  /** Spec 9.2: contesting a podium place raises the pack-battle layer, with a short hold against flapping. */
+  private packMusic(race: ActiveRace, dt: number): void {
+    if (race.session.phase !== 'racing' || race.config.opponents <= 0) return;
+    const want: MusicState = race.session.hud.position <= 3 ? 'intense' : 'race';
+    if (want === this.music) {
+      race.musicHold = 0;
+      return;
+    }
+    race.musicHold += dt;
+    if (race.musicHold > 2) this.setMusic(want);
+  }
+
   private render(alpha: number, dt: number): void {
     if (this.compiling || this.state === 'boot' || this.state === 'loading') return;
     const effectsDt = this.loop.paused ? 0 : dt * this.loop.timeScale;
@@ -293,6 +336,10 @@ export class App implements UIActions {
     this.boats.sync(alpha, effectsDt, time);
     const player = session.player;
     const mine = this.boats.controllers[0]!;
+    if (this.snapCamera) {
+      this.snapCamera = false;
+      rig.snap();
+    }
 
     if (this.state === 'photo') {
       const look = this.input.look;
@@ -312,10 +359,13 @@ export class App implements UIActions {
 
     const racing = this.state === 'race';
     const speedKt = player.speed / KT;
-    stage.pipeline.setSpeedEffects(
-      racing ? clamp((speedKt - 90) / Math.max(1, player.spec.overdriveKt - 90), 0, 1) : 0,
-      racing ? clamp(player.morph, 0, 1) : 0,
-    );
+    // Left alone while paused: sending zero boost would replay the ignition punch on resume.
+    if (this.state !== 'paused' && this.state !== 'photo') {
+      stage.pipeline.setSpeedEffects(
+        racing ? clamp(speedKt / SPEED_EFFECT_CEILING_KT, 0, 1) : 0,
+        racing ? clamp(player.morph, 0, 1) : 0,
+      );
+    }
     stage.vfx.setChaseClearing(racing ? 1 : 0);
     if (racing && effectsDt > 0) this.lensEffects(race, effectsDt, speedKt);
 
@@ -323,7 +373,8 @@ export class App implements UIActions {
       dt: effectsDt, time, focus: mine.renderPosition, boats: session.sim.boats, visuals: this.boats.visuals,
       world: session.sim.world,
     });
-    this.ui.updateHUD(session.hud, dt);
+    this.ui.updateHUD(session.hud, this.loop.paused ? 0 : dt);
+    if (racing) this.packMusic(race, dt);
     this.audio.update(dt, this.audioFrame.build(
       dt, stage.camera, session.sim.boats, true, stage.ambience, world.entry.environment.rain,
     ));
@@ -371,7 +422,10 @@ export class App implements UIActions {
     const time = Math.max(0, attract.session.sim.time - (1 - alpha) * FIXED_DT);
     this.attractBoats.sync(alpha, effectsDt, time);
     if (this.state === 'title') {
-      this.director.update(dt, time, stage.camera, world, this.attractBoats.controllers);
+      if (this.director.update(dt, time, stage.camera, world, this.attractBoats.controllers)) {
+        // Spec 10.1: the title sweeps across both courses, changing after each run of shots.
+        void this.setBackdrop('tour', world.id === 'solaris' ? 'ironvale' : 'solaris');
+      }
     } else {
       this.menuTime += dt;
       world.runtime.flyover(this.menuTime, stage.camera.position, this.focus);
@@ -422,6 +476,7 @@ export class App implements UIActions {
     }
     const world = await this.worlds.get(want.track);
     if (want !== this.wanted) return; // a newer request is queued behind this one
+    if (this.stage.active !== world) this.silenceVoices();
     this.compiling = true;
     try {
       const changed = this.stage.activate(world);
@@ -477,23 +532,25 @@ export class App implements UIActions {
     const { mode, trackId, boat, livery, gold } = this.sel;
     const config = defaultRaceConfig(trackId, mode === 'championship' ? 'arcade' : mode, boat, livery);
     config.goldLivery = gold;
-    config.checkpointTimer = config.checkpointTimer && this.settings.settings.checkpointTimer;
     config.seed = hashSeed(config.seed, ++this.attempt);
     return config;
   }
 
   async loadRace(source: RaceConfig, championshipRound: boolean): Promise<void> {
     const token = ++this.loadToken;
+    // Decided from the setting every time, so turning the clock back on works for restarts too.
     const config: RaceConfig = {
-      ...source, checkpointTimer: source.checkpointTimer && this.settings.settings.checkpointTimer,
+      ...source, checkpointTimer: source.mode === 'arcade' && this.settings.settings.checkpointTimer,
     };
     const name = TRACK_BY_ID[config.trackId].name;
     this.state = 'loading';
     this.loop.paused = false;
     this.loop.timeScale = 1;
     this.input.setContext('menu');
+    this.silenceVoices();
     this.audio.setPaused(false);
     this.ui.showLoading(0.04, `Charting ${name}`);
+    let session: RaceSession | null = null;
     try {
       await this.setBackdrop('none', config.trackId);
       this.endRace();
@@ -507,7 +564,7 @@ export class App implements UIActions {
       const { stage, rig } = this;
       stage.activate(world);
       stage.resetEffects();
-      const session = createRaceSession(config, {
+      session = createRaceSession(config, {
         layout: world.layout, spline: world.spline, water: world.field, bus: this.bus,
       }) as RaceSession;
       world.runtime.setMode(config.mode);
@@ -521,6 +578,7 @@ export class App implements UIActions {
       rig.setLookBack(false);
       rig.update(1 / 60, 0, player, mine.renderPosition, mine.renderQuaternion, world.spline, world.field);
       rig.snap();
+      this.snapCamera = false;
       session.setVisibilityProbe((boat) => this.frustum.containsPoint(boat.position)
         && boat.position.distanceToSquared(this.stage.camera.position) < 350 * 350);
 
@@ -539,9 +597,8 @@ export class App implements UIActions {
       }
 
       this.race = {
-        session, world, config, championshipRound, endedFor: -1, resultsShown: false, finalised: false,
-        records: { newLap: false, newTotal: false }, prevS: player.sample.s, prevBranch: player.sample.branch,
-        lensTimer: 0,
+        session, world, config, championshipRound, endedFor: -1, resultsShown: false, musicHold: 0,
+        prevS: player.sample.s, prevBranch: player.sample.branch, lensTimer: 0,
         autopilot: this.useAutopilot ? new Autopilot(session, world.layout, world.spline) : null,
       };
       this.ui.showHUD(world.layout, world.spline, config.mode);
@@ -549,10 +606,16 @@ export class App implements UIActions {
       this.state = 'race';
       this.input.setContext('drive');
       session.begin();
-      this.audio.setMusic('race');
+      this.setMusic('race');
       this.loop.reset();
     } catch (error) {
       console.error('race failed to load', error);
+      if (!this.race) {
+        // Boats may be mounted for a race that never became current.
+        this.boats.unmount();
+        session?.dispose();
+        this.stage.vfx.setBoatColor(0, null);
+      }
       this.endRace();
       this.goTrackSelect(this.sel.mode);
       this.ui.showNotice('That race failed to load. See the browser console for details.');
@@ -565,6 +628,7 @@ export class App implements UIActions {
     this.loop.paused = false;
     this.stage.pipeline.setPhoto(null);
     this.rig.endOrbit();
+    this.input.setRumbleEnabled(this.settings.settings.rumble);
     if (!race) return;
     this.race = null;
     race.autopilot?.dispose();
@@ -594,44 +658,58 @@ export class App implements UIActions {
       }
     }
     race.endedFor += dt;
-    if (race.endedFor > 2.4) this.loop.timeScale = 1;
-    const final = phase === 'failed' || session.resultsFinal;
-    if (!race.resultsShown && ((race.endedFor > 3 && final) || race.endedFor > 7)) this.showResults(race, final);
-    else if (race.resultsShown && !race.finalised && final && this.state === 'results') this.showResults(race, true);
+    // The beat at the line ends; the podium orbit is slow motion again (spec 10.2).
+    if (race.endedFor > 2.4) this.loop.timeScale = race.resultsShown ? 0.4 : 1;
+    if (!race.resultsShown && race.endedFor > 3) this.showResults(race);
   }
 
-  private showResults(race: ActiveRace, final: boolean): void {
+  /**
+   * Run the remaining rivals home, silently, before the results appear. The screen's buttons leave the
+   * race, so what it shows (and what gets recorded) has to be final the first time.
+   */
+  private settleStandings(race: ActiveRace): void {
+    const session = race.session;
+    const pilot = race.autopilot;
+    if (!pilot || session.phase !== 'finished' || session.resultsFinal) return;
+    const deadline = performance.now() + 2500;
+    this.bus.muted = true;
+    try {
+      for (let i = 1; i <= 60 / FIXED_DT && !session.resultsFinal; i++) {
+        session.fixedStep(pilot.drive(FIXED_DT), FIXED_DT);
+        if ((i & 63) === 0 && performance.now() > deadline) break;
+      }
+    } finally {
+      this.bus.muted = false;
+    }
+  }
+
+  private showResults(race: ActiveRace): void {
+    this.settleStandings(race);
     const results = race.session.results();
     if (!results) return;
-    const first = !race.resultsShown;
     race.resultsShown = true;
-    if (final && !race.finalised) {
-      race.finalised = true;
-      const { mode, trackId } = race.config;
-      race.records = this.settings.submitRecord(
-        trackId, mode, results.bestLap, results.failed ? 0 : results.totalTime, results.failed ? null : results.medal,
-      );
-      if (race.championshipRound && this.championship) {
-        this.championship.record(results);
-        const view = this.championship.view();
-        if (view.complete) {
-          if (view.unlockedPhantom) this.settings.unlockChampion();
-          this.settings.saveChampionship(null);
-        } else {
-          this.settings.saveChampionship(this.championship.serialize());
-        }
+    const { mode, trackId } = race.config;
+    const records = this.settings.submitRecord(
+      trackId, mode, results.bestLap, results.failed ? 0 : results.totalTime, results.failed ? null : results.medal,
+    );
+    if (race.championshipRound && this.championship) {
+      this.championship.record(results);
+      if (this.championship.view().complete) {
+        if (this.championship.view().unlockedPhantom) this.settings.unlockChampion();
+        this.settings.saveChampionship(null);
+      } else {
+        this.settings.saveChampionship(this.championship.serialize());
       }
-      if (results.photoFinish) this.audio.announce('photoFinish');
-      else if (!results.failed && race.records.newTotal) this.audio.announce('newRecord');
     }
-    if (first) {
-      this.state = 'results';
-      this.input.setContext('menu');
-      this.audio.setMusic('results');
-      this.rig.startOrbit(this.winner(race).renderPosition);
-    }
+    if (results.photoFinish) this.audio.announce('photoFinish');
+    else if (!results.failed && records.newTotal) this.audio.announce('newRecord');
+    this.state = 'results';
+    this.input.setContext('menu');
+    this.input.setRumbleEnabled(false); // the victory lap must not buzz the pad while a menu is open
+    this.setMusic('results');
+    this.rig.startOrbit(this.winner(race).renderPosition);
     const championship = race.championshipRound ? this.championship?.view() ?? null : null;
-    this.ui.showResults(results, championship, race.records);
+    this.ui.showResults(results, championship, records);
   }
 
   private pause(): void {
@@ -645,10 +723,20 @@ export class App implements UIActions {
 
   // ───────────────────────── menu flow ─────────────────────────
 
+  private savedTour(): Championship | null {
+    const json = this.settings.championship;
+    return json ? loadChampionship(json) as Championship | null : null;
+  }
+
+  /** A tour round, painted the way the player last chose in the dry dock. */
+  private tourRound(next: RaceConfig): RaceConfig {
+    return { ...next, playerLivery: this.sel.livery, goldLivery: this.sel.gold };
+  }
+
   private goTitle(): void {
     this.state = 'title';
     this.input.setContext('menu');
-    this.audio.setMusic('title');
+    this.setMusic('title');
     this.ui.showTitle();
     void this.setBackdrop('tour', 'solaris');
   }
@@ -658,7 +746,7 @@ export class App implements UIActions {
     this.sel.mode = mode;
     this.input.setContext('menu');
     this.audio.setPaused(false);
-    this.audio.setMusic('title');
+    this.setMusic('title');
     this.ui.showTrackSelect(mode);
     void this.setBackdrop('tour', this.sel.trackId);
   }
@@ -667,11 +755,22 @@ export class App implements UIActions {
     this.state = 'boatSelect';
     this.input.setContext('menu');
     this.audio.setPaused(false);
-    this.audio.setMusic('title');
-    const { mode, trackId, boat, livery } = this.sel;
+    this.setMusic('title');
+    this.replaceTourWith = null;
+    const saved = this.sel.mode === 'championship' ? this.savedTour() : null;
+    const resume = saved?.nextConfig();
+    if (resume) {
+      // Offer the saved tour's craft, so a plain confirm carries on with it.
+      Object.assign(this.sel, { boat: resume.playerBoat, livery: resume.playerLivery, gold: resume.goldLivery });
+    }
+    const { mode, trackId, boat, livery, gold } = this.sel;
     // The dock exists before the screen's first hover call arrives.
-    this.dock.setBoat(boat, livery, this.sel.gold);
-    this.ui.showBoatSelect({ mode, trackId, boat, livery });
+    this.dock.setBoat(boat, livery, gold);
+    // The screen's fourth paint slot is the Champion Gold one.
+    this.ui.showBoatSelect({ mode, trackId, boat, livery: gold ? 3 : livery });
+    if (saved && resume) {
+      this.ui.showNotice(`Saved tour: round ${saved.recorded + 1} of ${saved.rounds}. Another craft starts a new tour.`);
+    }
     this.audio.announce('chooseCraft');
     void this.setBackdrop('dock', 'solaris');
   }
@@ -680,8 +779,14 @@ export class App implements UIActions {
 
   start(): void {
     if (this.state !== 'title') return;
-    void this.audio.unlock().then(() => this.audio.announce('stormwake'));
-    this.audio.setMusic('title');
+    // A pad press is not a browser gesture: asking then would leave the audio context stuck.
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
+      if (!this.soundHintShown) this.ui.showNotice('Click or press a key once to turn sound on.');
+      this.soundHintShown = true;
+    } else {
+      void this.audio.unlock().then(() => this.audio.announce('stormwake'));
+    }
+    this.setMusic('title');
     this.goTrackSelect(this.sel.mode);
   }
 
@@ -726,14 +831,20 @@ export class App implements UIActions {
       void this.loadRace(this.buildConfig(), false);
       return;
     }
-    const saved = this.settings.championship ? loadChampionship(this.settings.championship) : null;
-    const resume = saved?.nextConfig();
-    this.championship = saved && resume && resume.playerBoat === id
+    const saved = this.savedTour();
+    const sameCraft = saved?.nextConfig()?.playerBoat === id;
+    if (saved && !sameCraft && saved.recorded > 0 && this.replaceTourWith !== id) {
+      this.replaceTourWith = id;
+      this.ui.showNotice('That would replace your saved tour. Confirm again to start a new one.');
+      return;
+    }
+    const tour = saved && sameCraft
       ? saved
       : startChampionship(BOAT_BY_ID[id].cls, id, livery, gold, hashSeed('tour', id, Date.now()));
-    this.settings.saveChampionship(this.championship.serialize());
-    const next = this.championship.nextConfig();
-    if (next) void this.loadRace(next, true);
+    this.championship = tour;
+    this.settings.saveChampionship(tour.serialize());
+    const next = tour.nextConfig();
+    if (next) void this.loadRace(this.tourRound(next), true);
   }
 
   back(): void {
@@ -789,7 +900,7 @@ export class App implements UIActions {
     const next = this.championship?.nextConfig();
     if (next) {
       this.sel.trackId = next.trackId;
-      void this.loadRace(next, true);
+      void this.loadRace(this.tourRound(next), true);
       return;
     }
     this.championship = null;

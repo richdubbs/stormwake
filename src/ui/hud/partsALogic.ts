@@ -2,6 +2,7 @@
  * Pure, DOM-free logic behind the "A" HUD parts (PositionPanel, CheckpointClock, CalloutFeed, StartSequence).
  * Everything here is unit-tested in tests/uiHudA.test.ts and allocation-free on the per-frame paths.
  */
+import { FADE_FRACTION, SNAP_WINDOW } from '../../game/StartRhythm';
 
 // ───────────────────────────── time formatting ─────────────────────────────
 
@@ -118,7 +119,7 @@ export function isPlayerBoat(boat: number): boolean { return boat === 0 || boat 
 
 // ───────────────────────────── start sequence ─────────────────────────────
 
-/** A countdown beat is assumed to last one second until one has been measured; the window is its final 180 ms. */
+/** A countdown beat is assumed to last one second until one has been measured. */
 export const BEAT_SEC = 1;
 export const SWEET_SEC = 0.18;
 export const GO_HOLD_SEC = 0.6;
@@ -137,6 +138,33 @@ export function sweetStart(beatSec = BEAT_SEC, windowSec = SWEET_SEC): number {
 
 export function inSweetSpot(t: number, beatSec = BEAT_SEC, windowSec = SWEET_SEC): boolean {
   return t + 1e-9 >= sweetStart(beatSec, windowSec);
+}
+
+/**
+ * Where the gauge draws its window on a beat, as beat fractions. The sim judges each pedal snap around the
+ * moment the numeral starts to fade (StartRhythm.FADE_AT +- SNAP_WINDOW). Only after the last snap, on beat 1,
+ * does the window move to the end of the beat: that is the Boost-tap alternative on GO.
+ */
+export function windowFrom(beat: number, t: number, beatSec = BEAT_SEC): number {
+  if (isBoostWindow(beat, t, beatSec)) return sweetStart(beatSec);
+  return Math.max(0, FADE_FRACTION - SNAP_WINDOW / beatSec);
+}
+
+export function windowTo(beat: number, t: number, beatSec = BEAT_SEC): number {
+  return isBoostWindow(beat, t, beatSec) ? 1 : Math.min(1, FADE_FRACTION + SNAP_WINDOW / beatSec);
+}
+
+function isBoostWindow(beat: number, t: number, beatSec: number): boolean {
+  return beat === 1 && t > FADE_FRACTION + SNAP_WINDOW / beatSec;
+}
+
+export function inWindow(beat: number, t: number, beatSec = BEAT_SEC): boolean {
+  return t + 1e-9 >= windowFrom(beat, t, beatSec) && t - 1e-9 <= windowTo(beat, t, beatSec);
+}
+
+/** The pedal the beat's window asks you to snap to: throttle on 3, brake on 2, throttle on 1. */
+export function beatPedal(beat: number): 'brake' | 'throttle' {
+  return beat === 2 ? 'brake' : 'throttle';
 }
 
 export interface RingArc {

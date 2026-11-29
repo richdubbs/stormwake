@@ -67,6 +67,8 @@ export class EventBus {
     type: 'callout', boat: -1, other: -1, value: 0, value2: 0, x: 0, y: 0, z: 0, text: '',
   }));
   private next = 0;
+  /** While true, emit() does nothing. For simulating ahead without sound, effects or HUD reactions. */
+  muted = false;
 
   on(type: GameEventType, fn: GameListener): () => void {
     let list = this.listeners.get(type);
@@ -91,6 +93,7 @@ export class EventBus {
     type: GameEventType, boat = -1, value = 0, pos: XYZ | null = null,
     value2 = 0, other = -1, text = '',
   ): void {
+    if (this.muted) return;
     const e = this.pool[this.next]!;
     this.next = (this.next + 1) % POOL_SIZE;
     e.type = type;

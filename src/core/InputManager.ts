@@ -467,14 +467,14 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     const rightCtrl = down[SLOT_CTRL_RIGHT] === 1;
     if (e.altKey || e.metaKey || (e.ctrlKey && e.code !== 'ControlRight' && !rightCtrl)) return;
     if (slot === undefined) {
-      if (!e.repeat) anyPending = true;
+      if (!e.repeat && e.code !== 'KeyO') anyPending = true; // O is the settings hotkey
       return;
     }
     if (e.repeat && down[slot] === 1) {
       if (prevented[slot] === 1) prevent(e);
       return;
     }
-    if (!e.repeat) anyPending = true;
+    if (!e.repeat && e.code !== 'KeyO') anyPending = true; // O is the settings hotkey
     pressKey(slot, e, stamp(e));
   };
 
