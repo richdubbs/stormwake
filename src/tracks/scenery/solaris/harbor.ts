@@ -16,7 +16,7 @@ export const buildHarbor: SceneryModule = (ctx) => {
   buildBargeDrop(ctx, arch, owned);
   buildQuay(ctx, owned);
   buildAqueduct(ctx, owned);
-  buildMole(ctx);
+  buildMole(ctx, owned);
   const part: DynamicPart = {
     update() {},
     dispose() { owned.dispose(); },

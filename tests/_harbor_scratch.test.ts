@@ -32,7 +32,7 @@ describe('scratch', () => {
     buildBargeDrop(ctx, arch, owned); count('crane(kit)');
     buildQuay(ctx, owned); count('quay');
     buildAqueduct(ctx, owned); count('aqueduct+arcade');
-    buildMole(ctx); count('mole');
+    buildMole(ctx, owned); count('mole');
     console.log(out.join('\n'));
   });
 });
