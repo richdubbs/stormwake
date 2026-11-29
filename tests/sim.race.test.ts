@@ -285,6 +285,23 @@ describe('countdown and Super Start', () => {
     }
   });
 
+  it('mashing brake and throttle does not make a Super Start: the cadence must be held between the snaps', () => {
+    const w = makeWorld();
+    const s = newSession(w, cfg());
+    s.begin();
+    // alternate every 3 ticks from t = 0.9 s and finish on throttle at GO: the snaps all "land", nothing is held
+    run(s, T(4) + 20, (t, i) => {
+      const k = Math.round(t / dt);
+      const brake = t < 0.9 || Math.floor((k - T(0.9)) / 3) % 2 === 0;
+      i.brake = brake ? 1 : 0;
+      i.throttle = brake ? 0 : 1;
+      i.boost = false;
+      if (t > 3.9) { i.brake = 0; i.throttle = 1; }
+      if (t > 4.2) { i.throttle = 0; }
+    });
+    expect(w.of('superstart')[0]!.value).not.toBe(2);
+  });
+
   it('a Boost tap without throttle held is nothing', () => {
     const w = makeWorld();
     const s = newSession(w, cfg());

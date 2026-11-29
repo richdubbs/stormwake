@@ -73,7 +73,7 @@ class Championship implements IChampionship {
   constructor(cls: BoatClass, boat: BoatId, livery: number, gold: boolean, seed: number) {
     this.cls = cls;
     this.boat = boat;
-    this.livery = livery;
+    this.livery = Math.max(0, Math.min(2, Math.floor(livery) || 0));
     this.gold = gold;
     this.seed = seed >>> 0;
     this.itinerary = ITINERARIES[cls];
@@ -122,7 +122,9 @@ class Championship implements IChampionship {
     const round = this.itinerary[this.recorded]!;
     const cfg = results.config;
     if (cfg.mode !== round.mode || cfg.trackId !== round.track) return; // not this round's event
-    if (this.recordedSeeds.includes(cfg.seed)) return; // already counted (double recording)
+    // Only the exact round on offer (nextConfig() issued its seed); anything else - a retry, a stale duplicate or a
+    // foreign result - is ignored, which also keeps every saved game loadable.
+    if (cfg.seed !== roundSeed(this.seed, this.recorded)) return;
 
     const order = round.mode === 'arcade' ? this.raceOrder(results) : this.soloOrder(results, round);
     // order[k] = pilot index finishing in position k + 1
@@ -225,7 +227,14 @@ export function loadChampionship(json: string): IChampionship | null {
   const rounds = ITINERARIES[cls].length;
   if (!Array.isArray(d.seeds) || d.seeds.length > rounds) return null;
   if (!Array.isArray(d.points) || d.points.length !== PILOTS) return null;
-  for (const p of d.points) if (!isInt(p, 0, POINTS[0]! * rounds)) return null;
+  let pointSum = 0;
+  for (const p of d.points) {
+    if (!isInt(p, 0, POINTS[0]! * rounds)) return null;
+    pointSum += p as number;
+  }
+  let perRound = 0;
+  for (const x of POINTS) perRound += x;
+  if (pointSum > perRound * d.seeds.length) return null; // more points than the recorded rounds can hand out
   const c = new Championship(cls, d.boat as BoatId, d.livery, d.gold, d.seed);
   for (let i = 0; i < d.seeds.length; i++) {
     if (d.seeds[i] !== roundSeed(c.seed, i)) return null;

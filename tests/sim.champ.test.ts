@@ -288,18 +288,20 @@ describe('championship result: winner, Phantom unlock, completion', () => {
     const c = start('pro');
     winEverything(c);
     expect(c.view().playerWon).toBe(true);
-    // doctor the save: the best rival level with the player
+    // doctor the save: the player level with the best rival (never more points in total than were handed out)
     const data = JSON.parse(c.serialize()) as { points: number[] };
-    data.points[3] = data.points[0]!;
+    const best = Math.max(...data.points.slice(1));
+    const bestIdx = data.points.indexOf(best, 1);
+    data.points[0] = best;
     const tied = loadChampionship(JSON.stringify(data))!;
     const v = tied.view();
     expect(v.complete).toBe(true);
     expect(v.playerWon).toBe(false);
     expect(v.unlockedPhantom).toBe(false);
-    expect(v.table[0]).toMatchObject({ pilot: RIVALS[2]!.name, points: data.points[0] }); // the tie is shown against the player
+    expect(v.table[0]).toMatchObject({ pilot: RIVALS[bestIdx - 1]!.name, points: best }); // the tie is shown against the player
     expect(v.table[1]).toMatchObject({ pilot: 'YOU', isPlayer: true });
-    // one point less for the rival and it is a win again
-    data.points[3] = data.points[3]! - 1;
+    // one point more for the player and it is a win again
+    data.points[0] = best + 1;
     expect(loadChampionship(JSON.stringify(data))!.view().playerWon).toBe(true);
   });
 });
@@ -373,5 +375,34 @@ describe('championship persistence', () => {
     expect(data.cls).toBe('novice');
     expect(Array.isArray(data.points)).toBe(true);
     expect((data.points as number[])[0]).toBe(7);
+  });
+});
+
+const resFor = (cfg: RaceConfig): RaceResults =>
+  cfg.mode === 'arcade' ? raceResults(cfg, 1) : soloResults(cfg, REFERENCE_PARS[cfg.trackId][cfg.mode][0] - 1, 'gold');
+
+describe('review fixes: only the offered round counts, saves always reload', () => {
+  it('a foreign result with the right track and mode but another seed is ignored and the save still loads', () => {
+    const c = start('pro');
+    const offered = c.nextConfig()!;
+    const foreign = { ...offered, seed: (offered.seed + 1) >>> 0 };
+    c.record(resFor(foreign));
+    expect(c.view().table[0]!.points).toBe(0);
+    expect(loadChampionship(c.serialize())).not.toBeNull();
+    c.record(resFor(offered));
+    expect(c.view().round).toBe(1);
+    expect(loadChampionship(c.serialize())).not.toBeNull();
+  });
+
+  it('an out-of-range livery is normalised so the save reloads', () => {
+    const c = startChampionship('pro', 'barracuda', 7, false, 5);
+    expect(loadChampionship(c.serialize())).not.toBeNull();
+  });
+
+  it('a save that hands out more points than the recorded rounds can is rejected', () => {
+    const c = start('pro');
+    const data = JSON.parse(c.serialize()) as { points: number[] };
+    data.points = data.points.map(() => 60);
+    expect(loadChampionship(JSON.stringify(data))).toBeNull();
   });
 });

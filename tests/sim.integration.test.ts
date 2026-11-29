@@ -3,7 +3,7 @@ import { createAIDirector } from '../src/ai/AIDirector';
 import { EventBus } from '../src/core/EventBus';
 import type { IRaceSession } from '../src/core/contracts';
 import { FIXED_DT, createBoatInput, type BoatInput, type EventMode, type RaceConfig } from '../src/core/types';
-import { createRaceSession } from '../src/game/RaceSession';
+import { createRaceSession, type RaceSession } from '../src/game/RaceSession';
 import { defaultRaceConfig } from '../src/game/config';
 import { heapUsed, obtainGc } from '../src/physics/testing';
 import { TrackSpline } from '../src/tracks/TrackSpline';
@@ -85,9 +85,15 @@ describe('integration: every mode end to end on the test track', () => {
     expect(bad).toBe(false);
     expect(backwards).toBe(false);
     expect(r.session.phase).toBe('finished');
+    // provisional standings at the moment the player crosses the line: gaps agree with positions
+    const early = r.session.results()!;
+    for (let i = 1; i < early.standings.length; i++) expect(early.standings[i]!.gap).toBeGreaterThanOrEqual(early.standings[i - 1]!.gap);
+    const unfinishedAtLine = early.standings.some((x) => x.totalTime === 0);
+    expect((r.session as RaceSession).resultsFinal).toBe(!unfinishedAtLine);
     // let the rivals finish too
     const inp = createBoatInput();
     for (let i = 0; i < 120 * 30; i++) r.session.fixedStep(inp, FIXED_DT);
+    expect((r.session as RaceSession).resultsFinal).toBe(true);
     const res = r.session.results()!;
     expect(res).not.toBeNull();
     expect(res.failed).toBe(false);

@@ -34,14 +34,16 @@ export class RingTracker {
   missed = 0;
   combo = 0;
 
-  // Results of the last update(): up to MAX_PER_TICK resolved rings.
+  // Results of the last update(): up to MAX_PER_TICK resolved rings (all of them on the finish tick).
   resolved = 0;
-  readonly kind = new Uint8Array(MAX_PER_TICK);
-  readonly ringIndex = new Int32Array(MAX_PER_TICK); // index into layout.rings
-  readonly comboAfter = new Int32Array(MAX_PER_TICK); // combo right after this ring resolved
-  readonly px = new Float64Array(MAX_PER_TICK);
-  readonly py = new Float64Array(MAX_PER_TICK);
-  readonly pz = new Float64Array(MAX_PER_TICK);
+  readonly kind: Uint8Array;
+  readonly ringIndex: Int32Array; // index into layout.rings
+  readonly comboAfter: Int32Array; // combo right after this ring resolved
+  readonly px: Float64Array;
+  readonly py: Float64Array;
+  readonly pz: Float64Array;
+  /** Capacity of the result arrays: every ring of the event, so the finish tick can settle all of them. */
+  private readonly cap: number;
 
   private readonly laps: number;
   private readonly length: number;
@@ -62,6 +64,13 @@ export class RingTracker {
     const n = rings.length;
     this.perLap = n;
     this.laps = Math.max(1, laps);
+    this.cap = Math.max(MAX_PER_TICK, n * this.laps);
+    this.kind = new Uint8Array(this.cap);
+    this.ringIndex = new Int32Array(this.cap);
+    this.comboAfter = new Int32Array(this.cap);
+    this.px = new Float64Array(this.cap);
+    this.py = new Float64Array(this.cap);
+    this.pz = new Float64Array(this.cap);
     this.length = spline.mainLength;
     this.cx = new Float64Array(n);
     this.cy = new Float64Array(n);
@@ -153,7 +162,8 @@ export class RingTracker {
   ): void {
     this.resolved = 0;
     const all = this.perLap * this.laps;
-    while (this.next < all && this.resolved < MAX_PER_TICK) {
+    const limit = finishing ? this.cap : MAX_PER_TICK;
+    while (this.next < all && this.resolved < limit) {
       const i = this.next % this.perLap;
       const d0 = (ox - this.cx[i]!) * this.nx[i]! + (oy - this.cy[i]!) * this.ny[i]! + (oz - this.cz[i]!) * this.nz[i]!;
       const d1 = (x - this.cx[i]!) * this.nx[i]! + (y - this.cy[i]!) * this.ny[i]! + (z - this.cz[i]!) * this.nz[i]!;

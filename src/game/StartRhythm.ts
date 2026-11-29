@@ -42,6 +42,8 @@ const MODE_BRAKE = 1;
 const MODE_THROTTLE = 2;
 /** What each snap must switch to: throttle, brake, throttle. */
 const SNAP_TARGET: readonly [number, number, number] = [MODE_THROTTLE, MODE_BRAKE, MODE_THROTTLE];
+/** What must be held in each span of the cadence: pre-roll brake, throttle, brake, throttle. */
+const HOLD_MODE: readonly [number, number, number, number] = [MODE_BRAKE, MODE_THROTTLE, MODE_BRAKE, MODE_THROTTLE];
 
 export type StartExpect = 'brake' | 'throttle' | 'none';
 
@@ -89,6 +91,7 @@ export class StartRhythm {
 
   private prevMode = MODE_NONE;
   private prevBoost = false;
+  private broken = false; // the cadence was mashed instead of held
   private preChecked = false;
 
   reset(): void {
@@ -98,6 +101,7 @@ export class StartRhythm {
     this.boostEdge = false;
     this.lastBoostEdge = -Infinity;
     this.prevMode = MODE_NONE;
+    this.broken = false;
     this.prevBoost = false;
     this.preChecked = false;
   }
@@ -117,6 +121,15 @@ export class StartRhythm {
         if (e <= SNAP_WINDOW + EPS) this.snapError[k] = e;
       }
     }
+    // The cadence must be HELD between the snaps (not mashed): brake until the fade of 3, throttle from the fade of
+    // 3 to the fade of 2, brake until the fade of 1, then throttle through GO. The snap windows themselves are free.
+    if (!this.broken) {
+      for (let k = 0; k < 4; k++) {
+        const t0 = k === 0 ? PRE_ROLL : FADE_AT[k - 1]! + SNAP_WINDOW;
+        const t1 = k === 3 ? GO_TIME : FADE_AT[k]! - SNAP_WINDOW;
+        if (t >= t0 - EPS && t <= t1 + EPS && mode !== HOLD_MODE[k]) this.broken = true;
+      }
+    }
     this.boostEdge = input.boost && !this.prevBoost;
     if (this.boostEdge) this.lastBoostEdge = t;
     this.prevBoost = input.boost;
@@ -126,7 +139,7 @@ export class StartRhythm {
 
   /** All three snaps landed, the brake was held at the 3 and the throttle is held now (call at GO). */
   isSuper(): boolean {
-    return this.braking && this.throttleHeld && this.snapError[0] !== Infinity
+    return !this.broken && this.braking && this.throttleHeld && this.snapError[0] !== Infinity
       && this.snapError[1] !== Infinity && this.snapError[2] !== Infinity;
   }
 

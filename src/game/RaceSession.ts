@@ -535,7 +535,8 @@ export class RaceSession implements IRaceSession {
           this.emit('ring:pass', 0, combo, this.ev, 0, rings.ringIndex[k]!);
           this.callout(combo >= 3 ? `RING x${combo}` : 'RING!', combo >= 5 && combo % 5 === 0 ? 1 : 0);
         } else if (kind === RING_MISS) {
-          b.fuel = 0; // drains 100% of stored surge; Overdrive shuts itself off
+          b.fuel = 0; // drains 100% of stored surge (free hyper-surge too); Overdrive shuts itself off
+          b.hyperSurge = 0;
           this.penalty += RING_PENALTY;
           this.emit('ring:miss', 0, 0, null, 0, rings.ringIndex[k]!);
           this.callout(`RING MISSED +${RING_PENALTY.toFixed(1)}s`, 2);
@@ -652,6 +653,16 @@ export class RaceSession implements IRaceSession {
 
   // ───────────────────────────── results ─────────────────────────────
 
+  /**
+   * true once the standings can no longer change: the player failed, or every rival has crossed the line (or the
+   * rival grace period ran out). results() is available earlier (provisional, rivals' times are estimates):
+   * show the results screen right away, but record championship points and decide `photoFinish` only when this
+   * is true.
+   */
+  get resultsFinal(): boolean {
+    return this._phase === 'failed' || (this._phase === 'finished' && !this.rivalsMayRace());
+  }
+
   results(): RaceResults | null {
     const phase = this._phase;
     if (phase !== 'finished' && phase !== 'failed') return null;
@@ -670,11 +681,20 @@ export class RaceSession implements IRaceSession {
         est.push(this.raceTime + Math.max(0, total - p.distance) / speed);
       }
     }
-    const winner = this.order[0]!;
+    // Finished boats keep their finishing order; the rest are ranked by their estimated finishing time so that
+    // positions and gaps always agree.
+    const rank = Array.from(this.order).slice(0, this.n);
+    rank.sort((a, b) => {
+      const fa = this.progress[a]!.finished;
+      const fb = this.progress[b]!.finished;
+      if (fa !== fb) return fa ? -1 : 1;
+      return est[a]! - est[b]! || this.progress[a]!.position - this.progress[b]!.position;
+    });
+    const winner = rank[0]!;
     const winnerTime = est[winner]!;
     const standings: StandingRow[] = [];
     for (let r = 0; r < this.n; r++) {
-      const id = this.order[r]!;
+      const id = rank[r]!;
       const p = this.progress[id]!;
       standings.push({
         boat: id,
@@ -701,8 +721,8 @@ export class RaceSession implements IRaceSession {
     }
     let photo = false;
     if (this.n > 1) {
-      const a = this.progress[this.order[0]!]!;
-      const b = this.progress[this.order[1]!]!;
+      const a = this.progress[rank[0]!]!;
+      const b = this.progress[rank[1]!]!;
       photo = a.finished && b.finished && b.finishTime - a.finishTime <= PHOTO_FINISH_GAP;
     }
     return {
