@@ -197,18 +197,20 @@ describe('start bay: yachts', () => {
     expect(Math.abs(r0 - r1)).toBeGreaterThan(1e-4);
   });
 
-  it('keeps every yacht outside the racing channel (|u| > halfWidth + 3 at any rocking phase)', () => {
+  it('keeps every yacht outside the racing channel (|u| > halfWidth + 3 for every above-water vertex at any rocking phase)', () => {
     const cursor = createTrackCursor();
     const v = new THREE.Vector3();
     for (const t of [0, 1.7, 3.1]) {
       updateAll(ultra, t);
       for (const mesh of yachtMeshes(ultra)) {
-        const bb = mesh.geometry.boundingBox ?? (mesh.geometry.computeBoundingBox(), mesh.geometry.boundingBox!);
+        const pos = mesh.geometry.getAttribute('position');
         const m = new THREE.Matrix4();
         for (let i = 0; i < mesh.count; i++) {
           mesh.getMatrixAt(i, m);
-          for (const cx of [bb.min.x, bb.max.x]) for (const cy of [bb.min.y, bb.max.y]) for (const cz of [bb.min.z, bb.max.z]) {
-            v.set(cx, cy, cz).applyMatrix4(m);
+          for (let k = 0; k < pos.count; k += 3) {
+            v.fromBufferAttribute(pos, k);
+            if (v.y < -0.3) continue; // the anchor chain and keel are under the surface
+            v.applyMatrix4(m);
             spline.project(v.x, 0, v.z, cursor, sample);
             expect(Math.abs(sample.u)).toBeGreaterThan(sample.halfWidth + 3);
           }

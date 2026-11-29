@@ -50,7 +50,14 @@ describe.each(QUALITIES)('FxLibrary (%s)', (quality) => {
     expect(a.geometry).not.toBe(c.geometry);
     expect(fx.pulseStrip('#fff', 1, 1)).toBe(fx.pulseStrip('#fff', 1, 1));
     expect(fx.beam({ radiusBottom: 1, radiusTop: 1, height: 9, color: '#f00', intensity: 1 }).material)
-      .toBe(fx.beam({ radiusBottom: 2, radiusTop: 3, height: 40, color: '#f00', intensity: 1 }).material);
+      .toBe(fx.beam({ radiusBottom: 0.5, radiusTop: 1.4, height: 40, color: '#f00', intensity: 1 }).material);
+    // the near-camera fade distance grows with the shaft radius (quantised), so a fat shaft gets its own shared variant
+    expect(fx.beam({ radiusBottom: 1, radiusTop: 1, height: 9, color: '#f00', intensity: 1 }).material)
+      .not.toBe(fx.beam({ radiusBottom: 6, radiusTop: 9, height: 40, color: '#f00', intensity: 1 }).material);
+    // sheer / nearFade / thin options: additive, default look unchanged in API
+    expect(fx.waterfall({ width: 6, height: 10, sheer: 0.9 }).material).not.toBe(fx.waterfall({ width: 6, height: 10 }).material);
+    expect(fx.waterfall({ width: 6, height: 10, nearFade: 3 }).material).not.toBe(fx.waterfall({ width: 6, height: 10 }).material);
+    expect(fx.waterfall({ width: 0.7, height: 10 }).geometry).not.toBe(fx.waterfall({ width: 0.7, height: 10, thin: false }).geometry);
     // every cloth shares the single lit cloth material
     expect(fx.cloth({ width: 2, height: 3, colorA: '#f00', colorB: '#00f' }).material)
       .toBe(fx.cloth({ width: 5, height: 9, colorA: '#0f0', colorB: '#ff0' }).material);
