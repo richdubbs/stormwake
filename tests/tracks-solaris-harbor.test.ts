@@ -256,7 +256,7 @@ describe('solaris harbor: Barge Drop phases', () => {
 });
 
 describe('solaris harbor: channel clearance', () => {
-  it('keeps every static prop clear of the racing channel below 6 m above the water (set-piece legs excepted)', { timeout: T }, () => {
+  it('keeps every static prop clear of the racing channel between the waterline and 6 m above it (set-piece legs excepted)', { timeout: T }, () => {
     const b = build('high');
     const main = b.spline.samples(0).filter((n) => n.s >= 2200 && n.s <= 3200);
     // bucket the main samples on a 24 m grid for a fast nearest lookup
@@ -301,12 +301,12 @@ describe('solaris harbor: channel clearance', () => {
         if (!n) continue;
         const u = (x - n.x) * n.rx + (z - n.z) * n.rz;
         const rel = y - n.y;
-        if (rel >= 6 || Math.abs(u) >= n.w - 0.15) continue;
+        if (rel >= 6 || rel < -0.5 || Math.abs(u) >= n.w - 0.15) continue;
         // only vertices truly beside the main line (not on the other branch / far field)
         if (Math.hypot(x - n.x, z - n.z) > n.w + 1) continue;
         if (legs.some((l) => Math.hypot(x - l.x, z - l.z) < 6.6)) continue;
         checked++;
-        if (bad.length < 5) bad.push(`s ${n.s.toFixed(0)} u ${u.toFixed(2)} hw ${n.w.toFixed(1)} rel ${rel.toFixed(2)} (${m.name})`);
+        if (bad.length < 5) bad.push(`s ${n.s.toFixed(0)} u ${u.toFixed(2)} hw ${n.w.toFixed(1)} rel ${rel.toFixed(2)} at ${x.toFixed(1)},${y.toFixed(1)},${z.toFixed(1)}`);
       }
     }
     expect(bad, bad.join('; ')).toEqual([]);

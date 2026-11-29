@@ -46,6 +46,8 @@ export function createFoamMaterial(st: SeaState): THREE.Material {
   return m;
 }
 
+const PO = { x: 0, z: 0 };
+
 /** Distance (m) in front of the rock foot where a fall's sheet meets the water. */
 export const FALL_GAP = 3.4;
 
@@ -128,9 +130,12 @@ export function buildFall(st: SeaState, f: FallSpec, rng: () => number): void {
       let y = pr.y;
       if (!pr.face) y -= gully * 0.9 * sstep(0, 6, f.lid);
       const k = (i * cols + j) * 3;
-      pts[k] = f.x + lxw * X + nxw * z;
+      let wx = f.x + lxw * X + nxw * z;
+      let wz = f.z + lzw * X + nzw * z;
+      if (st.cave.pushOut(wx, y, wz, PO)) { wx = PO.x; wz = PO.z; } // buried tails must not reach into the Grotto
+      pts[k] = wx;
       pts[k + 1] = y;
-      pts[k + 2] = f.z + lzw * X + nzw * z;
+      pts[k + 2] = wz;
     }
   }
   st.occupied.push({ x: f.x - nxw * f.lid * 0.5, z: f.z - nzw * f.lid * 0.5, r: Math.max(Wc * 0.5, f.lid * 0.75) });

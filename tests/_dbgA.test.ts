@@ -9,16 +9,26 @@ import { TrackSpline } from '../src/tracks/TrackSpline';
 it('dbgA', () => {
   const layout = getTrackLayout('solaris');
   const spline = new TrackSpline(layout.branches);
-  const parts = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'high', bus: new EventBus() });
+  const parts = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
   const dbg: DebugPatch[] = [];
   buildChannelTerrain(parts.ctx, undefined, dbg);
-  for (const k of parts.terrain.skylights) console.log('sky', JSON.stringify(k));
+  const k = parts.terrain.skylights[0]!;
+  const found = new Map<string, number>();
+  const samples: string[] = [];
   for (const p of dbg) {
-    if (!p.label.startsWith('skylight')) continue;
-    for (const r of [0, 1, p.rows - 1]) {
-      const ys: string[] = []; const rad: string[] = [];
-      for (let c = 0; c < p.cols; c += Math.max(1, Math.floor(p.cols / 8))) { const o = (r * p.cols + c) * 3; ys.push(p.pts[o + 1]!.toFixed(1)); }
-      console.log(p.label, 'row', r, 'cols', p.cols, 'y', ys.join(' '));
+    for (let r = p.r0; r < p.r1; r++) for (let c = p.c0; c < p.c1; c++) {
+      if (p.skip?.(r, c)) continue;
+      for (const [rr, cc] of [[r, c], [r, c + 1], [r + 1, c], [r + 1, c + 1]] as number[][]) {
+        const o = (rr * p.cols + cc) * 3;
+        const x = p.pts[o]!, y = p.pts[o + 1]!, z = p.pts[o + 2]!;
+        if (Math.hypot(x - k.x, z - k.z) < 12 && y > 14 && y < 30) {
+          found.set(p.label, (found.get(p.label) ?? 0) + 1);
+          if (samples.length < 6) samples.push(`${p.label} r${rr} c${cc} (${x.toFixed(1)},${y.toFixed(1)},${z.toFixed(1)}) d=${Math.hypot(x - k.x, z - k.z).toFixed(1)}`);
+        }
+      }
     }
   }
+  console.log('skylight', JSON.stringify(k));
+  console.log('FOUND', JSON.stringify([...found.entries()]));
+  console.log(samples.join('\n'));
 });

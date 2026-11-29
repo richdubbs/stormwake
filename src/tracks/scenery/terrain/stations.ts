@@ -109,17 +109,30 @@ export function buildStations(
       wall: tmp.wall, kappa: 0, tunnel, hardDist: 0, nonOpenDist: 0,
     };
   });
-  // curvature from the heading change over +-2 stations (about 24 m)
+  // curvature from the heading change over a fixed +-14 m arc window (NOT a fixed row count: refined rows are only a
+  // few metres apart and would make kappa noisy), then averaged over +-3 rows so adjacent rows never see wildly
+  // different inner-bend compression (that made far wall nodes jump by hundreds of metres between rows)
+  const raw = new Float64Array(rows.length);
+  let j0 = 0;
+  let j1 = 0;
   for (let i = 0; i < rows.length; i++) {
-    const a = rows[Math.max(0, i - 2)]!;
-    const b = rows[Math.min(rows.length - 1, i + 2)]!;
+    while (j0 < i && rows[i]!.s - rows[j0]!.s > 14) j0++;
+    if (j1 < i) j1 = i;
+    while (j1 + 1 < rows.length && rows[j1 + 1]!.s - rows[i]!.s <= 14) j1++;
+    const a = rows[j0]!;
+    const b = rows[j1]!;
     const la = Math.hypot(a.tx, a.tz) || 1;
     const lb = Math.hypot(b.tx, b.tz) || 1;
     const cross = (a.tx / la) * (b.tz / lb) - (a.tz / la) * (b.tx / lb);
     const dot = (a.tx / la) * (b.tx / lb) + (a.tz / la) * (b.tz / lb);
-    const dtheta = Math.atan2(cross, dot);
-    const ds = Math.hypot(b.cx - a.cx, b.cz - a.cz) || 1;
-    rows[i]!.kappa = dtheta / ds;
+    const ds = Math.hypot(b.cx - a.cx, b.cz - a.cz);
+    raw[i] = ds > 4 ? Math.atan2(cross, dot) / ds : 0;
+  }
+  for (let i = 0; i < rows.length; i++) {
+    let sum = 0;
+    let n = 0;
+    for (let k = Math.max(0, i - 3); k <= Math.min(rows.length - 1, i + 3); k++) { sum += raw[k]!; n++; }
+    rows[i]!.kappa = sum / n;
   }
   // distance to the nearest hard / non-open row, for smooth profile hand-overs that never soften a hard wall
   const nearest = (isTarget: (r: Station) => boolean, set: (r: Station, v: number) => void): void => {

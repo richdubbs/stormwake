@@ -50,7 +50,7 @@ export interface PatchWindow {
   closed?: boolean;
 }
 
-export interface DebugPatch { label: string; rows: number; cols: number; pts: Float32Array; r0: number; r1: number; c0: number; c1: number; skip?: (r: number, c: number) => boolean }
+export interface DebugPatch { label: string; kind: string; rows: number; cols: number; pts: Float32Array; r0: number; r1: number; c0: number; c1: number; skip?: (r: number, c: number) => boolean }
 
 export class Emitter {
   triangles = 0;
@@ -87,7 +87,7 @@ export class Emitter {
       }
     }
     const user = w.skip;
-    if (this.debug) this.debug.push({ label: w.label ?? w.kind, rows, cols, pts, r0, r1, c0, c1, ...(user ? { skip: user } : {}) });
+    if (this.debug) this.debug.push({ label: w.label ?? w.kind, kind: w.kind, rows, cols, pts, r0, r1, c0, c1, ...(user ? { skip: user } : {}) });
     const skipQuad = (ti: number, tj: number): boolean => {
       const r = ra + ti;
       const c = ca + tj;

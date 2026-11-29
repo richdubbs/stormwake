@@ -82,8 +82,14 @@ function crossing(ctx: BuildContext, s: number): void {
     // bronze crest at the middle of each face
     Br.box(F.m(0, yTop + 1.2, side * (hd + 0.25), 3.2, 1.6, 0.12));
   }
-  // abutment bastions buried in the cliffs
-  for (const sx of [-1, 1]) L.box(F.m(sx * (a - 1.4), ys - 2.5, 0, 4.0, 11, 2 * hd - 0.2));
+  // abutment piers: down to the seabed where the bank is open sea, inner face 0.6 m outside the channel edge
+  for (const sx of [-1, 1]) {
+    const w = F.point(sx * (a - 1.4 + 0.6), 0, 0, new THREE.Vector3());
+    const g = ctx.ground.heightAt(w.x, w.z);
+    const bottom = Math.min(ys - 8, g > -400 ? g - 1.0 - f.y : ys - 8);
+    const hgt = ys + 3 - bottom;
+    L.box(F.m(sx * (a - 1.4 + 0.6), bottom + hgt / 2, 0, 4.0, hgt, 2 * hd - 0.2));
+  }
 }
 
 interface Spout { x: number; y: number; z: number; yaw: number; wy: number }
@@ -213,18 +219,34 @@ function arcade(ctx: BuildContext, owned: Owned): void {
       const f = ctx.frame(0, s, 0, 0);
       const hw = f.halfWidth;
       // bank frame: origin on the facade plane at the water, +Z toward the channel, +X along the bank
-      const p = ctx.frame(0, s, side * (hw + 0.1), 0);
+      const p = ctx.frame(0, s, side * (hw + 0.55), 0);
       const yaw = f.yaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
+      const nx = Math.sin(yaw);
+      const nz = Math.cos(yaw);
+      // open sea below the bank (the drop face of the aqueduct): a free-standing multi-tier arcade from the seabed
+      const pSea = ctx.frame(0, s + BAY / 2, side * (hw + 6.5), 0);
+      const seabed = ctx.ground.heightAt(pSea.x, pSea.z);
+      const sea = side > 0 && seabed < f.y - 3 && seabed > -400;
+      if (!sea) {
+        // the plane is flat but the bank curves and narrows: push it outward until every point of the bay stays outside
+        // the channel edge (+5 cm), measured along the channel-facing normal
+        let off = 0;
+        const planeN = p.x * nx + p.z * nz;
+        for (let kk = 0; kk <= 4; kk++) {
+          const sk = s + (side > 0 ? -1 : 1) * (kk / 4) * BAY;
+          const fk = ctx.frame(0, sk, 0, 0);
+          const bk = ctx.frame(0, sk, side * fk.halfWidth, 0);
+          off = Math.max(off, planeN - (bk.x * nx + bk.z * nz - 0.05));
+        }
+        if (off > 0) { p.x -= nx * off; p.z -= nz * off; }
+      }
       const F = new LFrame(p.x, f.y, p.z, yaw);
       const k = sink(p.x, p.z);
       const L = k.surface('limestone');
       const D = k.surface('darkConcrete');
       const zc = new THREE.Vector3(0, 0, 1).transformDirection(F.base);
 
-      // open sea below the bank (the drop face of the aqueduct): a free-standing multi-tier arcade from the seabed
-      const pSea = ctx.frame(0, s + BAY / 2, side * (hw + 6.5), 0);
-      const seabed = ctx.ground.heightAt(pSea.x, pSea.z);
-      if (side > 0 && seabed < f.y - 3 && seabed > -400) {
+      if (sea) {
         seaBay(ctx, k, F, f.y, seabed, BAY, i, i < bays, spouts, yaw, aseg);
         const kp = F.point(0, 0.62, -2.1, fr);
         para.p.push(kp.x, kp.y, kp.z);

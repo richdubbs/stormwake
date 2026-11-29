@@ -143,6 +143,8 @@ export class CaveCorridor {
   private readonly z: Float32Array;
   private readonly floor: Float32Array;
   private readonly roof: Float32Array;
+  private readonly px: Float32Array; // unit horizontal perpendicular of the axis
+  private readonly pz: Float32Array;
   readonly n: number;
 
   constructor(ctx: BuildContext, branch = 2, s1 = 575, step = 4) {
@@ -152,6 +154,8 @@ export class CaveCorridor {
     this.z = new Float32Array(this.n);
     this.floor = new Float32Array(this.n);
     this.roof = new Float32Array(this.n);
+    this.px = new Float32Array(this.n);
+    this.pz = new Float32Array(this.n);
     const tun = ctx.terrain.tunnels.find((t) => t.def.branch === branch);
     for (let i = 0; i < this.n; i++) {
       const s = i * step;
@@ -160,6 +164,7 @@ export class CaveCorridor {
       this.x[i] = f.x; this.z[i] = f.z;
       this.floor[i] = f.y - 6;
       this.roof[i] = (inside ? f.y + tun.roofHeightAt(s, 0) : f.y + 34) + 6;
+      this.px[i] = f.rx; this.pz[i] = f.rz;
     }
   }
 
@@ -188,18 +193,23 @@ export class CaveCorridor {
     return Math.hypot(x - this.x[i]!, z - this.z[i]!) < CaveCorridor.RADIUS + margin && y > this.floor[i]! && y < this.roof[i]!;
   }
 
-  /** Pushes a point inside the corridor volume horizontally out to its wall; returns true when it moved. */
+  /**
+   * Pushes a point inside the corridor volume sideways (perpendicular to the cave axis, keeping its position along it) to the
+   * corridor wall on the side it already lies on; returns true when it moved.
+   */
   pushOut(x: number, y: number, z: number, out: { x: number; z: number }): boolean {
     out.x = x; out.z = z;
     if (this.n === 0) return false;
     const i = this.nearest(x, z);
     const dx = x - this.x[i]!; const dz = z - this.z[i]!;
     const d = Math.hypot(dx, dz);
-    const lim = CaveCorridor.RADIUS + 0.4;
-    if (d >= lim || y <= this.floor[i]! || y >= this.roof[i]!) return false;
-    if (d < 1e-3) { out.x = this.x[i]! + lim; return true; }
-    out.x = this.x[i]! + (dx / d) * lim;
-    out.z = this.z[i]! + (dz / d) * lim;
+    if (d >= CaveCorridor.RADIUS || y <= this.floor[i]! || y >= this.roof[i]!) return false;
+    const rx = this.px[i]!; const rz = this.pz[i]!;
+    const u = dx * rx + dz * rz;
+    const side = u < 0 ? -1 : 1;
+    const lim = CaveCorridor.RADIUS + 0.6;
+    out.x = x + rx * (side * lim - u);
+    out.z = z + rz * (side * lim - u);
     return true;
   }
 }

@@ -16,6 +16,8 @@ import { TrackSpline } from '../src/tracks/TrackSpline';
 import { buildSeaArches } from '../src/tracks/scenery/solaris/seaArches';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
+import { buildGameplayVisuals } from '../src/tracks/scenery/dynamic';
+import { solarisModules } from '../src/tracks/scenery/solaris';
 import type { BuildContext, DynamicPart } from '../src/tracks/scenery/kit/types';
 
 interface Built {
@@ -181,7 +183,7 @@ describe('Solaris Azure Sea-Arches', { timeout: 120000 }, () => {
       maxY = Math.max(maxY, m.geometry.boundingBox!.max.y);
     }
     expect(maxY).toBeGreaterThanOrEqual(120);
-    // a crown over the channel at s ~1560 (arch A) and ~2110 (arch B) reaches >= 90 m above the water
+    // a crown over the channel at s ~1580 (arch A) and ~2065 (arch B; both slid off the Grotto corridor) reaches >= 90 m
     const s = createTrackSample();
     const v = new THREE.Vector3();
     const crown = new Map<number, number>();
@@ -193,11 +195,11 @@ describe('Solaris Azure Sea-Arches', { timeout: 120000 }, () => {
         if (v.y < 60) continue;
         b.spline.project(v.x, v.y, v.z, null, s);
         if (s.branch !== 0 || Math.abs(s.u) > s.halfWidth + 25) continue;
-        for (const key of [1560, 2110]) if (Math.abs(s.mainS - key) < 45) crown.set(key, Math.max(crown.get(key) ?? 0, v.y));
+        for (const key of [1580, 2065]) if (Math.abs(s.mainS - key) < 50) crown.set(key, Math.max(crown.get(key) ?? 0, v.y));
       }
     }
-    expect(crown.get(1560) ?? 0).toBeGreaterThanOrEqual(90);
-    expect(crown.get(2110) ?? 0).toBeGreaterThanOrEqual(90);
+    expect(crown.get(1580) ?? 0).toBeGreaterThanOrEqual(90);
+    expect(crown.get(2065) ?? 0).toBeGreaterThanOrEqual(90);
   });
 
   it('builds the human layer: sand shoals, whitewashed plaster + terracotta roofs, boats / timber, a lit lighthouse', () => {
@@ -208,6 +210,76 @@ describe('Solaris Azure Sea-Arches', { timeout: 120000 }, () => {
     }
     expect(b.lights.some((l) => l.pulse !== undefined && l.y > 30)).toBe(true);
     expect(b.meshes.some((m) => (m.material as THREE.MeshStandardNodeMaterial).emissiveIntensity > 0)).toBe(true);
+  });
+
+  it('keeps the whole Grotto cave + exit chute corridor (branch 2, s 0..575, 25 m around the axis) clear in the FULL build', () => {
+    // the real runtime order: terrain, gameplay visuals, then every Solaris module (the Grotto agent's included)
+    const layout = getTrackLayout('solaris');
+    const spline = new TrackSpline(layout.branches);
+    const materials = createFlatMaterialLibrary();
+    const rt = createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() });
+    const ctx = rt.ctx;
+    buildChannelTerrain(ctx);
+    buildGameplayVisuals(ctx);
+    const trash = new THREE.Group();
+    const mine = new THREE.Group();
+    for (const mod of solarisModules) {
+      if (mod === buildSeaArches) {
+        rt.kit.flush(trash); // everything before us stays out of the check
+        mod(ctx);
+        rt.kit.flush(mine);
+      } else mod(ctx);
+    }
+    rt.kit.flush(trash);
+    // corridor from the layout + the terrain pass's own tunnel shell (independent of the module's helper)
+    const tun = ctx.terrain.tunnels.find((t) => t.def.branch === 2)!;
+    expect(tun).toBeDefined();
+    const ax: Array<{ x: number; z: number; floor: number; roof: number }> = [];
+    for (let s = 0; s <= 575; s += 4) {
+      const f = ctx.frame(2, s, 0);
+      const inTunnel = s >= tun.def.s0 && s <= tun.def.s1;
+      ax.push({ x: f.x, z: f.z, floor: f.y - 6, roof: (inTunnel ? f.y + tun.roofHeightAt(s, 0) : f.y + 34) + 6 });
+    }
+    const v = new THREE.Vector3();
+    let checked = 0;
+    let inside = 0;
+    let first = '';
+    for (const mesh of mine.children as THREE.Mesh[]) {
+      const pos = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        let bd = Infinity; let bk = 0;
+        for (let k = 0; k < ax.length; k++) {
+          const d = Math.hypot(v.x - ax[k]!.x, v.z - ax[k]!.z);
+          if (d < bd) { bd = d; bk = k; }
+        }
+        checked++;
+        const a = ax[bk]!;
+        if (bd < 25 && v.y > a.floor && v.y < a.roof) {
+          inside++;
+          if (!first) first = `(${v.x.toFixed(0)}, ${v.y.toFixed(0)}, ${v.z.toFixed(0)}) d ${bd.toFixed(1)}`;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(10000);
+    expect(inside, `first vertex inside the Grotto corridor: ${first}`).toBe(0);
+    // the chute exit mouth region specifically (branch 2 s 450-540): nothing of ours within 25 m, below 45 m
+    for (const mesh of mine.children as THREE.Mesh[]) {
+      const pos = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        for (const s of [450, 470, 490, 510, 530]) {
+          const f = ctx.frame(2, s, 0);
+          if (v.y > f.y - 5 && v.y < f.y + 30) expect(Math.hypot(v.x - f.x, v.z - f.z)).toBeGreaterThanOrEqual(24.9);
+        }
+      }
+    }
+    for (const p of rt.dynamics) p.dispose();
+    rt.dynamics.length = 0;
+    rt.kit.dispose();
+    mine.traverse((o) => { (o as THREE.Mesh).geometry?.dispose(); });
+    rt.fx.dispose();
+    materials.dispose();
   });
 
   it('keeps clear of the Grotto skylight shafts (funnel mouth radius 2.4 x r)', () => {

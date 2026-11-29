@@ -162,7 +162,7 @@ export function buildFlora(st: SeaState, set: RockSet): void {
     seg: Math.max(5, Math.round(7 * ctx.q.detail)),
   };
   const safe = (x: number, y: number, z: number, lowGuard = true): boolean => {
-    if (inKeepout(st, x, z)) return false;
+    if (inKeepout(st, x, z) || st.cave.inside(x, y, z, 3)) return false;
     // never hang things in the racing lane below the arch clearance
     if (lowGuard && st.lane.clearance(x, z) < 1 && y < 32) return false;
     return true;

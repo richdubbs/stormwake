@@ -60,16 +60,39 @@ function placeArch(st: SeaState, p: ArchPlan, rng: () => number, set: RockSet): 
   return spec;
 }
 
+/**
+ * Slides an arch along the main line (within +-max m of `sPref`) to the place where both pier masses stay clear of the Grotto
+ * corridor; when none does, the position with the most clearance (preferring the layout position).
+ */
+export function archSite(st: SeaState, sPref: number, span: number, pierW: number, pierD: number, max: number): number {
+  const need = 25 + 0.62 * Math.max(pierW, pierD);
+  let best = sPref;
+  let bestScore = -Infinity;
+  for (let ds = 0; ds <= max; ds += 5) {
+    for (const sgn of ds === 0 ? [1] : [-1, 1]) {
+      const s = sPref + sgn * ds;
+      const f = st.ctx.frame(0, s, 0);
+      const X = span / 2 + pierW / 2;
+      let d = Infinity;
+      for (const side of [-1, 1]) d = Math.min(d, st.cave.distance(f.cx + f.rx * side * X, f.cz + f.rz * side * X));
+      if (d >= need) return s;
+      const score = Math.min(d, need) - ds * 0.05;
+      if (score > bestScore) { bestScore = score; best = s; }
+    }
+  }
+  return best;
+}
+
 export function buildArches(st: SeaState, rng: () => number, set: RockSet): void {
   const ctx = st.ctx;
   const S = (id: string) => SOLARIS_STRUCTURES.find((s) => s.id === id)!;
 
   // Arch A (main s 1560): the double arch. Main 124 m span over the channel + a smaller second span on the right stack.
   {
-    const f = ctx.frame(0, 1560, 0);
+    const a = S('seaArchA');
+    const f = ctx.frame(0, archSite(st, 1560, a.span, 30, 42, 40), 0);
     const th = Math.hypot(f.tx, f.tz) || 1;
     const dx = f.tx / th; const dz = f.tz / th;
-    const a = S('seaArchA');
     placeArch(st, {
       id: 'archA', cx: f.cx, cz: f.cz, dirX: dx, dirZ: dz, span: a.span, pierW: 30, pierD: 42, crownT: 22, crownD: 32,
       crownY: a.height + 6, spring: 34, seed: 3.1, skew: 6,
@@ -84,9 +107,9 @@ export function buildArches(st: SeaState, rng: () => number, set: RockSet): void
 
   // Arch B (main s 2110): the sun-aligned natural bridge (its opening points at the sun: god-rays pour through it).
   {
-    const f = ctx.frame(0, 2110, 0);
-    const th = Math.hypot(f.tx, f.tz) || 1;
     const b = S('seaArchB');
+    const f = ctx.frame(0, archSite(st, 2110, b.span, 28, 36, 100), 0);
+    const th = Math.hypot(f.tx, f.tz) || 1;
     placeArch(st, {
       id: 'archB', cx: f.cx, cz: f.cz, dirX: f.tx / th, dirZ: f.tz / th, span: b.span, pierW: 28, pierD: 36, crownT: 20, crownD: 28,
       crownY: b.height + 8, spring: 30, seed: 5.4, skew: -8,

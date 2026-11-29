@@ -94,9 +94,12 @@ function hardDesign(m: number, q: WallQuery): { a: WallSpec; b: WallSpec; mix: n
 /** SOFT / OPEN design: the shore a non-hard row fades to. */
 function shoreDesign(m: number, q: WallQuery): WallSpec {
   const left = q.side < 0;
-  if (m > 3840 - L && m < 420) {
+  // the start bay straddles the start line: use the signed distance there only (a global circ() flips sign at L/2 and
+  // would swap the lagoon for the colonnade design between two adjacent rows)
+  const mStart = m > L - 312 ? m - L : m;
+  if (mStart > -312 && mStart < 420) {
     // cove sprint into the start bay: left terraced slope growing to the 110 m villa cliff, right marina / cove beach
-    if (left) return slope(keyed([[-312, 45], [-120, 62], [0, 108], [330, 112], [420, 100]], m), q, keyed([[-312, 80], [0, 130], [420, 120]], m));
+    if (left) return slope(keyed([[-312, 45], [-120, 62], [0, 108], [330, 112], [420, 100]], mStart), q, keyed([[-312, 80], [0, 130], [420, 120]], mStart));
     return beach(5, q);
   }
   if (m < S.sunkenColonnade.s1) return seaShelf(-30); // colonnade shelf
@@ -119,7 +122,7 @@ export const solarisStyle: TerrainStyle = {
   },
 
   wall(q: WallQuery, out: WallBlend): void {
-    const m = circ(q.mainS, L);
+    const m = q.mainS;
     // hardDesign compares against ABSOLUTE main-line ranges, so it must not see the wrapped (negative) distance.
     const hard = hardDesign(q.mainS, q);
     out.a = hard.a;
