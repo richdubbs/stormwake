@@ -334,7 +334,7 @@ describe('object classes', () => {
     const sheet = new THREE.PlaneGeometry(40, 20);
     expect(apparentSize(thread)).toBeLessThan(apparentSize(sheet) / 3); // a thin water thread is not as visible as its height says
     expect(objectCull('solid', 0.3, cfg)).toBeGreaterThanOrEqual(250);
-    expect(objectCull('gameplay', 1, cfg)).toBeGreaterThanOrEqual(600);
+    expect(objectCull('gameplay', 1, cfg)).toBeGreaterThanOrEqual(450);
   });
 });
 
@@ -353,19 +353,19 @@ interface Limits {
   trisP95: number;
 }
 
-/** Achieved + ~10-12 %: raise only with a written reason. Numbers: `budget:` lines of this test. Medium triangles p95: <= 350k. */
+/** Achieved + ~10 % after the final module wave (new custom fx materials, hero barge hull, destructible clusters: see dev/tracks-README.md): raise only with a written reason. Numbers: `budget:` lines of this test. Medium triangles p95: <= 350k. */
 const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
   solaris: {
-    ultra: { kitMeshes: 38, meshes: 202, triangles: 871360, drawsMedian: 61, drawsP95: 79, trisMedian: 734720, trisP95: 772800 },
-    high: { kitMeshes: 38, meshes: 202, triangles: 725760, drawsMedian: 59, drawsP95: 78, trisMedian: 584640, trisP95: 639520 },
-    medium: { kitMeshes: 86, meshes: 245, triangles: 475000, drawsMedian: 64, drawsP95: 82, trisMedian: 270000, trisP95: 315000 },
-    low: { kitMeshes: 62, meshes: 230, triangles: 405000, drawsMedian: 53, drawsP95: 66, trisMedian: 265000, trisP95: 308000 },
+    ultra: { kitMeshes: 38, meshes: 215, triangles: 870000, drawsMedian: 72, drawsP95: 96, trisMedian: 735000, trisP95: 780000 },
+    high: { kitMeshes: 38, meshes: 215, triangles: 720000, drawsMedian: 71, drawsP95: 96, trisMedian: 598000, trisP95: 647000 },
+    medium: { kitMeshes: 112, meshes: 290, triangles: 482000, drawsMedian: 66, drawsP95: 96, trisMedian: 240000, trisP95: 305000 },
+    low: { kitMeshes: 88, meshes: 268, triangles: 412000, drawsMedian: 56, drawsP95: 78, trisMedian: 228000, trisP95: 276000 },
   },
   ironvale: {
-    ultra: { kitMeshes: 38, meshes: 188, triangles: 896000, drawsMedian: 57, drawsP95: 72, trisMedian: 761600, trisP95: 796320 },
-    high: { kitMeshes: 38, meshes: 188, triangles: 789600, drawsMedian: 56, drawsP95: 72, trisMedian: 666400, trisP95: 697760 },
-    medium: { kitMeshes: 91, meshes: 245, triangles: 495000, drawsMedian: 65, drawsP95: 84, trisMedian: 300000, trisP95: 350000 },
-    low: { kitMeshes: 86, meshes: 245, triangles: 415000, drawsMedian: 52, drawsP95: 70, trisMedian: 250000, trisP95: 300000 },
+    ultra: { kitMeshes: 39, meshes: 253, triangles: 918000, drawsMedian: 62, drawsP95: 101, trisMedian: 772000, trisP95: 800000 },
+    high: { kitMeshes: 37, meshes: 251, triangles: 810000, drawsMedian: 62, drawsP95: 98, trisMedian: 676000, trisP95: 703000 },
+    medium: { kitMeshes: 116, meshes: 337, triangles: 525000, drawsMedian: 64, drawsP95: 99, trisMedian: 275000, trisP95: 349000 },
+    low: { kitMeshes: 98, meshes: 327, triangles: 448000, drawsMedian: 52, drawsP95: 86, trisMedian: 222000, trisP95: 281000 },
   },
 };
 

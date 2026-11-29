@@ -160,24 +160,32 @@ How the budget is met (code: `src/tracks/scenery/kit/{SceneKit,fx,fxImpl}.ts`, `
 
 ### Where the budget stands (chase views every 100 m, `scenery` draws; before -> after, `dev/tracks-budget.mjs`, 640x360, `--no-webgpu`)
 
+Final pass, after the last module wave (new custom fx materials, the hero barge hull with ~11 material meshes, destructible
+clusters, terrain skins, start-bay set pieces). Round 2 had reached median 55 / p95 74 (Solaris) and 55 / 68 (Ironvale) at high;
+the modules have since added about 9 draws to the median and 15-20 to the p95, so the high-preset target (median <= 55, p95 <= 85)
+is NOT met any more: median 64 / 56, p95 87-93 / 87-89.
+
 | track / preset | draws median / p95 / max | triangles median / p95 (k) | shadow casters in view median / max |
 | :-- | :-- | :-- | :-- |
-| Solaris ultra, lap 1 | 170 / 333 / 355 -> 55 / 74 / 76 | 552 / 776 -> 656 / 691 | 59 / 136 -> 25 / 34 |
-| Solaris high, lap 1 | 169 / 333 / 355 -> 55 / 74 / 76 | 450 / 648 -> 522 / 571 | 56 / 137 -> 25 / 34 |
-| Solaris high, lap 2 | 168 / 347 / 369 -> 55 / 85 / 87 | 450 / 645 -> 522 / 569 | 56 / 145 -> 25 / 44 |
-| Solaris medium, lap 1 / 2 | 166 / 332 / 350 -> 58 / 74 / 79 and 59 / 82 / 89 | 341 / 494 -> 244 / 286 | 55 / 136 -> 10 / 23 |
-| Solaris low, lap 1 / 2 | 163 / 329 / 345 -> 48 / 60 / 61 and 48 / 66 / 71 | 285 / 415 -> 239 / 279 | 1 / 1 |
-| Ironvale ultra, lap 1 | 202 / 418 / 444 -> 55 / 68 / 69 | 595 / 734 -> 700 / 718 | 54 / 116 -> 19 / 27 |
-| Ironvale high, lap 1 | 202 / 418 / 443 -> 55 / 68 / 69 | 524 / 642 -> 612 / 629 | 54 / 116 -> 19 / 27 |
-| Ironvale high, lap 2 | 218 / 421 / 459 -> 54 / 66 / 67 | 524 / 646 -> 612 / 629 | 58 / 122 -> 20 / 27 |
-| Ironvale medium, lap 1 / 2 | 201 / 411 / 431 -> 59 / 77 / 78 and 57 / 75 / 76 | 396 / 475 -> 273 / 346 | 54 / 110 -> 17 / 24 |
-| Ironvale low, lap 1 / 2 | 198 / 406 / 426 -> 47 / 64 / 65 and 46 / 63 / 64 | 335 / 401 -> 227 / 275 | 0 / 0 |
+| Solaris ultra, lap 1 | 170 / 333 / 355 -> 65 / 87 / 93 | 552 / 776 -> 669 / 709 | 59 / 136 -> 27 / 41 |
+| Solaris high, lap 1 / 2 | 169 / 333 / 355 -> 64 / 87 / 93 and 62 / 93 / 99 | 450 / 648 -> 543 / 588 | 56 / 137 -> 26 / 41 |
+| Solaris medium, lap 1 / 2 | 166 / 332 / 350 -> 60 / 87 / 91 and 60 / 91 / 100 | 341 / 494 -> 217 / 275 | 55 / 136 -> 12 / 25 |
+| Solaris low, lap 1 / 2 | 163 / 329 / 345 -> 51 / 71 / 76 and 51 / 76 / 82 | 285 / 415 -> 207 / 251 | 1 / 1 |
+| Ironvale ultra, lap 1 | 202 / 418 / 444 -> 56 / 92 / 104 | 595 / 734 -> 703 / 729 | 54 / 116 -> 18 / 42 |
+| Ironvale high, lap 1 / 2 | 202 / 418 / 443 -> 56 / 89 / 105 and 58 / 87 / 103 | 524 / 642 -> 615 / 639 | 54 / 116 -> 18 / 42 |
+| Ironvale medium, lap 1 / 2 | 201 / 411 / 431 -> 58 / 90 / 109 and 57 / 88 / 107 | 396 / 475 -> 250 / 317 | 54 / 110 -> 16 / 40 |
+| Ironvale low, lap 1 / 2 | 198 / 406 / 426 -> 47 / 78 / 92 and 49 / 77 / 91 | 335 / 401 -> 201 / 255 | 0 / 0 |
 
-Targets: high median <= 55 and p95 <= 85 draws (met on both tracks and laps; Solaris lap 2 p95 sits at 85), medium p95 <= 85 draws
-and <= 350k triangles p95 (met). Triangles at high / ultra go UP against the before numbers on purpose: the planner packs cells into
-wider chunks (one draw per material instead of one per 250 m cell) and prices 40k triangles at one draw there, so some off-screen
-triangles ride along. Medium prices 3.8k triangles at one draw, so its draws can sit a little above high (it splits heavy materials into
-more chunks to hold the 350k triangle budget). What stays unmerged on purpose: instanced meshes (yacht fleets, pickups, flocks),
-event-driven gameplay objects (gates, gantries, rings, pickups) and meshes the sweep proves non-static (dynamic set pieces:
-barges, bridge sections, doors, rotors) or that three does not frustum-cull (halos, billboards). `tests/tracks-budget.test.ts` prints the
+Triangles meet their targets (high / ultra < 900k, medium p95 <= 350k: 275k / 317k). Triangles at high / ultra go UP against the
+before numbers on purpose: the planner packs cells into wider chunks (one draw per material instead of one per 250 m cell) and
+prices 40k triangles at one draw there, so some off-screen triangles ride along.
+
+What is left in a median view (Solaris ~64 draws): about 30 static kit draws (one per material near the camera; the modules now use
+~30 distinct surface / terrain materials per track and merging across kinds would change the look), the animated set pieces
+(destructible clusters: 4-5 draws each and up to 36 in one Ironvale view; the barge hero hull 9-10; the instanced yacht fleet 12),
+event-driven gameplay (gates, checkpoints, pickups) and ~15 decorative fx families. What stays unmerged on purpose: instanced
+meshes, event-driven gameplay objects, meshes the sweep proves non-static (barge, bridge sections, destructibles whose visibility
+follows `world.destroyed`, doors, rotors), meshes three does not frustum-cull (halos, billboards) and custom TSL materials with a
+non-identity transform (their shaders read object-space positions and have no palette variant). The test limits in
+`tests/tracks-budget.test.ts` are set to achieved + ~10 % of these numbers. `tests/tracks-budget.test.ts` prints the
 remaining same-material / same-layout candidates (`budget: ... merge candidates`).
