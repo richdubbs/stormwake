@@ -1,6 +1,6 @@
 /**
  * Animated and shader-driven parts of the outflow sector, gathered into a handful of draw calls:
- *  - RotorSet   spinning turbine rotors: ONE InstancedMesh, a few matrices recomposed per frame
+ *  - RotorSet   spinning turbine rotors (lofted aerofoil blades, shaded hub): two InstancedMeshes (body + emissive edges)
  *  - PaneSet    turbine-hall port windows: ONE merged quad mesh with a procedural spinning-rotor shader
  *  - ArcSet     blue transformer discharge lines: ONE additive strip mesh with a flickering shader
  *  - BuoySet    drifting hazard-lane buoys: two InstancedMeshes (bobbing hulls and blinking lamps)
@@ -10,7 +10,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, atan, float, floor, hash, length, mix, saturate, sin, smoothstep, step, uv, vec2, vec3 } from 'three/tsl';
+import { attribute, atan, float, floor, hash, length, mix, mx_noise_float, saturate, sin, smoothstep, step, uv, vec2, vec3 } from 'three/tsl';
 import type { WaterfallOptions } from '../kit/fx';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import { smoothstepRev } from '../kit/fxImpl';
@@ -21,24 +21,63 @@ import { HALF_PI, TAU, ringBand } from './outflowKit';
 
 // ───────────────────────────── rotors ─────────────────────────────
 
-/** Unit rotor (radius 1, axis +Z): hub, nose cone, twisted blades and a fixed-width tip ring. Built once per set. */
-function buildRotorGeometry(blades: number, detail: number): THREE.BufferGeometry {
+/**
+ * Unit rotor (radius 1, axis +Z): a shaded lathe hub with a nose cone and `blades` lofted aerofoil blades (cambered, tapering,
+ * twisted root to tip). `glow` carries the emissive parts (leading-edge strips, hub ring) for a second instanced mesh.
+ */
+function buildRotorGeometry(blades: number, detail: number): { body: THREE.BufferGeometry; glow: THREE.BufferGeometry } {
   const g = new GeoBuilder();
-  const m = new THREE.Matrix4();
-  // hub drum along Z and a nose cone
-  g.cyl(xf(0, 0, -0.14, 1, 1, 1, 0, HALF_PI), 0.17, 0.17, 0.28, Math.max(8, Math.round(14 * detail)), 'both');
-  g.cyl(xf(0, 0, 0.14, 1, 1, 1, 0, HALF_PI), 0.17, 0.02, 0.2, Math.max(8, Math.round(14 * detail)), 'top');
-  // swept, tapered blade planform in XY (root at x = 0.15, tip at x = 0.98)
-  const planform = [0.15, -0.075, 0.55, -0.12, 0.98, -0.05, 0.98, 0.07, 0.55, 0.13, 0.15, 0.085];
+  const gl = new GeoBuilder();
+  const hubSeg = Math.max(8, Math.round(14 * detail));
+  g.lathe(xf(0, 0, -0.2, 1, 1, 1, 0, HALF_PI), [0.001, 0, 0.15, 0, 0.215, 0.06, 0.215, 0.3, 0.15, 0.4, 0.05, 0.54, 0.001, 0.6], hubSeg);
+  gl.torus(xf(0, 0, 0.1, 1, 1, 1, 0, HALF_PI), 0.222, 0.014, 16, 4);
+  // aerofoil section (chord u in -0.5..0.5, thickness v) and the radial stations
+  const sec: Array<[number, number]> = [[0.5, 0], [0.3, 0.9], [0, 1], [-0.3, 0.7], [-0.5, 0], [-0.3, -0.5], [0, -0.7], [0.3, -0.4]];
+  const stations = 6;
+  const cols = sec.length + 1;
+  const pts = new Float32Array(stations * cols * 3);
+  const edge = new Float32Array(stations * 2 * 3);
+  const centre: Array<[number, number, number]> = [];
+  const point = (k: number, u: number, v: number, a: number): [number, number, number] => {
+    const t = k / (stations - 1);
+    const r = 0.18 + 0.8 * t;
+    const c = 0.2 - 0.12 * t;
+    const th = (0.04 - 0.02 * t) / 1;
+    const tw = 0.8 - 0.55 * t;
+    const y = u * c * Math.cos(tw) - v * th * Math.sin(tw);
+    const z = u * c * Math.sin(tw) + v * th * Math.cos(tw);
+    return [r * Math.cos(a) - y * Math.sin(a), r * Math.sin(a) + y * Math.cos(a), z];
+  };
   for (let i = 0; i < blades; i++) {
     const a = (i / blades) * TAU;
-    xf(0, 0, 0, 1, 1, 1, 0, 0, a, m);
-    const twist = new THREE.Matrix4();
-    xf(0, 0, 0, 1, 1, 1, 0, 0.5, 0, twist);
-    g.prism(m.clone().multiply(twist), planform, 0.028);
+    for (let k = 0; k < stations; k++) {
+      let cx = 0; let cy = 0; let cz = 0;
+      for (let j = 0; j < cols; j++) {
+        const q = sec[j % sec.length]!;
+        const p = point(k, q[0], q[1], a);
+        const o = (k * cols + j) * 3;
+        pts[o] = p[0]; pts[o + 1] = p[1]; pts[o + 2] = p[2];
+        if (j < sec.length) { cx += p[0]; cy += p[1]; cz += p[2]; }
+      }
+      centre[k] = [cx / sec.length, cy / sec.length, cz / sec.length];
+      const le0 = point(k, 0.5, 0, a);
+      const le1 = point(k, 0.42, 0.9, a);
+      edge.set(le0, (k * 2) * 3);
+      edge.set(le1, (k * 2 + 1) * 3);
+    }
+    // outward = from the section centre toward the surface: decide the winding from one quad
+    const kk = 2; const jj = 2;
+    const P = (r: number, c: number, d: number): number => pts[(r * cols + c) * 3 + d]!;
+    const cdx = P(kk, jj + 1, 0) - P(kk, jj, 0); const cdy = P(kk, jj + 1, 1) - P(kk, jj, 1); const cdz = P(kk, jj + 1, 2) - P(kk, jj, 2);
+    const rdx = P(kk + 1, jj, 0) - P(kk, jj, 0); const rdy = P(kk + 1, jj, 1) - P(kk, jj, 1); const rdz = P(kk + 1, jj, 2) - P(kk, jj, 2);
+    const nx = cdy * rdz - cdz * rdy; const ny = cdz * rdx - cdx * rdz; const nz = cdx * rdy - cdy * rdx;
+    const ox = P(kk, jj, 0) - centre[kk]![0]; const oy = P(kk, jj, 1) - centre[kk]![1]; const oz = P(kk, jj, 2) - centre[kk]![2];
+    g.grid(stations, cols, pts, { flip: nx * ox + ny * oy + nz * oz < 0, closeCols: true });
+    // emissive leading-edge strip (both windings so it reads from either side)
+    gl.grid(stations, 2, edge, { flip: false });
+    gl.grid(stations, 2, edge, { flip: true });
   }
-  g.cyl(xf(0, 0, 0, 1, 1, 1, 0, HALF_PI), 0.06, 0.06, 0.3, 8, 'none');
-  return g.build(false);
+  return { body: g.build(false), glow: gl.build(false) };
 }
 
 export interface RotorDef { m: THREE.Matrix4; radius: number; speed: number; phase: number }
@@ -46,6 +85,7 @@ export interface RotorDef { m: THREE.Matrix4; radius: number; speed: number; pha
 export class RotorSet {
   private readonly defs: RotorDef[] = [];
   private mesh: THREE.InstancedMesh | null = null;
+  private glow: THREE.InstancedMesh | null = null;
   private readonly mat = new THREE.Matrix4();
   private readonly rot = new THREE.Matrix4();
 
@@ -58,29 +98,38 @@ export class RotorSet {
 
   build(ctx: BuildContext, owner: Owner): void {
     if (this.defs.length === 0) return;
-    const blades = ctx.q.quality === 'low' ? 6 : ctx.q.quality === 'medium' ? 7 : 8;
-    const geo = owner.geo(buildRotorGeometry(blades, ctx.q.detail));
-    const mesh = new THREE.InstancedMesh(geo, ctx.materials.surface('titanium'), this.defs.length);
-    mesh.name = 'outflow:rotors';
-    mesh.frustumCulled = false;
-    mesh.castShadow = false;
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.userData['nonSolid'] = true;
-    owner.obj(mesh, ctx.root);
-    this.mesh = mesh;
+    const blades = ctx.q.quality === 'low' ? 5 : ctx.q.quality === 'medium' ? 6 : 7;
+    const geo = buildRotorGeometry(blades, ctx.q.detail);
+    owner.geo(geo.body);
+    owner.geo(geo.glow);
+    const make = (g: THREE.BufferGeometry, mat: THREE.Material, name: string): THREE.InstancedMesh => {
+      const mesh = new THREE.InstancedMesh(g, mat, this.defs.length);
+      mesh.name = name;
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.userData['nonSolid'] = true;
+      owner.obj(mesh, ctx.root);
+      return mesh;
+    };
+    this.mesh = make(geo.body, ctx.materials.surface('paintedSteel'), 'outflow:rotors');
+    this.glow = make(geo.glow, ctx.materials.emissive('#00F0FF', 3.4), 'outflow:rotorGlow');
     this.update(0);
   }
 
   update(time: number): void {
     const mesh = this.mesh;
-    if (!mesh) return;
+    const glow = this.glow;
+    if (!mesh || !glow) return;
     for (let i = 0; i < this.defs.length; i++) {
       const d = this.defs[i]!;
       xf(0, 0, 0, d.radius, d.radius, d.radius, 0, 0, d.phase + d.speed * time, this.rot);
       this.mat.multiplyMatrices(d.m, this.rot);
       mesh.setMatrixAt(i, this.mat);
+      glow.setMatrixAt(i, this.mat);
     }
     mesh.instanceMatrix.needsUpdate = true;
+    glow.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -313,6 +362,94 @@ export class SheetSet {
       owner.obj(mesh, this.ctx.root);
     }
     this.groups.clear();
+  }
+}
+
+// ───────────────────────────── foam and flow streaks ─────────────────────────────
+
+/**
+ * Thin ribbons lying on the water: `foam` (white broken-water rings around rocks and stream-aligned churn behind them, noise that
+ * flows along the strip) and `streak` (additive cyan dashes racing along the lift's current). Each is ONE mesh.
+ */
+export class StripSet {
+  readonly foam = new RibbonBatch();
+  readonly streak = new RibbonBatch();
+
+  /** Ring of broken water around (cx, cy, cz). */
+  ring(cx: number, cy: number, cz: number, radius: number, width: number, seed: number, n = 16): void {
+    const pts = new Float32Array((n + 1) * 3);
+    const sides = new Float32Array((n + 1) * 3);
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * TAU;
+      const r = radius * (1 + 0.12 * Math.sin(a * 3 + seed));
+      pts[i * 3] = cx + Math.cos(a) * r; pts[i * 3 + 1] = cy; pts[i * 3 + 2] = cz + Math.sin(a) * r;
+      sides[i * 3] = Math.cos(a) * width * 0.5; sides[i * 3 + 1] = 0; sides[i * 3 + 2] = Math.sin(a) * width * 0.5;
+    }
+    this.foam.add(pts, sides, 0.35, seed * 7);
+  }
+
+  /** Tapering ribbon from (x0, y0, z0) along unit direction (dx, dz), `len` long, wavering slightly sideways. */
+  tail(x0: number, y: number, z0: number, dx: number, dz: number, len: number, width: number, seed: number, batch: 'foam' | 'streak', yAt?: (x: number, z: number) => number): void {
+    const segs = Math.max(3, Math.round(len / 2.2));
+    const pts = new Float32Array((segs + 1) * 3);
+    const sides = new Float32Array((segs + 1) * 3);
+    const px = -dz;
+    const pz = dx;
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const wob = Math.sin(t * 5 + seed) * width * 0.9 * t;
+      const x = x0 + dx * len * t + px * wob;
+      const zz = z0 + dz * len * t + pz * wob;
+      pts[i * 3] = x; pts[i * 3 + 1] = yAt ? yAt(x, zz) : y; pts[i * 3 + 2] = zz;
+      const w = width * (batch === 'foam' ? (0.35 + 0.65 * Math.sin(Math.min(1, t * 1.2 + 0.1) * Math.PI * 0.85)) : Math.sin(Math.PI * t) * 0.9 + 0.1) * 0.5;
+      sides[i * 3] = px * w; sides[i * 3 + 1] = 0; sides[i * 3 + 2] = pz * w;
+    }
+    (batch === 'foam' ? this.foam : this.streak).add(pts, sides, batch === 'foam' ? 0.2 : 0.25, seed * 3.7);
+  }
+
+  build(ctx: BuildContext, owner: Owner): void {
+    const t = timeNode(ctx.fx.time);
+    const gf = this.foam.build();
+    if (gf) {
+      owner.geo(gf);
+      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      m.name = 'outflow:foam';
+      const u = uv().x;
+      const v = uv().y;
+      const n1 = mx_noise_float(vec3(u.mul(2.6).sub(t.mul(0.9)), v.mul(4.0), t.mul(0.25)));
+      const n2 = mx_noise_float(vec3(u.mul(7.0).sub(t.mul(1.9)), v.mul(9.0), t.mul(0.5).add(3.0)));
+      const f = n1.mul(0.6).add(n2.mul(0.4)).mul(0.5).add(0.5);
+      const edge = smoothstep(0.0, 0.35, v).mul(smoothstep(0.6, 1.0, v).oneMinus());
+      m.colorNode = vec3(0.95, 0.99, 1.0);
+      m.opacityNode = smoothstep(0.34, 0.66, f).mul(edge).mul(0.92);
+      owner.mat(m);
+      const mesh = new THREE.Mesh(gf, m);
+      mesh.name = 'outflow:foam';
+      mesh.renderOrder = 3;
+      mesh.castShadow = false;
+      mesh.userData['nonSolid'] = true;
+      owner.obj(mesh, ctx.root);
+    }
+    const gs = this.streak.build();
+    if (gs) {
+      owner.geo(gs);
+      const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+      m.name = 'outflow:streaks';
+      m.fog = false;
+      const u = uv().x;
+      const v = uv().y;
+      const dash = smoothstep(0.45, 0.92, sin(u.mul(TAU).sub(t.mul(3.2))).mul(0.5).add(0.5).mul(sin(u.mul(TAU * 0.37).sub(t.mul(1.1)).add(1.3)).mul(0.25).add(0.8)));
+      const edge = float(1).sub(v.mul(2).sub(1).abs());
+      m.colorNode = mix(vec3(0.25, 0.85, 1.0), vec3(0.85, 1.0, 1.0), dash).mul(1.7);
+      m.opacityNode = saturate(dash.mul(edge).mul(0.85));
+      owner.mat(m);
+      const mesh = new THREE.Mesh(gs, m);
+      mesh.name = 'outflow:streaks';
+      mesh.renderOrder = 3;
+      mesh.castShadow = false;
+      mesh.userData['nonSolid'] = true;
+      owner.obj(mesh, ctx.root);
+    }
   }
 }
 

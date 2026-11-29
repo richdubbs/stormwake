@@ -23,6 +23,18 @@ export interface WaterfallOptions {
   opacity?: number;
   /** Lean: horizontal metres the sheet bows outward at the bottom (default 0 = vertical). */
   bow?: number;
+  /**
+   * ADDED. How see-through the sheet is between its streaks, 0..1 (default 0.7): 0 = the old dense sheet, 1 = nearly clear
+   * glass with bright streaks and foam on top. Curtains you drive through should stay >= 0.6; solid dam falls use ~0.2.
+   */
+  sheer?: number;
+  /**
+   * ADDED. Strand look for pipe streams / drips: round cross-section, pulsing flow, bright flared lip. Default: automatic
+   * for sheets narrower than 1.4 m.
+   */
+  thin?: boolean;
+  /** ADDED. Distance in metres (from the camera) at which the near-camera fade is complete (default 7; fully clear below 35 % of it). */
+  nearFade?: number;
 }
 
 /** One banner for `clothBatch`: hangs from its top-edge centre, width along local +X, wind toward local +X. */
@@ -72,13 +84,13 @@ export interface FxLibrary {
    */
   waterfall(o: WaterfallOptions): THREE.Mesh;
   /** Soft additive light-shaft cone: radius `radiusBottom` at y = 0 narrowing/widening to `radiusTop` at y = height. */
-  beam(o: { radiusBottom: number; radiusTop: number; height: number; color: string; intensity: number; flicker?: number }): THREE.Mesh;
+  beam(o: { radiusBottom: number; radiusTop: number; height: number; color: string; intensity: number; flicker?: number; nearFade?: number }): THREE.Mesh;
   /** Animated flame/fire cluster (crossed cards, additive). Origin at the base. */
-  flame(o: { height: number; width: number; color?: string; intensity?: number }): THREE.Object3D;
+  flame(o: { height: number; width: number; color?: string; intensity?: number; nearFade?: number }): THREE.Object3D;
   /** Fluttering flag / banner cloth: width along X, hangs down from y = 0 to -height, wind blows toward +X. */
   cloth(o: { width: number; height: number; colorA: string; colorB: string; stripes?: number; flutter?: number }): THREE.Mesh;
   /** Soft rolling mist column (billboard-free, additive-ish). */
-  mist(o: { radius: number; height: number; density?: number; tint?: string }): THREE.Mesh;
+  mist(o: { radius: number; height: number; density?: number; tint?: string; nearFade?: number }): THREE.Mesh;
   /** Emissive strip that pulses/chases along its UV.x (amber warning strips, cyan turbine lights). */
   pulseStrip(color: string, speed: number, intensity: number): THREE.Material;
   /**

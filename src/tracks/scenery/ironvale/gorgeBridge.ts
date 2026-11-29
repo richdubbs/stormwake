@@ -517,6 +517,18 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
       size: 0.34 + sparkRnd() * 0.12, life: 3.0 + sparkRnd() * 1.2, phase: sparkRnd(), tint: 1,
     });
   }
+  // rising embers above each emergency flare (tint >= 2 selects the ember behaviour in the spark material)
+  const emberRnd = ctx.rng('gorge:embers');
+  const nEmber = Math.max(4, Math.round(10 * density));
+  for (const f of flareSpec) {
+    for (let i = 0; i < nEmber; i++) {
+      seeds.push({
+        x: secX(f.sec) + f.f * Ls + (emberRnd() - 0.5) * 0.5, y: BRIDGE.deckY + 1.0 + emberRnd() * 0.8, z: f.z + (emberRnd() - 0.5) * 0.5,
+        vx: (emberRnd() - 0.5) * 1.1, vy: 1.4 + emberRnd() * 1.8, vz: (emberRnd() - 0.5) * 1.1,
+        size: 0.1 + emberRnd() * 0.12, life: 1.6 + emberRnd() * 1.6, phase: emberRnd(), tint: 2,
+      });
+    }
+  }
   const sparkGeo = buildSpriteGeometry(seeds);
   const sparkMat = createSparkMaterial(clock, sparkGate, 0.15);
   const sparkMesh = new THREE.Mesh(sparkGeo, sparkMat);

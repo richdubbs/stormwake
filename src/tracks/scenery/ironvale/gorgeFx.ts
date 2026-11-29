@@ -6,8 +6,8 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, clamp, dot, float, fract, length, mix, mx_noise_float, normalView, normalize, positionView, pow,
-  renderGroup, smoothstep, step, uniform, uv, vec2, vec3,
+  abs, atan, attribute, cameraPosition, clamp, cos, dot, float, fract, length, mix, modelViewMatrix, mx_noise_float, normalView,
+  normalize, positionGeometry, positionView, pow, renderGroup, smoothstep, step, uniform, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import { TAU } from './gorgeCommon';
 
@@ -61,9 +61,10 @@ export function buildSpriteGeometry(seeds: readonly SpriteSeed[]): THREE.BufferG
 }
 
 /**
- * Looping welding sparks / flying rivets. Each sprite repeats every `life` seconds (phase-shifted): it leaves its origin
- * with a velocity, falls under gravity, cools from blue-white through orange and dies at the water (local y = waterY).
- * `clock` is the shared fx time uniform. `gate` (0..1) fades the whole field (phase changes).
+ * Looping welding sparks / flying rivets / rising embers. Each sprite repeats every `life` seconds (phase-shifted): it
+ * leaves its origin with a velocity, falls under gravity, cools from blue-white through orange and dies at the water
+ * (local y = waterY). Sparks are drawn as STREAKS stretched along their projected velocity (rotationNode). `tint` >= 2
+ * marks an EMBER (tint - 2 is its colour): it rises slowly instead of falling. `clock` is the shared fx time uniform.
  */
 export function createSparkMaterial(clock: { value: number }, gate: { value: number }, waterY: number): THREE.SpriteNodeMaterial {
   const m = new THREE.SpriteNodeMaterial();
@@ -77,19 +78,29 @@ export function createSparkMaterial(clock: { value: number }, gate: { value: num
   const info = attribute('aInfo', 'vec4');
   const t = clock as unknown as F1;
   const life = info.y;
+  const ember = step(1.5, info.w);
+  const tint = info.w.sub(ember.mul(2));
+  const grav = mix(float(-9.8), float(0.6), ember);
   const age = fract(t.div(life).add(info.z)).mul(life).toVarying('sparkAge');
-  const pos = org.add(vel.mul(age)).add(vec3(0, -4.9, 0).mul(age.mul(age)));
+  const pos = org.add(vel.mul(age)).add(vec3(0, 1, 0).mul(grav.mul(0.5).mul(age).mul(age)));
   m.positionNode = pos;
+  const velNow = vel.add(vec3(0, 1, 0).mul(grav.mul(age)));
+  const speed = length(velNow);
+  const vv = modelViewMatrix.mul(vec4(velNow, 0)).xy;
+  m.rotationNode = atan(vv.y, vv.x);
   const k = age.div(life);
-  m.scaleNode = vec2(info.x.mul(float(1).sub(k.mul(0.55))));
-  const d = length(uv().sub(0.5));
-  const disc = rev(0.5, 0.0, d).mul(0.9).add(rev(0.18, 0.0, d).mul(1.6));
+  const shrink = float(1).sub(k.mul(0.5));
+  const streakLen = info.x.mul(float(1).add(clamp(speed.mul(0.38), 0, 3.2)).mul(float(1).sub(ember)).add(ember)).mul(shrink);
+  m.scaleNode = vec2(streakLen, info.x.mul(0.5).mul(shrink));
+  const q = uv().sub(0.5);
+  const d = length(vec2(q.x.mul(1.0), q.y.mul(1.0)));
+  const core = rev(0.5, 0.0, d).mul(0.9).add(rev(0.2, 0.0, d).mul(1.7));
   const alive = step(waterY, pos.y);
-  const hot = vec3(0.75, 0.9, 1.3);
-  const warm = vec3(1.4, 0.62, 0.14);
-  const col = mix(hot, warm, smoothstep(0.0, 0.9, age).mul(float(1).sub(info.w.mul(0.7))));
-  m.colorNode = col.mul(float(2.4).add(info.w.mul(1.6)));
-  m.opacityNode = disc.mul(alive).mul(rev(1.0, 0.55, k)).mul(gate as unknown as F1);
+  const hot = vec3(0.8, 0.92, 1.35);
+  const warm = vec3(1.5, 0.62, 0.14);
+  const col = mix(hot, warm, smoothstep(0.0, 0.8, age).mul(float(1).sub(tint.mul(0.7))).max(ember));
+  m.colorNode = col.mul(float(2.6).add(tint.mul(1.4)));
+  m.opacityNode = core.mul(alive).mul(rev(1.0, 0.5, k)).mul(gate as unknown as F1);
   return m;
 }
 
@@ -121,8 +132,9 @@ export function createSprayMaterial(since: { value: number }, gate: { value: num
 }
 
 /**
- * Large soft additive glows (flare halos, arc flash) in one batch: tint 0 = colour A, tint 1 = colour B (HDR gains).
- * Flickers off the shared clock; `gate` (0..1) fades the whole field.
+ * Large additive glows in one batch: tint 0 = a soft flare halo (colour A), tint 1 = a welding-arc flash (colour B): a
+ * blinding hot-spot core, rotating star rays and a soft wide halo. HDR gains, flicker off the shared clock; `gate` (0..1)
+ * fades the whole field.
  */
 export function createGlowMaterial(
   clock: { value: number }, gate: { value: number }, colorA: string, gainA: number, colorB: string, gainB: number,
@@ -138,12 +150,115 @@ export function createGlowMaterial(
   m.positionNode = org;
   const t = clock as unknown as F1;
   const flick = mx_noise_float(vec3(t.mul(7.3).add(info.z.mul(31.0)), info.z.mul(5.0), t.mul(2.1))).mul(0.5).add(0.78);
+  const arcFlick = mx_noise_float(vec3(t.mul(34.0), info.z.mul(9.0), 1.7)).mul(0.5).add(0.5);
   m.scaleNode = vec2(info.x.mul(flick.mul(0.25).add(0.85)));
-  const d = length(uv().sub(0.5)).mul(2);
+  const q = uv().sub(0.5);
+  const d = length(q).mul(2);
+  const ang = atan(q.y, q.x);
   const a = new THREE.Color(colorA);
   const b = new THREE.Color(colorB);
   m.colorNode = mix(vec3(a.r, a.g, a.b).mul(gainA), vec3(b.r, b.g, b.b).mul(gainB), info.w);
-  m.opacityNode = pow(rev(1.0, 0.0, d), 2.4).mul(flick).mul(gate as unknown as F1);
+  const halo = pow(rev(1.0, 0.0, d), 2.4);
+  // arc: pin-point white core + 6 star rays that shimmer + tight blue bloom
+  const rays = pow(abs(cos(ang.mul(3.0).add(t.mul(2.3).add(info.z.mul(6.0))))), 9.0).mul(pow(rev(1.0, 0.0, d), 3.0));
+  const core = pow(rev(0.28, 0.0, d), 2.0).mul(3.0);
+  const arc = halo.mul(0.35).add(rays.mul(1.1)).add(core).mul(arcFlick.mul(0.8).add(0.35));
+  m.opacityNode = mix(halo.mul(flick), arc, info.w).mul(gate as unknown as F1);
+  return m;
+}
+
+// ───────────────────────────── drain streams ─────────────────────────────
+
+export interface StreamSeed {
+  /** Top of the stream (the pipe lip), world coordinates. */
+  x: number; y: number; z: number;
+  /** Horizontal unit direction the jet leaves in (away from the wall). */
+  nx: number; nz: number;
+  /** Fall height (m) to the water and horizontal reach (m) at the bottom. */
+  drop: number; bow: number;
+  /** Full width at the lip (m). */
+  width: number;
+  seed: number;
+}
+
+/**
+ * Curved falling streams: a parabolic jet (horizontal at the lip, vertical at the water) as a ribbon that the vertex shader
+ * turns to face the camera (rotation about the vertical through the stream), widening and breaking up as it falls.
+ * One merged geometry for every stream: attributes aSide (+/-1), aHalf (half width), aSeed; uv.x across, uv.y along (0 lip .. 1 water).
+ */
+export function buildStreamGeometry(seeds: readonly StreamSeed[], rows = 10): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const side: number[] = [];
+  const half: number[] = [];
+  const sd: number[] = [];
+  const idx: number[] = [];
+  let minX = Infinity; let minY = Infinity; let minZ = Infinity;
+  let maxX = -Infinity; let maxY = -Infinity; let maxZ = -Infinity;
+  for (const st of seeds) {
+    const base = pos.length / 3;
+    for (let i = 0; i < rows; i++) {
+      const t = i / (rows - 1);
+      const cx = st.x + st.nx * st.bow * t;
+      const cy = st.y - st.drop * t * t;
+      const cz = st.z + st.nz * st.bow * t;
+      const hw = st.width * (0.17 + 0.3 * Math.pow(t, 0.7));
+      for (const sg of [-1, 1]) {
+        pos.push(cx, cy, cz);
+        uvs.push((sg + 1) / 2, t);
+        side.push(sg);
+        half.push(hw);
+        sd.push(st.seed);
+      }
+      minX = Math.min(minX, cx); maxX = Math.max(maxX, cx); minY = Math.min(minY, cy); maxY = Math.max(maxY, cy);
+      minZ = Math.min(minZ, cz); maxZ = Math.max(maxZ, cz);
+    }
+    for (let i = 0; i < rows - 1; i++) {
+      const a = base + i * 2;
+      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('aSide', new THREE.Float32BufferAttribute(side, 1));
+  g.setAttribute('aHalf', new THREE.Float32BufferAttribute(half, 1));
+  g.setAttribute('aSeed', new THREE.Float32BufferAttribute(sd, 1));
+  g.setIndex(idx);
+  const pad = 4;
+  g.boundingBox = new THREE.Box3(new THREE.Vector3(minX - pad, minY - pad, minZ - pad), new THREE.Vector3(maxX + pad, maxY + pad, maxZ + pad));
+  g.boundingSphere = g.boundingBox.getBoundingSphere(new THREE.Sphere());
+  return g;
+}
+
+/**
+ * Water stream: camera-facing ribbon, translucent water with scrolling streaks, ragged edges, foam building toward the
+ * water, and a fade-out when the camera is within a few metres (no white sticks in the lens).
+ */
+export function createStreamMaterial(clock: { value: number }): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.name = 'gorge:stream';
+  m.transparent = true;
+  m.depthWrite = false;
+  m.side = THREE.DoubleSide;
+  const side = attribute('aSide', 'float');
+  const half = attribute('aHalf', 'float');
+  const seed = attribute('aSeed', 'float');
+  const toCam = cameraPosition.sub(positionGeometry);
+  const perp = normalize(vec3(toCam.z, 0, toCam.x.negate()));
+  m.positionNode = positionGeometry.add(perp.mul(side.mul(half)));
+  const t = clock as unknown as F1;
+  const across = uv().x;
+  const v = uv().y;
+  const n1 = mx_noise_float(vec3(across.mul(6.0), v.mul(1.8).sub(t.mul(4.6)), seed)).mul(0.5).add(0.5);
+  const n2 = mx_noise_float(vec3(across.mul(17.0), v.mul(5.0).sub(t.mul(8.5)), seed.add(3.1))).mul(0.5).add(0.5);
+  const streak = n1.mul(0.6).add(n2.mul(0.4));
+  const edgeW = float(0.22).add(n2.mul(0.18));
+  const edge = smoothstep(0.0, edgeW, across).mul(smoothstep(0.0, edgeW, across.oneMinus()));
+  const foam = clamp(smoothstep(0.5, 1.0, v).mul(n2.mul(0.5).add(0.6)).add(smoothstep(0.55, 0.85, streak).mul(0.5)), 0, 1);
+  m.colorNode = mix(vec3(0.5, 0.7, 0.74), vec3(1.0, 1.02, 1.03), foam);
+  const near = smoothstep(1.5, 6.0, length(positionView));
+  m.opacityNode = clamp(edge.mul(float(0.32).add(streak.mul(0.7))).mul(smoothstep(0.0, 0.05, v)).mul(near), 0, 0.88);
   return m;
 }
 

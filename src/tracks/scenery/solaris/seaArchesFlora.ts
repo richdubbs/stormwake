@@ -9,6 +9,7 @@ import type { GeoBuilder } from '../kit/GeoBuilder';
 import { xf } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import { TAU, clampN, emitFacing, inKeepout, type SeaState, type Spot } from './seaArchesCommon';
+import { buildBlob, buildStack } from './seaArchesRock';
 import type { RockSet } from './seaArchesSet';
 
 const _m = new THREE.Matrix4();
@@ -27,20 +28,25 @@ interface FloraCtx {
   seg: number;
 }
 
-/** Layered pine along an axis d (unit): trunk + 3-4 tiered cones. h = height along the axis. */
+/** Layered pine along an axis d (unit): a trunk and 3-4 irregular, drooping tiers that narrow to a spike. h = height along the axis. */
 function pine(f: FloraCtx, x: number, y: number, z: number, h: number, dx: number, dy: number, dz: number, rng: () => number): void {
-  const tiers = f.st.ctx.q.quality === 'low' ? 2 : 3;
+  const tiers = f.st.ctx.q.quality === 'low' ? 3 : 4;
   const tb = f.trunk(x, z);
-  tb.cyl(aim(x, y - 0.4, z, 1, 1, 1, dx, dy, dz), h * 0.03, h * 0.014, h * 0.92, 5, 'none');
+  tb.cyl(aim(x, y - 0.5, z, 1, 1, 1, dx, dy, dz), h * 0.036, h * 0.014, h * 0.96, 5, 'none');
   const fb = f.fol(x, z);
   const seg = Math.max(5, f.seg - 1);
+  const px = -dz; const pz = dx; // a horizontal direction across the axis, for tier jitter
   for (let i = 0; i < tiers; i++) {
-    const t = i / tiers;
-    const at = h * (0.24 + 0.74 * t * (1 - 0.1 * t)) - h * 0.02;
-    const r = h * (0.27 - 0.17 * t) * (0.9 + rng() * 0.2);
-    const ch = h * (0.46 - 0.13 * t);
-    fb.cyl(aim(x + dx * at, y + dy * at, z + dz * at, 1, 1, 1, dx, dy, dz, rng() * TAU), r, r * 0.05, ch, seg, 'bottom');
+    const t = i / (tiers - 1);
+    const at = h * (0.17 + 0.66 * Math.pow(t, 0.9)) - h * 0.02;
+    const r = h * (0.32 - 0.22 * t) * (0.72 + rng() * 0.5);
+    const ch = h * (0.3 - 0.06 * t) * (0.85 + rng() * 0.3);
+    const j = (rng() - 0.5) * r * 0.45;
+    fb.cyl(aim(x + dx * at + px * j, y + dy * at, z + dz * at + pz * j, 1, 1, 1, dx + (rng() - 0.5) * 0.12, dy, dz + (rng() - 0.5) * 0.12, rng() * TAU), r, r * 0.05, ch, seg, i === 0 ? 'bottom' : 'none');
   }
+  // leader spike
+  const at = h * 0.9;
+  fb.cyl(aim(x + dx * at, y + dy * at, z + dz * at, 1, 1, 1, dx, dy, dz), h * 0.05, 0.02, h * 0.2, 4, 'none');
 }
 
 /** Umbrella (stone) pine: curved trunk + a flat two-lobed canopy. */
@@ -50,14 +56,17 @@ function umbrella(f: FloraCtx, x: number, y: number, z: number, h: number, dx: n
   const hl = Math.hypot(dx, dz) || 1;
   const bx = dx / hl; const bz = dz / hl;
   // lower trunk (leans out) + upper trunk (curves back up)
-  tb.cyl(aim(x, y - 0.4, z, 1, 1, 1, dx, dy, dz), h * 0.035, h * 0.026, h * 0.55, 5, 'none');
+  tb.cyl(aim(x, y - 0.4, z, 1, 1, 1, dx, dy, dz), h * 0.045, h * 0.03, h * 0.55, 5, 'none');
   const x1 = x + dx * h * 0.55; const y1 = y + dy * h * 0.55; const z1 = z + dz * h * 0.55;
   tb.cyl(aim(x1, y1, z1, 1, 1, 1, dx * 0.7 + bx * lean, dy + 0.3, dz * 0.7 + bz * lean), h * 0.026, h * 0.018, h * 0.42, 5, 'none');
   const cx = x1 + (dx * 0.7 + bx * lean) * h * 0.4; const cy = y1 + (dy + 0.3) * h * 0.36; const cz = z1 + (dz * 0.7 + bz * lean) * h * 0.4;
   const fb = f.fol(x, z);
   const seg = Math.max(6, f.seg + 1);
-  fb.sphere(xf(cx, cy, cz, h * 0.42, h * 0.15, h * 0.4, rng() * TAU), seg, 2, 0, Math.PI * 0.55);
-  fb.sphere(xf(cx + (rng() - 0.5) * h * 0.3, cy - h * 0.07, cz + (rng() - 0.5) * h * 0.3, h * 0.28, h * 0.11, h * 0.27, rng() * TAU), seg, 2, 0, Math.PI * 0.55);
+  fb.sphere(xf(cx, cy, cz, h * 0.4, h * 0.2, h * 0.38, rng() * TAU), seg, 3, 0, Math.PI * 0.62);
+  for (let k = 0; k < 2; k++) {
+    const a = rng() * TAU;
+    fb.sphere(xf(cx + Math.cos(a) * h * 0.26, cy - h * (0.03 + 0.05 * k), cz + Math.sin(a) * h * 0.26, h * 0.26, h * 0.13, h * 0.25, rng() * TAU), seg, 2, 0, Math.PI * 0.6);
+  }
 }
 
 function cypress(f: FloraCtx, x: number, y: number, z: number, h: number, rng: () => number): void {
@@ -133,7 +142,7 @@ function pickTree(f: FloraCtx, x: number, y: number, z: number, h: number, dx: n
   const r = rng();
   if (r < 0.52) pine(f, x, y, z, h, dx, dy, dz, rng);
   else if (r < 0.8) umbrella(f, x, y, z, h * 0.85, dx, dy, dz, rng);
-  else cypress(f, x, y, z, h * 1.15, rng);
+  else cypress(f, x, y, z, h * 1.3, rng);
 }
 
 /** Shuffle-and-take: deterministic subset of `list` of size n. */
@@ -176,7 +185,7 @@ export function buildFlora(st: SeaState, set: RockSet): void {
     if (cl < 7 && s.y < 40) continue; // nothing may reach over the channel
     const lean = (cl < 18 ? 0.1 : 0.35) + rng() * (cl < 18 ? 0.1 : 0.5);
     const dx = (s.nx / hl) * lean; const dz = (s.nz / hl) * lean;
-    const h = 5 + rng() * 8;
+    const h = 9 + rng() * 10;
     const r = rng();
     if (r < 0.62) pickTree(f, s.x, s.y, s.z, h, dx, 1, dz, rng);
     else if (r < 0.85) shrub(f, s.x, s.y, s.z, 1.2 + rng() * 1.6, rng);
@@ -186,7 +195,7 @@ export function buildFlora(st: SeaState, set: RockSet): void {
   // 2. crowns: pines and shrubs on top of stacks and arches
   const tops = take(st.spots.tops.filter((s) => safe(s.x, s.y, s.z) && (st.lane.clearance(s.x, s.z) > 8 || s.y > 40)), Math.round(34 * dens), rng);
   for (const s of tops) {
-    const h = 6 + rng() * 9;
+    const h = 9 + rng() * 11;
     const tilt = (rng() - 0.5) * 0.5;
     pickTree(f, s.x, s.y, s.z, h, tilt, 1, (rng() - 0.5) * 0.5, rng);
     if (rng() < 0.55) shrub(f, s.x + (rng() - 0.5) * 3, s.y, s.z + (rng() - 0.5) * 3, 1 + rng() * 1.4, rng);
@@ -197,7 +206,7 @@ export function buildFlora(st: SeaState, set: RockSet): void {
     for (let k = 0; k < n; k++) {
       const a = rng() * TAU; const d = Math.sqrt(rng()) * c.r * 0.85;
       const x = c.x + Math.cos(a) * d; const z = c.z + Math.sin(a) * d;
-      pickTree(f, x, c.y - 1.0, z, 5 + rng() * 8, (rng() - 0.5) * 0.4, 1, (rng() - 0.5) * 0.4, rng);
+      pickTree(f, x, c.y - 1.0, z, 8 + rng() * 9, (rng() - 0.5) * 0.4, 1, (rng() - 0.5) * 0.4, rng);
       if (rng() < 0.6) tuft(f, x + 1.4, c.y - 1.2, z - 1.2, 1.5, rng);
     }
   }
@@ -209,13 +218,13 @@ export function buildFlora(st: SeaState, set: RockSet): void {
   for (const s of take(ledges, Math.round(20 * dens), rng)) vine(f, { ...s, y: s.y + 1.0 }, Math.min(6 + rng() * 14, Math.max(3, s.y - 27)), rng);
 
   // 5. trees and shrubs on the island itself (clifftop lips and the slope above the lagoon), kept out of our rock
-  const nIsland = Math.round(44 * dens);
+  const nIsland = Math.round(64 * dens);
   let placed = 0;
-  for (let tries = 0; tries < nIsland * 14 && placed < nIsland; tries++) {
+  for (let tries = 0; tries < nIsland * 24 && placed < nIsland; tries++) {
     const s = 1290 + rng() * 940;
     const fr = ctx.frame(0, s, 0);
     const left = rng() < 0.82;
-    const u = (left ? -1 : 1) * (fr.halfWidth + 6 + Math.pow(rng(), 1.6) * (left ? 60 : 35));
+    const u = (left ? -1 : 1) * (fr.halfWidth + 6 + Math.pow(rng(), 1.25) * (left ? 230 : 35));
     const x = fr.cx + fr.rx * u; const z = fr.cz + fr.rz * u;
     const g = ctx.ground.heightAt(x, z);
     if (g < 8 || g > 130) continue;
@@ -226,10 +235,56 @@ export function buildFlora(st: SeaState, set: RockSet): void {
     if (Math.hypot(gx, gz) / 5 > 0.85) continue;
     if (occupiedByRock(st, x, z) || !safe(x, g, z, false) || st.lane.clearance(x, z) < 3) continue;
     const r = rng();
-    const h = 6 + rng() * 9;
+    const h = 9 + rng() * 9;
     if (r < 0.62) pickTree(f, x, g, z, h, (gx / 5) * -0.5, 1, (gz / 5) * -0.5, rng);
     else if (r < 0.86) shrub(f, x, g, z, 1.1 + rng() * 1.8, rng);
     else tuft(f, x, g, z, 1.4 + rng(), rng);
     placed++;
   }
+  buildPlateau(st, dens, rng);
 }
+
+/**
+ * The island plateau seen from above: bedding ribs (low limestone fins running across the slope), outcrop boulders and
+ * boulder clusters, so the massif is not one smooth tablet. Kept off the Grotto corridor and off our own rock.
+ */
+function buildPlateau(st: SeaState, dens: number, rng: () => number): void {
+  const ctx = st.ctx;
+  const q = ctx.q;
+  const nRibs = Math.round(9 * dens);
+  const nRocks = Math.round(34 * dens);
+  const seg = Math.max(5, Math.round(7 * q.detail));
+  const rings = Math.max(3, Math.round(4 * q.detail));
+  const pick = (): { x: number; z: number; g: number } | null => {
+    for (let k = 0; k < 40; k++) {
+      const s = 1290 + rng() * 940;
+      const fr = ctx.frame(0, s, 0);
+      const u = -(fr.halfWidth + 14 + Math.pow(rng(), 1.15) * 230);
+      const x = fr.cx + fr.rx * u; const z = fr.cz + fr.rz * u;
+      const g = ctx.ground.heightAt(x, z);
+      if (g < 14 || g > 125) continue;
+      const gx = ctx.ground.heightAt(x + 3, z) - ctx.ground.heightAt(x - 3, z);
+      const gz = ctx.ground.heightAt(x, z + 3) - ctx.ground.heightAt(x, z - 3);
+      if (Math.hypot(gx, gz) / 6 > 0.7) continue;
+      if (occupiedByRock(st, x, z) || inKeepout(st, x, z, 6) || st.cave.inside(x, g, z, 10) || st.lane.clearance(x, z) < 8) continue;
+      return { x, z, g };
+    }
+    return null;
+  };
+  for (let i = 0; i < nRibs; i++) {
+    const p = pick();
+    if (!p) continue;
+    buildStack(st, {
+      x: p.x, z: p.z, yBase: p.g - 7, yTop: p.g + 3 + rng() * 6, r: 5 + rng() * 5, yaw: rng() * Math.PI, style: 'fin', coarse: true, seed: 300 + i * 2.3,
+      leanX: (rng() - 0.5) * 3, leanZ: (rng() - 0.5) * 3, strataAmp: 0.8, bend: 0.5, rough: 1.2,
+    }, rng);
+  }
+  for (let i = 0; i < nRocks; i++) {
+    const p = pick();
+    if (!p) continue;
+    const r = 1.6 + Math.pow(rng(), 2) * 5.5;
+    const b = st.rock(p.x, p.z);
+    buildBlob(b, p.x, p.g - r * 0.25, p.z, r * (0.9 + rng() * 0.6), r * (0.6 + rng() * 0.3), r * (0.9 + rng() * 0.5), rng() * TAU, 700 + i, seg, rings, 0.3);
+  }
+}
+

@@ -17,6 +17,7 @@
 import * as THREE from 'three/webgpu';
 import { renderGroup, uniform } from 'three/tsl';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
+import { buildChambers } from './grottoChambers';
 import { buildChute } from './grottoChute';
 import { CaveModel, dressCave, type Strand } from './grottoCave';
 import { createGlowMaterial, GLOW_POOL, GlowBatch, type TimeNode } from './grottoGlow';
@@ -80,7 +81,7 @@ export interface GrottoCtx {
 }
 
 /** One material for every water sheet of the grotto so they merge into a single draw. */
-const SHEET = { flow: 1.15, foam: 0.55, tint: '#cffaff', opacity: 0.85 } as const;
+const SHEET = { flow: 1.0, foam: 0.35, tint: '#8fe6f0', opacity: 0.62 } as const;
 
 function mergeSheets(ctx: BuildContext, list: readonly Strand[]): THREE.Mesh | null {
   if (list.length === 0) return null;
@@ -170,6 +171,7 @@ export const buildGrotto: SceneryModule = (ctx) => {
     if (st.pool) glow.disc(st.x, st.y - st.height + 0.06, st.z, along.tx, along.tz, 0.55, 0.5, GLOW_POOL, '#c6f8ff', 0.9);
   }
   buildLanterns(G, dress.ledges);
+  buildChambers(G, dress.ledges, shrine.avoid);
   buildRays(G);
   buildMouth(G);
   buildChute(G);

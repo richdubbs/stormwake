@@ -8,7 +8,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, mx_noise_float, positionWorld, smoothstep, vec3 } from 'three/tsl';
 import { fbm3 } from '../kit/noise';
 import { strata, strataRecess } from './seaArchesRock';
-import { WaterBatch, fallWaterMaterial, type FallRow } from './plungeWater';
+import { fallWaterMaterial, type FallRow } from './plungeWater';
 import { clampN, emitFacing, lerp, sstep, type SeaState } from './seaArchesCommon';
 
 export interface FallSpec {

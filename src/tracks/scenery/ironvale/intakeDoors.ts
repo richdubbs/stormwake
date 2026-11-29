@@ -248,7 +248,7 @@ export function buildDoors(env: Env, endS: number, mats: IntakeMats, own: Own, p
       const q = t0.p(sd * 14, 0.3, 3);
       ctx.mist.push({ x: q[0], y: q[1], z: q[2], radius: 11, height: 8, density: 0.3 });
     }
-    pools.add('crimson', pc[0], t0.y + 0.2, pc[2] + 8 * t0.fz, 10);
+    pools.add('crimson', pc[0], t0.y + 0.2, pc[2] + 8 * t0.fz, 6);
     const wp = t0.p(0, 0.3, -2);
     ctx.waterfalls.push({ x: wp[0], y: wp[1], z: wp[2], radius: 16, kind: 'waterfall' });
   }

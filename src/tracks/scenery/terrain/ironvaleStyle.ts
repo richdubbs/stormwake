@@ -19,28 +19,47 @@ import { altMouths, mouthRow, mouthSkips, type AltMouth } from './styleKit';
 import type { FloorQuery, FloorSpec, SkipRange, SkylightSpec, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from './styleTypes';
 import { makeSpec } from './styleTypes';
 
+const LEGACY = true; // TEMP: before/after measurement toggle
+
+/** Large-scale band noise (0..1, features of ~60-250 m along the course, different on each bank) that picks material kinds. */
+function bands(q: WallQuery, salt: number): number {
+  return fbm3(q.mainS * 0.008 + q.side * 7.1 + salt * 3.7, 5.5 + salt, 1.3 + salt * 0.7, 2);
+}
+
+/** Material of the land behind a wall: concrete aprons, moss-grown rock and bare rock in bands (rock alone reads black in the forge). */
+function landKind(q: WallQuery, salt: number): MaterialKind {
+  if (LEGACY) return 'rock';
+  const n = bands(q, salt);
+  return n < 0.4 ? 'concrete' : n < 0.78 ? 'mossRock' : 'rock';
+}
+
 function dam(crestAbs: number, q: WallQuery): WallSpec {
   return makeSpec({
     type: 'rise', material: 'concrete', H: crestAbs - q.cy, lean: 0.075, ledge: 0.7, rough: 0.7, plateau: 16,
-    fall: 70, fallDrop: 0.42 * (crestAbs - q.cy), hill: 12, uneven: 0.25,
+    fall: 70, fallDrop: 0.42 * (crestAbs - q.cy), hill: 16, uneven: 0.25, landMaterial: landKind(q, 1),
   });
 }
 
 function gorgeWall(crestAbs: number, q: WallQuery, rough: number): WallSpec {
   const H = crestAbs - q.cy;
+  // where the poured concrete gives way to the canyon rock moves up and down the face along the gorge (no straight junction
+  // line), and the rock above is bare in some stretches and moss-grown in others
+  const n = bands(q, 2);
   return makeSpec({
     // sector:integration: was 'darkConcrete'. Under the real pipeline's storm light (key 0.9, hemisphere + IBL only) the
     // forge's darkConcrete terrain (albedo ~0.1) renders as a black void: 15 % of the pixels of the gorge / rapids chase
     // views were < 6/255. 'concrete' (the chute and dam material) keeps the mood and shows the panels (0.9 % black).
-    type: 'rise', material: 'concrete', upperMaterial: 'rock', upperFrom: 2, H, lean: 0.12, ledge: 2.2, rough,
-    plateau: 34, fall: 100, fallDrop: 0.5 * H, hill: 16, uneven: 0.7,
+    type: 'rise', material: 'concrete', upperMaterial: 'rock', upperFrom: LEGACY || n < 0.3 ? 2 : n < 0.62 ? 3 : 4,
+    H, lean: 0.12, ledge: 2.2, rough, plateau: 34, fall: 100, fallDrop: 0.5 * H, hill: 22, uneven: 0.7, landMaterial: landKind(q, 5),
   });
 }
 
 function embankment(riseAbs: number, q: WallQuery): WallSpec {
   const H = riseAbs - q.cy;
+  // wet scree at the foot, moss-grown or bare rock above (by band), then the plateau material
   return makeSpec({
-    type: 'shelf', material: 'rock', upperMaterial: 'rock', H, plateau: 40, fall: 110, fallDrop: 0.6 * H, hill: 12, rough: 2,
+    type: 'shelf', material: 'rock', upperMaterial: LEGACY || bands(q, 6) >= 0.55 ? 'rock' : 'mossRock', upperFrom: 2, H, plateau: 40, fall: 110,
+    fallDrop: 0.6 * H, hill: 16, rough: 2.4, landMaterial: landKind(q, 7),
   });
 }
 
@@ -191,5 +210,5 @@ export const ironvaleStyle: TerrainStyle = {
 
   skylights(): SkylightSpec[] { return []; },
 
-  backdrop: { kind: 'ring', material: 'rock', accent: 'mossRock', minH: 170, maxH: 480, near: 650, far: 1500, count: 0 },
+  backdrop: { kind: 'ring', material: LEGACY ? 'rock' : 'mossRock', accent: 'mossRock', minH: 170, maxH: 480, near: 650, far: 1500, count: 0 },
 };

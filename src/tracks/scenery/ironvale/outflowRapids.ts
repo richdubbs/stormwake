@@ -43,7 +43,8 @@ export function buildRapids(ctx: BuildContext, reg: OutflowReg): void {
   ([[3560, -1, 8.5], [3624, 1, 8.8], [3702, -1, 8.2], [3784, 1, 9]] as const).forEach(([s, side, h], i) => {
     if (keep(ctx, i, 0.15)) flareBurner(ctx, reg, s, side, h, rnd);
   });
-  rockGardens(ctx, rnd);
+  rockGardens(ctx, reg, rnd);
+  churn(ctx, reg, rnd);
   booms(ctx, reg, rnd);
   spray(ctx, rnd);
 }
@@ -444,24 +445,34 @@ function flareBurner(ctx: BuildContext, reg: OutflowReg, s: number, side: -1 | 1
 
 // ───────────────────────────── rock gardens ─────────────────────────────
 
-function rockGardens(ctx: BuildContext, rnd: () => number): void {
-  const clusters = dens(ctx, 11, 5);
+function rockGardens(ctx: BuildContext, reg: OutflowReg, rnd: () => number): void {
+  const clusters = dens(ctx, 9, 5);
   for (let c = 0; c < clusters; c++) {
     const s = S0 + 6 + ((S1 - S0 - 12) * (c + rnd() * 0.8)) / clusters;
     const side: -1 | 1 = rnd() < 0.5 ? -1 : 1;
-    const n = 2 + Math.floor(rnd() * 3);
+    const n = 2 + Math.floor(rnd() * 2.4);
     for (let k = 0; k < n; k++) {
-      const rr = 1.2 + rnd() * rnd() * 4.2;
+      // varied sizes: mostly mid-sized, the odd big one; lighter weathered kinds so they never read as black
+      const rr = 0.9 + rnd() * rnd() * 4.6;
       const ss = s + (rnd() - 0.5) * 12;
       const f = ctx.frame(0, ss, 0, 0);
       const u = side * (f.halfWidth + rr * 1.4 + rnd() * 1.2);
       const e = ctx.frame(0, ss, u, 0);
       const wy = ctx.frame(0, ss, side * f.halfWidth, 0).y;
-      const g = ctx.kit.terrain(rnd() < 0.2 ? 'mossRock' : 'rock', e.x, e.z);
+      const pick = rnd();
+      const g = ctx.kit.terrain(pick < 0.4 ? 'rock' : pick < 0.72 ? 'mossRock' : 'concrete', e.x, e.z);
       g.waterY = wy;
-      rockBlob(g, xf(e.x, wy + rr * 0.35, e.z, rr * (0.9 + rnd() * 0.3), rr * 0.72, rr * (0.9 + rnd() * 0.3), rnd() * TAU, (rnd() - 0.5) * 0.25, (rnd() - 0.5) * 0.25), {
-        seed: c * 17 + k * 5 + 3, seg: 9, rings: 5, amp: 0.34, freq: 1.6, strata: 0.06, detail: ctx.q.detail,
+      const sx = rr * (0.9 + rnd() * 0.3);
+      const sz = rr * (0.9 + rnd() * 0.3);
+      rockBlob(g, xf(e.x, wy + rr * 0.3, e.z, sx, rr * 0.7, sz, rnd() * TAU, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3), {
+        seed: c * 17 + k * 5 + 3, seg: 13, rings: 8, amp: 0.3, freq: 1.3 + rnd() * 0.5, strata: 0.05 + rnd() * 0.05, detail: ctx.q.detail,
       });
+      // breaking water: a foam ring at the waterline, a churned tail downstream and a spray puff
+      const rad = Math.max(sx, sz) * 1.25;
+      reg.strips.ring(e.x, wy + 0.3, e.z, rad, 0.7 + rr * 0.25, c * 3 + k);
+      const dl = Math.hypot(f.tx, f.tz) || 1;
+      reg.strips.tail(e.x, wy + 0.3, e.z, f.tx / dl, f.tz / dl, 5 + rr * 3.4, 1.0 + rr * 0.7, c * 5 + k, 'foam', (x, z) => ctx.frame(0, ss, 0, 0).y * 0 + wy + 0.3 + 0 * (x + z));
+      ctx.mist.push({ x: e.x, y: wy, z: e.z, radius: 3 + rr, height: 2.5 + rr * 0.4, density: 0.5 });
     }
     // a toppled concrete slab at some feet
     if (rnd() < 0.45) {
@@ -469,9 +480,32 @@ function rockGardens(ctx: BuildContext, rnd: () => number): void {
       const f = ctx.frame(0, ss, 0, 0);
       const e = ctx.frame(0, ss, side * (f.halfWidth + 3.4), 0);
       const wy = ctx.frame(0, ss, side * f.halfWidth, 0).y;
-      ctx.kit.terrain('darkConcrete', e.x, e.z).waterY = wy;
-      ctx.kit.terrain('darkConcrete', e.x, e.z).boxAt(e.x, wy + 0.5, e.z, 3.6, 0.9, 2.4, rnd() * TAU, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.4);
+      const g = ctx.kit.terrain('concrete', e.x, e.z);
+      g.waterY = wy;
+      g.boxAt(e.x, wy + 0.5, e.z, 3.6, 0.9, 2.4, rnd() * TAU, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.4);
+      reg.strips.ring(e.x, wy + 0.3, e.z, 2.6, 0.7, ss);
     }
+  }
+}
+
+/** Breaking-wave churn: stream-aligned foam streaks across the whole channel plus rings round the gameplay rocks and barges. */
+function churn(ctx: BuildContext, reg: OutflowReg, rnd: () => number): void {
+  const n = dens(ctx, 34, 12);
+  for (let i = 0; i < n; i++) {
+    const s = S0 + (S1 - S0 - 30) * ((i + rnd() * 0.9) / n);
+    const f = ctx.frame(0, s, 0, 0);
+    const u = (rnd() * 2 - 1) * (f.halfWidth - 3);
+    const e = ctx.frame(0, s, u, 0);
+    const dl = Math.hypot(f.tx, f.tz) || 1;
+    reg.strips.tail(e.x, e.y + 0.3, e.z, f.tx / dl, f.tz / dl, 7 + rnd() * 15, 0.5 + rnd() * 1.1, i * 1.7, 'foam', (x, z) => e.y + 0.3 + 0 * (x + z));
+  }
+  // the gameplay rocks, reef and oil barges sit in the stream: rings and wakes round them (obstacle / ramp positions from the layout)
+  for (const [s, u, r] of [[3570, -21, 9], [3705, 21, 9], [3600, 8, 6], [3780, -14, 4]] as const) {
+    const f = ctx.frame(0, s, u, 0);
+    const dl = Math.hypot(f.tx, f.tz) || 1;
+    reg.strips.ring(f.x, f.y + 0.3, f.z, r * 1.05, 1.1, s);
+    reg.strips.tail(f.x, f.y + 0.3, f.z, f.tx / dl, f.tz / dl, r * 2.4, r * 0.8, s * 0.1, 'foam');
+    ctx.mist.push({ x: f.x, y: f.y, z: f.z, radius: r + 3, height: 3, density: 0.55 });
   }
 }
 

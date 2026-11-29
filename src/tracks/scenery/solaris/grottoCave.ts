@@ -28,6 +28,12 @@ export const LANE_WALL_BAND = 1.5;
 
 export type Side = -1 | 1;
 
+/** Chamber centres along the cave (branch s): entry hall, skylight rotunda, the Apex court, the far hall. */
+export function chamberStations(cave: CaveModel): number[] {
+  const len = cave.s1 - cave.s0;
+  return [cave.s0 + len * 0.13, cave.s0 + len * 0.34, cave.s0 + len * 0.58, cave.s0 + len * 0.82];
+}
+
 export interface Section {
   s: number;
   cx: number; cy: number; cz: number;
@@ -264,35 +270,38 @@ function piers(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: number
   const { cave } = d;
   const rnd = d.ctx.rng('grotto:piers');
   const P: P3 = { x: 0, y: 0, z: 0 };
-  let s = cave.s0 + 22 + rnd() * 14;
-  let side: Side = rnd() < 0.5 ? -1 : 1;
-  while (s < cave.s1 - 18) {
-    const blocked = avoid.some((a) => a.side === side && Math.abs(a.s - s) < a.r);
-    if (!blocked) {
-      const sec = cave.section(s);
-      const R = 1.25 + rnd() * 0.5;
-      const uw = cave.wallU(sec, side, 6);
-      const rBase = R * 1.45;
-      // sunk into the wall so the widest part below the lane clearance stays within LANE_WALL_BAND of it
-      const uc = side * (uw + Math.max(0.25, rBase * 1.25 - 1.4));
-      const inner = clamp(sec.hw - 1.0, 4, sec.hw);
-      const roof = cave.roofH(sec, side * inner);
-      if (roof > 0) {
-        const yTop = sec.cy + roof + 0.9;
-        const yBot = sec.cy - 0.8; // rooted just under the cave water (the real surface hides it): nothing solid below HOVER_MIN of the main lagoon
-        cave.at(sec, uc, 0, P);
-        if (!nearSkylight(d, P.x, P.z, R + 3)) {
-          column(d.lime(P.x, P.z, sec.cy), P.x, P.z, yBot, yTop, {
-            seed: s, seg: d.sg(9), rings: d.sg(10), rBase, rWaist: R * 0.85, rTop: R * 1.7, join: 0.35 + rnd() * 0.3,
-            lobes: 4 + Math.floor(rnd() * 3),
-          });
-          // a pale flowstone collar where it grows out of the water
-          blob(d.lime(P.x, P.z, sec.cy), P.x, sec.cy + 0.1, P.z, rBase * 1.05, 0.7, rBase * 1.05, rnd() * TAU, s + 11, d.sg(7), d.sg(4), 0.16);
-        }
-      }
+  const place = (s: number, side: Side): void => {
+    if (s < cave.s0 + 10 || s > cave.s1 - 10 || avoid.some((a) => a.side === side && Math.abs(a.s - s) < a.r)) return;
+    const sec = cave.section(s);
+    const R = 1.25 + rnd() * 0.5;
+    const uw = cave.wallU(sec, side, 6);
+    const rBase = R * 1.45;
+    // sunk into the wall so the widest part below the lane clearance stays within LANE_WALL_BAND of it
+    const uc = side * (uw + Math.max(0.25, rBase * 1.25 - 1.4));
+    const inner = clamp(sec.hw - 1.0, 4, sec.hw);
+    const roof = cave.roofH(sec, side * inner);
+    if (roof <= 0) return;
+    const yTop = sec.cy + roof + 0.9;
+    const yBot = sec.cy - 0.8; // rooted just under the cave water (the real surface hides it): nothing solid below HOVER_MIN of the main lagoon
+    cave.at(sec, uc, 0, P);
+    if (nearSkylight(d, P.x, P.z, R + 3)) return;
+    column(d.lime(P.x, P.z, sec.cy), P.x, P.z, yBot, yTop, {
+      seed: s, seg: d.sg(8), rings: d.sg(8), rBase, rWaist: R * 0.85, rTop: R * 1.7, join: 0.35 + rnd() * 0.3,
+      lobes: 4 + Math.floor(rnd() * 3),
+    });
+    // a pale flowstone collar where it grows out of the water
+    blob(d.lime(P.x, P.z, sec.cy), P.x, sec.cy + 0.1, P.z, rBase * 1.05, 0.7, rBase * 1.05, rnd() * TAU, s + 11, d.sg(7), d.sg(3), 0.16);
+  };
+  // chamber gates: a pair of piers on each wall around every chamber centre (they frame the stalactite curtain overhead)
+  for (const sc of chamberStations(cave)) {
+    for (const side of [-1, 1] as const) {
+      for (const k of [-1, 1]) place(sc + k * (6.5 + rnd() * 2.5) + (rnd() - 0.5) * 2, side);
     }
-    side = rnd() < 0.7 ? (side === -1 ? 1 : -1) : side;
-    s += (26 + rnd() * 24) / Math.sqrt(d.density);
+  }
+  // and a few lone piers in the naves between them
+  const stations = chamberStations(cave);
+  for (let i = 0; i + 1 < stations.length; i++) {
+    place((stations[i]! + stations[i + 1]!) / 2 + (rnd() - 0.5) * 10, rnd() < 0.5 ? -1 : 1);
   }
 }
 
@@ -376,9 +385,9 @@ function terraces(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: num
         C.x + lx * dp * 0.38, sec.cy + h + 0.16, C.z + lz * dp * 0.38, sec.tx, sec.tz, L * 0.8, dp * 0.55, GLOW_POOL, '#35f0d2', 1.6,
       );
       if (prev) {
-        d.out.strands.push({ x: C.x + lx * (dp - 0.25), y: sec.cy + h - 0.05, z: C.z + lz * (dp - 0.25), yaw: laneYaw(sec, side), width: 0.4, height: 1.1 });
+        d.out.strands.push({ x: C.x + lx * (dp - 0.25), y: sec.cy + h - 0.05, z: C.z + lz * (dp - 0.25), yaw: laneYaw(sec, side), width: Math.min(2.2, L * 0.7), height: 1.1 });
       } else {
-        d.out.strands.push({ x: C.x + lx * (dp - 0.2), y: sec.cy + h - 0.3, z: C.z + lz * (dp - 0.2), yaw: laneYaw(sec, side), width: 0.5, height: h - 0.3, pool: true });
+        d.out.strands.push({ x: C.x + lx * (dp - 0.2), y: sec.cy + h - 0.3, z: C.z + lz * (dp - 0.2), yaw: laneYaw(sec, side), width: Math.min(2.4, L * 0.7), height: h - 0.3, pool: true });
       }
       prev = C;
       h += 1.35 + rnd() * 0.5;
@@ -501,7 +510,7 @@ function ledges(d: Dress, avoid: ReadonlyArray<{ s: number; side: Side; r: numbe
       vine(d.leaf(x, z), d.leaf(x, z), x + sec.tx * off + lx * dp * 0.3, sec.cy + h - 0.2, z + sec.tz * off + lz * dp * 0.3, 2 + rnd() * 3.5, rnd);
     }
     d.out.ledges.push({ x, y: sec.cy + h, z, s, side, yaw: sec.yaw });
-    if (rnd() < 0.5) {
+    if (rnd() < 0.3) {
       d.out.strands.push({ x: x + lx * dp * 0.9, y: sec.cy + h - 0.4, z: z + lz * dp * 0.9, yaw: laneYaw(sec, side), width: 0.35 + rnd() * 0.3, height: h - 0.5, pool: true });
     }
   }

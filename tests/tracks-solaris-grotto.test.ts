@@ -181,9 +181,9 @@ describe('Solaris Grotto Vault: budget and registrations', () => {
     }
     // few real draws: static rock is merged per (material, chunk); animated families are single meshes
     expect(ultra.meshes.length).toBeLessThanOrEqual(24);
-    // only two materials are the module's own (glow decals, dust motes); the rest are shared fx / library materials
+    // only three materials are the module's own (glow decals, light shafts, dust motes); the rest are shared fx / library materials
     const own = new Set(ultra.meshes.filter((m) => (m.material as THREE.Material).name.startsWith('grotto-')).map((m) => m.material));
-    expect(own.size).toBe(2);
+    expect(own.size).toBe(3);
   });
 
   it('is about half the cost at medium and deterministic', () => {
@@ -325,7 +325,7 @@ describe('god-rays through the skylights', () => {
     const sunAz = (145 * Math.PI) / 180;
     const toward = new THREE.Vector2(Math.sin(sunAz), -Math.cos(sunAz)); // horizontal direction TO the sun
     const loc: Located = { s: 0, u: 0, water: 0, hw: 0 };
-    for (const name of ['grotto-beams', 'grotto-cores', 'grotto-streaks']) {
+    for (const name of ['grotto-shafts']) {
       const mesh = ultra.meshes.find((m) => m.name === name);
       expect(mesh, name).toBeDefined();
       expect(mesh!.userData['nonSolid']).toBe(true);

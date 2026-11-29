@@ -18,12 +18,11 @@ import { BRIDGE } from './gorgeBridgeSpec';
 import {
   type Canyon, GORGE_S0, GORGE_S1, member, mergeWithMatrices, newWallSample, type WallSample, lerp, zoneX, ZONE_Z,
 } from './gorgeCommon';
-import { buildRingGeometry, createFoamRingMaterial, newUniform } from './gorgeFx';
+import { buildRingGeometry, buildStreamGeometry, createFoamRingMaterial, createStreamMaterial, newUniform, type StreamSeed } from './gorgeFx';
 
 type Side = -1 | 1;
 type Rnd = () => number;
 
-interface Strand { geo: THREE.BufferGeometry; mat: THREE.Material; matrix: THREE.Matrix4 }
 
 export interface PlacedProp {
   kind: 'rib' | 'outfall' | 'drain' | 'platform' | 'ladder' | 'tray' | 'rack' | 'stair';
@@ -49,7 +48,6 @@ export interface WallHandles {
 }
 
 const _m = new THREE.Matrix4();
-const _m2 = new THREE.Matrix4();
 const _p = new THREE.Vector3();
 
 /** Everything the feature builders share. */
@@ -57,7 +55,7 @@ class WallBuilder {
   readonly F = new LFrame();
   readonly smp: WallSample = newWallSample();
   readonly sink: KitSink;
-  readonly strands: Strand[] = [];
+  readonly streams: StreamSeed[] = [];
   readonly rings: THREE.Matrix4[] = [];
   readonly placed: PlacedProp[] = [];
   private readonly tmpA = {} as ReturnType<BuildContext['frame']>;
@@ -108,13 +106,23 @@ class WallBuilder {
     g.grid(2, 2, pts, {}, this.F.base);
   }
 
-  /** Register a fx waterfall strand whose top edge centre sits at world point `p`, hanging vertically (facing the canyon). */
-  strand(p: THREE.Vector3, width: number, drop: number, bow: number, flow: number, foam: number, steps = 1): THREE.Vector3 {
-    const f = this.ctx.fx.waterfall({ width, height: drop, steps, flow, foam, tint: '#d3ecec', opacity: 0.82, bow });
-    _m.copy(this.F.base).multiply(_m2.makeRotationX(this.level));
-    _m.setPosition(p);
-    this.strands.push({ geo: f.geometry, mat: f.material as THREE.Material, matrix: _m.clone() });
-    // bottom point of the sheet (where it lands)
+  /**
+   * Register a curved falling stream (a bundle of 1-5 sub-streams for wide mouths) leaving the lip at world point `p`, jetting
+   * `bow` metres out from the wall and falling `drop` metres. Returns the point where it lands.
+   */
+  strand(p: THREE.Vector3, width: number, drop: number, bow: number): THREE.Vector3 {
+    const n = Math.max(1, Math.min(5, Math.round(width / 1.3)));
+    const tx = this.F.base.elements[0]!;
+    const tz = this.F.base.elements[2]!;
+    for (let i = 0; i < n; i++) {
+      const off = n === 1 ? 0 : (i / (n - 1) - 0.5) * width * 0.78;
+      const k = this.streams.length;
+      const jitter = 0.8 + 0.4 * ((k * 0.6180339) % 1);
+      this.streams.push({
+        x: p.x + tx * off, y: p.y, z: p.z + tz * off, nx: this.smp.nx, nz: this.smp.nz,
+        drop: drop * (0.94 + 0.06 * jitter), bow: bow * (0.85 + 0.3 * jitter), width: Math.max(0.3, (width / n) * 1.15) * jitter, seed: (k * 7.31) % 50,
+      });
+    }
     return new THREE.Vector3(p.x + this.smp.nx * bow, p.y - drop, p.z + this.smp.nz * bow);
   }
 }
@@ -194,6 +202,9 @@ function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, ki
     for (const ox of offsets) {
       W.conc.cyl(F.m(ox, 0, 0.3, 1, 1, 1, 0, ang, 0), rr * 1.03, rr, 3.2, seg, 'none');
       W.conc.torus(F.m(ox, -0.3, 3.5, 1, 1, 1, 0, ang, 0), rr * 1.05, 0.1 + 0.05 * rr, seg, 4);
+      // bolted flange collar at the mouth (open ring: the dark inside stays visible)
+      W.rust.cyl(F.m(ox, -0.3, 3.22, 1, 1, 1, 0, ang, 0), rr * 1.3, rr * 1.3, 0.2, seg, 'none');
+      if (rr > 1.35) for (let a = 0; a < 6; a++) W.rust.box(F.m(ox + Math.cos((a / 6) * Math.PI * 2) * rr * 1.32, -0.3 + Math.sin((a / 6) * Math.PI * 2) * rr * 1.32, 3.4, 0.17, 0.17, 0.2));
       W.carbon.cyl(F.m(ox, -0.2, 2.0, 1, 1, 1, 0, ang, 0), rr * 0.96, rr * 0.96, 0.05, seg, 'both');
       if (rr > 1.2) for (let i = -1; i <= 1; i++) W.rust.box(F.m(ox + i * rr * 0.55, -0.28, 3.55, 0.07, rr * 1.7, 0.07));
     }
@@ -221,7 +232,7 @@ function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, ki
   const water = W.edgeWater(s, side);
   const drop = Math.max(1.2, lip.y - water + 0.5);
   const bow = Math.min(3.4, 0.9 + drop * 0.1) + (kind === 'weir' ? 0.8 : 0);
-  const land = W.strand(lip, sheetW, drop, bow, 1.1, 0.5, drop > 11 ? 2 : 1);
+  const land = W.strand(lip, sheetW, drop, bow);
   // splash ring and mist at the base, audio source
   const rad = 1.6 + r * 1.3 + (kind === 'weir' ? 2.2 : 0);
   W.rings.push(new THREE.Matrix4().compose(new THREE.Vector3(land.x, water + 0.14, land.z), new THREE.Quaternion(), new THREE.Vector3(rad, 1, rad)));
@@ -242,7 +253,7 @@ function drain(W: WallBuilder, s: number, side: Side, h: number, rnd: Rnd): bool
   const lip = W.F.point(0, -0.25 - r * 0.7, 1.35, _p.clone());
   const water = W.edgeWater(s, side);
   const drop = Math.max(0.8, lip.y - water + 0.4);
-  W.strand(lip, r * 1.7 + 0.1, drop, 0.5 + drop * 0.04, 1.1, 0.5);
+  W.strand(lip, r * 1.7 + 0.1, drop, 0.5 + drop * 0.04);
   W.decal(W.rust, (rnd() - 0.5) * 0.2, -r - 1.2, 0.2 + rnd() * 0.3, 2.2 + rnd() * 2, 0.09);
   return true;
 }
@@ -544,17 +555,12 @@ export function buildWalls(ctx: BuildContext, canyon: Canyon): WallHandles {
   // 6. the rusted footbridge above the canyon (36 m over the water)
   handles.footbridge = footbridge(W, 3238, 36, ctx.rng('gorge:footbridge'));
 
-  // ── water: all strands merged into ONE mesh per material, foam rings into one ──
+  // ── water: every stream in ONE mesh (camera-facing curved ribbons), foam rings in another ──
   const owned: Array<{ dispose(): void }> = [];
   const meshes: THREE.Mesh[] = [];
-  const byMat = new Map<THREE.Material, Strand[]>();
-  for (const st of W.strands) {
-    const l = byMat.get(st.mat);
-    if (l) l.push(st); else byMat.set(st.mat, [st]);
-  }
-  for (const [mat, list] of byMat) {
-    const g = mergeWithMatrices(list.map((x) => ({ geo: x.geo, matrix: x.matrix })));
-    if (!g) continue;
+  if (W.streams.length > 0) {
+    const g = buildStreamGeometry(W.streams);
+    const mat = createStreamMaterial(ctx.fx.time);
     const mesh = new THREE.Mesh(g, mat);
     mesh.name = 'gorge:wallWater';
     mesh.renderOrder = 2;
@@ -562,7 +568,7 @@ export function buildWalls(ctx: BuildContext, canyon: Canyon): WallHandles {
     mesh.receiveShadow = false;
     ctx.root.add(mesh);
     meshes.push(mesh);
-    owned.push(g);
+    owned.push(g, mat);
   }
   if (W.rings.length > 0) {
     const ringBase = buildRingGeometry(0.35, Math.max(12, Math.round(18 * ctx.q.detail)), 1);

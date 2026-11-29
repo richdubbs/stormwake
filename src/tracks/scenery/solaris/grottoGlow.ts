@@ -9,14 +9,16 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  abs, attribute, clamp, float, fract, length, mx_noise_float, positionView, positionWorld, pow, sin, smoothstep, step,
-  uv, vec2, vec3,
+  abs, attribute, clamp, dot, float, fract, length, mix, mx_noise_float, normalize, normalView, positionView, positionWorld, pow,
+  sin, smoothstep, step, uv, vec2, vec3,
 } from 'three/tsl';
 
 export const GLOW_WALL = 0;
 export const GLOW_VEIN = 1;
 export const GLOW_POOL = 2;
 export const GLOW_HALO = 3;
+/** A disc of daylight seen through a roof opening: bright core, soft rim, no ripple. */
+export const GLOW_SKY = 4;
 
 export type TimeNode = THREE.UniformNode<'float', number>;
 
@@ -157,11 +159,46 @@ export function createGlowMaterial(uTime: TimeNode): THREE.MeshBasicNodeMaterial
   const pool = pow(rad, 1.5).mul(rip);
   const halo = pow(rad, 2.4);
 
-  const mask = sel(GLOW_WALL).mul(wall).add(sel(GLOW_VEIN).mul(vein)).add(sel(GLOW_POOL).mul(pool)).add(sel(GLOW_HALO).mul(halo));
+  const skyDisc = clamp(pow(rad, 0.55).mul(1.25), 0, 1);
+
+  const mask = sel(GLOW_WALL).mul(wall).add(sel(GLOW_VEIN).mul(vein)).add(sel(GLOW_POOL).mul(pool)).add(sel(GLOW_HALO).mul(halo))
+    .add(sel(GLOW_SKY).mul(skyDisc));
   const dist = length(positionView);
   const far = float(1).sub(smoothstep(150.0, 320.0, dist));
   m.colorNode = tint.mul(gain);
   m.opacityNode = clamp(mask.mul(far), 0, 1);
+  return m;
+}
+
+// ───────────────────────────── god-ray shafts ─────────────────────────────
+
+/**
+ * Cyan-white light shafts (one additive material for every shaft of the cave: per-vertex `aGain` sets the strength).
+ * Geometry convention: open cylinders from the water (uv.y = 0) up to the roof hole (uv.y = 1). Brightest in the upper
+ * half under the hole, soft fresnel edges, drifting dust variation, and the density FALLS OFF near the camera so a boat
+ * inside a shaft is not blinded by it (fade between 4 and 20 m).
+ */
+export function createShaftMaterial(uTime: TimeNode): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.name = 'grotto-shafts';
+  m.transparent = true;
+  m.depthWrite = false;
+  m.blending = THREE.AdditiveBlending;
+  m.side = THREE.DoubleSide;
+  m.fog = false;
+  const gain = attribute('aGain', 'float');
+  const h = uv().y;
+  const viewDir = normalize(positionView.negate());
+  const facing = abs(dot(normalView, viewDir));
+  const fres = pow(facing, 1.7);
+  const along = smoothstep(0.0, 0.08, h).mul(float(0.3).add(pow(h, 0.9).mul(0.7))).mul(float(1).sub(smoothstep(0.93, 1.0, h)));
+  const p = positionWorld;
+  const dust = mx_noise_float(vec3(p.x.mul(0.8), p.y.mul(0.3).sub(uTime.mul(0.22)), p.z.mul(0.8))).mul(0.5).add(0.5);
+  const dustK = float(0.62).add(dust.mul(0.62));
+  const near = smoothstep(4.0, 20.0, length(positionView));
+  const white = clamp(gain.sub(0.45), 0, 1);
+  m.colorNode = mix(vec3(0.5, 0.86, 1.0), vec3(0.9, 1.0, 1.0), white).mul(gain.mul(1.3).add(0.4));
+  m.opacityNode = clamp(fres.mul(along).mul(dustK).mul(near).mul(gain).mul(0.65), 0, 1);
   return m;
 }
 

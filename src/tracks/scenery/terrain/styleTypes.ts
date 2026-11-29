@@ -51,6 +51,8 @@ export interface WallSpec {
   /** Material from stratum index `upperFrom` upward (and the far land). Equal to `material` for one kind. */
   upperMaterial: MaterialKind;
   upperFrom: number;
+  /** Material of the outer land (columns past the crest: plateau, fall-away); absent = the upper material. */
+  landMaterial?: MaterialKind;
 }
 
 export interface WallBlend {

@@ -6,7 +6,7 @@
  * The Grotto Vault (cave + mouth facade) belongs to grotto.ts; ramps / cores / curtains come from dynamic/*.
  */
 import type { SceneryModule } from '../kit/types';
-import { buildBuoys, buildShafts } from './seaArchesBuoys';
+import { buildBuoys, buildRampBeacons, buildShafts } from './seaArchesBuoys';
 import { mergeFx } from './seaArchesFx';
 import { buildFlora } from './seaArchesFlora';
 import { buildSeaRock } from './seaArchesSet';
@@ -21,6 +21,7 @@ export const buildSeaArches: SceneryModule = (ctx) => {
   buildShore(st, set);
   buildFlora(st, set);
   buildBuoys(st);
+  buildRampBeacons(st);
   buildShafts(st, set);
   finishFalls(st);
   mergeFx(st);

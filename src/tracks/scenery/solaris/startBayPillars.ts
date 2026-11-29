@@ -5,9 +5,9 @@
  * banded marble shaft, bronze collars, frieze, cornice and a brass bowl for them and they are what boats collide
  * with). This module DRESSES them instead of duplicating them: a moulded base, a carved fluted shell around the
  * shaft (never wider than the collision radius R), drum-joint bands, a Corinthian-style capital with volutes and an
- * abacus under the existing cornice, a roaring brazier flame + light in the bowl on top, hovering entablature
- * fragments and a keystone overhead (>= 40 m above the water, with cyan glow strips), and two ashlar moles with
- * balustrades, bollards, lamps and colossal guardian statues that frame the mouth OUTSIDE the racing channel.
+ * abacus under the existing cornice, a roaring brazier flame + light in the bowl on top,
+ * fallen entablature blocks and a toppled drum lying on the mole decks, and two ashlar moles with balustrades, bollards,
+ * lamps and colossal guardian statues that frame the mouth OUTSIDE the racing channel.
  */
 import * as THREE from 'three/webgpu';
 import type { ObstacleDef } from '../../../core/types';
@@ -157,49 +157,41 @@ function entablature(
   layer(5.6, 0.4, 0, depth * 1.04);
 }
 
-/** Hovering entablature fragments, keystone and rubble over the gap between the pillars (>= 40 m up). */
-function buildFloaters(env: Env, H: number, pu: number): void {
-  const rnd = env.rng('mouth-floaters');
-  const f0 = env.at(S_MOUTH, 0, 0);
-  const wy = f0.y;
-  const specs: Array<{ x: number; y: number; len: number; roll: number; pitch: number; right: boolean; yaw: number }> = [
-    // each fragment overhangs its pillar and reaches toward the middle, leaving a gap over the channel centre
-    { x: -(pu - 7.9), y: H + 9.5, len: 21, roll: 0.05, pitch: 0.025, right: true, yaw: 0.03 },
-    { x: pu - 9.9, y: H + 12.5, len: 17, roll: -0.07, pitch: -0.03, right: false, yaw: -0.05 },
-  ];
-  for (const sp of specs) {
-    const F = new Frame(f0.x, wy, f0.z, f0.yaw);
-    // fragment frame: position + small tilt in the frame of the mouth
+/**
+ * Fallen ruins lying on a mole deck: two broken entablature lengths resting on their sides (one propped on a rubble
+ * block), a toppled fluted column drum, a keystone and a few loose blocks. Everything rests ON the deck (no hovering parts).
+ */
+function fallenRuins(env: Env, Fc: Frame, side: number, x0: number, deck: number, L: number, rnd: () => number): void {
+  const marble = env.g('marble');
+  const lime = env.g('limestone');
+  const place = (lx: number, lz: number, yaw: number, len: number, prop: boolean, brokenRight: boolean): void => {
+    // entablature rotated onto its back: its 6 m height becomes the footprint width, its 3.4 m depth the thickness
     const m = new THREE.Matrix4();
     const loc = new THREE.Matrix4().compose(
-      new THREE.Vector3(sp.x, sp.y, 0),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(sp.pitch, sp.yaw, sp.roll, 'YXZ')),
+      new THREE.Vector3(lx, deck + 1.72, lz),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 + (prop ? 0.1 : 0.02), yaw, 0, 'YXZ')),
       new THREE.Vector3(1, 1, 1),
     );
-    m.multiplyMatrices(F.base, loc);
+    m.multiplyMatrices(Fc.base, loc).multiply(new THREE.Matrix4().makeTranslation(0, -3, 0)); // centre the 6 m height
     const FF = new Frame();
     FF.base.copy(m);
-    entablature(env, FF, sp.len, 3.4, 1.6, sp.right);
-    // glow strip under the soffit
-    env.e('#17c4e0', 2.6).box(FF.m(0, -0.08, 0, sp.len - 1.5, 0.14, 2.0));
-  }
-  // keystone: wedge-shaped block with a carved sun disc, hovering above the gap
-  {
-    const F = new Frame(f0.x, wy + H + 16.5, f0.z, f0.yaw, 0.0, 0.1);
-    env.g('marble').prism(F.m(0, 0, 0), [-3.0, 0, 3.0, 0, 4.2, 5.2, -4.2, 5.2], 3.2);
-    env.g('limestone').prism(F.m(0, -0.5, 0), [-2.4, 0, 2.4, 0, 2.0, 0.5, -2.0, 0.5], 3.6);
-    env.g('bronze').cyl(F.m(0, 2.6, -1.66, 1, 1, 0.06, 0, Math.PI / 2, 0), 1.3, 1.3, 1.0, 16, 'both');
-    env.e('#17c4e0', 2.6).box(F.m(0, -0.9, 0, 5.2, 0.12, 2.4));
-  }
-  // rubble blocks drifting between the fragments
-  for (let i = 0; i < 7; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const x = side * (4 + rnd() * Math.max(8, pu - 8));
-    const y = wy + H + 6 + rnd() * 16;
-    const z = (rnd() - 0.5) * 6;
-    const s = 0.8 + rnd() * 1.4;
-    const F = new Frame(f0.x, 0, f0.z, f0.yaw);
-    env.g('marble').box(F.m(x, y, z, s * 1.6, s, s * 1.2, rnd() * 3, rnd() * 0.8, rnd() * 0.8));
+    entablature(env, FF, len, 3.4, 1.6, brokenRight);
+    if (prop) lime.box(Fc.m(lx + Math.cos(yaw) * len * 0.35, deck + 0.4, lz - Math.sin(yaw) * len * 0.35, 1.6, 0.8, 1.4, yaw + 0.5));
+  };
+  const xa = x0 + side * 12.5;
+  place(xa, -L * 0.22, 0.12 * side, 9.5, true, side > 0);
+  place(xa + side * 1.5, L * 0.2, -0.25 * side, 7.2, false, side < 0);
+  // toppled fluted drum with its joint rings
+  const D = new Frame();
+  D.base.copy(Fc.m(x0 + side * 8.6, deck + 1.55, L * 0.05, 1, 1, 1, 0.5, 0, Math.PI / 2));
+  marble.cyl(D.m(0, -2.1, 0), 1.55, 1.5, 4.2, 12, 'both');
+  lime.cyl(D.m(0, -2.2, 0), 1.62, 1.62, 0.3, 12, 'none');
+  lime.cyl(D.m(0, 1.7, 0), 1.58, 1.58, 0.3, 12, 'none');
+  // keystone and loose blocks
+  marble.prism(Fc.m(x0 + side * 16, deck + 0.25, -L * 0.38, 1, 1, 1, 0.6, Math.PI / 2, 0), [-1.4, 0, 1.4, 0, 1.9, 2.4, -1.9, 2.4], 1.8);
+  for (let i = 0; i < 4; i++) {
+    const sz = 0.7 + rnd() * 1.0;
+    marble.box(Fc.m(x0 + side * (6 + rnd() * 12), deck + sz * 0.45, (rnd() - 0.5) * (L - 6), sz * 1.5, sz * 0.9, sz * 1.2, rnd() * 3, 0, (rnd() - 0.5) * 0.2));
   }
 }
 
@@ -294,6 +286,7 @@ function buildMole(env: Env, side: -1 | 1, spots: CrowdSpot[]): void {
       spots.push({ x: wp.x, y: wp.y, z: wp.z, yaw, scale: 0.86 + rnd() * 0.26 });
     }
   }
+  fallenRuins(env, Fc, side, x0, deck, L, rnd);
   // stepped podium + guardian statue at the head near the pillar
   const px2 = x0 + side * 5.8;
   const FP = new Frame();
@@ -313,15 +306,16 @@ function buildMole(env: Env, side: -1 | 1, spots: CrowdSpot[]): void {
 export function buildHarborMouth(env: Env, spots: CrowdSpot[]): DynamicPart {
   const keep = new Keep();
   const specs = pillarSpecs(env);
-  let H = 40;
-  let pu = 30;
-  for (const p of specs) { buildPillar(env, p, keep); H = p.H; pu = Math.abs(p.u); }
-  buildFloaters(env, H, pu);
+  for (const p of specs) buildPillar(env, p, keep);
   buildMole(env, -1, spots);
   buildMole(env, 1, spots);
+  const f0 = env.at(S_MOUTH, 0, 0);
+  const flames = keep.objs.filter((o) => o.name === 'fx:flame');
   return {
     update(): void { /* flames and lights animate themselves (fx shared time / light pulse) */ },
     dispose(): void { keep.dispose(); },
+    // the brazier flames are beacons: never governed away, visible from the whole bay and beyond
+    bounds: { x: f0.x, y: f0.y + 40, z: f0.z, radius: 40, cullDist: 3000, objects: flames },
   };
 }
 

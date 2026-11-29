@@ -75,6 +75,8 @@ export interface TubeOpts {
   spotRate?: number;
   /** Below this height (m) vertices are pushed out of the racing channel (+1.5 m margin). 0 = off. */
   clampLaneBelow?: number;
+  /** Per-angle lobes: fraction of the section radius displaced by low-frequency noise (irregular, non-circular outlines). */
+  angRough?: number;
 }
 
 function emitClosed(b: GeoBuilder, pts: Float32Array, rows: number, cols1: number, ref: (row: number) => [number, number, number]): void {
@@ -142,6 +144,11 @@ export function buildTube(st: SeaState, b: GeoBuilder, secs: readonly Sec[], o: 
         const d = -o.notch * Math.exp(-t * t);
         x += ox * d; z += oz * d;
       }
+      if (o.angRough) {
+        const lobe = (fbm3(c * 1.25 + o.seed, y * 0.018 + o.seed * 0.3, sn * 1.25 - o.seed, 2) - 0.5) * 2;
+        const d = o.angRough * Math.min(rn, ra) * lobe * (rn < 0.5 ? 0 : 1);
+        x += ox * d; z += oz * d;
+      }
       if (o.rough) {
         const n1 = (fbm3(x * rf + o.seed, y * rf * 0.8, z * rf, 3) - 0.5) * 2;
         const cr = ridged3(x * rf * 2.3 + o.seed * 1.7, y * rf * 1.6, z * rf * 2.3, 2) - 0.5;
@@ -192,6 +199,13 @@ export interface StackSpec {
   strataAmp?: number; strataH?: number; rough?: number; notch?: number; exp?: number;
   /** Fewer rows / columns (pier shoulders, filler masses). */
   coarse?: boolean;
+  /**
+   * Silhouette: 'tower' (default, swollen mid), 'spire' (needle that tapers to a point), 'mesa' (flat-topped block with
+   * sheer boxy faces), 'fin' (thin blade), 'bell' (flared foot, slender neck, bulbous cap).
+   */
+  style?: 'tower' | 'spire' | 'mesa' | 'fin' | 'bell';
+  /** Sideways bend of the axis (fraction of r). */
+  bend?: number;
 }
 
 export function buildStack(st: SeaState, sp: StackSpec, rng: () => number): void {
@@ -208,23 +222,33 @@ export function buildStack(st: SeaState, sp: StackSpec, rng: () => number): void
   const yaw = sp.yaw ?? 0;
   const nxv = Math.cos(yaw); const nzv = -Math.sin(yaw);
   const axv = Math.sin(yaw); const azv = Math.cos(yaw);
-  const ratio = sp.ratio ?? 1;
-  const rTop = sp.rTop ?? sp.r * 0.6;
-  const bulge = sp.bulge ?? 0.12;
-  const flare = sp.flare ?? 0;
-  const dome = sp.dome ?? Math.max(2, rTop * 0.5);
+  const style = sp.style ?? 'tower';
+  const ratio = sp.ratio ?? (style === 'fin' ? 0.42 : 1);
+  const rTop = sp.rTop ?? sp.r * (style === 'spire' ? 0.1 : style === 'mesa' ? 0.9 : style === 'fin' ? 0.55 : style === 'bell' ? 0.8 : 0.6);
+  const bulge = sp.bulge ?? (style === 'tower' ? 0.12 : 0.03);
+  const flare = sp.flare ?? (style === 'bell' ? 0.7 : 0);
+  const dome = sp.dome ?? (style === 'spire' ? Math.max(3, sp.r * 0.9) : style === 'mesa' ? 1.2 : Math.max(2, rTop * 0.5));
+  const bend = (sp.bend ?? (style === 'spire' ? 0.5 : 0.3)) * sp.r;
   const secs: Sec[] = [];
   const span = yTop - yb || 1;
-  const sec = (y: number, r: number, t: number): Sec => ({
-    cx: sp.x + (sp.leanX ?? 0) * t, cy: y, cz: sp.z + (sp.leanZ ?? 0) * t,
-    nx: nxv, ny: 0, nz: nzv, ax: axv, ay: 0, az: azv, rn: r, ra: r * ratio,
-  });
+  const sec = (y: number, r: number, t: number): Sec => {
+    const bx = (fbm3(sp.seed * 1.7, t * 2.1, 0.4, 2) - 0.5) * 2 * bend * Math.sin(Math.PI * Math.min(1, t * 1.15));
+    const bz = (fbm3(sp.seed * 2.9, t * 2.1, 5.2, 2) - 0.5) * 2 * bend * Math.sin(Math.PI * Math.min(1, t * 1.15));
+    return {
+      cx: sp.x + (sp.leanX ?? 0) * t + bx, cy: y, cz: sp.z + (sp.leanZ ?? 0) * t + bz,
+      nx: nxv, ny: 0, nz: nzv, ax: axv, ay: 0, az: azv, rn: r, ra: r * ratio,
+    };
+  };
   for (const y of ys) {
     const t = clampN((y - yb) / span, 0, 1);
     const wob = 1 + 0.05 * Math.sin(y * 0.21 + sp.seed) + 0.03 * Math.sin(y * 0.47 + sp.seed * 2.3);
-    let r = lerp(sp.r, rTop, Math.pow(t, 0.85)) + sp.r * bulge * Math.sin(Math.PI * Math.pow(t, 0.7));
+    let r: number;
+    if (style === 'spire') r = sp.r * Math.pow(1 - t, 0.9) * 0.95 + rTop * (1 - Math.pow(1 - t, 0.9)) * 0.3 + sp.r * 0.04;
+    else if (style === 'mesa') r = lerp(sp.r, rTop, Math.pow(t, 2.4)) + sp.r * 0.05 * Math.sin(Math.PI * t * 3);
+    else if (style === 'bell') r = lerp(sp.r * 0.62, rTop, sstep(0.4, 1, t)) + sp.r * 0.14 * Math.sin(Math.PI * clampN((t - 0.45) / 0.55, 0, 1));
+    else r = lerp(sp.r, rTop, Math.pow(t, 0.85)) + sp.r * bulge * Math.sin(Math.PI * Math.pow(t, 0.7));
     r *= wob;
-    if (flare > 0) r += sp.r * flare * sstep(0.18, 0, t);
+    if (flare > 0) r += sp.r * flare * sstep(0.22, 0, t);
     secs.push(sec(y, r, t));
   }
   const rl = secs[secs.length - 1]!.rn;
@@ -235,7 +259,8 @@ export function buildStack(st: SeaState, sp: StackSpec, rng: () => number): void
   st.occupied.push({ x: sp.x, z: sp.z, r: Math.max(sp.r, sp.r * (sp.ratio ?? 1)) * 1.15 + 3 });
   const b = st.rock(sp.x, sp.z);
   buildTube(st, b, secs, {
-    cols, exp: sp.exp ?? 3.2, seed: sp.seed, strataAmp: sp.strataAmp ?? (sp.coarse ? 1.15 : 1.5), strataH: bedH, rough: sp.rough ?? 2.0,
+    cols, exp: sp.exp ?? (style === 'mesa' ? 4.2 : style === 'fin' ? 3.6 : style === 'spire' ? 2.6 : 3.2), seed: sp.seed,
+    strataAmp: sp.strataAmp ?? (style === 'spire' ? 0.6 : sp.coarse ? 1.15 : 1.5), strataH: bedH, rough: sp.rough ?? 2.0, angRough: style === 'tower' || style === 'bell' ? 0.2 : 0.12,
     notch: sp.notch ?? (yb < 0 ? 3.4 : 0), rng, spotRate: 1, clampLaneBelow: 30,
   });
 }

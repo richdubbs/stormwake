@@ -125,3 +125,51 @@ export function buildShafts(st: SeaState, set: RockSet): void {
     st.owned.obj(beam, ctx.root);
   }
 }
+
+/**
+ * Beacon piles at both floating ramps: a bundle of three timber piles driven into the seabed just outside the channel
+ * (never in the lane), a braced lantern gallery with a warm emissive lamp (+ a pooled, blinking light) and a big pennant.
+ * They frame each ramp so it reads from far up the lagoon. Static, merged into the kit (timber / terracotta / emissive).
+ */
+export function buildRampBeacons(st: SeaState): void {
+  const ctx = st.ctx;
+  const rng = ctx.rng('seaArches:beacons');
+  const kit = st.kit;
+  for (const key of ['floatingRampA', 'floatingRampB']) {
+    const lm = SOLARIS_LANDMARKS[key];
+    if (!lm) continue;
+    for (const side of [-1, 1] as const) {
+      for (const ds of [-10, 16]) {
+        const f = ctx.frame(0, lm.s + ds, 0);
+        const u = side * (f.halfWidth + 4.5);
+        const x = f.cx + f.rx * u; const z = f.cz + f.rz * u;
+        if (ctx.ground.heightAt(x, z) > -6 || st.lane.clearance(x, z) < 3 || st.cave.inside(x, 5, z, 4)) continue;
+        const tm = kit.surface('timber', x, z, false);
+        const tc = kit.surface('terracotta', x, z, false);
+        const H = 11;
+        // three piles leaning together, a cross-brace ring and the lantern gallery
+        for (let k = 0; k < 3; k++) {
+          const a = (k / 3) * TAU + 0.4;
+          const bx = x + Math.cos(a) * 0.95; const bz = z + Math.sin(a) * 0.95;
+          tm.cyl(xf(bx, -3, bz, 1, 1, 1, Math.atan2(-Math.cos(a), -Math.sin(a)), 0.07, 0), 0.5, 0.36, H + 3, 5, 'none');
+        }
+        tm.cyl(xf(x, H * 0.45, z), 1.55, 1.55, 0.18, 8, 'both');
+        tm.cyl(xf(x, H, z), 1.9, 1.9, 0.3, 8, 'both');
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * TAU;
+          tm.box(xf(x + Math.cos(a) * 1.75, H + 0.7, z + Math.sin(a) * 1.75, 0.08, 1.0, 0.08));
+        }
+        kit.emissive('#ffe3a0', 2.4, x, z).cyl(xf(x, H + 0.3, z), 0.62, 0.62, 1.15, 8, 'both');
+        tc.cyl(xf(x, H + 1.5, z), 1.35, 0.06, 1.1, 8, 'bottom');
+        tm.cyl(xf(x, H + 2.5, z), 0.05, 0.04, 3.6, 4, 'none');
+        const yaw = rng() * TAU;
+        tc.prism(xf(x, H + 5.2, z, 1, 1, 1, yaw), [0, 0, 3.0, -0.45, 0.1, -1.7], 0.05);
+        const ph = rng() * TAU;
+        ctx.lights.add({
+          x, y: H + 0.9, z, color: '#ffd28a', intensity: 160, distance: 70,
+          pulse: (t) => 0.3 + 0.7 * (Math.sin(t * 2.6 + ph) > 0.2 ? 1 : 0.15),
+        });
+      }
+    }
+  }
+}

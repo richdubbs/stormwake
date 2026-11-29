@@ -48,6 +48,7 @@ export const buildOutflow: SceneryModule = (base: BuildContext) => {
   reg.arcs.build(ctx, reg.owner);
   reg.buoys.build(ctx, reg.owner);
   reg.sheets.build(reg.owner);
+  reg.strips.build(ctx, reg.owner);
   const part: DynamicPart = {
     update(_dt, time) {
       reg.rotors.update(time);

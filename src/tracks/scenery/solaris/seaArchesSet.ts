@@ -6,6 +6,8 @@ import { groundRange } from './seaArchesState';
 import { FALL_GAP, buildFall } from './seaArchesWater';
 
 /** What the other passes (flora, shore, light shafts) need to know about the rock. */
+type StackStyle = 'tower' | 'spire' | 'mesa' | 'fin' | 'bell';
+
 export interface RockSet {
   lighthouse: { x: number; y: number; z: number } | null;
   /** Arch openings (centre of the opening, direction through it, clear width and height) for sun shafts. */
@@ -239,14 +241,17 @@ export function buildStackField(st: SeaState, rng: () => number, set: RockSet): 
   for (const o of set.openings) st.occupied.push({ x: o.x, z: o.z, r: o.w * 0.7 });
   for (const c of set.crowns) st.occupied.push({ x: c.x, z: c.z, r: c.r * 2 });
   const free = (x: number, z: number, r: number): boolean => isFreeWater(st, x, z, r);
-  const stackAt = (s: number, u: number, r: number, h: number, seed: number): { x: number; z: number } | null => {
+  const stackAt = (s: number, u: number, r: number, h: number, seed: number, style: StackStyle): { x: number; z: number } | null => {
     const f = ctx.frame(0, s, u);
-    if (!free(f.x, f.z, r)) return null;
+    const rr = style === 'spire' ? r * 0.72 : style === 'fin' ? r * 1.15 : r;
+    const hh = style === 'spire' ? h * 1.18 : style === 'mesa' ? h * 0.8 : h;
+    if (!free(f.x, f.z, rr)) return null;
     buildStack(st, {
-      x: f.x, z: f.z, yBase: -34, yTop: h, r, rTop: r * (0.5 + rng() * 0.2), ratio: 0.8 + rng() * 0.45, yaw: rng() * TAU,
-      leanX: (rng() - 0.5) * h * 0.14, leanZ: (rng() - 0.5) * h * 0.1, seed, bulge: 0.06 + rng() * 0.1, dome: 3,
+      x: f.x, z: f.z, yBase: -34, yTop: hh, r: rr, ratio: style === 'fin' ? undefined : 0.75 + rng() * 0.5, yaw: rng() * TAU, style,
+      leanX: (rng() - 0.5) * hh * (style === 'spire' ? 0.3 : 0.16), leanZ: (rng() - 0.5) * hh * (style === 'spire' ? 0.24 : 0.1), seed,
+      bend: 0.25 + rng() * 0.5,
     }, rng);
-    set.crowns.push({ x: f.x, y: h + 2, z: f.z, r: r * 0.55 });
+    set.crowns.push({ x: f.x, y: hh + 2, z: f.z, r: style === 'spire' ? 2 : rr * (style === 'mesa' ? 0.8 : 0.55) });
     return { x: f.x, z: f.z };
   };
   const needles = (cx: number, cz: number, n: number, rad: number, hMin: number, hMax: number, seedBase: number): void => {
@@ -258,8 +263,8 @@ export function buildStackField(st: SeaState, rng: () => number, set: RockSet): 
       if (!free(x, z, r)) continue;
       const h = lerp(hMin, hMax, rng());
       buildStack(st, {
-        x, z, yBase: -34, yTop: h, r, rTop: r * 0.42, ratio: 0.8 + rng() * 0.4, yaw: rng() * TAU, leanX: (rng() - 0.5) * 7, leanZ: (rng() - 0.5) * 7,
-        seed: seedBase + k * 1.7, strataAmp: 0.7, strataH: 9, rough: 1.0, dome: 2, bulge: 0.1, coarse: true,
+        x, z, yBase: -34, yTop: h * 1.15, r: r * 0.9, ratio: 0.8 + rng() * 0.4, yaw: rng() * TAU, leanX: (rng() - 0.5) * 14, leanZ: (rng() - 0.5) * 14,
+        seed: seedBase + k * 1.7, style: 'spire', coarse: true,
       }, rng);
     }
   };
@@ -294,12 +299,13 @@ export function buildStackField(st: SeaState, rng: () => number, set: RockSet): 
   }
 
   // sea-stack clusters along the open side of the lagoon
-  const clusters: Array<[number, number, number, number]> = [
-    [1478, 150, 21, 66], [1612, 168, 17, 52], [1690, 112, 15, 44], [1858, 100, 18, 58], [1996, 118, 14, 40], [1650, 215, 24, 72],
-    [1766, 196, 13, 38], [2074, 104, 16, 46], [1540, 205, 12, 34],
+  const clusters: Array<[number, number, number, number, StackStyle]> = [
+    [1478, 150, 21, 66, 'tower'], [1612, 168, 17, 52, 'spire'], [1690, 112, 15, 44, 'mesa'], [1858, 100, 18, 58, 'bell'],
+    [1996, 118, 14, 40, 'spire'], [1650, 215, 24, 72, 'mesa'], [1766, 196, 13, 38, 'fin'], [2074, 104, 16, 46, 'tower'],
+    [1540, 205, 12, 34, 'bell'],
   ];
-  clusters.forEach(([s, u, r, h], i) => {
-    const p = stackAt(s, u, r, h, 20 + i * 3.7);
+  clusters.forEach(([s, u, r, h, style], i) => {
+    const p = stackAt(s, u, r, h, 20 + i * 3.7, style);
     if (p) needles(p.x, p.z, 2 + (i % 2), r * 1.2, 16, h * 0.7, 90 + i * 5);
   });
 }

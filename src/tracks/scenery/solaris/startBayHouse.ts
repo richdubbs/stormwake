@@ -128,7 +128,7 @@ function balcony(env: Env, F: Frame, o: HouseSpec, rnd: () => number): void {
   const y = FLOOR_H;
   const dz = -o.d / 2 - 0.85;
   env.g('limestone').box(F.m(bx, y - 0.08, dz, bw, 0.16, 1.7));
-  const rail = env.g('titanium');
+  const rail = env.g('paintedSteel');
   const e = -o.d / 2 - 1.7;
   quad(rail, F, bx - bw / 2, y, e, bx + bw / 2, y, e, bx + bw / 2, y + 0.95, e, bx - bw / 2, y + 0.95, e);
   quad(rail, F, bx + bw / 2, y, e, bx - bw / 2, y, e, bx - bw / 2, y + 0.95, e, bx + bw / 2, y + 0.95, e);
@@ -218,7 +218,7 @@ export function buildHouse(env: Env, F: Frame, o: HouseSpec, rnd: () => number):
         // sunshade stretched between the roof and a mast: one canvas quad on a slim pole
         const aw = env.g(o.awningColor === 0 ? 'canvasCyan' : 'canvasGold');
         const px = o.w * 0.18;
-        strut(env.g('titanium'), F, px, h + 0.6, 0, px, h + 2.3, 0, 0.05);
+        strut(env.g('paintedSteel'), F, px, h + 0.6, 0, px, h + 2.3, 0, 0.05);
         quad(aw, F, px + 1.6, h + 1.6, o.d * 0.3, px - 1.6, h + 1.6, o.d * 0.3, px - 1.6, h + 2.3, -o.d * 0.3, px + 1.6, h + 2.3, -o.d * 0.3);
         env.g('foliage').sphere(F.m(o.w * 0.3, h + 0.85, -o.d * 0.25, 0.4, 0.34, 0.4), 5, 2);
       }

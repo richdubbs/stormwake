@@ -46,6 +46,8 @@ interface R {
   foam: RibbonBatch;
   /** World-space light emitters to register (hidden ramps feed their `shown` flag into the pulse). */
   fires: Array<{ x: number; y: number; z: number }>;
+  /** Steady lamps (lip beacons, approach lanterns): world position + colour. */
+  lamps: Array<{ x: number; y: number; z: number; color: string }>;
 }
 
 const _a = new THREE.Matrix4();
@@ -88,6 +90,52 @@ function body(g: GeoBuilder, r: R, xc: number, width: number, bottom: number, dr
 
 /** Plane height at a = -z (distance toward the lip from the centre). */
 const lerpA = (r: R, a: number): number => r.H * (0.5 + a / r.L);
+
+const _rx90 = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+const _pm = new THREE.Matrix4();
+const smooth01 = (t: number): number => { const c = t < 0 ? 0 : t > 1 ? 1 : t; return c * c * (3 - 2 * c); };
+
+/** Flat prism lying in the slab plane: profile = (lateral x, along-slope z; + = down-slope) pairs, top face at plane + top. */
+function slabPrism(g: GeoBuilder, r: R, x: number, d: number, top: number, profile: number[], t: number): void {
+  _pm.copy(slabM(r, x, d, top - t / 2, 1, 1, 1)).multiply(_rx90);
+  g.prism(_pm, profile, t);
+}
+
+/** Row of chevrons across x0..x1 pointing UP the slope (alternating colours), a band `len` long centred at slope distance d. */
+function chevronBand(a: GeoBuilder, b: GeoBuilder, r: R, d: number, len: number, x0: number, x1: number, top: number, pitch: number): void {
+  const n = Math.max(1, Math.round((x1 - x0) / pitch));
+  const pw = (x1 - x0) / n;
+  const hw = (pw / 2) * 0.98;
+  const l2 = len / 2;
+  const t = len * 0.55;
+  const prof = [-hw, l2, 0, -l2, hw, l2, hw, l2 - t, 0, -l2 + t, -hw, l2 - t];
+  for (let i = 0; i < n; i++) slabPrism(i % 2 ? b : a, r, x0 + (i + 0.5) * pw, d, top, prof, 0.02);
+}
+
+/** Foam ribbon along a polyline of ramp-local (x, z) points at height y above the water; half-width hw. */
+function foamStrip(r: R, pts: ReadonlyArray<readonly [number, number]>, hw = 0.6, y = 0.05): void {
+  const n = pts.length;
+  if (n < 2) return;
+  const P = new Float32Array(n * 3);
+  const S = new Float32Array(n * 3);
+  const e = r.F.base.elements;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    r.F.point(pts[i]![0], y, pts[i]![1], v);
+    P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z;
+    const a = Math.max(0, i - 1);
+    const b = Math.min(n - 1, i + 1);
+    const dx = pts[b]![0] - pts[a]![0];
+    const dz = pts[b]![1] - pts[a]![1];
+    const l = Math.hypot(dx, dz) || 1;
+    const sx = (-dz / l) * hw;
+    const sz = (dx / l) * hw;
+    S[i * 3] = e[0]! * sx + e[8]! * sz;
+    S[i * 3 + 1] = e[1]! * sx + e[9]! * sz;
+    S[i * 3 + 2] = e[2]! * sx + e[10]! * sz;
+  }
+  r.foam.add(P, S, 0.5);
+}
 
 // ───────────────────────────── WOOD ─────────────────────────────
 
@@ -133,17 +181,18 @@ function woodRamp(r: R): void {
   iron.box(slabM(r, 0, S + 0.43, -0.18, W + 0.74, 0.12, 0.05));
 
   // pontoon logs along the water line, with rounded noses and rope lashings at the trestles
-  const logR = 0.48;
+  const logR = W >= 12 ? 0.62 : 0.48;
+  const logY = -(logR + 0.07);
   const logLen = L + 1.2;
   const trestles: number[] = [];
   const nT = Math.max(2, Math.round(S / 5));
   for (let k = 0; k < nT; k++) trestles.push(((k + 0.5) / nT) * S);
   for (const x of xs) {
-    timber.cyl(F.m(x, -0.55, -logLen / 2, 1, 1, 1, 0, Math.PI / 2), logR, logR, logLen, seg, 'both');
-    timber.cyl(F.m(x, -0.55, logLen / 2, 1, 1, 1, 0, Math.PI / 2), logR, logR * 0.45, 0.55, seg, 'both');
+    timber.cyl(F.m(x, logY, -logLen / 2, 1, 1, 1, 0, Math.PI / 2), logR, logR, logLen, seg, 'both');
+    timber.cyl(F.m(x, logY, logLen / 2, 1, 1, 1, 0, Math.PI / 2), logR, logR * 0.45, 0.55, seg, 'both');
     for (const d of trestles) {
       const z = L / 2 - d * r.cA;
-      rope.torus(F.m(x, -0.55, z, 1, 1, 1, 0, Math.PI / 2), logR + 0.04, 0.05, 10, 4);
+      rope.torus(F.m(x, logY, z, 1, 1, 1, 0, Math.PI / 2), logR + 0.04, 0.05, 10, 4);
     }
   }
 
@@ -179,6 +228,34 @@ function woodRamp(r: R): void {
     }
   }
 
+  // readability: painted centre / guide stripes, a bright chequered lip band and an approach band (all <= 2 cm proud)
+  {
+    const cyan = sink.surface('canvasCyan', false);
+    const gold = sink.surface('canvasGold', false);
+    for (const sgn of [-1, 1]) slab(gold, r, sgn * (W / 2 - 0.75), S / 2, 0.015, 0.3, 0.02, S - 1.6);
+    slab(cyan, r, 0, S / 2, 0.015, 0.5, 0.02, S - 1.6);
+    const nb = Math.max(4, Math.round(W / 0.7));
+    for (let i = 0; i < nb; i++) {
+      slab(i % 2 ? cyan : gold, r, -W / 2 + (i + 0.5) * (W / nb), S - 0.55, 0.018, W / nb - 0.02, 0.02, 1.1);
+      slab(i % 2 ? gold : cyan, r, -W / 2 + (i + 0.5) * (W / nb), 0.45, 0.018, W / nb - 0.02, 0.02, 0.8);
+    }
+  }
+  // big outrigger floats lashed to both sides, rope handrails on posts (all outside the footprint)
+  for (const sgn of [-1, 1]) {
+    const fx = sgn * (W / 2 + 1.15);
+    timber.cyl(F.m(fx, -0.3, -L * 0.45, 1, 1, 1, 0, Math.PI / 2), 0.62, 0.62, L * 0.9, seg, 'both');
+    timber.cyl(F.m(fx, -0.3, L * 0.45, 1, 1, 1, 0, Math.PI / 2), 0.62, 0.3, 0.7, seg, 'both');
+    for (const d of trestles) {
+      const z = L / 2 - d * r.cA;
+      timber.box(F.m(sgn * (W / 2 + 0.6), -0.2, z, 1.4, 0.2, 0.26));
+      rope.torus(F.m(fx, -0.3, z, 1, 1, 1, 0, Math.PI / 2), 0.66, 0.05, 10, 4);
+    }
+    for (let d = 1.6; d < S - 0.8; d += 2.7) {
+      timber.box(slabM(r, sgn * (W / 2 + 0.4), d, 0.6, 0.1, 1.2, 0.1));
+    }
+    for (const k of [0.45, 1.1]) rope.box(slabM(r, sgn * (W / 2 + 0.4), S / 2, k, 0.035, 0.035, S - 2.2));
+  }
+
   // Solaris: festival banner poles at the lip corners (cloth is batched into one fx mesh by the module)
   if (r.solaris) {
     for (const sgn of [-1, 1]) {
@@ -197,92 +274,156 @@ function woodRamp(r: R): void {
 // ───────────────────────────── REEF ─────────────────────────────
 
 function reefRamp(r: R): void {
-  const { W, L, H, sink, rnd, F } = r;
+  const { W, L, H, sink, rnd, F, ctx } = r;
   const wy = r.waterY;
   const seed = (r.pose.x * 0.173 + r.pose.z * 0.311) % 97;
-  const nx = Math.max(3, Math.ceil(W / 1.3));
-  const nz = Math.max(4, Math.ceil(L / 1.3));
-
-  // mossy top following the physics plane (+-2 cm of noise)
-  const pts = new Float32Array((nz + 1) * (nx + 1) * 3);
+  const det = Math.max(0.6, ctx.q.detail);
   const p = new THREE.Vector3();
+  const noise = (x: number, z: number, o: number): number => {
+    F.point(x, 0, z, p);
+    return fbm3(p.x * 0.11 + seed + o, p.z * 0.11 - seed * 0.7, o * 0.5, 3) - 0.5;
+  };
+
+  /**
+   * Height (ramp-local, 0 = water) of the reef mound. INSIDE the physics footprint it IS the wedge plane (+-2 cm of
+   * noise); outside, a noisy rim ridge rises beside the lane, the whole thing flares wider toward the lip, drops away
+   * under the lip and slopes under the water at the approach, so the plan outline is organic, not a rectangle.
+   */
+  const hAt = (x: number, z: number): number => {
+    const dx = Math.max(0, Math.abs(x) - W / 2);
+    const dzF = Math.max(0, -L / 2 - z);
+    const dzB = Math.max(0, z - L / 2);
+    const zc = Math.min(L / 2, Math.max(-L / 2, z));
+    let h = topY(r, zc);
+    if (dx === 0 && dzF === 0 && dzB === 0) return h + noise(x, z, 3.3) * 0.04;
+    const lip = smooth01((L / 2 - 6 - z) / (L - 6));
+    const n = noise(x, z, 0);
+    const dxw = (dx * (1 + 0.9 * n)) / (1 + 0.55 * lip);
+    const rimAmp = 0.45 + 0.9 * (noise(x, z, 7) + 0.5);
+    const rim = rimAmp * smooth01(dxw / 1.3) * (1 - smooth01((dxw - 1.3) / 2.6)) * (1 - smooth01(dzF / 3)) * (1 - smooth01(dzB / 7));
+    const fall = 5.4 * smooth01((dxw - 1.5) / 6.5) + 0.12 * dxw;
+    h += rim - fall;
+    const dFw = dzF * (1 + 0.6 * n);
+    if (dFw > 0) h -= 0.3 + 1.35 * Math.pow(dFw, 1.15);
+    h -= 0.45 * dzB;
+    return Math.max(h, -2.6);
+  };
+
+  // organic mossy mound: one grid over an extended outline
+  const mx = 6.5;
+  const mzF = 6;
+  const mzB = 5;
+  const sp = 1.15 / det;
+  const nx = Math.ceil((W + 2 * mx) / sp);
+  const nz = Math.ceil((L + mzF + mzB) / sp);
+  const pts = new Float32Array((nz + 1) * (nx + 1) * 3);
   for (let i = 0; i <= nz; i++) {
-    const z = L / 2 - (i / nz) * L;
+    const z = L / 2 + mzB - (i / nz) * (L + mzF + mzB);
     for (let j = 0; j <= nx; j++) {
-      const x = -W / 2 + (j / nx) * W;
-      F.point(x, 0, z, p);
-      const y = topY(r, z) + (fbm3(p.x * 0.8 + seed, p.z * 0.8, seed * 0.3, 3) - 0.5) * 0.04;
+      const x = -(W / 2 + mx) + (j / nx) * (W + 2 * mx);
       const k = (i * (nx + 1) + j) * 3;
-      pts[k] = x; pts[k + 1] = y; pts[k + 2] = z;
+      pts[k] = x; pts[k + 1] = hAt(x, z); pts[k + 2] = z;
     }
   }
-  sink.terrain(r.solaris ? 'mossRock' : 'rock', wy).grid(nz + 1, nx + 1, pts, {}, F.base);
+  sink.terrain('mossRock', wy).grid(nz + 1, nx + 1, pts, {}, F.base);
 
-  // rock mass beneath
-  body(sink.terrain(r.solaris ? 'rock' : 'darkConcrete', wy), r, 0, W, -r.depth, 0.06);
-
-  // lumpy rim boulders along both sides (kept outside the physics footprint)
+  // lumpy boulders riding the rim crest (kept outside the footprint) with mossy and bare faces
   const rock = sink.terrain(r.solaris ? 'rock' : 'darkConcrete', wy);
   const moss = sink.terrain(r.solaris ? 'mossRock' : 'rock', wy);
-  const step = 2.1;
   for (const sgn of [-1, 1]) {
-    for (let a = -L / 2 + 0.5; a < L / 2; a += step * (0.8 + rnd() * 0.5)) {
+    for (let a = -L / 2 - 1; a < L / 2 + 4; a += 2.3 * (0.75 + rnd() * 0.6)) {
       const z = -a;
-      const rad = 0.9 + rnd() * 0.9;
+      const rad = 0.7 + rnd() * 0.9;
       const rx = rad * (0.9 + rnd() * 0.3);
-      const cx = sgn * (W / 2 + 1.38 * rx + rnd() * 0.3);
-      const cy = topY(r, z) - 0.2 + rad * 0.45;
-      const g = rnd() < 0.45 ? moss : rock;
-      rockBlob(g, F.m(cx, cy, z, rx, rad * 0.85, rad * 1.25, rnd() * 6), { seed: seed + a * 3.1 + sgn, seg: 9, rings: 6, amp: 0.3, detail: r.ctx.q.detail });
+      const cx = sgn * (W / 2 + 1.38 * rx + rnd() * 0.6);
+      const cy = hAt(cx, z) - 0.15 + rad * 0.35;
+      rockBlob(rnd() < 0.5 ? moss : rock, F.m(cx, cy, z, rx, rad * 0.8, rad * 1.2, rnd() * 6), { seed: seed + a * 3.1 + sgn, seg: 9, rings: 6, amp: 0.3, detail: ctx.q.detail });
     }
   }
-  // a second, lower row hides the flat body walls
+  // flared lip: a few big boulders on the lip shoulders, tops kept under the lip height
   for (const sgn of [-1, 1]) {
-    for (let a = -L / 2 + 1.2; a < L / 2 + 0.5; a += 2.6 * (0.8 + rnd() * 0.5)) {
-      const z = -a;
-      const ry = 0.9 + rnd() * 0.8;
-      const rx = 1.0 + rnd() * 0.8;
-      const cx = sgn * (W / 2 + 0.55 * rx);
-      const cy = topY(r, z) - 0.15 - 1.32 * ry;
-      rockBlob(rock, F.m(cx, cy, z, rx, ry, 1.2 + rnd() * 0.8, rnd() * 6), { seed: seed + a * 2.3 - sgn * 5, seg: 8, rings: 5, amp: 0.3, detail: r.ctx.q.detail });
+    for (let k = 0; k < 3; k++) {
+      const rad = 1.0 + rnd() * 0.8;
+      const cx = sgn * (W / 2 + 1.38 * rad * 1.1 + 0.8 + k * 1.1);
+      const z = -L / 2 - 0.6 - k * 1.7 - rnd();
+      const cy = Math.min(hAt(cx, z) + rad * 0.3, H - 0.4 - rad * 0.7);
+      rockBlob(moss, F.m(cx, cy, z, rad * 1.1, rad * 0.7, rad, rnd() * 6), { seed: seed + k * 5.3 + sgn * 2, seg: 8, rings: 5, amp: 0.3, detail: ctx.q.detail });
     }
-  }
-  // drop-off beyond the lip (tops stay below the lip height)
-  for (let x = -W / 2 - 1; x <= W / 2 + 1; x += 2.4 * (0.8 + rnd() * 0.4)) {
-    const ry = 1.1 + rnd() * 0.8;
-    const rz = 1.4 + rnd() * 0.8;
-    const cy = H - 0.3 - 1.32 * ry;
-    rockBlob(rock, F.m(x, cy, -L / 2 - rz * 0.9, 1.5 + rnd() * 0.6, ry, rz, rnd() * 6), { seed: seed + x * 1.7, seg: 9, rings: 6, amp: 0.28, detail: r.ctx.q.detail });
-  }
-  // submerged lead-in rocks at the approach
-  for (let k = 0; k < 5; k++) {
-    const x = (rnd() - 0.5) * (W + 3);
-    const rad = 0.8 + rnd() * 0.7;
-    rockBlob(rock, F.m(x, -rad * 1.1, L / 2 + 0.8 + rnd() * 1.8, rad * 1.3, rad, rad * 1.1, rnd() * 6), { seed: seed + k * 5.3, seg: 8, rings: 5, amp: 0.3, detail: r.ctx.q.detail });
   }
 
-  // white surf lines washing over the lower part of the deck (3 cm proud, additive foam material)
-  const A = r.A;
+  // surf: foam hugging the organic waterline contour along both sides and around the lip drop-off
+  for (const sgn of [-1, 1]) {
+    const line: Array<[number, number]> = [];
+    for (let z = L / 2 + 5; z >= -L / 2 - 3; z -= 1.5) {
+      let dxc = 0;
+      for (let dx = 12; dx > 0; dx -= 0.15) {
+        if (hAt(sgn * (W / 2 + dx), z) > 0.05) { dxc = dx; break; }
+      }
+      line.push([sgn * (W / 2 + dxc + 0.25), z]);
+    }
+    foamStrip(r, line, 0.6, 0.06);
+  }
+  {
+    const line: Array<[number, number]> = [];
+    for (let x = -(W / 2 + 7); x <= W / 2 + 7; x += 1.5) {
+      let zc = -L / 2;
+      for (let zz = -L / 2 - 12; zz < -L / 2; zz += 0.15) {
+        if (hAt(x, zz) > 0.05) { zc = zz; break; }
+      }
+      line.push([x, zc - 0.25]);
+    }
+    foamStrip(r, line, 0.7, 0.06);
+  }
+  // white surf lines washing over the lower deck (3 cm proud of the plane, within tolerance)
   for (let k = 0; k < 3; k++) {
     const z0 = L / 2 - 0.9 - k * (1.1 + k * 0.6);
     if (z0 < -L / 2 + 1) break;
-    const n = 14;
-    const ptsF = new Float32Array(n * 3);
-    const sd = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const x = -W / 2 + 0.15 + (i / (n - 1)) * (W - 0.3);
-      const z = z0 + 0.32 * Math.sin(x * 1.15 + k * 2.1 + seed);
-      F.point(x, topY(r, z) + 0.032, z, p);
-      ptsF[i * 3] = p.x; ptsF[i * 3 + 1] = p.y; ptsF[i * 3 + 2] = p.z;
-      const hw = 0.2 + 0.07 * Math.sin(x * 2.3 + k);
-      // half-width vector along the slope (local (0, -tan(A) hw, hw)) rotated into world space
-      const e = F.base.elements;
-      const ly = -Math.tan(A) * hw;
-      sd[i * 3] = e[8]! * hw + e[4]! * ly;
-      sd[i * 3 + 1] = e[9]! * hw + e[5]! * ly;
-      sd[i * 3 + 2] = e[10]! * hw + e[6]! * ly;
+    const line: Array<[number, number]> = [];
+    for (let i = 0; i < 14; i++) {
+      const x = -W / 2 + 0.15 + (i / 13) * (W - 0.3);
+      line.push([x, z0 + 0.32 * Math.sin(x * 1.15 + k * 2.1 + seed)]);
     }
-    r.foam.add(ptsF, sd, 0.5);
+    // keep them on the deck: y follows the plane
+    const e = F.base.elements;
+    const P = new Float32Array(line.length * 3);
+    const S = new Float32Array(line.length * 3);
+    const v = new THREE.Vector3();
+    const tA = Math.tan(r.A);
+    line.forEach(([x, z], i) => {
+      F.point(x, topY(r, z) + 0.032, z, v);
+      P[i * 3] = v.x; P[i * 3 + 1] = v.y; P[i * 3 + 2] = v.z;
+      const hw = 0.2 + 0.07 * Math.sin(x * 2.3 + k);
+      const ly = -tA * hw;
+      S[i * 3] = e[8]! * hw + e[4]! * ly;
+      S[i * 3 + 1] = e[9]! * hw + e[5]! * ly;
+      S[i * 3 + 2] = e[10]! * hw + e[6]! * ly;
+    });
+    r.foam.add(P, S, 0.5);
+  }
+
+  if (r.solaris) approachBeacons(r);
+}
+
+/** Pennant poles + lanterns on rock cairns just outside the lane edges at the reef approach (the shortcut marker). */
+function approachBeacons(r: R): void {
+  const { W, L, F, sink, rnd, ctx } = r;
+  const timber = sink.surface('timber');
+  const brass = sink.surface('brass', false);
+  const lamp = sink.emissive('#ffcf6a', 3.4);
+  const rock = sink.terrain('rock', r.waterY);
+  const v = new THREE.Vector3();
+  for (const sgn of [-1, 1]) {
+    const x = sgn * (W / 2 + 2.8);
+    const z = L / 2 + 7 + rnd() * 2;
+    rockBlob(rock, F.m(x, -0.55, z, 1.5, 1.05, 1.5, rnd() * 6), { seed: 41 + sgn, seg: 9, rings: 5, amp: 0.3, detail: ctx.q.detail });
+    timber.cyl(F.m(x, -2.6, z), 0.22, 0.14, 10.6, 8, 'both');
+    timber.box(F.m(x, 7.1, z, 2.0, 0.09, 0.09));
+    brass.sphere(F.m(x, 8.15, z, 0.22, 0.22, 0.22), 8, 5);
+    lamp.sphere(F.m(x, 8.65, z, 0.36, 0.44, 0.36), 8, 6);
+    F.point(x, 7.0, z, v);
+    r.banners.push({ x: v.x, y: v.y, z: v.z, yaw: r.yaw, width: 1.7, height: 2.6, colorA: sgn < 0 ? '#17c4e0' : '#e6b422', colorB: sgn < 0 ? '#e6b422' : '#17c4e0', stripes: 5, flutter: 1.2 });
+    F.point(x, 8.65, z, v);
+    r.lamps.push({ x: v.x, y: v.y, z: v.z, color: '#ffb84a' });
   }
 }
 
@@ -392,48 +533,112 @@ function bargeRamp(r: R): void {
       (i % 2 ? dark : hazard).box(r.F.m(x, H - 0.4, zb - 0.62, W / nz - 0.02, 0.5, 0.04));
     }
   }
+
+  // read-the-jump dressing (all <= 2 cm proud): chevrons pointing up the slope at the approach edge and the lip,
+  // yellow guide lines, long rust streaks, lamps at the lip, waterline staining and foam
+  {
+    const pitch = Math.max(1.0, Math.min(2.2, W / 6));
+    chevronBand(hazard, dark, r, 0.8, 1.4, -W / 2 + 0.15, W / 2 - 0.15, 0.018, pitch);
+    chevronBand(hazard, dark, r, S - 0.75, 1.3, -W / 2 + 0.15, W / 2 - 0.15, 0.018, pitch);
+    for (const sgn of [-1, 1]) slab(hazard, r, sgn * (W / 2 - 0.5), S / 2, 0.014, 0.22, 0.02, S - 3.6);
+    const nStreak = Math.max(4, Math.round(W * 0.8));
+    for (let k = 0; k < nStreak; k++) {
+      const len = S * (0.2 + rnd() * 0.45);
+      slab(dark, r, (rnd() - 0.5) * (W - 1), S - 1.8 - len / 2 - rnd() * S * 0.25, 0.012, 0.08 + rnd() * 0.25, 0.02, len);
+    }
+    for (const sgn of [-1, 1]) {
+      // wet band on the outer hull at the water line
+      dark.box(r.F.m(sgn * (W / 2 + 0.43), 0.1, L / 2 - 7, 0.05, 1.5, 14));
+      // lip lamp posts on the coaming
+      const x = sgn * (W / 2 + 0.2);
+      const z = L / 2 - (S - 0.6) * r.cA;
+      const y = topY(r, z) + bw;
+      steel.cyl(r.F.m(x, y + 0.1, z), 0.07, 0.07, 1.4, 6, 'both');
+      sink.emissive(sgn < 0 ? '#ff3b2a' : '#ffb84a', 3.6).sphere(r.F.m(x, y + 1.65, z, 0.24, 0.28, 0.24), 8, 6);
+      const v = r.F.point(x, y + 1.65, z, new THREE.Vector3());
+      r.lamps.push({ x: v.x, y: v.y, z: v.z, color: sgn < 0 ? '#ff3b2a' : '#ffb84a' });
+      // foam wake along the hull side and around the bow
+      const line: Array<[number, number]> = [];
+      for (let zz = L / 2 + 3; zz > L / 2 - 14; zz -= 1.6) line.push([sgn * (W / 2 + 0.9 + 0.25 * Math.sin(zz * 0.9)), zz]);
+      foamStrip(r, line, 0.7, 0.07);
+    }
+    const bow: Array<[number, number]> = [];
+    for (let x = -W / 2 - 1.2; x <= W / 2 + 1.2; x += 1.4) bow.push([x, L / 2 + 2.3 + 0.4 * Math.sin(x * 0.8)]);
+    foamStrip(r, bow, 0.8, 0.07);
+  }
 }
 
 // ───────────────────────────── STONE ─────────────────────────────
 
+/**
+ * Ashlar paving over the lateral range x0..x1, brick-bonded in blocks of ~colW x rowL with jittered joints and a mix of
+ * materials. Joints are 6 cm wide and show the dark underlay (stained look); every 4th joint is an expansion joint with a
+ * bronze strip. Block tops sit 1.2-1.8 cm under `lift` (the plane + lift).
+ */
+function paving(r: R, x0: number, x1: number, lift: number, mats: GeoBuilder[], weights: number[], colW: number, rowL: number, brass: GeoBuilder): void {
+  const { S, rnd } = r;
+  const width = x1 - x0;
+  if (width < 0.4) return;
+  const nCols = Math.max(1, Math.round(width / colW));
+  const bw = width / nCols;
+  const nRows = Math.max(2, Math.round(S / rowL));
+  const bl = S / nRows;
+  const total = weights.reduce((a, b) => a + b, 0);
+  const pick = (): GeoBuilder => {
+    let t = rnd() * total;
+    for (let i = 0; i < mats.length; i++) { t -= weights[i]!; if (t <= 0) return mats[i]!; }
+    return mats[0]!;
+  };
+  for (let ib = 0; ib < nRows; ib++) {
+    const d = (ib + 0.5) * bl;
+    const edges: number[] = [x0];
+    if (ib % 2 === 0) for (let k = 1; k < nCols; k++) edges.push(x0 + k * bw + (rnd() - 0.5) * bw * 0.18);
+    else for (let k = 0; k < nCols; k++) edges.push(x0 + (k + 0.5) * bw + (rnd() - 0.5) * bw * 0.18);
+    edges.push(x1);
+    const expansion = ib % 4 === 3;
+    for (let k = 0; k < edges.length - 1; k++) {
+      const a = edges[k]!;
+      const b = edges[k + 1]!;
+      if (b - a < 0.3) continue;
+      const top = lift - 0.012 - rnd() * 0.006;
+      pick().box(slabM(r, (a + b) / 2, d, top - 0.18, b - a - 0.06, 0.36, bl - 0.06 - (expansion ? 0.05 : 0)));
+    }
+    if (expansion && ib < nRows - 1) slab(brass, r, (x0 + x1) / 2, (ib + 1) * bl, lift - 0.03, width, 0.02, 0.05);
+  }
+}
+
 function stoneRamp(r: R): void {
-  const { W, L, S, sink, rnd } = r;
+  const { W, L, H, S, sink, rnd, ctx } = r;
   // Solaris: sun-bleached limestone with marble trim and a mosaic inlay. Ironvale: a poured concrete outfall apron
   // with steel-faced edge beams and a hazard-striped centre line.
   const lime = sink.surface(r.solaris ? 'limestone' : 'concrete');
+  const plaster = sink.surface(r.solaris ? 'plaster' : 'darkConcrete');
+  const sandB = sink.surface(r.solaris ? 'sand' : 'concrete');
   const marble = sink.surface(r.solaris ? 'marble' : 'darkConcrete');
   const mosaic = sink.surface(r.solaris ? 'mosaic' : 'hazard');
-  const sand = sink.surface(r.solaris ? 'sand' : 'darkConcrete');
+  const dark = sink.surface('darkConcrete');
+  const brass = sink.surface(r.solaris ? 'bronze' : 'rustSteel', false);
   const steel = sink.surface('rustSteel');
   const depth = r.depth;
 
-  body(sand, r, 0, W, -depth);
+  // dark underlay: shows through the joints as stained mortar
+  body(dark, r, 0, W, -depth);
 
-  // ashlar courses, brick-bonded, 3.5 cm joints
-  const nCols = Math.max(2, Math.round(W / 1.9));
-  const bw = W / nCols;
-  const nRows = Math.max(2, Math.round(S / 1.7));
-  const bl = S / nRows;
-  for (let ib = 0; ib < nRows; ib++) {
-    const d = (ib + 0.5) * bl;
-    const edges: number[] = [-W / 2];
-    if (ib % 2 === 0) for (let k = 1; k < nCols; k++) edges.push(-W / 2 + k * bw);
-    else for (let k = 0; k < nCols; k++) edges.push(-W / 2 + (k + 0.5) * bw);
-    edges.push(W / 2);
-    for (let k = 0; k < edges.length - 1; k++) {
-      const x0 = edges[k]!;
-      const x1 = edges[k + 1]!;
-      if (x1 - x0 < 0.3) continue;
-      const top = -0.012 - rnd() * 0.006;
-      lime.box(slabM(r, (x0 + x1) / 2, d, top - 0.18, x1 - x0 - 0.035, 0.36, bl - 0.035));
-    }
-  }
+  // paving at a readable scale (3 x 2.4 m blocks) with a mix of tones
+  paving(r, -W / 2, W / 2, 0, [lime, sandB, plaster, marble], r.solaris ? [6, 2, 1.6, 0.5] : [7, 1.4, 0, 0], 3.0, 2.4, brass);
 
-  // carved inlay: mosaic centre strip, marble border lines and diamond medallions (<= 1.2 cm proud)
-  mosaic.box(slabM(r, 0, S / 2, -0.015, 0.9, 0.03, S - 0.5));
-  for (const sgn of [-1, 1]) marble.box(slabM(r, sgn * 0.58, S / 2, -0.015, 0.09, 0.03, S - 0.5));
-  for (let d = 1.6; d < S - 0.8; d += 2.6) {
-    marble.box(slabM(r, 0, d, 0.012 - 0.01, 0.62, 0.02, 0.62, Math.PI / 4));
+  // bevelled lip: marble nosing with a bronze edge strip (3 cm under the plane at the very edge)
+  slab(marble, r, 0, S - 0.32, -0.006, W, 0.05, 0.64);
+  slab(brass, r, 0, S - 0.05, -0.03, W, 0.03, 0.1);
+
+  // carved inlay: centre strip, border lines and diamond medallions (<= 1.2 cm proud)
+  mosaic.box(slabM(r, 0, S / 2, -0.015, 0.9, 0.03, S - 1.2));
+  for (const sgn of [-1, 1]) marble.box(slabM(r, sgn * 0.58, S / 2, -0.015, 0.09, 0.03, S - 1.2));
+  for (let d = 1.6; d < S - 1.4; d += 2.6) marble.box(slabM(r, 0, d, 0.012 - 0.01, 0.62, 0.02, 0.62, Math.PI / 4));
+  // wet staining: long dark streaks down the slope and at the lip
+  for (let k = 0; k < Math.round(W * 0.7); k++) {
+    const len = S * (0.15 + rnd() * 0.3);
+    slab(dark, r, (rnd() - 0.5) * (W - 1), S - 0.9 - len / 2 - rnd() * S * 0.3, 0.004, 0.08 + rnd() * 0.2, 0.01, len);
   }
 
   // chamfered, carved edge blocks (outside the footprint) with finials at the lip
@@ -452,8 +657,27 @@ function stoneRamp(r: R): void {
     else steel.box(slabM(r, sgn * (W / 2 + 0.5), dF, 0.56 + 0.7 + 0.12, 0.84, 0.24, 0.84));
   }
 
+  // wing walls: close the gap between the lane and the channel banks (walls BESIDE the wedge, 0.4 m above the plane,
+  // paved on top, with a coping stone along the outer edge) so no water shows beside the take-off
+  {
+    const hwCh = ctx.frame(r.def.branch, r.def.s, r.def.u).halfWidth;
+    for (const sgn of [-1, 1]) {
+      const bank = hwCh - sgn * r.def.u; // lateral distance from the ramp centre to that bank (ignores the small yaw)
+      const x0 = W / 2 + 1.0;
+      const x1 = bank + 2.5;
+      if (x1 - x0 < 0.8) continue;
+      const wd = x1 - x0;
+      const xc = sgn * (x0 + wd / 2);
+      sideProfile(lime, r, xc, wd, [-L / 2, -depth, L / 2, -depth, L / 2, H + 0.4 - 0.05, -L / 2, 0.4 - 0.05]);
+      const a = sgn > 0 ? x0 : -x1;
+      paving(r, a, a + wd, 0.4, [lime, sandB, plaster], [6, 2, 1.5], 3.0, 2.4, brass);
+      // coping + stained joints at the outer end
+      slab(marble, r, xc, S / 2, 0.46, wd, 0.06, S);
+    }
+  }
+
   // cornice under the lip + stepped plinth leading into the water at the approach
-  sand.box(slabM(r, 0, S - 0.05, -0.34 - 0.2, W + 2.2, 0.4, 1.0));
+  sandB.box(slabM(r, 0, S - 0.05, -0.34 - 0.2, W + 2.2, 0.4, 1.0));
   lime.box(r.F.m(0, -0.55, L / 2 + 0.9, W + 1.4, 0.5, 1.8));
   lime.box(r.F.m(0, -1.0, L / 2 + 2.3, W + 2.2, 0.5, 1.4));
 }
@@ -638,7 +862,7 @@ export function buildBargeRampHull(ctx: BuildContext, rampIndex: number, sink: S
     W: def.width, L: def.length, H: def.height, S: Math.hypot(def.length, def.height),
     A: slope, cA: Math.cos(slope), sA: Math.sin(slope),
     waterY: pose.y, depth: 1.8 + Math.max(0, def.h ?? 0),
-    extras: [], banners: [], foam: new RibbonBatch(), fires: [],
+    extras: [], banners: [], foam: new RibbonBatch(), fires: [], lamps: [],
   };
   bargeRamp(r);
   return def;
@@ -684,6 +908,7 @@ export const buildRamps: SceneryModule = (ctx) => {
       banners: allBanners,
       foam: new RibbonBatch(),
       fires: [],
+      lamps: [],
     };
     switch (def.kind) {
       case 'wood': woodRamp(r); break;

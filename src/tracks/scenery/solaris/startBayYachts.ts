@@ -12,19 +12,21 @@
 import * as THREE from 'three/webgpu';
 import type { MaterialKind } from '../../../core/contracts';
 import { GeoBuilder } from '../kit/GeoBuilder';
-import type { BuildContext, DynamicPart } from '../kit/types';
+import type { BuildContext, DynamicPart, PartBounds } from '../kit/types';
 import { Env, Frame, Keep, facade, lerp, quad, smooth, strut, TAU } from './startBayCommon';
 
 type PartName = 'hull' | 'deck' | 'glass' | 'trim' | 'accent';
 const PART_KIND: Record<PartName, MaterialKind> = {
   hull: 'yachtWhite', deck: 'timber', glass: 'glass', trim: 'titanium', accent: 'yachtWhite',
 };
-const PARTS: readonly PartName[] = ['hull', 'deck', 'glass', 'trim', 'accent'];
+/** `trim` (rails, masts, rigging, davits) is the SAME builder as the hull: white painted, no metallic black, one mesh fewer. */
+const PARTS: readonly PartName[] = ['hull', 'deck', 'glass', 'accent'];
 
 type Parts = Record<PartName, GeoBuilder>;
-const newParts = (): Parts => ({
-  hull: new GeoBuilder(), deck: new GeoBuilder(), glass: new GeoBuilder(), trim: new GeoBuilder(), accent: new GeoBuilder(),
-});
+const newParts = (): Parts => {
+  const hull = new GeoBuilder();
+  return { hull, deck: new GeoBuilder(), glass: new GeoBuilder(), trim: hull, accent: new GeoBuilder() };
+};
 
 interface HullSpec {
   L: number; B: number; D: number; F: number;
@@ -409,6 +411,8 @@ class YachtFleet implements DynamicPart {
   private readonly cx: number;
   private readonly cz: number;
   private readonly far2: number;
+  /** Explicit bounds: the fleet is never governed away and is drawn from afar (a 25 m yacht still reads at 1 km). */
+  readonly bounds: PartBounds;
 
   constructor(ctx: BuildContext, designs: Array<{ P: Parts }>, yachts: Yacht[]) {
     this.yachts = yachts;
@@ -446,6 +450,11 @@ class YachtFleet implements DynamicPart {
       m.computeBoundingSphere();
       if (m.boundingSphere) m.boundingSphere.radius += 5;
     }
+    let rad = 0;
+    for (const y of yachts) rad = Math.max(rad, Math.hypot(y.x - this.cx, y.z - this.cz));
+    const objs: THREE.Object3D[] = [];
+    for (const list of this.meshes) for (const m of list) objs.push(m);
+    this.bounds = { x: this.cx, y: 0, z: this.cz, radius: rad + 40, cullDist: 1100, objects: objs };
   }
 
   update(_dt: number, time: number, camera: THREE.Camera | null, _world: unknown): void {

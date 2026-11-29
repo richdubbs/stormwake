@@ -8,12 +8,12 @@
 import * as THREE from 'three/webgpu';
 import { GeoBuilder } from '../kit/GeoBuilder';
 import type { ClothPlacement } from '../kit/fx';
-import type { DynamicPart } from '../kit/types';
+import type { DynamicPart, PartBounds } from '../kit/types';
 import type { CrowdSpot } from './startBayCrowd';
 import { buildHouse, sideStairs, tree, type HouseSpec } from './startBayHouse';
 import { yachtSlots } from './startBayYachts';
 import {
-  Env, Frame, Keep, TAU, clamp01, groundStats, nonSolid, strut,
+  Env, Frame, Keep, TAU, clamp01, groundStats, nonSolid, quad, strut,
 } from './startBayCommon';
 
 // ───────────────────────────── shoreline ─────────────────────────────
@@ -67,6 +67,68 @@ const DOCKS: DockSpec[] = [
 
 const BUNTING = ['#17c4e0', '#ffffff', '#e6b422', '#ffffff', '#e8553d', '#ffffff', '#1f4f9c', '#ffffff'];
 
+/** The sand spit: wrack line along the tide mark, driftwood, rock clusters, dune-grass tufts and beached dinghies. */
+function beachDressing(env: Env, rnd: () => number, shore: Shore): void {
+  const dens = env.dens;
+  const fol = env.g('foliage');
+  const timber = env.g('timber');
+  const lime = env.g('limestone');
+  // wrack / seaweed line draped on the terrain along the waterline (a darker, irregular band: breaks the flat cream sand)
+  const step = 7;
+  let prev: [number, number, number, number, number, number] | null = null;
+  for (let s = 6; s < 400; s += step) {
+    const u0 = shore.u(s) + 2.5 + Math.sin(s * 0.11) * 1.2;
+    const f0 = env.at(s, u0, 0);
+    const ax = f0.x;
+    const az = f0.z;
+    const a0 = env.ground(ax, az);
+    const f1 = env.at(s, u0 + 0.7 + (Math.sin(s * 0.37) + 1) * 0.6, 0);
+    const bx = f1.x;
+    const bz = f1.z;
+    const b0 = env.ground(bx, bz);
+    if (a0 !== a0 || b0 !== b0) { prev = null; continue; }
+    const cur: [number, number, number, number, number, number] = [ax, a0 + 0.07, az, bx, b0 + 0.07, bz];
+    if (prev && rnd() < 0.8) {
+      quad(fol, null, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], prev[3], prev[4], prev[5]);
+    }
+    prev = cur;
+  }
+  // driftwood logs and rock clusters near the tide line, tufts of dune grass on the higher sand
+  const place = (nMin: number, nMax: number, uMin: number, uMax: number, fn: (x: number, y: number, z: number) => void): void => {
+    const n = Math.round((nMin + rnd() * (nMax - nMin)) * dens);
+    for (let i = 0; i < n; i++) {
+      const s = 10 + rnd() * 385;
+      const f = env.at(s, shore.u(s) + uMin + rnd() * (uMax - uMin), 0);
+      const h = env.ground(f.x, f.z);
+      if (h === h) fn(f.x, h, f.z);
+    }
+  };
+  place(10, 14, 2, 14, (x, y, z) => {
+    const F = new Frame(x, y + 0.14, z, rnd() * TAU);
+    timber.cyl(F.m(0, 0, 0, 1, 1, 1, 0, Math.PI / 2 + (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.4), 0.14 + rnd() * 0.1, 0.1, 2.4 + rnd() * 3, 4, 'none');
+  });
+  place(10, 14, 2, 30, (x, y, z) => {
+    const F = new Frame(x, y, z, rnd() * TAU);
+    const r = 0.5 + rnd() * 0.9;
+    lime.sphere(F.m(0, r * 0.25, 0, r * 1.3, r * 0.7, r), 5, 2);
+    if (rnd() < 0.6) lime.sphere(F.m(r * 1.3, r * 0.15, 0.4, r * 0.7, r * 0.4, r * 0.6), 5, 2);
+  });
+  place(24, 32, 14, 70, (x, y, z) => {
+    const F = new Frame(x, y, z, rnd() * TAU);
+    const sc = 0.7 + rnd() * 0.8;
+    fol.lathe(F.m(0, 0, 0, sc, sc, sc), [0.01, 0, 0.35, 0.35, 0.28, 0.9, 0.01, 1.1], 5);
+    fol.lathe(F.m(0.5 * sc, 0, 0.2 * sc, sc * 0.8, sc * 0.7, sc * 0.8), [0.01, 0, 0.3, 0.3, 0.01, 0.8], 4);
+  });
+  // beached dinghies, bows toward the sea
+  place(3, 4, 3, 9, (x, y, z) => {
+    const F = new Frame(x, y + 0.2, z, Math.atan2(-1, 0) + (rnd() - 0.5) * 0.6, 0.08, 0.12);
+    env.g(rnd() < 0.5 ? 'canvasCyan' : 'canvasGold').sphere(F.m(0, 0.15, 0, 0.62, 0.32, 1.7), 7, 3);
+    timber.box(F.m(0, 0.4, 0.2, 1.0, 0.07, 0.22));
+    timber.box(F.m(0, 0.4, -0.6, 0.9, 0.07, 0.2));
+    strut(timber, F, -0.5, 0.45, 0.3, -1.4, 0.2, 0.9, 0.05);
+  });
+}
+
 /** Everything static on the marina shore: promenade, docks, piers, sheds, lamps, umbrellas, details. Fills `spots` and `cloth`. */
 function buildShoreStatics(env: Env, rnd: () => number, shore: Shore, spots: CrowdSpot[], cloth: ClothPlacement[]): void {
   const { ctx } = env;
@@ -74,7 +136,7 @@ function buildShoreStatics(env: Env, rnd: () => number, shore: Shore, spots: Cro
   const lime = env.g('limestone');
   const timber = env.g('timber');
   const bronze = env.g('bronze');
-  const steel = env.g('titanium');
+  const steel = env.g('paintedSteel'); // thin rails / posts / poles (no big metallic slabs: they render black without reflections)
   const conc = env.g('concrete');
 
   // ── promenade boardwalk along the waterline (pile-supported), s 4 .. 378 (the mole takes over beyond)
@@ -116,8 +178,8 @@ function buildShoreStatics(env: Env, rnd: () => number, shore: Shore, spots: Cro
     conc.box(F.m(-W * 0.27, -0.2, 0, W * 0.42, 1.0, L - 0.5));
     conc.box(F.m(W * 0.27, -0.2, 0, W * 0.42, 1.0, L - 0.5));
     timber.box(F.m(0, deckY - 0.09, 0, W, 0.18, L));
-    for (const sx of [-1, 1]) steel.box(F.m(sx * (W / 2 - 0.08), deckY - 0.04, 0, 0.16, 0.3, L + 0.04));
-    for (const sz of [-1, 1]) steel.box(F.m(0, deckY - 0.04, sz * (L / 2 - 0.08), W + 0.04, 0.3, 0.16));
+    for (const sx of [-1, 1]) timber.box(F.m(sx * (W / 2 - 0.08), deckY - 0.04, 0, 0.16, 0.3, L + 0.04));
+    for (const sz of [-1, 1]) timber.box(F.m(0, deckY - 0.04, sz * (L / 2 - 0.08), W + 0.04, 0.3, 0.16));
     // railing: channel side and both ends
     const postStep = 3.3;
     const nPost = Math.max(2, Math.round(L / postStep));
@@ -291,6 +353,8 @@ function buildShoreStatics(env: Env, rnd: () => number, shore: Shore, spots: Cro
     tree(env, f.x, f.z, rnd() < 0.6 ? 'pine' : 'shrub', 0.8 + rnd() * 0.6, rnd);
   }
 
+  beachDressing(env, rnd, shore);
+
   // ── promenade crowd, lamp posts, umbrellas
   const lampS = env.dens > 0.6 ? [40, 110, 180, 250, 320, 390] : [60, 180, 320];
   lampS.forEach((s, li) => {
@@ -323,7 +387,7 @@ function buildShoreStatics(env: Env, rnd: () => number, shore: Shore, spots: Cro
     if (gh !== gh) continue;
     const yaw = rnd() * TAU;
     const col = rnd() < 0.5 ? 'canvasCyan' : 'canvasGold';
-    env.g('titanium').cyl(new Frame(f.x, gh, f.z).m(0, 0, 0), 0.03, 0.03, 2.3, 4, 'none');
+    env.g('paintedSteel').cyl(new Frame(f.x, gh, f.z).m(0, 0, 0), 0.03, 0.03, 2.3, 4, 'none');
     env.g(col).cyl(new Frame(f.x, gh + 1.95, f.z).m(0, 0, 0, 1, 1, 1, yaw), 1.55, 0.04, 0.5, 8, 'top');
   }
 
@@ -337,7 +401,7 @@ function buildShoreStatics(env: Env, rnd: () => number, shore: Shore, spots: Cro
     const f = env.at(s, (us + uOut) / 2, 0);
     const F = new Frame(f.x, f.y, f.z, f.yaw);
     timber.box(F.m(0, 0.4, 0, len, 0.14, 1.8));
-    for (const sz of [-1, 1]) steel.box(F.m(0, 0.28, sz * 0.9, len, 0.2, 0.08));
+    for (const sz of [-1, 1]) timber.box(F.m(0, 0.28, sz * 0.9, len, 0.2, 0.08));
     for (let k = 0; k < 3; k++) {
       const x = -len / 2 + 1 + (k / 2) * (len - 2);
       timber.cyl(F.m(x, -4, 1.0), 0.15, 0.13, 5.0, 4, 'top');
@@ -372,6 +436,8 @@ class MarinaPart implements DynamicPart {
   private readonly s = new THREE.Vector3();
   private readonly cx: number;
   private readonly cz: number;
+  /** Explicit bounds (buoys + bunting): small set dressing that must not be governed away inside the bay. */
+  readonly bounds: PartBounds;
 
   constructor(env: Env, spots: CrowdSpot[]) {
     const { ctx } = env;
@@ -421,11 +487,16 @@ class MarinaPart implements DynamicPart {
     if (buoys.boundingSphere) buoys.boundingSphere.radius += 3;
 
     // ── bunting and banners: one cloth batch
+    const objs: THREE.Object3D[] = [buoys];
     if (cloth.length) {
       const batch = nonSolid(ctx.fx.clothBatch(cloth));
       batch.name = 'startBay:cloth';
       keep.obj(batch, ctx.root);
+      objs.push(batch);
     }
+    let rad = 0;
+    for (let i = 0; i < this.n; i++) rad = Math.max(rad, Math.hypot(this.buoyBase[i * 3]! - this.cx, this.buoyBase[i * 3 + 2]! - this.cz));
+    this.bounds = { x: this.cx, y: 2, z: this.cz, radius: Math.max(rad, 200) + 20, cullDist: 650, objects: objs };
   }
 
   update(_dt: number, time: number, camera: THREE.Camera | null): void {

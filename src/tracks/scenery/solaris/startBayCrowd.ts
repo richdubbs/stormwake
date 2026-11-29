@@ -9,7 +9,7 @@ import {
   attribute, clamp, float, mix, positionGeometry, positionLocal, sin, vec3,
 } from 'three/tsl';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
-import type { BuildContext, DynamicPart } from '../kit/types';
+import type { BuildContext, DynamicPart, PartBounds } from '../kit/types';
 import { Keep, TAU, quad } from './startBayCommon';
 
 export interface CrowdSpot { x: number; y: number; z: number; yaw: number; scale: number }
@@ -50,6 +50,8 @@ const SHIRTS = ['#f2f2ee', '#17c4e0', '#e6b422', '#e8553d', '#1f4f9c', '#f6c9a8'
 
 class Crowd implements DynamicPart {
   private readonly keep = new Keep();
+  /** Explicit bounds: the crowd is a set piece, never dropped by the draw governor, drawn out to 420 m. */
+  readonly bounds: PartBounds;
   constructor(ctx: BuildContext, spots: readonly CrowdSpot[]) {
     const n = spots.length;
     const rnd = ctx.rng('startBay:crowd-look');
@@ -100,6 +102,14 @@ class Crowd implements DynamicPart {
     mesh.computeBoundingSphere();
     if (mesh.boundingSphere) mesh.boundingSphere.radius += 2;
     this.keep.obj(mesh, ctx.root);
+    let cx = 0;
+    let cz = 0;
+    for (const s of spots) { cx += s.x; cz += s.z; }
+    cx /= Math.max(1, n);
+    cz /= Math.max(1, n);
+    let rad = 0;
+    for (const s of spots) rad = Math.max(rad, Math.hypot(s.x - cx, s.z - cz));
+    this.bounds = { x: cx, y: 3, z: cz, radius: rad + 6, cullDist: 420, objects: [mesh] };
   }
 
   update(): void { /* animated entirely in the vertex shader */ }

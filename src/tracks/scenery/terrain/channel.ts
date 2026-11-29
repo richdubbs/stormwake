@@ -434,7 +434,7 @@ export function buildChannels(
       const specOfKey = new Map<number, WallSpec>();
       const rawKeys = mats.map((m) => {
         const split = m.upperFrom > Ns || m.upperMaterial === m.material ? 0 : Math.min(crestCol, WET_NODES + 3 * m.upperFrom - 1);
-        const k = (matId(m.material) * 64 + matId(m.upperMaterial)) * 64 + split;
+        const k = ((matId(m.material) * 64 + matId(m.upperMaterial)) * 64 + split) * 64 + (m.landMaterial ? matId(m.landMaterial) : 0);
         if (!specOfKey.has(k)) specOfKey.set(k, m);
         return k;
       });
@@ -485,13 +485,16 @@ export function buildChannels(
           r0, r1, flip, cx: mid.cx, cz: mid.cz, skip: skipQuad, virtual: mouthFace, label: `wall b${branch} side${side}`,
           cover: style.fill ? K - 2 : K,
         };
+        // the face (columns 0..crest) in one or two materials, then the outer land (plateau, fall-away) in its own
+        const faceEnd = m.landMaterial ? crestCol : K - 1;
         if (m.upperFrom > Ns || m.upperMaterial === m.material) {
-          emitter.add(src, { ...common, c0: 0, c1: K - 1, kind: m.material });
+          emitter.add(src, { ...common, c0: 0, c1: faceEnd, kind: m.material });
         } else {
           const split = Math.min(crestCol, WET_NODES + 3 * m.upperFrom - 1);
           emitter.add(src, { ...common, c0: 0, c1: split, kind: m.material });
-          emitter.add(src, { ...common, c0: split, c1: K - 1, kind: m.upperMaterial });
+          emitter.add(src, { ...common, c0: split, c1: faceEnd, kind: m.upperMaterial });
         }
+        if (m.landMaterial) emitter.add(src, { ...common, c0: crestCol, c1: K - 1, kind: m.landMaterial });
       }
       tEmit += performance.now() - te0;
       wallPoints.set(`${branch}:${side}`, { pts, K, R });
