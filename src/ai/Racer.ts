@@ -1,0 +1,1264 @@
+/**
+ * One AI driver. Produces a BoatInput from the boat's state, the static course (AIWorld / PathLibrary) and the
+ * dynamic world. No allocation per tick: every scratch value is a field.
+ *
+ * Layers, in order each tick:
+ *   1. localisation (branch, s, u) from boat.sample
+ *   2. branch plan (shortcut decision, approach corridor, Surge Vault timing, flight control)
+ *   3. 3-probe threat scan -> smoothed lateral offset (avoidance / overtake / pickup / draft / ram)
+ *   4. pure pursuit steering on the racing line
+ *   5. speed control from the curvature profile, boost and fuel logic
+ *   6. stuck / recovery
+ */
+import { clamp, createRng, saturate, smoothstep, wrapDelta } from '../core/math';
+import {
+  GRAVITY, KT, MAX_FUEL, createTrackCursor, createTrackSample,
+  type BoatClass, type BoatInput, type BoatState, type TrackCursor, type TrackLayout, type TrackSample,
+} from '../core/types';
+import type { ISimulation } from '../core/contracts';
+import type { TrackSpline } from '../tracks/TrackSpline';
+import { buildHull, type HullModel } from '../physics/hulls';
+import {
+  AIR_PATH_FOLLOW, AIR_PITCH_MAX, AIR_PITCH_MIN, BRAKE_DECEL, CLASS_FEEL, OVERDRIVE_MIN_FUEL, VAULT_ANTICIPATION,
+  VAULT_COST, VAULT_DIVE_APEX_BONUS, VAULT_FULL_HOLD, VAULT_MIN_FUEL, YAW_MIN_SPEED, YAW_RATE_LOW, vaultApexFor,
+} from '../physics/tuning';
+import type { AIArchetype, AIRaceInfo } from './types';
+import { AIWorld, Thr, type BranchMouth } from './AIWorld';
+import { buildProfile, type LineData, type LineStyle, type PathLibrary } from './PathModel';
+
+// ───────────────────────────── tuning knobs ─────────────────────────────
+
+/** Corner-speed factor per class (speed, not acceleration). */
+const CORNER_FACTOR: Record<BoatClass, number> = { novice: 0.9, pro: 0.96, expert: 1.0 };
+/** Steering noise amplitude (fraction of full lock) per class. */
+const STEER_NOISE: Record<BoatClass, number> = { novice: 0.05, pro: 0.026, expert: 0.012 };
+/** Probability of attempting an elevated shortcut [novice, pro, expert]. */
+const HUNTER_TAKE: readonly number[] = [0.4, 0.75, 0.95];
+const OTHER_TAKE: readonly number[] = [0.1, 0.25, 0.45];
+const CLS_INDEX: Record<BoatClass, number> = { novice: 0, pro: 1, expert: 2 };
+
+/** Safety multiplier on the hull's lateral acceleration capacity used by the speed profile. */
+export const LAT_SAFETY = 0.9;
+/** Fraction of the real braking deceleration the profile counts on. */
+export const BRAKE_USE = 0.78;
+const PROBE_ANGLE = 30 * Math.PI / 180;
+const C30 = Math.cos(PROBE_ANGLE);
+const S30 = Math.sin(PROBE_ANGLE);
+const INF = 1e9;
+
+// Plan states.
+const P_NONE = 0;
+const P_APPROACH = 1;
+const P_DIVE = 2; // dive-vault input sequence
+const P_JUMP = 3; // jump held
+const P_AIR = 4;
+
+export interface DriverCtx {
+  sim: ISimulation;
+  layout: TrackLayout;
+  spline: TrackSpline;
+  paths: PathLibrary;
+  aw: AIWorld;
+  boats: readonly BoatState[];
+  tmp: TrackSample;
+  tmp2: TrackSample;
+  stats: AIStats;
+}
+
+export interface AIStats {
+  stuckResets: number;
+  vaultsStarted: number;
+  vaultLandedOnBranch: number;
+  vaultMissed: number;
+  shortcutsTaken: number;
+  rampsUsed: number;
+}
+
+const LINE_STYLES: Record<AIArchetype, { aIn: number; aOut: number; pass: number }> = {
+  bruiser: { aIn: 0.85, aOut: 0.3, pass: 0.5 },
+  shortcutHunter: { aIn: 0.65, aOut: 0.6, pass: 1 },
+  draftTactician: { aIn: 0.6, aOut: 0.55, pass: 1 },
+  apexCarver: { aIn: 0.45, aOut: 0.9, pass: 1 },
+};
+
+export class Racer {
+  readonly boat: BoatState;
+  readonly archetype: AIArchetype;
+  readonly cls: BoatClass;
+  readonly rng: () => number;
+  readonly hull: HullModel;
+  readonly selfR: number;
+  // personality
+  readonly aggression: number;
+  readonly linePref: number;
+  readonly boostGreed: number;
+  readonly cornerFactor: number;
+  readonly noiseAmp: number;
+  readonly lines: LineData[] = [];
+  readonly profs: Float32Array[] = [];
+  readonly caps: number[] = [];
+
+  // localisation
+  private readonly ownQ: TrackSample = createTrackSample();
+  private readonly ownCursor: TrackCursor = createTrackCursor();
+  private q: TrackSample;
+  private hfx = 0; private hfz = -1; private hrx = 1; private hrz = 0;
+
+  // lateral offset state
+  private du = 0;
+  private duTarget = 0;
+  private avoidSide = 0;
+  private avoidUntil = 0;
+  private steerSm = 0;
+  private noiseVal = 0;
+  private noiseTarget = 0;
+  private noiseT = 0;
+  private lastTargetX = 0; private lastTargetZ = 0;
+
+  // threat scan scratch
+  private hitL = false; private hitC = false; private hitR = false;
+  private thrScore = INF; private thrAlong = 0; private thrPerp = 0; private thrRad = 0; private thrKind = 0;
+  private thrIdx = -1; private thrVAlong = 0; private thrClosing = 0;
+  private range = 40;
+  private vCap = INF;
+  private draftId = -1;
+  private ramId = -1;
+  private ignoreId = -1;
+
+  // boost / brake bookkeeping
+  private boostHoldUntil = 0;
+  private heavyBrakeT = -10;
+  private prevBrakeHeavy = false;
+  private boosting = false;
+
+  // plan
+  private planState = P_NONE;
+  private planMouth: BranchMouth | null = null;
+  private planTimer = 0;
+  private planHold = 0;
+  private planDive = false;
+  private planDiveStep = 0;
+  private planRamp = -1;
+  private cpx = 0; private cpz = 0; private cdx = 0; private cdz = -1; // corridor
+  private cEnd = 0; // corridor coordinate where the corridor hands over to the branch path
+  private planFlightStart = 0;
+  private readonly decided: Uint8Array;
+  private readonly take: Uint8Array;
+  private landSlope = 0;
+  private landS = 0;
+  private landT = 0;
+  private landTick = 0;
+  private rampTarget = -1;
+  private onBranchSince = 0;
+
+  // stuck / recovery
+  private slowT = 0;
+  private offT = 0;
+  private flipT = 0;
+  private noProgT = 0;
+  private progMark = 0;
+  private reverseT = 0;
+  private reverseSide = 0;
+  private pinnedT = 0;
+  private started = false;
+  private tick = 0;
+  private lastLap = 0;
+
+  constructor(
+    boat: BoatState, archetype: AIArchetype, seed: number, ctx: DriverCtx,
+  ) {
+    this.boat = boat;
+    this.archetype = archetype;
+    this.cls = boat.spec.cls;
+    this.rng = createRng(seed);
+    this.hull = buildHull(boat.spec);
+    this.selfR = Math.max(this.hull.radius, boat.spec.length * 0.32);
+    const r = this.rng;
+    this.aggression = (archetype === 'bruiser' ? 0.7 : 0.25) + 0.3 * r();
+    this.linePref = (r() - 0.5) * 2; // -1..1
+    this.boostGreed = r();
+    this.cornerFactor = CORNER_FACTOR[this.cls] * (archetype === 'bruiser' ? 1.015 : archetype === 'apexCarver' ? 1.005 : 1);
+    this.noiseAmp = STEER_NOISE[this.cls];
+    this.q = boat.sample;
+    const nb = ctx.spline.branchCount;
+    this.decided = new Uint8Array(nb);
+    this.take = new Uint8Array(nb);
+    this.buildPaths(ctx);
+  }
+
+  private buildPaths(ctx: DriverCtx): void {
+    const nb = ctx.spline.branchCount;
+    const ls = LINE_STYLES[this.archetype];
+    const margin = this.hull.radius + 1.7;
+    const style: LineStyle = {
+      aIn: ls.aIn, aOut: ls.aOut, bias: Math.round(this.linePref * 0.1 * 20) / 20, margin, cap: 0.82,
+    };
+    const feel = CLASS_FEEL[this.cls];
+    const aCap = this.hull.aLat * Math.min(1, feel.gripCap) * LAT_SAFETY;
+    const cf = this.cornerFactor;
+    for (let b = 0; b < nb; b++) {
+      const geo = ctx.paths.geo(b);
+      const line = ctx.paths.line(b, style);
+      this.lines.push(line);
+      const info = ctx.spline.branchInfo(b);
+      // Main: no cap (the hull ceiling governs). Branches: honour the suggested speed.
+      const cap = b === 0 ? 400 : Math.max(info.targetSpeedKt * KT, 30);
+      this.caps.push(cap);
+      this.profs.push(buildProfile(geo, line, {
+        aLat: aCap * cf * cf, brake: BRAKE_DECEL * BRAKE_USE, cap, floor: 13, yawLow: YAW_RATE_LOW * 0.95,
+      }));
+    }
+  }
+
+  /** Forget every transient control state (after a reset or a restart). */
+  resetState(): void {
+    this.du = 0;
+    this.duTarget = 0;
+    this.avoidSide = 0;
+    this.steerSm = 0;
+    this.slowT = 0;
+    this.offT = 0;
+    this.flipT = 0;
+    this.noProgT = 0;
+    this.reverseT = 0;
+    this.pinnedT = 0;
+    this.planState = P_NONE;
+    this.planMouth = null;
+    this.boosting = false;
+    this.started = false;
+  }
+
+  // ───────────────────────────── main entry ─────────────────────────────
+
+  idle(input: BoatInput): void {
+    input.throttle = 0;
+    input.brake = 0;
+    input.steer = 0;
+    input.pitch = 0;
+    input.boost = false;
+    input.jump = false;
+    input.reset = false;
+  }
+
+  drive(ctx: DriverCtx, input: BoatInput, info: AIRaceInfo, dt: number): void {
+    const b = this.boat;
+    const world = ctx.sim.world;
+    const time = info.time;
+    this.tick++;
+
+    input.reset = false;
+    input.jump = false;
+    input.pitch = 0;
+    input.brake = 0;
+    input.boost = false;
+
+    // Localise. boat.sample is refreshed by the physics every tick; only the very first call can be stale.
+    let q = b.sample;
+    {
+      const ex = b.position.x - (q.cx + q.rx * q.u);
+      const ez = b.position.z - (q.cz + q.rz * q.u);
+      if (ex * ex + ez * ez > 36) {
+        this.ownCursor.branch = b.cursor.branch;
+        this.ownCursor.s = b.cursor.s;
+        this.ownCursor.mainS = b.cursor.mainS;
+        ctx.spline.project(b.position.x, b.position.y, b.position.z, this.ownCursor, this.ownQ);
+        q = this.ownQ;
+      }
+    }
+    this.q = q;
+    const yaw = b.yaw;
+    this.hfx = -Math.sin(yaw);
+    this.hfz = -Math.cos(yaw);
+    this.hrx = Math.cos(yaw);
+    this.hrz = -Math.sin(yaw);
+
+    const v = b.speed;
+    const prog = info.progress[b.id];
+    const lap = prog ? prog.lap : 1;
+    const distance = prog ? prog.distance : 0;
+    const mainLen = ctx.spline.mainLength;
+    const totalDist = info.lapCount * mainLen;
+    const remaining = totalDist - distance;
+    const finalLap = lap >= info.lapCount;
+    const finalSector = finalLap && remaining < 0.5 * mainLen;
+    this.lastLap = lap;
+
+    const branch = q.branch;
+    const geo = ctx.paths.geo(branch);
+    const line = this.lines[branch]!;
+    const prof = this.profs[branch]!;
+    const s = q.s;
+
+    // ── stuck / recovery ──
+    if (this.checkStuck(ctx, input, info, dt, time, q, v, distance)) return;
+
+    // ── finished boats cruise quietly ──
+    const cruise = b.finished;
+
+    // ── flight: no steering panic, align to the landing slope ──
+    const airborne = b.airborne && b.airTime > 0.02;
+    this.vCap = INF;
+    this.ignoreId = -1;
+
+    // ── branch plan ──
+    this.updatePlan(ctx, input, info, time, q, v, lap, finalLap, airborne, geo);
+
+    // ── lateral offset: threats, attractors ──
+    this.range = clamp(0.62 * v + 16, 30, 70);
+    this.duTarget = 0;
+    let urgency = 0;
+    if (!airborne && this.planState !== P_DIVE) {
+      this.attractors(ctx, world, time, q, s, geo, line, v, finalSector, finalLap, info);
+      urgency = this.scanThreats(ctx, world, time, q, s, geo, line, v, finalSector);
+    }
+    const rate = 2.2 + 6 * urgency;
+    this.du += (this.duTarget - this.du) * (1 - Math.exp(-rate * dt));
+
+    // ── pure pursuit target ──
+    const Ld = clamp(0.48 * v, 16, 68);
+    this.pursuit(ctx, q, s, geo, line, Ld);
+
+    const yawMax = Math.min(YAW_RATE_LOW, this.hull.aLat / Math.max(v, YAW_MIN_SPEED));
+    let steer: number;
+    if (airborne) {
+      steer = this.airSteer(ctx, q, s, geo, line, v);
+      input.pitch = this.airPitch(ctx, q, s, geo, b);
+    } else {
+      const dx = this.lastTargetX - b.position.x;
+      const dz = this.lastTargetZ - b.position.z;
+      const fwd = dx * this.hfx + dz * this.hfz;
+      const lat = dx * this.hrx + dz * this.hrz;
+      const dist = Math.max(Math.hypot(fwd, lat), 6);
+      const e = Math.atan2(lat, fwd);
+      const sinE = Math.abs(e) > 1.5 ? Math.sign(e) : Math.sin(e);
+      const vEff = Math.max(v, 12);
+      const omega = (2 * vEff * sinE) / dist;
+      steer = omega / yawMax;
+      const aCap = this.hull.aLat * Math.min(1, CLASS_FEEL[this.cls].gripCap) * 1.0;
+      const lim = clamp(aCap / (vEff * yawMax), 0.4, 1);
+      steer = clamp(steer, -lim, lim);
+    }
+    // noise
+    this.noiseT -= dt;
+    if (this.noiseT <= 0) {
+      this.noiseT = 0.2 + 0.3 * this.rng();
+      this.noiseTarget = (this.rng() * 2 - 1) * this.noiseAmp;
+    }
+    this.noiseVal += (this.noiseTarget - this.noiseVal) * (1 - Math.exp(-dt * 7));
+    steer += this.noiseVal;
+    if (this.reverseT > 0) steer = this.reverseSide;
+    input.steer = clamp(steer, -1, 1);
+
+    // ── speed ──
+    let vt = geo.at(prof, s);
+    if (cruise) vt = Math.min(vt, this.hull.baseSpeed * 0.5);
+    if (this.vCap < vt) vt = this.vCap;
+    if (this.reverseT > 0) {
+      input.throttle = 0;
+      input.brake = 1;
+      input.boost = false;
+      this.reverseT -= dt;
+      return;
+    }
+    if (airborne) {
+      input.throttle = 1;
+      input.brake = 0;
+    } else {
+      const err = vt - v;
+      let thr = clamp(0.45 + err * 0.55, 0, 1);
+      let brake = clamp((-err - 1.0) / 2.6, 0, 1);
+      if (v < 8 && brake > 0) brake = 0; // never brake a crawling boat into reverse
+      input.throttle = thr;
+      input.brake = brake;
+      if (brake > 0.5) this.heavyBrakeT = time;
+      thr = 0;
+    }
+
+    // ── boost ──
+    if (!cruise) this.boostLogic(ctx, input, info, time, q, s, geo, prof, v, finalLap, finalSector, remaining, airborne);
+    else {
+      input.boost = false;
+    }
+    // A heavy brake tap followed by boost within 180 ms is a Dive-Vault: never ignite boost right after braking.
+    if (input.boost && !b.overdrive && time - this.heavyBrakeT < 0.5 && this.planState !== P_DIVE) input.boost = false;
+    if (input.brake > 0.3) input.boost = false;
+    this.boosting = input.boost;
+  }
+
+  // ───────────────────────────── stuck / recovery ─────────────────────────────
+
+  /** Returns true when the tick was consumed by recovery (input filled). */
+  private checkStuck(
+    ctx: DriverCtx, input: BoatInput, info: AIRaceInfo, dt: number, time: number, q: TrackSample, v: number,
+    distance: number,
+  ): boolean {
+    const b = this.boat;
+    if (b.frozen) {
+      this.slowT = this.offT = this.flipT = this.noProgT = 0;
+      this.progMark = distance;
+      return false;
+    }
+    // Upside down / tumbling.
+    const qq = b.quaternion;
+    const upY = 1 - 2 * (qq.x * qq.x + qq.z * qq.z);
+    if (upY < 0.15 || b.tumble > 0) this.flipT += dt;
+    else this.flipT = Math.max(0, this.flipT - dt * 2);
+    // Far from the path.
+    const off = Math.abs(q.u) - q.halfWidth;
+    if (off > 30) this.offT += dt;
+    else this.offT = Math.max(0, this.offT - dt);
+    // Too slow.
+    if (v < 3 && !b.airborne) this.slowT += dt;
+    else this.slowT = 0;
+    // No progress along the course for a long while (circling against a wall...).
+    if (distance - this.progMark > 8 || b.airborne) {
+      this.progMark = distance;
+      this.noProgT = 0;
+    } else this.noProgT += dt;
+
+    // Pinned against a wall: reverse and steer away for a moment.
+    if (b.wallContact > 0 && v < 7 && !b.airborne) this.pinnedT += dt;
+    else this.pinnedT = Math.max(0, this.pinnedT - dt * 2);
+    if (this.pinnedT > 0.5 && this.reverseT <= 0 && this.slowT < 2.0) {
+      this.reverseT = 0.9;
+      this.pinnedT = 0;
+      this.reverseSide = q.u > 0 ? -1 : 1; // at the right wall: swing the bow left while backing
+    }
+
+    if (info.racing && (this.slowT > 2.5 || this.offT > 0.5 || this.flipT > 4 || this.noProgT > 7)) {
+      ctx.sim.resetBoat(b);
+      ctx.stats.stuckResets++;
+      this.resetState();
+      this.progMark = distance;
+      this.idle(input);
+      input.throttle = 1;
+      return true;
+    }
+    return false;
+  }
+
+  // ───────────────────────────── pure pursuit ─────────────────────────────
+
+  private pursuit(ctx: DriverCtx, q: TrackSample, s: number, geo: import('./PathModel').BranchGeometry, line: LineData, Ld: number): void {
+    const b = this.boat;
+    const tmp = ctx.tmp;
+    // Planned corridor (shortcut approach or ramp run-up)?
+    if (this.planState === P_APPROACH || this.planState === P_JUMP) {
+      const a = (b.position.x - this.cpx) * this.cdx + (b.position.z - this.cpz) * this.cdz;
+      const aT = a + Ld;
+      if (aT <= this.cEnd) {
+        this.lastTargetX = this.cpx + this.cdx * aT;
+        this.lastTargetZ = this.cpz + this.cdz * aT;
+        return;
+      }
+      const over = aT - this.cEnd;
+      if (this.planMouth) {
+        const m = this.planMouth;
+        const bl = ctx.paths.geo(m.branch);
+        const sb = Math.min(over, bl.length);
+        const ub = bl.at(this.lines[m.branch]!.u, sb);
+        ctx.spline.sampleAt(m.branch, sb, ub, tmp);
+        this.lastTargetX = tmp.cx + tmp.rx * ub;
+        this.lastTargetZ = tmp.cz + tmp.rz * ub;
+        return;
+      }
+    }
+    let sT = s + Ld;
+    const info = ctx.spline.branchInfo(q.branch);
+    if (!geo.closed && sT > info.length) {
+      // Past the end of an open branch: continue on the main line at the exit.
+      const over = sT - info.length;
+      const sm = info.exitMainS + over;
+      const mainGeo = ctx.paths.geo(0);
+      const mainLine = this.lines[0]!;
+      const mouth = this.mouthOf(ctx, q.branch);
+      const exitU = mouth ? mouth.exitU : 0;
+      const uMain = mainGeo.at(mainLine.u, sm);
+      const k = saturate(over / 60);
+      let u = exitU * (1 - k) + uMain * k + this.du * 0.5;
+      u = this.clampU(mainGeo, sm, u);
+      ctx.spline.sampleAt(0, sm, u, tmp);
+      this.lastTargetX = tmp.cx + tmp.rx * u;
+      this.lastTargetZ = tmp.cz + tmp.rz * u;
+      return;
+    }
+    let u = geo.at(line.u, sT) + this.du;
+    u = this.clampU(geo, sT, u);
+    ctx.spline.sampleAt(q.branch, sT, u, tmp);
+    this.lastTargetX = tmp.cx + tmp.rx * u;
+    this.lastTargetZ = tmp.cz + tmp.rz * u;
+  }
+
+  private mouthOf(ctx: DriverCtx, branch: number): BranchMouth | null {
+    const ms = ctx.aw.mouths;
+    for (let i = 0; i < ms.length; i++) if (ms[i]!.branch === branch) return ms[i]!;
+    return null;
+  }
+
+  private clampU(geo: import('./PathModel').BranchGeometry, s: number, u: number): number {
+    const hw = geo.at(geo.hw, s);
+    const lim = Math.max(0.5, Math.min(hw * 0.82, hw - this.hull.radius - 1.2));
+    return u < -lim ? -lim : u > lim ? lim : u;
+  }
+
+  // ───────────────────────────── attractors (pickups, ramps, draft, ram) ─────────────────────────────
+
+  private attractors(
+    ctx: DriverCtx, world: import('../core/contracts').WorldState, time: number, q: TrackSample, s: number,
+    geo: import('./PathModel').BranchGeometry, line: LineData, v: number, finalSector: boolean, finalLap: boolean,
+    info: AIRaceInfo,
+  ): void {
+    const b = this.boat;
+    const aw = ctx.aw;
+    const branch = q.branch;
+    const L = geo.length;
+    this.draftId = -1;
+    this.ramId = -1;
+
+    // Pickups: gentle lines through reachable canisters.
+    if (b.fuel < MAX_FUEL - 0.5) {
+      let bestD = 150;
+      let bestDu = 0;
+      const pb = aw.pickBranch;
+      for (let i = 0; i < pb.length; i++) {
+        if (pb[i] !== branch) continue;
+        if (world.pickupReadyAt[i]! > time) continue;
+        if (aw.pickY[i]! > 3.9) continue;
+        let ds = aw.pickS[i]! - s;
+        if (geo.closed) ds = wrapDelta(aw.pickS[i]!, s, L);
+        if (ds < 4 || ds >= bestD) continue;
+        const uLine = geo.at(line.u, aw.pickS[i]!);
+        const dev = aw.pickU[i]! - uLine;
+        const worth = Math.min(aw.pickValue[i]!, MAX_FUEL - b.fuel);
+        const maxDev = 4 + 0.9 * worth + 5 * this.boostGreed;
+        if (Math.abs(dev) > maxDev) continue;
+        bestD = ds;
+        bestDu = dev;
+      }
+      if (bestD < 150) {
+        const w = smoothstep(150, 40, bestD);
+        this.duTarget = bestDu * w;
+      }
+    }
+
+    // Ramps on the current branch: line up with the axis when the line already passes over them.
+    this.rampTarget = -1;
+    if (branch === 0 || true) {
+      for (let i = 0; i < aw.ramps.length; i++) {
+        const r = aw.ramps[i]!;
+        if (r.def.branch !== branch || !aw.rampActive(i, world)) continue;
+        let ds = r.def.s - s;
+        if (geo.closed) ds = wrapDelta(r.def.s, s, L);
+        if (ds < -6 || ds > 150) continue;
+        const uLine = geo.at(line.u, r.def.s);
+        const dev = r.def.u - uLine;
+        const half = r.def.width * 0.5;
+        if (Math.abs(dev) <= half + this.selfR + 4) {
+          // Drive over the ramp: aim at its centre line.
+          const w = smoothstep(150, 55, Math.max(ds, 0));
+          this.duTarget = dev * w;
+          this.rampTarget = i;
+        }
+      }
+    }
+
+    // Draft Tactician: sit in the calm trough behind the nearest rival ahead.
+    // Bruiser: line up with a rival to ram it while Overdrive is deployed.
+    const arche = this.archetype;
+    if (arche === 'draftTactician' || arche === 'bruiser') {
+      const boats = ctx.boats;
+      let bestAlong = INF;
+      let bestU = 0;
+      let bestId = -1;
+      const px = b.position.x;
+      const pz = b.position.z;
+      const ramming = arche === 'bruiser' && b.overdrive && b.morph > 0.5;
+      for (let i = 0; i < boats.length; i++) {
+        const o = boats[i]!;
+        if (o === b || o.finished || o.airborne) continue;
+        const dx = o.position.x - px;
+        const dz = o.position.z - pz;
+        const along = dx * this.hfx + dz * this.hfz;
+        const perp = dx * this.hrx + dz * this.hrz;
+        if (arche === 'draftTactician') {
+          if (along < 14 || along > 90 || Math.abs(perp) > 16 || o.speed < 22) continue;
+        } else if (along < 3 || along > 46 || Math.abs(perp) > 15 || !ramming) continue;
+        if (along < bestAlong) {
+          bestAlong = along;
+          bestId = i;
+          bestU = (dx * q.rx + dz * q.rz) + q.u;
+        }
+      }
+      if (bestId >= 0) {
+        const o = boats[bestId]!;
+        const uLineHere = q.u;
+        if (arche === 'draftTactician') {
+          const passing = finalSector || (finalLap && b.fuel > 6);
+          if (!passing) {
+            // Follow the wake: lateral = leader's lateral, gap ~ 26 m.
+            this.draftId = bestId;
+            this.duTarget = clamp(bestU - geo.at(line.u, s + bestAlong), -22, 22);
+            const gapErr = bestAlong - 26;
+            const cap = o.speed + clamp(gapErr * 0.45, -6, 5);
+            if (bestAlong < 60 && cap < this.vCap) this.vCap = cap;
+          } else {
+            // Slingshot: pull out of the trough to the roomier side.
+            const roomL = q.halfWidth * 0.8 + bestU;
+            const roomR = q.halfWidth * 0.8 - bestU;
+            const side = roomR >= roomL ? 1 : -1;
+            this.duTarget = clamp(bestU + side * 7.5 - geo.at(line.u, s + bestAlong), -22, 22);
+          }
+        } else {
+          // Bruiser rams.
+          this.ramId = bestId;
+          const px2 = o.position.x + o.velocity.x * 0.35;
+          const pz2 = o.position.z + o.velocity.z * 0.35;
+          const uo = (px2 - q.cx) * q.rx + (pz2 - q.cz) * q.rz;
+          this.duTarget = clamp(uo - geo.at(line.u, s + bestAlong), -22, 22);
+        }
+        void uLineHere;
+      }
+    }
+    void info;
+  }
+
+  // ───────────────────────────── 3-probe threat scan ─────────────────────────────
+
+  /** Returns urgency 0..1 (1 = imminent). Writes duTarget (override) and vCap. */
+  private scanThreats(
+    ctx: DriverCtx, world: import('../core/contracts').WorldState, time: number, q: TrackSample, s: number,
+    geo: import('./PathModel').BranchGeometry, line: LineData, v: number, finalSector: boolean,
+  ): number {
+    const b = this.boat;
+    const aw = ctx.aw;
+    this.hitL = this.hitC = this.hitR = false;
+    this.thrScore = INF;
+    this.thrIdx = -1;
+    const px = b.position.x;
+    const pz = b.position.z;
+    const aggrOvertake = this.archetype === 'bruiser';
+    void finalSector;
+    void aggrOvertake;
+
+    // Rivals.
+    const boats = ctx.boats;
+    for (let i = 0; i < boats.length; i++) {
+      const o = boats[i]!;
+      if (o === b || o.finished) continue;
+      if (i === this.draftId || i === this.ramId) continue;
+      const rad = Math.max(o.spec.beam * 0.5 + 0.3, o.spec.length * 0.32);
+      this.probe(px, pz, o.position.x, o.position.z, rad, Thr.Rival, i, o.velocity.x, o.velocity.z, v);
+    }
+    // Hazards (mines, drums, debris).
+    const hz = aw.hazX;
+    for (let i = 0; i < hz.length; i++) {
+      if (!aw.hazardActive(i, world)) continue;
+      this.probe(px, pz, hz[i]!, aw.hazZ[i]!, 3.2, Thr.Hazard, i, 0, 0, v);
+    }
+    // Obstacles.
+    for (let i = 0; i < aw.obsX.length; i++) {
+      if (!aw.obstacleActive(i, world)) continue;
+      this.probe(px, pz, aw.obsX[i]!, aw.obsZ[i]!, aw.obsR[i]! + 0.8, Thr.Obstacle, i, 0, 0, v);
+    }
+    // Destructibles: ram them in Overdrive, otherwise steer around.
+    if (!(b.overdrive && b.morph > 0.55)) {
+      for (let i = 0; i < aw.desX.length; i++) {
+        if (world.destroyed[i]) continue;
+        this.probe(px, pz, aw.desX[i]!, aw.desZ[i]!, aw.desR[i]! + 0.6, Thr.Destructible, i, 0, 0, v);
+      }
+    }
+    // Closed gates.
+    for (let i = 0; i < aw.gateX.length; i++) {
+      if (world.gateOpen[i]! >= 0.6) continue;
+      if (layoutGateBranch(ctx.layout, i) !== q.branch) continue;
+      this.probe(px, pz, aw.gateX[i]!, aw.gateZ[i]!, aw.gateR[i]! + 1, Thr.Gate, i, 0, 0, v);
+    }
+    // Ramps not on our line are solid blocks.
+    for (let i = 0; i < aw.ramps.length; i++) {
+      if (i === this.rampTarget || !aw.rampActive(i, world)) continue;
+      const r = aw.ramps[i]!;
+      this.probe(px, pz, r.x, r.z, aw.rampR[i]! + 0.5, Thr.Ramp, i, 0, 0, v);
+    }
+    // Catastrophe danger zones: stay away from the splashdown point while the set-piece is falling.
+    for (let i = 0; i < world.catastrophes.length; i++) {
+      if (world.catastrophes[i]!.phase !== 1) continue;
+      this.probe(px, pz, aw.catX[i]!, aw.catZ[i]!, 58, Thr.Zone, i, 0, 0, v);
+    }
+
+    if (this.thrIdx < 0 && this.thrScore === INF) {
+      // Nothing ahead: release the side lock.
+      if (time > this.avoidUntil) this.avoidSide = 0;
+      return 0;
+    }
+
+    // Primary threat: choose the side with the cheaper detour.
+    const along = Math.max(this.thrAlong, 0);
+    const sO = s + along;
+    const ux = geo.at(geo.cx, sO);
+    const uz = geo.at(geo.cz, sO);
+    const urx = geo.at(geo.rx, sO);
+    const urz = geo.at(geo.rz, sO);
+    const ox = px + this.hfx * this.thrAlong + this.hrx * this.thrPerp;
+    const oz = pz + this.hfz * this.thrAlong + this.hrz * this.thrPerp;
+    const uO = (ox - ux) * urx + (oz - uz) * urz;
+    const uLineO = geo.at(line.u, sO);
+    const hwO = geo.at(geo.hw, sO);
+    const lim = Math.max(0.5, Math.min(hwO * 0.82, hwO - this.hull.radius - 1.2));
+    const need = this.thrRad + this.selfR + 1.6 + (this.thrKind === Thr.Rival ? 0.6 : 1.2);
+    const candL = uO - need;
+    const candR = uO + need;
+    let costL = Math.abs(candL - uLineO) * 0.6;
+    let costR = Math.abs(candR - uLineO) * 0.6;
+    if (candL < -lim) costL += 30 + (-lim - candL) * 5;
+    if (candR > lim) costR += 30 + (candR - lim) * 5;
+    if (this.hitL) costL += 14;
+    if (this.hitR) costR += 14;
+    if (this.avoidSide < 0) costL -= 7;
+    else if (this.avoidSide > 0) costR -= 7;
+    // Slight personality preference to break ties.
+    costL += this.linePref * 0.8;
+    costR -= this.linePref * 0.8;
+    const goLeft = costL < costR;
+    let cand = goLeft ? candL : candR;
+    const blocked = (goLeft ? costL : costR) >= 30;
+    cand = clamp(cand, -lim, lim);
+    this.avoidSide = goLeft ? -1 : 1;
+    this.avoidUntil = time + 1.1;
+    this.duTarget = cand - uLineO;
+
+    // Speed response.
+    const gap = this.thrAlong - this.thrRad - this.selfR;
+    const aBrake = BRAKE_DECEL * BRAKE_USE;
+    let ttc = INF;
+    if (this.thrClosing > 0.5) ttc = Math.max(gap, 0) / this.thrClosing;
+    else if (this.thrKind !== Thr.Rival) ttc = Math.max(gap, 0) / Math.max(v, 8);
+    if (blocked) {
+      if (this.thrKind === Thr.Rival) {
+        const cap = this.thrVAlong + clamp(0.55 * (gap - 9), -10, 6);
+        if (cap < this.vCap) this.vCap = Math.max(cap, 6);
+      } else {
+        const room = Math.max(0, gap - 7);
+        const cap = Math.sqrt(2 * aBrake * room) + 3;
+        if (cap < this.vCap) this.vCap = cap;
+      }
+    } else if (this.thrKind === Thr.Rival && gap < 8 && this.thrClosing > 4) {
+      // Collision course even with the detour: lift.
+      const cap = this.thrVAlong + 2;
+      if (cap < this.vCap) this.vCap = Math.max(cap, 6);
+    }
+    return saturate(1 - ttc / 1.8);
+  }
+
+  /** Test one circle against the three probes and keep the nearest hit. */
+  private probe(
+    px: number, pz: number, ox: number, oz: number, rad: number, kind: number, idx: number,
+    ovx: number, ovz: number, v: number,
+  ): void {
+    const dx = ox - px;
+    const dz = oz - pz;
+    const reach = this.range + rad + 6;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > reach * reach) return;
+    const along = dx * this.hfx + dz * this.hfz;
+    const perp = dx * this.hrx + dz * this.hrz;
+    if (along < -rad - 3) return;
+    const need = rad + this.selfR + 1.2;
+    // Rivals that are not closing and are not in the way do not matter.
+    let closing = v;
+    let vAlong = 0;
+    if (kind === Thr.Rival) {
+      vAlong = ovx * this.hfx + ovz * this.hfz;
+      closing = v - vAlong;
+      if (along > 6 && closing < 0.3 && Math.abs(perp) > need * 0.7) return;
+    }
+    const aC = along;
+    const pC = perp;
+    const aL = along * C30 - perp * S30;
+    const pL = perp * C30 + along * S30;
+    const aR = along * C30 + perp * S30;
+    const pR = perp * C30 - along * S30;
+    const r = this.range;
+    const hC = aC > -rad && aC - rad < r && Math.abs(pC) < need;
+    const hL = aL > -rad && aL - rad < r && Math.abs(pL) < need;
+    const hR = aR > -rad && aR - rad < r && Math.abs(pR) < need;
+    if (!hC && !hL && !hR) return;
+    if (hC) this.hitC = true;
+    if (hL) this.hitL = true;
+    if (hR) this.hitR = true;
+    // The primary threat is the nearest one that is actually in the way (centre probe, or any probe when very close).
+    if (!hC && !(along < 18 && (hL || hR))) return;
+    const score = Math.max(along - rad, -1);
+    if (score < this.thrScore) {
+      this.thrScore = score;
+      this.thrAlong = along;
+      this.thrPerp = perp;
+      this.thrRad = rad;
+      this.thrKind = kind;
+      this.thrIdx = idx;
+      this.thrVAlong = vAlong;
+      this.thrClosing = kind === Thr.Rival ? closing : v;
+    }
+  }
+
+  // ───────────────────────────── branch plan ─────────────────────────────
+
+  private updatePlan(
+    ctx: DriverCtx, input: BoatInput, info: AIRaceInfo, time: number, q: TrackSample, v: number, lap: number,
+    finalLap: boolean, airborne: boolean, geo: import('./PathModel').BranchGeometry,
+  ): void {
+    const b = this.boat;
+    const aw = ctx.aw;
+    void geo;
+    void lap;
+
+    // Active plan bookkeeping.
+    if (this.planState !== P_NONE && this.planMouth) {
+      const m = this.planMouth;
+      if (q.branch === m.branch && this.planState !== P_JUMP && this.planState !== P_DIVE) {
+        // Landed (or drove) onto the branch.
+        if (this.planState === P_AIR) ctx.stats.vaultLandedOnBranch++;
+        ctx.stats.shortcutsTaken++;
+        this.planState = P_NONE;
+        this.planMouth = null;
+      }
+    }
+    switch (this.planState) {
+      case P_APPROACH: this.planApproach(ctx, input, time, q, v, airborne); break;
+      case P_DIVE: this.planDiveSequence(ctx, input, time, q, v); break;
+      case P_JUMP: this.planJump(ctx, input, time, q, airborne); break;
+      case P_AIR: this.planAir(ctx, input, time, q, airborne); break;
+      default: break;
+    }
+    if (this.planState !== P_NONE) return;
+
+    // Roll decisions for upcoming mouths (only when travelling on the main loop).
+    if (q.branch !== 0) return;
+    const mainLen = ctx.spline.mainLength;
+    for (let k = 0; k < aw.mouths.length; k++) {
+      const m = aw.mouths[k]!;
+      const dm = wrapDelta(m.entryMainS, q.mainS, mainLen);
+      const window = this.approachDistance(m, v);
+      if (dm < -25 || dm > window + 120) {
+        if (dm > window + 120 || dm < -60) this.decided[m.branch] = 0;
+        continue;
+      }
+      if (dm > window) continue;
+      if (this.decided[m.branch]) {
+        if (this.take[m.branch] && dm > -10) this.beginApproach(ctx, m, time, q, v, finalLap);
+        continue;
+      }
+      this.decided[m.branch] = 1;
+      this.take[m.branch] = this.rollTake(ctx, m, time, dm, v) ? 1 : 0;
+      if (this.take[m.branch]) this.beginApproach(ctx, m, time, q, v, finalLap);
+    }
+  }
+
+  private approachDistance(m: BranchMouth, v: number): number {
+    const raised = m.rise > 1.5;
+    return raised ? Math.max(170, 3.0 * v + 80) : Math.max(110, 1.8 * v);
+  }
+
+  private isRaised(m: BranchMouth): boolean {
+    return m.rise > 1.5;
+  }
+
+  /** Roll the seeded dice for one mouth. */
+  private rollTake(ctx: DriverCtx, m: BranchMouth, time: number, dm: number, v: number): boolean {
+    const b = this.boat;
+    const ci = CLS_INDEX[this.cls];
+    const raised = this.isRaised(m);
+    let p: number;
+    if (raised || m.requiresBoost) {
+      p = (this.archetype === 'shortcutHunter' ? HUNTER_TAKE[ci]! : OTHER_TAKE[ci]!);
+      if (this.archetype !== 'shortcutHunter') p *= 1 - 0.3 * m.risk;
+    } else {
+      p = m.gain > 15 ? 0.85 : m.gain > -15 ? 0.5 : 0.12;
+      p *= 1 - 0.25 * m.risk * (this.archetype === 'shortcutHunter' ? 0.3 : 1);
+    }
+    const roll = this.rng();
+    if (roll >= p) return false;
+    // Affordability: the vault costs fuel; requiresBoost needs Overdrive through the flight.
+    if (raised && m.ramp < 0) {
+      const apexMax = vaultApexFor(VAULT_FULL_HOLD) * this.hull.loft * VAULT_DIVE_APEX_BONUS;
+      if (m.rise + 1.2 > apexMax) return false;
+      if (b.fuel < VAULT_MIN_FUEL + 0.35) return false;
+    }
+    if (m.requiresBoost && b.fuel < VAULT_COST + 2.4) return false;
+    // Gates: only if the gate will be open on arrival.
+    if (m.gate >= 0 && !this.gateOpenOnArrival(ctx, m, time, Math.max(dm, 0), v)) return false;
+    return true;
+  }
+
+  private gateOpenOnArrival(ctx: DriverCtx, m: BranchMouth, time: number, dist: number, v: number): boolean {
+    const g = ctx.layout.gates[m.gate]!;
+    const eta = (dist + g.s) / Math.max(v, 40);
+    for (let k = -1; k <= 3; k++) {
+      if (!ctx.aw.gateOpenAt(m.gate, time + eta + 0.45 * k)) return false;
+    }
+    return true;
+  }
+
+  private beginApproach(ctx: DriverCtx, m: BranchMouth, time: number, q: TrackSample, v: number, finalLap: boolean): void {
+    void time;
+    void finalLap;
+    void q;
+    void v;
+    const aw = ctx.aw;
+    this.planMouth = m;
+    this.planState = P_APPROACH;
+    this.planTimer = 0;
+    this.planDive = false;
+    this.planRamp = -1;
+    // Corridor through the entry along its tangent.
+    this.cpx = m.ex;
+    this.cpz = m.ez;
+    this.cdx = m.etx;
+    this.cdz = m.etz;
+    this.cEnd = 0;
+    if (m.ramp >= 0 && this.isRaised(m) && aw.rampActive(m.ramp, ctx.sim.world)) {
+      const r = aw.ramps[m.ramp]!;
+      // Run-up along the ramp axis, aimed through the centre; hands over to the branch after the lip.
+      this.planRamp = m.ramp;
+      this.cpx = r.x;
+      this.cpz = r.z;
+      this.cdx = r.fx;
+      this.cdz = r.fz;
+      this.cEnd = r.def.length * 0.5 + 6;
+    }
+  }
+
+  private abortPlan(ctx: DriverCtx): void {
+    void ctx;
+    this.planState = P_NONE;
+    this.planMouth = null;
+  }
+
+  private planApproach(
+    ctx: DriverCtx, input: BoatInput, time: number, q: TrackSample, v: number, airborne: boolean,
+  ): void {
+    const b = this.boat;
+    const m = this.planMouth!;
+    const raised = this.isRaised(m);
+    // Position along / across the corridor.
+    const a = (b.position.x - this.cpx) * this.cdx + (b.position.z - this.cpz) * this.cdz;
+    const across = (b.position.x - this.cpx) * (-this.cdz) + (b.position.z - this.cpz) * this.cdx;
+    this.planTimer += 1 / 120;
+    if (a > this.cEnd + 40 || (q.branch !== 0 && q.branch !== m.branch)) {
+      this.abortPlan(ctx);
+      return;
+    }
+    if (!raised) return; // plain alternate route: just follow the corridor onto the branch
+
+    if (this.planRamp >= 0) {
+      // Ramp run-up: nothing to press, the wedge launches us. Move to AIR once flying.
+      if (airborne) {
+        this.planState = P_AIR;
+        this.planFlightStart = time;
+        ctx.stats.rampsUsed++;
+      }
+      return;
+    }
+
+    // Vault timing.
+    const dE = -a; // distance still to go to the entry (corridor coordinate 0 at the entry)
+    if (dE < -12) {
+      this.abortPlan(ctx);
+      return;
+    }
+    if (airborne) {
+      // Took off by other means (a wave): treat it as the flight.
+      this.planState = P_AIR;
+      this.planFlightStart = time;
+      return;
+    }
+    const sp = this.vaultSolution(m, v);
+    if (sp < 0) {
+      this.abortPlan(ctx);
+      return;
+    }
+    // sp = distance before the entry at which the jump must be pressed
+    if (dE <= sp + 0.5 * v / 120) {
+      // Final checks.
+      const headErr = Math.abs(Math.atan2(this.hrx * this.cdx + this.hrz * this.cdz, this.hfx * this.cdx + this.hfz * this.cdz));
+      if (Math.abs(across) > 5 || headErr > 0.22 || v < 26 || b.fuel < VAULT_MIN_FUEL) {
+        if (dE < sp - 12) this.abortPlan(ctx); // missed the window
+        return;
+      }
+      if (m.gate >= 0 && !this.gateOpenOnArrival(ctx, m, time, Math.max(dE, 0), v)) {
+        this.abortPlan(ctx);
+        return;
+      }
+      if (this.planDive) {
+        this.planState = P_DIVE;
+        this.planDiveStep = 0;
+        this.planTimer = 0;
+      } else {
+        this.planState = P_JUMP;
+        this.planTimer = 0;
+        ctx.stats.vaultsStarted++;
+      }
+      void input;
+    }
+  }
+
+  /**
+   * Solve the vault for the current speed: returns the distance before the entry at which to press jump
+   * (or -1 when the entry cannot be reached). Sets planHold / planDive.
+   */
+  private vaultSolution(m: BranchMouth, v: number): number {
+    const b = this.boat;
+    const loft = this.hull.loft;
+    const needY = m.rise + 1.15 + (this.cls === 'novice' ? 0.5 : 0) - Math.max(0, b.velocity.y) * 0.0;
+    // Smallest hold that clears the ledge; dive-vault as a last resort.
+    let hold = -1;
+    let apex = 0;
+    for (let h = 0.11; h <= VAULT_FULL_HOLD + 1e-6; h += 0.01) {
+      const a = vaultApexFor(h) * loft;
+      if (a >= needY) {
+        hold = h;
+        apex = a;
+        break;
+      }
+    }
+    this.planDive = false;
+    if (hold < 0) {
+      const a = vaultApexFor(VAULT_FULL_HOLD) * loft * VAULT_DIVE_APEX_BONUS;
+      if (a < needY || b.fuel < VAULT_MIN_FUEL + 0.3) return -1;
+      this.planDive = true;
+      hold = VAULT_FULL_HOLD;
+      apex = a;
+    }
+    this.planHold = hold;
+    // Flight: reach the entry just before the apex so the landing is soon after the mouth.
+    const v0 = Math.sqrt(2 * GRAVITY * apex);
+    const tApex = v0 / GRAVITY;
+    const tE = 0.82 * tApex;
+    const tLaunch = this.planDive ? VAULT_ANTICIPATION + 0.17 : Math.max(hold, VAULT_ANTICIPATION);
+    const vh = Math.max(v, 20) * (this.planDive ? 1.1 : 1);
+    return vh * (tLaunch + tE * 0.97);
+  }
+
+  private planDiveSequence(ctx: DriverCtx, input: BoatInput, time: number, q: TrackSample, v: number): void {
+    // Tap brake (> 0.5) then release and press boost within 180 ms.
+    void v;
+    const b = this.boat;
+    this.planTimer += 1 / 120;
+    if (this.planDiveStep === 0) {
+      input.brake = 1;
+      input.throttle = 0;
+      if (this.planTimer > 0.05) {
+        this.planDiveStep = 1;
+        this.planTimer = 0;
+      }
+    } else if (this.planDiveStep === 1) {
+      input.brake = 0;
+      input.boost = true;
+      this.heavyBrakeT = -10;
+      this.planDiveStep = 2;
+      this.planTimer = 0;
+      ctx.stats.vaultsStarted++;
+    } else {
+      input.boost = true;
+      if (this.planTimer > 0.1 || b.airborne) {
+        this.planState = P_AIR;
+        this.planFlightStart = time;
+      }
+    }
+    void q;
+  }
+
+  private planJump(ctx: DriverCtx, input: BoatInput, time: number, q: TrackSample, airborne: boolean): void {
+    void q;
+    this.planTimer += 1 / 120;
+    input.jump = this.planTimer < this.planHold;
+    if (airborne && this.planTimer > VAULT_ANTICIPATION * 0.5) {
+      this.planState = P_AIR;
+      this.planFlightStart = time;
+      return;
+    }
+    if (this.planTimer > this.planHold + 0.7) {
+      // The vault never launched (cooldown or no fuel).
+      this.planState = P_NONE;
+      this.planMouth = null;
+      ctx.stats.vaultMissed++;
+    }
+  }
+
+  private planAir(ctx: DriverCtx, input: BoatInput, time: number, q: TrackSample, airborne: boolean): void {
+    void input;
+    const b = this.boat;
+    if (!airborne && time - this.planFlightStart > 0.3) {
+      // Landed.
+      const m = this.planMouth;
+      if (m && q.branch === m.branch) {
+        ctx.stats.vaultLandedOnBranch++;
+        ctx.stats.shortcutsTaken++;
+      } else if (m) ctx.stats.vaultMissed++;
+      this.planState = P_NONE;
+      this.planMouth = null;
+      return;
+    }
+    if (time - this.planFlightStart > 6 && !airborne) this.abortPlan(ctx);
+    void b;
+  }
+
+  // ───────────────────────────── flight control ─────────────────────────────
+
+  private predictLanding(
+    ctx: DriverCtx, q: TrackSample, s: number, geo: import('./PathModel').BranchGeometry, b: BoatState,
+  ): void {
+    const tmp = ctx.tmp2;
+    const vx = b.velocity.x;
+    const vz = b.velocity.z;
+    const vy = b.velocity.y;
+    const vh = Math.max(Math.hypot(vx, vz), 5);
+    const m = this.planState === P_AIR ? this.planMouth : null;
+    let br = q.branch;
+    let sRef = s;
+    let uRef = q.u;
+    let slope = 0;
+    let landS = s;
+    let landT = 0;
+    if (m) {
+      br = m.branch;
+      sRef = (b.position.x - m.ex) * m.etx + (b.position.z - m.ez) * m.etz;
+      uRef = 0;
+    }
+    const info = ctx.spline.branchInfo(br);
+    const py = b.position.y;
+    for (let k = 1; k <= 40; k++) {
+      const t = k * 0.1;
+      const y = py + vy * t - 0.5 * GRAVITY * t * t;
+      const sT = sRef + vh * t;
+      let surface: number;
+      if (m && sT < 0) {
+        surface = m.ey - m.rise; // still over the main channel
+        slope = 0;
+      } else {
+        const sc = geo.closed ? sT : clamp(sT, 0, info.length);
+        ctx.spline.sampleAt(br, sc, clamp(uRef, -3, 3), tmp);
+        surface = tmp.y;
+        const h = Math.hypot(tmp.tx, tmp.tz) || 1;
+        slope = tmp.ty / h;
+      }
+      landS = sT;
+      landT = t;
+      if (y - 0.3 <= surface) break;
+    }
+    this.landSlope = slope;
+    this.landS = landS;
+    this.landT = landT;
+  }
+
+  private airPitch(
+    ctx: DriverCtx, q: TrackSample, s: number, geo: import('./PathModel').BranchGeometry, b: BoatState,
+  ): number {
+    if (this.tick - this.landTick >= 6 || this.landTick === 0) {
+      this.landTick = this.tick;
+      this.predictLanding(ctx, q, s, geo, b);
+    }
+    const vh = Math.max(Math.hypot(b.velocity.x, b.velocity.z), 5);
+    const path = Math.atan2(b.velocity.y, vh);
+    const want = clamp(Math.atan(this.landSlope), AIR_PITCH_MIN * 0.85, AIR_PITCH_MAX * 0.85);
+    const delta = want - AIR_PATH_FOLLOW * path;
+    const pin = delta >= 0 ? delta / AIR_PITCH_MAX : delta / -AIR_PITCH_MIN;
+    return clamp(pin, -1, 1);
+  }
+
+  private airSteer(
+    ctx: DriverCtx, q: TrackSample, s: number, geo: import('./PathModel').BranchGeometry, line: LineData, v: number,
+  ): number {
+    void ctx;
+    void q;
+    void s;
+    void geo;
+    void line;
+    void v;
+    const b = this.boat;
+    const dx = this.lastTargetX - b.position.x;
+    const dz = this.lastTargetZ - b.position.z;
+    const fwd = dx * this.hfx + dz * this.hfz;
+    const lat = dx * this.hrx + dz * this.hrz;
+    const e = Math.atan2(lat, Math.max(fwd, 1));
+    return clamp(e * 0.9, -0.3, 0.3);
+  }
+
+  // ───────────────────────────── boost ─────────────────────────────
+
+  private boostLogic(
+    ctx: DriverCtx, input: BoatInput, info: AIRaceInfo, time: number, q: TrackSample, s: number,
+    geo: import('./PathModel').BranchGeometry, prof: Float32Array, v: number, finalLap: boolean,
+    finalSector: boolean, remaining: number, airborne: boolean,
+  ): void {
+    const b = this.boat;
+    const fuel = b.fuel + (b.hyperSurge > 0 ? 3 : 0);
+    const od = b.overdrive;
+    const base = this.hull.baseSpeed;
+    let want = false;
+
+    // Plan-driven boost: requiresBoost shortcuts need Overdrive from the run-up through the flight.
+    const m = this.planMouth;
+    if (m && this.planState !== P_NONE && m.requiresBoost && fuel > 0.45) {
+      if (this.planState === P_DIVE) want = true;
+      else if (this.planState === P_AIR || this.planState === P_JUMP) want = true;
+      else {
+        const a = (b.position.x - this.cpx) * this.cdx + (b.position.z - this.cpz) * this.cdz;
+        if (-a < 130 && v > 20) want = true;
+      }
+      if (want) {
+        input.boost = true;
+        return;
+      }
+    }
+    if (airborne) {
+      // Keep whatever we have; do not ignite for nothing.
+      input.boost = od && fuel > 0.3 && this.planState === P_NONE ? false : false;
+      return;
+    }
+
+    const vNow = geo.at(prof, s);
+    const headroom = vNow > Math.max(v + 1.5, base * 1.06);
+    let reserve: number;
+    switch (this.archetype) {
+      case 'shortcutHunter': reserve = 4.5; break;
+      case 'draftTactician': reserve = 3.2; break;
+      case 'bruiser': reserve = 2.0; break;
+      default: reserve = 1.3; break;
+    }
+    reserve -= (this.boostGreed - 0.5) * 1.6;
+    // Burn the tank near the end.
+    if (finalLap && remaining < 0.55 * ctx.spline.mainLength + (this.archetype === 'shortcutHunter' ? 0 : 200)) reserve = 0;
+    if (finalSector) reserve = 0;
+    if (fuel > 10) reserve = Math.min(reserve, 6);
+    // Overtake / ram support.
+    let overtake = false;
+    if (this.thrKind === Thr.Rival && this.thrIdx >= 0 && this.thrScore < 45 && this.thrScore > 4) overtake = true;
+    if (this.ramId >= 0 && fuel > 1.6) {
+      want = true;
+    }
+    if (this.archetype === 'bruiser' && this.thrIdx >= 0 && this.thrKind === Thr.Rival && fuel > 2.4 && this.thrScore < 36) {
+      overtake = true;
+    }
+    if (!want) {
+      if (od) {
+        // Keep burning while the profile lets us carry the speed.
+        want = fuel > 0.12 && vNow > v - 0.3 && time < this.boostHoldUntil + 4 + fuel * 2;
+        want = fuel > 0.12 && vNow > v - 0.3;
+      } else {
+        const free = fuel > Math.max(reserve, OVERDRIVE_MIN_FUEL + 0.5);
+        want = headroom && (free || (overtake && fuel > reserve * 0.5 + 0.6));
+        if (this.archetype === 'draftTactician' && !finalSector && !(finalLap && fuel > 6)) {
+          want = headroom && fuel > reserve + 2.5 && this.draftId < 0;
+        }
+      }
+    }
+    if (want && !od) this.boostHoldUntil = time + 0.6;
+    input.boost = want;
+    void info;
+    void q;
+  }
+}
+
+function layoutGateBranch(layout: TrackLayout, i: number): number {
+  return layout.gates[i]!.branch;
+}
