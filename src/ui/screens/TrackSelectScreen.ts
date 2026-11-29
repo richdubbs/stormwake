@@ -111,7 +111,6 @@ const CSS = /* css */ `
 .ts-chip { padding: 2px 9px 3px; font-size: 13px; letter-spacing: .07em; text-transform: uppercase; color: #d6f6ff; font-weight: 700; white-space: nowrap;
   background: rgba(25,227,255,.14); box-shadow: inset 0 0 0 1px rgba(25,227,255,.4);
   clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%); }
-.ts-lockednote { margin-top: auto; padding-top: 6px; display: flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: .14em; font-weight: 700; color: var(--sw-amber); text-transform: uppercase; }
 
 /* ── carousel ─────────────────────────────────────────────────────── */
 .ts-carousel { position: absolute; left: 0; right: 0; bottom: 58px; height: 172px; display: flex; gap: 14px; }
@@ -313,11 +312,10 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
   const opticsBar = el('div', { class: 'ts-optics' });
   const hazardV = el('div', { class: 'ts-row__v' });
   const chips = el('div', { class: 'ts-chips' });
-  const lockNote = el('div', { class: 'ts-lockednote' }, icon(ICON_LOCK, 16), 'Phase II · locked');
   const row = (k: string, v: Node): HTMLElement => el('div', { class: 'ts-row' }, el('div', { class: 'ts-row__k' }, el('span', {}, k)), v);
   const opticsRow = el('div', { class: 'ts-row' }, el('div', { class: 'ts-row__k' }, el('span', {}, 'WATER OPTICS'), ktEl), opticsV, opticsBar);
   const telePad = el('div', { class: 'ts-pad' },
-    row('WEATHER', weatherV), row('BIOME', biomeV), opticsRow, row('SIGNATURE HAZARDS', hazardV), row('HIGHLIGHTS', chips), lockNote);
+    row('WEATHER', weatherV), row('BIOME', biomeV), opticsRow, row('SIGNATURE HAZARDS', hazardV), row('HIGHLIGHTS', chips));
   const tele = el('div', { class: 'sw-panel ts-panel ts-panel--r' }, telePad);
 
   wrap.append(dossier, tele);
@@ -512,7 +510,6 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     opticsBar.style.setProperty('--w3', t.optics.deepColor);
     setText(hazardV, t.hazards);
     chips.replaceChildren(...t.highlights.map((h) => el('span', { class: 'ts-chip' }, h)));
-    lockNote.hidden = !locked;
     renderStats();
     for (const n of [dossierPad, telePad]) retrigger(n, 'ts-swap');
   }

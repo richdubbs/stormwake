@@ -42,6 +42,9 @@ export class TrackCardArt {
   private readonly scene: TrackCardScene;
   private readonly palette: CardPalette;
   private scale = 0;
+  private skyG: G | null = null;
+  private artG: G | null = null;
+  private fxG: G | null = null;
 
   constructor(readonly id: TrackId, doc: Document = document) {
     this.scene = TRACK_CARD_SCENES[id];
@@ -62,9 +65,12 @@ export class TrackCardArt {
     for (const cv of [this.sky, this.art, this.fx]) {
       if (cv) { cv.width = w; cv.height = h; }
     }
-    const g = context(this.art);
-    g.setTransform(s, 0, 0, s, 0, 0);
-    this.scene.paint(g, CARD_W, CARD_H, this.palette, s);
+    // resizing a canvas resets its context, so (re)acquire after every size change
+    this.skyG = this.sky ? context(this.sky) : null;
+    this.artG = context(this.art);
+    this.fxG = context(this.fx);
+    this.artG.setTransform(s, 0, 0, s, 0, 0);
+    this.scene.paint(this.artG, CARD_W, CARD_H, this.palette, s);
     this.tick(0);
   }
 
@@ -72,13 +78,14 @@ export class TrackCardArt {
   tick(t: number): void {
     if (this.scale === 0) return;
     const s = this.scale;
-    if (this.sky && this.scene.skyAnim) {
-      const g = context(this.sky);
-      g.setTransform(s, 0, 0, s, 0, 0);
-      g.clearRect(0, 0, CARD_W, CARD_H);
-      this.scene.skyAnim(g, CARD_W, CARD_H, this.palette, t);
+    const sg = this.skyG;
+    if (sg && this.scene.skyAnim) {
+      sg.setTransform(s, 0, 0, s, 0, 0);
+      sg.clearRect(0, 0, CARD_W, CARD_H);
+      this.scene.skyAnim(sg, CARD_W, CARD_H, this.palette, t);
     }
-    const f = context(this.fx);
+    const f = this.fxG;
+    if (!f) return;
     f.setTransform(s, 0, 0, s, 0, 0);
     f.clearRect(0, 0, CARD_W, CARD_H);
     this.scene.fx(f, CARD_W, CARD_H, this.palette, t);
