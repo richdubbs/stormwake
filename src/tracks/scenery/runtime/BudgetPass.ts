@@ -140,11 +140,14 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
     } else {
       const mat = Array.isArray(mesh.material) ? mesh.material[0]! : mesh.material;
       const cls = classifyObject(namePath(o), mat);
-      const govern = cls !== 'gameplay' && cfg.governMax > 0 && typeof o.userData.cullDist !== 'number';
+      // a mesh its module marked frustumCulled = false has bounds that do not describe it (billboarded / shader-scaled halos, particles):
+      // its geometry size says nothing about its size on screen, so it is judged by its class cap alone and never governed
+      const sized = mesh.frustumCulled;
+      const govern = sized && cls !== 'gameplay' && cfg.governMax > 0 && typeof o.userData.cullDist !== 'number';
       vis.addObject(o, {
         cx: gs.center.x, cy: gs.center.y, cz: gs.center.z, radius: gs.radius,
         ...(govern ? { governSize: apparentSize(geo) } : {}),
-        cullDist: typeof o.userData.cullDist === 'number' ? (o.userData.cullDist as number) : objectCull(classifyObject(namePath(o), mat), apparentSize(geo), cfg),
+        cullDist: typeof o.userData.cullDist === 'number' ? (o.userData.cullDist as number) : objectCull(cls, sized ? apparentSize(geo) : 1e6, cfg),
         frustum: !mesh.frustumCulled,
       });
     }
