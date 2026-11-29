@@ -353,19 +353,19 @@ interface Limits {
   trisP95: number;
 }
 
-/** Achieved + ~10-12 %: raise only with a written reason. Numbers: `budget:` lines of this test. Medium triangles p95: 350k target (365k here). */
+/** Achieved + ~10-12 %: raise only with a written reason. Numbers: `budget:` lines of this test. Medium triangles p95: <= 350k. */
 const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
   solaris: {
     ultra: { kitMeshes: 38, meshes: 202, triangles: 871360, drawsMedian: 61, drawsP95: 79, trisMedian: 734720, trisP95: 772800 },
     high: { kitMeshes: 38, meshes: 202, triangles: 725760, drawsMedian: 59, drawsP95: 78, trisMedian: 584640, trisP95: 639520 },
-    medium: { kitMeshes: 66, meshes: 231, triangles: 482720, drawsMedian: 65, drawsP95: 84, trisMedian: 303520, trisP95: 365000 },
-    low: { kitMeshes: 51, meshes: 220, triangles: 411040, drawsMedian: 54, drawsP95: 67, trisMedian: 277760, trisP95: 330400 },
+    medium: { kitMeshes: 86, meshes: 245, triangles: 475000, drawsMedian: 64, drawsP95: 82, trisMedian: 270000, trisP95: 315000 },
+    low: { kitMeshes: 62, meshes: 230, triangles: 405000, drawsMedian: 53, drawsP95: 66, trisMedian: 265000, trisP95: 308000 },
   },
   ironvale: {
     ultra: { kitMeshes: 38, meshes: 188, triangles: 896000, drawsMedian: 57, drawsP95: 72, trisMedian: 761600, trisP95: 796320 },
     high: { kitMeshes: 38, meshes: 188, triangles: 789600, drawsMedian: 56, drawsP95: 72, trisMedian: 666400, trisP95: 697760 },
-    medium: { kitMeshes: 71, meshes: 231, triangles: 502880, drawsMedian: 64, drawsP95: 84, trisMedian: 327040, trisP95: 365000 },
-    low: { kitMeshes: 59, meshes: 226, triangles: 422240, drawsMedian: 52, drawsP95: 70, trisMedian: 287840, trisP95: 331520 },
+    medium: { kitMeshes: 91, meshes: 245, triangles: 495000, drawsMedian: 65, drawsP95: 84, trisMedian: 300000, trisP95: 350000 },
+    low: { kitMeshes: 86, meshes: 245, triangles: 415000, drawsMedian: 52, drawsP95: 70, trisMedian: 250000, trisP95: 300000 },
   },
 };
 

@@ -158,18 +158,26 @@ How the budget is met (code: `src/tracks/scenery/kit/{SceneKit,fx,fxImpl}.ts`, `
     size / importance class) without allocation; a draw governor keeps at most `governMax` small decorative objects drawn at once
     (big ones, > 80 px, are never dropped). The lower presets cull sooner, tessellate terrain coarser and drop the cosmetic families.
 
-### Where the budget stands (chase views every 100 m, `scenery` draws; before -> after)
+### Where the budget stands (chase views every 100 m, `scenery` draws; before -> after, `dev/tracks-budget.mjs`, 640x360, `--no-webgpu`)
 
 | track / preset | draws median / p95 / max | triangles median / p95 (k) | shadow casters in view median / max |
 | :-- | :-- | :-- | :-- |
-| Solaris high, lap 1 | 169 / 333 / 355 -> 70 / 102 / 107 | 450 / 648 -> 540 / 575 | 56 / 137 -> 26 / 42 |
-| Solaris high, lap 2 | 168 / 347 / 369 -> 69 / 110 / 118 | 450 / 645 -> 538 / 572 | 56 / 145 -> 24 / 50 |
-| Ironvale high, lap 1 | 202 / 418 / 443 -> 70 / 122 / 128 | 524 / 642 -> 586 / 621 | 54 / 116 -> 18 / 23 |
-| Ironvale high, lap 2 | 218 / 421 / 459 -> 71 / 120 / 126 | 524 / 646 -> 587 / 621 | 58 / 122 -> 19 / 26 |
+| Solaris ultra, lap 1 | 170 / 333 / 355 -> 55 / 74 / 76 | 552 / 776 -> 656 / 691 | 59 / 136 -> 25 / 34 |
+| Solaris high, lap 1 | 169 / 333 / 355 -> 55 / 74 / 76 | 450 / 648 -> 522 / 571 | 56 / 137 -> 25 / 34 |
+| Solaris high, lap 2 | 168 / 347 / 369 -> 55 / 85 / 87 | 450 / 645 -> 522 / 569 | 56 / 145 -> 25 / 44 |
+| Solaris medium, lap 1 / 2 | 166 / 332 / 350 -> 58 / 74 / 79 and 59 / 82 / 89 | 341 / 494 -> 244 / 286 | 55 / 136 -> 10 / 23 |
+| Solaris low, lap 1 / 2 | 163 / 329 / 345 -> 48 / 60 / 61 and 48 / 66 / 71 | 285 / 415 -> 239 / 279 | 1 / 1 |
+| Ironvale ultra, lap 1 | 202 / 418 / 444 -> 55 / 68 / 69 | 595 / 734 -> 700 / 718 | 54 / 116 -> 19 / 27 |
+| Ironvale high, lap 1 | 202 / 418 / 443 -> 55 / 68 / 69 | 524 / 642 -> 612 / 629 | 54 / 116 -> 19 / 27 |
+| Ironvale high, lap 2 | 218 / 421 / 459 -> 54 / 66 / 67 | 524 / 646 -> 612 / 629 | 58 / 122 -> 20 / 27 |
+| Ironvale medium, lap 1 / 2 | 201 / 411 / 431 -> 59 / 77 / 78 and 57 / 75 / 76 | 396 / 475 -> 273 / 346 | 54 / 110 -> 17 / 24 |
+| Ironvale low, lap 1 / 2 | 198 / 406 / 426 -> 47 / 64 / 65 and 46 / 63 / 64 | 335 / 401 -> 227 / 275 | 0 / 0 |
 
-The product target (median <= 55, p95 <= 80 draws at high) is not met. What is left in a median view (Solaris: ~28 static kit
-draws + ~40 animated / gameplay; Ironvale: ~25 + ~45): the static kit is one draw per material present near the camera (~40
-(material, chunk) meshes per track, down from 170-230), ~15 families are always on (pickups x3, pennants, lamp / strip meshes, gantry
-and gate pieces), the rest are the set pieces' own animated meshes (each sector module owns 5-25 TSL meshes: waterfalls, mist, beams,
-flames, yachts, destructibles) which can only shrink by merging them inside the modules. `tests/tracks-budget.test.ts` prints the list of
-same-material / same-layout meshes that could be merged (`budget: ... merge candidates`).
+Targets: high median <= 55 and p95 <= 85 draws (met on both tracks and laps; Solaris lap 2 p95 sits at 85), medium p95 <= 85 draws
+and <= 350k triangles p95 (met). Triangles at high / ultra go UP against the before numbers on purpose: the planner packs cells into
+wider chunks (one draw per material instead of one per 250 m cell) and prices 40k triangles at one draw there, so some off-screen
+triangles ride along. Medium prices 3.8k triangles at one draw, so its draws can sit a little above high (it splits heavy materials into
+more chunks to hold the 350k triangle budget). What stays unmerged on purpose: instanced meshes (yacht fleets, pickups, flocks),
+event-driven gameplay objects (gates, gantries, rings, pickups) and meshes the sweep proves non-static (dynamic set pieces:
+barges, bridge sections, doors, rotors) or that three does not frustum-cull (halos, billboards). `tests/tracks-budget.test.ts` prints the
+remaining same-material / same-layout candidates (`budget: ... merge candidates`).

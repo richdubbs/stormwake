@@ -107,7 +107,7 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     farPalette: true,
     staticCull: fogFar * 1.08 * fogScale,
     pixelsPerRadian: 900,
-    pixelFloor: [1.2, 1.2, 2.5, 2.8][tier]!,
+    pixelFloor: [1.2, 1.2, 6, 7][tier]!,
     minChunkCull: [450, 450, 250, 250][tier]!,
     emissiveCull: [800, 800, 350, 350][tier]!,
     governMax: [9, 9, 6, 5][tier]!,
