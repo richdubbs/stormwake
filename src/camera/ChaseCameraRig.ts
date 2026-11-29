@@ -71,6 +71,7 @@ const finite3 = (x: number, y: number, z: number): boolean => Number.isFinite(x 
 const SPRING_K = CAMERA.spring.stiffness;
 const SPRING_C = CAMERA.spring.damping;
 const FOV_W = CAMERA.fov.followOmega;
+const FRAME_W = CAMERA.framing.omega;
 const PUNCH_W = CAMERA.fov.punchOmega;
 const PUNCH_Z = CAMERA.fov.punchZeta;
 /** Peak of an underdamped impulse response, per unit initial velocity (so punchDeg is the real peak). */
@@ -93,8 +94,11 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   private readonly sz = new SpringChannel(SPRING_K, SPRING_C);
   private readonly sHeave = new SpringChannel(SPRING_K, SPRING_C);
   private readonly sBank = new SpringChannel(SPRING_K, SPRING_C);
-  private readonly sPitch = new SpringChannel(SPRING_K, SPRING_C);
-  private readonly sFrame = new SpringChannel(SPRING_K, SPRING_C);
+  // Jump / chute framing uses its own, faster critically damped spring (see CAMERA.framing.omega): the
+  // +2.8 m / 8..14 deg must be in place within ~0.5 s of the 0.4 s airtime threshold, not 1.5 s later.
+  private readonly sPull = new SpringChannel(FRAME_W * FRAME_W, 2 * FRAME_W);
+  private readonly sPitch = new SpringChannel(FRAME_W * FRAME_W, 2 * FRAME_W);
+  private readonly sFrame = new SpringChannel(FRAME_W * FRAME_W, 2 * FRAME_W);
   private readonly sFov = new SpringChannel(FOV_W * FOV_W, 2 * FOV_W);
   private readonly punch = new SpringChannel(PUNCH_W * PUNCH_W, 2 * PUNCH_Z * PUNCH_W);
 
@@ -106,6 +110,8 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   private followId = 0;
   private time = 0;
   private fovTarget: number = CAMERA.fov.idle;
+  private punchCooldown = 0;
+  private lookBackBlend = 0;
 
   // Last good boat render pose.
   private readonly B = new THREE.Vector3();
@@ -172,7 +178,7 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   get shakeOffset(): THREE.Vector3 { return this.shakeOff; }
   get basePosition(): THREE.Vector3 { return this.baseP; }
   get baseQuaternion(): THREE.Quaternion { return this.baseQ; }
-  get springOffset(): THREE.Vector3 { return this.offsetOut.set(this.sx.x, this.sy.x, this.sz.x); }
+  get springOffset(): THREE.Vector3 { return this.offsetOut.set(this.sx.x, this.sy.x, this.sz.x + this.sPull.x); }
   get bankDeg(): number { return this.sBank.x / DEG; }
   get framing(): number { return saturate(this.sFrame.x); }
   get pitchDownDeg(): number { return this.sPitch.x / DEG; }
@@ -289,7 +295,7 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     const pitchDownT = framing * lerp(fr.pitchMinDeg, fr.pitchMaxDeg, steep) * DEG;
     const pullBackT = fr.pullBack * framing * mt.pullBackScale;
 
-    const armT = mt.aft + mt.stretch * speed01 + pullBackT;
+    const armT = mt.aft + mt.stretch * speed01;
 
     const fovT = fovForSpeed(speed3, baseV, odV);
     this.fovTarget = fovT;
@@ -299,24 +305,28 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       this.sx.snap(lateralT);
       this.sy.snap(mt.height);
       this.sz.snap(armT);
+      this.sPull.snap(pullBackT);
       this.sHeave.snap(this.B.y);
       this.sBank.snap(bankT);
       this.sPitch.snap(pitchDownT);
       this.sFrame.snap(framing);
       this.sFov.snap(fovT);
       this.punch.snap(0);
+      this.lookBackBlend = this.lookBackOn ? 1 : 0;
       this.pull.set(0, 0, 0);
       this.lift = 0;
     } else {
       this.sx.step(lateralT, dt);
       this.sy.step(mt.height, dt);
       this.sz.step(armT, dt);
+      this.sPull.step(pullBackT, dt);
       this.sHeave.step(this.B.y, dt, CAMERA.slopeFeed * clamp(ty * speedH, -45, 45));
       this.sBank.step(bankT, dt);
       this.sPitch.step(pitchDownT, dt);
       this.sFrame.step(framing, dt);
       this.sFov.step(fovT, dt);
       this.punch.step(0, dt);
+      this.punchCooldown = Math.max(0, this.punchCooldown - dt);
     }
     // The bow camera is a cut (cockpit-style view change), not a glide through the hull; the chase
     // springs keep tracking underneath so cutting back is already settled.
@@ -332,7 +342,7 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       T.set(0, CAMERA.lookBack.lookHeight, half + CAMERA.lookBack.lookAft).applyQuaternion(this.qPart).add(this.B);
     } else {
       this.partialFrame(this.camYaw, pitch, roll, mt.pitchGain, mt.rollGain);
-      P.set(this.sx.x, this.sy.x, half * CAMERA.armFromStern + this.sz.x).applyQuaternion(this.qPart).add(this.B);
+      P.set(this.sx.x, this.sy.x, half * CAMERA.armFromStern + this.sz.x + this.sPull.x).applyQuaternion(this.qPart).add(this.B);
       P.y += CAMERA.heaveReject * (this.sHeave.x - this.B.y);
       const ahead = lerp(mt.lookAhead0, mt.lookAhead1, speed01);
       T.set(0, mt.lookHeight, -ahead).applyQuaternion(this.qPart).add(this.B);
@@ -395,7 +405,15 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     this.camera.position.copy(P);
     this.camera.quaternion.copy(q);
     this.camera.updateMatrixWorld(); // consumers (VFX, audio listener, culling) may read matrixWorld before render
-    this.applyFov(lookingBack ? CAMERA.fov.lookBack : clamp(this.sFov.x + this.punch.x, CAMERA.fov.min, CAMERA.fov.max));
+    // Speed FOV plus the Overdrive punch, never above overdrive + one punch peak (re-ignitions cannot stack).
+    const fv = CAMERA.fov;
+    const punchNow = Math.min(this.punch.x, fv.punchDeg * 1.05);
+    const speedFov = clamp(Math.min(this.sFov.x + punchNow, fv.overdrive + fv.punchDeg), fv.min, fv.max);
+    // Look-back is a hard cut to a fixed FOV; on release the FOV eases back (no pop).
+    if (lookingBack) this.lookBackBlend = 1;
+    else if (dt > 0) this.lookBackBlend *= Math.exp(-fv.lookBackReleaseRate * dt);
+    if (this.lookBackBlend < 1e-3) this.lookBackBlend = 0;
+    this.applyFov(lerp(speedFov, fv.lookBack, this.lookBackBlend));
 
     this.prevB.copy(this.B);
     this.hasPose = true;
@@ -718,8 +736,12 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     }));
     this.unsubs.push(on('overdrive:on', (e) => {
       if (!me(e)) return;
-      // Elastic snap-punch: an impulse into the FOV spring, scaled so the peak is punchDeg.
-      this.punch.v += CAMERA.fov.punchDeg / PUNCH_PEAK_PER_V;
+      // Elastic snap-punch: an impulse into the FOV spring, scaled so the peak is punchDeg. Pulsing
+      // Overdrive must give one punch per ignition, never a stack: ignitions inside the cooldown are
+      // ignored and the impulse replaces (does not add to) any velocity left in the spring.
+      if (this.punchCooldown > 0) return;
+      this.punchCooldown = CAMERA.fov.punchCooldown;
+      this.punch.v = Math.max(this.punch.v, CAMERA.fov.punchDeg / PUNCH_PEAK_PER_V);
       sk.addTrauma(0.12);
     }));
   }

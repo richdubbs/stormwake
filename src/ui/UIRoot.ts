@@ -118,6 +118,10 @@ export function createUI(opts: UIOptions): IUI {
   // ── context ───────────────────────────────────────────────────────────────────
   const sound = (kind: UISound): void => actions.uiSound(kind);
   let current: UIScreen = 'none';
+  /** After a screen switch, confirm/start/clicks are ignored briefly so a double-press cannot skip the next screen. */
+  let lockUntil = 0;
+  let lastConfirmAt = -1e9;
+  const ACTIVATE_LOCK_MS = 320;
   let drawer: SettingsDrawer | null = null;
   const ctx: UIContext = {
     bus, actions, settings,
@@ -169,14 +173,18 @@ export function createUI(opts: UIOptions): IUI {
   gear.style.cssText = 'position:absolute;right:28px;top:24px;';
   chrome.appendChild(gear);
   gear.hidden = true;
-  const noticeBox = el('div', { class: 'sw-notices' });
+  const noticeBox = el('div', { class: 'sw-notices', role: 'status', aria: { live: 'polite' } });
   const telemetry = el('div', { class: 'sw-telemetry sw-mono' });
   const telemetryText = new TextCell('');
   telemetry.appendChild(telemetryText.node);
   telemetry.hidden = true;
   chrome.append(noticeBox, telemetry);
   addStyle('root', /* css */ `
-    .sw-notices { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; z-index: 5; }
+    .sw-notices { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; z-index: 5; width: max-content; max-width: min(900px, calc(100% - 200px)); pointer-events: none; }
+    /* Keep notices off each screen's primary controls. */
+    .sw-root[data-screen="trackSelect"] .sw-notices { top: 112px; max-width: 400px; }
+    .sw-root[data-screen="boatSelect"] .sw-notices { top: 84px; max-width: 480px; }
+    .sw-root[data-screen="title"] .sw-notices { top: 268px; }
     .sw-notice { padding: 8px 22px; font-size: 18px; letter-spacing: .1em; text-transform: uppercase; animation: sw-in-down .35s var(--sw-ease-out) both;
       background: linear-gradient(160deg, rgba(14,26,40,.88), rgba(5,10,17,.82)); border: 1px solid var(--sw-amber); border-left: 4px solid var(--sw-amber);
       clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); color: var(--sw-ink); }
@@ -197,6 +205,13 @@ export function createUI(opts: UIOptions): IUI {
     const n = (e.target as Element).closest<HTMLElement>('[data-nav]');
     if (n && n !== scope.current && (e.pointerType === 'mouse' || e.pointerType === 'pen')) scope.focus(n, true);
   });
+  // Swallow clicks that land right after a screen switch (double-click on a card must not hit the next screen).
+  stage.addEventListener('click', (e) => {
+    if (win.performance.now() < lockUntil) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  stage.addEventListener('dblclick', (e) => {
+    if (win.performance.now() < lockUntil) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
   stage.addEventListener('pointerdown', (e) => {
     const n = (e.target as Element).closest<HTMLElement>('[data-nav]');
     if (n) scope.focus(n, false);
@@ -220,7 +235,7 @@ export function createUI(opts: UIOptions): IUI {
       if (drawer && drawer.isOpen) closeDrawer(); else openDrawer();
     }
   }) as EventListener);
-  dispose.listen(doc, 'pointerdown', () => setInput('kb'));
+  dispose.listen(doc, 'pointerdown', ((e: PointerEvent) => { if (e.isTrusted) setInput('kb'); }) as EventListener);
 
   // ── screen switching ──────────────────────────────────────────────────────────
   function closeDrawer(): void {
@@ -251,6 +266,7 @@ export function createUI(opts: UIOptions): IUI {
     }
   }
   function setChrome(name: UIScreen): void {
+    root.dataset.screen = name;
     scrim.hidden = !SCRIM_SCREENS.includes(name);
     gear.hidden = !SETTINGS_SCREENS.includes(name);
     hudLayer.hidden = !(name === 'hud' || name === 'pause');
@@ -261,6 +277,7 @@ export function createUI(opts: UIOptions): IUI {
     hideScreens(name);
     scope.clear();
     current = name;
+    lockUntil = win.performance.now() + ACTIVATE_LOCK_MS;
     setChrome(name);
     s.el.hidden = false;
     show(s);
@@ -328,6 +345,7 @@ export function createUI(opts: UIOptions): IUI {
       // 'start' and passes through.
       const now = win.performance.now();
       if (nav === 'start' && now - lastConfirmAt < 80) return true;
+      if ((nav === 'confirm' || nav === 'start') && now < lockUntil) return true; // double-press guard
       const handled = routeNav(nav);
       if (nav === 'confirm' && handled) lastConfirmAt = now;
       return handled;
@@ -341,7 +359,6 @@ export function createUI(opts: UIOptions): IUI {
     },
   };
 
-  let lastConfirmAt = -1e9;
   function routeNav(nav: UINav): boolean {
     if (drawer && drawer.isOpen) {
       if (drawer.onNav?.(nav)) return true;

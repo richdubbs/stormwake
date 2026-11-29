@@ -40,7 +40,10 @@ export function createHud(ctx: UIContext): Hud {
   return {
     el: root,
     start(layout, spline, mode) { for (const p of parts) p.start(layout, spline, mode); },
-    update(m, dt) { for (let i = 0; i < parts.length; i++) parts[i]!.update(m, dt); },
+    update(m, dt) {
+      const d = dt > 0 && dt < 1 ? dt : 0; // NaN / negative / absurd frame times must never reach the parts
+      for (let i = 0; i < parts.length; i++) parts[i]!.update(m, d);
+    },
     dispose() { for (const p of parts) p.dispose(); root.remove(); },
   };
 }

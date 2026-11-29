@@ -28,7 +28,7 @@ export const UI_CSS = /* css */ `
   --sw-crimson: #ff2a4b; --sw-crimson-d: #9c0f27;
   --sw-emerald: #27e08f; --sw-gold: #ffd000; --sw-gold-d: #a87a00; --sw-violet: #8a5cff;
   --sw-silver: #cfd9e4; --sw-bronze: #d98a4a; --sw-electric: #7df9ff;
-  --sw-ink: #eaf6ff; --sw-dim: #93b4cb; --sw-faint: #5f7e94;
+  --sw-ink: #eaf6ff; --sw-dim: #b0cadd; --sw-faint: #86a3b8;
   --sw-carbon: 7, 13, 21;
   --sw-panel: rgba(7,13,21,.60);
   --sw-panel-solid: #08111b;
@@ -80,7 +80,7 @@ export const UI_CSS = /* css */ `
    keep content out of the 16px corner cuts (use padding). */
 .sw-panel { --cut: 16px; --bw: 1.5px; --edge: var(--sw-cyan); --k: .62px; position: relative; isolation: isolate; pointer-events: auto; }
 .sw-panel::before { content: ""; position: absolute; inset: var(--bw); z-index: -1; pointer-events: none;
-  background: linear-gradient(160deg, rgba(14,26,40,.74), rgba(5,10,17,.62));
+  background: linear-gradient(160deg, rgba(14,26,40,.80), rgba(5,10,17,.72));
   -webkit-backdrop-filter: blur(10px) saturate(1.3); backdrop-filter: blur(10px) saturate(1.3);
   clip-path: polygon(calc(var(--cut) + var(--k) - var(--bw)) 0, 100% 0, 100% calc(100% - var(--cut) - var(--k) + var(--bw)), calc(100% - var(--cut) - var(--k) + var(--bw)) 100%, 0 100%, 0 calc(var(--cut) + var(--k) - var(--bw))); }
 .sw-panel::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -126,6 +126,8 @@ export const UI_CSS = /* css */ `
 .sw-btn--danger { --edge: var(--sw-crimson); } .sw-btn--danger.is-focus, .sw-btn--danger:hover { --edge: #ff9aa9; }
 .sw-btn--danger.is-focus::before, .sw-btn--danger:hover::before { background: linear-gradient(180deg, rgba(120,12,32,.92), rgba(48,4,14,.94)); box-shadow: inset 0 0 18px rgba(255,42,75,.5); }
 .sw-btn--ghost::before { background: rgba(6,12,20,.55); }
+.sw-btn--ghost.is-focus, .sw-btn--ghost:hover { --edge: #fff; }
+.sw-btn--ghost.is-focus::before, .sw-btn--ghost:hover::before { background: linear-gradient(180deg, rgba(25,150,180,.95), rgba(10,70,95,.95)); }
 .sw-btn--lg { min-height: 60px; font-size: 28px; padding: 0 44px; --cut: 16px; }
 .sw-btn--sm { min-height: 34px; font-size: 16px; padding: 0 16px; --cut: 8px; letter-spacing: .1em; }
 .sw-btn--icon { min-height: 42px; width: 42px; padding: 0; --cut: 9px; }
@@ -139,7 +141,7 @@ export const UI_CSS = /* css */ `
 /* ── badges, chips, keycaps ───────────────────────────── */
 .sw-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 12px; font-size: 14px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase;
   color: #021018; background: var(--sw-cyan); clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
-.sw-badge--novice { background: var(--sw-emerald); } .sw-badge--pro { background: var(--sw-cyan); } .sw-badge--expert { background: var(--sw-crimson); color: #fff; }
+.sw-badge--novice { background: var(--sw-emerald); } .sw-badge--pro { background: var(--sw-cyan); } .sw-badge--expert { background: #d4143a; color: #fff; }
 .sw-badge--gold { background: linear-gradient(180deg, #ffe680, #d9a000); } .sw-badge--locked { background: #3a4b5a; color: #b5c6d3; }
 .sw-badge--amber { background: var(--sw-amber); }
 .sw-key { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 7px; margin: 0 6px 0 0;
