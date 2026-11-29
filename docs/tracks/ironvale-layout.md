@@ -23,7 +23,7 @@ The start line is the world origin, heading -Z (north), at +72 m.
         |                                   |       |
   start tunnel +72                          |   spillway chute 72 -> 4 m, 860 m
    x=0, z 0..-480                           |       |   sluice #4 mouth (330,261)
-        |                                   |       |    \  penstock: 340 m beside the chute,
+        |                                   |       |    \  penstock: 260 m beside the chute,
    start line (0,0) <--- final run          |       |     \_ then two R250 arcs across the island
         ^                                   |       |      island    \_ nozzle (-190,775)
    vortex silo, centre (-92,80)             |   basin end (360,698)       |
@@ -43,7 +43,7 @@ Everything else keeps >= 12 m of vertical separation or has no plan overlap (sha
 ### Closure
 
 `planMainLoop()` builds the path with the layoutKit `Turtle`; the W-run length closes x and the N-run length closes z, so
-the loop closes to < 1e-9 m in position and heading. Spline length 4680.07 m (target 4680, error 0.0015 %).
+the loop closes to < 1e-9 m in position and heading. Spline length 4680.36 m (target 4680, error 0.008 %).
 Tuning knob for length: `PLAN.sRun` (the S-run after the basin; moves length by 2 m per metre) and `PLAN.chute`
 (spillway planar length, set so the basin ends at exactly s = 2280).
 
@@ -96,7 +96,8 @@ Bridge: canyon axis (travel) direction (-1, 0); deck centre (55.7, 941.1), deck 
 y = 26.8 (24 m over the river), 120 m span, canyon half width 37.1 m, pylons at u = +/-31.
 
 All landmark anchors (branch, s, u, h, note) are in `IRONVALE_LANDMARKS`; `IRONVALE_STRUCTURES` adds the arch dam
-(centre (360, 548.8), R 700, +/-26 deg, crest y 76, base y -104 = 180 m tall, abutments at (53.1, -80.4) and
+(centre (360, 548.8), R 700, +/-26 deg, crest deck y 142.5 over the 100.5 m plateau, base y -37.5 = 180 m nominal height with the
+foundation; the face seen from the stilling basin is ~138 m, as built by the spillway module; abutments at (53.1, -80.4) and
 (666.9, -80.4)), the intake monolith (x -72..72, z -520..12), the spillway flume extents (plunges and terraces in `s`),
 the vortex silo (centre (-92, 80), R 92, base -8, top 104, 1.25 turns), the bridge, the gorge island and the penstock
 mouth/nozzle poses.
@@ -111,14 +112,14 @@ from the crest; spline `s` runs ~13 m longer because the plunges add arc length)
 | Crest approach | 0-90 | 1420-1510 | 2 % | 1.8 | gold core above the lip, flow ramps to 15 m/s |
 | PLUNGE A | 90-170 | 1510-1599 | 0.488 (26 deg) | 39.0 | slope override 1, hero plunge |
 | Baffle terrace T1 | 170-440 | 1599-1870 | 4 % | 10.8 | staggered baffle blocks (edges), jump ramps on the spine, slope 0.6 |
-| PLUNGE B | 440-470 | 1870-1903 | 0.488 | 14.6 | slope override 1; sluice #4 mouth sits just above it (s 1840) |
+| PLUNGE B | 440-470 | 1870-1903 | 0.488 authored, ~0.43 (23 deg) built | 14.6 | slope override 1; sluice #4 mouth sits just above it (s 1840); the 30 m reach is shortened by the 30 m smoothing window |
 | Baffle terrace T2 | 470-520 | 1903-1953 | 3.5 % | 1.75 | slope 0.5 -> 0.4 |
 | Stilling basin | 520-849 | 1953-2280 | flat | 0 | +4 m, depth 14, mist |
 
 1.8 + 39.0 + 10.8 + 14.6 + 1.75 = 68.0 m exactly (test: 1420 -> 2280 drop is 68 +/- 0.5). Peak spline gradient 0.50
 (test bound 0.55, spec 26 deg = 0.488). The profile is rounded with a 30 m moving average so the Catmull-Rom spline does
 not overshoot. Half-width 46 at the crest narrowing to 40 on the chute (80 m wide flume); walls hard; flow 15 m/s;
-waves 0.9 -> 0.7. The four overflow-gate waterfalls are scenery beside the flume (`overflowGateA-D`, u = +/-76 and +/-118).
+waves 0.9 -> 0.7. The four overflow-gate bays are scenery on the plateau beside the chute walls: `overflowGateA-D` are read from the built gates in `src/tracks/scenery/ironvale/spillwayGates.ts` (left wall s 1472 / 1594, right wall s 1506 / 1634, u = +/-(half-width + 6), ~99.5 m up).
 
 ## 5. Vortex Lift
 
@@ -145,8 +146,8 @@ in position, tangent and height (test `closes in position, heading and height`).
 
 | # | Name | Kind | Entry main s | Exit main s | Length | Risk | Target kt |
 | --: | :-- | :-- | --: | --: | --: | --: | --: |
-| 0 | Main | main | | | 4680.1 | 0 | 150 |
-| 1 | Floodgate Sluice #4 | shortcut, `requiresBoost` | 1840 | 3215 | 1049.3 | 0.85 | 168 |
+| 0 | Main | main | | | 4680.4 | 0 | 150 |
+| 1 | Floodgate Sluice #4 | shortcut, `requiresBoost` | 1840 | 3215 | 1022.1 | 0.85 | 168 |
 | 2 | Gantry Graveyard Inside Lane | alt | 790.6 | 1280 | 365.5 | 0.5 | 150 |
 | 3 | Anvil Bend Flume | alt | 2322 | 2705 | 305.7 | 0.45 | 145 |
 
@@ -164,20 +165,24 @@ in position, tangent and height (test `closes in position, heading and height`).
   `(t + index * 0.37 * period) % period < openFraction * period`; there is one gate (index 0), so it is open 0-7 s, shut
   7-14 s of every 14 s, eased over 0.35 s, "passable" at openness >= 0.5. `src/ai` uses the same rule. A water curtain at s 16.
 * Interior: steel penstock, tunnel kind `penstock` (height 16, s 12 -> end), half width 13.5 at the mouth narrowing to 13,
-  booster `penstock` s 40-600 (12 m/s^2, cap 180 kt; `src/physics/world/boosters.ts` pushes along the 3D tangent, fading
+  booster `penstock` s 40-420 (12 m/s^2, cap 180 kt; `src/physics/world/boosters.ts` pushes along the 3D tangent, fading
   out within 4 m/s of the cap), flow 10 m/s. It dives from +30 to +19.5 between s 60 and 260, then runs at ~1.5 % to +7.5.
-* Route: 340 m straight ahead above the right half of the chute (room for 130-225 kt flights to touch down: the AI wants a
-  landing within 165 m of the mouth, a human at 225 kt flies ~330 m), then a 66 deg right arc (R 250), 76 m straight and a
-  79 deg right arc (R 250) across the gorge island into the nozzle at world (-190, 7.5, 775), 6 m over the river, heading
-  35 deg west of north, just outside the main channel's right edge. Every radius is >= 250 m (v^2/R = 34 m/s^2 at the 180 kt
-  cap, inside the hull grip limit; the first draft's R 55 hook scraped the walls at speed).
-* Exit: the shared ballistic test (78 m/s, 1.10 s, 86 m) lands at main s 3253, u = -13.3 of half width 32. Gold Cores at
-  branch s 525 (mid-pipe) and s 1035 (nozzle lip); blue cells, a crimson core, a masonry barricade; curtain at the nozzle.
-* Saving: main span 1375 (3215 - 1840) vs pipe 1049 m; ~4.9 s faster at 150 kt including the booster (landing 3253 on the
+* Route: 260 m straight ahead above the right half of the chute (room for 130-225 kt flights to touch down: the AI wants a
+  landing within 165 m of the mouth, a human at 225 kt flies ~330 m and comes down on the start of the first arc), then a
+  45 deg right arc (R 250), a 185 m straight and a 109 deg right arc (R 200) across the gorge island into the nozzle at world
+  (-190, 7.5, 775), 6 m over the river, heading **26 deg** west of north (it was 36 deg and threw boats into the left wall),
+  just outside the main channel's right edge. The booster ends at s 420, before the R 200 arc, so a boat is down to ~160 kt
+  there (v^2/R = 32 m/s^2); the first draft's R 55 hook scraped the walls at speed. A smaller exit angle needs a nozzle further
+  north (a gorge wall rib stands at z <= 750) or further south (the W-run is 62 m away), so the last arc is the tighter one.
+* Exit: the shared ballistic test (78 m/s, 1.10 s, 86 m) lands at main s 3260, u = -2.1 of half width 32, on the centre
+  line. Scripted novice/pro/expert boats leaving the pipe at 140-180 kt land at s 3214-3244, u -4..+24 (heavier and slower boats
+  land to the right of centre), and lose 2-9 kt in the next 25 m in 26 of 27 runs (one run that left the pipe off-line lost 30 kt; the earlier layout lost
+  35-60 kt in every run to a rock, the stone apron, a barge and the left wall). Main s 3225-3305 is kept free of obstacles, hazards and ramps (test `nozzle landing zone`). Gold
+  Cores at branch s 511 (mid-pipe) and s 1008 (nozzle lip); blue cells, a crimson core, a masonry barricade; curtain at the nozzle.
+* Saving: main span 1375 (3215 - 1840) vs pipe 1022 m; ~5.2 s faster at 150 kt including the booster (landing 3260 on the
   main route vs the pipe plus 86 m of flight; test `saves about 5 s`). The nozzle is past the rail bridge, so shortcut takers
   never meet the lap-2 collapse; a boat that arrives while the gate is shut bounces off it (see section 12).
-* Scenery coupling: the nozzle position was chosen so the gorge-wall props (`tests/tracks-ironvale-gorge.test.ts`) keep
-  clear; a nozzle further up the N-leg (z <= 750) puts a wall rib inside the pipe's footprint.
+* Scenery coupling: the nozzle position keeps the gorge-wall props (`tests/tracks-ironvale-gorge.test.ts`) clear.
 
 ### Branch 2: Gantry Graveyard Inside Lane (alt)
 
@@ -199,7 +204,11 @@ leave the main channel through a hard or soft wall, **the main wall is `open` at
 ## 7. Items and set pieces
 
 * Barge-ramp jump (Sector 1, main s 1196): two `barge` ramps (left u -32 yaw +12, right u +32 yaw -12; 12 x 26 x 5.5 m)
-  over a destructible timber `raft` boom (s 1228) with `debris` hazards across it and barge hulls behind it at s 1236.
+  over the DEBRIS BOOM at s 1228: eight collidable `raft` destructibles (14.5 x 4 m, u +/-12.75, 27.25, 41.75, 56.25) cover the
+  channel bank to bank except an 11 m gap on the centre line (u -5.5..5.5). Boats vault it from the barge ramps (their lips are
+  19 m upstream), smash it in Overdrive, or pay the speed; the AI mostly threads the gap (a few take a barge ramp or smash a
+  raft). The scenery's boom has to leave the same gap. `debris` hazards sit just behind it (s 1238) and the half-sunk barge
+  hulls at (s 1244, u +/-44).
   The right-hand jump carries a crimson core (+9 s) at s 1248, u 30, h 8, with the swinging crane hook anchor above it
   (`craneHook`) and an aerial ring through it. The sim's ramp model throws a 150 kt boat 7.6 m high, a 210 kt boat 14 m; the
   core sits where every 130-210 kt flight passes within the pickup magnet (3.8 m lateral, 4.5 m vertical).
@@ -210,11 +219,16 @@ leave the main channel through a hard or soft wall, **the main wall is `open` at
   reads any ramp whose axis leads to a branch mouth (<= 260 m ahead, across <= 14 + 0.12 x along) as that branch's feeder and
   then drives it instead of vaulting; with the mouth centre at u +25.5 the ramps at u -10 (s 1700-1800) stay clear of that rule.
 * Gorge: `railcar` ramp (s 2806, height 1.6 m: a 90-200 m hop that lands before the corner; `catastrophe: 'bridgeCollapse'`), `wreck` obstacle for the tilted LEFT steel arch (s 2796,
-  u -18, same catastrophe), bridge pylons as `pier` obstacles at u +/-31, listing fuel `barge`s, `rock`s, a `stone` apron.
+  u -18, same catastrophe). The wreck is a solid cylinder of r 9, so "weave under the left arch" is realised as weaving
+  around it (the lane on the right stays open and holds the railcar ramp). Bridge pylons as `pier` obstacles at u +/-31, listing
+  fuel `barge`s, `rock`s and a `stone` apron (s 3330, u +10, right of the sluice nozzle's landing line).
+* Placement rule (test `item placement`): pickups, hazards, obstacles, destructibles and ramps of different kinds never overlap
+  within their footprints (pickups floating at h >= 2.5 m excepted), and no two hazards or pickups share a spot; four blue
+  cells, a mine and the nozzle rock were moved for it.
 * Rapids: eight fuel `drum` hazards, ALL `always: true`, s 3545-3790; oil `barge`s at s 3570 and 3705; `reef` ramp s 3540 (a hop over the drum field).
 * Pickups 65: 52 blue, 10 crimson, 3 gold (2 in the penstock, 1 above the crest). Rings 34 (8 aerial: barge jump, crest,
   both plunges, four in the lift), radius 5-6.5. Hazards 23 (10 mines, 5 debris, 8 drums), none on the main line within 160 m
-  of the grid (`startS` = 92). Obstacles 39, ramps 9, destructibles 7, curtains 6, tunnels 4 (intake 0-480, penstock,
+  of the grid (`startS` = 92). Obstacles 38, ramps 9, destructibles 14 (8 of them the boom), curtains 6, tunnels 4 (intake 0-480, penstock,
   vortex, final intake).
 
 ## 8. Lap-2 bridge collapse (`bridgeCollapse`)
@@ -256,11 +270,12 @@ Reservoir `waves` up to 1.7, `wall` soft in the open middle; tunnels 0.25; chute
   and assume a human using Overdrive and clean lines; the spiral alone costs ~5 s against a 150 kt line.
 * The two alt mouths need `open` walls (section 6): scenery that reads `wall` (terrain channel generator) shows a gap there.
 * Scenery coupling of the integration pass: (1) the penstock strip (u 12..39) now hangs over the right half of the chute for
-  340 m, so the menu flyover camera (28 +/- 14 m over the water, +/-16 m lateral drift) is lifted by the terrain safety net at
+  260 m, so the menu flyover camera (28 +/- 14 m over the water, +/-16 m lateral drift) is lifted by the terrain safety net at
   s ~1980 (a 4 m step, `tests/tracks-runtime.test.ts` limit 3 m; the same test also sees a 3.7 m clamp in the vortex at s 4360
   that does not depend on this layout); (2) the spillway test's "floating ledge" window (x 312-350, underside > 5 m) is met
   by the 8.5 m ledge, strip x 321-348; (3) the gorge-wall prop test is only clean with the nozzle at (-190, 775): a nozzle at
-  z <= 750 lands inside a wall rib's footprint.
+  z <= 750 lands inside a wall rib's footprint; (4) the boom is now 8 rafts with a gap: `tests/tracks-ironvale-reservoir.test.ts`
+  "lays the debris boom bank to bank around the layout raft" still expects the single 16 m raft.
 
 ## 12. Sim and AI verification (integration pass)
 

@@ -314,13 +314,35 @@ describe('solaris harbor: channel clearance', () => {
     b.dispose();
   });
 
-  it('keeps the hanging barge and its crane at least 20 m above the water, clear of the arch ring', { timeout: T }, () => {
-    const b = build('high');
-    b.update(10, null);
+  it('hangs so that it plummets 30 m, 20+ m above the water and clear of the arch soffit at every sway phase', { timeout: T }, () => {
+    const b = build('high', true);
+    const def = b.layout.ramps.find((r) => r.catastrophe === 'barge-drop')!;
+    const pose = createRampPose(def, b.spline);
     const g = barge(b);
-    g.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(g);
-    expect(box.min.y).toBeGreaterThan(20);
+    const f = b.ctx.frame(0, 2300, 0, 0);
+    const inv = new THREE.Matrix4().makeRotationY(f.yaw).setPosition(f.x, f.y, f.z).invert();
+    const v = new THREE.Vector3();
+    for (const t of [0, 3.7, 7.9, 13.1, 21.4, 34.6]) {
+      b.update(t, null);
+      g.updateMatrixWorld(true);
+      expect(g.position.y - pose.y, `fall at t=${t}`).toBeGreaterThan(29.0);
+      expect(g.position.y - pose.y, `fall at t=${t}`).toBeLessThan(31.2);
+      const box = new THREE.Box3().setFromObject(g);
+      expect(box.min.y).toBeGreaterThan(20);
+      let worst = Infinity;
+      g.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || (m.material as THREE.Material).name === 'barge-sparks') return;
+        const pos = m.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+          if (Math.abs(v.z) > 6.8 || Math.abs(v.x) > 47) continue; // outside the ring's depth / span
+          const soffit = -2.6 + Math.sqrt(47.1 * 47.1 - v.x * v.x);
+          worst = Math.min(worst, soffit - v.y);
+        }
+      });
+      expect(worst, `soffit clearance at t=${t}`).toBeGreaterThan(0.4);
+    }
     b.dispose();
   });
 });

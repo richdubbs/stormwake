@@ -229,8 +229,12 @@ export function buildBargeDrop(ctx: BuildContext, arch: ColossusInfo, owned: Own
 
   // hoist rope geometry (world space) between the jib sheave and the hook block
   const blockTopLocal = new THREE.Vector3(A.x, A.y + 2.7, A.z);
-  const ropeLen0 = 17.0;
-  const hookW = new THREE.Vector3(tipW.x, tipW.y - 0.8 - ropeLen0 - 2.7, tipW.z); // bridle apex at rest
+  // the hang height is derived from the spec's 30 m plunge: the barge origin starts FALL_M above the lodged pose, so the
+  // rope length between the jib sheave and the hook block is whatever that leaves (it follows any change of the ramp def)
+  const FALL_M = 30;
+  const hookY = pose.y + FALL_M + A.y; // bridle apex height at rest
+  const ropeLen0 = Math.max(6, tipW.y - 0.8 - 2.7 - hookY);
+  const hookW = new THREE.Vector3(tipW.x, tipW.y - 0.8 - ropeLen0 - 2.7, tipW.z);
   const lodge = new THREE.Vector3(pose.x, pose.y, pose.z);
 
   const ropeMat = ctx.materials.surface('rustSteel');

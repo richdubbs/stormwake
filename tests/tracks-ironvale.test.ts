@@ -546,7 +546,7 @@ describe('ironvale: landmark anchors and structures for the scenery team', () =>
   it('gives consistent world structures', () => {
     const { damArch, intakeMonolith, bridge, spillway, penstock } = IRONVALE_STRUCTURES;
     expect(damArch.height).toBe(180);
-    expect(damArch.crestY).toBeGreaterThan(72);
+    expect(damArch.crestY).toBeGreaterThan(100);
     // The arch crown is the spillway crest.
     const crest = at(1420);
     expect(Math.hypot(damArch.centreX - crest.cx, damArch.centreZ - damArch.radius - crest.cz)).toBeLessThan(1);
@@ -557,6 +557,23 @@ describe('ironvale: landmark anchors and structures for the scenery team', () =>
     expect(Math.abs(bridge.canyonDir.x * at(2780).tx + bridge.canyonDir.z * at(2780).tz - 1)).toBeLessThan(0.01);
     const nozzle = at(spline.length(B.penstock), 0, B.penstock);
     expect(Math.hypot(penstock.nozzle.x - nozzle.cx, penstock.nozzle.z - nozzle.cz)).toBeLessThan(0.5);
+  });
+
+  it('anchors the overflow gates where the spillway module built them and the dam at its built height', () => {
+    // src/tracks/scenery/ironvale/spillwayGates.ts GATES: left wall (side -1) s 1472 / 1594, right wall (side +1) s 1506 / 1634.
+    const built = { overflowGateA: [-1, 1472], overflowGateB: [-1, 1594], overflowGateC: [1, 1506], overflowGateD: [1, 1634] } as const;
+    for (const [k, [side, s]] of Object.entries(built)) {
+      const l = IRONVALE_LANDMARKS[k]!;
+      expect(l.s, k).toBe(s);
+      expect(Math.sign(l.u!), k).toBe(side);
+      expect(Math.abs(l.u!), k).toBeGreaterThan(at(s).halfWidth);
+      expect(Math.abs(l.u!), k).toBeLessThan(at(s).halfWidth + 12);
+    }
+    const dam = IRONVALE_STRUCTURES.damArch;
+    expect(dam.crestY).toBe(142.5);
+    expect(dam.baseY).toBe(-37.5);
+    expect(dam.height).toBe(180);
+    expect(dam.plateauY).toBe(100.5);
   });
 
   it('is stable: a fresh layout each call, equal in content', () => {
