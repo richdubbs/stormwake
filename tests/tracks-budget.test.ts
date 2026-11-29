@@ -9,8 +9,8 @@
  *    chase-view numbers (a camera 12 m behind / 5 m above the main line looking 60 m ahead, every 100 m) with the same
  *    counting rules as the renderer, medium/low smaller than high, cosmetic families dropped on medium/low.
  * The measured numbers are printed (`budget:` lines); the asserted limits are the achieved numbers plus ~12 % so a
- * regression shows. The product budget (median <= 55, p95 <= 80 draws at high) is NOT met yet (about 70 / 102-122): see the
- * "Where the budget stands" section of dev/tracks-README.md.
+ * regression shows. Product budget (round 2): high median <= 55 and p95 <= 85 draws, medium p95 <= 85 draws and <= 350k triangles p95:
+ * see the "Where the budget stands" section of dev/tracks-README.md.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
@@ -25,7 +25,10 @@ import { chaseCamera, countView, findMergeCandidates, summarize } from '../src/t
 import { budgetConfig, budgetOverrides, cosmeticDrops } from '../src/tracks/scenery/runtime/budgetConfig';
 import { apparentSize, applyBudgetPass, classifyObject, objectCull } from '../src/tracks/scenery/runtime/BudgetPass';
 import { SplinePartition } from '../src/tracks/scenery/runtime/ChunkPartition';
+import { createChunkPlanner } from '../src/tracks/scenery/runtime/ChunkPlanner';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
+import { mergeStaticMeshes } from '../src/tracks/scenery/runtime/StaticMerge';
+import { meanView, viewSamples } from '../src/tracks/scenery/runtime/viewModel';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
 import { VisibilityManager } from '../src/tracks/scenery/runtime/Visibility';
 
@@ -274,8 +277,9 @@ describe('VisibilityManager', () => {
       const m = boxMesh((i % 20) * 150, 0, Math.floor(i / 20) * 150, 4, i % 3 === 0);
       parent.add(m);
       if (i % 2 === 0) vis.addStatic(m, { x: m.position.x, y: 0, z: m.position.z, radius: 3.5, box: [m.position.x - 2, -2, m.position.z - 2, m.position.x + 2, 2, m.position.z + 2], cullDist: 900, shadowDist: 300 });
-      else vis.addObject(m, { cx: 0, cy: 0, cz: 0, radius: 3.5, cullDist: 900, frustum: true });
+      else vis.addObject(m, { cx: 0, cy: 0, cz: 0, radius: 3.5, cullDist: 900, frustum: true, ...(i % 4 === 1 ? { governSize: 3 } : {}) });
     }
+    vis.governMax = 25; // the draw governor runs in the allocation check too
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 64);
     vis.addObject(im, { cx: 0, cy: 0, cz: 0, radius: 0, cullDist: 600, instanced: im, frustum: true });
     parent.updateMatrixWorld(true);
@@ -349,19 +353,19 @@ interface Limits {
   trisP95: number;
 }
 
-/** Achieved + ~12 %: raise only with a written reason. Numbers: `budget:` lines of this test. */
+/** Achieved + ~10-12 %: raise only with a written reason. Numbers: `budget:` lines of this test. Medium triangles p95: 350k target (365k here). */
 const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
   solaris: {
-    ultra: { kitMeshes: 47, meshes: 261, triangles: 805280, drawsMedian: 81, drawsP95: 120, trisMedian: 732480, trisP95: 778400 },
-    high: { kitMeshes: 45, meshes: 258, triangles: 663040, drawsMedian: 78, drawsP95: 114, trisMedian: 604800, trisP95: 644000 },
-    medium: { kitMeshes: 51, meshes: 261, triangles: 492800, drawsMedian: 72, drawsP95: 95, trisMedian: 386400, trisP95: 450240 },
-    low: { kitMeshes: 49, meshes: 258, triangles: 408800, drawsMedian: 62, drawsP95: 80, trisMedian: 315840, trisP95: 360640 },
+    ultra: { kitMeshes: 38, meshes: 202, triangles: 871360, drawsMedian: 61, drawsP95: 79, trisMedian: 734720, trisP95: 772800 },
+    high: { kitMeshes: 38, meshes: 202, triangles: 725760, drawsMedian: 59, drawsP95: 78, trisMedian: 584640, trisP95: 639520 },
+    medium: { kitMeshes: 66, meshes: 231, triangles: 482720, drawsMedian: 65, drawsP95: 84, trisMedian: 303520, trisP95: 365000 },
+    low: { kitMeshes: 51, meshes: 220, triangles: 411040, drawsMedian: 54, drawsP95: 67, trisMedian: 277760, trisP95: 330400 },
   },
   ironvale: {
-    ultra: { kitMeshes: 51, meshes: 281, triangles: 807520, drawsMedian: 78, drawsP95: 137, trisMedian: 748160, trisP95: 792960 },
-    high: { kitMeshes: 51, meshes: 281, triangles: 702240, drawsMedian: 78, drawsP95: 137, trisMedian: 655200, trisP95: 694400 },
-    medium: { kitMeshes: 61, meshes: 289, triangles: 501760, drawsMedian: 80, drawsP95: 114, trisMedian: 426720, trisP95: 472640 },
-    low: { kitMeshes: 60, meshes: 287, triangles: 407680, drawsMedian: 65, drawsP95: 96, trisMedian: 331520, trisP95: 374080 },
+    ultra: { kitMeshes: 38, meshes: 188, triangles: 896000, drawsMedian: 57, drawsP95: 72, trisMedian: 761600, trisP95: 796320 },
+    high: { kitMeshes: 38, meshes: 188, triangles: 789600, drawsMedian: 56, drawsP95: 72, trisMedian: 666400, trisP95: 697760 },
+    medium: { kitMeshes: 71, meshes: 231, triangles: 502880, drawsMedian: 64, drawsP95: 84, trisMedian: 327040, trisP95: 365000 },
+    low: { kitMeshes: 59, meshes: 226, triangles: 422240, drawsMedian: 52, drawsP95: 70, trisMedian: 287840, trisP95: 331520 },
   },
 };
 
@@ -460,8 +464,9 @@ describe.each(IDS)('%s budget', (id) => {
     expect(ul.triangles).toBeGreaterThanOrEqual(hi.triangles);
     expect(hi.triangles).toBeGreaterThan(md.triangles);
     expect(md.triangles).toBeGreaterThanOrEqual(lo.triangles);
-    expect(md.draws.median).toBeLessThanOrEqual(hi.draws.median + 1);
-    expect(lo.draws.median).toBeLessThanOrEqual(md.draws.median + 1);
+    // medium splits heavy materials into more chunks to hold its 350k triangle budget, which costs a few draws over high
+    expect(md.draws.median).toBeLessThanOrEqual(hi.draws.median + 8);
+    expect(lo.draws.median).toBeLessThanOrEqual(md.draws.median);
     expect(md.tris.median).toBeLessThan(hi.tris.median);
     expect(lo.casters.max).toBeLessThanOrEqual(1);
     // eslint-disable-next-line no-console
@@ -629,6 +634,205 @@ describe('budget pass wiring', () => {
     }
   }, T);
 });
+
+describe('static merge (fx palettes, staticness sweep, view-model chunking)', () => {
+  const layout = getTrackLayout('solaris');
+  const spline = new TrackSpline(layout.branches);
+
+  function setup(): { parts: ReturnType<typeof createBuildContext>; materials: ReturnType<typeof createFlatMaterialLibrary> } {
+    const materials = createFlatMaterialLibrary();
+    const parts = createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() });
+    return { parts, materials };
+  }
+  const done = (parts: ReturnType<typeof createBuildContext>, materials: ReturnType<typeof createFlatMaterialLibrary>): void => {
+    parts.kit.dispose();
+    parts.fx.dispose();
+    materials.dispose();
+  };
+  const triangles = (m: THREE.Mesh): number => m.geometry.getIndex()!.count / 3;
+
+  it('fx palette variants: different tints / flows share one variant, parameters ride in vertex attributes', () => {
+    const { parts, materials } = setup();
+    const a = parts.fx.waterfall({ width: 4, height: 10, tint: '#ff0000', flow: 1.2, foam: 0.3, opacity: 0.5 });
+    const b = parts.fx.waterfall({ width: 8, height: 20, tint: '#00ff00', flow: 0.7, foam: 0.9, opacity: 0.9 });
+    expect(a.material).not.toBe(b.material);
+    const ia = parts.fx.mergeInfo!(a.material as THREE.Material)!;
+    const ib = parts.fx.mergeInfo!(b.material as THREE.Material)!;
+    expect(ia.variant).toBe(ib.variant);
+    expect(ia.kind).toBe('waterfall');
+    expect(ia.attributes.aFxP).toEqual([1.2, 0.3, 0.5, expect.any(Number)]);
+    expect(ib.attributes.aFxP![0]).toBe(0.7);
+    expect(ia.attributes.aFxC).toHaveLength(3);
+    expect(ia.local || ia.origin).toBe(false); // the waterfall shader has no object-space input
+    const beam = parts.fx.beam({ radiusBottom: 1, radiusTop: 3, height: 20, color: '#ffcc66', intensity: 2 });
+    const bi = parts.fx.mergeInfo!(beam.material as THREE.Material)!;
+    expect(bi.local && bi.origin).toBe(true); // angle around its own axis and a per-object phase
+    expect(parts.fx.mergeInfo!(new THREE.MeshBasicMaterial())).toBeNull();
+    const cloth = parts.fx.cloth({ width: 3, height: 2, colorA: '#fff', colorB: '#000' });
+    expect(parts.fx.mergeInfo!(cloth.material as THREE.Material)!.identityOnly).toBe(true);
+    done(parts, materials);
+  });
+
+  it('merges proven-static fx meshes (baked world transform, palette variant, same triangles) and leaves the moving and the hidden ones alone', () => {
+    const { parts, materials } = setup();
+    const staticMeshes: THREE.Mesh[] = [];
+    for (let i = 0; i < 12; i++) {
+      const f = parts.ctx.frame(0, 80 + i * 25, 28, 3);
+      const m = parts.fx.waterfall({ width: 6, height: 15, tint: i % 2 ? '#a0f0ff' : '#c4f5f2', flow: 1 + (i % 3) * 0.2 });
+      m.position.set(f.x, f.y, f.z);
+      m.rotation.y = i * 0.3;
+      parts.root.add(m);
+      staticMeshes.push(m);
+    }
+    const mover = parts.fx.waterfall({ width: 6, height: 15 });
+    const hidden = parts.fx.waterfall({ width: 6, height: 15 });
+    parts.root.add(mover, hidden);
+    mover.position.set(0, 0, 0);
+    let swing = 0;
+    parts.ctx.addDynamic({
+      update(_dt, time) { swing = time; mover.position.x = 100 + Math.sin(swing) * 3; },
+      setMode(mode) { hidden.visible = mode === 'gauntlet'; },
+      dispose() {},
+    });
+    const before = staticMeshes.reduce((n, m) => n + triangles(m), 0);
+    const stats = mergeStaticMeshes(parts, new Set());
+    expect(stats.sweepError).toBeUndefined();
+    expect(stats.proven).toBeGreaterThanOrEqual(12);
+    expect(stats.rejected['changed in the sweep']).toBeGreaterThanOrEqual(2); // the mover and the mode-hidden one
+    for (const m of staticMeshes) expect(m.parent, 'merged originals are detached').toBeNull();
+    expect(mover.parent).toBe(parts.root);
+    expect(hidden.parent).toBe(parts.root);
+    const merged: THREE.Mesh[] = [];
+    parts.root.traverse((o) => { if (o.name.startsWith('merged:fx:waterfall')) merged.push(o as THREE.Mesh); });
+    expect(merged.length).toBeGreaterThanOrEqual(1);
+    expect(merged.length).toBeLessThan(staticMeshes.length);
+    expect(merged.reduce((n, m) => n + triangles(m), 0)).toBe(before);
+    const variant = parts.fx.mergeInfo!(staticMeshes[0]!.material as THREE.Material)!.variant;
+    for (const m of merged) {
+      expect(m.material).toBe(variant);
+      expect(m.geometry.getAttribute('aFxP')).toBeDefined();
+      expect(m.geometry.getAttribute('aFxC')).toBeDefined();
+      expect(m.geometry.getAttribute('aWf')).toBeDefined(); // the waterfall's own attribute survives
+      const pos = m.geometry.getAttribute('position');
+      const bs = m.geometry.boundingSphere!;
+      for (let i = 0; i < pos.count; i++) {
+        expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i))).toBe(true);
+        expect(Math.hypot(pos.getX(i) - bs.center.x, pos.getY(i) - bs.center.y, pos.getZ(i) - bs.center.z)).toBeLessThanOrEqual(bs.radius + 1e-3);
+      }
+    }
+    // every member keeps its OWN parameters (not the first member's): flows 1, 1.2 and 1.4 and two tints all survive
+    const flows = new Set<number>();
+    const tints = new Set<string>();
+    for (const m of merged) {
+      const p = m.geometry.getAttribute('aFxP');
+      const c = m.geometry.getAttribute('aFxC');
+      for (let i = 0; i < p.count; i++) { flows.add(Math.round(p.getX(i) * 100) / 100); tints.add(`${c.getX(i).toFixed(3)},${c.getY(i).toFixed(3)},${c.getZ(i).toFixed(3)}`); }
+    }
+    expect([...flows].sort()).toEqual([1, 1.2, 1.4]);
+    expect(tints.size).toBe(2);
+    // a baked vertex equals the original vertex through the original matrix: the first static waterfall's first vertex
+    const probe = staticMeshes[0]!;
+    probe.updateMatrixWorld(true);
+    const op = probe.geometry.getAttribute('position');
+    const expected = new THREE.Vector3(op.getX(0), op.getY(0), op.getZ(0)).applyMatrix4(probe.matrixWorld);
+    let found = false;
+    for (const m of merged) {
+      const pos = m.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count && !found; i++) if (Math.hypot(pos.getX(i) + m.position.x - expected.x, pos.getY(i) + m.position.y - expected.y, pos.getZ(i) + m.position.z - expected.z) < 1e-3) found = true;
+    }
+    expect(found).toBe(true);
+    done(parts, materials);
+  });
+
+  it('never merges event-driven gameplay objects or meshes that read their own transform (non-identity, unknown material)', () => {
+    const { parts, materials } = setup();
+    const custom = new THREE.MeshBasicNodeMaterial();
+    const a = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), custom);
+    const b = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), custom);
+    a.position.set(5, 1, 5); // non-identity world matrix + unknown material: positionLocal could matter
+    b.name = 'checkpoint:holo:veil';
+    parts.root.add(a, b);
+    const stats = mergeStaticMeshes(parts, new Set());
+    expect(a.parent).toBe(parts.root);
+    expect(b.parent).toBe(parts.root);
+    expect(stats.rejected['transform']).toBeGreaterThanOrEqual(1);
+    expect(stats.rejected['event-driven']).toBeGreaterThanOrEqual(1);
+    custom.dispose();
+    done(parts, materials);
+  });
+
+  it('kit: every fx.pulseStrip drawn through kit.custom() shares ONE palette mesh set with per-vertex colour / speed / intensity', () => {
+    const { parts, materials } = setup();
+    parts.kit.setPulsePalette(parts.fx.pulsePalette!());
+    parts.kit.setPartition(parts.partition, { minChunkTris: 1e9, maxSpan: 1e9, maxGap: 1e9 });
+    const m1 = parts.fx.pulseStrip('#ff0000', 1, 2);
+    const m2 = parts.fx.pulseStrip('#00ff00', 3, 4);
+    const f = parts.ctx.frame(0, 300, 0, 3);
+    parts.kit.custom(m1, f.x, f.z).boxAt(f.x, f.y, f.z, 1, 1, 1);
+    parts.kit.custom(m2, f.x + 5, f.z).boxAt(f.x + 5, f.y, f.z, 1, 1, 1);
+    const group = new THREE.Group();
+    parts.kit.flush(group);
+    const pal = parts.kit.chunks.filter((c) => c.label === 'pulse');
+    expect(pal).toHaveLength(1);
+    const g = pal[0]!.mesh.geometry;
+    expect(g.getAttribute('aPulse')).toBeDefined();
+    const speeds = new Set<number>();
+    for (let i = 0; i < g.getAttribute('aPulse').count; i++) speeds.add(g.getAttribute('aPulse').getX(i));
+    expect([...speeds].sort()).toEqual([1, 3]);
+    expect(kitMaterialNames(parts.kit.chunks)).not.toContain('fx:pulseStrip:legacy');
+    done(parts, materials);
+  });
+
+  it('draw governor: only the N largest-looking small objects stay, big ones are never dropped, no flicker at the cut', () => {
+    const vis = new VisibilityManager();
+    vis.governMax = 3;
+    vis.governPx = 80;
+    const small: THREE.Mesh[] = [];
+    for (let i = 0; i < 8; i++) {
+      const m = boxMesh(0, 0, -50 - i * 40, 2); // farther = smaller on screen
+      small.push(m);
+      vis.addObject(m, { cx: 0, cy: 0, cz: 0, radius: 1.5, cullDist: 1000, governSize: 2 });
+    }
+    const big = boxMesh(0, 0, -500, 40);
+    vis.addObject(big, { cx: 0, cy: 0, cz: 0, radius: 30, cullDist: 1000, governSize: 40 });
+    vis.updateAt(0, 0, 0);
+    const shown = small.filter((m) => m.layers.mask !== 0);
+    expect(big.layers.mask).not.toBe(0); // 40 m at 500 m = 72 px: exempt, takes a slot
+    expect(shown.length).toBe(2); // 3 slots: the big one + the 2 nearest
+    expect(shown).toEqual([small[0], small[1]]);
+    // an exempt object keeps its slot; the cut moves smoothly with the camera and hysteresis keeps the last choice
+    vis.updateAt(0, 0, -45);
+    vis.updateAt(0, 0, -46);
+    const again = small.filter((m) => m.layers.mask !== 0);
+    expect(again.length).toBe(2);
+    vis.governMax = 0;
+    vis.updateAt(0, 0, 0);
+    expect(small.every((m) => m.layers.mask !== 0)).toBe(true);
+  });
+
+  it('view model + chunk planner: a sparse material gets local chunks only when that draws less; a ubiquitous one stays whole', () => {
+    const views = viewSamples(spline, 100);
+    expect(views.length).toBeGreaterThan(20);
+    const cfg = budgetConfig('solaris', 'high');
+    const plan = createChunkPlanner(spline, cfg);
+    const box = (x: number, z: number): Float64Array => new Float64Array([x - 10, 0, z - 10, x + 10, 10, z + 10]);
+    const part = new SplinePartition(spline, { cellLen: 250, nearR: 500, farSectors: 12 });
+    const cellsAt = (ss: number[]): Array<{ o: number; n: number; box: Float64Array }> => ss.map((s) => {
+      const p = spline.positionAt(0, s, 0, 0, new THREE.Vector3());
+      return { o: part.order(part.classify(p.x, p.y, p.z)), n: 100, box: box(p.x, p.z) };
+    }).sort((a, b) => a.o - b.o);
+    const small = cellsAt([300, 2000, 3600]);
+    const everywhere = cellsAt(Array.from({ length: 16 }, (_, i) => 100 + i * 250));
+    const spanSmall = plan({ label: 'surface:test', far: false, edge: 3, cells: small });
+    const spanAll = plan({ label: 'surface:test', far: false, edge: 3, cells: everywhere });
+    expect(cfg.planSpans).toContain(spanSmall);
+    expect(cfg.planSpans).toContain(spanAll);
+    const items = [{ x: 0, y: 0, z: 0, r: 1e6, cull: 1e9, tris: 10 }];
+    expect(meanView(items, views).draws).toBeCloseTo(1, 5); // a huge always-visible item is drawn in every view
+  });
+});
+
+const kitMaterialNames = (chunks: ReadonlyArray<{ mesh: THREE.Mesh }>): string[] => chunks.map((c) => (c.mesh.material as THREE.Material).name);
 
 describe('partition', () => {
   it.each(IDS)('%s: every main-line point classifies into a cell of its own sector and far points into far sectors', (id) => {

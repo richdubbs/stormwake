@@ -108,7 +108,7 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
       if (seenMaterials.has(m)) continue;
       seenMaterials.add(m);
       // additive: order independent, exact. Normal blending: single-layer sheets / soft shells of one tint, order is immaterial.
-      if (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) {
+      if (cfg.singlePass && m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass) {
         m.forceSinglePass = true;
         stats.singlePassMaterials++;
       }

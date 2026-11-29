@@ -140,11 +140,23 @@ Env vars: `TRACK_BUDGET_TRACKS|QUALITY|LAPS|STEP|START|MODE|FRAMES|VIEW|PARAMS|L
 `tracks-budget.mjs`); `TRACK_BSHOTS_TRACKS|QUALITY|N|VIEW|EXTRA|DIR|PARAMS` for the look check. `window.__tracksBudget` takes any
 `BudgetConfig` field (`src/tracks/scenery/runtime/budgetConfig.ts`) and applies to the NEXT runtime build.
 
-How the budget is met (code: `src/tracks/scenery/kit/SceneKit.ts`, `src/tracks/scenery/runtime/{ChunkPartition,BudgetPass,Visibility,budgetConfig,budget}.ts`):
-static kit geometry is re-assigned at flush to cells along the main line by its own position, packed into one tight mesh per
-(material, chunk); emissive colours share one palette material; every other mesh and every instanced flock is hidden by distance
-(apparent size / class) without allocation; far-field geometry uses one vertex-coloured LOD material; the lower presets cull
-sooner and drop the cosmetic families. `tests/tracks-budget.test.ts` asserts all of it and prints the numbers (`budget:` lines).
+How the budget is met (code: `src/tracks/scenery/kit/{SceneKit,fx,fxImpl}.ts`, `src/tracks/scenery/runtime/*.ts`):
+ 1. **Static kit** (`SceneKit.flush`): every triangle is re-assigned to a 250 m cell along the main line by its own position, the
+    cells of a material are packed into chunks by a PLANNER (`ChunkPlanner.ts`) that tries several spans and keeps the one with the
+    lowest modelled cost (draws + triangles / trisPerDraw) over the chase views (`viewModel.ts`); one tight mesh per
+    (material, chunk, shadow flag). Emissive colours and every `fx.pulseStrip` drawn through `kit.custom()` share one palette material
+    each; far-field geometry (> nearR from the line) uses one vertex-coloured LOD material.
+ 2. **Static merge** (`StaticMerge.ts`): meshes of the runtime group that are PROVEN static by a sweep (all modes, world null /
+    phase 0 / 1 / 2 / everything spent, several cameras and times: world matrix, ancestor visibility, geometry buffers, material, flags
+    never change) are merged per material into world-space chunks, or left alone when the view model says merging would not draw
+    less. fx meshes (waterfall, beam, flame, mist, rainbow arcs, pulse strips) merge across tints / flows / intensities through
+    PALETTE VARIANTS of their materials (`FxLibrary.mergeInfo`: same shader, parameters and object-space inputs read from
+    per-vertex attributes `aFxP aFxC aLocal aOrigin`); cloth batches and unknown materials only when their matrix is the identity.
+    Gameplay objects that also follow bus events (gates, checkpoints, rings, pickups) are never touched. Merged meshes belong to
+    the runtime; the originals are detached and their geometry freed on dispose.
+ 3. **Visibility** (`Visibility.ts`, `BudgetPass.ts`): every other mesh and every instanced flock is hidden by distance (apparent
+    size / importance class) without allocation; a draw governor keeps at most `governMax` small decorative objects drawn at once
+    (big ones, > 80 px, are never dropped). The lower presets cull sooner, tessellate terrain coarser and drop the cosmetic families.
 
 ### Where the budget stands (chase views every 100 m, `scenery` draws; before -> after)
 

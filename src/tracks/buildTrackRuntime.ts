@@ -26,6 +26,6 @@ export function buildTrackRuntime(opts: TrackRuntimeOptions): ITrackRuntime {
   const visibility = applyBudgetPass(parts);
   return new TrackRuntime(
     opts.layout, opts.spline, parts.root, parts.kit, parts.fx, parts.lights, parts.dynamics,
-    parts.mist, parts.waterfalls, parts.terrain.ground, visibility,
+    parts.mist, parts.waterfalls, parts.terrain.ground, visibility, parts.leftovers,
   );
 }

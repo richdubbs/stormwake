@@ -18,6 +18,8 @@
  *   TRACK_BSHOTS_EXTRA    extra views, ";"-separated (default "overview&alt=1;s:<mid>&back=40&up=25&look=120")
  *   TRACK_BSHOTS_DIR      output directory (default artifacts/tracks/budget/shots)
  *   TRACK_BSHOTS_PARAMS   query-style extras for the whole run (e.g. "mode=slalom&lap=2")
+ *   TRACK_BSHOTS_FRAMES   frames rendered per view (default 10: the light pool cross-fades over ~0.25 s)
+ *   TRACK_BSHOTS_BUDGET   JSON of BudgetConfig overrides for the AFTER variant (e.g. {"merge":false})
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -82,7 +84,7 @@ export default async function run({ page, log }) {
       if (variant === 'after') await rebuild(track, JSON.parse(env.TRACK_BSHOTS_BUDGET ?? '{}'));
       for (const v of views) {
         await page.evaluate((s) => window.__setView(s), v);
-        const st = await page.evaluate(() => window.__frame(2));
+        const st = await page.evaluate((n) => window.__frame(n), Number(env.TRACK_BSHOTS_FRAMES ?? '10'));
         const buf = await page.screenshot({ type: 'png' });
         shots[variant].push({ png: buf.toString('base64'), draws: st.sceneryDrawCalls, tris: st.triangles });
       }

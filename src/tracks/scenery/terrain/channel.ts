@@ -25,6 +25,10 @@ import type { Skylight } from './api';
 /** A floor more than this many metres over the ground below it gets a mirrored underside; probes across the channel (fractions of hw). */
 const UNDER_GAP = 4;
 const UNDER_PROBES = [0, -0.6, 0.6] as const;
+/** Height of the outer skirt over the nominal water at the channel edge (m). */
+const SKIRT_TOP = 2.2;
+/** How far the water ribbon reaches past the channel edge by wall kind (src/water SKIRT): the underside covers it too. */
+const RIBBON_MARGIN = { hard: 3.5, soft: 12, open: 18 } as const;
 
 export interface ChannelOptions {
   Ns: number;
@@ -270,7 +274,6 @@ export function buildChannels(
     // ───────────── floor ─────────────
     const fpts = new Float32Array(R * Nf * 3);
     const fw = new Float32Array(R * Nf);
-    const fwNever = new Float32Array(R * Nf).fill(-1000);
     for (let i = 0; i < R; i++) {
       const st = rows[i]!;
       const spec = floorSpecs[i]!;
@@ -302,6 +305,7 @@ export function buildChannels(
     for (let i = 0; i < R; i++) {
       const st = rows[i]!;
       if (st.tunnel >= 0) continue; // tunnel shells are closed tubes with their own floor
+      if (style.undersideAt && !style.undersideAt(branch, st.s)) continue;
       let low = Infinity;
       for (let j = 0; j < Nf; j++) low = Math.min(low, fpts[(i * Nf + j) * 3 + 1]!);
       // any probe across the channel with open air under the floor is enough: a flume half over a breakwater is still seen from below
@@ -316,6 +320,45 @@ export function buildChannels(
     }
     // grow/shrink to whole runs (no 1-row blinks), then keep only runs of >= 3 rows
     const underRun = modeFilter(Array.from(under), 2);
+    // The mirrored floor and the two outer faces (floor edge up to the water edge) of the raised channel are built on a grid that is
+    // WIDER than the channel by the ribbon's own skirt (the water mesh reaches 3.5 m past a hard edge and is seen from below), or
+    // the ribbon shows past them: [left margin, the Nf floor columns, right margin]. aWaterY = -1000: never wet.
+    const uc = Nf + 2;
+    const upts = new Float32Array(R * uc * 3);
+    const uwys = new Float32Array(R * uc).fill(-1000);
+    const skirts: Array<{ pts: Float32Array; wys: Float32Array }> = [];
+    for (let i = 0; i < R; i++) {
+      const st = rows[i]!;
+      const m = RIBBON_MARGIN[st.wall] ?? RIBBON_MARGIN.hard;
+      for (let j = 0; j < uc; j++) {
+        const src = (i * Nf + Math.min(Nf - 1, Math.max(0, j - 1))) * 3;
+        const o = (i * uc + j) * 3;
+        const ext = j === 0 ? -m : j === uc - 1 ? m : 0;
+        upts[o] = fpts[src]! + st.rx * ext; upts[o + 1] = fpts[src + 1]!; upts[o + 2] = fpts[src + 2]! + st.rz * ext;
+      }
+    }
+    for (const side of [-1, 1] as const) {
+      const pts = new Float32Array(R * 2 * 3);
+      for (let i = 0; i < R; i++) {
+        const st = rows[i]!;
+        const m = RIBBON_MARGIN[st.wall] ?? RIBBON_MARGIN.hard;
+        const o = (i * uc + (side < 0 ? 0 : uc - 1)) * 3;
+        const k = i * 6;
+        pts[k] = upts[o]!; pts[k + 1] = upts[o + 1]!; pts[k + 2] = upts[o + 2]!;
+        // up to a little over the wave crests (the ribbon rides 1-2 m above the nominal water), or its edge shows above the skirt
+        pts[k + 3] = upts[o]!; pts[k + 4] = waterAt(st, side * (st.hw + m)) + SKIRT_TOP; pts[k + 5] = upts[o + 2]!;
+      }
+      skirts.push({ pts, wys: new Float32Array(R * 2).fill(-1000) });
+    }
+    // a skirt (it stands up to 2.2 m over the water, up to 18 m outside the channel) never stands in the water of a channel at its
+    // own level (one stacked 2.5 m or more above is a layer over it, as for floors)
+    const skirtHit = (pts: Float32Array, r: number): boolean => {
+      const st = rows[r]!;
+      for (const o of [r * 6, r * 6 + 3, (r + 1) * 6, (r + 1) * 6 + 3]) {
+        if (faces.footprintHit(pts[o]!, pts[o + 1]!, pts[o + 2]!, branch, st.s, st.cy, true)) return true;
+      }
+      return false;
+    };
     const floorKeys = modeFilter(rows.map((_, i) => matId(floorMat(i)) * 2 + (rows[i]!.tunnel >= 0 ? 1 : 0)), 4);
     const floorKey = (i: number): number => floorKeys[i]!;
     const floorCull = quadCuller(faces, branch, rows, fpts, Nf, R, true);
@@ -326,11 +369,20 @@ export function buildChannels(
         cover: rows[r0]!.tunnel < 0,
       });
       if (underRun[r0] === 1 || underRun[r1] === 1 || underRun[(r0 + r1) >> 1] === 1) {
-        emitter.add({ rows: R, cols: Nf, pts: fpts, wys: fwNever }, {
-          r0, r1, c0: 0, c1: Nf - 1, flip: true, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
-          skip: (r, c) => underRun[r] !== 1 || underRun[r + 1] !== 1 || floorCull(r, c), label: `underside b${branch}`,
-          ground: false, cover: false,
+        emitter.add({ rows: R, cols: uc, pts: upts, wys: uwys }, {
+          r0, r1, c0: 0, c1: uc - 1, flip: true, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
+          skip: (r, c) => underRun[r] !== 1 || underRun[r + 1] !== 1 || floorCull(r, Math.min(Nf - 2, Math.max(0, c - 1))),
+          label: `underside b${branch}`, ground: false, cover: false,
         });
+        for (let si2 = 0; si2 < 2; si2++) {
+          // front face = (up x along s) = the LEFT of the line: the u = -hw skirt faces outward as is, the other one is flipped
+          emitter.add({ rows: R, cols: 2, pts: skirts[si2]!.pts, wys: skirts[si2]!.wys }, {
+            r0, r1, c0: 0, c1: 1, flip: si2 === 1, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
+            skip: (r) => underRun[r] !== 1 || underRun[r + 1] !== 1 || floorCull(r, si2 === 0 ? 0 : Nf - 2) || skirtHit(skirts[si2]!.pts, r),
+            label: `skirt b${branch} ${si2 === 0 ? 'L' : 'R'}`,
+            ground: false, cover: false,
+          });
+        }
       }
     }
 

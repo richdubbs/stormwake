@@ -160,7 +160,7 @@ export const solarisStyle: TerrainStyle = {
 
   tunnel(def: TunnelDef): TunnelStyle {
     if (def.kind === 'cave') return { material: 'limestone', floorMaterial: 'sand', spring: 0.45, rough: 2.8, shape: 'rock', exterior: true };
-    return { material: 'concrete', floorMaterial: 'darkConcrete', spring: 0.5, rough: 0.2, shape: 'vault', exterior: false };
+    return { material: 'concrete', floorMaterial: 'concrete', spring: 0.5, rough: 0.2, shape: 'vault', exterior: false };
   },
 
   skylights(layout: TrackLayout): SkylightSpec[] {

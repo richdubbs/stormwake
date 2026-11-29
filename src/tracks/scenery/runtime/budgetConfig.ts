@@ -33,6 +33,10 @@ export interface BudgetConfig {
   minCasterTris: number;
   /** Merge proven-static meshes of one material / fx family into per-window meshes (StaticMerge.ts). */
   merge: boolean;
+  /** Debug: merge fx meshes under their ORIGINAL material (no palette variant): only valid for families without object-space inputs. */
+  mergeNoVariant: boolean;
+  /** Draw transparent double-sided materials in one pass (forceSinglePass). */
+  singlePass: boolean;
   /** Debug: only these families merge ('waterfall', 'beam', 'flame', 'mist', 'rainbow', 'cloth', 'pulse', 'custom'); null = all. */
   mergeKinds: readonly string[] | null;
   /** Chunk spans (m of main line) the merge tries per group; it keeps the one that draws least over the chase views. */
@@ -87,7 +91,7 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     nearR: [500, 500, 350, 250][tier]!,
     farSectors: 12,
     planSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
-    trisPerDraw: [60000, 40000, 5000, 5000][tier]!,
+    trisPerDraw: [60000, 40000, 3800, 5000][tier]!,
     planChunks: true,
     minChunkTris: [100000, 100000, 60000, 60000][tier]!,
     maxChunksPerMaterial: [0, 0, 3, 3][tier]!,
@@ -96,6 +100,8 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     foldTriangles: 16000,
     merge: true,
     mergeKinds: null,
+    singlePass: true,
+    mergeNoVariant: false,
     mergeSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
     minCasterTris: [2500, 2500, 6000, 0][tier]!,
     farPalette: true,
@@ -104,10 +110,10 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     pixelFloor: [1.2, 1.2, 2.5, 2.8][tier]!,
     minChunkCull: [450, 450, 250, 250][tier]!,
     emissiveCull: [800, 800, 350, 350][tier]!,
-    governMax: [16, 12, 10, 8][tier]!,
+    governMax: [9, 9, 6, 5][tier]!,
     governPx: 80,
     shadowDist: [320, 320, 260, 0][tier]!,
-    objectPixelFloor: [24, 28, 40, 60][tier]!,
+    objectPixelFloor: [28, 28, 45, 60][tier]!,
     fxCull: Math.min(700, fogFar * 0.45) * fx,
     beamCull: Math.min(1500, fogFar * 0.8) * (tier >= 2 ? 0.7 : 1),
     gameplayCull: Math.min(1100, fogFar * 0.9),

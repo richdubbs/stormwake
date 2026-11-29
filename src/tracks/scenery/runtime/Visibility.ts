@@ -369,14 +369,16 @@ export class VisibilityManager {
         } else this.score[i] = -1; // not in view: no slot taken, nothing to govern
       } else this.score[i] = -1;
     }
-    // draw governor
+    // draw governor: exempt entries (big on screen) always stay and take slots; the rest compete for the slots left
     if (this.governMax > 0) {
-      const N = this.governMax < 128 ? this.governMax : 127;
+      let exempt = 0;
+      for (let i = 0; i < this.n; i++) if (this.score[i]! >= 1e8) exempt++;
+      const N = Math.min(this.governMax - exempt, 127);
       let cnt = 0;
       const ti = this.topIdx, ts = this.topScore;
       for (let i = 0; i < this.n; i++) {
         const sc2 = this.score[i]!;
-        if (sc2 < 0) continue;
+        if (sc2 < 0 || sc2 >= 1e8 || N <= 0) continue;
         if (cnt < N) {
           let j = cnt++;
           while (j > 0 && ts[j - 1]! < sc2) { ts[j] = ts[j - 1]!; ti[j] = ti[j - 1]!; j--; }
@@ -387,15 +389,12 @@ export class VisibilityManager {
           ts[j] = sc2; ti[j] = i;
         }
       }
-      const cut = cnt < N ? -1 : ts[N - 1]!;
       for (let i = 0; i < this.n; i++) {
         const sc2 = this.score[i]!;
-        if (sc2 >= 0 && sc2 < cut) this.want[i] = 0;
-        else if (sc2 >= 0 && sc2 === cut) {
-          let keep = false;
-          for (let j = 0; j < cnt; j++) if (ti[j] === i) { keep = true; break; }
-          if (!keep) this.want[i] = 0;
-        }
+        if (sc2 < 0 || sc2 >= 1e8) continue;
+        let keep = false;
+        for (let j = 0; j < cnt; j++) if (ti[j] === i) { keep = true; break; }
+        if (!keep) this.want[i] = 0;
       }
     }
     for (let i = 0; i < this.n; i++) {

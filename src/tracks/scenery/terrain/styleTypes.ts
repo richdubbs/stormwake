@@ -159,6 +159,8 @@ export interface TerrainStyle {
   readonly fillRegion?: 'all' | 'inside';
   wall(q: WallQuery, out: WallBlend): void;
   floor(q: FloorQuery): FloorSpec;
+  /** False where a channel's floor must not get a mirrored underside / outer skirt although it is over lower ground (alt-line mouths). */
+  undersideAt?(branch: number, s: number): boolean;
   /** Called once per terrain build, before anything else: styles that need the layout / spline (alt-line mouths) read it here. */
   prepare?(layout: TrackLayout, spline: TrackSpline): void;
   /** Extra station rows (branch distances) the style wants exactly, so its design hand-overs start on a row. */

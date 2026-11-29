@@ -40,7 +40,7 @@ export class TrackRuntime implements ITrackRuntime {
     layout: TrackLayout, spline: TrackSpline, root: THREE.Group, private readonly kit: SceneKit,
     private readonly fx: FxLibrary, private readonly lights: RuntimeLightPool,
     private readonly dynamics: DynamicPart[], mist: MistVolume[], waterfalls: readonly AmbienceSource[],
-    ground: GroundIndex, readonly visibility: VisibilityManager | null = null,
+    ground: GroundIndex, readonly visibility: VisibilityManager | null = null, private readonly leftovers: readonly THREE.BufferGeometry[] = [],
   ) {
     this.id = layout.id;
     this.group = root;
@@ -82,6 +82,7 @@ export class TrackRuntime implements ITrackRuntime {
     this.dynamics.length = 0;
     this.lights.dispose();
     this.visibility?.dispose();
+    for (const g of this.leftovers) g.dispose(); // meshes the budget pass merged away (idempotent with their modules' own disposal)
     this.kit.dispose();
     this.fx.dispose();
     // Anything a part left behind: free its geometry (never materials) and detach.

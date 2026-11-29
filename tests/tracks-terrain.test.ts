@@ -130,7 +130,9 @@ class ChannelGrid {
       const along = (x - r.cx) * r.tx + (z - r.cz) * r.tz;
       const tun = this.tunnels.find((t) => t.branch === b && r.s >= t.s0 - 1 && r.s <= t.s1 + 1);
       // a tunnel's exterior skin stands up to 3.5 m outside its shell (SKIN_T): it still belongs to that stacked tube
-      if (Math.abs(along) > 4 || Math.abs(u) > r.halfWidth + (tun ? 4 : 0)) continue;
+      void tun;
+      // ... and a raised channel's mirrored floor / skirt stands up to its ribbon's own skirt (3.5 / 12 / 18 m) outside its edge
+      if (Math.abs(along) > 4 || Math.abs(u) > r.halfWidth + 18) continue;
       if (b === own && Math.abs(r.s - ownS) < 120) continue;
       const key = b * 100000 + Math.round(r.s / 40);
       if (seen.has(key)) continue;
@@ -325,6 +327,19 @@ describe.each(IDS)('%s terrain', (id) => {
 
   it('answers ground.heightAt with the highest rendered surface', () => {
     const ground = b.parts.terrain.ground;
+    // the outer skirts / mirrored floors of RAISED channels are drawn but are not ground (vertical faces, never walked on)
+    const raised = new Set<number>();
+    for (const p of b.debug) {
+      if (!p.label.startsWith('underside')) continue;
+      for (let r = p.r0; r < p.r1; r++) {
+        const o = (r * p.cols + (p.cols >> 1)) * 3;
+        raised.add(Math.floor(p.pts[o]! / 24) * 100000 + Math.floor(p.pts[o + 2]! / 24));
+      }
+    }
+    const nearRaised = (x: number, z: number): boolean => {
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (raised.has((Math.floor(x / 24) + i) * 100000 + Math.floor(z / 24) + j)) return true;
+      return false;
+    };
     let checked = 0;
     let virtual = 0;
     for (let br = 0; br < b.spline.branchCount; br++) {
@@ -335,6 +350,7 @@ describe.each(IDS)('%s terrain', (id) => {
           const uu = u * sm.halfWidth;
           const x = sm.cx + sm.rx * uu;
           const z = sm.cz + sm.rz * uu;
+          if (nearRaised(x, z)) continue;
           b.index.hits(x, z, hits);
           if (!hits.length) continue;
           const top = Math.max(...hits);
@@ -431,6 +447,39 @@ describe.each(IDS)('%s terrain', (id) => {
       }
     }
     if (id === 'solaris') expect(probes).toBeGreaterThan(8);
+    // seen from BESIDE and below, a raised channel shows its outer faces (floor edge up to the water edge), not the ribbon through a gap
+    const skirts = b.debug.filter((p) => p.label.startsWith('skirt'));
+    if (id === 'solaris') expect(skirts.length).toBeGreaterThan(4);
+    let sideProbes = 0;
+    for (const p of skirts) {
+      const branch = p.label.split(' ')[1]!;
+      const under = b.debug.find((q) => q.label === `underside ${branch}` && q.r0 === p.r0 && q.r1 === p.r1);
+      expect(under, `${p.label}: matching underside patch`).toBeDefined();
+      let tried = 0;
+      for (let r = p.r0; r < p.r1 - 1 && tried < 4; r += 3) {
+        if (p.skip?.(r, 0)) continue;
+        // outward = from the far edge of the floor row to this skirt's edge (the L skirt sits at column 0, the R one at the last)
+        const l = (r * under!.cols) * 3;
+        const rt = (r * under!.cols + under!.cols - 1) * 3;
+        const out = p.label.endsWith('R')
+          ? new THREE.Vector3(under!.pts[rt]! - under!.pts[l]!, 0, under!.pts[rt + 2]! - under!.pts[l + 2]!)
+          : new THREE.Vector3(under!.pts[l]! - under!.pts[rt]!, 0, under!.pts[l + 2]! - under!.pts[rt + 2]!);
+        out.normalize();
+        // the middle of the quad between rows r and r + 1 (a ray along a shared edge may slip between two triangles)
+        const o0 = (r * 2) * 3;
+        const o1 = ((r + 1) * 2) * 3;
+        const mid = (p.pts[o0 + 1]! + p.pts[o0 + 4]! + p.pts[o1 + 1]! + p.pts[o1 + 4]!) / 4;
+        from.set((p.pts[o0]! + p.pts[o1]!) / 2 + out.x * 7, mid, (p.pts[o0 + 2]! + p.pts[o1 + 2]!) / 2 + out.z * 7);
+        caster.set(from, out.clone().multiplyScalar(-1));
+        const hit = caster.intersectObjects(b.meshes, false)[0];
+        expect(hit, `${p.label} row ${r}: nothing between the floor edge and the water edge`).toBeDefined();
+        // the first surface met from outside is the skirt itself (7 m away) or a masonry face in front of it, never the far side
+        expect(hit!.distance, `${p.label} row ${r}: the outer face stands at the floor edge`).toBeLessThan(7.4);
+        tried++;
+        sideProbes++;
+      }
+    }
+    if (id === 'solaris') expect(sideProbes).toBeGreaterThan(10);
   }, T);
 
   it('is deterministic', () => {

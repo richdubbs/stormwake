@@ -257,7 +257,8 @@ function bakeGroup(
   };
   const aLocal = mergeLocal ? extra('aLocal', 3) : null;
   const aOrigin = mergeOrigin ? extra('aOrigin', 3) : null;
-  const constAttrs = info0 ? Object.entries(info0.attributes).map(([name, values]) => ({ d: extra(name, values.length), values })) : [];
+  // constant per-vertex parameters: the attribute ARRAYS come from the first member, every member writes its OWN values
+  const constAttrs = info0 ? Object.entries(info0.attributes).map(([name, values]) => ({ name, d: extra(name, values.length) })) : [];
 
   const index = new Uint32Array(ni);
   const vMember = new Uint16Array(nv);
@@ -310,17 +311,18 @@ function bakeGroup(
     for (let i = 0; i < cnt; i++) {
       if (aLocal) { aLocal.data[(vo + i) * 3] = pos.getX(i); aLocal.data[(vo + i) * 3 + 1] = pos.getY(i); aLocal.data[(vo + i) * 3 + 2] = pos.getZ(i); }
       if (aOrigin) { aOrigin.data[(vo + i) * 3] = ox; aOrigin.data[(vo + i) * 3 + 1] = oy; aOrigin.data[(vo + i) * 3 + 2] = oz; }
-      for (const ca of constAttrs) for (let k = 0; k < ca.values.length; k++) ca.d.data[(vo + i) * ca.values.length + k] = ca.values[k]!;
+      for (const ca of constAttrs) {
+        const vals = c.info!.attributes[ca.name]!;
+        for (let k = 0; k < vals.length; k++) ca.d.data[(vo + i) * vals.length + k] = vals[k]!;
+      }
       vMember[vo + i] = mi;
     }
-    if (g.index) {
-      const ia = g.index;
-      for (let i = 0; i < ia.count; i++) index[io + i] = ia.getX(i) + vo;
-      io += ia.count;
-    } else {
-      for (let i = 0; i < cnt; i++) index[io + i] = vo + i;
-      io += cnt;
-    }
+    // a mirrored matrix (negative determinant) flips the front face in three; baked vertices need the winding flipped instead
+    const mirrored = M.determinant() < 0;
+    const nIdx = g.index ? g.index.count : cnt;
+    for (let i = 0; i < nIdx; i++) index[io + i] = (g.index ? g.index.getX(i) : i) + vo;
+    if (mirrored) for (let i = 0; i < nIdx; i += 3) { const t = index[io + i + 1]!; index[io + i + 1] = index[io + i + 2]!; index[io + i + 2] = t; }
+    io += nIdx;
     vo += cnt;
   });
   return { attrs, index, vertexCount: nv, vMember, pad };
@@ -355,6 +357,7 @@ export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>
   const groups = new Map<string, Group>();
   for (const c of proven) {
     const m = c.mesh;
+    if (cfg.mergeNoVariant && c.info) c.info = { ...c.info, variant: m.material as THREE.Material, attributes: {}, local: false, origin: false };
     const material = c.info ? c.info.variant : (m.material as THREE.Material);
     const key = `${material.uuid}|${m.castShadow ? 1 : 0}${m.receiveShadow ? 1 : 0}|${m.renderOrder}|${m.layers.mask}|${layoutSig(m.geometry)}|${c.info ? `${c.info.local ? 'l' : ''}${c.info.origin ? 'o' : ''}${Object.keys(c.info.attributes).join(',')}` : ''}`;
     let g = groups.get(key);
@@ -497,6 +500,18 @@ export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>
       const pk = packs[p]!;
       const label = pk.first === pk.last ? name(cells[pk.first]!.id) : `${name(cells[pk.first]!.id)}..${name(cells[pk.last]!.id)}`;
       const mesh = new THREE.Mesh(geo, grp.material);
+      if (info0 && !info0.identityOnly) {
+        // fx variants never read the object's own transform: keep the geometry relative to the chunk centre and put the object
+        // there, so transparent sorting still sees a position near its content (not the world origin)
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+        const pa = geo.getAttribute('position') as THREE.BufferAttribute;
+        for (let v = 0; v < pa.count; v++) pa.setXYZ(v, pa.getX(v) - cx, pa.getY(v) - cy, pa.getZ(v) - cz);
+        pa.needsUpdate = true;
+        box.translate(new THREE.Vector3(-cx, -cy, -cz));
+        geo.boundingBox = box;
+        geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
+        mesh.position.set(cx, cy, cz);
+      }
       mesh.name = `merged:${grp.material.name || grp.material.type}:${label}#${seq++}`;
       mesh.castShadow = proto.castShadow;
       mesh.receiveShadow = proto.receiveShadow;
@@ -508,7 +523,10 @@ export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>
       out.add(mesh);
       stats.meshesOut++;
     }
-    for (const c of grp.members) c.mesh.removeFromParent();
+    for (const c of grp.members) {
+      c.mesh.removeFromParent();
+      if (!parts.leftovers.includes(c.mesh.geometry)) parts.leftovers.push(c.mesh.geometry);
+    }
     stats.merged += grp.members.length;
     stats.groups++;
   }

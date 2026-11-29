@@ -25,13 +25,14 @@ describe('r2', () => {
       const rt = buildTrackRuntime({ layout, spline, materials: createFlatMaterialLibrary(), quality: Q, bus: new EventBus() });
       const ms = performance.now() - t0;
       rt.setMode('arcade');
+      const world = { time: 60, mode: 'arcade' as const, leaderLap: 1, leaderMainS: 0, pickupReadyAt: new Float64Array(layout.pickups.length), destroyed: new Uint8Array(layout.destructibles.length), hazardReadyAt: new Float64Array(layout.hazards.length), gateOpen: new Float32Array(layout.gates.length).fill(1), catastrophes: layout.catastrophes.map((c) => ({ id: c.id, phase: 0 as 0 | 1 | 2, triggeredAt: -1, impactAt: -1 })) };
       const draws: number[] = []; const tris: number[] = []; const cast: number[] = [];
       const fam = new Map<string, { n: number; t: number }>();
       let N = 0;
       let worst = { t: 0, s: 0, fam: new Map<string, { n: number; t: number }>() };
       for (let s = 50; s < spline.mainLength - 20; s += 100) {
         const cam = chaseCamera(spline, s);
-        for (let k = 0; k < 3; k++) rt.update(1 / 30, 60, cam, null);
+        for (let k = 0; k < 4; k++) rt.update(1 / 30, 60, cam, world);
         rt.group.updateMatrixWorld(true);
         const c = countView(rt.group, cam);
         draws.push(c.draws); tris.push(c.triangles); cast.push(c.casterDraws);

@@ -52,10 +52,10 @@ export function buildChannelTerrain(
   const style = styleOverride ?? styleFor(ctx.id);
   model.seaLevel = style.seaLevel;
   const q = ctx.q;
-  // sector:budget: medium / low tessellate coarser than before (9.5 / 6 / 9 and 13 / 5 / 7) to meet the 350k triangle budget on medium
-  const step = q.quality === 'ultra' ? 6 : q.quality === 'high' ? 7.5 : q.quality === 'medium' ? 11.5 : 15;
-  const Ns = q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 5 : 4;
-  const Nf = q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 8 : 6;
+  // sector:budget: medium / low tessellate coarser than before (9.5 / 6 / 9 and 13 / 5 / 7: now 14 / 4 / 6 and 16 / 4 / 5) for the 350k triangle budget on medium
+  const step = q.quality === 'ultra' ? 6 : q.quality === 'high' ? 7.5 : q.quality === 'medium' ? 14 : 16;
+  const Ns = q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 4 : 4;
+  const Nf = q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 6 : 5;
 
   const t0 = performance.now();
   style.prepare?.(ctx.layout, ctx.spline);

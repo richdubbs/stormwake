@@ -31,6 +31,8 @@ export interface RuntimeParts {
   /** Tuning for this track and quality (partition, culling distances). */
   budget: BudgetConfig;
   partition: SplinePartition;
+  /** Geometries of meshes the budget pass merged away: their modules still own them, the runtime frees what is left on dispose. */
+  leftovers: THREE.BufferGeometry[];
 }
 
 /** Switch the kit to the budget layout: triangles binned along the main line and packed into per-material chunks (see SceneKit). */
@@ -110,5 +112,5 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
     frame,
     addDynamic: (part) => { dynamics.push(part); },
   };
-  return { ctx, kit, fx, lights, terrain, dynamics, mist, waterfalls, root, budget, partition };
+  return { ctx, kit, fx, lights, terrain, dynamics, mist, waterfalls, root, budget, partition, leftovers: [] };
 }

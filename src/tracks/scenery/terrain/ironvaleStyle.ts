@@ -100,6 +100,12 @@ export const ironvaleStyle: TerrainStyle = {
     mouths = altMouths(spline);
   },
 
+  /** The alt line's sill rows lie over the submerged shelf between two channels, not over open air. */
+  undersideAt(branch: number, s: number): boolean {
+    for (const k of mouths) if (branch === k.branch && s <= k.a1 + MOUTH_EDGE) return false;
+    return true;
+  },
+
   stationBreaks(branch: number): readonly number[] {
     const out: number[] = [];
     for (const k of mouths) {

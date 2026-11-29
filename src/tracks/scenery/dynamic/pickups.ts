@@ -32,12 +32,13 @@ const LOOK: Record<PickupKind, Look> = {
 const POP_SECONDS = 0.15;
 const CULL_PICKUP = 520; // m: canisters/rings beyond this are not drawn (gold beams always are)
 
-function buildCapsGeometry(): THREE.BufferGeometry {
+function buildCapsGeometry(detail = 1): THREE.BufferGeometry {
   const g = new GeoBuilder();
-  g.cylAt(0, -0.46, 0, 0.2, 0.3, 0.1, 16, 'both');
-  g.cylAt(0, 0.36, 0, 0.3, 0.2, 0.1, 16, 'both');
-  g.cylAt(0, -0.36, 0, 0.32, 0.32, 0.045, 16, 'both');
-  g.cylAt(0, 0.315, 0, 0.32, 0.32, 0.045, 16, 'both');
+  const seg = detail >= 0.85 ? 16 : detail >= 0.6 ? 11 : 8; // sector:budget: canister tessellation by quality
+  g.cylAt(0, -0.46, 0, 0.2, 0.3, 0.1, seg, 'both');
+  g.cylAt(0, 0.36, 0, 0.3, 0.2, 0.1, seg, 'both');
+  g.cylAt(0, -0.36, 0, 0.32, 0.32, 0.045, seg, 'both');
+  g.cylAt(0, 0.315, 0, 0.32, 0.32, 0.045, seg, 'both');
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
     g.boxAt(Math.cos(a) * 0.27, 0, Math.sin(a) * 0.27, 0.045, 0.74, 0.045, -a);
@@ -45,10 +46,11 @@ function buildCapsGeometry(): THREE.BufferGeometry {
   return g.build(false);
 }
 
-function buildCoreGeometry(): THREE.BufferGeometry {
+function buildCoreGeometry(detail = 1): THREE.BufferGeometry {
   const g = new GeoBuilder();
-  g.cylAt(0, -0.38, 0, 0.215, 0.215, 0.76, 16, 'none');
-  g.sphereAt(0, 0, 0, 0.17, 0.4, 0.17, 12, 8);
+  const seg = detail >= 0.85 ? 16 : detail >= 0.6 ? 11 : 8; // sector:budget
+  g.cylAt(0, -0.38, 0, 0.215, 0.215, 0.76, seg, 'none');
+  g.sphereAt(0, 0, 0, 0.17, 0.4, 0.17, seg >= 16 ? 12 : Math.max(8, seg - 4), seg >= 16 ? 8 : Math.max(5, seg / 2 - 1));
   return g.build(false);
 }
 
@@ -56,8 +58,8 @@ function buildRingGeometry(detail: number): THREE.BufferGeometry {
   const g = new GeoBuilder();
   // torus() lies in XZ; pitch 90 deg stands it in the XY plane with its axis along +Z (= the track direction)
   // sector:budget: full tessellation on ultra/high (detail >= 0.85), 36 x 6 on medium, 28 x 5 on low (a pickup ring is ~1 m wide)
-  const seg = detail >= 0.85 ? 56 : detail >= 0.6 ? 36 : 28;
-  const tube = detail >= 0.85 ? 8 : detail >= 0.6 ? 6 : 5;
+  const seg = detail >= 0.85 ? 56 : detail >= 0.6 ? 28 : 22;
+  const tube = detail >= 0.85 ? 8 : detail >= 0.6 ? 5 : 4;
   g.torus(xf(0, 0, 0, 1, 1, 1, 0, Math.PI / 2, 0), 1, 0.065, seg, tube);
   return g.build(false);
 }
@@ -69,8 +71,8 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
 
   const owner = new Owner();
   const gain = 3.2;
-  const capsGeo = owner.geo(buildCapsGeometry());
-  const coreGeo = owner.geo(buildCoreGeometry());
+  const capsGeo = owner.geo(buildCapsGeometry(ctx.q.detail));
+  const coreGeo = owner.geo(buildCoreGeometry(ctx.q.detail));
   const ringGeo = owner.geo(buildRingGeometry(ctx.q.detail));
   const capsMat = ctx.materials.surface('titanium');
   const corePhase = addPhaseAttribute(coreGeo, n);
