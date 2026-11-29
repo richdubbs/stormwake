@@ -568,7 +568,8 @@ describe('createAnnouncerVoice (recording mock context; the real Web Audio run i
     const lp = biq.find((n) => n.type === 'lowpass')!;
     expect(lp.frequency.value).toBe(3000);
     const gains = ctx.nodes.filter((n) => n.kind === 'gain').map((n) => n.gain.value);
-    expect(gains.filter((g) => g === 0.2)).toHaveLength(2); // feedback and wet (both 0.2)
+    expect(gains.filter((g) => g === 0.2)).toHaveLength(1); // feedback
+    expect(gains.filter((g) => g === 0.13)).toHaveLength(1); // slapback wet
     // the feedback loop goes through the delay node (Web Audio requires it) and the low-pass
     expect(lp.connections.some((n) => n.kind === 'gain' && n.connections.includes(delay))).toBe(true);
   });

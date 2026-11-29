@@ -6,13 +6,13 @@
  *     -> high-pass 90 Hz -> presence peak +4 dB @ 2.7 kHz -> low shelf +3 dB @ 150 Hz
  *     -> DynamicsCompressor (aggressive broadcast: -26 dB, knee 6, 10:1, 3 ms / 120 ms)
  *     -> mild tanh saturation (WaveShaper, curve built once) -> trim -> out
- *   saturation output -> 180 ms slapback delay (feedback 0.2 through a 3 kHz low-pass, wet 0.2) -> out
+ *   saturation output -> 180 ms slapback delay (feedback 0.2 through a 3 kHz low-pass, wet 0.13) -> out
  *
  * Works on any BaseAudioContext, including OfflineAudioContext. Uses only the context clock.
  *
  * Levels were chosen with the ASR proxy in dev/audio-asr.py in mind: the 180 ms echo and the
  * saturation cost recognition accuracy (a recogniser is far less forgiving than a person, but the
- * echo of a long vowel does land on the next consonant), so the wet level is 0.2 and the saturation
+ * echo of a long vowel does land on the next consonant), so the wet level is 0.13 and the saturation
  * drive 1.15 rather than louder values. Both are options.
  * Music ducking (-4 dB while the announcer speaks, spec 9.3) is the mixer's job (see audio/graph.ts):
  * `play()` returns the dry duration; the 180 ms slapback adds roughly another half second of tail.
@@ -25,7 +25,7 @@ import { renderAnnouncerCue } from './render';
 export const ANNOUNCER_SLAPBACK_SEC = 0.18;
 
 export interface AnnouncerChainOptions {
-  /** Slapback level relative to the dry voice (default 0.2). 0 removes the echo. */
+  /** Slapback level relative to the dry voice (default 0.13: independent ASR runs showed the echo is what costs the most recognition; 0 removes it). */
   slapbackWet?: number;
   /** Slapback feedback (default 0.2). */
   slapbackFeedback?: number;
@@ -51,7 +51,7 @@ const PREPARE_ORDER: readonly AnnouncerCue[] = [...ANNOUNCER_CUES].sort(
   (a, b) => ANNOUNCER_TEXT[a].length - ANNOUNCER_TEXT[b].length,
 );
 
-/** Odd-symmetric soft saturation curve, unity slope at the origin, |y| <= 1. Built once. */
+/** Odd-symmetric soft saturation curve (slope drive/tanh(drive) at the origin, i.e. about +3 dB for small signals at the default drive), |y| <= 1. Built once. */
 function makeSaturationCurve(n = 2048, drive = 1.4): Float32Array<ArrayBuffer> {
   const curve = new Float32Array(n);
   const norm = Math.tanh(drive);
@@ -67,6 +67,8 @@ interface Playing {
   gain: GainNode;
   /** Context time at which the cue ends (dry). */
   end: number;
+  /** A fade-out is already scheduled: do not re-arm it (re-arming steps the gain back up to 1). */
+  fading?: boolean;
 }
 
 export function createAnnouncerVoice(ctx: BaseAudioContext, out: AudioNode, options: AnnouncerChainOptions = {}): AnnouncerVoice {
@@ -123,7 +125,7 @@ export function createAnnouncerVoice(ctx: BaseAudioContext, out: AudioNode, opti
   const feedback = ctx.createGain();
   feedback.gain.value = options.slapbackFeedback ?? 0.2;
   const wet = ctx.createGain();
-  wet.gain.value = options.slapbackWet ?? 0.2;
+  wet.gain.value = options.slapbackWet ?? 0.13;
   shaper.connect(delay);
   delay.connect(echoLp);
   echoLp.connect(feedback);
@@ -148,6 +150,8 @@ export function createAnnouncerVoice(ctx: BaseAudioContext, out: AudioNode, opti
 
   /** Fade a playing cue out starting at `t` over `fade` seconds, then stop it. */
   const fadeOut = (p: Playing, t: number, fade: number): void => {
+    if (p.fading) return;
+    p.fading = true;
     const g = p.gain.gain;
     g.cancelScheduledValues(t);
     g.setValueAtTime(1, t);

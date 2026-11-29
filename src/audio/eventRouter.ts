@@ -166,7 +166,7 @@ export class EventRouter {
       case 'finish':
         if (player) {
           s.sfx('finish_fanfare', 1, 1, false, 0, 0, 0, 0);
-          s.cue(v === 1 ? 'firstPlace' : 'raceOver');
+          s.cue(Math.round(v) === 1 ? 'firstPlace' : 'raceOver'); // value = finishing position, 1-based
         }
         break;
       case 'shortcut':
