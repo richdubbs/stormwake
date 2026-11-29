@@ -55,6 +55,9 @@ const CSS = /* css */ `
 .hb-sg__tick--major { stroke: rgba(235,248,255,.95); stroke-width: 2.2px; }
 .hb-sg__tick--tach { stroke: rgba(190,225,245,.32); stroke-width: 1.2px; }
 .hb-sg__rim { fill: none; stroke: rgba(130,225,255,.26); stroke-width: 1.2px; }
+.hb-sg__bevel-l { fill: none; stroke: rgba(255,255,255,.42); stroke-width: 2px; stroke-linecap: round; }
+.hb-sg__bevel-d { fill: none; stroke: rgba(0,0,0,.45); stroke-width: 3px; stroke-linecap: round; }
+.hb-sg__well { fill: rgba(0,0,0,.20); stroke: rgba(130,225,255,.10); stroke-width: 1px; }
 .hb-sg__rim2 { fill: none; stroke: rgba(130,225,255,.10); stroke-width: 1px; stroke-dasharray: 2 5; }
 .hb-sg__base-line { stroke: #fff; stroke-width: 2.4px; }
 .hb-sg__base-tri { fill: var(--sw-amber); stroke: rgba(2,8,14,.8); stroke-width: 1px; }
@@ -67,8 +70,10 @@ const CSS = /* css */ `
 .hb-sg__needle { transform-origin: ${CX}px ${CY}px; }
 .hb-sg__needle-bar { fill: #fff; }
 .hb-sg__needle-tri { fill: #fff; stroke: rgba(2,8,14,.85); stroke-width: 1px; }
+.hb-sg.is-over .hb-sg__glow--a { stroke-opacity: .2; }
+.hb-sg.is-over .hb-sg__glow--b { stroke-opacity: .42; }
 .hb-sg.is-over .hb-sg__fill, .hb-sg.is-over .hb-sg__tach { animation: hb-sg-arcflash .24s steps(2, jump-none) infinite alternate; }
-@keyframes hb-sg-arcflash { 0% { opacity: .72; } 100% { opacity: 1; } }
+@keyframes hb-sg-arcflash { 0% { opacity: .82; } 100% { opacity: 1; } }
 
 /* readouts */
 .hb-sg__read { display: block; text-align: center; font-style: normal; }
@@ -82,8 +87,8 @@ const CSS = /* css */ `
 @keyframes hb-sg-numflash { 0% { color: #7df9ff; } 100% { color: #f4ffff; } }
 .hb-sg__unit { position: absolute; left: 0; width: 100%; top: 128px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; line-height: 16px;
   letter-spacing: .3em; text-indent: .3em; color: var(--unit); text-shadow: 0 1px 0 rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.8); }
-.hb-sg__over { position: absolute; left: 0; width: 100%; top: 49px; font-family: var(--sw-display); font-weight: 800; font-size: 16px; line-height: 18px;
-  letter-spacing: .14em; text-indent: .14em; color: var(--sw-electric); opacity: 0; text-shadow: 0 0 8px rgba(125,249,255,.9), 0 0 2px #02080e, 0 1px 0 rgba(0,0,0,.8); }
+.hb-sg__over { position: absolute; left: 0; width: 100%; top: 50px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; line-height: 18px;
+  letter-spacing: .1em; text-indent: .1em; color: var(--sw-electric); opacity: 0; text-shadow: 0 0 8px rgba(125,249,255,.9), 0 0 2px #02080e, 0 1px 0 rgba(0,0,0,.8); }
 .hb-sg.is-over .hb-sg__over { opacity: 1; animation: hb-sg-over .26s steps(2, jump-none) infinite alternate; }
 @keyframes hb-sg-over { 0% { transform: translateX(-1px) scale(1); } 100% { transform: translateX(1px) scale(1.04); } }
 .hb-sg__fuel { position: absolute; left: 0; width: 100%; top: 152px; display: flex; justify-content: center; align-items: center; gap: 5px;
@@ -126,16 +131,17 @@ const CSS = /* css */ `
   70% { opacity: 0; } 100% { opacity: 0; } }
 
 /* status chips above the dial */
-.hb-sg__chips { position: absolute; right: 6px; bottom: 100%; margin-bottom: 4px; display: flex; gap: 8px; align-items: flex-end; justify-content: flex-end; height: 26px; }
-.hb-sg__chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 12px 0 10px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; letter-spacing: .12em;
-  text-transform: uppercase; white-space: nowrap; color: #021018; opacity: 0; transform: translateY(6px) scale(.9); transition: opacity .16s, transform .22s var(--sw-ease-spring);
+.hb-sg__chips { position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 0; display: flex; gap: 8px; align-items: flex-end; justify-content: center; height: 26px; }
+.hb-sg__chip { display: none; align-items: center; gap: 6px; height: 24px; padding: 0 12px 0 10px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; letter-spacing: .12em;
+  text-transform: uppercase; white-space: nowrap; color: #021018;
   clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
-.hb-sg__chip.is-on { opacity: 1; transform: none; }
-.hb-sg__chip--od { background: linear-gradient(180deg, #ffd27a, #ff6a3a 85%); box-shadow: 0 0 12px rgba(255,106,58,.7); }
+.hb-sg__chip.is-on { display: inline-flex; animation: hb-sg-chipin .26s var(--sw-ease-spring) both; }
+.hb-sg__chip--od { background: linear-gradient(180deg, #ffd27a, #ff6a3a 85%); }
 .hb-sg__chip--air { background: linear-gradient(180deg, #d6f7ff, #36cfee); font-family: var(--sw-mono); font-style: normal; text-transform: none; letter-spacing: .02em; font-size: 15px; }
 .hb-sg__chip svg { position: static; width: 10px; height: 14px; fill: #021018; }
-.hb-sg__chip--od.is-on { animation: hb-sg-odpulse .5s ease-in-out infinite alternate; }
-@keyframes hb-sg-odpulse { 0% { filter: brightness(1); } 100% { filter: brightness(1.25); } }
+.hb-sg__chip--od.is-on { animation: hb-sg-chipin .26s var(--sw-ease-spring) both, hb-sg-odpulse .5s ease-in-out .26s infinite alternate; }
+@keyframes hb-sg-chipin { from { opacity: 0; transform: translateY(7px) scale(.88); } to { opacity: 1; transform: none; } }
+@keyframes hb-sg-odpulse { 0% { filter: brightness(1); } 100% { filter: brightness(1.22); } }
 `;
 
 const BOLT_PATH = 'M3.2 0L0 9.4h4.2L2.2 17l7.2-10.2H5.4L8.6 0z';
@@ -212,17 +218,20 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
     svg('circle', { cx: CX, cy: CY, r: R_DISC, fill: `url(#${gid('disc')})` }),
     svg('circle', { class: 'hb-sg__rim', cx: CX, cy: CY, r: R_DISC }),
     svg('circle', { class: 'hb-sg__rim2', cx: CX, cy: CY, r: R_DISC - 6 }),
+    svg('path', { class: 'hb-sg__bevel-l', d: arcPath(CX, CY, R_DISC - 0.5, 188, 268) }),
+    svg('path', { class: 'hb-sg__bevel-d', d: arcPath(CX, CY, R_DISC - 1, 18, 86) }),
+    svg('circle', { class: 'hb-sg__well', cx: CX, cy: CY, r: 68 }),
     trackCool, trackHot, ticksMinor, ticksMajor, baseMark, tachTrack, tachRed, tachTicks);
 
   // ── dynamic fills ─────────────────────────────────────────────────────────────
   const mkFill = (cls: string, w?: number, op?: number): SVGPathElement => svg('path', {
     class: cls, pathLength: 100, 'stroke-dasharray': '0 100', ...(w ? { 'stroke-width': w, 'stroke-opacity': op ?? 1 } : {}),
   });
-  const glowA = mkFill('hb-sg__glow hb-sg__fill--cool', 25, 0.10);
-  const glowB = mkFill('hb-sg__glow hb-sg__fill--cool', 17, 0.22);
+  const glowA = mkFill('hb-sg__glow hb-sg__glow--a hb-sg__fill--cool', 25, 0.10);
+  const glowB = mkFill('hb-sg__glow hb-sg__glow--b hb-sg__fill--cool', 17, 0.22);
   const fillCool = mkFill('hb-sg__fill hb-sg__fill--cool');
   const fillHot = mkFill('hb-sg__fill hb-sg__fill--hot');
-  const glowHot = mkFill('hb-sg__glow hb-sg__fill--hot', 19, 0.28);
+  const glowHot = mkFill('hb-sg__glow hb-sg__glow--b hb-sg__fill--hot', 19, 0.28);
   const tachFill = svg('path', {
     class: 'hb-sg__tach', pathLength: 100, 'stroke-dasharray': '0 100', d: arcPath(CX, CY, R_TACH, DIAL_START_DEG, DIAL_START_DEG + 240),
   });

@@ -17,6 +17,10 @@ const input = process.env.SETTINGS_INPUT ?? 'kb';
 const PAGES = ['graphics', 'audio', 'gameplay', 'controls'];
 
 const sleep = (page, ms) => page.waitForTimeout(ms);
+/** Wait for n rendered frames (headless software rendering at 1080p can be slow; the input manager polls once per frame). */
+const frames = (page, n) => page.evaluate((k) => new Promise((res) => { let i = 0; const f = () => (++i >= k ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+/** Press a key and give the input manager's per-frame poll time to turn it into a nav edge. */
+const press = async (page, key) => { await page.keyboard.press(key); await frames(page, 4); };
 const isOpen = (page) => page.evaluate(() => document.querySelector('.sw-drawer')?.dataset.open === 'true');
 const store = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window.__settings.settings)));
 const activeTab = (page) => page.evaluate(() => document.querySelector('.sw-set__tab[aria-selected="true"]')?.dataset.tab);
@@ -59,82 +63,82 @@ async function keys({ page, log }) {
   const before = await store(page);
 
   // open with O
-  await page.keyboard.press('KeyO');
+  await press(page, 'KeyO');
   await sleep(page, 700);
   check(log, await isOpen(page), 'O opens the drawer');
   check(log, (await activeTab(page)) === 'graphics', 'opens on GRAPHICS');
   check(log, (await focusedText(page))?.startsWith('QUALITY'), `focus lands on the quality row (${await focusedText(page)})`);
 
   // preset: Right = next lower preset, Left = back
-  await page.keyboard.press('ArrowRight'); await sleep(page, 150);
+  await press(page, 'ArrowRight'); await sleep(page, 150);
   let s = await store(page);
   check(log, s.quality === 'medium', `ArrowRight cycles HIGH -> MEDIUM (quality=${s.quality})`);
   const desc = await page.evaluate(() => document.querySelector('.sw-set__specdesc')?.textContent);
   check(log, desc === '2-cascade FFT, 256×256 SWE, Bloom + 40k particles, 1024 CSM', `live description follows (${desc})`);
-  await page.keyboard.press('ArrowLeft'); await sleep(page, 150);
-  await page.keyboard.press('ArrowLeft'); await sleep(page, 150);
+  await press(page, 'ArrowLeft'); await sleep(page, 150);
+  await press(page, 'ArrowLeft'); await sleep(page, 150);
   s = await store(page);
   check(log, s.quality === 'ultra', `ArrowLeft x2 -> ULTRA (quality=${s.quality})`);
-  await page.keyboard.press('Enter'); await sleep(page, 150);
+  await press(page, 'Enter'); await sleep(page, 150);
   s = await store(page);
   check(log, s.quality === 'high', `Enter cycles ULTRA -> HIGH (quality=${s.quality})`);
 
   // resolution slider: Down, then Left x3 (1.00 -> 0.85) and Right back
-  await page.keyboard.press('ArrowDown'); await sleep(page, 150);
+  await press(page, 'ArrowDown'); await sleep(page, 150);
   check(log, (await focusedText(page))?.startsWith('RESOLUTION'), `ArrowDown focuses the resolution row (${await focusedText(page)})`);
-  for (let i = 0; i < 3; i++) { await page.keyboard.press('ArrowLeft'); await sleep(page, 140); } // >1 frame apart: the input manager latches one nav edge per frame
+  for (let i = 0; i < 3; i++) { await press(page, 'ArrowLeft'); await sleep(page, 140); } // >1 frame apart: the input manager latches one nav edge per frame
   s = await store(page);
   check(log, Math.abs(s.resolutionScale - 0.85) < 1e-9, `resolution scale 0.85 (${s.resolutionScale})`);
   const readout = await page.evaluate(() => document.querySelector('.sw-set__row--sliderstack .sw-value')?.textContent);
   check(log, readout === '0.85x', `readout shows 0.85x (${readout})`);
-  await page.keyboard.press('ArrowRight'); await sleep(page, 140);
+  await press(page, 'ArrowRight'); await sleep(page, 140);
   s = await store(page);
   check(log, Math.abs(s.resolutionScale - 0.9) < 1e-9, `ArrowRight steps to 0.90 (${s.resolutionScale})`);
 
   // telemetry toggle with Enter
-  await page.keyboard.press('ArrowDown'); await sleep(page, 150);
-  await page.keyboard.press('Enter'); await sleep(page, 100);
+  await press(page, 'ArrowDown'); await sleep(page, 150);
+  await press(page, 'Enter'); await sleep(page, 100);
   s = await store(page);
   check(log, s.showTelemetry === true && s.showTelemetry !== before.showTelemetry, 'Enter toggles FPS telemetry on');
 
   // Q/E tabs (bumpers) with focus following to the first row
-  await page.keyboard.press('KeyE'); await sleep(page, 450);
+  await press(page, 'KeyE'); await sleep(page, 450);
   check(log, (await activeTab(page)) === 'audio', 'E -> AUDIO');
   check(log, (await focusedText(page))?.startsWith('MASTER'), `focus on the Master slider (${await focusedText(page)})`);
-  await page.keyboard.press('ArrowLeft'); await sleep(page, 80);
+  await press(page, 'ArrowLeft'); await sleep(page, 80);
   s = await store(page);
   check(log, Math.abs(s.volumes.master - 0.75) < 1e-9, `Master 80% -> 75% (${s.volumes.master})`);
   check(log, ['master', 'sfx', 'engine', 'music', 'announcer'].every((k) => typeof s.volumes[k] === 'number'), 'volumes stays a full AudioMix');
-  await page.keyboard.press('ArrowDown'); await sleep(page, 100);
-  await page.keyboard.press('ArrowRight'); await sleep(page, 80);
+  await press(page, 'ArrowDown'); await sleep(page, 100);
+  await press(page, 'ArrowRight'); await sleep(page, 80);
   s = await store(page);
   check(log, Math.abs(s.volumes.sfx - 0.85) < 1e-9, `SFX 80% -> 85% (${s.volumes.sfx})`);
 
-  await page.keyboard.press('KeyE'); await sleep(page, 450);
+  await press(page, 'KeyE'); await sleep(page, 450);
   check(log, (await activeTab(page)) === 'gameplay', 'E -> GAMEPLAY');
-  await page.keyboard.press('Enter'); await sleep(page, 100);
+  await press(page, 'Enter'); await sleep(page, 100);
   s = await store(page);
   check(log, s.checkpointTimer === false, 'Enter toggles the checkpoint timer off');
-  await page.keyboard.press('ArrowDown'); await sleep(page, 100);
-  await page.keyboard.press('ArrowDown'); await sleep(page, 100);
+  await press(page, 'ArrowDown'); await sleep(page, 100);
+  await press(page, 'ArrowDown'); await sleep(page, 100);
   check(log, (await focusedText(page))?.startsWith('CAMERA'), `focus on the camera row (${await focusedText(page)})`);
-  await page.keyboard.press('ArrowRight'); await sleep(page, 100);
+  await press(page, 'ArrowRight'); await sleep(page, 100);
   s = await store(page);
   check(log, s.cameraMode === 1, `Camera CLOSE = cameraMode 1 (${s.cameraMode})`);
-  await page.keyboard.press('ArrowRight'); await sleep(page, 100);
+  await press(page, 'ArrowRight'); await sleep(page, 100);
   s = await store(page);
   check(log, s.cameraMode === 2, `Camera BOW = cameraMode 2 (${s.cameraMode})`);
 
   // reset: first press arms, second press restores defaults; arming also expires
-  await page.keyboard.press('ArrowDown'); await sleep(page, 100);
-  await page.keyboard.press('Enter'); await sleep(page, 150);
+  await press(page, 'ArrowDown'); await sleep(page, 100);
+  await press(page, 'Enter'); await sleep(page, 150);
   check(log, await page.evaluate(() => document.querySelector('.sw-set__reset')?.dataset.armed === 'true'), 'first press arms the reset button');
   s = await store(page);
   check(log, s.cameraMode === 2, 'arming alone changes nothing');
   await sleep(page, 3300);
   check(log, await page.evaluate(() => document.querySelector('.sw-set__reset')?.dataset.armed !== 'true'), 'arming expires after ~3 s');
-  await page.keyboard.press('Enter'); await sleep(page, 150);
-  await page.keyboard.press('Enter'); await sleep(page, 200);
+  await press(page, 'Enter'); await sleep(page, 150);
+  await press(page, 'Enter'); await sleep(page, 200);
   s = await store(page);
   check(log, s.cameraMode === 0 && s.checkpointTimer === true && s.quality === 'high' && s.resolutionScale === 1
     && s.showTelemetry === false && Math.abs(s.volumes.master - 0.8) < 1e-9, 'second press restores factory defaults');
@@ -147,15 +151,15 @@ async function keys({ page, log }) {
     checked: document.querySelector('.sw-drawer .sw-seg__opt[aria-checked="true"]')?.textContent,
   }));
   check(log, synced.preset === 'LOW' && synced.checked === 'LOW', `drawer follows external quality change (${synced.preset})`);
-  await page.keyboard.press('KeyQ'); await sleep(page, 450);
-  await page.keyboard.press('KeyQ'); await sleep(page, 450);
+  await press(page, 'KeyQ'); await sleep(page, 450);
+  await press(page, 'KeyQ'); await sleep(page, 450);
   const masterReadout = await page.evaluate(() => document.querySelector('.sw-set__row--slider .sw-value')?.textContent);
   check(log, (await activeTab(page)) === 'graphics' && masterReadout === '30%', `Q x2 back to GRAPHICS and Master reads 30% (${masterReadout})`);
 
   // controls page: rows are navigable and scroll into view
-  await page.keyboard.press('KeyQ'); await sleep(page, 450);
+  await press(page, 'KeyQ'); await sleep(page, 450);
   check(log, (await activeTab(page)) === 'controls', 'Q from GRAPHICS wraps to CONTROLS');
-  for (let i = 0; i < 12; i++) { await page.keyboard.press('ArrowDown'); await sleep(page, 140); }
+  for (let i = 0; i < 12; i++) { await press(page, 'ArrowDown'); await sleep(page, 140); }
   await sleep(page, 600);
   const vis = await page.evaluate(() => {
     const f = document.querySelector('.sw-set__bind.is-focus');
@@ -185,13 +189,13 @@ async function keys({ page, log }) {
   check(log, s.quality === 'ultra', 'clicking an ULTRA segment sets the preset');
 
   // Escape closes; the X button and a click outside close as well
-  await page.keyboard.press('Escape'); await sleep(page, 600);
+  await press(page, 'Escape'); await sleep(page, 600);
   check(log, !(await isOpen(page)), 'Escape closes the drawer');
-  await page.keyboard.press('KeyO'); await sleep(page, 600);
+  await press(page, 'KeyO'); await sleep(page, 600);
   check(log, (await isOpen(page)) && (await activeTab(page)) === 'graphics', 'reopens on GRAPHICS');
   await page.click('.sw-set__close'); await sleep(page, 600);
   check(log, !(await isOpen(page)), 'the X button closes the drawer');
-  await page.keyboard.press('KeyO'); await sleep(page, 600);
+  await press(page, 'KeyO'); await sleep(page, 600);
   await page.mouse.click(200, 300); await sleep(page, 600);
   check(log, !(await isOpen(page)), 'clicking outside the panel closes the drawer');
   const hidden = await page.evaluate(() => document.querySelector('.sw-drawer')?.hidden);

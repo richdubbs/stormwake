@@ -441,8 +441,8 @@ export function createEmblem(glyphWidthCss = 860): EmblemArt {
         gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
         g.fillStyle = gr; g.fillRect(cx - hw, y0 - 8, hw * 2, CAP_H + 16);
       };
-      band(bx, 120, 40, 200, 255, 0.34);
-      band(bx, 36, 215, 250, 255, 0.78);
+      band(bx, 130, 40, 200, 255, 0.5);
+      band(bx, 46, 225, 252, 255, 0.95);
       band(bx - 78, 9, 255, 255, 255, 0.55);
       band(bx + 66, 5, 255, 255, 255, 0.4);
       g.restore();

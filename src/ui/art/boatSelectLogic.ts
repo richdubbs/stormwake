@@ -115,20 +115,20 @@ export function modeTitle(mode: GameMode): string {
 
 const HULL_LABEL: Record<HullKind, string> = {
   deepV: 'Deep-V Stepped Hull',
-  cutter: 'Armored Intercept Cutter',
+  cutter: 'Armored Cutter',
   sportV: 'Twin-Step Sport V',
   canard: 'Canard Interceptor',
   tunnelCat: 'Tunnel Catamaran',
   jetCutter: 'Stealth Jet Cutter',
   outrigger: '3-Point Outrigger',
-  cyberCat: 'Twin-Turbine Cyber-Cat',
+  cyberCat: 'Heavy Cyber-Cat',
   hydrofoil: 'Hydrofoil Prototype',
 };
 export const hullLabel = (h: HullKind): string => HULL_LABEL[h];
 
 const CLASS_TAGLINE: Record<BoatClass, string> = {
-  novice: 'Forgiving · planted in chop',
-  pro: 'Balanced · rewards counter-steer',
+  novice: 'Forgiving · stable in chop',
+  pro: 'Balanced · snappy drift',
   expert: 'Raw · twitch steering',
 };
 export const classTagline = (c: BoatClass): string => CLASS_TAGLINE[c];

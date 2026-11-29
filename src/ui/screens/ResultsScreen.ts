@@ -57,7 +57,7 @@ export const RESULTS_CSS = /* css */ `
   clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%); animation: rs-in-left .45s var(--sw-ease-out) backwards; }
 .rs-kicker { font-size: 13px; letter-spacing: .18em; color: var(--sw-dim); text-transform: uppercase; white-space: nowrap; }
 .rs-h1 { margin: 2px 0 0; font-size: 42px; line-height: .98; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
-.rs[data-kind="failed"] .rs-title { border-left-color: #ff7a90; background: linear-gradient(100deg, rgba(170,12,38,.96), rgba(96,6,24,.9)); animation: rs-in-left .45s var(--sw-ease-out) backwards, rs-flicker 1.6s linear .5s 2; }
+.rs[data-kind="failed"] .rs-title { border-left-color: #ff7a90; background: linear-gradient(100deg, rgba(170,12,38,.96), rgba(96,6,24,.9)); animation: rs-in-left .45s var(--sw-ease-out) backwards, rs-flicker 1.1s linear .4s 1; }
 .rs[data-kind="failed"] .rs-kicker { color: #ffc2cb; }
 .rs[data-kind="failed"] .rs-h1 { font-size: 31px; line-height: 1.02; max-width: 470px; text-wrap: balance; }
 
@@ -228,7 +228,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-medalrow__t { font-size: 26px; letter-spacing: .08em; text-transform: uppercase; background: var(--rs-chrome); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; padding-right: 4px; }
 
 /* championship reward (right) */
-.rs-reward { position: relative; padding: 8px 16px 10px; --edge: var(--sw-silver); animation: rs-in-right .5s var(--sw-ease-out) .8s backwards; overflow: hidden; }
+.rs-reward { position: relative; padding: 8px 16px 10px; --edge: var(--sw-silver); animation: rs-in-right .5s var(--sw-ease-out) .7s backwards; overflow: hidden; }
 .rs-reward.is-champion { --edge: var(--sw-gold); }
 .rs-reward > * { position: relative; z-index: 1; }
 .rs-reward__rays { position: absolute !important; z-index: 0 !important; left: -90px; top: -150px; width: 400px; height: 400px; border-radius: 50%; pointer-events: none;
@@ -237,19 +237,19 @@ export const RESULTS_CSS = /* css */ `
 .rs-confetti { position: absolute !important; inset: 0; z-index: 2 !important; pointer-events: none; overflow: hidden; }
 .rs-confetti i { position: absolute; top: 0; left: calc(var(--x) * 1%); width: 7px; height: 11px; background: var(--c); opacity: 0; animation: rs-fall 2.6s ease-in calc(.9s + var(--d) * 1s) 3 backwards; }
 .rs-champrow { display: flex; align-items: center; gap: 14px; }
-.rs-champrow svg { flex: none; filter: drop-shadow(0 0 10px rgba(255,208,0,.55)); animation: sw-pop .6s var(--sw-ease-out) 1s backwards; }
+.rs-champrow svg { flex: none; filter: drop-shadow(0 0 10px rgba(255,208,0,.55)); animation: sw-pop .6s var(--sw-ease-out) .9s backwards; }
 .rs-champrow__t { font-size: 38px; line-height: 1; letter-spacing: .06em; text-transform: uppercase; background: var(--rs-gold); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 2px 0 rgba(0,0,0,.5)) drop-shadow(0 0 12px rgba(255,208,0,.45)); padding-right: 6px; }
 .rs-reward.is-complete .rs-champrow__t { font-size: 25px; background: var(--rs-silver); filter: drop-shadow(0 2px 0 rgba(0,0,0,.5)); }
 .rs-champrow__s { font-size: 14px; letter-spacing: .16em; text-transform: uppercase; color: var(--sw-dim); margin-top: 3px; }
 .rs-unlock { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; margin-top: 8px; padding: 8px 12px 8px 10px;
   background: linear-gradient(90deg, rgba(255,208,0,.22), rgba(138,92,255,.16) 55%, rgba(25,227,255,.1)); border-left: 4px solid var(--sw-gold);
-  animation: rs-in-right .5s var(--sw-ease-out) 1.05s backwards; }
+  animation: rs-in-right .5s var(--sw-ease-out) .9s backwards; }
 .rs-reward:not(.is-champion):not(.is-complete) .rs-unlock { margin-top: 0; }
 .rs-unlock__art { position: relative; display: flex; align-items: center; justify-content: center; width: 132px; height: 61px; filter: drop-shadow(0 0 12px rgba(255,208,0,.5)); animation: rs-glow 2.4s ease-in-out 1.6s infinite; }
 .rs-unlock__lock { position: absolute; left: -6px; top: -8px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: #1c1300;
-  background: var(--rs-gold); border-radius: 50%; box-shadow: 0 0 12px rgba(255,208,0,.7); animation: sw-pop .5s var(--sw-ease-out) 1.35s backwards; }
-.rs-unlock__lock::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 3px solid var(--sw-gold); opacity: 0; animation: rs-shock .7s ease-out 1.4s backwards; }
+  background: var(--rs-gold); border-radius: 50%; box-shadow: 0 0 12px rgba(255,208,0,.7); animation: sw-pop .5s var(--sw-ease-out) 1s backwards; }
+.rs-unlock__lock::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 3px solid var(--sw-gold); opacity: 0; animation: rs-shock .6s ease-out 1s backwards; }
 .rs-unlock__badge { height: 18px; margin-bottom: 4px; font-size: 12px; animation: sw-pulse 1.3s ease-in-out 1.6s infinite; }
 .rs-unlock__t { font-size: 22px; line-height: 1; letter-spacing: .05em; text-transform: uppercase; background: linear-gradient(90deg,#ffd000,#fff3b0 30%,#c7a2ff 58%,#6defff 82%,#ffd000);
   -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; padding-right: 4px; white-space: nowrap; }

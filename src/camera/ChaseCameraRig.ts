@@ -404,6 +404,11 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
 
   // ───────────────────────────── orbit (photo mode / podium) ─────────────────────────────
 
+  /**
+   * Take over the camera around target, starting from the current camera yaw / pitch / distance
+   * (pitch clamped to [-5, 85] deg, distance to [3, 60] m) and switching to the default 50 deg FOV.
+   * The chase state is left untouched; endOrbit() hands control back and snaps.
+   */
   startOrbit(target: THREE.Vector3): void {
     if (finite3(target.x, target.y, target.z)) this.orbitTarget.copy(target);
     else if (!this.orbitOn) this.orbitTarget.copy(this.hasPose ? this.B : this.camera.position);
@@ -432,6 +437,11 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     this.writeFov(this.orbitFovDeg, 0.001);
   }
 
+  /**
+   * User deltas: yaw in radians (positive moves the camera counter-clockwise seen from above, +Z toward +X),
+   * pitch in radians (positive = higher), zoom unit-less: distance is multiplied by exp(deltaZoom)
+   * (each call limited to e^2). Ignored unless orbiting; targets are clamped, the view eases toward them.
+   */
   orbit(deltaYaw: number, deltaPitch: number, deltaZoom: number): void {
     if (!this.orbitOn) return;
     const oc = CAMERA.orbit;
@@ -440,6 +450,10 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     this.oDistT = clamp(this.oDistT * Math.exp(clamp(fin(deltaZoom), -2, 2)), oc.minDist, oc.maxDist);
   }
 
+  /**
+   * Per-frame orbit: eases (critically damped) to the orbit state, follows the moving target rigidly,
+   * adds autoSpin rad/s of yaw and keeps the camera above the water. Starts the orbit if it was not started.
+   */
   updateOrbit(dtIn: number, target: THREE.Vector3, autoSpin: number): void {
     if (!this.orbitOn) this.startOrbit(target);
     const dt = dtIn > 0 && Number.isFinite(dtIn) ? Math.min(dtIn, CAMERA.maxDt) : 0;

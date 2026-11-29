@@ -63,7 +63,7 @@ export const PHOTO_CSS = /* css */ `
 .sw-photo__panel .sw-row__name { font-size: 16px; letter-spacing: .08em; }
 .sw-photo__panel .sw-slider { width: 128px; }
 .sw-photo__panel .sw-value { min-width: 50px; font-size: 14px; }
-.sw-photo__panel .sw-row[data-off] { opacity: .5; }
+.sw-photo__panel .sw-row[data-off] { opacity: .62; }
 .sw-photo__btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .sw-photo__btns .sw-btn { padding: 0 6px; width: 100%; font-size: 15px; }
 .sw-photo__cap { margin-top: 8px; width: 100%; gap: 12px; }
@@ -81,8 +81,8 @@ export const PHOTO_CSS = /* css */ `
 .sw-photo[data-mode="camera"] .sw-photo__cap { animation: sw-photo-breathe 1.8s ease-in-out infinite alternate; }
 @keyframes sw-photo-breathe { from { filter: drop-shadow(0 0 3px rgba(25,227,255,.25)); } to { filter: drop-shadow(0 0 13px rgba(25,227,255,.8)); } }
 
-.sw-photo__hints { position: absolute; left: var(--sw-safe); bottom: 38px; max-width: 840px; padding: 10px 18px; }
-.sw-photo__hints .sw-hints { flex-wrap: wrap; gap: 8px 20px; font-size: 14px; letter-spacing: .1em; color: #c4dcec; }
+.sw-photo__hints { position: absolute; left: var(--sw-safe); bottom: 38px; max-width: 860px; padding: 10px 18px; }
+.sw-photo__hints .sw-hints { flex-wrap: wrap; gap: 8px 16px; font-size: 14px; letter-spacing: .07em; color: #c4dcec; }
 .sw-photo.is-in .sw-photo__hints { animation: sw-in-up .45s var(--sw-ease-out) .15s both; }
 
 .sw-photo__hot { position: absolute; right: 0; top: 0; bottom: 0; width: 36px; pointer-events: auto; }
@@ -96,7 +96,7 @@ export const PHOTO_CSS = /* css */ `
 .sw-photo__toast svg { color: var(--sw-emerald); }
 .sw-photo__toast.is-on { animation: sw-photo-toast 2.6s var(--sw-ease-out) .3s both; }
 @keyframes sw-photo-toast { 0% { opacity: 0; transform: translate(-50%, -16px); } 9%, 82% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -8px); } }
-.sw-photo__msg { position: absolute; left: 50%; bottom: 34px; padding: 7px 18px; opacity: 0; pointer-events: none; transform: translateX(-50%);
+.sw-photo__msg { position: absolute; left: 50%; bottom: 34px; padding: 7px 18px; white-space: nowrap; opacity: 0; pointer-events: none; transform: translateX(-50%);
   font-size: 14px; letter-spacing: .16em; text-transform: uppercase; color: #dff3ff; text-shadow: 0 1px 0 rgba(0,0,0,.8), 0 0 10px rgba(0,0,0,.9); background: rgba(2,8,14,.5); }
 .sw-photo__msg.is-on { animation: sw-photo-msg 2.8s ease-out both; }
 @keyframes sw-photo-msg { 0% { opacity: 0; } 10%, 70% { opacity: 1; } 100% { opacity: 0; } }
@@ -188,8 +188,8 @@ export function createPhotoScreen(ctx: UIContext): PhotoScreen {
 
   // ── hint bars (one per mode) ────────────────────────────────────────────────
   const camHints = hintBar([
-    { kb: 'WASD / DRAG', pad: 'STICK', label: 'Orbit' },
-    { kb: 'Q E / WHEEL', pad: 'LT RT', label: 'Zoom' },
+    { kb: 'WASD \u00B7 DRAG', pad: 'STICK', label: 'Orbit' },
+    { kb: 'Q E \u00B7 WHEEL', pad: 'LT RT', label: 'Zoom' },
     { kb: 'ENTER', pad: 'A', label: 'Capture' },
     { kb: 'T', pad: 'X', label: 'Controls' },
     { kb: 'ESC', pad: 'B', label: 'Exit' },

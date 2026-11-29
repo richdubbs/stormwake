@@ -60,10 +60,10 @@ const CSS = /* css */ `
 .hb-mp__penl { font-weight: 800; font-size: 13px; letter-spacing: .12em; color: #ff8a9b; text-transform: uppercase; }
 .hb-mp__pen.is-hit { animation: hb-mp-hit .7s ease-out; }
 @keyframes hb-mp-hit { 0% { transform: scale(1.3); filter: brightness(2.1); } 35% { transform: scale(1); filter: brightness(1.6); } 100% { transform: scale(1); filter: none; } }
-.hb-mp__float { position: absolute; right: 8px; top: 0; font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 21px; color: var(--sw-crimson); opacity: 0;
+.hb-mp__float { position: absolute; right: 40px; top: 24px; font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 21px; color: var(--sw-crimson); opacity: 0;
   text-shadow: 0 2px 0 rgba(0,0,0,.8), 0 0 10px rgba(255,42,75,.9); }
 .hb-mp__float.is-on { animation: hb-mp-float .95s ease-out; }
-@keyframes hb-mp-float { 0% { opacity: 0; transform: translateY(8px) scale(.7); } 15% { opacity: 1; transform: translateY(0) scale(1.15); } 100% { opacity: 0; transform: translateY(-30px) scale(1); } }
+@keyframes hb-mp-float { 0% { opacity: 0; transform: translateY(10px) scale(.7); } 14% { opacity: 1; transform: translateY(0) scale(1.15); } 100% { opacity: 0; transform: translateY(-38px) scale(1); } }
 
 /* gauntlet title */
 .hb-mp__title { white-space: nowrap; font-weight: 800; font-size: 23px; line-height: 25px; letter-spacing: .1em; text-transform: uppercase; color: #fff; align-self: flex-end;
@@ -129,7 +129,7 @@ export function createModePanel(ctx: UIContext): HudPart {
   penV.appendChild(penCell.node);
   const pen = el('div', { class: 'hb-mp__pen' }, penV, el('span', { class: 'hb-mp__penl', text: 'Penalty' }));
   const floater = el('div', { class: 'hb-mp__float', text: '+2.5s' });
-  const penWrap = el('div', { class: 'hb-mp__penwrap' }, floater, pen);
+  const penWrap = el('div', { class: 'hb-mp__penwrap' }, pen);
 
   const progress = el('div', { class: 'hb-mp__prog hb-mp__only-slalom' });
   const timeV = el('span', { class: 'hb-mp__timev' });
@@ -152,7 +152,7 @@ export function createModePanel(ctx: UIContext): HudPart {
     el('div', { class: 'hb-mp__r3' },
       el('div', { class: 'hb-mp__time' }, paceL, timeV),
       el('div', { class: 'hb-mp__pips' }, ...pips)));
-  const root = el('div', { class: 'hb-mp', data: { mode: 'arcade', pace: 3 }, aria: { hidden: 'true' } }, plate);
+  const root = el('div', { class: 'hb-mp', data: { mode: 'arcade', pace: 3 }, aria: { hidden: 'true' } }, plate, floater);
   root.hidden = true;
 
   const modeCell = new AttrCell(root, 'data-mode');
@@ -231,7 +231,11 @@ export function createModePanel(ctx: UIContext): HudPart {
       for (const q of qPars) q.reset();
       missCount = 0;
       resolved = 0;
-      for (const f of [pen, floater, comboV, ringsV]) f.classList.remove('is-hit', 'is-on', 'is-pop', 'is-break', 'is-bump');
+      // event-driven classes only (is-on on the chip belongs to its ClassCell)
+      pen.classList.remove('is-hit');
+      floater.classList.remove('is-on');
+      comboV.classList.remove('is-pop', 'is-break');
+      ringsV.classList.remove('is-bump');
       while (progress.firstChild) progress.removeChild(progress.firstChild);
       segs = [];
       missed = new Uint8Array(0);

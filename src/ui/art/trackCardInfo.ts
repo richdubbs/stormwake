@@ -13,25 +13,23 @@ export interface ModeTab {
   readonly label: string;
   /** One line shown under the tabs. */
   readonly blurb: string;
-  /** Caption under the best-time tile. */
-  readonly caption: string;
 }
 
 export const MODE_TABS: readonly ModeTab[] = [
   {
-    mode: 'arcade', label: 'ARCADE RACE', caption: 'FULL GRID RACE',
+    mode: 'arcade', label: 'ARCADE RACE',
     blurb: '12 craft  ·  3 laps  ·  beat the checkpoint clock',
   },
   {
-    mode: 'slalom', label: 'RING SLALOM', caption: 'PLASMA RING TIME ATTACK',
+    mode: 'slalom', label: 'RING SLALOM',
     blurb: '28–36 plasma rings  ·  +2.5s for every miss  ·  solo time attack',
   },
   {
-    mode: 'gauntlet', label: 'HAZARD GAUNTLET', caption: 'MINES  ·  DRUMS  ·  DEBRIS',
+    mode: 'gauntlet', label: 'HAZARD GAUNTLET',
     blurb: 'Mines, fuel drums and drifting debris  ·  solo time trial',
   },
   {
-    mode: 'championship', label: 'CHAMPIONSHIP', caption: 'GRAND PRIX TOUR',
+    mode: 'championship', label: 'CHAMPIONSHIP',
     blurb: 'Sequential multi-event tour  ·  points 12 / 9 / 7 / 5 …',
   },
 ];
@@ -65,6 +63,13 @@ export const NO_TIME = '--:--.---';
 export function fmtBest(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return NO_TIME;
   return fmtTime(seconds, 3, true);
+}
+
+/** Right-hand caption of the best-time tile: the catalog par race time, or the kind of time trial. */
+export function parText(mode: GameMode, parTime: string): string {
+  if (mode === 'slalom' || mode === 'gauntlet') return 'TIME TRIAL';
+  const p = parTime.trim();
+  return p === '' || p === '\u2014' || p === '-' ? 'PAR \u2014' : `PAR ${p}`;
 }
 
 export function fmtLaps(n: number): string {

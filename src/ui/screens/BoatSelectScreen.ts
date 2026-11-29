@@ -22,10 +22,10 @@ import { navigable } from '../kit/nav';
 import type { BoatSelectScreen, UIContext } from '../types';
 
 const COL_INNER_W = 316; // info panel inner width (name fitting)
-const CARD_W = 124;
+const CARD_W = 128;
 const CARD_GAP = 8;
 const CARD_H = 94;
-const FIG_GLYPH_W = 176; // schematic glyph width in px (reference px)
+const FIG_GLYPH_W = 216; // schematic glyph width in px (reference px)
 const TWEEN_SECONDS = 0.55;
 
 const BOAT_CSS = /* css */ `
@@ -43,10 +43,11 @@ const BOAT_CSS = /* css */ `
   text-shadow: 0 2px 0 rgba(0,0,0,.6), 0 0 18px rgba(0,0,0,.7); }
 
 /* columns */
-.bs-col { position: absolute; top: 80px; width: 356px; display: flex; flex-direction: column; gap: 10px; }
+.bs-col { position: absolute; top: 80px; width: 356px; height: 432px; display: flex; flex-direction: column; gap: 9px; }
 .bs-col--l { left: 32px; animation: sw-in-left .5s var(--sw-ease-out) both; }
 .bs-col--r { right: 32px; animation: sw-in-right .5s var(--sw-ease-out) both; animation-delay: .06s; }
 .bs-col > .sw-panel { width: 100%; }
+.bs-col--l > .bs-liv { flex: 1 1 auto; }
 
 /* info panel */
 .bs-info { padding: 14px 20px 14px; display: flex; flex-direction: column; gap: 7px; }
@@ -55,8 +56,11 @@ const BOAT_CSS = /* css */ `
 .bs-roster b { font-size: 34px; line-height: 1; font-weight: 800; color: #fff; text-shadow: 0 0 14px var(--sw-cyan-glow); }
 .bs-roster span { font-family: var(--sw-mono); font-style: normal; font-size: 14px; color: var(--sw-dim); font-weight: 700; letter-spacing: .04em; }
 .bs-badges { display: flex; align-items: center; gap: 8px; }
-.bs-badges .sw-badge { height: 26px; font-size: 15px; }
+.bs-badges .sw-badge { height: 26px; font-size: 14px; letter-spacing: .12em; padding: 0 10px; }
+.bs-roster { white-space: nowrap; flex: none; }
 .bs-badge-state { display: inline-flex; align-items: center; gap: 5px; }
+.bs-info.is-champ { --edge: var(--sw-gold); }
+.bs-info.is-champ .bs-name { color: #fff3b8; }
 .bs-badge-state svg { width: 13px; height: 13px; }
 .bs-name-wrap { position: relative; height: 46px; display: flex; align-items: center; }
 .bs-name { display: inline-block; white-space: nowrap; transform-origin: 0 50%; font-size: 44px; line-height: 1; font-weight: 800; letter-spacing: .03em;
@@ -92,6 +96,7 @@ const BOAT_CSS = /* css */ `
 .bs-od-wrap::before { content: ""; position: absolute; inset: -10px -14px; opacity: 0; pointer-events: none; transition: opacity .25s;
   background: radial-gradient(ellipse at 50% 50%, rgba(255,178,26,.62), rgba(255,120,0,.18) 55%, transparent 72%); }
 .bs-od-wrap.is-on::before { opacity: 1; animation: sw-pulse 1.5s ease-in-out infinite; }
+.bs-od::before { background: linear-gradient(180deg, rgba(78,46,2,.95), rgba(26,14,2,.96)); }
 .bs-od { width: 100%; min-height: 52px; padding: 0 14px 0 12px; font-size: 18px; letter-spacing: .06em; white-space: nowrap; justify-content: space-between; --edge: var(--sw-amber); }
 .bs-od__in { display: flex; align-items: center; gap: 8px; }
 .bs-od__in .sw-key { margin-right: 4px; }
@@ -130,7 +135,7 @@ const BOAT_CSS = /* css */ `
 .bs-liv__dot { flex: none; width: 10px; height: 10px; transform: rotate(45deg); background: var(--glow, var(--sw-cyan)); box-shadow: 0 0 8px var(--glow, var(--sw-cyan)); }
 
 /* performance panel */
-.bs-stats { padding: 12px 20px 14px; display: flex; flex-direction: column; gap: 9px; }
+.bs-stats { padding: 10px 20px 12px; display: flex; flex-direction: column; gap: 7px; flex: none; }
 .bs-stats__head { display: flex; align-items: center; justify-content: space-between; }
 .bs-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--sw-dim); font-weight: 700; }
 .bs-legend i { width: 10px; height: 10px; display: inline-block; transform: skewX(-24deg); }
@@ -151,7 +156,7 @@ const BOAT_CSS = /* css */ `
 .bs-bar::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: repeating-linear-gradient(90deg, transparent 0, transparent calc(10% - 2px), rgba(3,10,16,.72) calc(10% - 2px), rgba(3,10,16,.72) 10%); }
 .bs-speed .bs-bar { height: 14px; margin-top: 0; }
-.bs-speed .bs-stat__head { height: 40px; align-items: flex-end; }
+.bs-speed .bs-stat__head { height: 38px; align-items: flex-end; }
 .bs-speed .bs-stat__label { padding-bottom: 4px; }
 .bs-speed .bs-best { margin-bottom: 5px; }
 .bs-speed__big { font-size: 38px; letter-spacing: -.01em; }
@@ -160,33 +165,34 @@ const BOAT_CSS = /* css */ `
 .bs-speed__od .sw-num { font-size: 15px; }
 .bs-speed__od .a { color: var(--sw-cyan); } .bs-speed__od .b { color: var(--sw-amber); }
 .bs-speed__od .arrow { color: var(--sw-dim); font-size: 14px; }
-.bs-speed__od .tagod { font-size: 13px; letter-spacing: .18em; color: var(--sw-amber); font-weight: 800; margin-left: 2px; }
+.bs-speed__od .tagod { font-size: 13px; letter-spacing: .18em; color: var(--sw-amber); font-weight: 800; margin-left: 2px; text-transform: uppercase; }
 .bs-mass { font-size: 13px; color: var(--sw-dim); font-weight: 700; }
 
 /* schematic panel */
-.bs-schem { padding: 10px 16px 10px 14px; display: flex; gap: 14px; align-items: center; }
-.bs-fig { position: relative; flex: none; width: ${FIG_GLYPH_W + 24}px; height: 96px; }
-.bs-fig__g { position: absolute; left: 0; top: 5px; width: ${FIG_GLYPH_W}px; height: ${Math.round(FIG_GLYPH_W * 48 / 134)}px; }
+.bs-schem { padding: 10px 18px 8px; display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-height: 0; }
+.bs-schem__head { display: flex; align-items: center; gap: 10px; height: 30px; }
+.bs-schem__head .sw-label { font-size: 12px; letter-spacing: .18em; }
+.bs-hull { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.bs-hull__name { display: inline-block; white-space: nowrap; transform-origin: 0 50%; font-size: 17px; line-height: 1; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #fff; }
+.bs-plate { display: inline-flex; align-items: center; gap: 7px; flex: none; }
+.bs-plate__lab { font-size: 12px; letter-spacing: .16em; color: var(--sw-dim); font-weight: 700; text-transform: uppercase; }
+.bs-plate__no { display: inline-flex; align-items: center; justify-content: center; min-width: 46px; height: 28px; padding: 0 8px; font-size: 20px; color: #0b1118; background: #f1f6fa;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+.bs-fig { position: relative; flex: 1 1 auto; min-height: 0; }
+.bs-fig__g { position: absolute; left: 14px; top: 4px; width: ${FIG_GLYPH_W}px; height: ${Math.round(FIG_GLYPH_W * 48 / 134)}px; }
 .bs-fig__g > svg { position: absolute; inset: 0; opacity: 0; transform: translateX(14px); transition: opacity .25s, transform .4s var(--sw-ease-out); }
 .bs-fig__g > svg.is-on { opacity: 1; transform: none; }
 .bs-dim { position: absolute; background: rgba(150,230,255,.55); pointer-events: none; transition: left .4s var(--sw-ease-spring), width .4s var(--sw-ease-spring), top .4s var(--sw-ease-spring), height .4s var(--sw-ease-spring); }
-.bs-dim--h { height: 1px; top: 82px; }
-.bs-dim--v { width: 1px; left: ${FIG_GLYPH_W + 10}px; }
+.bs-dim--h { height: 1px; }
+.bs-dim--v { width: 1px; left: ${FIG_GLYPH_W + 26}px; }
 .bs-dim--h::before, .bs-dim--h::after { content: ""; position: absolute; top: -4px; width: 1px; height: 9px; background: inherit; }
 .bs-dim--h::before { left: 0; } .bs-dim--h::after { right: 0; }
 .bs-dim--v::before, .bs-dim--v::after { content: ""; position: absolute; left: -4px; height: 1px; width: 9px; background: inherit; }
 .bs-dim--v::before { top: 0; } .bs-dim--v::after { bottom: 0; }
 .bs-dim__lab { position: absolute; font-family: var(--sw-mono); font-style: normal; font-size: 13px; font-weight: 700; color: #bff4ff; white-space: nowrap; padding: 0 5px; line-height: 14px;
-  background: rgba(8,15,24,.92); }
+  background: rgba(8,15,24,.94); }
 .bs-dim--h .bs-dim__lab { left: 50%; top: -7px; transform: translateX(-50%); }
 .bs-dim--v .bs-dim__lab { left: 0; top: 50%; transform: translate(-50%, -50%) rotate(-90deg); }
-.bs-schem__txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
-.bs-schem__txt .sw-label { font-size: 12px; letter-spacing: .18em; }
-.bs-hull { font-size: 16px; line-height: 1.05; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: #fff; }
-.bs-plate { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin-top: 2px; }
-.bs-plate__no { display: inline-flex; align-items: center; justify-content: center; min-width: 46px; height: 28px; padding: 0 8px; font-size: 20px; color: #0b1118; background: #f1f6fa;
-  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
-.bs-plate__lab { font-size: 12px; letter-spacing: .18em; color: var(--sw-dim); font-weight: 700; text-transform: uppercase; }
 
 /* carousel */
 .bs-car { position: absolute; left: 32px; right: 32px; bottom: 100px; height: var(--ch); display: flex; justify-content: center; pointer-events: auto; cursor: pointer;
@@ -419,8 +425,6 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
   const rowBoost = mkRow('Boost efficiency', tBoost);
 
   const stats = el('div', { class: 'sw-panel bs-stats' },
-    el('div', { class: 'bs-stats__head' }, el('span', { class: 'sw-label' }, 'Performance'), el('span', { class: 'bs-legend' }, el('i', { class: 'a' }), 'Base', el('i', { class: 'b' }), 'Overdrive')),
-    el('div', { class: 'bs-stats__rule' }),
     speedBlock, rowAccel.node, rowHandling.node, rowArmor.node, rowBoost.node);
 
   // schematic panel: blueprint hull with dimension lines, hull type and race number
@@ -434,13 +438,15 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
   const dimVText = new TextCell('');
   dimV.appendChild(el('span', { class: 'bs-dim__lab' }, dimVText.node));
   const hullText = new TextCell('');
+  const hullSpan = el('span', { class: 'bs-hull__name' }, hullText.node);
+  const hullBox = el('div', { class: 'bs-hull' }, hullSpan);
   const raceText = new TextCell('');
   const schem = el('div', { class: 'sw-panel sw-panel--flat bs-schem' },
-    el('div', { class: 'bs-fig' }, figG, dimH, dimV),
-    el('div', { class: 'bs-schem__txt' },
+    el('div', { class: 'bs-schem__head' },
       el('span', { class: 'sw-label' }, 'Hull'),
-      el('div', { class: 'bs-hull' }, hullText.node),
-      el('div', { class: 'bs-plate' }, el('span', { class: 'bs-plate__no sw-num' }, raceText.node), el('span', { class: 'bs-plate__lab' }, 'Race no.'))));
+      hullBox,
+      el('div', { class: 'bs-plate' }, el('span', { class: 'bs-plate__lab' }, 'No.'), el('span', { class: 'bs-plate__no sw-num' }, raceText.node))),
+    el('div', { class: 'bs-fig' }, figG, dimH, dimV));
   root.appendChild(el('div', { class: 'bs-col bs-col--r' }, stats, schem));
 
   // ── carousel ─────────────────────────────────────────────────────────────────
@@ -565,6 +571,10 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     const k = fitScaleX(nameEl.offsetWidth, COL_INNER_W);
     nameEl.style.transform = k < 1 ? `scaleX(${k.toFixed(3)})` : '';
   }
+  function fitHull(): void {
+    const k = fitScaleX(hullSpan.offsetWidth, hullBox.clientWidth);
+    hullSpan.style.transform = k < 1 ? `scaleX(${k.toFixed(3)})` : '';
+  }
   function fitLivery(): void {
     const k = fitScaleX(livNameSpan.offsetWidth, 240);
     livNameSpan.style.transform = k < 1 ? `scaleX(${k.toFixed(3)})` : '';
@@ -599,6 +609,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     morphText.set(b.morph);
     lockNote.hidden = !locked;
     unlockedNote.hidden = true;
+    info.classList.toggle('is-champ', b.unlockable && !locked);
     feel.hidden = locked;
     feelDamp.set(`${fmtPercent(b.waveDamping)}%`);
     feelSkim.set(`±${Math.round(b.landingToleranceDeg)}°`);
@@ -613,14 +624,14 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     // schematic dimension lines follow the silhouette bounds
     const bd = GLYPH_BOUNDS[b.hull];
     const s = FIG_GLYPH_W / 134;
-    const gh = FIG_GLYPH_W * 48 / 134;
-    dimH.style.left = `${((bd.x0 + 14) * s).toFixed(1)}px`;
+    dimH.style.left = `${(14 + (bd.x0 + 14) * s).toFixed(1)}px`;
     dimH.style.width = `${((bd.x1 - bd.x0) * s).toFixed(1)}px`;
-    dimH.style.top = `${(5 + gh + 12).toFixed(1)}px`;
-    dimV.style.top = `${(5 + (24 - bd.y) * s).toFixed(1)}px`;
+    dimH.style.top = `${(4 + (24 + bd.y) * s + 7).toFixed(1)}px`;
+    dimV.style.top = `${(4 + (24 - bd.y) * s).toFixed(1)}px`;
     dimV.style.height = `${(bd.y * 2 * s).toFixed(1)}px`;
 
     fitName();
+    fitHull();
     if (!instant && dir !== 0) {
       for (const n of [nameWrap, tagEl, blurbLayer]) {
         n.classList.remove('bs-swap-l', 'bs-swap-r');

@@ -29,7 +29,7 @@ export const LOADING_CSS = /* css */ `
 .sw-load__pct small { margin: 6px 0 0 6px; font-size: 26px; color: var(--sw-cyan); font-style: italic; font-family: var(--sw-display); font-weight: 800; }
 .sw-load.is-done .sw-load__pct { animation: sw-pop .5s var(--sw-ease-spring); }
 
-.sw-load__rail { position: relative; height: 24px; margin-top: 14px; }
+.sw-load__rail { position: relative; height: 24px; margin-top: 46px; }
 .sw-load__bar { position: absolute; inset: 0; overflow: hidden; -webkit-mask: ${CHEV} 0 0 / 20px 24px repeat-x; mask: ${CHEV} 0 0 / 20px 24px repeat-x; }
 .sw-load__track { position: absolute; inset: 0; background: rgba(147,180,203,.22); }
 .sw-load__fill { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); will-change: transform;

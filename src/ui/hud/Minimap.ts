@@ -45,17 +45,18 @@ const CSS = /* css */ `
 
 .hb-cat { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
 .hb-cat.is-warn, .hb-cat.is-hit { display: block; }
-.hb-cat__ring { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--sw-crimson);
-  box-shadow: 0 0 8px rgba(255,42,75,.8), inset 0 0 8px rgba(255,42,75,.5); opacity: 0; }
+.hb-cat__ring { position: absolute; left: -19px; top: -19px; width: 38px; height: 38px; border-radius: 50%; border: 2.5px solid var(--sw-crimson);
+  box-shadow: 0 0 10px rgba(255,42,75,.9), inset 0 0 10px rgba(255,42,75,.6); opacity: 0; }
 .hb-cat.is-warn .hb-cat__ring { animation: hb-cat-ping .95s cubic-bezier(.2,.7,.3,1) infinite; }
 .hb-cat.is-warn .hb-cat__ring:nth-child(2) { animation-delay: .47s; }
 .hb-cat.is-hit .hb-cat__ring { animation: hb-cat-hit .7s ease-out 1 both; }
 .hb-cat.is-hit .hb-cat__ring:nth-child(2) { display: none; }
-.hb-cat__core { position: absolute; left: -4.5px; top: -4.5px; width: 9px; height: 9px; background: var(--sw-crimson); border: 1.5px solid #1b0309;
-  transform: rotate(45deg); box-shadow: 0 0 8px rgba(255,42,75,.95); }
+.hb-cat__core { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; background: var(--sw-crimson); border: 1.5px solid #1b0309;
+  transform: rotate(45deg); box-shadow: 0 0 10px rgba(255,42,75,1); }
 .hb-cat.is-warn .hb-cat__core { animation: sw-pulse .5s ease-in-out infinite; }
-.hb-cat.is-hit .hb-cat__core { left: -6.5px; top: -6.5px; width: 13px; height: 13px; animation: hb-cat-slam .35s var(--sw-ease-spring) 1 both; }
-.hb-cat.is-hit .hb-cat__core::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 7px; margin: -3.5px 0 0 -1px; background: #fff; }
+.hb-cat.is-warn .hb-cat__core::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 6px; margin: -3px 0 0 -1px; background: #fff; }
+.hb-cat.is-hit .hb-cat__core { left: -8px; top: -8px; width: 16px; height: 16px; animation: hb-cat-slam .35s var(--sw-ease-spring) 1 both; }
+.hb-cat.is-hit .hb-cat__core::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2.5px; height: 9px; margin: -4.5px 0 0 -1.25px; background: #fff; }
 @keyframes hb-cat-ping { 0% { transform: scale(.25); opacity: .95; } 100% { transform: scale(1.25); opacity: 0; } }
 @keyframes hb-cat-hit { 0% { transform: scale(.4); opacity: 1; } 100% { transform: scale(1.7); opacity: 0; } }
 @keyframes hb-cat-slam { 0% { transform: rotate(45deg) scale(2.2); } 100% { transform: rotate(45deg) scale(1); } }
