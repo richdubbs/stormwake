@@ -51,7 +51,7 @@ const SHIRTS = ['#f2f2ee', '#17c4e0', '#e6b422', '#e8553d', '#1f4f9c', '#f6c9a8'
 class Crowd implements DynamicPart {
   private readonly keep = new Keep();
   /** Explicit bounds: the crowd is a set piece, never dropped by the draw governor, drawn out to 420 m. */
-  readonly bounds: PartBounds;
+  readonly bounds?: PartBounds;
   constructor(ctx: BuildContext, spots: readonly CrowdSpot[]) {
     const n = spots.length;
     const rnd = ctx.rng('startBay:crowd-look');
@@ -109,7 +109,8 @@ class Crowd implements DynamicPart {
     cz /= Math.max(1, n);
     let rad = 0;
     for (const s of spots) rad = Math.max(rad, Math.hypot(s.x - cx, s.z - cz));
-    this.bounds = { x: cx, y: 3, z: cz, radius: rad + 6, cullDist: 420, objects: [mesh] };
+    // medium / low drop crowds entirely (budgetConfig cosmetic families): explicit bounds would bypass that, so only high / ultra get them
+    if (ctx.q.quality === 'ultra' || ctx.q.quality === 'high') this.bounds = { x: cx, y: 3, z: cz, radius: rad + 6, cullDist: 420, objects: [mesh] };
   }
 
   update(): void { /* animated entirely in the vertex shader */ }

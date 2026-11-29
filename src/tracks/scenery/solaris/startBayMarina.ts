@@ -487,7 +487,8 @@ class MarinaPart implements DynamicPart {
     if (buoys.boundingSphere) buoys.boundingSphere.radius += 3;
 
     // ── bunting and banners: one cloth batch
-    const objs: THREE.Object3D[] = [buoys];
+    // buoys are a cosmetic family dropped on medium / low (budgetConfig): keep them out of the explicit bounds there
+    const objs: THREE.Object3D[] = ctx.q.quality === 'ultra' || ctx.q.quality === 'high' ? [buoys] : [];
     if (cloth.length) {
       const batch = nonSolid(ctx.fx.clothBatch(cloth));
       batch.name = 'startBay:cloth';

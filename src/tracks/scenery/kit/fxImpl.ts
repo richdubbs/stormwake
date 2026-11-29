@@ -18,7 +18,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, abs, atan, attribute, clamp, cos, dot, faceDirection, float, floor, fract, mix, modelPosition,
-  normalFlat, normalLocal, normalView, normalize, pow, positionLocal, positionView, renderGroup, saturate, sin,
+  normalLocal, normalView, normalize, pow, positionLocal, positionView, renderGroup, saturate, sin,
   smoothstep, sqrt, step, transformNormalToView, uniform, uv, vec2, vec3, vec4,
 } from 'three/tsl';
 import type { ClothPlacement, CreateFxLibrary, FxLibrary, RainbowArcOptions, WaterfallOptions } from './fx';
@@ -139,7 +139,7 @@ function buildWaterfallGeometry(width: number, height: number, steps: number, bo
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  void nrm;
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setAttribute('aWf', new THREE.Float32BufferAttribute(wf, 4));
   g.setIndex(idx);
@@ -329,9 +329,9 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const lf = fract(cx);
     const r = hash21(vec2(cell, phase.add(seed * 11.0)));
     const sp = r.mul(0.9).add(0.6).mul(speed);
-    const prof = smoothstep(0.0, 0.3, lf).mul(smoothstepRev(1.0, 0.62, lf));
+    const prof = smoothstep(0.0, 0.45, lf).mul(smoothstepRev(1.0, 0.5, lf));
     const along = vnoise(vec2(cell.mul(13.7).add(seed * 5.0), ym.sub(t.mul(sp)).mul(yf)));
-    return prof.mul(smoothstep(0.3, 0.82, along)).mul(r.mul(0.7).add(0.3));
+    return prof.mul(smoothstep(0.22, 0.9, along)).mul(r.mul(0.6).add(0.4));
   };
 
   /**
@@ -367,9 +367,9 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     m.positionNode = positionLocal.add(normalLocal.mul(billow.mul(bAmp).mul(smoothstep(0.0, 5.0, ym))));
 
     // ── streak columns of different width / speed / brightness ──
-    let streak = waterColumns(xm, ym, t, phase, 0.45, 0, 0.12, 7.5).mul(0.7)
-      .add(waterColumns(xm, ym, t, phase, 1.3, 1, 0.26, 9.5).mul(0.55));
-    if (rich) streak = streak.add(waterColumns(xm, ym, t, phase, 3.4, 2, 0.6, 12.5).mul(0.4));
+    let streak = waterColumns(xm, ym, t, phase, 0.4, 0, 0.1, 7.5).mul(0.75)
+      .add(waterColumns(xm, ym, t, phase, 0.95, 1, 0.2, 9.5).mul(0.6));
+    if (rich) streak = streak.add(waterColumns(xm, ym, t, phase, 2.1, 2, 0.35, 12.5).mul(0.3));
     const thick = vnoise(vec2(xm.mul(0.5).add(phase), ym.mul(0.08).sub(t.mul(1.2))));
     const strandProf = sqrt(clamp01(float(1).sub(across.mul(2).sub(1).pow(2))));
     const pulse = sin(ym.mul(0.9).sub(t.mul(8.0)).add(phase)).mul(0.5).add(0.5);
@@ -408,8 +408,8 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const cover = clamp01(streak.mul(1.15).add(foamAmt.mul(0.9)));
     let a = baseA.add(baseA.oneMinus().mul(cover));
     a = a.mul(mix(float(0.55), float(1), topLip)).mul(edgeCut).mul(topFade).mul(fnode(P.opacity));
-    // a sheet seen edge-on collapses to a thin bright line: fade it out (no normal attribute needed)
-    const facing = abs(dot(normalFlat, normalize(positionView.negate())));
+    // a sheet seen edge-on collapses to a thin bright line: fade it out (uses the sheet's vertex normal; derivative normals are noisy at range)
+    const facing = abs(dot(normalView, normalize(positionView.negate())));
     a = a.mul(smoothstep(0.03, 0.3, facing)).mul(nearFadeOf(P.near));
     m.opacityNode = clamp01(a);
   };
@@ -487,7 +487,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const geo = cacheGeo(`bmg|${o.radiusBottom}|${o.radiusTop}|${o.height}|${seg}`, () => buildShaftGeometry(o.radiusBottom, o.radiusTop, o.height, seg, 8));
     // a fatter shaft fades further out (the camera sits inside / beside it); quantised to a few levels so materials stay shared
     const r = Math.max(o.radiusBottom, o.radiusTop);
-    const near = o.nearFade ?? 9; void r;
+    const near = o.nearFade ?? (r < 1.5 ? 5 : r < 5 ? 9 : r < 12 ? 14 : 20);
     const mesh = new THREE.Mesh(geo, beamMaterial(o.color, o.intensity, o.flicker ?? 0.15, nearKey(Math.max(0.5, near))));
     mesh.name = 'fx:beam';
     mesh.castShadow = false;
@@ -661,7 +661,7 @@ export const createFxLibrary: CreateFxLibrary = (q: QualityScale): FxLibrary => 
     const seg = segDetail(28);
     const geo = cacheGeo(`mig|${o.radius}|${o.height}|${seg}`, () => buildShaftGeometry(o.radius, o.radius * 1.35, o.height, seg, 6));
     // wisps fade out near the camera; bigger columns start fading further out (quantised so materials stay shared)
-    const near = o.nearFade ?? 8;
+    const near = o.nearFade ?? (o.radius < 1.5 ? 3.5 : o.radius < 4 ? 5.5 : o.radius < 8 ? 8 : 11);
     const mesh = new THREE.Mesh(geo, mistMaterial(o.tint ?? '#eef6f8', o.density ?? 1, nearKey(Math.max(0.5, near))));
     mesh.name = 'fx:mist';
     mesh.castShadow = false;
