@@ -152,8 +152,11 @@ export const tridentCraft: CraftDef = {
 
     // sponson transom: gold foil heat-shield plate + glowing diffuser slit
     {
-      const g = pillow(0.34, 0.3, 0.03, 0.6, 3, { pos: [SP_X + 0.03, 0.5, 4.64 + 0.01] });
+      const g = pillow(0.34, 0.3, 0.03, 0.2, 3, { pos: [SP_X + 0.03, 0.5, 4.64 + 0.01] });
       c.addPair('trim', g, sponson, { code: TrimCode.GOLD });
+      for (const k of [-1, 0, 1]) {
+        c.addPair('trim', pillow(0.03, 0.22, 0.02, 0.2, 2, { pos: [SP_X + 0.03 + k * 0.095, 0.5, 4.64 + 0.026] }), sponson, { code: TrimCode.MATTE });
+      }
       const e = pillow(0.3, 0.028, 0.03, 0.7, 3, { pos: [SP_X + 0.03, 0.72, 4.64 + 0.01] });
       c.addPair('emissive', e, sponson, { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
     }
@@ -196,7 +199,7 @@ export const tridentCraft: CraftDef = {
     }
 
     // ───────── rear: LED bar, nozzle cluster ─────────
-    ledBar(c, { at: [0, 0.74, 4.58 + 0.004], width: 1.1, height: 0.06, curve: 0.03 });
+    ledBar(c, { at: [0, 0.74, 4.58 + 0.004], width: 1.1, height: 0.06, curve: 0 });
 
     const barrels: { x: number; y: number; r: number; part: number; plume: number }[] = [
       { x: 0.56, y: 1.2, r: 0.19, part: nozSide.R, plume: 5.2 },
@@ -210,7 +213,7 @@ export const tridentCraft: CraftDef = {
       c.add('trim', lathe({
         profile: [[3.58, b.r * 0.86], [3.62, b.r * 0.9, true], [4.1, b.r * 0.9, true], [4.14, b.r * 0.84]], segs: c.seg(16, 10), center: [b.x, b.y, 0],
       }), { part: b.part, code: TrimCode.GOLD });
-      nozzleBell(c, { at: [b.x, b.y, zs + 0.18], radius: b.r, length: 0.55, part: b.part, plumeLength: b.plume, shock: 5 });
+      nozzleBell(c, { at: [b.x, b.y, zs + 0.18], radius: b.r, length: 0.55, part: b.part, plumeLength: b.plume, shock: 5, code: TrimCode.GUNMETAL });
       // lift piston: chrome rod rides the barrel, down into the cowl
       c.add('trim', tube({ path: [[b.x, b.y - 0.04, 4.0], [b.x, b.y - 0.7, 4.0]], radius: 0.032, radial: c.seg(8, 6), along: 1, capEnd: true }), { part: b.part, code: TrimCode.CHROME });
     }

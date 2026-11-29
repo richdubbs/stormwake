@@ -18,7 +18,7 @@ import { canopy, conduit, fan, ledBar } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { xf } from '../kit/grid';
 import { hullPath, type HullLoftOpts } from '../kit/hull';
-import { fuselage, lathe, plate, torusZ, tube } from '../kit/shapes';
+import { fuselage, lathe, pillow, plate, torusZ, tube } from '../kit/shapes';
 import type { V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 import {
@@ -37,7 +37,7 @@ export const ironcladCraft: CraftDef = {
     const rad = (hi: number, lo: number): number => (hero ? hi : lo);
 
     // helper: a bolt/rivet row (hero: full density, rival: every other one)
-    const thin = (sites: BoltSite[]): BoltSite[] => (hero ? sites : sites.filter((_, i) => i % 2 === 0));
+    const thin = (sites: BoltSite[]): BoltSite[] => (hero ? sites : sites.filter((_, i) => i % 3 === 1));
     const addBolts = (sites: BoltSite[], r: number, h: number, part = 0, code: number = TrimCode.GUNMETAL): void => {
       const use = thin(sites);
       if (use.length) c.add('trim', bolts(use, r, h, hero ? 6 : 4), { part, code });
@@ -181,7 +181,7 @@ export const ironcladCraft: CraftDef = {
     const ramParts = [ramD, ramC, ramB, ramA];
     const stowFront = [-3.15, -3.6, -4.05, -4.5];
     const plateLen = [1.25, 1.5, 1.65, 1.6];
-    const stepHw = [0.0, -0.05, -0.1, -0.15]; // each inner plate is 5 cm slimmer: the telescoping collars
+    const stepHw = [0.0, -0.04, -0.08, -0.12]; // each inner plate is 5 cm slimmer: the telescoping collars
     const stepTop = [0.0, -0.035, -0.07, -0.105];
     const glowPeak = [2.8, 3.4, 4.0, 4.5];
     const uOf = (zd: number): number => clamp((ZB - zd) / RAM_LEN, -0.3, 1.0);
@@ -189,7 +189,7 @@ export const ironcladCraft: CraftDef = {
     for (let k = 0; k < 4; k++) {
       const zf = stowFront[k];
       const Lk = plateLen[k];
-      const hwE = (zr: number): number => (0.74 - 0.44 * uOf(zr - cum[k]) + stepHw[k]) * W;
+      const hwE = (zr: number): number => (0.78 - 0.4 * uOf(zr - cum[k]) + stepHw[k]) * W;
       const topE = (zr: number): number => 0.82 - 0.3 * uOf(zr - cum[k]) + stepTop[k];
       const nose = (zr: number): number => clamp((zr - zf) / 0.12, 0, 1);
       const hwN = (zr: number): number => hwE(zr) * (0.88 + 0.12 * Math.sqrt(nose(zr)));
@@ -238,12 +238,26 @@ export const ironcladCraft: CraftDef = {
         return [f * 0.5 * hwN(z), topN(z) + CREST * (1 - f), z];
       };
       c.addMirrored('trim', bevelPanel(hzs, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.016, bevel: 0.02, out: [0, 1, 0] }), { part, code: TrimCode.HAZARD });
+      // bevelled armour plates on the sloped side facets (front 0.45 m is the stowed, visible part)
+      const sideS = (za: number, zb: number): Surface => (u, v) => {
+        const z = lerp(za, zb, u);
+        return [lerp(0.5 * hwN(z), hwN(z), v), lerp(topN(z), topN(z) - 0.2, v), z];
+      };
+      for (const [da, db, code] of [[0.1, 0.4, TrimCode.TITANIUM], [0.55, 0.55 + Lk * 0.3, TrimCode.GUNMETAL]] as [number, number, number][]) {
+        const sf = sideS(zf + da, zf + db);
+        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.14, v1: 0.86, lift: 0.02, bevel: 0.02, out: [1, 0.6, 0] }), { part, code });
+        addBoltsMirrored(boltLine(sf, [1, 0.6, 0], 0.15, 0.85, 0.5, 3, 0.02), 0.012, 0.012, part);
+      }
+      // ram lock flash: the tip plate of the last wedge lights up
+      if (k === 3) {
+        c.add('emissive', pillow(2 * hwN(zf + 0.14) * 0.62, 0.3, 0.035, 0.5, 3, { pos: [0, 0.3, zf - 0.006] }), { part, code: EmissiveCode.RAMP, aux: [0.3, 5.5] });
+      }
       // rolled lip around the front face
       const ring: V3[] = [];
       for (const kk of [3, 2, 1]) ring.push(hullPath(opts, kk, -1, [0.0])[0]);
       ring.push(hullPath(opts, 0, 1, [0.0])[0]);
       for (const kk of [1, 2, 3]) ring.push(hullPath(opts, kk, 1, [0.0])[0]);
-      c.add('trim', tube({ path: ring, radius: 0.026, radial: rad(8, 5), along: c.seg(3, 2) }), { part, code: TrimCode.TITANIUM });
+      c.add('trim', tube({ path: ring, radius: 0.026, radial: rad(8, 4), along: c.seg(2, 2) }), { part, code: TrimCode.TITANIUM });
     }
     // armoured face plates on the bow bulkhead beside the ram
     for (const [y0, y1, code] of [[0.1, 0.34, TrimCode.HAZARD], [0.38, 0.62, TrimCode.TITANIUM]] as [number, number, number][]) {
@@ -268,8 +282,8 @@ export const ironcladCraft: CraftDef = {
       const x0 = s * nx;
       const place = (g: ReturnType<typeof lathe>): ReturnType<typeof lathe> => xf(g, { pos: [x0, ny, NZ] });
       // bell: outer shroud (seen from the side), rolled lip, deep inner liner and a white-hot throat at the bottom
-      c.add('trim', place(lathe({ profile: [[-0.75, 0.31], [-0.55, 0.32], [-0.3, 0.35], [-0.1, 0.395], [0, 0.41]], segs: c.seg(20, 14) })), { code: TrimCode.TITANIUM });
-      c.add('trim', xf(torusZ(0.405, 0.04, rad(8, 5), c.seg(26, 16)), { pos: [x0, ny, NZ] }), { code: TrimCode.GUNMETAL });
+      c.add('trim', place(lathe({ profile: [[-0.75, 0.31], [-0.55, 0.32], [-0.3, 0.35], [-0.1, 0.395], [0, 0.41]], segs: c.seg(16, 12) })), { code: TrimCode.TITANIUM });
+      c.add('trim', xf(torusZ(0.405, 0.04, rad(8, 4), c.seg(18, 12)), { pos: [x0, ny, NZ] }), { code: TrimCode.GUNMETAL });
       c.add('trim', place(lathe({ profile: [[-0.5, 0.24], [-0.38, 0.29], [-0.2, 0.34], [0, 0.375]], segs: c.seg(18, 12), flip: true })), { code: TrimCode.WARM_STEEL });
       c.add('emissive', xf(orientedGrid(
         (() => { const P: number[] = []; for (const r of [0.0005, 0.24]) for (let j = 0; j < 16; j++) { const a = (j / 16) * Math.PI * 2; P.push(Math.cos(a) * r, Math.sin(a) * r, 0); } return P; })(),
@@ -277,7 +291,7 @@ export const ironcladCraft: CraftDef = {
       ), { pos: [x0, ny, NZ - 0.49] }), { code: EmissiveCode.HOT });
       c.nozzle({ pos: [x0, ny, NZ], radius: 0.36, length: 6.5, shock: 6 });
       // armoured collar flange where the shroud leaves the transom
-      c.add('trim', torusZ(0.44, 0.05, rad(8, 5), c.seg(26, 16), { pos: [x0, ny, ZS + 0.04] }), { code: TrimCode.GUNMETAL });
+      c.add('trim', torusZ(0.44, 0.05, rad(8, 4), c.seg(18, 12), { pos: [x0, ny, ZS + 0.04] }), { code: TrimCode.GUNMETAL });
     }
 
     // ═════════════════════════════ turbine pods + deck wells ═════════════════════════════
@@ -290,7 +304,7 @@ export const ironcladCraft: CraftDef = {
         profile: [[-0.86, 0.33], [-0.8, 0.355], [-0.5, 0.365], [-0.2, R0], [0.3, R0], [0.62, 0.33], [0.8, 0.27]],
         segs: c.seg(20, 14),
       })), { part: podPart, code: PaintCode.PRIMARY });
-      c.add('trim', xf(torusZ(0.335, 0.045, rad(8, 5), c.seg(24, 16)), { pos: [px, POD_Y0, PODZ - 0.86] }), { part: podPart, code: TrimCode.TITANIUM });
+      c.add('trim', xf(torusZ(0.335, 0.045, rad(8, 4), c.seg(18, 12)), { pos: [px, POD_Y0, PODZ - 0.86] }), { part: podPart, code: TrimCode.TITANIUM });
       c.add('trim', place(lathe({ profile: [[-0.86, 0.3], [-0.5, 0.285], [-0.2, 0.27]], segs: c.seg(18, 12), flip: true })), { part: podPart, code: TrimCode.MATTE });
       const back = orientedGrid(
         (() => { const P: number[] = []; for (const r of [0.0005, 0.28]) for (let j = 0; j < 18; j++) { const a = (j / 18) * Math.PI * 2; P.push(px + Math.cos(a) * r, POD_Y0 + Math.sin(a) * r, PODZ - 0.2); } return P; })(),
@@ -299,7 +313,7 @@ export const ironcladCraft: CraftDef = {
       c.add('trim', back, { part: podPart, code: TrimCode.MATTE });
       c.add('emissive', xf(torusZ(0.3, 0.012, rad(6, 3), c.seg(26, 14)), { pos: [px, POD_Y0, PODZ - 0.8] }), { part: podPart, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
       for (const dz of [-0.3, 0.3]) {
-        c.add('trim', xf(torusZ(R0 + 0.004, 0.022, rad(6, 4), c.seg(22, 14)), { pos: [px, POD_Y0, PODZ + dz] }), { part: podPart, code: dz > 0 ? TrimCode.HAZARD : TrimCode.TITANIUM });
+        c.add('trim', xf(torusZ(R0 + 0.004, 0.022, rad(6, 3), c.seg(16, 10)), { pos: [px, POD_Y0, PODZ + dz] }), { part: podPart, code: dz > 0 ? TrimCode.HAZARD : TrimCode.TITANIUM });
       }
       c.add('trim', place(lathe({ profile: [[0.55, 0.335], [0.72, 0.31], [0.84, 0.28], [0.9, 0.265]], segs: c.seg(18, 12) })), { part: podPart, code: TrimCode.TITANIUM });
       c.add('trim', place(lathe({ profile: [[0.9, 0.24], [0.8, 0.2], [0.62, 0.14]], segs: c.seg(16, 10), flip: true })), { part: podPart, code: TrimCode.WARM_STEEL });
@@ -319,11 +333,20 @@ export const ironcladCraft: CraftDef = {
         around: c.seg(12, 8), capStart: true, capEnd: true,
       }), { part: podPart, code: TrimCode.GUNMETAL });
       for (const dz of [-0.4, 0.4]) {
-        c.add('trim', tube({ path: [[px, -0.81, PODZ + dz], [px, POD_Y0 - 0.4, PODZ + dz]], radius: 0.042, radial: rad(10, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.CHROME });
+        c.add('trim', tube({ path: [[px, -0.81, PODZ + dz], [px, POD_Y0 - 0.4, PODZ + dz]], radius: 0.05, radial: rad(10, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.CHROME });
+        for (const ry of hero ? [-0.36, -0.16] : [-0.26]) {
+          c.add('trim', xf(torusZ(0.062, 0.022, rad(6, 4), c.seg(12, 8)), { rot: [Math.PI / 2, 0, 0], pos: [px, ry, PODZ + dz] }), { part: podPart, code: TrimCode.TITANIUM });
+        }
         c.add('trim', lathe({ profile: [[0, 0.1], [0.03, 0.085], [0.03, 0.05]], segs: c.seg(14, 10), center: [px, 0.74, PODZ + dz] }), { code: TrimCode.GUNMETAL });
       }
+      // longitudinal armour ribs along the cowl
+      for (const a of [Math.PI / 2, Math.PI / 2 - 0.62, Math.PI / 2 + 0.62]) {
+        const path: V3[] = [-0.45, -0.05, 0.3, 0.52].map((dz) => [px + Math.cos(a) * (R0 + 0.008), POD_Y0 + Math.sin(a) * (R0 + 0.008), PODZ + dz]);
+        c.add('trim', tube({ path, radius: 0.016, radial: rad(6, 4), along: 1 }), { part: podPart, code: TrimCode.TITANIUM });
+      }
       const fp = s > 0 ? fanP.R : fanP.L;
-      fan(c, { at: [px, POD_Y0, PODZ - 0.55], radius: 0.27, hubRadius: 0.07, blades: hero ? 12 : 7, part: fp, glowTips: true });
+      c.add('trim', xf(lathe({ profile: [[0.0, 0.07], [-0.06, 0.05], [-0.11, 0.0001]], segs: c.seg(12, 8) }), { pos: [px, POD_Y0, PODZ - 0.55 - 0.02] }), { part: fp, code: TrimCode.TITANIUM });
+      fan(c, { at: [px, POD_Y0, PODZ - 0.55], radius: 0.27, hubRadius: 0.07, blades: hero ? 12 : 6, part: fp, glowTips: true });
     }
 
     // ═════════════════════════════ well leaves (fold up into armour walls) ═════════════════════════════
@@ -359,6 +382,10 @@ export const ironcladCraft: CraftDef = {
         around: 8, capStart: true, capEnd: true,
       }), { pos: [cxw, 0.748, 0] }), { code: TrimCode.MATTE });
     }
+
+    // amber beacon lamps on the casemate aft corners
+    c.addMirrored('emissive', pillow(0.1, 0.06, 0.1, 0.6, 2, { pos: [0.8 * W, 1.13, 1.12] }), { code: EmissiveCode.STEADY, aux: [1.4, 0] });
+    c.addMirrored('trim', pillow(0.16, 0.05, 0.16, 0.6, 2, { pos: [0.8 * W, 1.1, 1.12] }), { code: TrimCode.GUNMETAL });
 
     // anchors
     c.sternAnchor([0, 0.1, ZS + 0.05]);

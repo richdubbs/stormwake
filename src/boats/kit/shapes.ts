@@ -218,6 +218,8 @@ export interface WingOpts {
   z0?: number;
   /** Flat thick plate with rounded edges rather than NACA lens (fins, panels). */
   flat?: boolean;
+  /** Close the root end with a flat cap (default true) so a wing never shows a hole where it meets a hinge. */
+  capRoot?: boolean;
 }
 
 export function wing(o: WingOpts): THREE.BufferGeometry {
@@ -269,7 +271,7 @@ export function wing(o: WingOpts): THREE.BufferGeometry {
       P[o3 + 2] = le + lz;
     }
   }
-  return gridToGeometry(P, M, N, { closedCols: true, breakCol, capEnd: !roundTip });
+  return gridToGeometry(P, M, N, { closedCols: true, breakCol, capStart: o.capRoot ?? true, capEnd: !roundTip });
 }
 
 // ───────────────────────────── plates (extruded rounded outlines) ─────────────────────────────

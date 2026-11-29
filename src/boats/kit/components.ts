@@ -74,17 +74,25 @@ export function canopy(c: CraftBuilder, o: CanopyOpts): void {
   // steering yoke
   c.add('trim', torusZ(0.1, 0.014, 5, c.seg(14, 10), { pos: [cx, cy + 0.27, dashZ + 0.26], rot: [-0.7, 0, 0] }), { part, code: TrimCode.MATTE });
   if (o.pilot === false) return;
-  // The pilot sits low in the tub (the lower body is hidden by the deck); helmet top ~0.6 m above the base.
+  // The pilot sits low in the tub (the lower body is hidden by the deck). Full size the helmet top is ~0.68 m above
+  // the base, so the whole pilot is scaled down to stay inside shorter glass (never pokes through the canopy).
   const px = cx;
   const pz = cz + Lc * 0.04;
-  c.add('trim', ellipsoid(Wc * 0.25, 0.17, 0.28, c.seg(10, 8), { pos: [px, cy + 0.12, pz + 0.2], rot: [-0.25, 0, 0] }), { part, code: TrimCode.CARBON });
-  c.add('trim', ellipsoid(0.16, 0.22, 0.13, c.seg(12, 8), { pos: [px, cy + 0.26, pz + 0.1], rot: [0.18, 0, 0] }), { part, code: TrimCode.SUIT });
-  c.add('trim', ellipsoid(0.22, 0.07, 0.09, c.seg(10, 8), { pos: [px, cy + 0.41, pz + 0.08] }), { part, code: TrimCode.SUIT });
+  const k = Math.min(1, Math.max(0.5, (Hc - 0.06) / 0.68));
+  const addP = (group: 'trim' | 'paint', g: THREE.BufferGeometry, code: number): void => {
+    xf(g, { pos: [-px, -cy, -pz] });
+    xf(g, { scale: k });
+    xf(g, { pos: [px, cy, pz] });
+    c.add(group, g, { part, code });
+  };
+  addP('trim', ellipsoid(Wc * 0.25, 0.17, 0.28, c.seg(10, 8), { pos: [px, cy + 0.12, pz + 0.2], rot: [-0.25, 0, 0] }), TrimCode.CARBON);
+  addP('trim', ellipsoid(0.16, 0.22, 0.13, c.seg(12, 8), { pos: [px, cy + 0.26, pz + 0.1], rot: [0.18, 0, 0] }), TrimCode.SUIT);
+  addP('trim', ellipsoid(0.22, 0.07, 0.09, c.seg(10, 8), { pos: [px, cy + 0.41, pz + 0.08] }), TrimCode.SUIT);
   for (const sx of [-1, 1]) {
-    c.add('trim', capsuleZ(0.04, 0.4, 6, { pos: [px + sx * 0.17, cy + 0.33, pz - 0.1], rot: [-0.5, sx * 0.1, 0] }), { part, code: TrimCode.SUIT });
+    addP('trim', capsuleZ(0.04, 0.4, 6, { pos: [px + sx * 0.17, cy + 0.33, pz - 0.1], rot: [-0.5, sx * 0.1, 0] }), TrimCode.SUIT);
   }
-  c.add('paint', ellipsoid(0.105, 0.12, 0.125, c.seg(14, 10), { pos: [px, cy + 0.54, pz + 0.05] }), { part, code: PaintCode.ACCENT });
-  c.add('trim', ellipsoid(0.085, 0.045, 0.085, c.seg(10, 8), { pos: [px, cy + 0.54, pz - 0.035] }), { part, code: TrimCode.VISOR });
+  addP('paint', ellipsoid(0.105, 0.12, 0.125, c.seg(14, 10), { pos: [px, cy + 0.54, pz + 0.05] }), PaintCode.ACCENT);
+  addP('trim', ellipsoid(0.085, 0.045, 0.085, c.seg(10, 8), { pos: [px, cy + 0.54, pz - 0.035] }), TrimCode.VISOR);
 }
 
 function kn(k: Knots, t: number): number {
@@ -176,7 +184,7 @@ export function nozzleBell(c: CraftBuilder, o: NozzleBellOpts): void {
   });
   c.add('trim', orient(inner), { part, code: TrimCode.WARM_STEEL });
   // glowing throat disc
-  const throat = lathe({ profile: [[-len * 0.62, r * 0.01], [-len * 0.62, r * 0.52]], segs: c.seg(14, 8), flip: false });
+  const throat = lathe({ profile: [[-len * 0.62, r * 0.01], [-len * 0.62, r * 0.52]], segs: c.seg(14, 8), flip: true }); // faces aft (+Z)
   c.add('emissive', orient(throat), { part, code: EmissiveCode.HOT });
   if ((o.plumeLength ?? 0) > 0) {
     c.nozzle({ pos: o.at, part, radius: r * 0.92, length: o.plumeLength as number, rings: o.rings, shock: o.shock, dir });

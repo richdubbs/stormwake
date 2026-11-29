@@ -45,18 +45,20 @@ export const krakenCraft: CraftDef = {
       { x: KN((t) => mC(t) - hW(t)), y: KN(yMid) },
       { x: KN((t) => mC(t) - 0.9 * hW(t)), y: KN((t) => yDk(t) - 0.07), sharp: true },
     ];
-    const nSt = c.seg(34, 26);
+    const nSt = c.seg(30, 24);
     const hullOpts: RingLoftOpts = {
       z0: Z_BOW, z1: Z_STERN, points: pts, stations: nSt, capStern: true,
       stationsT: Array.from({ length: nSt }, (_, i) => Math.pow(i / (nSt - 1), 1.3)),
-      spans: [c.hero ? 4 : 3, 2, 2, 1, 1, 2, 2, 2],
+      spans: c.hero ? [4, 2, 2, 1, 1, 2, 2, 2] : [2, 2, 2, 1, 1, 1, 1, 2],
     };
     c.addMirrored('paint', ringLoft(hullOpts), { code: PaintCode.LIVERY });
 
     // gunwale rail, chine + flank conduits, bow ridge blade, foredeck armour pads
-    const rts = Array.from({ length: c.seg(20, 14) }, (_, i) => 0.1 + (0.88 * i) / (c.seg(20, 14) - 1));
+    const nr = c.seg(14, 10);
+    const rts = Array.from({ length: nr }, (_, i) => 0.1 + (0.88 * i) / (nr - 1));
     c.addMirrored('trim', tube({ path: ringPath(hullOpts, 1, rts, [0.012, 0.018, 0]), radius: 0.032, radial: c.seg(6, 5), along: 1 }), { code: TrimCode.CARBON });
-    const cts = Array.from({ length: c.seg(16, 10) }, (_, i) => 0.18 + (0.8 * i) / (c.seg(16, 10) - 1));
+    const nc = c.seg(9, 7);
+    const cts = Array.from({ length: nc }, (_, i) => 0.18 + (0.8 * i) / (nc - 1));
     c.addMirrored('emissive', tube({ path: ringPath(hullOpts, 3, cts, [0.012, 0.0, 0]), radius: 0.014, radial: c.seg(6, 5), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
     c.addMirrored('emissive', tube({ path: ringPath(hullOpts, 2, cts, [0.012, 0.0, 0]), radius: 0.012, radial: c.seg(6, 5), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
     const bz = [-4.94, -4.6, -4.2, -3.7, -3.3];
@@ -82,6 +84,15 @@ export const krakenCraft: CraftDef = {
       { z: 3.9, cy: 0.76, rx: 0.5, rt: 0.27, rb: 0.34, n: 3.4 },
     ];
     c.add('paint', fuselage({ stations: podSt, around: c.seg(18, 12), subdivide: c.hero ? 1 : 0, capEnd: true }), { code: PaintCode.LIVERY });
+
+    // dorsal radiator fins along the pod spine, between the nacelles
+    const finZ = [-0.55, 0.3, 1.15, 2.0, 2.85];
+    finZ.forEach((z, i) => {
+      const fin = wing({ span: 0.3 - i * 0.012, rootChord: 0.62, tipChord: 0.36, sweep: 0.26, thickness: 0.09, tipThickness: 0.08, flat: true, roundTip: false, stations: 3, half: c.hero ? 4 : 3 });
+      xf(fin, { rot: [0, 0, Math.PI / 2], pos: [0, 1.04, z] });
+      c.add('trim', fin, { code: TrimCode.CARBON });
+    });
+    c.add('emissive', tube({ path: [[0, 1.1, -0.6], [0, 1.1, 1.5], [0, 1.1, 3.4]], radius: 0.018, radial: c.seg(6, 5), along: 2, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
 
     // stern bridge: a heavy cross-beam with a flat transom face for the boost-bar LED
     const sternSt: SectionStation[] = [

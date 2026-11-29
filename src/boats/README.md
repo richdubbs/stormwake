@@ -53,7 +53,7 @@ Part options: `{name, parent, pivot, axis, angle, slide, scale, window:[t0,t1], 
 `paint`: `PaintCode.LIVERY` (decal atlas, use for the main hull and big skin panels), `PRIMARY`, `SECONDARY`, `ACCENT`, `GLOW`. `trim`:
 `CARBON` (twill), `TITANIUM` (brushed), `CHROME` (mirror), `MATTE`, `GOLD`, `SUIT`, `HELMET`, `HAZARD`, `GUNMETAL`, `VISOR`, `WARM_STEEL`. `emissive`:
 `RAMP` (conduit: idle 0.2 -> 4.5 HDR with the morph; `aux:[idle,peak]` overrides), `LED`, `DASH`, `HOT` (nozzle throat), `STEADY` (`aux:[level,0]`).
-The decal atlas projects the REST-pose position, so decals ride the part they are on. Surfaces facing +/-Z (transom, stem) get plain primary paint.
+The decal atlas projects the REST-pose position, so decals ride the part they are on. Surfaces facing +/-Z (transom, stem) get plain primary paint. The atlas covers y in [-0.7, 1.1]; `PaintCode.LIVERY` surfaces above 1.1 m sample the clamped top row, so use `PRIMARY` / `SECONDARY` / `ACCENT` for tall parts (tail struts, stabilisers, end-plates).
 
 ## Requirements for every craft (these are tested in tests/boats*.test.ts)
 

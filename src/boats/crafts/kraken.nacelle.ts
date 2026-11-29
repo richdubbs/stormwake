@@ -73,7 +73,7 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
     profile: [[Z_LIP, R_MOUTH], [Z_LIP + 0.25, R_MOUTH - 0.012], [Z_FAN + 0.04, R_MOUTH - 0.03], [Z_FAN + 0.2, R_MOUTH - 0.09]],
     segs: around, center: [NX, NY, 0], flip: true,
   }), 'trim', nac, { code: TrimCode.GUNMETAL });
-  add(lathe({ profile: [[Z_FAN + 0.19, 0.01], [Z_FAN + 0.19, R_MOUTH - 0.09]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+  add(lathe({ profile: [[Z_FAN + 0.19, 0.01], [Z_FAN + 0.19, R_MOUTH - 0.09]], segs: c.seg(14, 10), center: [NX, NY, 0] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.3, 6] });
   add(ellipsoid(0.09, 0.09, 0.2, 8, { pos: [NX, NY, Z_FAN + 0.2] }), 'trim', nac, { code: TrimCode.TITANIUM });
 
   // ───── fan (spins) ─────
@@ -86,7 +86,7 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
     xf(blade, { axisAngle: [[0, 0, 1], a], pos: [NX, NY, Z_FAN] });
     add(blade, 'trim', p.fan, { code: TrimCode.GUNMETAL });
   }
-  add(torusZ(R_MOUTH - 0.05, 0.016, 3, c.seg(20, 14), { pos: [NX, NY, Z_FAN] }), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.4, 5] });
+  add(torusZ(R_MOUTH - 0.05, 0.02, 3, c.seg(20, 14), { pos: [NX, NY, Z_FAN] }), 'emissive', p.fan, { code: EmissiveCode.RAMP, aux: [0.4, 6] });
 
   // ───── jaws: closed two-piece hooked beak in the rest pose ─────
   const jaw = (up: boolean): THREE.BufferGeometry => {
@@ -101,6 +101,9 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
   };
   add(jaw(true), 'paint', p.jawU, { code: PaintCode.PRIMARY });
   add(jaw(false), 'paint', p.jawL, { code: PaintCode.PRIMARY });
+  // hazard-yellow beak tips
+  add(ellipsoid(0.05, 0.05, 0.16, 7, { pos: [NX, NY - 0.12, Z_LIP - 1.04] }), 'paint', p.jawU, { code: PaintCode.SECONDARY });
+  add(ellipsoid(0.045, 0.045, 0.14, 7, { pos: [NX, NY + 0.05, Z_LIP - 0.8] }), 'paint', p.jawL, { code: PaintCode.SECONDARY });
 
   // ───── flank rail for the gantry block ─────
   add(pillow(0.1, 0.14, 1.7, 0.4, 3, { pos: [NX + 0.455, 1.28, 1.35] }), 'trim', nac, { code: TrimCode.TITANIUM });
