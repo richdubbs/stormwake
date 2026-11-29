@@ -359,7 +359,7 @@ export function createEmissiveMaterial(): THREE.MeshBasicNodeMaterial {
   const dash = mix(c.glow, vec3(1.0, 0.72, 0.25), 0.35).mul(float(1.8).add(bars.mul(1.6)));
 
   // HOT throat
-  const hotCol = hueKnee(mix(c.glow, vec3(1.0, 0.96, 0.9), 0.4).mul(float(1.2).add(c.throttle.mul(2.0)).add(c.energy.mul(2.0))), 1.5, 0.22);
+  const hotCol = hueKnee(mix(c.glow, vec3(1.0, 0.96, 0.9), 0.22).mul(float(1.2).add(c.throttle.mul(2.0)).add(c.energy.mul(2.0))), 1.5, 0.22);
 
   const steady = c.glow.mul(aux.x);
 
@@ -414,11 +414,11 @@ export function createPlumeMaterial(): THREE.MeshBasicNodeMaterial {
   const white = vec3(1.0, 0.97, 0.9);
   // Intensities stay moderate (core ~2.5-6 with diamond peaks) and the hue is kept in every layer: a very high white
   // core clips the whole plume to one flat white and loses the livery's glow colour and the diamond pattern.
-  const hotTint = mix(white, c.glow, 0.72); // mostly glow colour: a white tint over crimson / lime turns pastel pink / cream
+  const hotTint = mix(white, c.glow, 0.88); // mostly glow colour: a white tint over crimson / lime turns pastel pink / cream
   const necks = float(0.5).add(dia.mul(0.5)); // dark necks between the shock diamonds
-  const coreCol = mix(hotTint, c.glow, smoothstep(0.0, 0.7, u)).mul(float(1.5).add(dia.mul(4.6)).mul(necks.mul(0.6).add(0.4)));
-  const midCol = c.glow.mul(float(1.9).add(dia.mul(2.2)));
-  const outerCol = c.glow.mul(0.85);
+  const coreCol = mix(hotTint, c.glow, smoothstep(0.0, 0.7, u)).mul(float(1.2).add(dia.mul(4.2)).mul(necks.mul(0.6).add(0.4)));
+  const midCol = c.glow.mul(float(1.45).add(dia.mul(2.0)));
+  const outerCol = c.glow.mul(0.7);
   const startFade = smoothstep(0.0, 0.07, u); // no hard disc where the plume leaves the nozzle
   const ringCol = mix(white, c.glow, 0.78).mul(1.9);
   let col: N = ringCol;
