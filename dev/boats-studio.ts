@@ -174,7 +174,7 @@ function feed(dt: number, time: number): void {
 function settle(): void {
   if (!visual) return;
   const t0 = params.time ?? simTime;
-  for (let i = 0; i < 40; i++) feed(1 / 60, t0 + i / 60);
+  for (let i = 0; i < 40; i++) feed(1 / 60, Math.max(0, t0 - (39 - i) / 60)); // ends exactly at t0 so time never runs backwards
 }
 
 function disposeBoat(): void {

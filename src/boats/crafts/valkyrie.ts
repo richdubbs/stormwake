@@ -29,9 +29,9 @@ const TS_GRID = [0, 0.01, 0.02, 0.035, 0.05, 0.075, 0.1, 0.14, 0.2, 0.27, 0.35, 
 const sampled = (fn: (t: number) => number): Knots => TS_GRID.map((t) => [t, fn(t)] as const);
 
 // base lines (starboard half-breadth x, heights y), all above / around the waterline y = 0
-const fSheerY = fnOf([[0, 1.0], [0.05, 0.95], [0.14, 0.89], [0.3, 0.78], [0.45, 0.67], [0.55, 0.635], [0.7, 0.655], [0.85, 0.70], [1, 0.74]]);
+const fSheerY = fnOf([[0, 1.2], [0.04, 1.12], [0.12, 1.02], [0.25, 0.86], [0.4, 0.70], [0.5, 0.62], [0.58, 0.60], [0.7, 0.64], [0.85, 0.74], [1, 0.84]]);
 const fSheerX = fnOf([[0, 0], [0.012, 0.08], [0.03, 0.23], [0.06, 0.40], [0.1, 0.59], [0.18, 0.88], [0.28, 1.1], [0.4, 1.23], [0.52, 1.28], [0.9, 1.28], [1, 1.24]]);
-const fCrown = fnOf([[0, 0.03], [0.04, 0.10], [0.12, 0.19], [0.24, 0.22], [0.34, 0.2], [0.42, 0.10], [0.48, 0.08], [0.6, 0.095], [0.72, 0.09], [0.85, 0.08], [1, 0.06]]);
+const fCrown = fnOf([[0, 0.03], [0.04, 0.10], [0.1, 0.18], [0.22, 0.26], [0.3, 0.26], [0.38, 0.2], [0.44, 0.12], [0.5, 0.10], [0.6, 0.12], [0.72, 0.11], [0.85, 0.09], [1, 0.07]]);
 const fFlare = fnOf([[0, 0], [0.03, 0.12], [0.1, 0.24], [0.25, 0.2], [0.45, 0.14], [1, 0.12]]);
 const fShelf = fnOf([[0, 0], [0.03, 0.03], [0.1, 0.09], [0.25, 0.13], [1, 0.13]]);
 const fBulge = fnOf([[0, 0], [0.05, -0.02], [0.15, -0.04], [0.3, -0.01], [0.5, 0.02], [1, 0.02]]);
@@ -98,6 +98,8 @@ const cowlSurf = (x: number, z: number): number => {
   const u = Math.min(1, Math.abs(x) / rx);
   return deckY(tOfZ(z)) + rt * Math.pow(Math.max(0, 1 - Math.pow(u, COWL_N)), 1 / COWL_N);
 };
+
+export const __hullOpts = hullOpts; // debug (removed before delivery)
 
 export const valkyrieCraft: CraftDef = {
   build(c: CraftBuilder): void {

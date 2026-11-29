@@ -5,7 +5,7 @@
  */
 import type * as THREE from 'three/webgpu';
 import { gridToGeometry } from '../kit/grid';
-import type { V3 } from '../kit/spline';
+import { fnOf, type V3 } from '../kit/spline';
 
 export interface BladeOpts {
   /** Root-to-tip length along +X. */
@@ -115,4 +115,62 @@ export function loopPath(rx: number, ry: number, n: number, segs: number): V3[] 
     pts.push([rx * Math.sign(c) * Math.pow(Math.abs(c), e), ry * Math.sign(s) * Math.pow(Math.abs(s), e), 0]);
   }
   return pts;
+}
+
+export interface ShellStation {
+  z: number;
+  /** Outward half-thickness (local +x). */
+  rx: number;
+  /** Half-height above / below the centre. */
+  rt: number;
+  rb?: number;
+}
+
+/**
+ * A half-body: the outer (x >= 0) half of a superelliptic loft closed by a flat back face at x = 0, with hard creases
+ * between the skin and the back. Used for flank panels that sit on the hull with their flat side toward it, so the
+ * back face stays presentable when the part slides away.
+ */
+export function halfShell(
+  stations: ReadonlyArray<ShellStation>, n: number, dome: number, subdivide: number, capStart: boolean, capEnd: boolean,
+): THREE.BufferGeometry {
+  const idx = stations.map((_, i) => i);
+  const fz = fnOf(stations.map((s, i) => [i, s.z] as const));
+  const frx = fnOf(stations.map((s, i) => [i, s.rx] as const));
+  const frt = fnOf(stations.map((s, i) => [i, s.rt] as const));
+  const frb = fnOf(stations.map((s, i) => [i, s.rb ?? s.rt] as const));
+  const rows: number[] = [];
+  for (let i = 0; i < idx.length - 1; i++) for (let s = 0; s < 1 + subdivide; s++) rows.push(i + s / (1 + subdivide));
+  rows.push(idx.length - 1);
+  const M = rows.length;
+  const N = dome + 1 + 3; // dome points + three back points (corner, mid, corner)
+  const e = 2 / n;
+  const P = new Float32Array(M * N * 3);
+  for (let i = 0; i < M; i++) {
+    const t = rows[i];
+    const z = fz(t);
+    const rx = frx(t);
+    const rt = frt(t);
+    const rb = frb(t);
+    for (let j = 0; j <= dome; j++) {
+      const th = Math.PI / 2 - (Math.PI * j) / dome;
+      const c = Math.cos(th);
+      const s = Math.sin(th);
+      const o3 = (i * N + j) * 3;
+      P[o3] = rx * Math.pow(Math.abs(c), e);
+      P[o3 + 1] = (s >= 0 ? rt : rb) * Math.sign(s) * Math.pow(Math.abs(s), e);
+      P[o3 + 2] = z;
+    }
+    const back: [number, number][] = [[0, -rb], [0, (rt - rb) / 2], [0, rt]];
+    for (let k = 0; k < 3; k++) {
+      const o3 = (i * N + dome + 1 + k) * 3;
+      P[o3] = back[k][0];
+      P[o3 + 1] = back[k][1];
+      P[o3 + 2] = z;
+    }
+  }
+  const breakCol: boolean[] = new Array<boolean>(N).fill(false);
+  breakCol[0] = true;
+  breakCol[dome + 1] = true;
+  return gridToGeometry(P, M, N, { closedCols: true, breakCol, capStart, capEnd });
 }

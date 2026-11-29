@@ -133,6 +133,14 @@ const target = new THREE.Vector3(0, 0.3, 0);
 const fitBoxes = BOATS.map(() => ({ hw: 1.6, hh: 1.6, hl: 4.5 }));
 const cellPoints = makePoints(BOATS.length * 8);
 const projTmp = new THREE.Vector3();
+/** Screen-space bookkeeping per craft (px): label centre x, top / bottom of the hull box. */
+const scrX = BOATS.map(() => 0);
+const scrTop = BOATS.map(() => 0);
+const scrBottom = BOATS.map(() => 0);
+/** Grid stretch factors found by the label-overlap feedback (stay 1 when the labels already fit). */
+let colScale = 1;
+let rowScale = 1;
+let scaleKey = '';
 let simTime = 0;
 let lastReal = performance.now() / 1000;
 let hud: HTMLDivElement;
@@ -166,7 +174,7 @@ function feedAll(dt: number, time: number): void {
 
 function settle(): void {
   const t0 = params.time ?? simTime;
-  for (let i = 0; i < 40; i++) feedAll(1 / 60, t0 + i / 60);
+  for (let i = 0; i < 40; i++) feedAll(1 / 60, Math.max(0, t0 - (39 - i) / 60)); // ends exactly at t0 so time never runs backwards
 }
 
 function disposeAll(): void {
@@ -240,6 +248,7 @@ async function setParams(p: Partial<SheetParams>): Promise<void> {
 
   const rebuild = params.livery !== prev.livery || params.detail !== prev.detail;
   if (rebuild) { buildAll(); await compile(); } else settle();
+  converge(12);
   await waitFrames(() => frames, 3);
 }
 
@@ -255,8 +264,8 @@ function layout(): void {
   let lmax = 0;
   let bmax = 0;
   for (const b of BOATS) { lmax = Math.max(lmax, b.length); bmax = Math.max(bmax, b.beam); }
-  const colStep = params.spacing ?? (1.5 * lmax * Math.abs(Math.sin(az)) + 2.2 * bmax * Math.abs(Math.cos(az)));
-  const rowStep = params.spacing ?? ((top ? 1.55 : 1.9) * lmax * Math.abs(Math.cos(az)) + 2.6 * bmax * Math.abs(Math.sin(az)));
+  const colStep = params.spacing ?? (colScale * (1.5 * lmax * Math.abs(Math.sin(az)) + 2.2 * bmax * Math.abs(Math.cos(az))));
+  const rowStep = params.spacing ?? (rowScale * ((top ? 1.55 : 1.9) * lmax * Math.abs(Math.cos(az)) + 2.6 * bmax * Math.abs(Math.sin(az))));
   const cols = Math.min(params.cols, BOATS.length);
   const rows = Math.ceil(BOATS.length / cols);
   const yaw = params.spin * DEG;
@@ -276,24 +285,82 @@ function layout(): void {
   stage.water.uPool.value = Math.max(11, Math.hypot(colStep * (cols - 1), rowStep * (rows - 1)) * 0.5 + 8);
 }
 
+function placeSheetCamera(): void {
+  placeCamera(stage.camera, {
+    target, points: cellPoints, view: SHEET_VIEWS[params.view], orbit: 0, userEl: 0, sweep: false,
+    zoom: params.zoom, fillX: 0.94, fillY: 0.94, autoCenter: true, bottomPad: params.labels ? (2 * 46) / window.innerHeight : 0,
+  });
+}
+
+/** Projects every craft box to the screen: label anchor (centre x), hull top and hull bottom in px. */
+function projectCells(): void {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  for (let i = 0; i < BOATS.length; i++) {
+    let sx = 0;
+    let minY = 1e9;
+    let maxY = -1e9;
+    for (let k = 0; k < 8; k++) {
+      projTmp.copy(cellPoints[i * 8 + k]).project(stage.camera);
+      sx += (projTmp.x * 0.5 + 0.5) * w;
+      const sy = (1 - (projTmp.y * 0.5 + 0.5)) * h;
+      if (sy < minY) minY = sy;
+      if (sy > maxY) maxY = sy;
+    }
+    scrX[i] = sx / 8;
+    scrTop[i] = minY;
+    scrBottom[i] = maxY;
+  }
+}
+
+/** Grows the grid when neighbouring labels (or a label and the next row's hull) would overlap. Returns true when it changed. */
+function fitLabelsToGrid(): boolean {
+  if (!params.labels || params.spacing !== null) return false;
+  const cols = Math.min(params.cols, BOATS.length);
+  let fc = 1;
+  let fr = 1;
+  for (let i = 0; i < BOATS.length; i++) {
+    const c = i % cols;
+    if (c + 1 < cols && i + 1 < BOATS.length) {
+      const dist = Math.abs(scrX[i + 1] - scrX[i]);
+      const need = (labelEls[i].offsetWidth + labelEls[i + 1].offsetWidth) * 0.5 + 12;
+      if (dist < need) fc = Math.max(fc, need / Math.max(dist, 1));
+    }
+    const below = i + cols;
+    if (below < BOATS.length) {
+      const dist = scrBottom[below] - scrBottom[i];
+      const labelBottom = scrBottom[i] + 3 + labelEls[i].offsetHeight;
+      const overlap = labelBottom + 8 - scrTop[below];
+      if (overlap > 0) fr = Math.max(fr, (Math.max(dist, 1) + overlap) / Math.max(dist, 1));
+    }
+  }
+  if (fc <= 1.004 && fr <= 1.004) return false;
+  colScale = Math.min(4, colScale * fc);
+  rowScale = Math.min(4, rowScale * fr);
+  return true;
+}
+
+/** Layout + camera + label-fit iterations without rendering, so a screenshot taken right after set() is already stable. */
+function converge(iterations: number): void {
+  const key = `${params.view}|${params.cols}|${params.labels}|${params.spacing}|${window.innerWidth}x${window.innerHeight}`;
+  if (key !== scaleKey) { scaleKey = key; colScale = 1; rowScale = 1; }
+  for (let k = 0; k < iterations; k++) {
+    layout();
+    placeSheetCamera();
+    projectCells();
+    if (!fitLabelsToGrid()) break;
+  }
+}
+
 function updateLabels(): void {
   if (labelsVisible !== params.labels) {
     labelsVisible = params.labels;
     labelLayer.style.display = labelsVisible ? 'block' : 'none';
   }
   if (!params.labels) return;
-  const w = window.innerWidth;
   const h = window.innerHeight;
   for (let i = 0; i < BOATS.length; i++) {
-    let sx = 0;
-    let maxY = -1e9;
-    for (let k = 0; k < 8; k++) {
-      projTmp.copy(cellPoints[i * 8 + k]).project(stage.camera);
-      sx += (projTmp.x * 0.5 + 0.5) * w;
-      maxY = Math.max(maxY, (1 - (projTmp.y * 0.5 + 0.5)) * h);
-    }
-    sx /= 8;
-    labelEls[i].style.transform = `translate(${sx.toFixed(1)}px, ${Math.min(h - 40, maxY + 3).toFixed(1)}px) translateX(-50%)`;
+    labelEls[i].style.transform = `translate(${scrX[i].toFixed(1)}px, ${Math.min(h - 40, scrBottom[i] + 3).toFixed(1)}px) translateX(-50%)`;
   }
 }
 
@@ -319,12 +386,8 @@ function tick(nowMs: number): void {
   simTime = fixed ? (params.time as number) : simTime + dt;
   if (params.anim) spring.step(dt);
   try {
-    layout();
+    converge(3);
     feedAll(dt, simTime);
-    placeCamera(stage.camera, {
-      target, points: cellPoints, view: SHEET_VIEWS[params.view], orbit: 0, userEl: 0, sweep: false,
-      zoom: params.zoom, fillX: 0.94, fillY: 0.94, autoCenter: true, bottomPad: params.labels ? (2 * 46) / window.innerHeight : 0,
-    });
     stage.updateLights(target);
     lastInfo = stage.render(simTime);
     updateLabels();
@@ -368,6 +431,7 @@ async function main(): Promise<void> {
     aa: readFlag(q, 'aa', true), reflScale: readNumber(q, 'refl', 0.6, 0.2, 1), fov: readNumber(q, 'fov', 16, 8, 60) });
   if (params.anim) spring.reset(params.morph);
   buildAll();
+  converge(12);
   await compile();
   requestAnimationFrame(tick);
   await waitFrames(() => frames, 3);

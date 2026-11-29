@@ -4,24 +4,24 @@
  * the colossal central jet iris blossoms open into blinding white-cyan Mach-diamond thrust.
  *
  * Layout (metres, bow -Z): a needle fuselage (nose tip z = -4.5) swelling aft into a big circular jet pod (R 0.62) that ends
- * in a 12-petal camera iris (z = 4.5 closed). Two slim detached sponson floats on swept pylons forward (x = +/-1.85, so the
- * overall beam is 4.2 m). A tall T-tail stabiliser on twin fairing struts with chrome pistons.
+ * in a 12-petal camera iris (tips at z = 4.5 closed). Two slim detached sponson floats on swept pylons forward (x = +/-1.85,
+ * so the overall beam is 4.2 m). A tall T-tail stabiliser on twin fairing struts with two-stage chrome pistons.
  *
- * Rig (10 morph parts, total 11 incl. root):
- *   sponR/L   pylon + float, rolled inward about the hinge barrel (cant) and toed out (flare)      window 0.05..0.60
- *   stab      tailplane + piston rods + end plates, rises 0.55 m out of fixed sleeves               window 0.20..0.78
- *   collar    chrome shroud ring that telescopes aft 0.32 m, carrying the plume anchor              window 0.28..0.66
- *   iris0..5  six pairs of curved petals hinged on the shroud rim, each pair opening ~77 degrees     windows ripple 0.46..1.0
+ * Rig (10 morph parts, 11 incl. root):
+ *   sponR/L   pylon + float: rolled inward about the hinge barrel (cant) and toed out (flare), lifting clear   window 0.05..0.60
+ *   stab      tailplane + end plates + two-stage piston rods, rises 0.58 m out of fixed sleeves             window 0.20..0.78
+ *   collar    chrome shroud ring that telescopes aft 0.32 m, carrying the plume anchor                      window 0.28..0.66
+ *   iris0..5  six pairs of curved petals hinged on the shroud rim, each pair opening ~78 degrees            windows ripple 0.46..1.0
  */
+import * as THREE from 'three/webgpu';
 import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
 import { canopy, ledBar } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { gridToGeometry, xf } from '../kit/grid';
 import type { PartId } from '../kit/rig';
-import { capsuleZ, fuselage, lathe, torusZ, tube, wing, type SectionStation } from '../kit/shapes';
+import { capsuleZ, ellipsoid, fuselage, lathe, torusZ, tube, wing, type SectionStation } from '../kit/shapes';
 import { pchip, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
-import type * as THREE from 'three/webgpu';
 
 // ───────────────────────────── helpers ─────────────────────────────
 
@@ -47,10 +47,18 @@ class Section {
     const n = Math.max(0.6, s.n ?? 2);
     const ex = 2 / n;
     const cs = Math.cos(th), sn = Math.sin(th);
-    const x = (s.rx) * Math.sign(cs) * Math.pow(Math.abs(cs), ex);
+    const x = s.rx * Math.sign(cs) * Math.pow(Math.abs(cs), ex);
     const y = (sn >= 0 ? (s.rt ?? s.rx) : (s.rb ?? s.rt ?? s.rx)) * Math.sign(sn) * Math.pow(Math.abs(sn), ex);
     const l = Math.hypot(x, y) || 1;
     return [this.cx + x + (x / l) * off, (s.cy ?? 0) + y + (y / l) * off, z];
+  }
+  /** Outward unit normal of the section outline (z-component ignored) at angle `th`. */
+  normal(z: number, th: number): V3 {
+    const a = this.point(z, th - 0.02), b = this.point(z, th + 0.02);
+    const tx = b[0] - a[0], ty = b[1] - a[1];
+    const l = Math.hypot(tx, ty) || 1;
+    // th increases counter-clockwise in the XY plane, so the outward normal is the tangent rotated by -90 degrees
+    return [ty / l, -tx / l, 0];
   }
   /** Polyline along the body at a fixed section angle (rails, conduits). */
   line(zs: ReadonlyArray<number>, th: number, off = 0): V3[] { return zs.map((z) => this.point(z, th, off)); }
@@ -78,7 +86,7 @@ function sharpLathe(
   return lathe({ profile: out, ...o });
 }
 
-/** Closed rounded-rectangle ring profile (a thick tube section) for collars: outer wall, aft rim, inner wall, front face. */
+/** Closed rounded-rectangle ring profile (a thick tube section) for collars: front face, outer wall, aft rim, inner wall. */
 function ringProfile(z0: number, z1: number, rIn: number, rOut: number, b: number): [number, number, boolean?][] {
   return [
     [z0, rIn + b], [z0, rOut - b, true],
@@ -90,6 +98,15 @@ function ringProfile(z0: number, z1: number, rIn: number, rOut: number, b: numbe
 }
 
 const UNIT = (v: V3): V3 => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const CROSS = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/** Orient a geometry built about the origin so its local X / Y / Z become the given world directions, then move it to `at`. */
+function orient(g: THREE.BufferGeometry, at: V3, ex: V3, ey: V3, ez: V3): THREE.BufferGeometry {
+  const m = new THREE.Matrix4().makeBasis(new THREE.Vector3(...ex), new THREE.Vector3(...ey), new THREE.Vector3(...ez));
+  m.setPosition(at[0], at[1], at[2]);
+  g.applyMatrix4(m);
+  return g;
+}
 
 // ───────────────────────────── the craft ─────────────────────────────
 
@@ -98,12 +115,14 @@ export const spectreCraft: CraftDef = {
     const hero = c.hero;
 
     // ───────── key dimensions ─────────
-    const POD_Y = 0.8; // jet axis height
+    const POD_Y = 0.74; // jet axis height
     const Z_RIM = 3.95; // aft rim of the fixed pod
     const SPON_X = 1.85; // sponson centre-line
-    const HINGE: V3 = [0.25, 0.3, -2.7]; // pylon hinge barrel axis point
+    const HINGE: V3 = [0.22, 0.36, -2.7]; // pylon hinge barrel axis point
     const STAB_Y = 1.95;
     const STRUT_X = 0.52;
+    const STRUT_Z = 3.55;
+    const RISE = 0.58;
 
     // ───────── rig ─────────
     const rotVec: V3 = [0, -0.23, 0.46]; // starboard sponson: roll inward (about +Z) + toe-out (about -Y)
@@ -112,16 +131,16 @@ export const spectreCraft: CraftDef = {
     const spon = c.pair({
       name: 'spon', pivot: HINGE, axis: rotAxis, angle: rotAngle, slide: [0, 0, -0.3], window: [0.05, 0.6], ease: 'smooth',
     });
-    const stab = c.part({ name: 'stab', pivot: [0, STAB_Y, 3.5], slide: [0, 0.55, 0], window: [0.2, 0.78], ease: 'smooth' });
+    const stab = c.part({ name: 'stab', pivot: [0, STAB_Y, STRUT_Z], slide: [0, RISE, 0], window: [0.2, 0.78], ease: 'smooth' });
     const collar = c.part({ name: 'collar', pivot: [0, POD_Y, 3.7], slide: [0, 0, 0.32], window: [0.28, 0.66], ease: 'out' });
 
     // ───────── central fuselage: needle nose -> cockpit tub -> jet pod ─────────
     const body = new Section({
-      cy: [[-4.5, 0.42], [-3.0, 0.46], [-1.4, 0.52], [0.4, 0.6], [1.6, 0.72], [2.6, 0.8], [3.95, 0.8]],
-      rx: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.115], [-3.0, 0.19], [-2.2, 0.27], [-1.4, 0.38], [-0.6, 0.48], [0.4, 0.52], [1.4, 0.58], [2.4, 0.62], [3.4, 0.625], [3.95, 0.6]],
-      rt: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.1], [-3.0, 0.15], [-2.2, 0.19], [-1.4, 0.26], [-0.6, 0.27], [0.4, 0.27], [1.2, 0.36], [2.0, 0.54], [2.6, 0.62], [3.4, 0.62], [3.95, 0.6]],
-      rb: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.11], [-3.0, 0.2], [-2.2, 0.36], [-1.4, 0.52], [-0.6, 0.62], [0.4, 0.66], [1.2, 0.72], [2.0, 0.7], [2.6, 0.64], [3.4, 0.62], [3.95, 0.6]],
-      n: [[-4.5, 2.2], [-3.0, 2.4], [-1.4, 2.7], [-0.6, 3.0], [0.4, 3.0], [1.4, 2.7], [2.4, 2.2], [3.95, 2.0]],
+      cy: [[-4.5, 0.4], [-3.0, 0.44], [-1.4, 0.47], [0.0, 0.5], [1.0, 0.58], [2.0, 0.7], [2.8, 0.74], [3.95, 0.74]],
+      rx: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.11], [-3.0, 0.17], [-2.2, 0.25], [-1.4, 0.34], [-0.6, 0.4], [0.4, 0.42], [1.3, 0.49], [2.2, 0.6], [3.0, 0.625], [3.95, 0.6]],
+      rt: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.095], [-3.0, 0.14], [-2.2, 0.18], [-1.4, 0.24], [-0.6, 0.26], [0.4, 0.26], [1.3, 0.34], [2.0, 0.5], [2.6, 0.62], [3.4, 0.62], [3.95, 0.6]],
+      rb: [[-4.5, 0.012], [-4.3, 0.05], [-3.8, 0.105], [-3.0, 0.19], [-2.2, 0.33], [-1.4, 0.47], [-0.6, 0.56], [0.4, 0.6], [1.3, 0.66], [2.0, 0.68], [2.6, 0.64], [3.4, 0.62], [3.95, 0.6]],
+      n: [[-4.5, 2.2], [-3.0, 2.4], [-1.4, 2.6], [-0.6, 2.9], [0.4, 2.9], [1.3, 2.6], [2.2, 2.2], [3.95, 2.0]],
     });
     const bodyZ = [-4.5, -4.4, -4.2, -3.9, -3.5, -3.1, -2.7, -2.3, -1.9, -1.5, -1.1, -0.7, -0.3, 0.2, 0.7, 1.2, 1.7, 2.2, 2.7, 3.2, 3.7, 3.95];
     c.add('paint', fuselage({
@@ -129,21 +148,47 @@ export const spectreCraft: CraftDef = {
     }), { code: PaintCode.LIVERY });
 
     // chrome nose probe
-    c.add('trim', tube({ path: [[0, 0.42, -4.5], [0, 0.42, -4.3]], radius: 0.014, radial: c.seg(8, 6), along: 1, capStart: true }), { code: TrimCode.CHROME });
+    c.add('trim', tube({ path: [[0, 0.4, -4.5], [0, 0.4, -4.3]], radius: 0.014, radial: c.seg(8, 6), along: 1, capStart: true }), { code: TrimCode.CHROME });
 
     // ───────── cockpit ─────────
-    canopy(c, { at: [0, 0.76, -0.55], length: 1.9, width: 0.68, height: 0.74, rake: 0.75 });
+    canopy(c, { at: [0, 0.71, -0.72], length: 2.15, width: 0.62, height: 0.74, rake: 0.8 });
 
-    // ───────── jet pod: fixed rim, hot liner, glowing throat ─────────
+    // ───────── flank intakes: dark mouth, chrome lip, glowing vanes (starboard, mirrored) ─────────
+    {
+      const zc = 1.55;
+      const th = 0.5;
+      const P = body.point(zc, th, 0.004);
+      const nrm = body.normal(zc, th);
+      const ez: V3 = [0, 0, 1];
+      const ey = UNIT(CROSS(ez, nrm)); // up along the flank surface (right-handed basis nrm, ey, ez)
+      const a = 0.37, b = 0.15;
+      c.addMirrored('trim', orient(ellipsoid(0.03, b, a, c.seg(12, 8)), P, nrm, ey, ez), { code: TrimCode.MATTE });
+      const lip: V3[] = [];
+      const k = c.seg(24, 16);
+      for (let i = 0; i <= k; i++) {
+        const t = (i / k) * Math.PI * 2;
+        const ca = Math.cos(t) * (a + 0.02), sb = Math.sin(t) * (b + 0.02);
+        lip.push([P[0] + ey[0] * sb + ez[0] * ca + nrm[0] * 0.018, P[1] + ey[1] * sb + ez[1] * ca + nrm[1] * 0.018, P[2] + ey[2] * sb + ez[2] * ca + nrm[2] * 0.018]);
+      }
+      c.addMirrored('trim', tube({ path: lip, radius: 0.017, radial: c.seg(8, 6), along: 1 }), { code: TrimCode.CHROME });
+      for (let v = -1; v <= 1; v++) {
+        const o = v * 0.07;
+        const vane: V3[] = [-0.27, 0, 0.27].map((dz) => [P[0] + ey[0] * o + nrm[0] * 0.034, P[1] + ey[1] * o + nrm[1] * 0.034, P[2] + dz] as V3);
+        c.addMirrored('emissive', tube({ path: vane, radius: 0.008, radial: 4, along: 2 }), { code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+      }
+    }
+
+    // ───────── jet pod: fixed rim, hot liner, glowing throat, ribs ─────────
     c.add('trim', torusZ(0.585, 0.03, c.seg(7, 5), c.seg(36, 24), { pos: [0, POD_Y, Z_RIM - 0.01] }), { code: TrimCode.CHROME });
     c.add('trim', lathe({
       profile: [[Z_RIM - 0.02, 0.565], [Z_RIM - 0.3, 0.5], [Z_RIM - 0.62, 0.38], [Z_RIM - 0.92, 0.27]], segs: c.seg(32, 20), flip: true, center: [0, POD_Y, 0],
     }), { code: TrimCode.WARM_STEEL });
     c.add('emissive', lathe({ profile: [[Z_RIM - 0.92, 0.28], [Z_RIM - 0.92, 0.004]], segs: c.seg(24, 16), center: [0, POD_Y, 0] }), { code: EmissiveCode.HOT });
-
-    // plasma conduit rings around the pod
-    for (const z of [2.35, 2.75, 3.15]) {
+    for (const z of [2.4, 2.8, 3.2]) {
       c.add('emissive', tube({ path: body.ring(z, c.seg(28, 20), 0.004), radius: 0.011, radial: c.seg(5, 4), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+    }
+    for (const z of [2.2, 2.6, 3.0, 3.4]) {
+      c.add('trim', tube({ path: body.ring(z, c.seg(28, 20), 0.012), radius: 0.017, radial: c.seg(6, 5), along: 1 }), { code: TrimCode.CHROME });
     }
 
     // ───────── 3rd point: planing shoe under the pod, with the transom LED bar ─────────
@@ -161,60 +206,82 @@ export const spectreCraft: CraftDef = {
     for (const sx of [1, -1] as const) {
       const x = sx * STRUT_X;
       c.add('paint', tube({
-        path: [[x * 0.78, 1.04, 3.55], [x, 1.3, 3.55], [x, 1.76, 3.55]],
-        radius: [[0, 0.5], [0.4, 0.4], [1, 0.3]], radiusB: [[0, 0.11], [1, 0.07]], up: [0, 0, 1], radial: c.seg(12, 9), along: c.seg(4, 3), capEnd: true,
-      }), { code: PaintCode.SECONDARY });
-      c.add('trim', torusZ(0.05, 0.015, 5, c.seg(12, 8), { pos: [x, 1.765, 3.55], rot: [Math.PI / 2, 0, 0] }), { code: TrimCode.CHROME });
+        path: [[x * 0.8, 1.0, STRUT_Z], [x, 1.25, STRUT_Z], [x, 1.76, STRUT_Z]],
+        radius: [[0, 0.5], [0.4, 0.4], [1, 0.3]], radiusB: [[0, 0.11], [1, 0.075]], up: [0, 0, 1], radial: c.seg(12, 9), along: c.seg(4, 3), capEnd: true,
+      }), { code: PaintCode.LIVERY });
+      // sleeve collar
+      c.add('trim', torusZ(0.058, 0.017, 5, c.seg(14, 9), { pos: [x, 1.77, STRUT_Z], rot: [Math.PI / 2, 0, 0] }), { code: TrimCode.CHROME });
     }
 
     // ───────── stabiliser (rides `stab`) ─────────
     const wg = wing({
-      span: 1.55, rootChord: 1.0, tipChord: 0.46, sweep: 0.5, dihedral: -0.07, thickness: 0.075, tipThickness: 0.06, camber: 0.02,
+      span: 1.65, rootChord: 1.15, tipChord: 0.4, sweep: 0.62, dihedral: -0.1, thickness: 0.085, tipThickness: 0.06, camber: 0.02,
       stations: c.seg(9, 6), half: c.seg(8, 6), z0: 2.95,
     });
     xf(wg, { pos: [0, STAB_Y, 0] });
     c.addMirrored('paint', wg, { part: stab, code: PaintCode.LIVERY });
+    // vertical end plates (starboard authored, mirrored)
+    {
+      const fin = wing({ span: 0.55, rootChord: 0.62, tipChord: 0.3, sweep: 0.2, thickness: 0.07, tipThickness: 0.05, stations: c.seg(5, 4), half: c.seg(6, 5), z0: 0 });
+      xf(fin, { rot: [0, 0, Math.PI / 2] }); // span along +Y, thickness along -X
+      xf(fin, { pos: [1.66, STAB_Y - 0.1 - 0.27, 3.0 + 0.62] });
+      c.addMirrored('paint', fin, { part: stab, code: PaintCode.LIVERY });
+      c.addMirrored('emissive', tube({ path: [[1.7, STAB_Y - 0.24, 3.66], [1.7, STAB_Y - 0.02, 3.66]], radius: 0.009, radial: 4, along: 1 }), { part: stab, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+    }
     for (const sx of [1, -1] as const) {
-      // chrome piston rods up through the sleeves into the wing
-      c.add('trim', tube({ path: [[sx * STRUT_X, 1.12, 3.55], [sx * STRUT_X, 1.93, 3.55]], radius: 0.034, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { part: stab, code: TrimCode.CHROME });
+      const x = sx * STRUT_X;
+      // two-stage chrome piston: fat lower stage (hidden in the sleeve at rest), slim upper stage into the wing
+      c.add('trim', tube({ path: [[x, 1.1, STRUT_Z], [x, 1.58, STRUT_Z]], radius: 0.056, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { part: stab, code: TrimCode.CHROME });
+      c.add('trim', tube({ path: [[x, 1.55, STRUT_Z], [x, 1.96, STRUT_Z]], radius: 0.033, radial: c.seg(8, 6), along: 1, capEnd: true }), { part: stab, code: TrimCode.CHROME });
       // leading-edge plasma conduit
       c.add('emissive', tube({
-        path: [[sx * 0.1, STAB_Y + 0.012, 3.0], [sx * 0.8, STAB_Y - 0.03, 3.28], [sx * 1.5, STAB_Y - 0.09, 3.43]], radius: 0.011, radial: c.seg(5, 4), along: c.seg(3, 2),
+        path: [[sx * 0.1, STAB_Y + 0.014, 2.99], [sx * 0.9, STAB_Y - 0.05, 3.37], [sx * 1.6, STAB_Y - 0.12, 3.55]], radius: 0.011, radial: c.seg(5, 4), along: c.seg(3, 2),
       }), { part: stab, code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
     }
 
     // ───────── sponsons + pylons (rig pair) ─────────
     const sponSec = new Section({
-      cy: [[-4.05, 0.2], [-3.2, 0.17], [-2.6, 0.16], [-1.35, 0.16]],
-      rx: [[-4.05, 0.01], [-3.8, 0.085], [-3.3, 0.18], [-2.6, 0.24], [-1.8, 0.255], [-1.35, 0.2]],
-      rt: [[-4.05, 0.01], [-3.8, 0.08], [-3.3, 0.17], [-2.6, 0.24], [-1.8, 0.26], [-1.35, 0.2]],
-      rb: [[-4.05, 0.01], [-3.8, 0.1], [-3.3, 0.21], [-2.6, 0.27], [-1.8, 0.28], [-1.35, 0.22]],
-      n: [[-4.05, 2.2], [-2.6, 2.4], [-1.35, 3.0]],
+      cy: [[-4.1, 0.2], [-3.2, 0.17], [-2.6, 0.16], [-1.25, 0.16]],
+      rx: [[-4.1, 0.01], [-3.85, 0.08], [-3.35, 0.17], [-2.6, 0.225], [-1.8, 0.235], [-1.25, 0.18]],
+      rt: [[-4.1, 0.01], [-3.85, 0.075], [-3.35, 0.16], [-2.6, 0.23], [-1.8, 0.25], [-1.25, 0.2]],
+      rb: [[-4.1, 0.01], [-3.85, 0.1], [-3.35, 0.2], [-2.6, 0.27], [-1.8, 0.28], [-1.25, 0.22]],
+      n: [[-4.1, 2.2], [-2.6, 2.4], [-1.25, 3.0]],
     }, SPON_X);
-    const sponZ = [-4.05, -3.9, -3.7, -3.4, -3.0, -2.6, -2.2, -1.8, -1.5, -1.35];
-    const sponBody = fuselage({ stations: sponSec.stations(sponZ), around: c.seg(18, 12), subdivide: hero ? 1 : 0, capStart: true, capEnd: true });
-    c.addPair('paint', sponBody, spon, { code: PaintCode.LIVERY });
+    const sponZ = [-4.1, -3.95, -3.75, -3.45, -3.05, -2.65, -2.25, -1.85, -1.5, -1.25];
+    c.addPair('paint', fuselage({ stations: sponSec.stations(sponZ), around: c.seg(18, 12), subdivide: hero ? 1 : 0, capStart: true, capEnd: true }), spon, { code: PaintCode.LIVERY });
     // chromed noses
-    const noseZ = [-4.05, -3.95, -3.8, -3.6, -3.4];
-    c.addPair('trim', fuselage({ stations: sponSec.stations(noseZ).map((s) => ({ ...s, rx: (s.rx) * 1.012, rt: (s.rt ?? 0) * 1.012, rb: (s.rb ?? 0) * 1.012 })), around: c.seg(18, 12), capStart: true }), spon, { code: TrimCode.CHROME });
+    const noseZ = [-4.1, -4.0, -3.85, -3.65, -3.45];
+    c.addPair('trim', fuselage({
+      stations: sponSec.stations(noseZ).map((s) => ({ ...s, rx: s.rx * 1.014, rt: (s.rt ?? 0) * 1.014, rb: (s.rb ?? 0) * 1.014 })), around: c.seg(18, 12), capStart: true,
+    }), spon, { code: TrimCode.CHROME });
     // swept pylons
     const pyl = wing({
-      span: SPON_X - 0.05, rootChord: 1.1, tipChord: 0.78, sweep: 0.42, dihedral: -0.08, thickness: 0.11, tipThickness: 0.1, stations: c.seg(8, 6), half: c.seg(8, 6), z0: -3.25,
+      span: SPON_X - 0.05, rootChord: 1.2, tipChord: 0.8, sweep: 0.45, dihedral: -0.07, curve: -0.03, thickness: 0.12, tipThickness: 0.1,
+      stations: c.seg(8, 6), half: c.seg(8, 6), z0: -3.3,
     });
-    xf(pyl, { pos: [0.05, 0.33, 0] });
+    xf(pyl, { pos: [0.05, HINGE[1] - 0.02, 0] });
     c.addPair('paint', pyl, spon, { code: PaintCode.LIVERY });
-    // sponson plasma conduit along the deck + pylon leading edge
-    c.addPair('emissive', tube({ path: sponSec.line([-3.2, -2.8, -2.4, -2.0, -1.65], Math.PI / 2, 0.003), radius: 0.011, radial: c.seg(5, 4), along: 2 }), spon, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+    // sponson: vertical tail fin, plasma conduit along the deck, aft planing step ring
+    {
+      const fin = wing({ span: 0.3, rootChord: 0.62, tipChord: 0.26, sweep: 0.34, thickness: 0.07, tipThickness: 0.05, stations: c.seg(5, 4), half: c.seg(6, 5), z0: 0 });
+      xf(fin, { rot: [0, 0, Math.PI / 2] });
+      xf(fin, { pos: [SPON_X, 0.34, -1.85 - 0.0] });
+      c.addPair('paint', fin, spon, { code: PaintCode.LIVERY });
+    }
+    c.addPair('emissive', tube({ path: sponSec.line([-3.3, -2.9, -2.5, -2.1, -1.8], Math.PI / 2, 0.003), radius: 0.011, radial: c.seg(5, 4), along: 2 }), spon, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+    c.addPair('emissive', tube({
+      path: [[0.1, HINGE[1] + 0.052, -3.0], [0.9, HINGE[1] + 0.03, -2.85], [SPON_X - 0.1, HINGE[1] - 0.07, -2.75]], radius: 0.009, radial: 4, along: c.seg(3, 2),
+    }), spon, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
 
     // hinge barrels (fixed) at the fuselage flank
-    c.addMirrored('trim', capsuleZ(0.105, 1.1, c.seg(10, 8), { pos: [HINGE[0] - 0.0, HINGE[1], HINGE[2]] }), { code: TrimCode.CHROME });
+    c.addMirrored('trim', capsuleZ(0.105, 1.1, c.seg(10, 8), { pos: HINGE }), { code: TrimCode.CHROME });
 
     // ───────── collar + iris petals ─────────
     const Z_COL0 = 3.35;
     const Z_COL1 = 3.99;
     c.add('trim', sharpLathe(ringProfile(Z_COL0, Z_COL1, 0.632, 0.662, 0.012), { segs: c.seg(36, 24), center: [0, POD_Y, 0] }), { part: collar, code: TrimCode.CHROME });
-    // hinge ring on the shroud rim (the petals tuck into it)
     c.add('trim', torusZ(0.625, 0.04, c.seg(7, 5), c.seg(36, 24), { pos: [0, POD_Y, Z_COL1 - 0.01] }), { part: collar, code: TrimCode.CHROME });
+    c.add('emissive', torusZ(0.666, 0.007, 4, c.seg(36, 24), { pos: [0, POD_Y, Z_COL0 + 0.14] }), { part: collar, code: EmissiveCode.RAMP, aux: [0.3, 5] });
 
     const R_H = 0.625;
     const R_T = 0.16;
@@ -230,13 +297,14 @@ export const spectreCraft: CraftDef = {
       groups.push(c.part({ name: `iris${g}`, parent: collar, pivot, axis, angle: OPEN, window: [0.46 + 0.045 * g, 0.78 + 0.044 * g], ease: 'out' }));
     }
     for (let k = 0; k < N_PET; k++) {
-      const g = k >> 1;
-      const phi = Math.PI / 12 + (k * Math.PI) / 6 + Math.PI / 12 * 0; // petal centre angle
-      const inner = (k & 1) === 1;
-      const part = groups[g];
-      c.add('trim', petal(c, phi, Z_H, POD_Y, R_H, R_T, LZ, inner ? 0.032 : 0), { part, code: TrimCode.CHROME });
-      // glowing seam on the inside face of every petal
-      c.add('emissive', petalSeam(c, phi, Z_H, POD_Y, R_H, R_T, LZ, inner ? 0.032 : 0), { part, code: EmissiveCode.RAMP, aux: [0.3, 5] });
+      const part = groups[k >> 1];
+      const phi = Math.PI / 12 + (k * Math.PI) / 6;
+      const under = (k & 1) === 1; // every other petal is the inner (shorter, heat-tinted) layer
+      const lz = under ? LZ * 0.9 : LZ;
+      const rt = under ? R_T + 0.05 : R_T;
+      const off = under ? -0.034 : 0;
+      c.add('trim', petalGrid(c, phi, Z_H, POD_Y, R_H, rt, lz, off, false), { part, code: under ? TrimCode.TITANIUM : TrimCode.CHROME });
+      c.add('emissive', petalGrid(c, phi, Z_H, POD_Y, R_H, rt, lz, off, true), { part, code: EmissiveCode.RAMP, aux: [0.3, 5] });
     }
 
     // plume: rides the collar so it follows the telescoping shroud
@@ -245,7 +313,7 @@ export const spectreCraft: CraftDef = {
     // ───────── anchors ─────────
     c.sternAnchor([0, 0.05, 4.0]);
     c.chines([-SPON_X, 0.0, -3.5], [SPON_X, 0.0, -3.5]);
-    c.cockpit([0, 1.62, -2.1]);
+    c.cockpit([0, 1.65, -2.2]);
   },
 };
 
@@ -254,6 +322,7 @@ export const spectreCraft: CraftDef = {
 /**
  * One curved petal of the iris: a thin lens-section shell that follows a cone (hinge radius -> tip radius) and spirals
  * a little around the axis like a camera blade. Built in the stowed (closed) pose, centred on angle `phi`.
+ * `seam` returns instead the glowing conduit that runs along the petal's inner face.
  */
 function petalGrid(c: CraftBuilder, phi: number, zh: number, cy: number, rh: number, rt: number, lz: number, radialOff: number, seam: boolean): THREE.BufferGeometry {
   const M = c.seg(8, 6);
@@ -263,15 +332,15 @@ function petalGrid(c: CraftBuilder, phi: number, zh: number, cy: number, rh: num
   const bulge = 0.035;
   const t0 = 0.026;
   if (seam) {
-    const P: number[] = [];
-    const rows = M;
+    const path: V3[] = [];
+    const rows = c.seg(6, 5);
     for (let i = 0; i < rows; i++) {
-      const u = i / (rows - 1);
+      const u = (i / (rows - 1)) * 0.96;
       const r = rh + (rt - rh) * u - bulge * Math.sin(Math.PI * u) + radialOff - (t0 * (1 - 0.6 * u)) * 0.5 - 0.004;
       const a = phi + spiral * u;
-      P.push(Math.cos(a) * r, cy + Math.sin(a) * r, zh + lz * u * 0.97 + 0.01);
+      path.push([Math.cos(a) * r, cy + Math.sin(a) * r, zh + lz * u + 0.01]);
     }
-    return tube({ path: chunk(P), radius: 0.008, radial: 5, along: 1, capEnd: true });
+    return tube({ path, radius: 0.008, radial: 4, along: 1, capEnd: true });
   }
   const N = 2 * K - 2;
   const P = new Float32Array(M * N * 3);
@@ -295,14 +364,3 @@ function petalGrid(c: CraftBuilder, phi: number, zh: number, cy: number, rh: num
   }
   return gridToGeometry(P, M, N, { closedCols: true, flip: true, capStart: true, capEnd: true });
 }
-
-function chunk(flat: number[]): V3[] {
-  const out: V3[] = [];
-  for (let i = 0; i < flat.length; i += 3) out.push([flat[i], flat[i + 1], flat[i + 2]]);
-  return out;
-}
-
-const petal = (c: CraftBuilder, phi: number, zh: number, cy: number, rh: number, rt: number, lz: number, off: number): THREE.BufferGeometry =>
-  petalGrid(c, phi, zh, cy, rh, rt, lz, off, false);
-const petalSeam = (c: CraftBuilder, phi: number, zh: number, cy: number, rh: number, rt: number, lz: number, off: number): THREE.BufferGeometry =>
-  petalGrid(c, phi, zh, cy, rh, rt, lz, off, true);

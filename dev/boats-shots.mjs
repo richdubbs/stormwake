@@ -114,7 +114,7 @@ const timeout = Number(flag('timeout', String(180000 + jobs.length * (sheet ? 40
 const t0 = Date.now();
 const watchdog = setTimeout(() => {
   console.error(`SHOTS TIMEOUT after ${timeout} ms (${results.length}/${jobs.length} shots done)`);
-  process.exit(2);
+  Promise.race([browser?.close().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(2));
 }, timeout);
 
 const errors = [];
@@ -153,7 +153,7 @@ const withTimeout = (p, ms, what) => Promise.race([
 
 try {
   mkdirSync(outDir, { recursive: true });
-  server = await createServer({ logLevel: 'error', server: { port: 0, strictPort: false, hmr: false } });
+  server = await createServer({ cacheDir: `node_modules/.vite-shots-${process.pid}`, logLevel: 'error', server: { port: 0, strictPort: false, hmr: false } });
   await server.listen();
   const base = server.resolvedUrls.local[0].replace(/\/$/, '');
 
@@ -232,7 +232,7 @@ try {
     }
   }
 
-  writeFileSync(resolve(outDir, 'stats.json'), JSON.stringify({ when: new Date().toISOString(), backend: webgpu ? 'webgpu' : 'webgl2', size: [width, height], results }, null, 1));
+  writeFileSync(resolve(outDir, sheet ? 'stats_sheet.json' : 'stats_boats.json'), JSON.stringify({ when: new Date().toISOString(), backend: webgpu ? 'webgpu' : 'webgl2', size: [width, height], results }, null, 1));
 } catch (e) {
   console.error('SHOTS HARNESS FAILURE:', e.message);
   code = 2;

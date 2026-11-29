@@ -225,3 +225,118 @@ export function roundRectPath(cx: number, y: number, cz: number, hx: number, hz:
   pts.push(pts[0]);
   return pts;
 }
+
+// ───────────────────────────── creased hull loft (fixed variant of kit hullLoft) ─────────────────────────────
+// The kit's hullLoft leaves an unmeshed strip in front of every `sharp` crease: the last sample of a run is never emitted, so a
+// 1-span run produces no faces at all. This variant ends every run ON its crease point (the next run starts on the same point
+// with a break), which gives the hard edge with correct one-sided normals. Same options as the kit's hullLoft.
+
+export function loftCreased(o: HullLoftOpts): THREE.BufferGeometry {
+  const K = o.points.length;
+  if (K < 3) throw new Error('loftCreased needs at least 3 control points');
+  const fx = o.points.map((p) => fnOf(p.x));
+  const fy = o.points.map((p) => fnOf(p.y));
+  const sharpS = o.points.map((p) => !!p.sharp);
+  const [t0, t1] = o.tRange ?? [0, 1];
+  const nSt = o.stations ?? 24;
+  const ts: number[] = o.stationsT ? [...o.stationsT] : Array.from({ length: nSt }, (_, i) => t0 + ((t1 - t0) * i) / (nSt - 1));
+  const M = ts.length;
+  const z0 = o.z0 ?? -o.length / 2;
+  const off = o.offset ?? [0, 0, 0];
+  const ws = o.widthScale ?? 1;
+
+  const R = 2 * K - 2;
+  const ringIdx: number[] = [];
+  const ringSide: number[] = [];
+  for (let k = 0; k < K; k++) { ringIdx.push(k); ringSide.push(1); }
+  for (let k = K - 2; k >= 1; k--) { ringIdx.push(k); ringSide.push(-1); }
+  const sharp = ringIdx.map((k) => sharpS[k]);
+  const spanSeg = (k: number): number => {
+    const s = o.spans ?? 2;
+    const a = typeof s === 'number' ? s : (s[Math.min(k, s.length - 1)] ?? 2);
+    return Math.max(1, Math.round(a));
+  };
+  const sharpAt = sharp.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
+  const periodic = sharpAt.length === 0;
+  const start = periodic ? 0 : sharpAt[0];
+  const order = Array.from({ length: R }, (_, i) => (start + i) % R);
+  const runStarts: number[] = [];
+  if (periodic) runStarts.push(0);
+  else for (let i = 0; i < R; i++) if (sharp[order[i]]) runStarts.push(i);
+  const spanOf = (rotI: number): number => {
+    const ka = ringIdx[order[rotI]];
+    const kb = ringIdx[order[(rotI + 1) % R]];
+    return spanSeg(Math.min(ka, kb));
+  };
+  const colRunStart: boolean[] = [];
+  const colSpec: { rot: number; frac: number }[] = [];
+  for (let r = 0; r < runStarts.length; r++) {
+    const a = runStarts[r];
+    const b = periodic ? R : runStarts[r + 1] ?? R;
+    for (let i = a; i < b; i++) {
+      const segs = spanOf(i);
+      for (let s = 0; s < segs; s++) {
+        colSpec.push({ rot: i, frac: s / segs });
+        colRunStart.push(i === a && s === 0 && !periodic);
+      }
+    }
+    if (!periodic) { colSpec.push({ rot: b - 1, frac: 1 }); colRunStart.push(false); } // the run ends ON its crease point
+  }
+  const N = colSpec.length;
+  const P = new Float32Array(M * N * 3);
+  const px = new Array<number>(R);
+  const py = new Array<number>(R);
+  const tmp: number[] = [0, 0];
+  for (let i = 0; i < M; i++) {
+    const t = ts[i];
+    for (let r = 0; r < R; r++) {
+      px[r] = fx[ringIdx[r]](t) * ringSide[r] * ws;
+      py[r] = fy[ringIdx[r]](t);
+    }
+    for (let c = 0; c < N; c++) {
+      const { rot, frac } = colSpec[c];
+      sampleSpanFixed(order, rot, frac, px, py, sharp, R, periodic, tmp);
+      const o3 = (i * N + c) * 3;
+      P[o3] = tmp[0] + off[0];
+      P[o3 + 1] = tmp[1] + off[1];
+      P[o3 + 2] = z0 + t * o.length + off[2];
+    }
+  }
+  // The ring is "closed" only through the deck run; with creases the last column is the first crease point again, so the
+  // closing quad is zero width (skipped by the mesher) and the seam normal falls back to the first column's.
+  return gridToGeometry(P, M, N, { breakCol: colRunStart, closedCols: true, capStart: o.capBow, capEnd: o.capStern, uvScale: o.uvScale });
+}
+
+function sampleSpanFixed(
+  order: number[], rot: number, frac: number, px: number[], py: number[], sharp: boolean[],
+  R: number, periodic: boolean, out: number[],
+): void {
+  const idx = (r: number): number => order[((r % R) + R) % R];
+  const i1 = idx(rot);
+  const i2 = idx(rot + 1);
+  const ax = px[i1], ay = py[i1], bx = px[i2], by = py[i2];
+  const dx = bx - ax, dy = by - ay;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-12) { out[0] = ax; out[1] = ay; return; }
+  const tan = (r: number): [number, number] => {
+    const ip = idx(r);
+    const pm = idx(r - 1);
+    const pn = idx(r + 1);
+    const ux0 = px[ip] - px[pm], uy0 = py[ip] - py[pm];
+    const ux1 = px[pn] - px[ip], uy1 = py[pn] - py[ip];
+    const l0 = Math.hypot(ux0, uy0) || 1;
+    const l1 = Math.hypot(ux1, uy1) || 1;
+    const tx = ux0 / l0 + ux1 / l1;
+    const ty = uy0 / l0 + uy1 / l1;
+    const l = Math.hypot(tx, ty);
+    return l < 1e-9 ? [ux1 / l1, uy1 / l1] : [tx / l, ty / l];
+  };
+  const startIsCrease = !periodic && sharp[i1];
+  const endIsCrease = !periodic && sharp[i2];
+  const ta: [number, number] = startIsCrease ? [dx / d, dy / d] : tan(rot);
+  const tb: [number, number] = endIsCrease ? [dx / d, dy / d] : tan(rot + 1);
+  const s = frac, s2 = s * s, s3 = s2 * s;
+  const h00 = 2 * s3 - 3 * s2 + 1, h10 = s3 - 2 * s2 + s, h01 = -2 * s3 + 3 * s2, h11 = s3 - s2;
+  out[0] = h00 * ax + h10 * d * ta[0] + h01 * bx + h11 * d * tb[0];
+  out[1] = h00 * ay + h10 * d * ta[1] + h01 * by + h11 * d * tb[1];
+}

@@ -8,7 +8,7 @@
  */
 import type * as THREE from 'three/webgpu';
 import { gridToGeometry } from '../kit/grid';
-import { fnOf } from '../kit/spline';
+import { fnOf, type Knots } from '../kit/spline';
 
 export interface SponsonStation {
   z: number;
@@ -104,4 +104,118 @@ export function sponsonT(st: ReadonlyArray<SponsonStation>, z: number): number {
   let lo = 0, hi = st.length - 1;
   for (let i = 0; i < 30; i++) { const mid = (lo + hi) / 2; if (fz(mid) < z) lo = mid; else hi = mid; }
   return (lo + hi) / 2;
+}
+
+// ───────────────────────────── creased ring loft ─────────────────────────────
+// The kit's hullLoft leaves an unmeshed strip in front of every `sharp` crease (the last sample of a run is never joined to
+// the crease point). This is a corrected variant: every run ends ON its crease point, runs are separated by duplicate
+// vertices (so normals break cleanly), and the ring is an explicit closed list so asymmetric sections are possible.
+
+export interface RingPoint {
+  x: number | Knots;
+  y: number | Knots;
+  /** Hard crease at this control point. */
+  sharp?: boolean;
+}
+
+export interface RingLoftOpts {
+  z0: number;
+  length: number;
+  /** FULL closed ring: top centre, then towards +X, down round the keel, back up the -X side (not repeated). First point must be sharp or the ring is smooth. */
+  ring: ReadonlyArray<RingPoint>;
+  stations?: number;
+  stationsT?: ReadonlyArray<number>;
+  /** Samples per ring span (index = span start point): one number or an array. */
+  spans?: number | ReadonlyArray<number>;
+  capStart?: boolean;
+  capEnd?: boolean;
+}
+
+const negK = (v: number | Knots): number | Knots => (typeof v === 'number' ? -v : v.map(([t, k]) => [t, -k] as const));
+
+/** Build a full symmetric ring from a starboard half list (deck centre ... keel centre). */
+export function mirrorRing(half: ReadonlyArray<RingPoint>): RingPoint[] {
+  const out: RingPoint[] = half.map((p) => ({ ...p }));
+  for (let k = half.length - 2; k >= 1; k--) out.push({ x: negK(half[k].x), y: half[k].y, sharp: half[k].sharp });
+  return out;
+}
+
+export function ringLoft(o: RingLoftOpts): THREE.BufferGeometry {
+  const K = o.ring.length;
+  const fx = o.ring.map((p) => fnOf(p.x));
+  const fy = o.ring.map((p) => fnOf(p.y));
+  const sharp = o.ring.map((p) => !!p.sharp);
+  const nSt = o.stations ?? 24;
+  const ts: number[] = o.stationsT ? [...o.stationsT] : Array.from({ length: nSt }, (_, i) => i / (nSt - 1));
+  const M = ts.length;
+  const spanSeg = (k: number): number => {
+    const s = o.spans ?? 2;
+    const a = typeof s === 'number' ? s : (s[Math.min(k, s.length - 1)] ?? 2);
+    return Math.max(1, Math.round(a));
+  };
+  const sharpAt = sharp.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
+  const periodic = sharpAt.length === 0;
+  const cols: { k: number; frac: number }[] = [];
+  const breakCol: boolean[] = [];
+  if (periodic) {
+    for (let k = 0; k < K; k++) for (let s = 0; s < spanSeg(k); s++) { cols.push({ k, frac: s / spanSeg(k) }); breakCol.push(false); }
+  } else {
+    for (let r = 0; r < sharpAt.length; r++) {
+      const a = sharpAt[r];
+      const b = r + 1 < sharpAt.length ? sharpAt[r + 1] : sharpAt[0] + K;
+      for (let k = a; k < b; k++) {
+        const seg = spanSeg(k % K);
+        for (let s = 0; s < seg; s++) { cols.push({ k: k % K, frac: s / seg }); breakCol.push(k === a && s === 0); }
+      }
+      cols.push({ k: b % K, frac: 0 }); // the run ends ON its crease point
+      breakCol.push(false);
+    }
+  }
+  const N = cols.length;
+  const P = new Float32Array(M * N * 3);
+  const px = new Array<number>(K);
+  const py = new Array<number>(K);
+  const out: number[] = [0, 0];
+  const z0 = o.z0;
+  for (let i = 0; i < M; i++) {
+    const t = ts[i];
+    for (let k = 0; k < K; k++) { px[k] = fx[k](t); py[k] = fy[k](t); }
+    for (let c = 0; c < N; c++) {
+      sampleRingSpan(cols[c].k, cols[c].frac, px, py, sharp, K, periodic, out);
+      const o3 = (i * N + c) * 3;
+      P[o3] = out[0]; P[o3 + 1] = out[1]; P[o3 + 2] = z0 + t * o.length;
+    }
+  }
+  return gridToGeometry(P, M, N, { breakCol, closedCols: periodic, capStart: o.capStart, capEnd: o.capEnd });
+}
+
+function sampleRingSpan(k: number, frac: number, px: number[], py: number[], sharp: boolean[], K: number, periodic: boolean, out: number[]): void {
+  const i1 = k;
+  const i2 = (k + 1) % K;
+  const ax = px[i1], ay = py[i1], bx = px[i2], by = py[i2];
+  const dx = bx - ax, dy = by - ay;
+  const d = Math.hypot(dx, dy);
+  if (d < 1e-12 || frac === 0) { out[0] = ax; out[1] = ay; return; }
+  const tan = (ip: number, pm: number, pn: number): [number, number] => {
+    const ux0 = px[ip] - px[pm], uy0 = py[ip] - py[pm];
+    const ux1 = px[pn] - px[ip], uy1 = py[pn] - py[ip];
+    const l0 = Math.hypot(ux0, uy0) || 1;
+    const l1 = Math.hypot(ux1, uy1) || 1;
+    const tx = ux0 / l0 + ux1 / l1;
+    const ty = uy0 / l0 + uy1 / l1;
+    const l = Math.hypot(tx, ty);
+    return l < 1e-9 ? [ux1 / l1, uy1 / l1] : [tx / l, ty / l];
+  };
+  const chord: [number, number] = [dx / d, dy / d];
+  const t1 = !periodic && sharp[i1] ? chord : tan(i1, (i1 - 1 + K) % K, i2);
+  const t2 = !periodic && sharp[i2] ? chord : tan(i2, i1, (i2 + 1) % K);
+  const s = frac;
+  const s2 = s * s;
+  const s3 = s2 * s;
+  const h00 = 2 * s3 - 3 * s2 + 1;
+  const h10 = s3 - 2 * s2 + s;
+  const h01 = -2 * s3 + 3 * s2;
+  const h11 = s3 - s2;
+  out[0] = h00 * ax + h10 * d * t1[0] + h01 * bx + h11 * d * t2[0];
+  out[1] = h00 * ay + h10 * d * t1[1] + h01 * by + h11 * d * t2[1];
 }
