@@ -361,7 +361,7 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
     rust.box(F.m(x, ATTIC_Y + 7.9, -3.8, 2.3, 0.16, 1.9, 0.12 * k));
   }
   // rust staining streaks under the cornice and on the legs (dark thin boxes hanging from the string courses)
-  for (let k = 0; k < Math.round(18 * dens); k++) {
+  for (let k = 0; k < Math.round(8 * dens); k++) {
     const x = (rnd() - 0.5) * 62;
     const hh = 1.2 + rnd() * 3.2;
     for (const side of [-1, 1]) rust.box(F.m(x, ATTIC_Y - 0.2 - hh / 2, side * (HD + 0.42), 0.16 + rnd() * 0.3, hh, 0.04));

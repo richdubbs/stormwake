@@ -187,7 +187,6 @@ export function buildPier(ctx: BuildContext, rig: Rig, site: PierSite, rnd: () =
         const cxo = long ? off : 0;
         const czo = long ? 0 : off;
         rig.g(kind).box(F.m(side * (o + cxo + jx), 1.3 + l * 2.62, z + czo, 2.45, 2.55, 12.2, yaw + (long ? 0 : 0)));
-        if (l === levels - 1) dark.box(F.m(side * (o + cxo + jx), 2.65 + l * 2.62, z + czo, 2.2, 0.08, 11.6, yaw));
       }
     }
   }

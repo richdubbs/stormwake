@@ -39,7 +39,7 @@ const P = (d: DrumCtx, r: number, a: number): [number, number] => [d.cx + Math.c
 
 export function buildSilo(ctx: BuildContext, reg: OutflowReg, I: LockInfo): void {
   const S = IRONVALE_STRUCTURES.vortexSilo;
-  const n = Math.max(48, Math.round(96 * ctx.q.detail) & ~1);
+  const n = Math.max(48, 8 * Math.round((96 * ctx.q.detail) / 8)); // a multiple of 8: the deck and shaft are split into 8 / 4 chunks
   const d: DrumCtx = {
     ctx, reg, I, cx: S.centreX, cz: S.centreZ, ro: S.outerRadius - 2, n, ang: [], bottom: [], notch: [], rnd: ctx.rng('outflow:silo'),
   };

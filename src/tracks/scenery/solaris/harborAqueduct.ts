@@ -58,14 +58,10 @@ function crossing(ctx: BuildContext, s: number): void {
   const t = 2.3;
   const hd = 3.1;
   const th = Math.asin(Math.min(0.98, a / (r + t * 0.5)));
-  const n = Math.max(16, Math.round(24 * ctx.q.detail));
+  const n = Math.max(14, Math.round(20 * ctx.q.detail));
   // ring body and two archivolt bands
   const ap = arcPath(0, yc, r + t / 2, -th, th, n);
   sweep(L, F.base, ap.path, ap.ea, ap.eb, ringProfile(-t / 2, t / 2, hd - 0.3));
-  for (const side of [-1, 1]) {
-    const bp = arcPath(0, yc, r + t - 0.4, -th, th, n, side * (hd - 0.2));
-    sweep(L, F.base, bp.path, bp.ea, bp.eb, ringProfile(-0.45, 0.45, 0.22));
-  }
   // spandrel fill up to the deck
   const yTop = ys + rise + t + 1.1;
   const pts: number[] = [];
@@ -113,7 +109,7 @@ function seaBay(
   const top = 0.62;
   const bottom = seabed - 1.0 - yWater; // local y of the foundation
   const H = top - bottom;
-  const tiers = Math.max(1, Math.round(H / 9.5));
+  const tiers = Math.max(1, Math.round(H / 11));
   const ht = H / tiers;
   const OPEN = BAY - PIER;
   const buttress = i % 4 === 0;
@@ -197,11 +193,11 @@ function arcade(ctx: BuildContext, owned: Owned): void {
   const lime = (x: number, z: number) => ctx.kit.surface('limestone', x, z);
   const sink = (x: number, z: number): KitSink => new KitSink(ctx.kit, x, z);
   const spouts: Spout[] = [];
-  const BAY = q.quality === 'ultra' ? 15 : q.quality === 'high' ? 16.5 : 20;
+  const BAY = q.quality === 'ultra' ? 18 : q.quality === 'high' ? 20 : q.quality === 'medium' ? 26 : 34;
   const OPEN = BAY - PIER;
   const bays = Math.floor((S1 - S0) / BAY);
   const pierH = 11.4;
-  const aseg = Math.max(3, Math.round(4 * det));
+  const aseg = Math.max(3, Math.round(3.4 * det));
   const archW = OPEN - 0.9;
   const hArch = 5.4;
   const panel = panelProfile(OPEN, archW, hArch, pierH, -1.8, aseg);

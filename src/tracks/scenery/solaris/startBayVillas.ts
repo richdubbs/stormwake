@@ -99,13 +99,15 @@ function terraceWall(env: Env, row: Row): void {
     const x = f.x;
     const z = f.z;
     const fi = env.at(s, -(k + 0.4), 0);
+    const xi = fi.x; // `env.at` returns a shared scratch frame: copy before the next call
+    const zi = fi.z;
     let bot = row.y - 1.5;
     for (let q = 0; q < 3; q++) {
       const fq = env.at(s, -(k - WALL_OUT - 0.8 + q * 1.0), 0);
       const h = env.ground(fq.x, fq.z);
       if (h === h) bot = Math.min(bot, h - 0.7);
     }
-    const cur = { x, z, xi: fi.x, zi: fi.z, bot };
+    const cur = { x, z, xi, zi, bot };
     if (prev) {
       const b0 = Math.min(prev.bot, cur.bot);
       quad(plaster, null, prev.x, b0, prev.z, cur.x, b0, cur.z, cur.x, yTop, cur.z, prev.x, yTop, prev.z);
@@ -131,8 +133,10 @@ function stairLeg(env: Env, ra: Row, rb: Row, s0: number, s1: number): void {
     const s = lerp(s0, s1, t);
     const kc = lerp(ka0, kb1, t) - 0.6;
     const f = env.at(s, -(kc - 0.8), 0);
+    const x = f.x; // `env.at` returns a shared scratch frame: copy before the next call
+    const z = f.z;
     const fi = env.at(s, -(kc + 0.8), 0);
-    pts.push({ x: f.x, y: lerp(ya, yb, t), z: f.z, xi: fi.x, zi: fi.z });
+    pts.push({ x, y: lerp(ya, yb, t), z, xi: fi.x, zi: fi.z });
   }
   for (let i = 0; i < n; i++) {
     const a = pts[i]!;

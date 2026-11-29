@@ -5,11 +5,11 @@
  * Everything here is above h = 12 m except the grid markers (flush, 5 cm).
  */
 import type { Env, V3 } from './intakeKit';
-import { TF, beamWorld, drawText, sSamples, faceGrid } from './intakeKit';
+import { TF, beamWorld, drawText, faceGrid } from './intakeKit';
 import type { IntakeMats } from './intakeFx';
 import type { Run } from './intakePlan';
 import { roofAt, vaultNormal } from './intakePlan';
-import { bayList, ribHalf } from './intakeWalls';
+import { bayList } from './intakeWalls';
 
 const RUNWAY_U = 14;
 const RUNWAY_H = 22.6;
@@ -28,7 +28,6 @@ export function buildOverhead(env: Env, run: Run, mats: IntakeMats): OverheadRef
   const rust = env.g('rustSteel');
   const carbon = env.g('carbon');
   const hazard = env.g('hazard');
-  const conc = env.g('concrete');
   const refs: OverheadRefs = { stations: [], racks: 0 };
   const nu = { nu: 0, nh: 0 };
   const bays = bayList(run);
@@ -142,12 +141,11 @@ export function buildOverhead(env: Env, run: Run, mats: IntakeMats): OverheadRef
   }
 
   // ── start grid: gantry sign over the front row and wall row markers ──
-  if (run.id === 'intake') buildGrid(env, run, mats);
-  void conc; void sSamples; void drawText; void ribHalf;
+  if (run.id === 'intake') buildGrid(env, run);
   return refs;
 }
 
-function buildGrid(env: Env, run: Run, mats: IntakeMats): void {
+function buildGrid(env: Env, run: Run): void {
   const ctx = env.ctx;
   const startS = ctx.layout.startS;
   const fm = new TF(ctx);
@@ -182,5 +180,4 @@ function buildGrid(env: Env, run: Run, mats: IntakeMats): void {
       cyan.quad(fm.p(u, 0.15, -0.9), fm.p(u, 0.15, 0.9), fm.p(u, 0.75, 0.9), fm.p(u, 0.75, -0.9), fm.p(0, 8, 0));
     }
   }
-  void mats; void run;
 }

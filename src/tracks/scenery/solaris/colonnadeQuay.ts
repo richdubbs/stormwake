@@ -41,18 +41,29 @@ const Y_ROWS = [-9, 0.1, 0.1, 0.6, 0.6, 1.1, 1.1, 0.5, -9];
 export const QUAY_FLOOR = 1.1;
 const D_FLOOR = 3.7;
 
-export function buildQuayShape(sh: Shared, side: 1 | -1, s0: number, s1: number, seed: number): Quay {
+export interface QuayShapeOpts {
+  /** Branch the quay lines (0 = main channel, 1 = Inner Temple Run). */
+  branch?: number;
+  /** Widest the quay may get beyond the channel edge (default 12.8 m). */
+  maxD?: number;
+  /** Station spacing along the branch (m). */
+  step?: number;
+}
+
+export function buildQuayShape(sh: Shared, side: 1 | -1, s0: number, s1: number, seed: number, opts: QuayShapeOpts = {}): Quay {
   const { ctx, out, field } = sh;
-  const step = Math.max(4.5, 5 / Math.max(0.5, sh.detail));
+  const br = opts.branch ?? 0;
+  const maxD = opts.maxD ?? D_ROWS[D_ROWS.length - 1]!;
+  const step = Math.max(4.5, (opts.step ?? 5) / Math.max(0.5, sh.detail));
   const smp = createTrackSample();
   const stations: QuayStation[] = [];
   for (let s = s0; s <= s1 + 1e-6; s += step) {
-    const f = ctx.frame(0, s, 0, 0);
-    ctx.spline.sampleAt(0, s, 0, smp);
+    const f = ctx.frame(br, s, 0, 0);
+    ctx.spline.sampleAt(br, s, 0, smp);
     const hw = smp.halfWidth;
     const we = smp.cy + side * hw * smp.bankTan;
     let dMax = 0;
-    for (let d = 1.3; d <= 12.8 + 1e-6; d += 0.5) {
+    for (let d = 1.3; d <= maxD + 1e-6; d += 0.5) {
       const u = side * (hw + d);
       if (field.clearance(f.cx + f.rx * u, f.cz + f.rz * u) < 1.2) break;
       dMax = d;
@@ -74,7 +85,7 @@ export function buildQuayShape(sh: Shared, side: 1 | -1, s0: number, s1: number,
     const st = stations[i]!;
     ok[i] = st.dMax > 0 ? 1 : 0;
     const dm = Math.max(st.dMax, D_FLOOR + 0.5);
-    const k = (dm - D_FLOOR) / (D_ROWS[rows - 1]! - D_FLOOR);
+    const k = (dm - D_FLOOR) / (D_ROWS[rows - 1]! - D_FLOOR);  // rows beyond the floor are squeezed into the available width
     for (let j = 0; j < rows; j++) {
       const dj = D_ROWS[j]!;
       const d = dj <= D_FLOOR ? dj : D_FLOOR + (dj - D_FLOOR) * Math.min(1, Math.max(0.12, k));

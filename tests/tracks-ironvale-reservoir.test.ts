@@ -133,7 +133,6 @@ describe('ironvale reservoir: budget and content', () => {
       const b = build(q);
       const total = b.kitTriangles + b.dynamicTriangles;
       totals.push(total);
-      console.log(`TOTALS ${q} kit=${b.kitTriangles} dyn=${b.dynamicTriangles} total=${total} kitMeshes=${b.kitMeshes.length}`);
       expect(total, `${q} triangles`).toBeLessThanOrEqual(TRI_BUDGET[q]);
       expect(total, `${q} triangles`).toBeGreaterThan(8000);
       // every vertex of every mesh the module made is finite (NaN would poison bounding spheres)

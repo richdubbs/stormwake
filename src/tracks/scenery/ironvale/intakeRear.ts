@@ -4,7 +4,6 @@
  * circles the tube mouth, and an ENTER portal sign (hazard-framed board, forward chevrons, alarm beacons) hangs across
  * the vault just past it, facing the arriving boats. Ribs, walls, lamps and gantries come from the shared run builders.
  */
-import { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext } from '../kit/types';
 import type { Env, V3 } from './intakeKit';
 import { TF, drawText, faceGrid } from './intakeKit';
@@ -44,7 +43,6 @@ function tubeOutline(ctx: BuildContext, s: number, tf: TF, n: number): Array<[nu
 export function buildRear(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig): RearRefs {
   const ctx = env.ctx;
   const conc = env.g('concrete');
-  const dark = env.g('darkConcrete');
   const carbon = env.g('carbon');
   const hazardG = env.g('hazard');
   const steel = env.g('paintedSteel');
@@ -121,6 +119,5 @@ export function buildRear(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig):
     const lp = tf.p(0, H0 - 3.4, -4);
     ctx.lights.add({ x: lp[0], y: lp[1], z: lp[2], color: '#ff9b26', intensity: 900, distance: 55, pulse: (t) => 0.92 + 0.08 * Math.sin(t * 3.1) });
   }
-  void dark; void steel; void GeoBuilder;
   return refs;
 }

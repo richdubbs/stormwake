@@ -539,20 +539,29 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   root.add(glowMesh);
   owned.push(glowGeo, glowMat);
 
-  // flare flames ride the deck sections
-  interface Attach { obj: THREE.Object3D; body: number; rel: THREE.Matrix4 }
-  const attaches: Attach[] = [];
+  // emergency flares along the deck: ONE merged flame mesh (burns while the bridge stands and for the first moments of the fall)
+  const flareGeos: THREE.BufferGeometry[] = [];
   const flaresGroup = new THREE.Group();
   flaresGroup.name = 'gorge:flares';
   root.add(flaresGroup);
-  flareSpec.forEach((f, i) => {
-    const fl = ctx.fx.flame({ height: 1.9, width: 1.1, color: '#ff7a1a', intensity: 1.9 });
-    fl.matrixAutoUpdate = false;
-    fl.frustumCulled = false;
-    flaresGroup.add(fl);
-    attaches.push({ obj: fl, body: f.sec, rel: new THREE.Matrix4().makeTranslation(f.f * Ls, 0.62, f.z) });
-    void i;
-  });
+  {
+    const items: Array<{ geo: THREE.BufferGeometry; matrix: THREE.Matrix4 }> = [];
+    let mat: THREE.Material | null = null;
+    flareSpec.forEach((f, i) => {
+      const fl = ctx.fx.flame({ height: 2.1 + (i % 2) * 0.4, width: 1.2, color: '#ff7a1a', intensity: 1.9 }) as THREE.Mesh;
+      mat = fl.material as THREE.Material;
+      items.push({ geo: fl.geometry, matrix: new THREE.Matrix4().makeTranslation(secX(f.sec) + f.f * Ls, BRIDGE.deckY + 0.62, f.z) });
+    });
+    const g = mergeWithMatrices(items);
+    if (g && mat) {
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.name = 'gorge:flares:flames';
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 5;
+      flaresGroup.add(mesh);
+      flareGeos.push(g);
+    }
+  }
 
   // burning wreck: two merged flame meshes at the aftermath poses
   const burn: THREE.Mesh[] = [];
@@ -630,7 +639,7 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   sprayMesh.visible = false;
   sprayMesh.renderOrder = 9;
   root.add(sprayMesh);
-  owned.push(columnGeo, columnMat, ringGeo, ringMat, sprayGeo, sprayMat, ...burnGeos);
+  owned.push(columnGeo, columnMat, ringGeo, ringMat, sprayGeo, sprayMat, ...burnGeos, ...flareGeos);
   const mistC = toWorld(splashCentre.x, 0, splashCentre.z, new THREE.Vector3());
   const mist = { x: mistC.x, y: mistC.y, z: mistC.z, radius: 44, height: 30, density: 0 };
   ctx.mist.push(mist);
@@ -762,14 +771,6 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
     hangers.instanceMatrix.needsUpdate = true;
   };
 
-  const updateAttaches = (): void => {
-    for (let i = 0; i < attaches.length; i++) {
-      const a = attaches[i]!;
-      a.obj.matrix.multiplyMatrices(bodies[a.body]!.m, a.rel);
-      a.obj.matrixWorldNeedsUpdate = true;
-    }
-  };
-
   const part: DynamicPart = {
     update(_dt, _time, _camera, world: WorldState | null): void {
       // ── read the catastrophe ──
@@ -810,11 +811,10 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
         writeBatches();
         updateCables(tau, ts, D);
         updateHangers(ts, D);
-        updateAttaches();
       }
       // ── visibility and effect gates ──
       const intact = m === 0;
-      flaresGroup.visible = m !== 2;
+      flaresGroup.visible = m === 0 || (m === 1 && tau < 0.14);
       sparkMesh.visible = m !== 2;
       sparkGate.value = intact ? 1 : m === 1 ? 1 - smooth01(tau / 0.06) : 0;
       glowMesh.visible = m !== 2;
@@ -859,7 +859,6 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
   writeBatches();
   updateCables(0, -1, baseFall);
   updateHangers(-1, baseFall);
-  updateAttaches();
   ctx.addDynamic(part);
 
   return {

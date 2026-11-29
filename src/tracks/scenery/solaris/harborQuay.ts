@@ -94,7 +94,7 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
     slab(b, F, 17, 40, fp.top + 0.2 - fp.bottom + 1.2);
     const FI = new LFrame();
     FI.base.copy(F.base).multiply(new THREE.Matrix4().makeTranslation(0, 0.1, 0.5)); // hull sits on the basin floor
-    shipOnStocks(b, FI, 26, 7.2, 4.8, 0.35, 12, det);
+    shipOnStocks(b, FI, 26, 7.2, 4.8, 0.35, 12, det * 0.7);
   }
   // arcaded warehouses behind the yard, facing the channel
   for (const [s, dd, L, W, H, seed] of [[2512, 31, 26, 11, 6.2, 1], [2560, 36, 22, 10, 5.6, 2], [2626, 31, 24, 11, 6.0, 3]] as const) {

@@ -85,9 +85,9 @@ function blockGeometry(): THREE.BufferGeometry {
   // origin = cable attachment at the top of the block; the block hangs below
   g.box(xf(0, -0.35, 0, 1.5, 0.7, 0.9));
   for (const sz of [-1, 1]) g.box(xf(0, -1.55, sz * 0.5, 1.3, 1.9, 0.14));
-  g.cyl(xf(0, -1.35, 0, 1, 1, 1, 0, 0, Math.PI / 2), 0.52, 0.52, 0.82, 12, 'both');
+  g.cyl(xf(0, -1.35, 0, 1, 1, 1, 0, 0, Math.PI / 2), 0.52, 0.52, 0.82, 8, 'both');
   g.cyl(xf(0, -2.8, 0), 0.2, 0.17, 0.95, 8, 'both');
-  g.torus(xf(0.0, -3.25, 0, 1, 1, 1, 0, 0, Math.PI / 2), 0.5, 0.15, 12, 6, Math.PI * 1.45);
+  g.torus(xf(0.0, -3.25, 0, 1, 1, 1, 0, 0, Math.PI / 2), 0.5, 0.15, 8, 4, Math.PI * 1.45);
   g.box(xf(0.3, -3.03, 0, 0.14, 0.4, 0.2));
   g.box(xf(0, -2.2, 0, 0.55, 0.45, 1.0));
   return g.build(false);

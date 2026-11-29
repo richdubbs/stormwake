@@ -203,10 +203,20 @@ function buildFoamCollar(st: SeaState, px: number, pz: number, nx: number, nz: n
       const ang = a0 + ((a / arcN) - 0.5) * Math.PI * 1.55;
       const wob = 1 + 0.25 * (fbm3(Math.cos(ang) * 2 + seed, r * 0.7, Math.sin(ang) * 2, 2) - 0.5) * 2;
       const rr = lerp(R0, R1, r / radN) * wob;
-      let vx = px + Math.cos(ang) * rr;
-      let vz = pz + Math.sin(ang) * rr;
-      // foam is a decal on the water: never spill into the channel
-      for (let k = 0; k < 8 && st.lane.clearance(vx, vz) < 0.4; k++) { vx = px + (vx - px) * 0.8; vz = pz + (vz - pz) * 0.8; }
+      const ddx = Math.cos(ang) * rr;
+      const ddz = Math.sin(ang) * rr;
+      // foam is a decal on the water: never spill into the channel (bisect the pull-back toward the plunge point)
+      let fk = 1;
+      if (st.lane.clearance(px + ddx, pz + ddz) < 0.5) {
+        let lo = 0; let hi = 1;
+        for (let it = 0; it < 10; it++) {
+          const mid = (lo + hi) / 2;
+          if (st.lane.clearance(px + ddx * mid, pz + ddz * mid) >= 0.5) lo = mid; else hi = mid;
+        }
+        fk = lo;
+      }
+      const vx = px + ddx * fk;
+      const vz = pz + ddz * fk;
       const k = (r * (arcN + 1) + a) * 3;
       pts[k] = vx;
       pts[k + 1] = 0.14 + r * 0.004;

@@ -229,6 +229,29 @@ export function pedimentPiece(o: Out, F: LF, len: number, scale: number): void {
   g.prism(F.m(0, 0, 0.42 * scale), [-len / 2, h, len / 2, h * 0.55, len / 2, h * 0.55 + 0.5 * scale, -len / 2, h + 0.5 * scale], 0.7 * scale);
 }
 
+/** Square tapering pier with chamfered corners, a cap block and a base; origin at the bottom centre. `broken` = fraction missing. */
+export function squarePier(o: Out, F: LF, w: number, h: number, seed: number, broken: number, kind: MaterialKind = 'marble'): void {
+  const g = o.surf(kind);
+  const lime = o.surf('limestone');
+  lime.box(F.m(0, 0.45, 0, w * 1.3, 1.1, w * 1.3));
+  g.box(F.m(0, 1.2, 0, w * 1.16, 0.3, w * 1.16));
+  const top = h * (1 - broken);
+  const hw = w / 2;
+  const ch = w * 0.14;
+  const prof = [-hw + ch, -hw, hw - ch, -hw, hw, -hw + ch, hw, hw - ch, hw - ch, hw, -hw + ch, hw, -hw, hw - ch, -hw, -hw + ch];
+  g.prism(F.m(0, 1.3 + (top - 1.3) / 2, 0, 1, 1, 1, 0, -Math.PI / 2, 0), prof, top - 1.3);
+  if (broken < 0.05) {
+    g.box(F.m(0, h - 0.2, 0, w * 1.3, 0.4, w * 1.3));
+    g.box(F.m(0, h + 0.2, 0, w * 1.5, 0.45, w * 1.5));
+    g.box(F.m(0, h + 0.6, 0, w * 1.2, 0.35, w * 1.2));
+  } else {
+    const r = (k: number): number => fbm3(seed * 3.1 + k, k * 0.7, seed, 2);
+    for (let k = 0; k < 3; k++) {
+      g.box(F.m((r(k) - 0.5) * w * 0.5, top + 0.1, (r(k + 5) - 0.5) * w * 0.5, w * 0.35, 0.3, w * 0.4, r(k + 9) * 3, 0.15, 0.1));
+    }
+  }
+}
+
 export type ColState = 'full' | 'broken' | 'stump' | 'fallen' | 'gap';
 
 /**

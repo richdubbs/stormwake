@@ -37,9 +37,9 @@ function buoyGeometry(seg: number): THREE.BufferGeometry {
   const steel = new GeoBuilder();
   const I = xf(0, 0, 0);
   // tapered lower hull (yellow), black band, shouldered yellow top; thin white reflective ring; mast with a radar reflector
-  yellow.lathe(I, [0.001, -0.72, 0.55, -0.45, 0.64, -0.02], seg);
+  yellow.lathe(I, [0.001, -0.72, 0.64, -0.02], seg);
   black.lathe(I, [0.645, 0.0, 0.645, 0.27], seg);
-  yellow.lathe(I, [0.64, 0.29, 0.42, 0.6, 0.2, 0.86, 0.001, 0.92], seg);
+  yellow.lathe(I, [0.64, 0.29, 0.36, 0.66, 0.001, 0.92], seg);
   white.cyl(xf(0, 0.5, 0), 0.5, 0.46, 0.1, seg, 'none');
   steel.cyl(xf(0, 0.9, 0), 0.06, 0.05, 1.2, 4, 'none');
   steel.box(xf(0, 1.55, 0, 0.55, 0.55, 0.03, 0.78));

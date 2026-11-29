@@ -193,14 +193,14 @@ export function cargoPile(b: YardBuilders, F: LFrame, seed: number, density: num
 
 /** Cliff-rim lighthouse: battered limestone tower, brass gallery, glowing lantern, bronze dome. Returns the lantern position. */
 export function lighthouse(b: YardBuilders, F: LFrame, H: number, detail: number): THREE.Vector3 {
-  const seg = Math.max(10, Math.round(16 * detail));
+  const seg = Math.max(8, Math.round(12 * detail));
   const r0 = 4.6;
   const r1 = 2.6;
   const y1 = H * 0.8;
   b.lime.box(F.m(0, 0.9, 0, r0 * 2.7, 1.8, r0 * 2.7));
   b.lime.box(F.m(0, 2.0, 0, r0 * 2.2, 0.6, r0 * 2.2));
   const prof: number[] = [0.01, 1.8];
-  const nb = 5;
+  const nb = 4;
   for (let k = 0; k <= nb; k++) {
     const t = k / nb;
     const y = 2.2 + t * (y1 - 2.2);

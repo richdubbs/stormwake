@@ -224,7 +224,7 @@ function outfall(W: WallBuilder, s: number, side: Side, h: number, r: number, ki
   const water = W.edgeWater(s, side);
   const drop = Math.max(1.2, lip.y - water + 0.5);
   const bow = Math.min(3.4, 0.9 + drop * 0.1) + (kind === 'weir' ? 0.8 : 0);
-  const land = W.strand(lip, sheetW, drop, bow, 0.9 + r * 0.12, 0.45 + 0.1 * r, drop > 11 ? 2 : 1);
+  const land = W.strand(lip, sheetW, drop, bow, 1.1, 0.5, drop > 11 ? 2 : 1);
   // splash ring and mist at the base, audio source
   const rad = 1.6 + r * 1.3 + (kind === 'weir' ? 2.2 : 0);
   W.rings.push(new THREE.Matrix4().compose(new THREE.Vector3(land.x, water + 0.14, land.z), new THREE.Quaternion(), new THREE.Vector3(rad, 1, rad)));
@@ -246,7 +246,7 @@ function drain(W: WallBuilder, s: number, side: Side, h: number, rnd: Rnd): bool
   const lip = W.F.point(0, -0.25 - r * 0.7, 1.35, _p.clone());
   const water = W.edgeWater(s, side);
   const drop = Math.max(0.8, lip.y - water + 0.4);
-  W.strand(lip, r * 1.7 + 0.1, drop, 0.5 + drop * 0.04, 1.4, 0.3);
+  W.strand(lip, r * 1.7 + 0.1, drop, 0.5 + drop * 0.04, 1.1, 0.5);
   W.decal(W.darkc, (rnd() - 0.5) * 0.2, -r - 1.2, 0.2 + rnd() * 0.3, 2.2 + rnd() * 2, 0.09);
   return true;
 }

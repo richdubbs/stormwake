@@ -5,7 +5,6 @@
  * streaks; plus the continuous service catwalks (deck, stringers, brackets, railings) at the lane edge.
  * Everything below 6 m above the water is flush with the wall (<= 0.4 m) except the catwalk, whose deck sits at 4.6 m.
  */
-import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { Env, Poly, V3 } from './intakeKit';
 import { TF, beamWorld, cylWorld, drawText, sSamples, strutWorld } from './intakeKit';
 import type { IntakeMats } from './intakeFx';
@@ -126,9 +125,9 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
         const w = 0.25 + rnd() * 0.55;
         const hTop = upper ? 14.25 : DECK_H - 0.15;
         const hBot = upper ? 10.7 + rnd() * 2.4 : 1.9 + rnd() * 1.5;
-        const g = (d: number): number => d;
-        const a = fm.p(side * (fm.hw - 0.07), hBot, g(-w / 2)); const b = fm.p(side * (fm.hw - 0.07), hBot, g(w / 2));
-        const c = fm.p(side * (fm.hw - 0.07), hTop, g(w * 0.35)); const d = fm.p(side * (fm.hw - 0.07), hTop, g(-w * 0.35));
+        const su = side * (fm.hw - 0.07);
+        const a = fm.p(su, hBot, -w / 2); const b = fm.p(su, hBot, w / 2);
+        const c = fm.p(su, hTop, w * 0.35); const d = fm.p(su, hTop, -w * 0.35);
         dark.quad(a, b, c, d, fm.p(0, 8, 0));
       }
     }
@@ -180,7 +179,7 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
       }
     }
 
-    // ventilation grilles (every third bay, alternating sides)
+    // ventilation grilles (every third bay at high detail, alternating sides)
     if (bi % (tiny ? 12 : lite ? 6 : 3) === (lite ? 4 : 1)) {
       const side = (bi / 3) % 2 < 1 ? -1 : 1;
       fm.set(lerpS(bay, 0.5));
@@ -191,7 +190,7 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
       }
     }
 
-    // valve station on the wall pipe (every fourth bay, alternating sides)
+    // valve station with handwheel on the wall pipe (every fifth bay at high detail, alternating sides)
     if (bi % (dens >= 0.7 ? 5 : tiny ? 14 : 8) === 2) {
       const side = (bi / 4) % 2 < 1 ? 1 : -1;
       fm.set(lerpS(bay, 0.45));
@@ -223,7 +222,6 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
 
   // ── catwalks ──
   buildCatwalks(env, run, ctx.layout.startS, rnd);
-  void steelP; void carbonG;
   return refs;
 }
 
@@ -299,5 +297,3 @@ function buildCatwalks(env: Env, run: Run, startS: number, rnd: () => number): v
   });
 }
 
-void sSamples;
-export type { GeoBuilder };

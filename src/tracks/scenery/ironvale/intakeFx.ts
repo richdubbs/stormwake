@@ -62,7 +62,7 @@ function pool(time: { value: number }, own: Own, name: string): THREE.Material {
 export function createIntakeMats(ctx: BuildContext, own: Own): IntakeMats {
   const time = ctx.fx.time;
   const chaseAmber = chase(time, own, '#ff9b26', -0.55, 3.6, 12, 'intake:chaseAmber');
-  const chaseCyan = chase(time, own, '#00f0ff', 0.42, 3.4, 9, 'intake:chaseCyan');
+  const chaseCyan = chase(time, own, '#00f0ff', -0.42, 3.4, 9, 'intake:chaseCyan');
 
   const bloom = own.mat(new THREE.MeshBasicNodeMaterial());
   bloom.name = 'intake:bloom';

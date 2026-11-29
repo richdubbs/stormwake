@@ -132,6 +132,27 @@ describe('outflow: budget and registration', () => {
   });
 });
 
+describe('outflow: geometry sanity', () => {
+  it('produces finite positions and normals on every quality preset', () => {
+    for (const b of [ultra, medium, build('high'), build('low')]) {
+      b.kitGroup.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        for (const name of ['position', 'normal'] as const) {
+          const a = m.geometry.getAttribute(name).array as Float32Array;
+          for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i]!)) throw new Error(`non-finite ${name} in ${m.name}`);
+        }
+      });
+      b.ctx.root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh || m.name.startsWith('fx:')) return;
+        const a = m.geometry.getAttribute('position').array as Float32Array;
+        for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i]!)) throw new Error(`non-finite position in ${m.name}`);
+      });
+    }
+  });
+});
+
 describe('outflow: landmarks and clearance', () => {
   const vertices = (): Array<[number, number, number]> => {
     const out: Array<[number, number, number]> = [];

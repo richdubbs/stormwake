@@ -50,7 +50,8 @@ export function buildCraneHook(ctx: BuildContext, rig: Rig, lat: LatticeSet, hoi
   }
   if (!tower) return null;
   const tf = ctx.frame(tower.branch, tower.s, tower.u, tower.h ?? 0);
-  const top = tf.y + tower.height; // top of the obstacle's cabin / jib stump region
+  // dynamic/obstacles.ts craneTower: work platform at height - 4.2 m, cabin roof up to ~ +3.6 m above it
+  const platformY = tf.y + tower.height - 4.2;
   rig.at((tf.x + cf.x) / 2, (tf.z + cf.z) / 2);
   const yellow = rig.g('hazard');
   const steel = rig.g('rustSteel');
@@ -63,7 +64,7 @@ export function buildCraneHook(ctx: BuildContext, rig: Rig, lat: LatticeSet, hoi
   const run = Math.hypot(dx, dz);
   const ux = dx / run;
   const uz = dz / run;
-  const rootY = top - tower.height + (tower.height - 4.2) + 5.4; // clear of the tower's cabin roof (top - 0.8 .. + 1.3)
+  const rootY = platformY + 5.4; // the jib's underside clears the tower's cabin roof
   const pivotY = rootY - 13;
   const F0 = new LFrame();
   const root: [number, number, number] = [tf.x + ux * 1.5, rootY, tf.z + uz * 1.5];
@@ -71,7 +72,7 @@ export function buildCraneHook(ctx: BuildContext, rig: Rig, lat: LatticeSet, hoi
   const bays = Math.round(run / 3.6);
   latticeBeam(lat.yellow, F0, root, tip, [0, 1, 0], 3.0, 3.4, 1.3, 1.5, bays, { member: 0.26, lo: 0.85, hi: 1.1, chords: yellow, chordR: 0.2 });
   // king post from the tower platform to the jib root, with a turntable ring
-  const pedY = top - tower.height + (tower.height - 4.2);
+  const pedY = platformY;
   tube(steel, IDENT, tf.x, pedY + 0.2, tf.z, tf.x, rootY - 1.2, tf.z, 0.55, 0.45, 6, 'both');
   steel.cyl(new THREE.Matrix4().makeTranslation(tf.x, rootY - 1.6, tf.z), 1.7, 1.7, 0.4, 10, 'both');
   dark.cyl(new THREE.Matrix4().makeTranslation(tf.x, rootY - 1.3, tf.z), 1.35, 1.35, 0.2, 10, 'both');

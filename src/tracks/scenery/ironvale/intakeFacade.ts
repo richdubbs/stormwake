@@ -7,7 +7,7 @@
  */
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import type { Env, V3 } from './intakeKit';
-import { TF, beamWorld, drawText, strutWorld, Fr } from './intakeKit';
+import { TF, beamWorld, drawText } from './intakeKit';
 import type { IntakeMats } from './intakeFx';
 import type { BeaconRig } from './intakeLights';
 import type { Run } from './intakePlan';
@@ -41,7 +41,6 @@ export function buildFacade(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig
   const rust = env.g('rustSteel');
   const carbon = env.g('carbon');
   const hazardG = env.g('hazard');
-  const glassG = env.g('glass', false);
   const hazP = env.p('hazard');
   const wallAmber = env.pc(mats.wallAmber);
   const amberE = env.pe('#ff9b26', 3.6);
@@ -172,12 +171,11 @@ export function buildFacade(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig
   }
 
   // ── huge portal gantry above the doors ──
-  buildGantry(env, mats, tfD, roofY - baseY, rig);
-  void glassG; void Fr; void strutWorld;
+  buildGantry(env, tfD, roofY - baseY, rig);
   return { stacks, z0: zFront, z1, topY: roofY };
 }
 
-function buildGantry(env: Env, mats: IntakeMats, tfD: TF, h0: number, rig: BeaconRig): void {
+function buildGantry(env: Env, tfD: TF, h0: number, rig: BeaconRig): void {
   const ctx = env.ctx;
   const steel = env.g('paintedSteel');
   const rust = env.g('rustSteel');
@@ -262,5 +260,4 @@ function buildGantry(env: Env, mats: IntakeMats, tfD: TF, h0: number, rig: Beaco
       ctx.lights.add({ x: p[0], y: p[1], z: p[2], color: '#ff9b26', intensity: 1900, distance: 105, pulse: (t) => 0.95 + 0.05 * Math.sin(t * 7 + i) });
     }
   });
-  void mats;
 }
