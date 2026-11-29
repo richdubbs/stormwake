@@ -32,7 +32,7 @@ const reservoir = params.get('reservoir') === '1';
 
 declare global {
   interface Window {
-    __ready: boolean;
+    __ready?: boolean;
     __stats: Record<string, unknown>;
     __review?: Record<string, (...args: number[]) => unknown>;
   }

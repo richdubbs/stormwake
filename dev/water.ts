@@ -51,7 +51,7 @@ const sceneFog = params.get('fog') === 'scene';
 
 declare global {
   interface Window {
-    __ready: boolean;
+    __ready?: boolean;
     __stats: Record<string, unknown>;
   }
 }

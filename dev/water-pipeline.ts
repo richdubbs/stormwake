@@ -27,7 +27,7 @@ const strike = params.get('strike') === '1';
 
 declare global {
   interface Window {
-    __ready: boolean;
+    __ready?: boolean;
     __stats: Record<string, unknown>;
   }
 }
