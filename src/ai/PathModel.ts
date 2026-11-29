@@ -15,6 +15,9 @@ import { GRAVITY, createTrackSample, type TrackSample } from '../core/types';
 import type { TrackSpline } from '../tracks/TrackSpline';
 
 export const PATH_DS = 4; // m between samples
+/** Vertical curvature below which a crest launches a fast boat (1/m) and the speed used to size that flight (m/s). */
+export const CREST_KV = -1.2e-3;
+export const FLIGHT_SPEED = 70;
 
 export interface LineStyle {
   /** Share of the minimum-curvature line that is used (1 = full width arcs). */
@@ -54,6 +57,8 @@ export class BranchGeometry {
   readonly kc: Float32Array;
   /** Vertical curvature d(grade)/ds, 1/m: strongly negative on a crest (boats leave the water there). */
   readonly kv: Float32Array;
+  /** Distance (m) a fast boat leaving the surface at this sample flies before touching down; 0 = no takeoff. */
+  readonly flight: Float32Array;
   private readonly tx: Float32Array;
   private readonly tz: Float32Array;
 
@@ -74,6 +79,7 @@ export class BranchGeometry {
     this.grade = new Float32Array(n);
     this.kc = new Float32Array(n);
     this.kv = new Float32Array(n);
+    this.flight = new Float32Array(n);
     this.tx = new Float32Array(n);
     this.tz = new Float32Array(n);
     const q = createTrackSample();
@@ -109,6 +115,36 @@ export class BranchGeometry {
       gv[i] = span > 0 ? (this.grade[b]! - this.grade[a]!) / span : 0;
     }
     this.smooth(gv, this.kv, 3);
+    this.computeFlights();
+  }
+
+  /** Ballistic flight length from every crest sample at a nominal speed (a boat above this speed leaves the water). */
+  private computeFlights(): void {
+    const n = this.n;
+    const vc = FLIGHT_SPEED;
+    for (let i = 0; i < n; i++) {
+      if (this.kv[i]! >= CREST_KV) continue;
+      const g0 = this.grade[i]!;
+      const y0 = this.cy[i]!;
+      let maxClear = 0;
+      for (let k = 1; k <= 60; k++) {
+        const t = k * 0.1;
+        const x = vc * t;
+        const f = x / this.ds;
+        const j0 = Math.floor(f);
+        const fr = f - j0;
+        const a = this.closed ? (i + j0) % n : Math.min(i + j0, n - 1);
+        const b = this.closed ? (i + j0 + 1) % n : Math.min(i + j0 + 1, n - 1);
+        const surf = this.cy[a]! * (1 - fr) + this.cy[b]! * fr;
+        const clear = y0 + vc * g0 * t - 0.5 * GRAVITY * t * t - surf;
+        if (clear > maxClear) maxClear = clear;
+        if (k > 2 && maxClear > 0.8 && clear < 0.2) {
+          this.flight[i] = x;
+          break;
+        }
+        if (!this.closed && i + j0 >= n - 1) break;
+      }
+    }
   }
 
   /** Clamp (open) or wrap (closed) a sample index. */
@@ -255,9 +291,6 @@ export function buildLine(geo: BranchGeometry, umc: Float32Array, st: LineStyle)
 
 const INSIDE_REF_R = 200;
 
-/** Vertical curvature below which a crest launches a fast boat (1/m), and how far the no-brake zone reaches (m). */
-const CREST_KV = -1.2e-3;
-const CREST_ZONE = 55;
 
 export interface ProfileParams {
   /** Usable lateral acceleration, m/s^2 (already includes the skill factor squared). */
@@ -284,9 +317,12 @@ export function buildProfile(geo: BranchGeometry, line: LineData, p: ProfilePara
   }
   // Crests: the hull leaves the water there and cannot brake for a while, so the envelope must be met before them.
   const noBrake = new Uint8Array(n);
-  const zone = Math.max(1, Math.round(CREST_ZONE / geo.ds));
   for (let i = 0; i < n; i++) {
-    if (geo.kv[i]! < CREST_KV) for (let k = 0; k <= zone; k++) noBrake[geo.idx(i + k)] = 1;
+    const f = geo.flight[i]!;
+    if (f > 0) {
+      const zone = Math.ceil(f / geo.ds) + 2;
+      for (let k = 0; k <= zone; k++) noBrake[geo.idx(i + k)] = 1;
+    }
   }
   const passes = geo.closed ? 3 : 1;
   const total = passes * n;

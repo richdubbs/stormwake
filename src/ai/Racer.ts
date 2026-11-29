@@ -37,10 +37,16 @@ const HUNTER_TAKE: readonly number[] = [0.4, 0.75, 0.95];
 const OTHER_TAKE: readonly number[] = [0.1, 0.25, 0.45];
 const CLS_INDEX: Record<BoatClass, number> = { novice: 0, pro: 1, expert: 2 };
 
-/** Safety multiplier on the hull's lateral acceleration capacity used by the speed profile. */
-export const LAT_SAFETY = 0.9;
+/** Safety multiplier on the hull's lateral acceleration capacity used by the speed profile, per class. */
+export const LAT_SAFETY: Record<BoatClass, number> = { novice: 0.9, pro: 0.9, expert: 0.8 };
 /** Fraction of the real braking deceleration the profile counts on. */
 export const BRAKE_USE = 0.78;
+/** Slip-angle governor: degrees of free slip, speed cut per further degree, and the largest cut. */
+const SLIP_FREE = 0.95;
+const SLIP_GAIN = 0.06;
+const SLIP_MAX_CUT = 0.25;
+/** Speed cut while scraping a wall. */
+const WALL_SLOW = 0.15;
 const PROBE_ANGLE = 30 * Math.PI / 180;
 const C30 = Math.cos(PROBE_ANGLE);
 const S30 = Math.sin(PROBE_ANGLE);
@@ -98,6 +104,8 @@ export class Racer {
   readonly lines: LineData[] = [];
   readonly profs: Float32Array[] = [];
   readonly caps: number[] = [];
+  /** Debug telemetry: last speed target (m/s). */
+  dbgVt = 0;
 
   // localisation
   private readonly ownQ: TrackSample = createTrackSample();
@@ -115,6 +123,10 @@ export class Racer {
   private noiseTarget = 0;
   private noiseT = 0;
   private lastTargetX = 0; private lastTargetZ = 0;
+  private slipF = 0;
+  private wallF = 0;
+  private readonly gripAcc: number;
+  private readonly gripRate: number;
 
   // threat scan scratch
   private hitL = false; private hitC = false; private hitR = false;
@@ -180,6 +192,8 @@ export class Racer {
     this.boostGreed = r();
     this.cornerFactor = CORNER_FACTOR[this.cls] * (archetype === 'bruiser' ? 1.015 : archetype === 'apexCarver' ? 1.005 : 1);
     this.noiseAmp = STEER_NOISE[this.cls];
+    this.gripAcc = this.hull.aLat * CLASS_FEEL[this.cls].gripCap;
+    this.gripRate = CLASS_FEEL[this.cls].grip;
     this.q = boat.sample;
     const nb = ctx.spline.branchCount;
     this.decided = new Uint8Array(nb);
@@ -192,10 +206,10 @@ export class Racer {
     const ls = LINE_STYLES[this.archetype];
     const margin = this.hull.radius + 1.7;
     const style: LineStyle = {
-      lambda: ls.lambda, inside: ls.inside, bias: Math.round(this.linePref * 0.1 * 20) / 20, margin, cap: 0.82,
+      lambda: ls.lambda * ((globalThis as { __AI_LAMBDA?: number }).__AI_LAMBDA ?? 1), inside: ls.inside, bias: Math.round(this.linePref * 0.1 * 20) / 20, margin, cap: 0.82,
     };
     const feel = CLASS_FEEL[this.cls];
-    const aCap = this.hull.aLat * Math.min(1, feel.gripCap) * ((globalThis as { __AI_LAT?: number }).__AI_LAT ?? LAT_SAFETY);
+    const aCap = this.hull.aLat * Math.min(1, feel.gripCap) * ((globalThis as { __AI_LAT?: number }).__AI_LAT ?? LAT_SAFETY[this.cls]);
     const cf = this.cornerFactor;
     for (let b = 0; b < nb; b++) {
       const geo = ctx.paths.geo(b);
@@ -206,7 +220,7 @@ export class Racer {
       const cap = b === 0 ? 400 : Math.max(info.targetSpeedKt * KT, 30);
       this.caps.push(cap);
       this.profs.push(buildProfile(geo, line, {
-        aLat: aCap * cf * cf, brake: BRAKE_DECEL * BRAKE_USE, cap, floor: 13, yawLow: YAW_RATE_LOW * 0.95,
+        aLat: aCap * cf * cf, brake: BRAKE_DECEL * ((globalThis as { __AI_BRAKE?: number }).__AI_BRAKE ?? BRAKE_USE), cap, floor: 13, yawLow: YAW_RATE_LOW * 0.95,
       }));
     }
   }
@@ -352,8 +366,27 @@ export class Racer {
 
     // ── speed ──
     let vt = geo.at(prof, s);
+    // Slip-angle governor: a sliding hull has run out of grip, whatever the model said.
+    {
+      const vx = b.velocity.x;
+      const vz = b.velocity.z;
+      const vf = vx * this.hfx + vz * this.hfz;
+      const vr = vx * this.hrx + vz * this.hrz;
+      const slipDeg = v > 25 && !airborne ? Math.abs(Math.atan2(vr, Math.max(vf, 1))) * 57.2958 : 0;
+      this.slipF += (slipDeg - this.slipF) * (1 - Math.exp(-dt * 8));
+      // Slip at which the lateral grip of this hull saturates: a_cap / (grip * v).
+      const satDeg = (this.gripAcc / (this.gripRate * Math.max(v, 25))) * 57.2958;
+      const free = satDeg * SLIP_FREE + 1.0;
+      const gain = (globalThis as { __AI_SLIP?: number }).__AI_SLIP ?? SLIP_GAIN;
+      if (this.slipF > free) vt *= 1 - clamp(gain * (this.slipF - free), 0, SLIP_MAX_CUT);
+      // Rubbing a wall: lift until clear (a slower boat has the yaw authority to peel away).
+      this.wallF += ((b.wallContact > 0 ? 1 : 0) - this.wallF) * (1 - Math.exp(-dt * (b.wallContact > 0 ? 10 : 2.5)));
+      const ws = (globalThis as { __AI_WALL?: number }).__AI_WALL ?? WALL_SLOW;
+      vt *= 1 - ws * this.wallF;
+    }
     if (cruise) vt = Math.min(vt, this.hull.baseSpeed * 0.5);
     if (this.vCap < vt) vt = this.vCap;
+    this.dbgVt = vt;
     if (this.reverseT > 0) {
       input.throttle = 0;
       input.brake = 1;
@@ -465,6 +498,23 @@ export class Racer {
       }
     }
     let sT = s + Ld;
+    // About to leave the water at a crest: aim the take-off at the landing point on the line.
+    {
+      const f0 = geo.fidx(s);
+      const i0 = Math.floor(f0);
+      const nScan = Math.ceil(90 / geo.ds);
+      for (let k = 0; k <= nScan; k++) {
+        const i = geo.idx(i0 + k);
+        const fl = geo.flight[i]!;
+        if (fl > 0) {
+          const ahead = Math.max(0, k * geo.ds - (f0 - i0) * geo.ds);
+          const land = ahead + fl;
+          if (land > Ld) sT = s + land;
+          break;
+        }
+        if (!geo.closed && i0 + k >= geo.n - 1) break;
+      }
+    }
     const info = ctx.spline.branchInfo(q.branch);
     if (!geo.closed && sT > info.length) {
       // Past the end of an open branch: continue on the main line at the exit.
@@ -1175,13 +1225,20 @@ export class Racer {
     void geo;
     void line;
     void v;
+    // Hull along the velocity: lands without slip. A little pull towards the aim point for controlled flights.
     const b = this.boat;
+    const vx = b.velocity.x;
+    const vz = b.velocity.z;
+    const vf = vx * this.hfx + vz * this.hfz;
+    const vr = vx * this.hrx + vz * this.hrz;
+    const slip = Math.atan2(vr, Math.max(vf, 1));
     const dx = this.lastTargetX - b.position.x;
     const dz = this.lastTargetZ - b.position.z;
     const fwd = dx * this.hfx + dz * this.hfz;
     const lat = dx * this.hrx + dz * this.hrz;
     const e = Math.atan2(lat, Math.max(fwd, 1));
-    return clamp(e * 0.9, -0.3, 0.3);
+    const planned = this.planState === P_AIR ? 0.5 : 0;
+    return clamp(slip * 2.2 + e * planned, -0.35, 0.35);
   }
 
   // ───────────────────────────── boost ─────────────────────────────

@@ -13,6 +13,7 @@ import { RubberBandDirector } from './RubberBand';
 export interface AIDirectorDebug {
   readonly stats: AIStats;
   readonly racerCount: number;
+  racerOf(id: number): Racer | undefined;
 }
 
 class AIDirector implements IAIDirector, AIDirectorDebug {
@@ -42,6 +43,8 @@ class AIDirector implements IAIDirector, AIDirectorDebug {
 
   get stuckResets(): number { return this.stats.stuckResets; }
   get racerCount(): number { return this.racers.length; }
+  /** Debug: the driver of a boat. */
+  racerOf(id: number): Racer | undefined { return this.byId[id]; }
 
   addRacer(boat: BoatState, archetype: AIArchetype, seed: number): void {
     if (this.byId[boat.id]) {
