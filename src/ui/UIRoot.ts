@@ -44,6 +44,8 @@ const SCRIM_SCREENS: readonly UIScreen[] = ['title', 'trackSelect', 'boatSelect'
 export interface UI extends IUI {
   /** True while the photo-mode settings panel is open (the game should zero the orbit axes then: `input.setLookEnabled(!ui.photoPanelOpen)`). */
   readonly photoPanelOpen: boolean;
+  /** Return from pause to the HUD without restarting it (showHUD resets callouts, minimap and counters). */
+  resumeHUD(): void;
 }
 
 export function createUI(opts: UIOptions): UI {
@@ -326,6 +328,14 @@ export function createUI(opts: UIOptions): UI {
     showHUD(layoutDef: TrackLayout, spline: TrackSpline, mode: EventMode) {
       if (!hud) { hud = createHud(ctx); hudLayer.appendChild(hud.el); }
       hud.start(layoutDef, spline, mode);
+      if (drawer && drawer.isOpen) { drawer.close(); drawer.el.hidden = true; }
+      hideScreens();
+      scope.clear();
+      current = 'hud';
+      setChrome('hud');
+    },
+    resumeHUD() {
+      if (!hud) return;
       if (drawer && drawer.isOpen) { drawer.close(); drawer.el.hidden = true; }
       hideScreens();
       scope.clear();

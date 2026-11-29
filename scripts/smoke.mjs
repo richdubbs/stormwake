@@ -67,7 +67,7 @@ try {
     const t = m.text();
     if (m.type() === 'error') errors.push(t);
     else if (m.type() === 'warning') warnings.push(t);
-    else if (t.startsWith('[smoke]')) console.log(t);
+    else if (/^\[(smoke|boot|world)\]/.test(t)) console.log(t);
   });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.stack || e.message}`));
   page.on('requestfailed', (r) => errors.push(`requestfailed: ${r.url()}`));
