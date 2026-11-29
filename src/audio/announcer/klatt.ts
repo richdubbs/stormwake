@@ -161,6 +161,8 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
   let lp = 0; // tilt one-pole state
   let aspPrev = 0; // previous aspiration noise sample
   let fricPrev = 0; // previous frication noise sample
+  let fl1 = 0, fl2 = 0; // frication output low-pass states
+  const fricLp = 1 - Math.exp(-2 * PI * Math.min(9000, fs * 0.4) / fs);
   let tiltA = 0;
   let tp = 0.3, tn = 0.2, oq = 0.55; // glottal shape (phase fractions)
   const SQ = 2.2; // speed quotient Tp/Tn
@@ -273,7 +275,10 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
         fricPrev = fn;
         const s = par[0]!.run(nx) * pa0 + par[1]!.run(nx) * pa1 + par[2]!.run(nx) * pa2
           + par[3]!.run(nx) * pa3 + par[4]!.run(nx) * pa4;
-        y += s * pg;
+        // two one-poles at ~9 kHz: fricative noise has no business above ~12 kHz (harsh over speakers)
+        fl1 += fricLp * (s - fl1);
+        fl2 += fricLp * (fl1 - fl2);
+        y += fl2 * pg;
       }
       out[i] = y;
     }

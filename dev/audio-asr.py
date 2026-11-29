@@ -13,10 +13,10 @@ reports what a speech recogniser makes of them:
           ("storm break", "tree", "make a hair" ...), which punishes single wrong phonemes. With
           --rank it also reports the position of the true phrase in the decoder's n-best list.
 
-Every cue is decoded under 3 conditions (margins of 0.15 / 0.2 / 0.3 s of low-level noise floor,
-different noise seeds; exact digital silence and long margins confuse the recogniser's cepstral
-mean normalisation) and per-cue hit counts are reported, since one decode of a short utterance is
-noisy.
+Every cue is decoded under 3 conditions (margins of 0.15 / 0.2 / 0.3 s and different noise seeds;
+a low noise floor is added over the WHOLE cue, because exact digital zeros inside plosive closures
+and long silent margins confuse the recogniser's front end and cepstral mean normalisation) and
+per-cue hit counts are reported, since one decode of a short utterance is noisy.
 
 This is a PROXY, not a listening test: a recogniser trained on natural speech can accept speech
 humans find odd and reject speech humans find fine. Use it to catch gross problems (a wrong vowel,
@@ -31,6 +31,13 @@ Export the cues (dry voice, 48 kHz) and run:
 
 WAV files are <cue>.wav (16-bit PCM, any rate: resampled to 16 kHz with scipy if installed, else
 ffmpeg). <cue> is an AnnouncerCue id (listed in CUES below).
+
+The voice AFTER the real broadcast chain (EQ, compressor, saturation, slapback) can be scored too:
+dev/audio-announcer-probe.html renders it in Chrome and leaves 16-bit base64 audio per cue in
+`window.__pcm`:
+    node scripts/smoke.mjs dev/audio-announcer-probe.html --no-webgpu --wait-for "window.__ready === true" \
+        --eval "window.__pcm" > pcm.txt
+then decode the `cues` map of the JSON after the `EVAL ` marker to <cue>.wav (48 kHz mono) and run this script.
 """
 from __future__ import annotations
 

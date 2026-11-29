@@ -10,7 +10,7 @@
 import type { AnnouncerCue } from '../../core/types';
 import type { SegSpec } from './sequencer';
 
-type Row = readonly [ph: string, dur: number, stress?: 0 | 1 | 2, f0?: number | readonly [number, number], extra?: Partial<SegSpec>];
+type Row = readonly [ph: string, dur: number, stress?: 0 | 1 | 2, f0?: SegSpec['f0'], extra?: Partial<SegSpec>];
 
 const seg = (rows: readonly Row[]): SegSpec[] =>
   rows.map(([ph, dur, stress, f0, extra]) => ({ ph, dur, stress: stress ?? 0, f0, ...extra }));
@@ -37,7 +37,7 @@ export const ANNOUNCER_SCRIPTS: Readonly<Record<AnnouncerCue, readonly SegSpec[]
   // THREE!
   three: seg([['th', 118], ['r', 58, 1], ['iy', 270, 2, [215, 125], { tail: 60 }]]),
   // TWO!
-  two: seg([['t', 48, 0, undefined, { burst: 14, asp: 78 }], ['uw', 285, 2, [215, 120], { tail: 70 }]]),
+  two: seg([['t', 48, 0, undefined, { burst: 25, asp: 85 }], ['uw', 285, 2, [190, 120], { tail: 70 }]]),
   // ONE!
   one: seg([['w', 70, 1, 190], ['ah', 225, 2, [215, 125]], ['n', 110, 1]]),
   // GO!

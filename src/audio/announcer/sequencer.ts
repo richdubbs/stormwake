@@ -19,8 +19,12 @@ export interface SegSpec {
   dur: number;
   /** 0 unstressed, 1 secondary, 2 primary. */
   stress?: 0 | 1 | 2;
-  /** F0 target in Hz: one number (at the centre) or [start, end] across the segment. */
-  f0?: number | readonly [number, number];
+  /**
+   * F0 target in Hz: one number (at the centre), [start, end] across the segment, or [start, peak, end]
+   * with the peak 35 % into the segment (a delayed pitch-accent peak: a lower onset also reads as a
+   * voiced stop before the vowel).
+   */
+  f0?: number | readonly [number, number] | readonly [number, number, number];
   /** Level multiplier for this segment (voicing and noise). */
   amp?: number;
   /** Plosive aspiration / affricate frication length (ms); overrides the context default. */
@@ -205,7 +209,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
       it.asp = s.asp ?? (d.voiced ? 62 : it.next && it.next.stress >= 1 ? 82 : 66);
       it.burstMs = 4;
     }
-    if (isSonorant(d) && !isVowelish(d) || (isVowelish(d) && prev && !prev.d.voiced)) {
+    if (isSonorant(d)) {
       // devoiced onset after a voiceless obstruent whose own aspiration did not cover it
       if (s.dv !== undefined) it.dv = s.dv;
       else if (prev && !prev.d.voiced && prev.d.cls === 'stop' && prev.asp <= 10 && !isVowelish(d)) it.dv = d.cls === 'nasal' ? 24 : 40;
@@ -447,7 +451,11 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
     if (f === undefined) continue;
     const dur = it.t1 - it.t0;
     if (typeof f === 'number') f0k.add((it.t0 + it.t1) / 2, f * f0Scale);
-    else {
+    else if (f.length === 3) {
+      f0k.add(it.t0 + 0.05 * dur + it.dv, f[0] * f0Scale);
+      f0k.add(it.t0 + 0.35 * dur + it.dv, f[1] * f0Scale);
+      f0k.add(it.t1 - 0.04 * dur, f[2] * f0Scale);
+    } else {
       f0k.add(it.t0 + 0.1 * dur + it.dv, f[0] * f0Scale);
       f0k.add(it.t1 - 0.04 * dur, f[1] * f0Scale);
     }

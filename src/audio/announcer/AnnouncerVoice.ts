@@ -6,9 +6,14 @@
  *     -> high-pass 90 Hz -> presence peak +4 dB @ 2.7 kHz -> low shelf +3 dB @ 150 Hz
  *     -> DynamicsCompressor (aggressive broadcast: -26 dB, knee 6, 10:1, 3 ms / 120 ms)
  *     -> mild tanh saturation (WaveShaper, curve built once) -> trim -> out
- *   saturation output -> 180 ms slapback delay (feedback 0.2 through a 3 kHz low-pass, wet 0.25) -> out
+ *   saturation output -> 180 ms slapback delay (feedback 0.2 through a 3 kHz low-pass, wet 0.2) -> out
  *
  * Works on any BaseAudioContext, including OfflineAudioContext. Uses only the context clock.
+ *
+ * Levels were chosen with the ASR proxy in dev/audio-asr.py in mind: the 180 ms echo and the
+ * saturation cost recognition accuracy (a recogniser is far less forgiving than a person, but the
+ * echo of a long vowel does land on the next consonant), so the wet level is 0.2 and the saturation
+ * drive 1.15 rather than louder values. Both are options.
  * Music ducking (-4 dB while the announcer speaks, spec 9.3) is the mixer's job (see audio/graph.ts):
  * `play()` returns the dry duration; the 180 ms slapback adds roughly another half second of tail.
  */
@@ -18,6 +23,15 @@ import { renderAnnouncerCue } from './render';
 
 /** Slapback delay time, seconds (spec 9.3: 180 ms). */
 export const ANNOUNCER_SLAPBACK_SEC = 0.18;
+
+export interface AnnouncerChainOptions {
+  /** Slapback level relative to the dry voice (default 0.2). 0 removes the echo. */
+  slapbackWet?: number;
+  /** Slapback feedback (default 0.2). */
+  slapbackFeedback?: number;
+  /** tanh saturation drive after the compressor (default 1.15; 0.1 is nearly clean). */
+  saturation?: number;
+}
 
 /** Resolve on the next macrotask (MessageChannel is not throttled in background tabs; falls back to setTimeout). */
 function yieldToMain(): Promise<void> {
@@ -55,7 +69,7 @@ interface Playing {
   end: number;
 }
 
-export function createAnnouncerVoice(ctx: BaseAudioContext, out: AudioNode): AnnouncerVoice {
+export function createAnnouncerVoice(ctx: BaseAudioContext, out: AudioNode, options: AnnouncerChainOptions = {}): AnnouncerVoice {
   // ───────────── persistent chain ─────────────
   const input = ctx.createGain();
   input.gain.value = 1;
@@ -84,7 +98,7 @@ export function createAnnouncerVoice(ctx: BaseAudioContext, out: AudioNode): Ann
   comp.release.value = 0.12;
 
   const shaper = ctx.createWaveShaper();
-  shaper.curve = makeSaturationCurve();
+  shaper.curve = makeSaturationCurve(2048, options.saturation ?? 1.15);
   shaper.oversample = '2x';
 
   // output trim keeps dry + slapback comfortably below full scale
@@ -107,9 +121,9 @@ export function createAnnouncerVoice(ctx: BaseAudioContext, out: AudioNode): Ann
   echoLp.frequency.value = 3000;
   echoLp.Q.value = 0.7071;
   const feedback = ctx.createGain();
-  feedback.gain.value = 0.2;
+  feedback.gain.value = options.slapbackFeedback ?? 0.2;
   const wet = ctx.createGain();
-  wet.gain.value = 0.25;
+  wet.gain.value = options.slapbackWet ?? 0.2;
   shaper.connect(delay);
   delay.connect(echoLp);
   echoLp.connect(feedback);
