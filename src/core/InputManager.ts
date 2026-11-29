@@ -63,9 +63,17 @@ export const BRAKE_DEADZONE = 0.04;
 export const TRIGGER_DEADZONE = 0.03;
 /** Time constant of the steer / pitch smoothing, seconds. */
 export const AXIS_SMOOTH_TAU = 0.045;
-/** Digital throttle ramps 0 -> 1 in this long, and falls faster. */
-export const KEY_THROTTLE_RISE_S = 0.08;
+/**
+ * Digital throttle: a press jumps straight to KEY_THROTTLE_INITIAL (linear, before the x^1.25 curve) on the first
+ * poll that sees it, then rises at 1/KEY_THROTTLE_RISE_S per second (0 -> 1 in 50 ms, so full power ~25 ms later);
+ * a release falls over KEY_THROTTLE_FALL_S. The jump keeps the Super Start free of artificial latency.
+ */
+export const KEY_THROTTLE_INITIAL = 0.5;
+export const KEY_THROTTLE_RISE_S = 0.05;
 export const KEY_THROTTLE_FALL_S = 0.05;
+/** Analog trigger levels that count as a throttle/brake press (with hysteresis) for the `edges` stamps. */
+export const PAD_EDGE_ON = 0.3;
+export const PAD_EDGE_OFF = 0.15;
 /** Brake release followed by a boost/jump press inside this window is the Dive-and-Vault combo. */
 export const COMBO_WINDOW_MS = 180;
 export const NAV_REPEAT_DELAY_S = 0.4;
@@ -207,6 +215,7 @@ interface PulseActuator { pulse?(value: number, ms: number): unknown }
 interface PadLike {
   readonly connected?: boolean;
   readonly mapping?: string;
+  readonly timestamp?: number;
   readonly buttons: ArrayLike<PadButton>;
   readonly axes: ArrayLike<number>;
   readonly vibrationActuator?: RumbleActuator | null;
@@ -229,8 +238,23 @@ export interface InputManagerOptions {
   /** Clock in ms used when an event carries no timeStamp. Defaults to performance.now(). */
   now?: () => number;
 }
+/**
+ * Timestamps (ms, the clock of KeyboardEvent.timeStamp / performance.now()) of the latest press/release edges, -Infinity
+ * until one happens. Written from key events at event time and from the pad at poll time (Gamepad.timestamp when
+ * the browser provides it), so the Simulation can judge the Super Start with sub-frame precision. They are the true
+ * event times: a boost press deferred one frame behind a brake release still carries its real timestamp.
+ */
+export interface InputEdges {
+  throttlePressAt: number;
+  throttleReleaseAt: number;
+  brakePressAt: number;
+  brakeReleaseAt: number;
+  boostPressAt: number;
+}
 /** IInputManager plus additive members. endFrame's optional argument is compatible with the interface. */
 export interface InputManager extends IInputManager {
+  /** Latest press/release stamps for throttle, brake and boost. Mutated in place, never replaced. */
+  readonly edges: Readonly<InputEdges>;
   /** Photo-mode orbit rates, -1..1 per second. Mutated in place; all zero outside 'photo'. */
   readonly look: Readonly<InputLook>;
   readonly context: InputContext;
@@ -283,6 +307,10 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   const nav: UINav[] = [];
   const actions: FrameActions = { cameraToggle: false, pause: false, lookBack: false, anyPressed: false, nav };
   const look: InputLook = { yaw: 0, pitch: 0, zoom: 0 };
+  const edges: InputEdges = {
+    throttlePressAt: -Infinity, throttleReleaseAt: -Infinity, brakePressAt: -Infinity, brakeReleaseAt: -Infinity,
+    boostPressAt: -Infinity,
+  };
   let ctx: InputContext = 'menu';
   let disposed = false;
 
@@ -319,6 +347,7 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   let forceScan = false;
   let padAnyRise = false;
   let padNavNow = 0, padNavPrev = 0, stickMask = 0;
+  let padThrOn = false, padBrkOn = false; // trigger press state for the edge stamps
 
   // ── haptics state
   let rumbleEnabled = true;
@@ -361,15 +390,22 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   const recomputeHeld = (t: number, emit: boolean): void => {
     let m = 0;
     for (let s = 0; s < NK; s++) if (down[s] === 1 && stale[s] === 0) m |= TABLES.ctl[s]!;
-    if (emit) {
-      const rise = m & ~heldMask, fall = heldMask & ~m;
-      if ((rise | fall) !== 0) {
+    const rise = m & ~heldMask, fall = heldMask & ~m;
+    if ((rise | fall) !== 0) {
+      if (emit) {
         for (let c = 0; c < CTL_COUNT; c++) {
           const b = bit(c);
           if ((rise & b) !== 0) { latchMask |= b; pressT[c] = t; pressSeq[c] = ++seq; }
           if ((fall & b) !== 0) { relMask |= b; relT[c] = t; relSeq[c] = ++seq; }
         }
       }
+      // Keys already down when 'drive' begins count as pressed "now" (their real press happened in another context).
+      const ts = emit ? t : now();
+      if ((rise & B_THR) !== 0) edges.throttlePressAt = ts;
+      if ((fall & B_THR) !== 0) edges.throttleReleaseAt = ts;
+      if ((rise & B_BRAKE) !== 0) edges.brakePressAt = ts;
+      if ((fall & B_BRAKE) !== 0) edges.brakeReleaseAt = ts;
+      if ((rise & B_BOOST) !== 0) edges.boostPressAt = ts;
     }
     heldMask = m;
   };
@@ -439,6 +475,11 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   // ───────────────────────── focus loss ─────────────────────────
 
   const releaseAll = (): void => {
+    if ((heldMask & (B_THR | B_BRAKE)) !== 0) {
+      const ts = now();
+      if ((heldMask & B_THR) !== 0) edges.throttleReleaseAt = ts;
+      if ((heldMask & B_BRAKE) !== 0) edges.brakeReleaseAt = ts;
+    }
     down.fill(0); stale.fill(0); prevented.fill(0); keyNav.fill(0);
     heldMask = 0; latchMask = 0; shownMask = 0; relMask = 0; gateMask = 0; gateKeep = false;
     kbNavHeld = 0; navQueueLen = 0; navFresh = 0; anyPending = false; st.thrRamp = 0;
@@ -537,6 +578,10 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     if (padDown[2] === 1 || padDown[3] === 1) m |= bit(NV.morph);
     padNavNow = m;
   };
+  const padTime = (): number => {
+    const pt = activePad !== null ? activePad.timestamp : undefined;
+    return typeof pt === 'number' && pt === pt ? pt : now();
+  };
   const padHeld = (i: number): boolean => padDown[i] === 1 && padStale[i] === 0;
   const padRise = (i: number): boolean => padDown[i] === 1 && padPrev[i] === 0 && padStale[i] === 0;
   const PAD_UI_BUTTONS = [0, 1, 2, 3, 4, 5, 9, 12, 13, 14, 15];
@@ -565,7 +610,9 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     // curves are skipped while their input is exactly at rest or digital (+-1 passes through every curve
     // unchanged): it keeps this hot path free of doubles boxed by calls.
     const padOn = activePad !== null;
-    st.thrRamp = rampToward(st.thrRamp, (lv & B_THR) !== 0 ? 1 : 0, st.dt, KEY_THROTTLE_RISE_S, KEY_THROTTLE_FALL_S);
+    const thrKey = (lv & B_THR) !== 0;
+    if (thrKey && st.thrRamp < KEY_THROTTLE_INITIAL) st.thrRamp = KEY_THROTTLE_INITIAL; // instant first bite
+    st.thrRamp = rampToward(st.thrRamp, thrKey ? 1 : 0, st.dt, KEY_THROTTLE_RISE_S, KEY_THROTTLE_FALL_S);
     let thr = st.thrRamp > 0 ? throttleCurve(st.thrRamp) : 0;
     let brk = (lv & B_BRAKE) !== 0 ? 1 : 0;
     if (padOn) {
@@ -575,6 +622,18 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     }
     boat.throttle = thr;
     boat.brake = brk;
+    // Pad press/release stamps (sampled: frame granularity, or Gamepad.timestamp when the browser gives it).
+    const rtDown = padOn && padVal[7]! > (padThrOn ? PAD_EDGE_OFF : PAD_EDGE_ON);
+    if (rtDown !== padThrOn) {
+      padThrOn = rtDown;
+      if (rtDown) edges.throttlePressAt = padTime(); else edges.throttleReleaseAt = padTime();
+    }
+    const ltDown = padOn && padVal[6]! > (padBrkOn ? PAD_EDGE_OFF : PAD_EDGE_ON);
+    if (ltDown !== padBrkOn) {
+      padBrkOn = ltDown;
+      if (ltDown) edges.brakePressAt = padTime(); else edges.brakeReleaseAt = padTime();
+    }
+    if (padRise(5) || padRise(1)) edges.boostPressAt = padTime();
 
     // Steering (also air roll-yaw): opposite keys cancel; keyboard, stick and dpad merge by magnitude.
     let steerT = ((lv & B_RIGHT) !== 0 ? 1 : 0) - ((lv & B_LEFT) !== 0 ? 1 : 0);
@@ -845,6 +904,7 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     boat,
     actions,
     look,
+    edges,
     get gamepadConnected(): boolean { return activePad !== null; },
     get context(): InputContext { return ctx; },
     poll,
