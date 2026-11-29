@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>STORMWAKE pipeline harness</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #02060b; }
+      #app { position: fixed; inset: 0; }
+      #app canvas { display: block; width: 100%; height: 100%; }
+      #hud { position: fixed; left: 10px; top: 8px; font: 12px/1.45 ui-monospace, Consolas, monospace; color: #dff4ff;
+             text-shadow: 0 1px 3px #000; white-space: pre; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <!--
+      ?track=solaris|ironvale  &quality=ultra|high|medium|low  &view=<name>  &res=0.6..1.25
+      &lens=1 droplets  &drench=1 waterfall sheet  &speed=1 blur + fringe  &flash=1 hold a lightning flash
+      &photo=1 depth of field  &mrt=1 bare contract MRT pass with buffer insets  &direct=1 no post
+      &webgl=1 force WebGL2  &freeze=1&t=4 deterministic frame  &hud=0  &capture=1  &leak=1  &bench=1
+      &stress=1 exposes __pause/__stage/__camera/__stages so a script can drive the pipeline
+      Views: chase vista quay; Solaris sun shafts colonnade cliffs shadow; Ironvale dam gorge open shadow.
+      Ironvale's floodlights and beacons are flagged userData.volumetric (beams in the rain mist).
+    -->
+    <script type="module" src="/dev/pipeline.ts"></script>
+  </body>
+</html>

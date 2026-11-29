@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>STORMWAKE materials forge</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #05070a; overflow: hidden; }
+      canvas { display: block; }
+      #hud { position: fixed; left: 10px; top: 8px; font: 12px/1.45 ui-monospace, Consolas, monospace; color: #eaf6ff;
+        text-shadow: 0 1px 2px #000, 0 0 6px #000; pointer-events: none; white-space: pre; }
+      #nav { position: fixed; right: 10px; top: 8px; font: 12px ui-monospace, Consolas, monospace; }
+      #nav a { color: #9fe7ff; margin-left: 10px; text-shadow: 0 1px 2px #000; }
+      .label { position: fixed; transform: translate(-50%, 0); font: 600 12px ui-monospace, Consolas, monospace;
+        color: #fff; background: rgba(0, 0, 0, 0.55); padding: 1px 6px; border-radius: 3px; pointer-events: none; }
+    </style>
+  </head>
+  <body>
+    <div id="hud">baking...</div>
+    <div id="nav"></div>
+    <script type="module" src="./materials.ts"></script>
+  </body>
+</html>
