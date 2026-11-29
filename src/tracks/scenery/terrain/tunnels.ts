@@ -1,0 +1,232 @@
+/**
+ * Tunnel shells for every `layout.tunnels` entry.
+ *
+ * The seabed is the generic channel floor (kept in tunnel rows, with the tunnel's floor material); this pass adds
+ * the walls and roof as ONE inward-facing grid per tunnel: rows = the branch stations inside the tunnel (the
+ * range starts/ends exactly at s0/s1), columns = the interior outline from the left floor edge, up the wall to
+ * the waterline, over the vault/pipe/cave roof and back down on the right.
+ *
+ *   'vault'  straight walls to the spring line, elliptical vault to the crown (poured intake concrete)
+ *   'round'  circular pipe through the two waterline feet and the crown (steel penstock, concrete conduit)
+ *   'rock'   the vault with outward-only noise (limestone cave: irregular ceiling, never below the nominal height)
+ *
+ * Walls start exactly at |u| = halfWidth, so the shell continues the channel's hard wall. Portal lips are flat
+ * annular faces at both ends (skipped where two tunnels of the same branch touch, e.g. conduit into intake).
+ * `TunnelShellInfo` (ctx.terrain.tunnels) lets sector modules hang ribs, strip lights and portal frames on the same
+ * outline.
+ */
+import { clamp } from '../../../core/math';
+import { createTrackSample } from '../../../core/types';
+import type { TrackSample, TunnelDef } from '../../../core/types';
+import { fbm3 } from '../kit/noise';
+import type { BuildContext } from '../kit/types';
+import type { TunnelShellInfo } from './api';
+import { floorEdgeDepth } from './channel';
+import type { Emitter } from './emit';
+import { segmentRows } from './emit';
+import type { TerrainModel } from './model';
+import type { BranchStations, Station } from './stations';
+import { waterAt } from './stations';
+import type { FloorSpec, TerrainStyle, TunnelStyle } from './styleTypes';
+
+interface Frame { cx: number; cy: number; cz: number; rx: number; rz: number; hw: number; bankTan: number; depth: number }
+
+const frameOf = (s: TrackSample | Station): Frame => ({
+  cx: s.cx, cy: s.cy, cz: s.cz, rx: s.rx, rz: s.rz, hw: 'halfWidth' in s ? s.halfWidth : s.hw, bankTan: s.bankTan, depth: s.depth,
+});
+
+const waterAtF = (f: Frame, u: number): number => {
+  const c = u < -f.hw ? -f.hw : u > f.hw ? f.hw : u;
+  return f.cy + c * f.bankTan;
+};
+
+/** Local interior outline (u, h above the water at u): foot-to-foot over the crown, t in [0, 1]. */
+function upperUH(ts: TunnelStyle, H: number, hw: number, t: number, out: { u: number; h: number }): void {
+  if (ts.shape === 'round') {
+    const R = (hw * hw + H * H) / (2 * H);
+    const cy = H - R;
+    const beta = Math.atan2(-cy, hw);
+    const thetaL = Math.PI - beta;
+    const th = thetaL - (thetaL - beta) * t;
+    out.u = R * Math.cos(th);
+    out.h = cy + R * Math.sin(th);
+    return;
+  }
+  const hs = clamp(ts.spring * H, 1, H - 2);
+  const b = H - hs;
+  if (t < 0.1) { out.u = -hw; out.h = (t / 0.1) * hs; return; }
+  if (t > 0.9) { out.u = hw; out.h = ((1 - t) / 0.1) * hs; return; }
+  const phi = (Math.PI * (t - 0.1)) / 0.8;
+  out.u = -hw * Math.cos(phi);
+  out.h = hs + b * Math.sin(phi);
+}
+
+const _uh = { u: 0, h: 0 };
+
+/** World-space point of the interior outline at parameter t (including rock noise), written to out[o..o+2]. */
+function outlinePoint(ts: TunnelStyle, H: number, f: Frame, t: number, out: ArrayLike<number> & { [i: number]: number }, o: number): void {
+  upperUH(ts, H, f.hw, t, _uh);
+  let u = _uh.u;
+  let h = _uh.h;
+  let x = f.cx + f.rx * u;
+  let z = f.cz + f.rz * u;
+  if (ts.shape === 'rock' && ts.rough > 0) {
+    const y0 = waterAtF(f, u) + h;
+    const n = fbm3(x * 0.06, y0 * 0.07, z * 0.06, 3) * 0.7 + fbm3(x * 0.21 + 9, y0 * 0.23, z * 0.21 - 4, 2) * 0.3;
+    const amp = ts.rough * clamp((n - 0.28) / 0.5, 0, 1.2);
+    // push outward from the cave axis (about a third up the wall)
+    const hc = H * 0.35;
+    let dx = u;
+    let dy = h - hc;
+    const l = Math.hypot(dx, dy) || 1;
+    dx /= l; dy /= l;
+    // fade at the feet so the wall still starts at the channel edge
+    const foot = clamp(h / 3, 0, 1);
+    u += dx * amp * foot;
+    h += dy * amp * foot;
+    x = f.cx + f.rx * u;
+    z = f.cz + f.rz * u;
+  }
+  out[o] = x;
+  out[o + 1] = waterAtF(f, u) + h;
+  out[o + 2] = z;
+}
+
+class Shell implements TunnelShellInfo {
+  readonly springH: number;
+  readonly material: TunnelStyle['material'];
+  private readonly sample = createTrackSample();
+  constructor(
+    readonly index: number, readonly def: TunnelDef, private readonly ts: TunnelStyle,
+    private readonly ctx: BuildContext,
+  ) {
+    this.springH = clamp(ts.spring * def.height, 1, def.height - 2);
+    this.material = ts.material;
+  }
+
+  private at(s: number): Frame {
+    this.ctx.spline.sampleAt(this.def.branch, s, 0, this.sample);
+    return frameOf(this.sample);
+  }
+
+  halfWidthAt(s: number): number {
+    this.ctx.spline.sampleAt(this.def.branch, s, 0, this.sample);
+    return this.sample.halfWidth;
+  }
+
+  roofHeightAt(s: number, u = 0): number {
+    const f = this.at(s);
+    const n = 64;
+    const tmp = [0, 0, 0];
+    let prevU = -f.hw;
+    let prevH = 0;
+    let best = 0;
+    for (let i = 0; i <= n; i++) {
+      outlinePoint(this.ts, this.def.height, f, i / n, tmp, 0);
+      const uu = (tmp[0]! - f.cx) * f.rx + (tmp[2]! - f.cz) * f.rz;
+      const hh = tmp[1]! - waterAtF(f, uu);
+      if (i > 0 && ((prevU <= u && uu >= u) || (prevU >= u && uu <= u))) {
+        const k = uu !== prevU ? (u - prevU) / (uu - prevU) : 0;
+        best = Math.max(best, prevH + (hh - prevH) * k);
+      }
+      prevU = uu; prevH = hh;
+    }
+    return best;
+  }
+
+  outline(s: number, n: number, out: number[] | Float32Array): void {
+    const f = this.at(s);
+    for (let i = 0; i <= n; i++) outlinePoint(this.ts, this.def.height, f, i / n, out, i * 3);
+  }
+}
+
+/** Number of outline columns per quality (upper outline + the two underwater wall points). */
+const outlineCols = (detail: number): number => 2 * Math.round(10 + 14 * detail) + 1;
+
+export function buildTunnels(
+  ctx: BuildContext, model: TerrainModel, style: TerrainStyle, stations: readonly BranchStations[], emitter: Emitter,
+  floorSpecs: ReadonlyMap<number, FloorSpec[]>,
+): void {
+  const shells = model.tunnels as TunnelShellInfo[];
+  const chunk = ctx.kit.chunk;
+  const nU = outlineCols(ctx.q.detail); // upper outline points
+  const cols = nU + 2;
+  ctx.layout.tunnels.forEach((def, ti) => {
+    const ts = style.tunnel(def, ti);
+    shells.push(new Shell(ti, def, ts, ctx));
+    const bs = stations[def.branch];
+    if (!bs) return;
+    const rows = bs.rows;
+    let r0 = -1;
+    let r1 = -1;
+    for (let i = 0; i < rows.length; i++) {
+      if (rows[i]!.tunnel === ti) { if (r0 < 0) r0 = i; r1 = i; }
+    }
+    if (r0 < 0 || r1 <= r0) return;
+    const R = r1 - r0 + 1;
+    const pts = new Float32Array(R * cols * 3);
+    const wys = new Float32Array(R * cols);
+    const tmp = new Float32Array(3);
+    for (let i = 0; i < R; i++) {
+      const st = rows[r0 + i]!;
+      const f = frameOf(st);
+      const spec = floorSpecs.get(def.branch)?.[r0 + i];
+      const fe = spec ? floorEdgeDepth(st, spec) : st.depth * 0.6;
+      const base = i * cols;
+      // left floor-edge point, upper outline, right floor-edge point
+      for (let c = 0; c < cols; c++) {
+        let x: number; let y: number; let z: number;
+        if (c === 0) {
+          x = st.cx - st.rx * st.hw; z = st.cz - st.rz * st.hw; y = waterAt(st, -st.hw) - fe;
+        } else if (c === cols - 1) {
+          x = st.cx + st.rx * st.hw; z = st.cz + st.rz * st.hw; y = waterAt(st, st.hw) - fe;
+        } else {
+          outlinePoint(ts, def.height, f, (c - 1) / (nU - 1), tmp, 0);
+          x = tmp[0]!; y = tmp[1]!; z = tmp[2]!;
+        }
+        const o = (base + c) * 3;
+        pts[o] = x; pts[o + 1] = y; pts[o + 2] = z;
+        wys[base + c] = waterAt(st, (x - st.cx) * st.rx + (z - st.cz) * st.rz);
+      }
+    }
+    const chunkOf = (i: number): number => {
+      const r = rows[r0 + i]!;
+      return (Math.floor(r.cx / chunk) + 512) * 1024 + Math.floor(r.cz / chunk) + 512;
+    };
+    for (const [a, b] of segmentRows(R, () => 0, (i) => rows[r0 + i]!.s, chunkOf, 240)) {
+      const mid = rows[r0 + ((a + b) >> 1)]!;
+      emitter.add({ rows: R, cols, pts, wys }, { r0: a, r1: b, c0: 0, c1: cols - 1, flip: true, kind: ts.material, cx: mid.cx, cz: mid.cz });
+    }
+    // portal lips: a flat annulus around the opening at each end, unless another tunnel of the branch continues there
+    const touches = (s: number): boolean =>
+      ctx.layout.tunnels.some((o, k) => k !== ti && o.branch === def.branch && (Math.abs(o.s0 - s) < 30 || Math.abs(o.s1 - s) < 30));
+    for (const end of [0, 1] as const) {
+      const s = end === 0 ? def.s0 : def.s1;
+      if (touches(s)) continue;
+      const i = end === 0 ? 0 : R - 1;
+      const st = rows[r0 + i]!;
+      const lip = new Float32Array(2 * cols * 3);
+      const lipW = 1.8;
+      for (let c = 0; c < cols; c++) {
+        const o = (i * cols + c) * 3;
+        // outward direction = from the opening centre (u = 0, a third up the wall) through the outline point
+        const px = pts[o]!; const py = pts[o + 1]!; const pz = pts[o + 2]!;
+        const cyc = waterAt(st, 0) + def.height * 0.4;
+        const dxr = ((px - st.cx) * st.rx + (pz - st.cz) * st.rz);
+        let nu = dxr;
+        let nh = py - cyc;
+        if (c === 0 || c === cols - 1) { nu = Math.sign(dxr); nh = -0.2; }
+        const l = Math.hypot(nu, nh) || 1;
+        nu /= l; nh /= l;
+        lip[c * 3] = px; lip[c * 3 + 1] = py; lip[c * 3 + 2] = pz;
+        const q = (cols + c) * 3;
+        lip[q] = px + st.rx * nu * lipW; lip[q + 1] = py + nh * lipW; lip[q + 2] = pz + st.rz * nu * lipW;
+      }
+      const lw = new Float32Array(2 * cols).fill(wys[i * cols + (cols >> 1)]!);
+      emitter.add({ rows: 2, cols, pts: lip, wys: lw }, {
+        r0: 0, r1: 1, c0: 0, c1: cols - 1, flip: end === 1, kind: ts.material, cx: st.cx, cz: st.cz, ground: false,
+      });
+    }
+    // register the roof in the ground index through the emitter (done above); nothing else to do
+  });
+}

@@ -1,0 +1,170 @@
+/**
+ * Terrain style contracts. A track style (solarisStyle.ts / ironvaleStyle.ts) is DATA + small functions
+ * that map (branch, s, side) to wall profiles, floor kinds, skip ranges, tunnel looks and backdrops.
+ *
+ * Wall profile (`WallSpec`), measured outward from the channel edge (d) and up from the local edge water (h):
+ *   rise   cliff / retaining wall to a crest `H` metres above the CENTRE-line water, then a plateau and a
+ *          falloff to far land. Strata ledges, lean (negative = overhanging faces above ledges), noise.
+ *   drop   the water sits on a ledge / aqueduct: a short coping, then a masonry face down to `groundY`
+ *          (absolute), an apron and the seabed/ground sinking away.
+ *   shelf  the seabed continues outward (open sea: H < 0) or shelves up into a beach and low land (H > 0).
+ * Two specs plus a `mix` blend node by node, so profile kinds change smoothly along s with identical topology.
+ */
+import type { MaterialKind } from '../../../core/contracts';
+import type { TrackLayout, TunnelDef, WallKind } from '../../../core/types';
+import type { TrackSpline } from '../../TrackSpline';
+
+export type WallType = 'rise' | 'drop' | 'shelf';
+
+export interface WallSpec {
+  type: WallType;
+  /** rise: crest above the centre-line water (m). shelf: land height above the centre-line water (negative = open sea). */
+  H: number;
+  /** drop: absolute y of the ground the aqueduct/ledge stands on. */
+  groundY: number;
+  /** Outward lean of faces (tan); negative values overhang above the ledges. */
+  lean: number;
+  /** Mean ledge run between strata faces (m). */
+  ledge: number;
+  /** Noise displacement amplitude (m). */
+  rough: number;
+  /** Plateau width beyond the crest (m). */
+  plateau: number;
+  /** Length over which the far land falls away (m) and how far it falls relative to the crest (m). */
+  fall: number;
+  fallDrop: number;
+  /** Rolling amplitude of the far land (m). */
+  hill: number;
+  /** drop: outward batter of the masonry face (m per m of drop). */
+  batter: number;
+  /** 0..1 variation of stratum thickness. */
+  uneven: number;
+  material: MaterialKind;
+  /** Material from stratum index `upperFrom` upward (and the far land). Equal to `material` for one kind. */
+  upperMaterial: MaterialKind;
+  upperFrom: number;
+}
+
+export interface WallBlend {
+  a: WallSpec;
+  b: WallSpec;
+  /** 0 -> a, 1 -> b. */
+  mix: number;
+}
+
+export interface FloorSpec {
+  material: MaterialKind;
+  /** Fraction of the centre-line depth remaining at the channel edge (dish). 1 = flat. */
+  edge: number;
+  ripple: number;
+}
+
+/** Everything the style may look at for one (station, side). */
+export interface WallQuery {
+  branch: number;
+  s: number;
+  mainS: number;
+  side: -1 | 1;
+  hw: number;
+  /** Centre-line water elevation and the water elevation at this side's channel edge. */
+  cy: number;
+  yEdge: number;
+  depth: number;
+  wall: WallKind;
+  slope: number;
+  /** Absolute sea / land reference of the style. */
+  seaLevel: number;
+  /** Fraction (0..1) of rows within ~+-50 m whose wall kind is 'soft' or 'open' / is 'open' (smoothed, no hard steps). */
+  soft: number;
+  open: number;
+  /** Distance to the next/previous change of wall kind is not needed: use these smooth weights for hand-overs. */
+}
+
+export interface FloorQuery { branch: number; s: number; mainS: number; hw: number; cy: number; depth: number; wall: WallKind }
+
+export interface TunnelStyle {
+  material: MaterialKind;
+  floorMaterial: MaterialKind;
+  /** Where the vault starts, as a fraction of the roof height (walls below it are vertical). */
+  spring: number;
+  /** Roof/wall noise amplitude (m); the roof never drops below 0.9 x the nominal height at the centre-line. */
+  rough: number;
+  /** 'vault' = straight walls + elliptical vault, 'round' = circular pipe, 'rock' = irregular cave. */
+  shape: 'vault' | 'round' | 'rock';
+  /** Build the exterior rock/concrete mass (cap + headwalls) so the portal reads from outside. */
+  exterior: boolean;
+}
+
+export interface SkylightSpec {
+  tunnel: number; // index into layout.tunnels
+  /** Position inside the tunnel. */
+  s: number;
+  u: number;
+  radius: number;
+  /** Clifftop opening height above the roof (m). */
+  rise: number;
+}
+
+/** Main-line (or branch) distance range on one side (0 = both) where the generic wall is omitted. */
+export interface SkipRange { branch: number; s0: number; s1: number; side: -1 | 0 | 1 }
+
+export interface BackdropSpec {
+  kind: 'islands' | 'ring';
+  material: MaterialKind;
+  accent: MaterialKind;
+  /** Peak height range above the base level (m). */
+  minH: number;
+  maxH: number;
+  /** Distance range from the course for islands / ring inner margin. */
+  near: number;
+  far: number;
+  count: number;
+}
+
+export interface TerrainStyle {
+  readonly seaLevel: number;
+  /**
+   * Absolute elevation of the surrounding land at (x, z); `dist` = metres to the nearest channel. Wall profiles settle
+   * onto it at their far end; with `fill` the far-field pass also meshes it (mountains, plateaus) under/around the course.
+   */
+  land(x: number, z: number, dist: number): number;
+  /** Mesh the land function as a continuous heightfield (Ironvale: closes the canyon; Solaris: false, the sea is below). */
+  readonly fill: boolean;
+  wall(q: WallQuery, out: WallBlend): void;
+  floor(q: FloorQuery): FloorSpec;
+  /** Ranges where a sector module builds its own wall: the generic wall is omitted there. */
+  skips(layout: TrackLayout, spline: TrackSpline): SkipRange[];
+  tunnel(def: TunnelDef, index: number): TunnelStyle;
+  skylights(layout: TrackLayout, spline: TrackSpline): SkylightSpec[];
+  backdrop: BackdropSpec;
+}
+
+export function cloneSpec(s: WallSpec): WallSpec { return { ...s }; }
+
+export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): WallSpec {
+  const l = (x: number, y: number): number => x + (y - x) * t;
+  out.type = t < 0.5 ? a.type : b.type;
+  out.H = l(a.H, b.H);
+  out.groundY = l(a.groundY, b.groundY);
+  out.lean = l(a.lean, b.lean);
+  out.ledge = l(a.ledge, b.ledge);
+  out.rough = l(a.rough, b.rough);
+  out.plateau = l(a.plateau, b.plateau);
+  out.fall = l(a.fall, b.fall);
+  out.fallDrop = l(a.fallDrop, b.fallDrop);
+  out.hill = l(a.hill, b.hill);
+  out.batter = l(a.batter, b.batter);
+  out.uneven = l(a.uneven, b.uneven);
+  const src = t < 0.5 ? a : b;
+  out.material = src.material;
+  out.upperMaterial = src.upperMaterial;
+  out.upperFrom = src.upperFrom;
+  return out;
+}
+
+export function makeSpec(p: Partial<WallSpec> & Pick<WallSpec, 'type' | 'material'>): WallSpec {
+  return {
+    H: 40, groundY: 0, lean: 0.06, ledge: 2.5, rough: 1.8, plateau: 40, fall: 160, fallDrop: 30, hill: 6,
+    batter: 0.08, uneven: 0.5, upperMaterial: p.material, upperFrom: 99, ...p,
+  };
+}

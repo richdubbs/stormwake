@@ -1,0 +1,285 @@
+/**
+ * Channel ribbons: seabed + both side walls (+ outer land) for every branch.
+ *
+ * Per branch, per row (station) the pass computes a floor cross-section (Nf columns, -hw..+hw) and a wall
+ * profile per side (K columns outward from the channel edge, see profile.ts), writes them into branch-wide
+ * point arrays, and then emits chunked, material-split patches. Rows are shared between floor and walls, so
+ * the seabed meets the wall at the channel edge with bit-identical vertices.
+ */
+import { smoothstep } from '../../../core/math';
+import type { MaterialKind } from '../../../core/contracts';
+import { vnoise3 } from '../kit/noise';
+import type { BuildContext } from '../kit/types';
+import { FaceIndex } from './carve';
+import type { DistanceField } from './distField';
+import type { BranchProfiles, SideProfiles } from './carve';
+import { Emitter, segmentRows } from './emit';
+import { compress, crestNode, fillProfile, nodeCount, WET_NODES } from './profile';
+import type { ProfileEnv } from './profile';
+import type { BranchStations, Station } from './stations';
+import { waterAt } from './stations';
+import type { FloorSpec, SkipRange, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from './styleTypes';
+import { makeSpec } from './styleTypes';
+import type { TunnelDef } from '../../../core/types';
+
+export interface ChannelOptions {
+  Ns: number;
+  Nf: number;
+}
+
+/** Depth of the seabed under the water at the channel edge (shared by floor and wall so they meet exactly). */
+export function floorEdgeDepth(st: Station, floor: FloorSpec): number {
+  return Math.max(Math.min(0.9, st.depth * 0.8), st.depth * floor.edge);
+}
+
+/** Seabed y at lateral offset u (without ripples): water minus depth with a dish toward the edges. */
+export function floorYAt(st: Station, fe: number, u: number): number {
+  const f = Math.min(1, Math.abs(u) / st.hw);
+  const dish = smoothstep(0.25, 1, f);
+  return waterAt(st, u) - (st.depth - (st.depth - fe) * dish);
+}
+
+const _dummyBlend = (): WallBlend => ({
+  a: makeSpec({ type: 'rise', material: 'rock' }),
+  b: makeSpec({ type: 'rise', material: 'rock' }),
+  mix: 0,
+});
+
+export interface WallPoints { pts: Float32Array; K: number; R: number }
+
+interface BranchPass {
+  bs: BranchStations;
+  floorSpecs: FloorSpec[];
+  /** per side (index 0 = left, 1 = right): wall specs actually used (dominant of the blend), for materials */
+  mats: [WallSpec[], WallSpec[]];
+  prof: BranchProfiles;
+}
+
+/**
+ * Pass 1 of the channel build: floor specs and wall profiles (d/h nodes) of every row of every branch, with
+ * curvature compression applied. Nothing is emitted yet, so pass 2 can trench each terrain vertex against the
+ * profiles of all OTHER channels (FaceIndex).
+ */
+function profilePass(
+  style: TerrainStyle, stations: readonly BranchStations[], opts: ChannelOptions, dist: DistanceField,
+): BranchPass[] {
+  const land = (x: number, z: number): number => style.land(x, z, dist.at(x, z));
+  const { Ns } = opts;
+  const K = nodeCount(Ns);
+  const faceNodes = crestNode(Ns) + 1;
+  const dA = new Float32Array(K);
+  const hA = new Float32Array(K);
+  const dB = new Float32Array(K);
+  const hB = new Float32Array(K);
+  const blend = _dummyBlend();
+  const out: BranchPass[] = [];
+  for (const bs of stations) {
+    const rows = bs.rows;
+    const R = rows.length;
+    const branch = bs.branch;
+    const floorSpecs: FloorSpec[] = rows.map((st) =>
+      style.floor({ branch, s: st.s, mainS: st.mainS, hw: st.hw, cy: st.cy, depth: st.depth, wall: st.wall }));
+    const sides: [SideProfiles, SideProfiles] = [
+      { d: new Float32Array(R * K), y: new Float32Array(R * K) },
+      { d: new Float32Array(R * K), y: new Float32Array(R * K) },
+    ];
+    const mats: [WallSpec[], WallSpec[]] = [[], []];
+    // smoothed 'soft'/'open' fractions over +-50 m so profile hand-overs never step
+    const softW = new Float32Array(R);
+    const openW = new Float32Array(R);
+    {
+      let a = 0;
+      for (let i = 0; i < R; i++) {
+        let sw = 0; let ow = 0; let wsum = 0;
+        while (a < i && rows[i]!.s - rows[a]!.s > 50) a++;
+        for (let k = a; k < R && rows[k]!.s - rows[i]!.s <= 50; k++) {
+          const wk = 1 - Math.abs(rows[k]!.s - rows[i]!.s) / 55;
+          wsum += wk;
+          if (rows[k]!.wall !== 'hard') sw += wk;
+          if (rows[k]!.wall === 'open') ow += wk;
+        }
+        softW[i] = sw / wsum;
+        openW[i] = ow / wsum;
+      }
+    }
+    for (let si = 0; si < 2; si++) {
+      const side: -1 | 1 = si === 0 ? -1 : 1;
+      const sp = sides[si]!;
+      for (let i = 0; i < R; i++) {
+        const st = rows[i]!;
+        const fe = floorEdgeDepth(st, floorSpecs[i]!);
+        const yEdge = st.cy + side * st.hw * st.bankTan;
+        const q: WallQuery = {
+          branch, s: st.s, mainS: st.mainS, side, hw: st.hw, cy: st.cy, yEdge, depth: st.depth, wall: st.wall,
+          slope: st.slope, seaLevel: style.seaLevel, soft: softW[i]!, open: openW[i]!,
+        };
+        style.wall(q, blend);
+        const env: ProfileEnv = {
+          Ns, fe, ex: st.cx + st.rx * side * st.hw, ez: st.cz + st.rz * side * st.hw, ox: st.rx * side, oz: st.rz * side,
+          yEdge, cy: st.cy, s: st.s + branch * 977, sea: style.seaLevel, land,
+        };
+        const mix = blend.mix;
+        if (mix < 0.002) fillProfile(blend.a, env, dA, hA);
+        else if (mix > 0.998) fillProfile(blend.b, env, dA, hA);
+        else {
+          fillProfile(blend.a, env, dA, hA);
+          fillProfile(blend.b, env, dB, hB);
+          for (let k = 0; k < K; k++) { dA[k] = dA[k]! + (dB[k]! - dA[k]!) * mix; hA[k] = hA[k]! + (hB[k]! - hA[k]!) * mix; }
+        }
+        mats[si]!.push({ ...(mix < 0.5 ? blend.a : blend.b) });
+        const kt = side * st.kappa;
+        const c = kt > 1e-4 ? Math.max(12, 0.8 * (1 / kt - st.hw)) : Infinity;
+        for (let k = 0; k < K; k++) {
+          sp.d[i * K + k] = k === 0 ? 0 : compress(dA[k]!, c);
+          sp.y[i * K + k] = yEdge + hA[k]!;
+        }
+      }
+    }
+    out.push({ bs, floorSpecs, mats, prof: { branch, stations: bs, K, faceNodes, sides } });
+  }
+  return out;
+}
+
+export interface ChannelResult {
+  /** Branch-wide wall point arrays by `${branch}:${side}`. */
+  walls: Map<string, WallPoints>;
+  /** Floor spec per row of every branch (the tunnel pass reuses the floor-edge depth). */
+  floors: Map<number, FloorSpec[]>;
+}
+
+export function buildChannels(
+  ctx: BuildContext, style: TerrainStyle, stations: readonly BranchStations[], dist: DistanceField,
+  emitter: Emitter, opts: ChannelOptions, skips: readonly SkipRange[], tunnelStyles: readonly TunnelStyle[],
+): ChannelResult {
+  const wallPoints = new Map<string, WallPoints>();
+  const floorMap = new Map<number, FloorSpec[]>();
+  const { Ns, Nf } = opts;
+  const K = nodeCount(Ns);
+  const crestCol = crestNode(Ns);
+  const chunk = ctx.kit.chunk;
+  const matIds = new Map<string, number>();
+  const matId = (m: MaterialKind): number => {
+    let v = matIds.get(m);
+    if (v === undefined) { v = matIds.size + 1; matIds.set(m, v); }
+    return v;
+  };
+  const layoutTunnels = ctx.layout.tunnels;
+
+  const passes = profilePass(style, stations, opts, dist);
+  const faces = new FaceIndex(passes.map((p) => p.prof));
+
+  for (const pass of passes) {
+    const bs = pass.bs;
+    const rows = bs.rows;
+    const R = rows.length;
+    if (R < 2) continue;
+    const branch = bs.branch;
+    const lift = 0.12 * Math.min(branch, 4);
+    const floorSpecs = pass.floorSpecs;
+    floorMap.set(branch, floorSpecs);
+    const floorMat = (i: number): MaterialKind => {
+      const t = rows[i]!.tunnel;
+      return t >= 0 && tunnelStyles[t] ? tunnelStyles[t]!.floorMaterial : floorSpecs[i]!.material;
+    };
+    const rowChunk = (i: number): number => {
+      const r = rows[i]!;
+      return (Math.floor(r.cx / chunk) + 512) * 1024 + Math.floor(r.cz / chunk) + 512;
+    };
+
+    // ───────────── floor ─────────────
+    const fpts = new Float32Array(R * Nf * 3);
+    const fw = new Float32Array(R * Nf);
+    for (let i = 0; i < R; i++) {
+      const st = rows[i]!;
+      const spec = floorSpecs[i]!;
+      const fe = floorEdgeDepth(st, spec);
+      for (let j = 0; j < Nf; j++) {
+        const f = (2 * j) / (Nf - 1) - 1;
+        const u = f * st.hw;
+        const x = st.cx + st.rx * u;
+        const z = st.cz + st.rz * u;
+        let y = floorYAt(st, fe, u);
+        const fall = 1 - smoothstep(0.55, 0.97, Math.abs(f));
+        if (spec.ripple > 0 && fall > 0) {
+          const nz = vnoise3(x * 0.09, 1.7, z * 0.09) + 0.5 * vnoise3(x * 0.23, 9.1, z * 0.23) - 0.75;
+          y += nz * spec.ripple * fall;
+        }
+        const w = waterAt(st, u);
+        y = Math.min(y, w - 0.8) - (Math.abs(f) < 1 ? lift : 0);
+        const k = (i * Nf + j) * 3;
+        fpts[k] = x; fpts[k + 1] = y; fpts[k + 2] = z;
+        fw[i * Nf + j] = w;
+      }
+    }
+    const floorKey = (i: number): number => matId(floorMat(i));
+    for (const [r0, r1] of segmentRows(R, floorKey, (i) => rows[i]!.s, rowChunk)) {
+      const mid = rows[(r0 + r1) >> 1]!;
+      emitter.add({ rows: R, cols: Nf, pts: fpts, wys: fw }, {
+        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: floorMat(r0), cx: mid.cx, cz: mid.cz,
+      });
+    }
+
+    // ───────────── walls ─────────────
+    for (let si = 0; si < 2; si++) {
+      const side: -1 | 1 = si === 0 ? -1 : 1;
+      const sp = pass.prof.sides[si]!;
+      const mats = pass.mats[si]!;
+      const pts = new Float32Array(R * K * 3);
+      const wys = new Float32Array(R * K);
+      const skipRow = new Uint8Array(R);
+      for (const sk of skips) {
+        if (sk.branch !== branch || (sk.side !== 0 && sk.side !== side)) continue;
+        for (let i = 0; i < R; i++) if (rows[i]!.s >= sk.s0 - 1e-3 && rows[i]!.s <= sk.s1 + 1e-3) skipRow[i] = 1;
+      }
+      for (let i = 0; i < R; i++) {
+        const st = rows[i]!;
+        const yEdge = st.cy + side * st.hw * st.bankTan;
+        const ex = st.cx + st.rx * side * st.hw;
+        const ez = st.cz + st.rz * side * st.hw;
+        const ox = st.rx * side;
+        const oz = st.rz * side;
+        for (let k = 0; k < K; k++) {
+          const dd = sp.d[i * K + k]!;
+          const x = ex + ox * dd;
+          const z = ez + oz * dd;
+          let y = sp.y[i * K + k]!;
+          if (k > 0) y = faces.limit(x, y, z, branch, st.s);
+          const o = (i * K + k) * 3;
+          pts[o] = x; pts[o + 1] = y; pts[o + 2] = z;
+          wys[i * K + k] = yEdge;
+        }
+      }
+      const wallKey = (i: number): number => {
+        const m = mats[i]!;
+        const split = m.upperFrom > Ns || m.upperMaterial === m.material ? 0 : Math.min(crestCol, WET_NODES + 3 * m.upperFrom - 1);
+        return (matId(m.material) * 64 + matId(m.upperMaterial)) * 64 + split;
+      };
+      const tunnelExterior = (ti: number): boolean => {
+        const def: TunnelDef = layoutTunnels[ti]!;
+        return tunnelStyles[ti]?.exterior === true && def.kind === 'intake';
+      };
+      const skipQuad = (r: number, col: number): boolean => {
+        if (skipRow[r] === 1 && skipRow[r + 1] === 1) return true;
+        const t0 = rows[r]!.tunnel;
+        if (t0 >= 0 && t0 === rows[r + 1]!.tunnel) return tunnelExterior(t0) ? col < crestCol : true;
+        return false;
+      };
+      for (const [r0, r1] of segmentRows(R, wallKey, (i) => rows[i]!.s, rowChunk)) {
+        const mid = rows[(r0 + r1) >> 1]!;
+        const m = mats[r0]!;
+        const src = { rows: R, cols: K, pts, wys };
+        const flip = side < 0;
+        const common = { r0, r1, flip, cx: mid.cx, cz: mid.cz, skip: skipQuad };
+        if (m.upperFrom > Ns || m.upperMaterial === m.material) {
+          emitter.add(src, { ...common, c0: 0, c1: K - 1, kind: m.material });
+        } else {
+          const split = Math.min(crestCol, WET_NODES + 3 * m.upperFrom - 1);
+          emitter.add(src, { ...common, c0: 0, c1: split, kind: m.material });
+          emitter.add(src, { ...common, c0: split, c1: K - 1, kind: m.upperMaterial });
+        }
+      }
+      wallPoints.set(`${branch}:${side}`, { pts, K, R });
+    }
+  }
+  return { walls: wallPoints, floors: floorMap };
+}

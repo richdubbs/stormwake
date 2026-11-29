@@ -10,6 +10,7 @@ import type { MaterialLibrary, WorldState } from '../../../core/contracts';
 import type { EventBus } from '../../../core/EventBus';
 import type { GameMode, MistVolume, PlayableTrackId, QualityPreset, TrackLayout } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
+import type { TerrainApi } from '../terrain/api';
 import type { FxLibrary } from './fx';
 import type { SceneKit } from './SceneKit';
 
@@ -96,6 +97,8 @@ export interface BuildContext {
   readonly lights: LightPool;
   /** Terrain heights for placing props on cliffs (filled in by the terrain pass before modules run). */
   readonly ground: GroundSampler;
+  /** Tunnel shells, skylights and sea level exposed by the generic terrain pass (ADDITIVE, tracks/runtime package). */
+  readonly terrain: TerrainApi;
   /** Shared TSL effect factories (waterfalls, beams, flames, cloth...). */
   readonly fx: FxLibrary;
   /** Push MistVolume entries for the VFX package (waterfall bases, plunge basins, cave mouths). */

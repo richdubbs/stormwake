@@ -74,6 +74,13 @@ export interface GridOptions {
   waterYs?: ArrayLike<number>;
   /** Flat shading (duplicated normals per quad is NOT done: normals are smooth). Reserved. */
   smooth?: boolean;
+  /**
+   * ADDITIVE (tracks/terrain): emit only rows r0..r1 (inclusive) but compute normals from the whole grid,
+   * so ribbon segments split at chunk borders keep seamless lighting.
+   */
+  emitRows?: readonly [number, number];
+  /** ADDITIVE (tracks/terrain): quads for which this returns true (row, col of the quad's first vertex) are omitted. */
+  skipQuad?: (row: number, col: number) => boolean;
 }
 
 export class GeoBuilder {
@@ -394,8 +401,11 @@ export class GeoBuilder {
     const closed = opts.closeCols === true;
     const flip = opts.flip === true;
     const base = this.count;
+    const r0 = opts.emitRows ? Math.max(0, opts.emitRows[0]) : 0;
+    const r1 = opts.emitRows ? Math.min(rows - 1, opts.emitRows[1]) : rows - 1;
+    const skip = opts.skipQuad;
     const P = (i: number, j: number, c: number): number => points[(i * cols + j) * 3 + c]!;
-    for (let i = 0; i < rows; i++) {
+    for (let i = r0; i <= r1; i++) {
       const i0 = Math.max(0, i - 1);
       const i1 = Math.min(rows - 1, i + 1);
       for (let j = 0; j < cols; j++) {
@@ -425,9 +435,10 @@ export class GeoBuilder {
         this.vtx(P(i, j, 0), P(i, j, 1), P(i, j, 2), nx, ny, nz, wyv);
       }
     }
-    for (let i = 0; i < rows - 1; i++) {
+    for (let i = r0; i < r1; i++) {
       for (let j = 0; j < cols - 1; j++) {
-        const a = base + i * cols + j;
+        if (skip && skip(i, j)) continue;
+        const a = base + (i - r0) * cols + j;
         const b = a + 1;
         const c = a + cols;
         const d = c + 1;

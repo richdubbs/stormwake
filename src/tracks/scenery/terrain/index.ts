@@ -1,0 +1,69 @@
+/**
+ * Generic channel terrain pass: `buildChannelTerrain(ctx)`.
+ *
+ * For EVERY branch of the layout it builds, with `ctx.kit.terrain(kind, x, z)` builders (so everything merges
+ * into a few draw calls per material and 400 m chunk):
+ *   1. the seabed (floor) of the channel, sitting `depth` below the local water, dished toward the edges;
+ *   2. side walls per side from the style: 'rise' cliffs/retaining walls, 'drop' aqueduct faces, 'shelf' beaches
+ *      and open-sea shelves, all starting exactly at the channel edge;
+ *   3. tunnel shells (floor + walls + vault/pipe/cave) for every layout.tunnels entry, with portal headwalls;
+ *   4. far field: skirts on every ribbon plus a backdrop (islands for Solaris, a mountain ring for Ironvale).
+ * It also fills `ctx.ground` (a height query over the same triangles) and `ctx.terrain` (tunnel shells, skylights).
+ * Deterministic: only the layout, the style and the noise functions feed it.
+ */
+import type { BuildContext } from '../kit/types';
+import { buildChannels } from './channel';
+import { DistanceField } from './distField';
+import { Emitter } from './emit';
+import { buildFarField } from './farField';
+import { buildTunnels } from './tunnels';
+import { ironvaleStyle } from './ironvaleStyle';
+import { TerrainModel } from './model';
+import { solarisStyle } from './solarisStyle';
+import { buildStations } from './stations';
+import type { BranchStations } from './stations';
+import type { TerrainStyle } from './styleTypes';
+
+export type { TerrainApi, TunnelShellInfo, Skylight } from './api';
+export { TerrainModel } from './model';
+export { GroundIndex } from './GroundIndex';
+
+export interface TerrainBuildInfo {
+  triangles: number;
+  patches: number;
+  stations: number;
+}
+
+export function styleFor(id: BuildContext['id']): TerrainStyle {
+  return id === 'solaris' ? solarisStyle : ironvaleStyle;
+}
+
+export function buildChannelTerrain(ctx: BuildContext, styleOverride?: TerrainStyle): TerrainBuildInfo {
+  const model = ctx.terrain;
+  if (!(model instanceof TerrainModel)) throw new Error('buildChannelTerrain: ctx was not made by createBuildContext');
+  const style = styleOverride ?? styleFor(ctx.id);
+  model.seaLevel = style.seaLevel;
+  const q = ctx.q;
+  const step = q.quality === 'ultra' ? 6 : q.quality === 'high' ? 7.5 : q.quality === 'medium' ? 9.5 : 13;
+  const Ns = q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 6 : 5;
+  const Nf = q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 9 : 7;
+
+  const skips = style.skips(ctx.layout, ctx.spline);
+  const stations: BranchStations[] = [];
+  for (let b = 0; b < ctx.spline.branchCount; b++) {
+    const breaks: number[] = [];
+    for (const sk of skips) if (sk.branch === b) breaks.push(sk.s0, sk.s1);
+    stations.push(buildStations(ctx.spline, ctx.layout, b, step, breaks));
+  }
+  const tunnelStyles = ctx.layout.tunnels.map((t, i) => style.tunnel(t, i));
+  const emitter = new Emitter(ctx.kit, model.ground);
+  const dist = new DistanceField(stations, style.fill ? 1800 : 500);
+  const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles);
+  buildTunnels(ctx, model, style, stations, emitter, channels.floors);
+  const far = buildFarField(ctx, model, style, dist);
+  return {
+    triangles: emitter.triangles + far.triangles,
+    patches: emitter.patches,
+    stations: stations.reduce((a, b) => a + b.rows.length, 0),
+  };
+}

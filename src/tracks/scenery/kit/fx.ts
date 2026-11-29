@@ -25,6 +25,31 @@ export interface WaterfallOptions {
   bow?: number;
 }
 
+/** One banner for `clothBatch`: hangs from its top-edge centre, width along local +X, wind toward local +X. */
+export interface ClothPlacement {
+  x: number; y: number; z: number;
+  /** Rotation about +Y (positive turns LEFT). */
+  yaw: number;
+  width: number;
+  height: number;
+  colorA: string;
+  colorB: string;
+  stripes?: number;
+  flutter?: number;
+  /** Flutter phase offset (default: derived from the position). */
+  phase?: number;
+}
+
+export interface RainbowArcOptions {
+  /** Radius of the arc centre line (m). */
+  radius: number;
+  /** Band thickness (m). */
+  thickness: number;
+  /** Arc angle in radians (default PI = upright half circle in the XY plane, facing +Z). */
+  arc?: number;
+  intensity?: number;
+}
+
 export interface FxLibrary {
   /**
    * Animated falling-water sheet. Local frame: width along X, the top edge at y = 0 falling to
@@ -41,8 +66,21 @@ export interface FxLibrary {
   mist(o: { radius: number; height: number; density?: number; tint?: string }): THREE.Mesh;
   /** Emissive strip that pulses/chases along its UV.x (amber warning strips, cyan turbine lights). */
   pulseStrip(color: string, speed: number, intensity: number): THREE.Material;
-  /** Rainbow arc (spray halo) material for a half-torus/cylindrical shell; alpha-blended, view dependent. */
+  /**
+   * Rainbow arc (spray halo) material for a THREE.TorusGeometry half-torus (uv.x along the arc, uv.y = tube angle:
+   * red on the outer edge, violet on the inner); additive, view dependent, FrontSide.
+   */
   rainbow(intensity?: number): THREE.Material;
+  /**
+   * ADDED by the fx implementation. Merge many banners into ONE mesh (one draw call, shared cloth material);
+   * each placement bakes its world transform, colours, stripes and flutter phase into vertex attributes.
+   * Add the returned mesh directly to the scene root (identity transform).
+   */
+  clothBatch(list: readonly ClothPlacement[]): THREE.Mesh;
+  /** ADDED. Upright flattened half-torus band (XY plane, visible from both sides) with the rainbow material. */
+  rainbowArc(o: RainbowArcOptions): THREE.Mesh;
+  /** ADDED. The shared time uniform in seconds (wrapped at 7200) for custom TSL materials that must sync with fx. */
+  readonly time: { value: number };
   /** Called once per frame before render. */
   update(time: number, camera: THREE.Camera): void;
   dispose(): void;

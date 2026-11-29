@@ -1,0 +1,113 @@
+/**
+ * Patch emitter: turns a window of a branch-wide point array into one GeoBuilder grid (via SceneKit's chunked
+ * buckets) and registers the same quads in the ground index.
+ *
+ * Normals are computed from one extra row/column on every side of the window (`emitRows` + `skipQuad` in
+ * GeoBuilder.grid), so neighbouring patches light seamlessly across chunk borders and material splits.
+ */
+import type { MaterialKind } from '../../../core/contracts';
+import type { SceneKit } from '../kit/SceneKit';
+import type { GroundIndex } from './GroundIndex';
+
+export interface PatchSource {
+  rows: number;
+  cols: number;
+  /** rows * cols xyz triples. */
+  pts: Float32Array;
+  /** rows * cols aWaterY values. */
+  wys: Float32Array;
+}
+
+export interface PatchWindow {
+  r0: number; r1: number; // inclusive rows to emit
+  c0: number; c1: number; // inclusive columns to emit
+  flip: boolean;
+  kind: MaterialKind;
+  /** World position selecting the kit chunk. */
+  cx: number; cz: number;
+  /** Omit the quad whose first vertex is (row, col) (absolute indices). */
+  skip?: (row: number, col: number) => boolean;
+  /** Register in the ground index (default true). */
+  ground?: boolean;
+}
+
+export class Emitter {
+  triangles = 0;
+  patches = 0;
+
+  constructor(private readonly kit: SceneKit, private readonly ground: GroundIndex) {}
+
+  add(src: PatchSource, w: PatchWindow): void {
+    const { rows, cols, pts, wys } = src;
+    const r0 = Math.max(0, w.r0);
+    const r1 = Math.min(rows - 1, w.r1);
+    const c0 = Math.max(0, w.c0);
+    const c1 = Math.min(cols - 1, w.c1);
+    if (r1 <= r0 || c1 <= c0) return;
+    const ra = Math.max(0, r0 - 1);
+    const rb = Math.min(rows - 1, r1 + 1);
+    const ca = Math.max(0, c0 - 1);
+    const cb = Math.min(cols - 1, c1 + 1);
+    const nr = rb - ra + 1;
+    const nc = cb - ca + 1;
+    const tp = new Float32Array(nr * nc * 3);
+    const tw = new Float32Array(nr * nc);
+    for (let i = 0; i < nr; i++) {
+      for (let j = 0; j < nc; j++) {
+        const s = ((ra + i) * cols + ca + j) * 3;
+        const t = (i * nc + j) * 3;
+        tp[t] = pts[s]!; tp[t + 1] = pts[s + 1]!; tp[t + 2] = pts[s + 2]!;
+        tw[i * nc + j] = wys[(ra + i) * cols + ca + j]!;
+      }
+    }
+    const user = w.skip;
+    const skipQuad = (ti: number, tj: number): boolean => {
+      const r = ra + ti;
+      const c = ca + tj;
+      if (c < c0 || c >= c1 || r < r0 || r >= r1) return true;
+      return user ? user(r, c) : false;
+    };
+    const b = this.kit.terrain(w.kind, w.cx, w.cz);
+    const before = b.triangleCount;
+    b.grid(nr, nc, tp, { flip: w.flip, waterYs: tw, emitRows: [r0 - ra, r1 - ra], skipQuad });
+    this.triangles += b.triangleCount - before;
+    this.patches++;
+    if (w.ground !== false) {
+      for (let r = r0; r < r1; r++) {
+        for (let c = c0; c < c1; c++) {
+          if (user && user(r, c)) continue;
+          const a = (r * cols + c) * 3;
+          const bb = a + 3;
+          const cc = ((r + 1) * cols + c) * 3;
+          const dd = cc + 3;
+          this.ground.addQuad(
+            pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,
+            pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!,
+          );
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Split rows 0..n-1 into patches [r0, r1] (consecutive patches share their boundary row). The interval
+ * (i -> i+1) takes the key of row i; a patch ends where the key changes, after `maxLen` metres of `s`, or
+ * (after 90 m) when the kit chunk of the row changes.
+ */
+export function segmentRows(
+  n: number, key: (row: number) => number, s: (row: number) => number, chunk: (row: number) => number, maxLen = 320,
+): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  if (n < 2) return out;
+  let start = 0;
+  for (let i = 1; i < n - 1; i++) {
+    const len = s(i) - s(start);
+    if (key(i) !== key(start) || len >= maxLen || (chunk(i) !== chunk(start) && len >= 90)) {
+      out.push([start, i]);
+      start = i;
+    }
+  }
+  out.push([start, n - 1]);
+  return out;
+}

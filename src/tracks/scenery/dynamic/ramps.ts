@@ -1,4 +1,728 @@
-/** PLACEHOLDER module (replaced by its owner). */
-import type { SceneryModule } from '../kit/types';
+/**
+ * Ramp visuals. Every ramp's visual TOP surface coincides (within 5 cm) with the physics wedge from
+ * src/tracks/ramps.ts (water level at the approach end, linear rise to `height` at the lip, `h` lifts it,
+ * `yawDeg` turns it): all decoration is beside or beneath that plane, never above it (rivets, foam and
+ * inlays stand at most 3 cm proud).
+ *
+ * Ramp-local frame: origin at the wedge centre on its base, local -Z = up the ramp, +X = right, +Y up.
+ * The deck is described by slope distance d (0 at the approach edge .. S at the lip) and lateral x.
+ *
+ * Ramps without `catastrophe` are merged into the shared kit chunks. Ramps with one are built as a Group
+ * that is shown once the matching catastrophe has impacted (phase 2) and hidden otherwise / on menus.
+ */
+import * as THREE from 'three/webgpu';
+import type { CatastropheRuntime, WorldState } from '../../../core/contracts';
+import type { RampDef } from '../../../core/types';
+import { createRampPose, type RampPose } from '../../ramps';
+import type { GeoBuilder } from '../kit/GeoBuilder';
+import type { ClothPlacement } from '../kit/fx';
+import { xf } from '../kit/GeoBuilder';
+import { fbm3 } from '../kit/noise';
+import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
+import {
+  createFoamMaterial, GroupSink, KitSink, LFrame, Owned, RibbonBatch, rockBlob, timeUniform, type Sink,
+} from './propGeo';
 
-export const buildRamps: SceneryModule = () => {};
+// ───────────────────────────── ramp context ─────────────────────────────
+
+interface R {
+  ctx: BuildContext;
+  def: RampDef;
+  pose: RampPose;
+  yaw: number;
+  sink: Sink;
+  F: LFrame;
+  rnd: () => number;
+  solaris: boolean;
+  W: number; L: number; H: number;
+  S: number; // slope length
+  A: number; cA: number; sA: number; // slope angle
+  /** Base water level (spline elevation + h). */
+  waterY: number;
+  /** How far the body reaches below the base. */
+  depth: number;
+  extras: THREE.Object3D[];
+  banners: ClothPlacement[];
+  foam: RibbonBatch;
+  /** World-space light emitters to register (hidden ramps feed their `shown` flag into the pulse). */
+  fires: Array<{ x: number; y: number; z: number }>;
+}
+
+const _a = new THREE.Matrix4();
+const _b = new THREE.Matrix4();
+
+/** Height of the physics plane at local z. */
+const topY = (r: R, z: number): number => r.H * (0.5 - z / r.L);
+
+/**
+ * Matrix of a slab lying on the ramp plane. d = slope distance of its centre, x = lateral, `lift` = offset
+ * of the slab CENTRE along the plane normal (a slab of thickness t whose top is at plane+k has lift k - t/2),
+ * `spin` rotates about the plane normal, `roll` about the slope axis... (applied before scaling).
+ */
+function slabM(r: R, x: number, d: number, lift: number, sx: number, sy: number, sz: number, spin = 0, roll = 0): THREE.Matrix4 {
+  const y = d * r.sA + r.cA * lift;
+  const z = r.L / 2 - d * r.cA + r.sA * lift;
+  xf(x, y, z, 1, 1, 1, 0, r.A, 0, _a);
+  if (spin !== 0) { _b.makeRotationY(spin); _a.multiply(_b); }
+  if (roll !== 0) { _b.makeRotationZ(roll); _a.multiply(_b); }
+  _b.makeScale(sx, sy, sz);
+  _a.multiply(_b);
+  return r.F.mm(_a);
+}
+
+/** Slab with its TOP at plane + top: convenient wrapper. */
+function slab(g: GeoBuilder, r: R, x: number, d: number, top: number, sx: number, t: number, sz: number, spin = 0): void {
+  g.box(slabM(r, x, d, top - t / 2, sx, t, sz, spin));
+}
+
+/** Solid side-profile extrusion: pts are (a, y) pairs with a = -z (distance toward the lip), width along X. */
+function sideProfile(g: GeoBuilder, r: R, xc: number, width: number, pts: number[]): void {
+  g.prism(r.F.m(xc, 0, 0, 1, 1, 1, Math.PI / 2), pts, width);
+}
+
+/** Vertical wedge-shaped body filling the footprint below the plane (top 4.5 cm under it so decks sit proud). */
+function body(g: GeoBuilder, r: R, xc: number, width: number, bottom: number, drop = 0.045): void {
+  const hl = r.L / 2;
+  sideProfile(g, r, xc, width, [-hl, bottom, hl, bottom, hl, r.H - drop, -hl, -drop]);
+}
+
+/** Plane height at a = -z (distance toward the lip from the centre). */
+const lerpA = (r: R, a: number): number => r.H * (0.5 + a / r.L);
+
+// ───────────────────────────── WOOD ─────────────────────────────
+
+function woodRamp(r: R): void {
+  const { W, L, H, S, sink, rnd, F } = r;
+  const q = r.ctx.q;
+  const timber = sink.surface('timber');
+  const iron = sink.surface('rustSteel');
+  const rope = sink.surface('sand', false);
+  const seg = Math.max(7, Math.round(11 * q.detail));
+  const T = 0.14;
+
+  // sub-deck just under the planks so plank gaps never show through to air
+  slab(timber, r, 0, S / 2, -0.04, W, 0.07, S);
+
+  // planks across the width in two butt-jointed boards per row
+  const rows = Math.ceil(S / 0.5);
+  const pl = S / rows;
+  for (let i = 0; i < rows; i++) {
+    const d = (i + 0.5) * pl;
+    const x0 = (rnd() - 0.5) * W * 0.5;
+    const drop = rnd() * 0.016;
+    const left = x0 + W / 2 - 0.015;
+    const right = W / 2 - x0 - 0.015;
+    timber.box(slabM(r, -W / 2 + left / 2, d, -drop - T / 2, left, T, pl - 0.035));
+    timber.box(slabM(r, W / 2 - right / 2, d, -drop - T / 2, right, T, pl - 0.035));
+  }
+
+  // stringers + cross beams under the deck
+  const xs = W > 7 ? [-W / 2 + 0.7, 0, W / 2 - 0.7] : [-W / 2 + 0.6, W / 2 - 0.6];
+  for (const x of xs) timber.box(slabM(r, x, S / 2, -0.07 - 0.15, 0.3, 0.3, S));
+  for (let d = 1.0; d < S; d += 2.5) timber.box(slabM(r, 0, d, -0.37 - 0.11, W - 0.4, 0.22, 0.26));
+
+  // gunwale beams outside the footprint, with iron end straps
+  for (const sgn of [-1, 1]) {
+    const x = sgn * (W / 2 + 0.2);
+    timber.box(slabM(r, x, S / 2, 0.04 - 0.16, 0.34, 0.32, S + 0.4));
+    for (let d = 0.6; d < S; d += 3.2) iron.box(slabM(r, x, d, 0.06, 0.4, 0.08, 0.22));
+  }
+
+  // lip beam below the deck edge, iron bound
+  timber.box(slabM(r, 0, S + 0.2, -0.17, W + 0.7, 0.3, 0.44));
+  iron.box(slabM(r, 0, S + 0.43, -0.18, W + 0.74, 0.12, 0.05));
+
+  // pontoon logs along the water line, with rounded noses and rope lashings at the trestles
+  const logR = 0.48;
+  const logLen = L + 1.2;
+  const trestles: number[] = [];
+  const nT = Math.max(2, Math.round(S / 5));
+  for (let k = 0; k < nT; k++) trestles.push(((k + 0.5) / nT) * S);
+  for (const x of xs) {
+    timber.cyl(F.m(x, -0.55, -logLen / 2, 1, 1, 1, 0, Math.PI / 2), logR, logR, logLen, seg, 'both');
+    timber.cyl(F.m(x, -0.55, logLen / 2, 1, 1, 1, 0, Math.PI / 2), logR, logR * 0.45, 0.55, seg, 'both');
+    for (const d of trestles) {
+      const z = L / 2 - d * r.cA;
+      rope.torus(F.m(x, -0.55, z, 1, 1, 1, 0, Math.PI / 2), logR + 0.04, 0.045, 14, 5);
+      rope.torus(F.m(x, -0.55, z + 0.22, 1, 1, 1, 0, Math.PI / 2), logR + 0.04, 0.045, 14, 5);
+    }
+  }
+
+  // trestle frames: posts, cross rail and X braces down to the logs
+  for (const d of trestles) {
+    const z = L / 2 - d * r.cA;
+    const yTop = topY(r, z) - 0.62;
+    const yBot = -0.85;
+    const h = yTop - yBot;
+    if (h < 0.35) continue;
+    const xp = W / 2 - 0.55;
+    for (const x of xs.length === 3 ? [-xp, 0, xp] : [-xp, xp]) {
+      timber.box(F.m(x, yBot + h / 2, z, 0.3, h, 0.3));
+    }
+    timber.box(F.m(0, yBot + h * 0.4, z, W - 0.8, 0.2, 0.2));
+    if (h > 0.9) {
+      const span = xp * 2;
+      const len = Math.hypot(span, h * 0.6);
+      const ang = Math.atan2(h * 0.6, span);
+      timber.box(F.m(0, yBot + h * 0.4 + h * 0.3, z + 0.17, len, 0.16, 0.14, 0, 0, ang));
+      timber.box(F.m(0, yBot + h * 0.4 + h * 0.3, z - 0.17, len, 0.16, 0.14, 0, 0, -ang));
+    }
+  }
+
+  // flotation barrels strapped on both sides near the approach
+  for (const sgn of [-1, 1]) {
+    for (let k = 0; k < 3; k++) {
+      const z = L / 2 - 1.4 - k * (L * 0.2);
+      const x = sgn * (W / 2 + 0.62);
+      timber.cyl(F.m(x, -0.18, z - 0.46, 1, 1, 1, 0, Math.PI / 2), 0.4, 0.4, 0.92, seg, 'both');
+      for (const f of [0.27, 0.73]) iron.cyl(F.m(x, -0.18, z - 0.46 + 0.92 * f - 0.04, 1, 1, 1, 0, Math.PI / 2), 0.415, 0.415, 0.08, seg, 'none');
+      rope.torus(F.m(x - sgn * 0.45, -0.1, z, 1, 1, 1, 0, Math.PI / 2), 0.34, 0.04, 10, 4);
+    }
+  }
+
+  // Solaris: festival banner poles at the lip corners (cloth is batched into one fx mesh by the module)
+  if (r.solaris) {
+    for (const sgn of [-1, 1]) {
+      const x = sgn * (W / 2 + 0.55);
+      timber.cyl(F.m(x, H, -L / 2 + 0.4, 1, 1, 1), 0.07, 0.05, 3.5, 6, 'both');
+      timber.box(F.m(x, H + 3.2, -L / 2 + 0.4, 1.7, 0.08, 0.08, 0));
+      const top = F.point(x, H + 3.15, -L / 2 + 0.4, new THREE.Vector3());
+      r.banners.push({
+        x: top.x, y: top.y, z: top.z, yaw: r.yaw, width: 1.4, height: 2.1,
+        colorA: sgn < 0 ? '#17c4e0' : '#e6b422', colorB: sgn < 0 ? '#e6b422' : '#17c4e0', stripes: 4, flutter: 1,
+      });
+    }
+  }
+}
+
+// ───────────────────────────── REEF ─────────────────────────────
+
+function reefRamp(r: R): void {
+  const { W, L, H, sink, rnd, F } = r;
+  const wy = r.waterY;
+  const seed = (r.pose.x * 0.173 + r.pose.z * 0.311) % 97;
+  const nx = Math.max(3, Math.ceil(W / 1.3));
+  const nz = Math.max(4, Math.ceil(L / 1.3));
+
+  // mossy top following the physics plane (+-2 cm of noise)
+  const pts = new Float32Array((nz + 1) * (nx + 1) * 3);
+  const p = new THREE.Vector3();
+  for (let i = 0; i <= nz; i++) {
+    const z = L / 2 - (i / nz) * L;
+    for (let j = 0; j <= nx; j++) {
+      const x = -W / 2 + (j / nx) * W;
+      F.point(x, 0, z, p);
+      const y = topY(r, z) + (fbm3(p.x * 0.8 + seed, p.z * 0.8, seed * 0.3, 3) - 0.5) * 0.04;
+      const k = (i * (nx + 1) + j) * 3;
+      pts[k] = x; pts[k + 1] = y; pts[k + 2] = z;
+    }
+  }
+  sink.terrain('mossRock', wy).grid(nz + 1, nx + 1, pts, {}, F.base);
+
+  // rock mass beneath
+  body(sink.terrain('rock', wy), r, 0, W, -r.depth, 0.06);
+
+  // lumpy rim boulders along both sides (kept outside the physics footprint)
+  const rock = sink.terrain('rock', wy);
+  const moss = sink.terrain('mossRock', wy);
+  const step = 2.1;
+  for (const sgn of [-1, 1]) {
+    for (let a = -L / 2 + 0.5; a < L / 2; a += step * (0.8 + rnd() * 0.5)) {
+      const z = -a;
+      const rad = 0.9 + rnd() * 0.9;
+      const rx = rad * (0.9 + rnd() * 0.3);
+      const cx = sgn * (W / 2 + 1.38 * rx + rnd() * 0.3);
+      const cy = topY(r, z) - 0.2 + rad * 0.45;
+      const g = rnd() < 0.45 ? moss : rock;
+      rockBlob(g, F.m(cx, cy, z, rx, rad * 0.85, rad * 1.25, rnd() * 6), { seed: seed + a * 3.1 + sgn, seg: 9, rings: 6, amp: 0.3 });
+    }
+  }
+  // a second, lower row hides the flat body walls
+  for (const sgn of [-1, 1]) {
+    for (let a = -L / 2 + 1.2; a < L / 2 + 0.5; a += 2.6 * (0.8 + rnd() * 0.5)) {
+      const z = -a;
+      const ry = 0.9 + rnd() * 0.8;
+      const rx = 1.0 + rnd() * 0.8;
+      const cx = sgn * (W / 2 + 0.55 * rx);
+      const cy = topY(r, z) - 0.15 - 1.32 * ry;
+      rockBlob(rock, F.m(cx, cy, z, rx, ry, 1.2 + rnd() * 0.8, rnd() * 6), { seed: seed + a * 2.3 - sgn * 5, seg: 8, rings: 5, amp: 0.3 });
+    }
+  }
+  // drop-off beyond the lip (tops stay below the lip height)
+  for (let x = -W / 2 - 1; x <= W / 2 + 1; x += 2.4 * (0.8 + rnd() * 0.4)) {
+    const ry = 1.1 + rnd() * 0.8;
+    const rz = 1.4 + rnd() * 0.8;
+    const cy = H - 0.3 - 1.32 * ry;
+    rockBlob(rock, F.m(x, cy, -L / 2 - rz * 0.9, 1.5 + rnd() * 0.6, ry, rz, rnd() * 6), { seed: seed + x * 1.7, seg: 9, rings: 6, amp: 0.28 });
+  }
+  // submerged lead-in rocks at the approach
+  for (let k = 0; k < 5; k++) {
+    const x = (rnd() - 0.5) * (W + 3);
+    const rad = 0.8 + rnd() * 0.7;
+    rockBlob(rock, F.m(x, -rad * 1.1, L / 2 + 0.8 + rnd() * 1.8, rad * 1.3, rad, rad * 1.1, rnd() * 6), { seed: seed + k * 5.3, seg: 8, rings: 5, amp: 0.3 });
+  }
+
+  // white surf lines washing over the lower part of the deck (3 cm proud, additive foam material)
+  const A = r.A;
+  for (let k = 0; k < 3; k++) {
+    const z0 = L / 2 - 0.9 - k * (1.1 + k * 0.6);
+    if (z0 < -L / 2 + 1) break;
+    const n = 14;
+    const ptsF = new Float32Array(n * 3);
+    const sd = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      const x = -W / 2 + 0.15 + (i / (n - 1)) * (W - 0.3);
+      const z = z0 + 0.32 * Math.sin(x * 1.15 + k * 2.1 + seed);
+      F.point(x, topY(r, z) + 0.032, z, p);
+      ptsF[i * 3] = p.x; ptsF[i * 3 + 1] = p.y; ptsF[i * 3 + 2] = p.z;
+      const hw = 0.2 + 0.07 * Math.sin(x * 2.3 + k);
+      // half-width vector along the slope (local (0, -tan(A) hw, hw)) rotated into world space
+      const e = F.base.elements;
+      const ly = -Math.tan(A) * hw;
+      sd[i * 3] = e[8]! * hw + e[4]! * ly;
+      sd[i * 3 + 1] = e[9]! * hw + e[5]! * ly;
+      sd[i * 3 + 2] = e[10]! * hw + e[6]! * ly;
+    }
+    r.foam.add(ptsF, sd, 0.5);
+  }
+}
+
+// ───────────────────────────── BARGE ─────────────────────────────
+
+function bargeRamp(r: R): void {
+  const { W, L, H, S, sink, rnd, ctx } = r;
+  const steel = sink.surface('rustSteel');
+  const painted = sink.surface('paintedSteel');
+  const dark = sink.surface('darkConcrete');
+  const hazard = sink.surface('hazard');
+  const depth = r.depth + 0.6;
+  const dens = Math.max(0.4, ctx.q.density);
+
+  // dark under-deck body (4.5 cm below the plane so plate seams read as shadow gaps)
+  body(dark, r, 0, W, -depth);
+
+  // riveted deck plates
+  const nAc = Math.max(1, Math.round(W / 3.1));
+  const nAl = Math.max(1, Math.round(S / 4.2));
+  const pw = W / nAc;
+  const pl = S / nAl;
+  const rs = (W * S > 350 ? 1.35 : 0.95) / dens;
+  const T = 0.09;
+  for (let ia = 0; ia < nAc; ia++) {
+    for (let ib = 0; ib < nAl; ib++) {
+      const x = -W / 2 + (ia + 0.5) * pw;
+      const d = (ib + 0.5) * pl;
+      const top = -rnd() * 0.01;
+      const sx = pw - 0.05;
+      const sz = pl - 0.05;
+      (rnd() < 0.12 ? painted : steel).box(slabM(r, x, d, top - T / 2, sx, T, sz));
+      // rivets along the two long edges (flush strip heads, 2 cm proud)
+      const nr = Math.max(2, Math.floor((sz - 0.4) / rs) + 1);
+      for (const e of [-1, 1]) {
+        for (let k = 0; k < nr; k++) {
+          const dd = d - (sz - 0.4) / 2 + (k / (nr - 1)) * (sz - 0.4);
+          steel.box(slabM(r, x + e * (sx / 2 - 0.14), dd, top + 0.011, 0.09, 0.022, 0.09));
+        }
+      }
+    }
+  }
+
+  // hull sides (bulwarks) with stiffener ribs and a coaming bar
+  const bw = 1.1;
+  const hl = L / 2;
+  for (const sgn of [-1, 1]) {
+    const x = sgn * (W / 2 + 0.2);
+    sideProfile(steel, r, x, 0.4, [-hl, -depth, hl, -depth, hl, H + bw, -hl, bw]);
+    steel.box(slabM(r, x, S / 2, bw * r.cA + 0.09, 0.62, 0.18, S + 0.05));
+    for (let d = 0.8; d < S; d += 3.0) {
+      const z = L / 2 - d * r.cA;
+      const y1 = topY(r, z) + bw;
+      const y0 = -depth + 0.4;
+      steel.box(r.F.m(sgn * (W / 2 + 0.4 + 0.1), (y0 + y1) / 2, z, 0.2, y1 - y0, 0.34));
+    }
+    // two horizontal strakes along the outside
+    for (const k of [0.3, -0.9]) steel.box(slabM(r, sgn * (W / 2 + 0.46), S / 2, k, 0.12, 0.2, S));
+    // bollards on the coaming
+    for (let d = 2.2; d < S - 1; d += 7.5) {
+      const z = L / 2 - d * r.cA;
+      steel.cyl(r.F.m(sgn * (W / 2 + 0.2), topY(r, z) + bw + 0.18, z), 0.22, 0.17, 0.5, 8, 'top');
+    }
+  }
+
+  // bow knuckle: sloped plate dipping under the water at the approach edge
+  {
+    const run = 1.5;
+    const ang = Math.atan2(depth - 0.045, run);
+    const len = Math.hypot(depth - 0.045, run);
+    steel.box(r.F.m(0, -(depth + 0.045) / 2 - 0.05, L / 2 + run / 2, W + 0.8, 0.16, len, 0, ang));
+  }
+
+  // lip back wall with bulkhead ribs, girders and dark hatches
+  {
+    const wallH = H - 0.045 + depth;
+    const yc = (H - 0.045 - depth) / 2;
+    const zb = -L / 2 - 0.15;
+    steel.box(r.F.m(0, yc, zb, W + 0.8, wallH, 0.3));
+    const nRib = Math.max(2, Math.round(W / 3.2));
+    for (let i = 0; i <= nRib; i++) {
+      const x = -W / 2 + (i / nRib) * W;
+      steel.box(r.F.m(x, yc, zb - 0.4, 0.3, wallH, 0.5));
+    }
+    for (const f of [0.18, 0.5, 0.82]) {
+      steel.box(r.F.m(0, -depth + wallH * f, zb - 0.4, W + 0.6, 0.38, 0.5));
+    }
+    const nh = Math.max(1, Math.round(W / 14));
+    for (let i = 0; i < nh; i++) {
+      const x = nh === 1 ? W * 0.18 : -W / 2 + ((i + 0.5) / nh) * W;
+      dark.box(r.F.m(x, -depth + wallH * 0.42, zb - 0.03, 2.4, Math.min(2.2, wallH * 0.3), 0.34));
+    }
+    // hazard stripe along the lip's top corner
+    const nz = Math.round(W / 0.9);
+    for (let i = 0; i < nz; i++) {
+      const x = -W / 2 + (i + 0.5) * (W / nz);
+      (i % 2 ? dark : hazard).box(r.F.m(x, H - 0.4, zb - 0.62, W / nz - 0.02, 0.5, 0.04));
+    }
+  }
+}
+
+// ───────────────────────────── STONE ─────────────────────────────
+
+function stoneRamp(r: R): void {
+  const { W, L, S, sink, rnd } = r;
+  const lime = sink.surface('limestone');
+  const marble = sink.surface('marble');
+  const mosaic = sink.surface('mosaic');
+  const sand = sink.surface('sand');
+  const depth = r.depth;
+
+  body(sand, r, 0, W, -depth);
+
+  // ashlar courses, brick-bonded, 3.5 cm joints
+  const nCols = Math.max(2, Math.round(W / 1.9));
+  const bw = W / nCols;
+  const nRows = Math.max(2, Math.round(S / 1.7));
+  const bl = S / nRows;
+  for (let ib = 0; ib < nRows; ib++) {
+    const d = (ib + 0.5) * bl;
+    const edges: number[] = [-W / 2];
+    if (ib % 2 === 0) for (let k = 1; k < nCols; k++) edges.push(-W / 2 + k * bw);
+    else for (let k = 0; k < nCols; k++) edges.push(-W / 2 + (k + 0.5) * bw);
+    edges.push(W / 2);
+    for (let k = 0; k < edges.length - 1; k++) {
+      const x0 = edges[k]!;
+      const x1 = edges[k + 1]!;
+      if (x1 - x0 < 0.3) continue;
+      const top = -0.012 - rnd() * 0.006;
+      lime.box(slabM(r, (x0 + x1) / 2, d, top - 0.18, x1 - x0 - 0.035, 0.36, bl - 0.035));
+    }
+  }
+
+  // carved inlay: mosaic centre strip, marble border lines and diamond medallions (<= 1.2 cm proud)
+  mosaic.box(slabM(r, 0, S / 2, -0.015, 0.9, 0.03, S - 0.5));
+  for (const sgn of [-1, 1]) marble.box(slabM(r, sgn * 0.58, S / 2, -0.015, 0.09, 0.03, S - 0.5));
+  for (let d = 1.6; d < S - 0.8; d += 2.6) {
+    marble.box(slabM(r, 0, d, 0.012 - 0.01, 0.62, 0.02, 0.62, Math.PI / 4));
+  }
+
+  // chamfered, carved edge blocks (outside the footprint) with finials at the lip
+  const nC = Math.max(2, Math.round(S / 2.3));
+  const cl = S / nC;
+  for (const sgn of [-1, 1]) {
+    // profile authored with the inner face at -x; mirrored for the left curb so the shoulder is outermost
+    const pts = [-0.5, -1.2, 0.5, -1.2, 0.5, 0.36, 0.33, 0.56, -0.2, 0.56, -0.5, 0.34];
+    if (sgn < 0) for (let i = 0; i < pts.length; i += 2) pts[i] = -pts[i]!;
+    for (let k = 0; k < nC; k++) {
+      marble.prism(slabM(r, sgn * (W / 2 + 0.5), (k + 0.5) * cl, 0, 1, 1, 1), pts, cl - 0.06);
+    }
+    const dF = S - 0.55;
+    lime.box(slabM(r, sgn * (W / 2 + 0.5), dF, 0.56 + 0.35, 0.78, 0.7, 0.78));
+    marble.sphere(slabM(r, sgn * (W / 2 + 0.5), dF, 0.56 + 0.7 + 0.3, 0.34, 0.34, 0.34), 12, 8);
+  }
+
+  // cornice under the lip + stepped plinth leading into the water at the approach
+  sand.box(slabM(r, 0, S - 0.05, -0.34 - 0.2, W + 2.2, 0.4, 1.0));
+  lime.box(r.F.m(0, -0.55, L / 2 + 0.9, W + 1.4, 0.5, 1.8));
+  lime.box(r.F.m(0, -1.0, L / 2 + 2.3, W + 2.2, 0.5, 1.4));
+}
+
+// ───────────────────────────── RAILCAR ─────────────────────────────
+
+const IBEAM = [-0.2, 0, 0.2, 0, 0.2, 0.1, 0.05, 0.1, 0.05, 0.6, 0.2, 0.6, 0.2, 0.7, -0.2, 0.7, -0.2, 0.6, -0.05, 0.6, -0.05, 0.1, -0.2, 0.1];
+
+function railcarRamp(r: R): void {
+  const { W, L, H, S, sink, rnd, ctx } = r;
+  const steel = sink.surface('rustSteel');
+  const timber = sink.surface('timber');
+  const dark = sink.surface('darkConcrete');
+  const char = sink.surface('carbon');
+  const seg = Math.max(8, Math.round(14 * ctx.q.detail));
+
+  // thin sub-deck: the underside stays open so the bogies, wheels and rails read from the side and rear
+  slab(dark, r, 0, S / 2, -0.04, W, 0.08, S);
+  steel.prism(slabM(r, 0, S / 2, -0.62, 0.5, 0.7, 1), IBEAM, S + 0.4); // centre sill
+  for (let d = 0.5; d < S; d += 2.2) steel.box(slabM(r, 0, d, -0.22, W - 0.3, 0.26, 0.18)); // cross bearers
+  for (const sgn of [-1, 1]) {
+    // solebar skirt hanging just inside the side sills
+    steel.box(slabM(r, sgn * (W / 2 - 0.06), S / 2, -0.35, 0.1, 0.5, S - 0.2));
+  }
+
+  // deck: long steel panels with a burnt plank section
+  const nAc = Math.max(2, Math.round(W / 2.6));
+  const nAl = Math.max(2, Math.round(S / 2.8));
+  const pw = W / nAc;
+  const pl = S / nAl;
+  for (let ia = 0; ia < nAc; ia++) {
+    for (let ib = 0; ib < nAl; ib++) {
+      const x = -W / 2 + (ia + 0.5) * pw;
+      const d = (ib + 0.5) * pl;
+      const top = -rnd() * 0.012;
+      const wood = rnd() < 0.22;
+      (wood ? timber : steel).box(slabM(r, x, d, top - 0.05, pw - 0.04, 0.1, pl - 0.04));
+    }
+  }
+  // scorch patches (1 cm proud)
+  for (let k = 0; k < 4; k++) {
+    char.box(slabM(r, (rnd() - 0.5) * W * 0.8, S * (0.15 + 0.7 * rnd()), 0.002, 1.6 + rnd() * 1.6, 0.02, 1.1 + rnd() * 1.4, rnd() * 3));
+  }
+
+  // side sills (I-beams) and stake pockets outside the footprint
+  for (const sgn of [-1, 1]) {
+    const m = slabM(r, sgn * (W / 2 + 0.22), S / 2, -0.62, 1, 1, 1);
+    steel.prism(m, IBEAM, S + 0.5);
+    for (let d = 0.8; d < S; d += 1.9) {
+      steel.box(slabM(r, sgn * (W / 2 + 0.5), d, 0.15, 0.14, 0.5, 0.2));
+    }
+  }
+
+  // end headstocks with buffers (approach end and lip end)
+  for (const end of [-1, 1]) {
+    const z = end > 0 ? L / 2 + 0.3 : -L / 2 - 0.3;
+    const yc = end > 0 ? -0.4 : H - 0.5;
+    steel.box(r.F.m(0, yc, z, W + 0.9, 0.5, 0.36));
+    for (const x of [-W * 0.32, W * 0.32]) {
+      steel.cyl(r.F.m(x, yc, z + end * 0.18, 1, 1, 1, 0, end * (Math.PI / 2)), 0.18, 0.18, 0.55, 10, 'both');
+      steel.cyl(r.F.m(x, yc, z + end * 0.7, 1, 1, 1, 0, end * (Math.PI / 2)), 0.34, 0.34, 0.07, 12, 'both');
+    }
+  }
+
+  // bogies (frame, axles and spoked-disc wheels), rails and sleepers under the deck
+  const wheelR = 0.46;
+  for (const f of [0.2, 0.8]) {
+    const d = S * f;
+    steel.box(slabM(r, 0, d, -0.35 - 0.18, W * 0.8, 0.36, 2.4));
+    for (const dd of [-0.95, 0.95]) {
+      steel.cyl(slabM(r, W * 0.36 + 0.11, d + dd, -1.05, 1, 1, 1, 0, Math.PI / 2), 0.07, 0.07, W * 0.72 + 0.22, 8, 'both');
+      for (const sgn of [-1, 1]) {
+        const xw = sgn * W * 0.36;
+        steel.cyl(slabM(r, xw + 0.07, d + dd, -1.05, 1, 1, 1, 0, Math.PI / 2), wheelR, wheelR, 0.14, seg, 'both');
+        steel.cyl(slabM(r, xw - sgn * 0.05 + 0.025, d + dd, -1.05, 1, 1, 1, 0, Math.PI / 2), wheelR * 1.12, wheelR * 1.12, 0.05, seg, 'both');
+      }
+    }
+    // springs / axleboxes
+    for (const sgn of [-1, 1]) steel.box(slabM(r, sgn * W * 0.36, d, -0.62, 0.34, 0.5, 2.2));
+  }
+  for (const sgn of [-1, 1]) {
+    steel.prism(slabM(r, sgn * W * 0.36, S / 2, -1.58, 0.4, 0.45, 1), IBEAM, S + 3);
+  }
+  for (let d = -1.2; d < S + 1.4; d += 1.15) {
+    timber.box(slabM(r, 0, d, -1.68 - 0.1, W * 0.9, 0.2, 0.3));
+  }
+
+  // burning ends: flames, embers glow light (registered by the caller from `fires`)
+  for (const sgn of [-1, 1]) {
+    const lip = r.F.point(sgn * (W / 2 + 0.3), H - 0.3, -L / 2 - 0.4, new THREE.Vector3());
+    r.fires.push({ x: lip.x, y: lip.y + 0.8, z: lip.z });
+    const f1 = ctx.fx.flame({ height: 2.8 + rnd(), width: 2.0 });
+    f1.position.copy(lip);
+    f1.userData['nonSolid'] = true;
+    r.extras.push(f1);
+    if (sgn > 0) {
+      const ap = r.F.point(sgn * (W / 2 + 0.3), -0.3, L / 2 - 0.5, new THREE.Vector3());
+      const f2 = ctx.fx.flame({ height: 1.8, width: 1.4 });
+      f2.position.copy(ap);
+      f2.userData['nonSolid'] = true;
+      r.extras.push(f2);
+    }
+  }
+}
+
+// ───────────────────────────── BAFFLE ─────────────────────────────
+
+function baffleRamp(r: R): void {
+  const { W, L, H, S, sink, rnd } = r;
+  const conc = sink.surface('concrete');
+  const dark = sink.surface('darkConcrete');
+  const hazard = sink.surface('hazard');
+  const hl = L / 2;
+  const depth = r.depth + 1.4;
+
+  // main block
+  body(conc, r, 0, W, -depth, 0.03);
+  // top skin (flush with the plane) with raised dark joint lines (<= 8 mm)
+  slab(conc, r, 0, S / 2, 0, W, 0.12, S);
+  for (let d = 3.5; d < S - 1; d += 4.0) slab(dark, r, 0, d, 0.008, W, 0.02, 0.07);
+  slab(dark, r, 0, S / 2, 0.008, 0.07, 0.02, S);
+
+  // wet staining: long dark streaks running down the slope (1.2 cm proud)
+  const nStreak = Math.max(5, Math.round(W * 1.1));
+  for (let k = 0; k < nStreak; k++) {
+    const x = (rnd() - 0.5) * (W - 0.8);
+    const len = S * (0.2 + rnd() * 0.5);
+    const d = S - len / 2 - rnd() * S * 0.2;
+    slab(dark, r, x, d, 0.012, 0.07 + rnd() * 0.2, 0.02, len);
+  }
+
+  // chamfered cheeks beyond the footprint (side walls) with a 45 degree bevel bar on the top edge
+  for (const sgn of [-1, 1]) {
+    sideProfile(conc, r, sgn * (W / 2 + 0.25), 0.5, [-hl, -depth, hl, -depth, hl, H - 0.2, -hl, -0.2]);
+    conc.box(slabM(r, sgn * (W / 2 + 0.1), S / 2, -0.14, 0.26, 0.26, S, 0, Math.PI / 4));
+    // formwork tie holes on the outside face
+    for (let d = 1.0; d < S; d += 1.4) {
+      const z = L / 2 - d * r.cA;
+      for (const yy of [-0.6, 0.6]) {
+        const y = topY(r, z) - 0.8 + yy * 0.5;
+        dark.box(r.F.m(sgn * (W / 2 + 0.51), y, z, 0.04, 0.13, 0.13));
+      }
+    }
+    // stain streaks hanging from the top edge down the outside
+    for (let k = 0; k < 4; k++) {
+      const a = -hl + 1 + rnd() * (L - 2);
+      const hh = 0.9 + rnd() * 1.6;
+      dark.box(r.F.m(sgn * (W / 2 + 0.51), lerpA(r, a) - 0.25 - hh / 2, -a, 0.03, hh, 0.14 + rnd() * 0.3));
+    }
+  }
+
+  // hazard-striped lip band and dark nosing
+  const bands = Math.max(4, Math.round(W / 0.55));
+  for (let i = 0; i < bands; i++) {
+    const x = -W / 2 + (i + 0.5) * (W / bands);
+    slab(i % 2 ? dark : hazard, r, x, S - 0.45, 0.02, W / bands - 0.015, 0.02, 0.9);
+  }
+  // back face: formwork seams and weeping stains
+  const zb = -hl - 0.02;
+  for (let k = 0; k <= Math.round(W / 2.4); k++) {
+    const x = -W / 2 + (k / Math.round(W / 2.4)) * W;
+    dark.box(r.F.m(x, (H - 0.05 - depth) / 2, zb, 0.07, H - 0.05 + depth, 0.03));
+  }
+  for (let k = 0; k < Math.round(W / 1.2); k++) {
+    const hh = 1.0 + rnd() * Math.min(5, H);
+    dark.box(r.F.m(-W / 2 + rnd() * W, H - 0.1 - hh / 2, zb - 0.01, 0.12 + rnd() * 0.3, hh, 0.03));
+  }
+}
+
+// ───────────────────────────── module ─────────────────────────────
+
+interface HiddenRamp {
+  group: THREE.Group;
+  catastrophe: string;
+  index: number;
+}
+
+export const buildRamps: SceneryModule = (ctx) => {
+  const defs = ctx.layout.ramps;
+  if (defs.length === 0) return;
+  const owned = new Owned();
+  const hidden: HiddenRamp[] = [];
+  const solaris = ctx.layout.id === 'solaris';
+  const uTime = timeUniform();
+  let foamMat: THREE.MeshBasicNodeMaterial | null = null;
+  let anyFoam = false;
+  const allBanners: ClothPlacement[] = [];
+  const shown = { value: false }; // railcar fires (any hidden ramp visible) – cheap gate for the light pulses
+
+  defs.forEach((def, i) => {
+    const pose = createRampPose(def, ctx.spline);
+    const yaw = Math.atan2(-pose.fx, -pose.fz);
+    const sink: Sink = def.catastrophe
+      ? owned.sink(new GroupSink(ctx.materials, ctx.q.castShadow))
+      : new KitSink(ctx.kit, pose.x, pose.z);
+    const slope = Math.atan2(def.height, def.length);
+    const r: R = {
+      ctx, def, pose, yaw, sink, solaris,
+      F: new LFrame(pose.x, pose.y, pose.z, yaw),
+      rnd: ctx.rng(`ramp:${i}`),
+      W: def.width, L: def.length, H: def.height,
+      S: Math.hypot(def.length, def.height),
+      A: slope, cA: Math.cos(slope), sA: Math.sin(slope),
+      waterY: pose.y,
+      depth: 1.8 + Math.max(0, def.h ?? 0),
+      extras: [],
+      banners: allBanners,
+      foam: new RibbonBatch(),
+      fires: [],
+    };
+    switch (def.kind) {
+      case 'wood': woodRamp(r); break;
+      case 'reef': reefRamp(r); break;
+      case 'barge': bargeRamp(r); break;
+      case 'stone': stoneRamp(r); break;
+      case 'railcar': railcarRamp(r); break;
+      case 'baffle': baffleRamp(r); break;
+    }
+
+    let parent: THREE.Object3D = ctx.root;
+    let group: THREE.Group | null = null;
+    if (def.catastrophe) {
+      group = (sink as GroupSink).flush(`ramp:${i}:${def.kind}`);
+      group.visible = false;
+      ctx.root.add(group);
+      owned.object(group);
+      parent = group;
+      hidden.push({ group, catastrophe: def.catastrophe, index: ctx.layout.catastrophes.findIndex((c) => c.id === def.catastrophe) });
+    }
+    for (const e of r.extras) owned.object(e, parent);
+    const foamGeo = r.foam.build();
+    if (foamGeo) {
+      foamMat ??= owned.material(createFoamMaterial(uTime));
+      const mesh = new THREE.Mesh(foamGeo, foamMat);
+      mesh.name = `ramp:${i}:surf`;
+      mesh.renderOrder = 2;
+      mesh.userData['nonSolid'] = false;
+      owned.object(mesh, parent);
+      anyFoam = true;
+    }
+    // burning ramps register flickering emitters; they are dark until their ramp is revealed
+    r.fires.forEach((f, k) => {
+      const ph = (i * 7 + k * 3) * 1.37;
+      const gate = def.catastrophe ? shown : { value: true };
+      ctx.lights.add({
+        x: f.x, y: f.y, z: f.z, color: '#ff7a1a', intensity: 220, distance: 34,
+        pulse: (t) => (gate.value ? 0.72 + 0.28 * Math.sin(t * 11 + ph) * Math.sin(t * 6.3 + ph * 0.7) : 0),
+      });
+    });
+  });
+
+  if (allBanners.length > 0) {
+    const cloth = ctx.fx.clothBatch(allBanners);
+    cloth.name = 'ramp-banners';
+    cloth.userData['nonSolid'] = true;
+    owned.object(cloth, ctx.root);
+  }
+
+  const part: DynamicPart = {
+    update(_dt, time, _camera, world: WorldState | null) {
+      if (anyFoam) uTime.value = time;
+      if (hidden.length === 0) return;
+      let any = false;
+      for (let k = 0; k < hidden.length; k++) {
+        const h = hidden[k]!;
+        let vis = false;
+        if (world) {
+          let c: CatastropheRuntime | undefined = world.catastrophes[h.index];
+          if (!c || c.id !== h.catastrophe) {
+            c = undefined;
+            for (let n = 0; n < world.catastrophes.length; n++) {
+              if (world.catastrophes[n]!.id === h.catastrophe) { c = world.catastrophes[n]; h.index = n; break; }
+            }
+          }
+          vis = c !== undefined && c.phase === 2;
+        }
+        if (h.group.visible !== vis) h.group.visible = vis;
+        if (vis) any = true;
+      }
+      shown.value = any;
+    },
+    dispose() { owned.dispose(); },
+  };
+  ctx.addDynamic(part);
+};
