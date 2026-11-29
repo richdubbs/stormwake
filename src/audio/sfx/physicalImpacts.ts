@@ -75,8 +75,7 @@ const vault_hop = mk(0.35, false, (sr) => {
   const rng = new Rng(0x2b02);
   const out = new Float32Array(n);
   addInto(out, noiseLayer(rng, n, sr, { fc0: 3300, fc1: 1000, sweepT: 0.28, q: 0.9, attack: 0.01, hold: 0.02, tau: 0.085, gain: 1 }));
-  const hiss = white(rng, n); hp4(hiss, sr, 5500); normRms(hiss, 0.3);
-  addInto(out, shapeExp(hiss, sr, { attack: 0.006, tau: 0.05 }));
+  addInto(out, burst(rng, n, sr, { hp: 5500, attack: 0.006, tau: 0.05, gain: 0.3 }));
   addInto(out, thump(n, sr, rng, { f0: 112, f1: 54, pitchTau: 0.03, ampTau: 0.07, subGain: 0.8, bodyFc0: 420, bodyFc1: 130, bodyTau: 0.04, bodyGain: 0.35 }));
   addDroplets([out], rng, sr, { t0: 0.04, t1: 0.3, count: 12, densityTau: 0.1, fLo: 1100, fHi: 4200, tauLo: 0.004, tauHi: 0.012, amp: 0.1 });
   return finish(sr, [out]);
@@ -92,8 +91,7 @@ const vault_apex = mk(0.7, false, (sr) => {
   addInto(out, noiseLayer(rng, n, sr, { fc0: 2800, fc1: 650, sweepT: 0.5, q: 0.85, at: 0.01, attack: 0.02, hold: 0.04, tau: 0.17, gain: 1.15 }));
   addInto(out, noiseLayer(rng, n, sr, { mode: 'lp', fc0: 700, fc1: 220, sweepT: 0.3, expSweep: true, q: 0.7, at: 0.01, attack: 0.03, tau: 0.22, gain: 0.7 }));
   // pressure-release hiss
-  const hiss = white(rng, n); hp4(hiss, sr, 4500); normRms(hiss, 0.4);
-  addInto(out, shapeFn(shapeExp(hiss, sr, { at: 0.12, attack: 0.1, tau: 0.16 }), sr, () => 1));
+  addInto(out, burst(rng, n, sr, { hp: 4500, at: 0.12, attack: 0.1, tau: 0.16, gain: 0.4 }));
   addDroplets([out], rng, sr, { t0: 0.06, t1: 0.65, count: 34, densityTau: 0.22, fLo: 700, fHi: 4800, tauLo: 0.005, tauHi: 0.02, amp: 0.1 });
   return finish(sr, [out]);
 });
@@ -114,8 +112,7 @@ const vault_dive = mk(0.9, false, (sr) => {
   // rebound: kick + jet burst + spray
   addInto(out, thump(n, sr, rng, { at: T, f0: 82, f1: 40, pitchTau: 0.07, ampTau: 0.2, drive: 1.6, subGain: 1, bodyFc0: 800, bodyFc1: 130, bodyTau: 0.1, bodyGain: 0.7, crackGain: 0.35, crackHz: 1800 }));
   addInto(out, noiseLayer(rng, n, sr, { fc0: 3600, fc1: 900, sweepT: 0.4, q: 0.85, at: T, attack: 0.008, hold: 0.03, tau: 0.14, gain: 1.1 }));
-  const hiss = white(rng, n); hp4(hiss, sr, 5200); normRms(hiss, 0.35);
-  addInto(out, shapeExp(hiss, sr, { at: T, attack: 0.01, tau: 0.1 }));
+  addInto(out, burst(rng, n, sr, { hp: 5200, at: T, attack: 0.01, tau: 0.1, gain: 0.35 }));
   addDroplets([out], rng, sr, { t0: T + 0.03, t1: 0.88, count: 28, densityTau: 0.18, fLo: 800, fHi: 4800, tauLo: 0.005, tauHi: 0.02, amp: 0.1 });
   return finish(sr, [out]);
 });
@@ -128,9 +125,7 @@ const land_clean = mk(0.9, false, (sr) => {
   const L = new Float32Array(n), R = new Float32Array(n);
   // crisp pressurised hiss, decorrelated per side
   for (const ch of [L, R]) {
-    const h = white(rng, n);
-    hp4(h, sr, 3400); biq(h, 'lowpass', sr, 13000, 0.7); normRms(h, 0.85);
-    addInto(ch, shapeExp(h, sr, { attack: 0.005, tau: 0.15 }));
+    addInto(ch, burst(rng, n, sr, { hp: 3400, lp: 13000, attack: 0.005, tau: 0.15, gain: 0.85 }));
     const r = white(rng, n);
     biq(r, 'bandpass', sr, 6400, 4); normRms(r, 0.4);
     addInto(ch, shapeExp(r, sr, { attack: 0.004, tau: 0.09 }));
@@ -163,8 +158,7 @@ const land_heavy = mk(1.3, false, (sr) => {
     addInto(ch, noiseLayer(rng, n, sr, { mode: 'lp', fc0: 780, fc1: 120, sweepT: 0.11, expSweep: true, q: 0.8, attack: 0.002, tau: 0.11, gain: 1.0 }));
     const sl = white(rng, n); biq(sl, 'bandpass', sr, 1700, 1.0); normRms(sl, 0.7);
     addInto(ch, shapeExp(sl, sr, { attack: 0.0006, tau: 0.014 }));
-    const ck = white(rng, n); hp4(ck, sr, 2500); normRms(ck, 0.5);
-    addInto(ch, shapeExp(ck, sr, { attack: 0.0004, tau: 0.005 }));
+    addInto(ch, burst(rng, n, sr, { hp: 2500, attack: 0.0004, tau: 0.005, gain: 0.5 }));
     // radial crown splash
     addInto(ch, noiseLayer(rng, n, sr, { fc0: 2600, fc1: 800, sweepT: 0.8, q: 0.8, at: 0.03, attack: 0.025, hold: 0.05, tau: 0.25, gain: 0.8 }));
     // heavy slosh
@@ -242,8 +236,7 @@ const splash_big = mk(1.2, false, (sr) => {
   addInto(out, subBoom(n, sr, { f0: 112, f1: 56, pitchTau: 0.06, ampTau: 0.18, drive: 1.3, gain: 0.6 }));
   addInto(out, noiseLayer(rng, n, sr, { fc0: 2300, fc1: 520, sweepT: 0.5, q: 0.8, attack: 0.008, hold: 0.03, tau: 0.2, gain: 1.0 }));
   addInto(out, noiseLayer(rng, n, sr, { mode: 'lp', fc0: 480, fc1: 200, sweepT: 0.5, expSweep: true, q: 0.7, at: 0.01, attack: 0.02, tau: 0.35, gain: 0.5 }));
-  const hiss = white(rng, n); hp4(hiss, sr, 5000); normRms(hiss, 0.3);
-  addInto(out, shapeExp(hiss, sr, { at: 0.02, attack: 0.01, tau: 0.16 }));
+  addInto(out, burst(rng, n, sr, { hp: 5000, at: 0.02, attack: 0.01, tau: 0.16, gain: 0.3 }));
   addDroplets([out], rng, sr, { t0: 0.05, t1: 1.12, count: 380, densityTau: 0.3, fLo: 500, fHi: 5600, tauLo: 0.004, tauHi: 0.024, amp: 0.15 });
   for (let i = 0; i < 6; i++) addBubble(out, (0.1 + 0.4 * rng.next()) * sr, 180 + 260 * rng.next(), 0.8, 0.07, 0.25, sr);
   return finish(sr, [out]);

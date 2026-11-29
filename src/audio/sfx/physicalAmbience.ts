@@ -8,7 +8,7 @@
 import { Rng, addInto, softClip, TAU } from '../dsp';
 import type { SfxRecipe } from './types';
 import {
-  addBubble, addCrackle, addPing, addTick, biq, biqCirc, bump, burst, finish, hp4Circ, lp4Circ, noiseLayer, normRms, nSamples,
+  addBubble, addCrackle, addPing, addTick, biq, biqCirc, bump, burst, finish, hp4, hp4Circ, lp4Circ, noiseLayer, normRms, nSamples,
   pink, pinkCirc, rollingEcho, slowNoise, subBoom, sweepFilter, white,
 } from './physicalHelpers';
 
@@ -24,6 +24,7 @@ function rumble(rng: Rng, n: number, sr: number, o: RumbleOpts): Float32Array {
   const src = pink(rng, n);
   const fc = (t: number): number => o.fc1 + (o.fc0 - o.fc1) * Math.exp(-t / o.fcT);
   const x = sweepFilter(sweepFilter(src, sr, 'lp', fc, 0.75), sr, 'lp', fc, 0.75);
+  hp4(x, sr, 26); // thunder's weight is 30-250 Hz; anything below ~25 Hz is inaudible headroom waste
   normRms(x, o.gain);
   const centres: number[] = [], widths: number[] = [], amps: number[] = [];
   for (let i = 0; i < o.rolls; i++) {
@@ -36,15 +37,23 @@ function rumble(rng: Rng, n: number, sr: number, o: RumbleOpts): Float32Array {
   const d = Math.exp(-1 / (o.baseTau * sr));
   let g = 1;
   const a0 = Math.round(at * sr);
+  // swell envelope evaluated at control rate (all features are >= 0.35 s wide) and linearly interpolated
+  const C = 128;
+  const nc = Math.ceil(n / C) + 1;
+  const sw = new Float32Array(nc);
+  for (let c = 0; c < nc; c++) {
+    const t = (c * C) / sr;
+    let m = 1;
+    for (let r = 0; r < centres.length; r++) m += amps[r]! * bump(t, centres[r]!, widths[r]!);
+    sw[c] = m;
+  }
   for (let i = 0; i < n; i++) {
     const k = i - a0;
     if (k < 0) { x[i] = 0; continue; }
     const rise = k < na ? 0.5 - 0.5 * Math.cos(Math.PI * k / na) : 1;
     if (k >= na) g *= d;
-    const t = i / sr;
-    let m = 1;
-    for (let r = 0; r < centres.length; r++) m += amps[r]! * bump(t, centres[r]!, widths[r]!);
-    x[i]! *= rise * g * m;
+    const c = (i / C) | 0, f = i / C - c;
+    x[i]! *= rise * g * (sw[c]! + (sw[c + 1]! - sw[c]!) * f);
   }
   return x;
 }
@@ -115,7 +124,7 @@ function rainChannel(rng: Rng, n: number, sr: number): Float32Array {
   const out = new Float32Array(n);
   // 1. hiss bed (bubble/impact noise of countless tiny drops), gently breathing
   const bed = white(rng, n);
-  hp4Circ(bed, sr, 1800); biqCirc(bed, 'lowpass', sr, 11500, 0.7); normRms(bed, 0.24);
+  hp4Circ(bed, sr, 1800); biqCirc(bed, 'lowpass', sr, 11500, 0.7); normRms(bed, 0.2);
   modulate(bed, slowNoise(rng, n, sr, 1.6), 0.14);
   addInto(out, bed);
   // 2. droplet ticks: dense, tiny, bright, heavy-tailed amplitude
@@ -123,7 +132,7 @@ function rainChannel(rng: Rng, n: number, sr: number): Float32Array {
   const ticks = Math.round(secs * 1700);
   for (let i = 0; i < ticks; i++) {
     const a = 0.05 + 0.95 * Math.pow(rng.next(), 3.2);
-    addPing(out, rng.next() * n, 2400 + 6600 * rng.next(), 0.00025 + 0.001 * rng.next(), a * 0.85, sr, rng.next() * TAU, true);
+    addPing(out, rng.next() * n, 2400 + 6600 * rng.next(), 0.00025 + 0.001 * rng.next(), a * 1.05, sr, rng.next() * TAU, true);
   }
   // 3. plops: larger drops, bubble chirps in the low kHz
   const plops = Math.round(secs * 85);
@@ -171,25 +180,25 @@ const loop_wind: SfxRecipe = {
     // body of the wind: pink noise pushed through a drifting band
     const body = sweepFilter(pinkCirc(rng, n, sr), sr, 'bp', (t) => 430 * (1 + 0.5 * swirl[Math.min(n - 1, (t * sr) | 0)]!), 0.75, { circular: true });
     normRms(body, 1);
-    // gust envelope: 0.25..1.25
-    for (let i = 0; i < n; i++) body[i]! *= Math.max(0.2, 0.7 + 0.42 * gust[i]!);
+    // gust envelope: about 0.5..1.25 (+-4 dB swings, no deep lulls, so the bed always reads as wind)
+    for (let i = 0; i < n; i++) body[i]! *= Math.max(0.5, 0.85 + 0.2 * gust[i]!);
     addInto(out, body);
     // buffeting low end
     const low = pinkCirc(rng, n, sr); lp4Circ(low, sr, 95); normRms(low, 0.5);
-    modulate(low, gust, 0.35);
+    modulate(low, gust, 0.25);
     addInto(out, low);
     // whistling through the structure: two narrow, drifting resonances that swell with the gusts
     const whistle = (f0: number, q: number, depth: number, gain: number, m: Float32Array): void => {
       const w = sweepFilter(white(rng, n), sr, 'bp', (t) => f0 * (1 + depth * m[Math.min(n - 1, (t * sr) | 0)]!), q, { circular: true });
       normRms(w, gain);
-      for (let i = 0; i < n; i++) w[i]! *= Math.pow(Math.max(0, 0.5 + 0.5 * gust[i]!), 2);
+      for (let i = 0; i < n; i++) { const g = Math.max(0.1, 0.6 + 0.4 * gust[i]!); w[i]! *= g * g; }
       addInto(out, w);
     };
     whistle(740, 14, 0.3, 0.26, swirl2);
     whistle(1180, 18, 0.25, 0.13, swirl);
     // air hiss
     const air = white(rng, n); hp4Circ(air, sr, 3200); biqCirc(air, 'lowpass', sr, 9000, 0.7); normRms(air, 0.09);
-    modulate(air, gust, 0.45);
+    modulate(air, gust, 0.3);
     addInto(out, air);
     return finish(sr, [out], { loop: true });
   },
@@ -291,19 +300,21 @@ const loop_drips: SfxRecipe = {
 /**
  * Concrete intake tunnel IR, stereo, 2.8 s. Structure: pre-delay, sparse early reflections and two
  * flutter echoes (left/right use different delays), then a dense decorrelated noise tail split in
- * four bands whose RT60 shrinks with frequency (low 2.5 s, mid 2.3 s, upper-mid 1.9 s, air 1.1 s;
- * broadband T30 about 2.2 s), faded to exact digital silence over the last 0.3 s.
+ * four bands whose RT60 shrinks with frequency (low 3.0 s, mid 2.8 s, upper-mid 2.35 s, air 1.5 s;
+ * broadband Schroeder T30 = 2.23 s, T60 = 2.32 s), faded to exact digital silence over the last 0.3 s.
  *
  * SCALING (documented, not peak-normalised): the IR is scaled so that sum(h_ch^2) = 1 for each
  * channel (energy normalisation). Convolving unit-RMS white noise therefore yields unit-RMS output
- * per channel (0 dB gain) - an engine can use the ConvolverNode with `normalize = false` and the
- * wet gain alone sets the reverb level. Peak ends up around 0.1-0.3, not 0.85.
+ * per channel (0 dB gain; measured -0.0/-0.04 dB, low-heavy noise +1.5 dB). Use the ConvolverNode with
+ * `normalize = false` so this scaling is kept and the wet gain alone sets the reverb level (with the
+ * default `normalize = true` the browser re-scales by its own length-dependent calibration, about -7 dB
+ * for a 2.8 s IR). Peak ends up around 0.02-0.03, not 0.85; do not peak-normalise this buffer.
  */
 function tunnelIr(sr: number, seconds: number): [Float32Array, Float32Array] {
   const n = nSamples(sr, seconds);
   const rng = new Rng(0x8d86);
   const out: Float32Array[] = [];
-  const rt60 = [2.5, 2.3, 1.9, 1.1];
+  const rt60 = [3.0, 2.8, 2.35, 1.5];
   const split = [220, 1400, 5200];
   for (let ch = 0; ch < 2; ch++) {
     const h = new Float32Array(n);

@@ -8,8 +8,8 @@
 import { Rng, addInto, TAU } from '../dsp';
 import type { SfxRecipe } from './types';
 import {
-  CHAOS_RATIOS, PLATE_RATIOS, addCrackle, addDroplets, addPing, addTick, bandLimit, buildModes,
-  finish, hp4, modalRing, noiseLayer, normRms, nSamples, shapeExp, shapeFn, slowNoise, subBoom, sweepFilter, white,
+  CHAOS_RATIOS, PLATE_RATIOS, addCrackle, addDroplets, addPing, addTick, bandLimit, buildModes, burst,
+  finish, modalRing, noiseLayer, normRms, nSamples, shapeFn, slowNoise, subBoom, sweepFilter, white,
 } from './physicalHelpers';
 import { thump } from './physicalImpacts';
 
@@ -189,8 +189,7 @@ const break_shatter: SfxRecipe = {
     const rng = new Rng(0x7d17);
     const out = new Float32Array(n);
     // crack + thump
-    const ck = white(rng, n); hp4(ck, sr, 1800); normRms(ck, 1.3);
-    addInto(out, shapeExp(ck, sr, { attack: 0.0004, tau: 0.007 }));
+    addInto(out, burst(rng, n, sr, { hp: 1800, attack: 0.0004, tau: 0.007, gain: 1.3 }));
     addTick(out, rng, 0, 1, 14);
     addInto(out, subBoom(n, sr, { f0: 112, f1: 58, pitchTau: 0.04, ampTau: 0.12, drive: 1.3, gain: 0.6 }));
     // bright energy burst sweeping up, then the glass shower: hundreds of high, short, inharmonic pings
@@ -230,8 +229,7 @@ const explosion_small: SfxRecipe = {
     const out = new Float32Array(n);
     addInto(out, subBoom(n, sr, { f0: 82, f1: 38, pitchTau: 0.09, ampTau: 0.36, drive: 1.5, gain: 1.15 }));
     addInto(out, fireball(rng, n, sr, { fc0: 6000, fc1: 260, fcTau: 0.25, tau: 0.22, gain: 1.1, amHz: 38, amDepth: 0.3 }));
-    const ck = white(rng, n); hp4(ck, sr, 2000); normRms(ck, 0.9);
-    addInto(out, shapeExp(ck, sr, { attack: 0.0005, tau: 0.006 }));
+    addInto(out, burst(rng, n, sr, { hp: 2000, attack: 0.0005, tau: 0.006, gain: 0.9 }));
     addTick(out, rng, 0, 0.9, 12);
     addCrackle(out, rng, sr, { t0: 0.03, t1: 1.2, rate: (t) => 520 * Math.exp(-t / 0.4) + 40, maxRate: 600, fLo: 1200, fHi: 6500, tauLo: 0.0005, tauHi: 0.003, amp: (t) => 0.7 * Math.exp(-t / 0.5), skew: 2.5 });
     // water column going up, then raining back down
@@ -255,8 +253,7 @@ const explosion_big: SfxRecipe = {
     addInto(L, b1); addInto(R, b1); addInto(L, b2, 0, 0.9); addInto(R, b2, 0, 1.1); addInto(L, b3); addInto(R, b3);
     for (const ch of [L, R]) {
       // blast front: pistol-shot crack
-      const ck = white(rng, n); hp4(ck, sr, 1500); normRms(ck, 1.2);
-      addInto(ch, shapeExp(ck, sr, { attack: 0.0004, tau: 0.01 }));
+      addInto(ch, burst(rng, n, sr, { hp: 1500, attack: 0.0004, tau: 0.01, gain: 1.2 }));
       addTick(ch, rng, 0, 1, 16);
       // fireball roar, brightness collapsing over a second
       addInto(ch, fireball(rng, n, sr, { fc0: 5000, fc1: 95, fcTau: 0.6, tau: 0.55, gain: 1.4, amHz: 26, amDepth: 0.3 }));

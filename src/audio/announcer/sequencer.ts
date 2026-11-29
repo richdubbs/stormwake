@@ -5,7 +5,7 @@
  * onsets after voiceless obstruents, anticipatory nasalisation and the F0 contour.
  */
 import {
-  NP, P_F0, P_AV, P_AH, P_AF, P_FMOD, P_OQ, P_TL, P_HF, P_F1, P_B1, P_FNP, P_FNZ, P_BNP, P_BNZ, P_PF, P_PB, P_PA,
+  NP, P_F0, P_AV, P_AH, P_AF, P_FMOD, P_OQ, P_TL, P_F1, P_B1, P_FNP, P_FNZ, P_BNP, P_BNZ, P_PF, P_PB, P_PA,
   defaultFrame,
 } from './klatt';
 import { PHONEMES, F4, F5, B4, B5, type PhonemeDef, type NoiseBand } from './phonemes';
@@ -31,6 +31,8 @@ export interface SegSpec {
   dv?: number;
   /** Final voicing fall-off length in ms (default 10). */
   tail?: number;
+  /** Override the F1..F3 target (Hz), e.g. a fronted /u/ after a coronal. */
+  f?: readonly [number, number, number];
 }
 
 export interface CompileOptions {
@@ -83,17 +85,18 @@ const isObstruentClosure = (d: PhonemeDef): boolean => d.cls === 'stop' || d.cls
 
 /** Does the segment keep the vocal folds vibrating right up to its end? */
 const voicedAtEnd = (it: Item): boolean => it.d.voiced;
-/** ... from its start? */
-const voicedAtStart = (it: Item): boolean => it.d.voiced && it.dv === 0;
 
 const STRESS_GAIN = [0.62, 0.82, 1.0] as const;
 const OQ_BY_STRESS = [0.62, 0.57, 0.5] as const;
 const TL_BY_STRESS = [8, 4, 0] as const;
 
-/** Aspiration level (cascade) of voiceless stops, linear. */
-const ASP_LEVEL = 0.6;
-/** Devoiced-sonorant noise level. */
-const DEVOICE_LEVEL = 0.34;
+/** Tuning knobs (linear levels). Exported so experiments can adjust them; the shipped values are final. */
+export const SEQ_TUNING = {
+  /** Aspiration noise level (through the cascade) after voiceless stops. */
+  aspLevel: 0.6,
+  /** Noise level of devoiced sonorant onsets (e.g. the r of "track"). */
+  devoiceLevel: 0.34,
+};
 /** Reference level for fricative/burst noise: parallel amplitude of nlevel 1. */
 const NOISE_REF = 1.0;
 
@@ -232,7 +235,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
   };
   for (const it of items) {
     const d = it.d;
-    let f: readonly number[] = d.f;
+    let f: readonly number[] = it.s.f ?? d.f;
     let b: readonly number[] = d.b;
     if (d.cls === 'h' || d.cls === 'glottal') {
       const nv = nextVowel(it) ?? it.prev;
@@ -271,11 +274,20 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
       case 'fric': tin = 0.15 * dur; tout = 0.15 * dur; break;
       default: tin = 0; tout = 0;
     }
+    // after a plosive the formants start moving at the RELEASE (the aspiration noise is shaped by the
+    // moving tract), arriving at the vowel target ~65 ms (velar 80 ms) after release
+    const p = it.prev;
+    if (p && p.d.cls === 'stop' && (isSonorant(it.d))) {
+      const total = it.d.cls === 'glide' || it.d.cls === 'liquid' ? 50 : p.d.place === 'vel' ? 80 : 65;
+      tin = Math.max(8, total - (it.t0 - p.tRel));
+    }
     // tin/tout limited so the hold keeps at least ~20% of the segment
     const lim = 0.42 * dur;
     tin = Math.min(tin, lim); tout = Math.min(tout, lim);
     if (!it.prev) tin = 0;
     if (!it.next) tout = Math.min(tout, 0.15 * dur);
+    // plosives hold their locus through the closure only
+    if (it.d.cls === 'stop') return [it.t0, it.tRel];
     return [it.t0 + tin, it.t1 - tout];
   };
 
@@ -294,20 +306,6 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
     }
   };
 
-  /** Scale of the voiced high-frequency branch: full for vowels, little for murmur and closure voicing. */
-  const hfScale = (it: Item): number => {
-    const d = it.d;
-    if (isVowelish(d)) return 1;
-    switch (d.cls) {
-      case 'glide': case 'liquid': return 0.85;
-      case 'nasal': return 0.15;
-      case 'fric': return d.voiced ? 0.3 : 0.5;
-      case 'stop': return d.voiced ? 0.15 : 1;
-      case 'affr': return 0.6;
-      default: return 1;
-    }
-  };
-
   const pushStatic = (tA: number, tB: number, it: Item, atEnd: boolean): void => {
     const f = it.f, b = it.b;
     const useF = atEnd && it.f2 ? it.f2 : f;
@@ -315,7 +313,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
     const tt = atEnd ? tB : tA;
     for (let r = 0; r < 5; r++) { K(P_F1 + r).add(tt, useF[r]!); K(P_B1 + r).add(tt, useB[r]!); }
     const [oq, tl] = sourceShape(it);
-    K(P_OQ).add(tt, oq); K(P_TL).add(tt, tl); K(P_HF).add(tt, hfScale(it));
+    K(P_OQ).add(tt, oq); K(P_TL).add(tt, tl);
     K(P_FNP).add(tt, it.fnp); K(P_FNZ).add(tt, it.fnz); K(P_BNP).add(tt, it.bnp); K(P_BNZ).add(tt, it.bnz);
   };
 
@@ -389,7 +387,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
       const vFrom = it.t0 + it.dv;
       voicedTrap(it, vFrom, it.t1, level, prevVoicedEnd && it.dv === 0, nextVoicedStart, tail);
       if (it.dv > 0) {
-        const lvl = DEVOICE_LEVEL * it.amp;
+        const lvl = SEQ_TUNING.devoiceLevel * it.amp;
         ah.trap(it.t0 - 1, it.t0 + 2, it.t0 + it.dv - 6, it.t0 + it.dv + 4, lvl);
       }
     } else if (d.cls === 'fric') {
@@ -420,7 +418,7 @@ export function compileSegments(segs: readonly SegSpec[], opts: CompileOptions =
       if (d.voiced && it.rel > 0) fm.trap(it.tRel, it.tRel + 2, it.tBe - 2, it.tBe + 2, 0.5);
       // aspiration through the cascade (voiceless)
       if (!d.voiced && it.asp > 0) {
-        const lvl = ASP_LEVEL * it.amp * (it.stress > 0 || (it.next?.stress ?? 0) > 0 ? 1 : 0.85);
+        const lvl = SEQ_TUNING.aspLevel * it.amp * (it.stress > 0 || (it.next?.stress ?? 0) > 0 ? 1 : 0.85);
         ah.trap(it.tRel + 1, it.tRel + 5, it.t1 - 4, it.t1 + 5, lvl);
       }
     } else if (d.cls === 'affr') {

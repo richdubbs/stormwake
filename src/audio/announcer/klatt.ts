@@ -8,18 +8,17 @@
  *
  *   glottal pulse train (Rosenberg-type flow derivative, open quotient, tilt low-pass, jitter/shimmer)
  *     + aspiration noise
- *       -> nasal zero -> nasal pole -> R1..R5                                (cascade branch)
- *       -> peak-normalised parallel resonators on F2..F5 and three fixed high formants, scaled by
- *          the per-frame `hf` factor (voiced high-frequency compensation, see below)
+ *       -> nasal zero -> nasal pole -> R1..R5 (+2 fixed high poles)         (cascade branch)
  *   frication noise (optionally pulsed at F0 for voiced fricatives)
- *       -> five parallel peak-normalised resonators                          (frication branch)
- *   output = cascade + voiced parallel + frication
+ *       -> five parallel peak-normalised resonators                          (parallel branch)
+ *   output = cascade + parallel
  *
- * Why the voiced parallel branch: a 5-pole cascade of unity-DC-gain resonators falls at 60 dB/octave
- * above F5, so a 44-48 kHz render would have no voiced energy above ~4 kHz (muffled, and
- * unrecognisable to a speech recogniser). Real vowels fall at roughly 6-10 dB/octave because the
- * higher vocal-tract formants F6..Fn exist. The parallel path re-injects F2..F5 (emphasis) and
- * formants 6-8 at hand-tuned levels, which is the Klatt-1980 parallel-branch idea applied to voicing.
+ * Design note (measured, see tests + dev/audio-asr.py): voiced sounds deliberately stay band-limited
+ * to roughly 4.5 kHz like classic Klatt/DECtalk output. A parallel "voiced high-frequency" branch
+ * (formants 6-8 plus F2-F5 emphasis) was tried and made the pocketsphinx recognition proxy clearly
+ * WORSE (en-us model is partly trained on band-limited telephone speech) even at -50 dB, and nobody
+ * can listen, so it is not shipped. Brightness comes from the fricatives (full band) and from the
+ * playback chain's presence EQ and saturation.
  */
 import { Rng, clamp } from '../dsp';
 
@@ -40,8 +39,7 @@ export const P_BNZ = 20;
 export const P_PF = 21; // parallel resonator centre frequencies (5)  21..25
 export const P_PB = 26; // parallel bandwidths (5)                     26..30
 export const P_PA = 31; // parallel amplitudes (5, linear, peak = 1)    31..35
-export const P_HF = 36; // 0..1 scale of the voiced high-frequency parallel branch
-export const NP = 37;
+export const NP = 36;
 
 /** Neutral frame: silent, neutral vowel-ish formants, nasal pole/zero co-located (cancel). */
 export function defaultFrame(out: Float32Array, o = 0): void {
@@ -53,7 +51,6 @@ export function defaultFrame(out: Float32Array, o = 0): void {
   const b = [70, 90, 140, 250, 200];
   for (let i = 0; i < 5; i++) { out[o + P_F1 + i] = f[i]!; out[o + P_B1 + i] = b[i]!; }
   out[o + P_FNP] = 270; out[o + P_FNZ] = 270; out[o + P_BNP] = 100; out[o + P_BNZ] = 100;
-  out[o + P_HF] = 1;
   const pf = [1500, 2500, 3500, 4500, 6000];
   for (let i = 0; i < 5; i++) { out[o + P_PF + i] = pf[i]!; out[o + P_PB + i] = 800; }
 }
@@ -119,14 +116,7 @@ export interface KlattOptions {
 
 const CTRL = 16; // samples between coefficient refreshes
 
-/**
- * Voiced parallel branch: gains (linear, resonators are peak-normalised) for F2, F3, F4, F5 (tracking
- * the cascade formants, bandwidth x BW_SCALE) and three fixed high formants. Tuned by measuring
- * band energies of steady vowels against a male long-term-average speech spectrum.
- */
-export const VOICED_PAR_GAINS: number[] = [2.2, 3.6, 3.8, 3.2, 3.0, 2.4, 1.9];
-export const VOICED_PAR_BW_SCALE = 1.6;
-const FIXED_HI: ReadonlyArray<readonly [number, number]> = [[4900, 600], [6100, 800], [7400, 1000]];
+const FIXED_HI: ReadonlyArray<readonly [number, number]> = [[5200, 900], [6800, 1300]];
 
 /**
  * Render `nFrames` control frames (laid out as `NP` floats each) to a mono signal.
@@ -148,14 +138,12 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
   const fMax = fs * 0.46;
 
   const cas = [new Reso(), new Reso(), new Reso(), new Reso(), new Reso()];
-  const vtr = [new Reso(), new Reso(), new Reso(), new Reso()]; // tracking parallel F2..F5
-  const vfx = FIXED_HI.map(() => new Reso()); // fixed high formants
-  for (let i = 0; i < vfx.length; i++) vfx[i]!.setPeak(Math.min(FIXED_HI[i]![0], fs * 0.45), FIXED_HI[i]![1], fs);
+  const hi = FIXED_HI.map(() => new Reso());
+  for (let i = 0; i < hi.length; i++) hi[i]!.set(Math.min(FIXED_HI[i]![0], fs * 0.45), FIXED_HI[i]![1], fs);
   const nz = new Anti();
   const np = new Reso();
   const par = [new Reso(), new Reso(), new Reso(), new Reso(), new Reso()];
   const cur = new Float64Array(NP);
-  const g = VOICED_PAR_GAINS;
 
   let phase = 0;
   let periodMul = 1; // jitter factor for the current glottal period
@@ -211,10 +199,7 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
     for (let r = 0; r < 5; r++) {
       cas[r]!.set(clamp(cur[P_F1 + r]!, 60, fMax), Math.max(20, cur[P_B1 + r]!), fs);
     }
-    const hf = clamp(cur[P_HF]!, 0, 1.5);
-    for (let r = 0; r < 4; r++) {
-      vtr[r]!.setPeak(clamp(cur[P_F1 + 1 + r]!, 100, fMax), Math.max(60, cur[P_B1 + 1 + r]!) * VOICED_PAR_BW_SCALE, fs);
-    }
+
     nz.set(clamp(cur[P_FNZ]!, 60, fMax), Math.max(20, cur[P_BNZ]!), fs);
     np.set(clamp(cur[P_FNP]!, 60, fMax), Math.max(20, cur[P_BNP]!), fs);
     let parOn = false;
@@ -242,15 +227,6 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
       let x = lp * av;
       if (ah > 0) x += ah * rngA.bi();
 
-      // voiced high-frequency parallel branch (same excitation as the cascade)
-      let hv = 0;
-      if (hf > 0) {
-        const xin = x;
-        hv = vtr[0]!.run(xin) * g[0]! + vtr[1]!.run(xin) * g[1]! + vtr[2]!.run(xin) * g[2]! + vtr[3]!.run(xin) * g[3]!
-          + vfx[0]!.run(xin) * g[4]! + vfx[1]!.run(xin) * g[5]! + vfx[2]!.run(xin) * g[6]!;
-        hv *= hf;
-      }
-
       // cascade
       if (x !== 0 || cas[0]!.y1 !== 0 || cas[0]!.y2 !== 0 || cas[4]!.y1 !== 0) {
         x = nz.run(x);
@@ -260,8 +236,10 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
         x = cas[2]!.run(x);
         x = cas[3]!.run(x);
         x = cas[4]!.run(x);
+        x = hi[0]!.run(x);
+        x = hi[1]!.run(x);
       }
-      let y = (x + hv) * cg;
+      let y = x * cg;
 
       if (parOn) {
         const env = 1 - fmod + fmod * (1 - Math.cos(2 * PI * phase));

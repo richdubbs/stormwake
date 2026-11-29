@@ -41,14 +41,6 @@ export function pink(rng: Rng, n: number): Float32Array {
   return b;
 }
 
-/** Leaky-integrated white noise (about -6 dB/oct): heavy low-end rumble source. */
-export function brown(rng: Rng, n: number, leak = 0.998): Float32Array {
-  const b = new Float32Array(n);
-  let y = 0;
-  for (let i = 0; i < n; i++) { y = y * leak + rng.bi() * 0.05; b[i] = y; }
-  return b;
-}
-
 export function rmsAll(buf: Float32Array): number {
   let s = 0;
   for (let i = 0; i < buf.length; i++) s += buf[i]! * buf[i]!;
@@ -62,11 +54,6 @@ export function normRms(buf: Float32Array, target = 1): Float32Array {
   return buf;
 }
 
-export function scale(buf: Float32Array, g: number): Float32Array {
-  for (let i = 0; i < buf.length; i++) buf[i]! *= g;
-  return buf;
-}
-
 /* ------------------------------------------------------------------------------------------------
  * Filters
  * ---------------------------------------------------------------------------------------------- */
@@ -74,11 +61,6 @@ export function scale(buf: Float32Array, g: number): Float32Array {
 /** In-place biquad. */
 export function biq(buf: Float32Array, type: BiquadType, sr: number, f: number, q = 0.7071): Float32Array {
   return new Biquad().set(type, sr, f, q).run(buf);
-}
-/** 4th-order Butterworth low-pass (24 dB/oct), in place. */
-export function lp4(buf: Float32Array, sr: number, f: number): Float32Array {
-  biq(buf, 'lowpass', sr, f, 0.5412);
-  return biq(buf, 'lowpass', sr, f, 1.3066);
 }
 /** 4th-order Butterworth high-pass, in place. */
 export function hp4(buf: Float32Array, sr: number, f: number): Float32Array {
@@ -290,7 +272,7 @@ export interface NoiseLayerOpts {
 export function noiseLayer(rng: Rng, n: number, sr: number, o: NoiseLayerOpts): Float32Array {
   const at = o.at ?? 0;
   const i0 = Math.min(n, Math.max(0, Math.round(at * sr)));
-  const span = (o.attack ?? 0.002) + (o.hold ?? 0) + 7 * o.tau + 0.01;
+  const span = (o.attack ?? 0.002) + (o.hold ?? 0) + 5.5 * o.tau + 0.02; // ~ -48 dB at the end, then a short fade
   const i1 = Math.min(n, i0 + Math.round(span * sr));
   const m = i1 - i0;
   const out = new Float32Array(n);
@@ -303,28 +285,33 @@ export function noiseLayer(rng: Rng, n: number, sr: number, o: NoiseLayerOpts): 
     : (t: number) => f0 * Math.pow(f1 / f0, clamp(t / T, 0, 1));
   const qf = o.q ?? 1;
   const y = sweepFilter(src, sr, o.mode ?? 'bp', fc, typeof qf === 'number' ? qf : (t: number) => qf(t + at));
+  // low-passed (rumble) layers keep no inaudible infrasound: it only eats headroom and speaker excursion
+  if ((o.mode ?? 'bp') === 'lp') { biq(y, 'highpass', sr, 24, 0.7071); biq(y, 'highpass', sr, 24, 0.7071); }
   normRms(y, o.gain ?? 1);
   shapeExp(y, sr, { attack: o.attack, hold: o.hold, tau: o.tau });
+  if (i1 < n) tailFade(y, sr, 0.02); // the cut-off point is ~ -48 dB; fade it so it is inaudible
   out.set(y, i0);
   return out;
 }
 
 /**
- * Short filtered noise burst (clicks, cracks, slaps): white noise, 2nd-order high-pass at `hp` and/or
- * low-pass at `lp` (Hz, 0 = off), unit-RMS scaled by `gain`, exponential envelope. Only `len` seconds
- * are generated. Returns a buffer of length n (zeros elsewhere).
+ * Filtered white-noise layer with an exponential envelope, generated only over its audible span
+ * (cheap for clicks, cracks, slaps and hiss tails). 4th-order high-pass at `hp`, 2nd-order low-pass at
+ * `lp`, or a band-pass at `bp`/`q` (Hz, 0 / undefined = off); RMS = `gain` before the envelope.
+ * Returns a buffer of length n (zeros elsewhere).
  */
-export function burst(rng: Rng, n: number, sr: number, o: { at?: number; hp?: number; lp?: number; bp?: number; q?: number; tau: number; attack?: number; gain?: number }): Float32Array {
+export function burst(rng: Rng, n: number, sr: number, o: { at?: number; hp?: number; lp?: number; bp?: number; q?: number; tau: number; attack?: number; hold?: number; gain?: number }): Float32Array {
   const i0 = Math.min(n, Math.max(0, Math.round((o.at ?? 0) * sr)));
-  const m = Math.min(n - i0, Math.round((7 * o.tau + (o.attack ?? 0.0005) + 0.004) * sr));
+  const m = Math.min(n - i0, Math.round(((o.hold ?? 0) + 6 * o.tau + (o.attack ?? 0.0005) + 0.004) * sr));
   const out = new Float32Array(n);
   if (m <= 1) return out;
   const y = white(rng, m);
   if (o.bp) biq(y, 'bandpass', sr, o.bp, o.q ?? 1);
-  if (o.hp) biq(y, 'highpass', sr, o.hp, 0.7071);
+  if (o.hp) hp4(y, sr, o.hp);
   if (o.lp) biq(y, 'lowpass', sr, o.lp, 0.7071);
   normRms(y, o.gain ?? 1);
-  shapeExp(y, sr, { attack: o.attack ?? 0.0005, tau: o.tau });
+  shapeExp(y, sr, { attack: o.attack ?? 0.0005, hold: o.hold, tau: o.tau });
+  if (i0 + m < n) tailFade(y, sr, 0.01);
   out.set(y, i0);
   return out;
 }
@@ -360,8 +347,6 @@ export function modalRing(excite: Float32Array, sr: number, modes: Mode[], outLe
   return out;
 }
 
-/** Inharmonic partial ratios of a struck free bar / steel plate (irregular on purpose). */
-export const BAR_RATIOS = [1, 2.756, 5.404, 8.933, 13.344, 18.638, 24.812];
 export const PLATE_RATIOS = [1, 1.593, 2.136, 2.296, 2.653, 2.918, 3.156, 3.501, 4.064, 4.357, 5.127, 5.618];
 export const CHAOS_RATIOS = [1, 1.47, 2.09, 2.56, 3.34, 3.97, 4.82, 5.71, 6.93, 8.4, 9.7, 11.6];
 
@@ -591,21 +576,6 @@ export function panInto(L: Float32Array, R: Float32Array, mono: Float32Array, sr
   }
 }
 
-/** Short delay (samples, can be fractional-rounded) copy: returns a new buffer delayed by `d` samples. */
-export function delayed(buf: Float32Array, d: number): Float32Array {
-  const out = new Float32Array(buf.length);
-  const k = Math.round(d);
-  for (let i = k; i < buf.length; i++) out[i] = buf[i - k]!;
-  return out;
-}
-
-/** Pearson correlation of two equal-length buffers over [from, to). */
-export function correlation(a: ArrayLike<number>, b: ArrayLike<number>, from = 0, to = Math.min(a.length, b.length)): number {
-  let sab = 0, saa = 0, sbb = 0;
-  for (let i = from; i < to; i++) { sab += a[i]! * b[i]!; saa += a[i]! * a[i]!; sbb += b[i]! * b[i]!; }
-  return sab / Math.sqrt(Math.max(1e-30, saa * sbb));
-}
-
 export interface RollingEchoOpts {
   /** seconds between taps */
   delay: number;
@@ -711,6 +681,7 @@ export const PEAK = 0.85;
  * fade-in / fade-out only ever touch silence and can never shave a transient. Loops are left untouched.
  */
 export function finish(sr: number, chans: Float32Array[], o: { loop?: boolean; tail?: number } = {}): RenderedSound {
+  for (const c of chans) (o.loop ? biqCirc : biq)(c, 'highpass', sr, 18, 0.7071); // no inaudible sub-20 Hz energy
   if (!o.loop) {
     const lead = Math.round(0.002 * sr);
     for (const c of chans) {
@@ -724,11 +695,4 @@ export function finish(sr: number, chans: Float32Array[], o: { loop?: boolean; t
   // paranoia: scrub non-finite
   for (const c of chans) for (let i = 0; i < c.length; i++) if (!Number.isFinite(c[i]!)) c[i] = 0;
   return { sampleRate: sr, channels: chans };
-}
-
-/** Mix `src` into `dst` at `at` seconds with gain. */
-export function mixAt(dst: Float32Array, src: Float32Array, sr: number, at = 0, gain = 1): void {
-  const off = Math.round(at * sr);
-  const end = Math.min(dst.length, off + src.length);
-  for (let i = Math.max(0, off); i < end; i++) dst[i]! += src[i - off]! * gain;
 }

@@ -40,15 +40,20 @@ const SPRAY_DESC = [
 // ───────────────────────────── shared tiny DSP kit ─────────────────────────────
 
 const SIN_N = 4096;
-const SIN_T = new Float64Array(SIN_N + 2);
-for (let i = 0; i < SIN_N + 2; i++) SIN_T[i] = Math.sin((TAU * i) / SIN_N);
+const SIN_MASK = SIN_N - 1;
+const SIN_T = new Float64Array(SIN_N + 1);
+for (let i = 0; i <= SIN_N; i++) SIN_T[i] = Math.sin((TAU * i) / SIN_N);
 
-/** sine of a phase in [0,1) (linear-interpolated table, error ~ -130 dB) */
+/**
+ * sine of a phase in cycles (periodic, linear-interpolated table, error ~ -130 dB). The index is masked so a stray
+ * phase can never read out of bounds (an out-of-bounds typed-array read would poison the JIT feedback).
+ */
 function sinp(p) {
   const x = p * SIN_N;
   const i = x | 0;
-  const a = SIN_T[i];
-  return a + (SIN_T[i + 1] - a) * (x - i);
+  const j = i & SIN_MASK;
+  const a = SIN_T[j];
+  return a + (SIN_T[j + 1] - a) * (x - i);
 }
 
 /** polyBLEP residual for a unit step at phase 0 (t in [0,1), dt = phase increment) */
@@ -62,16 +67,6 @@ function blep(t, dt) {
     return x * x + x + x + 1;
   }
   return 0;
-}
-
-/** band-limited pulse of width w (DC removed) */
-function pulseBlep(t, dt, w) {
-  let v = t < w ? 1 : -1;
-  v += blep(t, dt);
-  let t2 = t - w;
-  if (t2 < 0) t2 += 1;
-  v -= blep(t2, dt);
-  return v - (2 * w - 1);
 }
 
 /** smooth odd saturator, exactly +-1 beyond |x| >= 3 (C1) */
@@ -334,6 +329,11 @@ class SwEngine extends AudioWorkletProcessor {
     this.kSw = new Float64Array(BLK); this.kBenv = new Float64Array(BLK); this.kBP = new Float64Array(BLK);
     this.kG0 = new Float64Array(BLK); this.kG1 = new Float64Array(BLK); this.kG2 = new Float64Array(BLK);
     this.kGain = new Float64Array(BLK); this.kCore = new Float64Array(BLK); this.kBus = new Float64Array(BLK);
+    this.kTmp = new Float64Array(BLK);
+    this.todo = new Int32Array(32);
+    this.todoTop = new Int32Array(4);
+    this.outBuf = null;
+    this.outPos = 0;
 
     // per-engine personality (seeded; survives wake)
     let sj = 0;
@@ -359,8 +359,8 @@ class SwEngine extends AudioWorkletProcessor {
     for (let i = 0; i < 16; i++) this.initPh[i] = 0.5 + 0.5 * rnd(rs);
 
     // targets (set every quantum)
-    this.tRpm = 900; this.tThr = 0; this.tSpd = 0; this.tLoad = 1; this.tUn = 0; this.tDop = 1; this.tGain = 1;
-    this.tCls = 0; this.sAmp = 0;
+    this.rd.set([900, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0]); // sanitised params of the current quantum (see process())
+    this.sAmp = 0;
     this.boostOn = false;
     this.asleep = true; // a new voice starts asleep; the first audible quantum wakes it cleanly
     this.resetState();
@@ -379,12 +379,12 @@ class SwEngine extends AudioWorkletProcessor {
     this.kCore.fill(0);
     this.kBus.fill(0);
     // smoothed params
-    this.rpmS = this.tRpm; this.thrS = this.tThr; this.spdS = this.tSpd; this.loadS = this.tLoad;
-    this.dopS = this.tDop; this.gS = 0; this.fade = 0;
-    this.uF = this.tUn; this.uS = this.tUn; this.scrSw = this.tUn;
+    this.rpmS = this.rd[0]; this.thrS = this.rd[1]; this.spdS = this.rd[2]; this.loadS = this.rd[3];
+    this.dopS = this.rd[7]; this.gS = 0; this.fade = 0;
+    this.uF = this.rd[4]; this.uS = this.rd[4]; this.scrSw = this.rd[4];
     this.dip = 0; this.dipS = 0; this.slamEnv = 0;
     this.bEnv = 0; this.bP = 0;
-    const c = clampN(Math.round(this.tCls), 0, 2);
+    const c = clampN(Math.round(this.rd[6]), 0, 2);
     this.gv[0] = c === 0 ? 1 : 0; this.gv[1] = c === 1 ? 1 : 0; this.gv[2] = c === 2 ? 1 : 0;
     this.act0 = 0; this.act1 = 0; this.act2 = 0; this.thrDrop = 0;
     // event clocks (block-start copies *B are used by the layers)
@@ -398,7 +398,7 @@ class SwEngine extends AudioWorkletProcessor {
     this.v8dc = 0; this.v8cl = 0; this.dl8w = 0; this.v8r1 = 0; this.v8r2 = 0; this.scPh = 0; this.scPh2 = 0;
     this.v8ampD = 0.2; this.v8jitD = 0.03; this.v8g = 0.3; this.v8rumG = 0.1; this.v8scA = 0.02;
     this.v8bias0 = sclip(0.32);
-    this.crT = 0; this.popE = 0; this.thrFa = this.tThr; this.thrSl = this.tThr;
+    this.crT = 0; this.popE = 0; this.thrFa = this.rd[1]; this.thrSl = this.rd[1];
     // voice 1 (V12)
     for (let i = 0; i < 4; i++) this.v12p[i] = this.initPh[5 + i];
     this.v12cy = this.initPh[9]; this.v12dc = 0; this.v12cl = 0; this.dl12w = 0; this.v12r1 = 0; this.v12r2 = 0;
@@ -425,7 +425,7 @@ class SwEngine extends AudioWorkletProcessor {
   /** NaN / blow-up recovery and wake-from-silence share this path. */
   wake() {
     this.resetState();
-    this.gS = this.tGain;
+    this.gS = this.rd[8];
     this.fade = 0; // 20 ms linear fade-in
     this.asleep = false;
   }
@@ -455,14 +455,18 @@ class SwEngine extends AudioWorkletProcessor {
 
     // ----- class voices
     const gv = this.gv;
-    const tc = this.tCls < 0.5 ? 0 : this.tCls < 1.5 ? 1 : 2; // a voice about to fade in needs valid coefficients
+    const tc = this.rd[6] < 0.5 ? 0 : this.rd[6] < 1.5 ? 1 : 2; // a voice about to fade in needs valid coefficients
     if (gv[0] > 0 || tc === 0) {
-      const low = 1 - smooth01((rpmC - 1500) / 4500);
+      let lw = (rpmC - 1500) / 4500;
+      lw = lw < 0 ? 0 : lw > 1 ? 1 : lw;
+      const low = 1 - lw * lw * (3 - 2 * lw);
       this.v8ampD = 0.1 + 0.3 * low;
       this.v8jitD = 0.012 + 0.05 * low;
       this.v8g = 0.22 + 0.12 * thr;
       this.v8rumG = 0.12 + 0.2 * thr;
-      this.v8scA = (0.012 + 0.05 * thr * (0.3 + 0.7 * tRpm)) * smooth01(rpmC / 800);
+      let sw8 = rpmC / 800;
+      sw8 = sw8 > 1 ? 1 : sw8;
+      this.v8scA = (0.012 + 0.05 * thr * (0.3 + 0.7 * tRpm)) * (sw8 * sw8 * (3 - 2 * sw8));
     }
     if (gv[1] > 0 || tc === 1) {
       dsc[0] = (600 + 2900 * Math.min(1, tRpm)) * dop; dsc[1] = 8 + 4 * thr; bqBP(bqp, B_INTAKE, dsc);
@@ -514,8 +518,7 @@ class SwEngine extends AudioWorkletProcessor {
     // wake() re-snaps every smoothed value to the then-current params and re-syncs the edge detectors.
     const rd = this.rd;
     readInto(rd, 8, parameters, 'gain', 1, 0, 2);
-    this.tGain = rd[8];
-    if (this.tGain <= 0 && this.gS < 1e-4) {
+    if (rd[8] <= 0 && this.gS < 1e-4) {
       for (let c = 0; c < nch; c++) out[c].fill(0);
       this.asleep = true;
       this.gS = 0;
@@ -533,8 +536,6 @@ class SwEngine extends AudioWorkletProcessor {
     readInto(rd, 7, parameters, 'doppler', 1, 0.25, 4);
     readInto(rd, 9, parameters, 'slamSeq', 0, 0, 1e6);
     readInto(rd, 10, parameters, 'slamEnergy', 0, 0, 1);
-    this.tRpm = rd[0]; this.tThr = rd[1]; this.tSpd = rd[2]; this.tLoad = rd[3]; this.tUn = rd[4];
-    this.tCls = rd[6]; this.tDop = rd[7];
     const boostOn = rd[5] > 0.5;
     const seq = Math.round(rd[9]);
     const slamE = rd[10];
@@ -566,37 +567,55 @@ class SwEngine extends AudioWorkletProcessor {
     this.boostOn = boostOn;
 
     // ----- render
+    const top = this.todoTop;
+    top[0] = S_CONTROL;
+    top[1] = S_BLOCK;
+    this.outBuf = o0;
     let pos = 0;
     while (pos < n) {
       const m = n - pos < BLK ? n - pos : BLK;
-      this.control();
-      this.renderBlock(out[0], pos, m);
+      this.outPos = pos;
+      this.runStages(top, 2, m);
       pos += m;
     }
     for (let c = 1; c < nch; c++) out[c].set(o0);
     return true;
   }
 
-  renderBlock(o, pos, m) {
-    this.prep(m);
+  /**
+   * Stages run through one megamorphic call site on purpose: V8 would otherwise inline several of them into their
+   * caller, exhaust the inlining budget, and leave the per-sample helpers (sinp, bq, rnd ...) as real calls whose
+   * double arguments / results are boxed (= heap allocation on the audio thread).
+   */
+  runStages(list, n, m) {
+    const st = ENGINE_STAGES;
+    for (let k = 0; k < n; k++) st[list[k]].call(this, m);
+  }
+
+  renderBlock(m) {
+    const todo = this.todo;
+    todo[0] = S_PREP;
+    this.runStages(todo, 1, m);
     this.kCore.fill(0, 0, m);
-    if (this.act0 !== 0) this.voiceV8(m);
-    if (this.act1 !== 0) this.voiceV12(m);
-    if (this.act2 !== 0) this.voiceTurbine(m);
-    this.shape(m);
-    if (this.scrOn) this.layerScream(m);
-    if (this.stB < 0.9) this.layerSlam(m);
-    if (this.btB < 0.56) this.layerBoost(m);
-    if (this.cenv[0] > 1e-4 || (!this.clankDone && this.btB + m * this.isr >= 0.3)) this.layerClank(m);
-    if (this.roarOn) this.layerRoar(m);
-    if (this.ftB < 1.75) this.layerWhistle(m);
-    this.finish(o, pos, m);
+    let n = 0;
+    if (this.act0 !== 0) { todo[n++] = S_V8; todo[n++] = S_V8B; todo[n++] = S_V8C; }
+    if (this.act1 !== 0) { todo[n++] = S_V12; todo[n++] = S_V12B; }
+    if (this.act2 !== 0) todo[n++] = S_TURB;
+    todo[n++] = S_SHAPE;
+    if (this.scrOn) { todo[n++] = S_SCREAM; todo[n++] = S_WIND; }
+    if (this.stB < 0.9) todo[n++] = S_SLAM;
+    if (this.btB < 0.56) todo[n++] = S_BOOST;
+    if (this.cenv[0] > 1e-4 || (!this.clankDone && this.btB + m * this.isr >= 0.3)) todo[n++] = S_CLANK;
+    if (this.roarOn) todo[n++] = S_ROAR;
+    if (this.ftB < 1.75) todo[n++] = S_WHISTLE;
+    todo[n++] = S_FINISH;
+    this.runStages(todo, n, m);
   }
 
   /** per-sample parameter smoothing -> block buffers; advances the event clocks */
   prep(m) {
     const isr = this.isr;
-    const tRpm = this.tRpm, tThr = this.tThr, tSpd = this.tSpd, tLoad = this.tLoad, tUn = this.tUn, tDop = this.tDop, tGain = this.tGain;
+    const tRpm = this.rd[0], tThr = this.rd[1], tSpd = this.rd[2], tLoad = this.rd[3], tUn = this.rd[4], tDop = this.rd[7], tGain = this.rd[8];
     const aRpm = this.aRpm, aThr = this.aThr, aSpd = this.aSpd, aLoad = this.aLoad, aDop = this.aDop, aGain = this.aGain;
     const aUatk = this.aUatk, aUrel = this.aUrel, aUslow = this.aUslow, aScrSw = this.aScrSw, aDip = this.aDip;
     const dipDec = this.dipDec, slamDec = this.slamDec, fadeInc = this.fadeInc, xf = this.xfStep;
@@ -605,7 +624,7 @@ class SwEngine extends AudioWorkletProcessor {
     const roarT = this.boostOn && this.bt >= 0.42 ? 1 : 0; // the roar lights up right after the 0.30 s latch clank
     const aB = roarT === 1 ? this.aBatk : this.aBrel;
     const aP = bOn === 1 ? this.aBP : this.aBPrel;
-    const cls = this.tCls < 0.5 ? 0 : this.tCls < 1.5 ? 1 : 2;
+    const cls = this.rd[6] < 0.5 ? 0 : this.rd[6] < 1.5 ? 1 : 2;
     const kRpm = this.kRpm, kThr = this.kThr, kSpd = this.kSpd, kDop = this.kDop, kTr = this.kTr, kUF = this.kUF, kSw = this.kSw;
     const kBenv = this.kBenv, kBP = this.kBP, kG0 = this.kG0, kG1 = this.kG1, kG2 = this.kG2, kGain = this.kGain;
     let rpmS = this.rpmS, thrS = this.thrS, spdS = this.spdS, loadS = this.loadS, dopS = this.dopS, gS = this.gS;
@@ -672,23 +691,24 @@ class SwEngine extends AudioWorkletProcessor {
     this.st = this.st + adv > 99 ? 99 : this.st + adv;
   }
 
+  // Voices are split into small stages (each its own optimised function): V8's inliner budget is finite, and
+  // a call that is not inlined would box its double arguments / result, i.e. allocate on the audio thread.
+
   // ───────── voice 0: novice V8 / supercharged ─────────
+  /** stage A: dual detuned saw / pulse firing oscillators with cross-plane lopsidedness -> kTmp */
   voiceV8(m) {
-    const rs = this.rs, bqp = this.bq, isr = this.isr, dl = this.dl8, mask = this.dlMask, maxD = this.maxD;
-    const pat = this.v8pat, patJ = this.v8patJ;
-    const kRpm = this.kRpm, kDop = this.kDop, kThr = this.kThr, kSpd = this.kSpd, kTr = this.kTr, kBenv = this.kBenv;
-    const kG = this.kG0, core = this.kCore;
-    const ampD = this.v8ampD, jitD = this.v8jitD, combG = this.v8g, rumG = this.v8rumG * V8_RUM;
-    const scA = this.v8scA * V8_WHINE, det = this.v8det, lfoInc = this.v8lfoInc, bias0 = this.v8bias0;
-    const aDc = this.aDc, aRum = this.aRum, popDec = this.popDec, fmaxS = this.fmax * 0.8;
+    const rs = this.rs, isr = this.isr, pat = this.v8pat, patJ = this.v8patJ, tmp = this.kTmp;
+    const kRpm = this.kRpm, kDop = this.kDop;
+    const ampD = this.v8ampD, jitD = this.v8jitD, det = this.v8det;
+    // pulse-width LFO moves slowly: once per block is plenty
+    let pl = this.v8pl + this.v8lfoInc * m;
+    if (pl >= 1) pl -= 1;
+    this.v8pl = pl;
+    const pw = 0.38 + 0.08 * sinp(pl);
     let p0 = this.v8p0, slot = this.v8slot, ampT = this.v8ampT, amp = this.v8amp, offT = this.v8offT, off = this.v8off;
-    let pa = this.v8pa, pb = this.v8pb, ph = this.v8ph, pl = this.v8pl, dc = this.v8dc, cl = this.v8cl, w = this.dl8w;
-    let r1 = this.v8r1, r2 = this.v8r2, sc1 = this.scPh, sc2 = this.scPh2, crT = this.crT, popE = this.popE;
-    // throttle-lift pops / crackle trigger (block rate)
-    if (crT <= 0 && this.thrDrop > 0.25 && kRpm[0] > 2500) crT = 0.18 + 0.45 * Math.min(1, this.thrDrop);
+    let pa = this.v8pa, pb = this.v8pb, ph = this.v8ph;
     for (let i = 0; i < m; i++) {
-      const rpmEff = kRpm[i], dop = kDop[i], thr = kThr[i], spd = kSpd[i], tRpm = kTr[i];
-      let dt = rpmEff * dop * (1 / 15) * isr; // firing Hz = rpm/60*4
+      let dt = kRpm[i] * kDop[i] * (1 / 15) * isr; // firing Hz = rpm/60*4
       if (dt > 0.4) dt = 0.4;
       p0 += dt;
       if (p0 >= 1) {
@@ -711,19 +731,37 @@ class SwEngine extends AudioWorkletProcessor {
       if (pb >= 1) pb -= 1;
       ph += dt * 0.5;
       if (ph >= 1) ph -= 1;
-      pl += lfoInc;
-      if (pl >= 1) pl -= 1;
-      const pw = 0.38 + 0.08 * sinp(pl);
 
-      const saw = 2 * pa - 1 - blep(pa, dtA);
-      const pul = pulseBlep(pb, dtb, pw);
-      let x = amp * (0.5 * saw + 0.42 * pul + 0.4 * sinp(pa) + 0.16 * sinp(ph));
-      x = bq(bqp, B_V8PRE, x);
-      const drive = 1.3 + 1.9 * thr + 0.9 * kBenv[i];
+      // polyBLEP saw (phase pa) and pulse (phase pb, width pw), band-limited
+      let b = 0;
+      if (pa < dtA) { const u = pa / dtA; b = u + u - u * u - 1; } else if (pa > 1 - dtA) { const u = (pa - 1) / dtA; b = u * u + u + u + 1; }
+      const saw = 2 * pa - 1 - b;
+      let pul = pb < pw ? 1 : -1;
+      if (pb < dtb) { const u = pb / dtb; pul += u + u - u * u - 1; } else if (pb > 1 - dtb) { const u = (pb - 1) / dtb; pul += u * u + u + u + 1; }
+      let t2 = pb - pw;
+      if (t2 < 0) t2 += 1;
+      if (t2 < dtb) { const u = t2 / dtb; pul -= u + u - u * u - 1; } else if (t2 > 1 - dtb) { const u = (t2 - 1) / dtb; pul -= u * u + u + u + 1; }
+      pul -= 2 * pw - 1;
+      tmp[i] = amp * (0.5 * saw + 0.42 * pul + 0.4 * sinp(pa) + 0.16 * sinp(ph));
+    }
+    this.v8p0 = p0; this.v8slot = slot; this.v8ampT = ampT; this.v8amp = amp; this.v8offT = offT; this.v8off = off;
+    this.v8pa = pa; this.v8pb = pb; this.v8ph = ph;
+  }
+
+  /** stage B: pre-filter, asymmetric soft clip, DC block, resonant exhaust comb, rumble -> kTmp */
+  voiceV8Body(m) {
+    const rs = this.rs, bqp = this.bq, dl = this.dl8, mask = this.dlMask, maxD = this.maxD, tmp = this.kTmp;
+    const kRpm = this.kRpm, kDop = this.kDop, kThr = this.kThr, kBenv = this.kBenv;
+    const combG = this.v8g, rumG = this.v8rumG * V8_RUM, bias0 = this.v8bias0, aDc = this.aDc, aRum = this.aRum, isr = this.isr;
+    let dc = this.v8dc, cl = this.v8cl, w = this.dl8w, r1 = this.v8r1, r2 = this.v8r2;
+    for (let i = 0; i < m; i++) {
+      let dt = kRpm[i] * kDop[i] * (1 / 15) * isr;
+      if (dt > 0.4) dt = 0.4;
+      const x = bq(bqp, B_V8PRE, tmp[i]);
+      const drive = 1.3 + 1.9 * kThr[i] + 0.9 * kBenv[i];
       let y = sclip(drive * x + 0.32) - bias0;
       dc += aDc * (y - dc);
       y -= dc;
-
       // resonant exhaust comb, tuned an octave above the firing fundamental so it tracks rpm
       let D = 0.5 / dt;
       if (D > maxD) D = maxD; else if (D < 2) D = 2;
@@ -732,22 +770,29 @@ class SwEngine extends AudioWorkletProcessor {
       const yc = y + combG * cl;
       dl[w] = yc;
       w = (w + 1) & mask;
-      y = yc * V8_COMB;
-
       // low rumble
       r1 += aRum * (rnd(rs) - r1);
       r2 += aRum * (r1 - r2);
-      y += rumG * r2;
+      tmp[i] = yc * V8_COMB + rumG * r2;
+    }
+    this.v8dc = dc; this.v8cl = cl; this.dl8w = w; this.v8r1 = r1; this.v8r2 = r2;
+  }
 
+  /** stage C: supercharger whine, level, throttle-lift pops -> kCore */
+  voiceV8Extras(m) {
+    const rs = this.rs, bqp = this.bq, isr = this.isr, tmp = this.kTmp, core = this.kCore, kG = this.kG0;
+    const kDop = this.kDop, kThr = this.kThr, kSpd = this.kSpd, kTr = this.kTr, kRpm = this.kRpm;
+    const scA = this.v8scA * V8_WHINE, popDec = this.popDec, fmaxS = this.fmax * 0.8;
+    let sc1 = this.scPh, crT = this.crT, popE = this.popE;
+    // throttle-lift pops / crackle trigger (block rate)
+    if (crT <= 0 && this.thrDrop > 0.25 && kRpm[0] > 2500) crT = 0.18 + 0.45 * Math.min(1, this.thrDrop);
+    for (let i = 0; i < m; i++) {
+      const tRpm = kTr[i], thr = kThr[i];
       // supercharger whine (rises with rpm / throttle)
-      const sf = Math.min((500 + 2400 * (tRpm > 1.2 ? 1.2 : tRpm)) * dop, fmaxS);
+      let sf = (500 + 2400 * (tRpm > 1.2 ? 1.2 : tRpm)) * kDop[i];
+      if (sf > fmaxS) sf = fmaxS;
       sc1 += sf * isr; if (sc1 >= 1) sc1 -= 1;
-      sc2 += sf * 2 * isr; if (sc2 >= 1) sc2 -= 1;
-      y += scA * (sinp(sc1) + 0.4 * sinp(sc2));
-
-      y *= (0.42 + 0.58 * thr) * (0.9 + 0.1 * spd) * TRIM_V8;
-
-      // throttle-lift pops
+      let y = (tmp[i] + scA * sinp(sc1)) * (0.42 + 0.58 * thr) * (0.9 + 0.1 * kSpd[i]) * TRIM_V8;
       if (crT > 0) {
         crT -= isr;
         if (rnd(rs) > 0.9985) popE = (0.45 + 0.55 * Math.abs(rnd(rs))) * (0.5 + 0.5 * Math.min(1, tRpm + 0.3));
@@ -756,24 +801,18 @@ class SwEngine extends AudioWorkletProcessor {
         y += V8_POP * popE * bq(bqp, B_CRACK, rnd(rs));
         popE *= popDec;
       } else popE = 0;
-
       core[i] += kG[i] * y;
     }
-    this.v8p0 = p0; this.v8slot = slot; this.v8ampT = ampT; this.v8amp = amp; this.v8offT = offT; this.v8off = off;
-    this.v8pa = pa; this.v8pb = pb; this.v8ph = ph; this.v8pl = pl; this.v8dc = dc; this.v8cl = cl; this.dl8w = w;
-    this.v8r1 = r1; this.v8r2 = r2; this.scPh = sc1; this.scPh2 = sc2; this.crT = crT; this.popE = popE;
+    this.scPh = sc1; this.crT = crT; this.popE = popE;
   }
 
   // ───────── voice 1: pro V12 / ramjet interceptor ─────────
+  /** stage A: four detuned saws with growl AM -> kTmp */
   voiceV12(m) {
-    const rs = this.rs, bqp = this.bq, p = this.v12p, isr = this.isr, dl = this.dl12, mask = this.dlMask, maxD = this.maxD;
-    const kRpm = this.kRpm, kDop = this.kDop, kThr = this.kThr, kBenv = this.kBenv, kG = this.kG1, core = this.kCore;
-    const combG = this.v12g, inG = this.v12In * V12_INTAKE, roG = this.v12Ro * V12_ROAR, bias0 = this.v12bias0;
-    const aDc = this.aDc, aRum = this.aRum;
-    let cy = this.v12cy, dc = this.v12dc, cl = this.v12cl, w = this.dl12w, r1 = this.v12r1, r2 = this.v12r2;
+    const p = this.v12p, isr = this.isr, tmp = this.kTmp, kRpm = this.kRpm, kDop = this.kDop;
+    let cy = this.v12cy;
     for (let i = 0; i < m; i++) {
-      const dop = kDop[i], thr = kThr[i];
-      let dt = kRpm[i] * dop * (1 / 10) * isr; // firing Hz = rpm/60*6
+      let dt = kRpm[i] * kDop[i] * (1 / 10) * isr; // firing Hz = rpm/60*6
       if (dt > 0.4) dt = 0.4;
       let saws = 0;
       for (let k = 0; k < 4; k++) {
@@ -786,13 +825,27 @@ class SwEngine extends AudioWorkletProcessor {
       // slow growl AM at the engine-cycle rate (rpm/120 Hz)
       cy += dt * (1 / 12);
       if (cy >= 1) cy -= 1;
-      let x = saws * (1 + 0.07 * sinp(cy)) + 0.36 * sinp(p[0]);
-      x = bq(bqp, B_V12PRE, x);
+      tmp[i] = saws * (1 + 0.07 * sinp(cy)) + 0.36 * sinp(p[0]);
+    }
+    this.v12cy = cy;
+  }
+
+  /** stage B: shaper, comb, rising high-Q intake resonance, ramjet roar, rumble -> kCore */
+  voiceV12Body(m) {
+    const rs = this.rs, bqp = this.bq, isr = this.isr, dl = this.dl12, mask = this.dlMask, maxD = this.maxD;
+    const kRpm = this.kRpm, kDop = this.kDop, kThr = this.kThr, kBenv = this.kBenv, kG = this.kG1, core = this.kCore, tmp = this.kTmp;
+    const combG = this.v12g, inG = this.v12In * V12_INTAKE, roG = this.v12Ro * V12_ROAR, bias0 = this.v12bias0;
+    const aDc = this.aDc, aRum = this.aRum;
+    let dc = this.v12dc, cl = this.v12cl, w = this.dl12w, r1 = this.v12r1, r2 = this.v12r2;
+    for (let i = 0; i < m; i++) {
+      const thr = kThr[i];
+      let dt = kRpm[i] * kDop[i] * (1 / 10) * isr;
+      if (dt > 0.4) dt = 0.4;
+      const x = bq(bqp, B_V12PRE, tmp[i]);
       const drive = 1.2 + 1.8 * thr + 0.7 * kBenv[i];
       let y = sclip(drive * x + 0.06) - bias0;
       dc += aDc * (y - dc);
       y -= dc;
-
       let D = 1 / dt;
       if (D > maxD) D = maxD; else if (D < 2) D = 2;
       const del = readFrac(dl, mask, w, D);
@@ -803,15 +856,15 @@ class SwEngine extends AudioWorkletProcessor {
       y = yc * V12_COMB;
 
       // rising high-Q intake resonance excited by noise, plus ramjet roar growing with throttle
-      y += inG * bq(bqp, B_INTAKE, rnd(rs));
-      y += roG * bq(bqp, B_RAMJET, rnd(rs));
+      const nz = rnd(rs);
+      y += inG * bq(bqp, B_INTAKE, nz) + roG * bq(bqp, B_RAMJET, nz);
       r1 += aRum * (rnd(rs) - r1);
       r2 += aRum * (r1 - r2);
       y += (0.1 + 0.18 * thr) * V12_RUM * r2;
 
       core[i] += kG[i] * y * (0.42 + 0.58 * thr) * TRIM_V12;
     }
-    this.v12cy = cy; this.v12dc = dc; this.v12cl = cl; this.dl12w = w; this.v12r1 = r1; this.v12r2 = r2;
+    this.v12dc = dc; this.v12cl = cl; this.dl12w = w; this.v12r1 = r1; this.v12r2 = r2;
   }
 
   // ───────── voice 2: expert jet turbine ─────────
@@ -832,7 +885,9 @@ class SwEngine extends AudioWorkletProcessor {
       let wv = 0;
       for (let k = 0; k < 6; k++) {
         const fk = f1 * mul[k];
-        let p = ph[k] + fk * isr;
+        let inc = fk * isr;
+        if (inc > 0.45) inc = 0.45; // partials above Nyquist are muted below, but their phase must stay wrapped
+        let p = ph[k] + inc;
         if (p >= 1) p -= 1;
         ph[k] = p;
         if (fk < fmax) wv += TB_AMP[k] * sinp(p);
@@ -880,12 +935,15 @@ class SwEngine extends AudioWorkletProcessor {
   // ───────── prop cavitation: hollow scream + rushing wind (bypass the load EQ) ─────────
   layerScream(m) {
     const rs = this.rs, bqp = this.bq, isr = this.isr, dl = this.dlS, mask = this.dlMask, bus = this.kBus;
-    const kUF = this.kUF, kSw = this.kSw, kThr = this.kThr, kSpd = this.kSpd, kDop = this.kDop;
-    const fmax = this.fmax, aGust = this.aGust;
+    const kUF = this.kUF, kSw = this.kSw, kThr = this.kThr, kDop = this.kDop, fmax = this.fmax;
     const D = clampN(this.sr / this.scrF, 2, this.maxD);
-    let w = this.dlSw, cl = this.scrCl, p1 = this.scrP1, p2 = this.scrP2, tr = this.scrTr, gust = this.gust;
+    // tremolo of the scream is slow (31 Hz): once per block
+    let tr = this.scrTr + 31 * isr * m;
+    if (tr >= 1) tr -= 1;
+    this.scrTr = tr;
+    const trem = 0.8 + 0.2 * sinp(tr);
+    let w = this.dlSw, cl = this.scrCl, p1 = this.scrP1, p2 = this.scrP2;
     for (let i = 0; i < m; i++) {
-      const uF = kUF[i], thr = kThr[i], spd = kSpd[i], dop = kDop[i], sw = kSw[i];
       // hollow, comb-resonant noise
       const del = readFrac(dl, mask, w, D);
       cl += 0.55 * (del - cl);
@@ -894,23 +952,28 @@ class SwEngine extends AudioWorkletProcessor {
       w = (w + 1) & mask;
       const hollow = bq(bqp, B_SCR, cin);
       // inharmonic sine pair sweeping up
-      let f1 = (2400 + 1500 * sw) * dop;
+      let f1 = (2400 + 1500 * kSw[i]) * kDop[i];
       if (f1 > fmax) f1 = fmax;
       let f2 = f1 * 1.376;
       if (f2 > fmax) f2 = fmax;
       p1 += f1 * isr; if (p1 >= 1) p1 -= 1;
       p2 += f2 * isr; if (p2 >= 1) p2 -= 1;
-      tr += 31 * isr; if (tr >= 1) tr -= 1;
-      const trem = 0.8 + 0.2 * sinp(tr);
       const pair = 0.5 * sinp(p1) + 0.32 * sinp(p2);
-      const scrLvl = uF * (0.55 + 0.45 * thr);
-      // rushing wind: high-passed noise, level ~ unload * (0.3 + 0.7 speed)
+      bus[i] += kUF[i] * (0.55 + 0.45 * kThr[i]) * trem * (SCR_PAIR * pair + SCR_HOLLOW * hollow);
+    }
+    this.dlSw = w; this.scrCl = cl; this.scrP1 = p1; this.scrP2 = p2;
+  }
+
+  /** rushing wind: high-passed noise, level ~ unload * (0.3 + 0.7 speed), with gusts */
+  layerWind(m) {
+    const rs = this.rs, bqp = this.bq, bus = this.kBus, kUF = this.kUF, kSpd = this.kSpd, aGust = this.aGust;
+    let gust = this.gust;
+    for (let i = 0; i < m; i++) {
       const wn = bq(bqp, B_WIND2, bq(bqp, B_WIND1, rnd(rs)));
       gust += aGust * (rnd(rs) - gust);
-      const wind = wn * uF * (0.3 + 0.7 * spd) * (1 + 0.8 * gust) * 0.5;
-      bus[i] += scrLvl * trem * (SCR_PAIR * pair + SCR_HOLLOW * hollow) + SCR_WIND * wind;
+      bus[i] += SCR_WIND * wn * kUF[i] * (0.3 + 0.7 * kSpd[i]) * (1 + 0.8 * gust) * 0.5;
     }
-    this.dlSw = w; this.scrCl = cl; this.scrP1 = p1; this.scrP2 = p2; this.scrTr = tr; this.gust = gust;
+    this.gust = gust;
   }
 
   // ───────── splashdown: 45..90 Hz hull slam + water thump ─────────
@@ -1029,8 +1092,8 @@ class SwEngine extends AudioWorkletProcessor {
   }
 
   /** gain, hard soft-limit, NaN / blow-up guard */
-  finish(o, pos, m) {
-    const bus = this.kBus, kGain = this.kGain;
+  finish(m) {
+    const o = this.outBuf, pos = this.outPos, bus = this.kBus, kGain = this.kGain;
     let bad = false;
     for (let i = 0; i < m; i++) {
       const x = bus[i] * kGain[i];
@@ -1044,6 +1107,16 @@ class SwEngine extends AudioWorkletProcessor {
     if (bad) this.wake();
   }
 }
+
+const S_CONTROL = 0, S_BLOCK = 1, S_PREP = 2, S_V8 = 3, S_V8B = 4, S_V8C = 5, S_V12 = 6, S_V12B = 7, S_TURB = 8, S_SHAPE = 9,
+  S_SCREAM = 10, S_WIND = 11, S_SLAM = 12, S_BOOST = 13, S_CLANK = 14, S_ROAR = 15, S_WHISTLE = 16, S_FINISH = 17;
+const ENGINE_STAGES = [
+  SwEngine.prototype.control, SwEngine.prototype.renderBlock, SwEngine.prototype.prep,
+  SwEngine.prototype.voiceV8, SwEngine.prototype.voiceV8Body, SwEngine.prototype.voiceV8Extras,
+  SwEngine.prototype.voiceV12, SwEngine.prototype.voiceV12Body, SwEngine.prototype.voiceTurbine, SwEngine.prototype.shape,
+  SwEngine.prototype.layerScream, SwEngine.prototype.layerWind, SwEngine.prototype.layerSlam, SwEngine.prototype.layerBoost,
+  SwEngine.prototype.layerClank, SwEngine.prototype.layerRoar, SwEngine.prototype.layerWhistle, SwEngine.prototype.finish,
+];
 
 // level constants (calibrated by measurement; see tests/audio-engine-worklet.test.ts)
 const OUT_CEIL = 0.95;
@@ -1091,6 +1164,8 @@ class SwSpray extends AudioWorkletProcessor {
     this.sd = new Float64Array(8); // per-sample gain increments
     this.sL = new Float64Array(BLK);
     this.sR = new Float64Array(BLK);
+    this.todo = new Int32Array(16);
+    this.outL = null; this.outR = null; this.outPos = 0; this.stereo = true;
     // control-rate (once per block) smoothing coefficients
     const blkT = BLK / sr;
     this.cSpd = 1 - Math.exp(-blkT / 0.04);
@@ -1208,20 +1283,40 @@ class SwSpray extends AudioWorkletProcessor {
     this.tSpd = rd[0]; this.tSteer = rd[1]; this.tImm = rd[2]; this.tAir = rd[3];
     if (this.asleep) this.wake();
 
-    const oR = nch > 1 ? out[1] : oL;
+    this.outL = oL;
+    this.outR = nch > 1 ? out[1] : oL;
+    this.stereo = nch > 1;
+    const todo = this.todo;
+    let k = 0;
     let pos = 0;
     while (pos < n) {
       const m = n - pos < BLK ? n - pos : BLK;
-      this.control();
-      this.chanWater(0, m);
-      this.chanWater(1, m);
-      if (this.actA !== 0) { this.chanAir(0, m); this.chanAir(1, m); }
-      this.finish(oL, oR, pos, m, nch > 1);
+      this.outPos = pos;
+      // control() decides whether the air layer runs, so it is run first on its own
+      todo[0] = SS_CONTROL;
+      this.runStages(todo, 1, m);
+      k = 1;
+      todo[k++] = SS_WATER_L;
+      todo[k++] = SS_WATER_R;
+      if (this.actA !== 0) { todo[k++] = SS_AIR_L; todo[k++] = SS_AIR_R; }
+      todo[k++] = SS_FINISH;
+      this.runStages(todo, k, m);
       pos += m;
     }
     for (let c = 2; c < nch; c++) out[c].set(oL);
     return true;
   }
+
+  /** see SwEngine.runStages: one megamorphic call site keeps every stage compiled on its own inlining budget */
+  runStages(list, n, m) {
+    const st = SPRAY_STAGES;
+    for (let k = 0; k < n; k++) st[list[k]].call(this, m);
+  }
+
+  chanWaterL(m) { this.chanWater(0, m); }
+  chanWaterR(m) { this.chanWater(1, m); }
+  chanAirL(m) { this.chanAir(0, m); }
+  chanAirR(m) { this.chanAir(1, m); }
 
   /** churn + hiss + lap for one channel -> sL / sR (overwrites) */
   chanWater(c, m) {
@@ -1279,8 +1374,8 @@ class SwSpray extends AudioWorkletProcessor {
     this.gust = gust;
   }
 
-  finish(oL, oR, pos, m, stereo) {
-    const sL = this.sL, sR = this.sR;
+  finish(m) {
+    const oL = this.outL, oR = this.outR, pos = this.outPos, stereo = this.stereo, sL = this.sL, sR = this.sR;
     const aGain = this.aGain, tGain = this.tGain, fadeInc = this.fadeInc;
     let gS = this.gS, fade = this.fade, bad = false;
     for (let i = 0; i < m; i++) {
@@ -1304,9 +1399,15 @@ class SwSpray extends AudioWorkletProcessor {
   }
 }
 
+const SS_CONTROL = 0, SS_WATER_L = 1, SS_WATER_R = 2, SS_AIR_L = 3, SS_AIR_R = 4, SS_FINISH = 5;
+const SPRAY_STAGES = [
+  SwSpray.prototype.control, SwSpray.prototype.chanWaterL, SwSpray.prototype.chanWaterR,
+  SwSpray.prototype.chanAirL, SwSpray.prototype.chanAirR, SwSpray.prototype.finish,
+];
+
 const SP_CEIL = 0.78;
 const SP_INV = 1 / SP_CEIL;
-const SP_CHURN = 1.25, SP_HISS = 0.7, SP_LAP = 0.5, SP_AIR = 0.25;
+const SP_CHURN = 1.25, SP_HISS = 0.7, SP_LAP = 0.5, SP_AIR = 0.12;
 
 registerProcessor('sw-engine', SwEngine);
 registerProcessor('sw-spray', SwSpray);

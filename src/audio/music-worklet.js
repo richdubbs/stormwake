@@ -44,7 +44,8 @@
  * Test hooks (plain properties, harmless in the browser): bar, activeState, tempoMul, layerMask,
  * transitions (getter: [{frame, bar, from, to}] chronological, ring of 128), transitionCount,
  * stemMask (bit per stem: debug solo), stemGain (current per-stem gain), voicesActive, voicesMax,
- * peakMix (max |glue-saturator output| since reset), nanResets, frame (frames rendered since the first call).
+ * peakMix (max |glue-saturator output| since reset), nanResets, frame (frames rendered since the first call),
+ * maxGainStep (largest per-sample change of any stem's fade gain; 1 would be a hard switch), stolen (audible voice steals).
  */
 
 const TWO_PI = 6.283185307179586;
@@ -61,7 +62,7 @@ const S_DRUM = 0, S_SNARE = 1, S_PERC = 2, S_BASS1 = 3, S_BASS2 = 4, S_STAB = 5,
   S_ARP = 8, S_BELL = 9, S_HAT2 = 10, S_BRASS = 11, S_FX = 12;
 
 // static mix balance per stem, sends and sidechain depth
-const MIXG = [0.436, 0.283, 0.368, 0.689, 0.462, 0.406, 0.094, 0.125, 0.206, 0.071, 1.283, 0.187, 0.55];
+const MIXG = [0.436, 0.283, 0.368, 0.694, 0.463, 0.409, 0.115, 0.125, 0.206, 0.075, 1.283, 0.187, 0.55];
 const REV_SEND = [0.035, 0.2, 0.06, 0, 0, 0.14, 0.24, 0.12, 0.1, 0.34, 0.02, 0.1, 0.2];
 const DLY_SEND = [0, 0.04, 0, 0, 0, 0.16, 0, 0.3, 0.46, 0.4, 0, 0.1, 0];
 const DUCK_AMT = [0, 0, 0, 0.5, 0.42, 0.3, 0.5, 0.12, 0.14, 0.04, 0, 0.25, 0];
@@ -193,17 +194,19 @@ const LEAD = [
 // ---------------------------------------------------------------------------------------------------
 // voice records (preallocated; all fields initialised so shapes never change)
 // ---------------------------------------------------------------------------------------------------
-class Kick { constructor() { this.on = false; this.stem = 0; this.ph = 0; this.f = 0; this.fEnd = 0; this.a = 0; this.atk = 0; this.cl = 0; this.vel = 0; this.drv = 1; this.lvl = 0; } }
-class Snare { constructor() { this.on = false; this.stem = 0; this.p1 = 0; this.p2 = 0; this.pe = 0; this.ba = 0; this.na = 0; this.bMul = 0; this.nMul = 0; this.atk = 0; this.lp = 0; this.lp2 = 0; this.vel = 0; this.lvl = 0; } }
-class Hat { constructor() { this.on = false; this.stem = 0; this.a = 0; this.aMul = 0; this.atk = 0; this.lp1 = 0; this.lp2 = 0; this.gl = 0; this.gr = 0; this.vel = 0; this.open = false; this.lvl = 0; } }
-class Crash { constructor() { this.on = false; this.a = 0; this.atk = 0; this.l1 = 0; this.r1 = 0; this.l2 = 0; this.r2 = 0; this.vel = 0; this.lvl = 0; } }
-class Sweep { constructor() { this.on = false; this.mode = 0; this.cut = 0; this.cutMul = 1; this.a = 0; this.atk = 0; this.rem = 0; this.tot = 1; this.c1L = 0; this.c2L = 0; this.c1R = 0; this.c2R = 0; this.cc = 0; this.a1 = 0; this.a2 = 0; this.a3 = 0; this.vel = 0; this.lvl = 0; this.k = 1; } }
+class Kick { constructor() { this.on = false; this.stem = 0; this.ph = 0; this.f = 0; this.fEnd = 0; this.a = 0; this.atk = 0; this.cl = 0; this.vel = 0; this.drv = 1; this.lvl = 0; this.rs = 1; } }
+class Snare { constructor() { this.on = false; this.stem = 0; this.p1 = 0; this.p2 = 0; this.pe = 0; this.ba = 0; this.na = 0; this.bMul = 0; this.nMul = 0; this.atk = 0; this.lp = 0; this.lp2 = 0; this.vel = 0; this.lvl = 0; this.rs = 1; } }
+class Hat { constructor() { this.on = false; this.stem = 0; this.a = 0; this.aMul = 0; this.atk = 0; this.lp1 = 0; this.lp2 = 0; this.gl = 0; this.gr = 0; this.vel = 0; this.open = false; this.lvl = 0; this.rs = 1; } }
+class Crash { constructor() { this.on = false; this.a = 0; this.atk = 0; this.l1 = 0; this.r1 = 0; this.l2 = 0; this.r2 = 0; this.vel = 0; this.lvl = 0; this.rl = 1; this.rr = 1; } }
+class Sweep { constructor() { this.on = false; this.mode = 0; this.cut = 0; this.cutMul = 1; this.a = 0; this.atk = 0; this.rem = 0; this.tot = 1; this.c1L = 0; this.c2L = 0; this.c1R = 0; this.c2R = 0; this.cc = 0; this.a1 = 0; this.a2 = 0; this.a3 = 0; this.vel = 0; this.lvl = 0; this.k = 1; this.rl = 1; this.rr = 1; } }
 class Bass {
   constructor(stem) {
     this.on = false; this.stem = stem; this.ph1 = 0; this.ph2 = 0; this.f = 0; this.ft = 0; this.e = 0; this.rel = true; this.gate = 0;
     this.fe = 0; this.c1 = 0; this.c2 = 0; this.cc = 0; this.a1 = 0; this.a2 = 0; this.a3 = 0; this.vel = 0; this.lvl = 0;
     this.drive = 3; this.cBase = 150; this.cPeak = 900; this.feMul = 0.999; this.k = 0.7; this.subG = 0.5;
   }
+  /** zero every state variable (NaN recovery / stop) */
+  reset() { this.on = false; this.ph1 = 0; this.ph2 = 0; this.f = 0; this.ft = 0; this.e = 0; this.rel = true; this.fe = 0; this.c1 = 0; this.c2 = 0; this.cc = 0; this.a1 = 0; this.a2 = 0; this.a3 = 0; }
 }
 class SV {
   constructor() {
@@ -222,6 +225,7 @@ class Lead {
     this.vib = 0; this.vibAmt = 0; this.fe = 0; this.c1 = 0; this.c2 = 0; this.cc = 0; this.a1 = 0; this.a2 = 0; this.a3 = 0;
     this.post = 0; this.vel = 0; this.lvl = 0;
   }
+  reset() { this.on = false; this.ph1 = 0; this.ph2 = 0; this.ph3 = 0; this.f = 0; this.ft = 0; this.e = 0; this.rel = true; this.vib = 0; this.vibAmt = 0; this.fe = 0; this.c1 = 0; this.c2 = 0; this.cc = 0; this.a1 = 0; this.a2 = 0; this.a3 = 0; this.post = 0; }
 }
 class FM {
   constructor() {
@@ -230,13 +234,15 @@ class FM {
   }
 }
 
-function pickVoice(pool) {
+/** free voice, else the quietest one (a steal); `stolen[0]` counts steals of a voice still above -20 dB of its peak (an audible mid-note cut) for the tests */
+function pickVoice(pool, stolen) {
   let best = pool[0];
   for (let i = 0; i < pool.length; i++) {
     const v = pool[i];
     if (!v.on) return v;
     if (v.lvl < best.lvl) best = v;
   }
+  if (best.lvl > 0.1) stolen[0]++;
   return best;
 }
 
@@ -257,6 +263,7 @@ class SwMusic extends AudioWorkletProcessor {
     let seed = 1;
     if (po && typeof po.seed === 'number' && po.seed === po.seed && Math.abs(po.seed) < 1e15) seed = Math.floor(po.seed) | 0;
     const sr = sampleRate;
+    this.seed = seed;
     this.sr = sr;
     this.isr = 1 / sr;
     this.maxCut = sr * 0.45;
@@ -267,7 +274,7 @@ class SwMusic extends AudioWorkletProcessor {
     this.running = false;
     this.starting = false;
     this.stopping = false;
-    this.bar = 0; this.tick = 0;
+    this.bar = 0; this.tick = 0; this.barAdv = 0;
     this.barBase = 0; this.nextTickFrame = 0;
     this.tickLen1 = (sr * 60) / (BASE_BPM * 8);
     this.tickLen = this.tickLen1;
@@ -281,11 +288,13 @@ class SwMusic extends AudioWorkletProcessor {
     this._trFrame = new Float64Array(128); this._trBar = new Int32Array(128); this._trFrom = new Int8Array(128); this._trTo = new Int8Array(128);
     // diagnostics
     this.voicesActive = 0; this.voicesMax = 0; this.peakMix = 0; this.nanResets = 0;
+    this.stolen = new Int32Array(1); this.maxGainStep = 0; this.lastG = new Float32Array(N_STEMS);
 
-    // ---- PRNG streams (xorshift32, int32)
-    this.rsKick = mix32(seed + 0x1000) || 1; this.rsSnare = mix32(seed + 0x2000) || 1; this.rsHat = mix32(seed + 0x3000) || 1;
-    this.rsCrashL = mix32(seed + 0x4000) || 1; this.rsCrashR = mix32(seed + 0x5000) || 1;
-    this.rsSwL = mix32(seed + 0x6000) || 1; this.rsSwR = mix32(seed + 0x7000) || 1; this.rsSV = mix32(seed + 0x8000) || 1;
+    // ---- PRNG streams (xorshift32, int32): one per voice (so killing / re-allocating a voice never changes the
+    // noise of another one) plus one for the saw start phases
+    this.rsSV = mix32(seed + 0x8000) || 1;
+    let seq = 0;
+    const rseed = () => mix32(seed + 0x1000 * ++seq) || 1;
 
     // ---- stems: buses and gains
     this.busL = []; this.busR = [];
@@ -309,6 +318,10 @@ class SwMusic extends AudioWorkletProcessor {
     this.hats = [new Hat(), new Hat(), new Hat()];
     this.crash = new Crash();
     this.sweep = new Sweep();
+    for (const v of this.kicks) v.rs = rseed();
+    for (const v of this.snares) v.rs = rseed();
+    for (const v of this.hats) v.rs = rseed();
+    this.crash.rl = rseed(); this.crash.rr = rseed(); this.sweep.rl = rseed(); this.sweep.rr = rseed();
     this.bass1 = new Bass(S_BASS1); this.bass2 = new Bass(S_BASS2);
     this.bass1.drive = 3.2; this.bass1.cBase = 130; this.bass1.cPeak = 1000; this.bass1.feMul = tc(0.13); this.bass1.k = 0.62; this.bass1.subG = 0.55;
     this.bass2.drive = 5.0; this.bass2.cBase = 210; this.bass2.cPeak = 1900; this.bass2.feMul = tc(0.075); this.bass2.k = 0.5; this.bass2.subG = 0.45;
@@ -365,7 +378,7 @@ class SwMusic extends AudioWorkletProcessor {
     this.kicks[0].on = this.kicks[1].on = false;
     this.snares[0].on = this.snares[1].on = false;
     for (let i = 0; i < 3; i++) this.hats[i].on = false;
-    this.crash.on = false; this.sweep.on = false; this.bass1.on = false; this.bass2.on = false; this.lead.on = false;
+    this.crash.on = false; this.sweep.on = false; this.bass1.reset(); this.bass2.reset(); this.lead.reset();
     for (let i = 0; i < 2; i++) { this.stabs[i].on = false; this.pads[i].on = false; this.brass[i].on = false; }
     for (let i = 0; i < 6; i++) this.fms[i].on = false;
   }
@@ -418,7 +431,7 @@ class SwMusic extends AudioWorkletProcessor {
     this.trimT = STATE_TRIM[to];
     // finish any ramp still running so gFrom reads the true current gains
     if (this.rampActive) this.finishRamp();
-    for (let s = 0; s < N_STEMS; s++) this.stemTarget(s, STEM_T[to * N_STEMS + s], snap);
+    for (let s = 0; s < N_STEMS; s++) { this.stemTarget(s, STEM_T[to * N_STEMS + s], snap); this.lastG[s] = this.gFrom[s]; }
     if (snap) { this.trim = this.trimT; this.rampActive = false; }
     else { this.rampActive = true; this.rampPos = 0; }
     if (!snap && from !== ST_OFF) {
@@ -438,7 +451,7 @@ class SwMusic extends AudioWorkletProcessor {
   startSequencer() {
     this.resetDsp();
     this.running = true; this.starting = true; this.stopping = false;
-    this.bar = 0; this.tick = 0; this.barBase = this.frame; this.nextTickFrame = this.frame;
+    this.bar = 0; this.tick = 0; this.barAdv = 0; this.barBase = this.frame; this.nextTickFrame = this.frame;
     this.tempoMul = 1; this.tickLen = this.tickLen1;
     this.fadeGain = 1; this.fadePos = 0;
     this.gCur.fill(0); this.gTgt.fill(0); this.gFrom.fill(0);
@@ -449,7 +462,7 @@ class SwMusic extends AudioWorkletProcessor {
   stopSequencer() {
     this.resetDsp();
     this.running = false; this.starting = false; this.stopping = false;
-    this.bar = 0; this.tick = 0;
+    this.bar = 0; this.tick = 0; this.barAdv = 0;
     this.gCur.fill(0); this.gTgt.fill(0); this.gFrom.fill(0);
     this.activeState = 0; this.patState = 0; this.layerMask = 0; this.tempoMul = 1; this.tickLen = this.tickLen1;
     this.rampActive = false; this.fadeGain = 1;
@@ -482,12 +495,13 @@ class SwMusic extends AudioWorkletProcessor {
   onTick() {
     const t = this.tick;
     if (t === 0) {
+      this.bar += this.barAdv; this.barAdv = 0; // `bar` counts bars completed, advancing exactly on the bar line
       this.barBoundary();
       if (!this.running) return;
     }
     if ((t & 1) === 0) this.onStep(t >> 1); else this.onSub(t >> 1);
     let nt = t + 1;
-    if (nt === TICKS_PER_BAR) { nt = 0; this.bar++; this.barBase += TICKS_PER_BAR * this.tickLen; }
+    if (nt === TICKS_PER_BAR) { nt = 0; this.barAdv = 1; this.barBase += TICKS_PER_BAR * this.tickLen; }
     this.tick = nt;
     this.nextTickFrame = Math.round(this.barBase + nt * this.tickLen);
   }
@@ -597,24 +611,29 @@ class SwMusic extends AudioWorkletProcessor {
   // ===============================================================================================
   // voice triggers
   // ===============================================================================================
+  /** noise seed for a voice, a pure function of (seed, frame, stem, kind): independent of voice allocation, so killing or re-using voices never changes the noise of another note */
+  noiseSeed(stem, kind) {
+    return mix32(this.seed + Math.imul(this.frame | 0, 0x9e3779b1) + Math.imul(stem + 1, 0x632be5ab) + kind * 0x3c6ef372) || 1;
+  }
+
   duckKick(vel) {
     this.duckTgt = vel > 1 ? 1 : vel; this.duckUp = true;
   }
 
   trigKick(stem, vel) {
     if (this.gTgt[stem] <= 0) return;
-    const v = pickVoice(this.kicks);
-    v.on = true; v.stem = stem; v.ph = 0; v.f = 150 + 40 * vel; v.fEnd = 46; v.a = 1; v.atk = 0; v.cl = 1; v.vel = vel; v.drv = 1.8; v.lvl = 1;
+    const v = pickVoice(this.kicks, this.stolen);
+    v.on = true; v.stem = stem; v.ph = 0; v.f = 150 + 40 * vel; v.fEnd = 46; v.a = 1; v.atk = 0; v.cl = 1; v.vel = vel; v.drv = 1.8; v.lvl = 1; v.rs = this.noiseSeed(stem, 1);
     this.duckKick(vel);
   }
 
   trigSnare(stem, vel, ghost) {
     if (this.gTgt[stem] <= 0) return;
-    const v = pickVoice(this.snares), sr = this.sr;
+    const v = pickVoice(this.snares, this.stolen), sr = this.sr;
     v.on = true; v.stem = stem; v.p1 = 0; v.p2 = 0; v.pe = 1; v.ba = ghost ? 0.5 : 1; v.na = 1; v.atk = 0; v.lp = 0; v.lp2 = 0;
     v.bMul = Math.exp(-1 / ((ghost ? 0.03 : 0.045) * sr));
     v.nMul = Math.exp(-1 / ((ghost ? 0.032 : 0.085) * sr));
-    v.vel = vel; v.lvl = 1;
+    v.vel = vel; v.lvl = 1; v.rs = this.noiseSeed(stem, 2);
   }
 
   trigHat(stem, vel, open, pan) {
@@ -622,8 +641,8 @@ class SwMusic extends AudioWorkletProcessor {
     if (!open) { // a closed hat chokes the open ones
       for (let i = 0; i < 3; i++) { const h = this.hats[i]; if (h.on && h.open) h.aMul = Math.exp(-1 / (0.006 * this.sr)); }
     }
-    const v = pickVoice(this.hats), sr = this.sr;
-    v.on = true; v.stem = stem; v.a = 1; v.atk = 0; v.lp1 = 0; v.lp2 = 0; v.open = open; v.vel = vel; v.lvl = 1;
+    const v = pickVoice(this.hats, this.stolen), sr = this.sr;
+    v.on = true; v.stem = stem; v.a = 1; v.atk = 0; v.lp1 = 0; v.lp2 = 0; v.open = open; v.vel = vel; v.lvl = 1; v.rs = this.noiseSeed(stem, open ? 4 : 3);
     v.aMul = Math.exp(-1 / ((open ? 0.13 : 0.018) * sr));
     const p = (pan + 1) * 0.7853981633974483;
     v.gl = Math.cos(p); v.gr = Math.sin(p);
@@ -631,13 +650,14 @@ class SwMusic extends AudioWorkletProcessor {
 
   trigCrash(vel) {
     const v = this.crash;
-    v.on = true; v.a = 1; v.atk = 0; v.l1 = 0; v.r1 = 0; v.l2 = 0; v.r2 = 0; v.vel = vel; v.lvl = 1;
+    v.on = true; v.a = 1; v.atk = 0; v.l1 = 0; v.r1 = 0; v.l2 = 0; v.r2 = 0; v.vel = vel; v.lvl = 1; v.rl = this.noiseSeed(S_FX, 5); v.rr = this.noiseSeed(S_FX, 6);
   }
 
   /** mode 0: riser (length `rem` frames, ends exactly at its last frame); mode 1: down-sweep tail */
   trigSweep(mode, rem) {
     if (rem < 64) return;
     const v = this.sweep;
+    v.rl = this.noiseSeed(S_FX, 7 + mode); v.rr = this.noiseSeed(S_FX, 9 + mode);
     v.on = true; v.mode = mode; v.rem = rem; v.tot = rem; v.c1L = 0; v.c2L = 0; v.c1R = 0; v.c2R = 0; v.cc = 0; v.atk = 0; v.a = 1; v.vel = 1; v.lvl = 1;
     if (mode === 0) { v.cut = 380; v.cutMul = Math.pow(9500 / 380, 16 / rem); } else { v.cut = 6500; v.cutMul = Math.pow(240 / 6500, 16 / rem); }
     v.k = mode === 0 ? 0.55 : 0.8;
@@ -645,6 +665,7 @@ class SwMusic extends AudioWorkletProcessor {
 
   trigBass(v, midi, vel, gateSamples) {
     const ft = MIDI_HZ[midi | 0];
+    if (!v.on) v.e = 0;
     if (!v.on || v.e < 0.02) v.f = ft;
     v.on = true; v.ft = ft; v.vel = vel; v.gate = gateSamples; v.rel = false; v.fe = 1; v.lvl = 1;
   }
@@ -653,28 +674,29 @@ class SwMusic extends AudioWorkletProcessor {
     const v = this.lead;
     if (this.gTgt[S_LEAD] <= 0) return;
     const ft = MIDI_HZ[midi | 0];
+    if (!v.on) v.e = 0;
     if (!v.on || v.e < 0.05) { v.f = ft; v.vibAmt = 0; v.fe = 0; }
     v.on = true; v.ft = ft; v.gate = gateSamples; v.rel = false; v.vel = 1; v.lvl = 1;
   }
 
   trigPluck(stem, midi, vel, pan) {
     if (this.gTgt[stem] <= 0) return;
-    const v = pickVoice(this.fms), sr = this.sr;
+    const v = pickVoice(this.fms, this.stolen), sr = this.sr;
     const f = MIDI_HZ[midi | 0];
     v.on = true; v.stem = stem; v.cph = 0; v.mph = 0; v.cInc = f / sr; v.mInc = f / sr;
     v.idx = 2.4 / TWO_PI; v.idxEnd = 0.35 / TWO_PI; v.idxMul = Math.exp(-1 / (0.06 * sr));
-    v.a = 1; v.aMul = Math.exp(-1 / (0.1 * sr)); v.atk = 0; v.vel = vel; v.lvl = 1; v.kill = 0.02;
+    v.a = 1; v.aMul = Math.exp(-1 / (0.1 * sr)); v.atk = 0; v.vel = vel; v.lvl = 1; v.kill = 0.03;
     const p = (pan + 1) * 0.7853981633974483;
     v.gl = Math.cos(p); v.gr = Math.sin(p);
   }
 
   trigBell(stem, midi, vel, pan) {
     if (this.gTgt[stem] <= 0) return;
-    const v = pickVoice(this.fms), sr = this.sr;
+    const v = pickVoice(this.fms, this.stolen), sr = this.sr;
     const f = MIDI_HZ[midi | 0];
     v.on = true; v.stem = stem; v.cph = 0; v.mph = 0; v.cInc = f / sr; v.mInc = (f * 3) / sr;
     v.idx = 3.6 / TWO_PI; v.idxEnd = 0.8 / TWO_PI; v.idxMul = Math.exp(-1 / (0.5 * sr));
-    v.a = 1; v.aMul = Math.exp(-1 / (0.45 * sr)); v.atk = 0; v.vel = vel; v.lvl = 1; v.kill = 0.012;
+    v.a = 1; v.aMul = Math.exp(-1 / (0.4 * sr)); v.atk = 0; v.vel = vel; v.lvl = 1; v.kill = 0.03;
     const p = (pan + 1) * 0.7853981633974483;
     v.gl = Math.cos(p); v.gr = Math.sin(p);
   }
@@ -712,23 +734,23 @@ class SwMusic extends AudioWorkletProcessor {
 
   trigPad(ch, bi, stepLen) {
     if (this.gTgt[S_PAD] <= 0) return;
-    const v = pickVoice(this.pads), n = this.tmpNotes;
+    const v = pickVoice(this.pads, this.stolen), n = this.tmpNotes;
     const t = ch.tones, b = bi * 4;
     n[0] = t[b] - 12; n[1] = t[b + 2]; n[2] = t[b + 3]; n[3] = t[b + 1] + 12;
-    this.startSV(v, S_PAD, 4, 7, 0.8, 1, 0.16, 1, 1, 0.22, stepLen * 16, 650, 2700, 1.1, 1.0, 0.17, 0.28, 0.0012);
+    this.startSV(v, S_PAD, 4, 7, 0.8, 1, 0.16, 1, 1, 0.22, stepLen * 16 * this.isr, 650, 2700, 1.1, 1.0, 0.17, 0.28, 0.0012);
   }
 
   trigStab(ch, bi, vel, stepLen) {
     if (this.gTgt[S_STAB] <= 0) return;
-    const v = pickVoice(this.stabs), n = this.tmpNotes;
+    const v = pickVoice(this.stabs, this.stolen), n = this.tmpNotes;
     const t = ch.tones, b = bi * 4;
     n[0] = t[b]; n[1] = t[b + 1]; n[2] = t[b + 2];
-    this.startSV(v, S_STAB, 3, 9, 0.6, vel, 0.0015, 0, 0.085, 0.03, stepLen * 1.7, 480, 5200, 0.07, 1.5, 0, 0, 0);
+    this.startSV(v, S_STAB, 3, 9, 0.6, vel, 0.0015, 0, 0.085, 0.03, stepLen * 1.7 * this.isr, 480, 5200, 0.07, 1.5, 0, 0, 0);
   }
 
   trigBrass(ch, bi, vel, lenSamples) {
     if (this.gTgt[S_BRASS] <= 0) return;
-    const v = pickVoice(this.brass), n = this.tmpNotes;
+    const v = pickVoice(this.brass, this.stolen), n = this.tmpNotes;
     const t = ch.tones, b = bi * 4;
     n[0] = t[b] - 12; n[1] = t[b]; n[2] = t[b + 2];
     this.startSV(v, S_BRASS, 3, 13, 0.4, vel, 0.014, 0.55, 0.14, 0.035, lenSamples * 0.95 * this.isr, 900, 4800, 0.2, 1.3, 0, 0, 0);
@@ -749,7 +771,7 @@ class SwMusic extends AudioWorkletProcessor {
     const L = this.busL[v.stem], R = this.busR[v.stem];
     const isr = this.isr, fEnd = v.fEnd, fMul = this.kFMul, aMul = this.kAMul, clMul = this.kClMul, atkInc = this.kAtkInc;
     const vel = v.vel, drv = v.drv;
-    let ph = v.ph, f = v.f, a = v.a, atk = v.atk, cl = v.cl, rs = this.rsKick;
+    let ph = v.ph, f = v.f, a = v.a, atk = v.atk, cl = v.cl, rs = v.rs;
     for (let i = 0; i < n; i++) {
       f = fEnd + (f - fEnd) * fMul;
       ph += f * isr; if (ph >= 1) ph -= 1;
@@ -761,7 +783,7 @@ class SwMusic extends AudioWorkletProcessor {
       L[i] += o; R[i] += o;
       a *= aMul;
     }
-    v.ph = ph; v.f = f; v.a = a; v.atk = atk; v.cl = cl; this.rsKick = rs; v.lvl = a;
+    v.ph = ph; v.f = f; v.a = a; v.atk = atk; v.cl = cl; v.rs = rs; v.lvl = a;
     if (a < 0.002) v.on = false;
   }
 
@@ -769,7 +791,7 @@ class SwMusic extends AudioWorkletProcessor {
     const L = this.busL[v.stem], R = this.busR[v.stem];
     const isr = this.isr, bMul = v.bMul, nMul = v.nMul, vel = v.vel;
     const kHp = this.kSnHp, kLp = this.kSnLp, atkInc = this.kHatAtk;
-    let p1 = v.p1, p2 = v.p2, pe = v.pe, ba = v.ba, na = v.na, atk = v.atk, lp = v.lp, lp2 = v.lp2, rs = this.rsSnare;
+    let p1 = v.p1, p2 = v.p2, pe = v.pe, ba = v.ba, na = v.na, atk = v.atk, lp = v.lp, lp2 = v.lp2, rs = v.rs;
     const peMul = this.snPeMul;
     for (let i = 0; i < n; i++) {
       pe *= peMul;
@@ -785,7 +807,7 @@ class SwMusic extends AudioWorkletProcessor {
       L[i] += y; R[i] += y;
       ba *= bMul; na *= nMul;
     }
-    v.p1 = p1; v.p2 = p2; v.pe = pe; v.ba = ba; v.na = na; v.atk = atk; v.lp = lp; v.lp2 = lp2; this.rsSnare = rs;
+    v.p1 = p1; v.p2 = p2; v.pe = pe; v.ba = ba; v.na = na; v.atk = atk; v.lp = lp; v.lp2 = lp2; v.rs = rs;
     v.lvl = na > ba ? na : ba;
     if (na < 0.003 && ba < 0.003) v.on = false;
   }
@@ -793,7 +815,7 @@ class SwMusic extends AudioWorkletProcessor {
   renderHat(v, n) {
     const L = this.busL[v.stem], R = this.busR[v.stem];
     const k1 = this.kHat1, k2 = this.kHat2, aMul = v.aMul, atkInc = this.kHatAtk, gl = v.gl * v.vel, gr = v.gr * v.vel;
-    let a = v.a, atk = v.atk, lp1 = v.lp1, lp2 = v.lp2, rs = this.rsHat;
+    let a = v.a, atk = v.atk, lp1 = v.lp1, lp2 = v.lp2, rs = v.rs;
     for (let i = 0; i < n; i++) {
       rs ^= rs << 13; rs ^= rs >>> 17; rs ^= rs << 5;
       const w = rs * NOISE_SCALE;
@@ -806,14 +828,14 @@ class SwMusic extends AudioWorkletProcessor {
       L[i] += y * gl; R[i] += y * gr;
       a *= aMul;
     }
-    v.a = a; v.atk = atk; v.lp1 = lp1; v.lp2 = lp2; this.rsHat = rs; v.lvl = a;
+    v.a = a; v.atk = atk; v.lp1 = lp1; v.lp2 = lp2; v.rs = rs; v.lvl = a;
     if (a < 0.003) v.on = false;
   }
 
   renderCrash(v, n) {
     const L = this.busL[S_FX], R = this.busR[S_FX];
     const k1 = this.kCrash1, k2 = this.kCrash2, aMul = this.crAMul, atkInc = this.kCrAtk, vel = v.vel;
-    let a = v.a, atk = v.atk, l1 = v.l1, r1 = v.r1, l2 = v.l2, r2 = v.r2, rl = this.rsCrashL, rr = this.rsCrashR;
+    let a = v.a, atk = v.atk, l1 = v.l1, r1 = v.r1, l2 = v.l2, r2 = v.r2, rl = v.rl, rr = v.rr;
     for (let i = 0; i < n; i++) {
       rl ^= rl << 13; rl ^= rl >>> 17; rl ^= rl << 5;
       rr ^= rr << 13; rr ^= rr >>> 17; rr ^= rr << 5;
@@ -826,7 +848,7 @@ class SwMusic extends AudioWorkletProcessor {
       L[i] += (hl - l2 * 0.5) * g; R[i] += (hr - r2 * 0.5) * g;
       a *= aMul;
     }
-    v.a = a; v.atk = atk; v.l1 = l1; v.r1 = r1; v.l2 = l2; v.r2 = r2; this.rsCrashL = rl; this.rsCrashR = rr; v.lvl = a;
+    v.a = a; v.atk = atk; v.l1 = l1; v.r1 = r1; v.l2 = l2; v.r2 = r2; v.rl = rl; v.rr = rr; v.lvl = a;
     if (a < 0.002) v.on = false;
   }
 
@@ -834,7 +856,7 @@ class SwMusic extends AudioWorkletProcessor {
     const L = this.busL[S_FX], R = this.busR[S_FX];
     const mode = v.mode, k = v.k, tot = v.tot, fadeN = Math.max(8, 0.003 * this.sr);
     let c1L = v.c1L, c2L = v.c2L, c1R = v.c1R, c2R = v.c2R, rem = v.rem, cc = v.cc, a1 = v.a1, a2 = v.a2, a3 = v.a3, cut = v.cut;
-    let a = v.a, atk = v.atk, rl = this.rsSwL, rr = this.rsSwR;
+    let a = v.a, atk = v.atk, rl = v.rl, rr = v.rr;
     const cutMul = v.cutMul, aMul = this.swAMul, atkInc = this.kSwAtk;
     for (let i = 0; i < n; i++) {
       if (cc === 0) {
@@ -865,7 +887,7 @@ class SwMusic extends AudioWorkletProcessor {
       if (rem <= 0) { v.on = false; break; }
     }
     v.c1L = c1L; v.c2L = c2L; v.c1R = c1R; v.c2R = c2R; v.rem = rem; v.cc = cc; v.a1 = a1; v.a2 = a2; v.a3 = a3; v.cut = cut; v.a = a; v.atk = atk;
-    this.rsSwL = rl; this.rsSwR = rr; v.lvl = 1;
+    v.rl = rl; v.rr = rr; v.lvl = 1;
   }
 
   renderBass(v, n) {
@@ -892,11 +914,11 @@ class SwMusic extends AudioWorkletProcessor {
       const dist = sc(v2 * drive) * 0.62;
       const sub = sinT(ph1) * subG;
       if (!rel) {
-        e += atkInc; if (e > 1) e = 1;
+        e += (vel - e) * atkInc; // one-pole toward the note velocity: smooth even when a note retriggers a sounding one
         if (--gate <= 0) rel = true;
       } else e *= relMul;
       fe *= feMul;
-      const o = (dist + sub) * e * vel;
+      const o = (dist + sub) * e;
       L[i] += o; R[i] += o;
     }
     v.ph1 = ph1; v.ph2 = ph2; v.f = f; v.e = e; v.rel = rel; v.gate = gate; v.fe = fe; v.c1 = c1; v.c2 = c2;
@@ -1136,9 +1158,15 @@ class SwMusic extends AudioWorkletProcessor {
       const mg = MIXG[s], duckAmt = DUCK_AMT[s], rev = REV_SEND[s], dly = DLY_SEND[s];
       const stemRamp = ramping && from !== tgt;
       const f2 = from * from, t2 = tgt * tgt;
+      let lg = this.lastG[s], mgs = this.maxGainStep;
       for (let i = 0; i < n; i++) {
         let g;
-        if (stemRamp) { const c = this.rampC[i], sn = this.rampS[i]; g = Math.sqrt(f2 * c * c + t2 * sn * sn); } else g = tgt;
+        if (stemRamp) {
+          const c = this.rampC[i], sn = this.rampS[i];
+          g = Math.sqrt(f2 * c * c + t2 * sn * sn);
+          const dg = g - lg; if (dg > mgs) mgs = dg; else if (-dg > mgs) mgs = -dg;
+          lg = g;
+        } else g = tgt;
         g *= mg;
         if (duckAmt > 0) g *= 1 - duckAmt * duck[i];
         const l = bl[i] * g, r = br[i] * g;
@@ -1147,6 +1175,7 @@ class SwMusic extends AudioWorkletProcessor {
         if (dly > 0) { dlOn[i] += l * dly; dlOnR[i] += r * dly; }
         bl[i] = 0; br[i] = 0;
       }
+      this.lastG[s] = stemRamp ? lg : tgt; this.maxGainStep = mgs;
     }
 
     if (ramping) { // publish the current (mid-ramp) gains
@@ -1252,7 +1281,7 @@ function initDerived(self) {
   self.kSnHp = lpk(1100); self.kSnLp = lpk(8500); self.snPeMul = tc(0.012);
   self.kCrash1 = lpk(3000); self.kCrash2 = lpk(7500); self.crAMul = tc(0.62); self.kCrAtk = 1 / (0.002 * sr);
   self.swAMul = tc(0.42); self.kSwAtk = 1 / (0.015 * sr);
-  self.bsAtkInc = 1 / (0.0016 * sr); self.bsRelMul = tc(0.012); self.bsGlide = 1 - tc(0.006);
+  self.bsAtkInc = 1 - tc(0.0011); self.bsRelMul = tc(0.012); self.bsGlide = 1 - tc(0.006);
   self.ldGlide = 1 - tc(0.032); self.ldAtkInc = 1 / (0.007 * sr); self.ldRelMul = tc(0.05);
   self.ldVibInc = 5.7 / sr; self.ldVibK = 1 - tc(0.3); self.ldPostK = lpk(5600); self.ldFeK = 1 - tc(0.06);
   self.kFmAtk = 1 / (0.0006 * sr);

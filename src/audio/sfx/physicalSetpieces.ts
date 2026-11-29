@@ -6,8 +6,8 @@
 import { Rng, addInto, smoothstep, softClip, TAU } from '../dsp';
 import type { SfxRecipe } from './types';
 import {
-  CHAOS_RATIOS, PLATE_RATIOS, addBubble, addCrackle, addPingStereo, addDroplets, addPing, addTick, finish, hp4, noiseLayer, normRms, nSamples,
-  panInto, shapeExp, slowNoise, subBoom, sweepFilter, tsin, white,
+  CHAOS_RATIOS, PLATE_RATIOS, addBubble, addCrackle, addPingStereo, addDroplets, addPing, addTick, burst, finish, noiseLayer, normRms, nSamples,
+  panInto, slowNoise, subBoom, sweepFilter, tsin, white,
 } from './physicalHelpers';
 import { thump } from './physicalImpacts';
 
@@ -54,19 +54,29 @@ const bridge_shriek: SfxRecipe = {
     // A. inharmonic metal partials gliding up together, each shimmering with its own slow stick-slip AM
     const tone = new Float32Array(n);
     const ratios = CHAOS_RATIOS.slice(0, 9);
-    const mods = ratios.map((_, j) => slowNoise(rng, n, sr, 9 + 2.5 * j, false));
+    const B = 32; // amplitude modulators are generated at sr/32 and interpolated across each block
+    const nb = Math.ceil(n / B) + 2;
+    const mods = ratios.map((_, j) => slowNoise(rng, nb, sr / B, 9 + 2.5 * j, false));
     const phase = ratios.map(() => rng.next());
     const pAmp = ratios.map((_, j) => (j === 0 ? 0.4 : Math.pow(0.78, j)));
-    for (let i = 0; i < n; i++) {
-      const base = 190 * Pa[i]! / sr;
-      let s = 0;
+    const amp0 = new Float64Array(ratios.length), damp = new Float64Array(ratios.length);
+    for (let b = 0; b * B < n; b++) {
       for (let j = 0; j < ratios.length; j++) {
-        const ph = phase[j]! + base * ratios[j]!;
-        phase[j] = ph - Math.floor(ph);
-        const m = 0.65 + 0.4 * mods[j]![i]!;
-        s += (m > 0 ? m : 0) * pAmp[j]! * tsin(ph);
+        const m0 = 0.65 + 0.4 * mods[j]![b]!, m1 = 0.65 + 0.4 * mods[j]![b + 1]!;
+        amp0[j] = (m0 > 0 ? m0 : 0) * pAmp[j]!;
+        damp[j] = ((m1 > 0 ? m1 : 0) * pAmp[j]! - amp0[j]!) / B;
       }
-      tone[i] = s;
+      const e = Math.min(n, (b + 1) * B);
+      for (let i = b * B, k = 0; i < e; i++, k++) {
+        const base = 190 * Pa[i]! / sr;
+        let s = 0;
+        for (let j = 0; j < ratios.length; j++) {
+          const ph = phase[j]! + base * ratios[j]!;
+          phase[j] = ph - Math.floor(ph);
+          s += (amp0[j]! + damp[j]! * k) * tsin(ph);
+        }
+        tone[i] = s;
+      }
     }
     normRms(tone, 1);
     // B. the piercing squeal: a bowed-steel whistle (sine + inharmonic overtones) climbing with the load,
@@ -140,7 +150,7 @@ const bridge_collapse: SfxRecipe = {
       [0.0, 210, 0.7], [0.11, 340, 0.55], [0.27, 150, 0.8], [0.4, 460, 0.5], [0.52, 260, 0.75], [0.68, 120, 0.9], [0.83, 380, 0.5],
       [0.97, 180, 0.8], [1.08, 90, 1.0], [1.16, 290, 0.7], [1.24, 140, 0.9], [1.30, 70, 1.0],
     ];
-    for (const [t, base, a] of clangs) clang(L, R, rng, sr, t, base, a * 0.5, 1.1 + 0.7 * (base < 160 ? 1 : 0), PLATE_RATIOS, 8, 0.9);
+    for (const [t, base, a] of clangs) clang(L, R, rng, sr, t, base, a * 0.5, 1.0 + 0.45 * (base < 160 ? 1 : 0), PLATE_RATIOS, 8, 0.9);
     // tearing steel: swept resonant screech + dense grinding crackle
     for (const ch of [L, R]) {
       addInto(ch, noiseLayer(rng, n, sr, { fc0: 2400, fc1: 600, sweepT: 1.2, q: 4, at: 0.0, attack: 0.05, hold: 0.9, tau: 0.12, gain: 0.8 }));
@@ -163,8 +173,7 @@ const bridge_collapse: SfxRecipe = {
     addInto(L, boom); addInto(R, boom); addInto(L, boom2); addInto(R, boom2);
     for (const ch of [L, R]) {
       addInto(ch, noiseLayer(rng, n, sr, { mode: 'lp', fc0: 900, fc1: 100, sweepT: 0.3, expSweep: true, q: 0.75, at: TS, attack: 0.004, tau: 0.5, gain: 1.5, pinkSrc: true }));
-      const ck = white(rng, n); hp4(ck, sr, 1200); normRms(ck, 1.0);
-      addInto(ch, shapeExp(ck, sr, { at: TS, attack: 0.0004, tau: 0.012 }));
+      addInto(ch, burst(rng, n, sr, { hp: 1200, at: TS, attack: 0.0004, tau: 0.012, gain: 1.0 }));
       addTick(ch, rng, TS * sr, 1.2, 16);
       // the water wall: broad spray roar that swells then drains
       addInto(ch, noiseLayer(rng, n, sr, { fc0: 2800, fc1: 450, sweepT: 1.6, q: 0.8, at: TS + 0.02, attack: 0.07, hold: 0.25, tau: 0.85, gain: 1.15 }));
@@ -173,11 +182,10 @@ const bridge_collapse: SfxRecipe = {
       const und = slowNoise(rng, n, sr, 0.9, false);
       for (let i = 0; i < n; i++) wash[i]! *= Math.max(0.25, 1 + 0.3 * und[i]!);
       addInto(ch, wash);
-      const foam = white(rng, n); hp4(foam, sr, 3000); normRms(foam, 0.3);
-      addInto(ch, shapeExp(foam, sr, { at: TS + 0.1, attack: 0.2, hold: 0.5, tau: 1.35 }));
+      addInto(ch, burst(rng, n, sr, { hp: 3000, at: TS + 0.1, attack: 0.2, hold: 0.5, tau: 1.35, gain: 0.3 }));
     }
     // 3. falling water + debris after the splash
-    addDroplets([L, R], rng, sr, { t0: TS + 0.08, t1: 5.9, count: 650, densityTau: 1.5, fLo: 280, fHi: 5200, tauLo: 0.005, tauHi: 0.03, amp: 0.13 });
+    addDroplets([L, R], rng, sr, { t0: TS + 0.08, t1: 5.9, count: 520, densityTau: 1.5, fLo: 280, fHi: 5200, tauLo: 0.005, tauHi: 0.024, amp: 0.14 });
     for (let i = 0; i < 24; i++) { // heavy debris plunking in
       const t = TS + 0.2 - 1.2 * Math.log(1 - rng.next() * (1 - Math.exp(-3.6 / 1.2)));
       const f = 60 + 160 * rng.next(), a = 0.5 * Math.exp(-(t - TS) / 1.6);
@@ -210,18 +218,16 @@ const barge_impact: SfxRecipe = {
     addInto(L, boom); addInto(R, boom); addInto(L, boom2); addInto(R, boom2);
     for (const ch of [L, R]) {
       addInto(ch, noiseLayer(rng, n, sr, { mode: 'lp', fc0: 800, fc1: 110, sweepT: 0.3, expSweep: true, q: 0.75, at: T, attack: 0.004, tau: 0.45, gain: 1.3, pinkSrc: true }));
-      const ck = white(rng, n); hp4(ck, sr, 1400); normRms(ck, 0.8);
-      addInto(ch, shapeExp(ck, sr, { at: T, attack: 0.0005, tau: 0.01 }));
+      addInto(ch, burst(rng, n, sr, { hp: 1400, at: T, attack: 0.0005, tau: 0.01, gain: 0.8 }));
       // crown + wash
       addInto(ch, noiseLayer(rng, n, sr, { fc0: 2400, fc1: 420, sweepT: 1.3, q: 0.8, at: T + 0.02, attack: 0.05, hold: 0.2, tau: 0.6, gain: 1.0 }));
       const wash = noiseLayer(rng, n, sr, { mode: 'lp', fc0: 850, fc1: 200, sweepT: 1.5, expSweep: true, q: 0.7, at: T + 0.3, attack: 0.3, hold: 0.5, tau: 1.15, gain: 0.85, pinkSrc: true });
       const und = slowNoise(rng, n, sr, 1.0, false);
       for (let i = 0; i < n; i++) wash[i]! *= Math.max(0.3, 1 + 0.28 * und[i]!);
       addInto(ch, wash);
-      const foam = white(rng, n); hp4(foam, sr, 3200); normRms(foam, 0.3);
-      addInto(ch, shapeExp(foam, sr, { at: T + 0.1, attack: 0.12, hold: 0.3, tau: 1.0 }));
+      addInto(ch, burst(rng, n, sr, { hp: 3200, at: T + 0.1, attack: 0.12, hold: 0.3, tau: 1.0, gain: 0.3 }));
     }
-    addDroplets([L, R], rng, sr, { t0: T + 0.05, t1: 3.7, count: 420, densityTau: 1.0, fLo: 300, fHi: 4800, tauLo: 0.005, tauHi: 0.03, amp: 0.13 });
+    addDroplets([L, R], rng, sr, { t0: T + 0.05, t1: 3.7, count: 360, densityTau: 1.0, fLo: 300, fHi: 4800, tauLo: 0.005, tauHi: 0.024, amp: 0.14 });
     // the hull sinking: gurgling air bubbles and a couple of creaks, fading out
     for (let i = 0; i < 40; i++) {
       const t = 0.5 + 3.1 * Math.pow(rng.next(), 1.2);
@@ -250,27 +256,29 @@ function gate(open: boolean): SfxRecipe {
       const rng = new Rng(open ? 0x4b64 : 0x5c75);
       const L = new Float32Array(n), R = new Float32Array(n); // scratch pair so clang() can be reused; summed to mono at the end
       const t0 = open ? 0.13 : 0.06, t1 = open ? 1.03 : 0.95; // motion span
-      const mot = (t: number): number => smoothstep(t0, t0 + 0.12, t) * (1 - smoothstep(t1 - 0.1, t1, t));
+      const motA = new Float32Array(n);
+      for (let i = 0; i < n; i++) { const t = i / sr; motA[i] = smoothstep(t0, t0 + 0.12, t) * (1 - smoothstep(t1 - 0.1, t1, t)); }
       const out = new Float32Array(n);
       // hydraulic rumble (pink, low) + oily mid hiss
       const rum = noiseLayer(rng, n, sr, { mode: 'lp', fc0: open ? 150 : 190, fc1: open ? 110 : 90, sweepT: 1.0, q: 0.8, tau: 1000, gain: open ? 0.45 : 0.5, pinkSrc: true });
       const rm = slowNoise(rng, n, sr, 11, false);
-      for (let i = 0; i < n; i++) rum[i]! *= mot(i / sr) * Math.max(0.2, 1 + 0.35 * rm[i]!);
+      for (let i = 0; i < n; i++) rum[i]! *= motA[i]! * Math.max(0.2, 1 + 0.35 * rm[i]!);
       addInto(out, rum);
       const hiss = noiseLayer(rng, n, sr, { fc0: 900, fc1: 1500, sweepT: 1, q: 0.8, tau: 1000, gain: 0.3 });
-      for (let i = 0; i < n; i++) hiss[i]! *= mot(i / sr);
+      for (let i = 0; i < n; i++) hiss[i]! *= motA[i]!;
       addInto(out, hiss);
       // servo whine: gliding harmonic stack with motor ripple
       const f0 = open ? 118 : 300, f1 = open ? 300 : 120;
       const ph = [0, 0, 0, 0];
+      const HARM = [1, 0.55, 0.3025, 0.166];
       const ripple = slowNoise(rng, n, sr, 24, false);
       for (let i = 0; i < n; i++) {
         const t = i / sr;
         const u = Math.min(1, Math.max(0, (t - t0) / (t1 - t0)));
-        const f = f0 + (f1 - f0) * u * (2 - u) * (open ? 1 : 1) + 3 * ripple[i]!;
+        const f = f0 + (f1 - f0) * u * (2 - u) + 3 * ripple[i]!;
         let s = 0;
-        for (let h = 0; h < 4; h++) { ph[h]! += (f * (h + 1) * (h === 2 ? 1.01 : 1)) / sr; s += tsin(ph[h]!) * Math.pow(0.55, h); }
-        out[i]! += (open ? 0.2 : 0.13) * s * mot(t) * (0.7 + 0.3 * (0.5 + 0.5 * Math.sin(t * TAU * 21)));
+        for (let h = 0; h < 4; h++) { ph[h]! += (f * (h + 1) * (h === 2 ? 1.01 : 1)) / sr; s += tsin(ph[h]!) * HARM[h]!; }
+        out[i]! += (open ? 0.2 : 0.13) * s * motA[i]! * (0.7 + 0.3 * (0.5 + 0.5 * tsin(t * 21)));
       }
       // steel clanks
       if (open) {
