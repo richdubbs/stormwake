@@ -36,6 +36,7 @@ export default async ({ page, log }) => {
   const selected = () => page.evaluate(() => document.querySelector('.ts-card.is-sel')?.dataset.track ?? 'none');
   const shaking = (sel) => page.evaluate((q) => !!document.querySelector(q)?.classList.contains('sw-shake'), sel);
 
+  page.setDefaultTimeout(6000);
   await page.evaluate(() => window.focus());
 
   // ── 1. opening: first playable card is focused and announced exactly once ──────────────

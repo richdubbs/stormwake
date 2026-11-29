@@ -46,7 +46,6 @@ export const RESULTS_CSS = /* css */ `
 @keyframes rs-fall { 0% { transform: translateY(-14px) rotate(0deg); opacity: 0; } 12% { opacity: 1; } 100% { transform: translateY(190px) rotate(300deg); opacity: 0; } }
 @keyframes rs-arm { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @keyframes rs-flicker { 0%, 100% { opacity: 1; } 46% { opacity: 1; } 50% { opacity: .55; } 54% { opacity: 1; } 78% { opacity: .8; } }
-@keyframes rs-glow { 0%, 100% { filter: drop-shadow(0 0 6px var(--rs-glow)); } 50% { filter: drop-shadow(0 0 18px var(--rs-glow)); } }
 
 /* ── left column ── */
 .rs-left { position: absolute; left: var(--sw-safe); top: 28px; width: 392px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
@@ -91,8 +90,8 @@ export const RESULTS_CSS = /* css */ `
   border: 3px solid var(--rs-edge); opacity: 0; animation: rs-shock .6s ease-out .92s backwards; pointer-events: none; }
 .rs-stamp__label { margin: -4px auto 0; width: max-content; padding: 3px 14px; font-size: 14px; font-weight: 800; letter-spacing: .14em; color: #1d1203; text-transform: uppercase;
   background: var(--rs-chrome); clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%); }
-.sw-medal__sheen { animation: rs-sheen 3.8s ease-in-out 1.5s infinite; }
-.sw-medal__glint { opacity: 0; transform-box: fill-box; transform-origin: center; animation: rs-glint 2.8s ease-in-out 1.3s infinite; }
+.sw-medal__sheen { animation: rs-sheen 3.8s ease-in-out 1.5s 4; }
+.sw-medal__glint { opacity: 0; transform-box: fill-box; transform-origin: center; animation: rs-glint 2.8s ease-in-out 1.3s 4; }
 .rs-nomedal { display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 3px; max-width: 150px; opacity: .92; animation: rs-in-right .5s var(--sw-ease-out) .5s backwards; }
 .rs-nomedal__t { font-size: 20px; letter-spacing: .1em; color: var(--sw-dim); }
 .rs-nomedal__s { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--sw-faint); line-height: 1.25; }
@@ -254,7 +253,8 @@ export const RESULTS_CSS = /* css */ `
   background: linear-gradient(90deg, rgba(255,208,0,.22), rgba(138,92,255,.16) 55%, rgba(25,227,255,.1)); border-left: 4px solid var(--sw-gold);
   animation: rs-in-right .5s var(--sw-ease-out) .9s backwards; }
 .rs-reward:not(.is-champion):not(.is-complete) .rs-unlock { margin-top: 0; }
-.rs-unlock__art { position: relative; display: flex; align-items: center; justify-content: center; width: 132px; height: 61px; filter: drop-shadow(0 0 12px rgba(255,208,0,.5)); animation: rs-glow 2.4s ease-in-out 1.6s infinite; }
+.rs-unlock__art { position: relative; display: flex; align-items: center; justify-content: center; width: 132px; height: 61px; filter: drop-shadow(0 0 10px rgba(255,208,0,.5)); }
+.rs-unlock__art::before { content: ""; position: absolute; inset: -14px -10px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255,226,120,.55), rgba(255,208,0,0)); opacity: 0; animation: sw-pulse 2.4s ease-in-out 1.2s 6 reverse; }
 .rs-unlock__lock { position: absolute; left: -6px; top: -8px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: #1c1300;
   background: var(--rs-gold); border-radius: 50%; box-shadow: 0 0 12px rgba(255,208,0,.7); animation: sw-pop .5s var(--sw-ease-out) 1s backwards; }
 .rs-unlock__lock::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 3px solid var(--sw-gold); opacity: 0; animation: rs-shock .6s ease-out 1s backwards; }
@@ -371,7 +371,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
   };
 
   const buildCard = (r: RaceResults, rec: Rec, compact: boolean): HTMLElement => {
-    const card = el('div', { class: 'sw-panel rs-card' });
+    const card = el('div', { class: 'sw-panel sw-panel--clear rs-card' });
     const tv = timeView(r);
     const medal = medalFor(r);
     const rings = ringsView(r);
@@ -417,7 +417,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     const rows = standingViews(r.standings);
     const list = div('rs-rows');
     rows.forEach((v, i) => list.appendChild(buildRow(v, i)));
-    return el('div', { class: 'sw-panel rs-table' },
+    return el('div', { class: 'sw-panel sw-panel--clear rs-table' },
       div('rs-ph', el('h2', { class: 'sw-h3', text: 'FINAL STANDINGS' }), span('sw-label', `${rows.length} RACERS`)),
       div('rs-cols', span('', 'POS'), span(''), span('', 'PILOT'), span('', 'CRAFT'), span('', 'BEST LAP'), span('', 'TIME'), span('', 'GAP')),
       list);
@@ -448,7 +448,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
       e.style.setProperty('--i', String(i++));
       return e;
     };
-    const panel = el('div', { class: 'sw-panel rs-sum' },
+    const panel = el('div', { class: 'sw-panel sw-panel--clear rs-sum' },
       div('rs-ph', el('h2', { class: 'sw-h3', text: 'RUN SUMMARY' }), span('sw-label', r.config.mode === 'slalom' ? 'RING SLALOM' : r.config.mode === 'gauntlet' ? 'HAZARD GAUNTLET' : 'TIME TRIAL')));
     if (tv.raw) panel.appendChild(row('', 'RUN TIME', div('rs-sum__v sw-num', tv.raw)));
     if (tv.penalty) {
@@ -478,7 +478,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
   const buildChamp = (ch: ChampionshipView, rows: ChampRow[]): HTMLElement => {
     const rh = champRowHeight(rows.length);
     const pips = roundPips(ch.round, ch.rounds, ch.complete);
-    const panel = el('div', { class: `sw-panel sw-panel--flat rs-champ${ch.complete && ch.playerWon ? ' is-gold' : ''}` },
+    const panel = el('div', { class: `sw-panel sw-panel--flat sw-panel--clear rs-champ${ch.complete && ch.playerWon ? ' is-gold' : ''}` },
       div('rs-champ__title', ch.title),
       div('rs-champ__round', el('h2', { class: 'sw-h3', text: `ROUND ${ch.round} / ${ch.rounds}` }),
         div('rs-pips', ...pips.map((p) => div(`rs-pip${p === 'done' ? ' is-done' : ''}`)))));
@@ -502,7 +502,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
   const buildReward = (view: RewardView): HTMLElement | null => {
     if (view.kind === 'none' && !view.unlock) return null;
     const champion = view.kind === 'champion';
-    const panel = el('div', { class: `sw-panel sw-panel--flat rs-reward is-${view.kind}` });
+    const panel = el('div', { class: `sw-panel sw-panel--flat sw-panel--clear rs-reward is-${view.kind}` });
     if (champion || view.unlock) {
       panel.appendChild(div('rs-reward__rays'));
       const conf = div('rs-confetti');
