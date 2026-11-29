@@ -114,7 +114,7 @@ export const solarisStyle: TerrainStyle = {
   land(x: number, z: number, dist: number, inside: number): number {
     // the infield is an island (hills), everything else slopes into the sea
     const hills = (fbm3(x * 0.006, 2.2, z * 0.006, 3) - 0.5) * 2;
-    return -6 + inside * smoothstep(25, 150, dist) * (46 + 14 * hills) + 3 * hills * (1 - inside);
+    return -6 + inside * smoothstep(0, 70, dist) * (54 + 12 * hills) + 3 * hills * (1 - inside);
   },
 
   wall(q: WallQuery, out: WallBlend): void {
