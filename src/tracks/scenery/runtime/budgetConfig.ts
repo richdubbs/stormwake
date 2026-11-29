@@ -14,6 +14,11 @@ export interface BudgetConfig {
   nearR: number;
   /** Number of far sectors around the course centroid. */
   farSectors: number;
+  /** Chunk spans the planner tries per material group, and the triangles that cost as much as one draw (cost = draws + tris / trisPerDraw). */
+  planSpans: readonly number[];
+  trisPerDraw: number;
+  /** Use the planner (otherwise the minChunkTris / maxSpan / maxGap rules below). */
+  planChunks: boolean;
   /** A static chunk is closed once it holds this many triangles (neighbouring cells of one material are packed). */
   minChunkTris: number;
   /** A material is cut into about this many chunks at most (heavy materials split, light ones stay whole). */
@@ -75,6 +80,9 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     cellLen: 250,
     nearR: [500, 500, 350, 250][tier]!,
     farSectors: 12,
+    planSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
+    trisPerDraw: [60000, 40000, 12000, 12000][tier]!,
+    planChunks: true,
     minChunkTris: [100000, 100000, 60000, 60000][tier]!,
     maxChunksPerMaterial: [0, 0, 3, 3][tier]!,
     maxSpan: 3000,

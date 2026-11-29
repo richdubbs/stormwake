@@ -26,6 +26,7 @@ import { chaseCamera } from './budget';
 import { cosmeticDrops } from './budgetConfig';
 import { apparentSize, classifyObject, namePath, objectCull } from './classify';
 import type { RuntimeParts } from './context';
+import { meanView, viewSamples, type Item } from './viewModel';
 
 export interface MergeStats {
   /** Meshes that passed the static filters, were proven static by the sweep, and groups / meshes produced. */
@@ -323,46 +324,6 @@ function bakeGroup(
   return { attrs, index, vertexCount: nv, vMember, pad };
 }
 
-// ───────────────────────────── draws-in-view estimate ─────────────────────────────
-
-interface ViewSample { x: number; y: number; z: number; planes: Float64Array }
-
-/** Chase cameras every `step` metres of the main line (the budget measurement's own views), as frustum planes + position. */
-function viewSamples(parts: RuntimeParts, step: number): ViewSample[] {
-  const out: ViewSample[] = [];
-  const spline = parts.ctx.spline;
-  const frustum = new THREE.Frustum();
-  const pv = new THREE.Matrix4();
-  for (let s = 50; s < spline.mainLength - 20; s += step) {
-    const cam = chaseCamera(spline, s);
-    pv.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    frustum.setFromProjectionMatrix(pv);
-    const planes = new Float64Array(24);
-    frustum.planes.forEach((pl, i) => { planes[i * 4] = pl.normal.x; planes[i * 4 + 1] = pl.normal.y; planes[i * 4 + 2] = pl.normal.z; planes[i * 4 + 3] = pl.constant; });
-    out.push({ x: cam.position.x, y: cam.position.y, z: cam.position.z, planes });
-  }
-  return out;
-}
-
-interface Item { x: number; y: number; z: number; r: number; cull: number }
-
-/** Mean number of items drawn per sample view (distance to the sphere surface within `cull`, sphere inside the frustum). */
-function meanDraws(items: readonly Item[], views: readonly ViewSample[]): number {
-  let n = 0;
-  for (const v of views) {
-    for (const it of items) {
-      const dx = it.x - v.x, dy = it.y - v.y, dz = it.z - v.z;
-      if (Math.sqrt(dx * dx + dy * dy + dz * dz) - it.r > it.cull) continue;
-      let inside = true;
-      for (let k = 0; k < 24; k += 4) {
-        if (v.planes[k]! * it.x + v.planes[k + 1]! * it.y + v.planes[k + 2]! * it.z + v.planes[k + 3]! < -it.r) { inside = false; break; }
-      }
-      if (inside) n++;
-    }
-  }
-  return n / Math.max(1, views.length);
-}
-
 export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>): MergeStats {
   const cfg = parts.budget;
   const stats: MergeStats = { candidates: 0, proven: 0, merged: 0, groups: 0, meshesOut: 0, rejected: {}, rejectedNames: {}, skipped: 0, drawsBefore: 0, drawsAfter: 0, sweepMs: 0, mergeMs: 0 };
@@ -401,7 +362,7 @@ export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>
 
   const part = parts.partition;
   const out = parts.root;
-  const views = viewSamples(parts, 100);
+  const views = viewSamples(parts.ctx.spline, 100);
   let seq = 0;
   for (const grp of groups.values()) {
     const info0 = grp.members[0]!.info;
@@ -443,7 +404,7 @@ export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>
       memberCull[mi] = cull;
       return { x: ctr.x, y: ctr.y, z: ctr.z, r: g.boundingSphere!.radius * sc, cull };
     });
-    const origAvg = meanDraws(origItems, views);
+    const origAvg = meanView(origItems, views).draws;
     // ... against each trial chunking: keep the one that draws least over the sample views, if it beats the originals clearly
     interface Trial { packs: Pack[]; packOfCell: Map<number, number>; triPack: Int32Array; cull: Float32Array; avg: number }
     let best: Trial | null = null;
@@ -473,7 +434,7 @@ export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>
         x: (bx0[p]! + bx1[p]!) / 2, y: (by0[p]! + by1[p]!) / 2, z: (bz0[p]! + bz1[p]!) / 2,
         r: Math.hypot(bx1[p]! - bx0[p]!, by1[p]! - by0[p]!, bz1[p]! - bz0[p]!) / 2 + padAll, cull: cull[p]!,
       }));
-      const avg = meanDraws(items, views);
+      const avg = meanView(items, views).draws;
       if (!best || avg < best.avg) best = { packs, packOfCell, triPack, cull, avg };
     }
     const chosen = best as Trial | null;

@@ -15,6 +15,7 @@ import { qualityScale } from '../kit/types';
 import { TerrainModel } from '../terrain/model';
 import { budgetConfig, type BudgetConfig } from './budgetConfig';
 import { SplinePartition } from './ChunkPartition';
+import { createChunkPlanner } from './ChunkPlanner';
 import { lightPoolConfig, RuntimeLightPool } from './LightPool'; // sector:lights
 
 export interface RuntimeParts {
@@ -39,6 +40,7 @@ export function installBudgetPartition(parts: RuntimeParts): void {
   parts.kit.setPartition(parts.partition, {
     minChunkTris: b.minChunkTris, maxChunksPerMaterial: b.maxChunksPerMaterial, maxSpan: b.maxSpan, maxGap: b.maxGap,
     foldTriangles: b.foldTriangles, minCasterTris: b.minCasterTris, farPalette: b.farPalette, emissivePalette: true,
+    ...(b.planChunks ? { plan: createChunkPlanner(parts.ctx.spline, b) } : {}),
   });
   if (parts.fx.pulsePalette) parts.kit.setPulsePalette(parts.fx.pulsePalette());
 }
