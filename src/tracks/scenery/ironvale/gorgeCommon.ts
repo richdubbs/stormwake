@@ -338,7 +338,9 @@ export class BlinkerBatch {
     const ph = attribute('aPh', 'float');
     // slow double-flash obstruction-light cadence (smooth, 0 .. 1)
     const x = fract(t.div(period).add(ph));
-    const flash = smoothstep(0.0, 0.05, x).mul(smoothstep(0.2, 0.12, x)).add(smoothstep(0.3, 0.35, x).mul(smoothstep(0.5, 0.42, x)));
+    // WGSL rejects smoothstep with descending constant edges: falling ramps are written as (1 - rising)
+    const flash = smoothstep(0.0, 0.05, x).mul(smoothstep(0.12, 0.2, x).oneMinus())
+      .add(smoothstep(0.3, 0.35, x).mul(smoothstep(0.42, 0.5, x).oneMinus()));
     const c = new THREE.Color(color);
     m.colorNode = vec3(c.r, c.g, c.b).mul(mix(float(0.12), float(gain), flash));
     m.fog = false;

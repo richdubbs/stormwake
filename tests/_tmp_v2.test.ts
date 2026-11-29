@@ -8,7 +8,7 @@ import { buildPool } from '../src/tracks/scenery/solaris/plungePool';
 import { buildCove } from '../src/tracks/scenery/solaris/plungeCove';
 import { Owner, newFallSets } from '../src/tracks/scenery/solaris/plungeKit';
 it('parts', () => {
-  const h = makeHarness(getTrackLayout('solaris'), 'ultra');
+  const h = makeHarness(getTrackLayout('solaris'), (process.env.Q as 'ultra') ?? 'ultra');
   h.runTerrain();
   const sec = { ctx: h.ctx, owner: new Owner(), falls: newFallSets() };
   const mat = new THREE.MeshBasicNodeMaterial();

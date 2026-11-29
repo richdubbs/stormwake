@@ -76,3 +76,26 @@ export function bankFrame(
   const yaw = facing === 'channel' ? b.yaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2) : b.yaw;
   return new LFrame(b.x, y, b.z, yaw);
 }
+
+export interface Site { d: number; fp: Footing; x: number; z: number }
+
+/**
+ * First distance d in [dMin, dMax] (step 1.5 m beyond the channel edge at s) whose footprint of half size r is flat
+ * (variation <= maxVar) and stands well above the water. Falls back to the flattest candidate, or null.
+ */
+export function findSite(
+  ctx: BuildContext, s: number, side: number, dMin: number, dMax: number, r: number, maxVar = 2.2, minAbove = 6,
+): Site | null {
+  let best: Site | null = null;
+  let bestVar = Infinity;
+  const f = ctx.frame(0, s, 0, 0);
+  for (let d = dMin; d <= dMax; d += 1.5) {
+    const p = bankPoint(ctx, s, side, d);
+    const fp = footing(ctx, p.x, p.z, r * 2);
+    if (fp.bottom < f.y + minAbove - 1) continue;
+    const v = fp.top - fp.bottom;
+    if (v <= maxVar) return { d, fp, x: p.x, z: p.z };
+    if (v < bestVar) { bestVar = v; best = { d, fp, x: p.x, z: p.z }; }
+  }
+  return bestVar <= maxVar * 2.5 ? best : null;
+}

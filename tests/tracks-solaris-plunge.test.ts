@@ -87,7 +87,7 @@ function get(q: QualityPreset, terrain: boolean): Built {
 }
 
 describe('solaris plunge: budgets and registrations', () => {
-  it('stays within 70k triangles at ultra and about half at medium (real terrain)', () => {
+  it('stays within 70k triangles at ultra and well below that at medium (real terrain, with the aqueduct drop)', () => {
     const u = get('ultra', true);
     const m = get('medium', true);
     const ultra = u.kitTris + u.dynamicTris;
@@ -95,10 +95,19 @@ describe('solaris plunge: budgets and registrations', () => {
     expect(ultra).toBeGreaterThan(15000);
     expect(ultra).toBeLessThanOrEqual(70000);
     expect(medium).toBeLessThan(ultra * 0.8);
-    expect(medium).toBeLessThanOrEqual(42000);
+    expect(medium).toBeLessThanOrEqual(50000);
   });
 
-  it('also stays within budget when the bank is a true drop (arcade, parapet and spills built)', () => {
+  it('the real terrain gives the canal a drop: arcade, parapet and spill ribbons are built', () => {
+    const b = get('ultra', true);
+    expect(b.root.getObjectByName('plunge:spills')).toBeTruthy();
+    // one waterfall source per spill ribbon on top of the plunge steps and the pool
+    expect(b.rt.waterfalls.length).toBeGreaterThanOrEqual(14);
+    expect(b.kitTris).toBeGreaterThan(45000);
+    expect(b.kitTris + b.dynamicTris).toBeLessThanOrEqual(70000);
+  });
+
+  it('also stays within budget when there is no terrain at all (everything reads as a drop)', () => {
     const drop = get('ultra', false);
     const total = drop.kitTris + drop.dynamicTris;
     expect(total).toBeLessThanOrEqual(70000);

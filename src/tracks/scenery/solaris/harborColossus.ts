@@ -19,7 +19,6 @@ import {
   arcPath, clamp, drapery, hash, LFrame, ringProfile, strut, sweep, TAU,
 } from './harborGeo';
 
-export const DBGC: string[] = [];
 export const ARCH_S = 2300;
 export const PYLON_X = 35.5;
 const RI = 47.1; // intrados radius
@@ -66,9 +65,6 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
 
   const intrados = (x: number): number => YC + Math.sqrt(Math.max(0, RI * RI - x * x));
   const extrados = (x: number): number => YC + Math.sqrt(Math.max(0, RO * RO - x * x));
-  const tcc = (): number => bronze.triangleCount + brass.triangleCount + lime.triangleCount + dark.triangleCount + rust.triangleCount + glow.triangleCount;
-  let tmark = 0;
-  const mark = (l: string): void => { const v = tcc(); DBGC.push(`${l} ${v - tmark}`); tmark = v; };
   const arcN = Math.max(18, Math.round(32 * det));
 
   // ───────────── the great arch ring ─────────────
@@ -121,7 +117,6 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
     }
   }
 
-  mark('arch ring');
   // ───────────── spandrels with sun medallions ─────────────
   {
     const pts: number[] = [];
@@ -151,7 +146,6 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
     }
   }
 
-  mark('spandrel+medallions');
   // ───────────── attic: base course, figural frieze, cornice, balustrade ─────────────
   {
     const hw = 32.0;
@@ -208,7 +202,6 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
     }
   }
 
-  mark('attic');
   // ───────────── sun-god mask on the keystone (upstream +Z face) ─────────────
   const headZ = HD + 1.2;
   const headY = 46.3;
@@ -253,7 +246,6 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
     glow.torus(new THREE.Matrix4().multiplyMatrices(F.base, xf(0, headY + 0.4, headZ - 1.35, 1, 1, 1, 0, Math.PI / 2, 0, new THREE.Matrix4())), 6.4, 0.1, 28, 3);
   }
 
-  mark('mask');
   // ───────────── the two colossal legs (dressing of the pylons) ─────────────
   for (const sgn of [-1, 1]) {
     const px = sgn * PYLON_X;
@@ -333,7 +325,6 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
     }
   }
 
-  mark('legs');
   // pylon-top torches: animated flame clusters + flickering pool lights
   for (const sgn of [-1, 1]) {
     const fl = ctx.fx.flame({ height: 9.5, width: 6.2, intensity: 1.2 });

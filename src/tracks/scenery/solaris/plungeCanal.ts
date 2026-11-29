@@ -72,7 +72,7 @@ export function buildCanal(sec: Sector): CanalInfo {
   const { ctx } = sec;
   const rnd = ctx.rng('plunge:canal');
   const fine = makeStations(ctx, CANAL_S0, CANAL_S1, 3.5);
-  const coarse = makeStations(ctx, CANAL_S0, CANAL_S1, 9);
+  const coarse = makeStations(ctx, CANAL_S0, CANAL_S1, ctx.q.density < 0.75 ? 12 : 9);
   const n = fine.length;
 
   // where does the right bank actually fall away? (the terrain pass decides; never build into a hillside)
@@ -126,10 +126,11 @@ export function buildCanal(sec: Sector): CanalInfo {
   }
 
   // ── parapet bays (two stations long), posts, rubble ──
-  for (let i = 0; i + 2 < n; i += 2) {
-    if (!drop[i]! || !drop[i + 2]!) continue;
+  const step = ctx.q.density < 0.75 ? 3 : 2;
+  for (let i = 0; i + step < n; i += step) {
+    if (!drop[i]! || !drop[i + step]!) continue;
     const a = fine[i]!;
-    const b = fine[i + 2]!;
+    const b = fine[i + step]!;
     const sm = (a.s + b.s) / 2;
     if (inGap(sm, 1.2) || atBelvedere(sm, 0.6)) continue;
     const near = inGap(sm, 6.5);
@@ -144,7 +145,7 @@ export function buildCanal(sec: Sector): CanalInfo {
     else mk.prism(m, PARAPET, len - 0.1);
   }
   const lf = new LF();
-  for (let i = 0; i < n; i += 2) {
+  for (let i = 0; i < n; i += step) {
     if (!drop[i]!) continue;
     const st = fine[i]!;
     if (inGap(st.s, 0.6) || atBelvedere(st.s, 0.2)) continue;
@@ -233,9 +234,6 @@ function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () =
 
 const PIER = 10.4; // pier spacing along the canal
 const PIER_W = 2.8;
-const RIN = (PIER - PIER_W) / 2; // 3.8 m arch radius (small tiers)
-const TIER_SMALL = RIN + 0.9 + 0.7 + 2.3; // 7.7 m
-const TIER_BIG = TIER_SMALL * 1.7; // tall bottom tier with doubled spans
 const FACE = 2.9; // nominal start of the terrain's drop face (m beyond the channel edge)
 const DEPTH0 = 2.4;
 
@@ -253,12 +251,17 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
   const { ctx } = sec;
   const { stns, drop } = info;
   const seg = Math.max(6, Math.round(8 * ctx.q.detail));
+  // coarser quality: wider bays (fewer, taller arches) keep the same silhouette for about 20% fewer triangles
+  const pier = ctx.q.density < 0.75 ? 13 : PIER;
+  const rin = (pier - PIER_W) / 2;
+  const tierSmall = rin + 0.9 + 0.7 + 2.3;
+  const tierBig = tierSmall * 1.7;
   const lf = new LF();
-  const tierTop = (t: number): number => (t === 0 ? 0 : t === 1 ? -TIER_SMALL : -2 * TIER_SMALL);
-  const tierH = (t: number): number => (t === 2 ? TIER_BIG : TIER_SMALL);
+  const tierTop = (t: number): number => (t === 0 ? 0 : t === 1 ? -tierSmall : -2 * tierSmall);
+  const tierH = (t: number): number => (t === 2 ? tierBig : tierSmall);
   const tierDepth = (t: number): number => DEPTH0 + t * 0.45;
   const piers: Pier[] = [];
-  for (let s = CANAL_S0 + 4; s <= CANAL_S1 - 12; s += PIER) {
+  for (let s = CANAL_S0 + 4; s <= CANAL_S1 - 12; s += pier) {
     const idx = Math.max(0, Math.min(stns.length - 1, Math.round(((s - CANAL_S0) / (CANAL_S1 - CANAL_S0)) * (stns.length - 1))));
     const st = stationAt(ctx, s);
     const top = st.yR + 0.72;
@@ -300,7 +303,7 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
     // string courses at every tier top (continuous marble band, proud of the piers)
     for (let t = 0; t < p.tiers; t++) {
       const dep = tierDepth(t);
-      M.box(lf.m(0, tierTop(t) - 0.35, p.back[t]! - FACE + dep / 2 + 0.05, PIER - 0.08, 0.7, dep + 0.3));
+      M.box(lf.m(0, tierTop(t) - 0.35, p.back[t]! - FACE + dep / 2 + 0.05, pier - 0.08, 0.7, dep + 0.3));
     }
     // stepped footing from the last tier down to the ground
     const lastT = p.tiers - 1;
@@ -333,10 +336,10 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
       const dep = tierDepth(t);
       const bk = Math.min(p.back[t]!, nx.back[t]!);
       lf.set(edgeX(mid, 1, bk), (p.top + nx.top) / 2 + tierTop(t), edgeZ(mid, 1, bk), mid.yaw + HALF_PI);
-      const spring = -1.9 - RIN;
-      archRing(L, lf.m(0, 0, dep / 2, 1, 1, 1, 0, 0, slope), 0, spring, RIN, RIN + 0.9, dep, seg, true, 0, Math.PI, { faceB: M, back: false });
-      M.box(lf.m(0, spring + RIN + 0.95, dep / 2, 0.9, 0.5, dep + 0.2, 0, 0, slope)); // keystone
-      for (const sx of [-1, 1]) M.box(lf.m(sx * (RIN + 0.02), spring - 0.12, dep / 2, 0.5, 0.3, dep + 0.2, 0, 0, slope));
+      const spring = -1.9 - rin;
+      archRing(L, lf.m(0, 0, dep / 2, 1, 1, 1, 0, 0, slope), 0, spring, rin, rin + 0.9, dep, seg, true, 0, Math.PI, { faceB: M, back: false });
+      M.box(lf.m(0, spring + rin + 0.95, dep / 2, 0.9, 0.5, dep + 0.2, 0, 0, slope)); // keystone
+      for (const sx of [-1, 1]) M.box(lf.m(sx * (rin + 0.02), spring - 0.12, dep / 2, 0.5, 0.3, dep + 0.2, 0, 0, slope));
     }
     // tall bottom tier: one double-span arch across piers k and k + 2 (even k)
     const nn = piers[k + 2];
