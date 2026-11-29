@@ -105,24 +105,24 @@ export const UI_CSS = /* css */ `
   transition: background .16s; }
 .sw-btn::after { content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; pointer-events: none;
   background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); transform: translateX(-120%); }
-.sw-btn:hover, .sw-btn.is-focus { transform: translateY(-1px) scale(1.035); --edge: #bff6ff; color: #fff; filter: drop-shadow(0 0 10px var(--sw-cyan-glow)); }
-.sw-btn.is-focus::before, .sw-btn:hover::before { background: linear-gradient(180deg, rgba(25,95,120,.92), rgba(8,40,58,.94)); }
+.sw-btn:hover, .sw-btn.is-focus { transform: translateY(-1px) scale(1.035); --edge: #bff6ff; color: #fff; }
+.sw-btn.is-focus::before, .sw-btn:hover::before { background: linear-gradient(180deg, rgba(25,95,120,.92), rgba(8,40,58,.94)); box-shadow: inset 0 0 18px rgba(25,227,255,.5); }
 .sw-btn.is-focus::after { opacity: 1; animation: sw-shine 1.6s var(--sw-ease-out) infinite; }
 .sw-btn:active { transform: scale(.985); }
 .sw-btn--primary { --edge: #7df4ff; color: #04202a; }
 .sw-btn--primary::before { background: linear-gradient(180deg, #5ff0ff, #14b6d6); }
 .sw-btn--primary.is-focus::before, .sw-btn--primary:hover::before { background: linear-gradient(180deg, #b6fbff, #38d6f0); }
 .sw-btn--primary.is-focus, .sw-btn--primary:hover { color: #031820; --edge: #fff; }
-.sw-btn--amber { --edge: var(--sw-amber); } .sw-btn--amber.is-focus, .sw-btn--amber:hover { --edge: #ffe19a; filter: drop-shadow(0 0 10px rgba(255,178,26,.6)); }
-.sw-btn--amber.is-focus::before, .sw-btn--amber:hover::before { background: linear-gradient(180deg, rgba(120,70,0,.92), rgba(48,26,0,.94)); }
-.sw-btn--danger { --edge: var(--sw-crimson); } .sw-btn--danger.is-focus, .sw-btn--danger:hover { --edge: #ff9aa9; filter: drop-shadow(0 0 10px rgba(255,42,75,.6)); }
-.sw-btn--danger.is-focus::before, .sw-btn--danger:hover::before { background: linear-gradient(180deg, rgba(120,12,32,.92), rgba(48,4,14,.94)); }
+.sw-btn--amber { --edge: var(--sw-amber); } .sw-btn--amber.is-focus, .sw-btn--amber:hover { --edge: #ffe19a; }
+.sw-btn--amber.is-focus::before, .sw-btn--amber:hover::before { background: linear-gradient(180deg, rgba(120,70,0,.92), rgba(48,26,0,.94)); box-shadow: inset 0 0 18px rgba(255,178,26,.5); }
+.sw-btn--danger { --edge: var(--sw-crimson); } .sw-btn--danger.is-focus, .sw-btn--danger:hover { --edge: #ff9aa9; }
+.sw-btn--danger.is-focus::before, .sw-btn--danger:hover::before { background: linear-gradient(180deg, rgba(120,12,32,.92), rgba(48,4,14,.94)); box-shadow: inset 0 0 18px rgba(255,42,75,.5); }
 .sw-btn--ghost::before { background: rgba(6,12,20,.55); }
 .sw-btn--lg { min-height: 60px; font-size: 28px; padding: 0 44px; --cut: 16px; }
 .sw-btn--sm { min-height: 34px; font-size: 16px; padding: 0 16px; --cut: 8px; letter-spacing: .1em; }
 .sw-btn--icon { min-height: 42px; width: 42px; padding: 0; --cut: 9px; }
 .sw-btn[data-locked] { color: var(--sw-faint); --edge: #4b6070; }
-.sw-btn[data-locked].is-focus { filter: none; transform: none; }
+.sw-btn[data-locked].is-focus { transform: none; }
 
 /* Generic focus affordance for non-button navigables (cards, rows, swatches): bright bracket + glow. */
 [data-nav].sw-focusable { position: relative; pointer-events: auto; cursor: pointer; transition: transform .18s var(--sw-ease-spring), filter .18s; }

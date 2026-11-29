@@ -164,7 +164,8 @@ export function superStartText(rating: number, fuel: number): string {
   return 'MISSED START';
 }
 
-export function clamp01(v: number): number { return v < 0 ? 0 : v > 1 ? 1 : v; }
+/** Clamp to 0..1; NaN becomes 0. */
+export function clamp01(v: number): number { return v > 0 ? (v < 1 ? v : 1) : 0; }
 
 // ───────────────────────────── callout feed ─────────────────────────────
 

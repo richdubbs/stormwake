@@ -103,7 +103,10 @@ export default async ({ page, log }) => {
   eq(await focus(), 'btn:launch', 'down from tab');
   await key('ArrowDown');
   eq(await focus(), `card:${await selected()}`, 'down from launch returns to the selected card');
+  await key('ArrowLeft');
+  eq(await focus(), 'card:solaris', 'left to solaris');
   await key('ArrowRight');
+  eq(await focus(), 'card:ironvale', 'right to ironvale');
   await key('ArrowUp');
   eq(await focus(), 'btn:launch', 'up from ironvale');
   await clear();
@@ -112,7 +115,7 @@ export default async ({ page, log }) => {
 
   // ── 6. the locked launch plate ────────────────────────────────────────────────────────
   await open('track-locked');
-  eq(await focus(), 'card:frostmaw', 'track-locked harness state');
+  eq(await focus(), 'card:kowloon', 'track-locked harness state (re-opens on ironvale, then right x2)');
   await key('ArrowUp');
   eq(await focus(), 'btn:locked', 'up to the locked plate');
   await clear();
@@ -121,25 +124,27 @@ export default async ({ page, log }) => {
   eq(await calls('confirmTrack'), [], 'locked plate never confirms');
   await shot('06-locked-plate');
 
-  // ── 7. mouse: hover, click a locked card, click a playable card, click a tab ──────────
+  // ── 7. mouse: hover, click a locked card, click a tab, click a playable card ──────────
   await open('track');
+  eq(await selected(), 'ironvale', 'screen re-opens on the last hovered playable track');
   await clear();
-  await page.hover('.ts-card[data-track=ironvale]');
+  await page.hover('.ts-card[data-track=solaris]');
   await page.waitForTimeout(200);
-  eq(await calls('hoverTrack'), ['hoverTrack(ironvale)'], 'mouse hover announces');
-  eq(await selected(), 'ironvale', 'mouse hover selects');
+  eq(await calls('hoverTrack'), ['hoverTrack(solaris)'], 'mouse hover announces');
+  eq(await selected(), 'solaris', 'mouse hover selects');
   await page.click('.ts-card[data-track=kowloon]');
   await page.waitForTimeout(150);
   eq(await calls('confirmTrack'), [], 'clicking a locked card does not confirm');
-  eq(await calls('hoverTrack'), ['hoverTrack(ironvale)'], 'hovering a locked card does not announce');
+  eq(await calls('hoverTrack'), ['hoverTrack(solaris)'], 'hovering a locked card does not announce');
+  eq(await selected(), 'kowloon', 'a locked card can still be selected to read its info');
   await page.click('.ts-tab:nth-of-type(3)');
   await page.waitForTimeout(150);
   eq(await activeTab(), 'HAZARD GAUNTLET', 'tab click');
   await shot('07-mouse');
   await clear();
-  await page.click('.ts-card[data-track=solaris]');
+  await page.click('.ts-card[data-track=ironvale]');
   await page.waitForTimeout(200);
-  eq(await calls('confirmTrack'), ['confirmTrack(solaris, gauntlet)'], 'click confirms a playable card');
+  eq(await calls('confirmTrack'), ['confirmTrack(ironvale, gauntlet)'], 'click confirms a playable card');
 
   // ── 8. Escape goes back through the game ──────────────────────────────────────────────
   await open('track');

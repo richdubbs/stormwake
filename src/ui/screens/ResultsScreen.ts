@@ -198,7 +198,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-row[data-tier="silver"] .rs-c-pos { background: ${MEDAL_CSS.silver.chrome}; color: #1a232d; }
 .rs-row[data-tier="bronze"] .rs-c-pos { background: ${MEDAL_CSS.bronze.chrome}; color: #2c1306; }
 .rs-c-chip { width: 6px; height: calc(var(--rs-row) - 12px); background: var(--chip, #fff); box-shadow: 0 0 8px var(--chip, #fff); }
-.rs-c-pilot { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 17px; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.rs-c-pilot { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 .rs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rs-c-craft { font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--sw-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-c-lap, .rs-c-time, .rs-c-gap { font-size: 14px; text-align: right; white-space: nowrap; }

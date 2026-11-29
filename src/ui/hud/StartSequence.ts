@@ -21,13 +21,13 @@ const CIRC = 2 * Math.PI * RADIUS;
 
 const CSS = /* css */ `
 .hA-ss { position: absolute; inset: 0; pointer-events: none; }
-.hA-ss__stack { --C: ${CIRC.toFixed(3)}; --wa: ${sweetStart(BEAT_SEC, SWEET_SEC).toFixed(4)}; --t: 0; --ring: #19e3ff; --win: #27e08f; --burst: #7dffb4;
+.hA-ss__stack { --C: ${CIRC.toFixed(3)}; --wa: ${sweetStart(BEAT_SEC, SWEET_SEC).toFixed(4)}; --t: 0; --ring: #19e3ff; --win: #27e08f; --res: #fff; --burst: #7dffb4;
   position: absolute; left: 50%; top: 44%; width: 0; height: 0; }
 .hA-ss__stack[data-expect="brake"] { --ring: #ffb21a; }
 .hA-ss__stack[data-expect="throttle"] { --ring: #27e08f; }
-.hA-ss__stack[data-res="2"] { --ring: #ffd000; --win: #ffd000; --burst: #ffd84a; }
-.hA-ss__stack[data-res="1"] { --ring: #27e08f; --win: #27e08f; --burst: #7dffb4; }
-.hA-ss__stack[data-res="0"] { --ring: #ff2a4b; --win: #ff2a4b; --burst: #ff5570; }
+.hA-ss__stack[data-res="2"] { --res: #ffd000; --burst: #ffd84a; }
+.hA-ss__stack[data-res="1"] { --res: #27e08f; --burst: #7dffb4; }
+.hA-ss__stack[data-res="0"] { --res: #ff2a4b; --burst: #ff5570; }
 
 /* ring */
 .hA-ss__ring { position: absolute; left: -84px; top: -84px; width: 168px; height: 168px; }
@@ -81,7 +81,7 @@ const CSS = /* css */ `
 .hA-ss__res { transition: opacity .3s ease-in; }
 .hA-ss__res.is-out { opacity: 0; }
 .hA-ss__r { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 34px; letter-spacing: .05em; --lt-sw: 7px; --lt-gr: 14px;
-  --lt-fill: linear-gradient(180deg, #ffffff 0%, var(--ring) 46%, var(--ring) 100%); --lt-g: color-mix(in srgb, var(--ring) 70%, transparent); }
+  --lt-fill: linear-gradient(180deg, #ffffff 0%, var(--res) 46%, var(--res) 100%); --lt-g: color-mix(in srgb, var(--res) 70%, transparent); }
 .hA-ss__stack[data-res="2"] .hA-ss__r { --lt-fill: linear-gradient(180deg, #fffbe0 0%, #ffe45c 40%, #d49a00 52%, #ffd651 100%); }
 
 @keyframes hA-ss-hot { from { transform: scale(1); } to { transform: scale(1.055); } }
@@ -161,6 +161,7 @@ export function createStartSequence(ctx: UIContext): HudPart {
     wasCounting = false; seenBeat = -1; lastBeat = -2; lastExpect = '';
     goHold = 0; goAge = 0; resLife = 0;
     resOutCell.set(false);
+    resAttr.set('');
     ringIn.classList.remove('hA-ss-flash');
     burst.classList.remove('hA-ss-burst');
     rootOff.set(true); ringOff.set(true); numOff.set(true); promptOff.set(true); resOff.set(true);
@@ -194,7 +195,7 @@ export function createStartSequence(ctx: UIContext): HudPart {
       }
       if (resLife > 0) {
         resLife -= dt;
-        if (resLife <= 0) resLife = 0;
+        if (resLife <= 0) { resLife = 0; resAttr.set(''); }
         else resOutCell.set(resLife < 0.3);
       }
 

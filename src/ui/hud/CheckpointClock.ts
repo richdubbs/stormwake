@@ -15,7 +15,7 @@ import {
 const CSS = /* css */ `
 .hA-cc { position: absolute; left: 0; right: 0; top: var(--sw-safe, 32px); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
 
-.hA-ccplate { --cut: 16px; --bw: 2.5px; min-width: 226px; padding: 5px 26px 6px; display: flex; flex-direction: column; align-items: center; transform-origin: 50% 40%;
+.hA-ccplate { --cut: 16px; --bw: 2.5px; min-width: 214px; padding: 4px 24px 4px; display: flex; flex-direction: column; align-items: center; transform-origin: 50% 40%;
   --edge-bg: linear-gradient(135deg, #c8f8ff, #19e3ff 38%, #0b8fb4 66%, #7df9ff);
   --fill: linear-gradient(180deg, rgba(8,18,30,.80), rgba(3,8,14,.66));
   --lt-fill: linear-gradient(180deg, #ffffff 0%, #eaf9ff 42%, #9fd0e4 52%, #f2fbff 100%); --lt-g: rgba(25,227,255,.55); }
@@ -26,8 +26,8 @@ const CSS = /* css */ `
 .hA-ccplate.is-named .hA-cclabel { color: #8dffbf; }
 .hA-ccbody { display: flex; justify-content: center; }
 .hA-ccdigits { display: flex; align-items: baseline; justify-content: center; transform-origin: 50% 60%; }
-.hA-ccnum { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 68px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; --lt-sw: 9px; --lt-gr: 18px; }
-.hA-ccunit { font-family: var(--sw-display); font-style: italic; font-weight: 800; font-size: 32px; margin-left: -6px; --lt-sw: 6px; --lt-gr: 10px; }
+.hA-ccnum { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 62px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; --lt-sw: 8px; --lt-gr: 18px; }
+.hA-ccunit { font-family: var(--sw-display); font-style: italic; font-weight: 800; font-size: 29px; margin-left: -6px; --lt-sw: 6px; --lt-gr: 10px; }
 
 .hA-ccplate.is-urgent { --edge-bg: linear-gradient(135deg, #ffc2cb, #ff2a4b 38%, #9c0f27 66%, #ff7b90);
   --fill: linear-gradient(180deg, rgba(58,5,16,.84), rgba(20,2,7,.70));
@@ -42,7 +42,7 @@ const CSS = /* css */ `
 
 /* floating banners under the clock */
 .hA-ccext { position: relative; width: 100%; height: 0; }
-.hA-ext, .hA-fail { position: absolute; left: 0; right: 0; top: 8px; display: flex; justify-content: center; transform-origin: 50% 0; }
+.hA-ext, .hA-fail { position: absolute; left: 0; right: 0; top: 6px; display: flex; justify-content: center; transform-origin: 50% 0; }
 .hA-ext { opacity: 0; --lt-g: rgba(39,224,143,.8); }
 .hA-ext[data-s="on"] { opacity: 1; }
 .hA-ext[data-s="old"] { opacity: .5; transform: translateY(66px) scale(.8); transition: transform .3s var(--sw-ease-spring), opacity .3s; }
@@ -53,9 +53,9 @@ const CSS = /* css */ `
   background: linear-gradient(90deg, transparent 0, rgba(3,8,14,.55) 15%, rgba(3,8,14,.55) 85%, transparent 100%); }
 .hA-ext[data-s="on"] .hA-ext__in { animation: hA-ext-in .5s cubic-bezier(.2,1.2,.35,1) both; }
 .hA-ext__row { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
-.hA-ext__big { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 46px; letter-spacing: -.02em; --lt-sw: 8px; --lt-gr: 20px; --lt-g: rgba(255,200,0,.75);
+.hA-ext__big { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 42px; letter-spacing: -.02em; --lt-sw: 8px; --lt-gr: 20px; --lt-g: rgba(255,200,0,.75);
   --lt-fill: linear-gradient(180deg, #fffbe0 0%, #ffe45c 40%, #d49a00 52%, #ffd651 100%); }
-.hA-ext__word { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 34px; letter-spacing: .03em; --lt-sw: 7px; --lt-gr: 16px;
+.hA-ext__word { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 31px; letter-spacing: .03em; --lt-sw: 7px; --lt-gr: 16px;
   --lt-fill: linear-gradient(180deg, #f4fff8 0%, #8dffbd 40%, #12c874 52%, #7dffb4 100%); }
 
 .hA-fail { --lt-g: rgba(255,42,75,.8); }

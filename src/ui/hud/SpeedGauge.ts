@@ -80,7 +80,7 @@ const CSS = /* css */ `
 .hb-sg__num { position: absolute; left: 0; width: 100%; top: 74px; font-family: var(--sw-mono); font-weight: 800; font-size: 58px; line-height: 58px; letter-spacing: -.01em;
   font-variant-numeric: tabular-nums; color: var(--ink); white-space: pre;
   text-shadow: 0 2px 0 rgba(0,0,0,.7), 1px 0 0 #02080e, -1px 0 0 #02080e, 0 -1px 0 #02080e, 0 0 14px rgba(0,0,0,.75); }
-.hb-sg__lead { opacity: .22; }
+.hb-sg__lead { opacity: .16; }
 .hb-sg.is-over .hb-sg__num { color: var(--sw-electric);
   text-shadow: 0 0 6px rgba(125,249,255,.95), 0 0 18px rgba(80,200,255,.85), 0 0 34px rgba(60,140,255,.7), 0 2px 0 rgba(0,0,0,.7), 0 0 2px #02080e;
   animation: hb-sg-numflash .26s steps(2, jump-none) infinite alternate; }

@@ -208,6 +208,18 @@ describe('speed arc maths', () => {
   });
 });
 
+describe('robustness', () => {
+  it('collapses NaN / infinities from the sim instead of leaking them into the DOM', () => {
+    expect(splitSpeed(Number.NaN)).toEqual({ lead: '00', val: '0' });
+    expect(displayKt(Number.POSITIVE_INFINITY)).toBe(999);
+    expect(speedFrac(Number.NaN, 200)).toBe(0);
+    expect(segmentFill(Number.NaN, 3)).toBe(0);
+    expect(fmtFuel(Number.NaN)).toBe('0.0s');
+    expect(fuelStep(Number.NaN)).toBe(0);
+    expect(zoneFills(Number.NaN, 150, 200)).toEqual({ cool: 0, hot: 0 });
+  });
+});
+
 describe('boost bar maths', () => {
   it('fills whole segments then a partial one, in 1/20 steps', () => {
     expect(BOOST_SEGMENTS).toBe(12);

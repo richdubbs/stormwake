@@ -4,8 +4,9 @@
  */
 import { MAX_FUEL } from '../../core/types';
 
-export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
-export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
+/** NaN-safe clamps: a NaN from the sim collapses to the lower bound instead of leaking into attributes. */
+export const clamp = (v: number, lo: number, hi: number): number => (v > lo ? (v < hi ? v : hi) : lo);
+export const clamp01 = (v: number): number => (v > 0 ? (v < 1 ? v : 1) : 0);
 
 // ───────────────────────────── minimap: course -> plate ─────────────────────────────
 

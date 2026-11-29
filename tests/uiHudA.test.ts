@@ -151,6 +151,9 @@ describe('start sequence geometry', () => {
     expect(superStartText(0, 0)).toBe('MISSED START');
     expect(superStartText(2, 0)).toBe('SUPER START!');
     expect(clamp01(1.4)).toBe(1);
+    expect(clamp01(-0.2)).toBe(0);
+    expect(clamp01(0.37)).toBe(0.37);
+    expect(clamp01(Number.NaN)).toBe(0); // a bad countdownT must never reach the DOM as 'undefined'
     expect(T_STEPS).toBe(120);
   });
 });
