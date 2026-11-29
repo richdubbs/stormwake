@@ -367,7 +367,7 @@ export const sunrunnerCraft: CraftDef = {
     ledBar(c, { at: [0, 0.56, L / 2 + 0.002], width: 1.3, height: 0.06, curve: 0.03 });
     {
       // surf-fin: swept, tapered dorsal stabiliser behind the hood (amber light along its leading edge)
-      const fin = wingLoft({ span: 0.44, rootChord: 0.66, tipChord: 0.2, sweep: 0.4, thickness: 0.15, tipThickness: 0.09, stations: c.seg(6, 5), half: c.seg(7, 6) });
+      const fin = wingLoft({ span: 0.44, rootChord: 0.66, tipChord: 0.2, sweep: 0.4, thickness: 0.15, tipThickness: 0.09, stations: c.seg(6, 5), half: c.seg(7, 6), capRoot: false });
       xf(fin, { rot: [0, 0, Math.PI / 2], pos: [0, deckY(3.45) - 0.06, 3.22] });
       c.add('paint', fin, { code: PaintCode.SECONDARY });
       const f0 = deckY(3.45) - 0.06;
