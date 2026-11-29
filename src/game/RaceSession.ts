@@ -88,17 +88,13 @@ export class RaceSession implements IRaceSession {
   // Phase / clocks.
   private _phase: RacePhase = 'grid';
   private disposed = false;
-  private cdTime = 0; // s since begin()
   private nextNumeral = 0;
-  private raceTime = 0; // s since GO
-  private playerFinishedAt = -1; // raceTime when the player finished
   private startRating: StartRating = 'none';
   private goodPending = false;
   private readonly rhythm = new StartRhythm();
 
   // Checkpoint clock.
   private readonly clockEnabled: boolean;
-  private clock: number;
   private readonly cpOrder: Int32Array; // layout indices sorted by in-lap distance, finish line (s = 0) last
   private readonly cpEffS: Float64Array;
   private readonly cpBonus: Float64Array;
@@ -108,10 +104,30 @@ export class RaceSession implements IRaceSession {
 
   // Ring slalom.
   private readonly rings: RingTracker | null;
-  private penalty = 0;
-  private prevX = 0;
-  private prevY = 0;
-  private prevZ = 0;
+
+  // Hot scalar state lives in a typed array: plain double fields can box a fresh HeapNumber on every store.
+  private readonly f = new Float64Array(8).fill(0);
+  /** s since begin() */
+  private get cdTime(): number { return this.f[0]!; }
+  private set cdTime(v: number) { this.f[0] = v; }
+  /** s since GO */
+  private get raceTime(): number { return this.f[1]!; }
+  private set raceTime(v: number) { this.f[1] = v; }
+  /** checkpoint clock, s (-1 when disabled) */
+  private get clock(): number { return this.f[2]!; }
+  private set clock(v: number) { this.f[2] = v; }
+  /** accumulated ring penalty, s */
+  private get penalty(): number { return this.f[3]!; }
+  private set penalty(v: number) { this.f[3] = v; }
+  /** raceTime when the player finished, -1 before */
+  private get playerFinishedAt(): number { return this.f[4]!; }
+  private set playerFinishedAt(v: number) { this.f[4] = v; }
+  private get prevX(): number { return this.f[5]!; }
+  private set prevX(v: number) { this.f[5] = v; }
+  private get prevY(): number { return this.f[6]!; }
+  private set prevY(v: number) { this.f[6] = v; }
+  private get prevZ(): number { return this.f[7]!; }
+  private set prevZ(v: number) { this.f[7] = v; }
 
   // Par times for the HUD / medals.
   private readonly parGold: number;
@@ -126,6 +142,7 @@ export class RaceSession implements IRaceSession {
     this.laps = Math.max(1, Math.floor(config.laps));
     this.length = deps.spline.mainLength;
     this.rng = createRng(config.seed);
+    this.playerFinishedAt = -1;
     const solo = config.mode !== 'arcade';
     const opponents = solo ? 0 : clamp(Math.floor(config.opponents), 0, MAX_BOATS - 1);
 

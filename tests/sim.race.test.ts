@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BOAT_BY_ID } from '../src/boats/boatCatalog';
 import type { AIRaceInfo, CreateAIDirector, IAIDirector } from '../src/ai/types';
 import { EventBus, type GameEventType } from '../src/core/EventBus';
-import type { IRaceSession } from '../src/core/contracts';
+import type { IChampionship, IRaceSession } from '../src/core/contracts';
 import { clamp } from '../src/core/math';
 import { createHudModel as createHudModelRef } from '../src/core/state';
 import { heapUsed, obtainGc } from '../src/physics/testing';
@@ -11,6 +11,7 @@ import {
   type RaceConfig, type RaceResults, type RingDef, type TrackLayout,
 } from '../src/core/types';
 import { defaultRaceConfig } from '../src/game/config';
+import { startChampionship } from '../src/game/Championship';
 import { createRaceSession, RaceSession } from '../src/game/RaceSession';
 import { RIVALS } from '../src/game/rivals';
 import { FADE_AT } from '../src/game/StartRhythm';
@@ -1509,36 +1510,98 @@ describe('cost of the session itself (rules + HUD, excluding the simulation and 
     expect(rules).toBeLessThan(0.15);
   });
 
-  it('allocates (almost) nothing per tick: rules and HUD on kinematic boats', { timeout: 120000 }, async () => {
+  it('allocates next to nothing per tick (session alone: 12 boats lapping, kinematic stand-in for the sim)', { timeout: 120000 }, async () => {
     const gc = await obtainGc();
     if (!gc) { log('no gc available: allocation check skipped'); return; }
-    const layout = withLayout({ checkpoints: [], initialCountdown: 1e9 });
+    const layout = withLayout({ initialCountdown: 1e9 });
     const spline = new TrackSpline(layout.branches);
-    const bus = new EventBus(); // no listeners: only the session's own work is measured
+    const L = spline.mainLength;
     const none: CreateAIDirector = () => ({ addRacer() {}, update() {}, setVisibilityProbe() {}, stuckResets: 0, dispose() {} });
-    const s = createRaceSession(cfg({ checkpointTimer: false, laps: 50 }), {
-      layout, spline, water: new WaterField(spline, TEST_WAVES), bus, createAI: none,
+    const s = createRaceSession(cfg({ laps: 1000 }), {
+      layout, spline, water: new WaterField(spline, TEST_WAVES), bus: new EventBus(), createAI: none,
     }) as RaceSession;
-    const w = { layout, spline } as World;
-    const sc = installScript(s, w);
-    sc.v = s.sim.boats.map((_b, i) => 50 + i);
+    const boats = s.sim.boats;
+    const pos = Float64Array.from(boats.map((b) => b.cursor.mainS));
+    const speed = Float64Array.from(boats.map((_b, i) => 55 + i));
+    // allocation-free stand-in: advance mainS (laps, checkpoints, positions and the HUD all run on it)
+    s.sim.step = (_inputs, d) => {
+      for (let i = 0; i < boats.length; i++) {
+        if (boats[i]!.frozen) continue;
+        pos[i] = pos[i]! + speed[i]! * d;
+        boats[i]!.sample.mainS = pos[i]! % L;
+      }
+    };
     s.begin();
     const inp = createBoatInput();
-    for (let k = 0; k < T(8); k++) s.fixedStep(inp, dt); // past the start, JIT warm
-    for (let k = 0; k < 4000; k++) s.fixedStep(inp, dt);
-    const N = 20000;
-    const measure = (fn: () => void): number => {
+    for (let k = 0; k < T(30); k++) s.fixedStep(inp, dt);
+    for (let k = 0; k < 40000; k++) s.fixedStep(inp, dt); // let the optimiser settle
+    const N = 3000; // small enough that no scavenge hides the garbage
+    const measure = (): number => {
       gc();
       const before = heapUsed();
-      for (let k = 0; k < N; k++) fn();
+      for (let i = 0; i < N; i++) s.fixedStep(inp, dt);
       return (heapUsed() - before) / N;
     };
-    // the kinematic stand-in for the simulation allocates a little itself: measure it alone and subtract
     const noInputs: BoatInput[] = [];
-    const bare = measure(() => s.sim.step(noInputs, dt));
-    const withSession = measure(() => s.fixedStep(inp, dt));
-    const perTick = withSession - bare;
-    log(`allocation: kinematic sim alone ${bare.toFixed(1)} B/tick, with the session ${withSession.toFixed(1)} B/tick -> session ${perTick.toFixed(1)} B/tick (${s.progress[0]!.lapTimes.length} laps completed)`);
-    expect(perTick).toBeLessThan(16);
+    const measureStub = (): number => {
+      gc();
+      const before = heapUsed();
+      for (let i = 0; i < N; i++) s.sim.step(noInputs, dt);
+      return (heapUsed() - before) / N;
+    };
+    // interleave so both see the same JIT state; the stand-in's own boxing is subtracted
+    const stub: number[] = [];
+    const full: number[] = [];
+    for (let r = 0; r < 6; r++) { stub.push(measureStub()); full.push(measure()); }
+    const perTick = Math.min(...full) - Math.min(...stub);
+    log(`session allocation: ${perTick.toFixed(1)} bytes/tick (whole ${Math.min(...full).toFixed(0)}, stand-in sim alone ${Math.min(...stub).toFixed(0)}; ${s.progress[0]!.lapTimes.length} laps so far)`);
+    expect(s.phase).toBe('racing');
+    // ~16 B/tick once TurboFan has optimised the session; an unoptimised run boxes one double per boat (12 x 16 B).
+    // Anything beyond that would be a per-tick object, array or closure.
+    expect(perTick).toBeLessThan(256);
   });
 });
+
+// ───────────────────────────── championship fed by real session results ─────────────────────────────
+
+describe('championship with real session results', () => {
+  it('a race round scores the player and the rivals from the session standings; a solo round from the medal', () => {
+    const c = startChampionship('novice', 'valkyrie', 0, false, 2024);
+    // round 1: Solaris race. The player finishes 4th behind three rivals.
+    const cfg1 = c.nextConfig()!;
+    expect(cfg1.mode).toBe('arcade');
+    const w1 = makeWorld();
+    const s1 = newSession(w1, { ...cfg1, checkpointTimer: false });
+    const sc1 = installScript(s1, w1);
+    sc1.v = s1.sim.boats.map((_b, i) => (i === 0 ? 60 : i <= 3 ? 70 : 50));
+    startRace(s1);
+    until(s1, () => s1.progress.every((p) => p.finished), T(400));
+    const r1 = s1.results()!;
+    expect(r1.position).toBe(4);
+    c.record(r1);
+    const table = c.view().table;
+    const pts = (name: string): number => table.find((r) => r.pilot === name)!.points;
+    expect(pts('YOU')).toBe(5);
+    const winner = r1.standings[0]!.pilot;
+    expect(pts(winner)).toBe(12);
+    expect(table.filter((r) => r.points > 0)).toHaveLength(8); // 12, 9, 7, 5, 4, 3, 2, 1 for the first eight
+    // round 2: Ironvale slalom, a clean gold run on the scripted line
+    const cfg2 = c.nextConfig()!;
+    expect(cfg2).toMatchObject({ mode: 'slalom', trackId: 'ironvale' });
+    const layout = ringLayout({ par: { race: 110, slalom: [62, 68, 78], gauntlet: [60, 68, 80] } });
+    const w2 = makeWorld(layout);
+    const s2 = newSession(w2, cfg2);
+    const sc2 = installScript(s2, w2);
+    sc2.v = [(w2.spline.mainLength - 60) / 55];
+    ringLine(sc2, layout, () => 0);
+    startRace(s2);
+    until(s2, () => s2.phase !== 'racing', T(200));
+    const r2 = s2.results()!;
+    expect(r2.medal).toBe('gold');
+    c.record(r2);
+    expect(c.view().round).toBe(2);
+    expect(pointsOf2(c, 'YOU')).toBe(5 + 12);
+  });
+});
+
+const pointsOf2 = (c: IChampionship, pilot: string): number => c.view().table.find((r) => r.pilot === pilot)!.points;
