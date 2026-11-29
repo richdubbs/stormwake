@@ -190,6 +190,8 @@ const loop = (now: number): void => {
   const want = ui.screen === 'hud' ? 'drive' : ui.screen === 'photo' ? 'photo' : 'menu';
   if (input && ctxName !== want) { ctxName = want; input.setContext(want); }
   if (input) {
+    const le = (input as { setLookEnabled?: (on: boolean) => void }).setLookEnabled;
+    if (le) le.call(input, !(ui as { photoPanelOpen?: boolean }).photoPanelOpen);
     input.poll(dt, false);
     const a = input.actions;
     for (let i = 0; i < a.nav.length; i++) ui.navigate(a.nav[i]!);

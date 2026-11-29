@@ -67,7 +67,11 @@ export interface BoatSelectScreen extends BaseScreen {
   show(c: { mode: GameMode; trackId: PlayableTrackId; boat: BoatId; livery: number }): void;
 }
 export interface PauseScreen extends BaseScreen { show(): void }
-export interface PhotoScreen extends BaseScreen { show(): void }
+export interface PhotoScreen extends BaseScreen {
+  show(): void;
+  /** True while the settings panel (not the free camera) owns the directional input. */
+  readonly panelMode?: boolean;
+}
 export interface ResultsScreen extends BaseScreen {
   show(results: RaceResults, championship: ChampionshipView | null, records: { newLap: boolean; newTotal: boolean }): void;
 }

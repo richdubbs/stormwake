@@ -144,7 +144,7 @@ const CSS = /* css */ `
 .ts-card.is-sel .ts-card__art { animation: ts-drift 14s ease-in-out infinite alternate; }
 @keyframes ts-drift { from { transform: scale(1.015) translateX(-1%); } to { transform: scale(1.075) translateX(1%); } }
 .ts-card__shade { position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(to bottom, rgba(2,8,16,.5) 0, rgba(2,8,16,0) 24%, rgba(2,8,16,0) 46%, rgba(2,8,16,.86) 100%); }
+  background: linear-gradient(to bottom, rgba(2,8,16,.82) 0, rgba(2,8,16,.55) 12%, rgba(2,8,16,0) 32%, rgba(2,8,16,0) 44%, rgba(2,8,16,.62) 68%, rgba(2,8,16,.92) 100%); }
 .ts-card__dim { position: absolute; inset: 0; background: #030a14; opacity: var(--dim, 0); transition: opacity .4s; pointer-events: none; }
 .ts-card__top { position: absolute; left: 12px; right: 12px; top: 8px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
 .ts-card__no { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 13px; letter-spacing: .14em; color: var(--acc, #fff);

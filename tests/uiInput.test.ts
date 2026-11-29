@@ -865,7 +865,7 @@ describe('menu context', () => {
     ['Enter', ['confirm', 'start']], ['NumpadEnter', ['confirm', 'start']], ['Space', ['confirm']],
     ['Escape', ['back']], ['Backspace', ['back']], ['Tab', ['tabRight']], ['Tab', ['tabLeft'], { shiftKey: true }],
     ['KeyQ', ['tabLeft']], ['BracketLeft', ['tabLeft']], ['KeyE', ['tabRight']], ['BracketRight', ['tabRight']],
-    ['KeyT', ['morph']],
+    ['KeyT', ['morph']], ['KeyP', ['start']],
   ];
   for (const [code, expected, extra] of cases) {
     it(`${code}${extra?.shiftKey ? '+Shift' : ''} -> ${expected.join('+')}, even for a tap shorter than a frame`, () => {
@@ -882,6 +882,57 @@ describe('menu context', () => {
       expect(h.navNow()).toEqual([]);
     });
   }
+
+  it('P is nav start (never confirm) in menus and photo; Enter still emits confirm then start; Escape stays back', () => {
+    for (const ctx of ['menu', 'photo'] as const) {
+      const h = harness(ctx);
+      h.key('down', 'KeyP', 1);
+      h.key('up', 'KeyP', 3);
+      h.poll(16);
+      expect(h.navNow(), `${ctx} P`).toEqual(['start']);
+      h.im.endFrame();
+      h.key('down', 'Enter', 5);
+      h.key('up', 'Enter', 6);
+      h.key('down', 'Escape', 7);
+      h.key('up', 'Escape', 8);
+      h.poll(16);
+      expect(h.navNow(), `${ctx} Enter then Escape`).toEqual(['confirm', 'start', 'back']);
+      expect(h.im.actions.pause).toBe(false);
+    }
+    // held P does not auto-repeat (start is not a repeating nav)
+    const h = harness('menu');
+    h.key('down', 'KeyP');
+    let starts = 0;
+    for (let i = 0; i < 100; i++) { h.poll(16); starts += h.navNow().filter((n) => n === 'start').length; h.im.endFrame(); }
+    expect(starts).toBe(1);
+  });
+
+  it('P pauses in drive and resumes (start) in the pause menu, without re-pausing when the race resumes', () => {
+    const h = harness('drive');
+    h.key('down', 'KeyP', 1);
+    h.poll(16);
+    expect(h.im.actions.pause).toBe(true);
+    expect(h.navNow()).toEqual([]);
+    h.im.endFrame();
+    h.im.setContext('menu'); // the game opens the pause screen
+    h.key('down', 'KeyP', 2, { repeat: true }); // auto-repeat of the same press: ignored
+    h.key('up', 'KeyP', 3);
+    h.poll(16);
+    expect(h.navNow()).toEqual([]);
+    h.im.endFrame();
+    h.key('down', 'KeyP', 4); // second press: resume
+    h.poll(16);
+    expect(h.navNow()).toEqual(['start']);
+    h.im.endFrame();
+    h.im.setContext('drive'); // P is still down
+    h.poll(16);
+    expect(h.im.actions.pause).toBe(false);
+    h.im.endFrame();
+    h.key('up', 'KeyP', 5);
+    h.key('down', 'KeyP', 6);
+    h.poll(16);
+    expect(h.im.actions.pause).toBe(true);
+  });
 
   it('zeroes the boat input, ignores driving actions, and does not emit pause (Escape is back)', () => {
     const h = harness('drive');
@@ -1042,6 +1093,63 @@ describe('photo context', () => {
     expect(orbit('KeyX', 'zoom')).toBeGreaterThan(0.99);
     expect(orbit('KeyQ', 'zoom')).toBeLessThan(-0.99);
     expect(orbit('KeyZ', 'zoom')).toBeLessThan(-0.99);
+  });
+
+  it('setLookEnabled(false) pins look at exactly 0 in every context while nav edges keep flowing', () => {
+    const h = harness('photo');
+    const pad = makePad();
+    h.setPads([pad]);
+    expect(h.im.lookEnabled).toBe(true);
+    for (const code of ['ArrowRight', 'KeyW']) h.key('down', code);
+    for (let i = 0; i < 40; i++) h.frame(16);
+    expect(h.im.look.yaw).toBeGreaterThan(0.99);
+    expect(h.im.look.pitch).toBeGreaterThan(0.99);
+    h.im.setLookEnabled(false);
+    expect(h.im.lookEnabled).toBe(false);
+    expect(h.im.look).toEqual({ yaw: 0, pitch: 0, zoom: 0 }); // at once, not smoothed down
+    pad.axes = [0, 0, 1, -1];
+    setBtn(pad, 6, 1);
+    h.key('down', 'KeyE');
+    h.key('down', 'KeyX');
+    h.key('down', 'KeyZ');
+    h.key('down', 'KeyQ');
+    let navSeen: UINav[] = [];
+    for (let i = 0; i < 40; i++) {
+      h.poll(16);
+      navSeen = navSeen.concat(h.navNow());
+      expect(h.im.look.yaw).toBe(0);
+      expect(h.im.look.pitch).toBe(0);
+      expect(h.im.look.zoom).toBe(0);
+      h.im.endFrame();
+    }
+    expect(navSeen).toEqual(expect.arrayContaining(['tabRight', 'tabLeft'])); // Q/E nav edges still flow
+    h.key('down', 'ArrowDown', 1);
+    h.poll(16);
+    expect(h.navNow()).toContain('down');
+    h.im.endFrame();
+    h.im.setLookEnabled(true);
+    for (let i = 0; i < 40; i++) h.frame(16);
+    expect(h.im.look.yaw).toBeGreaterThan(0.99);
+  });
+
+  it('lookEnabled defaults to true and is restored when the context changes away from photo', () => {
+    const h = harness('photo');
+    expect(h.im.lookEnabled).toBe(true);
+    h.im.setLookEnabled(false);
+    h.im.setContext('menu');
+    expect(h.im.lookEnabled).toBe(true);
+    h.im.setContext('photo');
+    h.key('down', 'ArrowLeft');
+    for (let i = 0; i < 40; i++) h.frame(16);
+    expect(h.im.look.yaw).toBeLessThan(-0.99);
+    h.im.setLookEnabled(false);
+    h.im.setContext('drive');
+    expect(h.im.lookEnabled).toBe(true);
+    expect(h.im.look).toEqual({ yaw: 0, pitch: 0, zoom: 0 });
+    // disabling outside photo is harmless, and a same-context call does not reset it
+    h.im.setLookEnabled(false);
+    h.im.setContext('drive');
+    expect(h.im.lookEnabled).toBe(false);
   });
 
   it('uses the right stick and triggers, zeroes the boat, still emits nav edges, and is zero outside photo', () => {

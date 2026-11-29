@@ -15,7 +15,7 @@ import {
 const CSS = /* css */ `
 .hA-cc { position: absolute; left: 0; right: 0; top: var(--sw-safe, 32px); display: flex; flex-direction: column; align-items: center; pointer-events: none; }
 
-.hA-ccplate { --cut: 16px; --bw: 2.5px; padding: 4px 24px 4px; display: flex; flex-direction: column; align-items: center; transform-origin: 50% 40%;
+.hA-ccplate { --cut: 16px; --bw: 2.5px; padding: 4px 18px 4px; display: flex; flex-direction: column; align-items: center; transform-origin: 50% 40%;
   --edge-bg: linear-gradient(135deg, #c8f8ff, #19e3ff 38%, #0b8fb4 66%, #7df9ff);
   --fill: linear-gradient(180deg, rgba(8,18,30,.90), rgba(3,8,14,.88));
   --lt-fill: linear-gradient(180deg, #ffffff 0%, #eaf9ff 42%, #9fd0e4 52%, #f2fbff 100%); --lt-g: rgba(25,227,255,.55); }
@@ -25,12 +25,11 @@ const CSS = /* css */ `
 .hA-cclabel { display: block; max-width: 196px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: -2px; letter-spacing: .3em; font-size: 13px; color: var(--sw-cyan); text-shadow: 0 1px 0 rgba(0,0,0,.7); }
 .hA-ccplate.is-named .hA-cclabel { color: #8dffbf; }
 .hA-ccbody { display: flex; justify-content: center; }
-/* reserve "100.0" so the plate never changes width; shorter values centre inside the box */
-.hA-ccnum { min-width: 5ch; text-align: center; }
-.hA-ccnum .hA-lt__f { right: 0; }
+/* reserve "100.0s" so the plate never changes width; shorter values centre inside the group */
+.hA-ccdigits { font-family: var(--sw-mono); font-size: 62px; min-width: calc(5ch + 42px); }
 .hA-ccdigits { display: flex; align-items: baseline; justify-content: center; transform-origin: 50% 60%; }
 .hA-ccnum { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 62px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; --lt-sw: 8px; --lt-gr: 18px; }
-.hA-ccunit { font-family: var(--sw-display); font-style: italic; font-weight: 800; font-size: 29px; margin-left: -6px; --lt-sw: 6px; --lt-gr: 10px; }
+.hA-ccunit { font-family: var(--sw-display); font-style: italic; font-weight: 800; font-size: 29px; margin-left: -11px; --lt-sw: 6px; --lt-gr: 10px; }
 
 .hA-ccplate.is-urgent { --edge-bg: linear-gradient(135deg, #ffc2cb, #ff2a4b 38%, #9c0f27 66%, #ff7b90);
   --fill: linear-gradient(180deg, rgba(58,5,16,.92), rgba(20,2,7,.88));

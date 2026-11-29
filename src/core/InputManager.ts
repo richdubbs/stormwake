@@ -21,10 +21,13 @@
  *   menu + photo context (nav edges, auto-repeat 400 ms then 90 ms on arrows and tabs)
  *     up/down/left/right  W A S D, arrows         pad dpad, left stick (0.55 on / 0.40 off)
  *     confirm Enter NumpadEnter Space             pad A     | start Enter NumpadEnter (emitted after confirm)  pad Start
+ *                                                           |       P (start only, never confirm: P resumes a paused race)
  *     back Escape Backspace                       pad B
  *     tabLeft Shift+Tab Q [                       pad LB    | tabRight Tab E ]                                 pad RB
  *     morph T                                     pad X / Y
  *   photo context also fills `look` (yaw/pitch/zoom, -1..1): arrows or WASD, Q Z / E X, pad right stick, LT/RT.
+ *     setLookEnabled(false) pins `look` at exactly 0 (nav edges keep flowing) while a UI panel owns those keys;
+ *     lookEnabled defaults to true and is restored when the context changes away from 'photo'.
  *
  * WHY IT IS SHAPED THIS WAY
  *  - Keys are latched at the event, not sampled. A 5 ms tap between two polls is shown for the whole next frame.
@@ -167,7 +170,7 @@ const DRIVE_BINDINGS: ReadonlyArray<readonly [number, readonly string[]]> = [
 const NAV_BINDINGS: ReadonlyArray<readonly [number, readonly string[]]> = [
   [NV.up, ['KeyW', 'ArrowUp']], [NV.down, ['KeyS', 'ArrowDown']], [NV.left, ['KeyA', 'ArrowLeft']],
   [NV.right, ['KeyD', 'ArrowRight']], [NV.confirm, ['Enter', 'NumpadEnter', 'Space']],
-  [NV.back, ['Escape', 'Backspace']], [NV.start, ['Enter', 'NumpadEnter']],
+  [NV.back, ['Escape', 'Backspace']], [NV.start, ['Enter', 'NumpadEnter', 'KeyP']],
   [NV.tabLeft, ['KeyQ', 'BracketLeft']], [NV.tabRight, ['KeyE', 'BracketRight']], [NV.morph, ['KeyT']],
   // Tab is resolved at press time (Shift+Tab = tabLeft); see SLOT_TAB.
 ];
@@ -266,6 +269,11 @@ export interface InputManager extends IInputManager {
   /** Photo-mode orbit rates, -1..1 per second. Mutated in place; all zero outside 'photo'. */
   readonly look: Readonly<InputLook>;
   readonly context: InputContext;
+  /** False while the UI owns the photo-mode keys (e.g. its settings panel is open): `look` stays exactly 0. */
+  readonly lookEnabled: boolean;
+  /** Pin `look` at 0 (false) or let it follow the orbit keys/stick (true, the default). Nav edges are unaffected.
+   *  Restored to true when the context changes away from 'photo'. */
+  setLookEnabled(on: boolean): void;
   /** stepsRun omitted or > 0: the frame was consumed. 0: no fixed step ran, keep the sim-facing latches. */
   endFrame(stepsRun?: number): void;
   /** Release every key, latch and pending request and zero the boat input (what a focus loss does). */
@@ -320,6 +328,7 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     boostPressAt: -Infinity,
   };
   let ctx: InputContext = 'menu';
+  let lookOn = true;
   let disposed = false;
 
   // ── keyboard state, indexed by key slot
@@ -706,7 +715,7 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     navQueueLen = 0;
     // Photo orbit axes.
     let yaw = 0, pitch = 0, zoom = 0;
-    if (ctx === 'photo') {
+    if (ctx === 'photo' && lookOn) {
       let ky = 0, kp = 0, kz = 0;
       for (let s = 0; s < NK; s++) {
         if (down[s] === 0 || TABLES.lookAny[s] === 0) continue;
@@ -752,6 +761,7 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
 
   const setContext = (next: InputContext): void => {
     if (next === ctx) return;
+    if (ctx === 'photo') lookOn = true; // whoever disabled the orbit axes was a photo-mode panel that is now gone
     ctx = next;
     latchMask = 0; shownMask = 0; relMask = 0; gateMask = 0; gateKeep = false;
     navQueueLen = 0; navFresh = 0; keyNav.fill(0); kbNavHeld = 0; st.thrRamp = 0;
@@ -915,6 +925,11 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     edges,
     get gamepadConnected(): boolean { return activePad !== null; },
     get context(): InputContext { return ctx; },
+    get lookEnabled(): boolean { return lookOn; },
+    setLookEnabled(on: boolean): void {
+      lookOn = on;
+      if (!on) zeroLook();
+    },
     poll,
     endFrame,
     setContext,

@@ -35,10 +35,18 @@ export const REF_H = 720;
 const NOTICE_SECONDS = 6;
 /** Screens that show the settings button and answer the O hotkey. */
 const SETTINGS_SCREENS: readonly UIScreen[] = ['title', 'trackSelect', 'boatSelect', 'pause', 'results'];
+/** The pause menu has its own SETTINGS item (and the minimap lives under that corner): no gear there, O still works. */
+const GEAR_SCREENS: readonly UIScreen[] = ['title', 'trackSelect', 'boatSelect', 'results'];
 /** Screens drawn over a dark scrim (menus). The HUD and photo mode keep the 3D scene unobstructed. */
 const SCRIM_SCREENS: readonly UIScreen[] = ['title', 'trackSelect', 'boatSelect', 'loading', 'results'];
 
-export function createUI(opts: UIOptions): IUI {
+/** IUI plus additive members for the game loop. */
+export interface UI extends IUI {
+  /** True while the photo-mode settings panel is open (the game should zero the orbit axes then: `input.setLookEnabled(!ui.photoPanelOpen)`). */
+  readonly photoPanelOpen: boolean;
+}
+
+export function createUI(opts: UIOptions): UI {
   const { root: host, bus, actions, settings } = opts;
   const doc = host.ownerDocument;
   const win = doc.defaultView ?? window;
@@ -97,6 +105,7 @@ export function createUI(opts: UIOptions): IUI {
 
   // ── shared animation frame ────────────────────────────────────────────────────
   const frameFns = new Set<(dt: number, t: number) => void>();
+  let frameList: ((dt: number, t: number) => void)[] = []; // snapshot, rebuilt only when subscribers change (no per-frame allocation)
   let raf = 0;
   let lastT = 0;
   const loop = (now: number): void => {
@@ -104,24 +113,28 @@ export function createUI(opts: UIOptions): IUI {
     const t = now / 1000;
     const dt = Math.min(0.1, lastT ? t - lastT : 0.016);
     lastT = t;
-    for (const fn of Array.from(frameFns)) fn(dt, t);
+    const list = frameList;
+    for (let i = 0; i < list.length; i++) list[i]!(dt, t);
     if (frameFns.size > 0) raf = win.requestAnimationFrame(loop);
     else lastT = 0;
   };
   const onFrame = (fn: (dt: number, t: number) => void): (() => void) => {
     frameFns.add(fn);
+    frameList = Array.from(frameFns);
     if (!raf) raf = win.requestAnimationFrame(loop);
-    return () => { frameFns.delete(fn); };
+    return () => { frameFns.delete(fn); frameList = Array.from(frameFns); };
   };
-  dispose.add(() => { if (raf) win.cancelAnimationFrame(raf); frameFns.clear(); });
+  dispose.add(() => { if (raf) win.cancelAnimationFrame(raf); frameFns.clear(); frameList = []; });
 
   // ── context ───────────────────────────────────────────────────────────────────
   const sound = (kind: UISound): void => actions.uiSound(kind);
   let current: UIScreen = 'none';
   /** After a screen switch, confirm/start/clicks are ignored briefly so a double-press cannot skip the next screen. */
   let lockUntil = 0;
-  let lastConfirmAt = -1e9;
+  let confirmedInBatch = false;
   const ACTIVATE_LOCK_MS = 320;
+  let returnFocus: HTMLElement | null = null;
+  let closeTimer = 0;
   let drawer: SettingsDrawer | null = null;
   const ctx: UIContext = {
     bus, actions, settings,
@@ -201,9 +214,19 @@ export function createUI(opts: UIOptions): IUI {
     return s ? [s.el, chrome] : [chrome];
   }, sound);
 
-  stage.addEventListener('pointerover', (e) => {
+  // Hover moves the focus only on REAL pointer movement, and never right after a keyboard/pad nav: browsers
+  // synthesise pointer events when content scrolls or moves under a resting pointer, which would steal focus.
+  let lastNavAt = -1e9;
+  let px = -1;
+  let py = -1;
+  stage.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+    if (Math.abs(e.clientX - px) + Math.abs(e.clientY - py) < 3) return;
+    px = e.clientX;
+    py = e.clientY;
+    if (win.performance.now() - lastNavAt < 300) return;
     const n = (e.target as Element).closest<HTMLElement>('[data-nav]');
-    if (n && n !== scope.current && (e.pointerType === 'mouse' || e.pointerType === 'pen')) scope.focus(n, true);
+    if (n && n !== scope.current) scope.focus(n, true);
   });
   // Swallow clicks that land right after a screen switch (double-click on a card must not hit the next screen).
   stage.addEventListener('click', (e) => {
@@ -230,6 +253,7 @@ export function createUI(opts: UIOptions): IUI {
   dispose.listen(win, 'gamepadconnected', () => setInput('pad'));
   dispose.listen(win, 'gamepaddisconnected', () => setInput('kb'));
   dispose.listen(doc, 'keydown', ((e: KeyboardEvent) => {
+    if (!e.isTrusted) return; // screens never fake keys, but a synthetic event must not flip glyph mode or toggle settings
     setInput('kb');
     if (e.code === 'KeyO' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && SETTINGS_SCREENS.includes(current)) {
       if (drawer && drawer.isOpen) closeDrawer(); else openDrawer();
@@ -242,15 +266,18 @@ export function createUI(opts: UIOptions): IUI {
     if (drawer && drawer.isOpen) {
       drawer.close();
       sound('back');
-      win.setTimeout(() => { if (drawer && !drawer.isOpen) drawer.el.hidden = true; }, 380);
-      gear.hidden = !SETTINGS_SCREENS.includes(current);
+      win.clearTimeout(closeTimer);
+      closeTimer = win.setTimeout(() => { if (drawer && !drawer.isOpen) drawer.el.hidden = true; }, 380);
+      gear.hidden = !GEAR_SCREENS.includes(current);
       scope.clear();
-      scope.ensure(screens[current]?.defaultFocus?.() ?? null);
+      scope.ensure(returnFocus && returnFocus.isConnected ? returnFocus : screens[current]?.defaultFocus?.() ?? null);
+      returnFocus = null;
     }
   }
   function openDrawer(): void {
     const d = getDrawer();
     if (d.isOpen) return;
+    returnFocus = scope.current;
     d.el.hidden = false;
     gear.hidden = true; // the drawer owns the top-right corner while open
     scope.clear();
@@ -268,7 +295,7 @@ export function createUI(opts: UIOptions): IUI {
   function setChrome(name: UIScreen): void {
     root.dataset.screen = name;
     scrim.hidden = !SCRIM_SCREENS.includes(name);
-    gear.hidden = !SETTINGS_SCREENS.includes(name);
+    gear.hidden = !GEAR_SCREENS.includes(name);
     hudLayer.hidden = !(name === 'hud' || name === 'pause');
     hudLayer.dataset.dim = name === 'pause' ? 'true' : 'false';
   }
@@ -285,7 +312,7 @@ export function createUI(opts: UIOptions): IUI {
   }
 
   // ── IUI ───────────────────────────────────────────────────────────────────────
-  const ui: IUI = {
+  const ui: UI = {
     get screen() { return current; },
     showTitle() { activate('title', title(), (s) => s.show()); },
     showTrackSelect(mode: GameMode) { activate('trackSelect', trackSelect(), (s) => s.show(mode)); },
@@ -299,6 +326,7 @@ export function createUI(opts: UIOptions): IUI {
     showHUD(layoutDef: TrackLayout, spline: TrackSpline, mode: EventMode) {
       if (!hud) { hud = createHud(ctx); hudLayer.appendChild(hud.el); }
       hud.start(layoutDef, spline, mode);
+      if (drawer && drawer.isOpen) { drawer.close(); drawer.el.hidden = true; }
       hideScreens();
       scope.clear();
       current = 'hud';
@@ -343,14 +371,19 @@ export function createUI(opts: UIOptions): IUI {
       // was consumed, the start is redundant and would otherwise land on whatever screen the confirm just
       // opened (e.g. results -> craft select would instantly confirm a craft). A pad Start press is a lone
       // 'start' and passes through.
-      const now = win.performance.now();
-      if (nav === 'start' && now - lastConfirmAt < 80) return true;
-      if ((nav === 'confirm' || nav === 'start') && now < lockUntil) return true; // double-press guard
+      lastNavAt = win.performance.now();
+      if (nav === 'start' && confirmedInBatch) return true;
+      if ((nav === 'confirm' || nav === 'start') && lastNavAt < lockUntil) return true; // double-press guard
       const handled = routeNav(nav);
-      if (nav === 'confirm' && handled) lastConfirmAt = now;
+      if (nav === 'confirm' && handled) {
+        confirmedInBatch = true;
+        queueMicrotask(() => { confirmedInBatch = false; }); // the pair is emitted in one synchronous loop
+      }
       return handled;
     },
+    get photoPanelOpen() { return (screens.photo as { panelMode?: boolean } | undefined)?.panelMode === true && current === 'photo'; },
     dispose() {
+      win.clearTimeout(closeTimer);
       for (const s of Object.values(screens)) s?.dispose();
       drawer?.dispose();
       hud?.dispose();

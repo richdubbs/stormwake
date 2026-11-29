@@ -190,6 +190,7 @@ export default async ({ page, log }) => {
   eq((await calls('confirmTrack')).length, 1, 'double click launches exactly once');
 
   // ── 9. no locked track was ever announced; leave a clean state for the final screenshot ─
+  await page.mouse.move(640, 300);
   await open('track-ironvale');
   eq(await focus(), 'card:ironvale', 'harness track-ironvale');
   log('track select steps: all assertions passed');

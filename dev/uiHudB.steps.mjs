@@ -153,6 +153,7 @@ export default async function steps({ page, log }) {
     const states = [
       ['racing', 'baseline: static model, no effects', '', ''],
       ['racing', 'driving: speed/fuel/rpm changing, no slipstream', '', driveRacing],
+      ['racing', 'slipstream varying only (model otherwise static)', '', 'm.slipstream = 0.5 + 0.5 * Math.sin(t * 1.3);'],
       ['racing', 'driving + slipstream varying 0..1', '', `${driveRacing} m.slipstream = 0.5 + 0.5 * Math.sin(t * 1.3);`],
       ['racing', 'slipstream pinned at 1 (static)', 'm.slipstream = 1;', ''],
       ['overspeed', 'overspeed (digits+arcs+bolts+heat), static', '', ''],
@@ -161,7 +162,9 @@ export default async function steps({ page, log }) {
       ['slalom', 'slalom combo x12 (heat 4), static', 'm.ringCombo = 12; m.totalTime = 40; m.penaltyTime = 0;', ''],
     ];
     const res = {};
+    const only = process.env.HUDB_TRACE_ONLY;
     for (const [scenario, label, tweak, drive] of states) {
+      if (only && !label.includes(only)) continue;
       await prepare(scenario, tweak);
       if (drive) {
         await page.evaluate((d) => {

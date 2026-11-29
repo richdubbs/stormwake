@@ -69,12 +69,20 @@ export function slider(
     sound('tick');
   };
   root.addEventListener('pointerdown', (e) => {
-    root.setPointerCapture(e.pointerId);
+    if (e.button !== 0) return;
+    try { root.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
     fromPointer(e);
     const move = (ev: PointerEvent): void => fromPointer(ev);
-    const up = (): void => { root.removeEventListener('pointermove', move); root.removeEventListener('pointerup', up); };
+    const end = (): void => {
+      root.removeEventListener('pointermove', move);
+      root.removeEventListener('pointerup', end);
+      root.removeEventListener('pointercancel', end);
+      root.removeEventListener('lostpointercapture', end);
+    };
     root.addEventListener('pointermove', move);
-    root.addEventListener('pointerup', up);
+    root.addEventListener('pointerup', end);
+    root.addEventListener('pointercancel', end);
+    root.addEventListener('lostpointercapture', end);
   });
   paint();
   return {
