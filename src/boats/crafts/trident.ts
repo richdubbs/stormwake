@@ -63,8 +63,6 @@ function sponsonRing(): RingPoint[] {
 /** Local x of the sponson outer chine / inner wall at z (for rails and conduits). */
 const woAt = (z: number): number => fnOf(spK((r) => r[1]))(spT(z));
 const wiAt = (z: number): number => fnOf(spK((r) => r[2]))(spT(z));
-const chAt = (z: number): number => fnOf(spK((r) => r[5]))(spT(z));
-const topAt = (z: number): number => fnOf(spK((r) => r[3]))(spT(z));
 
 // ───────────── bridging deck planform (wing(): root at the sponson, tip tucked inside the pod) ─────────────
 const DECK = { span: 1.5, rc: 3.0, tc: 4.2, sweep: -1.2, z0: 0.0, th0: 0.055, th1: 0.042, camber: 0.015, dih: 0.1, curve: 0.1, x0: SP_X + 0.16, y0: 0.64 };
@@ -259,7 +257,6 @@ export const tridentCraft: CraftDef = {
     for (const sx of [1, -1] as const) {
       conduit(c, [[sx * 0.5, 0.8, -1.6], [sx * 0.53, 0.82, 0.4], [sx * 0.6, 0.88, 2.2], [sx * 0.72, 0.94, 3.6]], 0.014, ROOT);
     }
-    void topAt; void chAt;
 
     // anchors
     c.sternAnchor([0, 0.45, zs]);

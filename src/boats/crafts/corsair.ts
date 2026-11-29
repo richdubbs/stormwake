@@ -117,7 +117,7 @@ export const corsairCraft: CraftDef = {
     c.add('paint', hull.geometry(), { code: PaintCode.LIVERY });
 
     // ───────── cockpit ─────────
-    const cabin = buildCabin(c);
+    buildCabin(c);
 
     // ───────── glowing facet-edge conduits (RAMP: dim idle, ignite with the morph) ─────────
     const last = 9;
@@ -371,6 +371,5 @@ export const corsairCraft: CraftDef = {
     const ch = secAt(-1.9);
     c.chines([-ch.cx, ch.cy, -1.9], [ch.cx, ch.cy, -1.9]);
     c.cockpit([0, deckY(0, -3.15) + 0.92, -3.15]);
-    void cabin;
   },
 };

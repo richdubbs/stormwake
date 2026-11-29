@@ -11,11 +11,11 @@ import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
 import { canopy, ledBar, nozzleBell } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { gridToGeometry, xf } from '../kit/grid';
-import { hullPath, type HullLoftOpts, type HullPoint } from '../kit/hull';
-import { cylinderZ, fuselage, lathe, pillow, superEllipsoid, tube } from '../kit/shapes';
+import { hullLoft, hullPath, type HullLoftOpts, type HullPoint } from '../kit/hull';
+import { capsuleZ, cylinderZ, ellipsoid, fuselage, lathe, pillow, plate, superEllipsoid, tube } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
-import { blade, creasedHull, halfShell, loopPath, surfacePatch } from './valkyrie.shapes';
+import { blade, halfShell, loopPath, surfacePatch } from './valkyrie.shapes';
 
 type Geo = THREE.BufferGeometry;
 
@@ -31,7 +31,7 @@ const sampled = (fn: (t: number) => number): Knots => TS_GRID.map((t) => [t, fn(
 
 // base lines (starboard half-breadth x, heights y), all above / around the waterline y = 0
 const fSheerY = fnOf([[0, 1.17], [0.04, 1.12], [0.12, 1.02], [0.25, 0.86], [0.4, 0.70], [0.5, 0.62], [0.58, 0.60], [0.7, 0.64], [0.85, 0.74], [1, 0.84]]);
-const fSheerX = fnOf([[0, 0], [0.012, 0.08], [0.03, 0.23], [0.06, 0.40], [0.1, 0.59], [0.18, 0.88], [0.28, 1.1], [0.4, 1.23], [0.52, 1.28], [0.9, 1.28], [1, 1.24]]);
+const fSheerX = fnOf([[0, 0], [0.012, 0.08], [0.03, 0.23], [0.06, 0.40], [0.1, 0.59], [0.18, 0.88], [0.28, 1.1], [0.4, 1.23], [0.52, 1.28], [0.88, 1.28], [0.96, 1.23], [1, 1.15]]);
 const fCrown = fnOf([[0, 0.0], [0.04, 0.09], [0.1, 0.18], [0.22, 0.26], [0.3, 0.26], [0.38, 0.2], [0.44, 0.12], [0.5, 0.10], [0.6, 0.12], [0.72, 0.11], [0.85, 0.09], [1, 0.07]]);
 const fFlare = fnOf([[0, 0], [0.03, 0.12], [0.1, 0.24], [0.25, 0.2], [0.45, 0.14], [1, 0.12]]);
 const fShelf = fnOf([[0, 0], [0.03, 0.03], [0.1, 0.09], [0.25, 0.13], [1, 0.13]]);
@@ -70,6 +70,7 @@ const xB = (t: number): number => Math.max(0.004, chordX(t, flankYB(t)) + belly(
 
 // control point indices in the loft (deck centre first, keel last)
 const K_PLAT = 1;
+const K_SHOULDER = 2;
 const K_SHEER = 3;
 const K_FLANK_B = 5;
 const K_CHINE_TOP = 6;
@@ -101,7 +102,7 @@ function hullOpts(c: CraftBuilder): HullLoftOpts {
     { x: 0, y: sampled(yKeel), sharp: true },
   ];
   // stations: even base + dense clusters at the two steps
-  const base = c.seg(34, 28);
+  const base = c.seg(30, 24);
   const ts: number[] = [];
   for (let i = 0; i < base; i++) ts.push(i / (base - 1));
   for (const e of [0.52, 0.532, 0.544, 0.556, 0.567, 0.576, 0.585, 0.725, 0.74, 0.752, 0.764, 0.776, 0.788]) ts.push(e);
@@ -127,7 +128,7 @@ export const __hullOpts = hullOpts; // debug (removed before delivery)
 export const valkyrieCraft: CraftDef = {
   build(c: CraftBuilder): void {
     const hull = hullOpts(c);
-    c.add('paint', creasedHull(hull), { code: PaintCode.LIVERY });
+    c.add('paint', hullLoft(hull), { code: PaintCode.LIVERY });
 
     // ───────── trim along the hull lines ─────────
     const rtN = c.seg(14, 12);
@@ -144,18 +145,29 @@ export const valkyrieCraft: CraftDef = {
     const stem: V3[] = [0, 0.015, 0.035, 0.06, 0.09, 0.125].map((t) => [0, yKeel(t) + 0.005, zOfT(t) - 0.005] as V3);
     c.add('trim', tube({ path: stem, radius: [[0, 0.03], [1, 0.016]], radial: c.seg(6, 5), along: 3, capStart: true }), { code: TrimCode.CARBON });
 
+    // stern coaming: carbon rail over the top edge of the transom (port sheer -> deck -> starboard sheer)
+    {
+      const rail: V3[] = [];
+      for (const side of [-1, 1] as const) {
+        const ks = side < 0 ? [K_SHEER, K_SHOULDER, K_PLAT] : [K_PLAT, K_SHOULDER, K_SHEER];
+        for (const k of ks) rail.push(hullPath(hull, k, side, [1], [0, 0.016, -0.004])[0]);
+        if (side < 0) rail.push(hullPath(hull, 0, 1, [1], [0, 0.016, -0.004])[0]);
+      }
+      c.add('trim', tube({ path: rail, radius: 0.024, radial: c.seg(6, 5), along: c.seg(3, 2), capStart: true, capEnd: true }), { code: TrimCode.CARBON });
+    }
+
     // ───────── cockpit ─────────
     const cz = 0.4;
-    canopy(c, { at: [0, deckY(tOfZ(cz)), cz], length: 2.2, width: 1.05, height: 0.6, rake: 0.75 });
+    canopy(c, { at: [0, deckY(tOfZ(cz)), cz], length: 2.3, width: 1.1, height: 0.62, rake: 0.75 });
     // raised cockpit sills flank the canopy and run back into the cowling shoulders
-    const sillK = [[-0.8, 0.02, 0.012], [-0.3, 0.07, 0.05], [0.4, 0.085, 0.06], [1.1, 0.075, 0.055], [1.6, 0.02, 0.012]];
+    const sillK = [[-0.85, 0.02, 0.012], [-0.3, 0.07, 0.05], [0.4, 0.085, 0.06], [1.15, 0.075, 0.055], [1.7, 0.02, 0.012]];
     c.addMirrored('paint', fuselage({
-      stations: sillK.map(([z, rx, rt]) => ({ z, cx: 0.66, cy: deckY(tOfZ(z)) - 0.012, rx, rt, rb: 0.035, n: 2.6 })), around: c.seg(10, 8), subdivide: 1, capStart: true, capEnd: true,
+      stations: sillK.map(([z, rx, rt]) => ({ z, cx: 0.69, cy: deckY(tOfZ(z)) - 0.012, rx, rt, rb: 0.035, n: 2.6 })), around: c.seg(10, 8), subdivide: 1, capStart: true, capEnd: true,
     }), { code: PaintCode.PRIMARY });
 
     // ───────── engine cowling ─────────
     const cowlStations = COWL_Z.map((z) => ({ z, cx: 0, cy: deckY(tOfZ(z)) - 0.03, rx: fCowlRx(z), rt: fCowlRt(z) + 0.03, rb: 0.06, n: COWL_N }));
-    c.add('paint', fuselage({ stations: cowlStations, around: c.seg(20, 14), subdivide: c.hero ? 2 : 1, capEnd: true, capStart: true }), { code: PaintCode.SECONDARY });
+    c.add('paint', fuselage({ stations: cowlStations, around: c.seg(18, 14), subdivide: c.hero ? 2 : 1, capEnd: true, capStart: true }), { code: PaintCode.SECONDARY });
     // louvre bank: dark recess + slats
     c.add('trim', surfacePatch(0, 0, 1.95, 3.1, 9, 14, cowlSurf, 0.006, (z) => [-fCowlRx(z) * 0.62, fCowlRx(z) * 0.62]), { code: TrimCode.MATTE });
     const nSlat = c.hero ? 12 : 9;
@@ -173,6 +185,12 @@ export const valkyrieCraft: CraftDef = {
     const spine: V3[] = [];
     for (let k = 0; k <= 10; k++) { const z = 1.25 + (k / 10) * 2.1; spine.push([0, cowlSurf(0, z) + 0.008, z]); }
     c.add('trim', tube({ path: spine, radius: 0.013, radial: 6, along: 1, capStart: true, capEnd: true }), { code: TrimCode.GOLD });
+    // belt line along each cowling shoulder
+    for (const sx of [1, -1]) {
+      const belt: V3[] = [];
+      for (let k = 0; k <= 8; k++) { const z = 1.4 + (k / 8) * 1.95; const x = sx * fCowlRx(z) * 0.9; belt.push([x, cowlSurf(x, z) + 0.004, z]); }
+      c.add('trim', tube({ path: belt, radius: 0.008, radial: 4, along: 1, capStart: true, capEnd: true }), { code: TrimCode.GOLD });
+    }
     // ram-air slots on the cowling shoulders
     c.addMirrored('trim', surfacePatch(0.26, 0.4, 1.35, 1.85, 5, 9, cowlSurf, 0.007), { code: TrimCode.MATTE });
 
@@ -186,13 +204,13 @@ export const valkyrieCraft: CraftDef = {
     const flareA = Math.atan2(fFlare(itT), fSheerY(itT) - y4(itT)); // topsides lean (outward normal tilts down)
     const itYc = (flankYA(itT) + flankYB(itT)) / 2;
     const itX = chordX(itT, itYc) + belly(itT) - FACE; // x of the module's flat back
-    const dist = 0.3;
+    const dist = 0.38;
     const intake = c.pair({
       name: 'intake', pivot: [itX + FACE, itYc, IT.z1 - 0.25], slide: [dist * Math.cos(flareA), -dist * Math.sin(flareA), 0],
-      axis: [Math.sin(flareA), Math.cos(flareA), 0], angle: -0.2, window: [0.0, 0.42], ease: 'out',
+      axis: [Math.sin(flareA), Math.cos(flareA), 0], angle: -0.26, window: [0.0, 0.42], ease: 'out',
     });
     const sleeve = c.pair({ name: 'sleeve', pivot: [0.52, 0.34, 4.3], slide: [0, 0, 0.42], window: [0.12, 0.55], ease: 'out' });
-    const carriage = c.pair({ name: 'carriage', pivot: [0.2, 1.03, 3.75], slide: [0.36, 0, 0], window: [0.22, 0.62], ease: 'smooth' });
+    const carriage = c.pair({ name: 'carriage', pivot: [0.2, 0.99, 3.75], slide: [0.36, 0, 0], window: [0.22, 0.62], ease: 'smooth' });
     const bell = c.pair({ name: 'bell', pivot: [0.52, 0.34, 4.5], slide: [0, 0, 0.34], window: [0.38, 0.9], ease: 'out', parentPair: sleeve });
     const fin = c.pair({ name: 'fin', pivot: [hingeX, yW, hingeZ], axis: [0, 0, 1], angle: 1.02, window: [0.42, 1.0], ease: 'smooth', parentPair: carriage });
 
@@ -212,7 +230,7 @@ export const valkyrieCraft: CraftDef = {
       const mine = (grp: 'paint' | 'trim' | 'emissive', g: Geo, o: { code: number; aux?: readonly [number, number] }): void => {
         c.addPair(grp, place(g), intake, o);
       };
-      mine('paint', halfShell(st, 3.6, c.seg(12, 9), c.hero ? 2 : 1, true, true), { code: PaintCode.SECONDARY });
+      mine('paint', halfShell(st, 3.6, c.seg(10, 8), c.hero ? 2 : 0, true, true), { code: PaintCode.LIVERY });
       // mouth on the blunt nose: dark inset, glowing lip, carbon bezel, splitter vanes
       mine('trim', superEllipsoid(FACE * 0.62, HH * 0.86, 0.012, 3, c.seg(8, 8), { pos: [FACE * 0.5, 0, L0 - 0.004] }), { code: TrimCode.MATTE });
       mine('emissive', tube({ path: loopPath(FACE * 0.72, HH * 0.94, 3, c.seg(12, 10)).map((p) => [p[0] + FACE * 0.5, p[1], L0 - 0.012] as V3), radius: 0.008, radial: 4, along: 1 }), { code: EmissiveCode.RAMP, aux: [0.15, 5.5] });
@@ -259,16 +277,16 @@ export const valkyrieCraft: CraftDef = {
     const WZ = 3.28; // root leading edge
     const wSpan = 1.2;
     const wg = blade({
-      span: wSpan, rootChord: 0.9, tipChord: 0.5, sweep: 0.4, dihedral: 0.03, thickness: 0.1, tipThickness: 0.07, camber: 0.04,
-      stations: c.seg(8, 6), half: c.seg(9, 7), z0: WZ, roundTip: false,
+      span: wSpan, rootChord: 0.92, tipChord: 0.5, sweep: 0.42, dihedral: 0.03, thickness: 0.115, tipThickness: 0.08, camber: 0.05,
+      stations: c.seg(6, 5), half: c.seg(8, 6), z0: WZ, roundTip: false,
     });
     xf(wg, { pos: [0.012, yW, 0] });
     c.addPair('paint', wg, fin, { code: PaintCode.PRIMARY });
     // tip end plate (cobalt), swept back, taller above the wing than below
-    const ep = blade({ span: 0.5, rootChord: 0.62, tipChord: 0.38, sweep: 0.24, thickness: 0.05, tipThickness: 0.04, stations: 4, half: 6, z0: 3.62, roundTip: false });
-    xf(ep, { rot: [0, 0, Math.PI / 2], pos: [0.012 + wSpan, yW - 0.14, 0] });
+    const ep = blade({ span: 0.46, rootChord: 0.56, tipChord: 0.34, sweep: 0.22, thickness: 0.05, tipThickness: 0.04, stations: 4, half: 6, z0: 3.66, roundTip: false });
+    xf(ep, { rot: [0, 0, Math.PI / 2], pos: [0.012 + wSpan, yW - 0.12, 0] });
     c.addPair('paint', ep, fin, { code: PaintCode.SECONDARY });
-    c.addPair('trim', tube({ path: [[0.012 + wSpan + 0.03, yW + 0.36, 3.86], [0.012 + wSpan + 0.03, yW + 0.36, 4.24]], radius: 0.012, radial: 5, along: 1, capStart: true, capEnd: true }), fin, { code: TrimCode.GOLD });
+    c.addPair('trim', tube({ path: [[0.012 + wSpan + 0.03, yW + 0.34, 3.86], [0.012 + wSpan + 0.03, yW + 0.34, 4.22]], radius: 0.012, radial: 5, along: 1, capStart: true, capEnd: true }), fin, { code: TrimCode.GOLD });
     // hinge barrel + gold end caps
     c.addPair('trim', cylinderZ(0.058, 0.058, 0.52, c.seg(12, 9), true, { pos: [hingeX, yW, 3.48] }), fin, { code: TrimCode.TITANIUM });
     for (const z of [3.455, 4.0]) c.addPair('trim', cylinderZ(0.068, 0.068, 0.025, c.seg(12, 9), true, { pos: [hingeX, yW, z] }), fin, { code: TrimCode.GOLD });
@@ -276,14 +294,16 @@ export const valkyrieCraft: CraftDef = {
     c.addPair('emissive', tube({
       path: [[0.07, yW + 0.012, WZ], [0.55, yW + 0.026, WZ + 0.18], [wSpan, yW + 0.04, WZ + 0.4]], radius: 0.013, radial: 5, along: 3,
     }), fin, { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
-    // plinth + rails
-    c.add('trim', pillow(1.7, 0.14, 0.7, 0.6, 3, { pos: [0, 0.93, 3.78] }), { code: TrimCode.GUNMETAL });
-    for (const z of [3.6, 3.96]) c.add('trim', tube({ path: [[-0.82, 1.01, z], [0.82, 1.01, z]], radius: 0.016, radial: 8, along: 2, capStart: true, capEnd: true }), { code: TrimCode.CHROME });
+    // trailing-edge lip
+    c.addPair('trim', tube({ path: [[0.03, yW + 0.012, WZ + 0.92], [0.6, yW + 0.022, WZ + 0.78], [wSpan, yW + 0.04, WZ + 0.42 + 0.5]], radius: 0.009, radial: 4, along: 2 }), fin, { code: TrimCode.CARBON });
+    // mounting plate + rails (the carriages slide on these)
+    c.add('trim', xf(plate({ outline: [[-0.92, 3.52], [-0.8, 3.44], [0.8, 3.44], [0.92, 3.52], [0.92, 4.06], [0.8, 4.12], [-0.8, 4.12], [-0.92, 4.06]], thickness: 0.07, bevel: 0.02 }), { pos: [0, 0.9, 0] }), { code: TrimCode.GUNMETAL });
+    for (const z of [3.6, 3.96]) c.add('trim', tube({ path: [[-0.82, 0.96, z], [0.82, 0.96, z]], radius: 0.016, radial: 8, along: 2, capStart: true, capEnd: true }), { code: TrimCode.CHROME });
     // carriage: shoe + pylon + clevis ears
-    const py = blade({ span: 0.34, rootChord: 0.66, tipChord: 0.5, sweep: 0.12, thickness: 0.12, tipThickness: 0.1, stations: 4, half: 6, z0: 3.44, roundTip: false });
-    xf(py, { rot: [0, 0, Math.PI / 2], pos: [0.065, 1.06, 0] });
+    const py = blade({ span: 0.4, rootChord: 0.66, tipChord: 0.5, sweep: 0.14, thickness: 0.09, tipThickness: 0.08, stations: 4, half: 6, z0: 3.44, roundTip: false });
+    xf(py, { rot: [0, 0, Math.PI / 2], pos: [0.065, 1.0, 0] });
     c.addPair('trim', py, carriage, { code: TrimCode.GUNMETAL });
-    c.addPair('trim', pillow(0.36, 0.06, 0.58, 0.6, 3, { pos: [0.19, 1.04, 3.75] }), carriage, { code: TrimCode.TITANIUM });
+    c.addPair('trim', pillow(0.36, 0.05, 0.58, 0.6, 3, { pos: [0.19, 0.985, 3.75] }), carriage, { code: TrimCode.TITANIUM });
     for (const z of [3.44, 4.0]) c.addPair('trim', pillow(0.1, 0.14, 0.04, 0.6, 3, { pos: [0.065, yW - 0.08, z] }), carriage, { code: TrimCode.GUNMETAL });
 
     // ───────── exhaust ─────────
@@ -292,21 +312,18 @@ export const valkyrieCraft: CraftDef = {
       const bp = sx > 0 ? bell.R : bell.L;
       const x = sx * 0.52;
       const y = 0.34;
-      // fixed collar (flange, outer barrel, rolled lip, bore); duplicated flagged rows make the hard creases
+      // fixed collar (flange, outer barrel, rolled lip, bore); a flagged row is a hard crease
       c.add('trim', lathe({
-        profile: [
-          [4.19, 0.34], [4.225, 0.34], [4.225, 0.34, true], [4.225, 0.285], [4.225, 0.285, true], [4.36, 0.275], [4.372, 0.262],
-          [4.372, 0.262, true], [4.372, 0.238], [4.372, 0.238, true], [4.3, 0.236], [4.22, 0.236],
-        ],
-        segs: c.seg(20, 14), center: [x, y, 0],
+        profile: [[4.19, 0.34], [4.225, 0.34, true], [4.225, 0.285, true], [4.36, 0.275], [4.372, 0.262, true], [4.372, 0.238, true], [4.3, 0.236], [4.22, 0.236]],
+        segs: c.seg(16, 12), center: [x, y, 0],
       }), { code: TrimCode.GUNMETAL });
       // stage 1 sleeve (rear lip, bore) + gold seal ring
       c.add('trim', lathe({
-        profile: [[3.82, 0.226], [4.44, 0.226], [4.44, 0.226, true], [4.44, 0.208], [4.44, 0.208, true], [4.0, 0.208]], segs: c.seg(20, 14), center: [x, y, 0],
+        profile: [[3.82, 0.226], [4.44, 0.226, true], [4.44, 0.208, true], [4.0, 0.208]], segs: c.seg(16, 12), center: [x, y, 0],
       }), { part: sp, code: TrimCode.TITANIUM });
-      c.add('trim', lathe({ profile: [[4.388, 0.226], [4.396, 0.239], [4.424, 0.239], [4.432, 0.226]], segs: c.seg(20, 14), center: [x, y, 0] }), { part: sp, code: TrimCode.GOLD });
+      c.add('trim', lathe({ profile: [[4.388, 0.226], [4.396, 0.239], [4.424, 0.239], [4.432, 0.226]], segs: c.seg(16, 12), center: [x, y, 0] }), { part: sp, code: TrimCode.GOLD });
       // stage 2 rolled exit lip
-      c.add('trim', lathe({ profile: [[4.468, 0.19], [4.48, 0.2], [4.5, 0.2], [4.508, 0.19]], segs: c.seg(20, 14), center: [x, y, 0] }), { part: bp, code: TrimCode.TITANIUM });
+      c.add('trim', lathe({ profile: [[4.468, 0.19], [4.48, 0.2], [4.5, 0.2], [4.508, 0.19]], segs: c.seg(16, 12), center: [x, y, 0] }), { part: bp, code: TrimCode.TITANIUM });
       // stage 2 bell + plume
       nozzleBell(c, { at: [x, y, 4.5], radius: 0.19, length: 0.55, part: bp, plumeLength: 4.4, shock: 5 });
     }
@@ -321,6 +338,21 @@ export const valkyrieCraft: CraftDef = {
         const pth: V3[] = [0.3, 0.42, 0.54, 0.64].map((yy) => [sx * (flankX(t, yy) + 0.012), yy, z] as V3);
         glow(c, pth, 0.009);
       }
+    }
+
+    // hero-only hardware: deck cleats, mirror pods, mast puck
+    if (c.hero) {
+      for (const [x, z] of [[0.2, -3.0], [-0.2, -3.0], [0.98, 3.85], [-0.98, 3.85]] as const) {
+        const t = tOfZ(z);
+        const y = x * x < 0.1 ? yp(t) + 0.006 : y1(t) - 0.02;
+        c.add('trim', capsuleZ(0.022, 0.16, 6, { pos: [x, y + 0.03, z] }), { code: TrimCode.TITANIUM });
+        for (const dz of [-0.06, 0.06]) c.add('trim', ellipsoid(0.014, 0.03, 0.014, 6, { pos: [x, y + 0.012, z + dz] }), { code: TrimCode.TITANIUM });
+      }
+      for (const sx of [1, -1]) {
+        c.add('trim', ellipsoid(0.045, 0.03, 0.07, 8, { pos: [sx * 0.62, deckY(tOfZ(-0.62)) + 0.2, -0.62] }), { code: TrimCode.GUNMETAL });
+        c.add('trim', tube({ path: [[sx * 0.6, deckY(tOfZ(-0.62)) + 0.02, -0.6], [sx * 0.62, deckY(tOfZ(-0.62)) + 0.18, -0.62]], radius: 0.012, radial: 5, along: 1 }), { code: TrimCode.CARBON });
+      }
+      c.add('trim', ellipsoid(0.07, 0.035, 0.07, 8, { pos: [0, cowlSurf(0, 3.3) + 0.03, 3.3] }), { code: TrimCode.MATTE });
     }
 
     // anchors

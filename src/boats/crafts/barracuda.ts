@@ -174,7 +174,7 @@ export const barracudaCraft: CraftDef = {
     c.addPair('trim', cw, canard, { code: TrimCode.CARBON });
     // neon-lime leading-edge strip + vertical hinge pin
     c.addPair('emissive', tube({ path: [wingPoint(cStow, cPivot, [0, 0, -0.008]), wingPoint(cStow, cPivot, [cSpan * 0.96, 0, -0.008])], radius: 0.01, radial: 5, along: 1 }), canard, { code: EmissiveCode.RAMP, aux: [0.7, 3.6] });
-    c.addPair('trim', cylinderZ(0.055, 0.055, 0.14, 10, true, { rot: [-Math.PI / 2, 0, 0], pos: [cPivot[0] - 0.04, cPivot[1] - 0.07, cPivot[2] + 0.04] }), canard, { code: TrimCode.TITANIUM });
+    c.addPair('trim', cylinderZ(0.05, 0.05, 0.1, 10, true, { rot: [-Math.PI / 2, 0, 0], pos: [cPivot[0] - 0.04, cPivot[1] - 0.06, cPivot[2] + 0.04] }), canard, { code: TrimCode.TITANIUM });
 
     // ───────────── flank cheek intakes, cheek plates + gill vents ─────────────
     {
@@ -206,9 +206,9 @@ export const barracudaCraft: CraftDef = {
     // ───────────── dorsal spine (lifts) ─────────────
     const lift = 0.8;
     const spine = c.part({ name: 'spine', pivot: [0, 0.6, 2.4], slide: [0, lift, 0], window: [0.24, 0.7], ease: 'smooth' });
-    const spZ = [0.6, 0.8, 1.1, 1.5, 2.0, 2.6, 3.1, 3.4, 3.62];
-    const spRx = [0.16, 0.34, 0.52, 0.62, 0.66, 0.63, 0.58, 0.53, 0.5];
-    const spTop = [0.66, 0.88, 1.0, 1.06, 1.04, 0.99, 0.94, 0.9, 0.87];
+    const spZ = [0.56, 0.78, 1.1, 1.5, 2.0, 2.6, 3.1, 3.4, 3.62];
+    const spRx = [0.1, 0.3, 0.5, 0.61, 0.66, 0.63, 0.58, 0.53, 0.5];
+    const spTop = [0.64, 0.86, 1.0, 1.06, 1.04, 0.99, 0.94, 0.9, 0.87];
     const spBot = 0.3;
     const spSt = spZ.map((z, i) => ({ z, cx: 0, cy: spBot + 0.08, rx: spRx[i], rt: spTop[i] - spBot - 0.08, rb: 0.08, n: i === spZ.length - 1 ? 3.6 : 3.2 }));
     c.add('paint', fuselage({ stations: spSt, around: c.seg(20, 14), subdivide: c.hero ? 2 : 1, capStart: true, capEnd: true }), { part: spine, code: PaintCode.LIVERY });
@@ -227,6 +227,11 @@ export const barracudaCraft: CraftDef = {
     c.add('emissive', pillow(0.5, 0.018, 0.02, 0.8, 2, { pos: [0, 0.4, 3.66] }), { part: spine, code: EmissiveCode.STEADY, aux: [1.6, 0] });
     // underside panel (carbon) so the lifted spine looks finished
     c.add('trim', pillow(1.0, 0.03, 3.3, 0.35, 3, { pos: [0, spBot - 0.02, 2.3] }), { part: spine, code: TrimCode.CARBON });
+    // underside cross-ribs + a soft lime under-glow strip (reads when the spine is lifted)
+    for (const zr of c.hero ? [1.0, 1.55, 2.1, 2.65, 3.2] : [1.3, 2.1, 2.9]) {
+      c.add('trim', pillow(0.84, 0.05, 0.07, 0.7, c.hero ? 3 : 2, { pos: [0, spBot - 0.045, zr] }), { part: spine, code: TrimCode.GUNMETAL });
+    }
+    c.add('emissive', tube({ path: [[0, spBot - 0.05, 0.9], [0, spBot - 0.05, 3.4]], radius: 0.012, radial: 5, along: 1 }), { part: spine, code: EmissiveCode.STEADY, aux: [1.1, 0] });
     // ram-air louvres on the spine flanks (dark slots)
     for (const sx of [1, -1] as const) {
       for (let g = 0; g < 3; g++) {

@@ -190,7 +190,7 @@ export const ironcladCraft: CraftDef = {
       const zf = stowFront[k];
       const Lk = plateLen[k];
       const hwE = (zr: number): number => (0.74 - 0.44 * uOf(zr - cum[k]) + stepHw[k]) * W;
-      const topE = (zr: number): number => 0.9 - 0.4 * uOf(zr - cum[k]) + stepTop[k];
+      const topE = (zr: number): number => 0.82 - 0.3 * uOf(zr - cum[k]) + stepTop[k];
       const nose = (zr: number): number => clamp((zr - zf) / 0.12, 0, 1);
       const hwN = (zr: number): number => hwE(zr) * (0.88 + 0.12 * Math.sqrt(nose(zr)));
       const topN = (zr: number): number => topE(zr) - 0.05 * (1 - Math.sqrt(nose(zr)));

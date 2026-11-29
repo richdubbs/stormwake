@@ -58,7 +58,7 @@ export const sunrunnerCraft: CraftDef = {
       if (t <= 0.45) return flankTable(t);
       const base = hullX(sOf(zOf(t))) + 0.02;
       // slight tuck of the planing hips towards the transom
-      return base * (1 - 0.14 * sstep(0.88, 1, t));
+      return base * (1 - 0.27 * sstep(0.82, 1, t));
     };
     const kn = (arr: readonly number[]) => pchip(TK.map((t, i) => [t, arr[i]] as const));
     const deckYk = kn([0.62, 0.7, 0.8, 0.88, 0.89, 0.85, 0.84, 0.876, 0.854, 0.827, 0.8, 0.772, 0.756, 0.745]);
@@ -140,6 +140,13 @@ export const sunrunnerCraft: CraftDef = {
       c.add('trim', ellipsoid(0.085 * k, 0.045 * k, 0.085 * k, c.seg(10, 8), { pos: [px, cy + 0.43, pz - 0.03] }), { code: TrimCode.VISOR });
     }
 
+    // wing mirrors on short stalks (friendly cream pods)
+    for (const sx of [1, -1] as const) {
+      const mx = sx * 0.55, mz = cz - 0.5, my = deckAt(mx, mz);
+      c.add('trim', tube({ path: [[mx, my - 0.01, mz], [mx, my + 0.08, mz - 0.02]], radius: 0.014, radial: 5, along: 1 }), { code: TrimCode.CARBON });
+      c.add('paint', ellipsoid(0.06, 0.04, 0.095, c.seg(8, 6), { pos: [mx, my + 0.1, mz - 0.03] }), { code: PaintCode.SECONDARY });
+    }
+
     // ───────── engine bay pan on the deck ─────────
     const panTop = (z: number): number => deckY(z) + 0.032;
     {
@@ -156,10 +163,10 @@ export const sunrunnerCraft: CraftDef = {
     const hingeY = deckY(1.7) + 0.015;
     const hingeSlope = (deckY(3.25) - deckY(0.05)) / 3.2;
     const cowl = c.pair({
-      name: 'cowl', pivot: [hingeX, hingeY, 1.7], axis: [0, hingeSlope, 1], angle: -1.9, slide: [0.04, 0.0, 0], window: [0.12, 0.62], ease: 'smooth',
+      name: 'cowl', pivot: [hingeX, hingeY, 1.7], axis: [0, hingeSlope, 1], angle: -1.9, slide: [0.04, 0.0, 0], window: [0.16, 0.7], ease: 'smooth',
     });
     const coreY = (z: number): number => panTop(z) + 0.13;
-    const core = c.part({ name: 'core', pivot: [0, coreY(2), 2], slide: [0, 0.27, 0], window: [0.4, 0.9], ease: 'out' });
+    const core = c.part({ name: 'core', pivot: [0, coreY(2), 2], slide: [0, 0.27, 0], window: [0.45, 0.92], ease: 'out' });
     const turbine = c.part({ name: 'turbine', parent: core, pivot: [0, coreY(1.02), 1.02], spin: { axis: [0, 0, 1], rate: 34 } });
 
     // sponson kinematics: arm (yaw about a vertical hinge inside the hull) carries the wing hinge H2; the wing rolls flat + sweeps
@@ -167,7 +174,7 @@ export const sunrunnerCraft: CraftDef = {
     const H1: V3 = [0.7, wingMidY, -0.3];
     const H2: V3 = [SP.x0 + 0.02, wingMidY, SP.z0 - 0.02];
     const armYaw = THREE.MathUtils.degToRad(38);
-    const arm = c.pair({ name: 'arm', pivot: H1, axis: [0, 1, 0], angle: armYaw, window: [0.0, 0.45], ease: 'out' });
+    const arm = c.pair({ name: 'arm', pivot: H1, axis: [0, 1, 0], angle: armYaw, window: [0.0, 0.5], ease: 'out' });
     // wing deployed orientation (starboard): span azimuth psi from +Z towards +X, rising delta, upper surface up
     const psi = THREE.MathUtils.degToRad(58);
     const delta = THREE.MathUtils.degToRad(15);
@@ -179,8 +186,8 @@ export const sunrunnerCraft: CraftDef = {
     const rRest = new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0));
     const rWing = new THREE.Matrix4().makeRotationY(-armYaw).multiply(rTarget.clone().multiply(rRest.clone().invert()));
     const wa = axisAngle(rWing);
-    const wing = c.pair({ name: 'wing', parentPair: arm, pivot: H2, axis: wa.axis, angle: wa.angle, window: [0.22, 0.88], ease: 'smooth' });
-    const nozzle = c.pair({ name: 'nozzle', pivot: [0.45, 0.27, 3.95], slide: [0, 0, 0.3], axis: [0, 1, 0], angle: 0.14, window: [0.55, 1], ease: 'out' });
+    const wing = c.pair({ name: 'wing', parentPair: arm, pivot: H2, axis: wa.axis, angle: wa.angle, window: [0.3, 0.92], ease: 'smooth' });
+    const nozzle = c.pair({ name: 'nozzle', pivot: [0.45, 0.27, 3.95], slide: [0, 0, 0.3], axis: [0, 1, 0], angle: 0.14, window: [0.6, 1], ease: 'out' });
 
     // ───────── engine hood: two clamshell halves ─────────
     {
@@ -210,6 +217,9 @@ export const sunrunnerCraft: CraftDef = {
         const e = 2 / nExp;
         return [seam + w * Math.pow(Math.cos(th), e), deckY(z) + 0.015 + h * Math.pow(Math.sin(th), e), z];
       };
+      // carbon piping along the hood shoulder
+      const pipeZ = Array.from({ length: c.seg(9, 7) }, (_, i) => 0.45 + (i / (c.seg(9, 7) - 1)) * 2.5);
+      c.addPair('trim', tube({ path: pipeZ.map((z) => skin(z, 0.1)), radius: 0.011, radial: c.seg(5, 4), along: 1 }), cowl, { code: TrimCode.CARBON });
       for (const th of [0.42, 0.56, 0.7]) {
         const path = [2.2, 2.35, 2.5, 2.65].map((z) => skin(z, th));
         c.addPair('emissive', tube({ path, radius: 0.011, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }), cowl, { code: EmissiveCode.RAMP, aux: [1.3, 4.5] });
@@ -320,7 +330,7 @@ export const sunrunnerCraft: CraftDef = {
     }
 
     // ───────── stern: carbon fascia panel, surf fin, twin nozzles, transom boost bar ─────────
-    c.add('trim', pillow(1.78, 0.42, 0.06, 0.5, 3, { pos: [0, 0.23, L / 2 + 0.012] }), { code: TrimCode.MATTE });
+    c.add('trim', pillow(1.52, 0.42, 0.06, 0.5, 3, { pos: [0, 0.23, L / 2 + 0.012] }), { code: TrimCode.MATTE });
     for (const sx of [1, -1] as const) {
       const np = sx > 0 ? nozzle.R : nozzle.L;
       nozzleBell(c, { at: [sx * 0.45, 0.25, L / 2 + 0.3], radius: 0.15, length: 0.46, part: np, plumeLength: 4.2, shock: 5 });
@@ -328,7 +338,7 @@ export const sunrunnerCraft: CraftDef = {
     ledBar(c, { at: [0, 0.56, L / 2 + 0.002], width: 1.3, height: 0.06, curve: 0.03 });
     {
       // surf-fin: swept, tapered dorsal stabiliser behind the hood (amber light along its leading edge)
-      const fin = wingLoft({ span: 0.5, rootChord: 0.62, tipChord: 0.2, sweep: 0.42, thickness: 0.085, tipThickness: 0.05, stations: c.seg(6, 5), half: c.seg(7, 6) });
+      const fin = wingLoft({ span: 0.62, rootChord: 0.66, tipChord: 0.22, sweep: 0.46, thickness: 0.15, tipThickness: 0.09, stations: c.seg(6, 5), half: c.seg(7, 6) });
       xf(fin, { rot: [0, 0, Math.PI / 2], pos: [0, deckY(3.45) - 0.06, 3.22] });
       c.add('paint', fin, { code: PaintCode.SECONDARY });
       const f0 = deckY(3.45) - 0.06;
