@@ -3,7 +3,7 @@
  * screens call. Modules never call each other directly; everything meets here.
  */
 import * as THREE from 'three/webgpu';
-import type { IAudioSystem, IChampionship, UIActions } from '../core/contracts';
+import type { IChampionship, UIActions } from '../core/contracts';
 import { EventBus } from '../core/EventBus';
 import { GameLoop } from '../core/GameLoop';
 import { createInputManager, type InputManager } from '../core/InputManager';
@@ -29,7 +29,7 @@ import { Autopilot } from './Autopilot';
 import { BoatSet } from './BoatSet';
 import { DryDock } from './DryDock';
 import { bindEffects } from './EffectsBridge';
-import { createAudioSystem } from './modules';
+import { createAudioSystem, type AudioSystem } from './modules';
 import { Stage } from './Stage';
 import { WorldCache, type World } from './World';
 
@@ -79,7 +79,7 @@ export class App implements UIActions {
   /** The title-screen race runs on its own bus so it never reaches the HUD, announcer or haptics. */
   private readonly attractBus = new EventBus();
   readonly input: InputManager;
-  readonly audio: IAudioSystem;
+  readonly audio: AudioSystem;
   readonly ui: UI;
   stage!: Stage;
   rig!: ChaseCameraRig;
@@ -212,13 +212,10 @@ export class App implements UIActions {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.state === 'race') this.pause();
     });
-    // Browsers only start audio from a real gesture, so unlock from inside one until it takes.
+    // Browsers only start audio from a real gesture. Ask from inside every one until it is really running
+    // (a resolved unlock() is not proof of that), and again if the browser ever suspends it.
     const unlock = (): void => {
-      void this.audio.unlock().then(() => {
-        if (!this.audio.ready) return;
-        window.removeEventListener('pointerdown', unlock);
-        window.removeEventListener('keydown', unlock);
-      });
+      if (this.audio.stats.contextState !== 'running') void this.audio.unlock();
     };
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
@@ -779,13 +776,14 @@ export class App implements UIActions {
 
   start(): void {
     if (this.state !== 'title') return;
-    // A pad press is not a browser gesture: asking then would leave the audio context stuck.
-    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) {
-      if (!this.soundHintShown) this.ui.showNotice('Click or press a key once to turn sound on.');
-      this.soundHintShown = true;
-    } else {
-      void this.audio.unlock().then(() => this.audio.announce('stormwake'));
-    }
+    void this.audio.unlock().then(() => {
+      this.audio.announce('stormwake');
+      // A pad press is not a browser gesture, so the sound may still be waiting for one.
+      if (this.audio.stats.contextState !== 'running' && !this.soundHintShown) {
+        this.soundHintShown = true;
+        this.ui.showNotice('Click or press a key once to turn sound on.');
+      }
+    });
     this.setMusic('title');
     this.goTrackSelect(this.sel.mode);
   }
