@@ -139,7 +139,7 @@ function buildWaterfallGeometry(width: number, height: number, steps: number, bo
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  void nrm;
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setAttribute('aWf', new THREE.Float32BufferAttribute(wf, 4));
   g.setIndex(idx);
