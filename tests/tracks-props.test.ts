@@ -551,9 +551,9 @@ describe('curtains in tunnels', () => {
     const layout = getTrackLayout('ironvale');
     const h = makeHarness(layout);
     h.run(buildCurtains);
-    // main sheet + inner layer + mist per curtain (+ one foam collar mesh), no per-side strands
+    // main sheet + inner layer per curtain (+ one foam collar mesh): no per-side strands and no fx.mist shell in tunnels
     const fxMeshes = h.root.children.filter((c) => !c.name.startsWith('kit:') && !(c instanceof THREE.Light));
-    expect(fxMeshes.length).toBe(layout.curtains.length * 3 + 1);
+    expect(fxMeshes.length).toBe(layout.curtains.length * 2 + 1);
     expect(h.waterfalls).toHaveLength(layout.curtains.length);
     h.dispose();
   });
