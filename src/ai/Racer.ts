@@ -55,21 +55,25 @@ const APPROACH_SPEED = 40;
 const APPROACH_MIN = 8 * Math.PI / 180;
 const APPROACH_MAX = 40 * Math.PI / 180;
 /** The landing must be this far (m along the branch) from its start, and no further than LAND_MAX_S / 62% of it. */
-const LAND_MIN_S = 38;
-const LAND_MAX_S = 150;
+const LAND_MIN_S = 24;
+const LAND_MAX_S = 165;
 /** Peak height above the ledge the vault aims for, m. Above ~4 m the hull is clear of the main channel wall. */
-const VAULT_CLEARANCE = 4.9;
+const VAULT_CLEARANCE = 5.5;
 /** Measured vault apex minus vaultApexFor (the stern dip adds a little), m. */
 const APEX_BIAS = 0.7;
-/** Landing aim on the branch (m along it), the lateral launch position as a share of the half width, and how far
- * toward the wall the run-up line may extend. */
-const LAND_AIM_S = 100;
-const LAUNCH_U = 0.3;
+/** How far toward the wall the run-up line may extend (share of the half width). */
 /** Allowed lateral miss of the predicted touch-down, as a share of the branch half width. */
-const LAND_LATERAL = 0.42;
+const LAND_LATERAL = 0.7;
 const CORRIDOR_U = 0.78;
 /** Hull height above the ledge needed when crossing the main wall plane (project() then hands over to the branch). */
-const CROSS_CLEAR = 3.4;
+const CROSS_CLEAR = 4.2;
+/** How far (m) the flight line may miss the centre of the branch mouth. */
+const MOUTH_LATERAL = 4.5;
+/** In-flight bend: hull yaw off the velocity (rad) per metre of predicted touch-down error, its limit, and the error (m)
+ * beyond which the afterburner is lit to act on it. */
+const AIR_BEND = 0.045;
+const AIR_BEND_MAX = 0.5;
+const AIR_FIX_ERR = 1.6;
 /** Flight shortened by air drag. */
 const AIR_DRAG_LOSS = 0.03;
 const AIM_FAR = 0;
@@ -107,6 +111,9 @@ export interface AIStats {
   vaultMissed: number;
   shortcutsTaken: number;
   rampsUsed: number;
+  /** Shortcut approaches begun / abandoned before a vault (diagnostics). */
+  approaches: number;
+  aborts: number;
 }
 
 /** Racing line character per archetype: bruisers cut and hug the inside, carvers draw wide smooth arcs. */
@@ -139,8 +146,11 @@ export class Racer {
   readonly rampOk: Uint8Array;
   /** Debug telemetry: last speed target (m/s). */
   dbgVt = 0;
+  dbgAbort = '';
+  dbgWhy = '';
   get dbgPlan(): number { return this.planState; }
   get dbgAimErr(): number { return this.aimErr; }
+  get dbgCorr(): number[] { return [this.cpx, this.cpz, this.cdx, this.cdz, this.corrStart, this.corrD]; }
 
   // localisation
   private readonly ownQ: TrackSample = createTrackSample();
@@ -189,12 +199,14 @@ export class Racer {
   private cEnd = 0; // corridor coordinate where the corridor hands over to the branch path
   private planFlightStart = 0;
   private aimErr = 0;
+  private readonly approachSpeed: number;
   private corrStart = 0; private corrD = 0; private wallSide = 0; private planVyT = 0;
   private readonly decided: Uint8Array;
   private readonly take: Uint8Array;
   private landSlope = 0;
   private landTick = 0;
   private landShort = false;
+  private landErr = 0;
   private rampTarget = -1;
 
   // stuck / recovery
@@ -223,6 +235,8 @@ export class Racer {
     this.boostGreed = r();
     this.cornerFactor = CORNER_FACTOR[this.cls] * (archetype === 'bruiser' ? 1.015 : archetype === 'apexCarver' ? 1.005 : 1);
     this.noiseAmp = STEER_NOISE[this.cls];
+    // A hull below its planing speed porpoises: run up to a vault at a speed it is comfortable at.
+    this.approachSpeed = clamp(0.76 * this.hull.baseSpeed, APPROACH_VAULT_SPEED, 68);
     this.gripAcc = this.hull.aLat * CLASS_FEEL[this.cls].gripCap;
     this.gripRate = CLASS_FEEL[this.cls].grip;
     const nb = ctx.spline.branchCount;
@@ -479,7 +493,7 @@ export class Racer {
     if (cruise) vt = Math.min(vt, this.hull.baseSpeed * 0.5);
     if (this.planState === P_APPROACH && this.planMouth && this.isRaised(this.planMouth) && this.planRamp < 0) {
       // A controlled run-up: keeps the hull planted and shortens the flight.
-      vt = Math.min(vt, APPROACH_VAULT_SPEED);
+      vt = Math.min(vt, this.approachSpeed);
     }
     if (this.vCap < vt) vt = this.vCap;
     this.dbgVt = vt;
@@ -577,9 +591,15 @@ export class Racer {
       && this.isRaised(this.planMouth)) {
       // Follow the run-up line: from its entry (still inside the channel) to the launch point and on to the landing.
       const a = (b.position.x - this.cpx) * this.cdx + (b.position.z - this.cpz) * this.cdz;
-      const aT = clamp(a + Math.max(Ld, 22), -this.corrStart, this.cEnd);
-      this.lastTargetX = this.cpx + this.cdx * aT;
-      this.lastTargetZ = this.cpz + this.cdz * aT;
+      const e = (b.position.x - this.cpx) * -this.cdz + (b.position.z - this.cpz) * this.cdx; // + = left of the line
+      const look = Math.max(Ld * 1.25, 26);
+      const aT = clamp(a + look, -this.corrStart, this.cEnd);
+      // Approach the line at a bounded angle, as on the normal path: the target stays beside the line when far off it.
+      const theta = clamp(APPROACH_ANGLE * (APPROACH_SPEED / Math.max(b.speed, 20)), APPROACH_MIN, APPROACH_MAX);
+      const w = look * Math.tan(theta);
+      const off = e - clamp(e, -w, w); // zero once within reach of the line
+      this.lastTargetX = this.cpx + this.cdx * aT + -this.cdz * off;
+      this.lastTargetZ = this.cpz + this.cdz * aT + this.cdx * off;
       return;
     }
     if (this.planState === P_APPROACH || this.planState === P_JUMP) {
@@ -1095,6 +1115,7 @@ export class Racer {
     void q;
     void v;
     const aw = ctx.aw;
+    ctx.stats.approaches++;
     this.planMouth = m;
     this.planState = P_APPROACH;
     this.planTimer = 0;
@@ -1108,7 +1129,7 @@ export class Racer {
     this.corrD = 0;
     this.wallSide = 0;
     if (this.isRaised(m) && !(m.ramp >= 0 && this.rampOk[m.ramp])) {
-      const D = this.vaultSolution(m, APPROACH_VAULT_SPEED);
+      const D = this.vaultSolution(m, this.approachSpeed);
       if (D < 0 || !this.buildCorridor(ctx, m, D)) {
         this.planState = P_NONE;
         this.planMouth = null;
@@ -1135,38 +1156,55 @@ export class Racer {
   private buildCorridor(ctx: DriverCtx, m: BranchMouth, D: number): boolean {
     const bg = ctx.paths.geo(m.branch);
     const mg = ctx.paths.geo(0);
-    const sA = Math.min(LAND_AIM_S, m.length * 0.45);
-    const ai = Math.min(bg.n - 1, Math.round(sA / bg.ds));
-    const ax = bg.cx[ai]!;
-    const az = bg.cz[ai]!;
     const ie = Math.round(m.entryMainS / mg.ds) % mg.n;
     // Which side of the main the entry sits on, and whether the strip pokes through the main wall.
     const uE = (m.ex - mg.cx[ie]!) * mg.rx[ie]! + (m.ez - mg.cz[ie]!) * mg.rz[ie]!;
     const hwM = mg.hw[ie]!;
     const side = uE >= 0 ? 1 : -1;
     this.wallSide = Math.abs(uE) + bg.hw[0]! > hwM - 1 ? side : 0;
-    const uL = side * Math.min(LAUNCH_U * hwM, Math.abs(uE));
-    // Walk back along the main from the mouth to the point at distance D from A.
-    let found = -1;
-    let px = 0;
-    let pz = 0;
-    for (let k = 0; k <= 80; k++) {
-      const i = (((ie - k) % mg.n) + mg.n) % mg.n;
-      const x = mg.cx[i]! + mg.rx[i]! * uL;
-      const z = mg.cz[i]! + mg.rz[i]! * uL;
-      if (Math.hypot(ax - x, az - z) >= D) {
-        found = k;
-        px = x;
-        pz = z;
+    // How far before the mouth the launch has to happen: the hull must be CROSS_CLEAR above the ledge when it passes the
+    // mouth (and so the main channel wall), so that project() hands it over to the branch.
+    const vy = this.planVyT;
+    const need = m.rise + CROSS_CLEAR;
+    const disc = vy * vy - 2 * GRAVITY * need;
+    const tc = this.wallSide === 0 ? 0.3 : disc > 0 ? (vy - Math.sqrt(disc)) / GRAVITY : vy / GRAVITY;
+    const dPre = Math.max(this.approachSpeed * tc, 14);
+    // Landing point on the branch: the first node whose distance from the mouth completes the flight.
+    const chord = D - dPre;
+    let ai = -1;
+    for (let i = Math.ceil(24 / bg.ds); i < bg.n; i++) {
+      if (Math.hypot(bg.cx[i]! - m.ex, bg.cz[i]! - m.ez) >= chord) {
+        ai = i;
         break;
       }
     }
-    if (found < 0) return false;
-    const dl = Math.hypot(ax - px, az - pz) || 1;
+    if (ai < 0 || ai * bg.ds > Math.min(m.length * 0.7, LAND_MAX_S + 20)) return false;
+    const ax = bg.cx[ai]!;
+    const az = bg.cz[ai]!;
+    const cl = Math.hypot(ax - m.ex, az - m.ez) || 1;
+    const dx = (ax - m.ex) / cl;
+    const dz = (az - m.ez) / cl;
+    const px = m.ex - dx * dPre;
+    const pz = m.ez - dz * dPre;
+    // The launch point must be comfortably inside the main channel.
+    let nb = ie;
+    let bd = Infinity;
+    for (let k = -90; k <= 12; k++) {
+      const i = (((ie + k) % mg.n) + mg.n) % mg.n;
+      const ddx = px - mg.cx[i]!;
+      const ddz = pz - mg.cz[i]!;
+      const dd = ddx * ddx + ddz * ddz;
+      if (dd < bd) {
+        bd = dd;
+        nb = i;
+      }
+    }
+    const uP = (px - mg.cx[nb]!) * mg.rx[nb]! + (pz - mg.cz[nb]!) * mg.rz[nb]!;
+    if (Math.abs(uP) > 0.8 * mg.hw[nb]!) return false;
     this.cpx = px;
     this.cpz = pz;
-    this.cdx = (ax - px) / dl;
-    this.cdz = (az - pz) / dl;
+    this.cdx = dx;
+    this.cdz = dz;
     this.cEnd = D + 12;
     this.corrD = D;
     // How far back the line stays comfortably inside the channel.
@@ -1177,7 +1215,7 @@ export class Racer {
       let best = Infinity;
       let bi = ie;
       for (let k = -50; k <= 50; k++) {
-        const i = (((ie - found + k) % mg.n) + mg.n) % mg.n;
+        const i = (((nb + k) % mg.n) + mg.n) % mg.n;
         const dx = qx - mg.cx[i]!;
         const dz = qz - mg.cz[i]!;
         const dd = dx * dx + dz * dz;
@@ -1194,8 +1232,10 @@ export class Racer {
     return true;
   }
 
-  private abortPlan(ctx: DriverCtx): void {
-    void ctx;
+  private abortPlan(ctx: DriverCtx, why = ''): void {
+    ctx.stats.aborts++;
+    this.dbgAbort = why;
+    if (this.planMouth) this.take[this.planMouth.branch] = 0; // no second try at the same mouth this lap
     this.planState = P_NONE;
     this.planMouth = null;
   }
@@ -1211,7 +1251,7 @@ export class Racer {
     const across = (b.position.x - this.cpx) * (-this.cdz) + (b.position.z - this.cpz) * this.cdx;
     this.planTimer += 1 / 120;
     if (a > this.cEnd + 40 || (q.branch !== 0 && q.branch !== m.branch)) {
-      this.abortPlan(ctx);
+      this.abortPlan(ctx, 'corridor');
       return;
     }
     if (!raised) return; // plain alternate route: just follow the corridor onto the branch
@@ -1232,24 +1272,40 @@ export class Racer {
     // branch and the velocity points at it.
     const dE = (m.ex - b.position.x) * m.etx + (m.ez - b.position.z) * m.etz; // along the entry tangent
     if (dE < -15) {
-      this.abortPlan(ctx);
+      this.abortPlan(ctx, 'passed');
       return;
     }
     const D = this.vaultSolution(m, v);
     if (D < 0) {
-      this.abortPlan(ctx);
-      return;
-    }
-    if (Math.abs(D - this.corrD) > 12 && !this.buildCorridor(ctx, m, D)) {
-      this.abortPlan(ctx);
+      this.abortPlan(ctx, 'noD');
       return;
     }
     const st = this.solveAim(ctx, m, D);
     if (st === AIM_PASSED) {
-      this.abortPlan(ctx);
+      this.abortPlan(ctx, 'aimPassed');
       return;
     }
-    if (st !== AIM_READY) return; // not at the launch point yet: keep following the run-up line
+    if (st !== AIM_READY) {
+      this.dbgWhy = `aim${st} e=${this.aimErr.toFixed(1)}`;
+      return;
+    } // not at the launch point yet: keep following the run-up line
+    // The flight line has to pass through the mouth centre, a launch distance before it (a late or sideways press
+    // runs along the strip's outer edge, where project() does not hand the hull over to the branch).
+    {
+      const vx = b.velocity.x;
+      const vz = b.velocity.z;
+      const vh = Math.hypot(vx, vz) || 1;
+      const ex = m.ex - b.position.x;
+      const ez = m.ez - b.position.z;
+      const along = (ex * vx + ez * vz) / vh;
+      const across = Math.abs((ex * vz - ez * vx) / vh);
+      const dPre = Math.hypot(this.cpx - m.ex, this.cpz - m.ez);
+      if (across > MOUTH_LATERAL || along < dPre * 0.7 || along > dPre + 45) {
+        this.dbgWhy = `mouth across=${across.toFixed(1)} along=${along.toFixed(0)} dPre=${dPre.toFixed(0)}`;
+        if (along < dPre * 0.7 - 10) this.abortPlan(ctx, 'late');
+        return;
+      }
+    }
     // The branch strip pokes through the main channel's wall: the hull must be high when it crosses that wall plane
     // (project() hands over to the branch only above the ledge), or the wall deflects it.
     if (this.wallSide !== 0 && q.branch === 0) {
@@ -1258,14 +1314,25 @@ export class Racer {
       if (vlat > 0.5) {
         const tc = Math.max(room, 0) / vlat;
         const yc = this.planVyT * tc - 0.5 * GRAVITY * tc * tc;
-        if (yc < m.rise + CROSS_CLEAR) return;
+        if (yc < m.rise + CROSS_CLEAR) {
+          this.dbgWhy = 'cross';
+          return;
+        }
       }
     }
     // The vault needs a wet hull and a settled vertical speed (the launch adds to whatever the hull has).
-    if (b.airTime > 0.05 || b.airborne || b.immersion < 0.3 || b.velocity.y > 2.8 || b.velocity.y < -3.5) return;
+    if (b.airTime > 0.05 || b.airborne || b.immersion < 0.2 || b.velocity.y > 5 || b.velocity.y < -6) {
+      this.dbgWhy = 'planted';
+      return;
+    }
     if (v < 26 || b.fuel < VAULT_MIN_FUEL) return;
+    // Travelling straight: a turning hull keeps rotating the velocity through the charge and the flight.
+    if (Math.abs(b.angularVelocity.y) > 0.2 || Math.abs(b.steer) > 0.4) {
+      this.dbgWhy = 'straight';
+      return;
+    }
     if (m.gate >= 0 && !this.gateOpenOnArrival(ctx, m, time, Math.max(dE, 0), v)) {
-      this.abortPlan(ctx);
+      this.abortPlan(ctx, 'gate');
       return;
     }
     if (this.planDive) {
@@ -1295,7 +1362,7 @@ export class Racer {
     const ds = geo.ds;
     const n = geo.n;
     const iMin = Math.ceil(LAND_MIN_S / ds);
-    const iMax = Math.min(n - 2 - Math.ceil(20 / ds), Math.floor(Math.min(m.length * 0.62, LAND_MAX_S) / ds));
+    const iMax = Math.min(n - 2 - Math.ceil(20 / ds), Math.floor(Math.min(m.length * 0.7, LAND_MAX_S) / ds));
     // First node at distance >= D from here.
     let found = -1;
     const d2 = D * D;
@@ -1427,7 +1494,8 @@ export class Racer {
     // a hull that is already rising on a wave needs a shorter hold, one in a trough a longer one.
     const vc = b.vaultCharge;
     if (vc > 0) this.planCharged = true;
-    const vyPred = b.velocity.y + Math.sqrt(2 * GRAVITY * vaultApexFor(Math.min(vc + 2 / 120, VAULT_FULL_HOLD)) * this.hull.loft);
+    const vyNow = b.velocity.y < 0 ? 0.2 * b.velocity.y : b.velocity.y; // the launch damps a falling hull
+    const vyPred = vyNow + Math.sqrt(2 * GRAVITY * vaultApexFor(Math.min(vc + 2 / 120, VAULT_FULL_HOLD)) * this.hull.loft);
     input.jump = !(vc >= VAULT_ANTICIPATION + 0.012 && vyPred >= this.planVyT) && this.planTimer < VAULT_FULL_HOLD + 0.03;
     if (airborne && this.planTimer > VAULT_ANTICIPATION * 0.5) {
       this.planState = P_AIR;
@@ -1480,6 +1548,7 @@ export class Racer {
     const py = b.position.y;
     let slope = 0;
     this.landShort = false;
+    this.landErr = 0;
     if (m) {
       // Heading for a branch: find where the ballistic arc comes down relative to the branch centre-line.
       const bg = ctx.paths.geo(m.branch);
@@ -1510,6 +1579,7 @@ export class Racer {
         const surface = inside ? bg.cy[bj]! : mainY;
         if (y - 0.3 <= surface) {
           slope = inside ? bg.grade[bj]! : 0;
+          this.landErr = e;
           // Short of the strip (still before its start) when it comes down outside it ahead of the mouth.
           this.landShort = !inside && bj <= 2;
           break;
@@ -1557,20 +1627,16 @@ export class Racer {
     void geo;
     void line;
     void v;
-    // Hull along the velocity: lands without slip. A little pull towards the aim point for controlled flights.
+    // Hull along the velocity: lands without slip. In a vault flight the hull is yawed a little off the velocity to
+    // bend the path with the afterburner (the thrust follows the hull) so as to cancel the predicted touch-down error.
     const b = this.boat;
     const vx = b.velocity.x;
     const vz = b.velocity.z;
     const vf = vx * this.hfx + vz * this.hfz;
     const vr = vx * this.hrx + vz * this.hrz;
     const slip = Math.atan2(vr, Math.max(vf, 1));
-    const dx = this.lastTargetX - b.position.x;
-    const dz = this.lastTargetZ - b.position.z;
-    const fwd = dx * this.hfx + dz * this.hfz;
-    const lat = dx * this.hrx + dz * this.hrz;
-    const e = Math.atan2(lat, Math.max(fwd, 1));
-    const planned = this.planState === P_AIR ? 0.5 : 0;
-    return clamp(slip * 2.2 + e * planned, -0.35, 0.35);
+    const target = this.planState === P_AIR && this.planMouth ? clamp(AIR_BEND * this.landErr, -AIR_BEND_MAX, AIR_BEND_MAX) : 0;
+    return clamp((slip - target) * 2.2, -0.4, 0.4);
   }
 
   // ───────────────────────────── boost ─────────────────────────────
@@ -1592,7 +1658,7 @@ export class Racer {
       // The vault flight is ballistic: afterburner thrust follows the hull and would bend the path. Use it only to
       // bridge a gap, i.e. when the touch-down is predicted short of the branch (and for the Dive-Vault's press).
       if (this.planState === P_DIVE) want = true;
-      else if (this.planState === P_AIR && this.landShort) want = true;
+      else if (this.planState === P_AIR && (this.landShort || Math.abs(this.landErr) > AIR_FIX_ERR)) want = true;
       if (want) {
         input.boost = true;
         return;

@@ -18,7 +18,7 @@ export interface AIDirectorDebug {
 
 class AIDirector implements IAIDirector, AIDirectorDebug {
   readonly stats: AIStats = {
-    stuckResets: 0, vaultsStarted: 0, vaultLandedOnBranch: 0, vaultMissed: 0, shortcutsTaken: 0, rampsUsed: 0,
+    stuckResets: 0, vaultsStarted: 0, vaultLandedOnBranch: 0, vaultMissed: 0, shortcutsTaken: 0, rampsUsed: 0, approaches: 0, aborts: 0,
   };
   private readonly ctx: DriverCtx;
   private readonly racers: Racer[] = [];
