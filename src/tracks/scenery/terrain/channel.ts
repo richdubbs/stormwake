@@ -45,6 +45,38 @@ const _dummyBlend = (): WallBlend => ({
   mix: 0,
 });
 
+/**
+ * Lazily evaluated per-quad cull test: a quad of a branch-wide point array is dropped when any corner, edge middle
+ * or its centre (RAW heights) lies inside ANOTHER channel's footprint above that channel's water.
+ */
+function quadCuller(
+  faces: FaceIndex, branch: number, rows: readonly Station[], pts: Float32Array, cols: number, R: number,
+): (r: number, c: number) => boolean {
+  const state = new Uint8Array(Math.max(1, (R - 1) * (cols - 1)));
+  return (r: number, c: number): boolean => {
+    const id = r * (cols - 1) + c;
+    const st = state[id]!;
+    if (st !== 0) return st === 2;
+    const a = (r * cols + c) * 3;
+    const b = a + 3;
+    const cc = ((r + 1) * cols + c) * 3;
+    const d = cc + 3;
+    const s = rows[r]!.s;
+    const P = pts;
+    const test = (x: number, y: number, z: number): boolean => faces.footprintHit(x, y, z, branch, s);
+    const hit =
+      test(P[a]!, P[a + 1]!, P[a + 2]!) || test(P[b]!, P[b + 1]!, P[b + 2]!) ||
+      test(P[cc]!, P[cc + 1]!, P[cc + 2]!) || test(P[d]!, P[d + 1]!, P[d + 2]!) ||
+      test((P[a]! + P[d]!) / 2, (P[a + 1]! + P[d + 1]!) / 2, (P[a + 2]! + P[d + 2]!) / 2) ||
+      test((P[a]! + P[b]!) / 2, (P[a + 1]! + P[b + 1]!) / 2, (P[a + 2]! + P[b + 2]!) / 2) ||
+      test((P[cc]! + P[d]!) / 2, (P[cc + 1]! + P[d + 1]!) / 2, (P[cc + 2]! + P[d + 2]!) / 2) ||
+      test((P[a]! + P[cc]!) / 2, (P[a + 1]! + P[cc + 1]!) / 2, (P[a + 2]! + P[cc + 2]!) / 2) ||
+      test((P[b]! + P[d]!) / 2, (P[b + 1]! + P[d + 1]!) / 2, (P[b + 2]! + P[d + 2]!) / 2);
+    state[id] = hit ? 2 : 1;
+    return hit;
+  };
+}
+
 export interface WallPoints { pts: Float32Array; K: number; R: number }
 
 interface BranchPass {
@@ -84,24 +116,6 @@ function profilePass(
       { d: new Float32Array(R * K), y: new Float32Array(R * K) },
     ];
     const mats: [WallSpec[], WallSpec[]] = [[], []];
-    // smoothed 'soft'/'open' fractions over +-50 m so profile hand-overs never step
-    const softW = new Float32Array(R);
-    const openW = new Float32Array(R);
-    {
-      let a = 0;
-      for (let i = 0; i < R; i++) {
-        let sw = 0; let ow = 0; let wsum = 0;
-        while (a < i && rows[i]!.s - rows[a]!.s > 50) a++;
-        for (let k = a; k < R && rows[k]!.s - rows[i]!.s <= 50; k++) {
-          const wk = 1 - Math.abs(rows[k]!.s - rows[i]!.s) / 55;
-          wsum += wk;
-          if (rows[k]!.wall !== 'hard') sw += wk;
-          if (rows[k]!.wall === 'open') ow += wk;
-        }
-        softW[i] = sw / wsum;
-        openW[i] = ow / wsum;
-      }
-    }
     for (let si = 0; si < 2; si++) {
       const side: -1 | 1 = si === 0 ? -1 : 1;
       const sp = sides[si]!;
@@ -111,7 +125,8 @@ function profilePass(
         const yEdge = st.cy + side * st.hw * st.bankTan;
         const q: WallQuery = {
           branch, s: st.s, mainS: st.mainS, side, hw: st.hw, cy: st.cy, yEdge, depth: st.depth, wall: st.wall,
-          slope: st.slope, seaLevel: style.seaLevel, soft: softW[i]!, open: openW[i]!,
+          slope: st.slope, seaLevel: style.seaLevel,
+          soft: smoothstep(0, 44, st.hardDist), open: st.wall === 'open' ? smoothstep(0, 44, st.nonOpenDist) : 0,
         };
         style.wall(q, blend);
         const env: ProfileEnv = {
@@ -174,7 +189,7 @@ export function buildChannels(
     const R = rows.length;
     if (R < 2) continue;
     const branch = bs.branch;
-    const lift = 0.12 * Math.min(branch, 4);
+    const lift = 0.08 * Math.min(branch, 3);
     const floorSpecs = pass.floorSpecs;
     floorMap.set(branch, floorSpecs);
     const floorMat = (i: number): MaterialKind => {
@@ -199,7 +214,7 @@ export function buildChannels(
         const x = st.cx + st.rx * u;
         const z = st.cz + st.rz * u;
         let y = floorYAt(st, fe, u);
-        const fall = 1 - smoothstep(0.55, 0.97, Math.abs(f));
+        const fall = smoothstep(0.08, 0.35, Math.abs(f)) * (1 - smoothstep(0.55, 0.97, Math.abs(f)));
         if (spec.ripple > 0 && fall > 0) {
           const nz = vnoise3(x * 0.09, 1.7, z * 0.09) + 0.5 * vnoise3(x * 0.23, 9.1, z * 0.23) - 0.75;
           y += nz * spec.ripple * fall;
@@ -212,10 +227,11 @@ export function buildChannels(
       }
     }
     const floorKey = (i: number): number => matId(floorMat(i));
+    const floorCull = quadCuller(faces, branch, rows, fpts, Nf, R);
     for (const [r0, r1] of segmentRows(R, floorKey, (i) => rows[i]!.s, rowChunk)) {
       const mid = rows[(r0 + r1) >> 1]!;
       emitter.add({ rows: R, cols: Nf, pts: fpts, wys: fw }, {
-        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: floorMat(r0), cx: mid.cx, cz: mid.cz,
+        r0, r1, c0: 0, c1: Nf - 1, flip: false, kind: floorMat(r0), cx: mid.cx, cz: mid.cz, skip: floorCull,
       });
     }
 
@@ -225,6 +241,7 @@ export function buildChannels(
       const sp = pass.prof.sides[si]!;
       const mats = pass.mats[si]!;
       const pts = new Float32Array(R * K * 3);
+      const rawPts = new Float32Array(R * K * 3);
       const wys = new Float32Array(R * K);
       const skipRow = new Uint8Array(R);
       for (const sk of skips) {
@@ -242,10 +259,12 @@ export function buildChannels(
           const dd = sp.d[i * K + k]!;
           const x = ex + ox * dd;
           const z = ez + oz * dd;
-          let y = sp.y[i * K + k]!;
+          const raw = sp.y[i * K + k]!;
+          let y = raw;
           if (k > 0) y = faces.limit(x, y, z, branch, st.s);
           const o = (i * K + k) * 3;
           pts[o] = x; pts[o + 1] = y; pts[o + 2] = z;
+          rawPts[o] = x; rawPts[o + 1] = raw; rawPts[o + 2] = z;
           wys[i * K + k] = yEdge;
         }
       }
@@ -258,8 +277,10 @@ export function buildChannels(
         const def: TunnelDef = layoutTunnels[ti]!;
         return tunnelStyles[ti]?.exterior === true && def.kind === 'intake';
       };
+      const wallCull = quadCuller(faces, branch, rows, rawPts, K, R);
       const skipQuad = (r: number, col: number): boolean => {
         if (skipRow[r] === 1 && skipRow[r + 1] === 1) return true;
+        if (wallCull(r, col)) return true;
         const t0 = rows[r]!.tunnel;
         if (t0 >= 0 && t0 === rows[r + 1]!.tunnel) return tunnelExterior(t0) ? col < crestCol : true;
         return false;

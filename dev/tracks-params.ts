@@ -22,7 +22,7 @@ export const DEFAULTS = {
   lap: 1,
   cat: -1, catT: 0.5, catPhase: 1,
   gate: 1, gateAuto: false,
-  time: 10, run: false, live: false,
+  time: 60, run: false, live: false,
   destroyed: false, taken: false, hazardsGone: false,
   // look
   bob: true, // stand-in water ripple (false = dead flat surface)

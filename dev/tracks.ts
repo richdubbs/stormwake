@@ -60,6 +60,7 @@ interface HarnessWindow {
   __info: () => Record<string, unknown>;
   __viewList: (n?: number, landmarks?: boolean) => string[];
   __drawList: () => Record<string, unknown>[];
+  __world: () => Record<string, unknown> | null;
   __scene: THREE.Scene;
   __camera: THREE.PerspectiveCamera;
 }
@@ -428,17 +429,27 @@ function describeView(): Record<string, unknown> {
   };
 }
 
-// Per-view camera parameters revert to the page-load values on every __setView, so shot scripts are order-independent.
-const CAMERA_KEYS = ['back', 'up', 'side', 'look', 'lookUp', 'dist', 'alt', 'tilt', 't', 'fov'] as const;
-const cameraBaseline = Object.fromEntries(CAMERA_KEYS.map((k) => [k, params[k]])) as Record<(typeof CAMERA_KEYS)[number], number>;
+// Parameters given as `&extras` of a __setView spec apply to that view only: they revert to the baseline (page-load
+// values, or whatever __setParams last set) on the next __setView, so shot scripts are order-independent.
+const baseline: Params = { ...params };
+const viewOverrides = new Set<ParamKey>();
 
 W.__setView = (spec: string): Record<string, unknown> => {
   const [head = 'overview', ...extra] = spec.split('&');
-  for (const k of CAMERA_KEYS) params[k] = cameraBaseline[k];
+  const target = params as unknown as Record<string, unknown>;
+  for (const k of viewOverrides) target[k] = baseline[k];
+  params.gateAuto = baseline.gateAuto;
+  viewOverrides.clear();
   params.view = head;
   for (const kv of extra) {
     const eq = kv.indexOf('=');
-    if (eq > 0) setParam(params, kv.slice(0, eq), decodeURIComponent(kv.slice(eq + 1)));
+    if (eq <= 0) continue;
+    const key = kv.slice(0, eq);
+    if ((REBUILD_KEYS as readonly string[]).includes(key)) {
+      console.warn(`[tracks] "${key}" needs a rebuild: use __setParams({${key}: ...}) instead of a view extra`);
+      continue;
+    }
+    if (setParam(params, key, decodeURIComponent(kv.slice(eq + 1)))) viewOverrides.add(key as ParamKey);
   }
   applyAll(params.warm);
   return describeView();
@@ -446,12 +457,20 @@ W.__setView = (spec: string): Record<string, unknown> => {
 
 W.__setParams = (obj: Record<string, unknown>): Promise<void> => queued(async () => {
   let rebuild = false;
+  const prevTrack = params.track;
   for (const [k, v] of Object.entries(obj)) {
     const before = (params as unknown as Record<string, unknown>)[k];
-    if (setParam(params, k, v) && (REBUILD_KEYS as readonly string[]).includes(k as ParamKey)
+    const ok = setParam(params, k, v);
+    if (ok) {
+      (baseline as unknown as Record<string, unknown>)[k] = (params as unknown as Record<string, unknown>)[k];
+      viewOverrides.delete(k as ParamKey);
+    }
+    if (ok && (REBUILD_KEYS as readonly string[]).includes(k as ParamKey)
       && before !== (params as unknown as Record<string, unknown>)[k]) rebuild = true;
   }
   hudEl.style.display = params.hud ? 'block' : 'none';
+  // a view like sector:<name> belongs to the previous track's layout
+  if (params.track !== prevTrack && !('view' in obj)) params.view = 'overview';
   if (rebuild || !rig) await loadTrack();
   applyAll(params.warm);
 });
@@ -520,6 +539,19 @@ W.__drawList = (): Record<string, unknown>[] => {
     });
   });
   return list.sort((a, b) => (b.tris as number) - (a.tris as number));
+};
+/** Plain snapshot of the WorldState the runtime is being fed (for checking the QA parameters). */
+W.__world = (): Record<string, unknown> | null => {
+  if (!rig) return null;
+  const w = rig.world;
+  return {
+    time: w.time, mode: w.mode, leaderLap: w.leaderLap, leaderMainS: Math.round(w.leaderMainS),
+    catastrophes: w.catastrophes.map((c) => ({ ...c })),
+    gateOpen: Array.from(w.gateOpen), destroyed: Array.from(w.destroyed),
+    pickupsTaken: w.pickupReadyAt.reduce((n, v) => n + (v > w.time ? 1 : 0), 0),
+    hazardsSpent: w.hazardReadyAt.reduce((n, v) => n + (v > w.time ? 1 : 0), 0),
+    passedToRuntime: params.world,
+  };
 };
 W.__scene = scene;
 W.__camera = camera;

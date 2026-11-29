@@ -148,7 +148,7 @@ function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
 }
 
 /** Where the water is banked: river-like stretches yes, the flat open lagoon and the harbor basin no. */
-const BANK_SCALE: Keys = [[0, 1], [1342, 1], [1400, 0], [2700, 0], [2780, 1], [4136, 1]];
+const BANK_SCALE: Keys = [[0, 1], [1342, 1], [1400, 0], [2700, 0], [2780, 1], [3786, 1], [3840, 0.3], [4136, 0.3]];
 
 /** Bank (deg, + raises the right side) from local curvature: banked into every turn, capped at 8.5 deg. */
 function bankFor(stations: readonly Station[], i: number): number {
@@ -479,3 +479,112 @@ export function createSolarisLayout(): TrackLayout {
     par: { race: 155, slalom: [58, 64, 72], gauntlet: [60, 67, 76] },
   };
 }
+
+// ───────────────────────────── 6. exports for the scenery, audio, AI and docs teams ─────────────────────────────
+
+/** Real lap length of the main loop in metres (spline arc length). */
+export const SOLARIS_LAP_M = 4152;
+
+/** Sector map (main-line real s). Sub-ranges refine the spec sectors; every landmark below lies in one. */
+export const SOLARIS_SECTORS = {
+  startBay: { s0: 0, s1: 420 }, // Marina Promenade, 95 m runway, Elev 0
+  sunkenColonnade: { s0: 420, s1: 1280 }, // 4 m deep shallows, surface 0 -> +8 -> 0
+  azureSeaArches: { s0: 1280, s1: 2250 }, // open lagoon, Grotto Vault, floating ramps
+  bronzeColossusHarbor: { s0: 2250, s1: 3150 }, // harbor + Barge Drop, aqueduct climb 0 -> +18
+  spillwayPlunge: { s0: 3150, s1: SOLARIS_LAP_M }, // canal +18 -> +45, 45 m plunge, cove sprint
+  // finer ranges
+  harborBasin: { s0: 2250, s1: 2700 },
+  aqueductSluice: { s0: 2700, s1: 3150 },
+  stoneCanal: { s0: 3150, s1: 3563 },
+  steppedPlunge: { s0: 3563, s1: 3802 },
+  plungePoolAndCove: { s0: 3802, s1: SOLARIS_LAP_M },
+} as const;
+
+export interface SolarisLandmark {
+  branch: number;
+  s: number;
+  u?: number;
+  h?: number;
+  note: string;
+}
+
+/**
+ * Anchors for set dressing. (branch, s, u) are track coordinates (u + = right of travel, so the port/left
+ * cliffs have u < 0); h is the height above the local water. World coordinates are in docs/tracks.
+ */
+export const SOLARIS_LANDMARKS: Record<string, SolarisLandmark> = {
+  startGantry: { branch: 0, s: 0, u: 0, h: 0, note: 'Floating carbon-and-steel gantry with cyan/gold cloth banners; 95 m runway.' },
+  marinaDocks: { branch: 0, s: 170, u: 58, h: 0, note: 'Spectator docks and white yachts rocking on the starboard shore, s 40-400.' },
+  villaCliffs: { branch: 0, s: 230, u: -72, h: 0, note: 'Port side: 110 m limestone cliffs with whitewashed terracotta villas, s 0-420.' },
+  harborMouthPillars: { branch: 0, s: 420, u: 0, h: 0, note: 'Twin marble pillars (obstacles at u +-25.4) where the bay narrows to 60 m.' },
+  colonnadeRuins: { branch: 0, s: 600, u: 0, h: 0, note: 'Drowned temple: flagstones, toppled fluted columns and bronze braziers 4 m under the keel.' },
+  templeArches: { branch: 0, s: 600, u: 0, h: 12, note: 'Three marble archways over the banked S at s 480, 600, 720 (columns are obstacles at u +-27.5).' },
+  innerTempleBridge: { branch: 1, s: 215, u: 0, h: 3, note: 'Destructible wooden scaffold bridge across the Inner Temple Run; Crimson core behind it at s 262.' },
+  solarArchCheckpoint: { branch: 0, s: 1250, u: 0, h: 12, note: 'Checkpoint 1 floating solar-arch gate (+15 s) on the north U-turn exit.' },
+  giantArch: { branch: 0, s: 1817, u: -180, h: 48, note: 'Giant Natural Arch (see SOLARIS_STRUCTURES): the stack the S-bulge drifts around; the Grotto runs through its eastern flank.' },
+  seaArchLagoon: { branch: 0, s: 1560, u: 0, h: 45, note: '90 m limestone sea-arch over the outer drift (second one at s 2110), hanging pines, rainbow-mist falls.' },
+  grottoMouth: { branch: 2, s: 12, u: 0, h: 0, note: 'Cave mouth, branch water +7.5 m above the lagoon, on the inside-left wall; reef ramp at main s 1392; 25 m waterfall curtain.' },
+  grottoCaveMid: { branch: 2, s: 300, u: 0, h: 1.5, note: 'Cathedral cave, straight line, Apex Gold Core.' },
+  grottoExitChute: { branch: 2, s: 575, u: 0, h: 0, note: 'Cliffside chute end, branch water +14 m above the lagoon, flings the boat west-south-west onto the main bay near s 2297.' },
+  grottoSkylights: { branch: 2, s: 255, u: 0, h: 22, note: 'Two skylight shafts at branch s ~180 and ~330 piercing the cave roof (god-rays).' },
+  floatingRampA: { branch: 0, s: 1655, u: 8, h: 0, note: 'Floating wooden jump ramp A, Crimson core hanging at s 1726 (h 7.5).' },
+  floatingRampB: { branch: 0, s: 1962, u: -6, h: 0, note: 'Floating wooden jump ramp B, Crimson core hanging at s 2032 (h 7.5).' },
+  colossusArch: { branch: 0, s: 2300, u: 0, h: 25, note: 'Weathered Bronze Colossus harbor archway; pylons at u +-35.5, crane on top.' },
+  harborCraneBarge: { branch: 0, s: 2330, u: 8, h: 32, note: '28 m cargo barge hanging from the rusted crane (Lap 1); snaps at the Lap-2 trigger.' },
+  bargeImpact: { branch: 0, s: 2318, u: 12, h: 0, note: 'Splashdown point of the Barge Drop; radial 5.5 m wave and 20 m splash column.' },
+  bargeRamp: { branch: 0, s: 2290, u: 20, h: 0, note: 'Lodged barge becomes the mega-ramp (Laps 2-3); lip points along the Breakwater Leap.' },
+  dryDockPiers: { branch: 0, s: 2560, u: 0, h: 0, note: 'Sun-bleached dry-dock piers along both quays, s 2500-2650.' },
+  aqueductStart: { branch: 0, s: 2700, u: 0, h: 0, note: 'Foot of the inclined water-sluice; jet boosters s 2735-3150.' },
+  aqueductEnd: { branch: 0, s: 3150, u: 0, h: 0, note: 'Top of the sluice, water at +18 m, start of the stone canal.' },
+  canalRun: { branch: 0, s: 3330, u: 0, h: 0, note: 'Narrow stone canal (water +30 m here) climbing +18 -> +45 on the second jet stage; masonry gate at s 3335.' },
+  brokenParapet: { branch: 0, s: 3400, u: 20, h: 2, note: 'Broken parapet on the left (cliff) side where the canal spills in sunlit ribbons.' },
+  plungeCrest: { branch: 0, s: 3563, u: 0, h: 0, note: 'Crest lip at +45 m; stone launch ramp s 3531-3563; Apex Gold above it.' },
+  plungeSteps: { branch: 0, s: 3680, u: 0, h: 0, note: 'Five 9 m steps from +45 to 0 between s 3593 and 3802 (slope 1 on the drops).' },
+  plungePool: { branch: 0, s: 3860, u: 0, h: 0, note: 'Churning mist cauldron at 0 m; landing zone for 150-210 kt jumps.' },
+  coveSprint: { branch: 0, s: 3990, u: 0, h: 0, note: 'Double-apex sweep (left then right) in the sheltered cove.' },
+  finishGantry: { branch: 0, s: 4125, u: 0, h: 0, note: 'Strobe-arch finish gantry, 27 m before the line.' },
+  yachtRow: { branch: 0, s: 4020, u: 62, h: 0, note: 'Anchored spectator yachts along the starboard side of the cove, s 3880-4152 and again s 0-300.' },
+};
+
+export interface SolarisStructure {
+  id: string;
+  kind: 'natural-arch' | 'sea-arch' | 'gate-arch' | 'breakwater' | 'flume' | 'cliff-wall';
+  /** World centre of the footprint; y is the water surface under it. */
+  x: number; y: number; z: number;
+  /** Direction of travel through the opening, or the length axis of a wall (degrees, 0 = -Z, + = left). */
+  headingDeg: number;
+  /** Clear width of the opening (arches), or length of the wall (breakwater, flume, cliff). */
+  span: number;
+  /** Crown height of the arch, or top of the wall, above y. */
+  height: number;
+  /** Thickness along the heading (arches) or across the wall (walls). */
+  depth: number;
+  note: string;
+}
+
+/**
+ * Extra world geometry the spline does not give. All coordinates are in world metres and agree with the
+ * spline (tests/tracks-solaris.test.ts checks each against its anchor).
+ */
+export const SOLARIS_STRUCTURES: readonly SolarisStructure[] = [
+  { id: 'giantArch', kind: 'natural-arch', x: -349, y: 0, z: -359, headingDeg: 180, span: 78, height: 96, depth: 46,
+    note: 'Giant Natural Arch limestone stack at the centre of the Grotto S-bulge drift circle (R 180); opening faces north-south; the Grotto cave skirts its east flank (x ~ -292).' },
+  { id: 'seaArchA', kind: 'sea-arch', x: -390, y: 0, z: -555, headingDeg: 140, span: 124, height: 90, depth: 30,
+    note: 'First 90 m sea-arch straddling the channel on the outer drift (main s 1560).' },
+  { id: 'seaArchB', kind: 'sea-arch', x: -356, y: 0, z: -133, headingDeg: -148, span: 112, height: 84, depth: 28,
+    note: 'Second sea-arch straddling the channel (main s 2110); the Grotto chute flies past its east pier.' },
+  { id: 'solarArch', kind: 'gate-arch', x: -329, y: 0.3, z: -851, headingDeg: 151, span: 88, height: 22, depth: 4,
+    note: 'Checkpoint 1 floating solar-arch gate, spans the whole channel.' },
+  { id: 'colossusArch', kind: 'gate-arch', x: -319, y: 0, z: 51, headingDeg: -162, span: 62, height: 50, depth: 12,
+    note: 'Bronze Colossus harbor archway between the two pylons (obstacles at u +-35.5); crane and suspended barge on top.' },
+  { id: 'aqueductGate', kind: 'gate-arch', x: -268, y: 17.3, z: 717, headingDeg: -140, span: 29, height: 14, depth: 4,
+    note: 'Checkpoint 2 elevated aqueduct gate between the canal stone pylons (obstacles at u +-17).' },
+  { id: 'lowerBreakwater', kind: 'breakwater', x: -336, y: 0, z: 206, headingDeg: -178, span: 215, height: 7, depth: 24,
+    note: 'Low rock mole under the Breakwater Leap flight path (branch 3 s 40-250); the barge mega-ramp clears it.' },
+  { id: 'leapFlume', kind: 'flume', x: -324, y: 14, z: 451, headingDeg: -176, span: 280, height: 14, depth: 34,
+    note: 'Raised stone flume carrying branch 3 from the canal lip (+15.8 m) to the sluice merge (+12.8 m).' },
+  { id: 'villaCliffWall', kind: 'cliff-wall', x: -58, y: 0, z: -190, headingDeg: 0, span: 460, height: 110, depth: 60,
+    note: 'Port-side limestone cliff of the start bay, 110 m, terracotta villas; sits just outside the left edge of the channel.' },
+  { id: 'plungeHeadwall', kind: 'cliff-wall', x: 41, y: 0, z: 458, headingDeg: 0, span: 226, height: 45, depth: 70,
+    note: 'Terraced cliff the five 9 m plunge steps are cut into (surface profile comes from the spline, slope = 1 on the drops).' },
+];

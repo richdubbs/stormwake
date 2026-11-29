@@ -133,6 +133,8 @@ cam.lookAt(target);
 water.position.y = ctx.frame(0, 0, 0, 0, f0).cy;
 if (view !== 'gantry' && view !== 'back') water.position.y = tangent.cy;
 
+for (const d of parts.dynamics) d.setMode?.(mode);
+
 // events
 const evs = (params.get('ev') ?? '').split(',').filter(Boolean);
 for (const e of evs) {
@@ -148,7 +150,6 @@ for (const e of evs) {
   } else if (name === 'finish') bus.emit('finish', 0, 1);
   else if (name === 'lap') bus.emit('lap', 0, 2);
 }
-for (const d of parts.dynamics) d.setMode?.(mode);
 
 // frames: a few updates so state settles (dt 0.05)
 const dt = 0.05;

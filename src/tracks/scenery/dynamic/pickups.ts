@@ -12,7 +12,7 @@ import type { PickupKind } from '../../../core/types';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../kit/types';
 import {
-  Owner, UP, createInstanced, dist2, frameQuat, holoTubeMaterial, instanceEmissiveMaterial, phaseOf, popScale,
+  Owner, UP, addPhaseAttribute, createInstanced, dist2, frameQuat, holoTubeMaterial, instanceEmissiveMaterial, phaseOf, popScale,
 } from './gameplayKit';
 
 interface Look {
@@ -70,6 +70,9 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
   const coreGeo = owner.geo(buildCoreGeometry());
   const ringGeo = owner.geo(buildRingGeometry());
   const capsMat = ctx.materials.surface('titanium');
+  const corePhase = addPhaseAttribute(coreGeo, n);
+  const ringPhaseSrc = (() => { let t = 0; for (const p of pickups) t += LOOK[p.kind].rings.length; return t; })();
+  const ringPhase = addPhaseAttribute(ringGeo, ringPhaseSrc);
   const coreMat = owner.mat(instanceEmissiveMaterial(ctx.fx.time, gain, 0.18));
   const ringMat = owner.mat(holoTubeMaterial(ctx.fx.time, { gain: 2.4, additive: true, dashes: 12, speed: 2.8 }));
 
@@ -107,6 +110,7 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
   const slotOf = new Int32Array(n).fill(-1);
   const ringSlotOf = new Int32Array(n).fill(-1);
   caps.userData.slotOf = slotOf;
+  cores.userData.slotOf = slotOf;
   rings.userData.slotOf = ringSlotOf;
   const kindColor: Record<PickupKind, THREE.Color> = {
     blue: new THREE.Color(LOOK.blue.color), crimson: new THREE.Color(LOOK.crimson.color), gold: new THREE.Color(LOOK.gold.color),
@@ -196,6 +200,7 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
         caps.setMatrixAt(wc, m4);
         cores.setMatrixAt(wc, m4);
         coreColors[wc * 3] = col.r; coreColors[wc * 3 + 1] = col.g; coreColors[wc * 3 + 2] = col.b;
+        corePhase.array[wc] = ph;
         wc++;
         // ring A faces the travel direction and rocks; ring B (if any) spins about the vertical
         const flashK = b > 0 ? b * (1 + 1.6 * (1 - b)) : 0;
@@ -213,6 +218,7 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
           m4.compose(pos, q, sca.set(rs, rs, rs));
           rings.setMatrixAt(wr, m4);
           ringColors[wr * 3] = col.r; ringColors[wr * 3 + 1] = col.g; ringColors[wr * 3 + 2] = col.b;
+          ringPhase.array[wr] = ph + r * 1.9;
           wr++;
         }
       }
@@ -229,6 +235,8 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
         cores.instanceColor!.needsUpdate = true;
         rings.instanceMatrix.needsUpdate = true;
         rings.instanceColor!.needsUpdate = true;
+        corePhase.attr.needsUpdate = true;
+        ringPhase.attr.needsUpdate = true;
       }
       prevCount = wc;
       for (let k = 0; k < beams.length; k++) {

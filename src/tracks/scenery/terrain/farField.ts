@@ -19,7 +19,7 @@ export interface FarFieldInfo { triangles: number; islands: number }
 
 export function buildFarField(ctx: BuildContext, model: TerrainModel, style: TerrainStyle, dist: DistanceField): FarFieldInfo {
   if (style.fill) return { triangles: buildLandFill(ctx, model, style, dist), islands: 0 };
-  return buildIslands(ctx, style, dist);
+  return buildIslands(ctx, model, style, dist);
 }
 
 function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainStyle, dist: DistanceField): number {
@@ -49,16 +49,26 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
   const b = ctx.kit.terrain(style.backdrop.material, 0, 0);
   const before = b.triangleCount;
   b.waterY = -1000;
-  b.grid(rows, cols, pts, {
-    flip: true,
-    skipQuad: (r, c) =>
-      covered[r * cols + c] === 1 && covered[r * cols + c + 1] === 1 &&
-      covered[(r + 1) * cols + c] === 1 && covered[(r + 1) * cols + c + 1] === 1,
-  });
+  const skip = (r: number, c: number): boolean =>
+    covered[r * cols + c] === 1 && covered[r * cols + c + 1] === 1 &&
+    covered[(r + 1) * cols + c] === 1 && covered[(r + 1) * cols + c + 1] === 1;
+  b.grid(rows, cols, pts, { flip: true, skipQuad: skip });
+  // register after the coverage queries above (the fill sits under the ribbons, so heightAt still prefers them)
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      if (skip(r, c)) continue;
+      const a = (r * cols + c) * 3;
+      const bb = a + 3;
+      const cc = ((r + 1) * cols + c) * 3;
+      const dd = cc + 3;
+      ground.addQuad(pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,
+        pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!);
+    }
+  }
   return b.triangleCount - before;
 }
 
-function buildIslands(ctx: BuildContext, style: TerrainStyle, dist: DistanceField): FarFieldInfo {
+function buildIslands(ctx: BuildContext, model: TerrainModel, style: TerrainStyle, dist: DistanceField): FarFieldInfo {
   const spec = style.backdrop;
   const rng = ctx.rng('islands');
   const count = Math.round(spec.count * ctx.q.density ** 0.5);
@@ -107,6 +117,7 @@ function buildIslands(ctx: BuildContext, style: TerrainStyle, dist: DistanceFiel
     b.waterY = sea;
     const before = b.triangleCount;
     b.grid(rings + 1, segs + 1, pts, { closeCols: true, flip: false });
+    model.ground.addGrid(rings + 1, segs + 1, pts);
     triangles += b.triangleCount - before;
     made++;
   }

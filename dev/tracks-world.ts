@@ -43,12 +43,12 @@ export function applyWorldParams(world: WorldState, layout: TrackLayout, p: Para
       c.triggeredAt = -1;
       c.impactAt = -1;
     } else if (phase === 1) {
-      c.triggeredAt = p.time - Math.min(1, Math.max(0, p.catT)) * def.impactDelay;
+      c.triggeredAt = Math.max(0, p.time - Math.min(1, Math.max(0, p.catT)) * def.impactDelay);
       c.impactAt = c.triggeredAt + def.impactDelay;
     } else {
-      // settled aftermath: 40 s after the splashdown
-      c.impactAt = p.time - 40;
-      c.triggeredAt = c.impactAt - def.impactDelay;
+      // settled aftermath: 40 s after the splashdown (never negative: -1 means "not yet" to the runtime)
+      c.impactAt = Math.max(0, p.time - 40);
+      c.triggeredAt = Math.max(0, c.impactAt - def.impactDelay);
     }
   }
 }

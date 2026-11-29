@@ -9,12 +9,12 @@
  */
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { attribute, hash, instanceIndex, mix, positionGeometry, smoothstep, vec3 } from 'three/tsl';
+import { attribute, hash, mix, positionGeometry, smoothstep, vec3 } from 'three/tsl';
 import type { GameMode } from '../../../core/types';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import { smoothstepRev } from '../kit/fxImpl';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../kit/types';
-import { Owner, UP, createInstanced, dist2, phaseOf, popScale, timeNode } from './gameplayKit';
+import { Owner, UP, addPhaseAttribute, createInstanced, dist2, phaseOf, popScale, timeNode } from './gameplayKit';
 
 const POP_SECONDS = 0.12;
 const CULL = 520;
@@ -142,7 +142,7 @@ function tipMaterial(owner: Owner, time: { value: number }): THREE.MeshBasicNode
   const m = owner.mat(new THREE.MeshBasicNodeMaterial());
   m.name = 'hazard:mineTip';
   const t = timeNode(time);
-  const ph = hash(instanceIndex).mul(3.0);
+  const ph = attribute('aPhase', 'float').mul(0.16);
   // short red blink once every ~1.1 s, per-mine offset
   const cyc = t.mul(0.9).add(ph).fract();
   const blink = smoothstep(0.0, 0.05, cyc).mul(smoothstepRev(0.32, 0.2, cyc));
@@ -171,9 +171,12 @@ export const buildHazards: SceneryModule = (ctx: BuildContext) => {
 
   const meshes: Partial<Record<Kind, THREE.InstancedMesh>> = {};
   let tips: THREE.InstancedMesh | null = null;
+  let tipPhase: ReturnType<typeof addPhaseAttribute> | null = null;
   if (counts.mine > 0) {
     meshes.mine = createInstanced(owner, ctx.root, owner.geo(buildMineHull()), ctx.materials.surface('rustSteel'), counts.mine, 'hazards:mines');
-    tips = createInstanced(owner, ctx.root, owner.geo(buildMineTip()), tipMaterial(owner, ctx.fx.time), counts.mine, 'hazards:mineTips');
+    const tipGeo = owner.geo(buildMineTip());
+    tipPhase = addPhaseAttribute(tipGeo, counts.mine);
+    tips = createInstanced(owner, ctx.root, tipGeo, tipMaterial(owner, ctx.fx.time), counts.mine, 'hazards:mineTips');
   }
   if (counts.drum > 0) {
     meshes.drum = createInstanced(owner, ctx.root, owner.geo(buildDrumCluster()), drumMaterial(owner), counts.drum, 'hazards:drums');
@@ -252,7 +255,10 @@ export const buildHazards: SceneryModule = (ctx: BuildContext) => {
         pos.set(px[i]!, py[i]! + floatY[kind] + bob, pz[i]!);
         m4.compose(pos, q, sca.set(sc, sc, sc));
         mesh.setMatrixAt(s, m4);
-        if (kind === 'mine' && tips) tips.setMatrixAt(s, m4);
+        if (kind === 'mine' && tips) {
+          tips.setMatrixAt(s, m4);
+          tipPhase!.array[s] = ph;
+        }
       }
       for (const k of ['mine', 'drum', 'debris'] as const) {
         const mesh = meshes[k];
@@ -264,7 +270,10 @@ export const buildHazards: SceneryModule = (ctx: BuildContext) => {
         if (k === 'mine' && tips) {
           tips.count = c;
           tips.visible = c > 0;
-          if (c > 0 || prevUsed[k] > 0) tips.instanceMatrix.needsUpdate = true;
+          if (c > 0 || prevUsed[k] > 0) {
+            tips.instanceMatrix.needsUpdate = true;
+            tipPhase!.attr.needsUpdate = true;
+          }
         }
         prevUsed[k] = c;
       }

@@ -117,6 +117,21 @@ function posOf(mesh: THREE.InstancedMesh, i: number, out: THREE.Vector3): THREE.
   return out;
 }
 
+/** Instances are packed at the front of the buffers (mesh.count); userData.slotOf maps item index -> slot or -1. */
+function slotFor(mesh: THREE.InstancedMesh, item: number): number {
+  return (mesh.userData.slotOf as Int32Array)[item]!;
+}
+/** Scale of item `item` (0 when it is not drawn). */
+function itemScale(mesh: THREE.InstancedMesh, item: number): number {
+  const s = slotFor(mesh, item);
+  return s < 0 ? 0 : scaleOf(mesh, s);
+}
+function itemPos(mesh: THREE.InstancedMesh, item: number, out: THREE.Vector3): THREE.Vector3 {
+  const s = slotFor(mesh, item);
+  if (s < 0) throw new Error(`item ${item} of ${mesh.name} is not drawn`);
+  return posOf(mesh, s, out);
+}
+
 /** Run `n` frames of dt seconds starting at t0 (camera centred near `focus`). */
 function run(h: Harness, n: number, dt: number, t0: number, world: WorldState | null): number {
   let t = t0;
@@ -144,11 +159,11 @@ describe('pickups', () => {
     buildPickups(h.ctx);
     expect(h.parts).toHaveLength(1);
     const n = h.layout.pickups.length;
-    expect(instanced(h.root, 'pickups:caps').count).toBe(n);
-    expect(instanced(h.root, 'pickups:cores').count).toBe(n);
+    expect(instanced(h.root, 'pickups:caps').instanceMatrix.count).toBe(n);
+    expect(instanced(h.root, 'pickups:cores').instanceMatrix.count).toBe(n);
     const ringsPer = { blue: 1, crimson: 2, gold: 2 } as const;
     const ringTotal = h.layout.pickups.reduce((a, p) => a + ringsPer[p.kind], 0);
-    expect(instanced(h.root, 'pickups:rings').count).toBe(ringTotal);
+    expect(instanced(h.root, 'pickups:rings').instanceMatrix.count).toBe(ringTotal);
     const beams = h.root.children.filter((c) => c.name === 'fx:beam');
     expect(beams).toHaveLength(h.layout.pickups.filter((p) => p.kind === 'gold').length);
     expect(h.root.children.length).toBe(3 + beams.length);
@@ -166,22 +181,52 @@ describe('pickups', () => {
     nearCamera(h, f.x, f.y, f.z);
     // null world: all visible (camera is near pickup 0 only; far ones are distance-culled)
     let t = run(h, 20, 0.02, 0, null);
-    expect(scaleOf(caps, 0)).toBeGreaterThan(0.9);
+    expect(itemScale(caps, 0)).toBeGreaterThan(0.9);
     // collected: ready in the future -> shrinks to zero within ~0.15 s, never pops negative
     const world = worldFor(h.layout);
     world.pickupReadyAt[0] = 1e9;
     t = run(h, 3, 0.02, t, world);
-    const mid = scaleOf(caps, 0);
+    const mid = itemScale(caps, 0);
     expect(mid).toBeGreaterThan(0);
     expect(mid).toBeLessThan(1);
     t = run(h, 20, 0.02, t, world);
-    expect(scaleOf(caps, 0)).toBe(0);
-    expect(scaleOf(instanced(h.root, 'pickups:cores'), 0)).toBe(0);
-    expect(scaleOf(instanced(h.root, 'pickups:rings'), 0)).toBe(0);
+    expect(itemScale(caps, 0)).toBe(0);
+    expect(itemScale(instanced(h.root, 'pickups:cores'), 0)).toBe(0);
+    expect(itemScale(instanced(h.root, 'pickups:rings'), 0)).toBe(0);
     // respawn: world.time >= readyAt again -> pops back in with overshoot, then settles at the kind scale
     world.pickupReadyAt[0] = 0;
     t = run(h, 30, 0.02, t, world);
-    expect(scaleOf(caps, 0)).toBeCloseTo(1.0, 2);
+    expect(itemScale(caps, 0)).toBeCloseTo(1.0, 2);
+    h.parts[0]!.dispose();
+  });
+
+  it('packs only the drawn pickups at the front of the instance buffers (distance culled / collected ones cost nothing)', () => {
+    const h = makeHarness();
+    buildPickups(h.ctx);
+    const caps = instanced(h.root, 'pickups:caps');
+    const rings = instanced(h.root, 'pickups:rings');
+    expect(caps.count).toBe(0); // nothing drawn before the first update
+    expect(caps.visible).toBe(false);
+    const p0 = h.layout.pickups[0]!;
+    const f = h.ctx.frame(p0.branch, p0.s, p0.u, p0.h ?? 1.2);
+    h.camera.position.set(f.x, f.y + 5, f.z + 30);
+    const world = worldFor(h.layout);
+    let t = run(h, 20, 0.02, 0, world);
+    const slots = Array.from(caps.userData.slotOf as Int32Array);
+    const drawn = slots.filter((s) => s >= 0);
+    expect(drawn.length).toBe(caps.count);
+    expect(new Set(drawn).size).toBe(drawn.length); // unique, packed 0..count-1
+    expect(Math.max(...drawn)).toBe(caps.count - 1);
+    expect(caps.count).toBeGreaterThan(0);
+    expect(caps.count).toBeLessThan(h.layout.pickups.length); // the far ones are culled
+    const perRing = { blue: 1, crimson: 2, gold: 2 } as const;
+    const expectRings = h.layout.pickups.reduce((a, p, i) => a + (slots[i]! >= 0 ? perRing[p.kind] : 0), 0);
+    expect(rings.count).toBe(expectRings);
+    // collecting the near pickup removes it from the buffers entirely
+    world.pickupReadyAt[0] = t + 100;
+    t = run(h, 60, 0.02, t, world);
+    expect((caps.userData.slotOf as Int32Array)[0]).toBe(-1);
+    expect(caps.count).toBe(drawn.length - 1);
     h.parts[0]!.dispose();
   });
 
@@ -196,9 +241,9 @@ describe('pickups', () => {
     const a = new THREE.Vector3();
     const b = new THREE.Vector3();
     run(h, 2, 0.016, 1, null);
-    posOf(caps, gold, a);
+    itemPos(caps, gold, a);
     run(h, 40, 0.016, 1.03, null);
-    posOf(caps, gold, b);
+    itemPos(caps, gold, b);
     expect(a.distanceTo(b)).toBeGreaterThan(1e-4);
     expect(Math.abs(b.y - a.y)).toBeLessThan(0.6); // +-0.25 m bob
     const beam = h.root.children.find((c) => c.name === 'fx:beam')!;
@@ -222,9 +267,9 @@ describe('pickups', () => {
     world.pickupReadyAt[0] = t + 30;
     h.bus.emit('pickup', 0, 0, null, 0, 0);
     t = run(h, 12, 0.02, t, world); // caps are gone after ~0.15 s but the flash ring is still drawn
-    expect(scaleOf(rings, 0)).toBeGreaterThan(0);
+    expect(itemScale(rings, 0)).toBeGreaterThan(0);
     t = run(h, 80, 0.02, t, world);
-    expect(scaleOf(rings, 0)).toBe(0);
+    expect(itemScale(rings, 0)).toBe(0);
     // out-of-range indices are ignored
     expect(() => h.bus.emit('pickup', 0, 0, null, 0, 999)).not.toThrow();
     const crimson = h.layout.pickups.findIndex((p) => p.kind === 'crimson');
@@ -262,10 +307,10 @@ describe('rings', () => {
     expect(h.parts).toHaveLength(1);
     const n = h.layout.rings.length;
     expect(n).toBeGreaterThanOrEqual(28);
-    expect(instanced(h.root, 'rings:tubes').count).toBe(n);
-    expect(instanced(h.root, 'rings:discs').count).toBe(n);
+    expect(instanced(h.root, 'rings:tubes').instanceMatrix.count).toBe(n);
+    expect(instanced(h.root, 'rings:discs').instanceMatrix.count).toBe(n);
     const aerial = h.layout.rings.filter((r) => r.h >= 6 && r.h - r.radius - 0.1 > 0.5).length;
-    if (aerial > 0) expect(instanced(h.root, 'rings:stalks').count).toBe(aerial);
+    if (aerial > 0) expect(instanced(h.root, 'rings:stalks').instanceMatrix.count).toBe(aerial);
     const group = h.root.children.find((c) => c.name === 'rings')!;
     expect(group.visible).toBe(false); // hidden until a mode is chosen
     for (const mode of MODES) {
@@ -307,49 +352,50 @@ describe('rings', () => {
     const f = h.ctx.frame(r2.branch, r2.s, r2.u, r2.h);
     nearCamera(h, f.x, f.y, f.z);
     let t = run(h, 5, 0.016, 0, null);
-    const idle = scaleOf(tubes, 2);
+    const idle = itemScale(tubes, 2);
     expect(idle).toBeCloseTo(r2.radius, 3);
     const color = new THREE.Color();
-    tubes.getColorAt(2, color);
+    tubes.getColorAt(slotFor(tubes, 2), color);
     const idleColor = color.clone();
     expect(idleColor.b).toBeGreaterThan(idleColor.r); // cyan
 
     h.bus.emit('ring:pass', 0, 1, null, 0, 2);
     t = run(h, 4, 0.016, t, null);
-    tubes.getColorAt(2, color);
+    tubes.getColorAt(slotFor(tubes, 2), color);
     expect(color.g).toBeGreaterThan(1.0); // HDR green-white flash
-    expect(scaleOf(tubes, 2)).toBeGreaterThan(idle); // pop
+    expect(itemScale(tubes, 2)).toBeGreaterThan(idle); // pop
     t = run(h, 40, 0.016, t, null);
-    expect(scaleOf(tubes, 2)).toBeLessThan(idle); // shrinking
+    expect(itemScale(tubes, 2)).toBeLessThan(idle); // shrinking
     t = run(h, 60, 0.016, t, null);
-    expect(scaleOf(tubes, 2)).toBe(0); // faded away
+    expect(itemScale(tubes, 2)).toBe(0); // faded away
 
     // miss on ring 3 (not near the camera, so just check the colour buffer)
     h.bus.emit('ring:miss', 0, 0, null, 0, 3);
-    tubes.getColorAt(3, color);
+    t = run(h, 2, 0.016, t, null);
+    tubes.getColorAt(slotFor(tubes, 3), color);
     expect(color.r).toBeGreaterThan(color.b);
     expect(color.r).toBeLessThan(1);
     // a miss never overrides a pass
     h.bus.emit('ring:pass', 0, 1, null, 0, 4);
     h.bus.emit('ring:miss', 0, 0, null, 0, 4);
     t = run(h, 4, 0.016, t, null);
-    tubes.getColorAt(4, color);
+    tubes.getColorAt(slotFor(tubes, 4), color);
     expect(color.g).toBeGreaterThan(color.r * 0.9);
     // bad indices are ignored
     expect(() => h.bus.emit('ring:pass', 0, 1, null, 0, 9999)).not.toThrow();
 
     h.bus.emit('race:start');
     t = run(h, 3, 0.016, t, null);
-    expect(scaleOf(tubes, 2)).toBeCloseTo(idle, 2);
-    tubes.getColorAt(3, color);
+    expect(itemScale(tubes, 2)).toBeCloseTo(idle, 2);
+    tubes.getColorAt(slotFor(tubes, 3), color);
     expect(color.b).toBeGreaterThan(color.r);
 
     h.bus.emit('ring:pass', 0, 1, null, 0, 2);
     t = run(h, 100, 0.016, t, null);
-    expect(scaleOf(tubes, 2)).toBe(0);
+    expect(itemScale(tubes, 2)).toBe(0);
     part.setMode!('slalom'); // re-selecting slalom resets
     run(h, 3, 0.016, t, null);
-    expect(scaleOf(tubes, 2)).toBeCloseTo(idle, 2);
+    expect(itemScale(tubes, 2)).toBeCloseTo(idle, 2);
     part.dispose();
   });
 
@@ -370,10 +416,10 @@ describe('hazards', () => {
     buildHazards(h.ctx);
     expect(h.parts).toHaveLength(1);
     const kinds = h.layout.hazards.map((x) => x.kind);
-    expect(instanced(h.root, 'hazards:mines').count).toBe(kinds.filter((k) => k === 'mine').length);
-    expect(instanced(h.root, 'hazards:mineTips').count).toBe(kinds.filter((k) => k === 'mine').length);
-    expect(instanced(h.root, 'hazards:drums').count).toBe(kinds.filter((k) => k === 'drum').length);
-    expect(instanced(h.root, 'hazards:debris').count).toBe(kinds.filter((k) => k === 'debris').length);
+    expect(instanced(h.root, 'hazards:mines').instanceMatrix.count).toBe(kinds.filter((k) => k === 'mine').length);
+    expect(instanced(h.root, 'hazards:mineTips').instanceMatrix.count).toBe(kinds.filter((k) => k === 'mine').length);
+    expect(instanced(h.root, 'hazards:drums').instanceMatrix.count).toBe(kinds.filter((k) => k === 'drum').length);
+    expect(instanced(h.root, 'hazards:debris').instanceMatrix.count).toBe(kinds.filter((k) => k === 'debris').length);
     expect(h.root.children.length).toBeLessThanOrEqual(4);
     h.parts[0]!.dispose();
   });
@@ -396,7 +442,7 @@ describe('hazards', () => {
         run(h, 25, 0.02, 0, world);
         const mesh = def.kind === 'mine' ? mines : def.kind === 'drum' ? drums : debris;
         const expectVisible = mode === 'gauntlet' || !!def.always;
-        expect(scaleOf(mesh, 0) > 0, `${mode} hazard ${i} (${def.kind})`).toBe(expectVisible);
+        expect(itemScale(mesh, i) > 0, `${mode} hazard ${i} (${def.kind})`).toBe(expectVisible);
       }
     }
     part.dispose();
@@ -415,15 +461,15 @@ describe('hazards', () => {
     nearCamera(h, f.x, f.y, f.z);
     const world = worldFor(h.layout);
     let t = run(h, 20, 0.02, 0, world);
-    expect(scaleOf(mines, 0)).toBeCloseTo(1, 1);
+    expect(itemScale(mines, idx)).toBeCloseTo(1, 1);
     world.hazardReadyAt[idx] = t + 5;
     t = run(h, 2, 0.02, t, world);
-    expect(scaleOf(mines, 0)).toBeLessThan(1);
+    expect(itemScale(mines, idx)).toBeLessThan(1);
     t = run(h, 20, 0.02, t, world);
-    expect(scaleOf(mines, 0)).toBe(0);
-    expect(scaleOf(tips, 0)).toBe(0);
+    expect(itemScale(mines, idx)).toBe(0);
+    expect(itemScale(tips, idx)).toBe(0);
     t = run(h, 400, 0.02, t, world); // past hazardReadyAt
-    expect(scaleOf(mines, 0)).toBeCloseTo(1, 1);
+    expect(itemScale(mines, idx)).toBeCloseTo(1, 1);
     part.dispose();
     expect(h.root.children).toHaveLength(0);
   });
@@ -441,7 +487,7 @@ describe('hazards', () => {
     let t = 0;
     for (let i = 0; i < 120; i++) {
       t = run(h, 1, 0.05, t, null);
-      ys.push(posOf(drums, 0, _p).y);
+      ys.push(itemPos(drums, idx, _p).y);
     }
     const lo = Math.min(...ys);
     const hi = Math.max(...ys);

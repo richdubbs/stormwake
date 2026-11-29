@@ -72,10 +72,10 @@ for the last rendered frame. With `shadows=1` the shadow pass draws are included
 | param | default | meaning |
 | :-- | :-- | :-- |
 | `mode` | `arcade` | `arcade|slalom|gauntlet` (`runtime.setMode`, `world.mode`) |
-| `lap` | `1` | `2` = every catastrophe at phase 2 (aftermath, impact 40 s ago) |
+| `lap` | `1` | `2` = every catastrophe at phase 2 (aftermath, impact 40 s before `time`, clamped to >= 0) |
 | `cat` / `catT` / `catPhase` | `-1` / `0.5` / `1` | catastrophe index to force into `catPhase` (default 1 = falling); `catT` 0..1 = fraction through the fall at the current `world.time` |
 | `gate` | `1` | `world.gateOpen` (0..1); `gate=auto` cycles each gate by its `period/openFraction` |
-| `time` | `10` | base animation / world time (s). Frozen unless `run=1` |
+| `time` | `60` | base animation / world time (s). Frozen unless `run=1` |
 | `run` | `0` | `1` = real-time rAF loop (time advances, catastrophes play on); orbit with drag + wheel |
 | `live` | `0` | rAF loop and orbit without advancing time |
 | `destroyed` / `taken` / `hazardsGone` | `0` | mark every destructible destroyed / pickups taken / hazards spent |

@@ -8,13 +8,11 @@
  * everything resets on bus 'race:start' and whenever setMode('slalom') is called.
  */
 import * as THREE from 'three/webgpu';
-import {
-  atan, clamp, float, hash, instanceIndex, length, mix, positionGeometry, pow, sin, smoothstep, vec3,
-} from 'three/tsl';
+import { atan, attribute, clamp, float, length, mix, positionGeometry, pow, sin, smoothstep, vec3 } from 'three/tsl';
 import type { GameMode } from '../../../core/types';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../kit/types';
-import { Owner, createInstanced, dist2, frameQuat, holoTubeMaterial, phaseOf, timeNode } from './gameplayKit';
+import { Owner, addPhaseAttribute, createInstanced, dist2, frameQuat, holoTubeMaterial, phaseOf, timeNode } from './gameplayKit';
 
 const CULL = 650;
 const WHITE = new THREE.Color(1, 1, 1);
@@ -53,6 +51,8 @@ export const buildRings: SceneryModule = (ctx: BuildContext) => {
   const tubeGeo = owner.geo(buildTubeGeometry(0.07));
   const discGeo = owner.geo(new THREE.CircleGeometry(1, 40));
   const stalkGeo = owner.geo(buildStalkGeometry());
+  const tubePhase = addPhaseAttribute(tubeGeo, n);
+  const discPhase = addPhaseAttribute(discGeo, n);
 
   const tubeMat = owner.mat(holoTubeMaterial(ctx.fx.time, { gain: 2.8, additive: false, dashes: 14, speed: 3.2 }));
 
@@ -64,7 +64,7 @@ export const buildRings: SceneryModule = (ctx: BuildContext) => {
   discMat.fog = false;
   {
     const t = timeNode(ctx.fx.time);
-    const ph = hash(instanceIndex).mul(6.2831);
+    const ph = attribute('aPhase', 'float');
     const rad = length(positionGeometry.xy);
     const ang = atan(positionGeometry.y, positionGeometry.x);
     const ripple = sin(rad.mul(13).sub(t.mul(3.0)).add(sin(ang.mul(3).add(t.mul(0.9))).mul(1.6)).add(ph)).mul(0.5).add(0.5);
@@ -219,6 +219,8 @@ export const buildRings: SceneryModule = (ctx: BuildContext) => {
         discs.setMatrixAt(w, m4);
         tubeCol[w * 3] = cr; tubeCol[w * 3 + 1] = cg; tubeCol[w * 3 + 2] = cb;
         discCol[w * 3] = cr * discK; discCol[w * 3 + 1] = cg * discK; discCol[w * 3 + 2] = cb * discK;
+        tubePhase.array[w] = ph;
+        discPhase.array[w] = ph;
         w++;
         const sidx = stalkOf[i]!;
         if (sidx >= 0 && stalkMesh && stalkCol) {
@@ -244,6 +246,8 @@ export const buildRings: SceneryModule = (ctx: BuildContext) => {
         discs.instanceMatrix.needsUpdate = true;
         tubes.instanceColor!.needsUpdate = true;
         discs.instanceColor!.needsUpdate = true;
+        tubePhase.attr.needsUpdate = true;
+        discPhase.attr.needsUpdate = true;
         if (stalkMesh) {
           stalkMesh.instanceMatrix.needsUpdate = true;
           stalkMesh.instanceColor!.needsUpdate = true;

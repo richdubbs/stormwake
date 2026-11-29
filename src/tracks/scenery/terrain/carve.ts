@@ -86,6 +86,45 @@ export class FaceIndex {
     return best;
   }
 
+  /**
+   * True when (x, y, z) lies inside the footprint (|u| <= hw) of ANOTHER channel section and above that channel's
+   * water (minus the clearance): terrain there would stand in someone else's water.
+   */
+  footprintHit(x: number, y: number, z: number, ownBranch: number, ownS: number): boolean {
+    const list = this.cells.get((Math.floor(x / CELL) + 4096) * 8192 + (Math.floor(z / CELL) + 4096));
+    if (!list) return false;
+    for (let k = 0; k < list.length; k++) {
+      const ref = list[k]!;
+      const b = Math.floor(ref / 1048576);
+      const i = ref - b * 1048576;
+      const bp = this.branches[b]!;
+      const rows = bp.stations.rows;
+      const a = rows[i]!;
+      const c = rows[i + 1]!;
+      const abx = c.cx - a.cx;
+      const abz = c.cz - a.cz;
+      const len2 = abx * abx + abz * abz;
+      const t = len2 > 1e-9 ? Math.min(1, Math.max(0, ((x - a.cx) * abx + (z - a.cz) * abz) / len2)) : 0;
+      const dx = x - (a.cx + abx * t);
+      const dz = z - (a.cz + abz * t);
+      const rx = a.rx + (c.rx - a.rx) * t;
+      const rz = a.rz + (c.rz - a.rz) * t;
+      const rl = Math.hypot(rx, rz) || 1;
+      const u = (dx * rx + dz * rz) / rl;
+      if (dx * dx + dz * dz - u * u > 9) continue;
+      const hw = a.hw + (c.hw - a.hw) * t;
+      if (Math.abs(u) > hw) continue;
+      if (b === ownBranch) {
+        const s = a.s + (c.s - a.s) * t;
+        const dd = bp.stations.closed ? Math.abs(wrapDelta(s, ownS, bp.stations.length)) : Math.abs(s - ownS);
+        if (dd < OWN_REACH) continue;
+      }
+      const yw = a.cy + (c.cy - a.cy) * t + u * (a.bankTan + (c.bankTan - a.bankTan) * t);
+      if (y > yw - CLEAR + 0.02) return true;
+    }
+    return false;
+  }
+
   limit(x: number, y: number, z: number, ownBranch: number, ownS: number): number {
     const list = this.cells.get((Math.floor(x / CELL) + 4096) * 8192 + (Math.floor(z / CELL) + 4096));
     if (!list) return y;

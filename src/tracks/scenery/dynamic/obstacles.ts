@@ -21,8 +21,12 @@ interface O {
   ctx: BuildContext;
   def: ObstacleDef;
   sink: Sink;
-  /** Frame at the water surface under the obstacle centre, yaw = track heading. */
+  /** Frame at the water surface under the obstacle centre, world aligned (yaw 0). */
   F: LFrame;
+  /** Same origin, local -Z along the track direction (+X right). */
+  Ft: LFrame;
+  /** +1 when the centreline lies to the local right of the obstacle (u < 0), else -1. */
+  toward: number;
   rnd: () => number;
   solaris: boolean;
   R: number; H: number;
@@ -172,7 +176,7 @@ function columnIronvale(o: O): void {
   for (let k = 0; k < 8; k++) {
     const a = (k / 8) * TAU + rnd() * 0.4;
     const r = R * (0.45 + rnd() * 0.35);
-    steel.cyl(F.m(Math.cos(a) * r, H, Math.sin(a) * r, 1, 1, 1, 0, (rnd() - 0.5) * 0.35, (rnd() - 0.5) * 0.35), 0.045, 0.04, 0.8 + rnd() * 1.1, 5, 'top');
+    steel.cyl(F.m(Math.cos(a) * r, H, Math.sin(a) * r, 1, 1, 1, 0, (rnd() - 0.5) * 0.35, (rnd() - 0.5) * 0.35), 0.045, 0.04, 0.3 + rnd() * 0.3, 5, 'top');
   }
 }
 
@@ -259,7 +263,8 @@ function rockSpire(o: O): void {
     const y = rnd() * H * 0.6 + 0.8;
     const d = R * (0.55 + rnd() * 0.3);
     const sz = R * (0.2 + rnd() * 0.18);
-    rockBlob(body, F.m(Math.cos(a) * d, y, Math.sin(a) * d, sz, sz * (1.1 + rnd() * 1.3), sz, rnd() * TAU), { seed: o.seed + k * 9.1, seg: 8, rings: 5, amp: 0.3 });
+    const ry = Math.max(0.3, Math.min(sz * (1.1 + rnd() * 1.3), (H - 0.1 - y) / 1.3));
+    rockBlob(body, F.m(Math.cos(a) * d, y, Math.sin(a) * d, sz, ry, sz, rnd() * TAU), { seed: o.seed + k * 9.1, seg: 8, rings: 5, amp: 0.3 });
   }
   // wet base
   rockBlob(sink.terrain('rock', o.waterY), F.m(0, -0.9, 0, R * 1.18, 1.1, R * 1.18), { seed: o.seed * 1.3, seg: 12, rings: 5, amp: 0.2 });
@@ -321,18 +326,24 @@ function bargeWreck(o: O): void {
   const pitch = 0.07;
   const yaw = rnd() * TAU;
 
-  // lift so the highest probed corner of the superstructure lands on H
+  // lift so the highest point of the finished model (deckhouse roof / funnel / containers / coaming) lands on H
   const probe = new THREE.Matrix4();
   xf(0, 0, 0, 1, 1, 1, yaw, pitch, roll, probe);
-  let maxY = -Infinity;
+  const bowLen = 3.2;
+  const zMid0 = bowLen - a; // start of the straight section (stern at +a)
+  const dz = a - 2.2;
+  const deckTop = hullH + 0.1 + supH;
   const v = new THREE.Vector3();
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) maxY = Math.max(maxY, v.set(sx * b, hullH + supH, sz * a).applyMatrix4(probe).y);
+  let maxY = -Infinity;
+  const probes: Array<[number, number, number]> = [
+    [b * 0.725, deckTop, dz - 1.7], [-b * 0.725, deckTop, dz - 1.7], [b * 0.725, deckTop, dz + 1.7], [-b * 0.725, deckTop, dz + 1.7],
+    [b * 0.3, hullH + 0.1 + supH * 0.9, dz + 0.9], [b, hullH + 0.6, zMid0], [-b, hullH + 0.6, zMid0], [b, hullH + 0.6, a], [-b, hullH + 0.6, a],
+  ];
+  for (const [x, y, z] of probes) maxY = Math.max(maxY, v.set(x, y, z).applyMatrix4(probe).y);
   const HF = new LFrame();
   HF.base.copy(F.m(0, H - maxY, 0, 1, 1, 1, yaw, pitch, roll));
 
   // hull: flared cross-section prism + tapered bow
-  const bowLen = 3.2;
-  const zMid0 = bowLen - a; // start of the straight section (stern at +a)
   const prof = [-b * 0.72, 0, b * 0.72, 0, b, hullH, -b, hullH];
   steel.prism(HF.m(0, 0, (zMid0 + a) / 2), prof, a - zMid0);
   steel.prism(HF.m(0, hullH / 2, zMid0, 1, 1, 1, 0, -Math.PI / 2), [-b, 0, b, 0, b * 0.5, bowLen, -b * 0.5, bowLen], hullH);
@@ -355,12 +366,170 @@ function bargeWreck(o: O): void {
     if (i === 0) painted.box(HF.m(-b * 0.4, hullH + 0.1 + ch * 1.5, z, b * 0.7, ch, 3.1, 0.04));
   }
   // deckhouse + funnel at the stern, bollards
-  const dz = a - 2.2;
   painted.box(HF.m(0, hullH + 0.1 + supH * 0.3, dz, b * 1.3, supH * 0.6, 3.2));
   painted.box(HF.m(0, hullH + 0.1 + supH * 0.6 + supH * 0.2, dz, b * 1.45, supH * 0.4, 3.4));
   glass.box(HF.m(0, hullH + 0.1 + supH * 0.78, dz - 1.72, b * 1.2, supH * 0.22, 0.05));
   hazard.cyl(HF.m(b * 0.3, hullH + 0.1, dz + 0.9), 0.5, 0.42, supH * 0.9, 10, 'both');
   for (const sgn of [-1, 1]) steel.cyl(HF.m(sgn * (b - 0.4), hullH + 0.1, zMid0 + 0.8), 0.25, 0.2, 0.6, 8, 'top');
+}
+
+// ───────────────────────────── Solaris monuments ─────────────────────────────
+
+/** Monumental stone pylon: stepped plinth, banded tapering shaft, bronze collars, frieze, cornice and a brazier. */
+function pylonMonument(o: O): void {
+  const { R, H, F, sink, rnd, ctx } = o;
+  const bronzeLegs = R >= 4.4 && H >= 45; // the Bronze Colossus legs
+  const shaftMat = bronzeLegs ? sink.surface('bronze') : sink.surface('marble');
+  const lime = sink.surface('limestone');
+  const marble = sink.surface('marble');
+  const bronze = sink.surface('bronze');
+  const brass = sink.surface('brass', false);
+  const seg = Math.max(14, Math.round(26 * ctx.q.detail));
+  const rTop = R * 0.74;
+  const y0 = 1.5;
+  const y1 = H - 3.2;
+  const rAt = (y: number): number => R * 0.96 + (rTop - R * 0.96) * Math.min(1, Math.max(0, (y - y0) / (y1 - y0)));
+
+  // submerged foundation drum and a three-step plinth
+  lime.cyl(F.m(0, -o.depth, 0), R * 1.12, R * 1.1, o.depth + 0.1, seg, 'bottom');
+  marble.cyl(F.m(0, 0, 0), R * 1.12, R * 1.1, 0.5, seg, 'both');
+  marble.cyl(F.m(0, 0.5, 0), R * 1.06, R * 1.04, 0.5, seg, 'top');
+  marble.cyl(F.m(0, 1.0, 0), R * 1.0, R * 0.98, 0.5, seg, 'top');
+
+  // shaft: lathe with raised bands every ~H/6 and a darker frieze under the cornice
+  const prof: number[] = [0.01, y0];
+  const nb = Math.max(3, Math.round(H / 7));
+  const bands: number[] = [];
+  for (let k = 1; k <= nb; k++) bands.push(y0 + (k / (nb + 1)) * (y1 - y0));
+  prof.push(rAt(y0), y0);
+  for (const yb of bands) {
+    prof.push(rAt(yb - 0.5), yb - 0.5, rAt(yb) * 1.05, yb - 0.3, rAt(yb) * 1.05, yb + 0.3, rAt(yb + 0.5), yb + 0.5);
+  }
+  prof.push(rAt(y1), y1, 0.01, y1);
+  shaftMat.lathe(F.m(0, 0, 0), prof, seg);
+  // carved vertical grooves between the bands (thin dark inset boxes)
+  const nG = 10;
+  for (let k = 0; k < nG; k++) {
+    const a = (k / nG) * TAU + rnd() * 0.05;
+    for (let b = 0; b <= nb; b++) {
+      const ya = b === 0 ? y0 + 0.8 : bands[b - 1]! + 0.7;
+      const yb = b === nb ? y1 - 1.2 : bands[b]! - 0.7;
+      if (yb - ya < 1) continue;
+      const r = rAt((ya + yb) / 2) * 0.985;
+      lime.box(F.m(Math.cos(a) * r, (ya + yb) / 2, Math.sin(a) * r, 0.1, yb - ya, 0.16, -a));
+    }
+  }
+  // bronze collars at the bands
+  for (const yb of bands) bronze.cyl(F.m(0, yb - 0.1, 0), rAt(yb) * 1.07, rAt(yb) * 1.07, 0.2, seg, 'none');
+  // frieze blocks + cornice + brazier
+  const rf = rAt(y1);
+  for (let k = 0; k < 16; k++) {
+    const a = (k / 16) * TAU;
+    lime.box(F.m(Math.cos(a) * rf, y1 - 0.9, Math.sin(a) * rf, 0.5, 1.2, 0.9, -a));
+  }
+  marble.cyl(F.m(0, y1, 0), rf * 1.18, rf * 1.3, 0.5, seg, 'both');
+  marble.cyl(F.m(0, y1 + 0.5, 0), rf * 1.3, rf * 1.1, 0.5, seg, 'both');
+  bronze.cyl(F.m(0, y1 + 1.0, 0), rf * 0.9, rf * 1.15, Math.max(1, H - y1 - 1.8), seg, 'none');
+  brass.lathe(F.m(0, H - 1.0, 0), [0.01, 0, rf * 0.5, 0.05, rf * 1.0, 0.5, rf * 1.05, 0.8, rf * 0.9, 0.82, rf * 0.01, 0.55], seg);
+  sink.emissive('#ff9b26', 2.6).sphere(F.m(0, H - 0.4, 0, rf * 0.7, 0.35, rf * 0.7), 10, 5, 0, Math.PI / 2);
+}
+
+/** Debris of the dropped cargo barge: torn plates, ribs, containers, crates and a bent mast reaching `height`. */
+function bargeDebris(o: O): void {
+  const { R, H, F, sink, rnd, ctx } = o;
+  const steel = sink.surface('rustSteel');
+  const painted = sink.surface('paintedSteel');
+  const red = sink.surface('terracotta');
+  const timber = sink.surface('timber');
+  const dark = sink.surface('darkConcrete');
+  const seg = Math.max(7, Math.round(10 * ctx.q.detail));
+  const base = new THREE.Matrix4();
+  const tmp = new THREE.Matrix4();
+  // torn hull plates leaning on each other
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU + rnd() * 0.5;
+    const d = R * (0.1 + rnd() * 0.35);
+    const w = R * (0.8 + rnd() * 0.5);
+    const tilt = 0.25 + rnd() * 0.45;
+    base.copy(F.m(Math.cos(a) * d, -0.3, Math.sin(a) * d, 1, 1, 1, rnd() * TAU, tilt, (rnd() - 0.5) * 0.5));
+    (k % 2 ? painted : steel).box(tmp.multiplyMatrices(base, new THREE.Matrix4().makeScale(w, 0.22, w * 0.75).setPosition(0, Math.min(H * 0.35, w * 0.2), 0)));
+    // frame ribs along the plate
+    for (let i = -1; i <= 1; i++) strut(steel, base, i * w * 0.3, 0.1, -w * 0.35, i * w * 0.3, Math.min(H * 0.35, w * 0.2) + 0.2, w * 0.35, 0.18);
+  }
+  // containers thrown into the pile
+  for (let k = 0; k < 2; k++) {
+    const a = rnd() * TAU;
+    (k ? painted : red).box(F.m(Math.cos(a) * R * 0.45, Math.min(1.4, H * 0.3), Math.sin(a) * R * 0.45, R * 0.5, Math.min(1.8, H * 0.35), R * 0.95, rnd() * TAU, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.4));
+  }
+  // crates and barrels
+  for (let k = 0; k < 6; k++) {
+    const a = rnd() * TAU;
+    const d = R * (0.2 + rnd() * 0.7);
+    const s = 0.5 + rnd() * 0.5;
+    timber.box(F.m(Math.cos(a) * d, s * 0.4, Math.sin(a) * d, s, s, s, rnd() * 3, (rnd() - 0.5) * 0.6, (rnd() - 0.5) * 0.6));
+  }
+  for (let k = 0; k < 4; k++) {
+    const a = rnd() * TAU;
+    const d = R * (0.3 + rnd() * 0.6);
+    dark.cyl(F.m(Math.cos(a) * d, 0.1, Math.sin(a) * d, 1, 1, 1, 0, (rnd() - 0.5) * 1.5, (rnd() - 0.5) * 1.5), 0.32, 0.32, 0.8, seg, 'both');
+  }
+  // the bent mast / derrick reaching the obstacle height, with a dangling cable
+  const lean = 0.35;
+  const top = Math.max(1, H - 0.2);
+  strut(steel, F.base, -R * 0.2, -0.3, R * 0.1, -R * 0.2 + Math.sin(lean) * top, top * Math.cos(lean) - 0.3, R * 0.1, 0.3);
+  strut(steel, F.base, -R * 0.2 + Math.sin(lean) * top, top * Math.cos(lean) - 0.3, R * 0.1, -R * 0.2 + Math.sin(lean) * top + R * 0.45, top * Math.cos(lean) - 1.2, R * 0.1, 0.22);
+  // smouldering core
+  const p = F.point(R * 0.1, 0.6, -R * 0.1, new THREE.Vector3());
+  const fl = ctx.fx.flame({ height: 2.4, width: 1.5 });
+  fl.position.copy(p);
+  fl.userData['nonSolid'] = true;
+  o.extras.push(fl);
+  o.fires.push({ x: p.x, y: p.y + 1, z: p.z });
+}
+
+// ───────────────────────────── Ironvale bridge pier ─────────────────────────────
+
+/** Tall concrete bridge pier: stepped footing, tapering octagonal shaft, cutwater noses, bearing cap and girder stubs. */
+function bridgePier(o: O): void {
+  const { R, H, Ft, sink, rnd, toward } = o;
+  const conc = sink.surface('concrete');
+  const dark = sink.surface('darkConcrete');
+  const steel = sink.surface('rustSteel');
+  const hazard = sink.surface('hazard');
+  const shaftTop = H - 2.4;
+  const rTop = R * 0.82;
+
+  flatCyl(conc, Ft.m(0, -o.depth, 0), R * 1.3, R * 1.3, o.depth + 0.8, 8);
+  flatCyl(conc, Ft.m(0, 0.8, 0), R * 1.15, R * 1.05, 1.2, 8);
+  flatCyl(conc, Ft.m(0, 2.0, 0), R * 1.0, rTop, shaftTop - 2.0, 8);
+  // cutwater noses up- and downstream (vertical prisms, sloped tops)
+  for (const dir of [-1, 1]) {
+    const h = Math.min(11, H * 0.4);
+    conc.prism(Ft.m(0, 0, 0, 1, 1, 1, dir > 0 ? Math.PI / 2 : -Math.PI / 2), [R * 0.82, -1.2, R * 1.45, -1.2, R * 1.45, 0.4, R * 0.82, h], R * 1.1);
+  }
+  // construction joints, stains and the hazard collar above the water
+  for (let y = 5.5; y < shaftTop - 1; y += 5.5) {
+    const r = R * (1.0 + (rTop / R - 1.0) * ((y - 2.0) / (shaftTop - 2.0)));
+    flatCyl(dark, Ft.m(0, y, 0), r * 1.012, r * 1.012, 0.14, 8, false);
+  }
+  for (let k = 0; k < 8; k++) {
+    const a = (k / 8) * TAU + Math.PI / 8;
+    const face = R * Math.cos(Math.PI / 8) * 0.99;
+    (k % 2 ? dark : hazard).box(Ft.m(Math.cos(a) * face, 3.3, Math.sin(a) * face, 0.05, 1.1, R * 0.7, -a));
+    const hh = 2 + rnd() * 5;
+    dark.box(Ft.m(Math.cos(a) * face, shaftTop - 1 - hh / 2, Math.sin(a) * face, 0.04, hh, 0.2 + rnd() * 0.3, -a));
+  }
+  // bearing cap, steel saddles and bridge girder stubs reaching toward the centre line
+  conc.box(Ft.m(0, shaftTop + 0.6, 0, R * 2.4, 1.2, R * 1.5));
+  steel.box(Ft.m(0, shaftTop + 1.3, 0, R * 2.0, 0.3, R * 1.2));
+  for (const z of [-R * 0.4, R * 0.4]) {
+    steel.box(Ft.m(toward * R * 1.6, H - 0.55, z, R * 2.8, 0.7, 0.45));
+    steel.box(Ft.m(toward * R * 1.6, H - 1.9, z, R * 2.8, 0.25, 0.9));
+    for (let k = 0; k < 4; k++) {
+      const x0 = toward * (R * 0.3 + k * R * 0.7);
+      strut(steel, Ft.base, x0, H - 1.9, z, x0 + toward * R * 0.7, H - 0.55, z, 0.18);
+    }
+  }
 }
 
 // ───────────────────────────── pier (pile cluster) ─────────────────────────────
@@ -420,12 +589,13 @@ function pierCluster(o: O): void {
 
 function craneTower(o: O): void {
   const { R, H, F, sink, ctx } = o;
-  const yellow = sink.surface('hazard');
-  const rust = sink.surface('rustSteel');
-  const conc = sink.surface('concrete');
-  const dark = sink.surface('carbon');
-  const glass = sink.surface('glass', false);
-  const steel = sink.surface('paintedSteel');
+  // Ironvale: yellow/black rusted shipyard gantry steel. Solaris: ancient timber lattice with bronze fittings.
+  const yellow = o.solaris ? sink.surface('timber') : sink.surface('hazard');
+  const rust = o.solaris ? sink.surface('timber') : sink.surface('rustSteel');
+  const conc = o.solaris ? sink.surface('limestone') : sink.surface('concrete');
+  const dark = o.solaris ? sink.surface('bronze') : sink.surface('carbon');
+  const glass = o.solaris ? sink.surface('terracotta', false) : sink.surface('glass', false);
+  const steel = o.solaris ? sink.surface('timber') : sink.surface('paintedSteel');
   const seg = Math.max(8, Math.round(14 * ctx.q.detail));
   const c0 = R * 0.7; // leg half-spacing at the base (corner radius ~ 0.99 R)
   const c1 = c0 * 0.7; // leans inward toward the top
@@ -539,8 +709,8 @@ function wreckTangle(o: O): void {
     truss(g, base, len * 0.5, ht, ht * 0.8, member, 4);
   }
   // the leaning arch rib standing up to the obstacle height
-  const Ra = Math.max(H * 0.85, R * 0.9);
-  const a0 = Math.asin(Math.max(-0.95, Math.min(0.95, (Ra - H - 0.5) / Ra)));
+  const Ra = Math.max(R * 0.7, Math.min(H * 0.85, R * 1.1));
+  const a0 = Math.asin(Math.max(-0.95, Math.min(0.95, (-0.5 - (H - Ra)) / Ra)));
   const a1 = Math.PI / 2 - 0.05;
   const shift = -(Math.cos(a0) + Math.cos(a1)) * Ra * 0.5;
   base.copy(F.m(shift * Math.cos(0.7), H - Ra, shift * Math.sin(0.7), 1, 1, 1, 0.7, 0, 0.1));
@@ -586,6 +756,8 @@ export const buildObstacles: SceneryModule = (ctx) => {
     const o: O = {
       ctx, def, sink, solaris, rnd,
       F: new LFrame(fr.x, fr.y, fr.z, 0),
+      Ft: new LFrame(fr.x, fr.y, fr.z, fr.yaw),
+      toward: def.u < 0 ? 1 : -1,
       R: def.radius, H: def.height,
       waterY: fr.y,
       depth: 3 + Math.max(0, def.h ?? 0),
@@ -595,12 +767,12 @@ export const buildObstacles: SceneryModule = (ctx) => {
     };
     switch (def.kind) {
       case 'column': (solaris ? columnSolaris : columnIronvale)(o); break;
-      case 'pylon': pylon(o); break;
+      case 'pylon': (solaris ? pylonMonument : pylon)(o); break;
       case 'rock': rockSpire(o); break;
       case 'baffle': baffleBlock(o); break;
       case 'barge': bargeWreck(o); break;
-      case 'wreck': wreckTangle(o); break;
-      case 'pier': pierCluster(o); break;
+      case 'wreck': (solaris ? bargeDebris : wreckTangle)(o); break;
+      case 'pier': (!solaris && def.height > 15 ? bridgePier : pierCluster)(o); break;
       case 'crane': craneTower(o); break;
     }
 

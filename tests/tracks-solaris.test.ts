@@ -1,0 +1,618 @@
+/**
+ * SOLARIS COVE landmark checks (spec section 6, track 1). The generic acceptance suite
+ * (tests/tracks-layout.test.ts) covers structure; these pin the spec's numbers and the hand-authored
+ * geometry: sector elevations, the +45 m reconciliation, the Grotto, the Inner Temple Run, the Barge Drop,
+ * ballistic flights over the crest and the barge ramp, landmarks and structures.
+ */
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import {
+  SOLARIS_LANDMARKS, SOLARIS_LAP_M, SOLARIS_SECTORS, SOLARIS_STRUCTURES, createSolarisLayout,
+} from '../src/tracks/layouts/solaris';
+import { createRampPose } from '../src/tracks/ramps';
+import { TrackSpline } from '../src/tracks/TrackSpline';
+import { createTrackCursor, createTrackSample, KT, type TrackLayout } from '../src/core/types';
+import { wrapDelta } from '../src/core/math';
+
+const layout: TrackLayout = createSolarisLayout();
+const spline = new TrackSpline(layout.branches);
+const L = spline.mainLength;
+const q = createTrackSample();
+
+const yAt = (s: number, branch = 0, u = 0): number => spline.sampleAt(branch, s, u, q).cy;
+const stats = (from: number, to: number, f: (s: number) => number): { min: number; max: number; argMax: number } => {
+  let min = Infinity;
+  let max = -Infinity;
+  let argMax = from;
+  for (let s = from; s <= to; s += 2) {
+    const v = f(s);
+    if (v < min) min = v;
+    if (v > max) { max = v; argMax = s; }
+  }
+  return { min, max, argMax };
+};
+
+/** Ballistic flight (gravity only) until the hull reaches the water under it. */
+function fly(
+  x: number, y: number, z: number, vx: number, vy: number, vz: number, branch: number, s: number,
+): { t: number; sample: ReturnType<typeof createTrackSample>; x: number; y: number; z: number } {
+  const cursor = createTrackCursor();
+  cursor.branch = branch;
+  cursor.s = s;
+  cursor.mainS = spline.mainSAt(branch, s);
+  const out = createTrackSample();
+  let t = 0;
+  const dt = 1 / 120;
+  let airborne = false;
+  while (t < 9) {
+    t += dt;
+    x += vx * dt; y += vy * dt; z += vz * dt; vy -= 9.81 * dt;
+    spline.project(x, y, z, cursor, out);
+    if (!airborne && y > out.y + 1) airborne = true;
+    if (airborne && y <= out.y + 0.3) break;
+  }
+  return { t, sample: out, x, y, z };
+}
+
+/** Launch off a ramp lip at `kt` along its incline. */
+function launch(rampIndex: number, kt: number): ReturnType<typeof fly> {
+  const def = layout.ramps[rampIndex]!;
+  const pose = createRampPose(def, spline);
+  const v = kt * KT;
+  const theta = Math.atan2(def.height, def.length);
+  const lipX = pose.x + pose.fx * def.length * 0.5;
+  const lipZ = pose.z + pose.fz * def.length * 0.5;
+  const lipY = pose.y + def.height;
+  return fly(lipX, lipY, lipZ, pose.fx * v * Math.cos(theta), v * Math.sin(theta), pose.fz * v * Math.cos(theta), def.branch, def.s);
+}
+
+describe('solaris: lap and sector map', () => {
+  it('is a 4150 m closed lap that starts at the origin heading -Z and joins smoothly', () => {
+    expect(layout.id).toBe('solaris');
+    expect(SOLARIS_LAP_M).toBeCloseTo(L, -1);
+    expect(Math.abs(L - 4150) / 4150).toBeLessThan(0.01);
+    spline.sampleAt(0, 0, 0, q);
+    expect(Math.hypot(q.cx, q.cz)).toBeLessThan(0.01);
+    expect(q.tz).toBeLessThan(-0.999);
+    // The seam: the last and first nodes are consecutive samples of a smooth straight.
+    const a = spline.sampleAt(0, L - 6, 0, createTrackSample());
+    const b = spline.sampleAt(0, 6, 0, createTrackSample());
+    expect(Math.hypot(a.cx - b.cx, a.cz - b.cz)).toBeLessThan(12.5);
+    expect(a.tx * b.tx + a.tz * b.tz).toBeGreaterThan(0.9999);
+    expect(a.halfWidth).toBeCloseTo(b.halfWidth, 0);
+  });
+
+  it('has a 95 m start runway, a narrowing harbor mouth and cliffs/villas on the port side only', () => {
+    expect(spline.sampleAt(0, 40, 0, q).halfWidth).toBeCloseTo(47.5, 1);
+    expect(spline.sampleAt(0, 280, 0, q).halfWidth).toBeGreaterThanOrEqual(46);
+    expect(spline.sampleAt(0, 420, 0, q).halfWidth).toBeLessThanOrEqual(31);
+    expect(layout.startS).toBeGreaterThanOrEqual(70);
+    expect(layout.startS).toBeLessThanOrEqual(110);
+    const villas = SOLARIS_LANDMARKS.villaCliffs!;
+    expect(villas.u!).toBeLessThan(-spline.sampleAt(0, villas.s, 0, q).halfWidth); // port (left) side, outside the channel
+    expect(SOLARIS_LANDMARKS.marinaDocks!.u!).toBeGreaterThan(0);
+  });
+
+  it('keeps the sectors and their elevations: 0, +8 hump in the colonnade, 0 lagoon, +18 at 3150', () => {
+    for (const s of [0, 200, 420]) expect(Math.abs(yAt(s))).toBeLessThan(0.25);
+    const hump = stats(420, 1280, yAt);
+    expect(hump.max).toBeGreaterThan(7.6);
+    expect(hump.max).toBeLessThan(8.4);
+    expect(hump.argMax).toBeGreaterThan(740);
+    expect(hump.argMax).toBeLessThan(1060);
+    expect(yAt(560)).toBeGreaterThan(1);
+    expect(yAt(560)).toBeLessThan(5);
+    expect(Math.abs(yAt(1280))).toBeLessThan(0.4);
+    const lagoon = stats(1290, 2690, yAt);
+    expect(Math.max(Math.abs(lagoon.min), Math.abs(lagoon.max))).toBeLessThan(0.3);
+    expect(Math.abs(yAt(2700))).toBeLessThan(0.3);
+    expect(yAt(3150)).toBeGreaterThan(17.5);
+    expect(yAt(3150)).toBeLessThan(18.5);
+  });
+
+  it('reconciles +18 -> +45: monotone climb, 45 m crest at 3507-3563, then 45 -> 0 by the pool', () => {
+    let last = -1;
+    for (let s = 2700; s <= 3563; s += 2) {
+      const y = yAt(s);
+      expect(y).toBeGreaterThanOrEqual(last - 0.02);
+      last = y;
+    }
+    const crest = stats(3300, 3600, yAt);
+    expect(crest.max).toBeGreaterThan(44.7);
+    expect(crest.max).toBeLessThan(45.3);
+    expect(yAt(3507)).toBeGreaterThan(44.5);
+    expect(yAt(3563)).toBeGreaterThan(44.5);
+    expect(yAt(3300)).toBeGreaterThan(24);
+    expect(yAt(3300)).toBeLessThan(32);
+    expect(Math.abs(yAt(3810))).toBeLessThan(0.6);
+    for (const s of [3820, 3900, 4000, 4100, 4150]) expect(Math.abs(yAt(s))).toBeLessThan(0.3);
+  });
+
+  it('cuts five 9 m steps into the plunge with a bounded steep gradient and slope 1 on the drops', () => {
+    let last = Infinity;
+    let maxGrad = 0;
+    let steepRun = 0;
+    const nodes = spline.samples(0);
+    for (let i = 1; i < nodes.length; i++) {
+      const a = nodes[i - 1]!;
+      const b = nodes[i]!;
+      if (a.s < 3560 || b.s > 3806) continue;
+      const g = (a.y - b.y) / Math.hypot(b.x - a.x, b.z - a.z);
+      expect(b.y).toBeLessThanOrEqual(last + 0.05); // never climbs back up inside the plunge
+      last = b.y;
+      maxGrad = Math.max(maxGrad, g);
+      if (g > 0.4) steepRun++;
+      if (g > 0.4) expect(b.slope).toBeGreaterThan(0.85);
+    }
+    expect(maxGrad).toBeGreaterThan(0.55);
+    expect(maxGrad).toBeLessThan(1.1);
+    expect(steepRun).toBeGreaterThan(12);
+    // Slope override only on the plunge; elsewhere it stays the derived (here ~0) value.
+    for (const s of [100, 800, 1600, 2400, 2900, 3300, 3550, 3900, 4100]) {
+      expect(spline.sampleAt(0, s, 0, q).slope).toBeLessThan(0.1);
+    }
+    // 45 m of drop over ~240 m: terraces at 36, 27, 18, 9
+    for (const [s, lo, hi] of [[3575, 44.5, 45.5], [3622, 35.5, 37.5], [3668, 26, 28], [3725, 17, 19], [3770, 8, 10]] as const) {
+      expect(yAt(s)).toBeGreaterThan(lo);
+      expect(yAt(s)).toBeLessThan(hi);
+    }
+  });
+
+  it('uses 4 m shallows in the colonnade, 1.7x swells in the outer bay, a current only in the aqueduct', () => {
+    for (const s of [500, 800, 1100]) expect(spline.sampleAt(0, s, 0, q).depth).toBeLessThan(5);
+    expect(spline.sampleAt(0, 1800, 0, q).depth).toBeGreaterThan(20);
+    const wv = stats(1500, 2000, (s) => spline.sampleAt(0, s, 0, q).waves);
+    expect(wv.max).toBeGreaterThan(1.65);
+    expect(wv.max).toBeLessThanOrEqual(1.75);
+    expect(spline.sampleAt(0, 200, 0, q).waves).toBeLessThan(0.8);
+    for (const s of [100, 800, 1800, 2400]) expect(Math.hypot(spline.sampleAt(0, s, 0, q).flowX, q.flowZ)).toBeLessThan(0.01);
+    expect(Math.hypot(spline.sampleAt(0, 2900, 0, q).flowX, q.flowZ)).toBeGreaterThan(3);
+    expect(Math.hypot(spline.sampleAt(0, 3350, 0, q).flowX, q.flowZ)).toBeGreaterThan(2);
+    // wall kinds: soft buoys in the shallows, open only in the lagoon, hard stone in the aqueduct
+    expect(spline.sampleAt(0, 700, 0, q).wall).toBe('soft');
+    expect(spline.sampleAt(0, 1800, 0, q).wall).toBe('open');
+    expect(spline.sampleAt(0, 3000, 0, q).wall).toBe('hard');
+    expect(spline.sampleAt(0, 3300, 0, q).wall).toBe('hard');
+    layout.branches[0]!.points.forEach((p) => expect(Math.abs(p.bank ?? 0)).toBeLessThanOrEqual(35));
+    // the lagoon and harbor basin are flat water
+    for (const s of [1500, 1800, 2100, 2400]) expect(Math.abs(spline.sampleAt(0, s, 0, q).bankTan)).toBeLessThan(0.01);
+  });
+});
+
+describe('solaris: checkpoints, clock, par', () => {
+  it('has the spec checkpoints and a fair clock (finish bonus applied at the end of each lap)', () => {
+    const cps = layout.checkpoints;
+    const cp1 = cps.find((c) => c.s === 1250)!;
+    const cp2 = cps.find((c) => c.s === 3100)!;
+    expect(cp1).toMatchObject({ bonus: 15, name: 'Solar Arch' });
+    expect(cp2).toMatchObject({ bonus: 16, name: 'Aqueduct Gate' });
+    expect(cps[0]!.s).toBe(0);
+    expect(layout.initialCountdown).toBeGreaterThanOrEqual(26);
+    expect(layout.initialCountdown).toBeLessThanOrEqual(30);
+    // Drive 3 laps at 80 % of the slowest base speed (132 kt), visiting checkpoints in lap order
+    // (the finish line s = 0 is the LAST gate of each lap).
+    const v = 0.8 * 132 * KT;
+    const gates = [...cps].map((c) => ({ ...c, pos: c.s === 0 ? L : c.s })).sort((a, b) => a.pos - b.pos);
+    let clock = layout.initialCountdown;
+    let at = layout.startS;
+    let minSlack = Infinity;
+    for (let lap = 0; lap < 3; lap++) {
+      for (const g of gates) {
+        const target = lap * L + g.pos;
+        if (target <= at) continue;
+        clock -= (target - at) / v;
+        minSlack = Math.min(minSlack, clock);
+        expect(clock, `${g.name} lap ${lap + 1}`).toBeGreaterThan(0);
+        clock += g.bonus;
+        at = target;
+      }
+    }
+    expect(minSlack).toBeGreaterThan(1.5);
+    expect(minSlack).toBeLessThan(18);
+    // no gap between gates larger than the clock could ever cover for an 80 % driver with the best bonus
+    let prev = gates[gates.length - 1]!.pos - L;
+    for (const g of gates) {
+      expect((g.pos - prev) / v).toBeLessThan(layout.initialCountdown + 12);
+      prev = g.pos;
+    }
+  });
+
+  it('has medal pars: 2:35 race, one-lap slalom and gauntlet', () => {
+    expect(layout.par.race).toBe(155);
+    expect(layout.par.slalom).toEqual([58, 64, 72]);
+    expect(layout.par.gauntlet).toEqual([60, 67, 76]);
+    // a clean 3-lap race at ~160 kt average beats par; the slalom lap at ~150 kt average earns silver
+    expect(L * 3 / (160 * KT)).toBeLessThan(layout.par.race + 1);
+  });
+});
+
+describe('solaris: Inner Temple Run (branch 1)', () => {
+  const b = layout.branches[1]!;
+  const info = spline.branchInfo(1);
+  it('is a narrower, shorter, water-level alt line on the inside of the Colonnade bend', () => {
+    expect(b.name).toBe('Inner Temple Run');
+    expect(b.kind).toBe('alt');
+    expect(b.requiresBoost ?? false).toBe(false);
+    const span = info.exitMainS - info.entryMainS;
+    expect(info.length).toBeLessThan(span - 30);
+    expect(span).toBeLessThan(700);
+    expect(info.entryMainS).toBeGreaterThan(400);
+    expect(info.exitMainS).toBeLessThan(1000);
+    // narrower than the main channel everywhere beyond the first few metres, and at its level
+    for (let s = 60; s < info.length - 40; s += 25) {
+      const a = spline.sampleAt(1, s, 0, createTrackSample());
+      const m = spline.project(a.cx, a.y, a.cz, null, createTrackSample());
+      expect(a.halfWidth).toBeLessThan(m.branch === 0 ? m.halfWidth * 0.6 : 20);
+      const mainAtSameS = spline.sampleAt(0, a.mainS, 0, createTrackSample());
+      expect(Math.abs(a.cy - mainAtSameS.cy)).toBeLessThan(1.6);
+    }
+    // it leans left of the main line (u < 0) by its middle
+    const mid = spline.sampleAt(1, info.length * 0.5, 0, createTrackSample());
+    const mm = spline.project(mid.cx, mid.cy, mid.cz, null, createTrackSample());
+    expect(mm.u === 0 || mm.branch !== 0 || mm.u < 0).toBe(true);
+  });
+
+  it('guards a Crimson core (+9) behind a destructible wooden scaffold bridge', () => {
+    const scaffold = layout.destructibles.find((d) => d.branch === 1 && d.kind === 'scaffold')!;
+    expect(scaffold).toBeDefined();
+    expect(scaffold.s).toBeGreaterThan(60);
+    expect(scaffold.s).toBeLessThan(info.length - 60);
+    const crimson = layout.pickups.find((p) => p.branch === 1 && p.kind === 'crimson')!;
+    expect(crimson).toBeDefined();
+    expect(crimson.s - scaffold.s).toBeGreaterThan(20);
+    expect(crimson.s - scaffold.s).toBeLessThan(80);
+    expect(layout.obstacles.filter((o) => o.branch === 1).length).toBeGreaterThanOrEqual(3);
+    expect(SOLARIS_LANDMARKS.innerTempleBridge!.branch).toBe(1);
+  });
+});
+
+describe('solaris: Grotto Vault (branch 2)', () => {
+  const b = layout.branches[2]!;
+  const info = spline.branchInfo(2);
+  it('is a boost-only shortcut with its mouth +7.5 m above the lagoon around main s 1460', () => {
+    expect(b.name).toBe('Grotto Vault');
+    expect(b.kind).toBe('shortcut');
+    expect(b.requiresBoost).toBe(true);
+    expect(info.entryMainS).toBeGreaterThan(1430);
+    expect(info.entryMainS).toBeLessThan(1480);
+    const mouth = spline.sampleAt(2, 12, 0, createTrackSample());
+    expect(mouth.cy).toBeGreaterThan(7.3);
+    expect(mouth.cy).toBeLessThan(7.7);
+    const lagoon = spline.project(mouth.cx, 0, mouth.cz, null, createTrackSample());
+    expect(lagoon.branch).toBe(0);
+    expect(Math.abs(lagoon.y)).toBeLessThan(0.3);
+    expect(lagoon.u).toBeLessThan(0); // inside LEFT wall
+    expect(Math.abs(lagoon.u)).toBeGreaterThan(lagoon.halfWidth * 0.8);
+    expect(mouth.cy - lagoon.y).toBeGreaterThan(7);
+  });
+
+  it('exits through a chute about 14 m above the main bay and lands back on the main line', () => {
+    const end = spline.sampleAt(2, info.length, 0, createTrackSample());
+    expect(end.cy).toBeGreaterThan(13.5);
+    expect(end.cy).toBeLessThan(14.5);
+    for (const kt of [140, 160, 190]) {
+      const v = kt * KT;
+      const r = fly(end.cx, end.cy + 0.5, end.cz, end.tx * v, Math.max(-4, end.ty * v), end.tz * v, 2, info.length);
+      expect(r.sample.branch).toBe(0);
+      expect(Math.abs(r.sample.u)).toBeLessThan(r.sample.halfWidth * 0.9);
+      expect(Math.abs(wrapDelta(r.sample.mainS, info.exitMainS, L))).toBeLessThan(120);
+      expect(r.t).toBeGreaterThan(1.5);
+      expect(r.t).toBeLessThan(3.2);
+    }
+  });
+
+  it('is straight, shorter, with 25 m waterfall curtain, cave tunnel, Apex Gold, reef ramp and 3+ s saving', () => {
+    // straight: heading change along the cave line before the chute is tiny
+    const a = spline.sampleAt(2, 40, 0, createTrackSample());
+    const c = spline.sampleAt(2, 400, 0, createTrackSample());
+    expect(a.tx * c.tx + a.tz * c.tz).toBeGreaterThan(0.9999);
+    const curtain = layout.curtains.find((k) => k.branch === 2)!;
+    expect(curtain.height).toBe(25);
+    expect(curtain.s).toBeLessThan(30);
+    const tun = layout.tunnels.find((t) => t.branch === 2)!;
+    expect(tun.kind).toBe('cave');
+    expect(tun.s0).toBeLessThan(30);
+    expect(tun.s1).toBeGreaterThan(info.length - 120);
+    expect(layout.pickups.some((p) => p.branch === 2 && p.kind === 'gold')).toBe(true);
+    const reef = layout.ramps.find((r) => r.kind === 'reef')!;
+    expect(reef.branch).toBe(0);
+    expect(reef.yawDeg!).toBeLessThan(-10); // slanted toward the left (cave) wall
+    expect(Math.abs(reef.s - info.entryMainS)).toBeLessThan(80);
+    // lip of the reef ramp clears the +7.5 m cave floor at 145+ kt
+    const out = launch(layout.ramps.indexOf(reef), 150);
+    expect(out.sample.branch).toBe(2);
+    // distance-only saving at 150 kt (the spec's ~4.2 s adds the drift speed loss on the main arcs)
+    const saved = (info.exitMainS - info.entryMainS - info.length) / (150 * KT);
+    expect(saved).toBeGreaterThan(2.8);
+    expect(saved).toBeLessThan(4.6);
+  });
+});
+
+describe('solaris: Barge Drop and Breakwater Leap (branch 3)', () => {
+  const info = spline.branchInfo(3);
+  const cat = layout.catastrophes[0]!;
+  it('has exactly one lap-2 barge catastrophe with a 5.5 m radial wave at the harbor splashdown', () => {
+    expect(layout.catastrophes).toHaveLength(1);
+    expect(cat.id).toBe('barge-drop');
+    expect(cat.kind).toBe('barge');
+    expect(cat.triggerLap).toBe(2);
+    expect(cat.impactDelay).toBeGreaterThan(2);
+    expect(cat.impactDelay).toBeLessThan(3.2);
+    const hit = spline.project(cat.x, cat.y + 0.2, cat.z, null, createTrackSample());
+    expect(hit.branch).toBe(0);
+    expect(hit.mainS).toBeGreaterThan(2250);
+    expect(hit.mainS).toBeLessThan(2450);
+    expect(Math.abs(hit.u)).toBeLessThan(hit.halfWidth * 0.6);
+    expect(hit.u).toBeGreaterThan(0); // right-hand channel
+    expect(Math.abs(cat.y - hit.y)).toBeLessThan(0.3);
+    const big = cat.waves[0]!;
+    expect(big.shape).toBe('ring');
+    expect(big.amplitude).toBeCloseTo(5.5, 5);
+    expect(big.speed).toBeGreaterThan(20);
+    expect(big.halfSpan).toBeGreaterThan(200);
+    expect(big.baseY).toBeCloseTo(hit.y, 0);
+    expect(Math.hypot(big.x - cat.x, big.z - cat.z)).toBeLessThan(0.5);
+    expect(cat.waves.length).toBeGreaterThanOrEqual(2);
+    expect(cat.waves[1]!.amplitude).toBeLessThan(big.amplitude);
+    // the pack (150 kt) is 20-100 m short of the splashdown when it lands
+    const reach = cat.triggerS + 150 * KT * cat.impactDelay;
+    expect(hit.mainS - reach).toBeGreaterThan(15);
+    expect(hit.mainS - reach).toBeLessThan(110);
+  });
+
+  it('links the mega-ramp and wreckage to the catastrophe', () => {
+    const bargeRamp = layout.ramps.find((r) => r.kind === 'barge')!;
+    expect(bargeRamp.catastrophe).toBe(cat.id);
+    expect(layout.ramps.filter((r) => r.catastrophe).length).toBe(1);
+    expect(layout.obstacles.filter((o) => o.catastrophe === cat.id).length).toBeGreaterThanOrEqual(2);
+    expect(layout.obstacles.some((o) => o.catastrophe && (o.kind === 'wreck' || o.kind === 'barge'))).toBe(true);
+    expect(layout.obstacles.filter((o) => !o.catastrophe).length).toBeGreaterThanOrEqual(8);
+    // Lap-1 set dressing: crane obstacles, archway pylons, dry-dock piers
+    expect(layout.obstacles.some((o) => o.kind === 'crane')).toBe(true);
+    expect(layout.obstacles.filter((o) => o.kind === 'pier').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('launches off the barge ramp over the breakwater onto the elevated canal lip at 140-190 kt', () => {
+    const b = layout.branches[3]!;
+    expect(b.name).toBe('Breakwater Leap');
+    expect(b.kind).toBe('shortcut');
+    const idx = layout.ramps.findIndex((r) => r.kind === 'barge');
+    // the ramp's heading matches the first leg of the branch (within 6 degrees)
+    const pose = createRampPose(layout.ramps[idx]!, spline);
+    const a = spline.sampleAt(3, 20, 0, createTrackSample());
+    const dot = pose.fx * a.tx + pose.fz * a.tz;
+    expect(dot / Math.hypot(a.tx, a.tz)).toBeGreaterThan(Math.cos((6 * Math.PI) / 180));
+    for (const kt of [140, 165, 190]) {
+      const r = launch(idx, kt);
+      expect(r.t).toBeGreaterThan(3);
+      expect(r.sample.branch).toBe(3);
+      expect(r.sample.s).toBeGreaterThan(230);
+      expect(r.sample.s).toBeLessThan(info.length - 30);
+      expect(Math.abs(r.sample.u)).toBeLessThan(r.sample.halfWidth * 0.8);
+      expect(r.sample.y).toBeGreaterThan(12);
+    }
+    // canal lip at +15, merging into the aqueduct sluice level
+    expect(yAt(300, 3)).toBeGreaterThan(14.2);
+    expect(yAt(300, 3)).toBeLessThan(16.5);
+    const end = spline.sampleAt(3, info.length, 0, createTrackSample());
+    const mainThere = spline.project(end.cx, end.cy, end.cz, null, createTrackSample());
+    expect(mainThere.branch).toBe(0);
+    expect(Math.abs(mainThere.y - end.cy)).toBeLessThan(1.2);
+    expect(layout.pickups.some((p) => p.branch === 3 && p.kind === 'gold')).toBe(true);
+    const saved = (info.exitMainS - info.entryMainS - info.length) / (150 * KT);
+    expect(saved).toBeGreaterThan(1.8);
+    expect(saved).toBeLessThan(4.5);
+    // jets on the flume replace the skipped sluice stage
+    expect(layout.boosters.some((bo) => bo.branch === 3 && bo.kind === 'jet')).toBe(true);
+  });
+});
+
+describe('solaris: aqueduct, crest launch and plunge flight', () => {
+  it('has jet boosters on both aqueduct stages', () => {
+    const jets = layout.boosters.filter((bo) => bo.branch === 0 && bo.kind === 'jet');
+    expect(jets.length).toBe(2);
+    expect(jets.some((j) => j.s0 >= 2700 && j.s1 <= 3150 && j.maxKt >= 185)).toBe(true);
+    expect(jets.some((j) => j.s0 >= 3150 && j.s1 <= 3563 && j.maxKt >= 200)).toBe(true);
+  });
+
+  it('gives ~4 s of air over the 45 m drop at 150-210 kt and lands in the pool/cove, inside the channel', () => {
+    const idx = layout.ramps.findIndex((r) => r.kind === 'stone');
+    const def = layout.ramps[idx]!;
+    expect(def.s + def.length / 2).toBeGreaterThan(3550);
+    expect(def.s + def.length / 2).toBeLessThan(3575);
+    for (const kt of [150, 180, 210]) {
+      const r = launch(idx, kt);
+      expect(r.t, `${kt} kt`).toBeGreaterThan(3.6);
+      expect(r.t, `${kt} kt`).toBeLessThan(5.4);
+      expect(r.sample.branch).toBe(0);
+      expect(r.sample.mainS).toBeGreaterThan(3802);
+      expect(r.sample.mainS).toBeLessThan(L - 20);
+      expect(Math.abs(r.sample.u)).toBeLessThan(r.sample.halfWidth * 0.95);
+      expect(Math.abs(r.sample.y)).toBeLessThan(0.5);
+    }
+    const spec = launch(idx, 165);
+    expect(spec.t).toBeGreaterThan(3.9);
+    expect(spec.t).toBeLessThan(4.7);
+  });
+
+  it('threads the aerial rings and the Apex Gold through the plunge flight (165 kt path)', () => {
+    const idx = layout.ramps.findIndex((r) => r.kind === 'stone');
+    const def = layout.ramps[idx]!;
+    const pose = createRampPose(def, spline);
+    const v = 165 * KT;
+    const theta = Math.atan2(def.height, def.length);
+    const lipX = pose.x + pose.fx * def.length * 0.5;
+    const lipZ = pose.z + pose.fz * def.length * 0.5;
+    const lipY = pose.y + def.height;
+    const flightAt = (t: number): THREE.Vector3 =>
+      new THREE.Vector3(
+        lipX + pose.fx * v * Math.cos(theta) * t, lipY + v * Math.sin(theta) * t - 4.905 * t * t,
+        lipZ + pose.fz * v * Math.cos(theta) * t,
+      );
+    const targets = [
+      ...layout.rings.filter((r) => r.s > 3560 && r.s < 3860 && r.h > 10),
+      ...layout.pickups.filter((p) => p.s > 3560 && p.s < 3760 && (p.h ?? 0) > 8),
+    ];
+    expect(targets.length).toBeGreaterThanOrEqual(4);
+    for (const tg of targets) {
+      const p = spline.positionAt(tg.branch, tg.s, tg.u, tg.h ?? 0, new THREE.Vector3());
+      let best = Infinity;
+      for (let t = 0; t < 5; t += 0.02) best = Math.min(best, flightAt(t).distanceTo(p));
+      const radius = 'radius' in tg ? (tg as { radius: number }).radius : 4.5;
+      expect(best, `target at s=${tg.s}`).toBeLessThan(radius + 1.5);
+    }
+  });
+});
+
+describe('solaris: items', () => {
+  it('places the spec pickup lines', () => {
+    const blue = layout.pickups.filter((p) => p.kind === 'blue');
+    expect(layout.pickups.length).toBeGreaterThanOrEqual(40);
+    expect(blue.length).toBeGreaterThanOrEqual(18);
+    expect(layout.pickups.filter((p) => p.kind === 'crimson').length).toBeGreaterThanOrEqual(6);
+    expect(layout.pickups.filter((p) => p.kind === 'gold').length).toBeGreaterThanOrEqual(3);
+    // three alternating Blue cells down the start corridor
+    const start = blue.filter((p) => p.branch === 0 && p.s > layout.startS && p.s < 300).sort((a, b) => a.s - b.s);
+    expect(start.length).toBeGreaterThanOrEqual(3);
+    expect(Math.sign(start[0]!.u)).toBe(-Math.sign(start[1]!.u));
+    expect(Math.sign(start[1]!.u)).toBe(-Math.sign(start[2]!.u));
+    // two Blue cells on the colonnade main channel
+    expect(blue.filter((p) => p.branch === 0 && p.s > 420 && p.s < 800).length).toBeGreaterThanOrEqual(2);
+    // Crimson cores hanging over both floating ramps; Apex Gold above the waterfall crest
+    const ramps = layout.ramps.filter((r) => r.kind === 'wood');
+    expect(ramps).toHaveLength(2);
+    for (const r of ramps) {
+      expect(layout.pickups.some((p) => p.kind === 'crimson' && (p.h ?? 0) >= 6 && p.s > r.s && p.s < r.s + 110)).toBe(true);
+    }
+    expect(layout.pickups.some((p) => p.kind === 'gold' && p.branch === 0 && p.s > 3563 && p.s < 3700 && (p.h ?? 0) > 6)).toBe(true);
+    // Crimson behind the canal masonry gate
+    const gate = layout.destructibles.find((d) => d.kind === 'masonry')!;
+    expect(layout.pickups.some((p) => p.kind === 'crimson' && p.s > gate.s && p.s < gate.s + 40)).toBe(true);
+  });
+
+  it('fills the modes: 28-36 rings (aerial >= 5), 14+ hazards of all kinds, destructibles, no always-on hazards', () => {
+    expect(layout.rings.length).toBeGreaterThanOrEqual(28);
+    expect(layout.rings.length).toBeLessThanOrEqual(36);
+    expect(layout.rings.filter((r) => r.h >= 6).length).toBeGreaterThanOrEqual(5);
+    expect(layout.rings.every((r) => r.branch === 0)).toBe(true);
+    for (let i = 1; i < layout.rings.length; i++) expect(layout.rings[i]!.s).toBeGreaterThan(layout.rings[i - 1]!.s);
+    expect(layout.rings[0]!.s).toBeGreaterThan(layout.startS);
+    for (const r of layout.rings) {
+      expect(r.radius).toBeGreaterThanOrEqual(4);
+      expect(r.radius).toBeLessThanOrEqual(7);
+    }
+    expect(layout.hazards.length).toBeGreaterThanOrEqual(14);
+    expect(layout.hazards.some((h) => h.always)).toBe(false);
+    for (const k of ['mine', 'drum', 'debris'] as const) expect(layout.hazards.filter((h) => h.kind === k).length).toBeGreaterThanOrEqual(2);
+    for (const h of layout.hazards.filter((x) => x.branch === 0)) expect(h.s < layout.startS - 40 || h.s > layout.startS + 160).toBe(true);
+    const kinds = new Set(layout.destructibles.map((d) => d.kind));
+    for (const k of ['scaffold', 'pier', 'raft', 'masonry']) expect(kinds.has(k as never)).toBe(true);
+    expect(layout.ramps.some((r) => r.kind === 'wood')).toBe(true);
+    expect(layout.ramps.some((r) => r.kind === 'reef')).toBe(true);
+    expect(layout.ramps.some((r) => r.kind === 'barge')).toBe(true);
+    expect(layout.ramps.some((r) => r.kind === 'stone')).toBe(true);
+    expect(layout.gates.length).toBe(0);
+    expect(layout.curtains.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('solaris: landmarks and structures', () => {
+  const required = [
+    'startGantry', 'marinaDocks', 'villaCliffs', 'harborMouthPillars', 'colonnadeRuins', 'templeArches',
+    'innerTempleBridge', 'solarArchCheckpoint', 'giantArch', 'seaArchLagoon', 'grottoMouth', 'grottoCaveMid',
+    'grottoExitChute', 'grottoSkylights', 'floatingRampA', 'floatingRampB', 'colossusArch', 'harborCraneBarge',
+    'bargeImpact', 'bargeRamp', 'dryDockPiers', 'aqueductStart', 'aqueductEnd', 'canalRun', 'brokenParapet',
+    'plungeCrest', 'plungeSteps', 'plungePool', 'coveSprint', 'finishGantry', 'yachtRow',
+  ];
+  const sectorOf: Record<string, keyof typeof SOLARIS_SECTORS> = {
+    startGantry: 'startBay', marinaDocks: 'startBay', villaCliffs: 'startBay', harborMouthPillars: 'startBay',
+    colonnadeRuins: 'sunkenColonnade', templeArches: 'sunkenColonnade', innerTempleBridge: 'sunkenColonnade',
+    solarArchCheckpoint: 'sunkenColonnade', giantArch: 'azureSeaArches', seaArchLagoon: 'azureSeaArches',
+    grottoMouth: 'azureSeaArches', grottoCaveMid: 'azureSeaArches', grottoExitChute: 'azureSeaArches',
+    grottoSkylights: 'azureSeaArches', floatingRampA: 'azureSeaArches', floatingRampB: 'azureSeaArches',
+    colossusArch: 'harborBasin', harborCraneBarge: 'harborBasin', bargeImpact: 'harborBasin', bargeRamp: 'harborBasin',
+    dryDockPiers: 'harborBasin', aqueductStart: 'aqueductSluice', aqueductEnd: 'aqueductSluice', canalRun: 'stoneCanal',
+    brokenParapet: 'stoneCanal', plungeCrest: 'steppedPlunge', plungeSteps: 'steppedPlunge', plungePool: 'plungePoolAndCove',
+    coveSprint: 'plungePoolAndCove', finishGantry: 'plungePoolAndCove', yachtRow: 'plungePoolAndCove',
+  };
+
+  it('exports all required landmarks, each valid and inside its sector', () => {
+    for (const name of required) expect(SOLARIS_LANDMARKS[name], name).toBeDefined();
+    for (const name of required) {
+      const lm = SOLARIS_LANDMARKS[name]!;
+      expect(lm.branch).toBeLessThan(layout.branches.length);
+      expect(lm.s).toBeGreaterThanOrEqual(0);
+      expect(lm.s).toBeLessThanOrEqual(spline.length(lm.branch) + 0.01);
+      expect(lm.note.length).toBeGreaterThan(10);
+      const ms = spline.mainSAt(lm.branch, lm.s);
+      const sec = SOLARIS_SECTORS[sectorOf[name]!];
+      expect(ms, `${name} main s ${ms.toFixed(0)}`).toBeGreaterThanOrEqual(sec.s0 - 0.01);
+      expect(ms, `${name} main s ${ms.toFixed(0)}`).toBeLessThanOrEqual(sec.s1 + 0.01);
+    }
+  });
+
+  it('keeps the spec sector map and orders sub-ranges', () => {
+    const S = SOLARIS_SECTORS;
+    expect(S.startBay).toEqual({ s0: 0, s1: 420 });
+    expect(S.sunkenColonnade).toEqual({ s0: 420, s1: 1280 });
+    expect(S.azureSeaArches).toEqual({ s0: 1280, s1: 2250 });
+    expect(S.bronzeColossusHarbor).toEqual({ s0: 2250, s1: 3150 });
+    expect(S.spillwayPlunge.s0).toBe(3150);
+    expect(Math.abs(S.spillwayPlunge.s1 - L)).toBeLessThan(2);
+    expect(S.harborBasin.s1).toBe(S.aqueductSluice.s0);
+    expect(S.aqueductSluice.s1).toBe(S.stoneCanal.s0);
+    expect(S.stoneCanal.s1).toBe(S.steppedPlunge.s0);
+    expect(S.steppedPlunge.s1).toBe(S.plungePoolAndCove.s0);
+  });
+
+  it('keeps the landmark anchors consistent with the placed items', () => {
+    const pos = (name: string): THREE.Vector3 => {
+      const lm = SOLARIS_LANDMARKS[name]!;
+      return spline.positionAt(lm.branch, lm.s, lm.u ?? 0, 0, new THREE.Vector3());
+    };
+    const at = (branch: number, s: number, u: number): THREE.Vector3 => spline.positionAt(branch, s, u, 0, new THREE.Vector3());
+    const pillars = layout.obstacles.filter((o) => o.s === 420 && o.kind === 'pylon');
+    expect(pillars.length).toBe(2);
+    expect(SOLARIS_LANDMARKS.harborMouthPillars!.s).toBe(420);
+    const rampA = layout.ramps.filter((r) => r.kind === 'wood')[0]!;
+    const rampB = layout.ramps.filter((r) => r.kind === 'wood')[1]!;
+    expect(SOLARIS_LANDMARKS.floatingRampA!.s).toBe(rampA.s);
+    expect(SOLARIS_LANDMARKS.floatingRampB!.s).toBe(rampB.s);
+    expect(pos('bargeRamp').distanceTo(at(0, layout.ramps.find((r) => r.kind === 'barge')!.s, layout.ramps.find((r) => r.kind === 'barge')!.u))).toBeLessThan(1);
+    expect(SOLARIS_LANDMARKS.plungeCrest!.s).toBeGreaterThan(layout.ramps.find((r) => r.kind === 'stone')!.s);
+    expect(SOLARIS_LANDMARKS.solarArchCheckpoint!.s).toBe(layout.checkpoints.find((c) => c.name === 'Solar Arch')!.s);
+    const cat = layout.catastrophes[0]!;
+    expect(pos('bargeImpact').distanceTo(new THREE.Vector3(cat.x, pos('bargeImpact').y, cat.z))).toBeLessThan(1);
+    // the Grotto landmarks are on branch 2, the Temple bridge on branch 1
+    for (const n of ['grottoMouth', 'grottoCaveMid', 'grottoExitChute', 'grottoSkylights']) expect(SOLARIS_LANDMARKS[n]!.branch).toBe(2);
+  });
+
+  it('lists world structures that agree with the spline anchors', () => {
+    const ids = SOLARIS_STRUCTURES.map((s) => s.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ['giantArch', 'seaArchA', 'seaArchB', 'colossusArch', 'solarArch', 'aqueductGate', 'lowerBreakwater', 'villaCliffWall']) {
+      expect(ids).toContain(id);
+    }
+    const giant = SOLARIS_STRUCTURES.find((s) => s.id === 'giantArch')!;
+    expect(giant.span).toBeGreaterThan(60);
+    expect(giant.height).toBeGreaterThanOrEqual(90);
+    const anchor = spline.positionAt(0, SOLARIS_LANDMARKS.giantArch!.s, SOLARIS_LANDMARKS.giantArch!.u!, 0, new THREE.Vector3());
+    expect(Math.hypot(giant.x - anchor.x, giant.z - anchor.z)).toBeLessThan(5);
+    const near = (id: string, branch: number, s: number): void => {
+      const st = SOLARIS_STRUCTURES.find((x) => x.id === id)!;
+      const p = spline.positionAt(branch, s, 0, 0, new THREE.Vector3());
+      expect(Math.hypot(st.x - p.x, st.z - p.z), id).toBeLessThan(4);
+      expect(Math.abs(st.y - p.y), id).toBeLessThan(1);
+    };
+    near('seaArchA', 0, 1560);
+    near('seaArchB', 0, 2110);
+    near('colossusArch', 0, 2300);
+    near('solarArch', 0, 1250);
+    near('aqueductGate', 0, 3100);
+    const clear = (id: string): number => SOLARIS_STRUCTURES.find((x) => x.id === id)!.span;
+    // arches over the channel clear its full width
+    expect(clear('seaArchA')).toBeGreaterThan(2 * spline.sampleAt(0, 1560, 0, q).halfWidth);
+    expect(clear('seaArchB')).toBeGreaterThan(2 * spline.sampleAt(0, 2110, 0, q).halfWidth);
+    expect(clear('colossusArch')).toBeLessThan(2 * spline.sampleAt(0, 2300, 0, q).halfWidth);
+  });
+});

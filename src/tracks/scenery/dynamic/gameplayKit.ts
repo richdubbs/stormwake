@@ -8,8 +8,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  abs, atan, clamp, dot, float, hash, instanceIndex, mix, normalView, normalize, pow, positionGeometry,
-  positionView, sin, vec3,
+  abs, atan, attribute, clamp, dot, float, mix, normalView, normalize, pow, positionGeometry, positionView, sin, vec3,
 } from 'three/tsl';
 import type { BuildContext, TrackFrame } from '../kit/types';
 
@@ -125,6 +124,18 @@ export function dist2(camera: THREE.Camera, x: number, y: number, z: number): nu
 
 // ───────────────────────────── instance-colour driven materials ─────────────────────────────
 
+/**
+ * Adds a per-instance float attribute `aPhase` (radians) to a geometry. Drawn instances are packed at the front of the
+ * instance buffers every frame, so a stable per-object phase must travel with the instance (NOT instanceIndex).
+ */
+export function addPhaseAttribute(geo: THREE.BufferGeometry, capacity: number): { array: Float32Array; attr: THREE.InstancedBufferAttribute } {
+  const array = new Float32Array(Math.max(1, capacity));
+  const attr = new THREE.InstancedBufferAttribute(array, 1);
+  attr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aPhase', attr);
+  return { array, attr };
+}
+
 /** The fx library's shared time uniform as a TSL node. */
 export function timeNode(time: { value: number }): THREE.Node<'float'> {
   return time as unknown as THREE.Node<'float'>;
@@ -137,7 +148,7 @@ export function timeNode(time: { value: number }): THREE.Node<'float'> {
 export function instanceEmissiveMaterial(time: { value: number }, gain: number, shimmer = 0.12): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial();
   m.name = 'gameplay:emissive';
-  const ph = hash(instanceIndex).mul(6.2831);
+  const ph = attribute('aPhase', 'float');
   const pulse = sin(timeNode(time).mul(4.2).add(ph)).mul(shimmer).add(1 - shimmer);
   m.colorNode = vec3(gain).mul(pulse);
   return m;
@@ -161,7 +172,7 @@ export function holoTubeMaterial(
   }
   const t = timeNode(time);
   const ang = atan(positionGeometry.y, positionGeometry.x);
-  const ph = hash(instanceIndex).mul(6.2831);
+  const ph = attribute('aPhase', 'float');
   const dashes = opts.dashes ?? 10;
   const run = sin(ang.mul(dashes).add(t.mul(opts.speed ?? 2.4)).add(ph)).mul(0.5).add(0.5);
   const viewDir = normalize(positionView.negate());

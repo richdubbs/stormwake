@@ -217,14 +217,14 @@ function reefRamp(r: R): void {
       pts[k] = x; pts[k + 1] = y; pts[k + 2] = z;
     }
   }
-  sink.terrain('mossRock', wy).grid(nz + 1, nx + 1, pts, {}, F.base);
+  sink.terrain(r.solaris ? 'mossRock' : 'rock', wy).grid(nz + 1, nx + 1, pts, {}, F.base);
 
   // rock mass beneath
-  body(sink.terrain('rock', wy), r, 0, W, -r.depth, 0.06);
+  body(sink.terrain(r.solaris ? 'rock' : 'darkConcrete', wy), r, 0, W, -r.depth, 0.06);
 
   // lumpy rim boulders along both sides (kept outside the physics footprint)
-  const rock = sink.terrain('rock', wy);
-  const moss = sink.terrain('mossRock', wy);
+  const rock = sink.terrain(r.solaris ? 'rock' : 'darkConcrete', wy);
+  const moss = sink.terrain(r.solaris ? 'mossRock' : 'rock', wy);
   const step = 2.1;
   for (const sgn of [-1, 1]) {
     for (let a = -L / 2 + 0.5; a < L / 2; a += step * (0.8 + rnd() * 0.5)) {
@@ -389,10 +389,13 @@ function bargeRamp(r: R): void {
 
 function stoneRamp(r: R): void {
   const { W, L, S, sink, rnd } = r;
-  const lime = sink.surface('limestone');
-  const marble = sink.surface('marble');
-  const mosaic = sink.surface('mosaic');
-  const sand = sink.surface('sand');
+  // Solaris: sun-bleached limestone with marble trim and a mosaic inlay. Ironvale: a poured concrete outfall apron
+  // with steel-faced edge beams and a hazard-striped centre line.
+  const lime = sink.surface(r.solaris ? 'limestone' : 'concrete');
+  const marble = sink.surface(r.solaris ? 'marble' : 'darkConcrete');
+  const mosaic = sink.surface(r.solaris ? 'mosaic' : 'hazard');
+  const sand = sink.surface(r.solaris ? 'sand' : 'darkConcrete');
+  const steel = sink.surface('rustSteel');
   const depth = r.depth;
 
   body(sand, r, 0, W, -depth);
@@ -436,7 +439,8 @@ function stoneRamp(r: R): void {
     }
     const dF = S - 0.55;
     lime.box(slabM(r, sgn * (W / 2 + 0.5), dF, 0.56 + 0.35, 0.78, 0.7, 0.78));
-    marble.sphere(slabM(r, sgn * (W / 2 + 0.5), dF, 0.56 + 0.7 + 0.3, 0.34, 0.34, 0.34), 12, 8);
+    if (r.solaris) marble.sphere(slabM(r, sgn * (W / 2 + 0.5), dF, 0.56 + 0.7 + 0.3, 0.34, 0.34, 0.34), 12, 8);
+    else steel.box(slabM(r, sgn * (W / 2 + 0.5), dF, 0.56 + 0.7 + 0.12, 0.84, 0.24, 0.84));
   }
 
   // cornice under the lip + stepped plinth leading into the water at the approach
