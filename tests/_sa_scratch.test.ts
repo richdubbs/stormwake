@@ -64,7 +64,7 @@ it('channel diag', () => {
     let n = 0;
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
-      if (v.y < -1.2 || v.y > 17.4) continue;
+      if (v.y < -1.2 || v.y > 25) continue;
       spline.project(v.x, v.y, v.z, null, s);
       if (s.branch !== 0 || s.mainS < 1260 || s.mainS > 2290) continue;
       if (Math.abs(s.u) < s.halfWidth - 0.5) { if (n++ < 3) lines.push(`${colr} y=${v.y.toFixed(1)} at ${v.x.toFixed(0)},${v.z.toFixed(0)} s=${s.mainS.toFixed(0)} u=${s.u.toFixed(1)} hw=${s.halfWidth.toFixed(0)}`); }

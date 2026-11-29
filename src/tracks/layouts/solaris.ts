@@ -208,7 +208,7 @@ function buildInnerTempleRun(stations: readonly Station[], yKeys: Keys): BranchD
   return {
     name: 'Inner Temple Run', kind: 'alt', closed: false, risk: 0.55, targetSpeedKt: 125,
     entryS: 428, exitS: 962,
-    points: nodesToPoints(nodes, { waves: 0.3, depth: 3.5, wall: 'hard' }),
+    points: nodesToPoints(nodes, { waves: 0.3, depth: 3.5, wall: 'soft' }),
   };
 }
 

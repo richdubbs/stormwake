@@ -56,3 +56,19 @@ it('north fall diag', () => {
   }
   console.log(out.join('\n'));
 });
+import { Lane } from '../src/tracks/scenery/solaris/seaArchesCommon';
+import { createTrackSample } from '../src/core/types';
+it('lane diag', () => {
+  const layout = getTrackLayout('solaris');
+  const spline = new TrackSpline(layout.branches);
+  const rt = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
+  const lane = new Lane(rt.ctx, 1200, 2330, 5);
+  const s = createTrackSample();
+  const out: string[] = [];
+  for (const [x, z] of [[-303, -769], [-303, -770], [-300, -765], [-310, -775]]) {
+    spline.project(x, 0, z, null, s);
+    const i = lane.nearest(x, z);
+    out.push(`(${x},${z}) project: branch ${s.branch} mainS ${s.mainS.toFixed(1)} u ${s.u.toFixed(2)} hw ${s.halfWidth.toFixed(2)} | lane clearance ${lane.clearance(x, z).toFixed(2)} sampleS ${lane.sAt(x, z)} lateral ${lane.lateral(x, z).toFixed(2)}`);
+  }
+  console.log(out.join('\n'));
+});
