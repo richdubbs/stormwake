@@ -154,7 +154,7 @@ export function createPaintMaterial(tex: THREE.Texture): THREE.MeshPhysicalNodeM
   const flakeFade = oneMinus(smoothstep(4.0, 20.0, dist));
 
   const flakeRand = cellRand3(positionGeometry.mul(260.0)).sub(0.5);
-  const flakeN = normalize(nView.add(flakeRand.mul(c.flake.mul(0.16).mul(flakeFade))));
+  const flakeN = normalize(nView.add(flakeRand.mul(c.flake.mul(0.1).mul(flakeFade))));
   m.normalNode = flakeN;
   m.clearcoatNormalNode = nView;
 
@@ -394,7 +394,7 @@ export function createPlumeMaterial(): THREE.MeshBasicNodeMaterial {
   const facing = abs(dot(nView, viewDir));
   const edge = pow(facing, 1.35);
   const along = pow(oneMinus(u), 0.75);
-  const dia = pow(max(diamonds, 0.0), 3.0);
+  const dia = pow(max(diamonds, 0.0), 5.0); // sharper: the Mach diamonds must read as distinct bright cells
   const isCore = oneMinus(step(0.5, code));
   const isMid = step(0.5, code).mul(oneMinus(step(1.5, code)));
   const isOuter = step(1.5, code).mul(oneMinus(step(2.5, code)));
@@ -403,7 +403,7 @@ export function createPlumeMaterial(): THREE.MeshBasicNodeMaterial {
   // core clips the whole plume to one flat white and loses the livery's glow colour and the diamond pattern.
   const hotTint = mix(white, c.glow, 0.45); // never fully white: the glow colour survives in the core
   const necks = float(0.5).add(dia.mul(0.5)); // dark necks between the shock diamonds
-  const coreCol = mix(hotTint, c.glow, smoothstep(0.0, 0.7, u)).mul(float(2.1).add(dia.mul(4.2)).mul(necks.mul(0.6).add(0.4)));
+  const coreCol = mix(hotTint, c.glow, smoothstep(0.0, 0.7, u)).mul(float(1.5).add(dia.mul(4.6)).mul(necks.mul(0.6).add(0.4)));
   const midCol = c.glow.mul(float(1.9).add(dia.mul(2.2)));
   const outerCol = c.glow.mul(0.85);
   const startFade = smoothstep(0.0, 0.07, u); // no hard disc where the plume leaves the nozzle

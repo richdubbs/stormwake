@@ -68,9 +68,10 @@ export function canopy(c: CraftBuilder, o: CanopyOpts): void {
   // dash hood + screens (front)
   const dashZ = cz - Lc * 0.30;
   c.add('trim', ellipsoid(Wc * 0.36, 0.1, 0.22, c.seg(10, 8), { pos: [cx, cy + 0.17, dashZ], rot: [0.28, 0, 0] }), { part, code: TrimCode.CARBON });
-  c.add('emissive', pillow(Wc * 0.30, 0.012, 0.14, 0.6, 2, { pos: [cx, cy + 0.215, dashZ + 0.03], rot: [0.28, 0, 0] }), { part, code: EmissiveCode.DASH });
-  c.add('emissive', pillow(Wc * 0.09, 0.012, 0.09, 0.6, 2, { pos: [cx + Wc * 0.2, cy + 0.2, dashZ + 0.05], rot: [0.28, 0, 0] }), { part, code: EmissiveCode.DASH });
-  c.add('emissive', pillow(Wc * 0.09, 0.012, 0.09, 0.6, 2, { pos: [cx - Wc * 0.2, cy + 0.2, dashZ + 0.05], rot: [0.28, 0, 0] }), { part, code: EmissiveCode.DASH });
+  // screens sit ON the hood surface (the hood top is at ~cy + 0.27), not inside it
+  c.add('emissive', pillow(Wc * 0.30, 0.014, 0.14, 0.6, 2, { pos: [cx, cy + 0.292, dashZ + 0.03], rot: [0.28, 0, 0] }), { part, code: EmissiveCode.DASH });
+  c.add('emissive', pillow(Wc * 0.09, 0.014, 0.09, 0.6, 2, { pos: [cx + Wc * 0.2, cy + 0.272, dashZ + 0.05], rot: [0.28, 0, 0] }), { part, code: EmissiveCode.DASH });
+  c.add('emissive', pillow(Wc * 0.09, 0.014, 0.09, 0.6, 2, { pos: [cx - Wc * 0.2, cy + 0.272, dashZ + 0.05], rot: [0.28, 0, 0] }), { part, code: EmissiveCode.DASH });
   // steering yoke
   c.add('trim', torusZ(0.1, 0.014, 5, c.seg(14, 10), { pos: [cx, cy + 0.27, dashZ + 0.26], rot: [-0.7, 0, 0] }), { part, code: TrimCode.MATTE });
   if (o.pilot === false) return;
