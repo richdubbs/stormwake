@@ -422,6 +422,19 @@ export const corsairCraft: CraftDef = {
         }
       }
       c.add('trim', ribsB.geometry(), { code: TrimCode.GUNMETAL });
+      // outer flange bolts and transom stud row
+      for (const sx of [1, -1] as const) {
+        for (let j = 0; j < 16; j++) {
+          const a = (j + 0.5) * STEP;
+          c.add('trim', cylinderZ(0.013, 0.013, 0.012, 6, true, { pos: [sx * XN + Math.cos(a) * 0.412, YN + Math.sin(a) * 0.412, Z_H] }), { code: TrimCode.CHROME });
+        }
+      }
+      const ts = new Facets();
+      for (let x = -1.0; x <= 1.0001; x += 0.125) {
+        if (Math.abs(Math.abs(x) - XN) < 0.5 && x !== 0) continue;
+        bar(ts, [x, 0.935, Z_TRANSOM + 0.004], [x, 0.935, Z_TRANSOM + 0.014], 0.011, 0.007);
+      }
+      c.add('trim', ts.geometry(), { code: TrimCode.CHROME });
       for (const sx of [1, -1] as const) {
         for (let j = 0; j < 16; j++) {
           const a = (j + 0.5) * STEP;
@@ -437,6 +450,9 @@ export const corsairCraft: CraftDef = {
       nozzleBell(c, { at: [sx * XN, YN, Z_EXIT], radius: BELL_R, length: BELL_L, part, plumeLength: 6.2, rings: 2, shock: 8, code: TrimCode.GUNMETAL });
       c.add('emissive', torusZ(BELL_R * 0.99, 0.013, 6, c.seg(24, 16), { pos: [sx * XN, YN, Z_EXIT + 0.008] }), { part, code: EmissiveCode.RAMP, aux: [0.8, 5.0] });
       c.add('emissive', torusZ(BELL_R * 0.55, 0.012, 6, c.seg(20, 14), { pos: [sx * XN, YN, Z_EXIT - 0.1] }), { part, code: EmissiveCode.HOT });
+      if (c.hero) {
+        for (const dz of [-0.16, -0.26, -0.36]) c.add('trim', torusZ(BELL_R * (0.8 + dz * 0.12), 0.01, 6, c.seg(24, 16), { pos: [sx * XN, YN, Z_EXIT + dz] }), { part, code: TrimCode.WARM_STEEL });
+      }
     }
 
     // petals: 3-facet shields (the 4 movable ones) + 4 thin static ribs on the diagonals; starboard authored then mirrored
@@ -453,6 +469,11 @@ export const corsairCraft: CraftDef = {
       // hinge barrel along the base chord of the centre facets
       const hb = tube({ path: [[-AB * 0.2, AB + 0.014, 0.0], [AB * 0.2, AB + 0.014, 0.0]], radius: 0.024, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true });
       add('trim', hb, { code: TrimCode.TITANIUM });
+      if (c.hero) {
+        for (const kx of [-0.075, 0.075]) {
+          add('trim', tube({ path: [[kx - 0.03, AB + 0.016, 0.0], [kx + 0.03, AB + 0.016, 0.0]], radius: 0.03, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { code: TrimCode.GUNMETAL });
+        }
+      }
     };
     addPetal('top', petalTop, null);
     addPetal('bottom', petalBot, null);

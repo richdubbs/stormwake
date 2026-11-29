@@ -74,6 +74,22 @@ export function buildCabin(c: CraftBuilder): { baseY: number } {
   // blunt closing face at the tail end of the fairing (tiny), keeps the mesh watertight
   fair.poly(fRings[fRings.length - 1], [0, deckY(0, 1.5) + 0.05, 1.5]);
   c.add('paint', fair.geometry(), { code: PaintCode.LIVERY });
+  if (c.hero) {
+    // hero: thin panel-seam bars across the dorsal fairing
+    const fs = new Facets();
+    const lerpP = (a: P3, b: P3, u: number): P3 => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
+    for (let i = 0; i < fRings.length - 1; i++) {
+      for (let k = 0; k < 6; k++) {
+        const u = (k + 0.5) / 6;
+        const r = fRings[i].map((p, j) => lerpP(p, fRings[i + 1][j], u));
+        for (let j = 1; j < 5; j++) {
+          const a = r[j], b = r[j + 1];
+          bar(fs, [a[0], a[1] + 0.006, a[2]], [b[0], b[1] + 0.006, b[2]], 0.005, 0.004);
+        }
+      }
+    }
+    c.add('trim', fs.geometry(), { code: TrimCode.GUNMETAL });
+  }
 
   // ── frame: flat carbon bars along the pane creases + two hoops (thin, faceted) ──
   const frame = new Facets();
