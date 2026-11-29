@@ -61,6 +61,8 @@ export interface AudioStats {
   musicApplied: MusicState;
   paused: boolean;
   sampleRate: number;
+  /** AudioContext state: 'running' means audio is actually audible; 'suspended' = waiting for a user gesture (call unlock() again from one). */
+  contextState: string;
 }
 
 /** What the audio system offers beyond the frozen `IAudioSystem` contract (all optional for the integrator). */
@@ -145,7 +147,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   private readonly statsObj: AudioStats = {
     worklets: EMPTY_WORKLETS, bankSounds: 0, bankRenderMs: 0, bankComplete: false, sfxPlayed: 0, sfxRejected: 0,
     spatialActive: 0, rivalVoices: 0, cuesPlayed: 0, cuesDropped: 0, cuesQueued: 0, voicedRivalIds: new Int32Array(6).fill(-1), workletErrors: 0, musicState: 'off',
-    musicApplied: 'off', paused: false, sampleRate: 0,
+    musicApplied: 'off', paused: false, sampleRate: 0, contextState: 'none',
   };
 
   constructor(bus: EventBus, mix: AudioMix, private readonly opts: AudioSystemOptions) {
@@ -192,9 +194,16 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     s.musicApplied = this.musicApplied;
     s.paused = this.paused;
     s.sampleRate = this.ctx ? this.ctx.sampleRate : 0;
+    s.contextState = this.ctx ? this.ctx.state : 'none';
     return s;
   }
 
+  /**
+   * Builds the audio graph on the first call and returns one shared promise for it. Every call - first or not -
+   * also asks a live context that is not running to resume(): a first call without a user gesture (e.g. a
+   * gamepad press) leaves the browser's autoplay policy holding the context suspended, and a later click must
+   * still be able to start audio. `stats.contextState` says whether it is actually running ('running').
+   */
   unlock(): Promise<void> {
     if (this.disposed) return Promise.resolve();
     if (!this.unlockPromise) {
@@ -202,7 +211,13 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
         console.error('[audio] unlock failed; the game continues silently:', err);
       });
     }
+    this.resumeIfNeeded();
     return this.unlockPromise;
+  }
+
+  private resumeIfNeeded(): void {
+    const c = this.ctx as AudioContext | null;
+    if (c && this.live && c.state !== 'running' && c.state !== ('closed' as AudioContextState)) void c.resume().catch(() => undefined);
   }
 
   private async doUnlock(): Promise<void> {
@@ -218,7 +233,9 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     // 'live' = a real-time AudioContext (not an OfflineAudioContext): it needs resume() and visibility handling
     const live = this.ownsContext || (typeof (ctx as AudioContext).resume === 'function' && !('startRendering' in ctx));
     this.live = live;
-    if (live && (ctx as AudioContext).state === 'suspended') await (ctx as AudioContext).resume().catch(() => undefined);
+    // never *await* resume(): without a user gesture the browser leaves it pending, which would hang the whole
+    // unlock. Build the graph now; unlock() re-issues resume() on every call until the context is running.
+    this.resumeIfNeeded();
     this.worklets = await loadWorklets(ctx);
     if (this.disposed) return;
 
