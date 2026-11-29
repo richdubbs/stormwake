@@ -84,9 +84,11 @@ export function applyHudScenario(m: HudModel, name: HudScenarioName, t: number, 
     }
     case 'slalom':
       m.ringsPassed = 17; m.ringsTotal = 30; m.ringCombo = 6; m.penaltyTime = 5; m.checkpointTime = -1; m.racerCount = 1; m.position = 1;
-      m.parGold = 62; m.parSilver = 68; m.parBronze = 78; m.lap = 1; m.lapCount = 1; m.fuel = 5.5; break;
+      m.parGold = 62; m.parSilver = 68; m.parBronze = 78; m.lap = 1; m.lapCount = 1; m.fuel = 5.5;
+      m.totalTime = 47.318 + t; m.lapTime = m.totalTime; break;
     case 'gauntlet':
-      m.checkpointTime = -1; m.racerCount = 1; m.position = 1; m.parGold = 60; m.parSilver = 68; m.parBronze = 80; m.lap = 1; m.lapCount = 1; m.penaltyTime = 0; break;
+      m.checkpointTime = -1; m.racerCount = 1; m.position = 1; m.parGold = 60; m.parSilver = 68; m.parBronze = 80; m.lap = 1; m.lapCount = 1; m.penaltyTime = 0;
+      m.totalTime = 55.904 + t; m.lapTime = m.totalTime; break;
     case 'slipstream': m.slipstream = 0.55 + 0.35 * Math.sin(t * 2); m.speedKt = 158; m.fuel = 9.3; break;
     case 'airborne': m.airborne = true; m.airTime = 0.9 + (t % 2); m.speedKt = 171; m.fuel = 10.4; break;
     case 'finalLap': m.lap = 3; m.fuel = 11.2; m.position = 2; break;

@@ -7,10 +7,11 @@ import { resolve } from 'node:path';
 
 const SCREENS = [
   'title', 'loading', 'track', 'track-ironvale', 'track-locked', 'track-slalom', 'track-champ',
-  'boat', 'boat-valkyrie', 'boat-morph', 'boat-phantom', 'pause', 'settings', 'photo', 'notice',
+  'boat', 'boat-valkyrie', 'boat-morph', 'boat-phantom', 'pause', 'settings', 'photo',
   'results', 'results-p5', 'results-failed', 'results-photo', 'results-slalom', 'results-champ', 'results-champ-won',
   'hud-racing', 'hud-lowtime', 'hud-extended', 'hud-overdrive', 'hud-overspeed', 'hud-countdown3', 'hud-countdown2',
   'hud-countdown1', 'hud-go', 'hud-slalom', 'hud-gauntlet', 'hud-slipstream', 'hud-airborne', 'hud-finalLap', 'hud-first', 'hud-noclock',
+  'notice', // last: the toast lives for 6 s and would sit over later shots
 ];
 
 export default async function run({ page, log }) {

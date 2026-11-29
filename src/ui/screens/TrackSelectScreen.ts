@@ -113,8 +113,9 @@ const CSS = /* css */ `
 .ts-row__v { margin-top: 1px; font-style: normal; font-weight: 500; font-size: 16px; line-height: 20px; color: #dcecf8; letter-spacing: .01em; font-stretch: normal; font-variation-settings: normal; }
 .ts-optics { margin-top: 5px; height: 7px; clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%);
   background: linear-gradient(90deg, var(--w1, #00d4c8), var(--w2, #2bffdc) 30%, var(--w3, #032a5c)); }
-.ts-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
-.ts-chip { padding: 2px 9px 3px; font-size: 13px; letter-spacing: .07em; text-transform: uppercase; color: #d6f6ff; font-weight: 700; white-space: nowrap;
+/* Two columns, ellipsis: four highlights are at most two rows whatever the font, so the panel never outgrows its slot. */
+.ts-chips { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px; margin-top: 3px; }
+.ts-chip { padding: 2px 8px 3px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: #d6f6ff; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
   background: rgba(25,227,255,.14); box-shadow: inset 0 0 0 1px rgba(25,227,255,.4);
   clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%); }
 
@@ -565,7 +566,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     opticsBar.style.setProperty('--w2', t.optics.sssColor);
     opticsBar.style.setProperty('--w3', t.optics.deepColor);
     setText(hazardV, t.hazards);
-    chips.replaceChildren(...t.highlights.map((h) => el('span', { class: 'ts-chip' }, h)));
+    chips.replaceChildren(...t.highlights.map((h) => el('span', { class: 'ts-chip', title: h }, h)));
     renderStats();
     for (const n of [dossierPad, telePad]) retrigger(n, 'ts-swap');
   }
