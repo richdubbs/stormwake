@@ -118,9 +118,9 @@ describe.each(IDS)('%s runtime', (id) => {
         `whole ${maxDraws} draws / ${maxTris} tris, terrain ${tDraws} draws / ${tTris} tris; ${s.lights} lights; build ${ms.toFixed(0)} ms`,
       );
       expect(s.drawCalls, lines.join('\n')).toBeGreaterThan(3);
-      // TEMPORARY bound (was 500): the whole scenery is ~513+ meshes on Ironvale until the coordinator's budget pass lowers the
-      // bucket count; the breakdown below says where they come from. Tighten this to the real budget after that pass.
-      expect(s.drawCalls, lines.join('\n') + '\n' + breakdown(runtime.group)).toBeLessThan(700);
+      // Budget pass (tracks-budget.test.ts): the whole scenery is ~230-260 meshes (was ~360 on Solaris / ~440 on Ironvale; the
+      // static kit is ~40 chunks instead of 170-230 anchor meshes). Tight: tests/tracks-budget.test.ts holds the per-quality limits.
+      expect(s.drawCalls, lines.join('\n') + '\n' + breakdown(runtime.group)).toBeLessThan(330);
       expect(s.triangles, lines.join('\n')).toBeLessThan(3_000_000);
       expect(tDraws, lines.join('\n')).toBeLessThan(terrainBounds[q].draws);
       expect(tTris, lines.join('\n')).toBeLessThan(terrainBounds[q].tris);

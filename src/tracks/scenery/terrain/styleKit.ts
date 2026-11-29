@@ -1,7 +1,7 @@
 /** Shared helpers for the per-track terrain styles. */
 import { smoothstep } from '../../../core/math';
 import { createTrackSample } from '../../../core/types';
-import type { TrackLayout } from '../../../core/types';
+import type { TrackLayout, WallKind } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import type { SkipRange } from './styleTypes';
 
@@ -52,5 +52,102 @@ export function mouthSkips(layout: TrackLayout, spline: TrackSpline): SkipRange[
       out.push({ branch: 0, s0: e.mainS - reach, s1: e.mainS + reach, side });
     }
   });
+  return out;
+}
+
+/**
+ * An alt line that leaves the main channel sideways through an 'open' stretch of the main wall (the Ironvale inside lane and
+ * Anvil Bend flume). Over [s0, s1] of the main line (side `side`) and [a0, a1] of the alt (its wall `altSide` faces the main
+ * line) the two walls become one submerged sill, so the channels join: the bed eases from either floor to the other.
+ */
+export interface AltMouth {
+  /** Main-line side the alt lies on. */
+  side: -1 | 1;
+  s0: number; s1: number;
+  branch: number;
+  altSide: -1 | 1;
+  a0: number; a1: number;
+  /** The alt's stations beside the mouth, every ~2 m: its distance `a`, the nearest main distance `m` and the edge-to-edge gap. */
+  rows: Array<{ a: number; m: number; gap: number; mainDepth: number; altDepth: number; mainWall: WallKind; altWall: WallKind; altHw: number }>;
+}
+
+/** The mouth row nearest to alt distance `a` (or main distance `m` when `byMain`). */
+export function mouthRow(k: AltMouth, v: number, byMain: boolean): AltMouth['rows'][number] {
+  const rows = k.rows;
+  let lo = 0;
+  let hi = rows.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((byMain ? rows[mid]!.m : rows[mid]!.a) < v) lo = mid + 1; else hi = mid;
+  }
+  const b = rows[lo]!;
+  const a = rows[Math.max(0, lo - 1)]!;
+  return Math.abs((byMain ? a.m : a.a) - v) < Math.abs((byMain ? b.m : b.a) - v) ? a : b;
+}
+
+export function altMouths(spline: TrackSpline): AltMouth[] {
+  const out: AltMouth[] = [];
+  const mainLen = spline.mainLength;
+  const ms = createTrackSample();
+  const as = createTrackSample();
+  const wrapM = (m: number): number => ((m % mainLen) + mainLen) % mainLen;
+  for (let b = 1; b < spline.branchCount; b++) {
+    const info = spline.branchInfo(b);
+    if (info.kind !== 'alt') continue;
+    const entry = info.entryMainS;
+    // contiguous 'open' main stretch closest to the alt's entry
+    let best: { s0: number; s1: number; d: number } | null = null;
+    let cur: { s0: number; s1: number } | null = null;
+    const flush = (): void => {
+      if (!cur) return;
+      const d = entry >= cur.s0 && entry <= cur.s1 ? 0 : Math.min(Math.abs(entry - cur.s0), Math.abs(entry - cur.s1));
+      if (!best || d < best.d) best = { s0: cur.s0, s1: cur.s1, d };
+      cur = null;
+    };
+    for (let m = entry - 250; m <= entry + 450; m += 1) {
+      spline.sampleAt(0, wrapM(m), 0, ms);
+      if (ms.wall === 'open') { if (!cur) cur = { s0: m, s1: m }; else cur.s1 = m; } else flush();
+    }
+    flush();
+    const o = best as { s0: number; s1: number; d: number } | null;
+    if (!o || o.d > 60) continue;
+    // which side, and which of the alt's walls faces the main line
+    spline.sampleAt(0, wrapM(entry), 0, ms);
+    spline.sampleAt(b, 0, 0, as);
+    const u = (as.cx - ms.cx) * ms.rx + (as.cz - ms.cz) * ms.rz;
+    const side: -1 | 1 = u < 0 ? -1 : 1;
+    const back = (ms.cx - as.cx) * as.rx + (ms.cz - as.cz) * as.rz;
+    const altSide: -1 | 1 = back < 0 ? -1 : 1;
+    // the alt's own stretch that runs beside the open stretch: its nearest main row lies inside it and within 28 m of the edge
+    const rows: AltMouth['rows'] = [];
+    for (let a = 0; a <= info.length; a += 2) {
+      spline.sampleAt(b, a, 0, as);
+      let bestD = Infinity;
+      let bestM = 0;
+      let bestHw = 0;
+      let bestDepth = 0;
+      let bestWall: WallKind = 'open';
+      for (let m = o.s0 - 120; m <= o.s1 + 120; m += 3) {
+        spline.sampleAt(0, wrapM(m), 0, ms);
+        const d = Math.hypot(ms.cx - as.cx, ms.cz - as.cz);
+        if (d < bestD) { bestD = d; bestM = m; bestHw = ms.halfWidth; bestDepth = ms.depth; bestWall = ms.wall; }
+      }
+      // refine the nearest main distance (the coarse scan is 3 m apart; the mouth ends must sit on the alt's head exactly)
+      for (let m = bestM - 3; m <= bestM + 3; m += 0.25) {
+        spline.sampleAt(0, wrapM(m), 0, ms);
+        const d = Math.hypot(ms.cx - as.cx, ms.cz - as.cz);
+        if (d < bestD) { bestD = d; bestM = m; bestHw = ms.halfWidth; bestDepth = ms.depth; bestWall = ms.wall; }
+      }
+      const inside = bestM >= o.s0 - 6 && bestM <= o.s1 + 6 && bestD < bestHw + 28;
+      if (!inside) { if (rows.length > 0) break; continue; }
+      rows.push({ a, m: bestM, gap: Math.max(1.5, bestD - bestHw - as.halfWidth), mainDepth: bestDepth, altDepth: as.depth, mainWall: bestWall, altWall: as.wall, altHw: as.halfWidth });
+    }
+    if (rows.length < 2) continue;
+    const first = rows[0]!;
+    const last = rows[rows.length - 1]!;
+    out.push({
+      side, s0: Math.max(o.s0, first.m), s1: Math.min(o.s1, last.m), branch: b, altSide, a0: first.a, a1: last.a, rows,
+    });
+  }
   return out;
 }

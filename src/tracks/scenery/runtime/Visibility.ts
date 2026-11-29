@@ -4,9 +4,9 @@
  * An entry is a bounding region + a cull distance + the object to hide:
  *  - STATIC regions (kit chunks): world sphere + tight AABB precomputed; distance is measured to the box.
  *  - OBJECT regions (animated parts): a LOCAL sphere transformed by the object's `matrixWorld` every update, so a part
- *    that moves (a falling barge, an orbiting flock, a rocking yacht) keeps its region as long as the sphere covers
- *    its extent in its own frame. Instanced meshes recompute their sphere from the instance matrices every `refresh`
- *    updates (a rotating subset per frame), because instances move on their own.
+ *    that moves (a falling barge, a rocking yacht) keeps its region as long as the sphere covers its extent in its own
+ *    frame. INSTANCED meshes (flocks, boats, crowds) are judged by their NEAREST instance every update: a flock on the
+ *    other side of the bay costs nothing, and the mesh is hidden when no instance is inside the frustum.
  * `update` sets the hidden/shown state with a small hysteresis band. Objects are hidden by clearing their layer mask
  * (`layers.mask = 0`), NOT `visible`: modules keep toggling `visible` for their own reasons (modes, catastrophe phases)
  * and the two never fight. Kit chunks (owned here) use `visible`. Entries may also carry a `shadowDist`: beyond it the
@@ -65,13 +65,22 @@ export class VisibilityManager {
   private readonly inst: Array<THREE.InstancedMesh | null> = [];
   private readonly layerMask: number[] = [];
   private _hidden = 0;
+  /**
+   * Observer cameras: above this world height (a plan / overview / debug camera far over the course, never a gameplay or
+   * flyover camera) every cull distance is multiplied by `observerScale`, so tools still see the whole course.
+   */
+  observerAltitude = Infinity;
+  observerScale = 20;
+  private rangeScale = 1;
   /** Camera position of the running update (a typed array: passing doubles around would box them). */
   private readonly cp = new Float64Array(3);
+  /** Scratch results of scanInstances (nearest distance, any instance in the frustum). */
+  private readonly sv = new Float64Array(2);
   /** The six frustum planes (a, b, c, d) of the running update. */
   private readonly fp = new Float64Array(24);
   private frame = 0;
-  /** Instanced regions are refreshed every `refresh` updates (rotating subset). */
-  refresh = 8;
+  /** Instanced entries: geometry bounding sphere (cx, cy, cz, r) per entry. */
+  private gs: Float32Array = new Float32Array(0);
 
   get count(): number { return this.n; }
   /** Entries currently hidden (diagnostics). */
@@ -81,7 +90,7 @@ export class VisibilityManager {
     const cap = Math.max(64, this.cap * 2);
     const f = (a: Float32Array, k = 1): Float32Array => { const b = new Float32Array(cap * k); b.set(a); return b; };
     const u = (a: Uint8Array): Uint8Array => { const b = new Uint8Array(cap); b.set(a); return b; };
-    this.cx = f(this.cx); this.cy = f(this.cy); this.cz = f(this.cz); this.cr = f(this.cr);
+    this.cx = f(this.cx); this.cy = f(this.cy); this.cz = f(this.cz); this.cr = f(this.cr); this.gs = f(this.gs, 4);
     this.box = f(this.box, 6); this.cull = f(this.cull); this.shadow = f(this.shadow);
     this.kind = u(this.kind); this.state = u(this.state); this.flags = u(this.flags);
     this.cap = cap;
@@ -115,7 +124,14 @@ export class VisibilityManager {
   addObject(o: THREE.Object3D, r: ObjectRegion): number {
     const i = this.alloc(o, r, Kind.Object, 2 | (r.frustum && !(o as THREE.Mesh).castShadow ? 1 : 0));
     this.cx[i] = r.cx; this.cy[i] = r.cy; this.cz[i] = r.cz; this.cr[i] = r.radius;
-    if (r.instanced) { this.inst[i] = r.instanced; this.refreshInstanced(i); }
+    if (r.instanced) {
+      this.inst[i] = r.instanced;
+      const geo = r.instanced.geometry;
+      if (!geo.boundingSphere) geo.computeBoundingSphere();
+      const g = geo.boundingSphere!;
+      this.gs[i * 4] = g.center.x; this.gs[i * 4 + 1] = g.center.y; this.gs[i * 4 + 2] = g.center.z; this.gs[i * 4 + 3] = g.radius;
+      this.refreshInstanced(i);
+    }
     return i;
   }
 
@@ -222,20 +238,64 @@ export class VisibilityManager {
     this.run(false);
   }
 
+  /**
+   * Nearest instance (surface distance) and whether any instance is inside the frustum, for instanced entry i; results in `sv`.
+   * Instances are taken at their own matrices (they move), the mesh's own matrixWorld is applied as translation + uniform scale.
+   */
+  private scanInstances(i: number, frustum: boolean): void {
+    const im = this.inst[i]!;
+    const a = im.instanceMatrix.array;
+    const n = im.count;
+    const w = im.matrixWorld.elements;
+    const ws = Math.sqrt(w[0]! * w[0]! + w[1]! * w[1]! + w[2]! * w[2]!);
+    const gx = this.gs[i * 4]!, gy = this.gs[i * 4 + 1]!, gz = this.gs[i * 4 + 2]!, gr = this.gs[i * 4 + 3]!;
+    const px = this.cp[0]!, py = this.cp[1]!, pz = this.cp[2]!;
+    const fp = this.fp;
+    let best = Infinity;
+    let any = 0;
+    for (let k = 0; k < n; k++) {
+      const o = k * 16;
+      const x = (a[o]! * gx + a[o + 4]! * gy + a[o + 8]! * gz + a[o + 12]!) * ws + w[12]!;
+      const y = (a[o + 1]! * gx + a[o + 5]! * gy + a[o + 9]! * gz + a[o + 13]!) * ws + w[13]!;
+      const z = (a[o + 2]! * gx + a[o + 6]! * gy + a[o + 10]! * gz + a[o + 14]!) * ws + w[14]!;
+      const s0 = a[o]! * a[o]! + a[o + 1]! * a[o + 1]! + a[o + 2]! * a[o + 2]!;
+      const s1 = a[o + 4]! * a[o + 4]! + a[o + 5]! * a[o + 5]! + a[o + 6]! * a[o + 6]!;
+      const s2 = a[o + 8]! * a[o + 8]! + a[o + 9]! * a[o + 9]! + a[o + 10]! * a[o + 10]!;
+      const r = gr * Math.sqrt(s0 > s1 ? (s0 > s2 ? s0 : s2) : (s1 > s2 ? s1 : s2)) * ws;
+      const ex = px - x, ey = py - y, ez = pz - z;
+      const d = Math.sqrt(ex * ex + ey * ey + ez * ez) - r;
+      if (d < best) best = d;
+      if (frustum && any === 0) {
+        let inside = true;
+        for (let q = 0; q < 24; q += 4) {
+          if (fp[q]! * x + fp[q + 1]! * y + fp[q + 2]! * z + fp[q + 3]! < -(r + 2)) { inside = false; break; }
+        }
+        if (inside) any = 1;
+      }
+    }
+    this.sv[0] = n === 0 ? Infinity : (best > 0 ? best : 0);
+    this.sv[1] = !frustum ? 1 : any;
+  }
+
   private run(useFrustum: boolean): void {
     const px = this.cp[0]!, py = this.cp[1]!, pz = this.cp[2]!;
+    this.rangeScale = py > this.observerAltitude ? this.observerScale : 1;
+    const range = this.rangeScale;
     this.frame++;
     let hidden = 0;
-    const refresh = this.refresh > 1 ? this.refresh : 1;
-    const phase = this.frame % refresh;
     const box = this.box;
+    const sv = this.sv;
     for (let i = 0; i < this.n; i++) {
       const fl = this.flags[i]!;
-      if (this.inst[i] !== null && (i % refresh) === phase) this.refreshInstanced(i);
       // distance from the camera to the entry (inlined: a function returning a double would box it every call)
       let d: number;
       let wx = 0, wy = 0, wz = 0, sc = 1; // object entries: world centre and scale (the frustum test reuses them)
-      if (this.kind[i] === Kind.Static) {
+      let anyIn = true; // instanced entries: at least one instance inside the frustum
+      if (this.inst[i] !== null) {
+        this.scanInstances(i, useFrustum && (fl & 1) !== 0);
+        d = sv[0]!;
+        anyIn = sv[1]! > 0;
+      } else if (this.kind[i] === Kind.Static) {
         const b = i * 6;
         if (!Number.isNaN(box[b]!)) {
           const ax = box[b]! - px, bx = px - box[b + 3]!;
@@ -264,10 +324,11 @@ export class VisibilityManager {
         d = Math.sqrt(ex * ex + ey * ey + ez * ez) - this.cr[i]! * sc;
         if (d < 0) d = 0;
       }
-      const c = this.cull[i]!;
+      const c = this.cull[i]! * range;
       const was = this.state[i] === 1;
       let show = was ? d <= c : d <= c * (1 - HYST);
-      if (show && useFrustum && (fl & 1) !== 0) {
+      if (show && !anyIn) show = false;
+      else if (show && useFrustum && (fl & 1) !== 0 && this.inst[i] === null) {
         const r = this.cr[i]! * sc + 2;
         const fp = this.fp;
         for (let k = 0; k < 24; k += 4) {

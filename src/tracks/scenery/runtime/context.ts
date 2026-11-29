@@ -32,6 +32,16 @@ export interface RuntimeParts {
   partition: SplinePartition;
 }
 
+/** Switch the kit to the budget layout: triangles binned along the main line and packed into per-material chunks (see SceneKit). */
+export function installBudgetPartition(parts: RuntimeParts): void {
+  const b = parts.budget;
+  if (!b.enabled) return;
+  parts.kit.setPartition(parts.partition, {
+    minChunkTris: b.minChunkTris, maxChunksPerMaterial: b.maxChunksPerMaterial, maxSpan: b.maxSpan, maxGap: b.maxGap,
+    foldTriangles: b.foldTriangles, minCasterTris: b.minCasterTris, farPalette: b.farPalette, emissivePalette: true,
+  });
+}
+
 /** FNV-1a over a string: stable seed from `${layoutId}:${salt}`. */
 export function hashSeed(text: string): number {
   let h = 0x811c9dc5;
@@ -49,13 +59,9 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
   root.name = `track:${layout.id}`;
   const budget = budgetConfig(layout.id, quality);
   const partition = new SplinePartition(spline, { cellLen: budget.cellLen, nearR: budget.nearR, farSectors: budget.farSectors });
-  const kit = new SceneKit(materials, {
-    chunk: 400, castShadow: q.castShadow, ...(budget.enabled ? { partition } : {}),
-    grouping: {
-      minChunkTris: budget.minChunkTris, maxChunksPerMaterial: budget.maxChunksPerMaterial, maxSpan: budget.maxSpan, maxGap: budget.maxGap, foldTriangles: budget.foldTriangles,
-      farPalette: budget.farPalette,
-    },
-  });
+  // The kit starts in its legacy mode (one mesh per material and 400 m XZ cell): sector tests build modules on a bare context and
+  // flush it themselves. `installBudgetPartition` (called by buildTrackRuntime before the flush) switches it to the budget layout.
+  const kit = new SceneKit(materials, { chunk: 400, castShadow: q.castShadow });
   const fx = createFxLibrary(q);
   const lights = new RuntimeLightPool(root, lightPoolConfig(quality)); // sector:lights: spot + point slots per quality
   const terrain = new TerrainModel();

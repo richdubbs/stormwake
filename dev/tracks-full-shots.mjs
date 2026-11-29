@@ -12,7 +12,8 @@
  *   FULL_SHOTS_VIEWS="arch=lm:giantArch;wreck=lm:railBridgeWreck&lap=2" FULL_SHOTS_TRACKS=solaris ...
  *
  * Environment variables (all optional):
- *   FULL_SHOTS_PRESET   qa (default: the list below) | sectors (overview + one view per sector) | audit (no shots)
+ *   FULL_SHOTS_PRESET   qa (default: landmark / sector views, see QA below) | chase (gameplay cameras, see CHASE) | all (both)
+ *                       | sectors (overview + one view per sector) | audit (no shots)
  *   FULL_SHOTS_VIEWS    custom list (overrides the preset)
  *   FULL_SHOTS_TRACKS   comma-separated (solaris,ironvale). Default: the track in the page URL
  *   FULL_SHOTS_PARAMS   query-style extras applied to the whole run (e.g. "lap=2&time=90&quality=medium")
@@ -42,8 +43,11 @@ export const QA = {
     ['seaarches-giant', 'lm:giantArch'],
     ['seaarches-lagoon', 'lm:seaArchLagoon'],
     ['grotto-mouth', 'lm:grottoMouth'],
-    ['grotto-cave', 'lm:grottoCaveMid'],
-    ['grotto-skylights', 'lm:grottoSkylights'],
+    ['grotto-mouth-alt', 'lm:grottoMouth&alt=1'],
+    // the landmark cameras of the cave sit OUTSIDE the rock: the interior needs chase cameras on the Grotto branch (index 2)
+    ['grotto-in-mouth', 'b:2:20&back=30&up=5&look=60'],
+    ['grotto-in-cave', 'b:2:300&back=14&up=3&look=60'],
+    ['grotto-in-exit', 'b:2:480&back=14&up=3&look=60'],
     ['harbor-lap1', 'sector:bronzeColossusHarbor'],
     ['harbor-colossus-lap1', 'lm:colossusArch'],
     ['harbor-lap2', 'sector:bronzeColossusHarbor&lap=2'],
@@ -61,7 +65,7 @@ export const QA = {
   ironvale: [
     ['overview', 'overview'],
     ['starttunnel', 'sector:startTunnel'],
-    ['tunnel-intake', 'lm:intakeTunnel'],
+    ['tunnel-intake', 's:240&back=14&up=5&look=60'],
     ['blastdoors', 'lm:blastDoors'],
     ['reservoir', 'sector:upperReservoir'],
     ['reservoir-gantries', 'lm:reservoirGantries'],
@@ -71,7 +75,7 @@ export const QA = {
     ['spillway-chute', 'lm:bafflesTerrace'],
     ['spillway-basin', 'lm:stillingBasin'],
     ['sluice-gate', 'lm:floodgateSluice4'],
-    ['penstock', 'lm:penstockPipe'],
+    ['penstock', 'b:pen:200&back=14&up=3&look=60'],
     ['gorge', 'sector:ironGorge'],
     ['gorge-bridge-lap1', 'lm:railBridgeDeck'],
     ['gorge-bridge-lap2', 'lm:railBridgeDeck&lap=2'],
@@ -81,6 +85,33 @@ export const QA = {
     ['vortex-base', 'lm:vortexLiftBase'],
     ['vortex-lift', 'sector:vortexLift'],
     ['finalrun', 'sector:finalRun'],
+  ],
+};
+
+/** Gameplay cameras (5-8 m over the water behind the boat): what the player sees. */
+export const CHASE = {
+  solaris: [
+    ['chase-start', 's:2&back=14&up=5&look=60'],
+    ['chase-colonnade', 's:600&back=14&up=5&look=60'],
+    ['chase-seaarches', 's:1500&back=14&up=5&look=60'],
+    ['chase-harbor', 's:2350&back=14&up=5&look=60'],
+    ['chase-harbor-lap2', 's:2350&back=14&up=5&look=60&lap=2'],
+    ['chase-aqueduct', 's:2900&back=14&up=5&look=60'],
+    ['chase-plunge', 's:3700&back=20&up=8&look=60'],
+    ['chase-cove', 's:3950&back=14&up=5&look=60'],
+  ],
+  ironvale: [
+    ['chase-tunnel', 's:100&back=14&up=5&look=60'],
+    ['chase-tunnel-end', 's:460&back=14&up=5&look=60'],
+    ['chase-reservoir', 's:1000&back=14&up=5&look=60'],
+    ['chase-spillway-crest', 's:1400&back=14&up=5&look=60'],
+    ['chase-chute', 's:1700&back=20&up=8&look=60'],
+    ['chase-gorge', 's:2400&back=14&up=5&look=60'],
+    ['chase-bridge-lap1', 's:2800&back=14&up=5&look=60'],
+    ['chase-bridge-lap2', 's:2800&back=14&up=5&look=60&lap=2'],
+    ['chase-rapids', 's:3600&back=14&up=5&look=60'],
+    ['chase-vortex', 's:3900&back=14&up=5&look=60'],
+    ['chase-final', 's:4300&back=14&up=5&look=60'],
   ],
 };
 
@@ -132,6 +163,8 @@ export default async function run({ page, log }) {
     let list;
     if (custom) list = custom;
     else if (preset === 'sectors') list = (await page.evaluate(() => window.__viewList(10, false))).map((v) => [slug(v), v]);
+    else if (preset === 'chase') list = CHASE[track] ?? [];
+    else if (preset === 'all') list = [...(QA[track] ?? []), ...(CHASE[track] ?? [])];
     else list = QA[track] ?? [['overview', 'overview']];
     if (only) list = list.filter(([n]) => n.includes(only));
 

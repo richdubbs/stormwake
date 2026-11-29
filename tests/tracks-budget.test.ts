@@ -9,7 +9,8 @@
  *    chase-view numbers (a camera 12 m behind / 5 m above the main line looking 60 m ahead, every 100 m) with the same
  *    counting rules as the renderer, medium/low smaller than high, cosmetic families dropped on medium/low.
  * The measured numbers are printed (`budget:` lines); the asserted limits are the achieved numbers plus ~12 % so a
- * regression shows. The product budget (median <= 55, p95 <= 80 draws at high) is NOT met yet: see docs/reports/tracks.md.
+ * regression shows. The product budget (median <= 55, p95 <= 80 draws at high) is NOT met yet (about 70 / 102-122): see the
+ * "Where the budget stands" section of dev/tracks-README.md.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
@@ -21,9 +22,10 @@ import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { SceneKit, type ChunkPartition } from '../src/tracks/scenery/kit/SceneKit';
 import { chaseCamera, countView, findMergeCandidates, summarize } from '../src/tracks/scenery/runtime/budget';
-import { budgetConfig, cosmeticDrops } from '../src/tracks/scenery/runtime/budgetConfig';
-import { apparentSize, classifyObject, objectCull } from '../src/tracks/scenery/runtime/BudgetPass';
+import { budgetConfig, budgetOverrides, cosmeticDrops } from '../src/tracks/scenery/runtime/budgetConfig';
+import { apparentSize, applyBudgetPass, classifyObject, objectCull } from '../src/tracks/scenery/runtime/BudgetPass';
 import { SplinePartition } from '../src/tracks/scenery/runtime/ChunkPartition';
+import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
 import { VisibilityManager } from '../src/tracks/scenery/runtime/Visibility';
 
@@ -221,7 +223,6 @@ describe('VisibilityManager', () => {
 
   it('follows the instances of an InstancedMesh and hides it when empty, and hides un-culled meshes outside the frustum', () => {
     const vis = new VisibilityManager();
-    vis.refresh = 1;
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), 4);
     im.frustumCulled = false;
     const mat = new THREE.Matrix4();
@@ -248,6 +249,19 @@ describe('VisibilityManager', () => {
     cam.updateMatrixWorld(true);
     vis.update(cam);
     expect(im.layers.mask).not.toBe(0);
+  });
+
+  it('an observer camera far above the course sees everything (cull distances are widened)', () => {
+    const vis = new VisibilityManager();
+    const m = boxMesh(0, 0, 0);
+    vis.addStatic(m, { x: 0, y: 0, z: 0, radius: 10, box: [-10, -10, -10, 10, 10, 10], cullDist: 500 });
+    vis.observerAltitude = 300;
+    vis.updateAt(0, 200, 2000); // not an observer: hidden
+    expect(m.visible).toBe(false);
+    vis.updateAt(0, 400, 2000); // observer: 20 x the range
+    expect(m.visible).toBe(true);
+    vis.updateAt(0, 200, 2000);
+    expect(m.visible).toBe(false);
   });
 
   it('allocates nothing per update', () => {
@@ -338,16 +352,16 @@ interface Limits {
 /** Achieved + ~12 %: raise only with a written reason. Numbers: `budget:` lines of this test. */
 const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
   solaris: {
-    ultra: { kitMeshes: 140, meshes: 360, triangles: 1_400_000, drawsMedian: 130, drawsP95: 200, trisMedian: 800_000, trisP95: 860_000 },
-    high: { kitMeshes: 140, meshes: 360, triangles: 1_150_000, drawsMedian: 130, drawsP95: 200, trisMedian: 800_000, trisP95: 860_000 },
-    medium: { kitMeshes: 140, meshes: 360, triangles: 800_000, drawsMedian: 130, drawsP95: 200, trisMedian: 800_000, trisP95: 860_000 },
-    low: { kitMeshes: 140, meshes: 360, triangles: 700_000, drawsMedian: 130, drawsP95: 200, trisMedian: 800_000, trisP95: 860_000 },
+    ultra: { kitMeshes: 47, meshes: 261, triangles: 805280, drawsMedian: 81, drawsP95: 120, trisMedian: 732480, trisP95: 778400 },
+    high: { kitMeshes: 45, meshes: 258, triangles: 663040, drawsMedian: 78, drawsP95: 114, trisMedian: 604800, trisP95: 644000 },
+    medium: { kitMeshes: 51, meshes: 261, triangles: 492800, drawsMedian: 72, drawsP95: 95, trisMedian: 386400, trisP95: 450240 },
+    low: { kitMeshes: 49, meshes: 258, triangles: 408800, drawsMedian: 62, drawsP95: 80, trisMedian: 315840, trisP95: 360640 },
   },
   ironvale: {
-    ultra: { kitMeshes: 140, meshes: 360, triangles: 1_400_000, drawsMedian: 130, drawsP95: 200, trisMedian: 800_000, trisP95: 860_000 },
-    high: { kitMeshes: 140, meshes: 360, triangles: 1_150_000, drawsMedian: 130, drawsP95: 200, trisMedian: 800_000, trisP95: 860_000 },
-    medium: { kitMeshes: 140, meshes: 360, triangles: 800_000, drawsMedian: 130, drawsP95: 200, trisMedian: 800_000, trisP95: 860_000 },
-    low: { kitMeshes: 140, meshes: 360, triangles: 700_000, drawsMedian: 130, drawsP95: 200, trisMedian: 800_000, trisP95: 860_000 },
+    ultra: { kitMeshes: 51, meshes: 281, triangles: 807520, drawsMedian: 78, drawsP95: 137, trisMedian: 748160, trisP95: 792960 },
+    high: { kitMeshes: 51, meshes: 281, triangles: 702240, drawsMedian: 78, drawsP95: 137, trisMedian: 655200, trisP95: 694400 },
+    medium: { kitMeshes: 61, meshes: 289, triangles: 501760, drawsMedian: 80, drawsP95: 114, trisMedian: 426720, trisP95: 472640 },
+    low: { kitMeshes: 60, meshes: 287, triangles: 407680, drawsMedian: 65, drawsP95: 96, trisMedian: 331520, trisP95: 374080 },
   },
 };
 
@@ -508,6 +522,42 @@ describe.each(IDS)('%s budget', (id) => {
     materials.dispose();
   }, T);
 
+  it('gameplay layer: mode-hidden groups (rings, hazards) and pre-impact catastrophe groups cost zero draws', () => {
+    const materials = createFlatMaterialLibrary();
+    const runtime = buildTrackRuntime({ layout, spline, materials, quality: 'high', bus: new EventBus() }) as TrackRuntime;
+    const world = {
+      time: 10, mode: 'arcade' as const, leaderLap: 1, leaderMainS: 0,
+      pickupReadyAt: new Float64Array(layout.pickups.length), destroyed: new Uint8Array(layout.destructibles.length),
+      hazardReadyAt: new Float64Array(layout.hazards.length), gateOpen: new Float32Array(layout.gates.length).fill(1), catastrophes: [],
+    };
+    const drawsOf = (re: RegExp): number => {
+      let n = 0;
+      for (let s = 50; s < spline.mainLength - 20; s += 150) {
+        const cam = chaseCamera(spline, s);
+        for (let k = 0; k < 10; k++) runtime.update(1 / 30, 10 + k / 30, cam, world);
+        runtime.group.updateMatrixWorld(true);
+        n += countView(runtime.group, cam, (o) => re.test(o.name)).draws;
+      }
+      return n;
+    };
+    const rings = /^rings:/;
+    const hazards = /^hazards:/;
+    const aftermath = /^(obstacle|ramp):\d+:(wreck|barge|railcar)/;
+    const alwaysHazards = layout.hazards.some((h) => (h as { always?: boolean }).always === true); // e.g. Ironvale's fuel drums
+    runtime.setMode('arcade');
+    expect(drawsOf(rings)).toBe(0);
+    if (!alwaysHazards) expect(drawsOf(hazards)).toBe(0);
+    expect(drawsOf(aftermath)).toBe(0); // phase 0: the aftermath is not there yet
+    runtime.setMode('gauntlet');
+    expect(drawsOf(rings)).toBe(0);
+    if (layout.hazards.length > 0) expect(drawsOf(hazards)).toBeGreaterThan(0);
+    runtime.setMode('slalom');
+    if (!alwaysHazards) expect(drawsOf(hazards)).toBe(0);
+    if (layout.rings.length > 0) expect(drawsOf(rings)).toBeGreaterThan(0);
+    runtime.dispose();
+    materials.dispose();
+  }, T);
+
   it('reports what could still be merged (same material instance, same attribute layout, not instanced)', () => {
     const materials = createFlatMaterialLibrary();
     const runtime = buildTrackRuntime({ layout, spline, materials, quality: 'high', bus: new EventBus() }) as TrackRuntime;
@@ -518,6 +568,65 @@ describe.each(IDS)('%s budget', (id) => {
     for (const c of found) expect(c.count).toBeGreaterThan(1);
     runtime.dispose();
     materials.dispose();
+  }, T);
+});
+
+describe('budget pass wiring', () => {
+  const layout = getTrackLayout('solaris');
+  const spline = new TrackSpline(layout.branches);
+
+  it('DynamicPart.bounds overrides the automatic region of its objects', () => {
+    const materials = createFlatMaterialLibrary();
+    const parts = createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+    const other = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+    other.position.set(10, 0, 0);
+    parts.root.add(mesh, other);
+    parts.ctx.addDynamic({ update() {}, dispose() {}, bounds: { x: 4000, y: 0, z: 0, radius: 5, cullDist: 123, objects: [mesh] } });
+    parts.kit.flush(parts.root);
+    const vis = applyBudgetPass(parts);
+    let found = -1; let auto = -1;
+    for (let i = 0; i < vis.count; i++) { if (vis.object(i) === mesh) found = i; if (vis.object(i) === other) auto = i; }
+    expect(found).toBeGreaterThanOrEqual(0);
+    expect(vis.cullDistance(found)).toBe(123);
+    expect(vis.radius(found)).toBeCloseTo(5, 3);
+    expect(auto).toBeGreaterThanOrEqual(0);
+    expect(vis.cullDistance(auto)).toBeGreaterThanOrEqual(250); // automatic: from its own size
+    vis.updateAt(0, 0, 0); // the explicit region sits 4 km away: hidden although the mesh itself is at the origin
+    expect(vis.isShown(found)).toBe(false);
+    expect(vis.isShown(auto)).toBe(true);
+    parts.kit.dispose();
+    parts.fx.dispose();
+    materials.dispose();
+  });
+
+  it('forces one pass for transparent double-sided materials and keeps opaque ones alone', () => {
+    const materials = createFlatMaterialLibrary();
+    const parts = createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() });
+    const sheet = new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide });
+    const solid = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    parts.root.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), sheet), new THREE.Mesh(new THREE.PlaneGeometry(2, 2), solid));
+    parts.kit.flush(parts.root);
+    applyBudgetPass(parts);
+    expect(sheet.forceSinglePass).toBe(true);
+    expect(solid.forceSinglePass).toBe(false);
+    parts.kit.dispose();
+    parts.fx.dispose();
+    materials.dispose();
+  });
+
+  it('enabled:false restores the pre-budget behaviour (anchor chunks, no regions)', () => {
+    budgetOverrides.enabled = false;
+    try {
+      const materials = createFlatMaterialLibrary();
+      const runtime = buildTrackRuntime({ layout, spline, materials, quality: 'high', bus: new EventBus() }) as TrackRuntime;
+      expect(runtime.visibility!.count).toBe(0);
+      expect(runtime.staticChunks.length).toBeGreaterThan(150); // one mesh per (material, 400 m XZ cell)
+      runtime.dispose();
+      materials.dispose();
+    } finally {
+      delete budgetOverrides.enabled;
+    }
   }, T);
 });
 

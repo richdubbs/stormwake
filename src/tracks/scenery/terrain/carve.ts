@@ -141,7 +141,10 @@ export class FaceIndex {
       const rz = a.rz + (c.rz - a.rz) * t;
       const rl = Math.hypot(rx, rz) || 1;
       const u = (dx * rx + dz * rz) / rl;
-      if (dx * dx + dz * dz - u * u > 9) continue;
+      // beyond the first / last row of an OPEN branch there is no channel (an alt line's head): 0.6 m of slack instead of 3 m,
+      // so the head wall of such a channel is not mistaken for standing in its water
+      const open = !bp.stations.closed && ((i === 0 && t <= 0) || (i + 2 >= rows.length && t >= 1));
+      if (dx * dx + dz * dz - u * u > (open ? 0.36 : 9)) continue;
       const hw = a.hw + (c.hw - a.hw) * t;
       if (Math.abs(u) > hw - INSET) continue;
       if (b === ownBranch) {

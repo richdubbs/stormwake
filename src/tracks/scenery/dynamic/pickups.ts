@@ -52,10 +52,13 @@ function buildCoreGeometry(): THREE.BufferGeometry {
   return g.build(false);
 }
 
-function buildRingGeometry(): THREE.BufferGeometry {
+function buildRingGeometry(detail: number): THREE.BufferGeometry {
   const g = new GeoBuilder();
   // torus() lies in XZ; pitch 90 deg stands it in the XY plane with its axis along +Z (= the track direction)
-  g.torus(xf(0, 0, 0, 1, 1, 1, 0, Math.PI / 2, 0), 1, 0.065, 56, 8);
+  // sector:budget: full tessellation on ultra/high (detail >= 0.85), 36 x 6 on medium, 28 x 5 on low (a pickup ring is ~1 m wide)
+  const seg = detail >= 0.85 ? 56 : detail >= 0.6 ? 36 : 28;
+  const tube = detail >= 0.85 ? 8 : detail >= 0.6 ? 6 : 5;
+  g.torus(xf(0, 0, 0, 1, 1, 1, 0, Math.PI / 2, 0), 1, 0.065, seg, tube);
   return g.build(false);
 }
 
@@ -68,7 +71,7 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
   const gain = 3.2;
   const capsGeo = owner.geo(buildCapsGeometry());
   const coreGeo = owner.geo(buildCoreGeometry());
-  const ringGeo = owner.geo(buildRingGeometry());
+  const ringGeo = owner.geo(buildRingGeometry(ctx.q.detail));
   const capsMat = ctx.materials.surface('titanium');
   const corePhase = addPhaseAttribute(coreGeo, n);
   const ringPhaseSrc = (() => { let t = 0; for (const p of pickups) t += LOOK[p.kind].rings.length; return t; })();

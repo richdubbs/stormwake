@@ -23,9 +23,12 @@ const IDLE = new THREE.Color(0.0, 0.85, 1.0);
 const PASSED = new THREE.Color(0.55, 1.0, 0.65);
 const MISSED = new THREE.Color(0.55, 0.03, 0.06);
 
-function buildTubeGeometry(unitTube: number): THREE.BufferGeometry {
+function buildTubeGeometry(unitTube: number, detail = 1): THREE.BufferGeometry {
   const g = new GeoBuilder();
-  g.torus(xf(0, 0, 0, 1, 1, 1, 0, Math.PI / 2, 0), 1, unitTube, 64, 10);
+  // sector:budget: full tessellation on ultra/high, 44 x 8 on medium, 32 x 6 on low
+  const seg = detail >= 0.85 ? 64 : detail >= 0.6 ? 44 : 32;
+  const tube = detail >= 0.85 ? 10 : detail >= 0.6 ? 8 : 6;
+  g.torus(xf(0, 0, 0, 1, 1, 1, 0, Math.PI / 2, 0), 1, unitTube, seg, tube);
   return g.build(false);
 }
 
@@ -48,7 +51,7 @@ export const buildRings: SceneryModule = (ctx: BuildContext) => {
   group.name = 'rings';
   group.visible = false;
 
-  const tubeGeo = owner.geo(buildTubeGeometry(0.07));
+  const tubeGeo = owner.geo(buildTubeGeometry(0.07, ctx.q.detail));
   const discGeo = owner.geo(new THREE.CircleGeometry(1, 40));
   const stalkGeo = owner.geo(buildStalkGeometry());
   const tubePhase = addPhaseAttribute(tubeGeo, n);

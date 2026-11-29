@@ -759,15 +759,15 @@ W.__terrainCheck = (clearance = 0.25, roof = 6): Record<string, unknown> => {
   if (!rig) return {};
   const out = createTrackSample();
   const v = new THREE.Vector3();
-  const per: Record<string, { verts: number; above: number; shallow: number; worst: number; at: number[] | null; branch: number }> = {};
-  let total = 0; let above = 0; let shallow = 0;
+  const per: Record<string, { verts: number; above: number; shallow: number; worst: number; at: number[] | null; branch: number; low: number; lowAt: number[] | null }> = {};
+  let total = 0; let above = 0; let shallow = 0; let low = 0;
   rig.scene.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh || m === undefined) return;
     const mat = Array.isArray(m.material) ? m.material[0] : m.material;
     if (!mat?.name.startsWith('forge:terrain:')) return;
     const pos = m.geometry.attributes['position'] as THREE.BufferAttribute;
-    const rec = per[m.name] ?? (per[m.name] = { verts: 0, above: 0, shallow: 0, worst: 0, at: null, branch: -1 });
+    const rec = per[m.name] ?? (per[m.name] = { verts: 0, above: 0, shallow: 0, worst: 0, at: null, branch: -1, low: 0, lowAt: null });
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
       rig!.spline.project(v.x, v.y, v.z, null, out);
@@ -778,12 +778,14 @@ W.__terrainCheck = (clearance = 0.25, roof = 6): Record<string, unknown> => {
       total++; rec.verts++;
       if (dy > 0.02 && dy < roof) {
         above++; rec.above++;
+        // 'low': within 1.5 m over the water AND clear of the channel edge (>1.5 m in): a lane obstruction, not a leaning wall
+        if (dy < 1.5 && Math.abs(out.u) < out.halfWidth - 1.5) { low++; rec.low++; rec.lowAt ??= [Math.round(v.x), Math.round(v.y * 10) / 10, Math.round(v.z), Math.round(out.u * 10) / 10, Math.round(out.s)]; }
         if (dy > rec.worst) { rec.worst = Math.round(dy * 100) / 100; rec.at = [Math.round(v.x), Math.round(v.y * 10) / 10, Math.round(v.z)]; rec.branch = out.branch; }
       } else if (dy <= 0.02 && dy > -clearance) { shallow++; rec.shallow++; }
     }
   });
-  const rows = Object.entries(per).filter(([, r]) => r.above > 0 || r.shallow > 0).sort((a, b) => b[1].above - a[1].above).slice(0, 25);
-  return { insideChannelVerts: total, aboveWater: above, shallowBelowClearance: shallow, meshes: Object.fromEntries(rows) };
+  const rows = Object.entries(per).filter(([, r]) => r.above > 0 || r.shallow > 0).sort((a, b) => b[1].low - a[1].low).slice(0, 25);
+  return { insideChannelVerts: total, aboveWater: above, laneObstruction: low, shallowBelowClearance: shallow, meshes: Object.fromEntries(rows) };
 };
 
 W.__drawList = (): Record<string, unknown>[] => {

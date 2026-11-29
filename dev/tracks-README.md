@@ -113,3 +113,51 @@ runtime in place), `__frame(n=1)` (async; n x [update + render], `info` reset ea
 
 `TRACK_SHOTS_VIEWS` (`;`- or comma-separated specs), `TRACK_SHOTS_TRACKS`, `TRACK_SHOTS_PARAMS` (query-style), `TRACK_SHOTS_ALT=1`,
 `TRACK_SHOTS_FRAMES` (default 2), `TRACK_SHOTS_DIR`, `TRACK_SHOTS_BUDGET=1`, `TRACK_SHOTS_PNG=1`. Files: `artifacts/tracks/<track>-<view-slug>.png`.
+
+## Budget measurement (`dev/tracks-budget.mjs`) and look check (`dev/tracks-budget-shots.mjs`)
+
+The scenery budget is measured in CHASE views: a camera 12 m behind and 5 m above the main line looking 60 m ahead
+(`view=s:<mainS>&back=12&up=5&look=60`, the game's chase camera) every 100 m of the main line, per lap (1 = intact, 2 = every
+catastrophe in its aftermath). It records the renderer's own draw calls (`scenery` = without the harness' sky, stand-in water
+ribbon, sea and tone-map quad; a transparent double-sided material counts twice unless `forceSinglePass`) and triangles, the
+shadow-casting draws in the frustum, and a per-family breakdown; it prints median / p95 / max and writes
+`artifacts/tracks/budget-<track>[-<label>].json`.
+
+```sh
+# both tracks, high quality, laps 1 and 2 (about 5 minutes; --size keeps the software GL cheap, the aspect stays 16:9)
+node scripts/smoke.mjs "dev/tracks.html" --no-webgpu --size 640x360 --wait-for "window.__ready === true" \
+  --steps dev/tracks-budget.mjs --timeout 3000000
+# every preset, lap 1, results under another name
+TRACK_BUDGET_QUALITY=ultra,high,medium,low TRACK_BUDGET_LAPS=1 TRACK_BUDGET_LABEL=presets node scripts/smoke.mjs "dev/tracks.html" \
+  --no-webgpu --size 640x360 --wait-for "window.__ready === true" --steps dev/tracks-budget.mjs --timeout 3000000
+# BEFORE / AFTER pictures: builds each track without the budget pass (window.__tracksBudget = { enabled: false }) and with it,
+# writes [ before | after | difference x6 ] montages and difference statistics to artifacts/tracks/budget/shots/
+node scripts/smoke.mjs "dev/tracks.html" --no-webgpu --size 640x360 --wait-for "window.__ready === true" \
+  --steps dev/tracks-budget-shots.mjs --timeout 1500000
+```
+
+Env vars: `TRACK_BUDGET_TRACKS|QUALITY|LAPS|STEP|START|MODE|FRAMES|VIEW|PARAMS|LABEL|DIR|MAX` (see the header of
+`tracks-budget.mjs`); `TRACK_BSHOTS_TRACKS|QUALITY|N|VIEW|EXTRA|DIR|PARAMS` for the look check. `window.__tracksBudget` takes any
+`BudgetConfig` field (`src/tracks/scenery/runtime/budgetConfig.ts`) and applies to the NEXT runtime build.
+
+How the budget is met (code: `src/tracks/scenery/kit/SceneKit.ts`, `src/tracks/scenery/runtime/{ChunkPartition,BudgetPass,Visibility,budgetConfig,budget}.ts`):
+static kit geometry is re-assigned at flush to cells along the main line by its own position, packed into one tight mesh per
+(material, chunk); emissive colours share one palette material; every other mesh and every instanced flock is hidden by distance
+(apparent size / class) without allocation; far-field geometry uses one vertex-coloured LOD material; the lower presets cull
+sooner and drop the cosmetic families. `tests/tracks-budget.test.ts` asserts all of it and prints the numbers (`budget:` lines).
+
+### Where the budget stands (chase views every 100 m, `scenery` draws; before -> after)
+
+| track / preset | draws median / p95 / max | triangles median / p95 (k) | shadow casters in view median / max |
+| :-- | :-- | :-- | :-- |
+| Solaris high, lap 1 | 169 / 333 / 355 -> 70 / 102 / 107 | 450 / 648 -> 540 / 575 | 56 / 137 -> 26 / 42 |
+| Solaris high, lap 2 | 168 / 347 / 369 -> 69 / 110 / 118 | 450 / 645 -> 538 / 572 | 56 / 145 -> 24 / 50 |
+| Ironvale high, lap 1 | 202 / 418 / 443 -> 70 / 122 / 128 | 524 / 642 -> 586 / 621 | 54 / 116 -> 18 / 23 |
+| Ironvale high, lap 2 | 218 / 421 / 459 -> 71 / 120 / 126 | 524 / 646 -> 587 / 621 | 58 / 122 -> 19 / 26 |
+
+The product target (median <= 55, p95 <= 80 draws at high) is not met. What is left in a median view (Solaris: ~28 static kit
+draws + ~40 animated / gameplay; Ironvale: ~25 + ~45): the static kit is one draw per material present near the camera (~40
+(material, chunk) meshes per track, down from 170-230), ~15 families are always on (pickups x3, pennants, lamp / strip meshes, gantry
+and gate pieces), the rest are the set pieces' own animated meshes (each sector module owns 5-25 TSL meshes: waterfalls, mist, beams,
+flames, yachts, destructibles) which can only shrink by merging them inside the modules. `tests/tracks-budget.test.ts` prints the list of
+same-material / same-layout meshes that could be merged (`budget: ... merge candidates`).

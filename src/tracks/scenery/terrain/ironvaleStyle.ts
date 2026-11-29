@@ -15,7 +15,7 @@ import { smoothstep } from '../../../core/math';
 import { fbm3, ridged3 } from '../kit/noise';
 import type { TrackLayout, TunnelDef } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
-import { mouthSkips } from './styleKit';
+import { altMouths, mouthRow, mouthSkips, type AltMouth } from './styleKit';
 import type { FloorQuery, FloorSpec, SkipRange, SkylightSpec, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from './styleTypes';
 import { makeSpec } from './styleTypes';
 
@@ -29,7 +29,10 @@ function dam(crestAbs: number, q: WallQuery): WallSpec {
 function gorgeWall(crestAbs: number, q: WallQuery, rough: number): WallSpec {
   const H = crestAbs - q.cy;
   return makeSpec({
-    type: 'rise', material: 'darkConcrete', upperMaterial: 'rock', upperFrom: 2, H, lean: 0.12, ledge: 2.2, rough,
+    // sector:integration: was 'darkConcrete'. Under the real pipeline's storm light (key 0.9, hemisphere + IBL only) the
+    // forge's darkConcrete terrain (albedo ~0.1) renders as a black void: 15 % of the pixels of the gorge / rapids chase
+    // views were < 6/255. 'concrete' (the chute and dam material) keeps the mood and shows the panels (0.9 % black).
+    type: 'rise', material: 'concrete', upperMaterial: 'rock', upperFrom: 2, H, lean: 0.12, ledge: 2.2, rough,
     plateau: 34, fall: 100, fallDrop: 0.5 * H, hill: 16, uneven: 0.7,
   });
 }
@@ -50,9 +53,64 @@ function mountains(x: number, z: number, dist: number): number {
   return t * t * (90 + 420 * (0.25 + 0.75 * ridge) * (0.55 + 0.9 * mass));
 }
 
+/**
+ * Alt-line mouths (the inside lane at main d 760-850, the Anvil Bend flume at d 2290-2380): over the stretch where the alt runs
+ * beside the 'open' main wall, the main wall on the alt's side and the alt's wall facing the main line are ONE submerged sill
+ * (a `ramp` blended in by `softMix`): the bed eases from either floor to the other across the gap and then dives under the other
+ * channel's floor. The hard walls resume within MOUTH_EDGE metres at both ends.
+ */
+const MOUTH_EDGE = 6;
+let mouths: AltMouth[] = [];
+
+/** Floor-edge depth (m under the water) the generic floor gives a channel (see channel.ts floorEdgeDepth + floor()). */
+function edgeDepth(depth: number, wall: string): number {
+  return Math.max(Math.min(0.9, depth * 0.8), depth * (wall === 'hard' ? 0.62 : 0.9));
+}
+
+/**
+ * Mouth shore of main row `q` (0..1 weight, and the length over which its bed stays level: the gap to the alt plus its width), or
+ * the ramp the alt's own wall facing the main line becomes (set on `out`, returns 0).
+ */
+function mouthAt(q: WallQuery, out: WallBlend): { w: number; flat: number } {
+  for (const k of mouths) {
+    if (q.branch === 0) {
+      if (q.side !== k.side || q.mainS <= k.s0 - 5 || q.mainS >= k.s1) continue;
+      const r = mouthRow(k, q.mainS, true);
+      return {
+        w: smoothstep(k.s0 - 5, k.s0 - 1.5, q.mainS) * (1 - smoothstep(k.s1 - MOUTH_EDGE, k.s1, q.mainS)),
+        flat: r.gap + 2 * r.altHw + 2,
+      };
+    }
+    if (q.branch !== k.branch || q.side !== k.altSide || q.s > k.a1) continue;
+    const w = 1 - smoothstep(k.a1 - MOUTH_EDGE, k.a1, q.s);
+    if (w < 0.002) return { w: 0, flat: 0 };
+    const r = mouthRow(k, q.s, false);
+    out.c = makeSpec({ type: 'ramp', material: 'rock', reach: r.gap, rampTo: edgeDepth(r.mainDepth, r.mainWall), plateau: 0, fall: 40, fallDrop: 40, hill: 0 });
+    out.softMix = w;
+    return { w: 0, flat: 0 };
+  }
+  return { w: 0, flat: 0 };
+}
+
 export const ironvaleStyle: TerrainStyle = {
   seaLevel: -20,
   fill: true,
+
+  prepare(_layout: TrackLayout, spline: TrackSpline): void {
+    mouths = altMouths(spline);
+  },
+
+  stationBreaks(branch: number): readonly number[] {
+    const out: number[] = [];
+    for (const k of mouths) {
+      if (branch === 0) {
+        out.push(k.s0 - 5, k.s0 - 1.5, k.s1 - MOUTH_EDGE, k.s1);
+      } else if (branch === k.branch) {
+        out.push(k.a1 - MOUTH_EDGE, k.a1);
+      }
+    }
+    return out;
+  },
 
   land(x: number, z: number, dist: number): number {
     const rolling = (fbm3(x * 0.0035, 1.7, z * 0.0035, 3) - 0.5) * 2;
@@ -93,7 +151,11 @@ export const ironvaleStyle: TerrainStyle = {
     }
     out.a = hard;
     out.b = soft;
-    out.mix = smoothstep(0.1, 0.9, q.soft);
+    // main wall beside an alt mouth: the shore (soft embankment, bed level across the alt's channel) over the whole open stretch,
+    // the hard walls resume within MOUTH_EDGE metres at both ends
+    const mouth = mouthAt(q, out);
+    if (mouth.w > 0.002) soft.flat = mouth.flat * mouth.w;
+    out.mix = Math.max(smoothstep(0.1, 0.9, q.soft), mouth.w);
   },
 
   floor(q: FloorQuery): FloorSpec {

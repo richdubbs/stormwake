@@ -15,6 +15,7 @@ import type { PlayableTrackId, QualityPreset, TrackSample } from '../src/core/ty
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain, styleFor } from '../src/tracks/scenery/terrain';
 import type { DebugPatch } from '../src/tracks/scenery/terrain/emit';
+import { altMouths } from '../src/tracks/scenery/terrain/styleKit';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 
@@ -545,6 +546,87 @@ describe('ironvale terrain neighbours', () => {
       // the omitted face is virtual ground (no triangles, but height queries see the cliff the module cuts into), so the
       // only voids left are the main channel's own water and a few samples past the plateau edge
       expect(voids / n, `skip ${sk.s0.toFixed(0)}-${sk.s1.toFixed(0)}: ${voids}/${n} void samples`).toBeLessThan(0.08);
+    }
+  }, T);
+
+  it('joins both alt lines to the main channel through a submerged mouth: no wall, no void, no spike, a continuous bed, walls at both ends', () => {
+    const mouths = altMouths(b.spline);
+    expect(mouths.length).toBe(2); // the Gantry Graveyard inside lane and the Anvil Bend flume
+    const ms = createTrackSample();
+    const as = createTrackSample();
+    /** Highest rendered surface at or under `water + 1` (a tunnel roof overhead does not count), -1000 where nothing is drawn. */
+    const topAt = (x: number, z: number, water: number): number => {
+      b.index.hits(x, z, hits);
+      let top = -1000;
+      for (const y of hits) if (y <= water + 1 && y > top) top = y;
+      return top;
+    };
+    for (const k of mouths) {
+      const label = `alt b${k.branch} (main s ${k.s0.toFixed(0)}-${k.s1.toFixed(0)})`;
+      b.spline.sampleAt(k.branch, 0, 0, as);
+      // the opening (full-depth part, tapers excluded) is at least as long as the alt's mouth is wide
+      expect(k.s1 - k.s0 - 6, `${label}: opening length`).toBeGreaterThanOrEqual(2 * as.halfWidth);
+      let probes = 0;
+      for (const r of k.rows) {
+        if (r.a < 1 || r.a > k.a1 - 8) continue;
+        b.spline.sampleAt(0, r.m, 0, ms);
+        b.spline.sampleAt(k.branch, r.a, 0, as);
+        const water = ms.y;
+        // the strip from the main edge across the gap to the far edge of the alt (along the line between the two centres)
+        const dx = as.cx - ms.cx;
+        const dz = as.cz - ms.cz;
+        const dl = Math.hypot(dx, dz);
+        let prev = Number.NaN;
+        for (let d = ms.halfWidth + 0.5; d <= dl + as.halfWidth - 0.5; d += 1) {
+          const top = topAt(ms.cx + (dx / dl) * d, ms.cz + (dz / dl) * d, water);
+          expect(top, `${label} a${r.a} d${d.toFixed(1)}: void in the mouth`).toBeGreaterThan(-900);
+          expect(top, `${label} a${r.a} d${d.toFixed(1)}: terrain above the water in the mouth`).toBeLessThanOrEqual(water - 0.5);
+          if (Number.isFinite(prev)) expect(Math.abs(top - prev), `${label} a${r.a} d${d.toFixed(1)}: bed step`).toBeLessThan(2.6);
+          prev = top;
+          probes++;
+        }
+      }
+      expect(probes, label).toBeGreaterThan(100);
+      // nothing above the water inside either channel along the whole mouth
+      for (let m = k.s0; m <= k.s1; m += 4) {
+        for (const u of [-0.9, -0.5, 0, 0.5, 0.9]) {
+          b.spline.sampleAt(0, m, 0, ms);
+          const uu = u * (ms.halfWidth - 0.6);
+          b.spline.sampleAt(0, m, uu, ms);
+          const top = topAt(ms.cx + ms.rx * uu, ms.cz + ms.rz * uu, ms.y);
+          expect(top, `${label}: main channel s ${m.toFixed(0)} u ${uu.toFixed(0)}`).toBeLessThanOrEqual(ms.y - 0.3);
+        }
+      }
+      for (let a = 0; a <= k.a1; a += 4) {
+        for (const u of [-0.9, -0.5, 0, 0.5, 0.9]) {
+          b.spline.sampleAt(k.branch, a, 0, as);
+          const uu = u * (as.halfWidth - 0.6);
+          b.spline.sampleAt(k.branch, a, uu, as);
+          const top = topAt(as.cx + as.rx * uu, as.cz + as.rz * uu, as.y);
+          expect(top, `${label}: alt s ${a.toFixed(0)} u ${uu.toFixed(0)}`).toBeLessThanOrEqual(as.y - 0.3);
+        }
+      }
+      // the head of the alt is closed: no void north of it and none across its mouth line
+      b.spline.sampleAt(k.branch, 0, 0, as);
+      for (let along = -10; along <= 1; along += 1) {
+        for (let lat = -as.halfWidth - 6; lat <= as.halfWidth + 6; lat += 2) {
+          const x = as.cx + as.tx * along + as.rx * lat;
+          const z = as.cz + as.tz * along + as.rz * lat;
+          b.index.hits(x, z, hits);
+          expect(hits.length, `${label}: void at the head (along ${along}, lat ${lat})`).toBeGreaterThan(0);
+        }
+      }
+      // the main wall resumes at both ends: land or wall above the water within 60 m of the channel edge on the alt's side
+      for (const m of [k.s0 - 12, k.s1 + 8]) {
+        b.spline.sampleAt(0, m, 0, ms);
+        let hi = -1000;
+        for (let d = 0; d <= 60; d += 2) {
+          const u = k.side * (ms.halfWidth + d);
+          b.index.hits(ms.cx + ms.rx * u, ms.cz + ms.rz * u, hits);
+          for (const y of hits) hi = Math.max(hi, y);
+        }
+        expect(hi, `${label}: wall at main s ${m.toFixed(0)}`).toBeGreaterThan(ms.y + 5);
+      }
     }
   }, T);
 

@@ -57,11 +57,13 @@ export function buildChannelTerrain(
   const Nf = q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 9 : 7;
 
   const t0 = performance.now();
+  style.prepare?.(ctx.layout, ctx.spline);
   const skips = style.skips(ctx.layout, ctx.spline);
   const stations: BranchStations[] = [];
   for (let b = 0; b < ctx.spline.branchCount; b++) {
     const breaks: number[] = [];
     for (const sk of skips) if (sk.branch === b) breaks.push(sk.s0, sk.s1);
+    if (style.stationBreaks) breaks.push(...style.stationBreaks(b));
     stations.push(buildStations(ctx.spline, ctx.layout, b, step, breaks));
   }
   // skylight axes (cave roof holes): known before any geometry so ribbons above can leave the shaft tops open

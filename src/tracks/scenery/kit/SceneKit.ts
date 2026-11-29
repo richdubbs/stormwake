@@ -61,6 +61,8 @@ export interface KitGrouping {
   maxGap: number;
   /** Fold the minority shadow flag of a chunk into the majority when it has at most this many triangles. */
   foldTriangles?: number;
+  /** A casting chunk with fewer triangles than this stops casting (its shadows are negligible, its shadow-pass draws are not). Default 0. */
+  minCasterTris?: number;
   /** Merge all `emissive()` buckets into one palette material (default true). */
   emissivePalette?: boolean;
   /**
@@ -486,7 +488,7 @@ export class SceneKit {
         geo.computeBoundingSphere();
         const name = (id: number): string => (part.cellName ? part.cellName(id) : String(id));
         const cellsLabel = pk.first === pk.last ? name(cells[pk.first]!.id) : `${name(cells[pk.first]!.id)}..${name(cells[pk.last]!.id)}`;
-        const castFinal = this.castShadow && cast;
+        const castFinal = this.castShadow && cast && n >= (gp.minCasterTris ?? 0);
         const mesh = this.addMesh(parent, geo, g.material, `kit:${g.label}:${cellsLabel}${cast ? '' : ':ns'}`, castFinal);
         this.recordInfo(mesh, cellsLabel, g.label, g.terrain, castFinal, n);
         stats.meshes++;

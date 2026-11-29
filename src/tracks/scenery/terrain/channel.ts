@@ -320,13 +320,16 @@ export function buildChannels(
         const ez = st.cz + st.rz * side * st.hw;
         const ox = st.rx * side;
         const oz = st.rz * side;
+        const ramp = mats[i]!.type === 'ramp';
         for (let k = 0; k < K; k++) {
           const dd = sp.d[i * K + k]!;
           const x = ex + ox * dd;
           const z = ez + oz * dd;
           const raw = sp.y[i * K + k]!;
           let y = raw;
-          if (k > 0) y = faces.limit(x, y, z, branch, st.s);
+          // a mouth ramp (alt line joining another channel) is a submerged sill that must ride over the other channel's bed:
+          // trenching it to that channel's face would flatten it into a step at its own edge
+          if (k > 0 && ramp !== true) y = faces.limit(x, y, z, branch, st.s);
           const o = (i * K + k) * 3;
           pts[o] = x; pts[o + 1] = y; pts[o + 2] = z;
           rawPts[o] = x; rawPts[o + 1] = raw; rawPts[o + 2] = z;

@@ -123,8 +123,10 @@ export class GeoBuilder {
     let wx = ne[0]! * nx + ne[3]! * ny + ne[6]! * nz;
     let wyy = ne[1]! * nx + ne[4]! * ny + ne[7]! * nz;
     let wz = ne[2]! * nx + ne[5]! * ny + ne[8]! * nz;
-    const l = Math.hypot(wx, wyy, wz) || 1;
-    wx /= l; wyy /= l; wz /= l;
+    const l = Math.hypot(wx, wyy, wz);
+    // sector:integration: a degenerate input normal (lathe poles, zero-length prism edges, flattened scales) used to stay (0,0,0);
+    // the forge's triplanar weights divide by the sum of |n|^4, so one zero normal became a NaN texel (black dot / bloom seed).
+    if (l < 1e-9) { wx = 0; wyy = 1; wz = 0; } else { wx /= l; wyy /= l; wz /= l; }
     const i = this.count++;
     this.pos.a[this.pos.n++] = px; this.pos.a[this.pos.n++] = py; this.pos.a[this.pos.n++] = pz;
     this.nrm.a[this.nrm.n++] = wx; this.nrm.a[this.nrm.n++] = wyy; this.nrm.a[this.nrm.n++] = wz;

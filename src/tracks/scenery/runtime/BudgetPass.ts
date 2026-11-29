@@ -1,15 +1,20 @@
 /**
  * Post-build budget pass: registers everything that can be hidden by distance with the VisibilityManager and applies
- * the exact, look-neutral material tweaks. Runs once after every module has been built and the kit flushed
- * (see buildTrackRuntime.ts). Nothing here changes what is drawn inside the fade distance.
+ * the look-neutral material tweaks. Runs once after every module has been built and the kit flushed (see buildTrackRuntime.ts).
+ * With `budget.enabled === false` it does nothing (the pre-budget behaviour, for before/after comparisons).
  *
- *  1. Static kit chunks: hidden beyond the fog distance; casters stop casting beyond `shadowDist`.
- *  2. Every other mesh of the runtime group (animated parts, gameplay objects, props) gets an OBJECT region from its own
- *     bounding sphere (instanced meshes: from their instance matrices, refreshed while they move) and a cull distance
- *     from its apparent size, so a 2 m flame is gone beyond ~600 m while a 120 m waterfall sheet lasts the whole fog range.
- *     PartBounds given by a module override the automatic region of their objects.
- *  3. Additive double-sided transparent materials are drawn in ONE pass (forceSinglePass): three r187 otherwise draws such a
- *     material twice (back faces, then front faces) and additive blending is order independent, so the pixels are identical.
+ *  1. Static kit chunks: hidden when their tight AABB is farther than the distance at which their (area-weighted) triangle
+ *     size projects below `pixelFloor` px, never beyond the fog distance; casters stop casting beyond `shadowDist`.
+ *  2. Every other mesh of the runtime group (animated parts, gameplay objects, props) gets an OBJECT region: its own bounding
+ *     sphere (moving objects: followed through matrixWorld), a cull distance from its APPARENT size and an importance class
+ *     (water, beams, decorative fx, gameplay, solid). Instanced meshes (flocks, boats, crowds, pickups) are judged by their
+ *     nearest instance each frame. PartBounds given by a module override the automatic region of their objects. Meshes that
+ *     three does not frustum-cull (frustumCulled === false) are also hidden when outside the camera frustum.
+ *  3. Transparent double-sided materials are drawn in ONE pass (`forceSinglePass`): three r187 otherwise draws such a
+ *     material twice (back faces, then front faces). Additive ones are order independent (identical pixels); normally blended
+ *     ones are single-layer sheets or soft one-tint shells where the face order within one mesh is immaterial.
+ *  4. Cosmetic families of the lower presets (gulls, fish, crowds, buoys...: budgetConfig.cosmeticDrops) are never drawn.
+ *  5. Observer cameras far above the course (plan / overview tools) see everything.
  */
 import * as THREE from 'three/webgpu';
 import type { PartBounds } from '../kit/types';
@@ -18,6 +23,8 @@ import type { RuntimeParts } from './context';
 import { VisibilityManager } from './Visibility';
 
 const MIN_CULL = 250;
+/** Metres above the highest point of the course from which a camera counts as an observer (not the game's). */
+const OBSERVER_MARGIN = 150;
 
 type ObjectClass = 'solid' | 'gameplay' | 'water' | 'beam' | 'fx';
 const GAMEPLAY = /^(checkpoint|gate|gantry|rings|pickups|hazards|ramp|obstacle|destructible|curtain|jet-|booster|barge-drop|mole:)/;
@@ -40,8 +47,8 @@ export function classifyObject(name: string, mat: THREE.Material): ObjectClass {
 export function objectCull(cls: ObjectClass, size: number, cfg: BudgetConfig): number {
   const bySize = (size * cfg.pixelsPerRadian) / cfg.objectPixelFloor;
   const cap = cls === 'fx' ? cfg.fxCull : cls === 'beam' ? cfg.beamCull : cls === 'gameplay' ? cfg.gameplayCull : cfg.staticCull;
-  // gameplay objects are announced early (obstacles, gates, pickups): never less than 600 m
-  const floor = cls === 'gameplay' ? 600 : MIN_CULL;
+  // gameplay objects are announced early (obstacles, gates, pickups): never hidden before gameplayMinCull
+  const floor = cls === 'gameplay' ? cfg.gameplayMinCull : MIN_CULL;
   return Math.min(cfg.staticCull, cap, Math.max(floor, bySize));
 }
 
@@ -59,6 +66,11 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
   const cfg = parts.budget;
   if (!cfg.enabled) return vis;
   const stats: BudgetPassStats = { staticEntries: 0, objectEntries: 0, instancedEntries: 0, singlePassMaterials: 0, dropped: 0 };
+
+  // observer cameras (plan / overview tools) far above the course see everything: no distance culling above this height
+  let yMax = -Infinity;
+  for (let b = 0; b < parts.ctx.spline.branchCount; b++) for (const n of parts.ctx.spline.samples(b)) if (n.y > yMax) yMax = n.y;
+  vis.observerAltitude = yMax + OBSERVER_MARGIN;
 
   // 1. static kit chunks
   const kitMeshes = new Set<THREE.Object3D>();

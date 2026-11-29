@@ -65,6 +65,7 @@ export function fillProfile(spec: WallSpec, env: ProfileEnv, d: ArrayLike<number
   d[0] = 0; h[0] = -fe;
   if (spec.type === 'rise') fillRise(spec, env, d, h);
   else if (spec.type === 'drop') fillDrop(spec, env, d, h);
+  else if (spec.type === 'ramp') fillRamp(spec, env, d, h);
   else fillShelf(spec, env, d, h);
   // Guard against NaN and negative d.
   for (let i = 0; i < K; i++) {
@@ -194,6 +195,39 @@ function fillDrop(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, h
   d[o + 5] = db + 280; h[o + 5] = gy - 70;
 }
 
+/**
+ * Submerged sill from this channel into another one beside it: the bed eases (smoothstep) from this edge's depth `fe` to
+ * `rampTo` over the gap `reach`, then falls away steeply so it stays UNDER the other channel's floor (never a bench inside
+ * it). Nothing of it is above the water, so channel overlaps cannot leave stray terrain in either channel.
+ */
+function fillRamp(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, h: { [i: number]: number }): void {
+  const Ns = env.Ns;
+  const fe = env.fe;
+  const to = Math.max(0.3, spec.rampTo);
+  const gap = Math.max(1.5, spec.reach);
+  const Ni = WET_NODES + 3 * Ns;
+  const bed = (dd: number): number => (dd <= gap ? -fe + (fe - to) * smoothstep(0, 1, dd / gap) : -to - 0.7 * (dd - gap));
+  d[1] = Math.min(0.6, gap * 0.1); h[1] = -fe;
+  d[2] = Math.min(1.4, gap * 0.2); h[2] = bed(d[2]!);
+  const n = Ni - 3;
+  const nGap = Math.max(2, Math.round(n * 0.6));
+  for (let i = 3; i < Ni; i++) {
+    const k = i - 3;
+    const dd = k < nGap ? d[2]! + (gap - d[2]!) * ((k + 1) / nGap) : gap + 70 * Math.pow((k - nGap + 1) / Math.max(1, n - nGap), 1.4);
+    d[i] = Math.max(d[i - 1]! + 0.02, dd);
+    h[i] = bed(d[i]!);
+  }
+  const dc = d[Ni - 1]!;
+  const hc = h[Ni - 1]!;
+  const o = outerStart(Ns);
+  d[o] = dc + 4; h[o] = hc - 3;
+  d[o + 1] = dc + 14; h[o + 1] = hc - 10;
+  d[o + 2] = dc + 40; h[o + 2] = hc - 28;
+  d[o + 3] = dc + 90; h[o + 3] = hc - 60;
+  d[o + 4] = dc + 200; h[o + 4] = hc - 130;
+  d[o + 5] = dc + 280; h[o + 5] = hc - 200;
+}
+
 function fillShelf(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, h: { [i: number]: number }): void {
   const Ns = env.Ns;
   const fe = env.fe;
@@ -213,7 +247,8 @@ function fillShelf(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, 
     d[i] = dd;
     const x = env.ex + env.ox * dd;
     const z = env.ez + env.oz * dd;
-    let S = smoothstep(0, 1, dd / W);
+    // `flat`: the bed stays level for that many metres, then shoals over the rest of the beach (same end point)
+    let S = spec.flat > 0 ? smoothstep(0, 1, (dd - spec.flat) / Math.max(1, W - spec.flat)) : smoothstep(0, 1, dd / W);
     if (steps > 0 && S > 0.02 && S < 0.98) {
       // terraces: quantise the rise into treads and short risers (villa terraces, rip-rap benches)
       const t = S * steps;

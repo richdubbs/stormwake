@@ -8,13 +8,15 @@
  *   drop   the water sits on a ledge / aqueduct: a short coping, then a masonry face down to `groundY`
  *          (absolute), an apron and the seabed/ground sinking away.
  *   shelf  the seabed continues outward (open sea: H < 0) or shelves up into a beach and low land (H > 0).
+ *   ramp   a submerged sill joining two channels: the bed eases from this edge's depth to `rampTo` over `reach` metres
+ *          (the gap to the other channel), then dives under the other channel's floor (alt-line mouths).
  * Two specs plus a `mix` blend node by node, so profile kinds change smoothly along s with identical topology.
  */
 import type { MaterialKind } from '../../../core/contracts';
 import type { TrackLayout, TunnelDef, WallKind } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 
-export type WallType = 'rise' | 'drop' | 'shelf';
+export type WallType = 'rise' | 'drop' | 'shelf' | 'ramp';
 
 export interface WallSpec {
   type: WallType;
@@ -22,8 +24,12 @@ export interface WallSpec {
   H: number;
   /** drop: absolute y of the ground the aqueduct/ledge stands on. */
   groundY: number;
-  /** shelf: width over which the ground rises from the water to `H` (m); 0 = derived from the depth. */
+  /** shelf: width over which the ground rises from the water to `H` (m); 0 = derived from the depth. ramp: the gap (m). */
   reach: number;
+  /** ramp: seabed depth (m under the water) the sill reaches at `reach`, normally the other channel's floor-edge depth. */
+  rampTo: number;
+  /** shelf: the bed stays level at the edge depth for this many metres before it shoals (the alt channel's mouth lies in it). */
+  flat: number;
   /** Outward lean of faces (tan); negative values overhang above the ledges. */
   lean: number;
   /** Mean ledge run between strata faces (m). */
@@ -149,6 +155,10 @@ export interface TerrainStyle {
   readonly fillRegion?: 'all' | 'inside';
   wall(q: WallQuery, out: WallBlend): void;
   floor(q: FloorQuery): FloorSpec;
+  /** Called once per terrain build, before anything else: styles that need the layout / spline (alt-line mouths) read it here. */
+  prepare?(layout: TrackLayout, spline: TrackSpline): void;
+  /** Extra station rows (branch distances) the style wants exactly, so its design hand-overs start on a row. */
+  stationBreaks?(branch: number): readonly number[];
   /** Ranges where a sector module builds its own wall: the generic wall is omitted there. */
   skips(layout: TrackLayout, spline: TrackSpline): SkipRange[];
   tunnel(def: TunnelDef, index: number): TunnelStyle;
@@ -163,6 +173,8 @@ export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): Wa
   out.type = t < 0.5 ? a.type : b.type;
   out.H = l(a.H, b.H);
   out.reach = l(a.reach, b.reach);
+  out.rampTo = l(a.rampTo, b.rampTo);
+  out.flat = l(a.flat, b.flat);
   out.groundY = l(a.groundY, b.groundY);
   out.lean = l(a.lean, b.lean);
   out.ledge = l(a.ledge, b.ledge);
@@ -183,6 +195,6 @@ export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): Wa
 export function makeSpec(p: Partial<WallSpec> & Pick<WallSpec, 'type' | 'material'>): WallSpec {
   return {
     H: 40, groundY: 0, lean: 0.06, ledge: 2.5, rough: 1.8, plateau: 40, fall: 160, fallDrop: 30, hill: 6,
-    batter: 0.08, uneven: 0.5, reach: 0, upperMaterial: p.material, upperFrom: 99, ...p,
+    batter: 0.08, uneven: 0.5, reach: 0, rampTo: 0, flat: 0, upperMaterial: p.material, upperFrom: 99, ...p,
   };
 }
