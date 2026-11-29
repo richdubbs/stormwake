@@ -1,0 +1,834 @@
+/**
+ * STORMWAKE input: keyboard + gamepad -> BoatInput / FrameActions / UI nav edges / haptics.
+ *
+ * FRAME CONTRACT (the game loop must follow it)
+ *   poll(dt, airborne)  once per rendered frame, BEFORE the fixed steps
+ *   ...0..N fixed 120 Hz steps all read the same `boat` object...
+ *   endFrame(stepsRun)  after the steps; no argument = steps ran, endFrame(0) = none ran
+ *
+ * BINDINGS (KeyboardEvent.code, layout independent)
+ *   drive context
+ *     Throttle  W / ArrowUp                 pad RT(7) analog, x^1.25
+ *     Brake     S / ArrowDown               pad LT(6) analog, linear
+ *     Steer     A D / ArrowLeft ArrowRight  pad left stick X, dpad L/R; deadzone .08, |x|^1.65, 45 ms smoothing
+ *     Air pitch W S / ArrowUp ArrowDown     pad left stick Y, dpad U/D (only while `airborne`); bow up = +1
+ *     Overdrive Shift(L/R) / J / ControlRight   pad RB(5) / B(1)           -> boat.boost (held)
+ *     Surge Vault Space / K                 pad A(0)                       -> boat.jump (held)
+ *     Reset     R                           pad Y(3) / Back(8)             -> boat.reset (edge, sticky)
+ *     Camera    C                           pad LB(4)                      -> actions.cameraToggle (edge)
+ *     Look back V / Q                       pad R3(11)                     -> actions.lookBack (held)
+ *     Pause     Escape / P                  pad Start(9)                   -> actions.pause (edge)
+ *   menu + photo context (nav edges, auto-repeat 400 ms then 90 ms on arrows and tabs)
+ *     up/down/left/right  W A S D, arrows         pad dpad, left stick (0.55 on / 0.40 off)
+ *     confirm Enter NumpadEnter Space             pad A     | start Enter NumpadEnter (emitted after confirm)  pad Start
+ *     back Escape Backspace                       pad B
+ *     tabLeft Shift+Tab Q [                       pad LB    | tabRight Tab E ]                                 pad RB
+ *     morph T                                     pad X / Y
+ *   photo context also fills `look` (yaw/pitch/zoom, -1..1): arrows or WASD, Q Z / E X, pad right stick, LT/RT.
+ *
+ * WHY IT IS SHAPED THIS WAY
+ *  - Keys are latched at the event, not sampled. A 5 ms tap between two polls is shown for the whole next frame.
+ *    The latch is held until endFrame(n > 0); endFrame(0) carries the sim-facing latches to the next frame.
+ *  - Brake tap -> boost/jump inside ONE poll interval would hand the simulation "brake and boost" in one step. The
+ *    manager shows the brake for that frame and defers the boost/jump press by one frame, so the sim sees the brake
+ *    before the press. A tap is detected from event order (a sequence counter), the 180 ms window from event stamps.
+ *  - `boat.reset` is set on the press edge and is NOT cleared here: the Simulation clears it after consuming. It is
+ *    only zeroed when the context leaves 'drive', on focus loss, or when the manager is disposed.
+ *  - Gamepad buttons have no events, so they are sampled once per poll (a pad tap shorter than a frame is invisible).
+ *  - Contexts: keys the UI consumed (nav) are ignored by 'drive' until released, so the Space that confirms a menu
+ *    does not become a jump when the race begins.
+ *  - `actions` one-shots (cameraToggle, pause, anyPressed, nav) belong to the rendered frame: endFrame() always
+ *    clears them, even for endFrame(0), because their consumers run once per frame right after poll().
+ */
+import type { IInputManager } from './contracts';
+import type { EventBus } from './EventBus';
+import { damp, saturate } from './math';
+import { createBoatInput, KT, type BoatInput, type BoatState, type FrameActions, type UINav } from './types';
+
+// ───────────────────────────── tuning constants ─────────────────────────────
+
+/** Sign of BoatInput.pitch for "bow UP" (W / ArrowUp / stick up while airborne). Flip here if the sim disagrees. */
+export const AIR_PITCH_UP_SIGN = 1;
+export const THROTTLE_EXPONENT = 1.25;
+export const STEER_DEADZONE = 0.08;
+export const STEER_EXPONENT = 1.65;
+export const BRAKE_DEADZONE = 0.04;
+export const TRIGGER_DEADZONE = 0.03;
+/** Time constant of the steer / pitch smoothing, seconds. */
+export const AXIS_SMOOTH_TAU = 0.045;
+/** Digital throttle ramps 0 -> 1 in this long, and falls faster. */
+export const KEY_THROTTLE_RISE_S = 0.08;
+export const KEY_THROTTLE_FALL_S = 0.05;
+/** Brake release followed by a boost/jump press inside this window is the Dive-and-Vault combo. */
+export const COMBO_WINDOW_MS = 180;
+export const NAV_REPEAT_DELAY_S = 0.4;
+export const NAV_REPEAT_INTERVAL_S = 0.09;
+export const STICK_NAV_ON = 0.55;
+export const STICK_NAV_OFF = 0.4;
+const LOOK_SMOOTH_TAU = 0.05;
+const LOOK_DEADZONE = 0.1;
+const MAX_POLL_DT = 0.25;
+const PAD_BTN = 20;
+const PAD_AXES = 6;
+const SCAN_IDLE_S = 0.5;
+
+// ───────────────────────────── pure helpers (unit tested) ─────────────────────────────
+
+/** Deadzone with rescale: 0 inside, continuous from 0 outside, 1 at |x| = 1. */
+export function rescaleDeadzone(x: number, deadzone: number): number {
+  const a = x < 0 ? -x : x;
+  if (a <= deadzone) return 0;
+  const t = (a - deadzone) / (1 - deadzone);
+  const r = t > 1 ? 1 : t;
+  return x < 0 ? -r : r;
+}
+/** x in 0..1 -> x^1.25. */
+export const throttleCurve = (x: number): number => Math.pow(saturate(x), THROTTLE_EXPONENT);
+/** Linear 0..1 with a small deadzone. */
+export const brakeCurve = (x: number): number => saturate(rescaleDeadzone(saturate(x), BRAKE_DEADZONE));
+/** Deadzone 0.08 (rescaled) then sign(x)|x|^1.65. */
+export function steerCurve(x: number): number {
+  const r = rescaleDeadzone(x, STEER_DEADZONE);
+  return r < 0 ? -Math.pow(-r, STEER_EXPONENT) : Math.pow(r, STEER_EXPONENT);
+}
+/** Air pitch uses the steering curve family. */
+export const pitchCurve = steerCurve;
+/** Frame-rate independent exponential smoothing (no overshoot). dt <= 0 leaves the value alone. */
+export function smoothAxis(current: number, target: number, dt: number, tau: number = AXIS_SMOOTH_TAU): number {
+  if (!(dt > 0)) return current;
+  const r = damp(current, target, 1 / tau, dt);
+  return target === 0 && r > -1e-4 && r < 1e-4 ? 0 : r;
+}
+/** Linear ramp toward target, `riseS` seconds for 0 -> 1 going up, `fallS` going down. */
+export function rampToward(current: number, target: number, dt: number, riseS: number, fallS: number): number {
+  if (target > current) {
+    const n = current + dt / riseS;
+    return n > target ? target : n;
+  }
+  const n = current - dt / fallS;
+  return n < target ? target : n;
+}
+/** Keyboard + pad merge: the value with the larger magnitude wins, sign included. */
+export const mergeMaxMagnitude = (a: number, b: number): number => (Math.abs(b) > Math.abs(a) ? b : a);
+
+// ───────────────────────────── binding tables ─────────────────────────────
+
+const CTL = {
+  Throttle: 0, Brake: 1, Left: 2, Right: 3, PitchUp: 4, PitchDown: 5, Boost: 6, Jump: 7,
+  Reset: 8, Camera: 9, Look: 10, Pause: 11,
+} as const;
+const CTL_COUNT = 12;
+const bit = (n: number): number => 1 << n;
+const B_THR = bit(CTL.Throttle), B_BRAKE = bit(CTL.Brake), B_LEFT = bit(CTL.Left), B_RIGHT = bit(CTL.Right);
+const B_PUP = bit(CTL.PitchUp), B_PDN = bit(CTL.PitchDown), B_BOOST = bit(CTL.Boost), B_JUMP = bit(CTL.Jump);
+const B_RESET = bit(CTL.Reset), B_CAM = bit(CTL.Camera), B_LOOK = bit(CTL.Look), B_PAUSE = bit(CTL.Pause);
+/** Latches the simulation reads per step; endFrame(0) carries these to the next frame. */
+const CARRY_MASK = B_THR | B_BRAKE | B_LEFT | B_RIGHT | B_PUP | B_PDN | B_BOOST | B_JUMP;
+
+const NV = { up: 0, down: 1, left: 2, right: 3, confirm: 4, back: 5, start: 6, tabLeft: 7, tabRight: 8, morph: 9 } as const;
+const NAV_NAMES: readonly UINav[] = [
+  'up', 'down', 'left', 'right', 'confirm', 'back', 'start', 'tabLeft', 'tabRight', 'morph',
+];
+const NAV_COUNT = 10;
+const NB_UP = bit(NV.up), NB_DOWN = bit(NV.down), NB_LEFT = bit(NV.left), NB_RIGHT = bit(NV.right);
+const NB_TABL = bit(NV.tabLeft), NB_TABR = bit(NV.tabRight);
+const NAV_REPEAT_MASK = NB_UP | NB_DOWN | NB_LEFT | NB_RIGHT | NB_TABL | NB_TABR;
+
+const DRIVE_BINDINGS: ReadonlyArray<readonly [number, readonly string[]]> = [
+  [CTL.Throttle, ['KeyW', 'ArrowUp']], [CTL.Brake, ['KeyS', 'ArrowDown']],
+  [CTL.Left, ['KeyA', 'ArrowLeft']], [CTL.Right, ['KeyD', 'ArrowRight']],
+  [CTL.PitchUp, ['KeyW', 'ArrowUp']], [CTL.PitchDown, ['KeyS', 'ArrowDown']],
+  [CTL.Boost, ['ShiftLeft', 'ShiftRight', 'KeyJ', 'ControlRight']], [CTL.Jump, ['Space', 'KeyK']],
+  [CTL.Reset, ['KeyR']], [CTL.Camera, ['KeyC']], [CTL.Look, ['KeyV', 'KeyQ']], [CTL.Pause, ['Escape', 'KeyP']],
+];
+const NAV_BINDINGS: ReadonlyArray<readonly [number, readonly string[]]> = [
+  [NV.up, ['KeyW', 'ArrowUp']], [NV.down, ['KeyS', 'ArrowDown']], [NV.left, ['KeyA', 'ArrowLeft']],
+  [NV.right, ['KeyD', 'ArrowRight']], [NV.confirm, ['Enter', 'NumpadEnter', 'Space']],
+  [NV.back, ['Escape', 'Backspace']], [NV.start, ['Enter', 'NumpadEnter']],
+  [NV.tabLeft, ['KeyQ', 'BracketLeft']], [NV.tabRight, ['KeyE', 'BracketRight']], [NV.morph, ['KeyT']],
+  // Tab is resolved at press time (Shift+Tab = tabLeft); see SLOT_TAB.
+];
+/** Photo orbit. Positive yaw = right input, positive pitch = up input, positive zoom = dolly OUT. */
+const LOOK_BINDINGS: ReadonlyArray<readonly [0 | 1 | 2, number, readonly string[]]> = [
+  [0, 1, ['ArrowRight', 'KeyD']], [0, -1, ['ArrowLeft', 'KeyA']],
+  [1, 1, ['ArrowUp', 'KeyW']], [1, -1, ['ArrowDown', 'KeyS']],
+  [2, 1, ['KeyE', 'KeyX']], [2, -1, ['KeyQ', 'KeyZ']],
+];
+
+interface Tables {
+  slotOf: Map<string, number>;
+  count: number;
+  ctl: Uint16Array;
+  nav: Uint16Array;
+  look: [Int8Array, Int8Array, Int8Array];
+  lookAny: Uint8Array;
+}
+const TABLES: Tables = (() => {
+  const slotOf = new Map<string, number>();
+  const slot = (code: string): number => {
+    let s = slotOf.get(code);
+    if (s === undefined) slotOf.set(code, (s = slotOf.size));
+    return s;
+  };
+  for (const [, codes] of DRIVE_BINDINGS) for (const c of codes) slot(c);
+  for (const [, codes] of NAV_BINDINGS) for (const c of codes) slot(c);
+  for (const [, , codes] of LOOK_BINDINGS) for (const c of codes) slot(c);
+  slot('Tab');
+  const count = slotOf.size;
+  const ctl = new Uint16Array(count), nav = new Uint16Array(count), lookAny = new Uint8Array(count);
+  const look: [Int8Array, Int8Array, Int8Array] = [new Int8Array(count), new Int8Array(count), new Int8Array(count)];
+  for (const [c, codes] of DRIVE_BINDINGS) for (const k of codes) ctl[slot(k)]! |= bit(c);
+  for (const [n, codes] of NAV_BINDINGS) for (const k of codes) nav[slot(k)]! |= bit(n);
+  for (const [axis, sign, codes] of LOOK_BINDINGS) {
+    for (const k of codes) {
+      look[axis][slot(k)] = sign;
+      lookAny[slot(k)] = 1;
+    }
+  }
+  return { slotOf, count, ctl, nav, look, lookAny };
+})();
+const NK = TABLES.count;
+const SLOT_TAB = TABLES.slotOf.get('Tab')!;
+const SLOT_CTRL_RIGHT = TABLES.slotOf.get('ControlRight')!;
+
+// ───────────────────────────── structural types (so tests can inject fakes) ─────────────────────────────
+
+interface PadButton { readonly pressed?: boolean; readonly value?: number }
+interface RumbleParams { startDelay: number; duration: number; weakMagnitude: number; strongMagnitude: number }
+interface RumbleActuator { playEffect?(type: string, params: RumbleParams): unknown; reset?(): unknown }
+interface PulseActuator { pulse?(value: number, ms: number): unknown }
+interface PadLike {
+  readonly connected?: boolean;
+  readonly mapping?: string;
+  readonly buttons: ArrayLike<PadButton>;
+  readonly axes: ArrayLike<number>;
+  readonly vibrationActuator?: RumbleActuator | null;
+  readonly hapticActuators?: ArrayLike<PulseActuator>;
+}
+interface PadSource { getGamepads?: () => ArrayLike<PadLike | null> | null }
+type Listener = (e: Event) => void;
+interface ListenTarget {
+  addEventListener(type: string, fn: Listener, capture?: boolean): void;
+  removeEventListener(type: string, fn: Listener, capture?: boolean): void;
+}
+interface MinimalTarget extends ListenTarget {
+  readonly navigator?: PadSource;
+  readonly document?: Partial<ListenTarget> & { readonly hidden?: boolean; readonly visibilityState?: string };
+}
+
+export type InputContext = 'drive' | 'menu' | 'photo';
+export interface InputLook { yaw: number; pitch: number; zoom: number }
+export interface InputManagerOptions {
+  /** Clock in ms used when an event carries no timeStamp. Defaults to performance.now(). */
+  now?: () => number;
+}
+/** IInputManager plus additive members. endFrame's optional argument is compatible with the interface. */
+export interface InputManager extends IInputManager {
+  /** Photo-mode orbit rates, -1..1 per second. Mutated in place; all zero outside 'photo'. */
+  readonly look: Readonly<InputLook>;
+  readonly context: InputContext;
+  /** stepsRun omitted or > 0: the frame was consumed. 0: no fixed step ran, keep the sim-facing latches. */
+  endFrame(stepsRun?: number): void;
+  /** Release every key, latch and pending request and zero the boat input (what a focus loss does). */
+  releaseAll(): void;
+}
+
+const defaultNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+const NOOP = (): void => undefined;
+
+function isTextEntry(target: unknown): boolean {
+  if (target === null || typeof target !== 'object') return false;
+  const el = target as { tagName?: string; type?: string; isContentEditable?: boolean };
+  if (el.tagName === 'TEXTAREA') return true;
+  if (el.tagName === 'INPUT') {
+    const ty = (el.type ?? 'text').toLowerCase();
+    return !(ty === 'button' || ty === 'checkbox' || ty === 'radio' || ty === 'range' || ty === 'submit'
+      || ty === 'reset' || ty === 'image' || ty === 'file' || ty === 'color');
+  }
+  return el.isContentEditable === true;
+}
+
+function swallow(result: unknown): void {
+  if (result !== null && typeof result === 'object' && typeof (result as Promise<unknown>).catch === 'function') {
+    (result as Promise<unknown>).catch(NOOP);
+  }
+}
+
+// ───────────────────────────── haptic constants (spec 8.3) ─────────────────────────────
+
+const PULSE_SLOTS = 8;
+const HAPTIC_MIN_GAP_S = 1 / 15;
+const HAPTIC_URGENT_GAP_S = 0.04;
+const HAPTIC_REFRESH_S = 0.1;
+const HAPTIC_EFFECT_MS = 160;
+const HAPTIC_MIN_EFFECT_MS = 30;
+const WATER_WEAK_MIN = 0.08;
+const WATER_WEAK_MAX = 0.28;
+const THRUM_STRONG = 0.3;
+const THRUM_WEAK = 0.45;
+
+export function createInputManager(bus: EventBus, target: Window, options: InputManagerOptions = {}): InputManager {
+  const tgt = target as unknown as MinimalTarget;
+  const now = options.now ?? defaultNow;
+
+  // ── public state (stable objects, mutated in place)
+  const boat: BoatInput = createBoatInput();
+  const nav: UINav[] = [];
+  const actions: FrameActions = { cameraToggle: false, pause: false, lookBack: false, anyPressed: false, nav };
+  const look: InputLook = { yaw: 0, pitch: 0, zoom: 0 };
+  let ctx: InputContext = 'menu';
+  let disposed = false;
+
+  // ── keyboard state, indexed by key slot
+  const down = new Uint8Array(NK);
+  const stale = new Uint8Array(NK); // pressed in a UI context and consumed there: ignored by 'drive' until released
+  const prevented = new Uint8Array(NK); // keydown was preventDefault-ed, so keyup is too
+  const keyNav = new Uint16Array(NK); // nav kinds this key triggered at press time
+  let heldMask = 0; // drive controls physically held (any bound key down)
+  let latchMask = 0; // press edges since the last poll (plus carried / deferred ones)
+  let shownMask = 0; // latches presented by the current poll
+  let relMask = 0; // controls released since the last poll
+  let gateMask = 0; // boost/jump presses being deferred behind a brake release
+  let gateKeep = false; // endFrame(0) ran: the gate survives the next poll
+  let seq = 0;
+  const pressSeq = new Float64Array(CTL_COUNT), relSeq = new Float64Array(CTL_COUNT);
+  const pressT = new Float64Array(CTL_COUNT), relT = new Float64Array(CTL_COUNT);
+  let anyPending = false;
+  let kbNavHeld = 0;
+  const navQueue = new Uint8Array(32);
+  let navQueueLen = 0;
+  const navTimer = new Float32Array(NAV_COUNT);
+  let navFresh = 0;
+  let thrRamp = 0;
+
+  // ── gamepad state
+  const padDown = new Uint8Array(PAD_BTN), padPrev = new Uint8Array(PAD_BTN), padStale = new Uint8Array(PAD_BTN);
+  const padVal = new Float32Array(PAD_BTN), padAx = new Float32Array(PAD_AXES);
+  let activePad: PadLike | null = null;
+  let scanWait = 0;
+  let forceScan = false;
+  let padAnyRise = false;
+  let padNavNow = 0, padNavPrev = 0, stickMask = 0;
+
+  // ── haptics state
+  let rumbleEnabled = true;
+  const pStrong = new Float32Array(PULSE_SLOTS), pWeak = new Float32Array(PULSE_SLOTS);
+  const pDur = new Float32Array(PULSE_SLOTS), pAge = new Float32Array(PULSE_SLOTS);
+  const pOn = new Uint8Array(PULSE_SLOTS);
+  const fx: RumbleParams = { startDelay: 0, duration: 0, weakMagnitude: 0, strongMagnitude: 0 };
+  let lastStrong = 0, lastWeak = 0, lastSilent = true, sinceIssue = 1, urgent = false;
+  let wasAirborne = false;
+  let lastPlayer: BoatState | null = null;
+
+  // ───────────────────────── helpers ─────────────────────────
+
+  const zeroBoat = (): void => {
+    boat.throttle = 0; boat.brake = 0; boat.steer = 0; boat.pitch = 0;
+    boat.boost = false; boat.jump = false; boat.reset = false;
+  };
+  const zeroLook = (): void => { look.yaw = 0; look.pitch = 0; look.zoom = 0; };
+  const clearActions = (): void => {
+    actions.cameraToggle = false; actions.pause = false; actions.lookBack = false; actions.anyPressed = false;
+    if (nav.length > 0) nav.length = 0;
+  };
+  const stamp = (e: KeyboardEvent): number =>
+    typeof e.timeStamp === 'number' && Number.isFinite(e.timeStamp) ? e.timeStamp : now();
+  const prevent = (e: Event): void => { if (typeof e.preventDefault === 'function') e.preventDefault(); };
+
+  const queueNav = (kind: number): void => {
+    if (navQueueLen < navQueue.length) navQueue[navQueueLen++] = kind;
+  };
+  const pressNav = (mask: number): void => {
+    for (let k = 0; k < NAV_COUNT; k++) {
+      const b = bit(k);
+      if ((mask & b) === 0) continue;
+      queueNav(k);
+      if ((NAV_REPEAT_MASK & b) !== 0) { navTimer[k] = NAV_REPEAT_DELAY_S; navFresh |= b; }
+    }
+  };
+
+  /** Recompute the held controls from key state; with `emit`, record press/release edges for each change. */
+  const recomputeHeld = (t: number, emit: boolean): void => {
+    let m = 0;
+    for (let s = 0; s < NK; s++) if (down[s] === 1 && stale[s] === 0) m |= TABLES.ctl[s]!;
+    if (emit) {
+      const rise = m & ~heldMask, fall = heldMask & ~m;
+      if ((rise | fall) !== 0) {
+        for (let c = 0; c < CTL_COUNT; c++) {
+          const b = bit(c);
+          if ((rise & b) !== 0) { latchMask |= b; pressT[c] = t; pressSeq[c] = ++seq; }
+          if ((fall & b) !== 0) { relMask |= b; relT[c] = t; relSeq[c] = ++seq; }
+        }
+      }
+    }
+    heldMask = m;
+  };
+  const recomputeKbNav = (): void => {
+    let m = 0;
+    for (let s = 0; s < NK; s++) m |= keyNav[s]!;
+    kbNavHeld = m;
+  };
+
+  // ───────────────────────── keyboard events ─────────────────────────
+
+  const pressKey = (slot: number, e: KeyboardEvent, t: number): void => {
+    down[slot] = 1;
+    if (ctx === 'drive') {
+      if (TABLES.ctl[slot] !== 0) { prevent(e); prevented[slot] = 1; }
+      recomputeHeld(t, true);
+      return;
+    }
+    const nm = slot === SLOT_TAB ? (e.shiftKey ? NB_TABL : NB_TABR) : TABLES.nav[slot]!;
+    if (nm !== 0) {
+      keyNav[slot] = nm;
+      stale[slot] = 1;
+      kbNavHeld |= nm;
+      pressNav(nm);
+      prevent(e);
+      prevented[slot] = 1;
+    } else if (ctx === 'photo' && TABLES.lookAny[slot] === 1) {
+      prevent(e);
+      prevented[slot] = 1;
+    }
+  };
+
+  const onKeyDown = (ev: Event): void => {
+    if (disposed) return;
+    const e = ev as KeyboardEvent;
+    if (e.isComposing === true || isTextEntry(e.target)) return;
+    const slot = TABLES.slotOf.get(e.code);
+    // Ctrl/Meta/Alt chords belong to the browser (Ctrl+R reloads). ControlRight is the boost key, and while it is
+    // held the Ctrl flag it puts on every other key event must not block driving.
+    const rightCtrl = down[SLOT_CTRL_RIGHT] === 1;
+    if (e.altKey || e.metaKey || (e.ctrlKey && e.code !== 'ControlRight' && !rightCtrl)) return;
+    if (slot === undefined) {
+      if (!e.repeat) anyPending = true;
+      return;
+    }
+    if (e.repeat && down[slot] === 1) {
+      if (prevented[slot] === 1) prevent(e);
+      return;
+    }
+    if (!e.repeat) anyPending = true;
+    pressKey(slot, e, stamp(e));
+  };
+
+  const onKeyUp = (ev: Event): void => {
+    if (disposed) return;
+    const e = ev as KeyboardEvent;
+    const slot = TABLES.slotOf.get(e.code);
+    if (slot === undefined || down[slot] === 0) return;
+    down[slot] = 0; stale[slot] = 0; keyNav[slot] = 0;
+    if (prevented[slot] === 1) { prevented[slot] = 0; prevent(e); }
+    if (ctx === 'drive') recomputeHeld(stamp(e), true);
+    recomputeKbNav();
+  };
+
+  // ───────────────────────── focus loss ─────────────────────────
+
+  const releaseAll = (): void => {
+    down.fill(0); stale.fill(0); prevented.fill(0); keyNav.fill(0);
+    heldMask = 0; latchMask = 0; shownMask = 0; relMask = 0; gateMask = 0; gateKeep = false;
+    kbNavHeld = 0; navQueueLen = 0; navFresh = 0; anyPending = false; thrRamp = 0;
+    zeroBoat();
+    zeroLook();
+    clearActions();
+    stopHaptics();
+  };
+  const onBlur = (): void => { if (!disposed) releaseAll(); };
+  const onVisibility = (): void => {
+    const d = tgt.document;
+    if (!disposed && d && (d.hidden === true || d.visibilityState === 'hidden')) releaseAll();
+  };
+  const onPadConnected = (): void => { forceScan = true; };
+
+  // ───────────────────────── gamepad ─────────────────────────
+
+  const getPads = (): ArrayLike<PadLike | null> | null => {
+    let src: PadSource | undefined = tgt.navigator;
+    if (!src || typeof src.getGamepads !== 'function') {
+      src = typeof navigator !== 'undefined' ? (navigator as unknown as PadSource) : undefined;
+    }
+    if (!src || typeof src.getGamepads !== 'function') return null;
+    try { return src.getGamepads() ?? null; } catch { return null; }
+  };
+  const pickPad = (list: ArrayLike<PadLike | null>): PadLike | null => {
+    let fallback: PadLike | null = null;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p || p.connected === false) continue;
+      if (p.mapping === 'standard') return p;
+      if (fallback === null) fallback = p;
+    }
+    return fallback;
+  };
+  /** Haptics-only path: find a pad without needing poll() (rate limited while none is connected). */
+  const ensurePad = (): PadLike | null => {
+    if (activePad === null && (scanWait <= 0 || forceScan)) {
+      forceScan = false;
+      scanWait = SCAN_IDLE_S;
+      const list = getPads();
+      activePad = list ? pickPad(list) : null;
+    }
+    return activePad;
+  };
+  const clearPad = (): void => {
+    padDown.fill(0); padStale.fill(0); padVal.fill(0); padAx.fill(0);
+    padAnyRise = false; padNavNow = 0; stickMask = 0;
+  };
+  const clean = (v: unknown): number => (typeof v === 'number' && v === v ? v : 0);
+  const stickOn = (was: boolean, v: number, dominant: boolean): boolean =>
+    was ? v > STICK_NAV_OFF : v > STICK_NAV_ON && dominant;
+
+  const readPad = (dt: number): void => {
+    if (activePad === null) {
+      scanWait -= dt;
+      if (scanWait > 0 && !forceScan) { clearPad(); return; }
+    }
+    forceScan = false;
+    scanWait = SCAN_IDLE_S;
+    const list = getPads();
+    const p = list ? pickPad(list) : null;
+    activePad = p;
+    if (p === null) { clearPad(); return; }
+    const nb = Math.min(p.buttons.length, PAD_BTN);
+    padAnyRise = false;
+    for (let i = 0; i < PAD_BTN; i++) {
+      const b = i < nb ? p.buttons[i] : undefined;
+      const v = b ? (typeof b.value === 'number' && b.value === b.value ? b.value : b.pressed === true ? 1 : 0) : 0;
+      padVal[i] = v;
+      padDown[i] = b && (b.pressed === true || v > 0.5) ? 1 : 0;
+      if (padDown[i] === 0) padStale[i] = 0;
+      else if (padPrev[i] === 0) padAnyRise = true;
+    }
+    for (let i = 0; i < PAD_AXES; i++) padAx[i] = clean(p.axes[i]);
+    // Menu-direction mask (dpad + left stick with hysteresis) and button nav.
+    const sx = padAx[0]!, sy = padAx[1]!;
+    const horiz = Math.abs(sx) >= Math.abs(sy);
+    let sm = 0;
+    if (stickOn((stickMask & NB_UP) !== 0, -sy, !horiz)) sm |= NB_UP;
+    if (stickOn((stickMask & NB_DOWN) !== 0, sy, !horiz)) sm |= NB_DOWN;
+    if (stickOn((stickMask & NB_LEFT) !== 0, -sx, horiz)) sm |= NB_LEFT;
+    if (stickOn((stickMask & NB_RIGHT) !== 0, sx, horiz)) sm |= NB_RIGHT;
+    stickMask = sm;
+    let m = sm;
+    if (padDown[12] === 1) m |= NB_UP;
+    if (padDown[13] === 1) m |= NB_DOWN;
+    if (padDown[14] === 1) m |= NB_LEFT;
+    if (padDown[15] === 1) m |= NB_RIGHT;
+    if (padDown[0] === 1) m |= bit(NV.confirm);
+    if (padDown[1] === 1) m |= bit(NV.back);
+    if (padDown[9] === 1) m |= bit(NV.start);
+    if (padDown[4] === 1) m |= NB_TABL;
+    if (padDown[5] === 1) m |= NB_TABR;
+    if (padDown[2] === 1 || padDown[3] === 1) m |= bit(NV.morph);
+    padNavNow = m;
+  };
+  const padHeld = (i: number): boolean => padDown[i] === 1 && padStale[i] === 0;
+  const padRise = (i: number): boolean => padDown[i] === 1 && padPrev[i] === 0 && padStale[i] === 0;
+  const PAD_UI_BUTTONS = [0, 1, 2, 3, 4, 5, 9, 12, 13, 14, 15];
+
+  // ───────────────────────── poll ─────────────────────────
+
+  const pollDrive = (d: number, airborne: boolean): void => {
+    // Brake release then boost/jump press inside this poll interval: show the brake now, the press next frame.
+    let hide = gateMask;
+    if ((relMask & B_BRAKE) !== 0) {
+      for (let i = 0; i < 2; i++) {
+        const c = i === 0 ? CTL.Boost : CTL.Jump;
+        const b = bit(c);
+        if ((gateMask & b) === 0 && (shownMask & b) !== 0 && pressSeq[c]! > relSeq[CTL.Brake]!
+          && pressT[c]! - relT[CTL.Brake]! <= COMBO_WINDOW_MS) {
+          gateMask |= b;
+          hide |= b;
+        }
+      }
+    }
+    latchMask |= hide & shownMask;
+    shownMask &= ~hide;
+    const lv = (heldMask & ~hide) | shownMask;
+
+    // Throttle: a digital key ramps so the x^1.25 curve means something; a trigger is used directly.
+    thrRamp = rampToward(thrRamp, (lv & B_THR) !== 0 ? 1 : 0, d, KEY_THROTTLE_RISE_S, KEY_THROTTLE_FALL_S);
+    boat.throttle = Math.max(throttleCurve(thrRamp), throttleCurve(rescaleDeadzone(padVal[7]!, TRIGGER_DEADZONE)));
+    boat.brake = Math.max((lv & B_BRAKE) !== 0 ? 1 : 0, brakeCurve(padVal[6]!));
+
+    // Steering (also air roll-yaw): opposite keys cancel; keyboard and pad merge by magnitude.
+    const kSteer = ((lv & B_RIGHT) !== 0 ? 1 : 0) - ((lv & B_LEFT) !== 0 ? 1 : 0);
+    const dpadX = (padDown[15] === 1 ? 1 : 0) - (padDown[14] === 1 ? 1 : 0);
+    const steerT = mergeMaxMagnitude(mergeMaxMagnitude(steerCurve(kSteer), steerCurve(padAx[0]!)), dpadX);
+    boat.steer = smoothAxis(boat.steer, steerT, d);
+
+    // Pitch trim: only while airborne; W / ArrowUp / stick up = bow up.
+    let pitchT = 0;
+    if (airborne) {
+      const kp = ((lv & B_PUP) !== 0 ? 1 : 0) - ((lv & B_PDN) !== 0 ? 1 : 0);
+      const dp = (padDown[12] === 1 ? 1 : 0) - (padDown[13] === 1 ? 1 : 0);
+      pitchT = AIR_PITCH_UP_SIGN * mergeMaxMagnitude(mergeMaxMagnitude(pitchCurve(kp), pitchCurve(-padAx[1]!)), dp);
+    }
+    boat.pitch = smoothAxis(boat.pitch, pitchT, d);
+
+    boat.boost = (lv & B_BOOST) !== 0 || padHeld(5) || padHeld(1);
+    boat.jump = (lv & B_JUMP) !== 0 || padHeld(0);
+    if ((shownMask & B_RESET) !== 0 || padRise(3) || padRise(8)) boat.reset = true; // sticky: the sim clears it
+    actions.cameraToggle = (shownMask & B_CAM) !== 0 || padRise(4);
+    actions.pause = (shownMask & B_PAUSE) !== 0 || padRise(9);
+    actions.lookBack = (lv & B_LOOK) !== 0 || padHeld(11);
+    zeroLook();
+  };
+
+  const pollUi = (d: number): void => {
+    zeroBoat();
+    actions.cameraToggle = false; actions.pause = false; actions.lookBack = false;
+    // Pad edges. Buttons that start a press here are consumed by the UI until released.
+    const rise = padNavNow & ~padNavPrev;
+    if (rise !== 0) pressNav(rise);
+    for (let i = 0; i < PAD_UI_BUTTONS.length; i++) {
+      const b = PAD_UI_BUTTONS[i]!;
+      if (padDown[b] === 1 && padPrev[b] === 0) padStale[b] = 1;
+    }
+    // Auto-repeat for held arrows / tabs. A fresh press skips its first decrement (its press time is unknown).
+    const held = (kbNavHeld | padNavNow) & NAV_REPEAT_MASK;
+    navFresh &= held;
+    if (held !== 0) {
+      for (let k = 0; k < NAV_COUNT; k++) {
+        const b = bit(k);
+        if ((held & b) === 0) continue;
+        if ((navFresh & b) !== 0) { navFresh &= ~b; continue; }
+        navTimer[k] = navTimer[k]! - d;
+        if (navTimer[k]! <= 0) {
+          queueNav(k);
+          navTimer[k] = navTimer[k]! + NAV_REPEAT_INTERVAL_S;
+          if (navTimer[k]! < 0) navTimer[k] = 0;
+        }
+      }
+    }
+    for (let i = 0; i < navQueueLen; i++) nav.push(NAV_NAMES[navQueue[i]!]!);
+    navQueueLen = 0;
+    // Photo orbit axes.
+    let yaw = 0, pitch = 0, zoom = 0;
+    if (ctx === 'photo') {
+      let ky = 0, kp = 0, kz = 0;
+      for (let s = 0; s < NK; s++) {
+        if (down[s] === 0 || TABLES.lookAny[s] === 0) continue;
+        ky += TABLES.look[0][s]!; kp += TABLES.look[1][s]!; kz += TABLES.look[2][s]!;
+      }
+      yaw = mergeMaxMagnitude(Math.max(-1, Math.min(1, ky)), rescaleDeadzone(padAx[2]!, LOOK_DEADZONE));
+      pitch = mergeMaxMagnitude(Math.max(-1, Math.min(1, kp)), rescaleDeadzone(-padAx[3]!, LOOK_DEADZONE));
+      zoom = mergeMaxMagnitude(Math.max(-1, Math.min(1, kz)), rescaleDeadzone(padVal[6]! - padVal[7]!, TRIGGER_DEADZONE));
+    }
+    look.yaw = smoothAxis(look.yaw, yaw, d, LOOK_SMOOTH_TAU);
+    look.pitch = smoothAxis(look.pitch, pitch, d, LOOK_SMOOTH_TAU);
+    look.zoom = smoothAxis(look.zoom, zoom, d, LOOK_SMOOTH_TAU);
+  };
+
+  const poll = (dt: number, airborne: boolean): void => {
+    if (disposed) return;
+    const d = dt > 0 ? (dt > MAX_POLL_DT ? MAX_POLL_DT : dt) : 0;
+    readPad(d);
+    if (!gateKeep) gateMask = 0; // a deferral only outlives its frame when that frame ran no sim step
+    gateKeep = false;
+    shownMask = latchMask;
+    latchMask = 0;
+    actions.anyPressed = anyPending || padAnyRise;
+    anyPending = false;
+    if (ctx === 'drive') pollDrive(d, airborne);
+    else pollUi(d);
+    for (let i = 0; i < PAD_BTN; i++) padPrev[i] = padDown[i]!;
+    padNavPrev = padNavNow;
+    relMask = 0;
+  };
+
+  const endFrame = (stepsRun: number = 1): void => {
+    if (stepsRun <= 0) {
+      latchMask |= shownMask & CARRY_MASK; // the sim has not seen this frame: show it again next frame
+      gateKeep = true; // ...and keep any deferred boost/jump behind it
+    }
+    shownMask = 0;
+    actions.cameraToggle = false; actions.pause = false; actions.anyPressed = false;
+    if (nav.length > 0) nav.length = 0;
+    if (ctx !== 'drive') boat.reset = false;
+  };
+
+  const setContext = (next: InputContext): void => {
+    if (next === ctx) return;
+    ctx = next;
+    latchMask = 0; shownMask = 0; relMask = 0; gateMask = 0; gateKeep = false;
+    navQueueLen = 0; navFresh = 0; keyNav.fill(0); kbNavHeld = 0; thrRamp = 0;
+    zeroBoat();
+    zeroLook();
+    clearActions();
+    if (next === 'drive') recomputeHeld(0, false); // keys already down count as held, without a press edge
+  };
+
+  // ───────────────────────── haptics (spec 8.3) ─────────────────────────
+
+  const addPulse = (strong: number, weak: number, ms: number): void => {
+    if (!rumbleEnabled || disposed) return;
+    let slot = -1, best = Infinity;
+    for (let i = 0; i < PULSE_SLOTS; i++) {
+      if (pOn[i] === 0) { slot = i; break; }
+      const remain = pDur[i]! - pAge[i]!;
+      if (remain < best) { best = remain; slot = i; }
+    }
+    pStrong[slot] = saturate(strong); pWeak[slot] = saturate(weak);
+    pDur[slot] = Math.max(0.02, ms / 1000); pAge[slot] = 0; pOn[slot] = 1;
+    urgent = true;
+  };
+  /** Heavy burst scaled by magnitude: strong 1.0, weak 0.7, 180..320 ms. */
+  const burst = (magnitude: number, floor: number): void => {
+    const m = saturate(Math.max(magnitude, floor));
+    if (m < 0.05) return;
+    addPulse(m, 0.7 * m, 180 + 140 * m);
+  };
+
+  const waterWeak = (p: BoatState): number => {
+    const base = p.spec.baseKt * KT;
+    const sp = base > 0 ? saturate(p.speed / base) : 0;
+    if (sp < 0.04) return 0;
+    const chop = saturate(0.6 * p.wetness + 0.4 * p.immersion);
+    return WATER_WEAK_MIN + (WATER_WEAK_MAX - WATER_WEAK_MIN) * sp * chop;
+  };
+
+  const issue = (strong: number, weak: number, ms: number): void => {
+    const pad = activePad;
+    if (pad === null) return;
+    try {
+      const act = pad.vibrationActuator;
+      if (act && typeof act.playEffect === 'function') {
+        // One shared params object: playEffect copies it synchronously. A new effect cancels the previous one in
+        // Chrome, so every issue carries the full current mix.
+        fx.duration = ms; fx.weakMagnitude = weak; fx.strongMagnitude = strong;
+        swallow(act.playEffect('dual-rumble', fx));
+      } else {
+        const h = pad.hapticActuators?.[0];
+        if (h && typeof h.pulse === 'function') swallow(h.pulse(Math.max(strong, weak), ms));
+      }
+    } catch { /* unsupported effect type or a pad that vanished mid-call */ }
+  };
+
+  function stopHaptics(): void {
+    pOn.fill(0);
+    lastStrong = 0; lastWeak = 0; lastSilent = true; urgent = false;
+    const pad = activePad;
+    if (pad === null) return;
+    try {
+      const act = pad.vibrationActuator;
+      if (act && typeof act.reset === 'function') swallow(act.reset());
+      else if (act && typeof act.playEffect === 'function') {
+        fx.duration = HAPTIC_MIN_EFFECT_MS; fx.weakMagnitude = 0; fx.strongMagnitude = 0;
+        swallow(act.playEffect('dual-rumble', fx));
+      }
+    } catch { /* ignore */ }
+  }
+
+  /** Mix pulses + thrum + water texture, then issue one effect if the output changed or the last one is aging. */
+  const flushHaptics = (ps: BoatState | null): void => {
+    if (!rumbleEnabled || disposed || ensurePad() === null) return;
+    let s = 0, w = 0, ms = HAPTIC_EFFECT_MS;
+    for (let i = 0; i < PULSE_SLOTS; i++) {
+      if (pOn[i] === 0) continue;
+      if (pStrong[i]! > s) s = pStrong[i]!;
+      if (pWeak[i]! > w) w = pWeak[i]!;
+      const remain = (pDur[i]! - pAge[i]!) * 1000;
+      if (remain < ms) ms = remain;
+    }
+    if (ps !== null) {
+      if (ps.overdrive) { s = Math.max(s, THRUM_STRONG); w = Math.max(w, THRUM_WEAK); }
+      if (!ps.airborne && !ps.frozen && !ps.finished) w = Math.max(w, waterWeak(ps));
+    }
+    if (ms < HAPTIC_MIN_EFFECT_MS) ms = HAPTIC_MIN_EFFECT_MS;
+    const gap = urgent ? HAPTIC_URGENT_GAP_S : HAPTIC_MIN_GAP_S;
+    if (sinceIssue < gap) return;
+    if (s < 0.005 && w < 0.005) {
+      if (!lastSilent) { issue(0, 0, HAPTIC_MIN_EFFECT_MS); lastSilent = true; lastStrong = 0; lastWeak = 0; sinceIssue = 0; urgent = false; }
+      return;
+    }
+    const changed = Math.abs(s - lastStrong) >= 0.04 || Math.abs(w - lastWeak) >= 0.03;
+    if (!changed && lastSilent === false && sinceIssue < HAPTIC_REFRESH_S) return;
+    issue(s, w, ms);
+    lastStrong = s; lastWeak = w; lastSilent = false; sinceIssue = 0; urgent = false;
+  };
+
+  const updateHaptics = (dt: number, ps: BoatState | null): void => {
+    if (disposed) return;
+    const d = dt > 0 ? (dt > MAX_POLL_DT ? MAX_POLL_DT : dt) : 0;
+    sinceIssue += d;
+    if (activePad === null) scanWait -= d;
+    for (let i = 0; i < PULSE_SLOTS; i++) {
+      if (pOn[i] === 0) continue;
+      pAge[i] = pAge[i]! + d;
+      if (pAge[i]! >= pDur[i]!) pOn[i] = 0;
+    }
+    lastPlayer = ps;
+    const air = ps !== null && ps.airborne;
+    if (air !== wasAirborne) { wasAirborne = air; urgent = true; } // launch / touchdown: do not wait for the limiter
+    flushHaptics(ps);
+  };
+
+  const rumble = (strong: number, weak: number, ms: number): void => {
+    addPulse(strong, weak, Math.min(Math.max(ms, 20), 2000));
+    flushHaptics(lastPlayer);
+  };
+  const setRumbleEnabled = (on: boolean): void => {
+    rumbleEnabled = on;
+    if (!on) stopHaptics();
+  };
+
+  // Only the player (boat id 0) is felt.
+  const offs: Array<() => void> = [
+    bus.on('overdrive:on', (e) => { if (e.boat === 0) { addPulse(0.85, 0.3, 140); flushHaptics(lastPlayer); } }),
+    bus.on('land', (e) => {
+      if (e.boat !== 0) return;
+      if (e.value >= 2) burst(1, 1);
+      else if (e.value >= 1) burst(0.8, 0.8);
+      else addPulse(0.3, 0.35, 120);
+      flushHaptics(lastPlayer);
+    }),
+    bus.on('slam', (e) => { if (e.boat === 0 && e.value > 0.08) { burst(e.value, 0); flushHaptics(lastPlayer); } }),
+    bus.on('aegis', (e) => { if (e.boat === 0 || e.other === 0) { burst(e.value, 0.6); flushHaptics(lastPlayer); } }),
+    bus.on('collide:wall', (e) => { if (e.boat === 0) { burst(e.value, 0); flushHaptics(lastPlayer); } }),
+    bus.on('collide:boat', (e) => { if (e.boat === 0 || e.other === 0) { burst(e.value, 0); flushHaptics(lastPlayer); } }),
+    bus.on('explode', (e) => { if (e.boat === 0) { burst(e.value / 12, 0.75); flushHaptics(lastPlayer); } }),
+  ];
+
+  // ───────────────────────── listeners ─────────────────────────
+
+  const registered: Array<{ obj: ListenTarget; type: string; fn: Listener }> = [];
+  const listen = (obj: ListenTarget | undefined, type: string, fn: Listener): void => {
+    if (!obj || typeof obj.addEventListener !== 'function') return;
+    obj.addEventListener(type, fn, true);
+    registered.push({ obj, type, fn });
+  };
+  listen(tgt, 'keydown', onKeyDown);
+  listen(tgt, 'keyup', onKeyUp);
+  listen(tgt, 'blur', onBlur);
+  listen(tgt, 'gamepadconnected', onPadConnected);
+  listen(tgt.document as ListenTarget | undefined, 'visibilitychange', onVisibility);
+
+  return {
+    boat,
+    actions,
+    look,
+    get gamepadConnected(): boolean { return activePad !== null; },
+    get context(): InputContext { return ctx; },
+    poll,
+    endFrame,
+    setContext,
+    rumble,
+    updateHaptics,
+    setRumbleEnabled,
+    releaseAll,
+    dispose(): void {
+      if (disposed) return;
+      stopHaptics();
+      disposed = true;
+      for (const r of registered) r.obj.removeEventListener(r.type, r.fn, true);
+      registered.length = 0;
+      for (const off of offs) off();
+      offs.length = 0;
+      down.fill(0);
+      zeroBoat();
+    },
+  };
+}
