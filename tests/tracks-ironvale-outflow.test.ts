@@ -191,6 +191,33 @@ describe('outflow: landmarks and clearance', () => {
     expect(bad.slice(0, 5)).toEqual([]);
   });
 
+  it('keeps the whole final run and the start-line mouth clear: no solid inside the tunnel cross-section', () => {
+    const L = spline.mainLength;
+    const shells = ultra.ctx.terrain.tunnels.filter((t) => t.def.kind === 'intake' && t.def.branch === 0);
+    expect(shells.length).toBe(2);
+    let checked = 0;
+    const bad: string[] = [];
+    for (const [x, y, z] of verts) {
+      if (Math.abs(x) > 60 || z < -40 || z > 110 || y < 60) continue; // the +72 m tunnel level around the finish line
+      spline.project(x, y, z, null, sample);
+      if (sample.branch !== 0) continue;
+      const s = sample.s;
+      const inFinal = s >= IRONVALE_SECTORS['finalRun']!.s0 && s <= L;
+      const inStart = s <= 40;
+      if (!inFinal && !inStart) continue;
+      const shell = shells.find((t) => s >= t.def.s0 - 0.01 && s <= t.def.s1 + 0.01);
+      if (!shell) continue;
+      const rel = y - sample.y;
+      if (rel < -1 || Math.abs(sample.u) > sample.halfWidth + 1) continue;
+      checked++;
+      // inside the interior when well inside the half width AND under the roof surface at that lateral position
+      const roof = shell.roofHeightAt(Math.min(s, shell.def.s1 - 0.05), sample.u);
+      if (Math.abs(sample.u) < sample.halfWidth - 0.6 && rel < roof - 0.6) bad.push(`s=${s.toFixed(1)} u=${sample.u.toFixed(1)} rel=${rel.toFixed(1)} roof=${roof.toFixed(1)} @${x.toFixed(0)},${y.toFixed(0)},${z.toFixed(0)}`);
+    }
+    expect(checked).toBeGreaterThan(20);
+    expect(bad.slice(0, 5)).toEqual([]);
+  });
+
   it('builds the silo drum around the layout axis and the lock hall at the mouth', () => {
     const S = IRONVALE_STRUCTURES.vortexSilo;
     let inRing = 0;

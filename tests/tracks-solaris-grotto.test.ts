@@ -137,7 +137,7 @@ describe('Solaris Grotto Vault: budget and registrations', () => {
     expect(ultra.kitTriangles).toBeGreaterThan(15000); // richly detailed, not a stub
     expect(total).toBeLessThanOrEqual(50000);
     expect(ultra.mist.length).toBeGreaterThanOrEqual(5);
-    expect(ultra.waterfalls.length).toBeGreaterThanOrEqual(3);
+    expect(ultra.waterfalls.length).toBeGreaterThanOrEqual(6); // mouth cascades, chute spill, three cave trickles
     expect(ultra.waterfalls.every((w) => w.kind === 'waterfall' && w.radius > 0)).toBe(true);
     expect(ultra.lights.length).toBeGreaterThanOrEqual(6);
     expect(ultra.lights.length).toBeLessThanOrEqual(16);

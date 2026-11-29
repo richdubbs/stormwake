@@ -152,6 +152,12 @@ export const buildGrotto: SceneryModule = (ctx) => {
   const dress = dressCave(ctx, cave, G.glow, shrine.avoid, K);
   G.sheets.push(...dress.strands, ...shrine.strands);
   // drip pools: a soft ringed disc on the water where each strand lands
+  // ambience: three quiet trickle sources spread along the cave (audio proximity), at the drips nearest the 1/4, 1/2, 3/4 points
+  const drips = G.sheets.filter((st) => st.pool).sort((a, b) => a.z - b.z);
+  for (const q of [0.25, 0.5, 0.75]) {
+    const st = drips[Math.floor(drips.length * q)];
+    if (st) ctx.waterfalls.push({ x: st.x, y: st.y - st.height * 0.5, z: st.z, radius: 30, kind: 'waterfall' });
+  }
   const along = cave.section((cave.s0 + cave.s1) / 2); // the cave is straight: one tangent orients every disc
   for (const st of G.sheets) {
     if (st.pool) glow.disc(st.x, st.y - st.height + 0.06, st.z, along.tx, along.tz, 0.55, 0.5, GLOW_POOL, '#c6f8ff', 0.9);

@@ -142,7 +142,7 @@ export function buildInnerRun(sh: Shared): void {
       const hl = Math.hypot(dx, dz) - off;
       const pitch = Math.atan2(yEnd - yM, hl);
       const F = new LF(c.x, yEnd, c.z, Math.atan2(dx, dz), pitch, 0);
-      lyingShaft(out, F, R, 0, 0, 0.3, Math.hypot(hl, yEnd - yM) - 0.2, 770 + Math.round(off * 10), detail, { ragged: true, taperFrom: off > 0 ? 0.5 : 0, taperTo: off > 0 ? 1 : 0.5 });
+      lyingShaft(out, F, R, 0, 0, 0.3, Math.hypot(hl, yEnd - yM) + 0.9, 770 + Math.round(off * 10), detail, { ragged: true, taperFrom: off > 0 ? 0.5 : 0, taperTo: off > 0 ? 1 : 0.5 });
     };
     half(left, yL, 0);
     half(right, yR, 1.0);

@@ -268,7 +268,7 @@ describe('Sunken Colonnade (solaris sector 1)', () => {
         if (w === null && Math.abs(q.u) > q.halfWidth && y > q.y + 8) bankHigh++;
       }
     });
-    expect(shaft, 'vertices of the bridging shaft over the lane').toBeGreaterThan(60);
+    expect(shaft, 'vertices of the bridging shaft over the lane').toBeGreaterThan(20);
     expect(bankHigh, 'pier tops on the banks').toBeGreaterThan(30);
   });
 

@@ -32,7 +32,38 @@ interface DrumCtx {
   ang: number[];
   bottom: number[];
   notch: boolean[];
+  /** Columns whose wall would cross the final-run tunnel corridor or the intake monolith (nothing of the drum is built there). */
+  blocked: boolean[];
   rnd: () => number;
+}
+
+/**
+ * Plan-view keep-out: the final run (x 0, z 0 -> 80 at +72 m, 48 m wide) and the start tunnel's monolith (the intake agent's mass,
+ * x -72..72, z <= 12) overlap the drum's north-east flank. The drum wall, its piers and its string courses must not cut across them.
+ */
+function keepOut(x: number, z: number): boolean {
+  const M = IRONVALE_STRUCTURES.intakeMonolith;
+  const inMonolith = x > M.x0 - 8 && x < M.x1 + 8 && z < M.z1 + 8;
+  const inRun = Math.abs(x) < 36 && z > -30 && z < 96;
+  return inMonolith || inRun;
+}
+
+/** True when any column within `k` of i is blocked. */
+const near = (d: DrumCtx, i: number, k: number): boolean => {
+  for (let j = i - k; j <= i + k; j++) if (d.blocked[((j % d.n) + d.n) % d.n]) return true;
+  return false;
+};
+
+/** Calls f for every contiguous arc (radians, segments) of the drum not blocked by the keep-out. */
+function eachRun(d: DrumCtx, f: (a0: number, a1: number, seg: number) => void): void {
+  let i = 0;
+  while (i < d.n) {
+    while (i < d.n && d.blocked[i]) i++;
+    let j = i;
+    while (j < d.n && !d.blocked[j]) j++;
+    if (j > i) f(d.ang[i]!, d.ang[j]!, Math.max(2, Math.round((j - i) / 2)));
+    i = j;
+  }
 }
 
 const P = (d: DrumCtx, r: number, a: number): [number, number] => [d.cx + Math.cos(a) * r, d.cz + Math.sin(a) * r];
@@ -41,7 +72,7 @@ export function buildSilo(ctx: BuildContext, reg: OutflowReg, I: LockInfo): void
   const S = IRONVALE_STRUCTURES.vortexSilo;
   const n = Math.max(48, 8 * Math.round((96 * ctx.q.detail) / 8)); // a multiple of 8: the deck and shaft are split into 8 / 4 chunks
   const d: DrumCtx = {
-    ctx, reg, I, cx: S.centreX, cz: S.centreZ, ro: S.outerRadius - 2, n, ang: [], bottom: [], notch: [], rnd: ctx.rng('outflow:silo'),
+    ctx, reg, I, cx: S.centreX, cz: S.centreZ, ro: S.outerRadius - 2, n, ang: [], bottom: [], notch: [], blocked: [], rnd: ctx.rng('outflow:silo'),
   };
   const sample = createTrackSample();
   for (let i = 0; i <= n; i++) {
@@ -51,10 +82,16 @@ export function buildSilo(ctx: BuildContext, reg: OutflowReg, I: LockInfo): void
     ctx.spline.project(x, 4, z, null, sample);
     const inNotch = sample.branch === 0 && sample.mainS > I.sIn - 8 && sample.mainS < SEC.mouth + 10 && Math.abs(sample.u) < sample.halfWidth + 16;
     d.notch.push(inNotch);
+    const [xk, zk] = P(d, d.ro + 6, a);
+    d.blocked.push(keepOut(x, z) || keepOut(xk, zk));
     const [xg, zg] = P(d, d.ro + 3, a);
     const g = ctx.ground.heightAt(xg, zg);
     d.bottom.push(inNotch ? I.y0 + I.roofY : g > -900 ? clamp(g - 3, S.baseY, 100) : S.baseY);
   }
+  // a quad is blocked when either of its columns is
+  const col = d.blocked.slice();
+  for (let i = 0; i < n; i++) d.blocked[i] = col[i]! || col[i + 1]!;
+  d.blocked[n] = d.blocked[0]!;
   drumWall(d);
   drumRelief(d);
   crown(d);
@@ -87,7 +124,7 @@ function drumWall(d: DrumCtx): void {
     const am = d.ang[(c0 + c1) >> 1]!;
     const [mx, mz] = P(d, d.ro, am);
     const g = kit(am > 3.5 ? 'darkConcrete' : 'concrete', mx, mz);
-    facedGrid(g, rows, cols, pts, Math.cos(am), 0, Math.sin(am));
+    facedGrid(g, rows, cols, pts, Math.cos(am), 0, Math.sin(am), undefined, { skipQuad: (_r, c) => d.blocked[c0 + c] === true });
   }
 }
 
@@ -98,13 +135,13 @@ function drumRelief(d: DrumCtx): void {
   for (const [y, rr, dep, kind] of [[104, 3.2, 3.4, 'concrete'], [DECK_Y - 4, 1.2, 0.9, 'darkConcrete'], [80, 0.9, 1.2, 'darkConcrete']] as const) {
     const hp = new Pose(ctx, d.cx, y, d.cz, 0, HALF_PI, 0);
     const g = ctx.kit.surface(kind, d.cx + d.ro, d.cz);
-    ringBand(g, hp.m(0, 0, 0), { rIn: d.ro - 0.6, rOut: d.ro + rr, a0: 0, a1: TAU, z0: 0, z1: dep, seg: n / 2, skip: ['in', 'ends'] });
+    eachRun(d, (a0, a1, seg) => ringBand(g, hp.m(0, 0, 0), { rIn: d.ro - 0.6, rOut: d.ro + rr, a0, a1, z0: 0, z1: dep, seg, skip: ['in'] }));
   }
   // buttresses: tapered piers from the plateau to the cornice
   for (let b = 0; b < nb; b++) {
     const a = ((b + 0.5) / nb) * TAU;
     const i = Math.round((a / TAU) * n);
-    if (d.notch[i] || d.notch[Math.max(0, i - 2)] || d.notch[Math.min(n, i + 2)]) continue;
+    if (d.notch[i] || d.notch[Math.max(0, i - 2)] || d.notch[Math.min(n, i + 2)] || near(d, i, 3)) continue;
     drumPier(d, a, d.bottom[i]!, 104, 6.2, b % 3 === 0);
   }
   // fascia piers across the hall entrance (the drum starts at the soffit level there)
@@ -135,7 +172,7 @@ function drumRelief(d: DrumCtx): void {
   for (let b = 0; b < nb; b++) {
     const a = (b / nb) * TAU;
     const i = Math.round((a / TAU) * n);
-    if (d.notch[i] || d.notch[Math.max(0, i - 3)] || d.notch[Math.min(n, i + 3)]) continue;
+    if (d.notch[i] || d.notch[Math.max(0, i - 3)] || d.notch[Math.min(n, i + 3)] || near(d, i, 4)) continue;
     const [x, z] = P(d, d.ro + 0.5, a);
     const wp = new Pose(ctx, x, 0, z, Math.atan2(Math.cos(a), Math.sin(a)));
     const g = wp.surf('darkConcrete');
@@ -209,7 +246,8 @@ function crown(d: DrumCtx): void {
   }
   // parapet ring (outer) and kerb ring (shaft)
   const hp = new Pose(ctx, d.cx, DECK_Y + 3.2, d.cz, 0, HALF_PI, 0);
-  ringBand(ctx.kit.surface('darkConcrete', d.cx + d.ro, d.cz), hp.m(0, 0, 0), { rIn: d.ro - 1.6, rOut: d.ro - 0.2, a0: 0, a1: TAU, z0: 0, z1: 3.2, seg: n / 2, skip: ['ends', 'back'] });
+  const pg = ctx.kit.surface('darkConcrete', d.cx + d.ro, d.cz);
+  eachRun(d, (a0, a1, seg) => ringBand(pg, hp.m(0, 0, 0), { rIn: d.ro - 1.6, rOut: d.ro - 0.2, a0, a1, z0: 0, z1: 3.2, seg, skip: ['back'] }));
   const kp = new Pose(ctx, d.cx, DECK_Y + 1.6, d.cz, 0, HALF_PI, 0);
   ringBand(ctx.kit.surface('concrete', d.cx + R_SHAFT, d.cz), kp.m(0, 0, 0), { rIn: R_SHAFT - 1.2, rOut: R_SHAFT + 1.4, a0: 0, a1: TAU, z0: 0, z1: 1.6, seg: n / 2, skip: ['ends', 'back', 'in'] });
   ringBand(ctx.kit.emissive('#00F0FF', 3.4, d.cx + R_SHAFT, d.cz), kp.m(0, 0, 0), { rIn: R_SHAFT - 1.0, rOut: R_SHAFT - 0.8, a0: 0, a1: TAU, z0: -0.05, z1: 0.0, seg: n, skip: ['in', 'out', 'ends', 'back'] });
@@ -232,7 +270,7 @@ function crown(d: DrumCtx): void {
     const a = ((k + 0.37 * rnd()) / stacks) * TAU + 0.35;
     const r = 96 + rnd() * 8;
     const i = Math.round((a / TAU) * n) % n;
-    if (d.notch[i]) continue;
+    if (d.notch[i] || d.blocked[i]) continue;
     const [x, z] = P(d, r, a);
     const sp = new Pose(ctx, x, DECK_Y, z);
     const sg = sp.surf('paintedSteel');
@@ -271,7 +309,7 @@ function crown(d: DrumCtx): void {
   for (let t = 0; t < towers; t++) {
     const a = (t === 0 ? 0.62 : 4.7) + rnd() * 0.15;
     const i = Math.round((a / TAU) * n) % n;
-    if (d.notch[i]) continue;
+    if (d.notch[i] || near(d, i, 6)) continue;
     const y0 = d.bottom[i]!;
     if (DECK_Y + 12 - y0 > 52) continue; // only where the drum stands on the plateau
     if (t === 0) spiralTower(d, a, y0, DECK_Y + 4);

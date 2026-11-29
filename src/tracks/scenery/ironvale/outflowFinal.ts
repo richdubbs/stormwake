@@ -20,26 +20,26 @@ export function buildFinal(ctx: BuildContext, _reg: OutflowReg): void {
   const K = (kind: Parameters<typeof ctx.kit.surface>[0], cast = true) => ctx.kit.surface(kind, sec.x, sec.z, cast);
   const E = (c: string, i: number) => ctx.kit.emissive(c, i, sec.x, sec.z);
 
-  // heavy lip: a raised ridge all around the vault with a flat stripe ring on its face and a cyan reveal
+  // portal lip: a low-relief concrete band hugging the vault (nothing may stand in the final run's cross-section), a hazard
+  // stripe ring on its face and a cyan reveal; the "heavy" look comes from width and contrast, not from protrusion
   sec.fill(s0 + 1.8);
-  sec.band(K('concrete'), 0, 1, 3.4, 0.0, 1.5, 22);
-  sec.band(K('darkConcrete'), 0, 1, 0.8, 1.1, 0.4, 22);
+  sec.band(K('concrete'), 0, 1, 3.4, 0.0, 0.32, 22);
   sec.fill(s0 + 0.15);
   const n = 28;
   for (let i = 0; i < n; i++) {
     sec.band(K(i % 2 ? 'rubber' : 'hazard', false), 0.02 + (0.96 * i) / n, 0.02 + (0.96 * (i + 1)) / n, 0.9, 0.03, 0, 1);
   }
   sec.fill(s0 + 3.7);
-  sec.band(E('#00F0FF', 3.4), 0.02, 0.98, 0.18, 1.52, 0, 22);
+  sec.band(E('#00F0FF', 3.4), 0.02, 0.98, 0.18, 0.4, 0, 22);
 
-  // lamp ring around the portal on the lip
+  // lamp ring: flush emissive lamps along the lip
   const p = new THREE.Vector3();
   const nn = new THREE.Vector3();
   for (let i = 1; i < 13; i++) {
     sec.fill(s0 + 3.7);
     sec.at(i / 13, p, nn);
-    p.addScaledVector(nn, 1.62);
-    ctx.kit.emissive(i % 2 ? '#ff9b26' : '#00F0FF', i % 2 ? 6 : 3.4, p.x, p.z).boxAt(p.x, p.y, p.z, 0.5, 0.5, 0.5);
+    p.addScaledVector(nn, 0.3);
+    ctx.kit.emissive(i % 2 ? '#ff9b26' : '#00F0FF', i % 2 ? 6 : 3.4, p.x, p.z).boxAt(p.x, p.y, p.z, 0.4, 0.4, 0.4);
   }
 
   // signage gantry in the conduit just before the exit (the intake agent dresses the tunnel side of this portal): truss from

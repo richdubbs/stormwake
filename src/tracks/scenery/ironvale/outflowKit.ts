@@ -206,7 +206,7 @@ export function ringBand(g: GeoBuilder, m: THREE.Matrix4, o: RingBandOptions): v
  */
 export function facedGrid(
   g: GeoBuilder, rows: number, cols: number, pts: ArrayLike<number>, wx: number, wy: number, wz: number,
-  m?: THREE.Matrix4, opts: { closeCols?: boolean } = {},
+  m?: THREE.Matrix4, opts: { closeCols?: boolean; skipQuad?: (row: number, col: number) => boolean } = {},
 ): void {
   const i = Math.max(0, Math.min(rows - 2, (rows - 1) >> 1));
   const j = Math.max(0, Math.min(cols - 2, (cols - 1) >> 1));
@@ -217,8 +217,9 @@ export function facedGrid(
   const ny = cz * rx - cx * rz;
   const nz = cx * ry - cy * rx;
   const flip = nx * wx + ny * wy + nz * wz < 0;
-  if (m) g.grid(rows, cols, pts, { flip, closeCols: opts.closeCols }, m);
-  else g.grid(rows, cols, pts, { flip, closeCols: opts.closeCols });
+  const o = { flip, closeCols: opts.closeCols, skipQuad: opts.skipQuad };
+  if (m) g.grid(rows, cols, pts, o, m);
+  else g.grid(rows, cols, pts, o);
 }
 
 // ───────────────────────────── chevrons and lettering ─────────────────────────────
