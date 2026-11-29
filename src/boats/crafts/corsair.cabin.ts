@@ -5,7 +5,7 @@
 import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { capsuleZ, ellipsoid, pillow, torusZ, tube } from '../kit/shapes';
-import { Facets, mirrorPts, type P3 } from './corsair.facet';
+import { Facets, type P3 } from './corsair.facet';
 import { deckY, secAt } from './corsair.hull';
 
 interface CSec { z: number; wb: number; wm: number; hm: number; wt: number; ht: number }
@@ -119,4 +119,3 @@ export function buildCabin(c: CraftBuilder): { baseY: number } {
   return { baseY: cy };
 }
 
-export { mirrorPts };

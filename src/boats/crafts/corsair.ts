@@ -20,8 +20,8 @@ import type { PartId } from '../kit/rig';
 import { cylinderZ, lathe, torusZ, tube } from '../kit/shapes';
 import type { CraftDef } from './CraftDef';
 import { buildCabin } from './corsair.cabin';
-import { Facets, mirrorPts, type P3 } from './corsair.facet';
-import { Z_BOW, Z_TRANSOM, buildHull, deckY, edgeLine, secAt } from './corsair.hull';
+import { Facets, type P3 } from './corsair.facet';
+import { Z_TRANSOM, buildHull, deckY, edgeLine, secAt } from './corsair.hull';
 
 // ── stern assembly layout (rest frame) ──
 const XN = 0.66;        // nozzle axis x
@@ -54,7 +54,7 @@ type Geo = ReturnType<Facets['geometry']>;
  * A shell panel of the shroud spanning the facet vertices `angles` (degrees from +Y), authored pointing +Y.
  * Returns the body, the glowing inner plate and the glowing edge conduits (all still in the nozzle-local frame).
  */
-function shellPanel(c: CraftBuilder, angles: number[], withGlow: boolean): { body: Geo; glow: Geo | null; edges: Geo[]; hinge: P3[] } {
+function shellPanel(c: CraftBuilder, angles: number[], withGlow: boolean): { body: Geo; glow: Geo | null; edges: Geo[] } {
   const th = 0.04;
   const gap = 1.2;
   const ang = angles.map((d, i) => ((i === 0 ? d + gap : i === angles.length - 1 ? d - gap : d) * Math.PI) / 180);
@@ -91,16 +91,14 @@ function shellPanel(c: CraftBuilder, angles: number[], withGlow: boolean): { bod
   }
   const edges: Geo[] = [];
   const lift = 0.012;
-  const line = (a: number, r: number, code: number): void => {
-    void code;
+  const line = (a: number, r: number): void => {
     const p0 = cone(0.03, a, -lift), p1 = cone(LP - 0.015, a, -lift);
     edges.push(tube({ path: [p0, p1], radius: r, radial: c.seg(5, 4), along: 1, capStart: true, capEnd: true }));
   };
-  line(ang[0] + 0.02, 0.0095, 0);
-  line(ang[n - 1] - 0.02, 0.0095, 0);
-  for (let j = 1; j < n - 1; j++) line(ang[j], 0.007, 1);
-  const hinge: P3[] = ang.map((a) => cone(0, a, -0.012));
-  return { body: body.geometry(), glow, edges, hinge };
+  line(ang[0] + 0.02, 0.0095);
+  line(ang[n - 1] - 0.02, 0.0095);
+  for (let j = 1; j < n - 1; j++) line(ang[j], 0.007);
+  return { body: body.geometry(), glow, edges };
 }
 
 const place = (g: Geo, role: Role): Geo => xf(g, { rot: [0, 0, ROLE_ROT[role]], pos: [XN, YN, Z_H] });
@@ -208,6 +206,15 @@ export const corsairCraft: CraftDef = {
       const up = (p: P3): P3 => [p[0] + 0.012, p[1] + 0.012, p[2]];
       e(up(tipP[1]), up(tipP[2]), 0.011);
       e(up([root[1][0], root[1][1] + 0.03, z0 + 0.02]), up(tipP[1]), 0.009);
+      // vein lines across the outer face (bilinear: t up the fin, s along the chord)
+      const face = (t: number, s: number): P3 => {
+        const a = [root[1][0] + (root[2][0] - root[1][0]) * s, root[1][1] + (root[2][1] - root[1][1]) * s, root[1][2] + (root[2][2] - root[1][2]) * s];
+        const b = [tipP[1][0] + (tipP[2][0] - tipP[1][0]) * s, tipP[1][1] + (tipP[2][1] - tipP[1][1]) * s, tipP[1][2] + (tipP[2][2] - tipP[1][2]) * s];
+        return [a[0] + (b[0] - a[0]) * t + 0.01, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+      };
+      e(face(0.08, 0.12), face(0.62, 0.55), 0.0075);
+      e(face(0.62, 0.55), face(0.92, 0.9), 0.0075);
+      e(face(0.08, 0.55), face(0.38, 0.86), 0.0065);
     }
 
     // ───────── rig parts (10 morph parts) ─────────
@@ -359,7 +366,5 @@ export const corsairCraft: CraftDef = {
     c.chines([-ch.cx, ch.cy, -1.9], [ch.cx, ch.cy, -1.9]);
     c.cockpit([0, deckY(0, -3.15) + 0.92, -3.15]);
     void cabin;
-    void Z_BOW;
-    void mirrorPts;
   },
 };

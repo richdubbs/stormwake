@@ -144,7 +144,7 @@ export const spectreCraft: CraftDef = {
     });
     const bodyZ = [-4.5, -4.4, -4.2, -3.9, -3.5, -3.1, -2.7, -2.3, -1.9, -1.5, -1.1, -0.7, -0.3, 0.2, 0.7, 1.2, 1.7, 2.2, 2.7, 3.2, 3.7, 3.95];
     c.add('paint', fuselage({
-      stations: body.stations(bodyZ), around: c.seg(28, 20), subdivide: hero ? 1 : 0, capStart: true,
+      stations: body.stations(bodyZ), around: c.seg(26, 20), subdivide: hero ? 1 : 0, capStart: true,
     }), { code: PaintCode.LIVERY });
 
     // chrome nose probe
@@ -213,7 +213,7 @@ export const spectreCraft: CraftDef = {
       rb: [[2.4, 0.1], [4.0, 0.2]],
       n: [[2.4, 2.4], [4.0, 3.2]],
     });
-    c.add('trim', fuselage({ stations: shoe.stations([2.4, 2.7, 3.0, 3.3, 3.6, 3.8, 4.0]), around: c.seg(16, 12), capEnd: true, subdivide: hero ? 1 : 0 }), { code: TrimCode.TITANIUM });
+    c.add('trim', fuselage({ stations: shoe.stations([2.4, 2.7, 3.0, 3.3, 3.6, 3.8, 4.0]), around: c.seg(16, 12), capEnd: true, subdivide: hero ? 1 : 0 }), { code: TrimCode.GUNMETAL });
     ledBar(c, { at: [0, 0.13, 4.0 + 0.002], width: 0.84, height: 0.07, curve: 0.02 });
 
     // ───────── tail pylons (fixed sleeves) ─────────
@@ -229,7 +229,7 @@ export const spectreCraft: CraftDef = {
 
     // ───────── stabiliser (rides `stab`) ─────────
     const wg = wing({
-      span: 1.65, rootChord: 1.15, tipChord: 0.4, sweep: 0.62, dihedral: -0.1, thickness: 0.085, tipThickness: 0.06, camber: 0.02,
+      span: 1.72, rootChord: 1.15, tipChord: 0.4, sweep: 0.62, dihedral: -0.1, thickness: 0.085, tipThickness: 0.06, camber: 0.02,
       stations: c.seg(9, 6), half: c.seg(8, 6), z0: 2.95,
     });
     xf(wg, { pos: [0, STAB_Y, 0] });
@@ -238,10 +238,10 @@ export const spectreCraft: CraftDef = {
     {
       const fin = wing({ span: 0.44, rootChord: 0.56, tipChord: 0.2, sweep: 0.34, thickness: 0.075, tipThickness: 0.05, stations: c.seg(5, 4), half: c.seg(6, 5), z0: 0 });
       xf(fin, { rot: [0, 0, Math.PI / 2] }); // span along +Y, thickness along -X
-      xf(fin, { pos: [1.65, STAB_Y - 0.1 - 0.16, 3.5] });
+      xf(fin, { pos: [1.72, STAB_Y - 0.105 - 0.16, 3.5] });
       c.addMirrored('paint', fin, { part: stab, code: PaintCode.LIVERY });
-      c.addMirrored('trim', tube({ path: [[1.65, STAB_Y - 0.1 - 0.16, 3.5], [1.65, STAB_Y - 0.1 + 0.3, 3.5 + 0.34]], radius: 0.014, radial: 5, along: 1, capEnd: true }), { part: stab, code: TrimCode.CHROME });
-      c.addMirrored('emissive', tube({ path: [[1.69, STAB_Y - 0.1 - 0.14, 3.52], [1.69, STAB_Y - 0.1 + 0.26, 3.52 + 0.3]], radius: 0.008, radial: 4, along: 1 }), { part: stab, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
+      c.addMirrored('trim', tube({ path: [[1.72, STAB_Y - 0.105 - 0.16, 3.5], [1.72, STAB_Y - 0.105 + 0.3, 3.5 + 0.34]], radius: 0.014, radial: 5, along: 1, capEnd: true }), { part: stab, code: TrimCode.CHROME });
+      c.addMirrored('emissive', tube({ path: [[1.76, STAB_Y - 0.105 - 0.14, 3.52], [1.76, STAB_Y - 0.105 + 0.26, 3.52 + 0.3]], radius: 0.008, radial: 4, along: 1 }), { part: stab, code: EmissiveCode.RAMP, aux: [0.3, 4.5] });
     }
     for (const sx of [1, -1] as const) {
       const x = sx * STRUT_X;
@@ -290,7 +290,7 @@ export const spectreCraft: CraftDef = {
 
     // nav lights on the extremities (always on)
     c.addPair('emissive', ellipsoid(0.028, 0.028, 0.05, 6, { pos: [SPON_X, 0.65, -1.5] }), spon, { code: EmissiveCode.STEADY, aux: [2.5, 0] });
-    c.addMirrored('emissive', ellipsoid(0.026, 0.026, 0.05, 6, { pos: [1.65, STAB_Y - 0.1 + 0.29, 3.5 + 0.35] }), { part: stab, code: EmissiveCode.STEADY, aux: [2.5, 0] });
+    c.addMirrored('emissive', ellipsoid(0.026, 0.026, 0.05, 6, { pos: [1.72, STAB_Y - 0.105 + 0.29, 3.5 + 0.35] }), { part: stab, code: EmissiveCode.STEADY, aux: [2.5, 0] });
 
     // hinge barrels (fixed) at the fuselage flank
     c.addMirrored('trim', capsuleZ(0.105, 1.1, c.seg(10, 8), { pos: HINGE }), { code: TrimCode.CHROME });
@@ -305,9 +305,9 @@ export const spectreCraft: CraftDef = {
     const R_H = 0.625;
     const R_T = 0.16;
     const Z_H = Z_COL1 - 0.01;
-    const LZ = 0.52;
+    const LZ = 0.62;
     const N_PET = 12;
-    const OPEN = 1.36;
+    const OPEN = 1.5;
     const groups: PartId[] = [];
     for (let g = 0; g < 6; g++) {
       const phiC = Math.PI / 6 + (g * Math.PI) / 3; // centre angle of this pair

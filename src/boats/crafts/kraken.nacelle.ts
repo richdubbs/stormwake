@@ -1,7 +1,7 @@
 /**
  * KRAKEN-9 nacelle: a colossal turbofan pod. Bell-mouth intake with a titanium lip, a hinged two-piece beak (the jaws) that
  * opens onto a glowing spinning fan, armoured fan housing with hazard collars, an exposed turbine section (ribs around a
- * glowing gunmetal core), an afterburner can with a venting hood, a rail along the flank for the gantry block, and a big bell
+ * glowing gunmetal core), an afterburner can, a rail along the flank for the gantry block, and a big bell
  * nozzle that carries the plume. Authored on the starboard side and mirrored for the port side.
  */
 import type * as THREE from 'three/webgpu';
@@ -14,7 +14,7 @@ import { ellipsoid, fuselage, lathe, pillow, torusZ, tube, wing, type SectionSta
 import { fnOf } from '../kit/spline';
 import { NX, NY, R_MOUTH, Z_EXIT, Z_FAN, Z_LIP } from './kraken.layout';
 
-export interface NacelleParts { nac: PartId; jawU: PartId; jawL: PartId; fan: PartId; flap: PartId }
+export interface NacelleParts { nac: PartId; jawU: PartId; jawL: PartId; fan: PartId }
 
 type Group = Parameters<CraftBuilder['add']>[0];
 
@@ -102,17 +102,8 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
   add(jaw(true), 'paint', p.jawU, { code: PaintCode.PRIMARY });
   add(jaw(false), 'paint', p.jawL, { code: PaintCode.PRIMARY });
 
-  // ───── flank rail for the gantry block, afterburner venting hood ─────
+  // ───── flank rail for the gantry block ─────
   add(pillow(0.1, 0.14, 1.7, 0.4, 3, { pos: [NX + 0.455, 1.28, 1.35] }), 'trim', nac, { code: TrimCode.TITANIUM });
-  add(ellipsoid(0.2, 0.012, 0.28, 8, { pos: [NX, NY + 0.482, 2.66] }), 'emissive', nac, { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
-  // curved dorsal heat-shield flap: two halves of a curved plate on the can top, hinged at its leading edge
-  const fl = wing({ span: 0.3, rootChord: 0.64, tipChord: 0.54, curve: -0.09, thickness: 0.08, tipThickness: 0.08, flat: true, roundTip: false, stations: 3, half: 3 });
-  const flL = mirrorX(fl);
-  xf(fl, { pos: [NX, NY + 0.505, 2.36] });
-  xf(flL, { pos: [NX, NY + 0.505, 2.36] });
-  add(fl, 'paint', p.flap, { code: PaintCode.PRIMARY });
-  add(flL, 'paint', p.flap, { code: PaintCode.PRIMARY });
-
   // ───── afterburner nozzle + plume (rides the nacelle part) ─────
   nozzleBell(c, { at: [sx * NX, NY, Z_EXIT], radius: 0.5, length: 0.62, part: nac, plumeLength: 7, shock: 6 });
 }

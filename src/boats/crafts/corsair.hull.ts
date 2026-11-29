@@ -3,7 +3,7 @@
  * control points deck-ridge -> spine edge -> gunwale -> side kink -> chine -> keel; adjacent sections are
  * joined by planar quads (flat shaded), the port side is the mirror image.
  */
-import { Facets, centroid, lerp3, mirrorPts, type P3 } from './corsair.facet';
+import { Facets, centroid, mirrorPts, type P3 } from './corsair.facet';
 
 export interface Sec {
   z: number;
@@ -99,4 +99,3 @@ export function edgeLine(k: number, side: 1 | -1, from: number, to: number, lift
   return out;
 }
 
-export { lerp3 };

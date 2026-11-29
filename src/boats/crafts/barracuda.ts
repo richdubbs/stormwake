@@ -125,7 +125,7 @@ export const barracudaCraft: CraftDef = {
     }
     // glowing hull-rib conduits (ignite with the morph): deck-edge line forward, flank line aft
     for (const side of [1, -1] as const) {
-      conduit(c, hullPath(hull, 2, side, [0.13, 0.2, 0.28, 0.36, 0.43], [-0.025 * side, 0.012, 0]), 0.011);
+      conduit(c, hullPath(hull, 4, side, [0.14, 0.2, 0.27, 0.34, 0.4], [0.02, 0.0, 0]), 0.011);
       conduit(c, hullPath(hull, 4, side, [0.56, 0.66, 0.78, 0.9, 0.98], [0.02, 0.0, 0]), 0.011);
     }
 
@@ -140,7 +140,7 @@ export const barracudaCraft: CraftDef = {
     // ───────────── lower-jaw splitter (jaw part) ─────────────
     const jaw = c.part({ name: 'jaw', pivot: [0, 0.16, -3.3], axis: [1, 0, 0], angle: -0.42, window: [0, 0.3], ease: 'out' });
     const jawSt = [-4.4, -4.28, -4.05, -3.7, -3.35, -3.05].map((z, i) => ({
-      z, cx: 0, cy: [0.2, 0.19, 0.17, 0.15, 0.145, 0.15][i], rx: [0.012, 0.07, 0.16, 0.22, 0.24, 0.2][i], rt: [0.01, 0.02, 0.026, 0.03, 0.03, 0.03][i], rb: 0.03, n: 3.2,
+      z, cx: 0, cy: [0.2, 0.19, 0.17, 0.15, 0.145, 0.15][i], rx: [0.01, 0.045, 0.1, 0.15, 0.18, 0.17][i], rt: [0.01, 0.022, 0.034, 0.04, 0.04, 0.04][i], rb: 0.03, n: 2.4,
     }));
     c.add('trim', fuselage({ stations: jawSt, around: c.seg(12, 8), subdivide: c.hero ? 1 : 0, capEnd: true }), { part: jaw, code: TrimCode.CARBON });
     c.add('paint', ellipsoid(0.035, 0.022, 0.2, c.seg(10, 6), { pos: [0, 0.196, -4.28] }), { part: jaw, code: PaintCode.ACCENT });
@@ -158,7 +158,7 @@ export const barracudaCraft: CraftDef = {
       name: 'canard', pivot: cPivot, axis: cRot.axis, angle: cRot.angle, window: [0.04, 0.46], ease: 'out',
     });
     const cw = wing({
-      span: cSpan, rootChord: 0.46, tipChord: 0.15, sweep: 0.0, thickness: 0.085, tipThickness: 0.07, camber: 0.0,
+      span: cSpan, rootChord: 0.46, tipChord: 0.15, sweep: 0.0, thickness: 0.11, tipThickness: 0.08, camber: 0.0,
       stations: c.seg(6, 5), half: c.seg(7, 5),
     });
     cw.applyMatrix4(cStow.clone().setPosition(cPivot[0], cPivot[1], cPivot[2]));
@@ -177,7 +177,7 @@ export const barracudaCraft: CraftDef = {
       const pc = flankPt(gt, 0.45, 0.0);
       const pAng = Math.atan2(pc.n[1], pc.n[0]);
       for (const sx of [1, -1] as const) {
-        c.add('trim', ellipsoid(0.03, 0.17, 0.5, c.seg(12, 8), { pos: [sx * pc.p[0], pc.p[1], pc.p[2]], rot: [0, sx * flankYaw(gt), sx > 0 ? pAng : Math.PI - pAng] }), { code: TrimCode.CARBON });
+        c.add('trim', ellipsoid(0.024, 0.17, 0.5, c.seg(12, 8), { pos: [sx * pc.p[0], pc.p[1], pc.p[2]], rot: [0, sx * flankYaw(gt), sx > 0 ? pAng : Math.PI - pAng] }), { code: TrimCode.CARBON });
       }
     }
     for (const sx of [1, -1] as const) {
@@ -197,14 +197,14 @@ export const barracudaCraft: CraftDef = {
     // ───────────── dorsal spine (lifts) ─────────────
     const lift = 0.8;
     const spine = c.part({ name: 'spine', pivot: [0, 0.6, 2.4], slide: [0, lift, 0], window: [0.24, 0.7], ease: 'smooth' });
-    const spZ = [0.6, 0.8, 1.1, 1.5, 2.0, 2.6, 3.2, 3.7, 3.95];
-    const spRx = [0.16, 0.34, 0.52, 0.62, 0.66, 0.63, 0.57, 0.52, 0.5];
-    const spTop = [0.66, 0.88, 1.0, 1.06, 1.04, 0.99, 0.93, 0.88, 0.86];
+    const spZ = [0.6, 0.8, 1.1, 1.5, 2.0, 2.6, 3.1, 3.4, 3.62];
+    const spRx = [0.16, 0.34, 0.52, 0.62, 0.66, 0.63, 0.58, 0.53, 0.5];
+    const spTop = [0.66, 0.88, 1.0, 1.06, 1.04, 0.99, 0.94, 0.9, 0.87];
     const spBot = 0.3;
-    const spSt = spZ.map((z, i) => ({ z, cx: 0, cy: spBot + 0.08, rx: spRx[i], rt: spTop[i] - spBot - 0.08, rb: 0.08, n: i === spZ.length - 1 ? 3.4 : 2.8 }));
+    const spSt = spZ.map((z, i) => ({ z, cx: 0, cy: spBot + 0.08, rx: spRx[i], rt: spTop[i] - spBot - 0.08, rb: 0.08, n: i === spZ.length - 1 ? 3.6 : 3.2 }));
     c.add('paint', fuselage({ stations: spSt, around: c.seg(20, 14), subdivide: c.hero ? 2 : 1, capStart: true, capEnd: true }), { part: spine, code: PaintCode.LIVERY });
     // carbon crest ridge along the top of the spine + carbon base skirt rails + shark dorsal blade
-    const crestSp = spZ.slice(1).map((z, i) => ({ z, cx: 0, cy: spTop[i + 1] - 0.045, rx: 0.07, rt: 0.06, rb: 0.04, n: 2.4 }));
+    const crestSp = spZ.slice(1).map((z, i) => ({ z, cx: 0, cy: spTop[i + 1] - 0.045, rx: 0.11, rt: 0.07, rb: 0.04, n: 2.4 }));
     c.add('trim', fuselage({ stations: crestSp, around: c.seg(10, 8), subdivide: c.hero ? 2 : 1 }), { part: spine, code: TrimCode.CARBON });
     for (const sx of [1, -1] as const) {
       c.add('trim', tube({ path: spZ.slice(1, -1).map((z, i) => [sx * spRx[i + 1] * 0.985, spBot + 0.1, z] as V3), radius: 0.024, radial: c.seg(7, 6), along: 1 }), { part: spine, code: TrimCode.CARBON });
@@ -213,6 +213,9 @@ export const barracudaCraft: CraftDef = {
     xf(dorsal, { rot: [0, 0, Math.PI / 2], pos: [0, 0.96, 1.7] });
     c.add('trim', dorsal, { part: spine, code: TrimCode.CARBON });
     c.add('emissive', tube({ path: [[0, 0.99, 1.69], [0, 1.2, 2.2], [0, 1.34, 2.45]], radius: 0.009, radial: 5, along: 2 }), { part: spine, code: EmissiveCode.RAMP, aux: [0.5, 3.4] });
+    // titanium heat-shield on the tail face (the ramjet nozzles pass through it) + tail light bar
+    c.add('trim', pillow(0.98, 0.46, 0.05, 0.45, 3, { pos: [0, 0.6, 3.625] }), { part: spine, code: TrimCode.TITANIUM });
+    c.add('emissive', pillow(0.5, 0.018, 0.02, 0.8, 2, { pos: [0, 0.4, 3.66] }), { part: spine, code: EmissiveCode.STEADY, aux: [1.6, 0] });
     // underside panel (carbon) so the lifted spine looks finished
     c.add('trim', pillow(1.0, 0.03, 3.3, 0.35, 3, { pos: [0, spBot - 0.02, 2.3] }), { part: spine, code: TrimCode.CARBON });
     // ram-air louvres on the spine flanks (dark slots)
@@ -227,9 +230,9 @@ export const barracudaCraft: CraftDef = {
     const struts: [number, number, number][] = [[0.5, 1.5, 0.74], [-0.5, 1.5, 0.74], [0.5, 3.0, 0.64], [-0.5, 3.0, 0.64]];
     for (const [sx, sz, top] of struts) {
       c.add('trim', tube({ path: [[sx, 0.3, sz], [sx, top, sz]], radius: 0.05, radial: c.seg(10, 8), along: 1, capStart: true, capEnd: true }), { code: TrimCode.CARBON });
-      c.add('trim', ellipsoid(0.085, 0.03, 0.085, c.seg(10, 8), { pos: [sx, 0.4, sz] }), { code: TrimCode.TITANIUM });
-      c.add('trim', torusZ(0.056, 0.014, 6, c.seg(14, 10), { rot: [Math.PI / 2, 0, 0], pos: [sx, top, sz] }), { code: TrimCode.CHROME });
-      c.add('emissive', torusZ(0.054, 0.007, 5, c.seg(14, 10), { rot: [Math.PI / 2, 0, 0], pos: [sx, top - 0.09, sz] }), { code: EmissiveCode.STEADY, aux: [1.2, 0] });
+      c.add('trim', ellipsoid(0.085, 0.03, 0.085, c.seg(8, 6), { pos: [sx, 0.4, sz] }), { code: TrimCode.TITANIUM });
+      c.add('trim', torusZ(0.056, 0.014, c.seg(4, 4), c.seg(12, 9), { rot: [Math.PI / 2, 0, 0], pos: [sx, top, sz] }), { code: TrimCode.CHROME });
+      c.add('emissive', torusZ(0.054, 0.007, c.seg(4, 4), c.seg(12, 9), { rot: [Math.PI / 2, 0, 0], pos: [sx, top - 0.09, sz] }), { code: EmissiveCode.STEADY, aux: [1.2, 0] });
       c.add('trim', tube({ path: [[sx, -0.3, sz], [sx, 0.62, sz]], radius: 0.028, radial: c.seg(8, 6), along: 1, capStart: true, capEnd: true }), { part: spine, code: TrimCode.CHROME });
     }
 
@@ -250,7 +253,7 @@ export const barracudaCraft: CraftDef = {
       profile: [[1.33, rr * 1.0], [1.55, rr * 0.9], [2.0, rr * 0.55], [2.5, rr * 0.2]], segs: c.seg(16, 10), center: [px, py, 0], flip: true,
     }), ramjet, { code: EmissiveCode.RAMP, aux: [0.3, 3.4] });
     for (const zr of [1.85, 2.4, 2.95]) {
-      c.addPair('emissive', torusZ(rr * 1.16 + (zr > 2.8 ? -0.02 : 0), 0.011, 5, c.seg(18, 12), { pos: [px, py, zr] }), ramjet, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
+      c.addPair('emissive', torusZ(rr * 1.16 + (zr > 2.8 ? -0.02 : 0), 0.011, c.seg(4, 4), c.seg(16, 12), { pos: [px, py, zr] }), ramjet, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
     }
     c.addPair('emissive', tube({ path: [[px, py + rr * 1.18, 1.5], [px, py + rr * 1.2, 2.5], [px, py + rr * 1.05, 3.5]], radius: 0.012, radial: c.seg(6, 5), along: 2 }), ramjet, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
     const nv = c.hero ? 8 : 6;
@@ -264,7 +267,7 @@ export const barracudaCraft: CraftDef = {
     c.addPair('trim', ellipsoid(0.04, 0.04, 0.09, c.seg(10, 8), { pos: [px, py, 1.6] }), vane, { code: TrimCode.TITANIUM });
     for (const sx of [1, -1] as const) {
       for (const zc of [1.7, 2.9]) {
-        c.add('trim', pillow(0.34, 0.2, 0.1, 0.5, 3, { pos: [sx * px, 0.38, zc] }), { code: TrimCode.GUNMETAL });
+        c.add('trim', pillow(0.34, 0.2, 0.1, 0.5, c.hero ? 3 : 2, { pos: [sx * px, 0.38, zc] }), { code: TrimCode.GUNMETAL });
       }
     }
     for (const sx of [1, -1] as const) {

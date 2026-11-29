@@ -14,7 +14,7 @@ import { canopy, conduit, ledBar, nozzleBell, scoop } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { mirrorX, xf } from '../kit/grid';
 import { ROOT } from '../kit/rig';
-import { cylinderZ, lathe, pillow, plate, tube, wing } from '../kit/shapes';
+import { cylinderZ, lathe, pillow, plate, ring, tube, wing } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 import { mirrorRing, ringLoft, type RingPoint } from './trident.loft';
@@ -65,6 +65,23 @@ const woAt = (z: number): number => fnOf(spK((r) => r[1]))(spT(z));
 const wiAt = (z: number): number => fnOf(spK((r) => r[2]))(spT(z));
 const chAt = (z: number): number => fnOf(spK((r) => r[5]))(spT(z));
 const topAt = (z: number): number => fnOf(spK((r) => r[3]))(spT(z));
+
+// ───────────── bridging deck planform (wing(): root at the sponson, tip tucked inside the pod) ─────────────
+const DECK = { span: 1.5, rc: 3.0, tc: 4.2, sweep: -1.2, z0: 0.0, th0: 0.045, th1: 0.035, camber: 0.02, dih: 0.1, curve: 0.1, x0: SP_X + 0.16, y0: 0.64 };
+/** Deck surface height (starboard side, rest pose) at world x, z: upper or lower surface; null outside the planform. */
+function deckY(x: number, z: number, upper: boolean): number | null {
+  const s = (DECK.x0 - x) / DECK.span;
+  if (s < 0 || s > 1) return null;
+  const chord = DECK.rc + (DECK.tc - DECK.rc) * s;
+  const le = DECK.z0 + DECK.sweep * s;
+  const cc = (z - le) / chord;
+  if (cc < 0 || cc > 1) return null;
+  const thick = (DECK.th0 + (DECK.th1 - DECK.th0) * s) * chord * Math.sqrt(Math.max(0, 1 - Math.pow(s, 8)));
+  const yt = 5 * thick * (0.2969 * Math.sqrt(cc) - 0.126 * cc - 0.3516 * cc * cc + 0.2843 * cc ** 3 - 0.1036 * cc ** 4);
+  const yc = DECK.camber * chord * 4 * cc * (1 - cc);
+  return DECK.y0 + DECK.dih * s + DECK.curve * s * s + yc + (upper ? yt : -yt);
+}
+const deckLE = (s: number): V3 => [DECK.x0 - DECK.span * s, DECK.y0 + DECK.dih * s + DECK.curve * s * s, DECK.z0 + DECK.sweep * s];
 
 // ───────────── pod table: [z, halfwidth, deckCentre, gunwale, chine, belly] ─────────────
 const PDZ0 = -3.95;
@@ -143,11 +160,21 @@ export const tridentCraft: CraftDef = {
     // ───────── bridging deck: cambered, arched airfoil slab that slides with each sponson and tucks into the pod ─────────
     {
       const deck = mirrorX(wing({
-        span: 1.5, rootChord: 3.0, tipChord: 4.2, sweep: -1.2, z0: 0.0, thickness: 0.045, tipThickness: 0.035, camber: 0.02,
-        dihedral: 0.1, curve: 0.1, stations: c.seg(7, 6), half: c.seg(9, 7), roundTip: true,
+        span: DECK.span, rootChord: DECK.rc, tipChord: DECK.tc, sweep: DECK.sweep, z0: DECK.z0, thickness: DECK.th0, tipThickness: DECK.th1,
+        camber: DECK.camber, dihedral: DECK.dih, curve: DECK.curve, stations: c.seg(7, 6), half: c.seg(9, 7), roundTip: true,
       }));
-      xf(deck, { pos: [SP_X + 0.16, 0.64, 0] });
+      xf(deck, { pos: [DECK.x0, DECK.y0, 0] });
       c.addPair('paint', deck, sponson, { code: PaintCode.LIVERY });
+      // chrome leading-edge strip
+      const le: V3[] = [];
+      for (let i = 0; i <= 8; i++) { const p = deckLE(0.04 + (i / 8) * 0.7); le.push([p[0], p[1] + 0.004, p[2] + 0.012]); }
+      c.addPair('trim', tube({ path: le, radius: 0.016, radial: c.seg(8, 6), along: 2 }), sponson, { code: TrimCode.CHROME });
+      // glowing ground-effect conduits under the deck (visible through the tunnel, ignite with the morph)
+      for (const x of [1.05, 0.78]) {
+        const path: V3[] = [];
+        for (let z = 0.5; z <= 2.7; z += 0.3) { const y = deckY(x, z, false); if (y !== null) path.push([x, y - 0.006, z]); }
+        if (path.length > 2) c.addPair('emissive', tube({ path, radius: 0.016, radial: c.seg(6, 5), along: 2 }), sponson, { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
+      }
     }
 
     // ───────── central pod: faceted fighter fuselage, needle nose, tall rear cowl ─────────
@@ -161,6 +188,8 @@ export const tridentCraft: CraftDef = {
       for (const sx of [1, -1] as const) {
         const sp = sx > 0 ? sponson.R : sponson.L;
         c.add('trim', cylinderZ(0.1, 0.1, 0.9, c.seg(12, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [0, y, z] }), { code: TrimCode.GUNMETAL });
+        c.add('trim', ring(0.14, 0.1, 0.06, c.seg(16, 10), { rot: [0, Math.PI / 2, 0], pos: [sx * 0.5, y, z] }), { code: TrimCode.TITANIUM });
+        c.add('trim', pillow(0.1, 0.26, 0.3, 0.5, 3, { pos: [sx * (SP_X - wiAt(z) + 0.01), y, z] }), { part: sp, code: TrimCode.CHROME });
         c.add('trim', cylinderZ(0.065, 0.065, 1.1, c.seg(10, 8), true, { rot: [0, sx * Math.PI / 2, 0], pos: [sx * 0.4, y, z] }), { part: sp, code: TrimCode.CHROME });
       }
     }
@@ -199,10 +228,20 @@ export const tridentCraft: CraftDef = {
       c.addPair('paint', fin, wlet, { code: PaintCode.SECONDARY });
     }
 
-    // fuselage side intakes feeding the tunnel (glowing vanes ignite with the morph)
+    // dorsal engine intakes right behind the canopy (glowing vanes ignite with the morph)
     for (const sx of [1, -1] as const) {
-      scoop(c, { at: [sx * 0.5, 0.72, -1.0], width: 0.2, height: 0.3, depth: 0.8, glow: true, yaw: sx * 0.05 });
+      scoop(c, { at: [sx * 0.3, 1.0, -0.38], width: 0.24, height: 0.17, depth: 1.1, glow: true });
     }
+    // ground-effect conduits along the pod chines + needle probe on the nose
+    for (const sx of [1, -1] as const) {
+      const path: V3[] = [];
+      for (let z = -2.7; z <= 3.9; z += 0.55) {
+        const t = pdT(z);
+        path.push([sx * 0.74 * fnOf(pdK((r) => r[1]))(t) + sx * 0.004, fnOf(pdK((r) => r[4]))(t) - 0.004, z]);
+      }
+      conduit(c, path, 0.015, ROOT);
+    }
+    c.add('trim', tube({ path: [[0, 0.665, -3.93], [0, 0.665, -4.45]], radius: [[0, 0.02], [1, 0.004]], radial: c.seg(8, 6), along: 2 }), { code: TrimCode.CHROME });
 
     // glowing conduits along the pod flanks
     for (const sx of [1, -1] as const) {
