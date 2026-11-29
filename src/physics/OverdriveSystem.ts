@@ -27,12 +27,14 @@ export function updateOverdrive(ctx: SimContext, d: BoatDyn, input: BoatInput, d
   const can = !s.frozen && !s.finished && s.tumble <= 0 && (s.fuel > OVERDRIVE_MIN_FUEL || s.hyperSurge > 0);
   const want = input.boost && !s.frozen && !s.finished && s.tumble <= 0;
 
+  if (!input.boost) d.odLatch = false;
   if (!s.overdrive) {
-    if (want && can) {
+    if (want && can && !d.odLatch) {
       s.overdrive = true;
       emit(ctx, d, 'overdrive:on');
     }
   } else if (!want || (s.fuel <= 0 && s.hyperSurge <= 0)) {
+    if (want) d.odLatch = true; // ran dry while held
     s.overdrive = false;
     emit(ctx, d, 'overdrive:off');
   } else if (s.hyperSurge > 0) {
@@ -41,6 +43,7 @@ export function updateOverdrive(ctx: SimContext, d: BoatDyn, input: BoatInput, d
     s.fuel = Math.max(0, s.fuel - dt * d.hull.boostBurn);
     if (s.fuel <= 0) {
       s.overdrive = false;
+      d.odLatch = true; // burned out while held: a fresh press is needed (no flicker on trickle fuel)
       emit(ctx, d, 'overdrive:off');
     }
   }

@@ -73,7 +73,9 @@ export const AIR_PATH_FOLLOW = 0.8; // neutral pitch tracks this share of the fl
 // ───────────── Landing [2.4] ─────────────
 export const LAND_MIN_AIRTIME = 0.6;
 export const LAND_HEAVY_DEG = 26;
-export const LAND_HEAVY_FALL = 18; // m/s
+export const LAND_HEAVY_FALL = 24; // m/s (spec: 18; raised so 20-35 m ramp jumps can still land clean)
+export const LAND_MIN_CLEARANCE = 1.5; // m the hull must have risen above the surface for a flight to be graded
+export const VAULT_MAX_VY = 26.2; // m/s: caps vault + ramp launches at ~35 m apex
 export const LAND_CLEAN_KEEP = 0.97;
 export const LAND_HEAVY_KEEP = 0.82;
 export const LAND_NOSE_KEEP = 0.62;
@@ -114,14 +116,16 @@ export const ANG_DAMP_ROLL = 2.2;
 export const ANG_DAMP_YAW = 0.9;
 export const ATTITUDE_KP = 52; // 1/s^2 pitch/roll alignment spring
 export const ATTITUDE_KD = 9.5; // 1/s
-export const TRIM_FADE_LO = 20; // m/s planing trim fades in
-export const TRIM_FADE_HI = 40;
+export const TRIM_FADE_LO = 12; // m/s planing trim fades in (full by ~55 kt)
+export const TRIM_FADE_HI = 28;
+export const TRIM_GAIN = 1.5; // commanded trim / settled trim (drag and thrust moments eat part of it)
+export const LOW_SPEED_DRAG = 0.12; // 1/s viscous drag that fades out by ~22 m/s (displacement-mode weight)
 export const PITCH_LIMIT_UP = 42 * DEG; // soft limits [3.4]
 export const PITCH_LIMIT_DOWN = -34 * DEG;
 export const ROLL_LIMIT = 52 * DEG;
 export const LIMIT_SPRING = 70; // 1/s^2 per rad past a limit
 export const RIGHTING_TIME = 1.4;
-export const HUG_MAX_G = 6; // cap on the hug acceleration, multiples of g
+export const HUG_MAX_G = 8; // cap on the hug acceleration, multiples of g
 export const HUG_RIDE = 0.2; // m above the water at which the hug pull starts
 export const HUG_SPEED_LO = 25; // m/s
 export const HUG_SPEED_HI = 55;
@@ -148,9 +152,9 @@ export interface ClassFeel {
   hug: number; // arcade surface-hugging spring, 1/s^2, pulls a hull that rises above its ride height back to the water
 }
 export const CLASS_FEEL: Record<'novice' | 'pro' | 'expert', ClassFeel> = {
-  novice: { grip: 6.2, gripCap: 1.18, yawAuthority: 8.5, wobble: 0.6, hug: 420 },
-  pro: { grip: 5.0, gripCap: 0.96, yawAuthority: 10.5, wobble: 1, hug: 240 },
-  expert: { grip: 3.8, gripCap: 0.84, yawAuthority: 13, wobble: 1.5, hug: 110 },
+  novice: { grip: 6.2, gripCap: 1.18, yawAuthority: 8.5, wobble: 0.6, hug: 520 },
+  pro: { grip: 5.0, gripCap: 0.96, yawAuthority: 10.5, wobble: 1, hug: 300 },
+  expert: { grip: 3.8, gripCap: 0.84, yawAuthority: 13, wobble: 1.5, hug: 170 },
 };
 /** Lateral acceleration target of the yaw-rate controller (m/s^2) from the handling rating. */
 /** Faster craft are built for more lateral load, so Expert hulls are not out-cornered by Novices at their own speed. */

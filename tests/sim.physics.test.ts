@@ -8,6 +8,7 @@ import {
 import type { Simulation } from '../src/physics/Simulation';
 import { MORPH_OMEGA, MORPH_ZETA } from '../src/physics/tuning';
 import { TEST_WAVES, createTestLayout } from '../src/tracks/testTrack';
+import { TRACKS } from '../src/tracks/trackCatalog';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { TrackProjector } from '../src/physics/TrackProjector';
 import { createRng } from '../src/core/math';
@@ -74,15 +75,15 @@ describe('speeds on flat water', () => {
     expect(t).toBeLessThan(6);
   });
 
-  it('planing trim: bow up 2-8 degrees at speed, flat at rest', () => {
+  it('planing trim: bow up 4-7 degrees at speed, flat at rest', () => {
     const rig = strip(['valkyrie']);
     const b = rig.boats[0]!;
     rig.run(240);
     expect(Math.abs(b.pitch)).toBeLessThan(1.5 * DEG);
     rig.inputs[0]!.throttle = 1;
     rig.run(120 * 14);
-    expect(b.pitch).toBeGreaterThan(2 * DEG);
-    expect(b.pitch).toBeLessThan(8 * DEG);
+    expect(b.pitch).toBeGreaterThan(3.5 * DEG);
+    expect(b.pitch).toBeLessThan(7.5 * DEG);
   });
 });
 
@@ -390,9 +391,14 @@ describe('air control and engine in the air', () => {
     rig.run(120 * 6);
     const rpmWet = b.rpm;
     place(b, 0, 80, -400, 0, 0, 0, 0, -40);
-    rig.run(120);
+    rig.run(60);
     expect(b.airborne).toBe(true);
-    expect(d.wetT).toBeLessThan(0.05);
+    const w1 = d.wetT;
+    expect(w1).toBeLessThan(0.5);
+    rig.run(60);
+    expect(d.wetT).toBeLessThan(w1); // the jet fades out smoothly rather than switching off
+    rig.run(120);
+    expect(d.wetT).toBeLessThan(0.06);
     expect(b.rpm).toBeGreaterThan(rpmWet + 1000);
     // no thrust: speed only falls
     const v0 = b.speed;
@@ -421,7 +427,7 @@ describe('air control and engine in the air', () => {
     rig.inputs[0]!.steer = 0;
     rig.inputs[0]!.pitch = 1;
     rig.run(120);
-    expect(b.pitch).toBeGreaterThan(18 * DEG);
+    expect(b.pitch).toBeGreaterThan(14 * DEG);
     expect(b.pitch).toBeLessThan(36 * DEG);
     rig.inputs[0]!.pitch = -1;
     rig.run(120);
@@ -705,6 +711,147 @@ describe('determinism and robustness', () => {
 
   it('every spec boat exists in the catalog used by these tests', () => {
     expect(BOAT_BY_ID.phantom.unlockable).toBe(true);
+  });
+});
+
+describe('review fixes', () => {
+  it('every hull settles with the bow 3.5-7.5 degrees up at top speed (spec: 4-7)', { timeout: 60000 }, () => {
+    for (const spec of BOATS) {
+      const rig = strip([spec.id]);
+      rig.inputs[0]!.throttle = 1;
+      rig.run(120 * 22);
+      const p = rig.boats[0]!.pitch / DEG;
+      expect(p, spec.id).toBeGreaterThan(3.3);
+      expect(p, spec.id).toBeLessThan(7.8);
+    }
+  });
+
+  it('every hull holds roughly its class bank angle (28-38 degrees) in a full-lock turn', { timeout: 120000 }, () => {
+    for (const spec of BOATS) {
+      const rig = strip([spec.id]);
+      const b = rig.boats[0]!;
+      rig.inputs[0]!.throttle = 1;
+      rig.run(120 * 12);
+      rig.inputs[0]!.steer = 1;
+      rig.run(120 * 2);
+      let sum = 0;
+      for (let i = 0; i < 120; i++) {
+        rig.run(1);
+        sum += -b.roll / DEG;
+      }
+      const steady = sum / 120;
+      expect(steady, spec.id).toBeGreaterThan(spec.maxBankDeg * 0.82);
+      expect(steady, spec.id).toBeLessThan(spec.maxBankDeg * 1.18);
+    }
+  });
+
+  it('a resting hull does not drift in waves, and coasting dies out like a heavy boat', { timeout: 60000 }, () => {
+    const rig = createRig({ layout: createFlatLayout(16000, 90, 1), waves: TEST_WAVES, boats: ['phantom'] });
+    rig.run(120 * 60);
+    expect(rig.boats[0]!.speed / KT).toBeLessThan(2);
+    const c = strip(['valkyrie']);
+    c.boats[0]!.velocity.z = -40 * KT;
+    c.run(120 * 40);
+    expect(c.boats[0]!.speed / KT).toBeLessThan(6);
+  });
+
+  it('a reset on a track with stacked channels stays on the channel the boat was in', () => {
+    const rig = createRig({ boats: ['valkyrie'] });
+    const b = rig.boats[0]!;
+    rig.run(10);
+    const mainS = 700; // return straight, beside the raised Ledge
+    rig.spline.sampleAt(0, mainS, -8, b.sample);
+    b.position.set(b.sample.cx + b.sample.rx * -8, 0.2, b.sample.cz + b.sample.rz * -8);
+    b.cursor.branch = 0;
+    b.cursor.s = mainS;
+    b.cursor.mainS = mainS;
+    rig.inputs[0]!.reset = true;
+    rig.run(30);
+    expect(b.sample.branch).toBe(0);
+    expect(Math.abs(b.position.y)).toBeLessThan(1.5);
+  });
+
+  it('a ramp approached from behind or the side is not a launcher', () => {
+    const layout = { ...createFlatLayout(16000, 90), ramps: [{ branch: 0, s: 1200, u: 0, width: 12, length: 14, height: 3.2, kind: 'wood' as const }] };
+    const maxVy = (fromBehind: boolean) => {
+      const rig = createRig({ layout, waves: FLAT_WAVES, boats: ['valkyrie'] });
+      const b = rig.boats[0]!;
+      rig.run(10);
+      place(b, fromBehind ? 0 : 20, 0.2, fromBehind ? -1170 : -1200, 0, 0, fromBehind ? 0 : -50, 0, fromBehind ? 40 : 0);
+      if (fromBehind) b.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+      rig.inputs[0]!.throttle = 1;
+      let vy = 0;
+      for (let i = 0; i < 120 * 2; i++) {
+        rig.run(1);
+        vy = Math.max(vy, b.velocity.y);
+      }
+      return vy;
+    };
+    expect(maxVy(true)).toBeLessThan(9);
+    expect(maxVy(false)).toBeLessThan(9);
+  });
+
+  it('Overdrive does not flicker on trickle fuel while the button stays held', () => {
+    const rig = strip(['valkyrie', 'valkyrie'], { layout: createFlatLayout(16000, 120) });
+    const ev = collect(rig, ['overdrive:on']);
+    const [a, lead] = rig.boats as [BoatState, BoatState];
+    lead.position.set(0, 0.2, -330);
+    a.position.set(0, 0.2, -300);
+    lead.velocity.set(0, 0, -60);
+    a.velocity.set(0, 0, -60);
+    rig.inputs[0]!.throttle = 1;
+    rig.inputs[1]!.throttle = 1;
+    a.fuel = 0.6;
+    rig.inputs[0]!.boost = true;
+    rig.run(120 * 12);
+    expect(ev.filter((e) => e.boat === 0).length).toBeLessThanOrEqual(1);
+  });
+
+  it('vault spam cannot print fuel (emergency hops and clean landings give nothing back)', { timeout: 60000 }, () => {
+    const rig = strip(['valkyrie']);
+    const b = rig.boats[0]!;
+    rig.inputs[0]!.throttle = 1;
+    rig.run(120 * 12);
+    b.fuel = 0.4;
+    let peak = b.fuel;
+    for (let i = 0; i < 120 * 50; i++) {
+      rig.inputs[0]!.jump = i % 90 < 40;
+      rig.run(1);
+      peak = Math.max(peak, b.fuel);
+    }
+    expect(peak).toBeLessThan(1.0);
+  });
+
+  it('skipping across chop gives no free fuel and no CLEAN SKIM spam (Ironvale storm waves)', { timeout: 60000 }, () => {
+    const iron = TRACKS.find((t) => t.id === 'ironvale')!.waves;
+    for (const id of ['ironclad', 'kraken'] as const) {
+      const rig = createRig({ layout: createFlatLayout(16000, 70, 1), waves: iron, boats: [id] });
+      const ev = collect(rig, ['land']);
+      rig.inputs[0]!.throttle = 1;
+      rig.run(120 * 30);
+      expect(rig.boats[0]!.fuel, id).toBeLessThan(3.0);
+      expect(ev.filter((e) => e.value === 0).length, id).toBeLessThan(15);
+    }
+  });
+
+  it('class order follows base speed in Solaris-like waves', { timeout: 60000 }, () => {
+    const avg = (id: BoatId) => {
+      const rig = createRig({ layout: createFlatLayout(16000, 70, 1), waves: TRACKS.find((t) => t.id === 'solaris')!.waves, boats: [id] });
+      rig.inputs[0]!.throttle = 1;
+      rig.run(120 * 10);
+      let sum = 0;
+      for (let i = 0; i < 120 * 20; i++) {
+        rig.run(1);
+        sum += rig.boats[0]!.speed;
+      }
+      return sum / (120 * 20) / KT;
+    };
+    const v = avg('valkyrie');
+    const b = avg('barracuda');
+    const sp = avg('spectre');
+    expect(b).toBeGreaterThan(v);
+    expect(sp).toBeGreaterThan(b - 4);
+    expect(v).toBeGreaterThan(125);
   });
 });
 

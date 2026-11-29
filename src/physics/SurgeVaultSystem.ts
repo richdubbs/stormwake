@@ -7,10 +7,10 @@ import { GRAVITY, type BoatInput } from '../core/types';
 import type { BoatDyn, SimContext } from './internal';
 import { addFuel } from './OverdriveSystem';
 import {
-  LAND_CLEAN_FUEL, LAND_CLEAN_KEEP, LAND_HEAVY_DEG, LAND_HEAVY_FALL, LAND_HEAVY_KEEP, LAND_MIN_AIRTIME,
+  LAND_CLEAN_FUEL, LAND_CLEAN_KEEP, LAND_HEAVY_DEG, LAND_HEAVY_FALL, LAND_HEAVY_KEEP, LAND_MIN_AIRTIME, LAND_MIN_CLEARANCE,
   LAND_NOSE_KEEP, MEGA_AIR_DISTANCE, MEGA_AIR_TIME, VAULT_ANTICIPATION, VAULT_CHAIN_MOMENTUM,
   VAULT_CHAIN_WINDOW, VAULT_COOLDOWN, VAULT_COST, VAULT_COYOTE, VAULT_DIVE_APEX_BONUS, VAULT_DIVE_CARRY,
-  VAULT_DIVE_WINDOW, VAULT_EMERGENCY_APEX, VAULT_FULL_HOLD, VAULT_MIN_FUEL, vaultApexFor,
+  VAULT_DIVE_WINDOW, VAULT_EMERGENCY_APEX, VAULT_FULL_HOLD, VAULT_MAX_VY, VAULT_MIN_FUEL, vaultApexFor,
 } from './tuning';
 import { DEG } from './units';
 
@@ -87,11 +87,19 @@ function launch(ctx: SimContext, d: BoatDyn): void {
     apex = vaultApexFor(kind === KIND_DIVE ? VAULT_FULL_HOLD : hold) * d.hull.loft;
     if (kind === KIND_DIVE) apex *= VAULT_DIVE_APEX_BONUS;
   }
-  // Pay for it.
+  // Pay for it; a clean landing can only give back what the vault cost (no free-fuel loops).
+  let paid = 0;
   if (kind !== KIND_EMERGENCY) {
-    if (s.hyperSurge > 0) s.hyperSurge = Math.max(0, s.hyperSurge - 0.3);
-    else s.fuel = Math.max(0, s.fuel - Math.min(VAULT_COST, s.fuel));
+    if (s.hyperSurge > 0) {
+      s.hyperSurge = Math.max(0, s.hyperSurge - 0.3);
+      paid = 0.3;
+    } else {
+      paid = Math.min(VAULT_COST, s.fuel);
+      s.fuel = Math.max(0, s.fuel - paid);
+    }
   }
+  d.refundCap = paid;
+  d.vaultFlight = true;
   // Launch along the (damped) surface normal blended with world up.
   let nx = 0.6 * d.waterNx;
   let ny = 0.6 * d.waterNy + 0.4;
@@ -106,6 +114,7 @@ function launch(ctx: SimContext, d: BoatDyn): void {
   v.x += nx * v0;
   v.y += ny * v0;
   v.z += nz * v0;
+  if (v.y > VAULT_MAX_VY) v.y = VAULT_MAX_VY; // a vault off a ramp tops out around 35 m
   if (kind === KIND_DIVE) {
     v.x *= VAULT_DIVE_CARRY;
     v.z *= VAULT_DIVE_CARRY;
@@ -161,13 +170,24 @@ export function evaluateLanding(ctx: SimContext, d: BoatDyn): void {
   ctx.ev.y = s.position.y;
   ctx.ev.z = s.position.z;
 
-  if (airTime > LAND_MIN_AIRTIME) {
+  // Only real flights are graded: chop skips (hull never rose 1.5 m) pay and cost nothing.
+  const graded = airTime > LAND_MIN_AIRTIME && d.flightMaxClear >= LAND_MIN_CLEARANCE;
+  const refund = d.refundCap;
+  d.refundCap = LAND_CLEAN_FUEL;
+  const wasVault = d.vaultFlight;
+  d.vaultFlight = false;
+  if (graded) {
     const keep = grade === 0 ? LAND_CLEAN_KEEP : grade === 1 ? LAND_HEAVY_KEEP : LAND_NOSE_KEEP;
     d.landKeepSpeed = hs;
     v.x *= keep;
     v.z *= keep;
     if (grade === 0) {
-      addFuel(d, LAND_CLEAN_FUEL, false);
+      // A vault only gives back what it cost; natural flights (ramps, swell) pay at most every 3 s, and small ones half.
+      const natural = !wasVault;
+      if (!natural || ctx.time >= d.refundReadyAt) {
+        addFuel(d, Math.min(LAND_CLEAN_FUEL, refund) * (natural && d.flightMaxClear < 4 ? 0.5 : 1), false);
+        if (natural) d.refundReadyAt = ctx.time + 3;
+      }
       s.chainWindow = VAULT_CHAIN_WINDOW;
     } else {
       s.slamEnergy = Math.max(s.slamEnergy, grade === 2 ? 1 : 0.75);
@@ -180,5 +200,5 @@ export function evaluateLanding(ctx: SimContext, d: BoatDyn): void {
     }
     if (flown >= MEGA_AIR_DISTANCE && airTime >= MEGA_AIR_TIME) ctx.bus.emit('megaair', d.id, flown, ctx.ev, airTime);
   }
-  if (airTime > 0.3) ctx.bus.emit('land', d.id, grade, ctx.ev, airTime);
+  if (airTime > 0.3 && d.flightMaxClear >= 0.8) ctx.bus.emit('land', d.id, grade, ctx.ev, airTime);
 }

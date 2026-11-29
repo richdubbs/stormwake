@@ -47,6 +47,13 @@ export class HullWater {
     private readonly rampActive: (index: number) => boolean,
   ) {}
 
+  /** Drop cached per-boat state (after a teleport). */
+  forget(id: number): void {
+    this.wakeAge[id] = 3;
+    this.wakeFlip[id] = 0;
+    for (let k = 0; k < 5; k++) this.wakeCache[id * 5 + k] = 0;
+  }
+
   /** Call after the boat's TrackSample was refreshed for this tick. */
   prepare(d: BoatDyn, t: number, flat: boolean, eventsActive: boolean): void {
     const s = d.state;
@@ -123,12 +130,18 @@ export class HullWater {
 
     // Near ramps.
     this.nearCount = 0;
+    const vx = s.velocity.x;
+    const vz = s.velocity.z;
+    const vsp = Math.sqrt(vx * vx + vz * vz);
     for (let i = 0; i < this.ramps.length && this.nearCount < 8; i++) {
       const rp = this.ramps[i]!;
       const reach = rp.def.length * 0.5 + rp.def.width * 0.5 + d.hull.length;
       const dx = p.x - rp.x;
       const dz = p.z - rp.z;
-      if (dx * dx + dz * dz < reach * reach && this.rampActive(i)) this.near[this.nearCount++] = i;
+      if (dx * dx + dz * dz >= reach * reach || !this.rampActive(i)) continue;
+      // A ramp is only a ramp for a boat coming up it: from the side or behind it is ignored (no launcher).
+      if (vsp > 4 && (vx * rp.fx + vz * rp.fz) / vsp < 0.5) continue;
+      this.near[this.nearCount++] = i;
     }
     this.centreYDyn = this.sy0 + this.wakeH + (eventsActive ? w.eventHeight(p.x, p.y, p.z, t) : 0);
   }
@@ -175,7 +188,8 @@ export class HullWater {
     for (let k = 0; k < this.nearCount; k++) {
       const rp = this.ramps[this.near[k]!]!;
       const hgt = rampSurfaceHeight(rp, px, pz);
-      if (hgt > best) {
+      // A probe far inside the wedge came in from the side or behind: the ramp is not a launcher from there.
+      if (hgt > best && hgt - py < 1.6) {
         best = hgt;
         const slope = rp.def.height / rp.def.length;
         this.rampSx = -slope * rp.fx;

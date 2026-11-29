@@ -122,7 +122,7 @@ class Simulation implements ISimulation, SimContext {
     this.spline.sampleAt(0, s, u, q);
     const x = q.cx + q.rx * u;
     const z = q.cz + q.rz * u;
-    this.placeAt(d, x, z, q.tx, q.ty, q.tz, 0, 0);
+    this.placeAt(d, x, q.y, z, q.tx, q.ty, q.tz, 0, 0);
     boat.frozen = true;
     boat.finished = false;
     boat.cursor.branch = 0;
@@ -137,7 +137,7 @@ class Simulation implements ISimulation, SimContext {
     const s = c.branch >= 0 ? c.s : c.mainS;
     const q = createTrackSample();
     this.spline.sampleAt(branch, s, 0, q);
-    this.placeAt(d, q.cx, q.cz, q.tx, q.ty, q.tz, speedKt * KT, 0.15);
+    this.placeAt(d, q.cx, q.cy, q.cz, q.tx, q.ty, q.tz, speedKt * KT, 0.15);
     c.branch = branch;
     c.s = q.s;
     c.mainS = q.mainS;
@@ -175,6 +175,7 @@ class Simulation implements ISimulation, SimContext {
   }
 
   step(inputs: readonly BoatInput[], dt: number): void {
+    if (!(dt > 0)) return;
     this.time += dt;
     this.world.time = this.time;
     let eventsActive = false;
@@ -232,14 +233,14 @@ class Simulation implements ISimulation, SimContext {
 
   /** Put a boat at (x,z) on the water, heading along the track tangent (tx,ty,tz), speed m/s, extra lift. */
   private placeAt(
-    d: BoatDyn, x: number, z: number, tx: number, ty: number, tz: number, speed: number, lift: number,
+    d: BoatDyn, x: number, baseY: number, z: number, tx: number, ty: number, tz: number, speed: number, lift: number,
   ): void {
     const s = d.state;
     const h = Math.hypot(tx, tz) || 1;
     const yaw = Math.atan2(-tx / h, -tz / h);
     const pitch = Math.atan2(ty, h);
     s.quaternion.setFromEuler(this.euler.set(pitch, yaw, 0, 'YXZ'));
-    const y = this.waterHeightAt(x, 1e6, z, null) + lift;
+    const y = this.waterHeightAt(x, baseY + 1, z, null) + lift;
     s.position.set(x, y, z);
     s.velocity.set((tx / h) * speed * Math.cos(pitch), Math.sin(pitch) * speed, (tz / h) * speed * Math.cos(pitch));
     s.angularVelocity.set(0, 0, 0);
@@ -262,6 +263,11 @@ class Simulation implements ISimulation, SimContext {
     s.wallContact = 0;
     d.refreshBasis();
     d.filterReady = false;
+    this.hullWater.forget(d.id);
+    d.sternWet = 1;
+    d.noHug = false;
+    d.refundCap = 0.5;
+    d.odLatch = false;
     d.inFlight = false;
     d.flightTicks = 0;
     d.sternDry = false;

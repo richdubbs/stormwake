@@ -65,14 +65,16 @@ export class BoatDyn {
   slamGap = 0;
   wakeJumpCooldown = 0;
   righting = 0; // s of rapid self-righting left
-  stuckTime = 0;
   noHugT = 0;
   noHug = false; // hull is on a deliberate vault flight: no surface hugging until it lands
   filterReady = false; // wave-damping filter seeded
   ceil = 0; // speed ceiling used by the drive this tick, m/s
   thrApplied = 0; // throttle actually applied this tick
-  reportedAirborne = false;
-  overdriveHoldOff = 0;
+  flightMaxClear = 0; // highest the hull rose above the surface during the current flight, m
+  refundCap = 0.5; // largest clean-skim fuel refund the next landing may pay (a vault only gives back what it cost)
+  vaultFlight = false; // the current flight was started by a Surge Vault
+  refundReadyAt = 0; // sim time before which a natural (non-vault) flight pays no clean-skim refund
+  odLatch = false; // Overdrive burned out while the button was held: needs a fresh press
 
   constructor(id: number, state: BoatState, spec: BoatSpec, hull: HullModel) {
     this.id = id;

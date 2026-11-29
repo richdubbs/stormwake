@@ -25,18 +25,19 @@ interface KindParams {
   spread: number; // lateral spread multiplier
   sponsonZ: number; // fore/aft station of the sponsons (-1 bow .. +1 stern)
   dragMul: number; // forward drag relative to the standard hull
+  bank: number; // command gain so the steady-turn bank angle reaches the class value (fitted)
 }
 
 const KINDS: Record<HullKind, KindParams> = {
-  deepV: { trimDeg: 5.5, lift: 0.92, draft: 1.0, centre: 1.0, sponson: 0.8, spread: 1.0, sponsonZ: -0.55, dragMul: 1.0 },
-  cutter: { trimDeg: 4.5, lift: 0.86, draft: 1.15, centre: 1.1, sponson: 0.8, spread: 1.0, sponsonZ: -0.55, dragMul: 1.15 },
-  sportV: { trimDeg: 6.2, lift: 0.95, draft: 0.9, centre: 1.0, sponson: 0.8, spread: 1.0, sponsonZ: -0.55, dragMul: 0.92 },
-  canard: { trimDeg: 5.2, lift: 0.95, draft: 0.95, centre: 1.0, sponson: 1.0, spread: 1.0, sponsonZ: -0.7, dragMul: 0.95 },
-  tunnelCat: { trimDeg: 3.6, lift: 1.0, draft: 0.8, centre: 0.3, sponson: 2.4, spread: 1.15, sponsonZ: -0.4, dragMul: 0.9 },
-  jetCutter: { trimDeg: 5.0, lift: 0.93, draft: 0.95, centre: 1.0, sponson: 0.9, spread: 1.0, sponsonZ: -0.55, dragMul: 0.92 },
-  outrigger: { trimDeg: 7.0, lift: 0.97, draft: 0.75, centre: 0.5, sponson: 2.0, spread: 1.4, sponsonZ: -0.72, dragMul: 0.8 },
-  cyberCat: { trimDeg: 4.0, lift: 0.95, draft: 0.9, centre: 0.3, sponson: 2.2, spread: 1.2, sponsonZ: -0.35, dragMul: 0.95 },
-  hydrofoil: { trimDeg: 3.0, lift: 1.0, draft: 0.7, centre: 0.8, sponson: 1.0, spread: 1.1, sponsonZ: -0.5, dragMul: 0.75 },
+  deepV: { trimDeg: 5.5, lift: 0.92, draft: 1.0, centre: 1.0, sponson: 0.8, spread: 1.0, sponsonZ: -0.55, dragMul: 1.0, bank: 1.26 },
+  cutter: { trimDeg: 5.0, lift: 0.86, draft: 1.15, centre: 1.1, sponson: 0.8, spread: 1.0, sponsonZ: -0.55, dragMul: 1.15, bank: 1.25 },
+  sportV: { trimDeg: 6.2, lift: 0.95, draft: 0.9, centre: 1.0, sponson: 0.8, spread: 1.0, sponsonZ: -0.55, dragMul: 0.92, bank: 1.27 },
+  canard: { trimDeg: 5.4, lift: 0.95, draft: 0.95, centre: 1.0, sponson: 1.0, spread: 1.0, sponsonZ: -0.7, dragMul: 0.95, bank: 1.14 },
+  tunnelCat: { trimDeg: 6.2, lift: 1.0, draft: 0.8, centre: 0.3, sponson: 2.4, spread: 1.15, sponsonZ: -0.4, dragMul: 0.9, bank: 1.34 },
+  jetCutter: { trimDeg: 5.4, lift: 0.93, draft: 0.95, centre: 1.0, sponson: 0.9, spread: 1.0, sponsonZ: -0.55, dragMul: 0.92, bank: 1.15 },
+  outrigger: { trimDeg: 7.0, lift: 0.97, draft: 0.75, centre: 0.5, sponson: 2.0, spread: 1.4, sponsonZ: -0.72, dragMul: 0.8, bank: 1.26 },
+  cyberCat: { trimDeg: 6.0, lift: 0.95, draft: 0.9, centre: 0.3, sponson: 2.2, spread: 1.2, sponsonZ: -0.35, dragMul: 0.95, bank: 1.22 },
+  hydrofoil: { trimDeg: 6.4, lift: 1.0, draft: 0.7, centre: 0.8, sponson: 1.0, spread: 1.1, sponsonZ: -0.5, dragMul: 0.75, bank: 1.125 },
 };
 
 // x (fraction of beam/2), z (fraction of length/2, -1 = bow), design draft (m), buoyancy share
@@ -87,6 +88,7 @@ export interface HullModel {
   readonly baseSpeed: number; // m/s
   readonly overdriveSpeed: number; // m/s
   readonly boostBurn: number; // fuel seconds per second of Overdrive
+  readonly bankGain: number; // feed-forward so wide-sponson hulls still reach their class bank angle
   readonly loft: number;
 }
 
@@ -163,19 +165,22 @@ export function buildHull(spec: BoatSpec): HullModel {
   }
   for (let i = 0; i < PROBE_COUNT; i++) sternW[i] = sternW[i]! / sternSum;
 
+  const inertiaRoll = mass * ((spec.beam * spec.beam + 2.2) / 12) * 1.6;
+  const bankGain = k.bank;
   const feel = CLASS_FEEL[spec.cls];
   const radius = spec.beam * 0.5 + 0.3;
   return {
     kind: spec.hull, mass, length: spec.length, beam: spec.beam,
     inertiaPitch: mass * (spec.length * spec.length / 12) * 1.1,
     inertiaYaw: mass * ((spec.length * spec.length + spec.beam * spec.beam) / 12) * 0.9,
-    inertiaRoll: mass * ((spec.beam * spec.beam + 2.2) / 12) * 1.6,
+    inertiaRoll,
     radius, halfSpan: Math.max(0, L2 - radius),
     lx, ly, lz, draft, share, kb, hmax, area, lift, dragF, dragL, mass12, sternW,
     trim: k.trimDeg * DEG, feel, aLat: aLatFor(spec.handling, spec.baseKt),
     accelMax: ACCEL_BASE + ACCEL_PER_POINT * spec.accel,
     baseSpeed: baseKt, overdriveSpeed: odKt,
-    boostBurn: 1.25 - spec.boostEff * 0.025,
+    boostBurn: 1.12 - spec.boostEff * 0.02,
+    bankGain,
     loft: VAULT_CLASS_LOFT[spec.cls],
   };
 }

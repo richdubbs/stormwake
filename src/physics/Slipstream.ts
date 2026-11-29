@@ -5,8 +5,9 @@ import type { SimContext } from './internal';
 import { addFuel } from './OverdriveSystem';
 import { SLIP_FUEL_RATE, SLIP_MAX, SLIP_MIN } from './tuning';
 
-const MAX_BOATS_LOCAL = 12;
-const target = new Float64Array(MAX_BOATS_LOCAL);
+import { MAX_BOATS } from '../core/types';
+
+const target = new Float64Array(MAX_BOATS);
 
 export function updateSlipstream(ctx: SimContext, dt: number): void {
   const boats = ctx.dyns;

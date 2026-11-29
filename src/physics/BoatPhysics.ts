@@ -14,7 +14,7 @@ import { evaluateLanding, updateVault } from './SurgeVaultSystem';
 import {
   AIR_AFTERBURNER_THRUST, AIR_DRAG, AIR_PATH_FOLLOW, AIR_PITCH_MAX, AIR_PITCH_MIN, AIR_ROLL_MAX, AIR_YAW_RATE,
   ACCEL_LOW_SPEED_FLOOR, ANG_DAMP_PITCH, ANG_DAMP_ROLL, ANG_DAMP_YAW, ATTITUDE_KD, ATTITUDE_KP, BANK_SPEED_HI,
-  BANK_SPEED_LO, BRAKE_DECEL, CAVITATION_RPM, HEAVE_ZETA, HUG_MAX_G, HUG_RIDE, HUG_SPEED_HI, HUG_SPEED_LO, LIFT_SATURATE_H, LIMIT_SPRING, OVERDRIVE_ACCEL_MUL,
+  BANK_SPEED_LO, BRAKE_DECEL, CAVITATION_RPM, HEAVE_ZETA, HUG_MAX_G, HUG_RIDE, HUG_SPEED_HI, HUG_SPEED_LO, LIFT_SATURATE_H, LOW_SPEED_DRAG, TRIM_GAIN, LIMIT_SPRING, OVERDRIVE_ACCEL_MUL,
   OVERFLOW_KICK_MUL, OVERSPEED_DECAY_AIR_KT, OVERSPEED_DECAY_CHUTE_KEEP, OVERSPEED_DECAY_WATER_KT,
   PITCH_LIMIT_DOWN, PITCH_LIMIT_UP, PLANE_SPEED_HI, PLANE_SPEED_LO, REVERSE_MAX, REVERSE_SWITCH, RIGHTING_TIME,
   ROLL_LIMIT, RPM_IDLE, RPM_MAX, SLAM_EVENT_GAP, SLAM_EVENT_MIN, SLAM_K, SLAM_THRESHOLD, SLIP_DRAG_CUT, SLIP_PULL,
@@ -168,20 +168,22 @@ export function stepBoat(
         const kEff = h.kb[i]! + (1.5 * liftTerm) / LIFT_SATURATE_H;
         // Water resists a hull driven into it, but lets go of one that is leaving it (vault, ramp, crest).
         const c = 2 * HEAVE_ZETA * Math.sqrt(kEff * m12) * (vn < 0 ? 1 : 0.12);
-        let Fn = Fl - c * vn;
-        const minFn = -Fb * ny; // the water cannot pull the hull down
-        if (Fn < minFn) Fn = minFn;
-        Fpx = nx * Fn;
-        Fpy = Fb + ny * Fn;
-        Fpz = nz * Fn;
+        // The damping acts straight up/down so that heave in waves cannot rectify into a horizontal push.
+        let Fvert = Fb + ny * Fl - c * vn;
+        if (Fvert < 0) Fvert = 0; // the water cannot pull the hull down
+        Fpx = nx * Fl;
+        Fpy = Fvert;
+        Fpz = nz * Fl;
         // anisotropic drag: low along the keel, high across it
         const wetD = hi >= 0.15 ? 1 : hi / 0.15;
-        const fd = h.dragF[i]! * vf * speed * wetD;
+        // quadratic drag plus a viscous term that gives the hull its heavy, planted feel below planing speed
+        const visc = m12 * LOW_SPEED_DRAG * (1 - smoothstep(0, 22, speed));
+        const fd = (h.dragF[i]! * speed + visc) * vf * wetD;
         Fpx -= fx * fd;
         Fpy -= fy * fd;
         Fpz -= fz * fd;
         if (vf > 0) dragLong += fd;
-        const fl = h.dragL[i]! * vr * speed * wetD;
+        const fl = (h.dragL[i]! * speed + visc) * vr * wetD;
         Fpx -= rx * fl;
         Fpy -= ry * fl;
         Fpz -= rz * fl;
@@ -227,8 +229,10 @@ export function stepBoat(
   // ── Contact bookkeeping, flight and landing ──
   s.immersion = wetShare > 1 ? 1 : wetShare;
   d.sternWet = sternSum > 1 ? 1 : sternSum;
-  const wetTarget = smoothstep(0.08, 0.55, sternSum);
-  d.wetT += (wetTarget - d.wetT) * (1 - Math.exp(-dt * (wetTarget > d.wetT ? 30 : 4)));
+  // Drive bite: any real contact keeps the jet fed; it only fades out slowly once the hull has really left the
+  // water ("drops smoothly to zero"), so skipping across chop does not cost speed.
+  const wetTarget = smoothstep(0, 0.25, Math.max(sternSum, wetShare * 0.8));
+  d.wetT += (wetTarget - d.wetT) * (1 - Math.exp(-dt * (wetTarget > d.wetT ? 30 : 1.6)));
   if (d.noHug && !d.inFlight) {
     d.noHugT -= dt;
     if (d.noHugT <= 0) d.noHug = false;
@@ -241,7 +245,8 @@ export function stepBoat(
       s.airTime = 0;
       d.flightStartX = pos.x;
       d.flightStartZ = pos.z;
-      if (vy > 1.5) {
+      d.flightMaxClear = 0;
+      if (vy > 3.5) {
         ctx.ev.x = pos.x; ctx.ev.y = pos.y; ctx.ev.z = pos.z;
         ctx.bus.emit('launch', d.id, vy, ctx.ev);
       }
@@ -253,6 +258,8 @@ export function stepBoat(
     s.airTime = 0;
   } else {
     s.airTime += dt;
+    const clear = pos.y - d.waterY;
+    if (clear > d.flightMaxClear) d.flightMaxClear = clear;
   }
   if (d.inFlight) d.preImpactVy = vy;
   // Stern-out-of-water hysteresis for the public airborne flag.
@@ -274,7 +281,7 @@ export function stepBoat(
   thr *= 1 - brake;
   const thrustFactor = s.overdrive ? AIR_AFTERBURNER_THRUST + (1 - AIR_AFTERBURNER_THRUST) * d.wetT : d.wetT;
   const baseCeil = s.overdrive ? h.overdriveSpeed : h.baseSpeed;
-  const ceil = baseCeil + s.slipstream * SLIP_PULL + s.rubberBandKt * KT;
+  const ceil = Math.max(0.5 * h.baseSpeed, baseCeil + s.slipstream * SLIP_PULL + s.rubberBandKt * KT);
   d.ceil = ceil;
   d.thrApplied = thr;
 
@@ -310,7 +317,7 @@ export function stepBoat(
     Fo = dragLong - mass * rateKt * KT * chute * smoothstep(0, 1.5, ex);
   }
 
-  const wetS = smoothstep(0.1, 0.55, Math.max(s.immersion, d.sternWet));
+  const wetS = Math.max(smoothstep(0.1, 0.55, Math.max(s.immersion, d.sternWet)), d.wetT * 0.85);
   if (brake > 0.04) {
     if (vrelF > REVERSE_SWITCH) {
       Fo -= mass * BRAKE_DECEL * brake * wetS;
@@ -349,7 +356,7 @@ export function stepBoat(
       const fhl = Math.sqrt(fx * fx + fz * fz) || 1;
       const slopeF = -(d.waterNx * fx + d.waterNz * fz) / fhl / (d.waterNy || 1);
       const vyRel = vy - slopeF * hSpeed;
-      const fade = (1 - smoothstep(1.0, 2.4, dev)) * (1 - smoothstep(2.5, 5.5, vyRel)) *
+      const fade = (1 - smoothstep(2.5, 5.0, dev)) * (1 - smoothstep(2.5, 5.5, vyRel)) *
         smoothstep(HUG_SPEED_LO, HUG_SPEED_HI, speedRel);
       const kk = h.feel.hug * (1 + s.stabilityAssist);
       // never accelerate a hull that is already dropping onto the water
@@ -396,8 +403,8 @@ export function stepBoat(
     const kd = ATTITUDE_KD * (1 + 0.4 * rt) * assist;
     const aw = Math.max(wetA, rt);
     // planing trim and banking
-    const trim = h.trim * smoothstep(TRIM_FADE_LO, TRIM_FADE_HI, speedRel);
-    const bank = -s.steer * d.spec.maxBankDeg * DEG * smoothstep(BANK_SPEED_LO, BANK_SPEED_HI, speedRel);
+    const trim = h.trim * TRIM_GAIN * smoothstep(TRIM_FADE_LO, TRIM_FADE_HI, speedRel);
+    const bank = -s.steer * d.spec.maxBankDeg * DEG * h.bankGain * smoothstep(BANK_SPEED_LO, BANK_SPEED_HI, speedRel);
     const errP = dPitch + trim * (1 - rt);
     const errR = dRoll + bank * (1 - rt);
     Tbp += Ip * (gain * errP - kd * wP) * aw;
