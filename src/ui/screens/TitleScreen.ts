@@ -83,7 +83,7 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
 
   const foot = el('div', { class: 'sw-title__foot' },
     el('span', { class: 'sw-mono' }, 'v0.1 · PHASE I'),
-    el('span', {}, el('span', { class: 'sw-key sw-kb-only' }, 'O'), 'SETTINGS'));
+    el('span', { class: 'sw-kb-only' }, el('span', { class: 'sw-key' }, 'O'), 'SETTINGS'));
 
   const hit = el('div', { class: 'sw-title__hit' });
   const root = el('div', { class: 'sw-screen sw-title' }, hit, top, prompt, foot);
@@ -100,9 +100,11 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
     }
     return true;
   };
+  /** A click that lands on the title while the settings drawer is open must not start the race. */
+  const drawerOpen = (): boolean => root.closest('.sw-root')?.querySelector('.sw-drawer[data-open="true"]') != null;
   navigable(prompt, { confirm: () => { fire(); } });
-  dispose.listen(hit, 'click', () => { fire(); });
-  dispose.listen(prompt, 'click', () => { fire(); });
+  dispose.listen(hit, 'click', () => { if (!drawerOpen()) fire(); });
+  dispose.listen(prompt, 'click', () => { if (!drawerOpen()) fire(); });
 
   const tick = (dt: number): void => {
     elapsed += dt;
@@ -120,9 +122,11 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
       offResize?.();
       offResize = ctx.onResize(() => emblem.setPixelScale(ctx.pixelScale()));
       retrigger(root, 'is-in');
-      offFrame?.();
-      offFrame = ctx.frame(tick);
+      offFrame?.(); offFrame = null;
       tick(0);
+      // Reduced motion: one static frame, no sweep loop.
+      const calm = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!calm) offFrame = ctx.frame(tick);
     },
     hide() {
       offFrame?.(); offFrame = null;

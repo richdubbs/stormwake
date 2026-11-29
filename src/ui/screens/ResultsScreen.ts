@@ -58,6 +58,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-kicker { font-size: 13px; letter-spacing: .18em; color: var(--sw-dim); text-transform: uppercase; white-space: nowrap; }
 .rs-h1 { margin: 2px 0 0; font-size: 42px; line-height: .98; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
 .rs[data-kind="failed"] .rs-title { border-left-color: #ff7a90; background: linear-gradient(100deg, rgba(170,12,38,.96), rgba(96,6,24,.9)); animation: rs-in-left .45s var(--sw-ease-out) backwards, rs-flicker 1.1s linear .4s 1; }
+.rs[data-mode="slalom"] .rs-h1, .rs[data-mode="gauntlet"] .rs-h1 { font-size: 38px; white-space: nowrap; }
 .rs[data-kind="failed"] .rs-kicker { color: #ffc2cb; }
 .rs[data-kind="failed"] .rs-h1 { font-size: 31px; line-height: 1.02; max-width: 470px; text-wrap: balance; }
 
@@ -129,6 +130,12 @@ export const RESULTS_CSS = /* css */ `
 
 /* ── compact variant of the left card + header (championship layouts) ── */
 .rs[data-champ="1"] .rs-h1 { font-size: 34px; }
+.rs[data-champ="1"] .rs-head { flex-wrap: nowrap; align-items: flex-start; max-width: none; }
+.rs[data-champ="1"] .rs-photo { padding: 5px 22px 5px 12px; }
+.rs[data-champ="1"] .rs-photo__t { font-size: 21px; }
+.rs[data-champ="1"] .rs-photo svg { width: 26px; height: 26px; }
+.rs[data-champ="1"] .rs-hints { left: 432px; }
+.rs[data-champ="1"] .sw-hints { gap: 14px; }
 .rs[data-champ="1"] .rs-title { padding: 6px 32px 7px 16px; }
 .rs[data-champ="1"] .rs-card { padding: 10px 16px 12px; }
 .rs[data-champ="1"] .rs-hero { min-height: 0; }
@@ -161,7 +168,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-crow:nth-child(even) { background: rgba(120,170,200,.12); }
 .rs-crow__bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; transform: scaleX(var(--f, 0)); transform-origin: left; background: rgba(255,178,26,.55); }
 .rs-crow__rank { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 15px; color: var(--sw-dim); text-align: center; }
-.rs-crow__name { font-size: 17px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; }
+.rs-crow__name { font-size: 17px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .rs-crow__pts { font-size: 16px; color: var(--sw-ink); min-width: 74px; text-align: right; }
 .rs-crow__pts small { font-size: 12px; color: var(--sw-dim); margin-left: 4px; font-weight: 700; }
 .rs-crow.is-you { z-index: 1; transform: scale(1.03); background: linear-gradient(90deg, rgba(25,227,255,.42), rgba(25,227,255,.12)); box-shadow: inset 0 0 0 1.5px var(--sw-cyan), 0 0 14px var(--sw-cyan-glow); }
@@ -191,7 +198,8 @@ export const RESULTS_CSS = /* css */ `
 .rs-row[data-tier="silver"] .rs-c-pos { background: ${MEDAL_CSS.silver.chrome}; color: #1a232d; }
 .rs-row[data-tier="bronze"] .rs-c-pos { background: ${MEDAL_CSS.bronze.chrome}; color: #2c1306; }
 .rs-c-chip { width: 6px; height: calc(var(--rs-row) - 12px); background: var(--chip, #fff); box-shadow: 0 0 8px var(--chip, #fff); }
-.rs-c-pilot { display: flex; align-items: center; gap: 8px; font-size: 17px; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-c-pilot { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 17px; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.rs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .rs-c-craft { font-size: 13px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; color: var(--sw-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rs-c-lap, .rs-c-time, .rs-c-gap { font-size: 14px; text-align: right; white-space: nowrap; }
 .rs-c-lap { color: var(--sw-dim); }
@@ -240,7 +248,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-champrow svg { flex: none; filter: drop-shadow(0 0 10px rgba(255,208,0,.55)); animation: sw-pop .6s var(--sw-ease-out) .9s backwards; }
 .rs-champrow__t { font-size: 38px; line-height: 1; letter-spacing: .06em; text-transform: uppercase; background: var(--rs-gold); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 2px 0 rgba(0,0,0,.5)) drop-shadow(0 0 12px rgba(255,208,0,.45)); padding-right: 6px; }
-.rs-reward.is-complete .rs-champrow__t { font-size: 25px; background: var(--rs-silver); filter: drop-shadow(0 2px 0 rgba(0,0,0,.5)); }
+.rs-reward.is-complete .rs-champrow__t { font-size: 25px; background-image: var(--rs-silver); filter: drop-shadow(0 2px 0 rgba(0,0,0,.5)); }
 .rs-champrow__s { font-size: 14px; letter-spacing: .16em; text-transform: uppercase; color: var(--sw-dim); margin-top: 3px; }
 .rs-unlock { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; margin-top: 8px; padding: 8px 12px 8px 10px;
   background: linear-gradient(90deg, rgba(255,208,0,.22), rgba(138,92,255,.16) 55%, rgba(25,227,255,.1)); border-left: 4px solid var(--sw-gold);
@@ -420,7 +428,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
       div('rs-row__in',
         span('rs-c-pos', el('b', { text: String(v.pos) })),
         span('rs-c-chip'),
-        span('rs-c-pilot', v.pilot !== '' && v.pilot, v.tag && span('rs-tag', 'YOU')),
+        span('rs-c-pilot', v.pilot !== '' && span('rs-name', v.pilot), v.tag && span('rs-tag', 'YOU')),
         span('rs-c-craft', v.craft),
         span(`rs-c-lap sw-num${v.fastestLap ? ' is-fl' : ''}`, v.bestLap),
         span('rs-c-time sw-num', v.time),
@@ -478,7 +486,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
       const pv = pilotView(c);
       const r = div(`rs-crow${c.isPlayer ? ' is-you' : ''}`,
         span('rs-crow__rank sw-num', String(c.rank)),
-        span('rs-crow__name', pv.name !== '' && pv.name, pv.tag && span('rs-tag', 'YOU')),
+        span('rs-crow__name', pv.name !== '' && span('rs-name', pv.name), pv.tag && span('rs-tag', 'YOU')),
         span('rs-crow__pts sw-num', String(c.points), el('small', { text: 'PTS' })),
         span('rs-crow__bar'));
       r.dataset.rank = String(c.rank);
@@ -591,7 +599,9 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     show(results, championship, records) { build(results, championship, records); },
     hide() { clearTimers(); disarm(); },
     onNav(nav) {
-      if (armedBtn !== null && nav !== 'confirm') disarm();
+      // Moving away (or backing out) cancels a pending ABANDON arm. 'confirm' is the second press itself and
+      // 'start' trails every Enter press (InputManager emits it after 'confirm'), so neither may disarm.
+      if (armedBtn !== null && (nav === 'up' || nav === 'down' || nav === 'left' || nav === 'right' || nav === 'back')) disarm();
       return false;
     },
     defaultFocus: () => primary,

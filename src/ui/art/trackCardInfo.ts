@@ -137,8 +137,8 @@ export interface CardPose {
 export function cardPose(distance: number): CardPose {
   const d = Math.max(0, Math.round(distance));
   if (d === 0) return { scale: 1.12, lift: 12, dim: 0, z: 5 };
-  if (d === 1) return { scale: 0.96, lift: 0, dim: 0.34, z: 3 };
-  return { scale: 0.93, lift: 0, dim: 0.46, z: 2 };
+  if (d === 1) return { scale: 0.96, lift: 0, dim: 0.26, z: 3 };
+  return { scale: 0.93, lift: 0, dim: 0.34, z: 2 };
 }
 
 /** Index of the playable track to select when the screen opens: the last hovered one, else the first. */

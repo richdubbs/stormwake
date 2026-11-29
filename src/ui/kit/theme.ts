@@ -44,7 +44,7 @@ export const UI_CSS = /* css */ `
 }
 .sw-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
 .sw-root [hidden] { display: none !important; }
-.sw-layer { position: absolute; inset: 0; pointer-events: none; }
+.sw-layer { position: absolute; inset: 0; pointer-events: none; isolation: isolate; } /* each layer is its own stacking context: z-indexes inside a part never leak over other layers */
 .sw-screen { position: absolute; inset: 0; pointer-events: none; }
 .sw-screen[data-state="out"] { opacity: 0; transition: opacity .18s ease-in; }
 

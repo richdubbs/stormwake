@@ -23,6 +23,8 @@ export interface UIContext {
   /** Play a UI sound (also done automatically for nav moves/selects made through kit controls). */
   sound(kind: UISound): void;
   openSettings(): void;
+  /** True while the settings drawer is open (screens should ignore background clicks then). */
+  settingsOpen(): boolean;
   /**
    * Subscribe to the UI animation frame (dt seconds, t seconds). The shared rAF loop only runs while
    * there is at least one subscriber, so subscribe in show() and unsubscribe in hide().

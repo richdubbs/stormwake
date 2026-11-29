@@ -20,8 +20,10 @@ const CSS = /* css */ `
   --fill: linear-gradient(180deg, rgba(8,18,30,.80), rgba(3,8,14,.66));
   --lt-fill: linear-gradient(180deg, #ffffff 0%, #eaf9ff 42%, #9fd0e4 52%, #f2fbff 100%); --lt-g: rgba(25,227,255,.55); }
 .hA-ccplate::after { content: ""; position: absolute; inset: 0; z-index: 0; opacity: 0; pointer-events: none;
-  background: radial-gradient(ellipse at 50% 50%, rgba(150,255,200,.95), rgba(255,208,0,.45) 55%, transparent 78%); }
-.hA-cclabel { margin-bottom: -2px; letter-spacing: .3em; font-size: 13px; color: var(--sw-cyan); text-shadow: 0 1px 0 rgba(0,0,0,.7); }
+  background: radial-gradient(ellipse at 50% 50%, rgba(150,255,200,.7), rgba(255,208,0,.32) 55%, transparent 78%); }
+.hA-ccplate > .hA-cclabel, .hA-ccplate > .hA-ccbody { position: relative; z-index: 1; }
+.hA-cclabel { display: block; max-width: 196px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: -2px; letter-spacing: .3em; font-size: 13px; color: var(--sw-cyan); text-shadow: 0 1px 0 rgba(0,0,0,.7); }
+.hA-ccplate.is-named .hA-cclabel { color: #8dffbf; }
 .hA-ccbody { display: flex; justify-content: center; }
 .hA-ccdigits { display: flex; align-items: baseline; justify-content: center; transform-origin: 50% 60%; }
 .hA-ccnum { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 68px; letter-spacing: -.02em; font-variant-numeric: tabular-nums; --lt-sw: 9px; --lt-gr: 18px; }
@@ -40,13 +42,13 @@ const CSS = /* css */ `
 
 /* floating banners under the clock */
 .hA-ccext { position: relative; width: 100%; height: 0; }
-.hA-ext, .hA-fail { position: absolute; left: 0; right: 0; top: 14px; display: flex; justify-content: center; transform-origin: 50% 0; }
+.hA-ext, .hA-fail { position: absolute; left: 0; right: 0; top: 8px; display: flex; justify-content: center; transform-origin: 50% 0; }
 .hA-ext { opacity: 0; --lt-g: rgba(39,224,143,.8); }
 .hA-ext[data-s="on"] { opacity: 1; }
-.hA-ext[data-s="old"] { opacity: .5; transform: translateY(52px) scale(.8); transition: transform .3s var(--sw-ease-spring), opacity .3s; }
+.hA-ext[data-s="old"] { opacity: .5; transform: translateY(66px) scale(.8); transition: transform .3s var(--sw-ease-spring), opacity .3s; }
 .hA-ext[data-s="out"] { opacity: 0; transform: translateY(-34px); transition: opacity .45s ease-in, transform .45s ease-in; }
-.hA-ext[data-s="outold"] { opacity: 0; transform: translateY(52px) scale(.8); transition: opacity .3s; }
-.hA-ext__in { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; padding: 2px 64px 5px; }
+.hA-ext[data-s="outold"] { opacity: 0; transform: translateY(66px) scale(.8); transition: opacity .3s; }
+.hA-ext__in { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; padding: 2px 64px 3px; }
 .hA-ext__in::before { content: ""; position: absolute; left: 0; right: 0; top: 6%; bottom: 0; z-index: -1;
   background: linear-gradient(90deg, transparent 0, rgba(3,8,14,.55) 15%, rgba(3,8,14,.55) 85%, transparent 100%); }
 .hA-ext[data-s="on"] .hA-ext__in { animation: hA-ext-in .5s cubic-bezier(.2,1.2,.35,1) both; }
@@ -55,12 +57,11 @@ const CSS = /* css */ `
   --lt-fill: linear-gradient(180deg, #fffbe0 0%, #ffe45c 40%, #d49a00 52%, #ffd651 100%); }
 .hA-ext__word { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 34px; letter-spacing: .03em; --lt-sw: 7px; --lt-gr: 16px;
   --lt-fill: linear-gradient(180deg, #f4fff8 0%, #8dffbd 40%, #12c874 52%, #7dffb4 100%); }
-.hA-ext__name { margin-top: 3px; font-size: 14px; letter-spacing: .28em; color: #c8ffe3; text-shadow: 0 1px 0 rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.9); }
 
 .hA-fail { --lt-g: rgba(255,42,75,.8); }
 .hA-fail__plate { --cut: 14px; --bw: 2px; padding: 8px 30px 9px; --edge-bg: linear-gradient(135deg, #ffc2cb, #ff2a4b 40%, #9c0f27 70%, #ff7b90);
   --fill: linear-gradient(180deg, rgba(60,4,15,.86), rgba(22,2,7,.74)); animation: hA-slam .5s cubic-bezier(.2,1.3,.35,1) both; }
-.hA-fail__t { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 30px; letter-spacing: .05em; white-space: pre; --lt-sw: 6px; --lt-gr: 12px;
+.hA-fail__t { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 26px; letter-spacing: .04em; white-space: pre; --lt-sw: 6px; --lt-gr: 12px;
   --lt-fill: linear-gradient(180deg, #fff1f3 0%, #ff7a90 42%, #e5193c 52%, #ff5570 100%); }
 
 @keyframes hA-urgent { 0%, 100% { opacity: 1; } 50% { opacity: .62; } }
@@ -76,7 +77,6 @@ interface ExtSlot {
   readonly inner: HTMLElement;
   readonly big: ReturnType<typeof layeredText>;
   readonly word: ReturnType<typeof layeredText>;
-  readonly name: ReturnType<typeof cellSpan>;
   readonly state: AttrCell;
   readonly bigOff: ClassCell;
 }
@@ -96,11 +96,10 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
   for (let i = 0; i < 2; i++) {
     const big = layeredText('hA-ext__big', '');
     const word = layeredText('hA-ext__word', '');
-    const name = cellSpan('hA-lbl hA-ext__name', '');
-    const inner = el('div', { class: 'hA-ext__in' }, el('div', { class: 'hA-ext__row' }, big.el, word.el), name.el);
+    const inner = el('div', { class: 'hA-ext__in' }, el('div', { class: 'hA-ext__row' }, big.el, word.el));
     const root = el('div', { class: 'hA-ext', data: { s: 'idle' } }, inner);
     slotsEl.appendChild(root);
-    slots.push({ root, inner, big, word, name, state: new AttrCell(root, 'data-s'), bigOff: new ClassCell(big.el, 'hA-off') });
+    slots.push({ root, inner, big, word, state: new AttrCell(root, 'data-s'), bigOff: new ClassCell(big.el, 'hA-off') });
   }
   const failT = layeredText('hA-fail__t', TIMEOUT_TEXT);
   const failPlate = el('div', { class: 'hA-plate hA-fail__plate' }, failT.el);
@@ -111,13 +110,22 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
 
   const offCell = new ClassCell(plate, 'hA-off');
   const urgentCell = new ClassCell(plate, 'is-urgent');
+  const namedCell = new ClassCell(plate, 'is-named');
   const ext = new ExtendedSlots(1.25);
 
   let lastDs = -1;
   let lastWhole = -1;
-  let wasUrgent = false;
+  let urgentNow = false;
+  let labelName = '';
+  let labelHold = 0;
   const used = [false, false];
   const bus = new Disposer();
+
+  /** The label under the clock shows the checkpoint name for a moment, then HURRY! / CHECKPOINT again. */
+  function refreshLabel(): void {
+    namedCell.set(labelHold > 0);
+    label.cell.set(labelHold > 0 ? labelName : urgentNow ? 'HURRY!' : 'CHECKPOINT');
+  }
 
   function syncSlots(): void {
     for (let i = 0; i < 2; i++) {
@@ -136,7 +144,9 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
     s.big.set(bigText);
     s.bigOff.set(bigText === '');
     s.word.set(bonus > 0 ? 'EXTENDED!' : 'CHECKPOINT!');
-    s.name.cell.set(bonus > 0 ? name.toUpperCase() : '');
+    labelName = name.toUpperCase();
+    labelHold = bonus > 0 && labelName !== '' ? 1.6 : 0;
+    refreshLabel();
     // The previous banner (if any) was flagged old by push(); draw both states, then pop the new one in.
     syncSlots();
     retrigger(s.inner, 'hA-ext-in');
@@ -153,7 +163,8 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
   return {
     el: root,
     start() {
-      lastDs = -1; lastWhole = -1; wasUrgent = false;
+      lastDs = -1; lastWhole = -1; urgentNow = false; labelName = ''; labelHold = 0;
+      refreshLabel();
       ext.clear();
       used[0] = used[1] = false;
       syncSlots();
@@ -169,9 +180,9 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
         if (ds !== lastDs) {
           lastDs = ds;
           num.set(fmtDeci(ds));
-          const urgent = isUrgent(t);
-          urgentCell.set(urgent);
-          if (urgent !== wasUrgent) { wasUrgent = urgent; label.cell.set(urgent ? 'HURRY!' : 'CHECKPOINT'); }
+          urgentNow = isUrgent(t);
+          urgentCell.set(urgentNow);
+          refreshLabel();
           if (shouldTick(lastWhole, t)) retrigger(plate, 'hA-tick');
           lastWhole = wholeSecond(t);
         }
@@ -180,6 +191,7 @@ export function createCheckpointClock(ctx: UIContext): HudPart {
         lastWhole = -1;
       }
       if (ext.tick(dt)) syncSlots();
+      if (labelHold > 0) { labelHold -= dt; if (labelHold <= 0) { labelHold = 0; refreshLabel(); } }
     },
     dispose() { bus.dispose(); root.remove(); },
   };

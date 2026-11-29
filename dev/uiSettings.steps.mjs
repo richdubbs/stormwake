@@ -19,6 +19,11 @@ const PAGES = ['graphics', 'audio', 'gameplay', 'controls'];
 const sleep = (page, ms) => page.waitForTimeout(ms);
 /** Wait for n rendered frames (headless software rendering at 1080p can be slow; the input manager polls once per frame). */
 const frames = (page, n) => page.evaluate((k) => new Promise((res) => { let i = 0; const f = () => (++i >= k ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); }), n);
+/** Wait until every finite CSS animation/transition has finished (slow software rendering can stretch them). */
+const settled = (page) => page.evaluate(() => Promise.race([
+  Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))),
+  new Promise((r) => setTimeout(r, 2500)),
+]));
 /** Press a key and give the input manager's per-frame poll time to turn it into a nav edge. */
 const press = async (page, key) => { await page.keyboard.press(key); await frames(page, 4); };
 const isOpen = (page) => page.evaluate(() => document.querySelector('.sw-drawer')?.dataset.open === 'true');
@@ -173,7 +178,7 @@ async function keys({ page, log }) {
   check(log, feel.length > 10, `feel strip shows a note (${feel.slice(0, 50)})`);
 
   // mouse: click a tab, drag a slider, click an option
-  await page.click('.sw-set__tab[data-tab="audio"]'); await sleep(page, 500);
+  await page.click('.sw-set__tab[data-tab="audio"]'); await sleep(page, 300); await settled(page);
   check(log, (await activeTab(page)) === 'audio', 'clicking the AUDIO tab switches page');
   const track = await page.locator('.sw-set__row--slider .sw-slider__track').nth(2).boundingBox(); // Engine
   await page.mouse.move(track.x + track.width * 0.1, track.y + track.height / 2);

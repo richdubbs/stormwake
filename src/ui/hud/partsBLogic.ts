@@ -263,4 +263,4 @@ export function seeded(seed: number): () => number {
 // ───────────────────────────── debug counters ─────────────────────────────
 
 /** Cheap counters (plain integers) the verification scripts read to prove unchanged frames do no work. */
-export const hudBStats = { minimapStatic: 0, minimapDynamic: 0 };
+export const hudBStats = { minimapStatic: 0, minimapRings: 0, minimapDynamic: 0 };

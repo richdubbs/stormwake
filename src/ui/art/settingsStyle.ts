@@ -4,6 +4,8 @@
  */
 export const SETTINGS_CSS = /* css */ `
 /* ── shell ───────────────────────────────────────────────── */
+/* Above every screen (carousels and cards use their own z-index) and the chrome toasts. */
+.sw-set { z-index: 40; }
 /* The drawer root also owns an invisible click-catcher to its left (so a click outside closes it) and a
    soft shadow that darkens the live scene next to the panel without hiding it. */
 .sw-set::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 2600px; pointer-events: none;
@@ -12,7 +14,7 @@ export const SETTINGS_CSS = /* css */ `
 .sw-set__panel { --cut: 26px; position: absolute; inset: 0; display: flex; flex-direction: column;
   clip-path: polygon(var(--cut) 0, 100% 0, 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)), 0 var(--cut)); }
 .sw-set__panel::before { inset: var(--bw) 0 var(--bw) var(--bw);
-  background: linear-gradient(165deg, rgba(13,25,39,.93), rgba(4,9,16,.90));
+  background: linear-gradient(165deg, rgba(13,25,39,.97), rgba(4,9,16,.96));
   clip-path: polygon(calc(var(--cut) - .6px) 0, 100% 0, 100% 100%, calc(var(--cut) - .6px) 100%, 0 calc(100% - var(--cut) + .6px), 0 calc(var(--cut) - .6px)); }
 
 /* ── header ──────────────────────────────────────────────── */

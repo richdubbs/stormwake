@@ -13,8 +13,8 @@ const CSS = /* css */ `
 .hA-pos { position: absolute; left: var(--sw-safe, 32px); top: var(--sw-safe, 32px); display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
 
 /* ── position badge ── */
-.hA-bwrap { position: relative; }
-.hA-badge { --cut: 22px; --bw: 2.5px; display: flex; align-items: center; gap: 4px; min-height: 124px; padding: 0 30px 0 12px; transform-origin: 20% 55%;
+.hA-bwrap { position: relative; z-index: 2; }
+.hA-badge { --cut: 22px; --bw: 2.5px; display: flex; align-items: center; gap: 4px; min-height: 124px; padding: 0 30px 0 12px; transform-origin: 10% 30%;
   --edge-bg: linear-gradient(135deg, #d4f4ff, #3d7d99 48%, #bfeaff);
   --fill: linear-gradient(160deg, rgba(10,22,34,.80), rgba(3,9,15,.64));
   --lt-fill: linear-gradient(180deg, #ffffff 0%, #e4f1f9 43%, #8fa9bd 52%, #d6e6f1 100%); --lt-g: rgba(25,227,255,.38); }
@@ -74,7 +74,7 @@ const CSS = /* css */ `
 
 .hA-bump { animation: hA-bump .5s cubic-bezier(.2,1.5,.4,1) both; }
 
-@keyframes hA-elastic { 0% { transform: scale(1); } 13% { transform: scale(1.46) rotate(-3deg); } 32% { transform: scale(.86) rotate(1.2deg); } 50% { transform: scale(1.15); }
+@keyframes hA-elastic { 0% { transform: scale(1); } 13% { transform: scale(1.3) rotate(-2.5deg); } 32% { transform: scale(.86) rotate(1.2deg); } 50% { transform: scale(1.15); }
   68% { transform: scale(.96); } 84% { transform: scale(1.035); } 100% { transform: scale(1); } }
 @keyframes hA-elastic-loss { 0% { transform: scale(1); } 14% { transform: scale(.8) translateX(-6px); } 30% { transform: scale(1.07) translateX(7px); } 46% { transform: scale(.96) translateX(-4px); }
   62% { transform: scale(1.02) translateX(3px); } 80% { transform: scale(.995); } 100% { transform: scale(1); } }

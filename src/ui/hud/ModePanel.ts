@@ -51,7 +51,7 @@ const CSS = /* css */ `
 @keyframes hb-mp-pop { 0% { transform: scale(1.65); } 100% { transform: scale(1); } }
 
 /* penalty chip + floater */
-.hb-mp__penwrap { position: relative; width: 148px; display: flex; justify-content: flex-end; align-items: flex-end; }
+.hb-mp__penwrap { position: relative; width: 142px; display: flex; justify-content: flex-end; align-items: flex-end; }
 .hb-mp__pen { position: relative; display: inline-flex; align-items: baseline; gap: 6px; height: 28px; padding: 0 12px 0 10px; align-self: flex-end; margin-bottom: 4px; opacity: 0;
   background: linear-gradient(180deg, rgba(120,12,32,.88), rgba(60,6,18,.88)); border: 1px solid rgba(255,42,75,.8); transform: translateY(4px);
   clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); transition: opacity .15s, transform .2s var(--sw-ease-spring); }
@@ -60,13 +60,13 @@ const CSS = /* css */ `
 .hb-mp__penl { font-weight: 800; font-size: 13px; letter-spacing: .12em; color: #ff8a9b; text-transform: uppercase; }
 .hb-mp__pen.is-hit { animation: hb-mp-hit .7s ease-out; }
 @keyframes hb-mp-hit { 0% { transform: scale(1.3); filter: brightness(2.1); } 35% { transform: scale(1); filter: brightness(1.6); } 100% { transform: scale(1); filter: none; } }
-.hb-mp__float { position: absolute; right: 40px; top: 24px; font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 21px; color: var(--sw-crimson); opacity: 0;
+.hb-mp__float { position: absolute; right: 36px; top: 3px; font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 21px; color: var(--sw-crimson); opacity: 0;
   text-shadow: 0 2px 0 rgba(0,0,0,.8), 0 0 10px rgba(255,42,75,.9); }
 .hb-mp__float.is-on { animation: hb-mp-float .95s ease-out; }
-@keyframes hb-mp-float { 0% { opacity: 0; transform: translateY(10px) scale(.7); } 14% { opacity: 1; transform: translateY(0) scale(1.15); } 100% { opacity: 0; transform: translateY(-38px) scale(1); } }
+@keyframes hb-mp-float { 0% { opacity: 0; transform: translateY(12px) scale(.7); } 14% { opacity: 1; transform: translateY(0) scale(1.15); } 100% { opacity: 0; transform: translateY(-34px) scale(1); } }
 
 /* gauntlet title */
-.hb-mp__title { white-space: nowrap; font-weight: 800; font-size: 23px; line-height: 25px; letter-spacing: .1em; text-transform: uppercase; color: #fff; align-self: flex-end;
+.hb-mp__title { white-space: nowrap; font-weight: 800; font-size: 21px; line-height: 24px; letter-spacing: .1em; text-transform: uppercase; color: #fff; align-self: flex-end;
   text-shadow: 0 2px 0 rgba(0,0,0,.7), 0 0 12px rgba(0,0,0,.7); }
 .hb-mp__title b { display: block; font-size: 13px; line-height: 14px; letter-spacing: .2em; color: var(--sw-amber); margin-bottom: 2px; }
 

@@ -22,7 +22,7 @@ const CIRC = 2 * Math.PI * RADIUS;
 const CSS = /* css */ `
 .hA-ss { position: absolute; inset: 0; pointer-events: none; }
 .hA-ss__stack { --C: ${CIRC.toFixed(3)}; --wa: ${sweetStart(BEAT_SEC, SWEET_SEC).toFixed(4)}; --t: 0; --ring: #19e3ff; --win: #27e08f; --burst: #7dffb4;
-  position: absolute; left: 50%; top: 43%; width: 0; height: 0; }
+  position: absolute; left: 50%; top: 44%; width: 0; height: 0; }
 .hA-ss__stack[data-expect="brake"] { --ring: #ffb21a; }
 .hA-ss__stack[data-expect="throttle"] { --ring: #27e08f; }
 .hA-ss__stack[data-res="2"] { --ring: #ffd000; --win: #ffd000; --burst: #ffd84a; }
@@ -50,6 +50,7 @@ const CSS = /* css */ `
 .hA-ss__headwrap { position: absolute; inset: 0; transform: rotate(calc(var(--t) * 360deg)); }
 .hA-ss__head { position: absolute; left: 50%; top: 4px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: #fff;
   box-shadow: 0 0 0 3px var(--ring), 0 0 14px 2px var(--ring); }
+.hA-ss__ringin.is-hot .hA-ss__glow { stroke: var(--win); opacity: .55; }
 .hA-ss__ringin.is-hot .hA-ss__head { box-shadow: 0 0 0 3px var(--win), 0 0 18px 4px var(--win); }
 
 /* numeral */

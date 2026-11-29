@@ -25,7 +25,8 @@ const COL_INNER_W = 316; // info panel inner width (name fitting)
 const CARD_W = 128;
 const CARD_GAP = 8;
 const CARD_H = 94;
-const FIG_GLYPH_W = 216; // schematic glyph width in px (reference px)
+const FIG_GLYPH_W = 216;
+const FIG_X = 30; // schematic left inset (px) // schematic glyph width in px (reference px)
 const TWEEN_SECONDS = 0.55;
 
 const BOAT_CSS = /* css */ `
@@ -35,7 +36,8 @@ const BOAT_CSS = /* css */ `
 .bs[data-cls="expert"] { --cls: var(--sw-crimson); }
 
 /* header */
-.bs-head { position: absolute; left: 32px; top: 22px; max-width: 900px; }
+.bs-head { position: absolute; left: 32px; top: 22px; display: flex; align-items: center; gap: 26px; }
+.bs-back { margin-top: 6px; }
 .bs-head__tag { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .24em; color: var(--sw-cyan); text-transform: uppercase;
   text-shadow: 0 1px 0 rgba(0,0,0,.7), 0 0 12px rgba(0,0,0,.8); }
 .bs-head__tag::before { content: ""; width: 28px; height: 4px; background: var(--sw-cyan); box-shadow: 0 0 10px var(--sw-cyan-glow); transform: skewX(-32deg); }
@@ -68,11 +70,12 @@ const BOAT_CSS = /* css */ `
 .bs-tag { font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--cls); display: flex; align-items: center; gap: 8px; min-height: 18px; white-space: nowrap; }
 .bs-tag::before { content: ""; width: 18px; height: 3px; background: var(--cls); transform: skewX(-32deg); box-shadow: 0 0 8px var(--cls); }
 .bs-desc { position: relative; height: 84px; margin-top: 2px; }
-.bs-desc__layer { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; transition: opacity .22s, transform .3s var(--sw-ease-out); }
+.bs-desc__layer { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 6px; transition: opacity .12s linear, transform .3s var(--sw-ease-out); }
 .bs-desc .sw-body { margin: 0; color: #b9d2e4; }
 .bs-desc__morph { opacity: 0; transform: translateY(8px); pointer-events: none; }
 .bs-info.is-morph .bs-desc__blurb { opacity: 0; transform: translateY(-8px); }
-.bs-info.is-morph .bs-desc__morph { opacity: 1; transform: none; }
+.bs-info.is-morph .bs-desc__morph { opacity: 1; transform: none; transition: opacity .2s linear .12s, transform .3s var(--sw-ease-out) .1s; }
+.bs-info:not(.is-morph) .bs-desc__blurb { transition: opacity .2s linear .12s, transform .3s var(--sw-ease-out) .1s; }
 .bs-desc__label { font-size: 13px; letter-spacing: .2em; font-weight: 800; color: var(--sw-amber); text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
 .bs-desc__label::before { content: ""; width: 8px; height: 8px; background: var(--sw-amber); transform: rotate(45deg); box-shadow: 0 0 8px var(--sw-amber); }
 .bs-desc .bs-morph-text { color: #ffe3ad; font-size: 14px; line-height: 1.32; }
@@ -96,7 +99,7 @@ const BOAT_CSS = /* css */ `
 .bs-od-wrap::before { content: ""; position: absolute; inset: -10px -14px; opacity: 0; pointer-events: none; transition: opacity .25s;
   background: radial-gradient(ellipse at 50% 50%, rgba(255,178,26,.62), rgba(255,120,0,.18) 55%, transparent 72%); }
 .bs-od-wrap.is-on::before { opacity: 1; animation: sw-pulse 1.5s ease-in-out infinite; }
-.bs-od::before { background: linear-gradient(180deg, rgba(78,46,2,.95), rgba(26,14,2,.96)); }
+.bs-od::before { background: repeating-linear-gradient(135deg, rgba(255,178,26,.16) 0 7px, transparent 7px 14px), linear-gradient(180deg, rgba(86,50,2,.96), rgba(28,15,2,.97)); }
 .bs-od { width: 100%; min-height: 52px; padding: 0 14px 0 12px; font-size: 18px; letter-spacing: .06em; white-space: nowrap; justify-content: space-between; --edge: var(--sw-amber); }
 .bs-od__in { display: flex; align-items: center; gap: 8px; }
 .bs-od__in .sw-key { margin-right: 4px; }
@@ -179,12 +182,12 @@ const BOAT_CSS = /* css */ `
 .bs-plate__no { display: inline-flex; align-items: center; justify-content: center; min-width: 46px; height: 28px; padding: 0 8px; font-size: 20px; color: #0b1118; background: #f1f6fa;
   clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
 .bs-fig { position: relative; flex: 1 1 auto; min-height: 0; }
-.bs-fig__g { position: absolute; left: 14px; top: 4px; width: ${FIG_GLYPH_W}px; height: ${Math.round(FIG_GLYPH_W * 48 / 134)}px; }
+.bs-fig__g { position: absolute; left: ${FIG_X}px; top: 4px; width: ${FIG_GLYPH_W}px; height: ${Math.round(FIG_GLYPH_W * 48 / 134)}px; }
 .bs-fig__g > svg { position: absolute; inset: 0; opacity: 0; transform: translateX(14px); transition: opacity .25s, transform .4s var(--sw-ease-out); }
 .bs-fig__g > svg.is-on { opacity: 1; transform: none; }
 .bs-dim { position: absolute; background: rgba(150,230,255,.55); pointer-events: none; transition: left .4s var(--sw-ease-spring), width .4s var(--sw-ease-spring), top .4s var(--sw-ease-spring), height .4s var(--sw-ease-spring); }
 .bs-dim--h { height: 1px; }
-.bs-dim--v { width: 1px; left: ${FIG_GLYPH_W + 26}px; }
+.bs-dim--v { width: 1px; left: ${FIG_X + FIG_GLYPH_W + 12}px; }
 .bs-dim--h::before, .bs-dim--h::after { content: ""; position: absolute; top: -4px; width: 1px; height: 9px; background: inherit; }
 .bs-dim--h::before { left: 0; } .bs-dim--h::after { right: 0; }
 .bs-dim--v::before, .bs-dim--v::after { content: ""; position: absolute; left: -4px; height: 1px; width: 9px; background: inherit; }
@@ -295,11 +298,15 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
   // ── root ─────────────────────────────────────────────────────────────────────
   const root = el('div', { class: 'sw-screen bs', data: { cls: 'pro' } });
 
-  // header
+  // header: context title + a back button (mouse users; Esc / B also go back through UIRoot)
   const headTitle = new TextCell('');
+  const backBtn = button(hint('ESC', 'B', 'Back'), { variant: 'ghost', size: 'sm', sound: 'back', onClick: () => ctx.actions.back() }, ctx.sound);
+  backBtn.classList.add('bs-back');
   root.appendChild(el('div', { class: 'bs-head sw-in-down' },
-    el('div', { class: 'bs-head__tag sw-display' }, 'Dry-dock · choose your craft'),
-    el('div', { class: 'bs-head__title' }, headTitle.node)));
+    el('div', {},
+      el('div', { class: 'bs-head__tag sw-display' }, 'Dry-dock · choose your craft'),
+      el('div', { class: 'bs-head__title' }, headTitle.node)),
+    backBtn));
 
   // ── info panel ───────────────────────────────────────────────────────────────
   const rosterNo = new TextCell('01');
@@ -483,13 +490,11 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
   root.appendChild(carousel);
 
   // ── bottom bar ───────────────────────────────────────────────────────────────
-  const backBtn = button(hint('ESC', 'B', 'Back'), { variant: 'ghost', size: 'sm', sound: 'back', onClick: () => ctx.actions.back() }, ctx.sound);
-  backBtn.classList.add('bs-back');
   const confLabel = el('span', { class: 'bs-conf__in' });
-  const confBtn = button(confLabel, { variant: 'primary', size: 'lg', onClick: () => tryConfirm() }, ctx.sound);
+  const confBtn = button(confLabel, { variant: 'primary', size: 'lg', onClick: () => tryConfirm(false) }, ctx.sound);
   confBtn.classList.add('bs-conf');
   const bottom = el('div', { class: 'bs-bottom' },
-    el('div', { class: 'bs-bottom__l' }, backBtn, hintBar([
+    el('div', { class: 'bs-bottom__l' }, hintBar([
       { kb: '← →', pad: 'D-PAD', label: 'Craft' },
       { kb: 'Q E', pad: 'LB RB', label: 'Livery' },
       { kb: '↑ ↓', pad: 'D-PAD', label: 'Select' },
@@ -532,14 +537,14 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     info.classList.toggle('is-morph', previewOn);
   }
 
-  function tryConfirm(): void {
+  function tryConfirm(playSelect = true): void {
     const b = spec();
     if (isLocked(b, unlocks())) {
       ctx.sound('lock');
       retrigger(cards[sel]!, 'sw-shake');
       return;
     }
-    ctx.sound('select');
+    if (playSelect) ctx.sound('select');
     const r = slotReport(slot);
     ctx.actions.confirmBoat(b.id as BoatId, r.livery, r.gold);
   }
@@ -624,7 +629,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     // schematic dimension lines follow the silhouette bounds
     const bd = GLYPH_BOUNDS[b.hull];
     const s = FIG_GLYPH_W / 134;
-    dimH.style.left = `${(14 + (bd.x0 + 14) * s).toFixed(1)}px`;
+    dimH.style.left = `${(FIG_X + (bd.x0 + 14) * s).toFixed(1)}px`;
     dimH.style.width = `${((bd.x1 - bd.x0) * s).toFixed(1)}px`;
     dimH.style.top = `${(4 + (24 + bd.y) * s + 7).toFixed(1)}px`;
     dimV.style.top = `${(4 + (24 - bd.y) * s).toFixed(1)}px`;
@@ -745,13 +750,15 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
       for (const r of [rowAccel, rowHandling, rowArmor, rowBoost]) r.fill.style.setProperty('--v', '0');
       speedBar.fill.style.setProperty('--v', '0');
       speedBar.od!.style.setProperty('--v', '0');
-      cards.forEach((c, i) => { c.classList.toggle('is-sel', false); c.classList.toggle('is-locked', isLocked(BOATS[i]!, unlocks())); c.classList.toggle('is-champ', BOATS[i]!.unlockable && !isLocked(BOATS[i]!, unlocks())); });
       cards.forEach((c, i) => {
         const b = BOATS[i]!;
         const locked = isLocked(b, unlocks());
+        c.classList.remove('is-sel');
+        c.classList.toggle('is-locked', locked);
+        c.classList.toggle('is-champ', b.unlockable && !locked);
         c.querySelector('.bs-card__lock')?.remove();
         c.querySelector('.bs-card__star')?.remove();
-        const race = c.querySelector('.bs-card__race') as HTMLElement | null;
+        const race = c.querySelector<HTMLElement>('.bs-card__race');
         if (race) race.hidden = locked;
         if (locked) c.appendChild(el('div', { class: 'bs-card__lock' }, icon(ICON_LOCK, 17)));
         else if (b.unlockable) c.appendChild(el('div', { class: 'bs-card__star' }, icon(ICON_STAR, 13)));
@@ -772,7 +779,6 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
         case 'tabLeft': cycleLivery(-1); return true;
         case 'tabRight': cycleLivery(1); return true;
         case 'morph': setPreview(!previewOn); ctx.sound('select'); return true;
-        case 'start': tryConfirm(); return true;
         default: return false;
       }
     },

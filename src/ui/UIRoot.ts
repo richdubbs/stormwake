@@ -125,6 +125,7 @@ export function createUI(opts: UIOptions): IUI {
     onResize: (fn) => { resizeFns.push(fn); return () => { const i = resizeFns.indexOf(fn); if (i >= 0) resizeFns.splice(i, 1); }; },
     sound,
     openSettings: () => openDrawer(),
+    settingsOpen: () => drawer !== null && drawer.isOpen,
     frame: onFrame,
     addStyle,
     stageSize: () => ({ width: stageW, height: stageH }),

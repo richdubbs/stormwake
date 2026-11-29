@@ -4,7 +4,7 @@
  *   HUDB=shots  node scripts/smoke.mjs dev/ui.html --no-webgpu --steps dev/uiHudB.steps.mjs
  *   HUDB=events ...   ring:pass / ring:miss / pickup / catastrophe / collide:wall mid-animation screenshots
  *   HUDB=perf   ...   ms per updateHUD call, DOM mutations + canvas redraws over 300 unchanged frames
- *   (default: all three)  Output PNGs: artifacts/hudb-*.png
+ *   (default: all; also HUDB=resize)  Output PNGs: artifacts/hudb-*.png
  *
  * The harness loop is frozen (rAF stubbed) before scripted model updates so it cannot fight the script;
  * CSS animations are paused at fixed times through the Web Animations API for deterministic mid-animation shots.
@@ -14,7 +14,7 @@ const SIZES = ['1280x720', '1920x1080'];
 
 export default async function steps({ page, log }) {
   const what = (process.env.HUDB || 'all').split(',');
-  const want = (k) => what.includes('all') || what.includes(k);
+  const want = (k) => (what.includes('all') && k !== 'resize') || what.includes(k);
   const base = new URL(page.url()).origin;
   const open = async (scenario, size) => {
     const [w, h] = size.split('x').map(Number);
@@ -85,6 +85,11 @@ export default async function steps({ page, log }) {
     await upd((m) => { m.ringsPassed = 21; m.ringCombo = 11; m.totalTime = 63.2; });
     await shot('ev-slalom-hot-combo', { x: 560, y: 30, width: 800, height: 210 });
 
+    // gauntlet: on pace for silver, a penalty chip
+    await prepare('gauntlet', 'm.totalTime = 64.3; m.penaltyTime = 0;');
+    await upd((m) => { m.penaltyTime = 2.5; m.totalTime = 64.7; });
+    await shot('ev-gauntlet-silver', { x: 560, y: 30, width: 800, height: 210 });
+
     // pickups: blue, crimson, gold (edge flash + bar flash)
     await prepare('racing', 'm.fuel = 6.2; m.speedKt = 150;');
     for (const [k, name] of [[0, 'blue'], [1, 'crimson'], [2, 'gold']]) {
@@ -123,6 +128,24 @@ export default async function steps({ page, log }) {
     await thaw();
   }
 
+  if (want('resize')) {
+    // 1280x720 -> 1920x1080 -> 3840x2160 without reloading: canvases must be re-rendered at the new pixel scale
+    await open('racing', '1280x720');
+    const probe = () => page.evaluate(async () => {
+      const st = (await import('/src/ui/hud/partsBLogic.ts')).hudBStats;
+      const cv = document.querySelectorAll('.hb-mm__cv');
+      return { staticRenders: st.minimapStatic, canvasPx: cv[0].width, canvasCss: cv[0].getBoundingClientRect().width };
+    });
+    log('resize@1280', JSON.stringify(await probe()));
+    for (const size of ['1920x1080', '3840x2160']) {
+      const [w, h] = size.split('x').map(Number);
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(500);
+      log('resize@' + size, JSON.stringify(await probe()));
+      await page.screenshot({ path: `artifacts/hudb-resize-${size}.png`, clip: { x: w - w * 0.2, y: 0, width: w * 0.2, height: h * 0.36 } });
+    }
+  }
+
   if (want('perf')) {
     await open('racing', '1920x1080');
     await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
@@ -158,6 +181,7 @@ export default async function steps({ page, log }) {
           return [k, orig];
         });
         const dyn0 = stats.minimapDynamic;
+        const ring0 = stats.minimapRings;
         const sta0 = stats.minimapStatic;
         for (let i = 0; i < 300; i++) window.__ui.updateHUD(m, 0.0069);
         await new Promise((r) => setTimeout(r, 50)); // let observers flush
@@ -166,7 +190,7 @@ export default async function steps({ page, log }) {
         for (const [k, orig] of wrapped) proto[k] = orig;
         out[`${scenario}.unchanged300`] = {
           mutationsPerPart: Object.fromEntries(names.map((n, i) => [n, counts[i] + flush[i]])),
-          canvasCalls, minimapDynamicRedraws: stats.minimapDynamic - dyn0, minimapStaticRenders: stats.minimapStatic - sta0,
+          canvasCalls, minimapDynamicRedraws: stats.minimapDynamic - dyn0, minimapRingRedraws: stats.minimapRings - ring0, minimapStaticRenders: stats.minimapStatic - sta0,
         };
 
         // 2) continuously changing model: speed, fuel, rpm, rivals, player, slipstream, combos, time
@@ -231,6 +255,57 @@ export default async function steps({ page, log }) {
           msPerCallWithForcedLayout: +((layoutMs - stepMs) / N).toFixed(4),
           minimapDynamicRedrawsPer5000Frames: dynRedraws,
         };
+      }
+      // 3) per-part cost of the four B parts alone (fake context, detached host), same changing model
+      {
+        const { EventBus } = await import('/src/core/EventBus.ts');
+        const mk = {
+          Minimap: (await import('/src/ui/hud/Minimap.ts')).createMinimap,
+          SpeedGauge: (await import('/src/ui/hud/SpeedGauge.ts')).createSpeedGauge,
+          EdgeFx: (await import('/src/ui/hud/EdgeFx.ts')).createEdgeFx,
+          ModePanel: (await import('/src/ui/hud/ModePanel.ts')).createModePanel,
+        };
+        const host = document.createElement('div');
+        host.className = 'sw-root';
+        document.body.appendChild(host);
+        const fctx = {
+          bus: new EventBus(), actions: {}, settings: {}, pixelScale: () => 1.5, onResize: () => () => {}, sound() {}, openSettings() {},
+          frame: () => () => {}, addStyle() {}, stageSize: () => ({ width: 1280, height: 720 }),
+        };
+        const m = createHudModel();
+        fx.applyHudScenario(m, 'slalom', 0, course.spline);
+        const q = createTrackSample();
+        const N = 5000;
+        const step = (i) => {
+          const t = i * 0.0069;
+          m.speedKt = 120 + 90 * Math.abs(Math.sin(t * 0.7)); m.overspeed = m.speedKt > m.baseKt;
+          m.fuel = 6 + 6 * Math.sin(t * 0.9) * Math.sin(t * 0.9); m.rpm01 = 0.5 + 0.5 * Math.sin(t * 2.1);
+          m.slipstream = 0.5 + 0.5 * Math.sin(t * 1.3); m.totalTime = 50 + t;
+          m.ringCombo = Math.floor(t) % 12; m.ringsPassed = Math.floor(t * 2) % 30; m.penaltyTime = (Math.floor(t * 0.3) % 4) * 2.5;
+          course.spline.sampleAt(0, (520 + t * 90) % course.spline.mainLength, 0, q);
+          m.playerX = q.cx; m.playerZ = q.cz; m.playerYaw = Math.atan2(-q.tx, -q.tz);
+          for (let r = 0; r < m.rivals.length; r++) {
+            const rv = m.rivals[r]; rv.active = true;
+            course.spline.sampleAt(0, (520 + t * 90) + (r - 5) * 38 + Math.sin(t + r) * 6, 0, q);
+            rv.x = q.cx + q.rx * ((r % 3) - 1) * 10; rv.z = q.cz + q.rz * ((r % 3) - 1) * 10;
+          }
+        };
+        let t0 = performance.now();
+        for (let i = 0; i < N; i++) step(i);
+        const base = performance.now() - t0;
+        const per = {};
+        for (const [name, make] of Object.entries(mk)) {
+          const part = make(fctx);
+          host.appendChild(part.el);
+          part.start(course.layout, course.spline, 'slalom');
+          for (let i = 0; i < 500; i++) { step(i); part.update(m, 0.0069); }
+          t0 = performance.now();
+          for (let i = 0; i < N; i++) { step(i + 500); part.update(m, 0.0069); }
+          per[name] = +(((performance.now() - t0) - base) / N).toFixed(4);
+          part.dispose();
+        }
+        host.remove();
+        out['perPartMsPerUpdate(slalom,changing)'] = per;
       }
       return out;
     });

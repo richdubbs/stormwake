@@ -172,14 +172,20 @@ export function bevelColor(light: number): string {
 // ───────────────────────────── caustic texture ─────────────────────────────
 
 let causticTex: HTMLCanvasElement | null = null;
+let causticBuilding = false;
+const causticWaiters: (() => void)[] = [];
 
 /**
- * Tileable water-caustic network (iterated domain warp), computed once into an alpha texture:
- * bright cyan-white web lines on transparent. ~20 ms the first time, free afterwards.
+ * Tileable water-caustic network (iterated domain warp), computed once into an alpha texture: bright
+ * cyan-white web lines on transparent. Built in small row chunks across a few timer ticks so showing
+ * the title never hitches; `cb` runs when the texture exists (immediately if it already does).
  */
-function causticTexture(): HTMLCanvasElement {
-  if (causticTex) return causticTex;
-  const N = 150;
+function whenCausticsReady(cb: (tex: HTMLCanvasElement) => void): void {
+  if (causticTex) { cb(causticTex); return; }
+  causticWaiters.push(() => cb(causticTex!));
+  if (causticBuilding) return;
+  causticBuilding = true;
+  const N = 144;
   const c = document.createElement('canvas');
   c.width = N; c.height = N;
   const g = c.getContext('2d')!;
@@ -187,28 +193,37 @@ function causticTexture(): HTMLCanvasElement {
   const TAU = Math.PI * 2;
   const time = 23.7;
   const inten = 0.005;
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      const px = ((x / N) * TAU * 2) % TAU - 250;
-      const py = ((y / N) * TAU * 2) % TAU - 250;
-      let ix = px; let iy = py; let acc = 1;
-      for (let n = 0; n < 5; n++) {
-        const t = time * (1 - 3.5 / (n + 1));
-        const nx = px + Math.cos(t - ix) + Math.sin(t + iy);
-        const ny = py + Math.sin(t - iy) + Math.cos(t + ix);
-        ix = nx; iy = ny;
-        acc += 1 / Math.hypot((px * inten) / Math.sin(ix + t), (py * inten) / Math.cos(iy + t));
+  const ROWS_PER_TICK = 18;
+  let y0 = 0;
+  const work = (): void => {
+    const y1 = Math.min(N, y0 + ROWS_PER_TICK);
+    for (let y = y0; y < y1; y++) {
+      for (let x = 0; x < N; x++) {
+        const px = ((x / N) * TAU * 2) % TAU - 250;
+        const py = ((y / N) * TAU * 2) % TAU - 250;
+        let ix = px; let iy = py; let acc = 1;
+        for (let n = 0; n < 5; n++) {
+          const t = time * (1 - 3.5 / (n + 1));
+          const nx = px + Math.cos(t - ix) + Math.sin(t + iy);
+          const ny = py + Math.sin(t - iy) + Math.cos(t + ix);
+          ix = nx; iy = ny;
+          acc += 1 / Math.hypot((px * inten) / Math.sin(ix + t), (py * inten) / Math.cos(iy + t));
+        }
+        acc /= 5;
+        const v = Math.pow(Math.abs(1.17 - Math.pow(acc, 1.4)), 8);
+        const a = Math.max(0, Math.min(1, v * 1.9));
+        const o = (y * N + x) * 4;
+        img.data[o] = 200; img.data[o + 1] = 246; img.data[o + 2] = 255; img.data[o + 3] = Math.round(a * 255);
       }
-      acc /= 5;
-      const v = Math.pow(Math.abs(1.17 - Math.pow(acc, 1.4)), 8);
-      const a = Math.max(0, Math.min(1, v * 1.9));
-      const o = (y * N + x) * 4;
-      img.data[o] = 200; img.data[o + 1] = 246; img.data[o + 2] = 255; img.data[o + 3] = Math.round(a * 255);
     }
-  }
-  g.putImageData(img, 0, 0);
-  causticTex = c;
-  return c;
+    y0 = y1;
+    if (y0 < N) { setTimeout(work, 0); return; }
+    g.putImageData(img, 0, 0);
+    causticTex = c;
+    causticBuilding = false;
+    for (const w of causticWaiters.splice(0)) w();
+  };
+  setTimeout(work, 0);
 }
 
 // ───────────────────────────── the emblem element ─────────────────────────────
@@ -337,6 +352,13 @@ export function createEmblem(glyphWidthCss = 860): EmblemArt {
   let patternA: CanvasPattern | null = null;
   let patternB: CanvasPattern | null = null;
 
+  let alive = true;
+  whenCausticsReady((tex) => {
+    if (!alive) return;
+    patternA = sg.createPattern(tex, 'repeat');
+    patternB = sg.createPattern(tex, 'repeat');
+  });
+
   const setPixelScale = (s: number): void => {
     ps = Math.max(0.5, Math.min(2, s));
     const w = Math.max(2, Math.round(widthCss * ps));
@@ -345,8 +367,6 @@ export function createEmblem(glyphWidthCss = 860): EmblemArt {
     cw = w; ch = h;
     canvas.width = scratch.width = w;
     canvas.height = scratch.height = h;
-    patternA = sg.createPattern(causticTexture(), 'repeat');
-    patternB = sg.createPattern(causticTexture(), 'repeat');
   };
 
   const designToPx = (): number => cw / vb.w;
@@ -479,6 +499,6 @@ export function createEmblem(glyphWidthCss = 860): EmblemArt {
   const wrap = el('div', { class: 'sw-emblem', style: `width:${widthCss}px;height:${heightCss.toFixed(1)}px` }, root, canvas);
   return {
     el: wrap, width: widthCss, height: heightCss, setPixelScale, paint,
-    dispose: () => { wrap.remove(); cw = ch = 0; patternA = patternB = null; },
+    dispose: () => { alive = false; wrap.remove(); cw = ch = 0; patternA = patternB = null; },
   };
 }

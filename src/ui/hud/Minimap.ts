@@ -3,14 +3,15 @@
  *
  *  - static layer (canvas, drawn once per race and on resize): glowing ribbon, dashed shortcuts, start line,
  *    checkpoint ticks, hazard diamonds. North-up, whole course fitted, uniform scale.
- *  - dynamic layer (canvas): rival dots, the player chevron and (slalom) the rings still to come. It is cleared
- *    and redrawn ONLY when a dot moved more than ~0.6 px, a dot appeared/disappeared/changed colour, the chevron
- *    turned noticeably or the ring counter changed (see DotGate). Unchanged frames touch nothing.
+ *  - ring layer (canvas, slalom only): the rings still to come; redrawn only when the ring counter changes.
+ *  - dynamic layer (canvas): rival dots and the player chevron. It is cleared and redrawn ONLY when a dot moved
+ *    more than ~0.6 px, a dot appeared/disappeared/changed colour or the chevron turned noticeably (see DotGate).
+ *    Unchanged frames touch nothing.
  *  - catastrophe markers are tiny DOM elements pulsed by CSS: hidden until bus `catastrophe` 0 (warning ring),
  *    solid hazard mark after value 1 (impact).
  */
 import { MAX_BOATS } from '../../core/types';
-import type { EventMode, HudModel, TrackLayout } from '../../core/types';
+import type { EventMode, TrackLayout } from '../../core/types';
 import type { TrackSpline } from '../../tracks/TrackSpline';
 import { el } from '../kit/dom';
 import type { HudPart, UIContext } from '../types';
@@ -68,14 +69,16 @@ export function createMinimap(ctx: UIContext): HudPart {
   ctx.addStyle('hudb-minimap', CSS);
 
   const staticCv = el('canvas', { class: 'hb-mm__cv' });
+  const ringCv = el('canvas', { class: 'hb-mm__cv' });
   const dynCv = el('canvas', { class: 'hb-mm__cv' });
   const cats = el('div', { class: 'hb-mm__cats' });
   const root = el('div', { class: 'hb-mm', aria: { hidden: 'true' } },
     el('div', { class: 'hb-mm__plate' }),
-    staticCv, cats, dynCv,
+    staticCv, ringCv, cats, dynCv,
     el('div', { class: 'hb-mm__n', text: 'N' }));
   const sg = staticCv.getContext('2d');
   const dg = dynCv.getContext('2d');
+  const rg = ringCv.getContext('2d');
 
   const gate = new DotGate(SLOTS, 0.6, 0.05);
   const lastColor: string[] = Array.from({ length: SLOTS }, () => '');
@@ -89,14 +92,18 @@ export function createMinimap(ctx: UIContext): HudPart {
   let lastRings = -1;
   let catMarkers: CatMarker[] = [];
 
-  function sizeCanvases(): void {
-    ps = Math.max(0.5, ctx.pixelScale());
-    const px = Math.max(1, Math.round(SIZE * ps));
-    for (const cv of [staticCv, dynCv]) {
+  /** Returns false when the backing store already matches the current pixel scale (resize events often come in pairs). */
+  function sizeCanvases(): boolean {
+    const next = Math.max(0.5, ctx.pixelScale());
+    const px = Math.max(1, Math.round(SIZE * next));
+    if (staticCv.width === px && Math.abs(next - ps) < 1e-4 && sprite) return false;
+    ps = next;
+    for (const cv of [staticCv, ringCv, dynCv]) {
       if (cv.width !== px) cv.width = px;
       if (cv.height !== px) cv.height = px;
     }
     sprite = makeChevronSprite(ps, SPRITE);
+    return true;
   }
 
   function renderStatic(): void {
@@ -130,31 +137,35 @@ export function createMinimap(ctx: UIContext): HudPart {
     }
   }
 
-  function redraw(m: HudModel): void {
+  /** Slalom: rings still to come as small beads, the next one emphasised. Only on ring-counter changes. */
+  function drawRings(passed: number): void {
+    if (!rg) return;
+    hudBStats.minimapRings++;
+    rg.setTransform(1, 0, 0, 1, 0, 0);
+    rg.clearRect(0, 0, ringCv.width, ringCv.height);
+    rg.setTransform(ps, 0, 0, ps, 0, 0);
+    const n = ringXY.length >> 1;
+    for (let i = Math.max(0, passed); i < n; i++) {
+      const x = ringXY[i * 2]!;
+      const y = ringXY[i * 2 + 1]!;
+      const isNext = i === passed;
+      rg.beginPath();
+      rg.arc(x, y, isNext ? 4.2 : 2.7, 0, Math.PI * 2);
+      rg.fillStyle = 'rgba(3,10,18,.9)';
+      rg.fill();
+      rg.beginPath();
+      rg.arc(x, y, isNext ? 2.6 : 1.4, 0, Math.PI * 2);
+      rg.fillStyle = isNext ? '#ffd000' : '#fff3c4';
+      rg.fill();
+    }
+  }
+
+  function redraw(): void {
     if (!dg) return;
     hudBStats.minimapDynamic++;
     dg.setTransform(1, 0, 0, 1, 0, 0);
     dg.clearRect(0, 0, dynCv.width, dynCv.height);
     dg.setTransform(ps, 0, 0, ps, 0, 0);
-
-    // slalom: rings still to come, the next one emphasised
-    if (mode === 'slalom') {
-      const n = ringXY.length >> 1;
-      const next = m.ringsPassed;
-      for (let i = next; i < n; i++) {
-        const x = ringXY[i * 2]!;
-        const y = ringXY[i * 2 + 1]!;
-        const isNext = i === next;
-        dg.beginPath();
-        dg.arc(x, y, isNext ? 4.2 : 2.7, 0, Math.PI * 2);
-        dg.fillStyle = 'rgba(3,10,18,.9)';
-        dg.fill();
-        dg.beginPath();
-        dg.arc(x, y, isNext ? 2.6 : 1.4, 0, Math.PI * 2);
-        dg.fillStyle = isNext ? '#ffd000' : '#fff3c4';
-        dg.fill();
-      }
-    }
 
     // rivals (slot 1..): dark ring + coloured disc
     for (let i = 1; i < SLOTS; i++) {
@@ -183,8 +194,9 @@ export function createMinimap(ctx: UIContext): HudPart {
   }
 
   const offResize = ctx.onResize(() => {
-    sizeCanvases();
+    if (!sizeCanvases()) return;
     renderStatic();
+    if (mode === 'slalom' && lastRings >= 0) drawRings(lastRings);
     gate.invalidate();
   });
 
@@ -209,11 +221,12 @@ export function createMinimap(ctx: UIContext): HudPart {
       spline = sp;
       mode = md;
       fit = fitBounds(courseBounds(sp), SIZE, SIZE, FIT_PAD);
-      sizeCanvases();
+      sizeCanvases(); // no-op when the scale is unchanged; the static layer is redrawn for the new course either way
       renderStatic();
       rebuildRings();
       rebuildCatastrophes();
       lastRings = -1;
+      if (rg) rg.clearRect(0, 0, ringCv.width, ringCv.height);
       for (let i = 0; i < SLOTS; i++) lastColor[i] = '';
       gate.invalidate();
     },
@@ -231,8 +244,8 @@ export function createMinimap(ctx: UIContext): HudPart {
         gate.set(i + 1, r.x * s + tx, r.z * s + ty, r.active);
         if (r.active && r.color !== lastColor[i + 1]) { lastColor[i + 1] = r.color; gate.invalidate(); }
       }
-      if (mode === 'slalom' && m.ringsPassed !== lastRings) { lastRings = m.ringsPassed; gate.invalidate(); }
-      if (gate.dirty) redraw(m);
+      if (mode === 'slalom' && m.ringsPassed !== lastRings) { lastRings = m.ringsPassed; drawRings(lastRings); }
+      if (gate.dirty) redraw();
     },
     dispose() {
       offResize();

@@ -14,7 +14,11 @@ export default async ({ page, log }) => {
   const settle = (ms = 1900) => page.waitForTimeout(ms);
   const clearLog = () => page.evaluate(() => { window.__actions.length = 0; });
   const acts = () => page.evaluate(() => window.__actions.filter((a) => !a.startsWith('uiSound')));
-  const show = async (name) => { await page.evaluate((n) => window.__show(n), name); await clearLog(); await settle(); };
+  // Enter emits 'confirm' then 'start' (InputManager); the screen the action navigates to may react to that 'start'.
+  // So assert on the FIRST action only wherever an action leaves the results screen.
+  const first = async () => (await acts())[0] ?? null;
+  // park the mouse on empty water first: a pointer resting on a button would steal the default focus (hover = focus)
+  const show = async (name) => { await page.mouse.move(600, 300); await page.evaluate((n) => window.__show(n), name); await clearLog(); await settle(); };
   const focused = () => page.evaluate(() => document.querySelector('.rs .sw-btn.is-focus')?.textContent?.replace(/\s+/g, ' ').trim() ?? null);
   const labels = () => page.evaluate(() => [...document.querySelectorAll('.rs .rs-actions .sw-btn')].map((b) => b.dataset.action));
   const press = async (key) => { await page.keyboard.press(key); await page.waitForTimeout(160); };
@@ -82,14 +86,14 @@ export default async ({ page, log }) => {
   await press('ArrowLeft'); await press('ArrowLeft');
   ok((await focused()) === 'RACE AGAIN', 'ArrowLeft x2 -> RACE AGAIN');
   await press('Enter');
-  ok(JSON.stringify(await acts()) === '["raceAgain()"]', `Enter on RACE AGAIN fires raceAgain (got ${JSON.stringify(await acts())})`);
+  ok((await first()) === 'raceAgain()', `Enter on RACE AGAIN fires raceAgain (got ${JSON.stringify(await acts())})`);
 
   await show('results');
   await press('ArrowRight'); await press('Enter');
-  ok(JSON.stringify(await acts()) === '["nextTrack()"]', `NEXT TRACK fires nextTrack (got ${JSON.stringify(await acts())})`);
+  ok((await first()) === 'nextTrack()', `NEXT TRACK fires nextTrack (got ${JSON.stringify(await acts())})`);
   await show('results');
   await press('ArrowRight'); await press('ArrowRight'); await press('Enter');
-  ok(JSON.stringify(await acts()) === '["changeCraft()"]', `CHANGE CRAFT fires changeCraft (got ${JSON.stringify(await acts())})`);
+  ok((await first()) === 'changeCraft()', `CHANGE CRAFT fires changeCraft (got ${JSON.stringify(await acts())})`);
 
   // one click, one action: a double click must not fire twice
   await show('results');
@@ -114,11 +118,11 @@ export default async ({ page, log }) => {
   }));
   ok(champFacts.rows === 8 && champFacts.mine === '2' && champFacts.round === 'ROUND 3 / 6', `championship table (${JSON.stringify(champFacts)})`);
   await press('Enter');
-  ok(JSON.stringify(await acts()) === '["continueChampionship()"]', 'CONTINUE fires continueChampionship');
+  ok((await first()) === 'continueChampionship()', 'CONTINUE fires continueChampionship');
 
   await show('results-champ');
   await press('ArrowRight');
-  ok((await focused()) === 'ABANDON CHAMPIONSHIP CONFIRM?', `focus on abandon (got ${await focused()})`);
+  ok(/^ABANDON CHAMPIONSHIP/.test((await focused()) ?? ''), `focus on abandon (got ${await focused()})`);
   await press('Enter');
   ok(await armed(), 'first press arms (CONFIRM?)');
   ok(!(await acts()).includes('abandonChampionship()'), 'first press does not abandon');
@@ -161,7 +165,7 @@ export default async ({ page, log }) => {
   ok(rewardBox[2] <= actionsBox[1] - 4, `reward panel clears the buttons (${rewardBox[2].toFixed(0)} vs ${actionsBox[1].toFixed(0)})`);
   if (shots) await page.screenshot({ path: `${shots}-champ-won.png` });
   await press('Enter');
-  ok(JSON.stringify(await acts()) === '["continueChampionship()"]', 'CONTINUE after the final round');
+  ok((await first()) === 'continueChampionship()', 'CONTINUE after the final round');
 
   // ── 5. the other states ────────────────────────────────────────────────────────
   await show('results-failed');

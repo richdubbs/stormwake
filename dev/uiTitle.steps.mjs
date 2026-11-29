@@ -14,15 +14,17 @@ export default async ({ page, log }) => {
   const shot = async (name) => { await page.screenshot({ path: `artifacts/tw-${name}-${w}.png` }); log('shot', `${name}-${w}`); };
   const actions = () => page.evaluate(() => window.__actions.slice());
   const clearActions = () => page.evaluate(() => { window.__actions.length = 0; });
-  const sweep = () => page.evaluate(() => Number(document.querySelector('.sw-title')?.dataset.sweep ?? -1));
   const nav = async (n) => { await page.evaluate((x) => window.__nav(x), n); await page.waitForTimeout(80); };
   const run = (k) => !only || only === k;
 
   if (run('title')) {
     await page.evaluate(() => window.__show('title'));
-    await page.waitForFunction(() => Number(document.querySelector('.sw-title')?.dataset.sweep) > 0.42, null, { timeout: 12000 });
+    // two different moments of the sweep (screenshots lag the poll by a few hundred ms, hence the low thresholds)
+    const at = (lo) => page.waitForFunction((x) => Number(document.querySelector('.sw-title')?.dataset.sweep) > x, lo, { timeout: 14000 });
+    await at(0.27);
     await shot('title-sweepA');
-    await page.waitForFunction(() => Number(document.querySelector('.sw-title')?.dataset.sweep) > 0.6, null, { timeout: 12000 });
+    await page.waitForFunction(() => Number(document.querySelector('.sw-title')?.dataset.sweep) === -1, null, { timeout: 12000 });
+    await at(0.4);
     await shot('title-sweepB');
     await page.waitForFunction(() => Number(document.querySelector('.sw-title')?.dataset.sweep) === -1, null, { timeout: 12000 });
     await page.waitForTimeout(200);

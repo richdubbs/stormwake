@@ -46,13 +46,14 @@ export default async ({ page, log }) => {
   await emit('callout', 0, 3, null, 0, -1, 'CLEAN SKIM +0.5s');
   await wait(180);
   await emit('callout', 0, 2, null, 0, -1, 'AEGIS SMASH!');
-  await wait(420);
+  await wait(260);
   await shot('callout-stack3');
   log('visible banners (expect 3):', await count('.hA-cb.is-on'));
   await emit('callout', 0, 1, null, 0, -1, 'SHORTCUT DISCOVERED!');
-  await wait(420);
+  await wait(60);
+  log('visible banners right after a 4th (expect 3):', await count('.hA-cb.is-on'));
+  await wait(300);
   await shot('callout-stack4');
-  log('visible banners after a 4th (expect 3):', await count('.hA-cb.is-on'));
   await wait(2300);
   log('visible banners after the hold (expect 0):', await count('.hA-cb.is-on'));
 
@@ -149,6 +150,15 @@ export default async ({ page, log }) => {
   await wait(1700);
   log('start sequence hidden after the result (expect true):', await page.evaluate(() => document.querySelector('.hA-ss').classList.contains('hA-off')));
 
+  // the sim leaves the countdown while the numeral was still "1": GO is drawn for its own short hold
+  await ov({ phase: 'countdown', countdown: 1, countdownT: 0.97, startExpect: 'brake' });
+  await wait(120);
+  await ov({ phase: 'racing', countdown: -1, countdownT: 0, startExpect: 'none' });
+  await wait(250);
+  await shot('start-go-hold');
+  await wait(1300);
+  log('start sequence hidden after the GO hold (expect true):', await page.evaluate(() => document.querySelector('.hA-ss').classList.contains('hA-off')));
+
   await ov({ phase: 'countdown', countdown: 0, countdownT: 0.2, startExpect: 'throttle' });
   await wait(100);
   await emit('superstart', 0, 1, null, 3);
@@ -167,6 +177,41 @@ export default async ({ page, log }) => {
   await wait(160);
   await shot('start-no-expect');
   await ov(null);
+
+  // ── dark storm backdrop (IRONVALE): legibility check ─────────────────────
+  await page.evaluate(() => window.__show('track-ironvale'));
+  await wait(500);
+  await show('hud-racing', 300);
+  await wait(1800);
+  await emit('callout', 0, 1, null, 0, -1, 'MEGA AIR — 118m!');
+  await emit('checkpoint', 0, 15, null, 0, -1, 'Arch One');
+  await wait(450);
+  await shot('storm-racing');
+  await show('hud-lowtime', 300);
+  await wait(1800);
+  await emit('callout', 0, 2, null, 0, -1, 'AEGIS SMASH!');
+  await wait(350);
+  await shot('storm-lowtime');
+  await show('hud-first', 300);
+  await wait(300);
+  await shot('storm-first');
+  await show('hud-countdown2', 600);
+  await shot('storm-countdown');
+  await show('hud-go', 800);
+  await shot('storm-go');
+  await show('hud-slalom', 600);
+  await shot('storm-slalom');
+
+  // ── prefers-reduced-motion: banners must still appear and stay readable ───
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await show('hud-racing', 300);
+  await wait(1800);
+  await emit('callout', 0, 1, null, 0, -1, 'WAKE JUMP!');
+  await emit('checkpoint', 0, 15, null, 0, -1, 'Arch One');
+  await wait(400);
+  await shot('reduced-motion');
+  log('reduced motion: visible callouts / ext banners (expect 1 / 1):', await count('.hA-cb.is-on'), await count('.hA-ext[data-s="on"]'));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
 
   // ── per-frame cost ────────────────────────────────────────────────────────
   await show('hud-racing', 500);
@@ -188,6 +233,8 @@ export default async ({ page, log }) => {
     host.className = 'sw-root';
     host.style.cssText = 'position:fixed;left:0;top:0;width:1280px;height:720px;visibility:hidden;pointer-events:none';
     document.body.appendChild(host);
+    const listenerCount = () => { let n = 0; for (const l of window.__bus.listeners.values()) n += l.length; return n; };
+    const before = listenerCount();
     const parts = { PositionPanel: A.createPositionPanel(ctx), CheckpointClock: B.createCheckpointClock(ctx), CalloutFeed: C.createCalloutFeed(ctx), StartSequence: D.createStartSequence(ctx) };
     for (const p of Object.values(parts)) { host.appendChild(p.el); p.start(course.layout, course.spline, 'arcade'); }
 
@@ -227,7 +274,7 @@ export default async ({ page, log }) => {
     // DOM mutations over 300 frames of an unchanged model
     const mutationsFor = (label, scenario, targets) => {
       setup(scenario);
-      for (const p of Object.values(parts)) p.update(m, dt); // settle
+      for (let i = 0; i < 600; i++) for (const p of Object.values(parts)) p.update(m, dt); // settle (GO hold, result timers, fades)
       const obs = new MutationObserver(() => {});
       for (const t of targets) obs.observe(t, { subtree: true, childList: true, attributes: true, characterData: true });
       for (let i = 0; i < 300; i++) for (const p of Object.values(parts)) p.update(m, dt);
@@ -252,8 +299,10 @@ export default async ({ page, log }) => {
     out.fullHudMutationTargets = [...new Set(recs.map((r) => (r.target.nodeType === 1 ? r.target : r.target.parentElement)?.className?.toString?.().slice(0, 40)))].slice(0, 8);
     obs2.disconnect();
 
+    const during = listenerCount();
     for (const p of Object.values(parts)) p.dispose();
     host.remove();
+    out.busListeners = { before, during, afterDispose: listenerCount() };
     return out;
   });
   log('PERF', JSON.stringify(perf, null, 1));

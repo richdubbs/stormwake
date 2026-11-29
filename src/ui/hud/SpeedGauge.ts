@@ -77,7 +77,7 @@ const CSS = /* css */ `
 
 /* readouts */
 .hb-sg__read { display: block; text-align: center; font-style: normal; }
-.hb-sg__num { position: absolute; left: 0; width: 100%; top: 68px; font-family: var(--sw-mono); font-weight: 800; font-size: 58px; line-height: 58px; letter-spacing: -.01em;
+.hb-sg__num { position: absolute; left: 0; width: 100%; top: 74px; font-family: var(--sw-mono); font-weight: 800; font-size: 58px; line-height: 58px; letter-spacing: -.01em;
   font-variant-numeric: tabular-nums; color: var(--ink); white-space: pre;
   text-shadow: 0 2px 0 rgba(0,0,0,.7), 1px 0 0 #02080e, -1px 0 0 #02080e, 0 -1px 0 #02080e, 0 0 14px rgba(0,0,0,.75); }
 .hb-sg__lead { opacity: .22; }
@@ -85,13 +85,13 @@ const CSS = /* css */ `
   text-shadow: 0 0 6px rgba(125,249,255,.95), 0 0 18px rgba(80,200,255,.85), 0 0 34px rgba(60,140,255,.7), 0 2px 0 rgba(0,0,0,.7), 0 0 2px #02080e;
   animation: hb-sg-numflash .26s steps(2, jump-none) infinite alternate; }
 @keyframes hb-sg-numflash { 0% { color: #7df9ff; } 100% { color: #f4ffff; } }
-.hb-sg__unit { position: absolute; left: 0; width: 100%; top: 128px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; line-height: 16px;
+.hb-sg__unit { position: absolute; left: 0; width: 100%; top: 133px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; line-height: 16px;
   letter-spacing: .3em; text-indent: .3em; color: var(--unit); text-shadow: 0 1px 0 rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.8); }
-.hb-sg__over { position: absolute; left: 0; width: 100%; top: 50px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; line-height: 18px;
+.hb-sg__over { position: absolute; left: 0; width: 100%; top: 54px; font-family: var(--sw-display); font-weight: 800; font-size: 15px; line-height: 18px;
   letter-spacing: .1em; text-indent: .1em; color: var(--sw-electric); opacity: 0; text-shadow: 0 0 8px rgba(125,249,255,.9), 0 0 2px #02080e, 0 1px 0 rgba(0,0,0,.8); }
 .hb-sg.is-over .hb-sg__over { opacity: 1; animation: hb-sg-over .26s steps(2, jump-none) infinite alternate; }
 @keyframes hb-sg-over { 0% { transform: translateX(-1px) scale(1); } 100% { transform: translateX(1px) scale(1.04); } }
-.hb-sg__fuel { position: absolute; left: 0; width: 100%; top: 152px; display: flex; justify-content: center; align-items: center; gap: 5px;
+.hb-sg__fuel { position: absolute; left: 0; width: 100%; top: 157px; display: flex; justify-content: center; align-items: center; gap: 5px;
   font-family: var(--sw-mono); font-weight: 800; font-size: 21px; line-height: 22px; white-space: nowrap; color: #fff;
   text-shadow: 0 2px 0 rgba(0,0,0,.7), 1px 0 0 #02080e, -1px 0 0 #02080e, 0 0 10px rgba(0,0,0,.8); }
 .hb-sg__bolt { width: 11px; height: 17px; flex: none; fill: var(--bc2); stroke: rgba(2,8,14,.85); stroke-width: 1.2px; filter: drop-shadow(0 0 4px var(--bc3)); }
@@ -102,7 +102,7 @@ const CSS = /* css */ `
 .hb-sg__seg-bg { fill: rgba(6,14,22,.78); stroke: rgba(150,200,230,.34); stroke-width: 1px; }
 .hb-sg__seg-fl { transform-box: fill-box; transform-origin: 0 50%; transform: scaleX(var(--p, 0)); }
 .hb-sg__seg-hl { fill: rgba(255,255,255,.7); transform-box: fill-box; transform-origin: 0 50%; transform: scaleX(var(--p, 0)); }
-.hb-sg__bglow { position: absolute; left: 0; top: 0; width: ${BOX}px; height: ${BOX}px; opacity: 0; filter: blur(5px); }
+.hb-sg > svg.hb-sg__bglow { position: absolute; left: 0; top: 150px; width: ${BOX}px; height: 90px; opacity: 0; filter: blur(5px); }
 .hb-sg[data-ready="1"] .hb-sg__bglow { opacity: .55; animation: hb-sg-ready 1.5s ease-in-out infinite; }
 .hb-sg[data-ready="2"] .hb-sg__bglow { opacity: .8; animation: hb-sg-vault 1.0s ease-in-out infinite; }
 .hb-sg.is-od .hb-sg__bglow { animation: hb-sg-burn .22s steps(2, jump-none) infinite alternate; opacity: .95; }
@@ -178,8 +178,8 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
       svg('stop', { offset: '55%', 'stop-color': '#19e3ff' }),
       svg('stop', { offset: '100%', 'stop-color': '#c4fbff' })),
     svg('linearGradient', { id: gid('over'), gradientUnits: 'userSpaceOnUse', x1: 20, y1: 0, x2: 220, y2: 0 },
-      svg('stop', { offset: '0%', 'stop-color': '#4fd3ff' }),
-      svg('stop', { offset: '60%', 'stop-color': '#7df9ff' }),
+      svg('stop', { offset: '0%', 'stop-color': '#2fd8ff' }),
+      svg('stop', { offset: '55%', 'stop-color': '#7df9ff' }),
       svg('stop', { offset: '100%', 'stop-color': '#ffffff' })),
     svg('linearGradient', { id: gid('hot'), gradientUnits: 'userSpaceOnUse', x1: 120, y1: 20, x2: 220, y2: 160 },
       svg('stop', { offset: '0%', 'stop-color': '#7df9ff' }),
@@ -264,7 +264,7 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
   const bglowPath = svg('path', {
     d: barPath, fill: 'none', 'stroke-width': 19, 'stroke-linecap': 'butt', pathLength: 100, 'stroke-dasharray': '0 100', style: 'stroke: var(--bc2)',
   });
-  const bglow = svg('svg', { class: 'hb-sg__bglow', viewBox: `0 0 ${BOX} ${BOX}`, 'aria-hidden': 'true' }, bglowPath);
+  const bglow = svg('svg', { class: 'hb-sg__bglow', viewBox: `0 150 ${BOX} 90`, 'aria-hidden': 'true' }, bglowPath);
   const bflashPath = svg('path', { d: barPath, fill: 'none', 'stroke-width': 17, 'stroke-linecap': 'butt', 'stroke-opacity': 0.8 });
   const bflash = el('div', { class: 'hb-sg__bflash' }, svg('svg', { viewBox: `0 0 ${BOX} ${BOX}`, 'aria-hidden': 'true', style: 'position:absolute;left:0;top:0;width:100%;height:100%' }, bflashPath));
 
