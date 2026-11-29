@@ -13,9 +13,10 @@ reports what a speech recogniser makes of them:
           ("storm break", "tree", "make a hair" ...), which punishes single wrong phonemes. With
           --rank it also reports the position of the true phrase in the decoder's n-best list.
 
-Every cue is decoded under N padding conditions (different low-level noise floors, because exact
-digital silence confuses the recogniser's cepstral mean normalisation) and the per-cue hit counts
-are reported, since one decode of a short utterance is noisy.
+Every cue is decoded under 3 conditions (margins of 0.15 / 0.2 / 0.3 s of low-level noise floor,
+different noise seeds; exact digital silence and long margins confuse the recogniser's cepstral
+mean normalisation) and per-cue hit counts are reported, since one decode of a short utterance is
+noisy.
 
 This is a PROXY, not a listening test: a recogniser trained on natural speech can accept speech
 humans find odd and reject speech humans find fine. Use it to catch gross problems (a wrong vowel,
@@ -97,7 +98,11 @@ EXTRA_PRON = [
 ]
 
 SR = 16000
-PAD_SEC = 0.5
+# Padding matters: pocketsphinx normalises cepstra by the mean over the WHOLE utterance, so a 0.4 s
+# cue with 1 s of silence around it has a mean dominated by noise floor and decodes far worse than
+# the same audio with natural-looking margins. Three margins are tried per cue.
+PADS = (0.15, 0.2, 0.3)
+PAD_SEC = PADS[1]
 NOISE_LSB = 3.0  # rms of the padding noise floor, in 16-bit LSB
 
 
@@ -134,11 +139,11 @@ def to_16k(sr: int, x: np.ndarray) -> np.ndarray:
         return load_wav_mono(dst)[1]
 
 
-def make_pcm(x16: np.ndarray, peak: float, seed: int) -> bytes:
+def make_pcm(x16: np.ndarray, peak: float, seed: int, pad_sec: float = PAD_SEC) -> bytes:
     """Level, pad with a noise floor (deterministic per seed) and convert to 16-bit raw."""
     rng = np.random.default_rng(seed)
     y = x16 * (peak / (float(np.max(np.abs(x16))) or 1.0))
-    n = int(PAD_SEC * SR)
+    n = int(pad_sec * SR)
     floor = lambda: rng.normal(0.0, NOISE_LSB / 32768.0, n)  # noqa: E731
     y = np.concatenate([floor(), y, floor()])
     return (np.clip(y, -1, 1) * 32767).astype("<i2").tobytes()
@@ -220,8 +225,9 @@ def main() -> int:
     ap.add_argument("wavdir", nargs="?", help="directory with <cue>.wav files")
     ap.add_argument("--engine", choices=["wavs", "espeak"], default="wavs")
     ap.add_argument("--rank", action="store_true", help="also n-best rank of the true phrase in the c82 grammar")
-    ap.add_argument("--conditions", type=int, default=3, help="padding/noise-floor conditions per cue")
+    ap.add_argument("--conditions", type=int, default=3, help="conditions per cue (cycles through the PADS margins)")
     ap.add_argument("--peak", type=float, default=0.5, help="peak level of the 16 kHz audio fed to the recogniser")
+    ap.add_argument("--pad", type=float, default=0.0, help="use this single margin (seconds) instead of cycling PADS")
     ap.add_argument("--label", default="")
     ap.add_argument("--json", help="write per-cue results here")
     args = ap.parse_args()
@@ -249,7 +255,7 @@ def main() -> int:
         heard = {"free": [], "c18": [], "c82": []}
         ranks, margins = [], []
         for seed in range(N):
-            pcm = make_pcm(x16, args.peak, seed + 1)
+            pcm = make_pcm(x16, args.peak, seed + 1, args.pad or PADS[seed % len(PADS)])
             f, c1, c2 = rec.free(pcm), rec.closed(rec.c18, pcm), rec.closed(rec.c82, pcm)
             for k, v in (("free", f), ("c18", c1), ("c82", c2)):
                 hits[k] += norm(v) == norm(phrase)

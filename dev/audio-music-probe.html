@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>music worklet probe</title>
+  </head>
+  <body style="margin:0;background:#000;color:#9fe;font:12px monospace">
+    <pre id="out">rendering...</pre>
+    <script type="module">
+      // Offline run of the REAL music-worklet.js in Chrome (OfflineAudioContext), driven through the real
+      // ReactiveMusicSynth wrapper (ctx.suspend() lets the wrapper write its params at a known time).
+      //   node scripts/smoke.mjs dev/audio-music-probe.html --no-webgpu --wait-for "window.__ready === true" --eval "window.__result" --timeout 90000
+      import { createReactiveMusic } from '../src/audio/ReactiveMusicSynth.ts';
+
+      const SR = 48000;
+      const BAR = (240 * SR) / 142; // frames per bar at 142 BPM
+      const q128 = (sec) => Math.round((sec * SR) / 128) * 128;
+      // [state, request time in seconds]
+      const PLAN = [['title', 0], ['race', 10], ['intense', 20], ['final', 30], ['results', 42], ['off', 52], ['title', 60]];
+      const TOTAL = 68;
+
+      const rmsDb = (x, a, b) => { let s = 0; for (let i = a; i < b; i++) s += x[i] * x[i]; return 20 * Math.log10(Math.sqrt(s / Math.max(1, b - a)) + 1e-12); };
+
+      async function renderOnce() {
+        const errors = [];
+        const ctx = new OfflineAudioContext(2, TOTAL * SR, SR);
+        await ctx.audioWorklet.addModule(new URL('../src/audio/music-worklet.js', import.meta.url));
+        const music = createReactiveMusic(ctx, ctx.destination);
+        music.node.addEventListener('processorerror', () => errors.push('processorerror'));
+        music.setState(PLAN[0][0]);
+        for (let i = 1; i < PLAN.length; i++) {
+          const [state, t] = PLAN[i];
+          ctx.suspend(q128(t) / SR).then(() => { music.setState(state); ctx.resume(); });
+        }
+        const t0 = performance.now();
+        const buf = await ctx.startRendering();
+        return { L: buf.getChannelData(0), R: buf.getChannelData(1), ms: performance.now() - t0, errors, sampleRate: buf.sampleRate };
+      }
+
+      const result = { ok: false };
+      try {
+        const a = await renderOnce();
+        const b = await renderOnce();
+        let nonFinite = 0, peak = 0, identical = true;
+        for (let i = 0; i < a.L.length; i++) {
+          const l = a.L[i], r = a.R[i];
+          if (!Number.isFinite(l) || !Number.isFinite(r)) { nonFinite++; continue; }
+          const m = Math.max(Math.abs(l), Math.abs(r)); if (m > peak) peak = m;
+          if (l !== b.L[i] || r !== b.R[i]) identical = false;
+        }
+        // per-state loudness: the last 5 s of each state (settled; the change itself lands on the next bar line)
+        const states = {};
+        for (let i = 0; i < PLAN.length; i++) {
+          const [name, t] = PLAN[i];
+          const end = i + 1 < PLAN.length ? PLAN[i + 1][1] : TOTAL;
+          if (name === 'off') {
+            // the off request lands on a bar line, the fade lasts one bar, then digital silence until the restart
+            const from = Math.round((t + 2 * (BAR / SR) + 0.3) * SR), to = Math.round(end * SR) - 2048;
+            let mx = 0; for (let k = from; k < to; k++) mx = Math.max(mx, Math.abs(a.L[k]), Math.abs(a.R[k]));
+            states.off = { silentMax: mx, fromSec: from / SR, toSec: to / SR };
+            continue;
+          }
+          const from = Math.round((end - 5) * SR), to = Math.round(end * SR);
+          let pk = 0; for (let k = from; k < to; k++) pk = Math.max(pk, Math.abs(a.L[k]), Math.abs(a.R[k]));
+          states[name] = { rmsDb: Math.round(rmsDb(a.L, from, to) * 10) / 10, peak: Math.round(pk * 1000) / 1000 };
+        }
+        result.ok = nonFinite === 0 && peak <= 0.95 && identical && a.errors.length === 0 && b.errors.length === 0 &&
+          ['title', 'race', 'intense', 'final', 'results'].every((s) => states[s].rmsDb > -22 && states[s].rmsDb < -8) &&
+          states.off.silentMax === 0;
+        Object.assign(result, { sampleRate: a.sampleRate, nonFinite, peak, deterministicAcrossRuns: identical, errors: a.errors.concat(b.errors), states, renderMsPerRun: [Math.round(a.ms), Math.round(b.ms)], audioSeconds: TOTAL });
+      } catch (e) {
+        result.error = String((e && e.stack) || e);
+        console.error(result.error);
+      }
+      window.__result = result;
+      document.getElementById('out').textContent = JSON.stringify(result, null, 1);
+      window.__ready = true;
+    </script>
+  </body>
+</html>

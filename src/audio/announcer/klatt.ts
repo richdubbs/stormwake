@@ -150,6 +150,7 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
   let shimmer = 1;
   let drift = 0;
   let lp = 0; // tilt one-pole state
+  let aspPrev = 0; // previous aspiration noise sample
   let tiltA = 0;
   let tp = 0.3, tn = 0.2, oq = 0.55; // glottal shape (phase fractions)
   const SQ = 2.2; // speed quotient Tp/Tn
@@ -225,7 +226,12 @@ export function klattSynthesize(frames: Float32Array, nFrames: number, opts: Kla
       // the pulse train aliases negligibly)
       lp = (1 - tiltA) * dg * shimmer + tiltA * lp;
       let x = lp * av;
-      if (ah > 0) x += ah * rngA.bi();
+      if (ah > 0) {
+        // aspiration: first-differenced noise (+6 dB/oct) so the low formant is not over-excited
+        const an = rngA.bi();
+        x += ah * (an - aspPrev) * 0.7071;
+        aspPrev = an;
+      }
 
       // cascade
       if (x !== 0 || cas[0]!.y1 !== 0 || cas[0]!.y2 !== 0 || cas[4]!.y1 !== 0) {

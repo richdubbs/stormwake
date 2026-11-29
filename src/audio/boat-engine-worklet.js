@@ -94,19 +94,6 @@ function mixSeed(seed) {
   return s === 0 ? 0x1234567 : s | 0;
 }
 
-/** Paul Kellet pink noise, state in st[o..o+6] */
-function pink(st, o, w) {
-  const b0 = (st[o] = 0.99886 * st[o] + w * 0.0555179);
-  const b1 = (st[o + 1] = 0.99332 * st[o + 1] + w * 0.0750759);
-  const b2 = (st[o + 2] = 0.969 * st[o + 2] + w * 0.153852);
-  const b3 = (st[o + 3] = 0.8665 * st[o + 3] + w * 0.3104856);
-  const b4 = (st[o + 4] = 0.55 * st[o + 4] + w * 0.5329522);
-  const b5 = (st[o + 5] = -0.7616 * st[o + 5] - w * 0.016898);
-  const out = b0 + b1 + b2 + b3 + b4 + b5 + st[o + 6] + w * 0.5362;
-  st[o + 6] = w * 0.115926;
-  return out * 0.11;
-}
-
 /** sanitised read of a (k-rate length-1 or a-rate length-128) param into dst[idx]; returns nothing (no boxing) */
 function readInto(dst, idx, parameters, name, def, lo, hi) {
   const a = parameters[name];
@@ -121,10 +108,6 @@ function readInto(dst, idx, parameters, name, def, lo, hi) {
 }
 
 const clampN = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
-const smooth01 = (x) => {
-  const t = x < 0 ? 0 : x > 1 ? 1 : x;
-  return t * t * (3 - 2 * t);
-};
 
 // Biquad pool: 7 doubles per filter [b0 b1 b2 a1 a2 z1 z2], transposed direct form II (RBJ cookbook).
 function bq(c, o, x) {
@@ -232,8 +215,7 @@ const onePoleF = (fc, sr) => 1 - Math.exp((-TAU * fc) / sr);
 
 // Biquad slots of the engine pool
 const B_LS = 0, B_HS = 7, B_LPT = 14, B_V8PRE = 21, B_CRACK = 28, B_V12PRE = 35, B_INTAKE = 42, B_RAMJET = 49,
-  B_JET = 56, B_SCR = 63, B_WIND1 = 70, B_WIND2 = 77, B_ROAR1 = 84, B_ROAR2 = 91, B_SLAMLP = 98, B_TURBRUM = 105,
-  B_V12LP = 112, B_NSLOT = 119;
+  B_JET = 56, B_SCR = 63, B_WIND1 = 70, B_WIND2 = 77, B_ROAR1 = 84, B_ROAR2 = 91, B_NSLOT = 98;
 
 // Clank partials: non-integer ratios on a 1237 Hz base (1.2 .. 5.3 kHz), per-partial decay (s) and level
 const CLANK_F = [1237, 1821, 2741, 3881, 5332];
@@ -362,6 +344,7 @@ class SwEngine extends AudioWorkletProcessor {
     this.rd.set([900, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0]); // sanitised params of the current quantum (see process())
     this.sAmp = 0;
     this.boostOn = false;
+    this.lastSeq = 0; this.prevBoost = false; // edge detectors survive wake() so a NaN reset never re-fires an old event
     this.asleep = true; // a new voice starts asleep; the first audible quantum wakes it cleanly
     this.resetState();
   }
@@ -395,7 +378,7 @@ class SwEngine extends AudioWorkletProcessor {
     // voice 0 (V8)
     this.v8p0 = this.initPh[0]; this.v8slot = 0; this.v8ampT = 1; this.v8amp = 1; this.v8offT = 0; this.v8off = 0;
     this.v8pa = this.initPh[1]; this.v8pb = this.initPh[2]; this.v8ph = this.initPh[3]; this.v8pl = this.initPh[4];
-    this.v8dc = 0; this.v8cl = 0; this.dl8w = 0; this.v8r1 = 0; this.v8r2 = 0; this.scPh = 0; this.scPh2 = 0;
+    this.v8dc = 0; this.v8cl = 0; this.dl8w = 0; this.v8r1 = 0; this.v8r2 = 0; this.scPh = 0;
     this.v8ampD = 0.2; this.v8jitD = 0.03; this.v8g = 0.3; this.v8rumG = 0.1; this.v8scA = 0.02;
     this.v8bias0 = sclip(0.32);
     this.crT = 0; this.popE = 0; this.thrFa = this.rd[1]; this.thrSl = this.rd[1];
@@ -411,7 +394,6 @@ class SwEngine extends AudioWorkletProcessor {
     this.scrOn = false; this.scrF = 3000; this.scrP1 = 0; this.scrP2 = 0; this.scrTr = 0; this.dlSw = 0; this.scrCl = 0; this.gust = 0;
     // roar / boost whine
     this.roarOn = false; this.flut = 0; this.bwP1 = 0; this.bwP2 = 0;
-    this.lastSeq = 0; this.prevBoost = false;
     // static filters
     const dsc = this.dsc;
     dsc[0] = 4300; dsc[1] = 0.7; bqLP(this.bq, B_V8PRE, dsc);
@@ -896,7 +878,7 @@ class SwEngine extends AudioWorkletProcessor {
       const hi = 1 - 0.35 * (hiF * hiF * (3 - 2 * hiF));
       let wl = 0.55 * tC + 0.25 * thr + 0.2 * bP;
       if (wl > 1) wl = 1;
-      const whLvl = (0.55 + 0.45 * wl) * hi;
+      const whLvl = (0.45 + 0.55 * wl) * hi;
 
       // roaring pink-noise thrust whose spectrum and level follow throttle (Kellet pink, inlined)
       const wn = rnd(rs);

@@ -3,49 +3,56 @@
  * Plain JS, fully self-contained (no import / export). Loaded with audioWorklet.addModule(). Params
  * mirror MUSIC_PARAMS in src/audio/protocol.ts (k-rate `state`, `level`); processorOptions {seed}.
  *
- * ---------------------------------------------------------------------------------------------------
- * CLOCK. 142 BPM (x1.06 = 150.52 in the final-lap state), 4/4, 16 steps per bar, sequenced on a 32nd
- * note "tick" grid (32 ticks per bar; even ticks = 16th steps, odd ticks = hat rolls). Tick n of bar b
- * fires at frame round(barBase + n * tickLen) where barBase is a float64 bar-line position: no drift,
- * everything locked to sample frames, nothing depends on the main thread. The loop is 8 bars.
+ * CLOCK. 142 BPM (x1.06 = 150.52 BPM in the final-lap state), 4/4, 16 steps per bar, sequenced on a
+ * 32nd-note "tick" grid (32 ticks per bar; even ticks = 16th steps, odd ticks = hat rolls). Tick n of
+ * bar b fires at frame round(barBase + n * tickLen); barBase is a float64 bar-line position, so there is
+ * no drift and everything is locked to sample frames (nothing depends on the main thread). Tempo changes
+ * only on a bar line (new tickLen from that bar on).
  *
- * HARMONY (E natural minor, one chord per bar, every layer reads the same chord table => any layer
- * combination is consonant): | Em7 | Cmaj7 | Gmaj7 | D7 | Em7 | Cmaj7 | Am7 | B7 |  (i VI III VII i VI iv V)
- * Results variant (relative major, resolved plagal ending): | Gmaj7 | Dadd9 | Em7 | Cmaj7 | Gmaj7 | Dadd9 | Cmaj7 | Gmaj7 |
+ * BAR STRUCTURE. 8-bar loop, one chord per bar, every layer reads the same chord table (so any layer
+ * combination is consonant), E natural minor:
+ *   bar   1    2     3     4   | 5    6     7    8
+ *         Em7  Cmaj7 Gmaj7 D7  | Em7  Cmaj7 Am7  B7      (i VI III VII | i VI iv V)
+ * Results variant (relative major, plagal ending): Gmaj7 Dadd9 Em7 Cmaj7 | Gmaj7 Dadd9 Cmaj7 Gmaj7.
+ * Per bar: pads re-voice the chord on the downbeat; bass / stab / arp / bell / brass patterns come in an
+ * A and a B variant (even / odd bars); drums use kick+snare variants per bar (bar 4 a busier turnaround,
+ * bar 8 a 16th snare roll into the loop), open hat on the "and" of beat 4; the lead plays a fixed 8-bar
+ * melody; in the final lap bars 4 and 8 also get 32nd hat rolls.
  *
- * LAYERS (cumulative stems, mixed by state; bit mask in `layerMask`):
- *   L1 (bit0) title: syncopated "pumping" groove bass (saw+pulse, distorted, sidechained), pads
- *             (detuned saws, slow filter + drift), light perc (soft kick, rim, off-beat hats).
- *   L2 (bit1) race: breakbeat drums (amen-flavoured kick/snare/ghost-snare/open+closed hats, fill every
- *             4th bar), driving 8th/16th bassline, off-beat saw-chord stabs. L1 pads stay under it, quiet.
- *   L3 (bit2) intense: distorted portamento/vibrato saw "synth-guitar" lead (8-bar melody), FM pluck
- *             arpeggios (ping-pong delay), FM bells.
- *   L4 (bit3) final: double-time (16th + 32nd roll) hats, urgent brass chord hits, tempo x1.06.
- *   results (bit4): pads + soft arps + soft bells + soft kick in the relative major.
- * Stem gains change ONLY at bar lines (sample-accurate): stems that were silent snap on (their voices
- * were killed when they faded out, so nothing is revealed mid-note), audible ones cross-fade with a
- * ~40 ms equal-power ramp, and the stem's voices are killed when a fade-out finishes. Stepping up
- * plays a riser through the last beat of the previous bar + a crash on the bar line, stepping down a
- * soft down-sweep tail. `off` applies at the next bar line and then fades the master over exactly
- * one bar; after that the sequencer is stopped and reset (restart = bar 0, tick 0).
+ * LAYERS (cumulative stems mixed by state; bit mask in `layerMask`):
+ *   L1 (bit0) title: syncopated "pumping" groove bass (saw+sub, distorted, sidechained), pads (detuned
+ *             saws, slow filter + drift), light perc (soft kick, rim, off-beat hats).
+ *   L2 (bit1) race: breakbeat drums (amen-flavoured kick / snare / ghost snares / closed + open hats),
+ *             driving 8th/16th bassline, off-beat saw-chord stabs. L1 pads stay underneath, quiet (0.35).
+ *   L3 (bit2) intense: distorted portamento + vibrato saw "synth-guitar" lead, FM pluck arpeggios
+ *             (ping-pong delay), FM bells.
+ *   L4 (bit3) final: double-time hats (16ths + 32nd rolls), urgent brass chord hits, tempo x1.06.
+ *   results (bit4): pads + soft arps + soft bells + soft kick (relative major).
+ * Stem gains change ONLY at bar lines (sample-accurate). A stem that was silent snaps on (its voices
+ * were killed when it faded out, so nothing is revealed mid-note); an audible one changes with a ~40 ms
+ * equal-power ramp, and a stem's voices are killed when its fade-out has finished. Stepping up plays a
+ * riser through the last beat of the previous bar + a crash on the bar line; stepping down plays a soft
+ * down-sweep tail. `off` applies at the next bar line, fades the master over exactly one bar, then the
+ * sequencer stops and resets (the next start is bar 0, tick 0).
  *
- * STATE REQUESTS: `state` is read once per render quantum; the *latest* request wins at the next bar
- * line (rapid flapping is safe). From idle (off) the music starts immediately on the quantum that
- * first requests a state.
+ * STATE REQUESTS. `state` is read once per render quantum; the latest request wins at the next bar line
+ * (rapid flapping is safe). From idle the music starts on the quantum that first asks for a state.
  *
- * MIX: stems -> (sidechain duck from every kick) -> sums + delay (dotted 8th ping-pong) + reverb ->
- * master trim * level -> DC block -> glue saturator (|x| < 0.8 guaranteed) -> safety limiter
- * (|x| <= 0.95 guaranteed). Output is NaN-guarded: a non-finite sample resets all DSP state.
+ * MIX. stems -> sidechain duck (every kick) -> sum + dotted-8th ping-pong delay + reverb -> master trim
+ * x level -> DC block -> glue saturator (|x| < 0.8) -> safety limiter (|x| <= 0.95 guaranteed). A
+ * non-finite sample resets all DSP state (NaN guard). Loudness is trimmed per state (about -14 dBFS RMS).
  *
- * VOICES (preallocated, <= 24): kick 2, snare 2, hat 3, crash 1, sweep 1, bass 2, stab 2, pad 2,
- * brass 2, lead 1, FM 6. No allocation in process(). Deterministic: own xorshift32 streams seeded
- * from processorOptions.seed (default 1).
+ * VOICES (preallocated, <= 24 at once): kick 2, snare 2, hat 3, crash 1, sweep 1, bass 2, stab 2, pad 2,
+ * brass 2, lead 1, FM 6. No allocation in process(). Deterministic: no Math.random; the noise of every
+ * percussive voice is seeded from (processorOptions.seed (default 1), trigger frame, stem, kind), so it
+ * does not depend on voice allocation or on which other layers are playing.
  *
- * Test hooks (plain properties, harmless in the browser): bar, activeState, tempoMul, layerMask,
- * transitions (getter: [{frame, bar, from, to}] chronological, ring of 128), transitionCount,
+ * Test hooks (plain properties, inert in the browser): bar (bars completed), activeState, tempoMul,
+ * layerMask, transitions (getter: chronological [{frame, bar, from, to}], ring of 128), transitionCount,
  * stemMask (bit per stem: debug solo), stemGain (current per-stem gain), voicesActive, voicesMax,
- * peakMix (max |glue-saturator output| since reset), nanResets, frame (frames rendered since the first call),
- * maxGainStep (largest per-sample change of any stem's fade gain; 1 would be a hard switch), stolen (audible voice steals).
+ * peakMix (max |output of the glue saturator|), nanResets, frame (frames rendered since the first call),
+ * maxGainStep (largest per-sample change of a stem's fade gain; 1 = a hard switch), stolen[0] (voices
+ * stolen while still above -20 dB of their peak).
  */
 
 const TWO_PI = 6.283185307179586;
@@ -506,8 +513,6 @@ class SwMusic extends AudioWorkletProcessor {
     this.nextTickFrame = Math.round(this.barBase + nt * this.tickLen);
   }
 
-  chordTone(prog, bi, k) { return prog.tones[bi * 4 + k]; }
-
   onStep(s) {
     const st = this.patState;
     const bi = this.bar & 7;
@@ -521,7 +526,6 @@ class SwMusic extends AudioWorkletProcessor {
         this.trigSweep(0, end - this.frame);
       }
     }
-    if (this.stopping) { /* keep playing the current layers while the master fades */ }
     if (st === ST_TITLE) {
       const ch = CH_MAIN;
       this.bassSeq(this.bass1, BASS1[bi & 1], s, ch.roots[bi], stepLen, S_BASS1);
@@ -737,7 +741,7 @@ class SwMusic extends AudioWorkletProcessor {
     const v = pickVoice(this.pads, this.stolen), n = this.tmpNotes;
     const t = ch.tones, b = bi * 4;
     n[0] = t[b] - 12; n[1] = t[b + 2]; n[2] = t[b + 3]; n[3] = t[b + 1] + 12;
-    this.startSV(v, S_PAD, 4, 7, 0.8, 1, 0.16, 1, 1, 0.22, stepLen * 16 * this.isr, 650, 2700, 1.1, 1.0, 0.17, 0.28, 0.0012);
+    this.startSV(v, S_PAD, 4, 7, 0.8, 1, 0.16, 1, 1, 0.16, stepLen * 16 * this.isr, 650, 2700, 1.1, 1.0, 0.17, 0.28, 0.0012);
   }
 
   trigStab(ch, bi, vel, stepLen) {
@@ -1032,8 +1036,8 @@ class SwMusic extends AudioWorkletProcessor {
     let cph = v.cph, mph = v.mph, idx = v.idx, a = v.a, atk = v.atk;
     for (let i = 0; i < n; i++) {
       mph += mInc; if (mph >= 1) mph -= 1;
-      let p = cph + idx * sinT(mph);
-      p -= Math.floor(p);
+      let p = cph + idx * sinT(mph); // |idx| < 0.6 cycles, so one conditional wrap is enough
+      if (p < 0) p += 1; else if (p >= 1) p -= 1;
       cph += cInc; if (cph >= 1) cph -= 1;
       atk += atkInc; if (atk > 1) atk = 1;
       const y = sinT(p) * a * atk;
@@ -1124,6 +1128,7 @@ class SwMusic extends AudioWorkletProcessor {
   // block render: voices -> stems -> fx -> master
   // ===============================================================================================
   renderBlock(oL, oR, off, n) {
+    const mono = oL === oR; // a 1-channel output gets the stereo sum
     const mixL = this.mixL, mixR = this.mixR;
     mixL.fill(0, 0, n); mixR.fill(0, 0, n); this.rvIn.fill(0, 0, n); this.dlL.fill(0, 0, n); this.dlR.fill(0, 0, n);
     this.busUsed.fill(0);
@@ -1182,7 +1187,7 @@ class SwMusic extends AudioWorkletProcessor {
       const c = this.rampC[n - 1], sn = this.rampS[n - 1];
       for (let s = 0; s < N_STEMS; s++) {
         const f = this.gFrom[s], t = this.gTgt[s];
-        if (f !== t) this.gCur[s] = Math.sqrt(f * f * c * c + t * t * sn * sn);
+        if (f !== t) { this.gCur[s] = Math.sqrt(f * f * c * c + t * t * sn * sn); this.lastG[s] = this.gCur[s]; }
       }
     }
 
@@ -1219,7 +1224,7 @@ class SwMusic extends AudioWorkletProcessor {
       if (yl - yl !== 0 || yr - yr !== 0) { bad = true; yl = 0; yr = 0; }
       if (al > pk && al < 1e9) pk = al;
       if (ar > pk && ar < 1e9) pk = ar;
-      oL[off + i] = yl; oR[off + i] = yr;
+      if (mono) oL[off + i] = 0.5 * (yl + yr); else { oL[off + i] = yl; oR[off + i] = yr; }
     }
     this.trim = trim; this.lv = lv; this.fadeGain = fg; this.fadePos = fadePos;
     this.dcXL = dxL; this.dcYL = dyL; this.dcXR = dxR; this.dcYR = dyR;
@@ -1263,10 +1268,8 @@ class SwMusic extends AudioWorkletProcessor {
       if (toTick < n) n = toTick;
       if (n > 128) n = 128;
       this.renderBlock(oL, oR, i, n);
-      if (oR === oL) { /* mono fallback: left already written */ }
       i += n; this.frame += n;
     }
-    if (oR !== oL) { /* stereo written in renderBlock */ }
     for (let c = 2; c < out.length; c++) out[c].fill(0);
     return true;
   }

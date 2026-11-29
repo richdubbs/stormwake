@@ -194,8 +194,9 @@ describe('music worklet contract', () => {
     const src = Object.values(files)[0]!;
     expect(src.length).toBeGreaterThan(1000);
     expect(/^\s*(import|export)\s/m.test(src)).toBe(false);
-    expect(/import\s*\(/.test(src)).toBe(false);
-    expect(src.includes('Math.random')).toBe(false);
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''); // comments may mention these words
+    expect(/import\s*\(/.test(code)).toBe(false);
+    expect(code.includes('Math.random')).toBe(false);
   });
 
   it('ReactiveMusicSynth wires the node and only writes changed params', () => {
@@ -282,13 +283,20 @@ describe('tempo', () => {
 
 const PAIRS: Array<[number, number]> = [];
 for (const f of [TITLE, RACE, INTENSE, FINAL]) for (const t of [TITLE, RACE, INTENSE, FINAL]) if (f !== t) PAIRS.push([f, t]);
+/** results is reachable from / to every racing state too */
+const RESULT_PAIRS: Array<[number, number]> = [];
+for (const s of [TITLE, RACE, INTENSE, FINAL]) { RESULT_PAIRS.push([s, RESULTS]); RESULT_PAIRS.push([RESULTS, s]); }
+const hasL3 = (s: number): boolean => s === INTENSE || s === FINAL;
 
 describe('bar-aligned state changes (A/B renders)', () => {
   const rows: Array<Record<string, unknown>> = [];
   afterAll(() => { REPORT.transitions48k = rows; });
 
-  for (const sr of [48000, 44100]) {
-    for (const [from, to] of PAIRS) {
+  const cases: Array<[number, number, number]> = [];
+  for (const sr of [48000, 44100]) for (const [f, t] of PAIRS) cases.push([sr, f, t]);
+  for (const [f, t] of RESULT_PAIRS) cases.push([48000, f, t]);
+  {
+    for (const [sr, from, to] of cases) {
       it(`${NAMES[from]} -> ${NAMES[to]} @${sr}: applied exactly on the bar line, layer silent before / present after`, () => {
         const mf = mulOf(from), mt = mulOf(to);
         const bar = barFrames(sr, mf);
@@ -330,8 +338,8 @@ describe('bar-aligned state changes (A/B renders)', () => {
         const lead = bandpass(D, sr, 800, 2500);
         const leadPre = db(rmsOf(lead, b0 - beat, b0));
         const leadPost = db(rmsOf(lead, b0 + Math.round(bar / 4), b0 + Math.round(1.5 * barFrames(sr, mt))));
-        if (to >= INTENSE && from < INTENSE) expect(leadPost - Math.max(leadPre, -80), 'lead-band energy appears').toBeGreaterThan(5);
-        if (from >= INTENSE && to < INTENSE) {
+        if (hasL3(to) && !hasL3(from)) expect(leadPost - Math.max(leadPre, -80), 'lead-band energy appears').toBeGreaterThan(5);
+        if (hasL3(from) && !hasL3(to) && to !== RESULTS) { // (results has its own soft arps / bells in the same band)
           const a = bandpass(A.L, sr, 800, 2500), b = bandpass(B.L, sr, 800, 2500);
           const from0 = b0 + Math.round(0.5 * bar), to0 = b0 + Math.round(2.5 * bar);
           expect(db(rmsOf(b, from0, to0)) - db(rmsOf(a, from0, to0)), 'lead-band energy disappears').toBeLessThan(-2);
@@ -341,6 +349,7 @@ describe('bar-aligned state changes (A/B renders)', () => {
         expect(B.proc.activeState).toBe(to);
         expect(B.proc.tempoMul).toBeCloseTo(mt, 9);
         expect(B.proc.layerMask).toBe([0, 1, 3, 7, 15, 16][to]);
+        expect(Array.from(B.proc.stemGain).slice(0, 12).some((g) => g > 0)).toBe(true);
         const expectBars = 2 + Math.floor((Math.ceil(frames / 128) * 128 - 1 - tr[1]!.frame) / barFrames(sr, mt)) ;
         expect(Math.abs(B.proc.bar - expectBars)).toBeLessThanOrEqual(1);
 
@@ -538,6 +547,20 @@ describe('no clicks at layer changes, restart and shutdown', () => {
     REPORT.restart = { fadeEndStep: Math.round(endStep * 1e5) / 1e5, firstStep400: Math.round(first * 1000) / 1000, firstSample: L[rs] };
   });
 
+  it('a request made during the one-bar fade-out restarts at bar 0 exactly when the fade ends', () => {
+    const bar = barFrames(sr, 1);
+    const { L, proc } = render(sr, Math.round(7 * bar), [[0, RACE], [(1.2 * bar) / sr, OFF], [(2.4 * bar) / sr, TITLE]]);
+    const tr = proc.transitions;
+    expect(tr.map((t) => [t.from, t.to])).toEqual([[OFF, RACE], [RACE, OFF], [OFF, TITLE]]);
+    expect(tr[1]!.frame).toBe(Math.round(2 * bar));
+    expect(tr[2]).toEqual({ frame: Math.round(3 * bar), bar: 0, from: OFF, to: TITLE });
+    const f = tr[2]!.frame;
+    expect(Math.abs(L[f - 1]!)).toBeLessThan(0.001); // the fade has reached silence...
+    expect(Math.abs(L[f]!)).toBeLessThan(0.01); // ...and the new start is attack-limited
+    expect(maxStep(L, f - 300, f + 300)).toBeLessThan(0.12);
+    expect(proc.bar).toBeGreaterThanOrEqual(3);
+  });
+
   it('rapid flapping: the last request before the bar line wins; nothing in between is applied', () => {
     const bar = barFrames(sr, 1);
     const frames = Math.round(6 * bar);
@@ -680,7 +703,10 @@ describe('robustness', () => {
     const sr = 48000;
     const proc = makeProc(sr);
     const states = [TITLE, RACE, INTENSE, FINAL, RESULTS, RACE];
-    const sched = (t: number) => ({ state: states[Math.floor(t / 2.4) % states.length]! });
+    // the schedule itself must not allocate either, or its garbage would mask the measurement
+    const ev = { state: 0 };
+    let cur = -1;
+    const sched = (t: number) => { const st = states[Math.floor(t / 2.4) % states.length]!; if (st === cur) return null; cur = st; ev.state = st; return ev; };
     stream(proc, sr, 10 * sr, sched); // warm-up: JIT, ring buffers, all voice types touched
     const gc = (globalThis as unknown as { gc?: () => void }).gc;
     gc?.();
@@ -703,9 +729,10 @@ describe('robustness', () => {
       for (let rep = 0; rep < 3; rep++) {
         const proc = makeProc(sr);
         const states = [TITLE, RACE, INTENSE, FINAL, RESULTS, FINAL];
-        stream(proc, sr, 5 * sr, (t) => (t === 0 ? { state: st < 0 ? TITLE : st } : null)); // warm-up
+        const pick = (t: number) => ({ state: st < 0 ? states[Math.floor(t / 2.7) % states.length]! : st });
+        stream(proc, sr, 5 * sr, pick); // warm-up (JIT)
         const c0 = cpuMs();
-        const { ms } = stream(proc, sr, 20 * sr, (t) => (st < 0 ? { state: states[Math.floor(t / 2.7) % states.length]! } : null));
+        const { ms } = stream(proc, sr, 20 * sr, (t) => pick(t + 5));
         const c1 = cpuMs();
         best = Math.min(best, ms / 20);
         if (c0 !== null && c1 !== null) bestCpu = Math.min(bestCpu, (c1 - c0) / 20);
