@@ -121,3 +121,29 @@ export function createRig(opts: RigOptions = {}): Rig {
     },
   };
 }
+
+/**
+ * A forced-GC function for allocation tests: uses --expose-gc when present, otherwise turns the V8 flag on at
+ * runtime. Returns null where that is impossible (browsers).
+ */
+export async function obtainGc(): Promise<(() => void) | null> {
+  const existing = (globalThis as { gc?: () => void }).gc;
+  if (existing) return existing;
+  try {
+    const v8Name: string = 'node:v8';
+    const vmName: string = 'node:vm';
+    const v8 = (await import(/* @vite-ignore */ v8Name)) as { setFlagsFromString(f: string): void };
+    const vm = (await import(/* @vite-ignore */ vmName)) as { runInNewContext(code: string): unknown };
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc');
+    return typeof gc === 'function' ? (gc as () => void) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Current JS heap size in bytes (Node), or -1. */
+export function heapUsed(): number {
+  const p = (globalThis as { process?: { memoryUsage?: () => { heapUsed: number } } }).process;
+  return p?.memoryUsage ? p.memoryUsage().heapUsed : -1;
+}

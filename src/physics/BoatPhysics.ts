@@ -44,7 +44,7 @@ export function stepBoat(
   s.prevPosition.copy(pos);
   s.prevQuaternion.copy(s.quaternion);
   d.refreshBasis();
-  ctx.spline.project(pos.x, pos.y, pos.z, s.cursor, s.sample);
+  ctx.projector.project(pos.x, pos.y, pos.z, s.cursor, s.sample);
   const q = s.sample;
 
   // ── Inputs → applied controls ──

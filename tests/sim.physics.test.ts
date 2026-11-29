@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { BOATS, BOAT_BY_ID } from '../src/boats/boatCatalog';
 import { FIXED_DT, KT, MAX_FUEL, type BoatId, type BoatState } from '../src/core/types';
-import { createChuteLayout, createFlatLayout, createRig, FLAT_WAVES, type Rig } from '../src/physics/testing';
+import {
+  createChuteLayout, createFlatLayout, createRig, FLAT_WAVES, heapUsed, obtainGc, type Rig,
+} from '../src/physics/testing';
 import type { Simulation } from '../src/physics/Simulation';
 import { MORPH_OMEGA, MORPH_ZETA } from '../src/physics/tuning';
-import { TEST_WAVES } from '../src/tracks/testTrack';
+import { TEST_WAVES, createTestLayout } from '../src/tracks/testTrack';
+import { TrackSpline } from '../src/tracks/TrackSpline';
+import { TrackProjector } from '../src/physics/TrackProjector';
+import { createRng } from '../src/core/math';
+import { createTrackCursor, createTrackSample } from '../src/core/types';
 
 const DEG = Math.PI / 180;
 const STRIP = createFlatLayout(16000, 90);
@@ -702,7 +708,68 @@ describe('determinism and robustness', () => {
   });
 });
 
+describe('TrackProjector (allocation-free twin of spline.project)', () => {
+  it('agrees with TrackSpline.project on random queries, with and without cursors', () => {
+    for (const layout of [createTestLayout(), createChuteLayout()]) {
+      const spline = new TrackSpline(layout.branches);
+      const proj = new TrackProjector(spline);
+      const rng = createRng(99);
+      const a = createTrackSample();
+      const b = createTrackSample();
+      const cursorA = createTrackCursor();
+      const cursorB = createTrackCursor();
+      const p = new THREE.Vector3();
+      for (let n = 0; n < 4000; n++) {
+        const branch = Math.floor(rng() * spline.branchCount);
+        const s = rng() * spline.length(branch);
+        spline.positionAt(branch, s, (rng() - 0.5) * 50, (rng() - 0.3) * 9, p);
+        const useCursor = rng() < 0.7;
+        if (useCursor) {
+          const cb = Math.floor(rng() * spline.branchCount);
+          cursorA.branch = cb;
+          cursorA.s = rng() * spline.length(cb);
+          cursorA.mainS = spline.mainSAt(cb, cursorA.s);
+          cursorB.branch = cursorA.branch;
+          cursorB.s = cursorA.s;
+          cursorB.mainS = cursorA.mainS;
+        }
+        spline.project(p.x, p.y, p.z, useCursor ? cursorA : null, a);
+        proj.project(p.x, p.y, p.z, useCursor ? cursorB : null, b);
+        expect(b.branch).toBe(a.branch);
+        expect(b.s).toBeCloseTo(a.s, 4);
+        expect(b.u).toBeCloseTo(a.u, 4);
+        expect(b.y).toBeCloseTo(a.y, 4);
+        expect(b.mainS).toBeCloseTo(a.mainS, 4);
+      }
+    }
+  });
+});
+
 describe('performance', () => {
+  it('allocates (almost) nothing per tick with 12 boats in rough water', { timeout: 60000 }, async () => {
+    const gc = await obtainGc();
+    const ids: BoatId[] = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken',
+      'phantom', 'valkyrie', 'barracuda', 'kraken'];
+    const rig = createRig({ boats: ids, waves: TEST_WAVES });
+    rig.inputs.forEach((i, k) => {
+      i.throttle = 0.9;
+      i.boost = k % 3 === 0;
+    });
+    rig.boats.forEach((b) => (b.fuel = 12));
+    rig.run(600);
+    if (!gc) return; // heap counters are only meaningful with a forced GC
+    gc();
+    const before = heapUsed();
+    const N = 6000;
+    rig.run(N);
+    gc();
+    const perTick = (heapUsed() - before) / N;
+    (globalThis as unknown as { process: { stderr: { write(s: string): void } } }).process.stderr.write(`\n[alloc] ${perTick.toFixed(2)} bytes/tick over ${N} ticks\n`);
+    // No objects, arrays or closures per tick. What remains (~50 B/tick) is V8 boxing doubles that cross
+    // non-inlined Math.hypot / helper calls; one stray Vector3 per boat per tick would be >300 B/tick.
+    expect(perTick).toBeLessThan(160);
+  });
+
   it('12 boats cost well under 1.2 ms per 120 Hz tick (hull physics only)', () => {
     const ids: BoatId[] = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken',
       'phantom', 'valkyrie', 'barracuda', 'kraken'];

@@ -19,6 +19,7 @@ import { buildHull } from './hulls';
 import { HullWater } from './HullWater';
 import { BoatDyn, type SimContext, type SimFeatures } from './internal';
 import { addFuel, addGold } from './OverdriveSystem';
+import { TrackProjector } from './TrackProjector';
 import { updateSlipstream } from './Slipstream';
 import { RESET_SPEED_KT } from './tuning';
 import { KT } from './units';
@@ -49,6 +50,7 @@ export interface SimulationExtras {
 class Simulation implements ISimulation, SimContext {
   readonly layout: TrackLayout;
   readonly spline: TrackSpline;
+  readonly projector: TrackProjector;
   readonly water: WaterField;
   readonly bus: EventBus;
   readonly world: WorldState;
@@ -69,6 +71,7 @@ class Simulation implements ISimulation, SimContext {
   constructor(opts: SimulationOptions & SimulationExtras) {
     this.layout = opts.layout;
     this.spline = opts.spline;
+    this.projector = new TrackProjector(opts.spline);
     this.water = opts.water;
     this.bus = opts.bus;
     this.mode = opts.mode;

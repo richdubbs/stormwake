@@ -13,6 +13,7 @@ import type { WaterField } from '../water/AnalyticalWaves';
 import type { WorldState } from '../core/contracts';
 import type { BoatSpec, BoatState, EventMode, TrackLayout } from '../core/types';
 import { PROBE_COUNT, type HullModel } from './hulls';
+import type { TrackProjector } from './TrackProjector';
 
 export class BoatDyn {
   readonly id: number;
@@ -132,6 +133,8 @@ export class BoatDyn {
 export interface SimContext {
   readonly layout: TrackLayout;
   readonly spline: TrackSpline;
+  /** Allocation-free spline.project() for per-tick use (same results). Prefer it over spline.project in hot paths. */
+  readonly projector: TrackProjector;
   readonly water: WaterField;
   readonly bus: EventBus;
   readonly world: WorldState;
