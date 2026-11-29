@@ -81,7 +81,7 @@ export class CraftBuilder {
   readonly anchors: AnchorDef[] = [];
   readonly plumes: PlumeInfo[] = [];
   private readonly acc: Record<MatGroup, Accum> = {
-    paint: newAccum(), trim: newAccum(), glass: newAccum(), emissive: newAccum(), plume: newAccum(),
+    paint: newAccum(), trim: newAccum(), glass: newAccum(), emissive: newAccum(), plume: newAccum(), haze: newAccum(),
   };
   private readonly partBox: { min: THREE.Vector3; max: THREE.Vector3; n: number }[] = [];
   private readonly _v = new THREE.Vector3();
@@ -141,8 +141,8 @@ export class CraftBuilder {
       a.part.push(part);
       a.code.push(code);
       a.aux.push(aux0, aux1);
-      if (group === 'plume') { a.center.push(0, 0, 0); a.origin.push(0, 0, 0); }
-      if (group !== 'plume') {
+      if (group === 'plume' || group === 'haze') { a.center.push(0, 0, 0); a.origin.push(0, 0, 0); }
+      if (group !== 'plume' && group !== 'haze') {
         box.min.x = Math.min(box.min.x, x); box.min.y = Math.min(box.min.y, y); box.min.z = Math.min(box.min.z, z);
         box.max.x = Math.max(box.max.x, x); box.max.y = Math.max(box.max.y, y); box.max.z = Math.max(box.max.z, z);
         box.n++;
@@ -210,24 +210,34 @@ export class CraftBuilder {
         prof.push([u * d.length * ly.lScale, r]);
       }
       const g = lathe({ profile: prof, segs });
-      this.addPlumeGeometry(g, part, ly.code, m, d.pos);
+      this.addPlumeGeometry('plume', g, part, ly.code, m, d.pos);
     }
     for (let k = 0; k < (d.rings ?? 0); k++) {
       const zr = d.length * (0.12 + 0.18 * k);
       const g = torusZ(d.radius * (1.1 + 0.04 * k), d.radius * 0.1, 6, this.seg(20, 14));
       xf(g, { pos: [0, 0, zr] });
-      this.addPlumeGeometry(g, part, PlumeCode.RING, m, d.pos);
+      this.addPlumeGeometry('plume', g, part, PlumeCode.RING, m, d.pos);
+    }
+    if (this.hero) {
+      // heat shimmer: a wide, soft, flattened cone trailing the plume (distorts the framebuffer behind it)
+      const hr = this.seg(8, 6);
+      const hp: [number, number][] = [];
+      for (let i = 0; i < hr; i++) {
+        const u = i / (hr - 1);
+        hp.push([u * d.length * 1.5, d.radius * (1.1 + 1.6 * Math.sin(Math.min(1, u * 1.3) * Math.PI * 0.5)) * (1 - 0.35 * u * u) + 1e-4]);
+      }
+      this.addPlumeGeometry('haze', lathe({ profile: hp, segs: this.seg(12, 10) }), part, 0, m, d.pos);
     }
     return plumeIdx;
   }
 
-  private addPlumeGeometry(g: THREE.BufferGeometry, part: PartId, code: number, m: THREE.Matrix4, origin: V3): void {
+  private addPlumeGeometry(group: 'plume' | 'haze', g: THREE.BufferGeometry, part: PartId, code: number, m: THREE.Matrix4, origin: V3): void {
     // Axis point per vertex (local): (0, 0, z) for lathe/torus about Z; torus ring centre is (0,0,z-mean) so
     // use the vertex z (the radial vector is then x,y which is correct for rings around the axis).
-    const a = this.acc.plume;
+    const a = this.acc[group];
     const p = g.getAttribute('position') as THREE.BufferAttribute;
     const base = a.center.length / 3;
-    this.add('plume', g.clone(), { part, code });
+    this.add(group, g.clone(), { part, code });
     // fix up center/origin + transform positions/normals into rest frame
     const nrm = new THREE.Matrix3().getNormalMatrix(m);
     const v = this._v;
@@ -264,7 +274,7 @@ export class CraftBuilder {
       g.setAttribute('aPart', new THREE.Float32BufferAttribute(a.part, 1));
       g.setAttribute('aCode', new THREE.Float32BufferAttribute(a.code, 1));
       g.setAttribute('aAux', new THREE.Float32BufferAttribute(a.aux, 2));
-      if (grp === 'plume') {
+      if (grp === 'plume' || grp === 'haze') {
         g.setAttribute('aCenter', new THREE.Float32BufferAttribute(a.center, 3));
         g.setAttribute('aOrigin', new THREE.Float32BufferAttribute(a.origin, 3));
       }
@@ -272,7 +282,7 @@ export class CraftBuilder {
       g.computeBoundingSphere();
       g.computeBoundingBox();
       geometries[grp] = g;
-      if (grp !== 'plume' && g.boundingBox) bounds.union(g.boundingBox);
+      if (grp !== 'plume' && grp !== 'haze' && g.boundingBox) bounds.union(g.boundingBox);
     }
 
     // Per-part statistics: rest centre / radius and maximum displacement at morph = 1.
@@ -292,7 +302,7 @@ export class CraftBuilder {
     }
     for (const grp of MAT_GROUPS) {
       const g = geometries[grp];
-      if (!g || grp === 'plume') continue;
+      if (!g || grp === 'plume' || grp === 'haze') continue;
       const pos = g.getAttribute('position') as THREE.BufferAttribute;
       const prt = g.getAttribute('aPart') as THREE.BufferAttribute;
       for (let k = 0; k < pos.count; k++) {

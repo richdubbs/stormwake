@@ -78,7 +78,7 @@ export const LIVERY_STYLES: Readonly<Record<BoatId, LiveryStyle>> = {
     kind: 'split',
     numberAt: { z: 0.34, y: 0.3, size: 0.5 },
     deckNumber: { z: 0.24, size: 0.82 },
-    vents: [[0.6, 0.34, 4, 0.56], [0.83, 0.32, 3, 0.46]],
+    vents: [[0.6, 0.38, 4, 0.5], [0.12, 0.3, 3, 0.4]],
     stencils: ['NO STEP', 'HEAT SHIELD - DO NOT TOUCH', 'TUNNEL INTAKE', 'PLASMA NOZZLE'],
     insignia: 'trident',
     stripeWidth: 0.07,

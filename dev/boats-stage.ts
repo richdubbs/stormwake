@@ -123,7 +123,12 @@ export interface CameraRig {
   /** Frame fill, 0..1, horizontal / vertical. */
   fillX: number;
   fillY: number;
+  /** Re-aim so the projected point cloud is centred (contact sheet); `bottomPad` keeps that fraction (NDC, 0..1) free at the bottom for labels. */
+  autoCenter?: boolean;
+  bottomPad?: number;
 }
+
+const _t = new THREE.Vector3();
 
 export function placeCamera(camera: THREE.PerspectiveCamera, rig: CameraRig): number {
   const tanV = Math.tan(camera.fov * DEG * 0.5);
@@ -131,20 +136,42 @@ export function placeCamera(camera: THREE.PerspectiveCamera, rig: CameraRig): nu
   const top = rig.view.el >= 89;
   const az = rig.view.az * DEG + rig.orbit;
   const el = top ? Math.PI / 2 : THREE.MathUtils.clamp(rig.view.el * DEG + rig.userEl, -3 * DEG, 88 * DEG);
-  let dist: number;
-  if (rig.sweep) {
-    dist = 1;
-    for (let i = 0; i < 12; i++) {
-      dist = Math.max(dist, fitDistanceAt(rig.points, rig.target, az + i * (Math.PI / 6), el, tanV, tanH, rig.fillX, rig.fillY));
+  const pad = rig.autoCenter ? (rig.bottomPad ?? 0) : 0;
+  const fillY = rig.fillY - pad * 0.5;
+  _t.copy(rig.target);
+  let dist = 1;
+  const iterations = rig.autoCenter ? 4 : 1;
+  for (let it = 0; it < iterations; it++) {
+    if (rig.sweep) {
+      dist = 1;
+      for (let i = 0; i < 12; i++) {
+        dist = Math.max(dist, fitDistanceAt(rig.points, _t, az + i * (Math.PI / 6), el, tanV, tanH, rig.fillX, fillY));
+      }
+    } else {
+      dist = fitDistanceAt(rig.points, _t, az, el, tanV, tanH, rig.fillX, fillY);
     }
-  } else {
-    dist = fitDistanceAt(rig.points, rig.target, az, el, tanV, tanH, rig.fillX, rig.fillY);
+    dist /= Math.max(0.05, rig.zoom);
+    if (!rig.autoCenter) break;
+    // project the cloud with the current pose and move the aim point so that its bounding box is centred
+    viewBasis(az, el);
+    let minX = 1e9; let maxX = -1e9; let minY = 1e9; let maxY = -1e9;
+    for (const pt of rig.points) {
+      _p.copy(pt).sub(_t);
+      const z = _p.dot(_f) + dist;
+      const nx = _p.dot(_r) / (z * tanH);
+      const ny = _p.dot(_u) / (z * tanV);
+      if (nx < minX) minX = nx; if (nx > maxX) maxX = nx;
+      if (ny < minY) minY = ny; if (ny > maxY) maxY = ny;
+    }
+    const dx = (minX + maxX) * 0.5;
+    const dy = (minY + maxY) * 0.5 - pad * 0.5;
+    if (Math.abs(dx) < 0.003 && Math.abs(dy) < 0.003) break;
+    _t.addScaledVector(_r, dx * dist * tanH).addScaledVector(_u, dy * dist * tanV);
   }
-  dist /= Math.max(0.05, rig.zoom);
   viewBasis(az, el);
-  camera.position.copy(rig.target).addScaledVector(_d, dist);
+  camera.position.copy(_t).addScaledVector(_d, dist);
   camera.up.copy(_up);
-  camera.lookAt(rig.target);
+  camera.lookAt(_t);
   camera.updateMatrixWorld(true);
   return dist;
 }
@@ -222,7 +249,9 @@ export class MorphSpring {
       this.x += this.v * s;
       left -= s;
     }
-    this.x = Math.min(1.12, Math.max(-0.02, this.x));
+    // hard stops at the game's limits (0 stowed, 1.12 overshoot ceiling)
+    if (this.x > 1.12) { this.x = 1.12; this.v = Math.min(this.v, 0); }
+    if (this.x < 0) { this.x = 0; this.v = Math.max(this.v, 0); }
     return this.x;
   }
 }
@@ -299,15 +328,15 @@ export const SUN_DIR = new THREE.Vector3(-0.7, 0.085, -0.7).normalize();
 function skyColor(dir: THREE.Node<'vec3'>) {
   const h = dir.y;
   const t = clamp(h, 0, 1);
-  const horizon = c3('#ffa66b', 1.9);
-  const band = c3('#e8768a', 0.95);
-  const mid = c3('#35468f', 0.9);
-  const upper = c3('#121d4d', 0.9);
-  const zenith = c3('#060b26', 0.9);
-  let col = mix(horizon, band, smoothstep(0.0, 0.07, t));
-  col = mix(col, mid, smoothstep(0.05, 0.34, t));
-  col = mix(col, upper, smoothstep(0.28, 0.62, t));
-  col = mix(col, zenith, smoothstep(0.55, 1.0, t));
+  const horizon = c3('#ff9d5c', 1.55);
+  const band = c3('#e07a8e', 0.72);
+  const mid = c3('#2f4fa0', 0.95);
+  const upper = c3('#142a66', 0.9);
+  const zenith = c3('#070d2e', 0.9);
+  let col = mix(horizon, band, smoothstep(0.0, 0.035, t));
+  col = mix(col, mid, smoothstep(0.03, 0.22, t));
+  col = mix(col, upper, smoothstep(0.2, 0.55, t));
+  col = mix(col, zenith, smoothstep(0.5, 1.0, t));
   const below = c3('#0a2f3c', 0.9);
   col = mix(col, below, smoothstep(0.0, 0.35, h.negate()));
   const sd = max(dot(dir, vec3(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z)), 0);
@@ -337,12 +366,12 @@ function buildEnvironment(renderer: THREE.WebGPURenderer): THREE.Texture {
     env.add(mesh);
   };
   // Overhead softbox, two tall side strips (cool port, warm starboard), long horizon strips fore and aft.
-  strip('#fff4e6', 4.2, 46, 46, 0, 62, 0);
-  strip('#bcd6ff', 11, 7, 34, -52, 14, -6);
-  strip('#ffd9aa', 9, 7, 34, 52, 14, -10);
-  strip('#e8f2ff', 7, 80, 3.2, 0, 9, 55);
-  strip('#ffe2c0', 6, 80, 3.2, 0, 7, -58);
-  strip('#ffffff', 5, 18, 2.4, 30, 38, 28);
+  strip('#fff4e6', 1.7, 46, 46, 0, 62, 0);
+  strip('#bcd6ff', 6.5, 7, 34, -52, 14, -6);
+  strip('#ffd9aa', 5.5, 7, 34, 52, 14, -10);
+  strip('#e8f2ff', 4.2, 80, 3.2, 0, 9, 55);
+  strip('#ffe2c0', 3.6, 80, 3.2, 0, 7, -58);
+  strip('#ffffff', 3.2, 18, 2.4, 30, 38, 28);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const rt = pmrem.fromScene(env, 0.012, 0.1, 400);
@@ -394,7 +423,7 @@ function createWater(reflScale: number): Water {
   const dx = positionWorld.x.sub(cameraPosition.x);
   const dz = positionWorld.z.sub(cameraPosition.z);
   const camDist = dx.mul(dx).add(dz.mul(dz)).sqrt();
-  const near = float(1).sub(smoothstep(10, 70, camDist));
+  const near = mix(float(1), float(0.05), smoothstep(6, 40, camDist));
   gx = gx.mul(near);
   gz = gz.mul(near);
 
@@ -408,7 +437,7 @@ function createWater(reflScale: number): Water {
 
   const r2 = px.mul(px).add(pz.mul(pz));
   const pool = exp(r2.negate().div(uPool.mul(uPool).mul(2)));
-  const body = mix(c3('#05222d'), c3('#0d5566'), pool.mul(0.85));
+  const body = mix(c3('#05222d'), c3('#0f6070'), pool.mul(0.85));
 
   const R = reflect(V.negate(), N);
   const sunGlint = pow(max(dot(R, vec3(SUN_DIR.x, SUN_DIR.y, SUN_DIR.z)), 0), 900).mul(4);
@@ -417,7 +446,7 @@ function createWater(reflScale: number): Water {
   col = col.add(c3('#ffe3bf').mul(sunGlint));
   // blend into the horizon colour far away so that the plane edge never shows
   const far = smoothstep(190, 520, positionWorld.xz.sub(cameraPosition.xz).length());
-  col = mix(col, skyColor(vec3(normalize(vec3(dx, 0.0005, dz)))), far);
+  col = mix(col, skyColor(normalize(vec3(dx, 0.0005, dz))), far);
 
   const material = new THREE.MeshBasicNodeMaterial();
   material.colorNode = vec4(col, 1);
@@ -494,10 +523,10 @@ export async function createStage(opts: StageOptions): Promise<Stage> {
 
   const envTex = buildEnvironment(renderer);
   scene.environment = envTex;
-  scene.environmentIntensity = 0.95;
+  scene.environmentIntensity = 0.9;
 
-  const key = new THREE.DirectionalLight(0xffd8b0, 2.7);
-  const rim = new THREE.DirectionalLight(0x8fb8ff, 2.3);
+  const key = new THREE.DirectionalLight(0xffd8b0, 2.3);
+  const rim = new THREE.DirectionalLight(0x8fb8ff, 2.0);
   const fill = new THREE.DirectionalLight(0xbfd6ff, 0.55);
   scene.add(key, key.target, rim, rim.target, fill, fill.target);
 
@@ -512,7 +541,7 @@ export async function createStage(opts: StageOptions): Promise<Stage> {
     try {
       const scenePass = pass(scene, camera);
       const colorTex = scenePass.getTextureNode('output');
-      const glow = bloom(colorTex, 0.32, 0.5, 1.0);
+      const glow = bloom(colorTex, 0.28, 0.5, 1.3);
       pipeline = new THREE.RenderPipeline(renderer);
       pipeline.outputNode = colorTex.add(glow);
     } catch (e) {

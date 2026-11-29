@@ -117,13 +117,15 @@ function buildPalette(lv: Livery, gold: boolean): Pal {
   const disc = light ? mix(ink, primary, 0.1) : paper;
   const discInk = light ? paper : ink;
   const contrast = (c: string, ref: string): number => Math.abs(lum(c) - lum(ref)) + 0.25 * Math.abs(lum(c) - lum(primary));
-  const ringA = contrast(secondary, disc) >= contrast(accent, disc) ? secondary : accent;
-  const ringB = ringA === secondary ? accent : secondary;
+  let ringA = contrast(secondary, disc) >= contrast(accent, disc) ? secondary : accent;
+  let ringB = ringA === secondary ? accent : secondary;
+  let discC = disc, discInkC = discInk;
+  if (gold) { ringA = '#e2b23a'; ringB = '#fff3c0'; discC = '#150f26'; discInkC = '#fff3c0'; }
   const stripe = Math.abs(lum(secondary) - lum(primary)) > 0.06 ? secondary : accent;
   return {
     primary, secondary, accent, glow, ink, paper, light, antifoul, antifoulLo,
     rail: mix(primary, '#000000', light ? 0.34 : 0.55),
-    disc, discInk, ringA, ringB, stripe,
+    disc: discC, discInk: discInkC, ringA, ringB, stripe,
     foil: [[0, '#7a4e0c'], [0.18, '#f5d77a'], [0.34, '#c8901c'], [0.5, '#fff3b8'], [0.68, '#c38a1a'], [0.84, '#f0cc66'], [1, '#8a5a10']],
   };
 }
@@ -694,8 +696,9 @@ class Painter {
       this.rrPath(x0 + h * 0.12, y0 + h * 0.12, w - h * 0.24, hh - h * 0.24, h * 0.18); c.strokeStyle = rgba(pal.ink, 0.8); c.lineWidth = h * 0.08; c.stroke();
       this.text(str, 0, 0, h, { weight: 700, track, align: 'center', fill: pal.ink });
     } else if (variant === 'box') {
-      this.rrPath(x0, y0, w, hh, h * 0.2); c.strokeStyle = onDark ? rgba(pal.paper, 0.75) : rgba(pal.ink, 0.75); c.lineWidth = h * 0.1; c.stroke();
-      this.text(str, 0, 0, h, { weight: 700, track, align: 'center', fill: onDark ? rgba(pal.paper, 0.85) : rgba(pal.ink, 0.85) });
+      this.rrPath(x0, y0, w, hh, h * 0.2); c.fillStyle = rgba(pal.ink, 0.72); c.fill();
+      this.rrPath(x0 + h * 0.1, y0 + h * 0.1, w - h * 0.2, hh - h * 0.2, h * 0.14); c.strokeStyle = rgba(pal.paper, 0.8); c.lineWidth = h * 0.07; c.stroke();
+      this.text(str, 0, 0, h, { weight: 700, track, align: 'center', fill: pal.paper });
     } else {
       this.rrPath(x0, y0, w, hh, h * 0.25); c.fillStyle = '#101113'; c.fill();
       this.rrPath(x0 + h * 0.1, y0 + h * 0.1, w - h * 0.2, hh - h * 0.2, h * 0.18); c.strokeStyle = '#ffcc00'; c.lineWidth = h * 0.08; c.stroke();
@@ -742,10 +745,10 @@ class Painter {
       c.fillStyle = this.rg(cx, cy, 0, r, [[0, rgba(bright ? '#ffffff' : '#000000', (bright ? 0.12 : 0.1) * pearl)], [1, rgba(bright ? '#ffffff' : '#000000', 0)]]);
       c.fillRect(a0, v0, a1 - a0, v1 - v0);
     }
-    // iridescent colour-travel wash
+    // iridescent colour-travel wash (pastel pearl hues keyed to the livery)
     if (lv.iridescence > 0.02) {
-      const amt = 0.1 + 0.2 * lv.iridescence;
-      const h1 = hueShift(lv.primary, 70), h2 = hueShift(lv.primary, -70), h3 = hueShift(lv.glow, 20);
+      const amt = (this.gold ? 0.07 : 0.1) + (this.gold ? 0.12 : 0.2) * lv.iridescence;
+      const h1 = mix(lv.primary, hueShift(lv.accent, -40), 0.6), h2 = mix(lv.primary, hueShift(lv.glow, 140), 0.6), h3 = mix(lv.primary, hueShift(lv.accent, 90), 0.6);
       const stops: Stops = [[0, rgba(h1, 0)], [0.22, rgba(h1, amt)], [0.42, rgba(h3, amt * 0.7)], [0.62, rgba(h2, amt)], [0.82, rgba(h1, amt * 0.7)], [1, rgba(h2, 0)]];
       c.fillStyle = this.lg(a0, v1, a1, v0, stops);
       c.fillRect(a0, v0, a1 - a0, v1 - v0);
@@ -967,7 +970,8 @@ class Painter {
   // hazard ───────────────────────────────────────────
   hazard(): void {
     const { L, hw, pal, style } = this;
-    const S = pal.stripe === pal.secondary ? pal.secondary : pal.accent, Dk = lum(pal.accent) < lum(S) ? pal.accent : pal.ink;
+    const S0 = pal.stripe === pal.secondary ? pal.secondary : pal.accent;
+    const S = this.gold ? '#f0c850' : S0, Dk = this.gold ? pal.ink : (lum(pal.accent) < lum(S0) ? pal.accent : pal.ink);
     const bw = style.stripeWidth ?? 0.16, ang = style.stripeAngleDeg ?? 45, maw = ((style.seed ?? 0) & 1) === 1;
     const chevron = (x: number, ym: number, h: number, t: number, dir: number, fill: string): void => {
       const pts = [x, ym, x + dir * h * 0.95, ym + h, x + dir * (h * 0.95 + t), ym + h, x + dir * t, ym, x + dir * (h * 0.95 + t), ym - h, x + dir * h * 0.95, ym - h];
@@ -987,9 +991,33 @@ class Painter {
         this.hazardFill(poly, ang, bw * 0.8, S, Dk);
         this.strokeP(o, pal.ink, 0.02); this.strokeP(i2, pal.ink, 0.02);
       }
-      // engine-deck chevrons pointing at the bow
-      for (let i = 0; i < 4; i++) chevron(L * (0.58 + i * 0.08), 0, hw * 0.4, 0.2, 1, S);
-      if (maw) for (let i = -4; i <= 4; i++) this.fillP([L * 0.97, i * 0.3 - 0.13, L * 0.97 - 0.3, i * 0.3, L * 0.97, i * 0.3 + 0.13], Dk);
+      if (!maw) {
+        // engine-deck chevrons pointing at the bow
+        for (let i = 0; i < 4; i++) chevron(L * (0.58 + i * 0.08), 0, hw * 0.4, 0.2, 1, S);
+      } else {
+        // twin turbine intake discs (hazard rings + spokes) and glowing conduits
+        for (const s of [-1, 1]) {
+          const ca = L * 0.7, cb = s * hw * 0.5 * this.planform(0.7), rr = Math.min(hw * 0.3, 0.55);
+          this.circle(ca, cb, rr * 1.12, pal.ink);
+          const c = this.c;
+          c.save(); c.beginPath(); c.arc(ca, cb, rr, 0, TAU); c.clip();
+          this.hazardFill([ca - rr, cb - rr, ca + rr, cb - rr, ca + rr, cb + rr, ca - rr, cb + rr], ang, bw * 0.7, S, Dk);
+          c.restore();
+          this.circle(ca, cb, rr * 0.62, this.rg(ca, cb, 0, rr * 0.62, [[0, '#15101e'], [0.7, '#07060b'], [1, '#2a1a3a']]));
+          c.beginPath();
+          for (let k = 0; k < 9; k++) { const t = k * TAU / 9; c.moveTo(ca, cb); c.lineTo(ca + Math.cos(t) * rr * 0.6, cb + Math.sin(t) * rr * 0.6); }
+          c.strokeStyle = rgba(pal.glow, 0.85); c.lineWidth = 0.018; c.stroke();
+          this.circle(ca, cb, rr * 0.14, pal.glow);
+          this.glowLine([ca, cb - s * rr * 1.05, L * 0.5, s * hw * 0.28, L * 0.36, s * hw * 0.18], pal.glow, 0.02);
+        }
+        for (let i = -6; i <= 6; i++) this.fillP([L * 0.975, i * 0.26 - 0.12, L * 0.975 - 0.28, i * 0.26, L * 0.975, i * 0.26 + 0.12], S);
+        // fangs flanking the foredeck
+        for (const s of [-1, 1]) for (let k = 0; k < 5; k++) {
+          const f = 0.24 + k * 0.045, w = this.planform(f) * hw * 0.74, a = f * L;
+          this.fillP([a, s * w, a + 0.34, s * (w - 0.09), a + 0.02, s * (w - 0.3)], S);
+          this.strokeP([a, s * w, a + 0.34, s * (w - 0.09), a + 0.02, s * (w - 0.3)], pal.ink, 0.02, true);
+        }
+      }
       return;
     }
     this.clipPoly(this.topsides(-0.6, L + 0.6, SHEER + 0.01));
@@ -1129,7 +1157,11 @@ class Painter {
     const { L, hw, pal, style } = this;
     const pw = style.stripeWidth ?? 0.018, pg = style.stripeGap ?? 0.07, Cn = pal.accent;
     if (this.isTop) {
-      // long reflection streaks + conduits
+      // soft dark sky/horizon reflection bands, long reflection streaks + conduits
+      for (let i = 0; i < 3; i++) {
+        const a = L * (0.18 + 0.3 * i);
+        this.fillP([a, -hw, a + 0.9, -hw, a + 0.25, hw, a - 0.65, hw], this.lg(a - 0.65, 0, a + 0.9, 0, [[0, rgba('#08121e', 0)], [0.5, rgba('#08121e', 0.2)], [1, rgba('#08121e', 0)]]));
+      }
       for (let i = 0; i < 5; i++) {
         const b = (-0.72 + i * 0.36) * hw, a = L * (0.12 + this.rng() * 0.3), l = L * (0.3 + this.rng() * 0.4);
         this.fillP([a, b - 0.05, a + l, b - 0.015, a + l, b + 0.015, a, b + 0.05], this.lg(a, 0, a + l, 0, [[0, rgba('#ffffff', 0)], [0.35, rgba('#ffffff', 0.35)], [1, rgba('#ffffff', 0)]]));
@@ -1170,7 +1202,7 @@ class Painter {
   // pearl ───────────────────────────────────────────
   pearl(): void {
     const { L, hw, pal, style } = this;
-    const gw = style.stripeWidth ?? 0.012, gg = style.stripeGap ?? 0.05, Au = pal.light ? shade(pal.secondary, -0.1) : pal.secondary;
+    const gw = style.stripeWidth ?? 0.012, Au = pal.light ? shade(pal.secondary, -0.1) : pal.secondary;
     const gold = this.gold ? pal.accent : Au;
     const gcol = this.lg(0, 0, L, 0, this.pal.foil);
     const c = this.c;
@@ -1211,55 +1243,61 @@ class Painter {
     this.line(-0.5, wl + 0.115, L + 0.5, wl + 0.115, 0.006, gcol);
     this.unclip();
     this.reserve(L * 0.56, 0.0, L, 0.62);
-    void hw; void gg;
   }
 
   // scales ───────────────────────────────────────────
   scales(): void {
     const { L, hw, pal, style } = this;
-    const d = style.stripeWidth ?? 0.17, r = d * 0.62, N = pal.accent;
-    const c = this.c;
-    const drawScale = (x: number, y: number, rr: number, k: number): void => {
-      const body = mix(pal.primary, pal.secondary, clamp(k * 0.85, 0, 1));
+    const d = style.stripeWidth ?? 0.17, N = pal.accent, c = this.c;
+    // one overlapping fish scale: rounded free edge faces the stern (+a), lit rim in the accent colour
+    const drawScale = (x: number, y: number, rr: number, k: number, rim: number): void => {
+      const body = mix(pal.primary, pal.secondary, clamp(k, 0, 1));
+      c.beginPath(); c.arc(x + rr * 0.16, y, rr * 1.05, 0, TAU); c.fillStyle = rgba('#000000', 0.5); c.fill();
       c.beginPath(); c.arc(x, y, rr, 0, TAU);
-      c.fillStyle = this.rg(x - rr * 0.35, y + rr * 0.15, rr * 0.1, rr * 1.1, [[0, shade(body, 0.28)], [0.55, body], [1, shade(body, -0.35)]]);
+      c.fillStyle = this.hi ? this.lg(x - rr, y, x + rr, y, [[0, shade(body, 0.16)], [0.6, body], [1, shade(body, -0.3)]]) : body;
       c.fill();
-      c.strokeStyle = rgba(N, 0.55 + 0.3 * (1 - k)); c.lineWidth = d * 0.07; c.stroke();
+      c.beginPath(); c.arc(x, y, rr * 0.92, -1.15, 1.15);
+      c.strokeStyle = rgba(mix(N, '#ffffff', 0.25), rim); c.lineWidth = d * 0.075; c.lineCap = 'round'; c.stroke();
     };
     if (this.isTop) {
-      // carbon foredeck + dorsal spine of scales
-      this.clipPoly([0, 0, L * 0.34, -hw * 0.5, L * 0.34, hw * 0.5]);
+      // raw carbon foredeck wedge + dorsal spine of scales
+      const wedge = [-0.1, 0, L * 0.34, -hw * 0.55, L * 0.34, hw * 0.55];
+      this.clipPoly(wedge);
       this.carbon(-0.1, -hw, L * 0.34, hw, 0.034);
       this.unclip();
-      this.strokeP([0, 0, L * 0.34, -hw * 0.5], N, 0.025); this.strokeP([0, 0, L * 0.34, hw * 0.5], N, 0.025);
-      const rows = [-0.5, -0.25, 0, 0.25, 0.5];
-      for (let col = Math.floor(L * 0.97 / (d * 0.9)); col >= 0; col--) {
-        const a = col * d * 0.9 + 0.2;
-        if (a < L * 0.38) continue;
-        for (const rr of rows) {
-          const b = (rr + ((col & 1) ? 0.12 : 0)) * hw * 1.1, k = clamp(((a / L) - 0.38) / 0.62, 0, 1);
-          if (Math.abs(b) > hw * 0.62 * this.planform(a / L)) continue;
-          drawScale(a, b, r * (1 - 0.35 * Math.abs(rr)), k);
+      this.strokeP([0, 0, L * 0.34, -hw * 0.55], N, 0.028); this.strokeP([0, 0, L * 0.34, hw * 0.55], N, 0.028);
+      const r = d * 0.66, step = r * 0.9;
+      const cols = Math.floor(L * 0.985 / step);
+      for (let col = cols; col >= 0; col--) {
+        const a = col * step, f = a / L;
+        if (f < 0.34) continue;
+        const half = hw * 0.64 * this.planform(f);
+        for (let row = 0; ; row++) {
+          const b = (row + ((col & 1) ? 0.5 : 0)) * r * 0.95 - Math.floor(half / (r * 0.95)) * r * 0.95 - r * 0.2;
+          if (b > half) break;
+          if (b < -half) continue;
+          const edge = Math.abs(b) / half;
+          drawScale(a, b, r * (1 - 0.18 * edge), clamp((f - 0.34) / 0.66, 0, 1) * 0.85 + edge * 0.15, 0.95 - 0.4 * edge);
         }
       }
       return;
     }
     this.clipPoly(this.topsides(-0.6, L + 0.6, SHEER + 0.01));
-    const wl = this.wl(L * 0.5), rowH = d * 0.55;
-    // carbon forward-lower panel
-    this.clipPoly([-0.6, wl - 0.1, L * 0.2, wl - 0.1, L * 0.14, SHEER + 0.1, -0.6, SHEER + 0.1]);
+    const wl = this.wl(L * 0.5), r = d * 0.5, step = r * 1.02, rowH = r * 1.05;
+    // carbon forward-lower panel with accent edge
+    const panel = [-0.6, wl - 0.1, L * 0.2, wl - 0.1, L * 0.14, SHEER + 0.1, -0.6, SHEER + 0.1];
+    this.clipPoly(panel);
     this.carbon(-0.6, wl - 0.1, L * 0.2, SHEER + 0.1, 0.034);
     this.unclip();
     this.strokeP([L * 0.2, wl - 0.1, L * 0.14, SHEER + 0.1], N, 0.03);
-    const nRows = Math.ceil((SHEER + 0.2 - (wl - 0.1)) / rowH) + 1;
-    for (let col = Math.ceil((L + 0.6) / (d * 0.95)); col >= 0; col--) {
-      const a = col * d * 0.95 - 0.3;
-      const k = clamp((a - L * 0.18) / (L * 0.8), 0, 1);
-      if (a < L * 0.2) continue;
-      const grow = smoothstep(0.2, 0.42, a / L);
+    const nRows = Math.ceil((SHEER + 0.25 - (wl - 0.15)) / rowH) + 1;
+    for (let col = Math.ceil((L + 0.6) / step); col >= 0; col--) {
+      const a = col * step - 0.3, f = a / L;
+      if (f < 0.18) continue;
+      const grow = smoothstep(0.18, 0.36, f), k = clamp((f - 0.18) / 0.8, 0, 1);
       for (let row = 0; row < nRows; row++) {
-        const y = wl - 0.05 + row * rowH + ((col & 1) ? rowH * 0.5 : 0);
-        drawScale(a, y, r * (0.45 + 0.55 * grow), 1 - k * 0.0 - (1 - k) * 0.0 + 0.0);
+        const y = wl - 0.15 + row * rowH + ((col & 1) ? rowH * 0.5 : 0);
+        drawScale(a, y, r * (0.5 + 0.5 * grow), k * 0.9 + (row % 3) * 0.03, 0.2 + 0.75 * grow);
       }
     }
     this.unclip();
@@ -1300,13 +1338,13 @@ class Painter {
     items.push({ s: `${spec.cls.toUpperCase()} CLASS`, v: 'plate' });
     items.push({ s: `MASS ${spec.mass} KG`, v: 'box' });
     items.push({ s: `LOA ${spec.length.toFixed(1)} M  BEAM ${spec.beam.toFixed(1)} M`, v: 'bare' });
-    items.push({ s: `CRAFT NO. ${String(spec.roster).padStart(2, '0')}`, v: 'plate' });
+    items.push({ s: `HULL ID SW-${String(spec.roster).padStart(2, '0')}`, v: 'plate' });
     for (let i = 0; i < rot; i++) items.push(items.shift()!);
     return items;
   }
 
   commonFlank(): void {
-    const { L, pal, style, spec } = this, c = this.c;
+    const { L, pal, style, spec } = this;
     const [shape, wings] = this.badgeShape();
     const onDarkHull = !pal.light;
     // vent groups
@@ -1354,7 +1392,7 @@ class Painter {
       if (placed >= 9) break;
       const [w, hh] = this.stencilSize(it.s, h, it.v);
       const start = (this.rng() * slotsF.length) | 0;
-      found: for (const y of [0.52, 0.2, 0.08, 0.72]) {
+      found: for (const y of it.v === 'bare' ? [0.8, 0.76] : [0.52, 0.2, 0.08, 0.72]) {
         for (let k = 0; k < slotsF.length; k++) {
           const a = slotsF[(start + k) % slotsF.length] * L;
           if (a - w / 2 < 0.1 || a + w / 2 > L - 0.1) continue;
@@ -1371,8 +1409,8 @@ class Painter {
     // antifoul markings: draft scale and bottom text (bare, light on dark)
     const wl = this.wl(L * 0.5);
     for (const a of [0.55, L - 0.55]) {
-      for (let k = 0; k < 4; k++) {
-        const y = wl - 0.1 - k * 0.2;
+      for (let k = 0; k < 3; k++) {
+        const y = wl - 0.12 - k * 0.2;
         this.line(a - 0.06, y - 0.07, a + 0.06, y - 0.07, 0.01, rgba(pal.paper, 0.6));
         this.place(a + 0.16, y, () => this.text(String(k + 1), 0, 0, 0.07, { fill: rgba(pal.paper, 0.7), weight: 700, align: 'center' }));
       }
@@ -1381,7 +1419,6 @@ class Painter {
     this.place(L * 0.5, wl - 0.43, () => {
       this.text(`${spec.name} / LOA ${spec.length.toFixed(1)} M / ${spec.mass} KG`, 0, 0, 0.042, { fill: rgba(pal.paper, 0.35), weight: 700, track: 0.012, align: 'center' });
     });
-    c.save(); c.restore();
   }
 
   deckFurniture(): void {
@@ -1415,7 +1452,7 @@ class Painter {
   }
 
   commonTop(): void {
-    const { L, hw, pal, style, spec } = this, c = this.c;
+    const { L, hw, pal, style, spec } = this;
     const [shape] = this.badgeShape();
     // vent louvres twin
     for (const [z, , n, len] of style.vents ?? []) {
@@ -1449,7 +1486,6 @@ class Painter {
       }
     }
     this.place(L * 0.3, hw * 0.3, () => this.barcode(0.05, !pal.light), 0);
-    c.save(); c.restore();
   }
 
   seamsFlank(): void {
@@ -1574,7 +1610,7 @@ class Painter {
 
   /** Orientation / extents debug overlay (centre lines, BOW / STERN markers, metre ticks). */
   debug(): void {
-    const { L, hw } = this, c = this.c;
+    const { L, hw } = this;
     const names: Record<AtlasPanelId, string> = { top: 'TOP (plan view, mirrored)', starboard: 'STARBOARD (bow right)', port: 'PORT (bow left)' };
     for (const panel of ['top', 'starboard', 'port'] as const) {
       this.begin(panel);
@@ -1597,7 +1633,6 @@ class Painter {
       this.place(0.75, mid, () => this.text('BOW', 0, 0, 0.3, { fill: '#00ff88', stroke: '#000000', strokeW: 0.06, align: 'center', weight: 900 }));
       this.place(L - 0.85, mid, () => this.text('STERN', 0, 0, 0.3, { fill: '#ff8844', stroke: '#000000', strokeW: 0.06, align: 'center', weight: 900 }));
       this.place(L * 0.5, mid + (this.isTop ? 0.35 : -0.3), () => this.arrows(4, 0.2, this.isTop ? -1 : this.bowDir(), '#00ff88', this.isTop));
-      c.save(); c.restore();
       this.end();
     }
   }

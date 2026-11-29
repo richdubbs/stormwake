@@ -24,6 +24,7 @@ const {
   abs, attribute, clamp, cos, dot, float, floor, fract, hash, max, mix, mx_noise_float,
   normalGeometry, normalize, oneMinus, positionGeometry, positionView, pow, select, sin,
   smoothstep, step, texture, transformNormalToView, uniform, uniformArray, uv, vec2, vec3, vec4,
+  viewportSharedTexture, screenUV, mx_noise_vec3,
 } = T;
 
 /** Per-instance shader state; one object per boat visual, shared by all of its meshes. */
@@ -400,6 +401,32 @@ export function createPlumeMaterial(): THREE.MeshBasicNodeMaterial {
   return m;
 }
 
+// ───────────────────────────── heat shimmer (hero) ─────────────────────────────
+
+/** Soft cone behind each nozzle that re-samples the framebuffer with an animated offset: heat haze. */
+export function createHazeMaterial(): THREE.MeshBasicNodeMaterial {
+  const c = commonNodes();
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.transparent = true;
+  m.depthWrite = false;
+  const u = uv().x;
+  const center = attribute('aCenter', 'vec3');
+  const origin = attribute('aOrigin', 'vec3');
+  const radial = positionGeometry.sub(center);
+  const axisVec = center.sub(origin);
+  const on = step(0.002, c.plume);
+  const p0 = origin.add(axisVec.mul(c.plumeLen)).add(radial.mul(mix(float(0.5), float(1.0), c.plume)).mul(on));
+  const world = c.rigPos(p0);
+  m.positionNode = world;
+  const nView = c.rigNormalView();
+  const facing = abs(dot(nView, normalize(positionView.negate())));
+  const soft = pow(facing, 1.6).mul(oneMinus(smoothstep(0.35, 1.0, u))).mul(smoothstep(0.0, 0.12, u));
+  const wob = mx_noise_vec3(vec3(u.mul(6.0).sub(c.time.mul(5.0)), positionGeometry.y.mul(7.0), positionGeometry.x.mul(7.0).add(c.time.mul(3.0))));
+  const offset = vec2(wob.x, wob.y).mul(float(0.011).mul(c.plume).mul(soft));
+  m.colorNode = vec4(viewportSharedTexture(screenUV.add(offset)).rgb, soft.mul(c.plume).mul(0.9));
+  return m;
+}
+
 // ───────────────────────────── shared registry ─────────────────────────────
 
 type AnyMat = THREE.Material;
@@ -412,13 +439,14 @@ function acquire(key: string, make: () => AnyMat): AnyMat {
   return e.mat;
 }
 
-export type SharedGroup = 'trim' | 'glass' | 'emissive' | 'plume';
+export type SharedGroup = 'trim' | 'glass' | 'emissive' | 'plume' | 'haze';
 
 export function acquireSharedMaterial(group: SharedGroup): AnyMat {
   switch (group) {
     case 'trim': return acquire('trim', createTrimMaterial);
     case 'glass': return acquire('glass', createGlassMaterial);
     case 'emissive': return acquire('emissive', createEmissiveMaterial);
+    case 'haze': return acquire('haze', createHazeMaterial);
     default: return acquire('plume', createPlumeMaterial);
   }
 }

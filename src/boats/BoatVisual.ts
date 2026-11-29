@@ -18,7 +18,7 @@ import {
   acquirePaintMaterial, acquireSharedMaterial, createShaderState, releaseMaterial, type BoatShaderState,
 } from './materials/boatMaterials';
 import { atlasExtents } from './materials/liveryAtlas';
-import { getLiveryTexture, releaseLiveryTexture } from './materials/liveryFallback';
+import { getLiveryTexture, releaseLiveryTexture } from './materials/liveryPainter';
 
 export interface BoatVisualStats {
   drawCalls: number;
@@ -83,9 +83,10 @@ export class BoatVisual implements IBoatVisual {
       mesh.name = `${spec.id}:${grp}`;
       mesh.frustumCulled = false; // parts swing outside the rest-pose bounds
       mesh.userData.bv = this.state;
-      mesh.castShadow = grp !== 'plume';
+      mesh.castShadow = grp !== 'plume' && grp !== 'haze';
       mesh.receiveShadow = grp === 'paint' || grp === 'trim';
       if (grp === 'plume') mesh.renderOrder = 4;
+      if (grp === 'haze') mesh.renderOrder = 5;
       if (grp === 'glass') mesh.renderOrder = 3;
       this.meshes.push(mesh);
       this.meshByGroup[grp] = mesh;
@@ -179,6 +180,8 @@ export class BoatVisual implements IBoatVisual {
     s.plumeLen = s.plume * (0.55 + 0.5 * s.throttle) * (morph > 1 ? 1 + (morph - 1) * 0.6 : 1);
     const plumeMesh = this.meshByGroup.plume;
     if (plumeMesh) plumeMesh.visible = s.plume > 0.003;
+    const hazeMesh = this.meshByGroup.haze;
+    if (hazeMesh) hazeMesh.visible = s.plume > 0.02;
 
     // rig
     const steer = f.steer < -1 ? -1 : f.steer > 1 ? 1 : f.steer;

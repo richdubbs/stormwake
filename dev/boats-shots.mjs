@@ -19,6 +19,7 @@
  *   --time <s|live>      fixed simulation time for reproducible shots (default 2.0; "live" = running clock)
  *   --fuel --wet --throttle --speed --spin --zoom --exposure --res --cols --spacing <n>   forwarded to the studio
  *   --bloom 0|1          default 1        --no-overlay   hide the corner text / sheet header
+ *   --aa 0|1             MSAA (default 1; 0 is about 1.5x faster under software rendering)    --refl <0.2..1>  mirror resolution (default 0.6)
  *   --timeout <ms>       whole run (default 180 s + 15 s per shot, 40 s per sheet)   --shot-timeout <ms>  per shot (default 90000)
  *   --headed             show the browser                --help
  * File names: <boat>_m<morph>_L<livery>_<view>.png   |   sheet_m<morph>_<view>.png  (plus _L<n> when livery != 0)
@@ -124,6 +125,27 @@ let server;
 let browser;
 let code = 0;
 
+/** Decodes the PNG in the page and measures luminance mean / spread of the scene area (HUD corner excluded) to catch black or flat frames. */
+const measureFrame = (page, png) => page.evaluate(async (b64) => {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+  const w = 96;
+  const h = 54;
+  const g = new OffscreenCanvas(w, h).getContext('2d');
+  g.drawImage(bmp, 0, 0, w, h);
+  const d = g.getImageData(0, 0, w, h).data;
+  let n = 0; let s = 0; let s2 = 0;
+  for (let y = Math.floor(h * 0.2); y < h; y++) {
+    for (let x = Math.floor(w * 0.25); x < w; x++) {
+      const i = (y * w + x) * 4;
+      const l = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      s += l; s2 += l * l; n++;
+    }
+  }
+  const mean = s / n;
+  return { mean, std: Math.sqrt(Math.max(0, s2 / n - mean * mean)) };
+}, png.toString('base64'));
+
 const withTimeout = (p, ms, what) => Promise.race([
   p,
   new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} timed out after ${ms} ms`)), ms)),
@@ -168,6 +190,8 @@ try {
   const q = new URLSearchParams({ backend: webgpu ? 'auto' : 'webgl', turntable: '0', overlay: common.overlay ? '1' : '0',
     bloom: common.bloom ? '1' : '0', view: first.view, morph: String(first.morph), livery: String(first.livery), detail });
   if (!sheet) q.set('boat', first.boat);
+  if (flag('aa') !== null) q.set('aa', flag('aa'));
+  if (flag('refl') !== null) q.set('refl', flag('refl'));
   if (fixedTime !== null) q.set('t', String(fixedTime));
   const pageName = sheet ? 'boats-sheet.html' : 'boats.html';
   const api = sheet ? '__sheet' : '__studio';
@@ -189,13 +213,16 @@ try {
       // one more frame so the compositor has presented the state we just rendered
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r())));
       const path = resolve(outDir, job.file);
-      await withTimeout(page.screenshot({ path, type: 'png' }), shotTimeout, 'screenshot');
+      const png = await withTimeout(page.screenshot({ path, type: 'png' }), shotTimeout, 'screenshot');
+      const lum = await measureFrame(page, png);
+      const blank = lum.std < 2 || lum.mean < 5;
       const stats = await page.evaluate((name) => window[name].stats(), api);
       const b = sheet ? stats.boats : stats.boat;
       const line = `[${label}] saved ${relative(process.cwd(), path)}  ${stats.backend}${stats.bloomActive ? '+bloom' : ''}  ` +
-        `draw=${stats.drawCalls} tris=${Math.round(stats.triangles)}  craft: meshes=${b.meshes} draws=${b.drawCalls} tris=${Math.round(b.triangles)} mats=${b.materials}  (${((Date.now() - tShot) / 1000).toFixed(1)} s)`;
+        `draw=${stats.drawCalls} tris=${Math.round(stats.triangles)}  craft: meshes=${b.meshes} draws=${b.drawCalls} tris=${Math.round(b.triangles)} mats=${b.materials}  lum=${lum.mean.toFixed(0)}/${lum.std.toFixed(0)}  (${((Date.now() - tShot) / 1000).toFixed(1)} s)`;
       console.log(line);
-      results.push({ file: job.file, params: job.params, drawCalls: stats.drawCalls, triangles: stats.triangles, backend: stats.backend, bloom: stats.bloomActive, craft: b, perBoat: stats.perBoat ?? undefined, newErrors: errors.length - errBefore });
+      if (blank) { console.error(`[${label}] BLANK FRAME (black or flat image): ${job.file}`); code = Math.max(code, 1); }
+      results.push({ file: job.file, params: job.params, blank, lum, drawCalls: stats.drawCalls, triangles: stats.triangles, backend: stats.backend, bloom: stats.bloomActive, craft: b, perBoat: stats.perBoat ?? undefined, newErrors: errors.length - errBefore });
       if (errors.length > errBefore) code = Math.max(code, 1);
     } catch (e) {
       console.error(`[${label}] FAILED ${job.file}: ${e.message}`);
@@ -215,7 +242,7 @@ try {
   for (const e of uniq.slice(0, 25)) console.log('  E:', e.slice(0, 1500));
   console.log(`WARNINGS ${[...warnings.values()].reduce((a, b) => a + b, 0)}`);
   for (const [w, c] of [...warnings.entries()].slice(0, 12)) console.log(`  W: ${w.slice(0, 400)}${c > 1 ? `  (x${c})` : ''}`);
-  const ok = results.filter((r) => !r.failed).length;
+  const ok = results.filter((r) => !r.failed && !r.blank).length;
   console.log(`[shots] ${ok}/${jobs.length} shots saved in ${((Date.now() - t0) / 1000).toFixed(1)} s -> ${outDir}`);
   await browser?.close().catch(() => {});
   await server?.close().catch(() => {});

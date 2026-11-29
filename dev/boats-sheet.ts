@@ -58,6 +58,9 @@ export interface SheetApi {
   readonly params: SheetParams;
   stats(): SheetStats;
   readonly visuals: readonly (IBoatVisual | null)[];
+  readonly camera: THREE.PerspectiveCamera;
+  readonly scene: THREE.Scene;
+  readonly renderer: THREE.WebGPURenderer;
 }
 
 declare global {
@@ -114,6 +117,9 @@ const api: SheetApi = {
     return { ...lastInfo, frames, boats: sum, perBoat };
   },
   get visuals() { return visuals; },
+  get camera() { return stage.camera; },
+  get scene() { return stage.scene; },
+  get renderer() { return stage.renderer; },
 };
 window.__sheet = api;
 
@@ -121,7 +127,7 @@ type Stage = Awaited<ReturnType<typeof createStage>>;
 let stage: Stage;
 
 const frame = makeFrame();
-const spring = new MorphSpring(28, 0.45, 1.6);
+const spring = new MorphSpring(readNumber(q, 'omega', 28, 5, 80), readNumber(q, 'zeta', 0.45, 0.1, 2), readNumber(q, 'period', 1.6, 0.3, 10));
 const target = new THREE.Vector3(0, 0.3, 0);
 const fitBoxes = BOATS.map(() => ({ hw: 1.6, hh: 1.6, hl: 4.5 }));
 const cellPoints = makePoints(BOATS.length * 8);
@@ -316,7 +322,7 @@ function tick(nowMs: number): void {
     feedAll(dt, simTime);
     placeCamera(stage.camera, {
       target, points: cellPoints, view: SHEET_VIEWS[params.view], orbit: 0, userEl: 0, sweep: false,
-      zoom: params.zoom, fillX: 0.92, fillY: 0.84,
+      zoom: params.zoom, fillX: 0.94, fillY: 0.94, autoCenter: true, bottomPad: params.labels ? (2 * 46) / window.innerHeight : 0,
     });
     stage.updateLights(target);
     lastInfo = stage.render(simTime);

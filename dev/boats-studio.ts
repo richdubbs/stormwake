@@ -9,6 +9,7 @@
  *   spin       extra boat yaw in degrees                     turntable 0|1 (default 1 unless `view` is given)
  *   bloom      0|1 (1)      anim 0|1 (spring oscillation 0 -> 1 -> 0, omega 28, zeta 0.45, retarget every 1.6 s)
  *   zoom       framing multiplier (1)    t  fixed sim time in seconds (default: running clock)
+ *   omega 28 / zeta 0.45 / period 1.6   spring constants of anim=1 (zeta ~0.54 gives an unclamped 1.12 peak)
  *   overlay    0|1 (1)      res pixel-ratio multiplier (1)    exposure (1)    backend  auto|webgl|webgpu
  *   keys: [ ] previous/next boat, M toggle morph, T turntable, drag = orbit, wheel = zoom
  *
@@ -18,7 +19,7 @@ import * as THREE from 'three/webgpu';
 import { createBoatVisual } from '../src/boats/BoatMeshBuilder';
 import { BOATS, BOAT_BY_ID } from '../src/boats/boatCatalog';
 import type { BoatId } from '../src/core/types';
-import type { IBoatVisual } from '../src/core/contracts';
+import type { BoatVisualFrame, IBoatVisual } from '../src/core/contracts';
 import {
   DEG, SINGLE_VIEWS, MorphSpring, boatStats, boxCorners, clampNum, createStage, makeFrame, makeHud, makePoints,
   measureFitBox, parseView, placeCamera, readBackend, readFlag, readNumber, waitFrames,
@@ -62,6 +63,12 @@ export interface StudioApi {
   readonly params: StudioParams;
   stats(): StudioStats;
   readonly visual: IBoatVisual | null;
+  /** The preallocated frame most recently fed to visual.update() (morph, overdrive, ...). */
+  readonly frame: BoatVisualFrame;
+  /** Debug access to the studio camera / scene / renderer (valid after `ready`). */
+  readonly camera: THREE.PerspectiveCamera;
+  readonly scene: THREE.Scene;
+  readonly renderer: THREE.WebGPURenderer;
 }
 
 declare global {
@@ -118,6 +125,10 @@ const api: StudioApi = {
   params,
   stats: () => ({ ...lastInfo, frames, boat: boatStats(visual?.root) }),
   get visual() { return visual; },
+  get frame() { return frame; },
+  get camera() { return stage.camera; },
+  get scene() { return stage.scene; },
+  get renderer() { return stage.renderer; },
 };
 window.__studio = api;
 
@@ -125,7 +136,7 @@ type Stage = Awaited<ReturnType<typeof createStage>>;
 let stage: Stage;
 
 const frame = makeFrame();
-const spring = new MorphSpring(28, 0.45, 1.6);
+const spring = new MorphSpring(readNumber(q, 'omega', 28, 5, 80), readNumber(q, 'zeta', 0.45, 0.1, 2), readNumber(q, 'period', 1.6, 0.3, 10));
 const target = new THREE.Vector3(0, TARGET_Y, 0);
 const fit = { hw: 1.6, hh: 1.6, hl: 4.5 };
 const fitPoints = makePoints(8);
@@ -246,7 +257,7 @@ function updateCamera(dt: number): void {
   boxCorners(fitPoints, 0, fit.hw, -0.15, fit.hh, fit.hl, yaw, 0, 0);
   placeCamera(stage.camera, {
     target, points: fitPoints, view: SINGLE_VIEWS[params.view], orbit: orbit + userAz, userEl,
-    sweep: params.turntable, zoom: params.zoom * userZoom, fillX: 0.8, fillY: 0.74,
+    sweep: params.turntable, zoom: params.zoom * userZoom, fillX: 0.9, fillY: 0.8,
   });
   stage.updateLights(target);
 }

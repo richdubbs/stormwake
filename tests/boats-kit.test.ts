@@ -130,7 +130,7 @@ describe('craft builds (no renderer, no canvas)', () => {
           tris += triCount(g as THREE.BufferGeometry);
         }
         const meshes = Object.keys(b.geometries).length;
-        expect(meshes).toBeLessThanOrEqual(5);
+        expect(meshes).toBeLessThanOrEqual(detail === 'rival' ? 5 : 6);
         expect(tris).toBeLessThanOrEqual(detail === 'rival' ? 18000 : 70000);
         expect(b.rig.morphPartCount).toBeGreaterThanOrEqual(6);
         expect(b.rig.morphPartCount).toBeLessThanOrEqual(10);
