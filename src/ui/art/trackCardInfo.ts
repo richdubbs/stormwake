@@ -72,6 +72,26 @@ export function parText(mode: GameMode, parTime: string): string {
   return p === '' || p === '\u2014' || p === '-' ? 'PAR \u2014' : `PAR ${p}`;
 }
 
+/** Championship points for 1st, 2nd, 3rd, 4th... (spec 2.7: 12 / 9 / 7 / 5 ...). */
+export const CHAMP_POINTS: readonly number[] = [12, 9, 7, 5];
+/** Every playable track is run once as a race, a ring slalom and a hazard gauntlet heat. */
+export const CHAMP_HEATS_PER_TRACK = 3;
+
+export function championshipRounds(playableTracks: number): number {
+  return Math.max(0, Math.floor(playableTracks)) * CHAMP_HEATS_PER_TRACK;
+}
+
+/** [12, 9, 7, 5] -> "12·9·7·5…" */
+export function fmtPoints(table: readonly number[] = CHAMP_POINTS): string {
+  return `${table.join('\u00b7')}\u2026`;
+}
+
+/** "Calving-glacier avalanche on Lap 2; brash ice" -> "Calving-glacier avalanche on Lap 2" */
+export function firstClause(text: string): string {
+  const i = text.indexOf(';');
+  return (i < 0 ? text : text.slice(0, i)).trim();
+}
+
 export function fmtLaps(n: number): string {
   return String(Math.max(1, Math.round(n)));
 }
@@ -136,7 +156,7 @@ export interface CardPose {
 /** Selected card is large and raised; neighbours step back. `distance` = |index - selected|. */
 export function cardPose(distance: number): CardPose {
   const d = Math.round(Math.abs(distance));
-  if (d === 0) return { scale: 1.12, lift: 12, dim: 0, z: 5 };
+  if (d === 0) return { scale: 1.12, lift: 6, dim: 0, z: 5 };
   if (d === 1) return { scale: 0.96, lift: 0, dim: 0.26, z: 3 };
   return { scale: 0.93, lift: 0, dim: 0.34, z: 2 };
 }
