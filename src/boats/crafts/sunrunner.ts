@@ -23,7 +23,7 @@ import type { CraftBuilder } from '../kit/craftBuilder';
 import { hullLoft, hullPath, type HullLoftOpts } from '../kit/hull';
 import { xf } from '../kit/grid';
 import { ROOT } from '../kit/rig';
-import { capsuleZ, cylinderZ, ellipsoid, fuselage, pillow, ring, superEllipsoid, torusZ, tube, wing as wingLoft } from '../kit/shapes';
+import { capsuleZ, cylinderZ, ellipsoid, fuselage, pillow, ring, torusZ, tube, wing as wingLoft } from '../kit/shapes';
 import { pchip, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 import { halfShell, nacaP, sponsonLoft, sstep } from './sunrunner.parts';
@@ -139,13 +139,15 @@ export const sunrunnerCraft: CraftDef = {
     {
       const k = 0.8;
       const px = 0, pz = cz + 1.5 * 0.04;
-      c.add('trim', ellipsoid(0.86 * 0.25, 0.17 * k, 0.28 * k, c.seg(10, 8), { pos: [px, cy + 0.1, pz + 0.17], rot: [-0.25, 0, 0] }), { code: TrimCode.CARBON });
+      // seat: cream shell with a carbon pad in front of it, so the pilot never sits black-on-black
+      c.add('paint', ellipsoid(0.86 * 0.27, 0.19 * k, 0.3 * k, c.seg(10, 8), { pos: [px, cy + 0.1, pz + 0.19], rot: [-0.25, 0, 0] }), { code: PaintCode.SECONDARY });
+      c.add('trim', ellipsoid(0.86 * 0.19, 0.14 * k, 0.2 * k, c.seg(9, 8), { pos: [px, cy + 0.12, pz + 0.1], rot: [-0.25, 0, 0] }), { code: TrimCode.CARBON });
       c.add('trim', ellipsoid(0.16 * k, 0.22 * k, 0.13 * k, c.seg(12, 8), { pos: [px, cy + 0.22, pz + 0.08], rot: [0.18, 0, 0] }), { code: TrimCode.SUIT });
       c.add('trim', ellipsoid(0.22 * k, 0.07 * k, 0.09 * k, c.seg(10, 8), { pos: [px, cy + 0.34, pz + 0.06] }), { code: TrimCode.SUIT });
       for (const sx of [-1, 1]) {
         c.add('trim', capsuleZ(0.035, 0.36, 6, { pos: [px + sx * 0.14, cy + 0.27, pz - 0.1], rot: [-0.5, sx * 0.1, 0] }), { code: TrimCode.SUIT });
       }
-      c.add('paint', ellipsoid(0.105 * k, 0.12 * k, 0.125 * k, c.seg(10, 8), { pos: [px, cy + 0.43, pz + 0.04] }), { code: PaintCode.ACCENT });
+      c.add('paint', ellipsoid(0.105 * k, 0.12 * k, 0.125 * k, c.seg(10, 8), { pos: [px, cy + 0.43, pz + 0.04] }), { code: PaintCode.HELMET });
       c.add('trim', ellipsoid(0.085 * k, 0.045 * k, 0.085 * k, c.seg(10, 8), { pos: [px, cy + 0.43, pz - 0.03] }), { code: TrimCode.VISOR });
     }
 
@@ -156,13 +158,21 @@ export const sunrunnerCraft: CraftDef = {
       c.add('paint', ellipsoid(0.06, 0.04, 0.095, c.seg(8, 6), { pos: [mx, my + 0.1, mz - 0.03] }), { code: PaintCode.SECONDARY });
     }
 
-    // ───────── engine bay pan on the deck ─────────
+    // ───────── hood + core layout (shared by the pan, the hood halves, the core and the fins) ─────────
+    const zA = 0.05, zB = 3.3;
+    const hK = pchip([[0, 0.03], [0.08, 0.22], [0.22, 0.4], [0.45, 0.47], [0.7, 0.42], [0.88, 0.27], [1, 0.09]]);
+    const wK = pchip([[0, 0.14], [0.12, 0.4], [0.35, 0.58], [0.6, 0.6], [0.85, 0.44], [1, 0.16]]);
+    const uOf = (z: number): number => clamp01((z - zA) / (zB - zA));
+    /** Hood base height: the edge sits (a hair sunk) on the dome of the deck, so the stowed hood has no gap under it. */
+    const hoodY0 = (z: number): number => deckAt(wK(uOf(z)), z) - 0.012;
+    const hoodCrown = (z: number): number => deckY(z) + 0.015 + hK(uOf(z));
+
+    // ───────── engine bay pan on the deck (matches the hood footprint, so no dark rim shows when stowed) ─────────
     const panTop = (z: number): number => deckY(z) + 0.032;
     {
-      const zs = [0.0, 0.25, 0.6, 1.0, 1.5, 2.0, 2.5, 2.9, 3.15, 3.3];
-      const rx = [0.1, 0.5, 0.64, 0.66, 0.66, 0.65, 0.62, 0.5, 0.34, 0.2];
+      const zs = [0.05, 0.3, 0.6, 1.0, 1.5, 2.0, 2.5, 2.9, 3.15, 3.28];
       c.add('trim', fuselage({
-        stations: zs.map((z, i) => ({ z, cy: deckY(z) + 0.012, rx: rx[i], rt: 0.02, rb: 0.02, n: 5 })),
+        stations: zs.map((z) => ({ z, cy: deckY(z) + 0.012, rx: Math.max(0.05, wK(uOf(z)) - 0.04), rt: 0.02, rb: 0.055, n: 5 })),
         around: c.seg(12, 12), subdivide: c.hero ? 1 : 0, capStart: true, capEnd: true,
       }), { code: TrimCode.MATTE });
     }
@@ -170,12 +180,13 @@ export const sunrunnerCraft: CraftDef = {
     // ───────── rig ─────────
     const hingeX = 0.62;
     const hingeY = deckY(1.7) + 0.015;
-    const hingeSlope = (deckY(3.25) - deckY(0.05)) / 3.2;
+    const hingeSlope = (deckY(3.3) - deckY(0.05)) / 3.25;
     const cowl = c.pair({
       name: 'cowl', pivot: [hingeX, hingeY, 1.7], axis: [0, hingeSlope, 1], angle: -2.1, slide: [0.0, 0.0, 0], window: [0.16, 0.7], ease: 'smooth',
     });
-    const coreY = (z: number): number => panTop(z) + 0.13;
-    const core = c.part({ name: 'core', pivot: [0, coreY(2), 2], slide: [0, 0.27, 0], window: [0.45, 0.92], ease: 'out' });
+    const coreY = (z: number): number => panTop(z) + 0.07;
+    const CORE_RISE = 0.34;
+    const core = c.part({ name: 'core', pivot: [0, coreY(2), 2], slide: [0, CORE_RISE, 0], window: [0.45, 0.92], ease: 'out' });
     const turbine = c.part({ name: 'turbine', parent: core, pivot: [0, coreY(1.02), 1.02], spin: { axis: [0, 0, 1], rate: 34 } });
 
     // sponson kinematics: arm (yaw about a vertical hinge inside the hull) carries the wing hinge H2; the wing rolls flat + sweeps
@@ -205,79 +216,119 @@ export const sunrunnerCraft: CraftDef = {
       }
     }
 
-    // ───────── engine hood: two clamshell halves ─────────
+    // ───────── engine hood: two clamshell halves (closed at both ends, ribbed and heat-lined inside) ─────────
     {
-      const zA = 0.05, zB = 3.25;
       const nRows = c.seg(15, 18);
-      const hK = pchip([[0, 0.03], [0.08, 0.22], [0.22, 0.4], [0.45, 0.47], [0.7, 0.42], [0.88, 0.22], [1, 0.04]]);
-      const wK = pchip([[0, 0.14], [0.12, 0.4], [0.35, 0.58], [0.6, 0.6], [0.85, 0.46], [1, 0.26]]);
       const hoodRows = Array.from({ length: nRows }, (_, i) => {
         const u = i / (nRows - 1);
         const z = zA + u * (zB - zA);
-        return { z, w: wK(u), h: hK(u), y0: deckY(z) + 0.015 };
+        const y0 = hoodY0(z);
+        return { z, w: wK(u), h: Math.max(0.02, hoodCrown(z) - y0), y0 };
       });
-      const seam = 0.006, nExp = 2.5;
-      const sh = halfShell(hoodRows, { thick: 0.035, around: c.seg(11, 8), n: nExp, seam });
+      const seam = 0.006, nExp = 2.5, thick = 0.035;
+      const sh = halfShell(hoodRows, { thick, around: c.seg(11, 8), n: nExp, seam });
       c.addPair('paint', sh.outer, cowl, { code: PaintCode.LIVERY });
-      c.addPair('trim', sh.inner, cowl, { code: TrimCode.MATTE });
+      c.addPair('trim', sh.inner, cowl, { code: TrimCode.CARBON });
       c.addPair('trim', sh.lip, cowl, { code: TrimCode.CARBON });
       c.addPair('trim', sh.base, cowl, { code: TrimCode.CARBON });
+      c.addPair('paint', sh.endTail, cowl, { code: PaintCode.PRIMARY });
+      c.addPair('paint', sh.endNose, cowl, { code: PaintCode.PRIMARY });
       // hinge barrel along the outer base edge (rides the hood)
       const bar = Array.from({ length: 6 }, (_, i): V3 => [hingeX, hingeY + 0.012, 0.5 + (i * 2.4) / 5]);
       c.addPair('trim', tube({ path: bar, radius: 0.02, radial: c.seg(6, 5), along: 2, capStart: true, capEnd: true }), cowl, { code: TrimCode.CHROME });
-      // heat vents: glowing amber louvres on the hood shoulder (hint of the core while stowed, flare in Overdrive)
-      const skin = (z: number, thFrac: number): V3 => {
-        const u = clamp01((z - zA) / (zB - zA));
-        const w = wK(u), h = hK(u);
-        const th = (Math.PI / 2) * (1 - thFrac);
-        const e = 2 / nExp;
-        return [seam + w * Math.pow(Math.cos(th), e), deckY(z) + 0.015 + h * Math.pow(Math.sin(th), e), z];
+      const e = 2 / nExp;
+      /** Point on the outer (off = 0) or inner (off = thick) skin at height z, quadrant fraction f (0 crown .. 1 base). */
+      const skinAt = (z: number, f: number, off: number): V3 => {
+        const u = uOf(z);
+        const w = wK(u) - off, y0 = hoodY0(z), h = Math.max(0.02, hoodCrown(z) - y0) - off;
+        const th = (Math.PI / 2) * (1 - f);
+        return [seam + w * Math.pow(Math.cos(th), e), y0 + h * Math.pow(Math.sin(th), e), z];
       };
       // carbon piping along the hood shoulder
       const pipeZ = Array.from({ length: c.seg(9, 7) }, (_, i) => 0.45 + (i / (c.seg(9, 7) - 1)) * 2.5);
-      c.addPair('trim', tube({ path: pipeZ.map((z) => skin(z, 0.1)), radius: 0.011, radial: c.seg(5, 4), along: 1 }), cowl, { code: TrimCode.CARBON });
-      for (const th of c.hero ? [0.42, 0.56, 0.7] : [0.46, 0.68]) {
-        const path = [2.2, 2.35, 2.5, 2.65].map((z) => skin(z, th));
-        c.addPair('emissive', tube({ path, radius: 0.011, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }), cowl, { code: EmissiveCode.RAMP, aux: [1.3, 4.5] });
+      c.addPair('trim', tube({ path: pipeZ.map((z) => skinAt(z, 0.1, -0.004)), radius: 0.011, radial: c.seg(5, 4), along: 1 }), cowl, { code: TrimCode.CARBON });
+      // heat vents: short glowing amber slits on the hood shoulder (flare in Overdrive)
+      for (const f of c.hero ? [0.42, 0.56, 0.7] : [0.46, 0.68]) {
+        const path = [1.85, 1.98, 2.11, 2.24].map((z) => skinAt(z, f, -0.003));
+        c.addPair('emissive', tube({ path, radius: 0.011, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }), cowl, { code: EmissiveCode.RAMP, aux: [0.9, 2.4] });
+      }
+      // underside: titanium ribs across the leaf, plus glowing heat lines along it (seen once the clamshell is open)
+      const ribZ = c.hero ? [0.45, 0.85, 1.25, 1.65, 2.05, 2.45, 2.85] : [0.55, 1.2, 1.85, 2.5];
+      const fr = Array.from({ length: c.seg(9, 7) }, (_, i) => i / (c.seg(9, 7) - 1));
+      for (const z of ribZ) {
+        c.addPair('trim', tube({ path: fr.map((f) => skinAt(z, f, thick + 0.004)), radius: 0.013, radial: 4, along: 1 }), cowl, { code: TrimCode.WARM_STEEL });
+      }
+      for (const f of [0.3, 0.62]) {
+        const zs = [0.7, 1.3, 1.9, 2.5, 3.0];
+        c.addPair('emissive', tube({ path: zs.map((z) => skinAt(z, f, thick + 0.006)), radius: 0.012, radial: 4, along: 3 }), cowl, { code: EmissiveCode.RAMP, aux: [0.3, 1.7] });
       }
     }
 
-    // ───────── jet core (amber, glowing) on pylons ─────────
+    // ───────── static tail fairing: the hood tucks into it, the surf-fin grows out of it ─────────
+    const tailZ = [3.1, 3.3, 3.5, 3.68, 3.78];
+    c.add('paint', fuselage({
+      stations: tailZ.map((z, i) => ({
+        z, cy: deckY(z) - 0.012, rx: [0.15, 0.17, 0.14, 0.085, 0.03][i], rt: [0.11, 0.115, 0.085, 0.04, 0.012][i], rb: 0.05, n: 2.6,
+      })),
+      around: c.seg(12, 8), subdivide: c.hero ? 1 : 0, capEnd: true,
+    }), { code: PaintCode.LIVERY });
+
+    // ───────── jet core (amber, glowing): sections between titanium bands, hotter at the intake ─────────
     {
-      const sts = [
-        { z: 1.05, r: 0.06 }, { z: 1.14, r: 0.17 }, { z: 1.4, r: 0.2 }, { z: 1.9, r: 0.21 }, { z: 2.5, r: 0.21 },
-        { z: 2.85, r: 0.18 }, { z: 3.05, r: 0.09 }, { z: 3.1, r: 0.02 },
-      ];
-      c.add('emissive', fuselage({
-        stations: sts.map((s) => ({ z: s.z, cy: coreY(s.z), rx: s.r, n: 2.2 })),
-        around: c.seg(14, 12), subdivide: c.hero ? 3 : 1, capEnd: true,
-      }), { part: core, code: EmissiveCode.RAMP, aux: [0.3, 5] });
+      const prof = pchip([[1.05, 0.06], [1.14, 0.17], [1.4, 0.2], [1.9, 0.21], [2.5, 0.2], [2.75, 0.15], [2.92, 0.06], [2.97, 0.015]]);
+      const ringZ = c.hero ? [1.3, 1.62, 1.94, 2.26, 2.58, 2.82] : [1.35, 1.8, 2.25, 2.7];
+      const bounds = [1.05, ...ringZ, 2.97];
+      for (let k = 0; k < bounds.length - 1; k++) {
+        const a = bounds[k], b = bounds[k + 1];
+        const n = c.hero ? 3 : 2;
+        const f = k / (bounds.length - 2);
+        const peak = 2.4 - 1.3 * f; // hot nose -> deep amber tail
+        c.add('emissive', fuselage({
+          stations: Array.from({ length: n + 1 }, (_, i) => { const z = a + ((b - a) * i) / n; return { z, cy: coreY(z), rx: Math.max(0.012, prof(z)), n: 2.2 }; }),
+          around: c.seg(14, 12), capEnd: k === bounds.length - 2,
+        }), { part: core, code: EmissiveCode.RAMP, aux: [0.3, peak] });
+      }
       // inner turbine rings: titanium bands around the glowing core
-      const ringZ = c.hero ? [1.3, 1.62, 1.94, 2.26, 2.58, 2.84] : [1.35, 1.8, 2.25, 2.7];
-      const radiusAt = (z: number): number => {
-        for (let i = 0; i < sts.length - 1; i++) if (z <= sts[i + 1].z) { const f = (z - sts[i].z) / (sts[i + 1].z - sts[i].z); return sts[i].r + (sts[i + 1].r - sts[i].r) * f; }
-        return 0.02;
-      };
       for (const z of ringZ) {
-        c.add('trim', torusZ(radiusAt(z) + 0.004, 0.019, 5, c.seg(16, 12), { pos: [0, coreY(z), z] }), { part: core, code: TrimCode.TITANIUM });
+        c.add('trim', torusZ(prof(z) + 0.002, 0.014, 5, c.seg(16, 12), { pos: [0, coreY(z), z] }), { part: core, code: TrimCode.TITANIUM });
       }
       // intake shroud + spinning fan at the nose
       c.add('trim', torusZ(0.19, 0.024, 6, c.seg(18, 12), { pos: [0, coreY(1.02), 1.06] }), { part: core, code: TrimCode.TITANIUM });
       fan(c, { at: [0, coreY(1.02), 1.02], radius: 0.18, part: turbine, blades: c.hero ? 12 : 6, glowTips: true });
-      // pylons: chrome pistons rising from carbon collars on the pan
+      // pistons: chrome rods ride the core and telescope out of static carbon sleeves on the pan
       for (const z of [1.45, 2.1, 2.7]) {
-        c.add('trim', cylinderZ(0.032, 0.032, 0.6, 8, true, { rot: [Math.PI / 2, 0, 0], pos: [0, coreY(z) - 0.02, z] }), { part: core, code: TrimCode.CHROME });
-        c.add('trim', torusZ(0.056, 0.018, 5, c.seg(12, 8), { rot: [Math.PI / 2, 0, 0], pos: [0, panTop(z) + 0.006, z] }), { code: TrimCode.CARBON });
+        const bottom = panTop(z) - CORE_RISE - 0.03, top = coreY(z);
+        c.add('trim', cylinderZ(0.03, 0.03, top - bottom, 8, true, { rot: [Math.PI / 2, 0, 0], pos: [0, (top + bottom) / 2, z] }), { part: core, code: TrimCode.CHROME });
+        c.add('trim', cylinderZ(0.05, 0.05, 0.13, 10, true, { rot: [Math.PI / 2, 0, 0], pos: [0, panTop(z) + 0.055, z] }), { code: TrimCode.CARBON });
       }
     }
-    // heat-shimmer fins either side of the core (static, hidden under the hood, glowing when hot)
+    // heat-sink vanes either side of the core: tapered warm-steel blades with a glowing edge, plus cross-ribs and glowing seams in the tray
     {
-      const nF = c.hero ? 12 : 3;
-      for (let i = 0; i < nF; i++) {
-        const z = 1.45 + (i / (nF - 1)) * 1.4;
+      const vz = [1.5, 2.55];
+      const rowsV = c.hero ? [[0.26, 0.12], [0.335, 0.095], [0.41, 0.07]] : [[0.27, 0.11], [0.37, 0.08]];
+      for (const sx of [1, -1]) {
+        for (const [x, hgt] of rowsV) {
+          const mk = (z: number, f: number): { z: number; cx: number; cy: number; rx: number; rt: number; rb: number; n: number } =>
+            ({ z, cx: sx * x, cy: panTop(z) + 0.005, rx: 0.008, rt: hgt * f, rb: 0.004, n: 2.4 });
+          c.add('trim', fuselage({
+            stations: [mk(vz[0], 0.12), mk(vz[0] + 0.2, 0.8), mk((vz[0] + vz[1]) / 2, 1), mk(vz[1] - 0.2, 0.8), mk(vz[1], 0.12)],
+            around: c.seg(8, 6), capStart: true, capEnd: true,
+          }), { code: TrimCode.WARM_STEEL });
+          const topEdge = [0.3, 0.55, 0.78, 1.0, 1.26, 1.5, 1.75].map((d) => {
+            const z = vz[0] + d * 0.99 * (vz[1] - vz[0]) / 1.75 + 0.005;
+            const f = z < vz[0] + 0.2 ? 0.12 + 0.68 * ((z - vz[0]) / 0.2) : z > vz[1] - 0.2 ? 0.12 + 0.68 * ((vz[1] - z) / 0.2) : 0.8 + 0.2 * (1 - Math.abs(2 * (z - vz[0]) / (vz[1] - vz[0]) - 1));
+            return [sx * x, panTop(z) + 0.005 + hgt * Math.min(1, Math.max(0.12, f)), z] as V3;
+          });
+          c.add('emissive', tube({ path: topEdge, radius: 0.0075, radial: 4, along: 1 }), { code: EmissiveCode.RAMP, aux: [0.12, 1.5] });
+        }
+        // glowing tray seams under the vanes
+        c.add('emissive', tube({ path: [1.3, 1.9, 2.5, 2.85].map((z) => [sx * 0.2, panTop(z) + 0.004, z] as V3), radius: 0.01, radial: 4, along: 3 }), { code: EmissiveCode.RAMP, aux: [0.2, 1.4] });
+      }
+      // tray cross-ribs: carbon arches either side of the core (they never touch it)
+      for (const z of c.hero ? [1.25, 1.65, 2.05, 2.45, 2.8] : [1.3, 1.95, 2.6]) {
         for (const sx of [1, -1]) {
-          const g = superEllipsoid(0.12, 0.13, 0.011, 4, c.seg(7, 8), { pos: [sx * 0.37, panTop(z) + 0.1, z] });
-          c.add('emissive', g, { code: EmissiveCode.RAMP, aux: [0.1, 1.7] });
+          const path = [0.24, 0.33, 0.42, 0.5].map((x, i) => [sx * x, panTop(z) + 0.002 + [0.05, 0.075, 0.06, 0.02][i], z] as V3);
+          c.add('trim', tube({ path, radius: 0.013, radial: 4, along: 2 }), { code: TrimCode.CARBON });
         }
       }
     }
@@ -369,11 +420,11 @@ export const sunrunnerCraft: CraftDef = {
     ledBar(c, { at: [0, 0.54, L / 2 + 0.038], width: 1.3, height: 0.06, curve: 0.03 });
     {
       // surf-fin: swept, tapered dorsal stabiliser behind the hood (amber light along its leading edge)
-      const fin = wingLoft({ span: 0.44, rootChord: 0.66, tipChord: 0.2, sweep: 0.4, thickness: 0.15, tipThickness: 0.09, stations: c.seg(6, 5), half: c.seg(7, 6), capRoot: false });
-      xf(fin, { rot: [0, 0, Math.PI / 2], pos: [0, deckY(3.45) - 0.06, 3.22] });
+      const fin = wingLoft({ span: 0.46, rootChord: 0.58, tipChord: 0.22, sweep: 0.34, thickness: 0.22, tipThickness: 0.15, stations: c.seg(6, 5), half: c.seg(7, 6), capRoot: false });
+      xf(fin, { rot: [0, 0, Math.PI / 2], pos: [0, deckY(3.45) - 0.08, 3.2] });
       c.add('paint', fin, { code: PaintCode.SECONDARY });
-      const f0 = deckY(3.45) - 0.06;
-      c.add('emissive', tube({ path: [[0, f0 + 0.1, 3.215], [0, f0 + 0.24, 3.3], [0, f0 + 0.36, 3.46]], radius: 0.012, radial: c.seg(5, 4), along: 3, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.8, 3.5] });
+      const f0 = deckY(3.45) - 0.08;
+      c.add('emissive', tube({ path: [[0, f0 + 0.14, 3.2], [0, f0 + 0.27, 3.27], [0, f0 + 0.4, 3.4]], radius: 0.013, radial: c.seg(5, 4), along: 3, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.8, 2.6] });
     }
 
     // ───────── emissive conduits along the flank ribs ─────────

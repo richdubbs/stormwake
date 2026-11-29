@@ -48,11 +48,11 @@ export const ironcladCraft: CraftDef = {
     };
 
     // ═════════════════════════════ main hull ═════════════════════════════
-    const HZ0 = -2.7;
-    const HLEN = 7.2; // hull body runs z -2.7 .. +4.5; the ram plates make up the rest of the 9 m
-    const yDeckF = zFn([[-2.7, 0.98], [-2.0, 0.94], [-1.2, 0.86], [-0.4, 0.8], [0.8, 0.77], [2.0, 0.74], [3.4, 0.74], [3.9, 0.84], [4.5, 1.0]]);
-    const crownF = zFn([[-2.7, 0.02], [1.0, 0.02], [1.6, 0.0], [4.5, 0.0]]);
-    const hwF = zFn([[-2.7, 0.95], [-2.2, 1.08], [-1.5, 1.28], [-0.7, 1.44], [0.2, 1.5], [3.3, 1.5], [3.9, 1.46], [4.5, 1.3]]);
+    const HZ0 = -3.3;
+    const HLEN = 7.8; // hull body runs z -3.3 .. +4.5; the stowed ram stack adds ~0.9 m ahead of the face
+    const yDeckF = zFn([[-3.3, 0.98], [-2.6, 0.95], [-1.8, 0.89], [-0.9, 0.82], [0.0, 0.78], [0.8, 0.76], [2.0, 0.74], [3.4, 0.74], [3.9, 0.84], [4.5, 1.0]]);
+    const crownF = zFn([[-3.3, 0.02], [1.0, 0.02], [1.6, 0.0], [4.5, 0.0]]);
+    const hwF = zFn([[-3.3, 0.95], [-2.7, 1.08], [-2.0, 1.26], [-1.2, 1.42], [-0.4, 1.49], [0.4, 1.5], [3.3, 1.5], [3.9, 1.46], [4.5, 1.3]]);
     const hwr = (z: number): number => hwF(z) * W;
     const DECKW = 0.3; // sloped glacis width between the deck edge and the knuckle
     const KN_Y = 0.42; // knuckle height
@@ -92,24 +92,32 @@ export const ironcladCraft: CraftDef = {
     }
 
     // ── flank armour: bevelled plates on the sloped glacis topsides (clear of the livery race-number badge zone)
-    const flank = (z0: number, z1: number): Surface => (u, v) => {
-      const z = lerp(z0, z1, u);
+    const flank = (z0: number, z1: number, skew = 0.16): Surface => (u, v) => {
+      const z = lerp(z0, z1, u) + skew * (v - 0.5);
       const h = hwr(z);
       return [lerp(h - DECKW, h, v), lerp(yDeckF(z), KN_Y, v), z];
     };
-    const plateZ: [number, number][] = [[-2.05, -1.2], [-0.2, 0.75], [0.85, 1.8], [1.9, 2.85], [2.95, 3.9]];
+    const plateZ: [number, number][] = [[-2.35, -1.5], [-0.2, 0.75], [0.85, 1.8], [1.9, 2.85], [2.95, 3.9]];
     plateZ.forEach(([za, zb], i) => {
       const sf = flank(za, zb);
       const hz = i === 0 || i === 4;
-      c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.1, v1: 0.9, lift: 0.035, bevel: 0.05, out: [1, 1, 0], nu: 2, nv: 1 }), { code: hz ? TrimCode.HAZARD : i % 2 === 0 ? TrimCode.TITANIUM : TrimCode.GUNMETAL });
-      addBoltsMirrored(boltLine(sf, [1, 1, 0], 0.08, 0.92, 0.5, 5, 0.034), 0.018, 0.02);
+      c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.1, v1: 0.9, lift: 0.032, bevel: 0.06, out: [1, 1, 0], nu: 2, nv: 1 }), { code: hz ? TrimCode.HAZARD : i % 2 === 0 ? TrimCode.TITANIUM : TrimCode.GUNMETAL });
+      addBoltsMirrored(boltLine(sf, [1, 1, 0], 0.1, 0.9, 0.5, 5, 0.031), 0.018, 0.02);
     });
+
+    // ── splitter wings: swept spray / debris deflector fins on the bow flanks at the waterline
+    for (const [code, y] of [[TrimCode.GUNMETAL, 0.21]] as [number, number][]) {
+      const hA = hwr(-1.9) - 0.06, hB = hwr(-2.95) - 0.06;
+      const fin = xf(plate({ outline: [[hA, -1.9], [hB, -2.95], [hB + 0.36, -3.28], [hB + 0.18, -2.7]], thickness: 0.05, bevel: 0.016 }), { pos: [0, y, 0] });
+      c.addMirrored('trim', fin, { code });
+      c.addMirrored('emissive', tube({ path: [[hB + 0.0, y + 0.03, -2.95], [hB + 0.18, y + 0.03, -3.12], [hB + 0.36, y + 0.03, -3.28]], radius: 0.009, radial: rad(5, 3), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 3.5] });
+    }
 
     // ═════════════════════════════ casemate (armoured citadel with a recessed cockpit trough) ═════════════════════════════
     const CZ0 = -1.95;
     const CLEN = 3.45;
-    const roofF = zFn([[-1.95, 0.93], [-1.35, 1.18], [1.15, 1.18], [1.5, 0.92]]);
-    const floorF = zFn([[-1.95, 0.93], [-1.4, 1.18], [-1.2, 1.18], [-1.05, 0.96], [0.95, 0.96], [1.12, 1.18], [1.5, 0.92]]);
+    const roofF = zFn([[-1.95, 0.87], [-1.35, 1.18], [1.15, 1.18], [1.5, 0.92]]);
+    const floorF = zFn([[-1.95, 0.87], [-1.4, 1.18], [-1.2, 1.18], [-1.05, 0.96], [0.95, 0.96], [1.12, 1.18], [1.5, 0.92]]);
     const c1x = zFn([[-1.95, 0.3], [-1.3, 0.44], [1.2, 0.44], [1.5, 0.36]]);
     const c2x = zFn([[-1.95, 0.42], [-1.3, 0.62], [1.2, 0.62], [1.5, 0.52]]);
     const c3x = zFn([[-1.95, 0.55], [-1.3, 0.82], [-0.5, 0.95], [0.8, 0.99], [1.5, 0.8]]);
@@ -138,13 +146,14 @@ export const ironcladCraft: CraftDef = {
 
     // casemate plating: roof plates + cheek plates with bolt rows
     const roofS = (z0: number, z1: number): Surface => (u, v) => {
-      const z = lerp(z0, z1, u);
-      return [lerp(c2x(z) * W + 0.02, c3x(z) * W - 0.03, v), lerp(roofF(z), roofF(z) - 0.04, v), z];
+      // raked trapezoid: the outer edge is longer than the inner edge, ends cut at an angle
+      const z = lerp(z0, z1, u) + 0.2 * (v - 0.5) * (1 - 0.5 * u);
+      return [lerp(c2x(z) * W + 0.03, c3x(z) * W - 0.05, v), lerp(roofF(z), roofF(z) - 0.04, v), z];
     };
     for (const [za, zb] of [[-1.0, 0.1], [0.2, 1.05]] as [number, number][]) {
       const sf = roofS(za, zb);
-      c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.03, bevel: 0.04, out: [0, 1, 0] }), { code: TrimCode.TITANIUM });
-      addBoltsMirrored(boltLine(sf, [0, 1, 0], 0.1, 0.9, 0.5, 4, 0.03), 0.017, 0.02);
+      c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.022, bevel: 0.075, out: [0, 1, 0], nu: 2 }), { code: TrimCode.GUNMETAL });
+      addBoltsMirrored(boltLine(sf, [0, 1, 0], 0.14, 0.86, 0.5, 4, 0.022), 0.017, 0.02);
     }
     const cheek = (z0: number, z1: number): Surface => (u, v) => {
       const z = lerp(z0, z1, u);
@@ -152,49 +161,56 @@ export const ironcladCraft: CraftDef = {
     };
     for (const [za, zb, code] of [[-1.15, 0.0, TrimCode.GUNMETAL], [0.1, 1.2, TrimCode.HAZARD]] as [number, number, number][]) {
       const sf = cheek(za, zb);
-      c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.08, v1: 0.55, lift: 0.03, bevel: 0.04, out: [1, 0.4, 0] }), { code });
+      c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.08, v1: 0.55, lift: 0.024, bevel: 0.06, out: [1, 0.4, 0] }), { code });
     }
     // roll hoop (heavy titanium) over the pilot, with feet bedded in the casemate roof
     c.add('trim', tube({
       path: [[-0.64 * W, 1.16, cz + 0.5], [-0.58 * W, 1.38, cz + 0.5], [-0.32 * W, 1.56, cz + 0.5], [0, 1.6, cz + 0.5], [0.32 * W, 1.56, cz + 0.5], [0.58 * W, 1.38, cz + 0.5], [0.64 * W, 1.16, cz + 0.5]],
-      radius: 0.038, radial: rad(8, 6), along: c.seg(4, 3),
+      radius: 0.038, radial: rad(8, 5), along: c.seg(4, 2),
     }), { code: TrimCode.TITANIUM });
 
     // ═════════════════════════════ rig ═════════════════════════════
-    const cum = [0.4, 1.0, 1.7, 2.4]; // cumulative plate travel D, C, B, A
-    const ramD = c.part({ name: 'ramD', pivot: [0, 0.3, -3.1], slide: [0, 0, -0.4], window: [0.0, 0.3], ease: 'out' });
-    const ramC = c.part({ name: 'ramC', parent: ramD, pivot: [0, 0.3, -3.6], slide: [0, 0, -0.6], window: [0.12, 0.42], ease: 'out' });
-    const ramB = c.part({ name: 'ramB', parent: ramC, pivot: [0, 0.3, -4.05], slide: [0, 0, -0.7], window: [0.24, 0.54], ease: 'out' });
-    const ramA = c.part({ name: 'ramA', parent: ramB, pivot: [0, 0.3, -4.5], slide: [0, 0, -0.7], window: [0.36, 0.66], ease: 'out' });
+    // Telescoping ram: D (outermost) .. A (the knife-edge tip plate, parked INSIDE B when stowed so the stowed prow is a blunt stack).
+    const cum = [0.7, 1.4, 2.2, 3.55]; // cumulative plate travel D, C, B, A
+    const ramD = c.part({ name: 'ramD', pivot: [0, 0.3, -3.6], slide: [0, 0, -0.7], window: [0.0, 0.3], ease: 'out' });
+    const ramC = c.part({ name: 'ramC', parent: ramD, pivot: [0, 0.3, -3.9], slide: [0, 0, -0.7], window: [0.12, 0.42], ease: 'out' });
+    const ramB = c.part({ name: 'ramB', parent: ramC, pivot: [0, 0.3, -4.2], slide: [0, 0, -0.8], window: [0.24, 0.54], ease: 'out' });
+    const ramA = c.part({ name: 'ramA', parent: ramB, pivot: [0, 0.3, -3.95], slide: [0, 0, -1.35], window: [0.34, 0.66], ease: 'out' });
     const PODX = 0.76;
     const PODZ = 2.5;
     const POD_Y0 = 0.34;
     const RISE = 1.3;
-    const leafI = c.pair({ name: 'leafI', pivot: [0.32, 0.81, PODZ], axis: [0, 0, 1], angle: 1.5, window: [0.46, 0.72], ease: 'out' });
-    const leafO = c.pair({ name: 'leafO', pivot: [1.2, 0.81, PODZ], axis: [0, 0, 1], angle: -1.5, window: [0.46, 0.72], ease: 'out' });
+    const LY = 0.825; // well leaf mid-plane
+    const leafI = c.pair({ name: 'leafI', pivot: [0.32, LY, PODZ], axis: [0, 0, 1], angle: 1.5, window: [0.46, 0.72], ease: 'out' });
+    const leafO = c.pair({ name: 'leafO', pivot: [1.2, LY, PODZ], axis: [0, 0, 1], angle: -1.5, window: [0.46, 0.72], ease: 'out' });
     const pod = c.pair({ name: 'pod', pivot: [PODX, POD_Y0, PODZ], slide: [0, RISE, 0], window: [0.62, 1.0], ease: 'out' });
     const fanP = c.pair({ name: 'fan', parentPair: pod, pivot: [PODX, POD_Y0, PODZ - 0.55], spin: { axis: [0, 0, 1], rate: 64 } });
 
     // ═════════════════════════════ telescoping Aegis ram (4 nested faceted wedges) ═════════════════════════════
-    const ZB = -2.7; // hull face
-    const RAM_LEN = 4.2;
+    const ZB = HZ0; // hull face
+    const RAM_LEN = 4.2; // deployed wedge length ahead of the face
     const ramParts = [ramD, ramC, ramB, ramA];
-    const stowFront = [-3.15, -3.6, -4.05, -4.5];
-    const plateLen = [1.25, 1.5, 1.65, 1.6];
-    const stepHw = [0.0, -0.04, -0.08, -0.12]; // each inner plate is 5 cm slimmer: the telescoping collars
-    const stepTop = [0.0, -0.035, -0.07, -0.105];
+    const stowFront = [-3.6, -3.9, -4.2, -3.95];
+    const plateLen = [1.5, 1.5, 1.6, 1.6];
+    const stepHw = [0.0, -0.035, -0.07, -0.105]; // each inner plate is slimmer: the telescoping collars (fades out toward the tip)
+    const stepTop = [0.0, -0.03, -0.06, -0.09];
     const glowPeak = [2.8, 3.4, 4.0, 4.5];
     const uOf = (zd: number): number => clamp((ZB - zd) / RAM_LEN, -0.3, 1.0);
     const CREST = 0.13;
+    const VIS = 1.0; // exposed length of a plate when deployed (for panel layout)
     for (let k = 0; k < 4; k++) {
       const zf = stowFront[k];
       const Lk = plateLen[k];
-      const hwE = (zr: number): number => (0.78 - 0.4 * uOf(zr - cum[k]) + stepHw[k]) * W;
-      const topE = (zr: number): number => 0.82 - 0.3 * uOf(zr - cum[k]) + stepTop[k];
-      const nose = (zr: number): number => clamp((zr - zf) / 0.12, 0, 1);
-      const hwN = (zr: number): number => hwE(zr) * (0.88 + 0.12 * Math.sqrt(nose(zr)));
-      const topN = (zr: number): number => topE(zr) - 0.05 * (1 - Math.sqrt(nose(zr)));
-      const zs = [0, 0.04, 0.09, 0.14, 0.3, 0.5, 0.7, 0.85, 1].map((f) => f * Lk);
+      // plan form: an ogive that narrows to a vertical knife edge at the tip; height drops toward the tip as well
+      const hwE = (zr: number): number => {
+        const u = uOf(zr - cum[k]);
+        return Math.max(0.008, (0.76 * Math.pow(Math.max(0, 1 - u), 0.75) + stepHw[k] * Math.sqrt(Math.max(0, 1 - u))) * W);
+      };
+      const topE = (zr: number): number => 0.82 - 0.32 * uOf(zr - cum[k]) + stepTop[k] * (1 - uOf(zr - cum[k]));
+      const nose = (zr: number): number => clamp((zr - zf) / 0.1, 0, 1);
+      const hwN = (zr: number): number => hwE(zr) * (0.9 + 0.1 * Math.sqrt(nose(zr)));
+      const topN = (zr: number): number => topE(zr) - 0.04 * (1 - Math.sqrt(nose(zr)));
+      const zs = [0, 0.025, 0.06, 0.1, 0.16, 0.3, 0.5, 0.7, 0.85, 1].map((f) => f * Lk);
       const kn = (fn: (z: number) => number): [number, number][] => zs.map((d) => [d / Lk, fn(zf + d)] as [number, number]);
       const opts: HullLoftOpts = {
         length: Lk,
@@ -212,56 +228,64 @@ export const ironcladCraft: CraftDef = {
         ],
       };
       const part = ramParts[k];
-      c.add('paint', hullLoft(opts), { part, code: PaintCode.PRIMARY });
+      if (k === 3) c.add('trim', hullLoft(opts), { part, code: TrimCode.GUNMETAL }); // dark tungsten tip plate
+      else c.add('paint', hullLoft(opts), { part, code: PaintCode.PRIMARY });
 
-      // slide tracks: twin rails on the top facets; glowing crest line + shoulder / side-edge conduits
+      // twin slide rails on the top facets; hairline glow along the crest and shoulders
       const rt = hts(c.seg(4, 3), 0.1, 0.96);
       for (const s of [1, -1] as const) {
         const pts = rt.map((t) => {
           const z = zf + t * Lk;
-          return [s * hwN(z) * 0.5 * 0.58, topN(z) + CREST * (1 - 0.58) + 0.016, z] as V3;
+          return [s * hwN(z) * 0.5 * 0.58, topN(z) + CREST * (1 - 0.58) + 0.012, z] as V3;
         });
-        c.add('trim', tube({ path: pts, radius: 0.02, radial: rad(6, 4), along: 1 }), { part, code: TrimCode.TITANIUM });
-        for (const line of [1, 2]) {
-          const gp = hullPath(opts, line, s, hts(c.seg(4, 3), 0.08, 0.92), [0, 0.012, 0]);
-          c.add('emissive', tube({ path: gp, radius: line === 1 ? 0.018 : 0.014, radial: rad(6, 4), along: 1 }), { part, code: EmissiveCode.RAMP, aux: [0.25, glowPeak[k]] });
-        }
+        c.add('trim', tube({ path: pts, radius: 0.014, radial: rad(6, 4), along: 1 }), { part, code: TrimCode.TITANIUM });
+        const gp = hullPath(opts, 1, s, hts(c.seg(4, 3), 0.08, 0.92), [0, 0.008, 0]);
+        c.add('emissive', tube({ path: gp, radius: 0.009, radial: rad(5, 3), along: 1 }), { part, code: EmissiveCode.RAMP, aux: [0.25, glowPeak[k]] });
       }
       c.add('emissive', tube({
-        path: hts(c.seg(4, 3), 0.08, 0.92).map((t) => [0, topN(zf + t * Lk) + CREST + 0.012, zf + t * Lk] as V3),
-        radius: 0.016, radial: rad(6, 4), along: 1,
+        path: hts(c.seg(4, 3), 0.08, 0.92).map((t) => [0, topN(zf + t * Lk) + CREST + 0.008, zf + t * Lk] as V3),
+        radius: 0.009, radial: rad(5, 3), along: 1,
       }), { part, code: EmissiveCode.RAMP, aux: [0.25, glowPeak[k]] });
-      // hazard chevron plates on the exposed top facets (front 0.45 m of every plate)
-      const hzs: Surface = (u, v) => {
-        const z = zf + 0.07 + u * 0.32;
-        const f = 0.2 + v * 0.62;
+
+      // top facets: hazard chevron plate between crest and rail (front 0.3 m is the stowed, visible part), plain plates behind
+      const topS = (za: number, zb: number, f0: number, f1: number): Surface => (u, v) => {
+        const z = lerp(za, zb, u);
+        const f = lerp(f0, f1, v);
         return [f * 0.5 * hwN(z), topN(z) + CREST * (1 - f), z];
       };
-      c.addMirrored('trim', bevelPanel(hzs, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.016, bevel: 0.02, out: [0, 1, 0] }), { part, code: TrimCode.HAZARD });
-      // bevelled armour plates on the sloped side facets (front 0.45 m is the stowed, visible part)
+      c.addMirrored('trim', bevelPanel(topS(zf + 0.06, zf + 0.28, 0.12, 0.46), { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.014, bevel: 0.018, out: [0, 1, 0] }), { part, code: TrimCode.HAZARD });
+      c.addMirrored('trim', bevelPanel(topS(zf + 0.06, zf + 0.28, 0.68, 0.92), { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.014, bevel: 0.018, out: [0, 1, 0] }), { part, code: TrimCode.GUNMETAL });
+      c.addMirrored('trim', bevelPanel(topS(zf + 0.4, zf + VIS - 0.08, 0.12, 0.46), { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.014, bevel: 0.022, out: [0, 1, 0] }), { part, code: TrimCode.GUNMETAL });
+      if (hero) c.addMirrored('trim', bevelPanel(topS(zf + 0.4, zf + VIS - 0.08, 0.68, 0.92), { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.014, bevel: 0.022, out: [0, 1, 0] }), { part, code: TrimCode.TITANIUM });
+
+      // side planes: broken into bevelled armour plates (HAZARD band at the waterline strip, titanium / gunmetal above)
       const sideS = (za: number, zb: number): Surface => (u, v) => {
         const z = lerp(za, zb, u);
-        return [lerp(0.5 * hwN(z), hwN(z), v), lerp(topN(z), topN(z) - 0.2, v), z];
+        return [lerp(hwN(z), hwN(z) * 0.96, v), lerp(topN(z) - 0.2, 0.06, v), z];
       };
-      for (const [da, db, code] of [[0.1, 0.4, TrimCode.TITANIUM], [0.55, 0.55 + Lk * 0.3, TrimCode.GUNMETAL]] as [number, number, number][]) {
+      const sidePanels: [number, number, number][] = [[0.05, 0.3, TrimCode.TITANIUM], [0.38, 0.62, TrimCode.GUNMETAL], [0.7, VIS - 0.04, TrimCode.TITANIUM]];
+      sidePanels.forEach(([da, db, code], pi) => {
+        if (!hero && pi === 1) return;
         const sf = sideS(zf + da, zf + db);
-        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.14, v1: 0.86, lift: 0.02, bevel: 0.02, out: [1, 0.6, 0] }), { part, code });
-        addBoltsMirrored(boltLine(sf, [1, 0.6, 0], 0.15, 0.85, 0.5, 3, 0.02), 0.012, 0.012, part);
-      }
-      // ram lock flash: the tip plate of the last wedge lights up
+        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.08, v1: 0.62, lift: 0.016, bevel: 0.022, out: [1, 0, 0] }), { part, code });
+        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.7, v1: 0.94, lift: 0.016, bevel: 0.018, out: [1, 0, 0] }), { part, code: TrimCode.HAZARD });
+        if (hero) addBoltsMirrored(boltLine(sf, [1, 0, 0], 0.18, 0.82, 0.35, 3, 0.016), 0.012, 0.012, part);
+      });
       if (k === 3) {
-        c.add('emissive', pillow(2 * hwN(zf + 0.14) * 0.62, 0.3, 0.035, 0.5, 3, { pos: [0, 0.3, zf - 0.006] }), { part, code: EmissiveCode.RAMP, aux: [0.12, 5.5] });
+        // faceted dark tip: bright leading knife edge
+        c.add('emissive', tube({ path: [[0, 0.1, zf - 0.004], [0, 0.3, zf - 0.004], [0, topN(zf) + CREST - 0.01, zf - 0.004]], radius: 0.012, radial: rad(6, 4), along: 2 }), { part, code: EmissiveCode.RAMP, aux: [0.15, 5.5] });
+      } else {
+        // rolled lip around the front face (thin, same tone as the plate: a seam, not a bellows)
+        const ring: V3[] = [];
+        for (const kk of [3, 2, 1]) ring.push(hullPath(opts, kk, -1, [0.0])[0]);
+        ring.push(hullPath(opts, 0, 1, [0.0])[0]);
+        for (const kk of [1, 2, 3]) ring.push(hullPath(opts, kk, 1, [0.0])[0]);
+        c.add('trim', tube({ path: ring, radius: 0.017, radial: rad(6, 4), along: c.seg(2, 2) }), { part, code: TrimCode.GUNMETAL });
       }
-      // rolled lip around the front face
-      const ring: V3[] = [];
-      for (const kk of [3, 2, 1]) ring.push(hullPath(opts, kk, -1, [0.0])[0]);
-      ring.push(hullPath(opts, 0, 1, [0.0])[0]);
-      for (const kk of [1, 2, 3]) ring.push(hullPath(opts, kk, 1, [0.0])[0]);
-      c.add('trim', tube({ path: ring, radius: 0.026, radial: rad(8, 4), along: c.seg(2, 2) }), { part, code: TrimCode.TITANIUM });
     }
     // armoured face plates on the bow bulkhead beside the ram
     for (const [y0, y1, code] of [[0.1, 0.34, TrimCode.HAZARD], [0.38, 0.62, TrimCode.TITANIUM]] as [number, number, number][]) {
-      const sf = quadSurface([0.64 * W, y0, ZB], [0.8 * W, y0, ZB], [0.64 * W, y1, ZB], [0.8 * W, y1, ZB]);
+      const sf = quadSurface([0.72 * W, y0, ZB], [0.86 * W, y0, ZB], [0.72 * W, y1, ZB], [0.86 * W, y1, ZB]);
       c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.03, bevel: 0.025, out: [0, 0, -1] }), { code });
     }
 
@@ -301,7 +325,7 @@ export const ironcladCraft: CraftDef = {
       const place = (g: ReturnType<typeof lathe>): ReturnType<typeof lathe> => xf(g, { pos: [px, POD_Y0, PODZ] });
       const R0 = 0.36;
       c.add('paint', place(lathe({
-        profile: [[-0.86, 0.33], [-0.8, 0.355], [-0.5, 0.365], [-0.2, R0], [0.3, R0], [0.62, 0.33], [0.8, 0.27]],
+        profile: [[-0.86, 0.33], [-0.8, 0.355], [-0.5, 0.365], [-0.2, R0], [0.3, R0], [0.52, 0.345]],
         segs: c.seg(20, 14),
       })), { part: podPart, code: PaintCode.PRIMARY });
       c.add('trim', xf(torusZ(0.335, 0.045, rad(8, 4), c.seg(18, 12)), { pos: [px, POD_Y0, PODZ - 0.86] }), { part: podPart, code: TrimCode.TITANIUM });
@@ -315,12 +339,19 @@ export const ironcladCraft: CraftDef = {
       for (const dz of [-0.3, 0.3]) {
         c.add('trim', xf(torusZ(R0 + 0.004, 0.022, rad(6, 3), c.seg(16, 10)), { pos: [px, POD_Y0, PODZ + dz] }), { part: podPart, code: dz > 0 ? TrimCode.HAZARD : TrimCode.TITANIUM });
       }
-      c.add('trim', place(lathe({ profile: [[0.55, 0.335], [0.72, 0.31], [0.84, 0.28], [0.9, 0.265]], segs: c.seg(18, 12) })), { part: podPart, code: TrimCode.TITANIUM });
-      c.add('trim', place(lathe({ profile: [[0.9, 0.24], [0.8, 0.2], [0.62, 0.14]], segs: c.seg(16, 10), flip: true })), { part: podPart, code: TrimCode.WARM_STEEL });
+      // rear sleeve: starts a hair OUTSIDE the cowl (a visible collar step, no coplanar shells), tapers to a rolled lip
+      c.add('trim', place(lathe({ profile: [[0.5, 0.355], [0.52, 0.352], [0.64, 0.335], [0.78, 0.305], [0.9, 0.275]], segs: c.seg(20, 14) })), { part: podPart, code: TrimCode.TITANIUM });
+      c.add('trim', xf(torusZ(0.26, 0.026, rad(6, 4), c.seg(20, 14)), { pos: [px, POD_Y0, PODZ + 0.9] }), { part: podPart, code: TrimCode.GUNMETAL });
+      // exhaust throat: deep dark liner, three glowing rings of rising intensity, small white-hot core
+      c.add('trim', place(lathe({ profile: [[0.9, 0.24], [0.8, 0.205], [0.7, 0.16], [0.6, 0.11], [0.55, 0.07]], segs: c.seg(16, 10), flip: true })), { part: podPart, code: TrimCode.WARM_STEEL });
+      (hero ? [[0.8, 0.205, 1.0], [0.68, 0.15, 1.8], [0.585, 0.095, 3.2]] : [[0.78, 0.2, 1.2], [0.6, 0.1, 3.0]]).forEach(([dz, r, pk]) => {
+        c.add('emissive', xf(torusZ(r, 0.008, rad(4, 3), c.seg(14, 10)), { pos: [px, POD_Y0, PODZ + dz] }), { part: podPart, code: EmissiveCode.RAMP, aux: [0.4, pk] });
+      });
       c.add('emissive', xf(orientedGrid(
-        (() => { const P: number[] = []; for (const r of [0.0005, 0.13]) for (let j = 0; j < 14; j++) { const a = (j / 14) * Math.PI * 2; P.push(Math.cos(a) * r, Math.sin(a) * r, 0); } return P; })(),
-        2, 14, [0, 0, 1], { closedCols: true },
-      ), { pos: [px, POD_Y0, PODZ + 0.66] }), { part: podPart, code: EmissiveCode.RAMP, aux: [0.5, 2.4] });
+        (() => { const P: number[] = []; for (const r of [0.0005, 0.06]) for (let j = 0; j < 12; j++) { const a = (j / 12) * Math.PI * 2; P.push(Math.cos(a) * r, Math.sin(a) * r, 0); } return P; })(),
+        2, 12, [0, 0, 1], { closedCols: true },
+      ), { pos: [px, POD_Y0, PODZ + 0.555] }), { part: podPart, code: EmissiveCode.HOT });
+      c.nozzle({ pos: [px, POD_Y0, PODZ + 0.9], part: podPart, radius: 0.15, length: 2.4, shock: 3 });
       for (const a of [0.9, 2.2]) {
         const path: V3[] = [-0.5, -0.1, 0.3, 0.6].map((dz) => [px + Math.cos(a) * s * (R0 + 0.004), POD_Y0 + Math.sin(a) * (R0 + 0.004), PODZ + dz]);
         conduit(c, path, 0.012, podPart);
@@ -333,12 +364,18 @@ export const ironcladCraft: CraftDef = {
         around: c.seg(12, 8), capStart: true, capEnd: true,
       }), { part: podPart, code: TrimCode.GUNMETAL });
       for (const dz of [-0.4, 0.4]) {
-        c.add('trim', tube({ path: [[px, -0.56, PODZ + dz], [px, POD_Y0 - 0.4, PODZ + dz]], radius: 0.05, radial: rad(10, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.CHROME });
-        for (const ry of hero ? [-0.36, -0.16] : [-0.26]) {
-          c.add('trim', xf(torusZ(0.062, 0.022, rad(6, 4), c.seg(12, 8)), { rot: [Math.PI / 2, 0, 0], pos: [px, ry, PODZ + dz] }), { part: podPart, code: TrimCode.TITANIUM });
+        // chrome rod (hidden end inside the hull when risen), hydraulic barrel under the saddle, stage collars
+        c.add('trim', tube({ path: [[px, -0.56, PODZ + dz], [px, -0.3, PODZ + dz]], radius: 0.05, radial: rad(10, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.CHROME });
+        c.add('trim', tube({ path: [[px, -0.3, PODZ + dz], [px, -0.1, PODZ + dz]], radius: 0.085, radial: rad(12, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.GUNMETAL });
+        for (const ry of hero ? [-0.3, -0.17] : [-0.3]) {
+          c.add('trim', xf(torusZ(0.088, 0.02, rad(6, 3), c.seg(14, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, ry, PODZ + dz] }), { part: podPart, code: TrimCode.TITANIUM });
         }
-        c.add('trim', lathe({ profile: [[0, 0.1], [0.03, 0.085], [0.03, 0.05]], segs: c.seg(14, 10), center: [px, 0.74, PODZ + dz] }), { code: TrimCode.GUNMETAL });
+        // flush guide boot on the deck (static)
+        c.add('trim', tube({ path: [[px, 0.738, PODZ + dz], [px, 0.772, PODZ + dz]], radius: 0.1, radial: rad(12, 8), along: 1, capEnd: true }), { code: TrimCode.GUNMETAL });
+        c.add('trim', xf(torusZ(0.1, 0.014, rad(6, 3), c.seg(16, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, 0.772, PODZ + dz] }), { code: TrimCode.TITANIUM });
       }
+      // cross brace between the two pylons
+      c.add('trim', tube({ path: [[px, -0.2, PODZ - 0.4], [px, -0.2, PODZ + 0.4]], radius: 0.03, radial: rad(8, 5), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.GUNMETAL });
       // longitudinal armour ribs along the cowl
       for (const a of [Math.PI / 2, Math.PI / 2 - 0.62, Math.PI / 2 + 0.62]) {
         const path: V3[] = [-0.45, -0.05, 0.3, 0.52].map((dz) => [px + Math.cos(a) * (R0 + 0.008), POD_Y0 + Math.sin(a) * (R0 + 0.008), PODZ + dz]);
@@ -346,29 +383,36 @@ export const ironcladCraft: CraftDef = {
       }
       const fp = s > 0 ? fanP.R : fanP.L;
       c.add('trim', xf(lathe({ profile: [[0.0, 0.07], [-0.06, 0.05], [-0.11, 0.0001]], segs: c.seg(12, 8) }), { pos: [px, POD_Y0, PODZ - 0.55 - 0.02] }), { part: fp, code: TrimCode.TITANIUM });
-      fan(c, { at: [px, POD_Y0, PODZ - 0.55], radius: 0.27, hubRadius: 0.07, blades: hero ? 12 : 6, part: fp, glowTips: true });
+      fan(c, { at: [px, POD_Y0, PODZ - 0.55], radius: 0.27, hubRadius: 0.07, blades: hero ? 12 : 5, part: fp, glowTips: true });
     }
 
     // ═════════════════════════════ well leaves (fold up into armour walls) ═════════════════════════════
     const wx0 = 0.32 * W, wxm = PODX * W, wx1 = 1.2 * W;
     const wz0 = 1.6, wz1 = 3.4;
-    const LY = 0.81;
+    const LT = 0.09; // leaf thickness
     const leafGeo = (xa: number, xb: number): ReturnType<typeof plate> => {
       const ch = 0.07;
       return xf(plate({
         outline: [[xa + ch, wz0], [xb - ch, wz0], [xb, wz0 + ch], [xb, wz1 - ch], [xb - ch, wz1], [xa + ch, wz1], [xa, wz1 - ch], [xa, wz0 + ch]],
-        thickness: 0.05, bevel: 0.014,
+        thickness: LT, bevel: 0.02,
       }), { pos: [0, LY, 0] });
     };
     c.addPair('trim', leafGeo(wx0 + 0.008, wxm - 0.008), leafI, { code: TrimCode.GUNMETAL });
     c.addPair('trim', leafGeo(wxm + 0.008, wx1), leafO, { code: TrimCode.GUNMETAL });
     const leafDeco = (xa: number, xb: number, hingeX: number, pr: { R: number; L: number }): void => {
-      const top = LY + 0.025;
+      const top = LY + LT / 2;
+      const under = LY - LT / 2;
       for (const [za, zb] of [[wz0 + 0.12, wz0 + 0.52], [wz1 - 0.52, wz1 - 0.12]]) {
         const sf = quadSurface([xa + 0.05, top, za], [xb - 0.05, top, za], [xa + 0.05, top, zb], [xb - 0.05, top, zb]);
         c.addPair('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.012, bevel: 0.025, out: [0, 1, 0] }), pr, { code: TrimCode.HAZARD });
       }
-      c.addPair('trim', tube({ path: [[hingeX, LY, wz0 + 0.1], [hingeX, LY, wz1 - 0.1]], radius: 0.034, radial: rad(8, 6), along: 1, capStart: true, capEnd: true }), pr, { code: TrimCode.TITANIUM });
+      // stiffening ribs on the underside (they face outward once the leaf stands up)
+      for (const f of [0.3, 0.7]) {
+        const x = lerp(xa, xb, f);
+        const sf = quadSurface([x - 0.035, under, wz0 + 0.2], [x + 0.035, under, wz0 + 0.2], [x - 0.035, under, wz1 - 0.2], [x + 0.035, under, wz1 - 0.2]);
+        c.addPair('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.03, bevel: 0.012, out: [0, -1, 0] }), pr, { code: TrimCode.TITANIUM });
+      }
+      c.addPair('trim', tube({ path: [[hingeX, LY, wz0 + 0.1], [hingeX, LY, wz1 - 0.1]], radius: 0.05, radial: rad(8, 6), along: 1, capStart: true, capEnd: true }), pr, { code: TrimCode.TITANIUM });
       const mid = (xa + xb) / 2;
       c.addPair('emissive', tube({ path: [[mid, top + 0.006, wz0 + 0.7], [mid, top + 0.006, wz1 - 0.7]], radius: 0.012, radial: rad(6, 4), along: 1, capStart: true, capEnd: true }), pr, { code: EmissiveCode.RAMP, aux: [0.2, 4.5] });
     };

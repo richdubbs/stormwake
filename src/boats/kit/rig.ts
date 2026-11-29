@@ -14,6 +14,8 @@ import type { V3 } from './spline';
 export type PartId = number;
 export const ROOT: PartId = 0;
 export const MAX_PARTS = 16;
+/** Upper bound on any part's effective spin rate (rad/s), to keep rotors readable instead of strobing. */
+export const MAX_SPIN_RATE = 14;
 
 export type Ease = 'smooth' | 'out' | 'in' | 'linear';
 
@@ -146,7 +148,8 @@ export class Rig {
       const e = p.morphs ? partPhase(morph, p.t0, p.t1, p.ease) : 0;
       const hasSpin = p.spinAxis !== null && p.spinRate !== 0;
       const hasSteer = p.steerAxis !== null && p.steerAngle !== 0 && steer !== 0;
-      if (hasSpin) this.spinAngle[i] += p.spinRate * spinGain * dt;
+      // cap the effective rate (rad/s): faster than ~14 rad/s aliases against the blade spacing at 60 fps (wagon-wheel)
+      if (hasSpin) this.spinAngle[i] += Math.max(-MAX_SPIN_RATE, Math.min(MAX_SPIN_RATE, p.spinRate * spinGain)) * dt;
       if (e === 0 && !hasSpin && !hasSteer) {
         M.copy(this.matrices[p.parent]);
         continue;

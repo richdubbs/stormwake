@@ -31,6 +31,9 @@ export interface HalfShell {
   lip: THREE.BufferGeometry;
   /** Hinge-side edge strip. */
   base: THREE.BufferGeometry;
+  /** Closing walls across the nose and the tail (outer skin -> inner skin), so the shell has no open ends. */
+  endNose: THREE.BufferGeometry;
+  endTail: THREE.BufferGeometry;
 }
 
 /**
@@ -45,6 +48,8 @@ export function halfShell(rows: ReadonlyArray<ShellRow>, o: { thick: number; aro
   const Pi = new Float32Array(M * m * 3);
   const Pl = new Float32Array(M * 2 * 3);
   const Pb = new Float32Array(M * 2 * 3);
+  const Pn = new Float32Array(2 * m * 3);
+  const Pt = new Float32Array(2 * m * 3);
   for (let i = 0; i < M; i++) {
     const r = rows[i];
     const wi = Math.max(0.002, r.w - o.thick);
@@ -57,6 +62,15 @@ export function halfShell(rows: ReadonlyArray<ShellRow>, o: { thick: number; aro
       Po[k] = o.seam + r.w * cs; Po[k + 1] = r.y0 + r.h * sn; Po[k + 2] = r.z;
       Pi[k] = o.seam + wi * cs; Pi[k + 1] = r.y0 + hi * sn; Pi[k + 2] = r.z;
     }
+    if (i === 0 || i === M - 1) {
+      const dst = i === 0 ? Pn : Pt;
+      for (let j = 0; j < m; j++) {
+        const k = (i * m + j) * 3;
+        const q = j * 3;
+        dst[q] = Po[k]; dst[q + 1] = Po[k + 1]; dst[q + 2] = Po[k + 2];
+        dst[(m + j) * 3] = Pi[k]; dst[(m + j) * 3 + 1] = Pi[k + 1]; dst[(m + j) * 3 + 2] = Pi[k + 2];
+      }
+    }
     const a = i * 6;
     Pl[a] = o.seam; Pl[a + 1] = r.y0 + r.h; Pl[a + 2] = r.z;
     Pl[a + 3] = o.seam; Pl[a + 4] = r.y0 + hi; Pl[a + 5] = r.z;
@@ -68,6 +82,8 @@ export function halfShell(rows: ReadonlyArray<ShellRow>, o: { thick: number; aro
     inner: gridToGeometry(Pi, M, m, { flip: true }),
     lip: gridToGeometry(Pl, M, 2, { flip: true }),
     base: gridToGeometry(Pb, M, 2),
+    endNose: gridToGeometry(Pn, 2, m, { flip: true }),
+    endTail: gridToGeometry(Pt, 2, m),
   };
 }
 
