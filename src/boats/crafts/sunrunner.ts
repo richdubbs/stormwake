@@ -187,10 +187,10 @@ export const sunrunnerCraft: CraftDef = {
 
     // ───────── rig ─────────
     const hingeX = 0.62;
-    const hingeY = deckY(1.7) + 0.015;
+    const hingeY = deckY(1.7) + 0.06;
     const hingeSlope = (deckY(3.3) - deckY(0.05)) / 3.25;
     const cowl = c.pair({
-      name: 'cowl', pivot: [hingeX, hingeY, 1.7], axis: [0, hingeSlope, 1], angle: -2.1, slide: [0.0, 0.0, 0], window: [0.16, 0.7], ease: 'smooth',
+      name: 'cowl', pivot: [hingeX, hingeY, 1.7], axis: [0, hingeSlope, 1], angle: -1.8, slide: [0.0, 0.0, 0], window: [0.16, 0.7], ease: 'smooth',
     });
     const coreY = (z: number): number => panTop(z) + 0.07;
     const CORE_RISE = 0.34;
