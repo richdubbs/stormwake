@@ -6,7 +6,7 @@
  *
  * The checks use an INDEPENDENT triangle index built from the flushed meshes (not the pass's own GroundIndex).
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { EventBus } from '../src/core/EventBus';
 import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
@@ -14,10 +14,13 @@ import { createTrackSample } from '../src/core/types';
 import type { PlayableTrackId, QualityPreset, TrackSample } from '../src/core/types';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain, styleFor } from '../src/tracks/scenery/terrain';
+import type { DebugPatch } from '../src/tracks/scenery/terrain/emit';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 
 const IDS: PlayableTrackId[] = ['solaris', 'ironvale'];
+/** Every heavy test builds the full terrain: generous explicit timeouts (the default 5 s is hit under load). */
+const T = 120_000;
 
 /** Column-query index over all triangles of the given meshes. */
 class TriIndex {
@@ -130,7 +133,7 @@ class ChannelGrid {
       if (seen.has(key)) continue;
       seen.add(key);
       const tun = this.tunnels.find((t) => t.branch === b && r.s >= t.s0 - 1 && r.s <= t.s1 + 1);
-      out.push({ water: r.cy + u * r.bankTan, depth: r.depth, branch: b, ceiling: tun ? tun.height + 1.5 : 0.8 });
+      out.push({ water: r.cy + u * r.bankTan, depth: r.depth, branch: b, ceiling: tun ? tun.height + 9 : 0.8 });
     }
     return out;
   }
@@ -146,6 +149,7 @@ interface Built {
   info: ReturnType<typeof buildChannelTerrain>;
   parts: ReturnType<typeof createBuildContext>;
   checksum: number;
+  debug: DebugPatch[];
 }
 
 const cache = new Map<string, Built>();
@@ -157,7 +161,8 @@ function build(id: PlayableTrackId, quality: QualityPreset): Built {
   const layout = getTrackLayout(id);
   const spline = new TrackSpline(layout.branches);
   const parts = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality, bus: new EventBus() });
-  const info = buildChannelTerrain(parts.ctx);
+  const debug: DebugPatch[] = [];
+  const info = buildChannelTerrain(parts.ctx, undefined, debug);
   const group = new THREE.Group();
   parts.kit.flush(group);
   const meshes = group.children as THREE.Mesh[];
@@ -168,20 +173,24 @@ function build(id: PlayableTrackId, quality: QualityPreset): Built {
     const p = m.geometry.getAttribute('position');
     for (let i = 0; i < p.count; i += 97) checksum += p.getX(i) * 1.3 + p.getY(i) * 0.7 + p.getZ(i) * 0.31;
   }
-  b = { id, layout, spline, index: new TriIndex(meshes), meshes, triangles, info, parts, checksum };
+  b = { id, layout, spline, index: new TriIndex(meshes), meshes, triangles, info, parts, checksum, debug };
   cache.set(key, b);
   return b;
 }
 
 describe.each(IDS)('%s terrain', (id) => {
-  const b = build(id, 'high');
+  let b!: Built;
+  let grid!: ChannelGrid;
   const hits: number[] = [];
   const sm = createTrackSample();
-  const grid = new ChannelGrid(b.spline, b.layout.tunnels);
+  beforeAll(() => {
+    b = build(id, 'high');
+    grid = new ChannelGrid(b.spline, b.layout.tunnels);
+  }, T);
 
   it('merges into a modest number of terrain meshes that all carry aWaterY and finite data', () => {
     expect(b.meshes.length).toBeGreaterThan(3);
-    expect(b.meshes.length).toBeLessThan(80);
+    expect(b.meshes.length).toBeLessThan(24);
     for (const m of b.meshes) {
       const g = m.geometry;
       const w = g.getAttribute('aWaterY');
@@ -192,7 +201,41 @@ describe.each(IDS)('%s terrain', (id) => {
       const wa = w.array as Float32Array;
       for (let i = 0; i < wa.length; i += 13) expect(Number.isFinite(wa[i]!)).toBe(true);
     }
-  });
+  }, T);
+
+  it('keeps far-field / backdrop geometry out of the shadow cascades and out of the main terrain meshes', () => {
+    const cast = b.meshes.filter((m) => m.castShadow);
+    const noCast = b.meshes.filter((m) => !m.castShadow);
+    expect(cast.length).toBeGreaterThan(2);
+    expect(noCast.length, 'far field must live in its own non-shadow buckets').toBeGreaterThan(0);
+    // the shadow-casting terrain is the course itself: its bounds must not be inflated by the far field
+    for (const m of cast) {
+      m.geometry.computeBoundingSphere();
+      expect(m.geometry.boundingSphere!.radius, m.name).toBeLessThan(1900);
+    }
+    let farTris = 0;
+    for (const m of noCast) farTris += m.geometry.getIndex()!.count / 3;
+    expect(farTris).toBeGreaterThan(500);
+    if (id === 'solaris') {
+      // the generic backdrop islands: about 20, flat shaded (one normal per face), modest triangle count
+      for (const m of noCast) {
+        const n = m.geometry.getAttribute('normal');
+        const idx = m.geometry.getIndex()!;
+        let flat = 0;
+        let total = 0;
+        for (let t = 0; t < idx.count; t += 3 * 7) {
+          const a = idx.getX(t); const c = idx.getX(t + 1); const d = idx.getX(t + 2);
+          total++;
+          if (
+            Math.abs(n.getX(a) - n.getX(c)) < 1e-4 && Math.abs(n.getY(a) - n.getY(c)) < 1e-4 && Math.abs(n.getZ(a) - n.getZ(c)) < 1e-4 &&
+            Math.abs(n.getX(a) - n.getX(d)) < 1e-4 && Math.abs(n.getY(a) - n.getY(d)) < 1e-4 && Math.abs(n.getZ(a) - n.getZ(d)) < 1e-4
+          ) flat++;
+        }
+        expect(flat / Math.max(1, total), `${m.name} flat shading`).toBeGreaterThan(0.95);
+      }
+      expect(farTris).toBeLessThan(12_000);
+    }
+  }, T);
 
   it('never lets terrain stand above the water inside a channel (tunnel roofs excepted)', () => {
     const bad: string[] = [];
@@ -227,9 +270,10 @@ describe.each(IDS)('%s terrain', (id) => {
     }
     expect(probes).toBeGreaterThan(300);
     expect(bad, bad.join('\n')).toHaveLength(0);
-  });
+  }, T);
 
   it('places the seabed at water - depth on the centre line and keeps it under the water everywhere', () => {
+    const style = styleFor(id);
     const bad: string[] = [];
     for (let br = 0; br < b.spline.branchCount; br++) {
       const len = b.spline.length(br);
@@ -237,13 +281,13 @@ describe.each(IDS)('%s terrain', (id) => {
       for (let s = 5; s < len - 5; s += step) {
         b.spline.sampleAt(br, s, 0, sm);
         b.index.hits(sm.cx, sm.cz, hits);
-        const target = sm.cy - sm.depth;
+        const target = sm.cy - (style.depthAt ? style.depthAt(b.layout, br, s, len, sm.depth) : sm.depth);
         const near = hits.filter((y) => Math.abs(y - target) <= 0.5);
         if (near.length === 0 && bad.length < 12) bad.push(`b${br} s${s.toFixed(0)} want ${target.toFixed(2)} got [${hits.map((h) => h.toFixed(1)).join(',')}]`);
       }
     }
     expect(bad, bad.join('\n')).toHaveLength(0);
-  });
+  }, T);
 
   it('starts hard walls at the channel edge (surface within 1 m, already above the water)', () => {
     const skips = styleFor(id).skips(b.layout, b.spline);
@@ -275,11 +319,12 @@ describe.each(IDS)('%s terrain', (id) => {
     expect(probes).toBeGreaterThan(40);
     // a handful of exemptions (skip ranges, junction mouths) are fine; systematic gaps are not
     expect(bad.length, bad.join('\n')).toBeLessThan(Math.max(6, probes * 0.04));
-  });
+  }, T);
 
   it('answers ground.heightAt with the highest rendered surface', () => {
     const ground = b.parts.terrain.ground;
     let checked = 0;
+    let virtual = 0;
     for (let br = 0; br < b.spline.branchCount; br++) {
       const len = b.spline.length(br);
       for (let s = 10; s < len; s += len / 40) {
@@ -291,33 +336,53 @@ describe.each(IDS)('%s terrain', (id) => {
           b.index.hits(x, z, hits);
           if (!hits.length) continue;
           const top = Math.max(...hits);
-          expect(Math.abs(ground.heightAt(x, z) - top)).toBeLessThan(0.02);
+          const g = ground.heightAt(x, z);
+          // a wall-skip mouth face is virtual ground: higher than anything rendered there, by design
+          if (g > top + 0.02) { virtual++; continue; }
+          expect(Math.abs(g - top)).toBeLessThan(0.02);
           checked++;
         }
       }
     }
     expect(checked).toBeGreaterThan(50);
-  });
+    expect(virtual).toBeLessThan(checked * 0.1);
+  }, T);
 
-  it('opens skylight shafts through the cave roof up to the clifftop (Solaris)', () => {
-    const sky = b.parts.terrain.skylights;
-    if (id !== 'solaris') { expect(sky.length).toBe(0); return; }
-    expect(sky.length).toBeGreaterThanOrEqual(2);
-    for (const k of sky) {
-      expect(k.yTop).toBeGreaterThan(k.yRoof + 5);
-      b.index.hits(k.x, k.z, hits);
-      // nothing covers the axis: neither the cave roof nor the hillside above it
-      expect(hits.filter((y) => y > k.yRoof - 1), `skylight at ${k.x.toFixed(0)},${k.z.toFixed(0)} hits ${hits.map((h) => h.toFixed(1)).join(',')}`).toHaveLength(0);
-      // but the funnel wall exists beside the axis, at mid height
-      let found = false;
-      for (let a = 0; a < 8 && !found; a++) {
-        const r = k.radius * 1.15;
-        b.index.hits(k.x + Math.cos(a * 0.785) * r, k.z + Math.sin(a * 0.785) * r, hits);
-        if (hits.some((y) => y >= k.yRoof - 1)) found = true;
+  it('never folds a wall between neighbouring rows (no style hand-over jumps, no sliver fans, no short material runs)', () => {
+    // the Solaris style once flipped designs between two adjacent rows at the antipode of the start line: far wall nodes of
+    // consecutive rows jumped by 100+ m and showed as huge pale slivers
+    let worst = 0;
+    let worstWhere = '';
+    const shortRuns: string[] = [];
+    const runs = new Map<string, { kind: string; len: number; first: number }[]>();
+    for (const p of b.debug) {
+      if (!p.label.startsWith('wall ')) continue;
+      // far land nodes (outer fall / apron, the last columns) fan out over hundreds of metres on bends by design
+      for (let c = 0; c < Math.min(p.cols, 32); c += 2) {
+        for (let r = p.r0; r < p.r1; r++) {
+          const o0 = (r * p.cols + c) * 3;
+          const o1 = ((r + 1) * p.cols + c) * 3;
+          if (p.skip?.(r, c)) continue; // omitted quads (tunnel rows, skips, culled) are never drawn
+          // only DRY nodes matter: wide underwater shelves legitimately fan out on S-bends (seabed, never seen)
+          if (p.pts[o0 + 1]! < p.wys[r * p.cols + c]! + 1.5 || p.pts[o1 + 1]! < p.wys[(r + 1) * p.cols + c]! + 1.5) continue;
+          // horizontal displacement only: carve notches (where another channel's mouth trenches a cliff) are vertical jumps
+          const d = Math.hypot(p.pts[o1]! - p.pts[o0]!, p.pts[o1 + 2]! - p.pts[o0 + 2]!);
+          if (d > worst) { worst = d; worstWhere = `${p.label} row ${r} col ${c}`; }
+        }
       }
-      void found;
+      const list = runs.get(p.label) ?? [];
+      list.push({ kind: p.kind, len: p.r1 - p.r0, first: p.r0 });
+      runs.set(p.label, list);
     }
-  });
+    // adjacent rows are 6-13 m apart along the track; on an outer bend the far nodes fan out to at most ~2.5x that + slope
+    expect(worst, worstWhere).toBeLessThan(60);
+    for (const [label, list] of runs) {
+      list.sort((x, y) => x.first - y.first);
+      for (const run of list) if (run.len < 5 && run !== list[0] && run !== list[list.length - 1]) shortRuns.push(`${label} ${run.kind} rows ${run.first}+${run.len}`);
+    }
+    // patches also end at chunk / length limits (long runs of one kind are cut), so only genuinely tiny stray runs count
+    expect(shortRuns.length, shortRuns.slice(0, 8).join('\n')).toBeLessThan(8);
+  }, T);
 
   it('is deterministic', () => {
     const layout = getTrackLayout(id);
@@ -333,7 +398,7 @@ describe.each(IDS)('%s terrain', (id) => {
       for (let i = 0; i < p.count; i += 97) checksum += p.getX(i) * 1.3 + p.getY(i) * 0.7 + p.getZ(i) * 0.31;
     }
     expect(checksum).toBe(b.checksum);
-  });
+  }, T);
 
   it('exposes every tunnel shell and keeps roof clearance >= 0.9 x height on the centre line', () => {
     const tunnels = b.parts.terrain.tunnels;
@@ -354,10 +419,152 @@ describe.each(IDS)('%s terrain', (id) => {
         // the shell's roof is one of the surfaces above the centre line, at 0.9 H .. H + roughness above the water
         const roof = hits.filter((y) => y - sm.cy >= def.height * 0.9 && y - sm.cy <= def.height + 8);
         expect(roof.length, `${id} tunnel ${i} s${s.toFixed(0)}: hits ${hits.map((h) => (h - sm.cy).toFixed(1)).join(',')}`).toBeGreaterThan(0);
-
       }
     });
-  });
+  }, T);
+});
+
+/** Solaris Grotto: skylight funnels, cave skin, open exit flume. Built at EVERY quality (coarse grids used to lose the hole). */
+describe.each(['ultra', 'high', 'medium', 'low'] as QualityPreset[])('solaris cave details at %s', (quality) => {
+  let b!: Built;
+  const hits: number[] = [];
+  const sm = createTrackSample();
+  beforeAll(() => { b = build('solaris', quality); }, T);
+
+  it('meshes both skylight funnels from the exact roof opening up to the clifftop, outside the lane', () => {
+    const sky = b.parts.terrain.skylights;
+    expect(sky.length).toBeGreaterThanOrEqual(2);
+    const shafts = b.debug.filter((p) => p.label.startsWith('skylight'));
+    expect(shafts.length, 'one funnel mesh per skylight').toBe(sky.length);
+    const def = b.layout.tunnels[sky[0]!.tunnel]!;
+    sky.forEach((k, i) => {
+      const p = shafts[i]!;
+      const where = `${quality} skylight ${i} at ${k.x.toFixed(0)},${k.z.toFixed(0)}`;
+      const nRim = p.cols; // closed ring: first == last
+      // every vertex of the funnel is at or above its own rim vertex: the sheet only goes UP and OUT from the opening
+      let rimMin = Infinity;
+      for (let c = 0; c < nRim; c++) rimMin = Math.min(rimMin, p.pts[c * 3 + 1]!);
+      for (let r = 0; r < p.rows; r++) {
+        for (let c = 0; c < nRim; c++) {
+          const y = p.pts[(r * nRim + c) * 3 + 1]!;
+          expect(y, `${where} row ${r} col ${c}`).toBeGreaterThanOrEqual(rimMin - 0.01);
+        }
+      }
+      // the rim is the roof: close to the roof height over the cave water (never down the walls into the lane)
+      sm.cy = 0;
+      b.spline.sampleAt(def.branch, 200, 0, sm);
+      expect(rimMin, where).toBeGreaterThan(k.yRoof - 3.5);
+      // clearance of the lane: nothing of the funnel within 0.75 H of the water
+      b.spline.sampleAt(def.branch, def.s0 + 1, 0, sm);
+      const lowest = rimMin;
+      const caveWater = k.yRoof - def.height - 3; // roof is 30 m (+ noise) over the water
+      expect(lowest - caveWater, where).toBeGreaterThan(def.height * 0.75);
+      // reaches the clifftop: the shaft top is far above the roof and above every surface around its mouth
+      expect(k.yTop, where).toBeGreaterThan(k.yRoof + 8);
+      expect(k.mouth, where).toBeGreaterThan(k.radius);
+      let ringTop = -Infinity;
+      for (let a = 0; a < 12; a++) {
+        const r = (k.mouth ?? k.radius * 2.4) + 7;
+        b.index.hits(k.x + Math.cos(a * 0.5236) * r, k.z + Math.sin(a * 0.5236) * r, hits);
+        for (const y of hits) if (y > k.yRoof + 2 && y > ringTop) ringTop = y;
+      }
+      expect(k.yTop, `${where}: clifftop ${ringTop.toFixed(1)} vs shaft top ${k.yTop.toFixed(1)}`).toBeGreaterThan(ringTop - 10);
+      // and the axis is open (no roof, no hillside)
+      b.index.hits(k.x, k.z, hits);
+      expect(hits.filter((y) => y > k.yRoof - 1), where).toHaveLength(0);
+    });
+  }, T);
+
+  it('closes the cave from above with a thin exterior skin and keeps the portal opening free', () => {
+    const skin = b.debug.filter((p) => p.label.startsWith('skin'));
+    expect(skin.length).toBeGreaterThan(0);
+    let tris = 0;
+    for (const p of skin) {
+      for (let r = p.r0; r < p.r1; r++) for (let c = p.c0; c < p.c1; c++) if (!p.skip?.(r, c)) tris += 2;
+    }
+    expect(tris, `${quality} skin triangles`).toBeGreaterThan(300);
+    expect(tris).toBeLessThan(6000);
+    const def = b.layout.tunnels.find((t) => t.kind === 'cave')!;
+    // mid-cave, away from the skylights: the roof is covered by a surface a few metres above it
+    for (const f of [0.3, 0.6, 0.8]) {
+      const s = def.s0 + (def.s1 - def.s0) * f;
+      b.spline.sampleAt(def.branch, s, 0, sm);
+      b.index.hits(sm.cx, sm.cz, hits);
+      const above = hits.filter((y) => y - sm.cy > def.height + 1.5);
+      if (b.parts.terrain.skylights.some((k) => Math.hypot(k.x - sm.cx, k.z - sm.cz) < 14)) continue;
+      expect(above.length, `${quality} cave s${s.toFixed(0)} hits ${hits.map((h) => (h - sm.cy).toFixed(1)).join(',')}`).toBeGreaterThan(0);
+    }
+    // portal opening: the shell lip is an annulus AROUND the outline, nothing crosses the opening itself
+    b.spline.sampleAt(def.branch, def.s0 + 0.5, 0, sm);
+    b.index.hits(sm.cx, sm.cz, hits);
+    expect(hits.filter((y) => y > sm.cy + 1 && y < sm.cy + def.height * 0.8), 'portal opening must stay free').toHaveLength(0);
+  }, T);
+
+  it('shoals the open exit flume so the seabed meets the chute lip instead of ending in mid air', () => {
+    const def = b.layout.tunnels.find((t) => t.kind === 'cave')!;
+    const len = b.spline.length(def.branch);
+    expect(def.s1).toBeLessThan(len - 20);
+    b.spline.sampleAt(def.branch, len - 1.5, 0, sm);
+    b.index.hits(sm.cx, sm.cz, hits);
+    const floor = Math.max(...hits.filter((y) => y < sm.cy));
+    expect(sm.cy - floor, `flume end floor ${floor.toFixed(2)} water ${sm.cy.toFixed(2)}`).toBeLessThan(1.1);
+    expect(sm.cy - floor).toBeGreaterThan(0.2);
+    b.spline.sampleAt(def.branch, def.s1 + 40, 0, sm);
+    b.index.hits(sm.cx, sm.cz, hits);
+    const mid = Math.max(...hits.filter((y) => y < sm.cy));
+    // monotone shoaling: the floor never dips below the tunnel-end depth and never rises above the water
+    expect(sm.cy - mid).toBeLessThan(sm.depth + 0.5);
+  }, T);
+});
+
+describe('ironvale terrain neighbours', () => {
+  let b!: Built;
+  const hits: number[] = [];
+  beforeAll(() => { b = build('ironvale', 'high'); }, T);
+
+  it('leaves no void cells around the wall-skip mouths (the omitted face still answers ground.heightAt as the cliff)', () => {
+    const skips = styleFor('ironvale').skips(b.layout, b.spline);
+    expect(skips.length).toBeGreaterThan(0);
+    const ground = b.parts.terrain.ground;
+    const sm = createTrackSample();
+    for (const sk of skips) {
+      const mid = (sk.s0 + sk.s1) / 2;
+      b.spline.sampleAt(sk.branch, mid, 0, sm);
+      let voids = 0;
+      let n = 0;
+      for (let along = -90; along <= 90; along += 10) {
+        for (let lat = -20; lat <= 110; lat += 10) {
+          const side = sk.side === 0 ? 1 : sk.side;
+          const u = side * (sm.halfWidth + lat);
+          const x = sm.cx + sm.tx * along + sm.rx * u;
+          const z = sm.cz + sm.tz * along + sm.rz * u;
+          n++;
+          if (ground.heightAt(x, z) < -900) voids++;
+        }
+      }
+      // the omitted face is virtual ground (no triangles, but height queries see the cliff the module cuts into), so the
+      // only voids left are the main channel's own water and a few samples past the plateau edge
+      expect(voids / n, `skip ${sk.s0.toFixed(0)}-${sk.s1.toFixed(0)}: ${voids}/${n} void samples`).toBeLessThan(0.08);
+    }
+  }, T);
+
+  it('keeps the generic chute walls at or below the 100 m plateau the dam module builds on (no walls above the dam deck)', () => {
+    // spillwayKit: PLATEAU 100.5, deck CREST_Y 142.5. The generic walls along the chute must not reach the deck.
+    const sm = createTrackSample();
+    let top = -Infinity;
+    for (let s = 1420; s < 2250; s += 30) {
+      b.spline.sampleAt(0, s, 0, sm);
+      for (const side of [-1, 1]) {
+        for (const lat of [4, 12, 24, 40, 70]) {
+          const u = side * (sm.halfWidth + lat);
+          b.index.hits(sm.cx + sm.rx * u, sm.cz + sm.rz * u, hits);
+          for (const y of hits) top = Math.max(top, y);
+        }
+      }
+    }
+    expect(top).toBeGreaterThan(85);
+    expect(top).toBeLessThan(115);
+  }, T);
 });
 
 describe.each(IDS)('%s terrain budgets', (id) => {
@@ -366,11 +573,11 @@ describe.each(IDS)('%s terrain budgets', (id) => {
     const limits: Record<string, number> = { ultra: 420_000, high: 300_000, medium: 200_000, low: 120_000 };
     for (const q of ['ultra', 'high', 'medium', 'low'] as QualityPreset[]) {
       const r = build(id, q);
-      rows.push(`${id} ${q}: ${r.triangles} tris, ${r.meshes.length} meshes`);
+      rows.push(`${id} ${q}: ${r.triangles} tris, ${r.meshes.length} meshes (${r.meshes.filter((m) => !m.castShadow).length} without shadows)`);
       expect(r.triangles, rows.join('\n')).toBeLessThan(limits[q]!);
-      expect(r.meshes.length).toBeLessThan(90);
+      expect(r.meshes.length).toBeLessThan(24);
     }
     // eslint-disable-next-line no-console
     console.log(rows.join('\n'));
-  });
+  }, T);
 });

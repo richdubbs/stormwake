@@ -130,11 +130,13 @@ export interface BackdropSpec {
 }
 
 export interface TerrainStyle {
+  /** Distance (m) over which a soft / open row fades from the hard design (default 44; hard rows are never softened). */
+  readonly softBlend?: number;
   /**
    * Optional per-row seabed depth override for open sections the layout gives a deep floor (e.g. the Solaris Grotto exit
    * flume): returns the depth (m under the local water) at `s` of a branch of length `length`.
    */
-  depthAt?(branch: number, s: number, length: number, depth: number): number;
+  depthAt?(layout: TrackLayout, branch: number, s: number, length: number, depth: number): number;
   readonly seaLevel: number;
   /**
    * Absolute elevation of the surrounding land at (x, z); `dist` = metres to the nearest channel edge, `inside` = 0..1 inside the closed main loop (the infield). Wall profiles settle

@@ -21,6 +21,7 @@ import type { TrackSample, TunnelDef } from '../../../core/types';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext } from '../kit/types';
 import type { TunnelShellInfo } from './api';
+import type { FaceIndex } from './carve';
 import { floorEdgeDepth } from './channel';
 import type { Emitter } from './emit';
 import { segmentRows, terrainChunkKey } from './emit';
@@ -157,7 +158,7 @@ const outlineCols = (detail: number): number => 2 * Math.round(10 + 14 * detail)
 
 export function buildTunnels(
   ctx: BuildContext, model: TerrainModel, style: TerrainStyle, stations: readonly BranchStations[], emitter: Emitter,
-  floorSpecs: ReadonlyMap<number, FloorSpec[]>, land: (x: number, z: number) => number,
+  floorSpecs: ReadonlyMap<number, FloorSpec[]>, land: (x: number, z: number) => number, faces: FaceIndex,
 ): void {
   const shells = model.tunnels as TunnelShellInfo[];
   const nU = outlineCols(ctx.q.detail); // upper outline points
@@ -291,25 +292,31 @@ export function buildTunnels(
         }
       }
       const sw2 = new Float32Array(R * nc).fill(-1000);
-      const holes = loops.map(({ k, verts }) => {
-        let rmax = 0;
-        for (const v of verts) rmax = Math.max(rmax, Math.hypot(pts[v * 3]! - k.x, pts[v * 3 + 2]! - k.z));
-        return { k, r: rmax + 2 };
-      });
       const skinSkip = (r: number, c: number): boolean => {
-        for (const h of holes) {
-          for (const [rr, cc] of [[r, c], [r + 1, c], [r, c + 1], [r + 1, c + 1]] as const) {
-            const q = (rr * nc + cc) * 3;
-            if (Math.hypot(skinTop![q]! - h.k.x, skinTop![q + 2]! - h.k.z) < h.r) return true;
+        // never stand in another channel's water (the cave mouth sits on the edge of the lagoon)
+        {
+          const st = rows[r0 + r]!;
+          const q = [(r * nc + c) * 3, (r * nc + c + 1) * 3, ((r + 1) * nc + c) * 3, ((r + 1) * nc + c + 1) * 3];
+          let cx = 0; let cy = 0; let cz = 0;
+          for (const o of q) {
+            const x = skinTop![o]!; const y = skinTop![o + 1]!; const z = skinTop![o + 2]!;
+            cx += x / 4; cy += y / 4; cz += z / 4;
+            if (faces.footprintHit(x, y, z, def.branch, st.s, st.cy, false)) return true;
           }
+          if (faces.footprintHit(cx, cy, cz, def.branch, st.s, st.cy, false)) return true;
         }
+        // skylights: the skin leaves open exactly what the shell roof leaves open (skin column j spans shell columns 2j..2j+2)
+        if (omitted.size === 0) return false;
+        const c0s = sc[c]!;
+        const c1s = sc[c + 1]!;
+        for (let cc = c0s; cc < c1s; cc++) if (omitted.has(r * (cols - 1) + cc)) return true;
         return false;
       };
       for (const [a, b] of segmentRows(R, () => 0, (i) => rows[r0 + i]!.s, chunkOf, 240)) {
         const mid = rows[r0 + ((a + b) >> 1)]!;
         emitter.add({ rows: R, cols: nc, pts: skinTop, wys: sw2 }, {
           r0: a, r1: b, c0: 0, c1: nc - 1, flip: false, kind: ts.material, cx: mid.cx, cz: mid.cz, label: `skin t${ti}`, cover: false,
-          ...(holes.length ? { skip: skinSkip } : {}),
+          skip: skinSkip,
         });
       }
     }

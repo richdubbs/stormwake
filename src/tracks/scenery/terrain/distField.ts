@@ -19,7 +19,7 @@ export class DistanceField {
   readonly minZ: number;
   readonly maxZ: number;
 
-  constructor(stations: readonly BranchStations[], margin: number, cell = 48) {
+  constructor(stations: readonly BranchStations[], margin: number, cell = 48, excludeTunnels = true) {
     let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
     for (const bs of stations) {
       for (const r of bs.rows) {
@@ -39,6 +39,9 @@ export class DistanceField {
     for (const bs of stations) {
       for (let i = 0; i < bs.rows.length; i++) {
         const r = bs.rows[i]!;
+        // tunnels run INSIDE the land: they are not open channels for the land functions (an island above a cave is
+        // still an island), and fill cells above them are meshed (the roof is covered)
+        if (excludeTunnels && r.tunnel >= 0) continue;
         const reach = r.hw + cell * 1.5;
         const i0 = Math.max(0, Math.floor((r.cx - reach - this.x0) / cell));
         const i1 = Math.min(this.nx - 1, Math.ceil((r.cx + reach - this.x0) / cell));

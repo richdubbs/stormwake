@@ -83,7 +83,39 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
   const b = ctx.kit.terrain(style.backdrop.material, 0, 0, casts);
   const before = b.triangleCount;
   b.waterY = -1000;
-  b.grid(rows, cols, pts, { flip: true, skipQuad: skip });
+  // Only the used cells are emitted (a skipQuad grid would still upload EVERY vertex of the 4 x 5 km region and inflate the
+  // mesh bounds to the whole region, which drags the whole infield island through every shadow cascade).
+  const nrm = (i: number, j: number): [number, number, number] => {
+    const i0 = Math.max(0, i - 1); const i1 = Math.min(cols - 1, i + 1);
+    const j0 = Math.max(0, j - 1); const j1 = Math.min(rows - 1, j + 1);
+    const dx = pts[(j * cols + i1) * 3 + 1]! - pts[(j * cols + i0) * 3 + 1]!;
+    const dz = pts[(j1 * cols + i) * 3 + 1]! - pts[(j0 * cols + i) * 3 + 1]!;
+    const l = Math.hypot(dx / ((i1 - i0) * mc), 1, dz / ((j1 - j0) * mc));
+    return [-(dx / ((i1 - i0) * mc)) / l, 1 / l, -(dz / ((j1 - j0) * mc)) / l];
+  };
+  const fp: number[] = [];
+  const fn: number[] = [];
+  const pushV = (i: number, j: number): void => {
+    const o = (j * cols + i) * 3;
+    fp.push(pts[o]!, pts[o + 1]!, pts[o + 2]!);
+    const n = nrm(i, j);
+    fn.push(n[0], n[1], n[2]);
+  };
+  for (let r = 0; r < rows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      if (skip(r, c)) continue;
+      // same diagonal and (flip = true) winding as GeoBuilder.grid: (a, c, b) and (b, c, d)
+      pushV(c, r); pushV(c, r + 1); pushV(c + 1, r);
+      pushV(c + 1, r); pushV(c, r + 1); pushV(c + 1, r + 1);
+    }
+  }
+  if (fp.length > 0) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(fp, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(fn, 3));
+    b.add(geo);
+    geo.dispose();
+  }
   const ground = model.ground;
   for (let r = 0; r < rows - 1; r++) {
     for (let c = 0; c < cols - 1; c++) {

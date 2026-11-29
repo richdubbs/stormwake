@@ -112,8 +112,22 @@ function shoreDesign(m: number, q: WallQuery): WallSpec {
 
 export const solarisStyle: TerrainStyle = {
   seaLevel: 0,
+  softBlend: 80,
   fill: true,
   fillRegion: 'inside',
+
+  /**
+   * The Grotto's open exit flume (branch 2 past the cave): the layout keeps the 8 m deep channel to the end, which leaves
+   * a floor ending in mid air 14 m over the bay. Shoal it to 0.6 m over the last stretch so the floor meets the chute lip.
+   */
+  depthAt(layout: TrackLayout, branch: number, s: number, length: number, depth: number): number {
+    // the open flume = the stretch of a branch after its last cave tunnel (here branch 2, s 505 .. end)
+    let flumeStart = -1;
+    for (const t of layout.tunnels) if (t.branch === branch && t.kind === 'cave' && t.s1 < length - 5) flumeStart = Math.max(flumeStart, t.s1);
+    if (flumeStart < 0 || s <= flumeStart) return depth;
+    const t = smoothstep(flumeStart, length, s);
+    return depth + (0.6 - depth) * t;
+  },
 
   land(x: number, z: number, dist: number, inside: number): number {
     // the infield is an island (hills), everything else slopes into the sea

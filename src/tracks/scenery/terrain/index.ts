@@ -77,13 +77,16 @@ export function buildChannelTerrain(
     });
   }
   const t1 = performance.now();
+  if (style.depthAt) {
+    for (const bs of stations) for (const r of bs.rows) r.depth = style.depthAt(ctx.layout, bs.branch, r.s, bs.length, r.depth);
+  }
   const tunnelStyles = ctx.layout.tunnels.map((t, i) => style.tunnel(t, i));
   const emitter = new Emitter(ctx.kit, model.ground, model.cover);
   if (debug) emitter.debug = debug;
-  const dist = new DistanceField(stations, style.fill ? 1800 : 500);
+  const dist = new DistanceField(stations, style.fill ? 1800 : 500, 48, style.fillRegion === 'inside');
   const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles, model.skylights);
   const t2 = performance.now();
-  buildTunnels(ctx, model, style, stations, emitter, channels.floors, (x, z) => style.land(x, z, dist.at(x, z), dist.inside(x, z)));
+  buildTunnels(ctx, model, style, stations, emitter, channels.floors, (x, z) => style.land(x, z, dist.at(x, z), dist.inside(x, z)), channels.faces);
   const t3 = performance.now();
   const far = buildFarField(ctx, model, style, dist);
   const t4 = performance.now();

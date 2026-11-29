@@ -37,6 +37,11 @@ export interface PatchWindow {
   cx: number; cz: number;
   /** Omit the quad whose first vertex is (row, col) (absolute indices). */
   skip?: (row: number, col: number) => boolean;
+  /**
+   * Quads omitted from the mesh (`skip`) that still count as ground: the face a sector module replaces with its own
+   * (a tunnel mouth cut), so height queries there answer with the cliff the module is cutting into, not a void.
+   */
+  virtual?: (row: number, col: number) => boolean;
   /** Register in the ground index (default true). */
   ground?: boolean;
   /** Debug label (only recorded when Emitter.debug is set). */
@@ -50,7 +55,7 @@ export interface PatchWindow {
   closed?: boolean;
 }
 
-export interface DebugPatch { label: string; kind: string; rows: number; cols: number; pts: Float32Array; r0: number; r1: number; c0: number; c1: number; skip?: (r: number, c: number) => boolean }
+export interface DebugPatch { label: string; kind: string; rows: number; cols: number; pts: Float32Array; wys: Float32Array; r0: number; r1: number; c0: number; c1: number; skip?: (r: number, c: number) => boolean }
 
 export class Emitter {
   triangles = 0;
@@ -87,7 +92,7 @@ export class Emitter {
       }
     }
     const user = w.skip;
-    if (this.debug) this.debug.push({ label: w.label ?? w.kind, kind: w.kind, rows, cols, pts, r0, r1, c0, c1, ...(user ? { skip: user } : {}) });
+    if (this.debug) this.debug.push({ label: w.label ?? w.kind, kind: w.kind, rows, cols, pts, wys, r0, r1, c0, c1, ...(user ? { skip: user } : {}) });
     const skipQuad = (ti: number, tj: number): boolean => {
       const r = ra + ti;
       const c = ca + tj;
@@ -106,7 +111,8 @@ export class Emitter {
     if (w.ground !== false) {
       for (let r = r0; r < r1; r++) {
         for (let c = c0; c < c1; c++) {
-          if (user && user(r, c)) continue;
+          const omitted = user !== undefined && user(r, c);
+          if (omitted && !(w.virtual && w.virtual(r, c))) continue;
           const a = (r * cols + c) * 3;
           const bb = a + 3;
           const cc = ((r + 1) * cols + c) * 3;
@@ -115,7 +121,7 @@ export class Emitter {
             pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,
             pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!,
           );
-          if (c < coverMax) {
+          if (!omitted && c < coverMax) {
             this.cover.addQuad(
               pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,
               pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!,

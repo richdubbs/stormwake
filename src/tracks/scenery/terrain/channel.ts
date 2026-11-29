@@ -20,7 +20,6 @@ import type { BranchStations, Station } from './stations';
 import { waterAt } from './stations';
 import type { FloorSpec, SkipRange, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from './styleTypes';
 import { makeSpec } from './styleTypes';
-import type { TunnelDef } from '../../../core/types';
 import type { Skylight } from './api';
 
 export interface ChannelOptions {
@@ -143,6 +142,7 @@ function profilePass(
   style: TerrainStyle, stations: readonly BranchStations[], opts: ChannelOptions, dist: DistanceField,
 ): BranchPass[] {
   const land = (x: number, z: number): number => style.land(x, z, dist.at(x, z), dist.inside(x, z));
+  const blendLen = style.softBlend ?? 44;
   const { Ns } = opts;
   const K = nodeCount(Ns);
   const faceNodes = crestNode(Ns) + 1;
@@ -173,7 +173,7 @@ function profilePass(
         const q: WallQuery = {
           branch, s: st.s, mainS: st.mainS, side, hw: st.hw, cy: st.cy, yEdge, depth: st.depth, wall: st.wall,
           slope: st.slope, seaLevel: style.seaLevel,
-          soft: smoothstep(0, 80, st.hardDist), open: st.wall === 'open' ? smoothstep(0, 80, st.nonOpenDist) : 0,
+          soft: smoothstep(0, blendLen, st.hardDist), open: st.wall === 'open' ? smoothstep(0, blendLen, st.nonOpenDist) : 0,
         };
         delete blend.c;
         blend.softMix = 0;
@@ -223,7 +223,7 @@ export interface ChannelResult {
 }
 
 export function buildChannels(
-  ctx: BuildContext, style: TerrainStyle, stations: readonly BranchStations[], dist: DistanceField,
+  _ctx: BuildContext, style: TerrainStyle, stations: readonly BranchStations[], dist: DistanceField,
   emitter: Emitter, opts: ChannelOptions, skips: readonly SkipRange[], tunnelStyles: readonly TunnelStyle[],
   skylights: readonly Skylight[] = [],
 ): ChannelResult {
@@ -239,7 +239,6 @@ export function buildChannels(
     if (v === undefined) { v = matIds.size + 1; matIds.set(m, v); matNames.push(m); }
     return v;
   };
-  const layoutTunnels = ctx.layout.tunnels;
 
   const tp0 = performance.now();
   const passes = profilePass(style, stations, opts, dist);
@@ -347,13 +346,11 @@ export function buildChannels(
       });
       const wallKeys = modeFilter(rawKeys, 4);
       const wallKey = (i: number): number => wallKeys[i]!;
-      const tunnelExterior = (ti: number): boolean => {
-        const def: TunnelDef = layoutTunnels[ti]!;
-        return tunnelStyles[ti]?.exterior === true && def.kind === 'intake';
-      };
+
       const wallCull = quadCuller(faces, branch, rows, rawPts, K, R, false);
       const skipQuad = (r: number, col: number): boolean => {
-        if (skipRow[r] === 1 && skipRow[r + 1] === 1) return true;
+        // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues
+        if (skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol) return true;
         if (skylights.length > 0) {
           // leave the top of every skylight shaft open: drop ribbon quads that contain the shaft axis or have a corner /
           // their centre inside the funnel mouth (large outer quads are tested with the point-in-triangle rule)
@@ -379,16 +376,18 @@ export function buildChannels(
         }
         if (wallCull(r, col)) return true;
         const t0 = rows[r]!.tunnel;
-        if (t0 >= 0 && t0 === rows[r + 1]!.tunnel) return tunnelExterior(t0) ? col < crestCol : true;
+        if (t0 >= 0 && t0 === rows[r + 1]!.tunnel) return true;
         return false;
       };
+      // the omitted mouth face is still ground for height queries (no void in `ground.heightAt` beside a tunnel mouth)
+      const mouthFace = (r: number, col: number): boolean => skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol;
       for (const [r0, r1] of segmentRows(R, wallKey, (i) => rows[i]!.s, rowChunk)) {
         const mid = rows[(r0 + r1) >> 1]!;
         const m = specOfKey.get(wallKey(r0))!;
         const src = { rows: R, cols: K, pts, wys };
         const flip = side < 0;
         const common = {
-          r0, r1, flip, cx: mid.cx, cz: mid.cz, skip: skipQuad, label: `wall b${branch} side${side}`,
+          r0, r1, flip, cx: mid.cx, cz: mid.cz, skip: skipQuad, virtual: mouthFace, label: `wall b${branch} side${side}`,
           cover: style.fill ? K - 2 : K,
         };
         if (m.upperFrom > Ns || m.upperMaterial === m.material) {
