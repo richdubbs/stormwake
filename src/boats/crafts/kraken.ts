@@ -12,11 +12,10 @@ import { EmissiveCode, PaintCode, TrimCode } from '../kit/codes';
 import { canopy, ledBar } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
 import { gridToGeometry, mirrorX, xf } from '../kit/grid';
-import { ellipsoid, fuselage, pillow, plate, tube, wing, type SectionStation } from '../kit/shapes';
+import { ellipsoid, fuselage, plate, tube, wing, type SectionStation } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type * as THREE from 'three/webgpu';
 import type { CraftDef } from './CraftDef';
-import type * as THREE from 'three/webgpu';
 import { buildGantry } from './kraken.gantry';
 import {
   GANTRY_ANGLE, GANTRY_LIFT, GANTRY_SLIDE_X, HS, NAC_SLIDE_Z, NX, NY, PM, Z_BOW, Z_FAN, Z_LIP, Z_STERN,
