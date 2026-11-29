@@ -19,9 +19,12 @@ export const WAKE_REACH = 45;
 export const WAKE_RANGE = 230;
 export const WAKE_MAX_AGE = 4;
 export const WAKE_MAX_Y = 6;
+/** Wake height starts fading at this vertical offset and is gone at WAKE_MAX_Y. */
+export const WAKE_FADE_Y = 4.5;
 export const WAKE_CLAMP_LO = -0.8;
 export const WAKE_CLAMP_HI = 1.6;
 export const EVENT_MAX_Y = 12;
+export const EVENT_FADE_Y = 9;
 export { KELVIN_TAN, WAKE_NODES, WAVE_COUNT, MAX_WAVE_EVENTS };
 
 const TAU = Math.PI * 2;
@@ -179,7 +182,8 @@ export class MacroSurfaceData {
       const along = this.nodeB[base + bestK - 1]!.w + len * bestU;
       const lateral = Math.sqrt(bestD2);
       const amp = 0.6 * Math.min(1.3, node.w / 55) * meta.y * Math.exp(-along / 70) *
-        smoothstep(1, 8, along) * (1 - smoothstep(2.4, 4, age));
+        smoothstep(1, 8, along) * (1 - smoothstep(2.4, 4, age)) *
+        (1 - smoothstep(WAKE_FADE_Y, WAKE_MAX_Y, Math.abs(y - node.z)));
       if (amp < 0.005) continue;
       const arm = Math.min(22, meta.x * 0.5 + KELVIN_TAN * along);
       const ridge = (lateral - arm) / 1.5;
@@ -200,6 +204,7 @@ export class MacroSurfaceData {
       const b = this.eventB[i]!;
       const c = this.eventC[i]!;
       if (Math.abs(y - a.z) > EVENT_MAX_Y) continue;
+      const level = 1 - smoothstep(EVENT_FADE_Y, EVENT_MAX_Y, Math.abs(y - a.z));
       const width = c.x;
       const halfSpan = c.y;
       const front = b.z;
@@ -211,7 +216,7 @@ export class MacroSurfaceData {
         const g1 = (d - front) / width;
         const g2 = (d - front + 2.2 * width) / width;
         const edge = 1 - smoothstep(halfSpan * 0.75, halfSpan, d);
-        total += b.w * edge * (Math.exp(-g1 * g1) - 0.35 * Math.exp(-g2 * g2));
+        total += b.w * level * edge * (Math.exp(-g1 * g1) - 0.35 * Math.exp(-g2 * g2));
       } else {
         const along = dx * b.x + dz * b.y;
         const across = Math.abs(dx * -b.y + dz * b.x);
@@ -219,7 +224,7 @@ export class MacroSurfaceData {
         const g1 = (along - front) / width;
         const g2 = (along - front + 2.6 * width) / (width * 1.4);
         const edge = 1 - smoothstep(halfSpan * 0.8, halfSpan, across);
-        total += b.w * edge * (Math.exp(-g1 * g1) + 0.3 * Math.exp(-g2 * g2));
+        total += b.w * level * edge * (Math.exp(-g1 * g1) + 0.3 * Math.exp(-g2 * g2));
       }
     }
     return total;

@@ -10,3 +10,4 @@ All additive unless noted.
 | `src/game/RaceSession.ts` | `photoFinish` only when the player is one of the close pair (behaviour change). | The banner appeared for two rivals finishing together. |
 | `src/ui/hud/StartSequence.ts`, `partsALogic.ts` | The countdown window now surrounds each numeral's fade (spec 2.2), matching `StartRhythm` (behaviour change). | It was drawn at the end of each beat, so following it never earned a Super Start. |
 | `tests/sim.race.test.ts` | Allocation ceiling 256 -> 320 bytes/tick. | 256.06 was measured once in a full parallel run. |
+| `src/water/AnalyticalWaves.ts`, `MacroSurfaceData.ts`, `MacroSurfaceTSL.ts` | Wake and wave-event heights fade out between 4.5-6 m and 9-12 m of vertical offset instead of cutting off (behaviour change, CPU and shader together). | The cut-offs made real steps in the surface on steep spillways. |

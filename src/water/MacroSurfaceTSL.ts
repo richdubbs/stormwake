@@ -6,7 +6,7 @@
  *   height(x,z) = base(x,z) [vertex attribute] + gerstner(inverted, scale) + wake + events
  */
 import {
-  EVENT_MAX_Y, KELVIN_TAN, MacroSurfaceData, WAKE_CLAMP_HI, WAKE_CLAMP_LO, WAKE_MAX_AGE,
+  EVENT_FADE_Y, EVENT_MAX_Y, WAKE_FADE_Y, KELVIN_TAN, MacroSurfaceData, WAKE_CLAMP_HI, WAKE_CLAMP_LO, WAKE_MAX_AGE,
   WAKE_MAX_Y, WAKE_NODES, WAKE_REACH, WAVE_COUNT,
 } from './MacroSurfaceData';
 import {
@@ -135,7 +135,8 @@ export function createMacroSurfaceNodes(data: MacroSurfaceData): MacroSurfaceNod
             const along = prevAlong.add(segLen.mul(bestU)).toVar();
             const lateral = sqrt(bestD2).toVar();
             const speed01 = min(float(1.3), nodeA.w.div(55)).toVar();
-            const amp = speed01.mul(0.6).mul(nodeB.y)
+            const level = float(1).sub(smoothstep(WAKE_FADE_Y, WAKE_MAX_Y, abs(y.sub(nodeA.z)))).toVar();
+            const amp = speed01.mul(0.6).mul(nodeB.y).mul(level)
               .mul(exp(along.div(-70)))
               .mul(smoothstep(1, 8, along))
               .mul(float(1).sub(smoothstep(2.4, 4, age)))
@@ -166,7 +167,8 @@ export function createMacroSurfaceNodes(data: MacroSurfaceData): MacroSurfaceNod
               const washWidth = max(nodeB.x.mul(0.55).add(along.mul(0.035)), 0.5);
               const washQ = lateral.div(washWidth);
               const wash = exp(washQ.mul(washQ).mul(-1.4)).mul(exp(along.div(-46))).mul(speed01);
-              const foam = armFoam.mul(0.85).add(wash.mul(1.05)).mul(young).mul(smoothstep(0.5, 4, along));
+              const foam = armFoam.mul(0.85).add(wash.mul(1.05)).mul(young).mul(smoothstep(0.5, 4, along))
+                .mul(level);
               total.addAssign(vec4(h, grad.x, grad.y, foam));
             });
           });
@@ -186,7 +188,7 @@ export function createMacroSurfaceNodes(data: MacroSurfaceData): MacroSurfaceNod
         const width = c.x.toVar();
         const halfSpan = c.y.toVar();
         const front = b.z.toVar();
-        const amp = b.w.toVar();
+        const amp = b.w.mul(float(1).sub(smoothstep(EVENT_FADE_Y, EVENT_MAX_Y, abs(y.sub(a.z))))).toVar();
         const rel = p.sub(a.xy).toVar();
         If(a.w.lessThan(0.5), () => {
           const d = length(rel).toVar();
