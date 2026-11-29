@@ -268,8 +268,8 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
       brass.cyl(lx(1.9 + k * 1.1), 4.5 - k * 0.1, 4.5 - k * 0.1, 0.32, seg, 'none');
       brass.box(PF.m(px, 2.0 + k * 1.1, 4.45 - k * 0.1, 1.1, 0.5, 0.45)); // buckles on the front
     }
-    bronze.sphere(PF.m(px, 1.5, 5.1, 3.2, 1.3, 2.4), 10, 6); // toe
-    for (let k = -1; k <= 1; k++) bronze.sphere(PF.m(px + k * 1.5, 1.0, 6.6, 0.8, 0.6, 0.8), 6, 4); // toes
+    bronze.sphere(PF.m(px, 1.5, 4.4, 3.2, 1.3, 1.9), 10, 6); // toe
+    for (let k = -1; k <= 1; k++) bronze.sphere(PF.m(px + k * 1.5, 1.0, 5.4, 0.8, 0.6, 0.8), 6, 4); // toes
     // greave: raised bronze plate on the shin with a centre ridge, two ribs and rivets
     bronze.box(PF.m(px, 11.5, 3.5, 3.4, 15.0, 1.0, 0, -0.045, 0));
     brass.box(PF.m(px, 11.5, 4.08, 0.45, 15.0, 0.4, 0, -0.045, 0));

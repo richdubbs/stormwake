@@ -111,9 +111,14 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
 
   // ───────────── lighthouse on the right-hand quay bluff ─────────────
   {
-    const site = findSite(ctx, 2474, 1, 5, 30, 7, 3.0);
-    if (site) {
-      const F = bankFrame(ctx, 2474, 1, site.d, site.fp.top + 0.2, 'along');
+    let lh: { s: number; site: NonNullable<ReturnType<typeof findSite>> } | null = null;
+    for (const s of [2474, 2462, 2486, 2450, 2500, 2512]) {
+      const site = findSite(ctx, s, 1, 5, 30, 7, 3.2);
+      if (site) { lh = { s, site }; break; }
+    }
+    if (lh) {
+      const { s, site } = lh;
+      const F = bankFrame(ctx, s, 1, site.d, site.fp.top + 0.2, 'along');
       const b = builders(ctx, site.x, site.z);
       slab(b, F, 14, 14, foot(site.fp) + 0.5);
       const top = lighthouse(b, F, 36, det);

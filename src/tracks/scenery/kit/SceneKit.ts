@@ -66,9 +66,13 @@ export class SceneKit {
     return this.get(`s:${kind}:${castShadow ? 1 : 0}`, x, z, () => this.materials.surface(kind), false, castShadow);
   }
 
-  /** Triplanar terrain material: the returned builder's `waterY` must be set for vertices near water. */
-  terrain(kind: MaterialKind, x: number, z: number): GeoBuilder {
-    const b = this.get(`t:${kind}`, x, z, () => this.materials.terrain(kind), true, true);
+  /**
+   * Triplanar terrain material: the returned builder's `waterY` must be set for vertices near water.
+   * `castShadow` false (ADDITIVE, tracks/terrain) puts the geometry in its own bucket that stays out of every shadow
+   * cascade: far-field fills, backdrop islands, distant ridges.
+   */
+  terrain(kind: MaterialKind, x: number, z: number, castShadow = true): GeoBuilder {
+    const b = this.get(`t:${kind}${castShadow ? '' : ':ns'}`, x, z, () => this.materials.terrain(kind), true, castShadow);
     return b;
   }
 
