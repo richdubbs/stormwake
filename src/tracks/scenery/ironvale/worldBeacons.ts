@@ -86,7 +86,7 @@ export function buildBeacons(ctx: BuildContext, course: Course, acc: Accum, mats
     acc.halos.add(head.x, head.y, head.z, 7.5, ph, HALO_BEACON, sp, ...linRgb(CRIMSON, 3.1));
     const ph2 = ph * TAU;
     ctx.lights.add({
-      x: head.x, y: head.y + 0.4, z: head.z, color: CRIMSON, intensity: 720, distance: 62,
+      x: head.x, y: head.y + 0.4, z: head.z, color: CRIMSON, intensity: 720, distance: 62, volumetric: 0.6, // sector:lights
       pulse: (t: number) => {
         const k = Math.abs(Math.sin(t * sp * 0.5 + ph2));
         return 0.14 + 0.86 * k * k * k;

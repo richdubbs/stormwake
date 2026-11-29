@@ -65,8 +65,12 @@ exist and how it looks. Every landmark it names must be present, procedurally bu
 * Draw calls: static geometry costs ONE draw per (material, 400 m chunk). Use at most ~6 distinct materials in
   your module that are not already common; never create a new material per prop; merge, don't instance static
   things. Animated things: InstancedMesh or one Mesh per animated element family, not per object.
-* Lights: register emitters with `ctx.lights.add({x,y,z,color,intensity,distance,pulse?})`. The pool lights only the
-  nearest ~6. Never create `THREE.Light`s yourself.
+* Lights: register emitters with `ctx.lights.add({x,y,z,color,intensity,distance,pulse?})` (intensity in candela, decay 2;
+  calibration table in `scenery/runtime/LightPool.ts`). The pool owns a FIXED set of at most 8 real lights (ultra/high 4 spot
+  + 3 point, medium 3 + 3, low 2 + 2) and lights the most relevant ones near the camera. Never create `THREE.Light`s yourself.
+  For a floodlight / tunnel lamp / skylight add `spot: aimSpot(x, y, z, tx, ty, tz, halfAngleRad)` (or `{dx,dy,dz,angle}`),
+  22-30 deg half angle at 1500-4500 cd reads best; `volumetric: 1` (default for spots) makes the render pipeline draw a
+  light shaft through the rain mist, ~0.6 for rotating alarm beacons (a point source with `volumetric` gets a glow halo).
 * Mist: push `ctx.mist` volumes ({x,y,z,radius,height,density}) at waterfall bases, plunge basins, cave mouths and
   anywhere spray should billow (the VFX package renders them). Register waterfalls with `ctx.waterfalls`
   ({x,y,z,radius,kind:'waterfall'}) for audio proximity.

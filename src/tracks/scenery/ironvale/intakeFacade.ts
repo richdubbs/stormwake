@@ -8,6 +8,7 @@
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import type { Env, V3 } from './intakeKit';
 import { TF, beamWorld, drawText } from './intakeKit';
+import { aimSpot } from '../kit/types'; // sector:lights
 import type { IntakeMats } from './intakeFx';
 import type { BeaconRig } from './intakeLights';
 import type { Run } from './intakePlan';
@@ -218,7 +219,7 @@ function buildGantry(env: Env, tfD: TF, h0: number, rig: BeaconRig): void {
     crim.sphere(tf.m(cx, h0 + hT + 1.6, d0, 0.55, 0.55, 0.55), 12, 8);
     rig.add(bp[0], bp[1], bp[2], sd * 1.3);
     ctx.lights.add({
-      x: bp[0], y: bp[1], z: bp[2], color: '#ff1a2b', intensity: 1400, distance: 85,
+      x: bp[0], y: bp[1], z: bp[2], color: '#ff1a2b', intensity: 1400, distance: 85, volumetric: 0.6, // sector:lights
       pulse: (t) => 0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.6 + sd * 1.3), 2),
     });
   }
@@ -257,7 +258,13 @@ function buildGantry(env: Env, tfD: TF, h0: number, rig: BeaconRig): void {
     tf.strut(steel, [x, gy - 0.4, d0 + 1.4], [x, gy - 1.0, d0 + 1.4], 0.2);
     if (i === 1 || i === 2) {
       const p = tf.p(x, gy - 2.4, d0 + 3.0);
-      ctx.lights.add({ x: p[0], y: p[1], z: p[2], color: '#ff9b26', intensity: 1900, distance: 105, pulse: (t) => 0.95 + 0.05 * Math.sin(t * 7 + i) });
+      // sector:lights: the girder floods are pitched 26 deg down and forward: a spot toward the lane, ~2 m ahead per metre of height
+      const aim = tf.p(x * 0.3, 0, d0 + 3.0 + (gy - 2.4) * 2);
+      ctx.lights.add({
+        x: p[0], y: p[1], z: p[2], color: '#ff9b26', intensity: 1900, distance: 105,
+        spot: aimSpot(p[0], p[1], p[2], aim[0], aim[1], aim[2], 0.46, 0.45), volumetric: 1, // sector:lights
+        pulse: (t) => 0.95 + 0.05 * Math.sin(t * 7 + i),
+      });
     }
   });
 }

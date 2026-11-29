@@ -203,6 +203,8 @@ function buildLip(s: Site): void {
     const wp = lf.world(sign * P * 0.45, H + 3.0, 1.0);
     ctx.lights.add({
       x: wp.x, y: wp.y, z: wp.z, color: '#ffa030', intensity: 2400, distance: 110,
+      // sector:lights: a SpotLight straight down the same cone as the fx.beam below (half angle ~ atan(7.7 / (H + 3)))
+      spot: { dx: 0, dy: -1, dz: 0, angle: 0.4, penumbra: 0.45 }, volumetric: 1,
       pulse: (t) => s.gate.lightMul * (0.96 + 0.04 * Math.sin(t * 13 + sign)),
     });
     const beam = ctx.fx.beam({ radiusBottom: 0.8, radiusTop: 8.5, height: H + 3, color: '#ff9b26', intensity: 1.25, flicker: 0.06 });
@@ -212,7 +214,7 @@ function buildLip(s: Site): void {
     const bp = lf.world(sign * P, H + 4.6, 0);
     const ph = sign > 0 ? 0 : Math.PI;
     ctx.lights.add({
-      x: bp.x, y: bp.y, z: bp.z, color: '#ff1a2b', intensity: 900, distance: 60,
+      x: bp.x, y: bp.y, z: bp.z, color: '#ff1a2b', intensity: 900, distance: 60, volumetric: 0.6, // sector:lights
       pulse: (t) => s.gate.lightMul * Math.max(0.05, 0.5 + 0.5 * Math.sin(t * 5.5 + ph)),
     });
   }

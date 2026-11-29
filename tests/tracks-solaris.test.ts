@@ -9,7 +9,10 @@ import * as THREE from 'three/webgpu';
 import {
   SOLARIS_LANDMARKS, SOLARIS_LAP_M, SOLARIS_SECTORS, SOLARIS_STRUCTURES, buildMainPath, createSolarisLayout,
 } from '../src/tracks/layouts/solaris';
+import { createRig } from '../src/physics/testing';
 import { createRampPose } from '../src/tracks/ramps';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import { findChannelOverlaps } from '../src/water/WaterMeshBuilder';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { createTrackCursor, createTrackSample, KT, type TrackLayout } from '../src/core/types';
 import { wrapDelta } from '../src/core/math';
@@ -101,7 +104,7 @@ describe('solaris: lap and sector map', () => {
   it('has a 95 m start runway, a narrowing harbor mouth and cliffs/villas on the port side only', () => {
     expect(spline.sampleAt(0, 40, 0, q).halfWidth).toBeCloseTo(47.5, 1);
     expect(spline.sampleAt(0, 280, 0, q).halfWidth).toBeGreaterThanOrEqual(46);
-    expect(spline.sampleAt(0, 420, 0, q).halfWidth).toBeLessThanOrEqual(31);
+    expect(spline.sampleAt(0, 420, 0, q).halfWidth).toBeLessThanOrEqual(35); // 68 m harbor mouth, twin pillars at u +-30
     expect(layout.startS).toBeGreaterThanOrEqual(70);
     expect(layout.startS).toBeLessThanOrEqual(110);
     const villas = SOLARIS_LANDMARKS.villaCliffs!;
@@ -419,12 +422,15 @@ describe('solaris: Barge Drop and Breakwater Leap (branch 3)', () => {
     expect(yAt(120, 3)).toBeLessThan(10); // phantom-water guard: the ghost stays under the flight path
     expect(yAt(300, 3)).toBeLessThan(16.5);
     const end = spline.sampleAt(3, info.length, 0, createTrackSample());
-    const sluiceThere = spline.sampleAt(0, info.exitMainS - 12, 0, createTrackSample());
-    expect(Math.abs(sluiceThere.cy - end.cy)).toBeLessThan(1.5); // merges at the sluice's own level
-    expect(Math.hypot(sluiceThere.cx - end.cx, sluiceThere.cz - end.cz)).toBeLessThan(sluiceThere.halfWidth);
+    // the flume end hangs 4.5-8 m above the sluice (a real stacked sheet, see tests/tracks-water) over its channel
+    const sluiceThere = spline.project(end.cx, end.cy - 6, end.cz, null, createTrackSample());
+    expect(sluiceThere.branch).toBe(0);
+    expect(end.cy - sluiceThere.y).toBeGreaterThan(4.5);
+    expect(end.cy - sluiceThere.y).toBeLessThan(8);
+    expect(Math.abs(sluiceThere.u)).toBeLessThan(sluiceThere.halfWidth);
     expect(layout.pickups.some((p) => p.branch === 3 && p.kind === 'gold')).toBe(true);
     const saved = (info.exitMainS - info.entryMainS - info.length) / (150 * KT);
-    expect(saved).toBeGreaterThan(1.8);
+    expect(saved).toBeGreaterThan(2.2);
     expect(saved).toBeLessThan(4.5);
     // jets on the flume replace the skipped sluice stage
     expect(layout.boosters.some((bo) => bo.branch === 3 && bo.kind === 'jet')).toBe(true);
@@ -435,8 +441,10 @@ describe('solaris: aqueduct, crest launch and plunge flight', () => {
   it('has jet boosters on both aqueduct stages', () => {
     const jets = layout.boosters.filter((bo) => bo.branch === 0 && bo.kind === 'jet');
     expect(jets.length).toBe(2);
-    expect(jets.some((j) => j.s0 >= 2700 && j.s1 <= 3150 && j.maxKt >= 185)).toBe(true);
-    expect(jets.some((j) => j.s0 >= 3150 && j.s1 <= 3563 && j.maxKt >= 200)).toBe(true);
+    expect(jets.some((j) => j.s0 >= 2700 && j.s1 <= 3150 && j.maxKt >= 140)).toBe(true);
+    expect(jets.some((j) => j.s0 >= 3150 && j.s1 <= 3563 && j.maxKt >= 140)).toBe(true);
+    // jets never push past what the R 172-175 arcs they run through can corner (~140 kt at 20 m/s^2)
+    for (const j of jets) expect(j.maxKt).toBeLessThanOrEqual(155);
   });
 
   it('gives ~4 s of air over the 45 m drop at 150-210 kt and lands in the pool/cove, inside the channel', () => {
@@ -570,6 +578,87 @@ describe('solaris: floating ramps', () => {
         }
         expect(lat, `${kt} kt lateral`).toBeLessThan(3.8);
         expect(vert, `${kt} kt vertical`).toBeLessThan(4.5);
+      }
+    }
+  });
+});
+
+describe('solaris: integration with the real water and sim packages', () => {
+  it('has no water sheets that cross at 0.4-4 m (alt merges flat, Leap flume stays >= 4.5 m stacked)', () => {
+    expect(findChannelOverlaps(spline)).toEqual([]);
+    // the alt follows the main sheet's height AND swell wherever the two corridors touch
+    const alt = layout.branches[1]!;
+    const mainWaves = (d: number): number => spline.sampleAt(0, d, 0, createTrackSample()).waves;
+    const first = spline.sampleAt(1, 0, 0, createTrackSample());
+    const last = spline.sampleAt(1, spline.length(1), 0, createTrackSample());
+    expect(Math.abs(first.waves - mainWaves(first.mainS))).toBeLessThan(0.1);
+    expect(Math.abs(last.waves - mainWaves(last.mainS))).toBeLessThan(0.1);
+    expect(alt.points.every((p) => p.waves !== undefined)).toBe(true);
+  });
+
+  it('keeps shortcut mouths on a channel that exists and inside the main half width', () => {
+    for (const b of [2, 3]) {
+      const info = spline.branchInfo(b);
+      const m = spline.sampleAt(b, 0, 0, createTrackSample());
+      const main = spline.sampleAt(0, info.entryMainS, 0, createTrackSample());
+      const u = (m.cx - main.cx) * main.rx + (m.cz - main.cz) * main.rz;
+      expect(Math.abs(u), `branch ${b} mouth`).toBeLessThan(main.halfWidth - 3);
+      expect(m.cy - main.cy, `branch ${b} rise`).toBeGreaterThan(3);
+      expect(m.cy - main.cy, `branch ${b} rise within vault reach`).toBeLessThan(9);
+    }
+    expect(layout.gates).toHaveLength(0);
+    expect(layout.checkpoints.filter((c) => c.s === 0)).toHaveLength(1); // finish line, paid when a lap completes
+  });
+
+  it('keeps the Inner Temple Run mouth clear of the harbor pillars and columns', () => {
+    const info = spline.branchInfo(1);
+    expect(info.entryMainS).toBeGreaterThan(440);
+    const nodes = spline.samples(1);
+    for (const o of layout.obstacles.filter((x) => x.branch === 0 && x.s > 380 && x.s < 1000)) {
+      const p = spline.positionAt(0, o.s, o.u, 0, new THREE.Vector3());
+      let best = Infinity;
+      for (const n of nodes) best = Math.min(best, Math.hypot(n.x - p.x, n.z - p.z) - n.w - o.radius);
+      expect(best, `obstacle s ${o.s} u ${o.u}`).toBeGreaterThan(2);
+    }
+  });
+
+  it('leaves the Leap landing clear of the Aqueduct Gate pylons', () => {
+    const info = spline.branchInfo(3);
+    const end = spline.sampleAt(3, info.length, 0, createTrackSample());
+    const pylons = layout.obstacles.filter((o) => o.kind === 'pylon' && o.s === 3100);
+    expect(pylons).toHaveLength(2);
+    const clear = Math.min(...pylons.map((o) => Math.abs(o.u) - o.radius));
+    for (const kt of [140, 160, 190]) {
+      const v = kt * KT;
+      const r = fly(end.cx, end.cy + 0.5, end.cz, end.tx * v, Math.max(-4, end.ty * v), end.tz * v, 3, info.length);
+      expect(r.sample.branch).toBe(0);
+      expect(Math.abs(r.sample.u), `${kt} kt`).toBeLessThan(clear - 6);
+    }
+  });
+
+  it('drives boats from the reef-ramp lanes into the Grotto with the real physics (u -44 .. -36, 140-185 kt)', () => {
+    for (const boat of ['valkyrie', 'barracuda'] as const) {
+      for (const kt of [140, 165, 185]) {
+        for (const lane of [-44, -40, -36]) {
+          const rig = createRig({ layout: createSolarisLayout(), waves: TRACK_BY_ID.solaris.waves, boats: [boat] });
+          const b = rig.boats[0]!;
+          b.cursor.branch = 0;
+          b.cursor.s = 1342;
+          b.cursor.mainS = 1342;
+          rig.sim.resetBoat(b, kt);
+          const q0 = spline.sampleAt(0, 1342, lane, createTrackSample());
+          b.position.set(q0.cx + q0.rx * lane, q0.y + 0.15, q0.cz + q0.rz * lane);
+          rig.sim.grantFuel(b, 12);
+          rig.inputs[0]!.throttle = 1;
+          rig.inputs[0]!.boost = true;
+          let inCave = false;
+          for (let t = 0; t < 7 * 120 && !inCave; t++) {
+            rig.run(1);
+            inCave = b.sample.branch === 2 && !b.airborne && b.sample.s > 60;
+          }
+          expect(inCave, `${boat} ${kt} kt lane ${lane}`).toBe(true);
+          expect(Math.abs(b.sample.u), `${boat} ${kt} kt lane ${lane}`).toBeLessThan(b.sample.halfWidth);
+        }
       }
     }
   });

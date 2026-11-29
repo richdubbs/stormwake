@@ -13,7 +13,9 @@ import { SceneKit } from '../kit/SceneKit';
 import type { AmbienceSource, BuildContext, DynamicPart, TrackFrame } from '../kit/types';
 import { qualityScale } from '../kit/types';
 import { TerrainModel } from '../terrain/model';
-import { RuntimeLightPool } from './LightPool';
+import { budgetConfig, type BudgetConfig } from './budgetConfig';
+import { SplinePartition } from './ChunkPartition';
+import { lightPoolConfig, RuntimeLightPool } from './LightPool'; // sector:lights
 
 export interface RuntimeParts {
   ctx: BuildContext;
@@ -25,6 +27,9 @@ export interface RuntimeParts {
   mist: MistVolume[];
   waterfalls: AmbienceSource[];
   root: THREE.Group;
+  /** Tuning for this track and quality (partition, culling distances). */
+  budget: BudgetConfig;
+  partition: SplinePartition;
 }
 
 /** FNV-1a over a string: stable seed from `${layoutId}:${salt}`. */
@@ -42,9 +47,17 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
   const q = qualityScale(quality);
   const root = new THREE.Group();
   root.name = `track:${layout.id}`;
-  const kit = new SceneKit(materials, { chunk: 400, castShadow: q.castShadow });
+  const budget = budgetConfig(layout.id, quality);
+  const partition = new SplinePartition(spline, { cellLen: budget.cellLen, nearR: budget.nearR, farSectors: budget.farSectors });
+  const kit = new SceneKit(materials, {
+    chunk: 400, castShadow: q.castShadow, partition,
+    grouping: {
+      minChunkTris: budget.minChunkTris, maxSpan: budget.maxSpan, maxGap: budget.maxGap, foldTriangles: budget.foldTriangles,
+      farPalette: budget.farPalette,
+    },
+  });
   const fx = createFxLibrary(q);
-  const lights = new RuntimeLightPool(root, 6);
+  const lights = new RuntimeLightPool(root, lightPoolConfig(quality)); // sector:lights: spot + point slots per quality
   const terrain = new TerrainModel();
   const dynamics: DynamicPart[] = [];
   const mist: MistVolume[] = [];
@@ -88,5 +101,5 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
     frame,
     addDynamic: (part) => { dynamics.push(part); },
   };
-  return { ctx, kit, fx, lights, terrain, dynamics, mist, waterfalls, root };
+  return { ctx, kit, fx, lights, terrain, dynamics, mist, waterfalls, root, budget, partition };
 }

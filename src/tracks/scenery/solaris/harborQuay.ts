@@ -123,7 +123,7 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
       slab(b, F, 14, 14, foot(site.fp) + 0.5);
       const top = lighthouse(b, F, 36, det);
       ctx.lights.add({
-        x: top.x, y: top.y, z: top.z, color: '#ffd89a', intensity: 1600, distance: 90,
+        x: top.x, y: top.y, z: top.z, color: '#ffd89a', intensity: 1600, distance: 90, volumetric: 1, // sector:lights: lantern halo through the mist
         pulse: (t) => 0.55 + 0.45 * Math.pow(Math.max(0, Math.sin(t * 1.15)), 4),
       });
       const mk = (rotY: number): THREE.Group => {

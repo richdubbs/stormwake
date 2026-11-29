@@ -159,6 +159,8 @@ function buildTower(
   ctx.lights.add({
     x: px + _f.x * 3, y: py + _f.y * 3, z: pz + _f.z * 3, color: tone,
     intensity: 1300 + 95 * lampN, distance: 96 + lampN * 2.2,
+    // sector:lights: a real SpotLight aimed at the lane (22-30 deg half angle) that draws a shaft through the rain mist
+    spot: { dx: _f.x, dy: _f.y, dz: _f.z, angle: 0.38 + 0.006 * lampN, penumbra: 0.45 }, volumetric: 1,
     pulse: (t: number) => {
       const slow = (t * 0.07 + dipAt) % 1;
       const dip = slow > 0.985 ? 0.72 : 1;

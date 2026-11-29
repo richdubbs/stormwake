@@ -19,6 +19,7 @@ import type { GroundIndex } from '../terrain/GroundIndex';
 import { AmbienceProbe } from './Ambience';
 import { Flyover } from './Flyover';
 import type { RuntimeLightPool } from './LightPool';
+import type { VisibilityManager } from './Visibility';
 
 export interface TrackRuntimeStats {
   meshes: number;
@@ -39,7 +40,7 @@ export class TrackRuntime implements ITrackRuntime {
     layout: TrackLayout, spline: TrackSpline, root: THREE.Group, private readonly kit: SceneKit,
     private readonly fx: FxLibrary, private readonly lights: RuntimeLightPool,
     private readonly dynamics: DynamicPart[], mist: MistVolume[], waterfalls: readonly AmbienceSource[],
-    ground: GroundIndex,
+    ground: GroundIndex, readonly visibility: VisibilityManager | null = null,
   ) {
     this.id = layout.id;
     this.group = root;
@@ -56,6 +57,7 @@ export class TrackRuntime implements ITrackRuntime {
 
   update(dt: number, time: number, camera: THREE.Camera, world: WorldState | null): void {
     this.fx.update(time, camera);
+    this.visibility?.update(camera);
     this.lights.update(dt, time, camera);
     for (let i = 0; i < this.dynamics.length; i++) this.dynamics[i]!.update(dt, time, camera, world);
   }
@@ -76,6 +78,7 @@ export class TrackRuntime implements ITrackRuntime {
     for (const p of this.dynamics) p.dispose();
     this.dynamics.length = 0;
     this.lights.dispose();
+    this.visibility?.dispose();
     this.kit.dispose();
     this.fx.dispose();
     // Anything a part left behind: free its geometry (never materials) and detach.

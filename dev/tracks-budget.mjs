@@ -79,15 +79,19 @@ const PAGE_PROBE = `(() => {
   let draws = 0, tris = 0, casters = 0, casterTris = 0, transparent = 0, harnessDraws = 0, harnessTris = 0, instanced = 0;
   scene.traverseVisible((o) => {
     if (!o.isMesh) return;
+    if (!o.layers.test(cam.layers)) return; // hidden by the visibility manager (layer mask 0)
     if (!inView(o)) return;
     const g = o.geometry;
     const idx = g.index;
     const count = idx ? idx.count : (g.attributes.position ? g.attributes.position.count : 0);
     const n = (count / 3) * (o.isInstancedMesh ? o.count : 1);
-    const mats = Array.isArray(o.material) ? o.material.length : 1;
+    const matList = Array.isArray(o.material) ? o.material : [o.material];
+    // a transparent DoubleSide material is drawn twice (back faces, then front faces) unless forceSinglePass
+    let mats = 0;
+    for (const mm of matList) mats += (mm.transparent && mm.side === 2 && !mm.forceSinglePass) ? 2 : 1;
     if (o.name.startsWith('harness-')) { harnessDraws += 1; harnessTris += n; return; }
     draws += mats;
-    tris += n;
+    tris += n * (mats / matList.length);
     if (o.isInstancedMesh) instanced++;
     const mat = Array.isArray(o.material) ? o.material[0] : o.material;
     if (mat && mat.transparent) transparent++;

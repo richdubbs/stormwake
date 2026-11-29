@@ -166,7 +166,7 @@ export function buildMole(ctx: BuildContext, owned: Owned): void {
     Brass.sphere(F.m(0, 19.7, 0, 0.3), 5, 4);
     const top = new THREE.Vector3(0, 17.1, 0).applyMatrix4(F.base);
     ctx.lights.add({
-      x: top.x, y: top.y, z: top.z, color: '#ffc97a', intensity: 1100, distance: 70,
+      x: top.x, y: top.y, z: top.z, color: '#ffc97a', intensity: 1100, distance: 70, volumetric: 0.8, // sector:lights
       pulse: (t) => 0.5 + 0.5 * Math.pow(Math.max(0, Math.sin(t * 2.0 + 1.2)), 3),
     });
   }

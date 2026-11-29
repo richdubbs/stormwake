@@ -7,6 +7,7 @@
 import * as THREE from 'three/webgpu';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { LFrame } from '../dynamic/propGeo';
+import { aimSpot } from '../kit/types'; // sector:lights
 import { EMI, PLATEAU, loft, numerals, post, strut as lstrut, type Sw } from './spillwayKit';
 
 interface GateDef { side: 1 | -1; s: number; width: number; label: string }
@@ -209,5 +210,9 @@ function buildFall(sw: Sw, g: GateDef, rimD: number, lipX: number, lipY: number,
   ctx.mist.push({ x: bx, y: waterY, z: bz, radius: 14 + fall * 0.25, height: Math.min(46, 12 + fall * 0.6), density: 0.85 });
   ctx.waterfalls.push({ x: lipX, y: waterY + fall / 2, z: lipZ, radius: Math.min(120, 2.8 * fall + 30), kind: 'waterfall' });
   // roar light: a soft cold spotlight washing the sheet (shared pool picks the nearest)
-  ctx.lights.add({ x: lipX + nx * 3, y: lipY - 4, z: lipZ, color: '#bfe4ff', intensity: 900, distance: 60 });
+  // sector:lights: a SpotLight washing down the sheet toward the boiling base (its beam crosses the spray)
+  ctx.lights.add({
+    x: lipX + nx * 3, y: lipY - 4, z: lipZ, color: '#bfe4ff', intensity: 900, distance: 60,
+    spot: aimSpot(lipX + nx * 3, lipY - 4, lipZ, bx, waterY + 2, bz, 0.6, 0.5), volumetric: 0.8,
+  });
 }

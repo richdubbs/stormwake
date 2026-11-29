@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { xf } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart } from '../kit/types';
+import { aimSpot } from '../kit/types'; // sector:lights
 import type { Env, Own } from './intakeKit';
 import { TF } from './intakeKit';
 import type { IntakeMats } from './intakeFx';
@@ -153,8 +154,10 @@ export function buildRibLights(
       }
       const p = fm.p(lu, lh, 0);
       const ph = (k * 1.37) % 6.28;
+      const aim = fm.p(lu * 0.5, 0, 3); // sector:lights: the lamp swings its cone in over the lane (floor to mid-channel)
       ctx.lights.add({
         x: p[0], y: p[1], z: p[2], color: '#ff9b26', intensity: 760, distance: 46,
+        spot: aimSpot(p[0], p[1], p[2], aim[0], aim[1], aim[2], 0.72, 0.5), volumetric: 0.7, // sector:lights
         pulse: (t) => (0.9 + 0.1 * Math.sin(t * 2.3 + ph)) * (Math.sin(t * 0.41 + ph * 3.1) > 0.992 ? 0.3 : 1),
       });
       pools.add('amber', fm.wx(lu * 0.82), fm.y + 0.2, fm.wz(lu * 0.82), 8.5);
@@ -172,7 +175,7 @@ export function buildRibLights(
       rig.add(p[0], p[1], p[2], k * 0.9);
       const ph = k * 0.9;
       ctx.lights.add({
-        x: p[0], y: p[1], z: p[2], color: '#ff1a2b', intensity: 900, distance: 55,
+        x: p[0], y: p[1], z: p[2], color: '#ff1a2b', intensity: 900, distance: 55, volumetric: 0.6, // sector:lights
         pulse: (t) => 0.22 + 0.78 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.6 + ph), 2),
       });
       pools.add('crimson', fm.wx(bu * 0.85), fm.y + 0.2, fm.wz(bu * 0.85), 6.5);

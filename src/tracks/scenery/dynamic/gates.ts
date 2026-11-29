@@ -259,7 +259,7 @@ export const buildGates: SceneryModule = (ctx) => {
       arms.push(arm);
       const ph = (gi * 5 + k) * 0.9;
       ctx.lights.add({
-        x: p.x, y: p.y + 0.6, z: p.z, color: CRIMSON, intensity: 520, distance: 46,
+        x: p.x, y: p.y + 0.6, z: p.z, color: CRIMSON, intensity: 520, distance: 46, volumetric: 0.6, // sector:lights
         pulse: (t) => red.v * (0.3 + 0.7 * Math.max(0, Math.sin(t * 4.2 + ph))),
       });
     });

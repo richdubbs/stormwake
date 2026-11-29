@@ -9,6 +9,7 @@
  * plus a small cloud of golden motes rising around the Apex Gold Core (branch s 300) so the pickup glints in the dark.
  */
 import * as THREE from 'three/webgpu';
+import { aimSpot } from '../kit/types'; // sector:lights
 import type { GrottoCtx } from './grotto';
 import { buildMotes, GLOW_HALO, GLOW_POOL, type MoteSpec } from './grottoGlow';
 import { bake } from './grottoKit';
@@ -101,6 +102,13 @@ export function buildRays(G: GrottoCtx): void {
     });
 
     ctx.lights.add({ x: bx, y: water + 5, z: bz, color: '#fff0cc', intensity: 650, distance: 40 });
+    // sector:lights: the god-ray itself, a narrow SpotLight in the roof hole along the fx shaft's lean (down and away
+    // from the sun). Half angle = the shaft radius over the drop (8-12 deg); ~1800 cd puts E ~ 2 on the pool.
+    ctx.lights.add({
+      x: k.x, y: topY, z: k.z, color: '#fff0cc', intensity: 1800, distance: Math.max(40, H + 15),
+      spot: aimSpot(k.x, topY, k.z, bx, by, bz, Math.min(0.3, Math.max(0.14, Math.atan((r * 1.25) / H))), 0.5),
+      volumetric: 1,
+    });
     ctx.mist.push({ x: bx, y: water, z: bz, radius: r * 3.4, height: 8, density: 0.3 });
   }
 

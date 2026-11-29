@@ -195,7 +195,11 @@ function buildIronvaleGantry(e: Env, strobeChecker: { value: number }): void {
       e.emi('#ffb040', 8).box(lf.xf(x, H + 7.7, 1.95, 1.9, 0.8, 0.1, 0, -0.5, 0));
     }
     const wp = lf.world(sign * P * 0.55, H + 7.9, 1.6);
-    ctx.lights.add({ x: wp.x, y: wp.y, z: wp.z, color: '#ffa030', intensity: 2200, distance: 105 });
+    // sector:lights: SpotLight straight down the fx.beam cone below (half angle ~ atan(8.2 / (H + 8)))
+    ctx.lights.add({
+      x: wp.x, y: wp.y, z: wp.z, color: '#ffa030', intensity: 2200, distance: 105,
+      spot: { dx: 0, dy: -1, dz: 0, angle: 0.38, penumbra: 0.45 }, volumetric: 1,
+    });
     const beam = ctx.fx.beam({ radiusBottom: 0.8, radiusTop: 9, height: H + 8, color: '#ff9b26', intensity: 1.1, flicker: 0.05 });
     beam.position.copy(wp);
     beam.rotation.x = Math.PI;

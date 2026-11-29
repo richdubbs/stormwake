@@ -109,7 +109,11 @@ function buildBridges(sw: Sw): void {
     } else {
       amber().boxAt(xm, y + 1.8 + depth + 0.3, z, 0.6, 0.6, 0.6);
     }
-    ctx.lights.add({ x: xm, y: y - 1, z, color: '#ffe6b8', intensity: road ? 2600 : 1700, distance: road ? 100 : 80 });
+    // sector:lights: the under-deck lamp becomes a SpotLight straight down at the basin water
+    ctx.lights.add({
+      x: xm, y: y - 1, z, color: '#ffe6b8', intensity: road ? 2600 : 1700, distance: road ? 100 : 80,
+      spot: { dx: 0, dy: -1, dz: 0, angle: road ? 0.55 : 0.65, penumbra: 0.5 }, volumetric: 0.8,
+    });
   }
 }
 

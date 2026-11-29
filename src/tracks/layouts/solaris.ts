@@ -133,8 +133,8 @@ function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
     // y is overwritten with pchip() below; kept here so toPoints has a baseline
     y: [[0, 0]],
     w: [
-      [0, 47.5], [300, 47.5], [400, 32], [420, 30], [450, 34], [776, 34], [900, 37], [1100, 41], [1280, 46],
-      [1342, 48], [1427, 51], [1520, 54], [1900, 54], [2100, 52], [2207, 46], [2252, 44], [2300, 42], [2420, 43],
+      [0, 47.5], [300, 47.5], [400, 36], [420, 34], [450, 34], [776, 34], [900, 37], [1100, 41], [1280, 46],
+      [1342, 52], [1400, 58], [1520, 58], [1700, 56], [1900, 54], [2100, 52], [2207, 46], [2252, 44], [2300, 42], [2420, 43],
       [2650, 40], [2700, 36], [2800, 30], [2990, 25], [3150, 21], [3300, 20], [p, 20], [p + 30, 23],
       [M.plungeEnd.d, 26], [M.plungeEnd.d + 50, 45], [3900, 55], [4000, 53], [4136, 47.5],
     ],
@@ -193,13 +193,13 @@ const fwd = (h: number): { x: number; z: number } => ({ x: -Math.sin(h), z: -Mat
 
 /**
  * Branch 1 "Inner Temple Run": kind alt, tight left. A narrow, straighter water-level line through fallen
- * colonnade piers that starts in the left edge of the main channel at the harbor mouth (boats just turn
- * in), cuts the inside of the Colonnade S and of the first third of the north U-turn, and drops back into
+ * colonnade piers that starts in the left edge of the main channel just past the harbor-mouth pillars (s 452;
+ * the main bends right here, boats just keep going straight), cuts the inside of the Colonnade S and of the first third of the north U-turn, and drops back into
  * the main channel left of its centre. Same water level as the main loop (follows its hump).
  */
 function buildInnerTempleRun(stations: readonly Station[], yKeys: Keys, wavesKeys: Keys): BranchDef {
   const xz: ReadonlyArray<readonly [number, number, number]> = [
-    [-38, -424, 14], [-44, -485, 12.5], [-49, -575, 12], [-54, -685, 11.5], [-64, -795, 11.5],
+    [-35, -452, 22], [-41, -505, 14], [-48, -575, 12], [-54, -685, 11.5], [-64, -795, 11.5],
     [-78, -858, 13], [-92, -905, 18],
   ];
   // Same water level AND swell as the main sheet beside it (taken at the nearest main station).
@@ -218,7 +218,7 @@ function buildInnerTempleRun(stations: readonly Station[], yKeys: Keys, wavesKey
   });
   return {
     name: 'Inner Temple Run', kind: 'alt', closed: false, risk: 0.55, targetSpeedKt: 125,
-    entryS: 428, exitS: 962,
+    entryS: 456, exitS: 962,
     points,
   };
 }
@@ -275,7 +275,7 @@ function leapFrame(stations: readonly Station[]): { lx: number; lz: number; h: n
  * barge becomes a tilted mega-ramp that launches boats straight across the harbor S-bulge, over the lower
  * breakwater, onto the elevated canal lip (+15 m) and a straight jet flume. The flume climbs to +19 m so it stays
  * a real stacked sheet >= 4.5 m above the sluice (tests/tracks-water allows no 0.4-4 m crossings); it ends in a
- * ~1 s ballistic drop onto the sluice at main s 3041-3062.
+ * ~1.2 s ballistic drop onto the sluice at main s 3052-3079 (u -4..+4).
  * The first ~205 m are a "ghost" surface kept BELOW the flight path (the breakwater top, +9 m) so a boat that
  * falls short hits the quay wall instead of landing on phantom water; the canal lip proper starts at s 225.
  */
@@ -286,15 +286,15 @@ function buildBreakwaterLeap(stations: readonly Station[]): BranchDef {
   // [t along chord, shift toward the main (left = east), y, half width]
   const rows: ReadonlyArray<readonly [number, number, number, number]> = [
     [0, 0, 8.5, 16], [60, 0, 8.8, 18], [120, 0, 9.0, 20], [185, 0, 9.3, 20], [208, 0, 12.5, 19],
-    [226, 0, 15.2, 17], [250, 0, 15.6, 16], [300, 0, 15.4, 16], [380, 0, 15.0, 15], [440, 1, 16.0, 15],
-    [485, 5, 17.2, 14.5], [530, 9, 19.0, 14],
+    [226, 0, 15.2, 17], [250, 0, 15.6, 16], [300, 0, 15.4, 16], [380, 0, 15.0, 15], [440, 2, 16.0, 15],
+    [485, 9, 17.2, 14.5], [530, 17, 19.0, 14],
   ];
   const nodes: Node[] = rows.map(([t, shift, y, w]) => [
     lx + f.x * t - r.x * shift, lz + f.z * t - r.z * shift, y, w,
   ]);
   return {
     name: 'Breakwater Leap', kind: 'shortcut', closed: false, risk: 0.9, targetSpeedKt: 170,
-    entryS: 2302, exitS: 3050, // landing flown at 140-190 kt: main s 3041-3062
+    entryS: 2302, exitS: 3065, // landing flown at 140-190 kt: main s 3052-3079
     points: nodesToPoints(nodes, { waves: 0.12, depth: 5, wall: 'hard', flow: 3 }),
   };
 }
@@ -355,7 +355,7 @@ const PICKUPS: PickupDef[] = [
 /**
  * Ramps (every launch below was flown at 135-190 kt against the spline, see tests/tracks-solaris.test.ts).
  * wood = floating wooden jump ramps on the drift S, yawed to follow the curve, ~2 s of air; reef = slanted
- * mossy Grotto ramp on the left edge, lip +6.5 m, drops the boat inside the +7.5 m cave mouth; barge = the
+ * mossy Grotto ramp on the left edge (22 m wide, u -44), lip +6.5 m, drops the boat inside the +7.5 m cave mouth; barge = the
  * lodged cargo barge (exists only after the Lap-2 impact) pointing along the Breakwater Leap; stone = the
  * crest launch lip (3.6 m over 32 m: ~6.4 deg, 4+ s of air at 150-210 kt over the 45 m drop).
  */
@@ -369,15 +369,15 @@ const RAMPS: RampDef[] = [
 
 const OBSTACLES: ObstacleDef[] = [
   // Twin marble pillars of the harbor mouth
-  { branch: B_MAIN, s: 420, u: -25.4, radius: 4, height: 40, kind: 'pylon' },
-  { branch: B_MAIN, s: 420, u: 25.4, radius: 4, height: 40, kind: 'pylon' },
+  { branch: B_MAIN, s: 420, u: -30, radius: 3.5, height: 40, kind: 'pylon' },
+  { branch: B_MAIN, s: 420, u: 30, radius: 3.5, height: 40, kind: 'pylon' },
   // Colonnade archway columns on both banks of the S (templeArches) and toppled drums in the water
-  { branch: B_MAIN, s: 480, u: -27.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 480, u: 27.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 600, u: -27.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 600, u: 27.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 720, u: -27.5, radius: 2.4, height: 16, kind: 'column' },
-  { branch: B_MAIN, s: 720, u: 27.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 480, u: -29.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 480, u: 29.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 600, u: -29.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 600, u: 29.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 720, u: -29.5, radius: 2.4, height: 16, kind: 'column' },
+  { branch: B_MAIN, s: 720, u: 29.5, radius: 2.4, height: 16, kind: 'column' },
   { branch: B_MAIN, s: 545, u: 12, radius: 2.2, height: 2.5, kind: 'column' },
   { branch: B_MAIN, s: 655, u: -10, radius: 2.2, height: 2.5, kind: 'column' },
   // Fallen colonnade piers inside the Inner Temple Run
@@ -400,9 +400,9 @@ const OBSTACLES: ObstacleDef[] = [
   // The Barge Drop leaves wreckage across the right-hand channel (Laps 2 and 3 only)
   { branch: B_MAIN, s: 2312, u: 33, radius: 5, height: 5, kind: 'wreck', catastrophe: BARGE_ID },
   { branch: B_MAIN, s: 2338, u: 35, radius: 5, height: 4, kind: 'barge', catastrophe: BARGE_ID },
-  // Canal stone pylons flanking the Aqueduct Gate
-  { branch: B_MAIN, s: 3100, u: -17, radius: 2.5, height: 14, kind: 'pylon' },
-  { branch: B_MAIN, s: 3100, u: 17, radius: 2.5, height: 14, kind: 'pylon' },
+  // Canal stone pylons flanking the Aqueduct Gate, hard against the walls (15 m clear either side of the line)
+  { branch: B_MAIN, s: 3100, u: -19.4, radius: 2, height: 14, kind: 'pylon' },
+  { branch: B_MAIN, s: 3100, u: 19.4, radius: 2, height: 14, kind: 'pylon' },
 ];
 
 const DESTRUCTIBLES: DestructibleDef[] = [
@@ -452,9 +452,9 @@ const HAZARDS: HazardDef[] = [
 ];
 
 const BOOSTERS: BoosterDef[] = [
-  { branch: B_MAIN, s0: 2735, s1: 3150, accel: 8, maxKt: 190, kind: 'jet' }, // sluice, stage 1
-  { branch: B_MAIN, s0: 3165, s1: 3500, accel: 6, maxKt: 205, kind: 'jet' }, // canal, stage 2 to the +45 crest
-  { branch: B_LEAP, s0: 300, s1: 500, accel: 9, maxKt: 195, kind: 'jet' }, // flume replaces the skipped sluice jets
+  { branch: B_MAIN, s0: 2735, s1: 3150, accel: 8, maxKt: 150, kind: 'jet' }, // sluice, stage 1 (R 172-175 arcs: corner speed ~140 kt)
+  { branch: B_MAIN, s0: 3165, s1: 3500, accel: 6, maxKt: 145, kind: 'jet' }, // canal, stage 2 to the +45 crest (R 175 U-turn)
+  { branch: B_LEAP, s0: 300, s1: 500, accel: 9, maxKt: 170, kind: 'jet' }, // flume replaces the skipped sluice jets
 ];
 
 const CHECKPOINTS: CheckpointDef[] = [
@@ -550,14 +550,14 @@ export const SOLARIS_LANDMARKS: Record<string, SolarisLandmark> = {
   startGantry: { branch: 0, s: 0, u: 0, h: 0, note: 'Floating carbon-and-steel gantry with cyan/gold cloth banners; 95 m runway.' },
   marinaDocks: { branch: 0, s: 170, u: 58, h: 0, note: 'Spectator docks and white yachts rocking on the starboard shore, s 40-400.' },
   villaCliffs: { branch: 0, s: 230, u: -72, h: 0, note: 'Port side: 110 m limestone cliffs with whitewashed terracotta villas, s 0-420.' },
-  harborMouthPillars: { branch: 0, s: 420, u: 0, h: 0, note: 'Twin marble pillars (obstacles at u +-25.4) where the bay narrows to 60 m.' },
+  harborMouthPillars: { branch: 0, s: 420, u: 0, h: 0, note: 'Twin marble pillars (obstacles at u +-30) where the bay narrows to 60 m.' },
   colonnadeRuins: { branch: 0, s: 600, u: 0, h: 0, note: 'Drowned temple: flagstones, toppled fluted columns and bronze braziers 4 m under the keel.' },
-  templeArches: { branch: 0, s: 600, u: 0, h: 12, note: 'Three marble archways over the banked S at s 480, 600, 720 (columns are obstacles at u +-27.5).' },
+  templeArches: { branch: 0, s: 600, u: 0, h: 12, note: 'Three marble archways over the banked S at s 480, 600, 720 (columns are obstacles at u +-29.5).' },
   innerTempleBridge: { branch: 1, s: 215, u: 0, h: 3, note: 'Destructible wooden scaffold bridge across the Inner Temple Run; Crimson core behind it at s 262.' },
   solarArchCheckpoint: { branch: 0, s: 1250, u: 0, h: 12, note: 'Checkpoint 1 floating solar-arch gate (+15 s) on the north U-turn exit.' },
   giantArch: { branch: 0, s: 1817, u: -180, h: 48, note: 'Giant Natural Arch (see SOLARIS_STRUCTURES): the stack the S-bulge drifts around; the Grotto runs through its eastern flank.' },
   seaArchLagoon: { branch: 0, s: 1560, u: 0, h: 45, note: '90 m limestone sea-arch over the outer drift (second one at s 2110), hanging pines, rainbow-mist falls.' },
-  grottoMouth: { branch: 2, s: 12, u: 0, h: 0, note: 'Cave mouth, branch water +7.5 m above the lagoon, on the inside-left wall; reef ramp at main s 1388 (u -38); 25 m waterfall curtain.' },
+  grottoMouth: { branch: 2, s: 12, u: 0, h: 0, note: 'Cave mouth, branch water +7.5 m above the lagoon, on the inside-left wall; reef ramp at main s 1388 (u -44); 25 m waterfall curtain.' },
   grottoCaveMid: { branch: 2, s: 300, u: 0, h: 1.5, note: 'Cathedral cave, straight line, Apex Gold Core.' },
   grottoExitChute: { branch: 2, s: 530, u: 0, h: 0, note: 'Cliffside chute end, branch water +14 m above the lagoon; flings the boat ~140 m onto the main bay (lands at main s 2303-2348, right at the barge splashdown on Lap 2).' },
   grottoSkylights: { branch: 2, s: 255, u: 0, h: 22, note: 'Two skylight shafts at branch s ~180 and ~330 piercing the cave roof (god-rays).' },
@@ -611,8 +611,8 @@ export const SOLARIS_STRUCTURES: readonly SolarisStructure[] = [
     note: 'Checkpoint 1 floating solar-arch gate, spans the whole channel.' },
   { id: 'colossusArch', kind: 'gate-arch', x: -319, y: 0, z: 51, headingDeg: -162, span: 62, height: 50, depth: 12,
     note: 'Bronze Colossus harbor archway between the two pylons (obstacles at u +-35.5); crane and suspended barge on top.' },
-  { id: 'aqueductGate', kind: 'gate-arch', x: -268, y: 17.3, z: 717, headingDeg: -140, span: 29, height: 14, depth: 4,
-    note: 'Checkpoint 2 elevated aqueduct gate between the canal stone pylons (obstacles at u +-17).' },
+  { id: 'aqueductGate', kind: 'gate-arch', x: -268, y: 17.3, z: 717, headingDeg: -140, span: 32, height: 14, depth: 4,
+    note: 'Checkpoint 2 elevated aqueduct gate between the canal stone pylons (obstacles at u +-19.4, r 2, against the walls).' },
   { id: 'lowerBreakwater', kind: 'breakwater', x: -336, y: 0, z: 206, headingDeg: -178, span: 215, height: 7, depth: 24,
     note: 'Low rock mole under the Breakwater Leap flight path (branch 3 s 40-250); the barge mega-ramp clears it.' },
   { id: 'leapFlume', kind: 'flume', x: -324, y: 14, z: 451, headingDeg: -176, span: 280, height: 14, depth: 34,

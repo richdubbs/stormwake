@@ -8,6 +8,7 @@
 import type { ITrackRuntime, TrackRuntimeOptions } from '../core/contracts';
 import { buildGameplayVisuals } from './scenery/dynamic';
 import { ironvaleModules } from './scenery/ironvale';
+import { applyBudgetPass } from './scenery/runtime/BudgetPass';
 import { createBuildContext } from './scenery/runtime/context';
 import { TrackRuntime } from './scenery/runtime/TrackRuntime';
 import { solarisModules } from './scenery/solaris';
@@ -21,8 +22,9 @@ export function buildTrackRuntime(opts: TrackRuntimeOptions): ITrackRuntime {
   const modules = opts.layout.id === 'solaris' ? solarisModules : ironvaleModules;
   for (const build of modules) build(ctx);
   parts.kit.flush(parts.root);
+  const visibility = applyBudgetPass(parts);
   return new TrackRuntime(
     opts.layout, opts.spline, parts.root, parts.kit, parts.fx, parts.lights, parts.dynamics,
-    parts.mist, parts.waterfalls, parts.terrain.ground,
+    parts.mist, parts.waterfalls, parts.terrain.ground, visibility,
   );
 }

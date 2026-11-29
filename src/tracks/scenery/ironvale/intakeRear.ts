@@ -112,7 +112,7 @@ export function buildRear(env: Env, run: Run, mats: IntakeMats, rig: BeaconRig):
       crim.sphere(tf.m(sd * (W / 2 + 0.2), H0 + Hh / 2 + 0.95, 0, 0.32, 0.32, 0.32), 10, 7);
       rig.add(bp[0], bp[1], bp[2], sd * 0.9);
       ctx.lights.add({
-        x: bp[0], y: bp[1], z: bp[2], color: '#ff1a2b', intensity: 800, distance: 50,
+        x: bp[0], y: bp[1], z: bp[2], color: '#ff1a2b', intensity: 800, distance: 50, volumetric: 0.6, // sector:lights
         pulse: (t) => 0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.6 + sd * 0.9), 2),
       });
     }

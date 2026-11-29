@@ -7,6 +7,7 @@
 import * as THREE from 'three/webgpu';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
+import { aimSpot } from '../kit/types'; // sector:lights
 import { LFrame } from '../dynamic/propGeo';
 import { EMI, lerp, loft, post, smooth, strut, type Sw } from './spillwayKit';
 import { landPatch } from './spillwayFill';
@@ -147,9 +148,13 @@ export function buildNozzle(sw: Sw): void {
     flood().boxAt(h.x, h.y, h.z, 0.9, 0.18, 0.7, f.yaw);
   }
   const lp = F.point(0, yCat + 6, -9.0, new THREE.Vector3());
-  ctx.lights.add({ x: lp.x, y: lp.y, z: lp.z, color: '#fff0d0', intensity: 2200, distance: 90 });
+  const aimP = F.point(0, waterY - f.y, -22, new THREE.Vector3()); // sector:lights: where the jet lands
+  ctx.lights.add({
+    x: lp.x, y: lp.y, z: lp.z, color: '#fff0d0', intensity: 2200, distance: 90,
+    spot: aimSpot(lp.x, lp.y, lp.z, aimP.x, aimP.y, aimP.z, 0.5, 0.45), volumetric: 1, // sector:lights
+  });
   const bp = F.point(0, 4, -14.5, new THREE.Vector3());
-  ctx.lights.add({ x: bp.x, y: bp.y, z: bp.z, color: '#35b8ff', intensity: 1100, distance: 60, pulse: (t) => 0.8 + 0.2 * Math.sin(t * 3.1) });
+  ctx.lights.add({ x: bp.x, y: bp.y, z: bp.z, color: '#35b8ff', intensity: 1100, distance: 60, volumetric: 0.6, pulse: (t) => 0.8 + 0.2 * Math.sin(t * 3.1) }); // sector:lights
 
   // ---- 4. the gushing spray plume: fx.mist columns, a big mist volume and an audio source ------------------------------------------------------------
   const spray: Array<[number, number, number, number]> = [[0, -17, 11, 22], [-6, -24, 14, 28], [6, -26, 13, 24]];

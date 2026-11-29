@@ -117,7 +117,7 @@ export function buildDoors(env: Env, endS: number, mats: IntakeMats, own: Own, p
         env.e('#ff1a2b', 5).sphere(pf.m(inw * 0.9, WING_TOP + 1.5, 0, 0.42, 0.42, 0.42), 12, 8);
         rig.add(bp[0], bp[1], bp[2], (side > 0 ? 0.6 : 0));
         ctx.lights.add({
-          x: bp[0], y: bp[1], z: bp[2], color: '#ff1a2b', intensity: 1100, distance: 70,
+          x: bp[0], y: bp[1], z: bp[2], color: '#ff1a2b', intensity: 1100, distance: 70, volumetric: 0.6, // sector:lights
           pulse: (t) => 0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.6 + side), 2),
         });
       }

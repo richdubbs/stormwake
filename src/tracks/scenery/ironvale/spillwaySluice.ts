@@ -8,6 +8,7 @@
 import * as THREE from 'three/webgpu';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { xf } from '../kit/GeoBuilder';
+import { aimSpot } from '../kit/types'; // sector:lights
 import { LFrame } from '../dynamic/propGeo';
 import { EMI, PLATEAU, lerp, loft, numerals, post, smooth, strut, type Sw } from './spillwayKit';
 import { landPatch } from './spillwayFill';
@@ -156,7 +157,15 @@ export function buildSluice(sw: Sw): void {
     const p = F.point(-Lw / 2 + 5 + k * 12.5, 66.2, -2.0, new THREE.Vector3());
     emi(EMI.flood, p.x, p.z).boxAt(p.x + 0.4, p.y - 0.2, p.z, 0.6, 0.6, 3.4);
     steel(p.x, p.z).boxAt(p.x, p.y - 0.2, p.z, 0.4, 0.8, 3.8);
-    if (k === 1) ctx.lights.add({ x: p.x + 5, y: p.y - 3, z: p.z, color: '#fff2d0', intensity: 1800, distance: 80 });
+    if (k === 1) {
+      // sector:lights: the cornice flood becomes a SpotLight aimed down at the middle of the flume (chute centre at prof.x)
+      const lx = p.x + 5;
+      const ly = p.y - 3;
+      ctx.lights.add({
+        x: lx, y: ly, z: p.z, color: '#fff2d0', intensity: 1800, distance: 80,
+        spot: aimSpot(lx, ly, p.z, prof.x(1820), yw + 6, p.z, 0.5, 0.45), volumetric: 1,
+      });
+    }
   }
 
   // ---- 4. cut-away pressure-pipe stub on the wall (half shell with ribs and a blue strip) -----------------------------------------------------

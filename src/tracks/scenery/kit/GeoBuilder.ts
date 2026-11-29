@@ -470,6 +470,14 @@ export class GeoBuilder {
 
   // ───────────────────────────── output ─────────────────────────────
 
+  /**
+   * ADDITIVE (tracks/budget): read-only views of the accumulated buffers (valid until the next primitive is appended),
+   * used by SceneKit's flush-time spatial split. Arrays are longer than `vertices` / `indices`: only those prefixes are data.
+   */
+  raw(): { vertices: number; indices: number; pos: Float32Array; nrm: Float32Array; uv: Float32Array; wy: Float32Array; idx: Uint32Array } {
+    return { vertices: this.count, indices: this.idx.n, pos: this.pos.a, nrm: this.nrm.a, uv: this.uvs.a, wy: this.wy.a, idx: this.idx.a };
+  }
+
   /** Final geometry. terrain=true adds the float attribute aWaterY required by MaterialLibrary.terrain(). */
   build(terrain: boolean): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();

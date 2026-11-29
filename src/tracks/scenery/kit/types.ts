@@ -49,29 +49,77 @@ export interface AmbienceSource {
   kind: 'waterfall';
 }
 
+/**
+ * ADDITIVE (tracks/budget): where a part's visuals are, so the runtime can hide them by distance. World-space sphere
+ * (`x y z radius`) that covers EVERYTHING in `objects` over its whole motion; `cullDist` is the distance from the sphere
+ * surface beyond which the objects are hidden (default: chosen from the object size). Parts without bounds are covered
+ * automatically from their meshes' own bounding spheres (instanced meshes: from the instance matrices).
+ */
+export interface PartBounds {
+  x: number; y: number; z: number;
+  radius: number;
+  cullDist?: number;
+  /** The meshes/groups the bounds apply to (hidden through their layer mask, never `visible`). */
+  objects: readonly THREE.Object3D[];
+}
+
 /** Animated scenery registered by modules. update() must not allocate. */
 export interface DynamicPart {
   update(dt: number, time: number, camera: THREE.Camera, world: WorldState | null): void;
   /** Rings / hazards / pickups visibility. */
   setMode?(mode: GameMode): void;
   dispose(): void;
+  /** Optional explicit bounds (see PartBounds); read once after the build. */
+  bounds?: PartBounds;
+}
+
+/** Cone of a spot emitter: unit-ish direction (the pool normalises it) and the cone HALF angle in radians. */
+export interface LightSpot {
+  dx: number; dy: number; dz: number;
+  /** Cone half angle, radians (0.38-0.52 = 22-30 degrees reads as a floodlight; clamped to < pi/2). */
+  angle: number;
+  /** 0..1, fraction of the cone that is soft edge (default 0.35). */
+  penumbra?: number;
 }
 
 export interface LightSource {
   x: number; y: number; z: number;
   color: string | number;
-  /** Peak intensity in candela-like units for a PointLight (decay 2); the pool applies it as given. */
+  /** Peak intensity in candela (PointLight / SpotLight, decay 2); the pool applies it as given. */
   intensity: number;
   distance: number;
   /** Optional animation: returns a 0..1+ multiplier for the current time (flicker, strobe, alarm pulse). */
   pulse?: (time: number) => number;
+  /** Makes this emitter a SpotLight (competes for the pool's spot slots). Absent = omnidirectional point. */
+  spot?: LightSpot;
+  /**
+   * Strength of the volumetric light shaft the render pipeline draws through rain mist for this emitter
+   * (`light.userData.volumetric`). Default: 1 for spot sources, 0 (no beam) for point sources.
+   * Use ~0.6 for rotating alarm beacons, ~1 for floodlights.
+   */
+  volumetric?: number;
+}
+
+/** Spot descriptor aiming from (x, y, z) at (tx, ty, tz): `{ ...at, spot: aimSpot(...) }`. Build-time only. */
+export function aimSpot(
+  x: number, y: number, z: number, tx: number, ty: number, tz: number, angle: number, penumbra?: number,
+): LightSpot {
+  const dx = tx - x;
+  const dy = ty - y;
+  const dz = tz - z;
+  const l = Math.hypot(dx, dy, dz) || 1;
+  return penumbra === undefined
+    ? { dx: dx / l, dy: dy / l, dz: dz / l, angle }
+    : { dx: dx / l, dy: dy / l, dz: dz / l, angle, penumbra };
 }
 
 /**
- * The scene may only have ~8 real lights. Register ALL emitters (lamps, beacons, cores...) here; the pool
- * lights the nearest ones to the camera each frame. Registration is build-time only.
+ * The scene may only have ~8 real lights (a fixed set of spot + point lights, see runtime/LightPool.ts).
+ * Register ALL emitters (lamps, beacons, cores...) here; the pool lights the most relevant ones to the
+ * camera each frame. Registration is build-time only.
  */
 export interface LightPool {
+  /** Total real lights the pool owns (spot + point slots), never more than 8. */
   readonly maxLights: number;
   add(source: LightSource): LightSource;
 }

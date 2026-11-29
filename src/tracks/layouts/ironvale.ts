@@ -143,7 +143,10 @@ function buildMain(): MainBuild {
   const env: Envelope = {
     w: [[0, 24], [480, 24], [560, 64], [700, 66], [1330, 64], [1420, 46], [1510, 42], [1590, 40], [2255, 40], [2300, 34],
       [2700, 38], [2936, 34], [3109, 32], [3700, 32], [3823, 30], [3849, 24], [3900, 21], [4540, 21], [4572, 22], [4651, 24]],
-    wall: [[0, 'hard' as WallKind], [540, 'soft'], [1330, 'hard']],
+    // 'open' stretches at the two alt-line mouths: project() hands a hull to a branch only once it is OUTSIDE the main
+    // channel (or well above/below it), and soft/hard walls stop hulls at the channel edge, so the inside lane (d 760-850)
+    // and the Anvil Bend gutter (d 2290-2380) need a gap in the wall to be enterable.
+    wall: [[0, 'hard' as WallKind], [540, 'soft'], [760, 'open'], [850, 'soft'], [1330, 'hard'], [2290, 'open'], [2380, 'hard']],
     waves: [[0, 0.25], [470, 0.25], [540, 1.2], [700, 1.65], [1250, 1.7], [1420, 1.1], [1510, 0.9], [2255, 0.7], [2400, 1],
       [3100, 1.15], [3490, 1.4], [3720, 1.45], [3849, 1], [3900, 0.35], [4572, 0.3], [4651, 0.25]],
     flow: [[0, 2], [470, 2], [540, 1], [1400, 1], [1450, 12], [1510, 15], [2000, 15], [2255, 5], [2400, 4], [3490, 4], [3500, 8],
@@ -211,35 +214,39 @@ function sideBranch(
 }
 
 // ── Branch 1: FLOODGATE SLUICE #4 / PENSTOCK (secret shortcut) ──
-// Raised gate mouth on the right (island) side of the chute at s 1840, 9.5 m above the water: a Surge Vault
-// through the gate drops into a steel penstock that cuts across the "island" enclosed by the lower canyon
-// (S-run, W-run, N-leg), then hooks right into a cliffside nozzle on the N-leg and fires onto the main line
-// ~100 m past the canyon hairpin. Numbers solved offline so the nozzle sits at world (-190, 775) heading 20 deg.
+// Raised gate mouth on the right (island) side of the chute at s 1840, 8 m above the water. The whole mouth strip
+// (u +22, half-width 15 -> u 7..37) lies INSIDE the 40 m chute half-width, so a Surge Vault from the chute lands on it
+// without crossing the main wall and project() hands the hull over to the stacked branch. It is a steel penstock that
+// runs straight on above the right half of the chute for 340 m (room for the 130-225 kt vault flights to land), then
+// sweeps right in two R=250 m arcs across the "island"
+// enclosed by the lower canyon (S-run, W-run, N-leg) and fires out of a cliffside nozzle on the N-leg at world
+// (-205, 11, 680), 23 m inside the right edge of the main channel, heading 18 deg west of north. Radii stay >= 250 m so a
+// boat at the booster's 175 kt (v^2/R = 32 m/s^2) stays inside the hull grip limit. Numbers solved offline
+// (nozzle position, heading, length 1102 m).
 const PEN = {
-  mouthU: 30, ledge: 30, sBendR: 125, sBendDeg: 28, run0: 235.225, bendR: 200, bendDeg: 97.957, run1: 221.11,
-  hookR: 55, hookDeg: 62.043, mouthRise: 9.5, noseY: 11, exitS: 3200,
+  mouthU: 22, ledge: 340, bend1R: 250, bend1Deg: 87.775, run1: 55.278, hookR: 250, hookDeg: 74.225,
+  mouthRise: 8, noseY: 11, exitS: 3310,
 } as const;
 
 function buildPenstock(): SideBuild {
   const mouth = mainPose(SPEC.sluiceS, PEN.mouthU);
   const yMouth = mouth.y + PEN.mouthRise;
-  const total = PEN.ledge + 2 * PEN.sBendR * PEN.sBendDeg * DEG + PEN.run0 + PEN.bendR * PEN.bendDeg * DEG + PEN.run1
-    + PEN.hookR * PEN.hookDeg * DEG;
-  const yAt = smoothedProfile([[0, yMouth], [40, yMouth], [210, 19.5], [total, PEN.noseY]], () => 40);
+  const a1 = PEN.ledge + PEN.bend1R * PEN.bend1Deg * DEG;
+  const a2 = a1 + PEN.run1;
+  const total = a2 + PEN.hookR * PEN.hookDeg * DEG;
+  const yAt = smoothedProfile([[0, yMouth], [60, yMouth], [260, 19.5], [total, PEN.noseY]], () => 40);
   const env: Envelope = {
-    w: [[0, 15], [40, 13], [total - 60, 13], [total - 20, 14], [total, 15]],
+    w: [[0, 15], [60, 15], [100, 13], [total - 60, 13], [total - 20, 14], [total, 15]],
     wall: [[0, 'hard' as WallKind]],
     waves: [[0, 0.2]],
     flow: [[0, 4], [60, 10], [total, 10]],
     depth: [[0, 3]],
-    bank: [[0, 0], [30, 0], [60, -10], [total - 280, -10], [total - 200, -10], [total - 100, -14], [total - 60, 0]],
+    bank: [[0, 0], [PEN.ledge, 0], [PEN.ledge + 50, -10], [a1 - 50, -10], [a1 + 20, -8], [a2 + 40, -8], [total - 20, 0]],
   };
   return sideBranch(
     'Floodgate Sluice #4', 'shortcut', 0.85, 168, true, SPEC.sluiceS, PEN.exitS, mouth,
     (t) => {
-      t.straight(PEN.ledge, 15);
-      t.arc(PEN.sBendR, -PEN.sBendDeg, 20).arc(PEN.sBendR, PEN.sBendDeg, 20);
-      t.straight(PEN.run0, 25).arc(PEN.bendR, -PEN.bendDeg, 25).straight(PEN.run1, 25).arc(PEN.hookR, -PEN.hookDeg, 15);
+      t.straight(PEN.ledge, 20).arc(PEN.bend1R, -PEN.bend1Deg, 12).straight(PEN.run1, 12).arc(PEN.hookR, -PEN.hookDeg, 12);
     },
     env, yAt,
   );
@@ -349,7 +356,7 @@ export const IRONVALE_LANDMARKS: Record<string, IronvaleLandmark> = {
   bargeRampLeft: lm(0, 1196, 'Rusted half-sunk maintenance barge ramp (left), yawed 12 deg inward', -32, 2),
   bargeRampRight: lm(0, 1196, 'Rusted half-sunk maintenance barge ramp (right); its jump snatches the crimson core', 32, 2),
   debrisBoom: lm(0, 1228, 'Floating timber debris boom across the channel between the barges', 0, 1),
-  craneHook: lm(0, 1262, 'Swinging crane hook above the crimson core (+9 s), right-hand line', 32, 16),
+  craneHook: lm(0, 1248, 'Swinging crane hook above the crimson core (+9 s), right-hand line', 30, 14),
   // Sector 2: mega-spillway
   spillwayCrest: lm(0, 1420, 'Concrete spillway crest, +72 m; overflow gates left and right; gold core above the lip', 0, 0),
   overflowGates: lm(0, chuteS(90), 'Four parallel overflow-gate waterfalls beside the chute (see overflowGateA-D)', -76, 20),
@@ -359,7 +366,7 @@ export const IRONVALE_LANDMARKS: Record<string, IronvaleLandmark> = {
   overflowGateD: lm(0, chuteS(90), 'Overflow gate waterfall, far west', 118, 20),
   bafflesTerrace: lm(0, (T1.s0 + T1.s1) / 2, `Baffle terrace T1 (s ${T1.s0}-${T1.s1}): staggered concrete baffle blocks, jump ramps down the spine`, 0, 0),
   bafflesTerrace2: lm(0, (T2.s0 + T2.s1) / 2, `Baffle terrace T2 below plunge B (s ${T2.s0}-${T2.s1})`, 0, 0),
-  floodgateSluice4: lm(1, 8, 'Crimson steel floodgate #4: 14 s cycle, raised 9.5 m above the chute, right (island) side', 0, 0),
+  floodgateSluice4: lm(1, 8, 'Crimson steel floodgate #4: 14 s cycle, raised 8 m above the chute, right (island) side, 340 m straight ledge before the first bend', 0, 0),
   penstockPipe: lm(1, LEN.pen * 0.5, 'Interior high-pressure steel penstock, emergency blue strips; island interior', 0, 0),
   penstockNozzle: lm(1, LEN.pen - 6, 'Cliffside pressure nozzle on the canyon N-leg; Apex Gold Core on the lip', 0, 0),
   stillingBasin: lm(0, 2150, 'Boiling stilling basin at +4 m; volumetric mist billows up the chute', 0, 0),
@@ -462,7 +469,7 @@ function buildPickups(): PickupDef[] {
     [170, -12], [260, 12], [350, -12], // intake tunnel
     [590, -22], [650, 10], [700, 28], [810, -24], [870, 6], [930, 26], [1040, 0], [1090, -18], // reservoir corners
     [1150, -10], [1330, 14], // dam approach
-    [1475, -14], [1605, -12], [1675, 14], [1745, -12], [1930, 10], [2100, -10], // spillway
+    [1475, -14], [1605, -12], [1675, 14], [1735, -12], [1930, 10], [2100, -10], // spillway
     [2350, 10], [2480, -18], [2550, 10], [2660, -14], [2850, -12], [2930, 14], [3040, -14], [3220, -12], [3330, 10], [3430, -10], // gorge
     [3560, 12], [3630, -8], [3740, 12], [3810, -12], // rapids
     [3950, 0], [4070, 0], [4190, 0], [4310, 0], [4430, 0], [4550, 0], // vortex lift, along the spiral axis
@@ -470,8 +477,8 @@ function buildPickups(): PickupDef[] {
   for (const [s, u] of blue) out.push(pk('blue', s, u));
   // Crimson cores: tunnel edges, barge-hook (+9 s), terrace jump line, behind the bridge wreck, behind the drums.
   out.push(pk('crimson', 330, 21), pk('crimson', 430, -21));
-  out.push(pk('crimson', 1262, 32, 9.5)); // under the swinging crane hook, right-hand barge jump
-  out.push(pk('crimson', 1790, 0, 4.5)); // flying off the spine ramp on T1
+  out.push(pk('crimson', 1248, 30, 8)); // under the swinging crane hook: every 130-210 kt flight off the right barge passes it
+  out.push(pk('crimson', 1830, -10, 7)); // flying off the last spine ramp on T1
   out.push(pk('crimson', 2840, -28)); // tucked behind the wreck
   out.push(pk('crimson', 3660, 22)); // behind the drum line
   out.push(pk('crimson', 4000, 14)); // outside lane of the lift
@@ -495,7 +502,7 @@ function buildRings(): RingDef[] {
   return [
     ring(190, 0, 2.2, 6.5), ring(300, -8, 2.2, 6), ring(410, 8, 2.2, 6), ring(540, 0, 2.5, 6), ring(640, -14, 2.2, 6),
     ring(745, 20, 2.2, 6), ring(840, 28, 2.5, 6), ring(950, 24, 2.2, 6), ring(1060, 4, 2.2, 6), ring(1140, -14, 2.2, 6),
-    ring(1262, 32, 9, 5), ring(1345, 0, 2.2, 6), ring(1440, 0, 8, 6), ring(1540, 0, 7, 6), ring(1580, -14, 3, 6),
+    ring(1252, 30, 8.5, 5), ring(1345, 0, 2.2, 6), ring(1440, 0, 8, 6), ring(1540, 0, 7, 6), ring(1580, -14, 3, 6),
     ring(1680, 12, 2.5, 6), ring(1770, -10, 2.5, 6), ring(1900, 0, 8, 6), ring(2050, 0, 2.5, 6), ring(2230, -12, 2.5, 6),
     ring(2420, 18, 2.5, 5.5), ring(2560, 14, 2.5, 5.5), ring(2700, -10, 2.5, 5.5), ring(2860, 12, 2.5, 5.5),
     ring(3010, -6, 2.5, 5.5), ring(3230, 8, 2.5, 5.5), ring(3420, -10, 2.5, 5.5), ring(3600, 6, 2.5, 5.5),
@@ -509,15 +516,16 @@ function buildRamps(): RampDef[] {
     // Twin angled barge ramps over the debris boom (barge hulls, yawed 12 deg toward the centre line).
     { branch: B.main, s: 1196, u: -32, width: 12, length: 26, height: 5.5, kind: 'barge', yawDeg: 12 },
     { branch: B.main, s: 1196, u: 32, width: 12, length: 26, height: 5.5, kind: 'barge', yawDeg: -12 },
-    // Baffle jump ramps down the centre spine of terrace T1.
-    { branch: B.main, s: 1640, u: 0, width: 10, length: 16, height: 3.2, kind: 'baffle' },
-    { branch: B.main, s: 1710, u: 0, width: 10, length: 16, height: 3.2, kind: 'baffle' },
-    { branch: B.main, s: 1780, u: 0, width: 10, length: 16, height: 3.4, kind: 'baffle' },
+    // Baffle jump ramps down the left-of-centre spine of terrace T1 (u -10: kept clear of the sluice #4 ledge on the right,
+    // so the AI does not read them as a feeder ramp for the penstock mouth; the vault is the way in).
+    { branch: B.main, s: 1700, u: -10, width: 10, length: 16, height: 3.2, kind: 'baffle' },
+    { branch: B.main, s: 1750, u: -10, width: 10, length: 16, height: 3.2, kind: 'baffle' },
+    { branch: B.main, s: 1800, u: -10, width: 10, length: 16, height: 3.4, kind: 'baffle' },
     // Submerged railcar deck: exists only once the bridge has hit the river.
-    { branch: B.main, s: 2806, u: 6, width: 14, length: 30, height: 2.8, kind: 'railcar', yawDeg: -8, catastrophe: CAT_ID },
+    { branch: B.main, s: 2806, u: 6, width: 14, length: 30, height: 1.6, kind: 'railcar', yawDeg: -8, catastrophe: CAT_ID },
     { branch: B.main, s: 3330, u: -12, width: 10, length: 18, height: 2.6, kind: 'stone' }, // concrete outfall apron
-    { branch: B.main, s: 3600, u: 8, width: 12, length: 20, height: 2.4, kind: 'reef' }, // rock reef in the rapids
-    { branch: B.lane, s: 150, u: 0, width: 6, length: 12, height: 2.2, kind: 'wood' }, // jetty plank in the inside lane
+    { branch: B.main, s: 3540, u: 8, width: 12, length: 20, height: 2.4, kind: 'reef' }, // rock reef: hop over the drum field
+    { branch: B.lane, s: 150, u: 3, width: 7, length: 12, height: 2.2, kind: 'wood' }, // jetty plank in the inside lane
   ];
 }
 
@@ -583,7 +591,9 @@ export function createIronvaleLayout(): TrackLayout {
     { s: SPEC.cp2, bonus: 16, name: 'Canyon Steel Arch' },
     { s: 3880, bonus: 14, name: 'Vortex Mouth Arch' },
   ];
-  const gates: GateDef[] = [{ branch: B.penstock, s: 8, u: 0, id: 'sluice4', width: 24, height: 12, period: 14, openFraction: 0.5 }];
+  // The gate spans the penstock's whole width at s 8 (half-width 15: 2 x (15 - 0.4) is the widest the shared footprint
+  // test allows, leaving 0.4 m each side, less than a hull beam) and its full 16 m tunnel height.
+  const gates: GateDef[] = [{ branch: B.penstock, s: 8, u: 0, id: 'sluice4', width: 29, height: 16, period: 14, openFraction: 0.5 }];
   const curtains: CurtainDef[] = [
     ...[140, 230, 330, 420].map((s) => ({ branch: B.main, s, u: 0, width: 40, height: 24 })),
     { branch: B.penstock, s: 16, u: 0, width: 24, height: 11 },

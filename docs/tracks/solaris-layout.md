@@ -35,7 +35,7 @@ Key world coordinates (from the spline; `branch`/`s`/`u` are what `SOLARIS_LANDM
 | startGantry (start/finish line) | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | marinaDocks (starboard shore) | 0 | 170 | 58 | 170 | 58 | 0 | -170 |
 | villaCliffs (port side, 110 m cliff) | 0 | 230 | -72 | 230 | -72 | 0 | -230 |
-| harborMouthPillars (obstacles at u +-25.4) | 0 | 420 | 0 | 420 | 0 | 0 | -420 |
+| harborMouthPillars (obstacles at u +-30, r 3.5) | 0 | 420 | 0 | 420 | 0 | 0 | -420 |
 | colonnadeRuins / templeArches (3 arches at s 480, 600, 720) | 0 | 600 | 0 | 600 | 51 | 3.8 | -590 |
 | innerTempleBridge (scaffold, Crimson behind at s 262) | 1 | 215 | 0 | 664 | -52 | 8.4 | -638 |
 | solarArchCheckpoint (CP1) | 0 | 1250 | 0 | 1250 | -329 | 12.3 (gate top) | -851 |
@@ -73,17 +73,18 @@ just outside the left edge of the bay) and `plungeHeadwall`. Each is checked aga
 
 | sector | s | y | half width | waves x | depth | wall | notes |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| Start Bay, Marina Promenade | 0-420 | 0 | 47.5 (95 m runway), narrowing to 30 at the pillars | 0.55-0.6 | 10-9 | soft | villa cliffs port, docks and yachts starboard |
+| Start Bay, Marina Promenade | 0-420 | 0 | 47.5 (95 m runway), narrowing to 34 (68 m mouth) at the pillars | 0.55-0.6 | 10-9 | soft | villa cliffs port, docks and yachts starboard |
 | Sunken Colonnade | 420-1280 | 0 -> +8 (s 770-1000) -> 0 | 34-46 | 0.45-0.5 | 4 | soft, hard from 1100 | banked S (6 deg), 4 m deep, CP1 at 1250 |
-| Azure Sea-Arches | 1280-2250 | 0 | 46-54 | 0.8-1.7 (1.45 m swells at s 1700-1900) | 26-30 | hard, open 1400-2180 | open lagoon, Grotto, floating ramps |
+| Azure Sea-Arches | 1280-2250 | 0 | 46-58 (58 at the Grotto reef ramp, s 1400-1520) | 0.8-1.7 (1.45 m swells at s 1700-1900) | 26-30 | hard, open 1400-2180 | open lagoon, Grotto, floating ramps |
 | Bronze Colossus Harbor | 2250-2700 | 0 | 44-36 | 0.8-0.4 | 20-14 | hard | quays, barge, cranes, dry docks |
-| Aqueduct sluice | 2700-3150 | 0 -> +18 (accelerating) | 36-21 | 0.4-0.15 | 14-5 | hard | jets 2735-3150, flow 5-7 m/s, CP2 at 3100 |
-| Stone canal | 3150-3563 | +18 -> +45 | 21-20 | 0.15-0.1 | 5 | hard | jets 3165-3500, flow 4 m/s, masonry gate 3335 |
+| Aqueduct sluice | 2700-3150 | 0 -> +18 (accelerating) | 36-21 | 0.4-0.15 | 14-5 | hard | jets 2735-3150 (150 kt cap), flow 5-7 m/s, CP2 at 3100 |
+| Stone canal | 3150-3563 | +18 -> +45 | 21-20 | 0.15-0.1 | 5 | hard | jets 3165-3500 (145 kt cap), flow 4 m/s, masonry gate 3335 |
 | Stepped plunge | 3563-3794 | +45 -> 0 in five 9 m steps | 20-26 | 0.1-0.3 | 3 | hard | slope 1 on the drops, flow 7-10 m/s |
 | Plunge pool + cove sprint | 3794-4152 | 0 | 44-55-47.5 | 1.0-0.55 | 5-21-10 | soft | landing zone 3843-4010, double apex |
 
 Banking is derived from curvature (into every turn, 6 deg max, `MAX_BANK_DEG` in the file) and is zero over the
-open lagoon and the harbor basin (flat water). `slope` is only overridden on the plunge; elsewhere it is the
+open lagoon, the harbor basin and the two stretches where the Inner Temple Run touches the main corridor
+(s 415-500 and 880-1000), so the two water sheets there are within 0.4 m. `slope` is only overridden on the plunge; elsewhere it is the
 derived gradient value (0 on the sluice and canal).
 
 ## 3. Spec reconciliation: "+18 m aqueduct" vs "45 m canal and plunge"
@@ -108,33 +109,42 @@ A boat leaving the lip at 130-190 kt is airborne **4.0-4.5 s** (the spec's 4.2 s
 | br | name | kind | length | main span | entry -> exit | risk | target kt |
 | :-: | :-- | :-- | --: | :-- | :-- | --: | --: |
 | 0 | Solaris Lap | main, closed | 4151.6 | | | 0 | 150 |
-| 1 | Inner Temple Run | alt | 485.8 | 428 -> 962 (534) | left lane at the harbor mouth -> left of the north U-turn | 0.55 | 125 |
+| 1 | Inner Temple Run | alt | 458.1 | 456 -> 962 (506) | left lane just past the harbor pillars -> left of the north U-turn | 0.55 | 125 |
 | 2 | Grotto Vault | shortcut, requiresBoost | 575.4 | 1449 -> 2315 (866) | reef ramp, s 1388 -> cave mouth s 1467 | 0.8 | 165 |
-| 3 | Breakwater Leap | shortcut | 530.9 | 2302 -> 3000 (698) | barge ramp, s 2290 (Laps 2-3 only) | 0.9 | 170 |
+| 3 | Breakwater Leap | shortcut | 531.9 | 2302 -> 3065 (763) | barge ramp, s 2290 (Laps 2-3), or a Surge Vault onto its +8.5 m ledge | 0.9 | 170 |
 
-* **Inner Temple Run.** Water level, no ramp: leave the main channel by its left lane at s ~428 (u -30) and drive in.
-  It is narrow (half width 11.5-14) and straight, leans west of the S-curve (which bulges 51 m east) and rejoins
+* **Inner Temple Run.** Water level, no ramp: leave the main channel by its left lane at s ~456, just past the harbor
+  pillars and the first column pair (the main bends right there, so you simply keep going straight; the mouth is
+  22 m wide and narrows to 12-14). It is straight, leans west of the S-curve (which bulges 51 m east) and rejoins
   left of centre in the north U-turn at s ~962: about **0.6 s** shorter at 150 kt but slower (tight pier slalom).
+  Its sheet is flat and equal to the main's (height and swell) wherever the corridors touch.
   Contains four fallen-pier obstacles, a mine, the destructible **scaffold bridge** (s 215) and the **Crimson core
   (+9 s)** behind it (s 262), two Blue cells.
 * **Grotto Vault.** Raised +7.5 m sea cave cut through the island's west flank, **mouth on the inside-left wall
-  (u -47)**. Enter by driving the left lane (u -38..-46) at s ~1380 and hitting the slanted reef ramp (center s 1388,
-  u -38, lip +6.5 m, yaw -3) at **>= 135 kt**, or with a Surge Vault from the lagoon edge (apex 9-14 m). A 25 m
-  waterfall curtain (branch s 14) covers the mouth. The flight lands in the cave 87-240 m in, within +-8 m of the
-  centre line at 135-190 kt. The cave is a straight cathedral (half width 15-16), water +7.5 -> +14 at a constant
+  (u -47)**. Enter by driving the left lane (u -34..-56) at s ~1340 and hitting the slanted reef ramp (center s 1388,
+  u -44, 22 m wide, lip +6.5 m, yaw -1.5) at **>= 135 kt**, or with a Surge Vault from the lagoon edge (apex 9-14 m).
+  Flown with the real physics (valkyrie, barracuda, phantom at 140-185 kt) every lane from u -34 to u -50 ends in
+  the cave (the sim keeps the boat's lane through the flight; the cave axis is u -47 and the mouth lies 11 m inside
+  the widened main channel, half width 58). A 25 m
+  waterfall curtain (branch s 14) covers the mouth. The flight lands in the cave 87-240 m in. The cave is a straight
+  cathedral (half width 15 at the mouth, 20 in the nave), water +7.5 -> +14 at a constant
   1.1 %, skylights at branch s ~180 and ~330, the **Apex Gold Core** at s 300, tunnel `cave` s 16-505. It ends
   in a cliffside chute (+14 m, bending 3 deg west) that flings the boat ~140 m onto the main bay at main s
   2303-2348 (u -19..+6 across 140-190 kt). Distance saving at 150 kt is **3.8 s** (866 m of main S-bulge versus
   575 m of cave plus flight); the main route also loses speed in its R 180 drift arcs and the cave gives the
   Gold Core's 2.5 s Hyper-Surge, which together make up the spec's ~4.2 s.
-* **Breakwater Leap.** Only after the Lap-2 Barge Drop: the lodged barge (`barge` ramp, 22 x 30 m, 8 m tall,
+* **Breakwater Leap.** From Lap 2 (barge ramp): the lodged barge (`barge` ramp, 22 x 30 m, 8 m tall,
   yaw +12.6, `catastrophe: 'barge-drop'`) sits on the right half of the harbor channel (u +20) pointing along the
-  west-leg axis while the main line swings 172 m east. At 130-190 kt a boat is airborne 3.2-4.9 s over the lower
-  breakwater and lands on the canal lip flume (branch s 209-460, +15 m) in the centre of the channel; the flume
-  carries a jet booster (accel 9) and merges into the sluice at s ~2967 (+12.8 m). Distance saving at 150 kt is
-  **2.2 s**; it also skips the harbor S and the foot of the sluice. A Crimson core hangs in the flight (branch
+  west-leg axis while the main line swings 172 m east. At 130-190 kt a boat is airborne 3.2-4.8 s over the lower
+  breakwater and lands on the canal lip flume (branch s 209-452, +15 m) in the centre of the channel; the flume
+  carries a jet booster (accel 9, 170 kt cap), climbs to +19 m and ends hanging 4.5-8 m **above** the sluice (a
+  real stacked sheet: the water package flags any 0.4-4 m crossing), so a boat leaves it in a ~1.2 s drop onto the
+  sluice at main s 3052-3079 (u -4..+4, clear of the gate pylons). Distance saving at 150 kt is **3.0 s** (the
+  drop is part of it); it also skips the harbor S and the foot of the sluice. A Crimson core hangs in the flight (branch
   s 120, h 15) and an Apex Gold sits on the flume (s 390).
-  The first ~205 m of this branch are a *ghost* surface at +9 m (kept under the flight path on purpose).
+  The first ~205 m of this branch are a *ghost* surface at +8.5..+9.3 m (kept under the flight path on purpose).
+  It is within Surge Vault reach (the sim's flat-water apex is 11.5 m, 13.6 m with a dive), so on Lap 1 a boat can
+  vault onto it without the ramp, and the AI does (see section 8).
 
 Landing from every branch exit was flown at 140-190 kt: the Grotto and Leap exits land on branch 0 inside the
 channel; the Inner Temple Run exit merges at the same water level.
@@ -161,9 +171,11 @@ Cave-takers on Lap 2 land at s 2303-2348 right as it hits.
 * **Ramps 5**: reef (1388), wood x2 (1590 yaw -16, 1950), barge (2290, catastrophe), stone crest lip (3547).
 * **Obstacles 28**, **destructibles 5** (scaffold, raft, two wooden piers, masonry gate), **curtains 3** (Grotto mouth
   25 m, sea-arch fall at s 1905, canal parapet spill at s 3270), **tunnel** (Grotto cave), **boosters 3** (sluice jets
-  8 m/s^2 to 190 kt, canal jets 6 m/s^2 to 205 kt, flume jets), no gates.
+  8 m/s^2 capped at 150 kt, canal jets 6 m/s^2 capped at 145 kt, flume jets capped at 170 kt: the arcs they run through
+  corner at ~140 kt), no gates.
 * **Checkpoints** (s, bonus): 0 Finish Line +14, 1250 Solar Arch +15, 1900 Sea Arch Gate +14, 2520 Colossus Dock +14,
-  3100 Aqueduct Gate +16, 3430 Canal Gate +14. `initialCountdown` 28 s: a driver averaging 80 % of 132 kt (54.3 m/s)
+  3100 Aqueduct Gate +16, 3430 Canal Gate +14 (s = 0 is the finish line: `RaceSession` pays it when a lap completes and
+  sorts it last). `initialCountdown` 28 s: a driver averaging 80 % of 132 kt (54.3 m/s)
   reaches CP1 with 6.7 s left, never runs out over 3 laps, and the minimum slack stays under 18 s.
 * `startS` 90. Pars: race 155 s (2:35, average 156 kt over 3 laps), slalom [58, 64, 72] and gauntlet [60, 67, 76]
   for one lap.
@@ -185,3 +197,20 @@ Cave-takers on Lap 2 land at s 2303-2348 right as it hits.
 * Overspeed boats from the crest (210 kt, 4.6 s of air) land near s 4077 about 41 m right of the track centre line, 75 m before
   the finish; at 225 kt they land at s 4126 (26 m before the line), still inside the channel. The sprint S moves the
   racing line 41 m west of the plunge axis, so fast jumpers steer in the air.
+
+## 8. Integration findings (real sim, AI and water packages)
+
+* **Water sheets** (`findChannelOverlaps`, tests/tracks-water.test.ts): returns none. The alt is flat and carries the main's
+  `waves` multiplier at its ends and the main has no bank where they touch; the Leap flume is a clean stack (>= 4.5 m above
+  the sluice over every overlap) instead of a merge.
+* **Mouths**: Grotto mouth 4.4 m inside the main half width (main widened to 58 there), Leap mouth 18 m inside, both rise
+  <= 9 m (vault reach) and both have a ramp; the alt mouth is level, 3-5 m past the main's edge (the generic entry test
+  needs it outside) and its corridor (22 m wide, tapering) overlaps the main so boats just drive in. Solaris has no gates.
+  `CheckpointDef` s = 0 is the finish and matches `RaceSession` (it pays when a lap completes).
+* **AI** (12 AI boats, 3 laps on the real layout, no crashes, race finishes in ~190 s; solo lap 2 about 66-70 s): the AI
+  takes the Inner Temple Run often, the Grotto occasionally (requiresBoost) and the Leap by Surge Vault; 0 stuck
+  resets solo, 14-25 in a 12-boat pack (mostly the s 400-500 funnel). It ignores catastrophe-gated ramps as feeding
+  ramps, so it never uses the barge ramp itself.
+* **Pace**: corners of R 150-180 (about 2.4 km of the lap) cap corner speed at 110-145 kt, so an AI lap is ~66 s against a
+  51.7 s/lap race par (155 s for 3 laps). Par is the catalogue's number; human drifting or a looser plan (larger U-turn
+  radii) would be needed to hit it.

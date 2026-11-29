@@ -211,6 +211,7 @@ export function buildWallFloods(ctx: BuildContext, course: Course, acc: Accum): 
       const ph2 = rng() * 6.283;
       ctx.lights.add({
         x: x + _f.x * 1.8, y: y + _f.y * 1.8, z: z + _f.z * 1.8, color: tone, intensity: 400, distance: 58,
+        spot: { dx: _f.x, dy: _f.y, dz: _f.z, angle: 0.42, penumbra: 0.45 }, volumetric: 0.8, // sector:lights
         pulse: (t: number) => 1 + 0.04 * Math.sin(t * 7.7 + ph2) + 0.02 * Math.sin(t * 21.1 + ph2 * 2),
       });
       stats.units++;

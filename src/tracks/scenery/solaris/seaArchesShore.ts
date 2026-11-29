@@ -286,7 +286,7 @@ export function buildShore(st: SeaState, set: RockSet): ShoreReport {
     report.lighthouse = true;
     const lh = lighthouse(st, set.lighthouse.x, set.lighthouse.y, set.lighthouse.z);
     ctx.lights.add({
-      x: lh.x, y: lh.y, z: lh.z, color: '#ffe3a0', intensity: 900, distance: 220,
+      x: lh.x, y: lh.y, z: lh.z, color: '#ffe3a0', intensity: 900, distance: 220, volumetric: 0.8, // sector:lights
       pulse: (t) => 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.6), 2),
     });
   }

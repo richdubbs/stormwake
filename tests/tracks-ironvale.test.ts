@@ -9,6 +9,10 @@ import {
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { createTrackSample, type TrackSample } from '../src/core/types';
 import { wrapDelta } from '../src/core/math';
+import { FIXED_DT, createBoatInput } from '../src/core/types';
+import { createRig } from '../src/physics/testing';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import * as THREE from 'three/webgpu';
 
 const layout = createIronvaleLayout();
 const spline = new TrackSpline(layout.branches);
@@ -222,8 +226,8 @@ describe('ironvale: floodgate sluice #4 and the penstock shortcut', () => {
   it('sits on a raised mouth half way down the spillway and ends past the lower canyon hairpin', () => {
     const mouth = at(12, 0, B.penstock);
     const below = spline.project(mouth.cx, 0, mouth.cz, null, createTrackSample());
-    expect(mouth.cy - below.y).toBeGreaterThan(8); // must Surge Vault up into it
-    expect(mouth.cy - below.y).toBeLessThan(14);
+    expect(mouth.cy - below.y).toBeGreaterThan(7.5); // must Surge Vault up into it (within the 9-14 m vault apex)
+    expect(mouth.cy - below.y).toBeLessThan(8.6); // within plain-vault reach of every class (novice loft 0.92 -> 10.6 m)
     const nozzle = at(pen.length, 0, B.penstock);
     const gorge = IRONVALE_SECTORS.ironGorge!;
     const nozzleMain = spline.project(nozzle.cx, nozzle.cy, nozzle.cz, null, createTrackSample());
@@ -238,7 +242,7 @@ describe('ironvale: floodgate sluice #4 and the penstock shortcut', () => {
     expect(mainSpan - pen.length).toBeGreaterThanOrEqual(120);
     const booster = layout.boosters.find((b) => b.kind === 'penstock')!;
     expect(booster.branch).toBe(B.penstock);
-    // Boat at 150 kt (77.2 m/s) through the pipe with the booster, then ~101 m of nozzle flight, versus the
+    // Boat at 150 kt (77.2 m/s) through the pipe with the booster, then ~110 m of nozzle flight, versus the
     // same water on the main line at 77.2 m/s (the generic suite uses 78 m/s).
     const v0 = 150 * KT;
     let v = v0;
@@ -251,8 +255,8 @@ describe('ironvale: floodgate sluice #4 and the penstock shortcut', () => {
       x += v * dt;
       t += dt;
     }
-    t += 101 / v;
-    const landingMainS = 3282; // where the nozzle flight lands on the N-leg
+    t += 110 / v;
+    const landingMainS = 3382; // where the shared ballistic exit lands on the N-leg
     const tMain = (landingMainS - pen.entryMainS) / v0;
     expect(tMain - t).toBeGreaterThan(4.4);
     expect(tMain - t).toBeLessThan(6);
@@ -413,7 +417,7 @@ describe('ironvale: gauntlet hazards, rings and set pieces', () => {
     const vortex = IRONVALE_SECTORS.vortexLift!;
     expect(aerial.filter((r) => r.s >= vortex.s0 && r.s <= vortex.s1).length).toBeGreaterThanOrEqual(3);
     expect(aerial.some((r) => r.s > 1500 && r.s < 1600)).toBe(true); // plunge A
-    expect(aerial.some((r) => Math.abs(r.s - 1262) < 20)).toBe(true); // barge jump
+    expect(aerial.some((r) => Math.abs(r.s - 1252) < 20)).toBe(true); // barge jump
     for (const r of layout.rings) {
       expect(r.radius).toBeGreaterThanOrEqual(4);
       expect(r.radius).toBeLessThanOrEqual(7);
@@ -432,9 +436,9 @@ describe('ironvale: gauntlet hazards, rings and set pieces', () => {
     const boom = layout.destructibles.find((d) => d.kind === 'raft' && Math.abs(d.s - left.s) < 60)!;
     expect(boom.u).toBeCloseTo(0, 0);
     expect(layout.hazards.some((h) => h.kind === 'debris' && Math.abs(h.s - boom.s) < 10)).toBe(true);
-    const hook = layout.pickups.find((p) => p.kind === 'crimson' && Math.abs(p.s - 1262) < 5)!;
+    const hook = layout.pickups.find((p) => p.kind === 'crimson' && Math.abs(p.s - 1248) < 5)!;
     expect(hook.u).toBeGreaterThan(20); // right-hand barge line
-    expect(hook.h ?? 0).toBeGreaterThanOrEqual(8);
+    expect(hook.h ?? 0).toBeGreaterThanOrEqual(7);
     const crane = IRONVALE_LANDMARKS.craneHook!;
     expect(crane.u).toBeGreaterThan(20);
     expect(layout.obstacles.filter((o) => o.kind === 'crane').length).toBeGreaterThanOrEqual(5);
@@ -446,7 +450,7 @@ describe('ironvale: gauntlet hazards, rings and set pieces', () => {
     const t1 = IRONVALE_STRUCTURES.spillway.terraceT1;
     expect(spine.length).toBeGreaterThanOrEqual(3);
     for (const r of spine) {
-      expect(r.u).toBe(0);
+      expect(Math.abs(r.u)).toBeLessThanOrEqual(12); // spine: kept left of the sluice ledge
       expect(r.s).toBeGreaterThan(t1.s0);
       expect(r.s).toBeLessThan(t1.s1);
     }
@@ -546,5 +550,179 @@ describe('ironvale: landmark anchors and structures for the scenery team', () =>
     // wrapDelta sanity so the loop-closure maths used above is the shared helper.
     expect(Math.abs(wrapDelta(0.2, L - 0.2, L))).toBeCloseTo(0.4, 5);
     void q;
+  });
+});
+
+describe('ironvale: integration with the sim and AI rules', () => {
+  const pen = spline.branchInfo(B.penstock);
+
+  it('keeps the sluice mouth strip inside the chute half-width, within plain-vault reach', () => {
+    // The strip must not poke through the main wall (a hull would be deflected by it instead of handed over).
+    for (let s = 0; s <= 150; s += 10) {
+      const n = at(s, 0, B.penstock);
+      const m = spline.project(n.cx, n.cy - 12, n.cz, null, createTrackSample());
+      const uCentre = (n.cx - m.cx) * m.rx + (n.cz - m.cz) * m.rz;
+      expect(Math.abs(uCentre) + n.halfWidth, `pipe s=${s}`).toBeLessThanOrEqual(m.halfWidth - 1);
+    }
+    const mouth = at(0, 0, B.penstock);
+    const below = spline.project(mouth.cx, 0, mouth.cz, null, createTrackSample());
+    const rise = mouth.cy - below.y;
+    expect(rise).toBeGreaterThan(7);
+    expect(rise).toBeLessThanOrEqual(8.5); // Surge Vault apex 11.5 m x loft 0.92..1.14 (flat water)
+    // 340 m of straight penstock beside the chute leaves room for the 130-225 kt flights to land.
+    for (const s of [40, 120, 200, 300]) expect(Math.abs(at(s, 0, B.penstock).cx - mouth.cx), `s=${s}`).toBeLessThan(1);
+  });
+
+  it('keeps penstock bends gentle enough to hold at its booster speed', () => {
+    const nodes = spline.samples(B.penstock);
+    let minR = Infinity;
+    for (let i = 0; i + 8 < nodes.length; i++) {
+      const a = nodes[i]!;
+      const m = nodes[i + 4]!;
+      const c = nodes[i + 8]!;
+      let dh = Math.abs(Math.atan2(c.x - m.x, c.z - m.z) - Math.atan2(m.x - a.x, m.z - a.z));
+      if (dh > Math.PI) dh = 2 * Math.PI - dh;
+      const arc = Math.hypot(m.x - a.x, m.z - a.z) / 2 + Math.hypot(c.x - m.x, c.z - m.z) / 2;
+      if (dh > 1e-4) minR = Math.min(minR, arc / dh);
+    }
+    expect(minR).toBeGreaterThan(215); // authored R = 250: v^2 / R ~ 32 m/s^2 at the 175 kt booster cap
+    // The nozzle sits inside the main channel's right edge so a boat leaving it never starts outside the wall.
+    const nozzle = at(pen.length, 0, B.penstock);
+    const m = spline.project(nozzle.cx, nozzle.cy - 10, nozzle.cz, null, createTrackSample());
+    expect(Math.abs((nozzle.cx - m.cx) * m.rx + (nozzle.cz - m.cz) * m.rz)).toBeLessThan(m.halfWidth - 5);
+  });
+
+  it('sizes the gate to the whole penstock cross-section and cycles like world.gateOpen', () => {
+    const g = layout.gates[0]!;
+    const hw = at(g.s, 0, B.penstock).halfWidth;
+    const tunnel = layout.tunnels.find((t) => t.kind === 'penstock')!;
+    expect(g.width).toBeGreaterThanOrEqual(2 * hw - 1.2); // at most 0.6 m each side: less than a hull beam
+    expect(g.width / 2 + 0.4).toBeLessThanOrEqual(hw);
+    expect(g.height).toBe(tunnel.height);
+    // src/physics/world/gates.ts: open while (t + index * 0.37 * period) % period < openFraction * period; one gate => index 0.
+    const open = (t: number): boolean => (t % g.period) < g.openFraction * g.period;
+    expect(open(0)).toBe(true);
+    expect(open(6.9)).toBe(true);
+    expect(open(7.1)).toBe(false);
+    expect(open(14.1)).toBe(true);
+  });
+
+  it('a Surge Vault from the chute at 130-225 kt lands on the penstock, and a closed gate stops a boat', () => {
+    const attempt = (vKt: number, press: number, u0: number, idleSeconds: number): { onBranch: boolean; maxPipeS: number; tumbled: boolean } => {
+      const lay = createIronvaleLayout();
+      const rig = createRig({ layout: lay, boats: ['barracuda'], waves: TRACK_BY_ID.ironvale.waves, unfreeze: false });
+      const b = rig.boats[0]!;
+      const idle = createBoatInput();
+      for (let t = 0; t < idleSeconds / FIXED_DT; t++) rig.sim.step([idle], FIXED_DT); // advance the gate clock
+      const s0 = 1840 - press - 40;
+      b.cursor.branch = 0; b.cursor.s = s0; b.cursor.mainS = s0;
+      rig.sim.resetBoat(b, vKt);
+      const q = createTrackSample();
+      rig.spline.sampleAt(0, s0, 0, q);
+      b.position.x += q.rx * u0;
+      b.position.z += q.rz * u0;
+      b.frozen = false;
+      b.fuel = 12;
+      const input = createBoatInput();
+      input.throttle = 1;
+      let pressedAt = -1;
+      let onBranch = false;
+      let maxPipeS = 0;
+      let tumbled = false;
+      for (let t = 0; t < 9 / FIXED_DT; t++) {
+        if (pressedAt < 0 && b.cursor.branch === 0 && b.cursor.s >= 1840 - press) pressedAt = rig.sim.time;
+        input.jump = pressedAt >= 0 && rig.sim.time - pressedAt < 0.27;
+        rig.sim.step([input], FIXED_DT);
+        if (b.sample.branch === B.penstock) {
+          onBranch = true;
+          maxPipeS = Math.max(maxPipeS, b.sample.s);
+        }
+        if (b.tumble > 0) tumbled = true;
+        if (b.sample.branch === B.penstock && b.sample.s > 120) break;
+      }
+      return { onBranch, maxPipeS, tumbled };
+    };
+    for (const v of [130, 160, 190, 225]) {
+      const r = attempt(v, 140, 18, 0);
+      expect(r.onBranch, `${v} kt`).toBe(true);
+      expect(r.maxPipeS, `${v} kt`).toBeGreaterThan(100);
+      expect(r.tumbled, `${v} kt`).toBe(false);
+    }
+    // Gate closed (t = 7.5..14 s of the 14 s cycle): the same vault runs into it and never gets past the first 30 m.
+    const shut = attempt(160, 140, 18, 8.5);
+    expect(shut.onBranch).toBe(true);
+    expect(shut.maxPipeS).toBeLessThan(30);
+  });
+
+  it('does not let any ramp pose as a feeder for the sluice mouth (the vault is the way in)', () => {
+    // Same association rule as AIWorld.buildMouth: a ramp whose axis leads to the mouth within 260 m and 14 + 0.12 x along.
+    const mouth = at(0, 0, B.penstock);
+    for (const r of layout.ramps.filter((x) => x.branch === 0 && !x.catastrophe)) {
+      const q2 = at(r.s, 0, 0);
+      const hx = Math.hypot(q2.tx, q2.tz);
+      const ang = -(r.yawDeg ?? 0) * (Math.PI / 180);
+      const bx = q2.tx / hx;
+      const bz = q2.tz / hx;
+      const fx = bx * Math.cos(ang) + bz * Math.sin(ang);
+      const fz = -bx * Math.sin(ang) + bz * Math.cos(ang);
+      const cx = q2.cx + q2.rx * r.u;
+      const cz = q2.cz + q2.rz * r.u;
+      const lipx = cx + fx * r.length * 0.5;
+      const lipz = cz + fz * r.length * 0.5;
+      const dx = mouth.cx - lipx;
+      const dz = mouth.cz - lipz;
+      const along = dx * fx + dz * fz;
+      const across = dx * -fz + dz * fx;
+      const associated = along >= -4 && along <= 260 && Math.abs(across) <= 14 + 0.12 * Math.max(0, along);
+      expect(associated, `${r.kind} s=${r.s} u=${r.u}`).toBe(false);
+    }
+  });
+
+  it('opens the main walls where the alt lines leave, so hulls can actually reach them', () => {
+    for (const b of [B.lane, B.flume]) {
+      const info = spline.branchInfo(b);
+      const start = at(0, 0, b);
+      const m = at(info.entryMainS);
+      const uStart = (start.cx - m.cx) * m.rx + (start.cz - m.cz) * m.rz;
+      // The branch strip starts outside the main half-width ...
+      expect(Math.abs(uStart), layout.branches[b]!.name).toBeGreaterThan(m.halfWidth);
+      // ... so the main wall there must be 'open' (contained 40 m beyond the edge) for a hull to cross over.
+      for (const s of [info.entryMainS + 5, info.entryMainS + 20, info.entryMainS + 35]) {
+        expect(at(s).wall, `${layout.branches[b]!.name} main wall at s=${s.toFixed(0)}`).toBe('open');
+      }
+      expect(at(0, 0, b).halfWidth).toBeGreaterThan(8);
+    }
+  });
+
+  it('puts the barge-jump crimson core on the flight path at every speed from 130 to 210 kt', () => {
+    const hook = layout.pickups.find((p) => p.kind === 'crimson' && Math.abs(p.s - 1248) < 5)!;
+    const right = layout.ramps.findIndex((r) => r.kind === 'barge' && r.u > 0);
+    const pos = new THREE.Vector3();
+    spline.positionAt(0, hook.s, hook.u, hook.h ?? 1.1, pos);
+    for (const v of [130, 150, 170, 190, 210]) {
+      const lay = createIronvaleLayout();
+      const rig = createRig({ layout: lay, boats: ['barracuda'], waves: TRACK_BY_ID.ironvale.waves, unfreeze: false });
+      const b = rig.boats[0]!;
+      const rd = lay.ramps[right]!;
+      const s0 = rd.s - 140;
+      b.cursor.branch = 0; b.cursor.s = s0; b.cursor.mainS = s0;
+      rig.sim.resetBoat(b, v);
+      const q2 = createTrackSample();
+      rig.spline.sampleAt(0, s0, 0, q2);
+      b.position.x += q2.rx * rd.u;
+      b.position.z += q2.rz * rd.u;
+      b.frozen = false;
+      b.fuel = 12;
+      const input = createBoatInput();
+      input.throttle = 1;
+      let grabbed = false;
+      for (let t = 0; t < 7 / FIXED_DT && !grabbed; t++) {
+        rig.sim.step([input], FIXED_DT);
+        // PICKUP_GRAB_LATERAL 3.8 m / PICKUP_GRAB_VERTICAL 4.5 m
+        if (Math.hypot(b.position.x - pos.x, b.position.z - pos.z) < 3.8 && Math.abs(b.position.y - pos.y) < 4.5) grabbed = true;
+        if (b.sample.s > hook.s + 60) break;
+      }
+      expect(grabbed, `${v} kt`).toBe(true);
+    }
   });
 });
