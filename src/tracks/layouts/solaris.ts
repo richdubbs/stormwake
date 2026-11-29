@@ -9,17 +9,27 @@
  *   - the canal is at exactly +18 m at s = 3150 (the Sector 3 / Sector 4 border, Aqueduct Gate CP2 at 3100)
  *   - it keeps climbing gently on a second jet-boosted stage to a +45 m crest (s ~3507-3563)
  *   - a stone launch-lip ramp at the crest, then 5 terraced steps (9 m each) take the surface 45 -> 0 m over
- *     s 3563-3802 (`slope` 1 on every drop), into a 0 m churning plunge pool and the cove sprint.
+ *     s 3563-3794 (`slope` 1 on every drop), into a 0 m churning plunge pool and the cove sprint.
  * So "+18 -> 0" is honoured as the lip height of the canal at the sector border, and "45 m above the bay" as
  * the canal crest.
  *
  * PLAN VIEW (x east, z south, boats start at the origin heading -Z = north; anticlockwise lap, cliffs and the
  * island on the LEFT/west):  an elongated racetrack, two straights ~350 m apart joined by two U-turns:
  *   east leg  (x ~ 0, north-bound):  plunge pool + cove sprint -> finish -> start bay -> Colonnade S-curve
- *   north U-turn (R 175, centre ~(-175,-765)):  Colonnade exit, Solar Arch, Giant Natural Arch island
+ *   north U-turn (R 175, centre ~(-175,-767)):  Colonnade exit, Solar Arch, Giant Natural Arch island
  *   west leg  (x ~ -330, south-bound):  Grotto S-bulge (outer bay) -> Harbor S-bulge -> aqueduct sluice
- *   south U-turn (R 175, centre ~(-130, 610)):  the stone canal climbing +18 -> +45 around the cove cliffs
+ *   south U-turn (R 175, centre ~(-134, 605)):  the stone canal climbing +18 -> +45 around the cove cliffs
  *   final straight (north-bound) from the crest: stepped plunge, pool, double-apex cove sprint, line.
+ *
+ * BRANCHES: 0 main loop | 1 Inner Temple Run (alt, tight inside line of the Colonnade) | 2 Grotto Vault
+ * (shortcut, raised sea-cave through the island, needs the reef ramp or a Surge Vault) | 3 Breakwater Leap
+ * (shortcut, only after the Lap-2 Barge Drop: the lodged barge ramp flings boats across the harbor onto the
+ * elevated canal lip).
+ *
+ * HOW TO CHANGE THE PLAN: the closure constants in buildMainPath() (11.378, 181.717, 45.5365, 178.283) were
+ * solved numerically for the arcs listed there; edit an arc and the loop stops closing (tests/tracks-solaris
+ * asserts closure < 1 cm) and every item below, quoted in real s, moves. Item positions were validated by
+ * flying ramps and exits at 130-190 kt against the spline in the tests.
  *
  * Planar Turtle distance and spline arc length differ only by the vertical component (< 2 m before the
  * plunge, +15.8 m at the end of it), so item positions below are given in real spline s.
@@ -96,22 +106,22 @@ function pchip(keys: Keys, d: number): number {
 function mainYKeys(M: Record<MarkName, Mark>): Keys {
   const c = M.mouth.d; // Colonnade hump 0 -> +8 -> 0
   const s0 = M.bumpBeg.d + 450; // aqueduct sluice start (planar 2702)
-  const p = M.lipEnd.d; // plunge: five 9 m drops, terraces 31 m, drops 14 m
+  const p = M.lipEnd.d; // plunge: five 9 m drops, terraces 29 m, drops 14 m
   return [
     [0, 0], [c, 0], [c + 140, 2.5], [c + 280, 7], [c + 410, 8], [c + 580, 8], [c + 710, 4], [c + 860, 0],
     [s0, 0], [s0 + 90, 2.5], [s0 + 190, 7.5], [s0 + 265, 12.5], [s0 + 380, 17], [s0 + 448, 18], // sluice 0 -> +18
     [3300, 28], [3430, 39], [M.crest.d - 20, 45], [p, 45], // second boosted stage to the +45 crest
-    [p + 31, 45], [p + 45, 36], [p + 76, 36], [p + 90, 27], [p + 121, 27], [p + 135, 18], [p + 166, 18],
-    [p + 180, 9], [p + 211, 9], [p + 225, 0], [4136, 0],
+    [p + 29, 45], [p + 43, 36], [p + 72, 36], [p + 86, 27], [p + 115, 27], [p + 129, 18], [p + 158, 18],
+    [p + 172, 9], [p + 201, 9], [p + 215, 0], [4136, 0],
   ];
 }
 
 function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
   const p = M.lipEnd.d;
-  const drops: number[] = [31, 76, 121, 166, 211].map((o) => p + o);
+  const drops: number[] = [29, 72, 115, 158, 201].map((o) => p + o);
   const slopeKeys: [number, number][] = [[p - 4, 0], [p + 2, 0.4]];
   for (const d0 of drops) slopeKeys.push([d0 - 3, 0.45], [d0 + 1, 1], [d0 + 13, 1], [d0 + 17, 0.45]);
-  slopeKeys.push([p + 236, 0.45], [p + 250, 0]);
+  slopeKeys.push([p + 226, 0.45], [p + 240, 0]);
   const wall: Array<readonly [number, WallKind]> = [
     [0, 'soft'], // marina and Colonnade shallows: buoy lines
     [1100, 'hard'], // cliffs of the north U-turn and the Giant Arch
@@ -135,8 +145,8 @@ function mainEnvelope(M: Record<MarkName, Mark>): Envelope {
     ],
     depth: [
       [0, 10], [400, 9], [480, 4.2], [1250, 4], [1342, 26], [1427, 30], [2207, 30], [2252, 20], [2700, 14],
-      [2800, 6], [3150, 5], [M.crest.d, 4.5], [p + 30, 3], [M.plungeEnd.d, 3], [M.plungeEnd.d + 130, 20],
-      [M.plungeEnd.d + 130, 22], [4136, 10],
+      [2800, 6], [3150, 5], [M.crest.d, 4.5], [p + 30, 3], [M.plungeEnd.d + 25, 3], [M.plungeEnd.d + 150, 21],
+      [4136, 10],
     ],
     flow: [
       [2690, 0], [2730, 5], [3140, 7], [3200, 5], [p - 10, 4], [p + 30, 9], [M.plungeEnd.d, 10],
@@ -212,8 +222,9 @@ function westLeg(stations: readonly Station[], M: Record<MarkName, Mark>): { h: 
  * Branch 2 "Grotto Vault": kind shortcut, requiresBoost. Raised +7.5 m sea-cave cut straight through the
  * island along the west leg while the main line swings 190 m out into the exposed outer bay. Mouth on the
  * inside-left wall (u ~ -47), fronted by the slanted reef ramp and a 25 m waterfall curtain; straight
- * cathedral line with skylights and the Apex Gold Core; the last 195 m climb 4 m and end in a cliffside
- * chute 14 m above the lagoon that flings the boat back onto the main bay near the harbor entrance.
+ * cathedral line with skylights and the Apex Gold Core; the water climbs a constant 1.1 % to a cliffside
+ * chute 14 m above the lagoon whose last 70 m bend 3 deg west and fling the boat ~140 m back onto the main
+ * bay at the harbor entrance (main s 2303-2348 at 140-190 kt).
  */
 function buildGrotto(stations: readonly Station[], M: Record<MarkName, Mark>): BranchDef {
   const { h, px, pz } = westLeg(stations, M);
@@ -221,15 +232,18 @@ function buildGrotto(stations: readonly Station[], M: Record<MarkName, Mark>): B
   const r = rightOf(h);
   const ox = px - r.x * 46 + f.x * 22; // 46 m left of the main axis, 22 m past the S-bulge start
   const oz = pz - r.z * 46 + f.z * 22;
-  // [t along axis, right shift, y, half width]
-  const rows: ReadonlyArray<readonly [number, number, number, number]> = [
-    [0, 0, 7.5, 11], [24, 0, 7.5, 13], [60, 0, 7.6, 15], [120, 0, 7.8, 16], [200, 0, 8.0, 16], [290, 0, 8.3, 16],
-    [380, 0, 8.8, 15], [430, 0, 9.8, 14], [480, 1.0, 11.2, 13], [530, 4.3, 12.6, 12.5], [575, 8.5, 14.0, 12],
+  // [t along axis, right shift, half width]. The cave water climbs at a constant 1.1 % from +7.5 m at the mouth to
+  // +14 m at the chute end (y = 7.5 + 6.5 t / 575): a gentle sluice up through the cathedral.
+  const rows: ReadonlyArray<readonly [number, number, number]> = [
+    [0, 0, 11], [24, 0, 13], [60, 0, 15], [120, 0, 16], [180, 0, 16], [240, 0, 16], [300, 0, 16],
+    [360, 0, 15.5], [420, 0, 15], [480, 1.0, 14], [530, 4.3, 13], [575, 8.5, 12],
   ];
-  const nodes: Node[] = rows.map(([t, shift, y, w]) => [ox + f.x * t + r.x * shift, oz + f.z * t + r.z * shift, y, w]);
+  const nodes: Node[] = rows.map(([t, shift, w]) => [
+    ox + f.x * t + r.x * shift, oz + f.z * t + r.z * shift, 7.5 + 6.5 * (t / 575), w,
+  ]);
   return {
     name: 'Grotto Vault', kind: 'shortcut', closed: false, requiresBoost: true, risk: 0.8, targetSpeedKt: 165,
-    entryS: 1449, exitS: 2297,
+    entryS: 1449, exitS: 2315, // landing flown at 140-190 kt: main s 2303-2348
     points: nodesToPoints(nodes, { waves: 0.1, depth: 8, wall: 'hard' }),
   };
 }
@@ -386,7 +400,7 @@ const DESTRUCTIBLES: DestructibleDef[] = [
   { branch: B_MAIN, s: 3335, u: 0, width: 37, height: 9, depth: 3, kind: 'masonry' }, // canal gate, Crimson behind
 ];
 
-/** 33 rings in course order; ground rings hug the racing line, 6 aerial rings (h >= 6). */
+/** 34 rings in course order (all on the main line); ground rings hug the racing line, 6 aerial rings (h >= 6). */
 const RINGS: RingDef[] = [
   { branch: B_MAIN, s: 170, u: -10, h: 2.2, radius: 5.5 }, { branch: B_MAIN, s: 260, u: 12, h: 2.2, radius: 5.5 },
   { branch: B_MAIN, s: 345, u: -8, h: 2.2, radius: 5.5 }, { branch: B_MAIN, s: 500, u: 12, h: 2.2, radius: 5 },
@@ -436,7 +450,7 @@ const CHECKPOINTS: CheckpointDef[] = [
   { s: 1900, bonus: 14, name: 'Sea Arch Gate' },
   { s: 2520, bonus: 14, name: 'Colossus Dock' },
   { s: 3100, bonus: 16, name: 'Aqueduct Gate' },
-  { s: 3700, bonus: 14, name: 'Plunge Pool' },
+  { s: 3430, bonus: 14, name: 'Canal Gate' },
 ];
 
 // ───────────────────────────── 5. layout ─────────────────────────────
@@ -503,8 +517,8 @@ export const SOLARIS_SECTORS = {
   harborBasin: { s0: 2250, s1: 2700 },
   aqueductSluice: { s0: 2700, s1: 3150 },
   stoneCanal: { s0: 3150, s1: 3563 },
-  steppedPlunge: { s0: 3563, s1: 3802 },
-  plungePoolAndCove: { s0: 3802, s1: SOLARIS_LAP_M },
+  steppedPlunge: { s0: 3563, s1: 3794 },
+  plungePoolAndCove: { s0: 3794, s1: SOLARIS_LAP_M },
 } as const;
 
 export interface SolarisLandmark {
@@ -532,7 +546,7 @@ export const SOLARIS_LANDMARKS: Record<string, SolarisLandmark> = {
   seaArchLagoon: { branch: 0, s: 1560, u: 0, h: 45, note: '90 m limestone sea-arch over the outer drift (second one at s 2110), hanging pines, rainbow-mist falls.' },
   grottoMouth: { branch: 2, s: 12, u: 0, h: 0, note: 'Cave mouth, branch water +7.5 m above the lagoon, on the inside-left wall; reef ramp at main s 1388 (u -38); 25 m waterfall curtain.' },
   grottoCaveMid: { branch: 2, s: 300, u: 0, h: 1.5, note: 'Cathedral cave, straight line, Apex Gold Core.' },
-  grottoExitChute: { branch: 2, s: 530, u: 0, h: 0, note: 'Cliffside chute end, branch water +14 m above the lagoon, flings the boat west-south-west onto the main bay near s 2297.' },
+  grottoExitChute: { branch: 2, s: 530, u: 0, h: 0, note: 'Cliffside chute end, branch water +14 m above the lagoon; flings the boat ~140 m onto the main bay (lands at main s 2303-2348, right at the barge splashdown on Lap 2).' },
   grottoSkylights: { branch: 2, s: 255, u: 0, h: 22, note: 'Two skylight shafts at branch s ~180 and ~330 piercing the cave roof (god-rays).' },
   floatingRampA: { branch: 0, s: 1590, u: 4, h: 0, note: 'Floating wooden jump ramp A (yawed -16 deg), Crimson core hanging at s 1638, u -15, h 5.6.' },
   floatingRampB: { branch: 0, s: 1950, u: -4, h: 0, note: 'Floating wooden jump ramp B, Crimson core hanging at s 2002, u 4, h 5.6.' },
@@ -546,7 +560,7 @@ export const SOLARIS_LANDMARKS: Record<string, SolarisLandmark> = {
   canalRun: { branch: 0, s: 3330, u: 0, h: 0, note: 'Narrow stone canal (water +30 m here) climbing +18 -> +45 on the second jet stage; masonry gate at s 3335.' },
   brokenParapet: { branch: 0, s: 3400, u: 20, h: 2, note: 'Broken parapet on the left (cliff) side where the canal spills in sunlit ribbons.' },
   plungeCrest: { branch: 0, s: 3563, u: 0, h: 0, note: 'Crest lip at +45 m; stone launch ramp s 3531-3563; Apex Gold above it.' },
-  plungeSteps: { branch: 0, s: 3680, u: 0, h: 0, note: 'Five 9 m steps from +45 to 0 between s 3593 and 3802 (slope 1 on the drops).' },
+  plungeSteps: { branch: 0, s: 3680, u: 0, h: 0, note: 'Five 9 m steps from +45 to 0 between s 3591 and 3794 (slope 1 on the drops).' },
   plungePool: { branch: 0, s: 3860, u: 0, h: 0, note: 'Churning mist cauldron at 0 m; landing zone for 150-210 kt jumps.' },
   coveSprint: { branch: 0, s: 3990, u: 0, h: 0, note: 'Double-apex sweep (left then right) in the sheltered cove.' },
   finishGantry: { branch: 0, s: 4125, u: 0, h: 0, note: 'Strobe-arch finish gantry, 27 m before the line.' },

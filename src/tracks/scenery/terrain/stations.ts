@@ -59,28 +59,33 @@ export function buildStations(
   // the last station must be exactly L (it may have been merged into a break just before it)
   uniq[uniq.length - 1] = L;
 
-  // refine where the cross-section changes quickly (chutes, widening mouths, depth ramps): rows stay accurate
+  // refine where linear interpolation between rows would be visibly wrong (chutes, plunges, widening mouths,
+  // depth ramps): subdivide an interval while the MIDPOINT deviates from the chord of the water / seabed / width
   const probe = createTrackSample();
-  const key = (sv: number): [number, number, number] => {
+  const key = (sv: number): [number, number, number, number] => {
     spline.sampleAt(branch, sv, 0, probe);
-    return [probe.cy, probe.depth, probe.halfWidth];
+    return [probe.cy, probe.depth, probe.halfWidth, probe.cy - probe.depth];
   };
   const refined: number[] = [];
-  const keys = new Map<number, [number, number, number]>();
-  const kOf = (sv: number): [number, number, number] => {
+  const keys = new Map<number, [number, number, number, number]>();
+  const kOf = (sv: number): [number, number, number, number] => {
     let k = keys.get(sv);
     if (!k) { k = key(sv); keys.set(sv, k); }
     return k;
   };
-  const subdivide = (a: number, b: number, depthLevel: number): void => {
+  const subdivide = (a: number, b: number, level: number): void => {
+    if (level >= 4 || b - a < 3) return;
+    const m = (a + b) / 2;
     const ka = kOf(a);
     const kb = kOf(b);
-    if (depthLevel < 3 && b - a > 2.5 && (Math.abs(kb[0] - ka[0]) > 1.1 || Math.abs(kb[1] - ka[1]) > 0.6 || Math.abs(kb[2] - ka[2]) > 2.5)) {
-      const m = (a + b) / 2;
-      subdivide(a, m, depthLevel + 1);
-      refined.push(m);
-      subdivide(m, b, depthLevel + 1);
-    }
+    const km = kOf(m);
+    const bad =
+      Math.abs(km[0] - (ka[0] + kb[0]) / 2) > 0.12 || Math.abs(km[1] - (ka[1] + kb[1]) / 2) > 0.2 ||
+      Math.abs(km[2] - (ka[2] + kb[2]) / 2) > 0.5 || Math.abs(km[3] - (ka[3] + kb[3]) / 2) > 0.14;
+    if (!bad) return;
+    subdivide(a, m, level + 1);
+    refined.push(m);
+    subdivide(m, b, level + 1);
   };
   for (let i = 0; i + 1 < uniq.length; i++) {
     refined.push(uniq[i]!);

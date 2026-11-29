@@ -23,7 +23,7 @@ import type { BuildContext } from '../kit/types';
 import type { TunnelShellInfo } from './api';
 import { floorEdgeDepth } from './channel';
 import type { Emitter } from './emit';
-import { segmentRows } from './emit';
+import { segmentRows, terrainChunkKey } from './emit';
 import type { TerrainModel } from './model';
 import type { BranchStations, Station } from './stations';
 import { waterAt } from './stations';
@@ -148,7 +148,6 @@ export function buildTunnels(
   floorSpecs: ReadonlyMap<number, FloorSpec[]>,
 ): void {
   const shells = model.tunnels as TunnelShellInfo[];
-  const chunk = ctx.kit.chunk;
   const nU = outlineCols(ctx.q.detail); // upper outline points
   const cols = nU + 2;
   ctx.layout.tunnels.forEach((def, ti) => {
@@ -189,10 +188,7 @@ export function buildTunnels(
         wys[base + c] = waterAt(st, (x - st.cx) * st.rx + (z - st.cz) * st.rz);
       }
     }
-    const chunkOf = (i: number): number => {
-      const r = rows[r0 + i]!;
-      return (Math.floor(r.cx / chunk) + 512) * 1024 + Math.floor(r.cz / chunk) + 512;
-    };
+    const chunkOf = (i: number): number => terrainChunkKey(rows[r0 + i]!.cx, rows[r0 + i]!.cz);
     for (const [a, b] of segmentRows(R, () => 0, (i) => rows[r0 + i]!.s, chunkOf, 240)) {
       const mid = rows[r0 + ((a + b) >> 1)]!;
       emitter.add({ rows: R, cols, pts, wys }, { r0: a, r1: b, c0: 0, c1: cols - 1, flip: true, kind: ts.material, cx: mid.cx, cz: mid.cz, label: `shell t${ti}`, cover: false });

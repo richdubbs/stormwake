@@ -157,7 +157,7 @@ export class RuntimeLightPool implements LightPool {
       }
       if (!has && free >= 0) {
         this.slotSrc[free] = idx;
-        this.slotLevel[free] = 0;
+        this.slotLevel[free] = step; // starts fading in this frame
       }
     }
     // 3. write the lights

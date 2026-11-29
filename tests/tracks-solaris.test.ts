@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import {
-  SOLARIS_LANDMARKS, SOLARIS_LAP_M, SOLARIS_SECTORS, SOLARIS_STRUCTURES, createSolarisLayout,
+  SOLARIS_LANDMARKS, SOLARIS_LAP_M, SOLARIS_SECTORS, SOLARIS_STRUCTURES, buildMainPath, createSolarisLayout,
 } from '../src/tracks/layouts/solaris';
 import { createRampPose } from '../src/tracks/ramps';
 import { TrackSpline } from '../src/tracks/TrackSpline';
@@ -80,6 +80,22 @@ describe('solaris: lap and sector map', () => {
     expect(Math.hypot(a.cx - b.cx, a.cz - b.cz)).toBeLessThan(12.5);
     expect(a.tx * b.tx + a.tz * b.tz).toBeGreaterThan(0.9999);
     expect(a.halfWidth).toBeCloseTo(b.halfWidth, 0);
+  });
+
+  it('closes the plan exactly (position and heading) and is deterministic data', () => {
+    const { stations } = buildMainPath();
+    const a = stations[0]!;
+    const z = stations[stations.length - 1]!;
+    expect(Math.hypot(z.x - a.x, z.z - a.z)).toBeLessThan(0.01);
+    expect(Math.abs(z.heading - a.heading - 2 * Math.PI)).toBeLessThan(1e-4);
+    expect(JSON.stringify(createSolarisLayout())).toBe(JSON.stringify(layout));
+    const bad: string[] = [];
+    const walk = (v: unknown, path: string): void => {
+      if (typeof v === 'number' && !Number.isFinite(v)) bad.push(path);
+      else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, `${path}.${k}`);
+    };
+    walk(layout, 'layout');
+    expect(bad).toEqual([]);
   });
 
   it('has a 95 m start runway, a narrowing harbor mouth and cliffs/villas on the port side only', () => {
@@ -305,7 +321,7 @@ describe('solaris: Grotto Vault (branch 2)', () => {
     // straight: heading change along the cave line before the chute is tiny
     const a = spline.sampleAt(2, 40, 0, createTrackSample());
     const c = spline.sampleAt(2, 360, 0, createTrackSample());
-    expect(a.tx * c.tx + a.tz * c.tz).toBeGreaterThan(0.9999);
+    expect((a.tx * c.tx + a.tz * c.tz) / (Math.hypot(a.tx, a.tz) * Math.hypot(c.tx, c.tz))).toBeGreaterThan(0.9999);
     const curtain = layout.curtains.find((k) => k.branch === 2)!;
     expect(curtain.height).toBe(25);
     expect(curtain.s).toBeLessThan(30);
@@ -521,6 +537,41 @@ describe('solaris: items', () => {
     expect(layout.ramps.some((r) => r.kind === 'stone')).toBe(true);
     expect(layout.gates.length).toBe(0);
     expect(layout.curtains.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('solaris: floating ramps', () => {
+  it('land the boat back inside the lagoon at 130-190 kt and carry the Crimson cores in magnet range', () => {
+    const woods = layout.ramps.map((r, i) => ({ r, i })).filter((x) => x.r.kind === 'wood');
+    expect(woods).toHaveLength(2);
+    for (const { r, i } of woods) {
+      const crimson = layout.pickups.find((p) => p.kind === 'crimson' && p.s > r.s && p.s < r.s + 110)!;
+      const target = spline.positionAt(crimson.branch, crimson.s, crimson.u, crimson.h ?? 0, new THREE.Vector3());
+      const def = r;
+      const pose = createRampPose(def, spline);
+      const theta = Math.atan2(def.height, def.length);
+      for (const kt of [135, 150, 170, 190]) {
+        const f = launch(i, kt);
+        expect(f.sample.branch, `${kt} kt`).toBe(0);
+        expect(Math.abs(f.sample.u), `${kt} kt`).toBeLessThan(f.sample.halfWidth * 0.6);
+        expect(f.t).toBeGreaterThan(1.5);
+        expect(f.t).toBeLessThan(2.8);
+        // closest approach of the ballistic path to the core: 3.8 m lateral / 4.5 m vertical magnet
+        const v = kt * KT;
+        let lat = Infinity;
+        let vert = Infinity;
+        let best = Infinity;
+        for (let t = 0; t < 1.4; t += 0.01) {
+          const x = pose.x + pose.fx * (def.length / 2 + v * Math.cos(theta) * t);
+          const z = pose.z + pose.fz * (def.length / 2 + v * Math.cos(theta) * t);
+          const y = pose.y + def.height + v * Math.sin(theta) * t - 4.905 * t * t;
+          const d = Math.hypot(x - target.x, z - target.z) + Math.abs(y - target.y);
+          if (d < best) { best = d; lat = Math.hypot(x - target.x, z - target.z); vert = Math.abs(y - target.y); }
+        }
+        expect(lat, `${kt} kt lateral`).toBeLessThan(3.8);
+        expect(vert, `${kt} kt vertical`).toBeLessThan(4.5);
+      }
+    }
   });
 });
 

@@ -381,7 +381,7 @@ function jetBooster(ctx: BuildContext, def: BoosterDef, idx: number, plumes: Plu
       coneAlong(bronze, pos.addScaledVector(dir, 0.2), dir, 0.6, 0.32, 1.9, seg, 'none'); // nozzle
       tip.copy(pos).addScaledVector(dir, 1.9);
       // spray plume + a small lingering cloud near the impact
-      plumes.add(tip, dir, 9 + rnd() * 3, 0.3, 2.2 + rnd() * 0.5, hash01(k * 2 + (sgn > 0 ? 1 : 0) + idx * 977));
+      plumes.add(tip, dir, 13 + rnd() * 4, 0.35, 3.0 + rnd() * 0.6, hash01(k * 2 + (sgn > 0 ? 1 : 0) + idx * 977));
       if (k % 3 === 0) {
         ctx.mist.push({ x: tip.x + dir.x * 6, y: f.y, z: tip.z + dir.z * 6, radius: 10, height: 7, density: 0.4 });
       }
@@ -435,10 +435,11 @@ function vortexBooster(ctx: BuildContext, def: BoosterDef, plumes: PlumeBatch, o
   const tip = new THREE.Vector3();
 
   // neon ring ribs every ~12 m (flat emissive bands hugging the wall) and titanium collars on every third
-  const ringSecs = sections(ctx, def, 12, 3);
+  const thin = 1 / Math.sqrt(Math.max(0.35, ctx.q.density)); // sparser ribs on lower quality presets
+  const ringSecs = sections(ctx, def, 12 * thin, 3);
   ringSecs.forEach((sec, k) => {
     cross.fill(sec);
-    cross.band(ctx.kit.emissive('#00F0FF', 3.4, sec.x, sec.z), 0.5, 0.06);
+    cross.band(ctx.kit.emissive('#00F0FF', 3.4, sec.x, sec.z), 0.8, 0.06);
     if (k % 3 === 1) {
       cross.band(ctx.kit.surface('titanium', sec.x, sec.z), 1.3, 0.02, 0.32);
       cross.band(ctx.kit.emissive('#00F0FF', 1.8, sec.x, sec.z), 0.16, 0.36);
@@ -474,7 +475,7 @@ function vortexBooster(ctx: BuildContext, def: BoosterDef, plumes: PlumeBatch, o
   spiral.forEach((wr) => wallRibbonMesh(owned, ctx, wr, pulse2, 'vortex-spiral'));
 
   // titanium jet-booster nozzles on both lower walls with cyan plumes
-  const nozzles = sections(ctx, def, 24, 8);
+  const nozzles = sections(ctx, def, 24 * thin, 8);
   nozzles.forEach((sec, k) => {
     cross.fill(sec);
     for (const sgn of [-1, 1]) {
@@ -502,7 +503,8 @@ function penstockBooster(ctx: BuildContext, def: BoosterDef, owned: Owned): void
   const q = new THREE.Vector3();
 
   // flange ribs (raised bands) with bolt heads at the spring line
-  sections(ctx, def, 10, 2).forEach((sec, k) => {
+  const thin = 1 / Math.sqrt(Math.max(0.35, ctx.q.density));
+  sections(ctx, def, 10 * thin, 2).forEach((sec, k) => {
     cross.fill(sec);
     cross.band(ctx.kit.surface(k % 2 ? 'rustSteel' : 'paintedSteel', sec.x, sec.z), 0.9, 0.02, 0.3);
     const bolts = ctx.kit.surface('titanium', sec.x, sec.z, false);
@@ -604,7 +606,7 @@ export const buildBoosters: SceneryModule = (ctx) => {
     owned.object(mesh, ctx.root);
     used = true;
   };
-  addMesh(jetPlumes.build(), owned.material(createPlumeMaterial(uTime, [0.62, 0.86, 1.0], 0.85)), 'jet-plumes', 3);
+  addMesh(jetPlumes.build(), owned.material(createPlumeMaterial(uTime, [0.62, 0.86, 1.0], 1.1)), 'jet-plumes', 3);
   addMesh(vortexPlumes.build(), owned.material(createPlumeMaterial(uTime, [0.0, 0.94, 1.0], 0.95)), 'vortex-plumes', 3);
   addMesh(chevrons.build(), owned.material(createChevronMaterial(uTime)), 'jet-chevrons', 2);
 

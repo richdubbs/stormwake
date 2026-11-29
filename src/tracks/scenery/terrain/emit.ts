@@ -9,6 +9,16 @@ import type { MaterialKind } from '../../../core/contracts';
 import type { SceneKit } from '../kit/SceneKit';
 import type { GroundIndex } from './GroundIndex';
 
+/**
+ * Terrain goes into ONE bucket per material (not the kit's 400 m chunks): the course is only ~1-1.5 km across and its
+ * ribbons reach hundreds of metres sideways, so fine chunks cull little but multiply draw calls (material x chunk).
+ * (200 000 m cells with a 100 km offset: every real course falls into a single cell.)
+ */
+export const TERRAIN_CHUNK = 200_000;
+const TERRAIN_OFFSET = 100_000;
+export const terrainChunkKey = (x: number, z: number): number =>
+  (Math.floor((x + TERRAIN_OFFSET) / TERRAIN_CHUNK) + 512) * 1024 + Math.floor((z + TERRAIN_OFFSET) / TERRAIN_CHUNK) + 512;
+
 export interface PatchSource {
   rows: number;
   cols: number;
@@ -79,7 +89,7 @@ export class Emitter {
       if (c < c0 || c >= c1 || r < r0 || r >= r1) return true;
       return user ? user(r, c) : false;
     };
-    const b = this.kit.terrain(w.kind, w.cx, w.cz);
+    const b = this.kit.terrain(w.kind, 0, 0);
     const before = b.triangleCount;
     b.grid(nr, nc, tp, { flip: w.flip, waterYs: tw, emitRows: [r0 - ra, r1 - ra], skipQuad });
     this.triangles += b.triangleCount - before;

@@ -13,7 +13,7 @@ import type { BuildContext } from '../kit/types';
 import { FaceIndex } from './carve';
 import type { DistanceField } from './distField';
 import type { BranchProfiles, SideProfiles } from './carve';
-import { Emitter, segmentRows } from './emit';
+import { Emitter, segmentRows, terrainChunkKey } from './emit';
 import { compress, crestNode, fillProfile, nodeCount, WET_NODES } from './profile';
 import type { ProfileEnv } from './profile';
 import type { BranchStations, Station } from './stations';
@@ -178,7 +178,6 @@ export function buildChannels(
   const { Ns, Nf } = opts;
   const K = nodeCount(Ns);
   const crestCol = crestNode(Ns);
-  const chunk = ctx.kit.chunk;
   const matIds = new Map<string, number>();
   const matId = (m: MaterialKind): number => {
     let v = matIds.get(m);
@@ -203,10 +202,7 @@ export function buildChannels(
       const t = rows[i]!.tunnel;
       return t >= 0 && tunnelStyles[t] ? tunnelStyles[t]!.floorMaterial : floorSpecs[i]!.material;
     };
-    const rowChunk = (i: number): number => {
-      const r = rows[i]!;
-      return (Math.floor(r.cx / chunk) + 512) * 1024 + Math.floor(r.cz / chunk) + 512;
-    };
+    const rowChunk = (i: number): number => terrainChunkKey(rows[i]!.cx, rows[i]!.cz);
 
     // ───────────── floor ─────────────
     const fpts = new Float32Array(R * Nf * 3);
