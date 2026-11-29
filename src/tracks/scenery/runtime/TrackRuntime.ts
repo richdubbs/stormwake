@@ -13,7 +13,7 @@ import type { ITrackRuntime, WorldState } from '../../../core/contracts';
 import type { GameMode, MistVolume, PlayableTrackId, TrackLayout } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import type { FxLibrary } from '../kit/fx';
-import type { SceneKit } from '../kit/SceneKit';
+import type { KitChunk, SceneKit } from '../kit/SceneKit';
 import type { AmbienceSource, DynamicPart } from '../kit/types';
 import type { GroundIndex } from '../terrain/GroundIndex';
 import { AmbienceProbe } from './Ambience';
@@ -71,6 +71,9 @@ export class TrackRuntime implements ITrackRuntime {
   }
 
   get flyoverClamps(): number { return this.flight.clamped; }
+
+  /** Static kit chunks (one mesh per material and sector window): diagnostics and tests. */
+  get staticChunks(): readonly KitChunk[] { return this.kit.chunks; }
 
   dispose(): void {
     if (this.disposed) return;
