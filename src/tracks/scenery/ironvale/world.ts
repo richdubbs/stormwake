@@ -3,8 +3,10 @@
  * beacons, cyan turbine diagnostic strips, rim industry (pylons, masts, stacks, powerhouse, switchyard, roads, traffic)
  * and the lightning response of the lit windows and aircraft lamps. Shared toolbox: worldKit.ts.
  *
- * Draw calls: static steel/concrete go through the SceneKit (per material and 400 m chunk); everything else is one mesh
- * each: lamp lenses (instanced), glare halos, flood beams, beacon fans (instanced), cyan strips, vehicle glares, gondolas.
+ * Draw calls: all static geometry goes into ONE kit chunk (7 materials: steel, concrete, dark concrete, crimson / amber /
+ * cold emissive, lit windows), and every other element is a single mesh: lamp lenses (instanced), glare halos (one field,
+ * vehicles included), flood beams (merged), beacon fans (instanced), cyan strips (merged), steam (merged), gondolas.
+ * Budget: ~54k triangles at ultra, ~30k at medium (tests/tracks-ironvale-world.test.ts).
  */
 import * as THREE from 'three/webgpu';
 import type { BuildContext, SceneryModule } from '../kit/types';
@@ -43,15 +45,14 @@ export function buildIronvaleWorldDetailed(ctx: BuildContext): WorldStats {
   const acc: Accum = {
     lenses: new LensField(), halos, flood: new BeamBatch(), strips: new StripSink(), taken: [],
   };
-  const dyn = halos;
 
   const towers = buildFloodlightTowers(ctx, course, acc);
   const beacons = buildBeacons(ctx, course, acc, mats, own);
   const strips = buildCyanStrips(ctx, course, acc.strips);
   const floods = buildWallFloods(ctx, course, acc);
-  const pylons = buildPylonsAndMasts(ctx, course, acc, own, dyn);
+  const pylons = buildPylonsAndMasts(ctx, course, acc, own, halos);
   const sites = buildSites(ctx, course, acc, mats, own);
-  const roads = buildRoads(ctx, course, acc, dyn);
+  const roads = buildRoads(ctx, course, acc, halos);
 
   acc.lenses.build(mats.lens, own, ctx.root);
   acc.strips.build(own, ctx.root, ctx.fx.pulseStrip(CYAN, 0.42, STRIP_GAIN), 'ironvale:cyanStrips');
