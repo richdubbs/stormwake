@@ -12,6 +12,7 @@
 import * as THREE from 'three/webgpu';
 import type { ObstacleDef } from '../../../core/types';
 import type { DynamicPart } from '../kit/types';
+import type { CrowdSpot } from './startBayCrowd';
 import { Env, Frame, Keep, TAU, clamp01, nonSolid, smooth, strut } from './startBayCommon';
 
 interface Pillar { s: number; u: number; R: number; H: number }
@@ -48,8 +49,7 @@ export function buildPillar(env: Env, p: Pillar, keep: Keep): void {
   const H = p.H;
   const marble = env.g('marble');
   const lime = env.g('limestone');
-  const bronze = env.g('bronze');
-  const seg = Math.max(14, Math.round(24 * env.det));
+  const seg = Math.max(12, Math.round(18 * env.det));
   const y1 = H - 3.2;
   const yA = 2.7;
   const yB = y1 - 3.9;
@@ -63,12 +63,12 @@ export function buildPillar(env: Env, p: Pillar, keep: Keep): void {
   lime.cyl(F.m(0, 1.44, 0), R * 1.03, R * 1.03, 0.1, seg, 'none');
 
   // fluted shell
-  const nFl = Math.max(10, Math.round(18 * env.det));
+  const nFl = Math.max(8, Math.round(14 * env.det));
   const sub = 3;
   const cols = nFl * sub + 1;
-  const ts = [0, 0.03, 0.2, 0.5, 0.8, 0.97, 1];
+  const ts = [0, 0.04, 0.5, 0.96, 1];
   const pts = new Float32Array(ts.length * cols * 3);
-  const depth = 0.3;
+  const depth = 0.4;
   for (let i = 0; i < ts.length; i++) {
     const t = ts[i]!;
     const y = yA + t * (yB - yA);
@@ -95,7 +95,6 @@ export function buildPillar(env: Env, p: Pillar, keep: Keep): void {
     if (yk < yA + 1 || yk > yB - 1) continue;
     const r = ridgeRadius(p, yk, (yk - yA) / (yB - yA)) + 0.07;
     lime.cyl(F.m(0, yk - 0.28, 0), r, r, 0.56, seg, 'none');
-    bronze.cyl(F.m(0, yk - 0.06, 0), r + 0.05, r + 0.05, 0.12, seg, 'none');
   }
 
   // Corinthian-style capital under the existing cornice: astragal, flaring bell, volutes, leaf ribs, abacus
@@ -104,7 +103,7 @@ export function buildPillar(env: Env, p: Pillar, keep: Keep): void {
     rC * 0.96, 0, rC * 1.02, 0.18, rC * 1.08, 0.3, rC * 1.02, 0.46, rC * 1.0, 0.7, rC * 1.06, 1.3, rC * 1.15, 2.0,
     rC * 1.24, 2.6, rC * 1.29, 3.1, rC * 1.3, 3.55, rC * 0.7, 3.6,
   ], seg);
-  const leaves = Math.max(8, Math.round(12 * env.det));
+  const leaves = Math.max(6, Math.round(8 * env.det));
   for (let k = 0; k < leaves; k++) {
     const a = (k / leaves) * TAU;
     const r = rC * 1.1;
@@ -112,8 +111,7 @@ export function buildPillar(env: Env, p: Pillar, keep: Keep): void {
   }
   const rv = rC * 1.3;
   for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-    marble.sphere(F.m(sx * rv * 0.78, yB + 3.0, sz * rv * 0.78, 0.62, 0.55, 0.62), 8, 5);
-    marble.sphere(F.m(sx * rv * 0.5, yB + 3.3, sz * rv * 0.5, 0.35, 0.35, 0.35), 6, 4);
+    marble.sphere(F.m(sx * rv * 0.78, yB + 3.0, sz * rv * 0.78, 0.62, 0.55, 0.62), 6, 4);
   }
   const ab = rv * 2 + 0.9;
   marble.box(F.m(0, y1 - 0.3 - 0.2, 0, ab, 0.4, ab));
@@ -137,32 +135,26 @@ function entablature(
   const marble = env.g('marble');
   const lime = env.g('limestone');
   // profile helper: trapezoid in XY, slanted at the broken end by `sl` over its height
-  const layer = (y: number, h: number, z: number, d: number, inset: number): void => {
-    const x0 = -len / 2 + inset;
-    const x1 = len / 2 - inset;
+  const layer = (y: number, h: number, z: number, d: number): void => {
+    const x0 = -len / 2;
+    const x1 = len / 2;
     const sl = slant * (h / 3);
-    const poly = brokenRight
-      ? [x0, 0, x1 - sl * 0, 0, x1 + sl, h, x0, h]
-      : [x0 - sl, 0, x1, 0, x1, h, x0, h];
+    const poly = brokenRight ? [x0, 0, x1, 0, x1 + sl, h, x0, h] : [x0 - sl, 0, x1, 0, x1, h, x0, h];
     marble.prism(F.m(0, y, z), poly, d);
   };
-  const zc = 0;
-  layer(0, 0.85, zc, depth * 0.86, 0.0);
-  layer(0.85, 0.95, zc + 0.04, depth * 0.92, 0.0);
-  layer(1.8, 1.05, zc + 0.1, depth, 0.0);
-  // frieze + triglyphs
-  layer(2.85, 1.7, zc, depth * 0.9, 0.0);
-  const nT = Math.max(4, Math.floor(len / 1.5));
-  for (let i = 0; i < nT; i++) {
-    const x = -len / 2 + 0.9 + (i / (nT - 1)) * (len - 1.8 - Math.abs(slant) * 0.6 * (brokenRight ? 1 : 0));
-    const xx = brokenRight ? x : x + Math.abs(slant) * 0.6;
-    lime.box(F.m(xx, 3.7, -depth * 0.46, 0.55, 1.45, 0.16));
-    lime.box(F.m(xx, 3.7, depth * 0.46, 0.55, 1.45, 0.16));
-  }
+  layer(0, 0.85, 0, depth * 0.86);
+  layer(0.85, 0.95, 0.04, depth * 0.92);
+  layer(1.8, 1.05, 0.1, depth);
+  // frieze + triglyphs on the front face (the broken end keeps its last metre bare)
+  layer(2.85, 1.7, 0, depth * 0.9);
+  const nT = Math.max(4, Math.floor(len / 1.9));
+  const xa = brokenRight ? -len / 2 + 0.9 : -len / 2 + 1.9;
+  const xb = brokenRight ? len / 2 - 1.9 : len / 2 - 0.9;
+  for (let i = 0; i < nT; i++) lime.box(F.m(xa + (i / (nT - 1)) * (xb - xa), 3.7, -depth * 0.46, 0.55, 1.45, 0.16));
   // cornice with a sloped soffit and sima
-  layer(4.55, 0.5, zc, depth * 1.12, 0.0);
-  layer(5.05, 0.55, zc, depth * 1.22, 0.0);
-  layer(5.6, 0.4, zc, depth * 1.04, 0.0);
+  layer(4.55, 0.5, 0, depth * 1.12);
+  layer(5.05, 0.55, 0, depth * 1.22);
+  layer(5.6, 0.4, 0, depth * 1.04);
 }
 
 /** Hovering entablature fragments, keystone and rubble over the gap between the pillars (>= 40 m up). */
@@ -232,25 +224,26 @@ function statue(env: Env, F: Frame, scale: number, face: number): void {
   // raised arm with a torch cup, other arm holds a bronze shield
   strut(marble, A, 0.6 * s, y0 + 4.5 * s, 0, 1.25 * s, y0 + 7.0 * s, 0.1 * s, 0.34 * s);
   bronze.cyl(A.m(1.25 * s, y0 + 6.95 * s, 0.1 * s), 0.38 * s, 0.55 * s, 0.6 * s, 8, 'both');
-  env.e('#ffb347', 2.2).sphere(A.m(1.25 * s, y0 + 7.65 * s, 0.1 * s, 0.34 * s, 0.4 * s, 0.34 * s), 6, 4);
+  env.e('#ffd9a0', 3.0).sphere(A.m(1.25 * s, y0 + 7.65 * s, 0.1 * s, 0.34 * s, 0.4 * s, 0.34 * s), 6, 4);
   bronze.cyl(A.m(-0.85 * s, y0 + 2.3 * s, -0.55 * s, 1, 1, 0.14, face, Math.PI / 2, 0), 0.95 * s, 0.95 * s, 1.0, 14, 'both');
 }
 
 /** Ashlar mole on one side of the mouth with a balustrade, bollards, lamps and a statue podium at its head. */
-function buildMole(env: Env, side: -1 | 1): void {
-  const { ctx } = env;
+function buildMole(env: Env, side: -1 | 1, spots: CrowdSpot[]): void {
   const rnd = env.rng(`mole${side}`);
-  const sc = 422;
-  // face of the mole: just outside the widest channel edge near the mouth
+  const { ctx } = env;
+  // The Inner Temple Run channel starts at s ~ 424 on the left: the moles end at s 410, well upstream of it.
+  const sc = 395;
+  // face of the mole: just outside the widest channel edge along it
   let hwMax = 0;
-  for (let s = 400; s <= 446; s += 6) hwMax = Math.max(hwMax, env.hw(s));
+  for (let s = 380; s <= 410; s += 3) hwMax = Math.max(hwMax, env.hw(s));
   const uFace = hwMax + 1.4;
   const deck = 3.4;
   // find where the mole meets the shore: first u where the terrain climbs above the deck level (cap)
   let uEnd = side * 70;
   for (let uu = uFace + 4; uu < 95; uu += 2) {
     let hMax = -Infinity;
-    for (const ss of [404, 422, 440]) {
+    for (const ss of [384, 395, 408]) {
       const f = env.at(ss, side * uu, 0);
       const h = env.ground(f.x, f.z);
       if (h === h) hMax = Math.max(hMax, h);
@@ -262,7 +255,7 @@ function buildMole(env: Env, side: -1 | 1): void {
   const x0 = side * uFace;
   const w = Math.abs(uEnd - x0);
   const xm = (x0 + uEnd) / 2;
-  const L = 40;
+  const L = 30;
   const lime = env.g('limestone');
   const marble = env.g('marble');
   const bronze = env.g('bronze');
@@ -276,46 +269,51 @@ function buildMole(env: Env, side: -1 | 1): void {
   const px = x0 + side * 0.45;
   marble.box(Fc.m(px, deck + 0.55, 0, 0.5, 0.9, L - 1.0));
   marble.box(Fc.m(px, deck + 1.08, 0, 0.7, 0.16, L - 0.6));
-  for (let k = 0; k <= 6; k++) {
-    const z = -L / 2 + 0.6 + (k / 6) * (L - 1.2);
+  for (let k = 0; k <= 4; k++) {
+    const z = -L / 2 + 0.6 + (k / 4) * (L - 1.2);
     marble.box(Fc.m(px, deck + 0.75, z, 0.8, 1.5, 0.8));
     lime.box(Fc.m(px, deck + 1.6, z, 0.9, 0.18, 0.9));
   }
-  // paving joints, mooring rings, bollards
-  for (let k = 0; k < 9; k++) {
-    const z = -L / 2 + 2 + (k / 8) * (L - 4);
-    lime.box(Fc.m(xm, deck + 0.01, z, w - 1.4, 0.03, 0.12));
-  }
+  // bollards along the quay face
   for (let k = 0; k < 4; k++) {
     const z = -L / 2 + 5 + k * ((L - 10) / 3);
     const bx = x0 + side * 2.0;
-    bronze.lathe(Fc.m(bx, deck, z), [0.01, 0, 0.32, 0, 0.26, 0.2, 0.2, 0.55, 0.34, 0.62, 0.3, 0.74, 0.01, 0.76], 8);
-    lime.box(Fc.m(x0 + side * 0.06, 1.8 + rnd() * 0.4, z + 0.5, 0.1, 0.5, 0.5));
+    bronze.cyl(Fc.m(bx, deck, z), 0.3, 0.22, 0.7, 5, 'top');
+  }
+  // spectators on the mole deck, cheering the field into the harbor mouth
+  for (let row = 0; row < 2; row++) {
+    const lx = x0 + side * (1.6 + row * 0.9);
+    for (let z = -L / 2 + 6; z < L / 2 - 1.5; z += 1.0) {
+      if (rnd() > 0.5 - row * 0.12) continue;
+      const wp = Fc.p(lx + (rnd() - 0.5) * 0.3, deck, z + (rnd() - 0.5) * 0.3);
+      const yaw = Math.atan2(side * c.rx, side * c.rz);
+      spots.push({ x: wp.x, y: wp.y, z: wp.z, yaw, scale: 0.86 + rnd() * 0.26 });
+    }
   }
   // stepped podium + guardian statue at the head near the pillar
   const px2 = x0 + side * 5.8;
   const FP = new Frame();
   FP.base.copy(Fc.m(px2, deck, 0));
   statue(env, FP, 1.15, side > 0 ? Math.PI * 0.12 : -Math.PI * 0.12);
-  // lamp posts with warm lights
-  for (const z of [-L / 2 + 3, L / 2 - 3]) {
+  // lamp posts (the one at the head of the mole carries a registered warm light)
+  [-L / 2 + 3, L / 2 - 3].forEach((z, li) => {
     const lx = x0 + side * 1.4;
     const P = Fc.p(lx, deck, z);
-    env.g('bronze').cyl(Fc.m(lx, deck, z), 0.16, 0.1, 4.6, 8, 'both');
-    env.g('brass').sphere(Fc.m(lx, deck + 4.9, z, 0.42, 0.52, 0.42), 8, 5);
+    env.g('bronze').cyl(Fc.m(lx, deck, z), 0.16, 0.1, 4.6, 6, 'both');
+    env.g('canvasGold').sphere(Fc.m(lx, deck + 4.9, z, 0.42, 0.52, 0.42), 7, 4);
     env.e('#ffd9a0', 3.2).sphere(Fc.m(lx, deck + 4.9, z, 0.3, 0.4, 0.3), 6, 4);
-    ctx.lights.add({ x: P.x, y: P.y + 4.9, z: P.z, color: '#ffd9a0', intensity: 70, distance: 30 });
-  }
+    if (li === 1) ctx.lights.add({ x: P.x, y: P.y + 4.9, z: P.z, color: '#ffd9a0', intensity: 70, distance: 30 });
+  });
 }
 
-export function buildHarborMouth(env: Env): DynamicPart {
+export function buildHarborMouth(env: Env, spots: CrowdSpot[]): DynamicPart {
   const keep = new Keep();
   const specs = pillarSpecs(env);
   let H = 40;
   for (const p of specs) { buildPillar(env, p, keep); H = p.H; }
   buildFloaters(env, H);
-  buildMole(env, -1);
-  buildMole(env, 1);
+  buildMole(env, -1, spots);
+  buildMole(env, 1, spots);
   return {
     update(): void { /* flames and lights animate themselves (fx shared time / light pulse) */ },
     dispose(): void { keep.dispose(); },

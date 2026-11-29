@@ -120,7 +120,8 @@ export const solarisStyle: TerrainStyle = {
 
   wall(q: WallQuery, out: WallBlend): void {
     const m = circ(q.mainS, L);
-    const hard = hardDesign(m, q);
+    // hardDesign compares against ABSOLUTE main-line ranges, so it must not see the wrapped (negative) distance.
+    const hard = hardDesign(q.mainS, q);
     out.a = hard.a;
     out.b = hard.b;
     out.mix = hard.mix;

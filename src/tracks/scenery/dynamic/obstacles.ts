@@ -16,6 +16,7 @@ import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import {
   bandArc, flatCyl, GroupSink, KitSink, LFrame, Owned, rockBlob, strut, TAU, type Sink,
 } from './propGeo';
+import { BRIDGE, layoutHasRailBridge } from '../ironvale/gorgeBridgeSpec'; // sector:gorge
 
 interface O {
   ctx: BuildContext;
@@ -491,20 +492,24 @@ function bargeDebris(o: O): void {
 
 /** Tall concrete bridge pier: stepped footing, tapering octagonal shaft, cutwater noses, bearing cap and girder stubs. */
 function bridgePier(o: O): void {
-  const { R, H, Ft, sink, rnd, toward } = o;
+  const { R, Ft, sink, rnd, toward } = o;
+  // sector:gorge  the rail bridge catastrophe owns the pylon steel (ironvale/gorgeBridge.ts): the pier is then only the
+  // concrete FOOT (BRIDGE.footTop) carrying a pier table for the two riveted lattice legs, so no pylon is drawn twice.
+  const foot = layoutHasRailBridge(o.ctx.layout.catastrophes);
+  const H = foot ? BRIDGE.footTop : o.H;
   const conc = sink.surface('concrete');
   const dark = sink.surface('darkConcrete');
   const steel = sink.surface('rustSteel');
   const hazard = sink.surface('hazard');
-  const shaftTop = H - 2.4;
-  const rTop = R * 0.82;
+  const shaftTop = H - (foot ? 1.5 : 2.4);
+  const rTop = R * (foot ? 0.9 : 0.82);
 
   flatCyl(conc, Ft.m(0, -o.depth, 0), R * 1.3, R * 1.3, o.depth + 0.8, 8);
   flatCyl(conc, Ft.m(0, 0.8, 0), R * 1.15, R * 1.05, 1.2, 8);
   flatCyl(conc, Ft.m(0, 2.0, 0), R * 1.0, rTop, shaftTop - 2.0, 8);
   // cutwater noses up- and downstream (vertical prisms, sloped tops)
   for (const dir of [-1, 1]) {
-    const h = Math.min(11, H * 0.4);
+    const h = Math.min(foot ? 6.5 : 11, H * (foot ? 0.7 : 0.4));
     conc.prism(Ft.m(0, 0, 0, 1, 1, 1, dir > 0 ? Math.PI / 2 : -Math.PI / 2), [R * 0.82, -1.2, R * 1.45, -1.2, R * 1.45, 0.4, R * 0.82, h], R * 1.1);
   }
   // construction joints, stains and the hazard collar above the water
@@ -516,8 +521,15 @@ function bridgePier(o: O): void {
     const a = (k / 8) * TAU + Math.PI / 8;
     const face = R * Math.cos(Math.PI / 8) * 0.99;
     (k % 2 ? dark : hazard).box(Ft.m(Math.cos(a) * face, 3.3, Math.sin(a) * face, 0.05, 1.1, R * 0.7, -a));
-    const hh = 2 + rnd() * 5;
+    const hh = 2 + rnd() * (foot ? 3 : 5);
     dark.box(Ft.m(Math.cos(a) * face, shaftTop - 1 - hh / 2, Math.sin(a) * face, 0.04, hh, 0.2 + rnd() * 0.3, -a));
+  }
+  if (foot) {
+    // pier table for the two steel legs (long axis along the canyon), corbels and a darker drip course
+    conc.box(Ft.m(0, shaftTop + 0.75, 0, R * 1.45, 1.5, R * 3.62));
+    dark.box(Ft.m(0, shaftTop + 0.12, 0, R * 1.52, 0.26, R * 3.7));
+    for (const z of [-R * 1.35, R * 1.35]) conc.box(Ft.m(0, shaftTop - 0.2, z, R * 1.2, 0.9, R * 0.9));
+    return;
   }
   // bearing cap, steel saddles and bridge girder stubs reaching toward the centre line
   conc.box(Ft.m(0, shaftTop + 0.6, 0, R * 2.4, 1.2, R * 1.5));
@@ -716,9 +728,13 @@ function wreckTangle(o: O): void {
   base.copy(F.m(shift * Math.cos(0.7), H - Ra, shift * Math.sin(0.7), 1, 1, 1, 0.7, 0, 0.1));
   archRib(steel, base, Ra, Math.max(0.9, R * 0.16), a0, a1, 8, Math.max(1.2, R * 0.2), member * 1.2);
   // bridge deck slab fragment with rails, sunk at an angle
-  base.copy(F.m(R * 0.15, 0.2, -R * 0.2, 1, 1, 1, rnd() * TAU, 0.1, -0.18));
-  dark.box(tmp.multiplyMatrices(base, new THREE.Matrix4().makeScale(R * 1.2, 0.4, R * 0.7)));
-  for (const z of [-R * 0.18, R * 0.18]) strut(steel, base, -R * 0.62, 0.32, z, R * 0.62, 0.32, z, 0.14);
+  // sector:gorge  with the rail bridge catastrophe the real deck sections lie here (ironvale/gorgeBridge.ts): no extra slab
+  const slabYaw = rnd() * TAU;
+  if (!layoutHasRailBridge(ctx.layout.catastrophes)) {
+    base.copy(F.m(R * 0.15, 0.2, -R * 0.2, 1, 1, 1, slabYaw, 0.1, -0.18));
+    dark.box(tmp.multiplyMatrices(base, new THREE.Matrix4().makeScale(R * 1.2, 0.4, R * 0.7)));
+    for (const z of [-R * 0.18, R * 0.18]) strut(steel, base, -R * 0.62, 0.32, z, R * 0.62, 0.32, z, 0.14);
+  }
   // burning cores: flames + embers light
   for (let k = 0; k < 2; k++) {
     const a = k * Math.PI + rnd();

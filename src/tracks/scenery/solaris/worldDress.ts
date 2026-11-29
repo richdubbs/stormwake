@@ -6,7 +6,7 @@
  * kit chunk (no shadow casting), so the whole archipelago costs one draw per material.
  */
 import * as THREE from 'three/webgpu';
-import { clamp, smoothstep } from '../../../core/math';
+import { smoothstep } from '../../../core/math';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { xf } from '../kit/GeoBuilder';
 import type { ClothPlacement } from '../kit/fx';
@@ -59,13 +59,14 @@ export interface DressStats {
   moles: number;
   boats: number;
   caves: number;
+  cormorants: number;
   glints: number;
   /** Centres of the villages (for gull flocks and flags). */
   hubs: Array<{ x: number; y: number; z: number; id: string }>;
 }
 
 export function newStats(): DressStats {
-  return { houses: 0, chapels: 0, windmills: 0, lighthouses: 0, monasteries: 0, cypress: 0, moles: 0, boats: 0, caves: 0, glints: 0, hubs: [] };
+  return { houses: 0, chapels: 0, windmills: 0, lighthouses: 0, monasteries: 0, cypress: 0, moles: 0, boats: 0, caves: 0, cormorants: 0, glints: 0, hubs: [] };
 }
 
 /** Meltemi: the wind blows from the north, so rotors face north (-Z) and pennants stream south. */
@@ -111,15 +112,15 @@ export function placeVillage(t: DressTarget, env: DressEnv, want: number, harbou
   const houses: House[] = [];
   const grid = new CircleGrid(10);
   const face = Math.atan2(env.toward.z - t.z, env.toward.x - t.x);
-  const hMax = Math.min(t.peak * 0.64, 64);
+  const hMax = Math.min(t.peak * 0.7, 70);
   const hMin = t.cove ? 1.6 : 2.6;
   const baseYaw = rng() * Math.PI;
   let cx = 0;
   let cz = 0;
-  const tries = want * 70;
+  const tries = want * 110;
   for (let n = 0; n < tries && houses.length < want; n++) {
-    const a = rng() < 0.82 ? face + (rng() + rng() - 1) * 1.5 : rng() * Math.PI * 2;
-    const r = Math.sqrt(rng()) * t.radius * 1.05;
+    const a = rng() < 0.9 ? face + (rng() + rng() + rng() - 1.5) * 0.95 : rng() * Math.PI * 2;
+    const r = (0.18 + 0.82 * Math.sqrt(rng())) * t.radius * 1.0;
     const x = t.x + Math.cos(a) * r;
     const z = t.z + Math.sin(a) * r;
     const h = H(x, z);
@@ -127,14 +128,15 @@ export function placeVillage(t: DressTarget, env: DressEnv, want: number, harbou
     const hx = (H(x + 3.5, z) - H(x - 3.5, z)) / 7;
     const hz = (H(x, z + 3.5) - H(x, z - 3.5)) / 7;
     const g = Math.hypot(hx, hz);
-    if (g > 0.62) continue;
+    if (g > 1.15) continue;
     let dens = fbm3(x * 0.02 + t.seed, 1.7, z * 0.02, 3);
     if (harbour) dens += 0.26 * (1 - smoothstep(30, 120, Math.hypot(x - harbour.x, z - harbour.z)));
-    if (dens < 0.46) continue;
-    const w = 4.6 + rng() * 4.2;
-    const d = 4.2 + rng() * 3.2;
-    const rad = (w + d) * 0.26;
-    if (grid.hits(x, z, rad, 1.2)) continue;
+    if (dens < 0.4) continue;
+    // far-field houses are scaled up ~1.5x so a village reads as a cluster of white cubes from a kilometre away
+    const w = 6.6 + rng() * 5.2;
+    const d = 5.6 + rng() * 3.8;
+    const rad = (w + d) * 0.25;
+    if (grid.hits(x, z, rad, 0.8)) continue;
     let yaw: number;
     if (g > 0.12) yaw = Math.atan2(-hx, -hz) + (rng() - 0.5) * 0.24; // long side along the contour
     else yaw = baseYaw + Math.floor(rng() * 2) * Math.PI / 2 + (rng() - 0.5) * 0.5;
@@ -149,9 +151,9 @@ export function placeVillage(t: DressTarget, env: DressEnv, want: number, harbou
       if (ph < lo) lo = ph;
       if (ph > hi) hi = ph;
     }
-    if (lo < 0.8 || hi - lo > 5.2) continue;
+    if (lo < 0.8 || hi - lo > 8.2) continue;
     const roll = rng();
-    houses.push({ x, z, w, d, yaw, roof: roll < 0.44 ? 1 : roll < 0.52 ? 2 : 0, upper: rng() < 0.14 });
+    houses.push({ x, z, w, d, yaw, roof: roll < 0.42 ? 1 : roll < 0.54 ? 2 : 0, upper: rng() < 0.2 });
     grid.add(x, z, rad);
     cx += x; cz += z;
   }
@@ -172,44 +174,52 @@ export function buildHouses(v: Village, env: DressEnv, near: number): void {
       if (ph < lo) lo = ph;
       if (ph > hi) hi = ph;
     }
-    const wallH = 3.2 + rng() * 2.4;
-    const base = Math.max(lo - 0.5, hi - 6.4);
+    const wallH = 4.6 + rng() * 3.0;
+    const base = Math.max(lo - 0.5, hi - 8.6);
     const top = hi + wallH;
     pal.plaster.box(xf(h.x, (base + top) / 2, h.z, h.w, top - base, h.d, h.yaw));
     let roofY = top;
     if (h.upper) {
       const uw = h.w * (0.5 + rng() * 0.2);
       const ud = h.d * (0.55 + rng() * 0.2);
-      const uh = 2.5 + rng();
+      const uh = 3.4 + rng() * 1.2;
       const ox = (rng() - 0.5) * (h.w - uw) * 0.8;
       const oz = (rng() - 0.5) * (h.d - ud) * 0.8;
       const ux = h.x + cs * ox + sn * oz;
       const uz = h.z - sn * ox + cs * oz;
       pal.plaster.box(xf(ux, top + uh / 2, uz, uw, uh, ud, h.yaw));
       roofY = top + uh;
-      if (h.roof === 1) hipRoof(pal.terracotta, ux, roofY, uz, uw, ud, h.yaw, 1.5);
-      else pal.plaster.box(xf(ux, roofY + 0.15, uz, uw + 0.5, 0.3, ud + 0.5, h.yaw));
-      if (h.roof !== 1) {
-        // flat top: the lower slab stays a white terrace
-        pal.plaster.box(xf(h.x, top + 0.12, h.z, h.w + 0.5, 0.24, h.d + 0.5, h.yaw));
-      }
+      if (h.roof === 1) hipRoof(pal.terracotta, ux, roofY, uz, uw, ud, h.yaw, 1.7);
     } else if (h.roof === 1) {
-      hipRoof(pal.terracotta, h.x, top, h.z, h.w, h.d, h.yaw, 0.26 * Math.min(h.w, h.d) + 0.4);
+      hipRoof(pal.terracotta, h.x, top, h.z, h.w, h.d, h.yaw, 0.3 * Math.min(h.w, h.d) + 0.5);
     } else if (h.roof === 2) {
-      // blue-washed terrace slab with a white parapet
-      pal.plaster.box(xf(h.x, top + 0.3, h.z, h.w + 0.5, 0.6, h.d + 0.5, h.yaw));
-      pal.blue.box(xf(h.x, top + 0.62, h.z, h.w - 0.5, 0.1, h.d - 0.5, h.yaw));
-    } else {
-      pal.plaster.box(xf(h.x, top + 0.14, h.z, h.w + 0.5, 0.28, h.d + 0.5, h.yaw));
+      // blue-washed terrace: one quad on the roof
+      quadAt(pal.blue, h.x, top + 0.06, h.z, h.w * 0.86, h.d * 0.86, h.yaw);
     }
     stats.houses++;
     // sun glints: a solar-heater facet on some near flat roofs and a bright tile on some terracotta
     if (near > 0 && rng() < 0.12 * near) {
       const gy = roofY + (h.roof === 1 && !h.upper ? 1.0 : 0.5);
-      env.pal.glint.box(xf(h.x + (rng() - 0.5) * h.w * 0.3, gy, h.z + (rng() - 0.5) * h.d * 0.3, 1.5, 0.1, 1.0, h.yaw, -0.45));
+      env.pal.glint.box(xf(h.x + (rng() - 0.5) * h.w * 0.3, gy, h.z + (rng() - 0.5) * h.d * 0.3, 2.6, 0.12, 1.8, h.yaw, -0.45));
       stats.glints++;
     }
   }
+}
+
+const qp = /*@__PURE__*/ new Float32Array(12);
+
+/** One horizontal quad (w x d, turned by yaw) facing up. */
+function quadAt(b: GeoBuilder, x: number, y: number, z: number, w: number, d: number, yaw: number): void {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  // rows run along local Z, columns along local X: column x row = +Y when X x Z... use flip to face up
+  let k = 0;
+  for (const lz of [-d / 2, d / 2]) {
+    for (const lx of [-w / 2, w / 2]) {
+      qp[k++] = x + c * lx + s * lz; qp[k++] = y; qp[k++] = z - s * lx + c * lz;
+    }
+  }
+  b.grid(2, 2, qp, { flip: true });
 }
 
 function hipRoof(b: GeoBuilder, x: number, y: number, z: number, w: number, d: number, yaw: number, height: number): void {
@@ -223,36 +233,31 @@ function hipRoof(b: GeoBuilder, x: number, y: number, z: number, w: number, d: n
 // ───────────────────────────── landmarks ─────────────────────────────
 
 function chapel(env: DressEnv, x: number, z: number, yaw: number): void {
-  const { pal, H, rng } = env;
+  const { pal, H } = env;
   const cs = Math.cos(yaw);
   const sn = Math.sin(yaw);
   let lo = H(x, z);
   let hi = lo;
   for (const [ox, oz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-    const ph = H(x + cs * ox * 3 + sn * oz * 3.4, z - sn * ox * 3 + cs * oz * 3.4);
+    const ph = H(x + cs * ox * 3.4 + sn * oz * 3.9, z - sn * ox * 3.4 + cs * oz * 3.9);
     lo = Math.min(lo, ph); hi = Math.max(hi, ph);
   }
-  const base = Math.max(lo - 0.6, hi - 6);
-  const wallTop = hi + 4.2;
-  pal.plaster.box(xf(x, (base + wallTop) / 2, z, 5.6, wallTop - base, 6.4, yaw));
-  // barrel-vault nave roof (blue) and the dome drum
-  pal.plaster.cyl(xf(x, wallTop, z, 1, 1, 1, yaw), 2.25, 2.25, 1.4, 10, 'none');
-  pal.plaster.cyl(xf(x, wallTop + 1.4, z, 1, 1, 1, yaw), 2.45, 2.45, 0.25, 10, 'both');
-  pal.blue.sphere(xf(x, wallTop + 1.62, z, 2.4, 2.1, 2.4, yaw), 10, 4, 0, Math.PI / 2);
-  pal.plaster.cyl(xf(x, wallTop + 3.6, z, 1, 1, 1, yaw), 0.16, 0.16, 1.5, 4, 'both');
-  pal.plaster.boxAt(x, wallTop + 4.45, z, 0.9, 0.16, 0.16, yaw);
+  const base = Math.max(lo - 0.6, hi - 6.5);
+  const wallTop = hi + 5.4;
+  pal.plaster.box(xf(x, (base + wallTop) / 2, z, 6.8, wallTop - base, 7.8, yaw));
+  // dome drum + blue dome + cross
+  pal.plaster.cyl(xf(x, wallTop, z, 1, 1, 1, yaw), 2.7, 2.7, 1.5, 8, 'top');
+  pal.blue.sphere(xf(x, wallTop + 1.5, z, 2.95, 2.6, 2.95, yaw), 8, 3, 0, Math.PI / 2);
+  pal.plaster.cyl(xf(x, wallTop + 4.0, z, 1, 1, 1, yaw), 0.14, 0.14, 2.0, 4, 'both');
+  pal.plaster.boxAt(x, wallTop + 5.4, z, 1.2, 0.2, 0.2, yaw);
   // bell gable on the front
-  const fx = x + sn * 3.3;
-  const fz = z + cs * 3.3;
-  pal.plaster.box(xf(fx, wallTop + 0.9, fz, 1.6, 1.8, 0.7, yaw));
-  pal.blue.sphere(xf(fx, wallTop + 1.8, fz, 0.8, 0.6, 0.45, yaw), 6, 3, 0, Math.PI / 2);
-  // approach steps
-  for (let i = 0; i < 3; i++) pal.plaster.box(xf(x + sn * (3.8 + i * 0.8), base + 0.3 + i * 0.35, z + cs * (3.8 + i * 0.8), 3 - i * 0.4, 0.7, 0.9, yaw));
+  const fx = x + sn * 4.0;
+  const fz = z + cs * 4.0;
+  pal.plaster.box(xf(fx, wallTop + 1.1, fz, 2.0, 2.2, 0.8, yaw));
   env.stats.chapels++;
-  void rng;
 }
 
-/** Windmill tower; returns the rotor record for the animated sails. */
+/** Windmill tower; registers the rotor (hub, facing, speed) that worldLife animates. */
 function windmill(env: DressEnv, x: number, z: number, scale: number): void {
   const { pal, H, rng } = env;
   const g = H(x, z);
@@ -260,17 +265,16 @@ function windmill(env: DressEnv, x: number, z: number, scale: number): void {
   for (let k = 0; k < 4; k++) lo = Math.min(lo, H(x + Math.cos(k * 1.57) * 3.4 * scale, z + Math.sin(k * 1.57) * 3.4 * scale));
   const base = lo - 1.4;
   const h = 9.4 * scale;
-  pal.limestone.cyl(xf(x, base, z), 3.7 * scale, 3.3 * scale, g + 0.9 - base, 10, 'none');
-  pal.plaster.cyl(xf(x, g + 0.9, z), 3.25 * scale, 2.35 * scale, h, 10, 'top');
-  pal.dark.boxAt(x + 0, g + 1.1 + 1.0 * scale, z + 3.2 * scale, 1.0 * scale, 2.0 * scale, 0.5, 0);
-  pal.terracotta.cyl(xf(x, g + 0.9 + h, z), 2.8 * scale, 0.2, 3.4 * scale, 10, 'bottom');
-  pal.limestone.cyl(xf(x, g + 0.9 + h * 0.62, z), 3.0 * scale, 2.95 * scale, 0.5, 10, 'both');
+  pal.limestone.cyl(xf(x, base, z), 3.7 * scale, 3.3 * scale, g + 0.9 - base, 8, 'none');
+  pal.plaster.cyl(xf(x, g + 0.9, z), 3.25 * scale, 2.35 * scale, h, 8, 'none');
+  pal.dark.boxAt(x, g + 1.1 + 1.0 * scale, z + 3.2 * scale, 1.0 * scale, 2.0 * scale, 0.5, 0);
+  pal.terracotta.cyl(xf(x, g + 0.9 + h, z), 2.8 * scale, 0.2, 3.4 * scale, 8, 'bottom');
   const yaw = WIND_ROTOR_YAW + (rng() - 0.5) * 0.7;
   // rotor hub on the windward side (local -Z)
   const off = 2.2 * scale + 0.7;
   env.windmills.push({
     x: x - Math.sin(yaw) * off, y: g + 0.9 + h * 0.8, z: z - Math.cos(yaw) * off, yaw, scale,
-    speed: (0.32 + rng() * 0.34) * (rng() < 0.2 ? -0.0 : 1) || 0.3, phase: rng() * 6.28,
+    speed: 0.3 + rng() * 0.35, phase: rng() * 6.28,
   });
   env.stats.windmills++;
 }
@@ -284,15 +288,17 @@ function lighthouse(env: DressEnv, x: number, z: number, scale: number): void {
   const s = scale;
   // keeper's house and enclosure wall
   pal.plaster.boxAt(x + 6.5 * s, g + 1.8, z + 2 * s, 7 * s, 3.6, 4.4 * s, 0.3);
-  hipRoofTo(pal, x + 6.5 * s, g + 3.6, z + 2 * s, 7 * s, 4.4 * s, 0.3, 1.6);
+  hipRoof(pal.terracotta, x + 6.5 * s, g + 3.6, z + 2 * s, 7 * s, 4.4 * s, 0.3, 1.6);
   pal.limestone.cyl(xf(x, base, z), 5.2 * s, 4.4 * s, g + 0.6 - base, 12, 'none');
   pal.plaster.cyl(xf(x, g + 0.6, z), 3.9 * s, 2.5 * s, 18 * s, 12, 'none');
-  pal.terracotta.cyl(xf(x, g + 0.6 + 6 * s, z), 3.34 * s, 3.1 * s, 2.4 * s, 12, 'none');
-  pal.terracotta.cyl(xf(x, g + 0.6 + 12 * s, z), 2.9 * s, 2.68 * s, 2.0 * s, 12, 'none');
+  // two terracotta bands proud of the tapering tower (tower radius 3.9 s at the foot, 2.5 s at the gallery)
+  const tr = (y: number): number => (3.9 - 1.4 * (y / 18)) * s + 0.18;
+  pal.terracotta.cyl(xf(x, g + 0.6 + 6 * s, z), tr(6), tr(8.4), 2.4 * s, 12, 'none');
+  pal.terracotta.cyl(xf(x, g + 0.6 + 12 * s, z), tr(12), tr(14), 2.0 * s, 12, 'none');
   const top = g + 0.6 + 18 * s;
   pal.limestone.cyl(xf(x, top, z), 3.5 * s, 3.5 * s, 0.7 * s, 12, 'both');
-  pal.dark.cyl(xf(x, top + 0.7 * s, z), 1.9 * s, 1.9 * s, 2.5 * s, 10, 'none');
-  pal.glint.cyl(xf(x, top + 0.9 * s, z), 1.2 * s, 1.2 * s, 1.9 * s, 8, 'none');
+  pal.glint.cyl(xf(x, top + 0.7 * s, z), 1.9 * s, 1.9 * s, 2.5 * s, 10, 'none');
+  for (let k = 0; k < 4; k++) pal.dark.boxAt(x + Math.cos(k * 1.571 + 0.4) * 1.9 * s, top + 1.95 * s, z + Math.sin(k * 1.571 + 0.4) * 1.9 * s, 0.22 * s, 2.5 * s, 0.22 * s);
   pal.terracotta.cyl(xf(x, top + 3.2 * s, z), 2.5 * s, 0.15, 2.4 * s, 10, 'bottom');
   pal.dark.cyl(xf(x, top + 5.6 * s, z), 0.12, 0.12, 2.2 * s, 4, 'both');
   env.flags.push({ x, y: top + 7.6 * s, z, yaw: WIND_FLAG_YAW, width: 3.4, height: 1.8, colorA: '#1f5fbf', colorB: '#ffffff', stripes: 3, flutter: 1 });
@@ -300,61 +306,60 @@ function lighthouse(env: DressEnv, x: number, z: number, scale: number): void {
   env.stats.hubs.push({ x, y: top, z, id: 'lighthouse' });
 }
 
-function hipRoofTo(pal: Palette, x: number, y: number, z: number, w: number, d: number, yaw: number, h: number): void {
-  hipRoof(pal.terracotta, x, y, z, w, d, yaw, h);
-}
-
 /** Monastery on a flattened crag summit: stepped whitewashed blocks, bell tower, domed katholikon, buttressed walls. */
 function monastery(env: DressEnv, cx: number, cz: number, topY: number): void {
-  const { pal, rng, H } = env;
-  const R = 17;
+  const { pal, H } = env;
+  const k = 1.5; // far-field scale: the crag is seen from a kilometre or more
+  const R = 17 * k;
   // buttressed retaining wall ring and podium
-  const ringSeg = 14;
+  const ringSeg = 16;
   for (let i = 0; i < ringSeg; i++) {
     const a = (i / ringSeg) * Math.PI * 2;
-    const rr = R + 1.2 * Math.sin(i * 2.4);
+    const rr = R + 1.2 * k * Math.sin(i * 2.4);
     const px = cx + Math.cos(a) * rr;
     const pz = cz + Math.sin(a) * rr * 0.86;
     const ph = H(px, pz);
-    const bottom = Math.min(ph, topY) - 5;
-    pal.limestone.box(xf(px, (bottom + topY + 1.3) / 2, pz, 6.3, topY + 1.3 - bottom, 3.2, -a));
-    pal.limestone.boxAt(px, topY + 1.5, pz, 6.6, 0.45, 3.5, -a);
+    const bottom = Math.min(ph, topY) - 6;
+    pal.plaster.box(xf(px, (bottom + topY + 1.5) / 2, pz, 6.3 * k, topY + 1.5 - bottom, 3.2 * k, -a));
+    pal.plaster.boxAt(px, topY + 1.7, pz, 6.6 * k, 0.5, 3.5 * k, -a);
   }
-  pal.limestone.cyl(xf(cx, topY - 1.5, cz, 1, 1, 0.86), R + 0.6, R + 0.2, 2.9, 14, 'top');
-  // blocks of cells, stepping up toward the church
+  pal.plaster.cyl(xf(cx, topY - 1.5, cz, 1, 1, 0.86), R + 0.6, R + 0.2, 3.1, 16, 'top');
+  const y0 = topY + 1.5;
+  // blocks of cells, stepping up toward the church: [dx, dz, w, d, h, yaw, roof]
   const blocks: Array<[number, number, number, number, number, number, number]> = [
     [-9, -4, 9.5, 5.5, 5.2, 0.12, 1], [-6, 6, 8, 5, 6.4, -0.2, 0], [8, 7, 7.5, 6, 4.6, 0.05, 1],
     [10, -5, 6.8, 5.2, 7.2, 0.3, 2], [-1, 9, 6.2, 4.6, 4.2, 0, 1], [-11, 4, 5.4, 5, 8.4, 0.5, 0],
   ];
-  for (const [dx, dz, w, d, h, yaw, roof] of blocks) {
-    const x = cx + dx; const z = cz + dz;
-    pal.plaster.box(xf(x, topY + 1.3 + h / 2, z, w, h, d, yaw));
-    if (roof === 1) hipRoof(pal.terracotta, x, topY + 1.3 + h, z, w, d, yaw, 2.2);
+  for (const [dx, dz, w0, d0, h0, yaw, roof] of blocks) {
+    const x = cx + dx * k; const z = cz + dz * k;
+    const w = w0 * k; const d = d0 * k; const h = h0 * k;
+    pal.plaster.box(xf(x, y0 + h / 2, z, w, h, d, yaw));
+    if (roof === 1) hipRoof(pal.terracotta, x, y0 + h, z, w, d, yaw, 2.6 * k);
     else if (roof === 2) {
-      pal.plaster.box(xf(x, topY + 1.3 + h + 0.3, z, w + 0.5, 0.6, d + 0.5, yaw));
-      pal.blue.box(xf(x, topY + 1.3 + h + 0.65, z, w - 0.6, 0.1, d - 0.6, yaw));
-    } else pal.plaster.box(xf(x, topY + 1.3 + h + 0.15, z, w + 0.5, 0.3, d + 0.5, yaw));
-    // window rows
-    for (let k = -1; k <= 1; k++) pal.dark.box(xf(x + k * w * 0.28 + Math.cos(yaw) * 0.0, topY + 1.3 + h * 0.6, z + d * 0.5 + 0.05, 0.9, 1.3, 0.12, yaw));
+      pal.plaster.box(xf(x, y0 + h + 0.4, z, w + 0.6, 0.8, d + 0.6, yaw));
+      quadAt(pal.blue, x, y0 + h + 0.82, z, w - 0.8, d - 0.8, yaw);
+    }
+    pal.dark.box(xf(x, y0 + h * 0.6, z + d * 0.5 + 0.05, 1.3 * k, 1.7 * k, 0.12, yaw));
   }
   // katholikon (church): nave + blue dome on a drum, apse, cross
-  pal.plaster.box(xf(cx + 1, topY + 1.3 + 3.6, cz - 2, 8.5, 7.2, 10.5, 0.08));
-  pal.terracotta.prism(xf(cx + 1, topY + 1.3 + 7.2, cz - 2, 1, 1, 1, 0.08 + Math.PI / 2), [-5.4, 0, 5.4, 0, 0, 2.4], 8.9);
-  pal.plaster.cyl(xf(cx + 1, topY + 1.3 + 7.2, cz - 2), 3.1, 3.1, 2.2, 12, 'none');
-  pal.plaster.cyl(xf(cx + 1, topY + 1.3 + 9.4, cz - 2), 3.4, 3.4, 0.35, 12, 'both');
-  pal.blue.sphere(xf(cx + 1, topY + 1.3 + 9.7, cz - 2, 3.3, 3.2, 3.3), 12, 5, 0, Math.PI / 2);
-  pal.plaster.cyl(xf(cx + 1, topY + 1.3 + 12.9, cz - 2), 0.16, 0.16, 2.2, 4, 'both');
-  pal.plaster.boxAt(cx + 1, topY + 1.3 + 14.5, cz - 2, 1.3, 0.2, 0.2, 0);
-  pal.plaster.cyl(xf(cx + 1 + Math.sin(0.08) * 5.4, topY + 1.3, cz - 2 - 5.4), 2.4, 2.4, 5, 8, 'top');
-  // bell tower
-  pal.plaster.box(xf(cx - 4, topY + 1.3 + 7, cz - 9, 3.6, 14, 3.6, 0.1));
-  pal.dark.box(xf(cx - 4, topY + 1.3 + 12.3, cz - 7.1, 1.4, 2.2, 0.15, 0.1));
-  pal.terracotta.cyl(xf(cx - 4, topY + 1.3 + 14, cz - 9, 1, 1, 1, 0.1 + Math.PI / 4), 3.2, 0.12, 3.4, 4, 'bottom');
-  env.flags.push({ x: cx - 4, y: topY + 1.3 + 21, z: cz - 9, yaw: WIND_FLAG_YAW, width: 3.2, height: 1.7, colorA: '#ffffff', colorB: '#1f5fbf', stripes: 3, flutter: 1 });
-  pal.dark.cyl(xf(cx - 4, topY + 1.3 + 17.4, cz - 9), 0.11, 0.11, 3.6, 4, 'both');
+  const nx = cx + 1.5 * k;
+  const nz = cz - 2 * k;
+  pal.plaster.box(xf(nx, y0 + 3.6 * k, nz, 8.5 * k, 7.2 * k, 10.5 * k, 0.08));
+  pal.terracotta.prism(xf(nx, y0 + 7.2 * k, nz, 1, 1, 1, 0.08 + Math.PI / 2), [-5.4 * k, 0, 5.4 * k, 0, 0, 2.6 * k], 8.9 * k);
+  pal.plaster.cyl(xf(nx, y0 + 7.2 * k, nz), 3.1 * k, 3.1 * k, 2.4 * k, 10, 'top');
+  pal.blue.sphere(xf(nx, y0 + 9.6 * k, nz, 3.4 * k, 3.3 * k, 3.4 * k), 10, 4, 0, Math.PI / 2);
+  pal.plaster.cyl(xf(nx, y0 + 12.9 * k, nz), 0.2, 0.2, 2.6 * k, 4, 'both');
+  pal.plaster.boxAt(nx, y0 + 14.7 * k, nz, 1.6 * k, 0.3, 0.3, 0);
+  // bell tower with a pennant
+  const tx = cx - 4 * k;
+  const tz = cz - 9 * k;
+  pal.plaster.box(xf(tx, y0 + 7 * k, tz, 3.8 * k, 14 * k, 3.8 * k, 0.1));
+  pal.dark.box(xf(tx, y0 + 12.3 * k, tz + 1.95 * k, 1.5 * k, 2.4 * k, 0.15, 0.1));
+  hipRoof(pal.terracotta, tx, y0 + 14 * k, tz, 3.8 * k, 3.8 * k, 0.1, 4 * k);
+  pal.dark.cyl(xf(tx, y0 + 18 * k, tz), 0.14, 0.14, 4 * k, 4, 'both');
+  env.flags.push({ x: tx, y: y0 + 22 * k, z: tz, yaw: WIND_FLAG_YAW, width: 3.8 * k, height: 2 * k, colorA: '#ffffff', colorB: '#1f5fbf', stripes: 3, flutter: 1 });
   env.stats.monasteries++;
-  env.stats.hubs.push({ x: cx, y: topY + 10, z: cz, id: 'monastery' });
-  void rng;
+  env.stats.hubs.push({ x: cx, y: topY + 14, z: cz, id: 'monastery' });
 }
 
 // ───────────────────────────── vegetation ─────────────────────────────
@@ -377,9 +382,9 @@ function cypressRows(env: DressEnv, v: Village, t: DressTarget, count: number): 
       const z = z0 + Math.sin(dirA) * i * 4.6 + (rng() - 0.5) * 1.4;
       const h = H(x, z);
       if (h < 2.2 || v.grid.hits(x, z, 1.6, 0)) continue;
-      const th = 7.5 + rng() * 5.5;
-      const rad = 1.1 + rng() * 0.6;
-      pal.foliage.cyl(xf(x, h - 0.6, z), rad, 0.05, th + 0.6, 5, 'none');
+      const th = 9 + rng() * 6;
+      const rad = 1.5 + rng() * 0.8;
+      pal.foliage.cyl(xf(x, h - 0.6, z), rad, 0.05, th + 0.6, 4, 'none');
       placed++;
     }
   }
@@ -394,7 +399,7 @@ function mole(env: DressEnv, sx: number, sz: number, nx: number, nz: number, hoo
   const tz = nx * hook;
   const N = 12;
   const pts = new Float32Array((N + 1) * 4 * 3);
-  const top = env.sea + 2.3;
+  const top = env.sea + 3.0;
   let ex = sx;
   let ez = sz;
   for (let i = 0; i <= N; i++) {
@@ -411,7 +416,7 @@ function mole(env: DressEnv, sx: number, sz: number, nx: number, nz: number, hoo
     const ul = Math.hypot(ux, uz);
     const qx = -uz / ul;
     const qz = ux / ul;
-    const w = 2.6;
+    const w = 3.2;
     const o = i * 12;
     pts[o] = px + qx * (w + 0.9); pts[o + 1] = env.sea - 2.2; pts[o + 2] = pz + qz * (w + 0.9);
     pts[o + 3] = px + qx * w; pts[o + 4] = top; pts[o + 5] = pz + qz * w;
@@ -419,15 +424,15 @@ function mole(env: DressEnv, sx: number, sz: number, nx: number, nz: number, hoo
     pts[o + 9] = px - qx * (w + 0.9); pts[o + 10] = env.sea - 2.2; pts[o + 11] = pz - qz * (w + 0.9);
     ex = px; ez = pz;
   }
-  pal.limestone.grid(N + 1, 4, pts, { flip: hook > 0 });
+  // columns run outer-foot, outer-top, inner-top, inner-foot (left of travel to right): colDir x rowDir points down, so flip
+  pal.limestone.grid(N + 1, 4, pts, { flip: true });
   // end cap, lamp tower and parapet blocks
-  pal.limestone.cyl(xf(ex, top - 0.1, ez), 3.3, 3.3, 1.1, 10, 'both');
-  pal.plaster.cyl(xf(ex, top + 1.0, ez), 1.15, 0.85, 5.4, 8, 'none');
-  pal.dark.cyl(xf(ex, top + 6.4, ez), 0.8, 0.8, 1.3, 8, 'none');
-  pal.glint.cyl(xf(ex, top + 6.5, ez), 0.55, 0.55, 1.1, 6, 'none');
-  pal.terracotta.cyl(xf(ex, top + 7.7, ez), 1.2, 0.1, 1.2, 8, 'bottom');
-  env.flags.push({ x: ex + 1.6, y: top + 6.4, z: ez, yaw: WIND_FLAG_YAW, width: 2.6, height: 1.4, colorA: '#1f5fbf', colorB: '#ffffff', stripes: 3, flutter: 1 });
-  pal.dark.cyl(xf(ex + 1.6, top, ez), 0.09, 0.09, 6.4, 4, 'both');
+  pal.limestone.cyl(xf(ex, env.sea - 2.2, ez), 4.2, 3.5, top - env.sea + 2.3, 10, 'both');
+  pal.plaster.cyl(xf(ex, top + 0.1, ez), 1.6, 1.15, 7.4, 8, 'none');
+  pal.glint.cyl(xf(ex, top + 7.5, ez), 1.15, 1.15, 1.6, 8, 'none');
+  pal.terracotta.cyl(xf(ex, top + 9.1, ez), 1.7, 0.1, 1.8, 8, 'bottom');
+  env.flags.push({ x: ex + 2.4, y: top + 8.4, z: ez, yaw: WIND_FLAG_YAW, width: 3.0, height: 1.6, colorA: '#1f5fbf', colorB: '#ffffff', stripes: 3, flutter: 1 });
+  pal.dark.cyl(xf(ex + 2.4, top, ez), 0.1, 0.1, 8.4, 4, 'both');
   env.stats.moles++;
   return { x: ex, z: ez };
 }
@@ -439,7 +444,7 @@ function caique(env: DressEnv, x: number, z: number, yaw: number, kind: number):
   const hull = kind === 0 ? pal.blue : kind === 1 ? pal.terracotta : pal.plaster;
   // local +X is the hull's length axis; yaw turns it
   hull.prism(xf(x, sea + 0.05, z, 1, 1, 1, yaw), hullProfile, 2.3);
-  pal.plaster.box(xf(x - Math.cos(yaw) * -1.2, sea + 1.95, z + Math.sin(yaw) * -1.2, 1.9, 1.5, 1.7, yaw));
+  pal.plaster.box(xf(x + Math.cos(yaw) * 1.2, sea + 1.95, z - Math.sin(yaw) * 1.2, 1.9, 1.5, 1.7, yaw));
   env.stats.boats++;
 }
 
@@ -453,20 +458,25 @@ function harbour(env: DressEnv, t: DressTarget, H: HeightQuery): { x: number; z:
   // walk from the island centre toward the course until the land ends
   let d = 0;
   while (d < t.radius * 2.4 && H(t.x + nx * d, t.z + nz * d) > 0.7) d += 3;
+  if (d >= t.radius * 2.4) return null;
   const sx = t.x + nx * d;
   const sz = t.z + nz * d;
-  if (d >= t.radius * 2.4) return null;
   const hook = env.rng() < 0.5 ? 1 : -1;
   mole(env, sx, sz, nx, nz, hook);
-  // moored fishing boats in the lee of the mole
-  const n = 4 + Math.floor(env.rng() * 5);
-  for (let i = 0; i < n; i++) {
-    const along = 12 + env.rng() * 30;
-    const side = -hook * (6 + env.rng() * 22) * 0.5 + hook * 4;
-    const x = sx + nx * along - nz * hook * side * 0.6;
-    const z = sz + nz * along + nx * hook * side * 0.6;
-    if (H(x, z) > -1) continue;
-    caique(env, x, z, Math.atan2(nz, nx) + (env.rng() - 0.5) * 1.1 + Math.PI / 2 * (env.rng() < 0.5 ? 0 : 1), Math.floor(env.rng() * 3));
+  // moored caiques in the lee of the mole: the concave side, between the mole and the quay
+  const tx = -nz * hook;
+  const tz = nx * hook;
+  const wanted = 4 + Math.floor(env.rng() * 5);
+  let placed = 0;
+  for (let k = 0; k < wanted * 6 && placed < wanted; k++) {
+    const along = 8 + env.rng() * 36;
+    const tau = (along + 8) / 62;
+    const lateral = 34 * tau * tau + 7 + env.rng() * 14;
+    const x = sx + nx * along + tx * lateral;
+    const z = sz + nz * along + tz * lateral;
+    if (H(x, z) > -1.2) continue;
+    caique(env, x, z, Math.atan2(-tz, tx) + (env.rng() - 0.5) * 0.9 + (env.rng() < 0.5 ? 0 : Math.PI), Math.floor(env.rng() * 3));
+    placed++;
   }
   return { x: sx, z: sz };
 }
@@ -489,7 +499,30 @@ function seaCave(env: DressEnv, t: DressTarget, H: HeightQuery): void {
   // arched mouth: a dark prism pushed into the rock; its front face sits proud of the cliff
   const arch = [-3.0, 0, 3.0, 0, 3.0, 2.6, 1.9, 4.6, 0, 5.6, -1.9, 4.6, -3.0, 2.6];
   pal.dark.prism(xf(x, env.sea + 0.1, z, 1, 1, 1, yaw + Math.PI), arch, 2.2);
+  // spray hanging at the foot of the stack (VFX mist volume)
+  env.ctx.mist.push({ x: x + nx * 4, y: env.sea, z: z + nz * 4, radius: 17, height: 9, density: 0.3 });
   env.stats.caves++;
+}
+
+/** A cormorant standing on a ledge (about 2x life size so it still reads from a few hundred metres): body, neck, head, beak. */
+function cormorant(env: DressEnv, x: number, y: number, z: number, yaw: number): void {
+  const b = env.pal.dark;
+  b.box(xf(x, y + 0.75, z, 0.95, 1.2, 1.9, yaw, -0.35));
+  b.box(xf(x - Math.sin(yaw) * 0.55, y + 1.75, z - Math.cos(yaw) * 0.55, 0.38, 1.1, 0.4, yaw));
+  env.stats.cormorants++;
+}
+
+/** Cormorants on the low rim of a stack: first land (above 2 m) met from the sea at a few angles. */
+function perchCormorants(env: DressEnv, t: DressTarget, H: HeightQuery): void {
+  for (let k = 0; k < t.cormorants; k++) {
+    const a = env.rng() * Math.PI * 2;
+    let d = t.radius * 1.6;
+    while (d > 0 && H(t.x + Math.cos(a) * d, t.z + Math.sin(a) * d) < 2.2) d -= 1;
+    if (d <= 0) continue;
+    const x = t.x + Math.cos(a) * (d - 0.5);
+    const z = t.z + Math.sin(a) * (d - 0.5);
+    cormorant(env, x, H(x, z), z, Math.atan2(-Math.cos(a), -Math.sin(a)) + (env.rng() - 0.5) * 0.8);
+  }
 }
 
 // ───────────────────────────── target driver ─────────────────────────────
@@ -568,32 +601,32 @@ export function planDressing(t: DressTarget, env: DressEnv, Hplan: HeightQuery):
         }
       }
       if (t.lighthouse) {
-        // a cape: the highest rim point (first land met from the sea) on the far side of the village
-        let best: { x: number; z: number; h: number } | null = null;
-        for (let k = 0; k < 28; k++) {
-          const a = (k / 28) * Math.PI * 2 + e.rng() * 0.2;
-          let d = t.radius * 1.5;
-          while (d > 0 && H(t.x + Math.cos(a) * d, t.z + Math.sin(a) * d) < 9) d -= 2.5;
+        // a cape: a coastal knoll (first land of 6 m+ met from the sea) away from the harbour, preferring the high ones
+        let best: { x: number; z: number; h: number; score: number } | null = null;
+        for (let k = 0; k < 36; k++) {
+          const a = (k / 36) * Math.PI * 2 + e.rng() * 0.15;
+          let d = t.radius * 1.6;
+          while (d > 0 && H(t.x + Math.cos(a) * d, t.z + Math.sin(a) * d) < 6) d -= 2.5;
           if (d <= 0) continue;
-          const x = t.x + Math.cos(a) * (d - 4);
-          const z = t.z + Math.sin(a) * (d - 4);
+          const x = t.x + Math.cos(a) * (d - 3);
+          const z = t.z + Math.sin(a) * (d - 3);
           const h = H(x, z);
-          if (village.grid.hits(x, z, 7, 1)) continue;
+          if (village.grid.hits(x, z, 9, 1) || h > 75) continue;
           const g = Math.hypot(H(x + 4, z) - H(x - 4, z), H(x, z + 4) - H(x, z - 4)) / 8;
-          if (g > 0.5 || h > 70) continue;
-          const score = h - 0.04 * Math.hypot(x - env.toward.x, z - env.toward.z);
-          if (!best || score > best.h) best = { x, z, h: score };
+          const away = Math.hypot(x - env.toward.x, z - env.toward.z) < Math.hypot(t.x - env.toward.x, t.z - env.toward.z) ? 0 : 1;
+          const score = h * 0.5 - g * 30 + away * 8;
+          if (!best || score > best.score) best = { x, z, h, score };
         }
         if (best) {
-          lighthouse(e, best.x, best.z, 1.15);
-          village.grid.add(best.x, best.z, 7);
+          lighthouse(e, best.x, best.z, 1.6);
+          village.grid.add(best.x, best.z, 9);
         }
       }
       if (t.monastery) monastery(e, t.x, t.z, H(t.x, t.z));
       if (t.cypress > 0) cypressRows(e, village, t, Math.round(t.cypress * Math.min(1, e.density + 0.2)));
       if (t.mole) harbour(e, t, H);
       for (let c = 0; c < t.caves; c++) seaCave(e, t, H);
-      void clamp;
+      if (t.cormorants > 0) perchCormorants(e, t, H);
     },
   };
 }

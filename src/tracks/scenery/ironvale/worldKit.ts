@@ -58,8 +58,23 @@ export class Own {
 
 // ───────────────────────────── small math ─────────────────────────────
 
-export const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+/**
+ * Static geometry of this module goes into ONE kit chunk (the whole lap): the handful of materials below cost exactly one
+ * draw call each instead of one per 400 m chunk (the geometry is only ~50k triangles, cheaper than extra draws).
+ * (x, z) is accepted for symmetry with kit.surface but ignored.
+ */
+const cq = (_v: number): number => 0;
+/** Thin lattice steel does not enter the shadow pass (cost) - concrete masses do. */
+export const steelB = (ctx: BuildContext, x: number, z: number): GeoBuilder => ctx.kit.surface('paintedSteel', cq(x), cq(z), false);
+export const concB = (ctx: BuildContext, x: number, z: number): GeoBuilder => ctx.kit.surface('concrete', cq(x), cq(z));
+export const darkB = (ctx: BuildContext, x: number, z: number): GeoBuilder => ctx.kit.surface('darkConcrete', cq(x), cq(z));
+/** The module's three static emissive variants (few materials: crimson lamps, amber lamps, cold cyan-white glass). */
+export const emCrimson = (ctx: BuildContext, x: number, z: number): GeoBuilder => ctx.kit.emissive('#FF1A2B', 6, cq(x), cq(z));
+export const emAmber = (ctx: BuildContext, x: number, z: number): GeoBuilder => ctx.kit.emissive('#FF9B26', 6, cq(x), cq(z));
+export const emCold = (ctx: BuildContext, x: number, z: number): GeoBuilder => ctx.kit.emissive('#8CF3FF', 3.4, cq(x), cq(z));
+export const customB = (ctx: BuildContext, material: THREE.Material, x: number, z: number): GeoBuilder => ctx.kit.custom(material, cq(x), cq(z));
 
 /** Yaw (about +Y, positive turns LEFT, 0 = -Z) of the horizontal direction (dx, dz). */
 export const yawOf = (dx: number, dz: number): number => Math.atan2(-dx, -dz);
@@ -132,11 +147,50 @@ export function strut(
   g.grid(2, 5, _ring, { closeCols: true });
 }
 
+const _ring3 = new Float32Array(24);
+const TRI_C = [1, -0.5, -0.5, 1] as const;
+const TRI_S = [0, 0.8660254, -0.8660254, 0] as const;
+
+/** Triangular-section tube (6 triangles): braces, rails, rungs. `w` is the circumradius. */
+export function strut3(g: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, w2 = w): void {
+  let dx = bx - ax;
+  let dy = by - ay;
+  let dz = bz - az;
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-4) return;
+  dx /= len; dy /= len; dz /= len;
+  let hx = 0; let hy = 1; let hz = 0;
+  if (Math.abs(dy) > 0.92) { hx = 1; hy = 0; hz = 0; }
+  let ux = dy * hz - dz * hy;
+  let uy = dz * hx - dx * hz;
+  let uz = dx * hy - dy * hx;
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  ux /= ul; uy /= ul; uz /= ul;
+  const vx = dy * uz - dz * uy;
+  const vy = dz * ux - dx * uz;
+  const vz = dx * uy - dy * ux;
+  for (let row = 0; row < 2; row++) {
+    const px = row === 0 ? ax : bx;
+    const py = row === 0 ? ay : by;
+    const pz = row === 0 ? az : bz;
+    const w0 = row === 0 ? w : w2;
+    for (let k = 0; k < 4; k++) {
+      const cc = TRI_C[k]!;
+      const ss = TRI_S[k]!;
+      const o = (row * 4 + k) * 3;
+      _ring3[o] = px + (ux * cc + vx * ss) * w0;
+      _ring3[o + 1] = py + (uy * cc + vy * ss) * w0;
+      _ring3[o + 2] = pz + (uz * cc + vz * ss) * w0;
+    }
+  }
+  g.grid(2, 4, _ring3, { closeCols: true });
+}
+
 // ───────────────────────────── channel / terrain probes ─────────────────────────────
 
 /** Planar distance to the nearest channel EDGE over every branch (negative inside a channel). */
 export class Course {
-  private readonly cell = 128;
+  private readonly cell = 256;
   private readonly cells = new Map<number, number[]>();
   private readonly nx: number[] = [];
   private readonly nz: number[] = [];
@@ -158,11 +212,11 @@ export class Course {
 
   private key(ix: number, iz: number): number { return (ix + 512) * 1024 + (iz + 512); }
 
-  /** Exact for results below ~62 m; larger distances are reported as 62. */
+  /** Exact for results below ~190 m; larger distances are reported as 190. */
   clearance(x: number, z: number): number {
     const cx = Math.floor(x / this.cell);
     const cz = Math.floor(z / this.cell);
-    let best = 62;
+    let best = 190;
     for (let ix = cx - 1; ix <= cx + 1; ix++) {
       for (let iz = cz - 1; iz <= cz + 1; iz++) {
         const list = this.cells.get(this.key(ix, iz));
@@ -302,6 +356,102 @@ export function wallOffset(ctx: BuildContext, f: TrackFrame, side: -1 | 1, edgeW
 function ground(ctx: BuildContext, f: TrackFrame, side: -1 | 1, d: number): number {
   const u = side * (f.halfWidth + d);
   return ctx.ground.heightAt(f.cx + f.rx * u, f.cz + f.rz * u);
+}
+
+export interface Spot { x: number; y: number; z: number; yMin: number; yMax: number }
+
+/**
+ * Nearest usable plot around (ax, az): a (2 half)^2 patch whose ground relief is <= maxRelief, with solid ground everywhere
+ * and at least `minClear` metres from every channel edge. Searches outward in rings of 24 m.
+ */
+export function flatSpot(
+  ctx: BuildContext, course: Course, ax: number, az: number, half: number, maxRelief: number, minClear: number, reach = 280,
+): Spot | null {
+  for (let r = 0; r <= reach; r += 24) {
+    const n = r === 0 ? 1 : Math.max(8, Math.round((r * TAU) / 40));
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * TAU;
+      const x = ax + Math.cos(a) * r;
+      const z = az + Math.sin(a) * r;
+      let lo = Infinity;
+      let hi = -Infinity;
+      let ok = true;
+      for (let i = -1; i <= 1 && ok; i++) {
+        for (let j = -1; j <= 1; j++) {
+          const h = ctx.ground.heightAt(x + i * half, z + j * half);
+          if (h < -900) { ok = false; break; }
+          if (h < lo) lo = h;
+          if (h > hi) hi = h;
+        }
+      }
+      if (!ok || hi - lo > maxRelief) continue;
+      if (course.clearance(x, z) < minClear + half) continue;
+      return { x, y: ctx.ground.heightAt(x, z), z, yMin: lo, yMax: hi };
+    }
+  }
+  return null;
+}
+
+/** Rotate a local (lx, lz) by yaw (about +Y, positive turns left) into world offsets. */
+export function rotYaw(lx: number, lz: number, yaw: number, out: { x: number; z: number }): { x: number; z: number } {
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  out.x = lx * c + lz * s;
+  out.z = -lx * s + lz * c;
+  return out;
+}
+
+// ───────────────────────────── merged strip geometry ─────────────────────────────
+
+/** Triangle soup of every cyan strip (ribbons on walls, boxes on the powerhouse): one mesh with `fx.pulseStrip`. */
+export class StripSink {
+  readonly pos: number[] = [];
+  readonly uvs: number[] = [];
+  readonly idx: number[] = [];
+  /** uv.x runs one pulse cycle per `period` metres. */
+  readonly period = 22;
+  get triangles(): number { return this.idx.length / 3; }
+
+  /** A thin box along the horizontal direction (dx, dz) (unit), centred at (x, y, z); uv.x along its length. */
+  box(x: number, y: number, z: number, length: number, thick: number, dx: number, dz: number): void {
+    const hl = length / 2;
+    const ht = thick / 2;
+    const cx = -dz;
+    const cz = dx;
+    const u1 = length / this.period;
+    // corners: (along -/+) x (up -/+) x (across -/+)
+    const P = (a: number, b: number, c: number): [number, number, number] => [x + dx * a + cx * c, y + b, z + dz * a + cz * c];
+    const faces: Array<Array<[number, number, number]>> = [
+      [P(-hl, ht, -ht), P(hl, ht, -ht), P(hl, ht, ht), P(-hl, ht, ht)], // top
+      [P(-hl, -ht, ht), P(hl, -ht, ht), P(hl, -ht, -ht), P(-hl, -ht, -ht)], // bottom
+      [P(-hl, -ht, ht), P(hl, -ht, ht), P(hl, ht, ht), P(-hl, ht, ht)], // +across
+      [P(hl, -ht, -ht), P(-hl, -ht, -ht), P(-hl, ht, -ht), P(hl, ht, -ht)], // -across
+    ];
+    for (const f of faces) {
+      const base = this.pos.length / 3;
+      f.forEach((v, i) => {
+        this.pos.push(v[0], v[1], v[2]);
+        this.uvs.push(i === 0 || i === 3 ? 0 : u1, i < 2 ? 0 : 1);
+      });
+      this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+
+  build(own: Own, parent: THREE.Object3D, material: THREE.Material, name: string): THREE.Mesh | null {
+    if (this.idx.length === 0) return null;
+    const g = own.geo(new THREE.BufferGeometry());
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
+    g.setIndex(this.pos.length / 3 < 65536 ? new THREE.Uint16BufferAttribute(this.idx, 1) : new THREE.Uint32BufferAttribute(this.idx, 1));
+    g.computeBoundingBox();
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, material);
+    mesh.name = name;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.renderOrder = 1;
+    return own.add(mesh, parent);
+  }
 }
 
 // ───────────────────────────── beams ─────────────────────────────
@@ -568,7 +718,7 @@ export function makeWorldMaterials(ctx: BuildContext): WorldMaterials {
     win.colorNode = tint.mul(level.mul(2.6).add(L.mul(14)));
   }
 
-  const floodBeam = beamMaterial(T, AMBER, 1.0, 0.42, 0.85, 'ironvale:floodBeam');
+  const floodBeam = beamMaterial(T, AMBER, 0.9, 0.14, 0.85, 'ironvale:floodBeam');
   const fanBeam = beamMaterial(T, CRIMSON, 1.6, 0.55, 0.35, 'ironvale:fanBeam');
 
   const all = [lens, halo, win, floodBeam, fanBeam];
@@ -611,6 +761,22 @@ export class LensField {
     own.add(mesh, parent);
     return mesh;
   }
+}
+
+/** Per-build accumulators the sub-builders write into; `world.ts` turns them into the module's few draw calls. */
+export interface Accum {
+  lenses: LensField;
+  halos: HaloField;
+  flood: BeamBatch;
+  strips: StripSink;
+  /** Footprints already used by towers / beacons / big props: later builders keep clear. */
+  taken: Array<{ x: number; z: number; r: number }>;
+}
+
+/** True when no taken footprint overlaps the disc (x, z, r). */
+export function isFree(acc: Accum, x: number, z: number, r: number): boolean {
+  for (const t of acc.taken) if (Math.hypot(t.x - x, t.z - z) < t.r + r) return false;
+  return true;
 }
 
 /** Linear-space colour triple of an sRGB hex string, for HDR halo colours. */

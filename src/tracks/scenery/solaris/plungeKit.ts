@@ -39,6 +39,11 @@ export function makeStations(ctx: BuildContext, s0: number, s1: number, ds: numb
   return out;
 }
 
+/** Single station at distance s. */
+export function stationAt(ctx: BuildContext, s: number): Stn {
+  return makeStations(ctx, s, s + 1e-3, 1)[0]!;
+}
+
 /** World x of the point `du` metres beyond the channel edge on `side` (du < 0 is inside the channel). */
 export const edgeX = (st: Stn, side: number, du: number): number => st.x + st.rx * side * (st.hw + du);
 export const edgeZ = (st: Stn, side: number, du: number): number => st.z + st.rz * side * (st.hw + du);
@@ -235,4 +240,45 @@ export function stnIndex(stns: readonly Stn[], s: number): number {
   const s0 = stns[0]!.s;
   const s1 = stns[stns.length - 1]!.s;
   return Math.max(0, Math.min(stns.length - 1, Math.round(((s - s0) / (s1 - s0)) * (stns.length - 1))));
+}
+
+/** Placement lists for the shared animated fx sheets; each list becomes ONE instanced draw (see plunge.ts). */
+export interface FallSets {
+  /** Narrow spill ribbons from broken parapets (2 m x 30 m class, scaled per instance). */
+  spill: Place[];
+  /** Flat sheets sliding over the coping / spouts (same class as `spill`). */
+  chute: Place[];
+  /** Lion-head spout jets (0.6 m x 3 m class). */
+  jet: Place[];
+  /** Side cascades on the cliff cheeks of the plunge (6 m wide, 45 m tall, 5 steps class). */
+  cascade: Place[];
+  /** Whitewater sheets lying on each 9 m drop (channel wide, one panel class). */
+  drop: Place[];
+  /** Soft mist columns (fx.mist class, 8 m radius x 28 m tall, scaled). */
+  mist: Place[];
+  /** Spray rainbow arcs. */
+  rainbow: Place[];
+}
+
+export function newFallSets(): FallSets {
+  return { spill: [], chute: [], jet: [], cascade: [], drop: [], mist: [], rainbow: [] };
+}
+
+/** What every sub-builder of the sector shares. */
+export interface Sector {
+  ctx: BuildContext;
+  owner: Owner;
+  falls: FallSets;
+}
+
+/** Cumulative-weight picker: index chosen from a weight list by r in [0, 1). */
+export function pick(weights: readonly number[], r: number): number {
+  let sum = 0;
+  for (const w of weights) sum += w;
+  let t = r * sum;
+  for (let i = 0; i < weights.length; i++) {
+    t -= weights[i]!;
+    if (t <= 0) return i;
+  }
+  return weights.length - 1;
 }

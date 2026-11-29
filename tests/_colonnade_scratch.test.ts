@@ -1,30 +1,27 @@
 import { it } from 'vitest';
+import * as THREE from 'three/webgpu';
+import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
+import { EventBus } from '../src/core/EventBus';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
-import { createTrackSample } from '../src/core/types';
+import { createBuildContext } from '../src/tracks/scenery/runtime/context';
+import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
+import { buildColonnade } from '../src/tracks/scenery/solaris/colonnade';
 
-it('dump', () => {
+it('fish', () => {
   const layout = getTrackLayout('solaris');
   const spline = new TrackSpline(layout.branches);
-  const q = createTrackSample();
-  const bs: Array<{ x: number; z: number; w: number }> = [];
-  const info = spline.branchInfo(1);
-  for (let s = 0; s <= info.length; s += 2) { spline.sampleAt(1, s, 0, q); bs.push({ x: q.cx, z: q.cz, w: q.halfWidth }); }
-  console.log('branch1 length', info.length, 'entryMainS', info.entryMainS, 'exitMainS', info.exitMainS);
-  const lines: string[] = [];
-  for (let s = 430; s <= 960; s += 10) {
-    spline.sampleAt(0, s, 0, q);
-    const cx = q.cx, cz = q.cz, rx = q.rx, rz = q.rz, hw = q.halfWidth;
-    // scan u from -hw to -hw-80: first u where clear of branch1 by >=0
-    let free0 = -1, free1 = -1;
-    for (let d = 0; d <= 90; d += 0.5) {
-      const u = -(hw + d);
-      const x = cx + rx * u, z = cz + rz * u;
-      let cl = Infinity;
-      for (const b of bs) cl = Math.min(cl, Math.hypot(b.x - x, b.z - z) - b.w);
-      if (cl > 1.5) { if (free0 < 0) free0 = d; free1 = d; } else if (free0 >= 0 && free1 >= 0 && d - free1 > 1) break;
+  const rt = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
+  buildChannelTerrain(rt.ctx);
+  rt.kit.flush(new THREE.Group());
+  buildColonnade(rt.ctx);
+  const seen = new Set<string>();
+  rt.root.traverse((o) => {
+    const m = o as THREE.InstancedMesh;
+    if (m.isInstancedMesh && m.name === 'colonnade:fish') {
+      const a = m.geometry.getAttribute('aA') as THREE.InstancedBufferAttribute;
+      for (let i = 0; i < m.count; i++) seen.add(`${a.getX(i).toFixed(0)},${a.getY(i).toFixed(1)},${a.getZ(i).toFixed(0)}`);
     }
-    lines.push(`s${s} hw${hw.toFixed(1)} freeLeft d>=${free0} (to ${free1})`);
-  }
-  console.log(lines.join('\n'));
+  });
+  console.log('fish', [...seen].slice(0, 40).join(' | '));
 });

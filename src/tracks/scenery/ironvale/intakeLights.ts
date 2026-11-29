@@ -1,0 +1,183 @@
+/**
+ * Intake lighting: caged sodium lamps on the ribs (registered pool lights with flicker variance), rotating crimson
+ * junction beacons (instanced additive cones + housings + pulsing lights), and soft light-spill pools on the water.
+ * Pools and beacon cones are batched: one draw per pool colour, one instanced mesh for every beam.
+ */
+import * as THREE from 'three/webgpu';
+import { xf } from '../kit/GeoBuilder';
+import type { BuildContext, DynamicPart } from '../kit/types';
+import type { Env, Own, V3 } from './intakeKit';
+import { TF } from './intakeKit';
+import type { IntakeMats } from './intakeFx';
+import type { Run } from './intakePlan';
+
+// ───────────────────────────── spill pools ─────────────────────────────
+
+type PoolKind = 'amber' | 'crimson' | 'cyan';
+
+export class Pools {
+  private readonly lists: Record<PoolKind, number[]> = { amber: [], crimson: [], cyan: [] };
+  count = 0;
+  /** A soft additive disc lying on the water at (x, y, z). */
+  add(kind: PoolKind, x: number, y: number, z: number, radius: number): void {
+    this.lists[kind].push(x, y, z, radius);
+    this.count++;
+  }
+
+  finish(ctx: BuildContext, own: Own, mats: IntakeMats): void {
+    const seg = Math.max(10, Math.round(16 * ctx.q.detail));
+    const matOf: Record<PoolKind, THREE.Material> = { amber: mats.poolAmber, crimson: mats.poolCrimson, cyan: mats.poolCyan };
+    for (const kind of ['amber', 'crimson', 'cyan'] as const) {
+      const l = this.lists[kind];
+      if (l.length === 0) continue;
+      const n = l.length / 4;
+      const pos = new Float32Array(n * (seg + 1) * 3);
+      const uvs = new Float32Array(n * (seg + 1) * 2);
+      const idx: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const base = i * (seg + 1);
+        const x = l[i * 4]!; const y = l[i * 4 + 1]!; const z = l[i * 4 + 2]!; const r = l[i * 4 + 3]!;
+        pos.set([x, y, z], base * 3);
+        uvs.set([0.5, 0.5], base * 2);
+        for (let k = 0; k < seg; k++) {
+          const a = (k / seg) * Math.PI * 2;
+          const v = base + 1 + k;
+          pos.set([x + Math.cos(a) * r, y, z + Math.sin(a) * r], v * 3);
+          uvs.set([0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5], v * 2);
+          idx.push(base, base + 1 + ((k + 1) % seg), v); // CCW seen from above (+y)
+        }
+      }
+      const geo = own.geo(new THREE.BufferGeometry());
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      geo.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, matOf[kind]);
+      mesh.name = `intake:pools:${kind}`;
+      mesh.renderOrder = 5;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = true;
+      own.obj(mesh, ctx.root);
+    }
+  }
+}
+
+// ───────────────────────────── beacons ─────────────────────────────
+
+const _m = new THREE.Matrix4();
+
+/** Rotating crimson beacon beams: two opposed additive cones per beacon in ONE instanced mesh. */
+export class BeaconRig implements DynamicPart {
+  private readonly pos: number[] = [];
+  private mesh: THREE.InstancedMesh | null = null;
+  private count = 0;
+  speed = 2.6;
+
+  add(x: number, y: number, z: number, phase: number): void {
+    this.pos.push(x, y, z, phase);
+    this.count++;
+  }
+
+  finish(ctx: BuildContext, own: Own): void {
+    if (this.count === 0) return;
+    const beam = ctx.fx.beam({ radiusBottom: 0.1, radiusTop: 2.4, height: 14, color: '#ff1a2b', intensity: 2.6, flicker: 0.05 });
+    const mesh = new THREE.InstancedMesh(beam.geometry, beam.material, this.count * 2);
+    mesh.name = 'intake:beacons';
+    mesh.renderOrder = beam.renderOrder;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    this.mesh = mesh;
+    own.obj(mesh, ctx.root);
+    this.update(0, 0);
+  }
+
+  update(_dt: number, time: number): void {
+    const mesh = this.mesh;
+    if (!mesh) return;
+    for (let i = 0; i < this.count; i++) {
+      const a = time * this.speed + this.pos[i * 4 + 3]!;
+      for (let k = 0; k < 2; k++) {
+        xf(this.pos[i * 4]!, this.pos[i * 4 + 1]!, this.pos[i * 4 + 2]!, 1, 1, 1, a + k * Math.PI, 0, -Math.PI / 2, _m);
+        mesh.setMatrixAt(i * 2 + k, _m);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  dispose(): void { /* the mesh is owned by Own (instance buffers); the fx cache owns the beam geometry and material */ }
+}
+
+// ───────────────────────────── lamps and beacons on the ribs ─────────────────────────────
+
+export interface LightRefs { lamps: number; beacons: number }
+
+/** Depth of the rib face at the wall (m), matching intakeVault's taper at |u| = hw. */
+const wallDepth = (main: boolean): number => (main ? 1.9 * 1.38 : 1.05 * 1.25);
+
+export function buildRibLights(
+  env: Env, run: Run, pools: Pools, rig: BeaconRig,
+): LightRefs {
+  const ctx = env.ctx;
+  const fm = new TF(ctx);
+  const carbon = env.g('carbon');
+  const steel = env.g('paintedSteel');
+  const glow = env.e('#ffb347', 6);
+  const crim = env.e('#ff1a2b', 5);
+  const refs: LightRefs = { lamps: 0, beacons: 0 };
+  const dens = ctx.q.density;
+  run.ribs.forEach((s, k) => {
+    fm.set(s);
+    const hw = fm.hw;
+    const main = run.main[k] === true;
+    const D = wallDepth(main);
+    // sodium lamp on every second rib, alternating sides
+    if (k % 2 === 0 && (dens >= 0.7 || (dens >= 0.4 ? k % 4 === 0 : k % 8 === 0))) {
+      const side = (k / 2) % 2 === 0 ? -1 : 1;
+      const lu = side * (hw - D - 1.0);
+      const lh = 10.9;
+      steel.box(fm.m(side * (hw - D - 0.5), lh + 0.1, 0, 1.0, 0.14, 0.2));
+      steel.cyl(fm.m(lu, lh + 0.42, 0), 0.62, 0.2, 0.38, 8, 'top');
+      carbon.cyl(fm.m(lu, lh - 0.56, 0), 0.4, 0.4, 0.1, 8, 'both');
+      glow.cyl(fm.m(lu, lh - 0.45, 0), 0.26, 0.26, 0.88, 8, 'none');
+      for (let q = 0; q < 3; q++) {
+        const a = (q / 3) * Math.PI * 2 + 0.4;
+        carbon.box(fm.m(lu + Math.cos(a) * 0.36, lh - 0.06, Math.sin(a) * 0.36, 0.05, 0.95, 0.05));
+      }
+      const p = fm.p(lu, lh, 0);
+      const ph = (k * 1.37) % 6.28;
+      ctx.lights.add({
+        x: p[0], y: p[1], z: p[2], color: '#ff9b26', intensity: 760, distance: 46,
+        pulse: (t) => (0.9 + 0.1 * Math.sin(t * 2.3 + ph)) * (Math.sin(t * 0.41 + ph * 3.1) > 0.992 ? 0.3 : 1),
+      });
+      pools.add('amber', fm.wx(lu * 0.82), fm.y + 0.2, fm.wz(lu * 0.82), 8.5);
+      refs.lamps++;
+    }
+    // crimson junction beacons on the main ribs
+    if (main && (dens >= 0.7 || (k - 1) % 8 === 0)) {
+      const side = ((k - 1) / 4) % 2 === 0 ? 1 : -1;
+      const bu = side * (hw - D - 0.45);
+      const bh = 8.4;
+      carbon.box(fm.m(bu + side * 0.2, bh, 0, 0.5, 0.3, 0.6));
+      crim.sphere(fm.m(bu, bh + 0.42, 0, 0.3, 0.3, 0.3), 8, 5);
+      for (let q = 0; q < 3; q++) {
+        const a = (q / 3) * Math.PI * 2 + 0.78;
+        carbon.box(fm.m(bu + Math.cos(a) * 0.34, bh + 0.4, Math.sin(a) * 0.34, 0.04, 0.6, 0.04));
+      }
+      carbon.cyl(fm.m(bu, bh + 0.72, 0), 0.38, 0.38, 0.06, 8, 'top');
+      const p = fm.p(bu, bh + 0.42, 0);
+      rig.add(p[0], p[1], p[2], k * 0.9);
+      const ph = k * 0.9;
+      ctx.lights.add({
+        x: p[0], y: p[1], z: p[2], color: '#ff1a2b', intensity: 900, distance: 55,
+        pulse: (t) => 0.22 + 0.78 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.6 + ph), 2),
+      });
+      pools.add('crimson', fm.wx(bu * 0.85), fm.y + 0.2, fm.wz(bu * 0.85), 6.5);
+      refs.beacons++;
+    }
+  });
+  return refs;
+}
+
+export const lampPoint = (tf: TF, u: number, h: number): V3 => tf.p(u, h, 0);

@@ -613,6 +613,27 @@ function baffleRamp(r: R): void {
   }
 }
 
+// sector:harbor — the lodged barge hull, buildable into ANY sink and frame so the falling Barge Drop barge
+// (solaris/harborBarge.ts) is geometrically identical to the aftermath ramp. `F` is the frame of the geometry: pass the
+// pose LFrame to get the world-space ramp, or an identity LFrame to get ramp-local coordinates (origin = wedge centre on
+// its base, local -Z = up the ramp) for an object that moves as a rigid body. The rng salt matches buildRamps, so plates,
+// rivets and stains are the same.
+export function buildBargeRampHull(ctx: BuildContext, rampIndex: number, sink: Sink, F: LFrame): RampDef {
+  const def = ctx.layout.ramps[rampIndex]!;
+  const pose = createRampPose(def, ctx.spline);
+  const slope = Math.atan2(def.height, def.length);
+  const r: R = {
+    ctx, def, pose, yaw: Math.atan2(-pose.fx, -pose.fz), sink, solaris: ctx.layout.id === 'solaris',
+    F, rnd: ctx.rng(`ramp:${rampIndex}`),
+    W: def.width, L: def.length, H: def.height, S: Math.hypot(def.length, def.height),
+    A: slope, cA: Math.cos(slope), sA: Math.sin(slope),
+    waterY: pose.y, depth: 1.8 + Math.max(0, def.h ?? 0),
+    extras: [], banners: [], foam: new RibbonBatch(), fires: [],
+  };
+  bargeRamp(r);
+  return def;
+}
+
 // ───────────────────────────── module ─────────────────────────────
 
 interface HiddenRamp {

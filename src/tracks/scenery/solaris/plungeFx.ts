@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  atan, clamp, cos, float, floor, fract, instanceIndex, length, mix, mx_noise_float, positionLocal, positionWorld, sin,
+  atan, attribute, clamp, cos, float, floor, fract, instanceIndex, length, mix, mx_noise_float, positionLocal, positionWorld, sin,
   smoothstep, uv, vec2, vec3,
 } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -20,7 +20,10 @@ type F = THREE.Node<'float'>;
 
 const rev = (hi: number | F, lo: number | F, x: F): F => smoothstep(lo, hi, x).oneMinus();
 
-/** Foam on a flowing strip. uv.x = metres along the flow, uv.y = 0..1 across (faded at both edges). */
+/**
+ * Foam on a flowing strip. uv.x = metres along the flow, uv.y = 0..1 across (faded at both edges), attribute
+ * `aEnd` (0..1..0 hump along the flow) fades the strip's upstream and downstream ends.
+ */
 export function foamRibbonMaterial(time: UniformLike, strength = 1, speed = 5): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
   m.name = 'plunge:foamRibbon';
@@ -30,7 +33,7 @@ export function foamRibbonMaterial(time: UniformLike, strength = 1, speed = 5): 
   const n1 = mx_noise_float(vec3(along.mul(0.55).sub(t.mul(speed * 0.5)), across.mul(7.0), t.mul(0.3))).mul(0.5).add(0.5);
   const n2 = mx_noise_float(vec3(along.mul(1.7).sub(t.mul(speed)), across.mul(15.0).add(3.0), t.mul(0.8))).mul(0.5).add(0.5);
   const f = n1.mul(0.6).add(n2.mul(0.4));
-  const edge = smoothstep(0.0, 0.28, across).mul(rev(1.0, 0.72, across));
+  const edge = smoothstep(0.0, 0.28, across).mul(rev(1.0, 0.72, across)).mul(smoothstep(0.0, 0.5, attribute('aEnd', 'float')));
   m.colorNode = vec3(0.96, 0.99, 1.0);
   m.opacityNode = clamp(smoothstep(0.34, 0.66, f).mul(edge).mul(strength), 0, 1);
   return m;
@@ -79,14 +82,12 @@ export function screenMaterial(time: UniformLike, phase = 0): THREE.MeshBasicNod
   return m;
 }
 
-/** A tiny spectator: tapered body (white, tinted per instance) + skin-toned head via vertex colours. */
+/** A tiny spectator: open tapered body (white, tinted per instance) + skin-toned octahedron head via vertex colours. */
 export function crowdGeometry(): THREE.BufferGeometry {
-  const body = new THREE.CylinderGeometry(0.17, 0.26, 0.92, 5, 1);
+  const body = new THREE.CylinderGeometry(0.15, 0.25, 0.92, 5, 1, true);
   body.translate(0, 0.46, 0);
-  const head = new THREE.SphereGeometry(0.17, 5, 4);
-  head.translate(0, 1.08, 0);
-  const arms = new THREE.BoxGeometry(0.62, 0.1, 0.1);
-  arms.translate(0, 0.76, 0);
+  const head = new THREE.OctahedronGeometry(0.19, 0);
+  head.translate(0, 1.1, 0);
   const paint = (g: THREE.BufferGeometry, r: number, gr: number, b: number): THREE.BufferGeometry => {
     const n = g.getAttribute('position').count;
     const col = new Float32Array(n * 3);
@@ -96,9 +97,11 @@ export function crowdGeometry(): THREE.BufferGeometry {
   };
   paint(body, 1, 1, 1);
   paint(head, 0.78, 0.55, 0.42);
-  paint(arms, 1, 1, 1);
-  const merged = mergeGeometries([body.toNonIndexed(), head.toNonIndexed(), arms.toNonIndexed()], false)!;
-  body.dispose(); head.dispose(); arms.dispose();
+  const b2 = body.toNonIndexed();
+  const h2 = head.toNonIndexed();
+  for (const g of [b2, h2]) g.deleteAttribute('uv');
+  const merged = mergeGeometries([b2, h2], false)!;
+  body.dispose(); head.dispose(); b2.dispose(); h2.dispose();
   merged.computeVertexNormals();
   merged.computeBoundingSphere();
   return merged;

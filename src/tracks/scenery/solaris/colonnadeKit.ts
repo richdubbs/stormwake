@@ -23,7 +23,6 @@ export const smooth = (a: number, b: number, x: number): number => {
 };
 /** Random value in [a, b). */
 export const rr = (rnd: () => number, a: number, b: number): number => a + (b - a) * rnd();
-export const pick = <T>(rnd: () => number, list: readonly T[]): T => list[Math.min(list.length - 1, Math.floor(rnd() * list.length))]!;
 
 /**
  * Every static prop of this module is routed into ONE 400 m kit chunk (the whole sector is ~500 m long and ~60k
@@ -179,16 +178,6 @@ export function groundAt(ctx: BuildContext, x: number, z: number, fallback: numb
   return g > -900 ? g : fallback;
 }
 
-/** Highest terrain over a small footprint (centre + 4 points on a circle). */
-export function groundMax(ctx: BuildContext, x: number, z: number, r: number, fallback: number): number {
-  let m = groundAt(ctx, x, z, fallback);
-  for (let k = 0; k < 4; k++) {
-    const a = k * Math.PI * 0.5 + 0.4;
-    m = Math.max(m, groundAt(ctx, x + Math.cos(a) * r, z + Math.sin(a) * r, fallback));
-  }
-  return m;
-}
-
 export function groundMin(ctx: BuildContext, x: number, z: number, r: number, fallback: number): number {
   let m = groundAt(ctx, x, z, fallback);
   for (let k = 0; k < 4; k++) {
@@ -262,14 +251,6 @@ export function blob(
   g.grid(rings + 1, seg + 1, pts, { closeCols: true, flip: true }, m);
 }
 
-/** Axis-aligned quad facing UP from four corners (counter-clockwise seen from above is NOT required). */
-export function quadUp(g: GeoBuilder, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number,
-  x2: number, y2: number, z2: number, x3: number, y3: number, z3: number): void {
-  // corner order: (0)->(1) along +x, (0)->(3) along +z, (2) opposite (0)
-  const pts = [x0, y0, z0, x1, y1, z1, x3, y3, z3, x2, y2, z2];
-  g.grid(2, 2, pts, { flip: true });
-}
-
 /** Shared per-module bookkeeping of what has been built where (exclusion discs and triangle accounting). */
 export interface Occupied { x: number; z: number; r: number }
 
@@ -290,7 +271,8 @@ export interface Shared {
   occ: Occupancy;
   detail: number;
   density: number;
-  hit: ChannelHit;
+  /** Medium / low quality: optional dressing is thinned out. */
+  lite: boolean;
   /** Registered by builders that make animated parts, disposed with the module. */
   disposers: Array<() => void>;
   /** Per-frame updaters (no allocation). */

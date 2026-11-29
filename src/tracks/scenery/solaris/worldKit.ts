@@ -42,6 +42,8 @@ export interface ColoredPart {
   geo: THREE.BufferGeometry;
   /** sRGB hex colour; stored as a linear vertex colour. */
   color: string;
+  /** Optional per-vertex 0..1 mask written to the `aMask` attribute (e.g. 1 on the tintable hull of a boat). */
+  mask?: number;
 }
 
 const _c = /*@__PURE__*/ new THREE.Color();
@@ -61,6 +63,7 @@ export function mergeColored(parts: readonly ColoredPart[]): THREE.BufferGeometr
   const pos = new Float32Array(vc * 3);
   const nor = new Float32Array(vc * 3);
   const col = new Float32Array(vc * 3);
+  const mask = parts.some((p) => p.mask !== undefined) ? new Float32Array(vc) : null;
   const idx = new Uint32Array(ic);
   let vo = 0;
   let io = 0;
@@ -74,6 +77,7 @@ export function mergeColored(parts: readonly ColoredPart[]): THREE.BufferGeometr
       pos[o] = gp.getX(i); pos[o + 1] = gp.getY(i); pos[o + 2] = gp.getZ(i);
       nor[o] = gn.getX(i); nor[o + 1] = gn.getY(i); nor[o + 2] = gn.getZ(i);
       col[o] = _c.r; col[o + 1] = _c.g; col[o + 2] = _c.b;
+      if (mask) mask[vo + i] = p.mask ?? 0;
     }
     for (let i = 0; i < gi.count; i++) idx[io + i] = vo + gi.getX(i);
     vo += gp.count;
@@ -84,23 +88,33 @@ export function mergeColored(parts: readonly ColoredPart[]): THREE.BufferGeometr
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (mask) g.setAttribute('aMask', new THREE.BufferAttribute(mask, 1));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();
   return g;
 }
 
-/** Distance from any point to the nearest channel edge of any branch (metres, < 0 inside a channel). */
+/**
+ * Distance from any point to the nearest channel edge of any branch (metres, < 0 inside a channel), sampled from a
+ * 48 m grid of exact distances (bilinear lookup): O(1) per query, error well under 30 m, which is all the island and
+ * boat-path placement needs.
+ */
 export class CourseField {
   private readonly xs: Float32Array;
   private readonly zs: Float32Array;
   private readonly hw: Float32Array;
+  private readonly grid: Float32Array;
+  private readonly gx0: number;
+  private readonly gz0: number;
+  private readonly gn: number;
+  private static readonly CELL = 48;
   readonly minX: number;
   readonly maxX: number;
   readonly minZ: number;
   readonly maxZ: number;
 
-  constructor(spline: TrackSpline, stride = 4) {
+  constructor(spline: TrackSpline, stride = 6, reach = 5400) {
     const xs: number[] = [];
     const zs: number[] = [];
     const hw: number[] = [];
@@ -118,19 +132,47 @@ export class CourseField {
     this.zs = Float32Array.from(zs);
     this.hw = Float32Array.from(hw);
     this.minX = minX; this.maxX = maxX; this.minZ = minZ; this.maxZ = maxZ;
+    const cell = CourseField.CELL;
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    this.gn = Math.ceil((reach * 2) / cell) + 1;
+    this.gx0 = cx - reach;
+    this.gz0 = cz - reach;
+    this.grid = new Float32Array(this.gn * this.gn);
+    for (let j = 0; j < this.gn; j++) {
+      for (let i = 0; i < this.gn; i++) this.grid[j * this.gn + i] = this.exact(this.gx0 + i * cell, this.gz0 + j * cell);
+    }
   }
 
   get centerX(): number { return (this.minX + this.maxX) / 2; }
   get centerZ(): number { return (this.minZ + this.maxZ) / 2; }
 
-  dist(x: number, z: number): number {
+  private exact(x: number, z: number): number {
     let best = Infinity;
     const { xs, zs, hw } = this;
     for (let i = 0; i < xs.length; i++) {
-      const d = Math.hypot(x - xs[i]!, z - zs[i]!) - hw[i]!;
+      const dx = x - xs[i]!;
+      const dz = z - zs[i]!;
+      const d = Math.sqrt(dx * dx + dz * dz) - hw[i]!;
       if (d < best) best = d;
     }
     return best;
+  }
+
+  dist(x: number, z: number): number {
+    const cell = CourseField.CELL;
+    const fx = (x - this.gx0) / cell;
+    const fz = (z - this.gz0) / cell;
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    if (i < 0 || j < 0 || i >= this.gn - 1 || j >= this.gn - 1) return this.exact(x, z);
+    const tx = fx - i;
+    const tz = fz - j;
+    const g = this.grid;
+    const n = this.gn;
+    const a = g[j * n + i]! * (1 - tx) + g[j * n + i + 1]! * tx;
+    const b = g[(j + 1) * n + i]! * (1 - tx) + g[(j + 1) * n + i + 1]! * tx;
+    return a * (1 - tz) + b * tz;
   }
 }
 
@@ -200,4 +242,30 @@ export function phaseOf(i: number, salt = 0): number {
   h = Math.imul(h, 2246822519);
   h ^= h >>> 13;
   return ((h >>> 0) / 4294967296) * Math.PI * 2;
+}
+
+/** Coarse occupancy raster (default 40 m cells) of everything boats and gulls must keep clear of: land, the course. */
+export class LandRaster {
+  private readonly data: Uint8Array;
+
+  constructor(readonly x0: number, readonly z0: number, readonly step: number, readonly n: number) {
+    this.data = new Uint8Array(n * n);
+  }
+
+  mark(x: number, z: number): void {
+    const i = Math.round((x - this.x0) / this.step);
+    const j = Math.round((z - this.z0) / this.step);
+    if (i >= 0 && j >= 0 && i < this.n && j < this.n) this.data[j * this.n + i] = 1;
+  }
+
+  has(x: number, z: number): boolean {
+    const i = Math.round((x - this.x0) / this.step);
+    const j = Math.round((z - this.z0) / this.step);
+    return i >= 0 && j >= 0 && i < this.n && j < this.n && this.data[j * this.n + i] === 1;
+  }
+
+  /** Any occupied cell within `margin` of (x, z) (5 probes). */
+  near(x: number, z: number, margin: number): boolean {
+    return this.has(x, z) || this.has(x + margin, z) || this.has(x - margin, z) || this.has(x, z + margin) || this.has(x, z - margin);
+  }
 }

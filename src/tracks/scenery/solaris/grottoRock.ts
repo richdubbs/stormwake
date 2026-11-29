@@ -11,6 +11,19 @@ import { fbm3 } from '../kit/noise';
 export const TAU = Math.PI * 2;
 const IDENT = new THREE.Matrix4();
 
+/** Local frame: `m` = base * local(translate, scale, yaw/pitch/roll) (shared scratch matrix), `p` maps a local point to world. */
+export class Frame {
+  readonly base = new THREE.Matrix4();
+  private readonly loc = new THREE.Matrix4();
+  private readonly out = new THREE.Matrix4();
+  constructor(x: number, y: number, z: number, yaw: number) { xf(x, y, z, 1, 1, 1, yaw, 0, 0, this.base); }
+  m(lx: number, ly: number, lz: number, sx = 1, sy = sx, sz = sx, yaw = 0, pitch = 0, roll = 0): THREE.Matrix4 {
+    xf(lx, ly, lz, sx, sy, sz, yaw, pitch, roll, this.loc);
+    return this.out.multiplyMatrices(this.base, this.loc);
+  }
+  p(lx: number, ly: number, lz: number, out = new THREE.Vector3()): THREE.Vector3 { return out.set(lx, ly, lz).applyMatrix4(this.base); }
+}
+
 /** Loft a grid and make its FRONT face point toward (wx, wy, wz): the winding is picked from the middle quad. */
 export function gridFacing(
   g: GeoBuilder, rows: number, cols: number, pts: ArrayLike<number>, wx: number, wy: number, wz: number,
@@ -172,7 +185,7 @@ export function blob(
  */
 export function frond(
   g: GeoBuilder, x: number, y: number, z: number, yaw: number, pitch: number, len: number, width: number, droop: number,
-  rows = 4,
+  rows = 3,
 ): void {
   const dx = Math.cos(yaw);
   const dz = Math.sin(yaw);
@@ -206,7 +219,7 @@ export function fernClump(
     const yaw = (k / n) * TAU + rnd() * 0.6 + seed;
     const l = len * (0.7 + rnd() * 0.5);
     const pitch = hang ? -0.15 + rnd() * 0.35 : 0.5 + rnd() * 0.6;
-    frond(g, x, y, z, yaw, pitch, l, l * 0.13, hang ? 0.9 : 0.75 + rnd() * 0.4, 4);
+    frond(g, x, y, z, yaw, pitch, l, l * 0.16, hang ? 0.9 : 0.75 + rnd() * 0.4, 3);
   }
 }
 

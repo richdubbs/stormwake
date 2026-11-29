@@ -131,7 +131,8 @@ export class Env {
     this.det = ctx.q.detail;
   }
 
-  g(kind: MaterialKind, cast = true): GeoBuilder { return this.kit.surface(kind, CHUNK_X, CHUNK_Z, cast); }
+  /** Static builder of a material in the start bay's single chunk (one draw call per material). */
+  g(kind: MaterialKind): GeoBuilder { return this.kit.surface(kind, CHUNK_X, CHUNK_Z, true); }
   e(color: string, intensity: number): GeoBuilder { return this.kit.emissive(color, intensity, CHUNK_X, CHUNK_Z); }
   rng(salt: string): () => number { return this.ctx.rng(`startBay:${salt}`); }
 
@@ -209,3 +210,13 @@ export function nonSolid<T extends THREE.Object3D>(o: T): T {
   o.userData['nonSolid'] = true;
   return o;
 }
+
+/** One placed cliff villa (build-time record; tests assert grounding and density from it). */
+export interface VillaRecord {
+  x: number; z: number; s: number; k: number; w: number; d: number;
+  /** floor level, foundation bottom, lowest / highest terrain sample under the footprint (world y) */
+  floorY: number; baseY: number; groundMin: number; groundMax: number; row: number;
+}
+
+/** Introspection of the last build (diagnostics and tests only; never read by the game). */
+export const startBayReport: { villas: VillaRecord[]; yachts: number; spots: number } = { villas: [], yachts: 0, spots: 0 };

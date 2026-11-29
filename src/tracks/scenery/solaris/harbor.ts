@@ -1,4 +1,25 @@
-/** PLACEHOLDER module (replaced by its sector agent). */
-import type { SceneryModule } from '../kit/types';
+/**
+ * Bronze Colossus Harbor (Solaris sector 3, s 2250-3150): the colossus archway, ancient cranes, quays and dry docks,
+ * the aqueduct sluice arcades, the lower breakwater and the dynamic Barge Drop catastrophe.
+ */
+import type { DynamicPart, SceneryModule } from '../kit/types';
+import { Owned } from '../dynamic/propGeo';
+import { buildAqueduct } from './harborAqueduct';
+import { buildBargeDrop } from './harborBarge';
+import { buildColossus } from './harborColossus';
+import { buildMole } from './harborMole';
+import { buildQuay } from './harborQuay';
 
-export const buildHarbor: SceneryModule = () => {};
+export const buildHarbor: SceneryModule = (ctx) => {
+  const owned = new Owned();
+  const arch = buildColossus(ctx, owned);
+  buildBargeDrop(ctx, arch, owned);
+  buildQuay(ctx, owned);
+  buildAqueduct(ctx, owned);
+  buildMole(ctx);
+  const part: DynamicPart = {
+    update() {},
+    dispose() { owned.dispose(); },
+  };
+  ctx.addDynamic(part);
+};
