@@ -75,6 +75,12 @@ export interface LightPool {
   add(source: LightSource): LightSource;
 }
 
+/** Static terrain model built by the generic terrain pass (available to modules that run after it). */
+export interface GroundSampler {
+  /** Height of the static terrain/cliff/seabed surface at world (x, z) near the course. -1000 when there is none. */
+  heightAt(x: number, z: number): number;
+}
+
 export interface BuildContext {
   readonly id: PlayableTrackId;
   readonly layout: TrackLayout;
@@ -88,6 +94,8 @@ export interface BuildContext {
   /** Parent of every animated object. */
   readonly root: THREE.Group;
   readonly lights: LightPool;
+  /** Terrain heights for placing props on cliffs (filled in by the terrain pass before modules run). */
+  readonly ground: GroundSampler;
   /** Shared TSL effect factories (waterfalls, beams, flames, cloth...). */
   readonly fx: FxLibrary;
   /** Push MistVolume entries for the VFX package (waterfall bases, plunge basins, cave mouths). */
