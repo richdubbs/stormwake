@@ -9,7 +9,7 @@ import { createTrackSample } from '../src/core/types';
 import * as THREE from 'three/webgpu';
 import type { DebugPatch } from '../src/tracks/scenery/terrain/emit';
 
-for (const Q of ['ultra', 'medium', 'low'] as const) describe('intr ' + Q, () => {
+for (const Q of ["high"] as const) describe('intr ' + Q, () => {
   it('scan', () => {
     const layout = getTrackLayout('solaris');
     const spline = new TrackSpline(layout.branches);
@@ -24,9 +24,9 @@ for (const Q of ['ultra', 'medium', 'low'] as const) describe('intr ' + Q, () =>
     for (const j of jobs) {
       const out: string[] = [];
       let worst = 0;
-      for (let s = j.s0; s <= j.s1; s += 1.5) {
+      for (let s = j.s0; s <= j.s1; s += 4) {
         spline.sampleAt(j.br, s, 0, sm);
-        for (let f = -1.05; f <= 1.06; f += 0.05) {
+        for (let f = -2.2; f <= 1.6; f += 0.1) {
           const u = f * sm.halfWidth;
           spline.sampleAt(j.br, s, u, sm);
           const x = sm.cx + sm.rx * u; const z = sm.cz + sm.rz * u;

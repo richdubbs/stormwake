@@ -27,7 +27,7 @@ export class Frame {
 /** Loft a grid and make its FRONT face point toward (wx, wy, wz): the winding is picked from the middle quad. */
 export function gridFacing(
   g: GeoBuilder, rows: number, cols: number, pts: ArrayLike<number>, wx: number, wy: number, wz: number,
-  opts: { closeCols?: boolean; waterYs?: ArrayLike<number> } = {},
+  opts: { closeCols?: boolean; waterYs?: ArrayLike<number>; skipQuad?: (row: number, col: number) => boolean } = {},
 ): void {
   const r = Math.max(0, (rows >> 1) - 1);
   const c = Math.max(0, (cols >> 1) - 1);

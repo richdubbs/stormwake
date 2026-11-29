@@ -10,11 +10,13 @@ import { EventBus } from '../src/core/EventBus';
 import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
 import type { CatastropheRuntime, MaterialLibrary, WorldState } from '../src/core/contracts';
 import { createTrackSample } from '../src/core/types';
+import { createRampPose } from '../src/tracks/ramps';
 import type { MistVolume, QualityPreset, TrackLayout } from '../src/core/types';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { buildGrotto } from '../src/tracks/scenery/solaris/grotto';
 import { LANE_MIN_H, LANE_WALL_BAND } from '../src/tracks/scenery/solaris/grottoCave';
+import { FLOOR_MAX, HOVER_MIN } from '../src/tracks/scenery/solaris/grottoLane';
 import type { AmbienceSource, BuildContext, DynamicPart, LightSource } from '../src/tracks/scenery/kit/types';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
@@ -127,6 +129,37 @@ function locate(x: number, z: number, out: Located): boolean {
   return true;
 }
 
+/** Main-line frames (2 m) around the mouth and the exit chute: the water boats drive on. */
+const mainFrames = (() => {
+  const info = spline.branchInfo(cave.branch);
+  const f = { cx: [] as number[], cz: [] as number[], rx: [] as number[], rz: [] as number[], y: [] as number[], hw: [] as number[] };
+  const q = createTrackSample();
+  for (const [a, b] of [[info.entryMainS - 160, info.entryMainS + 200], [info.exitMainS - 340, info.exitMainS + 60]] as const) {
+    for (let s = a; s <= b; s += 2) {
+      spline.sampleAt(0, s, 0, q);
+      f.cx.push(q.cx); f.cz.push(q.cz); f.rx.push(q.rx); f.rz.push(q.rz); f.y.push(q.y); f.hw.push(q.halfWidth);
+    }
+  }
+  return f;
+})();
+
+/** Lateral offset from the nearest main station, its half width and water height (null when no station within 60 m). */
+function mainSpot(x: number, z: number, out: { u: number; hw: number; water: number }): boolean {
+  let bi = -1;
+  let bd = Infinity;
+  for (let i = 0; i < mainFrames.cx.length; i++) {
+    const dx = x - mainFrames.cx[i]!;
+    const dz = z - mainFrames.cz[i]!;
+    const d = dx * dx + dz * dz;
+    if (d < bd) { bd = d; bi = i; }
+  }
+  if (bi < 0 || bd > 60 * 60) return false;
+  out.u = (x - mainFrames.cx[bi]!) * mainFrames.rx[bi]! + (z - mainFrames.cz[bi]!) * mainFrames.rz[bi]!;
+  out.hw = mainFrames.hw[bi]!;
+  out.water = mainFrames.y[bi]!;
+  return true;
+}
+
 let ultra: Env;
 let medium: Env;
 
@@ -230,6 +263,56 @@ describe.each([['ultra'], ['medium']] as const)('lane clearance (%s)', (q) => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe.each([['ultra'], ['medium']] as const)('main channel footprint (%s)', (q) => {
+  it('puts no solid in the main water: <= FLOOR_MAX above it, or hanging >= HOVER_MIN (cave lane and shell exempt)', () => {
+    const env = q === 'ultra' ? ultra : medium;
+    const m = { u: 0, hw: 0, water: 0 };
+    const loc: Located = { s: 0, u: 0, water: 0, hw: 0 };
+    const bad: string[] = [];
+    let inside = 0;
+    for (const mesh of env.meshes) {
+      if (mesh.userData['nonSolid'] === true) continue;
+      const pos = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i); const y = pos.getY(i); const z = pos.getZ(i);
+        if (!mainSpot(x, z, m) || Math.abs(m.u) > m.hw) continue;
+        // the cave's own lane and shell stand on the generic rock: exempt
+        if (locate(x, z, loc) && loc.s >= 0 && loc.s <= cave.s1 + 1 && Math.abs(loc.u) <= loc.hw + 0.6) continue;
+        inside++;
+        const rel = y - m.water;
+        if (rel > FLOOR_MAX + 0.05 && rel < HOVER_MIN - 0.1 && bad.length < 10) {
+          bad.push(`${mesh.name} (${x.toFixed(0)}, ${y.toFixed(1)}, ${z.toFixed(0)}) main u=${m.u.toFixed(1)} hw=${m.hw.toFixed(1)} rel=${rel.toFixed(2)}`);
+        }
+      }
+    }
+    expect(inside).toBeGreaterThan(50); // the portal legs and the sill really overlap the channel here
+    expect(bad).toEqual([]);
+  });
+
+  it('keeps the reef ramp footprint and the mouth opening free of facade rock', () => {
+    const env = q === 'ultra' ? ultra : medium;
+    const ramp = env.layout.ramps.find((r) => r.kind === 'reef')!;
+    const pose = createRampPose(ramp, env.spline);
+    const portal = env.ctx.frame(cave.branch, 12, 0, 0);
+    const near: string[] = [];
+    for (const mesh of env.meshes) {
+      if (mesh.userData['nonSolid'] === true) continue;
+      const pos = mesh.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i); const y = pos.getY(i); const z = pos.getZ(i);
+        const dx = x - pose.x; const dz = z - pose.z;
+        const inRamp = Math.abs(dx * pose.fx + dz * pose.fz) < ramp.length / 2 + 1 && Math.abs(dx * pose.rx + dz * pose.rz) < ramp.width / 2 + 1;
+        if (inRamp && y < pose.y + ramp.height + 6 && near.length < 5) near.push(`${mesh.name} in the reef ramp footprint at y=${y.toFixed(1)}`);
+        // the opening: the 20 m of the lane in front of the curtain, from the cave water up to 24 m, stays clear of solids
+        const along = (x - portal.cx) * portal.tx + (z - portal.cz) * portal.tz;
+        const lat = (x - portal.cx) * portal.rx + (z - portal.cz) * portal.rz;
+        if (along < -14 && along > -3 && Math.abs(lat) < 9 && y > portal.y + 0.4 && y < portal.y + 24 && near.length < 5) near.push(`${mesh.name} in the mouth opening (${along.toFixed(1)}, ${lat.toFixed(1)}, ${(y - portal.y).toFixed(1)})`);
+      }
+    }
+    expect(near).toEqual([]);
   });
 });
 

@@ -360,7 +360,7 @@ const PICKUPS: PickupDef[] = [
  * crest launch lip (3.6 m over 32 m: ~6.4 deg, 4+ s of air at 150-210 kt over the 45 m drop).
  */
 const RAMPS: RampDef[] = [
-  { branch: B_MAIN, s: 1388, u: -44, width: 22, length: 40, height: 6.5, kind: 'reef', yawDeg: -1.5 },
+  { branch: B_MAIN, s: 1355, u: -42, width: 18, length: 34, height: 3.5, kind: 'reef', yawDeg: -1.5 },
   { branch: B_MAIN, s: 1590, u: 4, width: 14, length: 22, height: 2.4, kind: 'wood', yawDeg: -16 },
   { branch: B_MAIN, s: 1950, u: -4, width: 14, length: 22, height: 2.4, kind: 'wood' },
   { branch: B_MAIN, s: 2290, u: 20, width: 22, length: 30, height: 8, kind: 'barge', yawDeg: 12.6, catastrophe: BARGE_ID },

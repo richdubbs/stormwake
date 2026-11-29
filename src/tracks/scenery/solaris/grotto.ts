@@ -21,6 +21,7 @@ import { buildChute } from './grottoChute';
 import { CaveModel, dressCave, type Strand } from './grottoCave';
 import { createGlowMaterial, GLOW_POOL, GlowBatch, type TimeNode } from './grottoGlow';
 import { bake, createGrottoKit, type GrottoKit } from './grottoKit';
+import { createMainField, type MainField } from './grottoLane';
 import { buildMouth } from './grottoMouth';
 import { buildRays } from './grottoRays';
 import { buildLanterns, buildShrine } from './grottoShrine';
@@ -70,6 +71,8 @@ export interface GrottoCtx {
   cave: CaveModel;
   glow: GlowBatch;
   uTime: TimeNode;
+  /** The main channel footprint around the mouth and the chute (see grottoLane.ts). */
+  M: MainField;
   /** Falling-water sheets (drips, cascades, spillway) merged into one mesh. */
   sheets: Strand[];
   spray: SprayCone[];
@@ -146,7 +149,11 @@ export const buildGrotto: SceneryModule = (ctx) => {
   const mid = cave.at(cave.section((cave.s0 + cave.s1) / 2), 0, 0);
   const K = createGrottoKit(ctx, mid.x, mid.z);
   const glow = new GlowBatch();
-  const G: GrottoCtx = { ctx, own, K, cave, glow, uTime, sheets: [], spray: [], flames: [] };
+  const info = ctx.spline.branchInfo(cave.branch);
+  const M = createMainField(ctx, [
+    [info.entryMainS - 140, info.entryMainS + 180], [info.exitMainS - 330, info.exitMainS + 40],
+  ]);
+  const G: GrottoCtx = { ctx, own, K, cave, glow, uTime, M, sheets: [], spray: [], flames: [] };
 
   const shrine = buildShrine(G);
   const dress = dressCave(ctx, cave, G.glow, shrine.avoid, K);

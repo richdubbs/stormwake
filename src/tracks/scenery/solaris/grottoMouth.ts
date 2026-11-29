@@ -21,10 +21,16 @@ import { fbm3 } from '../kit/noise';
 import { createRampPose } from '../../ramps';
 import type { GrottoCtx } from './grotto';
 import { GLOW_HALO } from './grottoGlow';
+import { FLOOR_MAX } from './grottoLane';
 import { blob, fernClump, gridFacing, pine, TAU, vine } from './grottoRock';
 
+const smooth = (a: number, b: number, x: number): number => {
+  const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a);
+  return t * t * (3 - 2 * t);
+};
+
 export function buildMouth(G: GrottoCtx): void {
-  const { ctx, cave, glow, K } = G;
+  const { ctx, cave, glow, K, M } = G;
   const rnd = ctx.rng('grotto:mouth');
   const det = ctx.q.detail;
   const dens = ctx.q.density;
@@ -64,9 +70,13 @@ export function buildMouth(G: GrottoCtx): void {
       // vertical drop of the foot down to the lagoon, slightly battered
       const k = col === 'E' ? ext - c : c - (ext + N);
       const yFoot = sec.cy + Math.max(h, 0);
-      const y = Math.max(0.1, yFoot * (1 - k / ext));
+      const yDrop = Math.max(0.1, yFoot * (1 - k / ext));
       u *= 1 + 0.045 * k;
-      out.set(sec.cx + sec.rx * u + sec.tx * shift, y, sec.cz + sec.rz * u + sec.tz * shift);
+      const px = sec.cx + sec.rx * u + sec.tx * shift;
+      const pz = sec.cz + sec.rz * u + sec.tz * shift;
+      // inside the main channel the foot does NOT reach the water: the portal leg hovers at cave level (boats pass under it)
+      const t = smooth(0.3, 4.5, M.beyond(px, pz));
+      out.set(px, yFoot + (yDrop - yFoot) * t, pz);
       return out;
     }
     out.set(sec.cx + sec.rx * u + sec.tx * shift, sec.cy + h, sec.cz + sec.rz * u + sec.tz * shift);
@@ -88,6 +98,19 @@ export function buildMouth(G: GrottoCtx): void {
   });
   const gm = lime(portal.cx, portal.cz, waterC);
   gridFacing(gm, path.length, cols, pts, 0, 1, 0);
+  // underside of a hovering portal leg: a soffit strip from the opening edge out to the outer foot (only where the leg is over the main water)
+  for (const sideCol of [ext, ext + N] as const) {
+    const rowsHover = path.some(([s, T]) => M.beyond(ringPoint(s, T, sideCol, P).x, P.z) < 1.5);
+    if (!rowsHover) continue;
+    const sp2 = new Float32Array(path.length * 2 * 3);
+    path.forEach(([s, T], r) => {
+      ringPoint(s, 0, sideCol, P);
+      sp2.set([P.x, P.y, P.z], (r * 2) * 3);
+      ringPoint(s, T, sideCol, P);
+      sp2.set([P.x, P.y, P.z], (r * 2 + 1) * 3);
+    });
+    gridFacing(gm, path.length, 2, sp2, 0, -1, 0);
+  }
   // moss on the brow: a mossRock skin over the crown columns of the first rows (rows 3..9) shifted up a hand
   const mossCols = 22;
   const c0 = ext + Math.floor((N - mossCols) / 2);
@@ -132,26 +155,44 @@ export function buildMouth(G: GrottoCtx): void {
       const edge = Math.abs(a * 2 - 1);
       const lift = (fbm3(x * 0.11, y0 * 0.1, z * 0.11, 3) - 0.5) * 2.2 * (1 - 0.7 * t) + 0.9 * Math.sin(r * 2.1 + c * 0.9) * (1 - t) * 0.5;
       // the sill rises at its flanks to meet the frame feet
-      const y = r === sillRows - 1 ? y0 : y0 + lift + edge * edge * 1.2 * (1 - t);
+      const yRaw = r === sillRows - 1 ? y0 : y0 + lift + edge * edge * 1.2 * (1 - t);
+      // lane rule: over the main water the reef is a submerged shelf; it only climbs past the channel edge (a steep bank)
+      const bank = M.beyond(x, z);
+      const y = Number.isFinite(bank) ? Math.min(yRaw, -FLOOR_MAX - 0.05 + Math.max(0, bank) * 2.4) : yRaw;
       const k = (r * sillCols + c) * 3;
       sp[k] = x; sp[k + 1] = Math.max(-0.7, y); sp[k + 2] = z;
     }
   }
   gridFacing(lime(portal.cx + portal.tx * (front - 12 - cave.s0), portal.cz + portal.tz * (front - 12 - cave.s0), 0), sillRows, sillCols, sp, portal.tx * -0.4, 1, portal.tz * -0.4);
-  // reef boulders on the slope and moss caps
-  const nB = Math.round(6 * dens);
+  // reef rock: boulders on the bank beyond the channel edge, submerged shoal stones over the main water (never above FLOOR_MAX)
+  const ramp = ctx.layout.ramps.find((r) => r.kind === 'reef');
+  const rampPose = ramp ? createRampPose(ramp, ctx.spline) : null;
+  /** Inside the reef ramp's footprint grown by `m` metres (the ramp's own rock and foam live there). */
+  const nearRamp = (x: number, z: number, m: number): boolean => {
+    if (!ramp || !rampPose) return false;
+    const dx = x - rampPose.x;
+    const dz = z - rampPose.z;
+    return Math.abs(dx * rampPose.fx + dz * rampPose.fz) < ramp.length / 2 + m && Math.abs(dx * rampPose.rx + dz * rampPose.rz) < ramp.width / 2 + m;
+  };
+  const nB = Math.round(10 * dens);
   for (let i = 0; i < nB; i++) {
     const t = Math.pow(rnd(), 0.8) * 0.78; // the upper slope stays clear: boats landing short skim it
     const s = front + 0.4 - 22 * (1 - t);
     const u = (rnd() * 2 - 1) * (hwS - 1.5);
-    const y = -0.2 + (waterC - 0.3) * t;
     const x = portal.cx + portal.rx * u + portal.tx * (s - cave.s0);
     const z = portal.cz + portal.rz * u + portal.tz * (s - cave.s0);
     const r = 0.9 + rnd() * 2.1;
     if (Math.abs(u) < 6 && t > 0.4) continue; // keep the centre of the sill clean (flight line, curtain foot)
-    blob(lime(x, z, 0), x, y + r * 0.15, z, r, r * (0.55 + 0.3 * rnd()), r * (0.8 + 0.4 * rnd()), rnd() * TAU, 100 + i, sg(7), sg(4), 0.34);
-    if (rnd() < 0.6) blob(moss(x, z, 0), x, y + r * 0.45, z, r * 0.8, r * 0.22, r * 0.75, rnd() * TAU, 140 + i, sg(6), sg(3), 0.3);
-    if (rnd() < 0.25) fernClump(leaf(x, z), x, y + r * 0.6, z, 4, 0.9 + rnd() * 0.5, i, rnd);
+    const bank = M.beyond(x, z);
+    if (bank > r * 1.25 + 0.4) {
+      const y = Math.min(-0.2 + (waterC - 0.3) * t, -0.3 + bank * 2.4);
+      blob(lime(x, z, 0), x, y + r * 0.15, z, r, r * (0.55 + 0.3 * rnd()), r * (0.8 + 0.4 * rnd()), rnd() * TAU, 100 + i, sg(7), sg(4), 0.34);
+      if (rnd() < 0.6) blob(moss(x, z, 0), x, y + r * 0.45, z, r * 0.8, r * 0.22, r * 0.75, rnd() * TAU, 140 + i, sg(6), sg(3), 0.3);
+      if (rnd() < 0.25) fernClump(leaf(x, z), x, y + r * 0.6, z, 4, 0.9 + rnd() * 0.5, i, rnd);
+    } else if (!nearRamp(x, z, 8)) {
+      const rr = 0.8 + rnd() * 1.3;
+      blob(lime(x, z, 0), x, -0.58, z, rr, 0.42, rr * (0.8 + 0.4 * rnd()), rnd() * TAU, 100 + i, sg(7), sg(3), 0.3);
+    }
   }
 
   // ── 3. brow: overhang blobs, pines, ferns, hanging vines ──
@@ -169,7 +210,7 @@ export function buildMouth(G: GrottoCtx): void {
   for (const jamb of [-1, 1] as const) {
     for (let k = 0; k < nL; k++) {
       const s = front + 1 + rnd() * 11;
-      const q = ringPoint(s, 8.3, ext + (jamb < 0 ? 1 + k : N - 1 - k), new THREE.Vector3());
+      const q = ringPoint(s, 8.3, ext + (jamb < 0 ? 3 + k : N - 3 - k), new THREE.Vector3());
       const sec = portal;
       const x = q.x + sec.rx * jamb * 0.5;
       const z = q.z + sec.rz * jamb * 0.5;
@@ -214,20 +255,21 @@ export function buildMouth(G: GrottoCtx): void {
   ctx.mist.push({ x: portal.cx + portal.tx * (front + 2 - cave.s0), y: waterC + 12, z: portal.cz + portal.tz * (front + 2 - cave.s0), radius: 16, height: 12, density: 0.3 });
 
   // ── 5. flank outcrops at the reef ramp lip (outside the flight corridor) ──
-  const ramp = ctx.layout.ramps.find((r) => r.kind === 'reef');
-  if (ramp) {
-    const pose = createRampPose(ramp, ctx.spline);
+  if (ramp && rampPose) {
+    const pose = rampPose;
     const lipx = pose.x + pose.fx * ramp.length * 0.5;
     const lipz = pose.z + pose.fz * ramp.length * 0.5;
     const lipY = pose.y + ramp.height;
     for (const sgn of [-1, 1]) {
       const off = ramp.width * 0.5 + 4.5;
-      for (let k = 0; k < Math.max(2, Math.round(3 * dens)); k++) {
+      for (let k = 0; k < Math.max(3, Math.round(6 * dens)); k++) {
         const along = -16 + rnd() * 30;
         const lat = off + rnd() * 7;
         const x = lipx + pose.rx * sgn * lat + pose.fx * along;
         const z = lipz + pose.rz * sgn * lat + pose.fz * along;
         const r = 2 + rnd() * 3;
+        // lane rule: shoulders stand on the bank beyond the channel edge, never in the water a boat can drive on
+        if (!M.clear(x, z, r * 1.2, 0.5) || nearRamp(x, z, 1)) continue;
         const top = lipY - 0.6 - rnd() * 1.8;
         blob(lime(x, z, 0), x, top - r * 0.5, z, r * 1.1, r * 0.9, r, rnd() * TAU, 300 + sgn * 10 + k, sg(7), sg(4), 0.34);
         blob(moss(x, z, 0), x, top - r * 0.1, z, r * 0.85, r * 0.22, r * 0.8, rnd() * TAU, 320 + k, sg(6), sg(3), 0.3);

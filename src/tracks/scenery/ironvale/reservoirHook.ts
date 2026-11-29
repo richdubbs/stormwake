@@ -29,8 +29,8 @@ const IDENT = new THREE.Matrix4();
 export function findHookCore(ctx: BuildContext): PickupDef | undefined {
   let best: PickupDef | undefined;
   for (const p of ctx.layout.pickups) {
-    if (p.kind !== 'crimson' || p.branch !== 0 || (p.h ?? 0) < 6) continue;
-    if (!best || Math.abs(p.s - 1262) < Math.abs(best.s - 1262)) best = p;
+    if (p.kind !== 'crimson' || p.branch !== 0 || (p.h ?? 0) < 6 || p.s < 1100 || p.s > 1420) continue;
+    if (!best || p.s < best.s) best = p;
   }
   return best;
 }

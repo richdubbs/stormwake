@@ -240,29 +240,61 @@ describe('ironvale reservoir: placement', () => {
     b.dispose();
   });
 
-  it('lays the debris boom bank to bank around the layout raft without covering it', { timeout: 120000 }, () => {
+  it('flanks every layout raft of the debris boom with visual boom and keeps the boat gap clear', { timeout: 120000 }, () => {
     const b = build('ultra', { piers: false, cranes: false, yards: false, details: false, towers: false, barrier: false, hook: false, buoys: false });
-    b.update(0, null);
-    const logs = instanced(b.root, 'reservoir:boomLogs');
-    const raft = b.layout.destructibles.find((d) => d.kind === 'raft' && d.s > 1200 && d.s < 1260)!;
-    expect(raft).toBeDefined();
+    const rafts = b.layout.destructibles.filter((d) => d.kind === 'raft' && d.branch === 0 && d.s > 1150 && d.s < 1330);
+    expect(rafts.length).toBeGreaterThanOrEqual(2);
+    const gapHalf = Math.min(...rafts.map((r) => Math.abs(r.u) - r.width / 2));
+    expect(gapHalf).toBeGreaterThan(4); // the layout's open boat gap
+    const outer = Math.max(...rafts.map((r) => Math.abs(r.u) + r.width / 2));
     const q = createTrackSample();
     const m = new THREE.Matrix4();
-    const p = new THREE.Vector3();
-    let spanMin = Infinity; let spanMax = -Infinity;
-    for (let i = 0; i < logs.count; i++) {
-      logs.getMatrixAt(i, m);
-      p.setFromMatrixPosition(m);
-      b.spline.project(p.x, p.y, p.z, null, q);
-      // main boom logs lie within 4 m of the raft line
-      if (Math.abs(q.s - raft.s) < 5) {
-        const du = Math.abs(q.u - raft.u);
-        spanMin = Math.min(spanMin, q.u); spanMax = Math.max(spanMax, q.u);
-        expect(du, 'log inside the raft footprint').toBeGreaterThan(raft.width / 2 - 0.5);
+    const c = new THREE.Vector3();
+    const axis = new THREE.Vector3();
+    const logs = instanced(b.root, 'reservoir:boomLogs');
+    const planks = instanced(b.root, 'reservoir:boomPlanks');
+    const drums = instanced(b.root, 'reservoir:boomDrums');
+    for (const t of [0, 5.3, 11.9]) {
+      b.update(t, null);
+      // the gap: no log end, log centre, plank or drum inside the band around the boom line (gap + 0.3 m margin)
+      for (const mesh of [logs, planks, drums]) {
+        for (let i = 0; i < mesh.count; i++) {
+          mesh.getMatrixAt(i, m);
+          c.setFromMatrixPosition(m);
+          b.spline.project(c.x, c.y, c.z, null, q);
+          if (Math.abs(q.s - rafts[0]!.s) > 12) continue;
+          expect(Math.abs(q.u), `${mesh.name}[${i}] centre in the gap`).toBeGreaterThan(gapHalf + 0.3);
+          if (mesh === logs) {
+            axis.setFromMatrixColumn(m, 0).multiplyScalar(0.5);
+            for (const sg of [-1, 1]) {
+              b.spline.project(c.x + sg * axis.x, c.y, c.z + sg * axis.z, null, q);
+              expect(Math.abs(q.u), `log[${i}] end in the gap`).toBeGreaterThan(gapHalf);
+            }
+          }
+        }
       }
     }
-    expect(spanMin).toBeLessThan(-40);
-    expect(spanMax).toBeGreaterThan(40);
+    b.update(0, null);
+    const centres: Array<{ s: number; u: number }> = [];
+    for (let i = 0; i < logs.count; i++) {
+      logs.getMatrixAt(i, m);
+      c.setFromMatrixPosition(m);
+      b.spline.project(c.x, c.y, c.z, null, q);
+      centres.push({ s: q.s, u: q.u });
+    }
+    // every raft is flanked by logs on both sides (upstream and downstream) over its width, and no log lies inside a raft
+    for (const r of rafts) {
+      for (const sgn of [-1, 1]) {
+        const flank = centres.filter((p) => Math.abs(p.u - r.u) <= r.width / 2 + 1 && Math.sign(p.s - r.s) === sgn && Math.abs(p.s - r.s) < r.depth / 2 + 3);
+        expect(flank.length, `raft u ${r.u} flank ${sgn}`).toBeGreaterThanOrEqual(1);
+      }
+      const inside = centres.filter((p) => Math.abs(p.u - r.u) < r.width / 2 && Math.abs(p.s - r.s) < r.depth / 2 + 0.2);
+      expect(inside.length, `log inside raft u ${r.u}`).toBe(0);
+    }
+    const minU = Math.min(...centres.filter((p) => Math.abs(p.s - rafts[0]!.s) < 6).map((p) => p.u));
+    const maxU = Math.max(...centres.filter((p) => Math.abs(p.s - rafts[0]!.s) < 6).map((p) => p.u));
+    expect(minU).toBeLessThan(-(outer - 12));
+    expect(maxU).toBeGreaterThan(outer - 12);
     b.dispose();
   });
 });
