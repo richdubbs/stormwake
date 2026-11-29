@@ -37,7 +37,7 @@ function truss(c: CraftBuilder, add: (g: THREE.BufferGeometry, g2: Group, code: 
     const p = s0.clone().addScaledVector(u, len * s).addScaledVector(side, a * w).addScaledVector(up, b * h);
     return [p.x, p.y, p.z];
   };
-  const rad = c.seg(6, 5);
+  const rad = c.seg(5, 4);
   const t = (path: V3[], r: number, code: number): void => add(tube({ path, radius: r, radial: rad, along: 1, capStart: true, capEnd: true }), 'trim', code);
   t([P(0, 0, 1), P(1, 0, 1)], o.chord, TrimCode.TITANIUM);
   t([P(0, -1, -1), P(1, -1, -1)], o.chord, TrimCode.TITANIUM);
@@ -56,10 +56,10 @@ export function buildGantry(c: CraftBuilder, sx: 1 | -1, part: PartId): void {
   const add = (g: THREE.BufferGeometry, group: Group, p: PartId, code: number): void => {
     c.add(group, sx > 0 ? g : mirrorX(g), { part: p, code });
   };
-  const seg = c.seg(12, 9);
+  const seg = c.seg(10, 9);
 
   // fixed sleeve on the hull deck: the column telescopes out of it
-  add(cylY(0.34, 0.34, 0.06, seg, [HS[0], HS[1] - 0.04, HS[2]]), 'trim', ROOT, TrimCode.TITANIUM);
+  add(cylY(0.31, 0.31, 0.06, seg, [HS[0], HS[1] - 0.04, HS[2]]), 'trim', ROOT, TrimCode.TITANIUM);
   add(cylY(0.27, 0.27, 0.3, seg, [HS[0], HS[1] - 0.02, HS[2]]), 'trim', ROOT, TrimCode.HAZARD);
   // column (rides the part): chrome ram + hazard hub collar the arm bolts to
   add(cylY(0.19, 0.19, 0.66, seg, [HS[0], HS[1] + 0.06, HS[2]]), 'trim', part, TrimCode.CHROME);
@@ -76,7 +76,7 @@ export function buildGantry(c: CraftBuilder, sx: 1 | -1, part: PartId): void {
     const x = lerp(S[0], E[0], s);
     const z = lerp(S[2], E[2], s);
     const yaw = Math.atan2(E[0] - S[0], E[2] - S[2]);
-    const ring = torusZ(0.2 - s * 0.06, 0.03, 5, seg, { pos: [0, 0, 0] });
+    const ring = torusZ(0.2 - s * 0.06, 0.03, 4, seg, { pos: [0, 0, 0] });
     xf(ring, { rot: [0, yaw, 0], pos: [x, 1.28 - 0.01, z] });
     add(ring, 'trim', part, TrimCode.HAZARD);
   }

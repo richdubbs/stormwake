@@ -77,7 +77,7 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
   add(ellipsoid(0.09, 0.09, 0.2, 8, { pos: [NX, NY, Z_FAN + 0.2] }), 'trim', nac, { code: TrimCode.TITANIUM });
 
   // ───── fan (spins) ─────
-  const blades = c.hero ? 14 : 10;
+  const blades = c.hero ? 14 : 9;
   add(ellipsoid(0.1, 0.1, 0.17, c.seg(8, 8), { pos: [NX, NY, Z_FAN - 0.03] }), 'trim', p.fan, { code: TrimCode.TITANIUM });
   for (let i = 0; i < blades; i++) {
     const a = (i / blades) * Math.PI * 2;
@@ -92,7 +92,7 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
   const jaw = (up: boolean): THREE.BufferGeometry => {
     const rm = R_MOUTH + 0.025;
     const e = (dz: number, r: number, dy: number): SectionStation => ({
-      z: Z_LIP + dz, cx: NX, cy: NY + dy, rx: r, rt: up ? r : 0, rb: up ? 0 : r, n: 2.3,
+      z: Z_LIP + dz, cx: NX, cy: NY + dy, rx: r, rt: up ? r : r * 0.2, rb: up ? r * 0.2 : r, n: 2.3,
     });
     const st = up
       ? [e(-1.1, 0.02, -0.12), e(-0.98, 0.1, -0.1), e(-0.76, 0.25, -0.06), e(-0.46, 0.4, -0.02), e(-0.1, rm - 0.04, 0), e(0.03, rm, 0)]
@@ -108,16 +108,7 @@ export function buildNacelle(c: CraftBuilder, sx: 1 | -1, p: NacelleParts): void
   // ───── flank rail for the gantry block ─────
   add(pillow(0.1, 0.14, 1.7, 0.4, 3, { pos: [NX + 0.455, 1.28, 1.35] }), 'trim', nac, { code: TrimCode.TITANIUM });
   if (c.hero) {
-    // thrust-vectoring petals around the nozzle lip, and bolt heads around the collars
-    const petals = 12;
-    for (let i = 0; i < petals; i++) {
-      const a = (i / petals) * Math.PI * 2;
-      const pet = wing({ span: 0.2, rootChord: 0.24, tipChord: 0.17, thickness: 0.12, flat: true, roundTip: true, stations: 3, half: 3 });
-      // lies along +X (radial), chord along Z: tilt it outward a touch, then swing round the nozzle axis
-      xf(pet, { rot: [0, 0, 0.0], pos: [0.5, 0, Z_EXIT - 0.2] });
-      xf(pet, { axisAngle: [[0, 0, 1], a], pos: [NX, NY, 0] });
-      add(pet, 'trim', nac, { code: TrimCode.WARM_STEEL });
-    }
+    // bolt heads around the collars
     for (const [z, r] of [[-0.99, 0.585], [1.435, 0.485], [2.38, 0.495]] as const) {
       for (let i = 0; i < 18; i++) {
         const a = (i / 18) * Math.PI * 2;

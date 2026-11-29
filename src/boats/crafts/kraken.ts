@@ -29,9 +29,9 @@ const KN = (f: (t: number) => number): Knots => T25.map((t) => [t, f(t)] as cons
 export const krakenCraft: CraftDef = {
   build(c: CraftBuilder): void {
     // ═════════════════════════ sidehull (asymmetric ring loft) ═════════════════════════
-    const mC = fnOf([[0, 1.24], [0.08, 1.29], [0.22, 1.39], [0.4, 1.44], [0.8, 1.43], [1, 1.39]]);
-    const hW = fnOf([[0, 0], [0.025, 0.06], [0.09, 0.3], [0.2, 0.49], [0.32, 0.555], [0.7, 0.56], [0.9, 0.5], [1, 0.43]]);
-    const yDk = fnOf([[0, 1.28], [0.03, 1.2], [0.1, 1.06], [0.2, 0.98], [0.35, 0.9], [0.6, 0.8], [0.8, 0.72], [1, 0.66]]);
+    const mC = fnOf([[0, 1.24], [0.08, 1.29], [0.22, 1.39], [0.4, 1.44], [0.8, 1.43], [1, 1.38]]);
+    const hW = fnOf([[0, 0], [0.025, 0.06], [0.09, 0.3], [0.2, 0.49], [0.32, 0.555], [0.7, 0.56], [0.9, 0.48], [1, 0.38]]);
+    const yDk = fnOf([[0, 1.28], [0.03, 1.2], [0.1, 1.06], [0.2, 0.98], [0.35, 0.9], [0.6, 0.8], [0.8, 0.7], [1, 0.58]]);
     const yMid = fnOf([[0, 0.7], [0.1, 0.52], [0.3, 0.42], [1, 0.4]]);
     const yCh = fnOf([[0, 0.5], [0.05, 0.22], [0.14, 0.04], [0.4, -0.03], [1, -0.03]]);
     const yKl = fnOf([[0, 0.45], [0.05, 0.2], [0.14, -0.2], [0.3, -0.48], [0.62, -0.58], [1, -0.5]]);
@@ -98,12 +98,12 @@ export const krakenCraft: CraftDef = {
 
     // stern bridge: a heavy cross-beam with a flat transom face for the boost-bar LED
     const sternSt: SectionStation[] = [
-      { z: 3.6, cx: 0, cy: 0.62, rx: 0.95, rt: 0.3, rb: 0.3, n: 4 },
-      { z: 4.1, cy: 0.62, rx: 0.97, rt: 0.31, rb: 0.31, n: 4.4 },
-      { z: 4.8, cy: 0.62, rx: 0.97, rt: 0.31, rb: 0.31, n: 4.4 },
+      { z: 3.6, cx: 0, cy: 0.6, rx: 1.0, rt: 0.28, rb: 0.3, n: 4 },
+      { z: 4.1, cy: 0.6, rx: 1.04, rt: 0.29, rb: 0.31, n: 4.4 },
+      { z: 4.8, cy: 0.6, rx: 1.04, rt: 0.29, rb: 0.31, n: 4.4 },
     ];
     c.add('paint', fuselage({ stations: sternSt, around: c.seg(24, 16), capEnd: true }), { code: PaintCode.PRIMARY });
-    ledBar(c, { at: [0, 0.64, 4.8 + 0.004], width: 1.5, height: 0.07, curve: 0.03 });
+    ledBar(c, { at: [0, 0.62, 4.8 + 0.004], width: 1.5, height: 0.07, curve: 0.03 });
 
     // bow bridge: thick lens beam from the pod flanks across to the hull inner walls
     const bowBridge = wing({ span: 0.62, rootChord: 1.2, tipChord: 1.0, thickness: 0.2, tipThickness: 0.2, stations: c.seg(5, 4), half: c.seg(8, 6), roundTip: false });
@@ -145,8 +145,8 @@ export const krakenCraft: CraftDef = {
 
     // ═════════════════════════ anchors ═════════════════════════
     c.sternAnchor([0, 0.1, 4.85]);
-    c.chines([-1.78, 0.0, -2.9], [1.78, 0.0, -2.9]);
-    c.cockpit([0, 1.95, zc - 1.25]);
+    c.chines([-1.68, 0.02, -2.9], [1.68, 0.02, -2.9]);
+    c.cockpit([0, 1.72, zc - 1.25]);
   },
 };
 
@@ -197,8 +197,8 @@ function gillDoors(c: CraftBuilder, hull: RingLoftOpts, mC: (t: number) => numbe
   const door = c.pair({
     name: 'gill', pivot: [top[0], top[1], top[2]], axis: [0, 0, 1], angle: 0.8, window: [0.28, 0.78], ease: 'smooth',
   });
-  c.add('paint', slab(0.3, 0.55, 0.05, 0.0, 0), { part: door.R, code: PaintCode.PRIMARY });
-  c.add('paint', mirrorX(slab(0.3, 0.55, 0.05, 0.0, 0)), { part: door.L, code: PaintCode.PRIMARY });
+  c.add('paint', slab(0.3, 0.55, 0.05, 0.0, 0), { part: door.R, code: PaintCode.LIVERY });
+  c.add('paint', mirrorX(slab(0.3, 0.55, 0.05, 0.0, 0)), { part: door.L, code: PaintCode.LIVERY });
   const vent = slab(0.34, 0.5, 0.014, 0.0, 0.06);
   c.add('emissive', vent, { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
   c.add('emissive', mirrorX(slab(0.34, 0.5, 0.014, 0.0, 0.06)), { code: EmissiveCode.RAMP, aux: [0.25, 4.5] });
