@@ -359,7 +359,8 @@ describe.each(IDS)('%s layout', (id) => {
     let at = layout.startS;
     let minSlack = Infinity;
     const L = spline.mainLength;
-    const order = [...cps].sort((a, b) => a.s - b.s);
+    // The finish line (s = 0) is crossed at the END of each lap, so it sorts last.
+    const order = [...cps].sort((a, b) => (a.s === 0 ? L : a.s) - (b.s === 0 ? L : b.s));
     for (let lap = 0; lap < 3; lap++) {
       for (const c of order) {
         // Checkpoint position along the run, with s = 0 meaning the end of the lap.
