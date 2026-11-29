@@ -104,7 +104,7 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
         const z = side * (HD - 0.05);
         brass.box(F.m(s * rm, YC + c * rm, z, 0.2, RO - RI - 0.4, 0.14, 0, 0, -th));
       }
-      if (dens > 0.3) {
+      if (dens > 0.6) {
         for (const side of [-1, 1]) {
           const z = side * (HD + 0.08);
           const rr = RO - 0.95;
@@ -162,7 +162,7 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
       bronze.prism(pm, cornP, 2 * hw);
     }
     // dentils under the cornice
-    const nd = Math.round((2 * hw) / 2.0);
+    const nd = dens >= 0.6 ? Math.round((2 * hw) / 2.0) : 0;
     for (let i = 0; i < nd; i++) {
       const x = -hw + (i + 0.5) * ((2 * hw) / nd);
       brass.box(F.m(x, ATTIC_Y + 5.2, HD + 0.2, 0.7, 0.4, 0.5));
@@ -182,7 +182,7 @@ export function buildColossus(ctx: BuildContext, owned: Owned): ColossusInfo {
     const nPanels = Math.floor((2 * hw) / pw);
     for (let i = 0; i < nPanels; i++) {
       const x = -hw + (i + 0.5) * ((2 * hw) / nPanels);
-      if (Math.abs(x) < 7.2) continue;
+      if (Math.abs(x) < 7.2 || dens < 0.4) continue;
       for (const side of [-1, 1]) {
         if (side < 0 && (i % 3 || dens < 0.45)) continue;
         const z0 = side * (HD - 0.28);

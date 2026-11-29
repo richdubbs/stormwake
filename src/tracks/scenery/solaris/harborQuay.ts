@@ -29,6 +29,7 @@ function slab(b: YardBuilders, F: ReturnType<typeof bankFrame>, w: number, d: nu
 export function buildQuay(ctx: BuildContext, owned: Owned): void {
   const q = ctx.q;
   const det = Math.max(0.6, q.detail);
+  const lod = q.density >= 0.75 ? 2 : q.density >= 0.5 ? 1 : 0;
   const beams: Array<{ pivot: THREE.Group; speed: number }> = [];
 
   // ───────────── cranes on the quays (jibs overhang the channel) ─────────────
@@ -38,7 +39,7 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
     { s: 2650, side: 1, seed: 3, scale: 1.0 },
     { s: 2388, side: -1, seed: 4, scale: 0.9 },
   ];
-  for (const site of craneSites) {
+  for (const site of craneSites.slice(0, lod === 2 ? 4 : lod === 1 ? 2 : 1)) {
     const found = findSite(ctx, site.s, site.side, 4, 34, 5);
     if (!found) continue;
     const d = found.d;
@@ -53,7 +54,7 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
       F,
       {
         b0: 2.3 * k, mastH: 21 * k, b1: 0.95 * k, jibLen: 24 * k, jibDrop: 5.5 * k, counterLen: 10 * k, wheelR: 3.7 * k,
-        wheel: [-5.0 * k, 3.9 * k, 1.5 * k, 'x'], t: 0.5 * k, detail: 0.55, seed: site.seed, hook: true,
+        wheel: [-5.0 * k, 3.9 * k, 1.5 * k, 'x'], t: 0.5 * k, detail: lod === 2 ? 0.55 : 0.4, seed: site.seed, hook: true,
       },
     );
     // goods waiting under the hook: amphora rack and crates beside the bastion
@@ -76,7 +77,7 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
     slab(hullA.b, hullA.F, 10, 32, foot(hullA.fp));
     shipOnStocks(hullA.b, hullA.F, 28, 8.4, 5.2, 0.8, 11, det);
   }
-  const dock = yard(2690, 20, 11);
+  const dock = lod === 2 ? yard(2690, 20, 11) : null;
   if (dock) {
     const rim = 2.3;
     dryDock(dock.b, dock.F, 36, 12, rim, 5, det);
@@ -86,7 +87,7 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
     shipOnStocks(dock.b, FI, 26, 7.2, 4.8, 0.35, 12, det * 0.7);
   }
   // arcaded warehouses behind the yard, facing the channel
-  for (const [s, dMin, L, W, H, seed] of [[2616, 40, 26, 11, 6.2, 1], [2660, 42, 22, 10, 5.6, 2], [2606, 22, 24, 11, 6.0, 3]] as const) {
+  for (const [s, dMin, L, W, H, seed] of ([[2616, 40, 26, 11, 6.2, 1], [2660, 42, 22, 10, 5.6, 2], [2606, 22, 24, 11, 6.0, 3]] as const).slice(0, lod === 2 ? 3 : lod === 1 ? 1 : 0)) {
     const y = yard(s, dMin, 7);
     if (!y) continue;
     slab(y.b, y.F, W + 1.2, L + 1.2, foot(y.fp));
@@ -94,14 +95,14 @@ export function buildQuay(ctx: BuildContext, owned: Owned): void {
   }
   // stoa along the quay edge
   {
-    const y = yard(2602, 6, 6);
+    const y = lod === 2 ? yard(2602, 6, 6) : null;
     if (y) {
       slab(y.b, y.F, 8, 22, foot(y.fp));
       stoa(y.b, y.F, 20, 5, 3.4);
     }
   }
   // scattered cargo
-  for (const [s, dMin, seed] of [[2632, 8, 5], [2682, 8, 7], [2578, 6, 8]] as const) {
+  for (const [s, dMin, seed] of ([[2632, 8, 5], [2682, 8, 7], [2578, 6, 8]] as const).slice(0, lod === 2 ? 3 : lod === 1 ? 1 : 0)) {
     const y = yard(s, dMin, 4);
     if (!y) continue;
     slab(y.b, y.F, 7, 5, foot(y.fp));

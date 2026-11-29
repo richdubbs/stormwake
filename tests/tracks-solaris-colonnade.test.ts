@@ -250,6 +250,28 @@ describe('Sunken Colonnade (solaris sector 1)', () => {
     for (const f of ULTRA.flames) expect(waterIfInside(samples, f.position.x, f.position.z)).toBeNull();
   });
 
+  it('carries a fallen colonnade shaft across the Inner Temple Run, 8+ m over the water, with piers on both banks', { timeout: 60000 }, () => {
+    const samples = channelSamples(ULTRA.spline);
+    const q = createTrackSample();
+    let shaft = 0;
+    let bankHigh = 0;
+    ULTRA.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const pos = m.geometry.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i); const y = pos.getY(i); const z = pos.getZ(i);
+        ULTRA.spline.project(x, y, z, null, q);
+        if (q.branch !== 1 || q.s < 330 || q.s > 372) continue;
+        const w = waterIfInside(samples, x, z);
+        if (w !== null && y >= w + 11 && y <= w + 22) shaft++;
+        if (w === null && Math.abs(q.u) > q.halfWidth && y > q.y + 8) bankHigh++;
+      }
+    });
+    expect(shaft, 'vertices of the bridging shaft over the lane').toBeGreaterThan(60);
+    expect(bankHigh, 'pier tops on the banks').toBeGreaterThan(30);
+  });
+
   it('places the submerged emissive coals and braziers under the keel (lights on the channel floor)', { timeout: 60000 }, () => {
     const samples = channelSamples(ULTRA.spline);
     const under = ULTRA.lights.filter((l) => {

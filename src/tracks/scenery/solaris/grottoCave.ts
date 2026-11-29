@@ -515,7 +515,7 @@ function mossBands(d: Dress): void {
   for (const side of [-1, 1] as const) {
     let s = cave.s0 + 3 + rnd() * 10;
     while (s < cave.s1 - 12) {
-      const len = 12 + rnd() * 30;
+      const len = 10 + rnd() * 22;
       const s1 = Math.min(cave.s1 - 2, s + len);
       const cols = Math.max(3, Math.round((s1 - s) / 4.5) + 1);
       const rows = 3;
@@ -526,7 +526,7 @@ function mossBands(d: Dress): void {
         const sec = cave.section(s + (c / (cols - 1)) * (s1 - s));
         if (!sec0) sec0 = sec;
         const edge = Math.pow(Math.sin((Math.PI * c) / (cols - 1)), 0.5);
-        const hTop = (0.8 + 2.0 * fbm3(sec.s * 0.07 + seed, 1.7, seed, 2)) * (0.3 + 0.7 * edge);
+        const hTop = (0.6 + 1.5 * fbm3(sec.s * 0.07 + seed, 1.7, seed, 2)) * (0.3 + 0.7 * edge);
         for (let r = 0; r < rows; r++) {
           const h = r === 0 ? -0.2 : (hTop * r) / (rows - 1);
           const uw = cave.wallU(sec, side, Math.max(0.05, h));
@@ -537,7 +537,7 @@ function mossBands(d: Dress): void {
       }
       const sec = sec0!;
       gridFacing(d.moss(sec.cx, sec.cz, sec.cy), rows, cols, pts, laneX(sec, side), 0.2, laneZ(sec, side));
-      s = s1 + 8 + rnd() * 26;
+      s = s1 + 14 + rnd() * 34;
     }
   }
 }

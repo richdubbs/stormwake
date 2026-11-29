@@ -281,7 +281,9 @@ function arcade(ctx: BuildContext, owned: Owned): void {
   }
 
   // ───────────── arched aqueduct bridges crossing the sluice overhead ─────────────
-  for (const sc of [2752, 2822, 2892, 3034]) crossing(ctx, sc);
+  const crossings = [2752, 2822, 2892, 3034];
+  const keep = q.density >= 0.75 ? 4 : q.density >= 0.5 ? 2 : 1;
+  for (let i = 0; i < keep; i++) crossing(ctx, crossings[keep === 2 ? i * 2 + 1 : i]!);
 
   // lion spouts leak thin water ribbons into the sluice
   const ribbons: THREE.Mesh[] = [];
