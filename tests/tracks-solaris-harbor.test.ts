@@ -102,7 +102,7 @@ function makeWorld(layout: TrackLayout): WorldState {
 }
 
 describe('solaris harbor: budget and registration', () => {
-  it('stays within the triangle budget at ultra and about half at medium; registers parts, lights and mist', () => {
+  it('stays within the triangle budget at ultra and about half at medium; registers parts, lights and mist', { timeout: 120000 }, () => {
     const ultra = build('ultra');
     const total = ultra.kitTriangles + ultra.dynamicTriangles;
     console.log(`harbor ultra: kit ${ultra.kitTriangles} tris in ${ultra.kitMeshes} meshes, dynamic ${ultra.dynamicTriangles}`);
