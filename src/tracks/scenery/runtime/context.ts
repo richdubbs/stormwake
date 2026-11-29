@@ -50,7 +50,7 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
   const budget = budgetConfig(layout.id, quality);
   const partition = new SplinePartition(spline, { cellLen: budget.cellLen, nearR: budget.nearR, farSectors: budget.farSectors });
   const kit = new SceneKit(materials, {
-    chunk: 400, castShadow: q.castShadow, partition,
+    chunk: 400, castShadow: q.castShadow, ...(budget.enabled ? { partition } : {}),
     grouping: {
       minChunkTris: budget.minChunkTris, maxSpan: budget.maxSpan, maxGap: budget.maxGap, foldTriangles: budget.foldTriangles,
       farPalette: budget.farPalette,

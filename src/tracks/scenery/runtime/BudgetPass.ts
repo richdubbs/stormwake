@@ -54,6 +54,7 @@ export interface BudgetPassStats {
 export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
   const vis = new VisibilityManager();
   const cfg = parts.budget;
+  if (!cfg.enabled) return vis;
   const stats: BudgetPassStats = { staticEntries: 0, objectEntries: 0, instancedEntries: 0, singlePassMaterials: 0, dropped: 0 };
 
   // 1. static kit chunks

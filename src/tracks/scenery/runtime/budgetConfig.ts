@@ -6,6 +6,8 @@ import type { PlayableTrackId, QualityPreset } from '../../../core/types';
 import { TRACK_BY_ID } from '../../trackCatalog';
 
 export interface BudgetConfig {
+  /** false = the pre-budget behaviour (kit chunks of 400 m per module anchor, no culling): before/after comparisons. */
+  enabled: boolean;
   /** Cell length along the main line (mainS) static triangles are binned into. */
   cellLen: number;
   /** Static triangles farther than this from the main line go to angular far sectors. */
@@ -44,10 +46,17 @@ export interface BudgetConfig {
 
 export const budgetOverrides: Partial<BudgetConfig> = {};
 
+/** Page-level overrides for tools (`window.__tracksBudget = { enabled: false }` before a runtime is built). */
+function globalOverrides(): Partial<BudgetConfig> {
+  const g = globalThis as { __tracksBudget?: Partial<BudgetConfig> };
+  return g.__tracksBudget ?? {};
+}
+
 export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): BudgetConfig {
   const fogFar = TRACK_BY_ID[id].environment.fogFar;
   const scale = quality === 'ultra' ? 1 : quality === 'high' ? 0.97 : quality === 'medium' ? 0.9 : 0.8;
   const base: BudgetConfig = {
+    enabled: true,
     cellLen: 250,
     nearR: 500,
     farSectors: 12,
@@ -67,7 +76,7 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     beamCull: Math.min(1500, fogFar * 0.8),
     gameplayCull: Math.min(1500, fogFar * 0.9),
   };
-  return { ...base, ...budgetOverrides };
+  return { ...base, ...globalOverrides(), ...budgetOverrides };
 }
 
 /**

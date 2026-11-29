@@ -107,6 +107,7 @@ interface FullWindow {
   __viewList: (n?: number, landmarks?: boolean) => string[];
   __audit: () => AuditReport;
   __pick: (x: number, y: number, all?: boolean) => Record<string, unknown>[];
+  __terrainCheck: (clearance?: number, roof?: number) => Record<string, unknown>;
   __drawList: () => Record<string, unknown>[];
   __world: () => Record<string, unknown> | null;
   __scene: THREE.Scene | null;
@@ -746,6 +747,43 @@ W.__pick = (x: number, y: number, all = false): Record<string, unknown>[] => {
       aWaterY, castShadow: m.castShadow, receiveShadow: m.receiveShadow, instanceId: hit.instanceId ?? null,
     };
   });
+};
+
+/**
+ * Static check of every forge `terrain` mesh against the channel water: vertices that lie INSIDE a channel (|u| < half width
+ * minus a margin) but ABOVE its calm water level (poking out of the racing lane: z-fight / dry spots in the water), and
+ * vertices within `clearance` m below the surface (wave troughs expose them). Terrain above `roof` m over the water is
+ * a tunnel roof / bridge deck and is ignored.
+ */
+W.__terrainCheck = (clearance = 0.25, roof = 6): Record<string, unknown> => {
+  if (!rig) return {};
+  const out = createTrackSample();
+  const v = new THREE.Vector3();
+  const per: Record<string, { verts: number; above: number; shallow: number; worst: number; at: number[] | null; branch: number }> = {};
+  let total = 0; let above = 0; let shallow = 0;
+  rig.scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m === undefined) return;
+    const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+    if (!mat?.name.startsWith('forge:terrain:')) return;
+    const pos = m.geometry.attributes['position'] as THREE.BufferAttribute;
+    const rec = per[m.name] ?? (per[m.name] = { verts: 0, above: 0, shallow: 0, worst: 0, at: null, branch: -1 });
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      rig!.spline.project(v.x, v.y, v.z, null, out);
+      const inside = Math.abs(out.u) < out.halfWidth - 0.4;
+      if (!inside) continue;
+      const water = out.y; // calm level incl. banking at (s,u); terrain never reaches |u| = hw so bank is the channel's own
+      const dy = v.y - water;
+      total++; rec.verts++;
+      if (dy > 0.02 && dy < roof) {
+        above++; rec.above++;
+        if (dy > rec.worst) { rec.worst = Math.round(dy * 100) / 100; rec.at = [Math.round(v.x), Math.round(v.y * 10) / 10, Math.round(v.z)]; rec.branch = out.branch; }
+      } else if (dy <= 0.02 && dy > -clearance) { shallow++; rec.shallow++; }
+    }
+  });
+  const rows = Object.entries(per).filter(([, r]) => r.above > 0 || r.shallow > 0).sort((a, b) => b[1].above - a[1].above).slice(0, 25);
+  return { insideChannelVerts: total, aboveWater: above, shallowBelowClearance: shallow, meshes: Object.fromEntries(rows) };
 };
 
 W.__drawList = (): Record<string, unknown>[] => {
