@@ -1,0 +1,584 @@
+/**
+ * Shared data types. Every module builds against this file.
+ *
+ * CONVENTIONS (do not deviate):
+ *  - Three.js is always imported from 'three/webgpu' (never 'three').
+ *  - World: right-handed, +Y up, metres, seconds, radians. Speeds are m/s internally; knots only for display/catalog.
+ *  - Boat local frame: forward (bow) = -Z, starboard (right) = +X, up = +Y.
+ *  - Boat orientation Euler order 'YXZ': yaw about +Y (positive turns LEFT), pitch about +X (positive = bow UP),
+ *    roll about +Z (positive = starboard side UP; banking into a right-hand turn is NEGATIVE roll).
+ *  - Track lateral coordinate u: positive = to the RIGHT of the direction of travel.
+ *  - The player is always boat id 0.
+ */
+import type * as THREE from 'three/webgpu';
+
+export const KT = 0.514444; // metres per second in one knot
+export const FIXED_DT = 1 / 120;
+export const MAX_FRAME_TIME = 0.08;
+export const GRAVITY = 9.81;
+export const MAX_FUEL = 12;
+export const MAX_BOATS = 12;
+
+export type TrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera';
+export type PlayableTrackId = 'solaris' | 'ironvale';
+export type BoatId =
+  | 'valkyrie' | 'ironclad' | 'sunrunner' | 'barracuda' | 'trident'
+  | 'corsair' | 'spectre' | 'kraken' | 'phantom';
+export type BoatClass = 'novice' | 'pro' | 'expert';
+export type GameMode = 'arcade' | 'slalom' | 'gauntlet' | 'championship';
+/** A single event; 'championship' is a series of these. */
+export type EventMode = Exclude<GameMode, 'championship'>;
+export type QualityPreset = 'ultra' | 'high' | 'medium' | 'low';
+export type Medal = 'gold' | 'silver' | 'bronze';
+
+// ───────────────────────────── Input ─────────────────────────────
+
+export interface BoatInput {
+  throttle: number; // 0..1, already response-curved
+  brake: number; // 0..1
+  steer: number; // -1 left .. +1 right, curved and smoothed
+  pitch: number; // -1 bow down .. +1 bow up (airborne trim)
+  boost: boolean; // held
+  jump: boolean; // held (Surge Vault)
+  reset: boolean; // true while a reset request is pending; Simulation consumes it
+}
+
+export function createBoatInput(): BoatInput {
+  return { throttle: 0, brake: 0, steer: 0, pitch: 0, boost: false, jump: false, reset: false };
+}
+
+// ───────────────────────────── Boats ─────────────────────────────
+
+export type HullKind =
+  | 'deepV' | 'cutter' | 'sportV' | 'canard' | 'tunnelCat'
+  | 'jetCutter' | 'outrigger' | 'cyberCat' | 'hydrofoil';
+
+export interface Livery {
+  name: string;
+  primary: string;
+  secondary: string;
+  accent: string;
+  glow: string;
+  metalness: number;
+  roughness: number;
+  flake: number; // 0..1 metallic flake strength
+  iridescence: number; // 0..1
+}
+
+export interface BoatSpec {
+  id: BoatId;
+  roster: number; // 1..9
+  name: string;
+  cls: BoatClass;
+  hull: HullKind;
+  baseKt: number;
+  overdriveKt: number;
+  accel: number; // 0..10
+  handling: number; // 0..10
+  armor: number; // 0..10
+  boostEff: number; // 0..10
+  length: number; // m
+  beam: number; // m
+  mass: number; // kg
+  raceNumber: string;
+  liveries: readonly [Livery, Livery, Livery];
+  morph: string; // description of the Overdrive transformation
+  blurb: string;
+  waveDamping: number; // 0..1 fraction of chop disturbance removed
+  landingToleranceDeg: number; // clean-skim window
+  maxBankDeg: number;
+  unlockable: boolean;
+}
+
+// ───────────────────────────── Track ─────────────────────────────
+
+export type WallKind = 'hard' | 'soft' | 'open';
+
+export interface SplinePoint {
+  x: number;
+  y: number; // base water elevation
+  z: number;
+  w: number; // channel HALF width, m
+  bank?: number; // degrees; positive raises the right-hand side
+  waves?: number; // swell multiplier (0 = glassy, 1 = track nominal, up to ~1.7)
+  slope?: number; // 0..1 whitewater chute override; otherwise derived from gradient
+  flow?: number; // current along the tangent, m/s
+  depth?: number; // seabed depth below surface, m
+  wall?: WallKind; // 'hard' cliff/concrete, 'soft' buoy line, 'open' sea
+}
+
+export interface BranchDef {
+  name: string;
+  kind: 'main' | 'alt' | 'shortcut';
+  points: SplinePoint[];
+  closed: boolean; // true only for the main loop (branch 0)
+  entryS?: number; // override: main-spline distance where this branch leaves the main line
+  exitS?: number; // override: main-spline distance where it rejoins
+  requiresBoost?: boolean;
+  risk: number; // 0..1, used by AI
+  targetSpeedKt: number; // suggested AI speed
+}
+
+/** Which branch an entity is on and how far along it. Mutated by TrackSpline.project. */
+export interface TrackCursor {
+  branch: number; // -1 = unknown, search everything
+  s: number;
+  mainS: number;
+}
+
+export function createTrackCursor(): TrackCursor {
+  return { branch: -1, s: 0, mainS: 0 };
+}
+
+export interface TrackSample {
+  branch: number;
+  s: number; // distance along this branch
+  mainS: number; // equivalent distance along the main loop (race progress, minimap)
+  u: number; // lateral offset, + right
+  y: number; // base water elevation at (s,u), banking included
+  cx: number; cy: number; cz: number; // centreline point
+  tx: number; ty: number; tz: number; // unit tangent (direction of travel)
+  rx: number; rz: number; // unit horizontal right vector
+  halfWidth: number;
+  bankTan: number; // tan(bank): rise per metre toward +u
+  waves: number;
+  slope: number;
+  flowX: number;
+  flowZ: number;
+  depth: number;
+  wall: WallKind;
+}
+
+export function createTrackSample(): TrackSample {
+  return {
+    branch: 0, s: 0, mainS: 0, u: 0, y: 0, cx: 0, cy: 0, cz: 0, tx: 0, ty: 0, tz: -1, rx: 1, rz: 0,
+    halfWidth: 30, bankTan: 0, waves: 1, slope: 0, flowX: 0, flowZ: 0, depth: 10, wall: 'open',
+  };
+}
+
+/** Placement relative to a branch. h = height above the local base water level. */
+export interface TrackPos {
+  branch: number;
+  s: number;
+  u: number;
+  h?: number;
+}
+
+export type PickupKind = 'blue' | 'crimson' | 'gold';
+export interface PickupDef extends TrackPos { kind: PickupKind }
+export interface RampDef extends TrackPos {
+  width: number;
+  length: number;
+  height: number;
+  kind: 'wood' | 'reef' | 'barge' | 'stone' | 'railcar' | 'baffle';
+  yawDeg?: number; // rotation relative to the track tangent, + toward the right
+  /** Ramp exists only once this catastrophe id has impacted. */
+  catastrophe?: string;
+}
+/** Solid vertical cylinder. */
+export interface ObstacleDef extends TrackPos {
+  radius: number;
+  height: number;
+  kind: 'column' | 'pylon' | 'rock' | 'baffle' | 'barge' | 'wreck' | 'pier' | 'crane';
+  catastrophe?: string;
+}
+/** Breakable box. Passing through in Overdrive shatters it cleanly; otherwise it costs speed. */
+export interface DestructibleDef extends TrackPos {
+  width: number;
+  height: number;
+  depth: number;
+  kind: 'scaffold' | 'pier' | 'barricade' | 'raft' | 'masonry';
+}
+export interface RingDef extends TrackPos { h: number; radius: number }
+export interface HazardDef extends TrackPos {
+  kind: 'mine' | 'drum' | 'debris';
+  /** Present in every mode (e.g. fuel drums in the Ironvale rapids). Otherwise Hazard Gauntlet only. */
+  always?: boolean;
+}
+export interface CheckpointDef { s: number; bonus: number; name: string }
+/** Region on a branch that pushes boats along (aqueduct jets, vortex lift, penstock). */
+export interface BoosterDef {
+  branch: number;
+  s0: number;
+  s1: number;
+  accel: number; // m/s^2
+  maxKt: number;
+  kind: 'jet' | 'vortex' | 'penstock';
+}
+/** Timed gate that blocks a shortcut mouth while closed. */
+export interface GateDef extends TrackPos {
+  id: string;
+  width: number;
+  height: number;
+  period: number; // s
+  openFraction: number; // 0..1 of the period during which it is passable
+}
+/** Waterfall curtain the boat can pass through (lens drench + reveal). */
+export interface CurtainDef extends TrackPos { width: number; height: number }
+export interface TunnelDef {
+  branch: number;
+  s0: number;
+  s1: number;
+  height: number;
+  kind: 'intake' | 'cave' | 'penstock' | 'vortex';
+}
+
+export interface WaveEventSpec {
+  shape: 'ring' | 'bore';
+  x: number;
+  z: number;
+  baseY: number; // only affects water within +-12 m of this elevation
+  dirX: number; // bore travel direction (unit); ignored for rings
+  dirZ: number;
+  speed: number; // m/s
+  amplitude: number; // m
+  width: number; // gaussian crest half width, m
+  halfSpan: number; // bore: half length of the front; ring: max radius
+  duration: number; // s
+  delay: number; // s after the triggering moment
+}
+
+export interface CatastropheDef {
+  id: string;
+  name: string;
+  kind: 'barge' | 'bridge';
+  triggerLap: number; // arms when the race leader is on this lap...
+  triggerS: number; // ...and passes this main-spline distance
+  impactDelay: number; // s from trigger to splashdown
+  x: number; y: number; z: number; // splashdown point
+  dirX: number; dirZ: number;
+  waves: WaveEventSpec[];
+}
+
+export interface WaveSetSpec {
+  windDirDeg: number; // direction the waves travel, degrees about +Y, 0 = toward -Z
+  windSpeed: number; // m/s
+  swellAmp: number; // m
+  chopAmp: number; // m
+  choppiness: number; // lambda
+  seed: number;
+}
+
+export interface TrackLayout {
+  id: PlayableTrackId;
+  laps: number;
+  branches: BranchDef[]; // [0] is the closed main loop; the start line is at mainS = 0
+  startS: number; // main-spline distance of the front grid row (usually a little after 0)
+  initialCountdown: number; // arcade checkpoint clock at GO, s
+  checkpoints: CheckpointDef[];
+  pickups: PickupDef[];
+  ramps: RampDef[];
+  obstacles: ObstacleDef[];
+  destructibles: DestructibleDef[];
+  rings: RingDef[]; // 28..36, listed in course order
+  hazards: HazardDef[];
+  boosters: BoosterDef[];
+  gates: GateDef[];
+  curtains: CurtainDef[];
+  tunnels: TunnelDef[];
+  catastrophes: CatastropheDef[];
+  par: { race: number; slalom: [number, number, number]; gauntlet: [number, number, number] }; // s; [gold, silver, bronze]
+}
+
+export interface WaterOptics {
+  extinction: [number, number, number]; // Beer-Lambert K_t per metre
+  inscatter: [number, number, number];
+  sssColor: string;
+  sssIntensity: number;
+  shallowColor: string;
+  deepColor: string;
+  foamColor: string;
+  causticStrength: number;
+  causticDepth: number; // m
+}
+
+export interface EnvironmentSpec {
+  sunElevationDeg: number;
+  sunAzimuthDeg: number;
+  sunColor: string;
+  sunIntensity: number;
+  sky: { turbidity: number; rayleigh: number; mieCoefficient: number; mieDirectionalG: number };
+  storm: boolean;
+  skyTint: string; // storm cloud / ambient sky colour
+  ambientColor: string;
+  ambientIntensity: number;
+  fogColor: string;
+  fogNear: number;
+  fogFar: number;
+  fogHeightDensity: number;
+  exposure: number;
+  bloom: { threshold: number; strength: number; radius: number };
+  grade: { saturation: number; contrast: number; tint: string };
+  rain: number; // 0..1
+  lightning: boolean;
+  godRays: number; // 0..1
+}
+
+export interface MistVolume {
+  x: number; y: number; z: number;
+  radius: number;
+  height: number;
+  density: number; // 0..1
+}
+
+// ───────────────────────────── Water sampling ─────────────────────────────
+
+export interface WaterSample {
+  height: number; // world Y of the surface
+  nx: number; ny: number; nz: number;
+  flowX: number;
+  flowZ: number;
+  slope: number;
+  wake: number; // contribution of rival wakes to height, m
+}
+
+export function createWaterSample(): WaterSample {
+  return { height: 0, nx: 0, ny: 1, nz: 0, flowX: 0, flowZ: 0, slope: 0, wake: 0 };
+}
+
+export interface WaterSampler {
+  /** cursor disambiguates stacked channels; it is NOT mutated. ignoreBoat skips that boat's own wake. */
+  sample(
+    x: number, y: number, z: number, t: number,
+    cursor: TrackCursor | null, out: WaterSample, ignoreBoat?: number,
+  ): WaterSample;
+}
+
+// ───────────────────────────── Boat simulation state ─────────────────────────────
+
+export interface BoatState {
+  readonly id: number;
+  readonly spec: BoatSpec;
+  liveryIndex: number;
+  pilot: string;
+  isPlayer: boolean;
+
+  position: THREE.Vector3; // hull reference point at the design waterline, amidships
+  quaternion: THREE.Quaternion;
+  velocity: THREE.Vector3;
+  angularVelocity: THREE.Vector3; // world rad/s
+  prevPosition: THREE.Vector3;
+  prevQuaternion: THREE.Quaternion;
+
+  yaw: number;
+  pitch: number;
+  roll: number;
+  speed: number; // horizontal m/s
+  forwardSpeed: number; // m/s along the bow
+  steer: number; // applied, -1..1
+  throttle: number; // applied, 0..1
+
+  airborne: boolean;
+  airTime: number; // s in the current flight (0 when wet)
+  immersion: number; // 0..1 fraction of hull probes submerged
+
+  fuel: number; // 0..MAX_FUEL seconds
+  overdrive: boolean;
+  hyperSurge: number; // s of free surge remaining (gold core)
+  morph: number; // 0 stowed .. 1 deployed (spring may overshoot to ~1.12)
+  morphVelocity: number;
+  aegis: boolean;
+  overspeed: boolean;
+  accelKick: number; // s remaining of the +12% overflow kick
+
+  rpm: number; // engine rpm, ~900..9500
+  wetness: number; // 0..1 spray on the hull
+  slamEnergy: number; // 0..1, most recent slam, decays
+  slipstream: number; // 0..1
+  chainWindow: number; // s remaining of the chain-vault window
+  vaultCharge: number; // s the jump input has been held in the current vault
+  tumble: number; // s remaining of an explosion tumble
+  wallContact: number; // s remaining of recent wall scrape
+  rubberBandKt: number; // AI only: signed top-speed offset set by RubberBandDirector
+  stabilityAssist: number; // 0..1 extra self-righting for distant AI
+
+  cursor: TrackCursor;
+  sample: TrackSample; // refreshed every physics tick
+  frozen: boolean; // held on the grid: floats and idles but does not drive forward
+  finished: boolean;
+}
+
+// ───────────────────────────── Race ─────────────────────────────
+
+export type RacePhase = 'grid' | 'countdown' | 'racing' | 'finished' | 'failed';
+export type StartRating = 'none' | 'good' | 'super';
+
+export interface RaceConfig {
+  trackId: PlayableTrackId;
+  mode: EventMode;
+  playerBoat: BoatId;
+  playerLivery: number;
+  goldLivery: boolean;
+  laps: number;
+  checkpointTimer: boolean;
+  opponents: number; // 0..11; forced to 0 for slalom and gauntlet
+  attract: boolean; // player boat is AI driven (title screen backdrop)
+  seed: number;
+}
+
+export interface RacerProgress {
+  boat: number;
+  lap: number; // 1-based
+  distance: number; // metres of race progress since the start line (monotone in normal driving)
+  lapTime: number;
+  lapTimes: number[];
+  bestLap: number; // 0 = none yet
+  totalTime: number;
+  position: number; // 1-based
+  finished: boolean;
+  finishTime: number;
+  nextCheckpoint: number;
+}
+
+export interface StandingRow {
+  boat: number;
+  pilot: string;
+  boatName: string;
+  position: number;
+  totalTime: number; // 0 = did not finish (gap is estimated)
+  gap: number; // s behind the winner
+  bestLap: number;
+  color: string;
+  isPlayer: boolean;
+}
+
+export interface RaceResults {
+  config: RaceConfig;
+  failed: boolean; // checkpoint clock expired
+  position: number;
+  totalTime: number; // includes penalties
+  bestLap: number;
+  medal: Medal | null;
+  standings: StandingRow[];
+  penaltyTime: number;
+  ringsPassed: number;
+  ringsTotal: number;
+  photoFinish: boolean;
+}
+
+export interface ChampionshipView {
+  title: string;
+  round: number; // 1-based index of the round just finished or about to start
+  rounds: number;
+  table: { pilot: string; points: number; isPlayer: boolean }[];
+  complete: boolean;
+  playerWon: boolean;
+  unlockedPhantom: boolean;
+}
+
+export interface HudRival { x: number; z: number; color: string; position: number; active: boolean }
+
+export interface HudModel {
+  mode: EventMode;
+  phase: RacePhase;
+  position: number;
+  racerCount: number;
+  lap: number;
+  lapCount: number;
+  lapTime: number;
+  totalTime: number;
+  bestLap: number;
+  checkpointTime: number; // < 0 when the clock is disabled
+  speedKt: number;
+  baseKt: number;
+  overdriveKt: number;
+  overspeed: boolean;
+  fuel: number;
+  overdrive: boolean;
+  hyperSurge: number;
+  rpm01: number;
+  airborne: boolean;
+  airTime: number;
+  slipstream: number;
+  countdown: number; // 3,2,1, 0 = GO; -1 = not counting
+  countdownT: number; // 0..1 through the current beat
+  startExpect: 'brake' | 'throttle' | 'none'; // what the rhythm gauge asks for now
+  startRating: StartRating;
+  ringsPassed: number;
+  ringsTotal: number;
+  ringCombo: number;
+  penaltyTime: number;
+  parGold: number;
+  parSilver: number;
+  parBronze: number;
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  mainS: number;
+  rivals: HudRival[]; // preallocated, MAX_BOATS - 1 entries
+}
+
+// ───────────────────────────── Audio ─────────────────────────────
+
+export type AnnouncerCue =
+  | 'stormwake' | 'chooseCraft' | 'outOfMind' | 'three' | 'two' | 'one' | 'go' | 'superStart'
+  | 'overdrive' | 'checkpoint' | 'megaAir' | 'secretShortcut' | 'aegisSmash' | 'finalLap'
+  | 'firstPlace' | 'photoFinish' | 'newRecord' | 'raceOver';
+
+export type MusicState = 'off' | 'title' | 'race' | 'intense' | 'final' | 'results';
+export type UISound = 'move' | 'select' | 'back' | 'lock' | 'tick';
+
+export interface AudioMix {
+  master: number;
+  sfx: number;
+  engine: number;
+  music: number;
+  announcer: number;
+}
+
+export interface AudioVoiceFrame {
+  active: boolean;
+  id: number;
+  cls: BoatClass;
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  rpm: number;
+  throttle: number;
+  overdrive: boolean;
+  airborne: boolean;
+}
+
+export interface AudioFrame {
+  listener: {
+    x: number; y: number; z: number;
+    fx: number; fy: number; fz: number;
+    ux: number; uy: number; uz: number;
+    vx: number; vy: number; vz: number;
+  };
+  player: (AudioVoiceFrame & { speed01: number; steer: number; immersion: number; fuel: number }) | null;
+  rivals: AudioVoiceFrame[]; // preallocated; the audio system picks the nearest 6 active
+  inTunnel: number; // 0..1
+  rain: number; // 0..1
+  waterfall: number; // 0..1 proximity
+}
+
+// ───────────────────────────── UI / camera ─────────────────────────────
+
+export type UINav =
+  | 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back' | 'start' | 'tabLeft' | 'tabRight' | 'morph';
+
+export interface FrameActions {
+  cameraToggle: boolean;
+  pause: boolean;
+  lookBack: boolean; // held
+  anyPressed: boolean;
+  nav: UINav[]; // edges this frame
+}
+
+export interface PhotoParams {
+  fov: number;
+  roll: number;
+  depthOfField: boolean;
+  focusDistance: number;
+  aperture: number; // 0..1
+  exposure: number; // multiplier
+}
+
+export interface RenderStats {
+  fps: number;
+  frameMs: number;
+  cpuSimMs: number;
+  drawCalls: number;
+  triangles: number;
+  backend: 'webgpu' | 'webgl2';
+}

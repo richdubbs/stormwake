@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <body style="margin:0;background:#000">
+    <script type="module">
+      import * as THREE from 'three/webgpu';
+      import { Fn, instancedArray, instanceIndex, float, color } from 'three/tsl';
+
+      const out = { hasGpu: !!navigator.gpu };
+      try {
+        const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
+        out.adapter = adapter ? { vendor: adapter.info.vendor, arch: adapter.info.architecture, desc: adapter.info.description } : null;
+        out.limits = adapter ? {
+          workgroupStorage: adapter.limits.maxComputeWorkgroupStorageSize,
+          storageBuffers: adapter.limits.maxStorageBuffersPerShaderStage,
+          storageTextures: adapter.limits.maxStorageTexturesPerShaderStage,
+          invocations: adapter.limits.maxComputeInvocationsPerWorkgroup,
+        } : null;
+        const renderer = new THREE.WebGPURenderer({ antialias: false });
+        renderer.setSize(innerWidth, innerHeight);
+        document.body.appendChild(renderer.domElement);
+        await renderer.init();
+        out.backend = renderer.backend.constructor.name;
+        const buf = instancedArray(64, 'float');
+        const fill = Fn(() => { buf.element(instanceIndex).assign(float(instanceIndex).mul(2)); })().compute(64);
+        await renderer.computeAsync(fill);
+        const data = new Float32Array(await renderer.getArrayBufferAsync(buf.value));
+        out.computeOk = data[10] === 20;
+        const scene = new THREE.Scene();
+        const cam = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100);
+        cam.position.z = 3;
+        const mat = new THREE.MeshBasicNodeMaterial();
+        mat.colorNode = color(0x00d4c8);
+        scene.add(new THREE.Mesh(new THREE.TorusKnotGeometry(0.8, 0.25, 128, 24), mat));
+        renderer.render(scene, cam);
+      } catch (e) {
+        out.error = String(e.stack || e);
+        console.error(out.error);
+      }
+      window.__probe = out;
+    </script>
+  </body>
+</html>

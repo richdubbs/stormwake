@@ -1,0 +1,141 @@
+/** Metadata, water optics, atmosphere and waves for ALL FIVE tracks (spec section 6). */
+import type { EnvironmentSpec, PlayableTrackId, TrackId, WaterOptics, WaveSetSpec } from '../core/types';
+
+export interface TrackCatalogEntry {
+  id: TrackId;
+  index: number;
+  name: string;
+  subtitle: string;
+  tier: string;
+  stars: 1 | 2 | 3 | 4;
+  lengthM: number;
+  laps: number;
+  parTime: string;
+  playable: boolean;
+  weather: string;
+  biome: string;
+  opticsSummary: string;
+  hazards: string;
+  highlights: string[];
+  card: { sky: string; horizon: string; water: string; accent: string }; // procedural banner palette
+  optics: WaterOptics;
+  environment: EnvironmentSpec;
+  waves: WaveSetSpec;
+}
+
+export const TRACKS: readonly TrackCatalogEntry[] = [
+  {
+    id: 'solaris', index: 1, name: 'SOLARIS COVE', subtitle: 'Sun-Drenched Aegean Archipelago & Sunken Colonnade',
+    tier: 'Tier 1 — Coastal Showcase', stars: 1, lengthM: 4150, laps: 3, parTime: '2:35', playable: true,
+    weather: 'Golden late afternoon · 11 m/s breeze', biome: 'Aegean limestone coast',
+    opticsSummary: 'Crystal turquoise · caustics to 14 m',
+    hazards: 'Lap 2 cargo-barge drop and radial tsunami; 45 m waterfall plunge',
+    highlights: ['Sunken Colonnade', 'Grotto Vault shortcut', 'Barge Drop', 'Cliffside Spillway Plunge'],
+    card: { sky: '#3f8fd9', horizon: '#ffd9a0', water: '#00bfb4', accent: '#fff0d4' },
+    optics: {
+      extinction: [0.42, 0.06, 0.03], inscatter: [0.03, 0.16, 0.22], sssColor: '#2bffdc', sssIntensity: 1.35,
+      shallowColor: '#00d4c8', deepColor: '#032a5c', foamColor: '#f4fbff', causticStrength: 1, causticDepth: 14,
+    },
+    environment: {
+      sunElevationDeg: 26, sunAzimuthDeg: 145, sunColor: '#fff0d4', sunIntensity: 4.2,
+      sky: { turbidity: 3.2, rayleigh: 1.65, mieCoefficient: 0.004, mieDirectionalG: 0.82 },
+      storm: false, skyTint: '#6fb2ea', ambientColor: '#a9d4f5', ambientIntensity: 0.9,
+      fogColor: '#9ed6ee', fogNear: 320, fogFar: 3200, fogHeightDensity: 0.0025, exposure: 0.95,
+      bloom: { threshold: 0.92, strength: 0.48, radius: 0.52 },
+      grade: { saturation: 1.1, contrast: 1.05, tint: '#fff6ea' }, rain: 0, lightning: false, godRays: 0.7,
+    },
+    waves: { windDirDeg: 35, windSpeed: 11, swellAmp: 0.85, chopAmp: 0.38, choppiness: 1.15, seed: 1101 },
+  },
+  {
+    id: 'ironvale', index: 2, name: 'IRONVALE SPILLWAY', subtitle: 'Storm-Lashed Megastructure Hydroelectric Dam & Flooded Canyon',
+    tier: 'Tier 2 — Industrial Storm Gauntlet', stars: 2, lengthM: 4680, laps: 3, parTime: '2:50', playable: true,
+    weather: 'Category-4 storm twilight · 22 m/s gale', biome: 'Brutalist dam and iron gorge',
+    opticsSummary: 'Dark slate-emerald · aerated jade rapids',
+    hazards: 'Lap 2 rail-bridge collapse and tidal bore; fuel drums in the outflow',
+    highlights: ['Turbine Intake Tunnel', '70 m Mega-Spillway', 'Floodgate Sluice #4', 'Vortex Lift'],
+    card: { sky: '#1a2433', horizon: '#4a6585', water: '#0d2c33', accent: '#ff9b26' },
+    optics: {
+      extinction: [0.55, 0.28, 0.35], inscatter: [0.02, 0.07, 0.08], sssColor: '#38a89a', sssIntensity: 0.95,
+      shallowColor: '#5cc8b8', deepColor: '#071a21', foamColor: '#cfe0e4', causticStrength: 0.15, causticDepth: 6,
+    },
+    environment: {
+      sunElevationDeg: 6, sunAzimuthDeg: 250, sunColor: '#8aa6c8', sunIntensity: 0.9,
+      sky: { turbidity: 12, rayleigh: 0.6, mieCoefficient: 0.02, mieDirectionalG: 0.7 },
+      storm: true, skyTint: '#1a2433', ambientColor: '#4a6585', ambientIntensity: 1.3,
+      fogColor: '#22303f', fogNear: 90, fogFar: 1500, fogHeightDensity: 0.006, exposure: 1.05,
+      bloom: { threshold: 0.9, strength: 0.6, radius: 0.55 },
+      grade: { saturation: 0.95, contrast: 1.1, tint: '#dfe9ff' }, rain: 1, lightning: true, godRays: 0.25,
+    },
+    waves: { windDirDeg: 190, windSpeed: 22, swellAmp: 1.65, chopAmp: 0.78, choppiness: 1.48, seed: 2202 },
+  },
+  {
+    id: 'frostmaw', index: 3, name: 'FROSTMAW FJORD', subtitle: 'Sub-Zero Glacial Trench & Aurora Ice Cavern',
+    tier: 'Tier 2/3 — Arctic Technical', stars: 3, lengthM: 4900, laps: 3, parTime: '—', playable: false,
+    weather: 'Polar twilight · aurora borealis', biome: '160 m blue glacier fjord',
+    opticsSummary: 'Black-cobalt meltwater · icy cyan scatter',
+    hazards: 'Calving-glacier avalanche on Lap 2; brash ice; a cutting nuclear icebreaker',
+    highlights: ['Nuclear Icebreaker', 'Calving Glacier', 'Geothermal Ice-Bridge Vault'],
+    card: { sky: '#0a1030', horizon: '#3ce6a8', water: '#07213f', accent: '#4cf2ff' },
+    optics: {
+      extinction: [0.38, 0.09, 0.02], inscatter: [0.01, 0.06, 0.14], sssColor: '#4cf2ff', sssIntensity: 1.1,
+      shallowColor: '#4cf2ff', deepColor: '#04122b', foamColor: '#eafcff', causticStrength: 0.4, causticDepth: 10,
+    },
+    environment: {
+      sunElevationDeg: 3, sunAzimuthDeg: 200, sunColor: '#9fb8ff', sunIntensity: 0.8,
+      sky: { turbidity: 2, rayleigh: 0.4, mieCoefficient: 0.002, mieDirectionalG: 0.8 },
+      storm: false, skyTint: '#0a1030', ambientColor: '#3a5a8a', ambientIntensity: 1,
+      fogColor: '#1a2c4c', fogNear: 200, fogFar: 2400, fogHeightDensity: 0.003, exposure: 1.1,
+      bloom: { threshold: 0.9, strength: 0.6, radius: 0.6 },
+      grade: { saturation: 1.05, contrast: 1.05, tint: '#e4f4ff' }, rain: 0, lightning: false, godRays: 0.2,
+    },
+    waves: { windDirDeg: 90, windSpeed: 8, swellAmp: 0.6, chopAmp: 0.2, choppiness: 0.9, seed: 3303 },
+  },
+  {
+    id: 'kowloon', index: 4, name: 'KOWLOON DELUGE', subtitle: 'Submerged Neon Megacity & Typhoon Canal Network',
+    tier: 'Tier 3 — Urban Storm Chaos', stars: 3, lengthM: 5150, laps: 3, parTime: '—', playable: false,
+    weather: 'Midnight Category-5 super-typhoon', biome: 'Flooded neon megacity',
+    opticsSummary: 'Liquid-obsidian mirror soaked in neon',
+    hazards: 'Lap 3 monorail collapse; scaffold canals; searchlights through the rain',
+    highlights: ['Neon Boulevard', 'Flooded Metro Concourse', 'Freighter Deck Jump', 'Atrium Skylight'],
+    card: { sky: '#0b0716', horizon: '#ff2ec4', water: '#0a0c14', accent: '#20f6ff' },
+    optics: {
+      extinction: [0.7, 0.45, 0.55], inscatter: [0.02, 0.02, 0.05], sssColor: '#8a3cff', sssIntensity: 0.6,
+      shallowColor: '#27304a', deepColor: '#03040a', foamColor: '#d6d9f0', causticStrength: 0, causticDepth: 2,
+    },
+    environment: {
+      sunElevationDeg: -4, sunAzimuthDeg: 180, sunColor: '#6a6ab0', sunIntensity: 0.4,
+      sky: { turbidity: 10, rayleigh: 0.3, mieCoefficient: 0.03, mieDirectionalG: 0.7 },
+      storm: true, skyTint: '#0b0716', ambientColor: '#46306a', ambientIntensity: 1.1,
+      fogColor: '#160f28', fogNear: 80, fogFar: 1200, fogHeightDensity: 0.007, exposure: 1.1,
+      bloom: { threshold: 0.85, strength: 0.75, radius: 0.6 },
+      grade: { saturation: 1.15, contrast: 1.1, tint: '#f0e6ff' }, rain: 1, lightning: true, godRays: 0.3,
+    },
+    waves: { windDirDeg: 300, windSpeed: 24, swellAmp: 1.2, chopAmp: 0.7, choppiness: 1.4, seed: 4404 },
+  },
+  {
+    id: 'caldera', index: 5, name: 'CALDERA ABYSS', subtitle: 'Erupting Volcanic Archipelago & Obsidian Sea-Basin',
+    tier: 'Tier 4 — Expert Endgame Finale', stars: 4, lengthM: 5450, laps: 3, parTime: '—', playable: false,
+    weather: 'Ember-choked volcanic twilight', biome: 'Basalt arches and magma falls',
+    opticsSummary: 'Boiling emerald-obsidian · magma underlight',
+    hazards: 'Erupting geysers; Lap 2 rig collapse and maelstrom; the Magma Falls Leap',
+    highlights: ['Geyser Bay', 'Magma Tube Cavern', 'Whirlpool Slingshot', 'Magma Falls Leap'],
+    card: { sky: '#1d1416', horizon: '#ff4500', water: '#0b1710', accent: '#ffb347' },
+    optics: {
+      extinction: [0.6, 0.25, 0.4], inscatter: [0.04, 0.08, 0.03], sssColor: '#b8d63a', sssIntensity: 0.9,
+      shallowColor: '#6a8a2c', deepColor: '#050b07', foamColor: '#e9dccb', causticStrength: 0.2, causticDepth: 5,
+    },
+    environment: {
+      sunElevationDeg: 4, sunAzimuthDeg: 270, sunColor: '#ff8a3c', sunIntensity: 1.4,
+      sky: { turbidity: 18, rayleigh: 2.4, mieCoefficient: 0.05, mieDirectionalG: 0.75 },
+      storm: true, skyTint: '#2a1a18', ambientColor: '#7a3a22', ambientIntensity: 1.1,
+      fogColor: '#3a201a', fogNear: 120, fogFar: 1800, fogHeightDensity: 0.005, exposure: 1,
+      bloom: { threshold: 0.86, strength: 0.75, radius: 0.6 },
+      grade: { saturation: 1.1, contrast: 1.1, tint: '#ffe8d6' }, rain: 0, lightning: true, godRays: 0.35,
+    },
+    waves: { windDirDeg: 140, windSpeed: 15, swellAmp: 1.1, chopAmp: 0.55, choppiness: 1.3, seed: 5505 },
+  },
+];
+
+export const TRACK_BY_ID = Object.fromEntries(TRACKS.map((t) => [t.id, t])) as Record<TrackId, TrackCatalogEntry>;
+
+export const isPlayable = (id: TrackId): id is PlayableTrackId => TRACK_BY_ID[id].playable;
