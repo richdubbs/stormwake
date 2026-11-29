@@ -34,6 +34,9 @@ export class HullWater {
   wakeH = 0; wgx = 0; wgz = 0; // Kelvin-wake height at the hull centre and its gradient (read by wake-jump logic)
   private events = false;
   private readonly near = new Int32Array(8);
+  private readonly wakeFlip = new Uint8Array(16);
+  private readonly wakeAge = new Uint8Array(16);
+  private readonly wakeCache = new Float64Array(16 * 5);
   private nearCount = 0;
   // Boat-centre results.
   centreYDyn = 0;
@@ -83,16 +86,39 @@ export class HullWater {
     this.snx0 = f.nx / f.ny;
     this.snz0 = f.nz / f.ny;
 
-    // Wake: height at the centre plus a linearised gradient (only worth the cost where there is a wake).
-    this.wakeH = 0;
-    this.wgx = 0;
-    this.wgz = 0;
-    const wh = w.wakeHeight(p.x, p.y, p.z, t, d.id);
-    if (wh > 0.01 || wh < -0.01) {
-      this.wakeH = wh;
-      const E = 0.8;
-      this.wgx = (w.wakeHeight(p.x + E, p.y, p.z, t, d.id) - wh) / E;
-      this.wgz = (w.wakeHeight(p.x, p.y, p.z + E, t, d.id) - wh) / E;
+    // Wake: height at the centre plus a linearised gradient. The Kelvin query is the most expensive thing in
+    // the tick, so each boat evaluates it on alternate ticks (staggered by id) and extrapolates the other.
+    const id = d.id;
+    this.wakeFlip[id] = this.wakeFlip[id]! ^ 1;
+    if (this.wakeFlip[id] === (id & 1) || this.wakeAge[id]! > 2) {
+      let h0 = 0;
+      let gx = 0;
+      let gz = 0;
+      const wh = w.wakeHeight(p.x, p.y, p.z, t, id);
+      if (wh > 0.01 || wh < -0.01) {
+        h0 = wh;
+        const E = 0.8;
+        gx = (w.wakeHeight(p.x + E, p.y, p.z, t, id) - wh) / E;
+        gz = (w.wakeHeight(p.x, p.y, p.z + E, t, id) - wh) / E;
+      }
+      this.wakeCache[id * 5] = h0;
+      this.wakeCache[id * 5 + 1] = gx;
+      this.wakeCache[id * 5 + 2] = gz;
+      this.wakeCache[id * 5 + 3] = p.x;
+      this.wakeCache[id * 5 + 4] = p.z;
+      this.wakeAge[id] = 0;
+    } else {
+      this.wakeAge[id] = this.wakeAge[id]! + 1;
+    }
+    {
+      const k = id * 5;
+      const gx = this.wakeCache[k + 1]!;
+      const gz = this.wakeCache[k + 2]!;
+      this.wakeH = this.wakeCache[k]! + gx * (p.x - this.wakeCache[k + 3]!) + gz * (p.z - this.wakeCache[k + 4]!);
+      this.wgx = gx;
+      this.wgz = gz;
+      if (this.wakeH > 1.6) this.wakeH = 1.6;
+      else if (this.wakeH < -0.8) this.wakeH = -0.8;
     }
 
     // Near ramps.

@@ -351,7 +351,7 @@ export function stepBoat(
       const vyRel = vy - slopeF * hSpeed;
       const fade = (1 - smoothstep(1.0, 2.4, dev)) * (1 - smoothstep(2.5, 5.5, vyRel)) *
         smoothstep(HUG_SPEED_LO, HUG_SPEED_HI, speedRel);
-      const kk = h.feel.hug;
+      const kk = h.feel.hug * (1 + s.stabilityAssist);
       // never accelerate a hull that is already dropping onto the water
       let a = (kk * dev * smoothstep(-2, 0, vyRel) + 1.4 * Math.sqrt(kk) * (vyRel > 0 ? vyRel : 0)) * fade;
       if (a > HUG_MAX_G * GRAVITY) a = HUG_MAX_G * GRAVITY;
@@ -390,8 +390,10 @@ export function stepBoat(
     const wetA = smoothstep(0.12, 0.6, Math.max(s.immersion, d.sternWet * 0.7));
     const righting = d.righting > 0 ? 1 : 0;
     const rt = righting ? 1 : 0;
-    const gain = ATTITUDE_KP * (1 + 0.8 * rt);
-    const kd = ATTITUDE_KD * (1 + 0.4 * rt);
+    // Distant AI boats (stabilityAssist) get a stiffer attitude controller instead of a full-fidelity sea.
+    const assist = 1 + 0.8 * s.stabilityAssist;
+    const gain = ATTITUDE_KP * (1 + 0.8 * rt) * assist;
+    const kd = ATTITUDE_KD * (1 + 0.4 * rt) * assist;
     const aw = Math.max(wetA, rt);
     // planing trim and banking
     const trim = h.trim * smoothstep(TRIM_FADE_LO, TRIM_FADE_HI, speedRel);

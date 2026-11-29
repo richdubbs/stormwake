@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { BOATS, BOAT_BY_ID } from '../src/boats/boatCatalog';
 import { FIXED_DT, KT, MAX_FUEL, type BoatId, type BoatState } from '../src/core/types';
-import { createFlatLayout, createRig, FLAT_WAVES, type Rig } from '../src/physics/testing';
+import { createChuteLayout, createFlatLayout, createRig, FLAT_WAVES, type Rig } from '../src/physics/testing';
 import type { Simulation } from '../src/physics/Simulation';
 import { MORPH_OMEGA, MORPH_ZETA } from '../src/physics/tuning';
 import { TEST_WAVES } from '../src/tracks/testTrack';
@@ -572,6 +572,33 @@ describe('stability', () => {
   });
 });
 
+describe('steep chute (26 degrees, ~74 m drop)', () => {
+  for (const id of ['valkyrie', 'spectre', 'ironclad'] as const) {
+    it(`${id} follows the chute without flying off and comes out fast`, { timeout: 60000 }, () => {
+      const rig = createRig({ layout: createChuteLayout(), waves: TEST_WAVES, boats: [id] });
+      const b = rig.boats[0]!;
+      rig.inputs[0]!.throttle = 1;
+      let maxAir = 0;
+      let air = 0;
+      let minY = 1e9;
+      let sawChute = false;
+      for (let i = 0; i < 120 * 22; i++) {
+        rig.run(1);
+        air = b.airborne ? air + FIXED_DT : 0;
+        maxAir = Math.max(maxAir, air);
+        minY = Math.min(minY, b.position.y);
+        if (b.sample.slope > 0.9) sawChute = true;
+        if (!Number.isFinite(b.position.y)) throw new Error('NaN');
+      }
+      expect(sawChute).toBe(true);
+      expect(minY).toBeLessThan(-70);
+      expect(minY).toBeGreaterThan(-80);
+      expect(maxAir).toBeLessThan(1.2);
+      expect(b.speed / KT).toBeGreaterThan(BOAT_BY_ID[id].baseKt * 0.95);
+    });
+  }
+});
+
 describe('wakes', () => {
   it('records every boat wake into the WaterField', () => {
     const rig = strip(['valkyrie', 'barracuda'], { layout: createFlatLayout(16000, 120) });
@@ -686,7 +713,7 @@ describe('performance', () => {
     const N = 1200;
     rig.run(N);
     const ms = (performance.now() - t0) / N;
-    process.stderr.write(`\n[bench] 12-boat hull step: ${ms.toFixed(3)} ms/tick\n`);
+    console.info(`[bench] 12-boat hull step: ${ms.toFixed(3)} ms/tick`);
     expect(ms).toBeLessThan(1.2);
   });
 });

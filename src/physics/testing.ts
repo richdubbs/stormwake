@@ -47,6 +47,37 @@ export function createFlatLayout(lengthM = 9000, halfWidth = 70, waves = 0): Tra
   };
 }
 
+/**
+ * A drag strip with a steep whitewater chute: flat for 600 m, then an S-shaped drop of ~74 m over ~300 m
+ * (peak gradient ~26 degrees), then flat again. Closed by a long climb on the return leg. For robustness tests.
+ */
+export function createChuteLayout(halfWidth = 60): TrackLayout {
+  const pts: SplinePoint[] = [];
+  const p = (x: number, y: number, z: number, extra: Partial<SplinePoint> = {}): number =>
+    pts.push({ x, y, z, w: halfWidth, waves: 0.4, wall: 'hard', ...extra });
+  for (let z = 0; z >= -600; z -= 150) p(0, 0, z);
+  const chute: [number, number][] = [[-650, -4], [-700, -18], [-750, -41], [-800, -62], [-850, -72], [-900, -74]];
+  for (const [z, y] of chute) p(0, y, z, { slope: 0.8, waves: 0.2 });
+  for (let z = -1050; z >= -3000; z -= 150) p(0, -74, z);
+  // return leg climbs gently back to y = 0
+  for (let i = 1; i < 8; i++) {
+    const a = (i / 8) * Math.PI;
+    p(-400 + 400 * Math.cos(a), -74, -3000 - 400 * Math.sin(a));
+  }
+  for (let z = -3000, y = -74; z <= 150; z += 150, y += 74 / 21) p(-800, Math.min(0, y), z);
+  for (let i = 1; i < 8; i++) {
+    const a = (i / 8) * Math.PI;
+    p(-400 - 400 * Math.cos(a), 0, 150 + 400 * Math.sin(a));
+  }
+  const base = createTestLayout();
+  return {
+    ...base, laps: 1, startS: 40,
+    branches: [{ name: 'Chute', kind: 'main', closed: true, risk: 0, targetSpeedKt: 150, points: pts }],
+    checkpoints: [], pickups: [], ramps: [], obstacles: [], destructibles: [], rings: [], hazards: [],
+    boosters: [], gates: [], curtains: [], tunnels: [], catastrophes: [],
+  };
+}
+
 export interface Rig {
   sim: ISimulation;
   spline: TrackSpline;
