@@ -70,23 +70,7 @@ class Section {
   }
 }
 
-/**
- * Lathe with hard edges. `sharp` points are emitted twice (the second flagged as a break) so the kit mesher gives each
- * side its own one-sided normal; plain points are smooth. Profile order decides the facing (see grid.ts).
- */
-function sharpLathe(
-  prof: ReadonlyArray<readonly [number, number, boolean?]>,
-  o: { segs: number; center?: V3; flip?: boolean; capStart?: boolean; capEnd?: boolean },
-): THREE.BufferGeometry {
-  const out: [number, number, boolean?][] = [];
-  prof.forEach(([z, r, s], i) => {
-    out.push([z, r]);
-    if (s && i > 0 && i < prof.length - 1) out.push([z, r, true]);
-  });
-  return lathe({ profile: out, ...o });
-}
-
-/** Closed rounded-rectangle ring profile (a thick tube section) for collars: front face, outer wall, aft rim, inner wall. */
+/** Closed rounded-rectangle ring profile (a thick tube section) for collars: front face, outer wall, aft rim, inner wall (hard edges via lathe crease flags). */
 function ringProfile(z0: number, z1: number, rIn: number, rOut: number, b: number): [number, number, boolean?][] {
   return [
     [z0, rIn + b], [z0, rOut - b, true],
@@ -298,7 +282,7 @@ export const spectreCraft: CraftDef = {
     // ───────── collar + iris petals ─────────
     const Z_COL0 = 3.35;
     const Z_COL1 = 3.99;
-    c.add('trim', sharpLathe(ringProfile(Z_COL0, Z_COL1, 0.632, 0.662, 0.012), { segs: c.seg(30, 22), center: [0, POD_Y, 0] }), { part: collar, code: TrimCode.CHROME });
+    c.add('trim', lathe({ profile: ringProfile(Z_COL0, Z_COL1, 0.632, 0.662, 0.012), segs: c.seg(30, 22), center: [0, POD_Y, 0] }), { part: collar, code: TrimCode.CHROME });
     c.add('trim', torusZ(0.625, 0.04, c.seg(6, 5), c.seg(30, 22), { pos: [0, POD_Y, Z_COL1 - 0.01] }), { part: collar, code: TrimCode.CHROME });
     c.add('emissive', torusZ(0.666, 0.007, 4, c.seg(30, 22), { pos: [0, POD_Y, Z_COL0 + 0.14] }), { part: collar, code: EmissiveCode.RAMP, aux: [0.3, 5] });
 
