@@ -166,7 +166,7 @@ export function createPauseScreen(ctx: UIContext): PauseScreen {
   const card = el('div', { class: 'sw-pause__card sw-panel' },
     el('div', { class: 'sw-panel__pad' },
       el('div', { class: 'sw-pause__cardhead' }, el('h3', { class: 'sw-h3 sw-cyan' }, 'Controls')),
-      el('div', { class: 'sw-pause__cols' }, el('span', { class: 'sw-label' }, 'Action'), el('span', { class: 'sw-label' }, 'Keyboard'), el('span', { class: 'sw-label' }, 'Gamepad \u00B7 Xbox / PS')),
+      el('div', { class: 'sw-pause__cols' }, el('span', { class: 'sw-label' }, 'Action'), el('span', { class: 'sw-label' }, 'Keyboard'), el('span', { class: 'sw-label' }, 'Gamepad')),
       el('div', { class: 'sw-pause__rows' }, ...rows)));
 
   const hints = el('div', { class: 'sw-pause__hints' }, hintBar([

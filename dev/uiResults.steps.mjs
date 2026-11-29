@@ -211,6 +211,110 @@ export default async ({ page, log }) => {
   await show('results-p5');
   ok(await page.evaluate(() => document.querySelectorAll('.rs-stamp').length === 0 && document.querySelector('.rs-nomedal') !== null), 'no medal for 5th');
 
+  // ── 5b. fit checks: no clipped text, nothing under 13px, YOU row inside its panel ──────────────
+  const fitReport = () => page.evaluate(() => {
+    const k = document.querySelector('.sw-stage').getBoundingClientRect().width / document.querySelector('.sw-stage').offsetWidth;
+    const clipped = [];
+    for (const e of document.querySelectorAll('.rs .rs-name, .rs .rs-c-craft, .rs .rs-c-lap, .rs .rs-c-time, .rs .rs-c-gap, .rs .rs-crow__pts, .rs .rs-time, .rs .rs-cmp__v, .rs .rs-new, .rs .rs-flare')) {
+      if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible') clipped.push(`${e.className}:${e.textContent}:${e.scrollWidth}>${e.clientWidth}`);
+    }
+    const small = [];
+    const walker = document.createTreeWalker(document.querySelector('.rs'), NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.data.trim()) continue;
+      const el = n.parentElement;
+      if (el.closest('svg')) continue;
+      const fs = parseFloat(getComputedStyle(el).fontSize);
+      if (fs < 13) small.push(`${n.data.trim().slice(0, 24)}@${fs}`);
+    }
+    const you = document.querySelector('.rs-row.is-you');
+    const table = document.querySelector('.rs-table');
+    const youGap = you && table ? (table.getBoundingClientRect().right - you.getBoundingClientRect().right) / k : 99;
+    const card = document.querySelector('.rs-card')?.getBoundingClientRect();
+    const badge = document.querySelector('.rs-card .rs-new')?.getBoundingClientRect();
+    const cardEdge = card && badge ? (card.right - badge.right) / k : 99;
+    // anything that sticks out of the card, the table or the champ panel on the right
+    const overflow = [];
+    for (const [sel, inner] of [['.rs-card', '.rs-card *'], ['.rs-table', '.rs-table *'], ['.rs-champ', '.rs-champ *'], ['.rs-sum', '.rs-sum *'], ['.rs-reward', '.rs-reward *']]) {
+      const host = document.querySelector(sel);
+      if (!host) continue;
+      const hb = host.getBoundingClientRect();
+      for (const e of host.querySelectorAll('*')) {
+        if (e.closest('svg, .rs-confetti, .rs-reward__rays, .rs-stamp, .rs-unlock__lock')) continue;
+        const b = e.getBoundingClientRect();
+        if (b.width > 0 && b.right > hb.right + 0.5) overflow.push(`${sel} > ${e.className || e.tagName}:${(e.textContent || '').slice(0, 14)} +${((b.right - hb.right) / k).toFixed(1)}`);
+      }
+    }
+    return { clipped, small, youGap, cardEdge, overflow: overflow.slice(0, 6) };
+  });
+  const checkFit = async (label) => {
+    const f = await fitReport();
+    ok(f.clipped.length === 0, `${label}: no clipped text (${f.clipped.join(' | ')})`);
+    ok(f.small.length === 0, `${label}: no text under 13px (${f.small.join(' | ')})`);
+    ok(f.youGap >= 3, `${label}: YOU row stays inside the table panel (gap ${f.youGap.toFixed(1)}px)`);
+    ok(f.cardEdge >= 6, `${label}: NEW BEST badge stays inside the card (gap ${f.cardEdge.toFixed(1)}px)`);
+    ok(f.overflow.length === 0, `${label}: nothing sticks out of its panel (${f.overflow.join(' | ')})`);
+  };
+  for (const name of ['results', 'results-p5', 'results-failed', 'results-photo', 'results-slalom', 'results-champ', 'results-champ-won']) {
+    await show(name);
+    await checkFit(name);
+  }
+
+  // hand-made data: bad position, lone boat, failed solo, 12 pilots + extras, marathon times, huge gaps
+  const edge = async (label, build) => {
+    await page.mouse.move(600, 300);
+    await page.evaluate(async (src) => {
+      const m = await import('/src/ui/fixtures.ts');
+      new Function('m', 'ui', `return (${src})(m, ui)`)(m, window.__ui);
+    }, build.toString());
+    await settle();
+    await checkFit(label);
+  };
+  const text = (sel) => page.evaluate((q) => document.querySelector(q)?.textContent ?? null, sel);
+  const allText = () => page.evaluate(() => document.querySelector('.rs').textContent);
+
+  await edge('NaN position', (m, ui) => { const r = m.fakeResults({ position: 5, medal: null }); r.position = NaN; ui.showResults(r, null, { newLap: false, newTotal: false }); });
+  ok(!(await allText()).includes('NaN') && (await text('.rs-pos__num')) === '—', 'NaN position renders a dash, never "NaNTH"');
+  await edge('lone boat', (m, ui) => { const r = m.fakeResults({ position: 1 }); r.standings = r.standings.slice(0, 1); r.config.opponents = 0; ui.showResults(r, null, { newLap: false, newTotal: true }); });
+  ok((await text('.rs-of')) === 'SOLO RUN' && !(await allText()).includes('OF 1 RACERS'), 'one boat reads SOLO RUN');
+  await edge('failed slalom', (m, ui) => ui.showResults(m.fakeResults({ mode: 'slalom', failed: true, medal: null }), null, { newLap: false, newTotal: false }));
+  ok(await page.evaluate(() => document.querySelector('.rs-solo.is-empty .rs-nomedal') !== null && document.querySelector('.rs-sum__row--final')?.textContent.includes('DNF')), 'failed solo: roomy NO MEDAL card and a DNF time');
+  await edge('position 12', (m, ui) => ui.showResults(m.fakeResults({ position: 12, medal: null }), null, { newLap: false, newTotal: false }));
+  ok((await text('.rs-pos__num')) === '12' && (await text('.rs-pos__suf')) === 'TH', 'position 12 reads 12TH');
+  await edge('59:59.999', (m, ui) => {
+    const r = m.fakeResults({ position: 1 });
+    r.totalTime = 3599.999; r.standings[0].totalTime = 3599.999; r.standings[0].bestLap = 700.5; r.bestLap = 700.5;
+    r.standings[10].gap = 2659.4; r.standings[11].totalTime = 0; r.standings[11].gap = 2999.9;
+    ui.showResults(r, null, { newLap: true, newTotal: true });
+  });
+  ok((await text('.rs-card .rs-time')) === '59:59.999', 'card keeps full precision for a 59:59.999 time');
+  const marathon = await page.evaluate(() => [...document.querySelectorAll('.rs-c-gap')].map((e) => e.textContent));
+  ok(marathon.includes('+44:19') && marathon.includes('~+50:00'.replace('50:00', '49:59')), `marathon gaps stay short (${marathon.join(' ')})`);
+  await edge('59:59.999 champ', (m, ui) => {
+    const r = m.fakeResults({ position: 1 }); r.totalTime = 3599.999; r.standings[0].totalTime = 3599.999;
+    ui.showResults(r, m.fakeChampionship(), { newLap: true, newTotal: true });
+  });
+  await edge('16 pilots', (m, ui) => {
+    const c = m.fakeChampionship();
+    c.table = Array.from({ length: 16 }, (_, i) => ({ pilot: i === 14 ? 'YOU' : `PILOT${i + 1}`, points: 90 - i * 4, isPlayer: i === 14 }));
+    ui.showResults(m.fakeResults({ position: 9, medal: null }), c, { newLap: false, newTotal: false });
+  });
+  const big = await page.evaluate(() => ({
+    more: [...document.querySelectorAll('.rs-crow--more')].map((e) => e.textContent),
+    mine: document.querySelector('.rs-crow.is-you .rs-crow__rank')?.textContent,
+    lines: document.querySelectorAll('.rs-champ .rs-crow').length,
+    bottom: document.querySelector('.rs-champ').getBoundingClientRect().bottom / (document.querySelector('.sw-stage').getBoundingClientRect().width / document.querySelector('.sw-stage').offsetWidth),
+    stageH: document.querySelector('.sw-stage').offsetHeight,
+  }));
+  ok(big.more.length === 2 && big.more.join('|') === '… 5 more|… 1 more' && big.mine === '15' && big.lines === 12, `16-pilot table: marked gaps, real rank (${JSON.stringify(big)})`);
+  ok(big.bottom <= big.stageH - 16, `16-pilot table stays on screen (bottom ${big.bottom.toFixed(0)} of ${big.stageH})`);
+  await edge('12 pilots', (m, ui) => {
+    const c = m.fakeChampionship();
+    c.table = Array.from({ length: 12 }, (_, i) => ({ pilot: i === 0 ? 'YOU' : `PILOT${i}`, points: 90 - i * 4, isPlayer: i === 0 }));
+    ui.showResults(m.fakeResults({ position: 2 }), c, { newLap: false, newTotal: false });
+  });
+  ok((await page.evaluate(() => document.querySelectorAll('.rs-champ .rs-crow').length)) === 12, '12-pilot championship shows all 12');
+
   // ── 6. legibility on a dark and a blown-out backdrop ──────────────────────────
   await show('results');
   await page.evaluate(() => { document.querySelector('#app canvas').style.filter = 'brightness(.3) saturate(.5)'; });
