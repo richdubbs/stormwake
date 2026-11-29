@@ -50,12 +50,14 @@ describe('xs', () => {
     for (const side of [-1, 1] as const) {
       const yEdge = st.cy + side * st.hw * st.bankTan;
       const q: WallQuery = { branch: 0, s: st.s, mainS: st.mainS, side, hw: st.hw, cy: st.cy, yEdge, depth: st.depth, wall: st.wall, slope: st.slope, seaLevel: style.seaLevel, soft: st.wall === 'hard' ? 0 : 1, open: st.wall === 'open' ? 1 : 0 };
+      delete blend.c; blend.softMix = 0;
       style.wall(q, blend);
       const d = new Float32Array(K); const h = new Float32Array(K);
       const dB = new Float32Array(K); const hB = new Float32Array(K);
-      const env = { Ns, fe, ex: side * st.hw, ez: 0, ox: side, oz: 0, yEdge, cy: st.cy, s: st.s, sea: style.seaLevel };
+      const env = { Ns, fe, ex: side * st.hw, ez: 0, ox: side, oz: 0, yEdge, cy: st.cy, s: st.s, sea: style.seaLevel, land: (x: number, z: number) => style.land(x, z, 200, 1), fill: style.fill };
       fillProfile(blend.a, env, d, h);
       if (blend.mix > 0.002) { fillProfile(blend.b, env, dB, hB); for (let k = 0; k < K; k++) { d[k] = d[k]! + (dB[k]! - d[k]!) * blend.mix; h[k] = h[k]! + (hB[k]! - h[k]!) * blend.mix; } }
+      if (blend.c && (blend.softMix ?? 0) > 0.002) { fillProfile(blend.c, env, dB, hB); const sm = blend.softMix!; for (let k = 0; k < K; k++) { d[k] = d[k]! + (dB[k]! - d[k]!) * sm; h[k] = h[k]! + (hB[k]! - h[k]!) * sm; } }
       const kt = side * st.kappa; const c = kt > 1e-4 ? Math.max(12, 0.8 * (1 / kt - st.hw)) : Infinity;
       let ox = X(side * st.hw); let oy = Y(yEdge - fe);
       for (let k = 0; k < K; k++) {

@@ -1,126 +1,135 @@
 /**
- * Solaris Cove terrain style (spec 6, Track 1): pale sunlit Aegean limestone, a 110 m terraced cliff on the PORT
- * (left) side through the start bay, open turquoise water over a sandy shelf around the colonnade, sea-arch cliffs
- * through the lagoon, a quay/harbour section, and stone aqueduct sections where the ground falls away ('drop').
+ * Solaris Cove terrain style (spec 6, Track 1): pale sunlit Aegean limestone, a 110 m terraced villa slope on the
+ * PORT (left) side through the start bay, open turquoise water over a sandy shelf around the colonnade, sea-arch cliffs
+ * and an open lagoon, harbour quays, and the elevated stone canal where the ground falls away ('drop').
  *
- * Main-line ranges (spec distances, circular so the start-bay cliff straddles the start line):
- *   -250 - 420     start bay: port terraces to a 110 m crest; starboard marina shore
- *   420 - 1280     colonnade: open water, sandy shelf, mosaic seabed
- *   1280 - 2250    sea arches + lagoon: cliffs 65 - 95 m both sides (grotto mouth = skip range from the layout)
- *   2250 - 3150    harbour quays then the elevated aqueduct (cliff on the left, 'drop' on the right)
- *   3150 - 4150    cliffside spillway plunge and cove sprint
+ * The loop runs ANTICLOCKWISE, so the left (port) side is always the infield island and the right side open sea.
+ * Ranges come from SOLARIS_SECTORS (main-line spline distance). Every row gets TWO designs and the layout's wall kind
+ * picks between them smoothly (Station.hardDist): 'hard' rows sit exactly on the hard design (a cliff / quay / canal wall
+ * that starts at the channel edge), 'soft' and 'open' rows fade to the shore design (beach, terraced slope, sandy shelf).
+ *
+ *   -312 - 420     start bay: left terraced villa slope to ~110 m (hard design = cliff), right marina shore
+ *   420 - 1090     colonnade: open shelf, mosaic seabed
+ *   1090 - 1395    colonnade exit: cliffs 55 - 75 m
+ *   1395 - 2175    sea-arch lagoon: open sea shelf, 30 m deep (arches / stacks are sector structures)
+ *   2175 - 2700    harbour basin: ashlar quays 16 m
+ *   2700 - 3150    aqueduct sluice: island cliff left, quay then 'drop' right as the water climbs
+ *   3150 - 3563    stone canal: cliff left (broken parapet), 'drop' right
+ *   3563 - 3794    stepped plunge: terraced headwall both sides
+ *   3794 - 3840    plunge pool cliffs, then the soft cove sprint (-312 on the circle)
  * Heights are ABSOLUTE crest elevations turned into `H = crest - cy`.
  */
 import type { MaterialKind } from '../../../core/contracts';
 import { smoothstep } from '../../../core/math';
-import { fbm3 } from '../kit/noise';
 import type { TrackLayout, TunnelDef } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
-import { circ, mouthSkips } from './styleKit';
+import { SOLARIS_LAP_M, SOLARIS_SECTORS } from '../../layouts/solaris';
+import { fbm3 } from '../kit/noise';
+import { circ, keyed, mouthSkips } from './styleKit';
 import type { FloorQuery, FloorSpec, SkipRange, SkylightSpec, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from './styleTypes';
 import { makeSpec } from './styleTypes';
 
-const L = 4150;
+const L = SOLARIS_LAP_M;
+const S = SOLARIS_SECTORS;
 
 function cliff(crestAbs: number, q: WallQuery, o: Partial<WallSpec> = {}): WallSpec {
   const H = crestAbs - q.cy;
   return makeSpec({
-    type: 'rise', material: 'limestone', upperMaterial: 'mossRock', upperFrom: 7, H, lean: 0.07, ledge: 2.8, rough: 3.4,
+    type: 'rise', material: 'limestone', upperMaterial: 'mossRock', upperFrom: 7, H, lean: 0.05, ledge: 1.4, rough: 3.4,
     plateau: 50, fall: 150, fallDrop: 0.82 * H, hill: 12, uneven: 0.7, ...o,
   });
 }
 
-function terraces(crestAbs: number, q: WallQuery): WallSpec {
-  // villa terraces climbing the cliff: broad treads, short faces
-  return cliff(crestAbs, q, { lean: 0.02, ledge: 15, rough: 2.2, upperFrom: 99, material: 'limestone', plateau: 70, fall: 170 });
-}
-
 function quay(crestAbs: number, q: WallQuery): WallSpec {
-  const H = crestAbs - q.cy;
   return makeSpec({
-    type: 'rise', material: 'limestone', H, lean: 0.01, ledge: 0.3, rough: 0.35, plateau: 60, fall: 140,
-    fallDrop: 0.7 * H, hill: 4, uneven: 0.2,
+    type: 'rise', material: 'limestone', H: crestAbs - q.cy, lean: 0.01, ledge: 0.3, rough: 0.35, plateau: 70, fall: 150,
+    fallDrop: 0.7 * (crestAbs - q.cy), hill: 4, uneven: 0.2,
   });
 }
 
 function aqueduct(q: WallQuery): WallSpec {
   return makeSpec({
-    type: 'drop', material: 'limestone', upperMaterial: 'sand', upperFrom: 3, groundY: q.seaLevel - 9, batter: 0.05, rough: 1.2, uneven: 0.4,
+    type: 'drop', material: 'limestone', upperMaterial: 'sand', upperFrom: 3, groundY: q.seaLevel - 9, batter: 0.05, rough: 1.2,
+    uneven: 0.4,
   });
 }
 
-function seaShelf(q: WallQuery, depth: number): WallSpec {
-  void q;
+function seaShelf(depth: number): WallSpec {
   return makeSpec({ type: 'shelf', material: 'sand', upperMaterial: 'sand', H: depth, plateau: 60, fall: 240, fallDrop: 25, hill: 3, rough: 0.8 });
 }
 
-function beach(heightAbs: number, q: WallQuery, hill: number): WallSpec {
+/** Terraced slope rising from the water over `reach` metres to `crestAbs` (villa terraces, rip-rap benches). */
+function slope(crestAbs: number, q: WallQuery, reach: number, material: MaterialKind = 'limestone'): WallSpec {
   return makeSpec({
-    type: 'shelf', material: 'sand', upperMaterial: 'limestone', upperFrom: 99, H: heightAbs - q.cy, plateau: 60, fall: 150,
-    fallDrop: 0.5 * Math.max(2, heightAbs), hill, rough: 1,
+    type: 'shelf', material, upperMaterial: material, H: crestAbs - q.cy, reach, ledge: 12, plateau: 70, fall: 170, hill: 9, rough: 2,
   });
 }
 
-function baseSpecs(q: WallQuery, m: number): { a: WallSpec; b: WallSpec; mix: number } {
-  const port = q.side < 0;
-  let a: WallSpec;
-  let b: WallSpec;
-  let mix: number;
-  if (m < 700) {
-    // start bay: terraced cliff on the port side, marina shore starboard, easing out into open water by ~520
-    a = port ? terraces(110, q) : beach(5, q, 4);
-    b = seaShelf(q, -30);
-    mix = 1 - (1 - smoothstep(380, 560, m));
-  } else if (m < 1330) {
-    // colonnade shelf, rising into the sea-arch cliffs
-    a = seaShelf(q, -30);
-    b = cliff(q.seaLevel + (port ? 88 : 66) + 14 * Math.sin(m * 0.011 + (port ? 0 : 2)), q);
-    mix = smoothstep(1230, 1330, m);
-  } else if (m < 2330) {
-    // sea arches / lagoon cliffs, easing into harbour quays
-    a = cliff(q.seaLevel + (port ? 90 : 70) + 18 * Math.sin(m * 0.009 + (port ? 0.5 : 2.4)) + 8 * Math.sin(m * 0.031), q);
-    b = quay(q.seaLevel + 16, q);
-    mix = smoothstep(2230, 2330, m);
-  } else {
-    a = quay(q.seaLevel + 16 + 4 * Math.sin(m * 0.02), q);
-    b = cliff(q.seaLevel + 64 + 18 * Math.sin(m * 0.008 + (port ? 0 : 2)), q);
-    mix = smoothstep(2900, 3200, m);
+function beach(heightAbs: number, q: WallQuery): WallSpec {
+  return makeSpec({
+    type: 'shelf', material: 'sand', upperMaterial: 'limestone', upperFrom: 99, H: heightAbs - q.cy, reach: 55, plateau: 60, fall: 150,
+    hill: 4, rough: 1,
+  });
+}
+
+/** HARD design: what a wall-kind 'hard' row looks like here (always starts at the channel edge). */
+function hardDesign(m: number, q: WallQuery): { a: WallSpec; b: WallSpec; mix: number } {
+  const left = q.side < 0;
+  const wob = Math.sin(m * 0.011 + (left ? 0 : 2)) * 12 + Math.sin(m * 0.031) * 6;
+  const elevated = smoothstep(2.5, 6, q.yEdge - q.seaLevel);
+  const rockCliff = cliff(q.seaLevel + (left ? 72 : 56) + wob, q);
+  if (m < 1395) return { a: rockCliff, b: rockCliff, mix: 0 }; // start bay cliff (left) and colonnade-exit cliffs
+  if (m < 2175) return { a: rockCliff, b: rockCliff, mix: 0 };
+  const harbour = quay(q.seaLevel + 16 + 3 * Math.sin(m * 0.02), q);
+  if (m < S.aqueductSluice.s0) return { a: harbour, b: harbour, mix: 0 };
+  // aqueduct sluice and canal: island cliff on the left, drop on the right once the water is above the sea
+  const island = cliff(Math.max(q.cy + 26, q.seaLevel + 40 + wob), q, { plateau: 40 });
+  if (left) return { a: harbour, b: island, mix: smoothstep(2650, 2760, m) };
+  if (m < S.stoneCanal.s1) return { a: harbour, b: aqueduct(q), mix: elevated };
+  // stepped plunge and pool: terraced headwall both sides
+  const head = cliff(q.seaLevel + 58 + 0.3 * wob, q, { ledge: 6, lean: 0.03, rough: 2.2, upperFrom: 99 });
+  return { a: aqueduct(q), b: head, mix: smoothstep(S.steppedPlunge.s0 - 40, S.steppedPlunge.s0 + 40, m) };
+}
+
+/** SOFT / OPEN design: the shore a non-hard row fades to. */
+function shoreDesign(m: number, q: WallQuery): WallSpec {
+  const left = q.side < 0;
+  if (m > 3840 - L && m < 420) {
+    // cove sprint into the start bay: left terraced slope growing to the 110 m villa cliff, right marina / cove beach
+    if (left) return slope(keyed([[-312, 45], [-120, 62], [0, 108], [330, 112], [420, 100]], m), q, keyed([[-312, 80], [0, 130], [420, 120]], m));
+    return beach(5, q);
   }
-  if (q.soft > 0.01 && m >= 700) {
-    // 'open'/'soft' wall kinds from the layout always pull toward the shelf, 'hard' toward the cliff spec
-    return { a, b: q.open > 0.5 ? seaShelf(q, -30) : beach(4, q, 3), mix: Math.max(mix, smoothstep(0.1, 0.9, q.soft)) };
+  if (m < S.sunkenColonnade.s1) return seaShelf(-30); // colonnade shelf
+  // lagoon: the infield island rises steeply on the left (the Grotto runs through it), open sea on the right
+  if (left && m >= 1395 && m < 2175) {
+    return slope(72 + 10 * Math.sin(m * 0.013) + 6 * Math.sin(m * 0.037), q, 26);
   }
-  return { a, b, mix };
+  return seaShelf(-32);
 }
 
 export const solarisStyle: TerrainStyle = {
   seaLevel: 0,
   fill: false,
 
-  land(x: number, z: number): number {
-    // islands slope down into the sea; the far-field pass adds sea stacks beyond the course
-    return -6 + 4 * (fbm3(x * 0.004, 2.2, z * 0.004, 3) - 0.5);
+  land(x: number, z: number, dist: number, inside: number): number {
+    // the infield is an island (hills), everything else slopes into the sea
+    const hills = (fbm3(x * 0.006, 2.2, z * 0.006, 3) - 0.5) * 2;
+    return -6 + inside * smoothstep(25, 150, dist) * (46 + 14 * hills) + 3 * hills * (1 - inside);
   },
 
   wall(q: WallQuery, out: WallBlend): void {
     const m = circ(q.mainS, L);
-    const elevated = smoothstep(2.5, 6, q.yEdge - q.seaLevel); // water sits above the sea: aqueduct
-    const low = baseSpecs(q, m);
-    if (elevated > 0.01) {
-      // landward cliff on the left, open drop on the right
-      out.a = low.a;
-      out.b = q.side < 0 ? cliff(q.cy + 34 + 22 * Math.sin(q.mainS * 0.007), q, { plateau: 50 }) : aqueduct(q);
-      out.mix = elevated;
-      return;
-    }
-    out.a = low.a;
-    out.b = low.b;
-    out.mix = low.mix;
+    const hard = hardDesign(m, q);
+    out.a = hard.a;
+    out.b = hard.b;
+    out.mix = hard.mix;
+    out.c = shoreDesign(m, q);
+    out.softMix = smoothstep(0, 1, q.soft);
   },
 
   floor(q: FloorQuery): FloorSpec {
     const m = circ(q.mainS, L);
-    const colonnade = m > 400 && m < 1300 && q.branch === 0;
+    const colonnade = m > S.sunkenColonnade.s0 - 20 && m < S.sunkenColonnade.s1 + 20 && q.branch === 0;
     const material: MaterialKind = colonnade ? 'mosaic' : 'sand';
     return { material, edge: q.wall === 'hard' ? 0.55 : q.wall === 'soft' ? 0.85 : 1, ripple: colonnade ? 0.12 : 0.3 };
   },
@@ -139,10 +148,11 @@ export const solarisStyle: TerrainStyle = {
     layout.tunnels.forEach((t, i) => {
       if (t.kind !== 'cave') return;
       const len = t.s1 - t.s0;
-      const n = Math.max(1, Math.min(4, Math.round(len / 120)));
-      for (let k = 0; k < n; k++) {
-        out.push({ tunnel: i, s: t.s0 + len * ((k + 0.7) / (n + 0.4)), u: (k % 2 === 0 ? -1 : 1) * 0.22, radius: 2.6 + 0.8 * ((k * 7) % 3), rise: 30 });
-      }
+      // SOLARIS_LANDMARKS.grottoSkylights: shafts at branch s ~180 and ~330; fall back to even spacing for other caves
+      const sAt = len > 400 ? [180, 330] : [t.s0 + len * 0.35, t.s0 + len * 0.7];
+      sAt.forEach((s, k) => {
+        if (s > t.s0 + 20 && s < t.s1 - 20) out.push({ tunnel: i, s, u: (k % 2 === 0 ? -1 : 1) * 0.2, radius: 3.2 + 0.8 * k, rise: 34 });
+      });
     });
     return out;
   },

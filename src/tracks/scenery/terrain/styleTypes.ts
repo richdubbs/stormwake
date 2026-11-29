@@ -22,6 +22,8 @@ export interface WallSpec {
   H: number;
   /** drop: absolute y of the ground the aqueduct/ledge stands on. */
   groundY: number;
+  /** shelf: width over which the ground rises from the water to `H` (m); 0 = derived from the depth. */
+  reach: number;
   /** Outward lean of faces (tan); negative values overhang above the ledges. */
   lean: number;
   /** Mean ledge run between strata faces (m). */
@@ -50,6 +52,12 @@ export interface WallBlend {
   b: WallSpec;
   /** 0 -> a, 1 -> b. */
   mix: number;
+  /**
+   * Optional third profile blended on top: result = lerp(lerp(a, b, mix), c, softMix). Styles use it to keep 'hard'
+   * rows exactly on their hard profile (softMix = 0) while soft / open rows fade to a shore profile.
+   */
+  c?: WallSpec;
+  softMix?: number;
 }
 
 export interface FloorSpec {
@@ -124,10 +132,10 @@ export interface BackdropSpec {
 export interface TerrainStyle {
   readonly seaLevel: number;
   /**
-   * Absolute elevation of the surrounding land at (x, z); `dist` = metres to the nearest channel. Wall profiles settle
+   * Absolute elevation of the surrounding land at (x, z); `dist` = metres to the nearest channel edge, `inside` = 0..1 inside the closed main loop (the infield). Wall profiles settle
    * onto it at their far end; with `fill` the far-field pass also meshes it (mountains, plateaus) under/around the course.
    */
-  land(x: number, z: number, dist: number): number;
+  land(x: number, z: number, dist: number, inside: number): number;
   /** Mesh the land function as a continuous heightfield (Ironvale: closes the canyon; Solaris: false, the sea is below). */
   readonly fill: boolean;
   wall(q: WallQuery, out: WallBlend): void;
@@ -145,6 +153,7 @@ export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): Wa
   const l = (x: number, y: number): number => x + (y - x) * t;
   out.type = t < 0.5 ? a.type : b.type;
   out.H = l(a.H, b.H);
+  out.reach = l(a.reach, b.reach);
   out.groundY = l(a.groundY, b.groundY);
   out.lean = l(a.lean, b.lean);
   out.ledge = l(a.ledge, b.ledge);
@@ -165,6 +174,6 @@ export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): Wa
 export function makeSpec(p: Partial<WallSpec> & Pick<WallSpec, 'type' | 'material'>): WallSpec {
   return {
     H: 40, groundY: 0, lean: 0.06, ledge: 2.5, rough: 1.8, plateau: 40, fall: 160, fallDrop: 30, hill: 6,
-    batter: 0.08, uneven: 0.5, upperMaterial: p.material, upperFrom: 99, ...p,
+    batter: 0.08, uneven: 0.5, reach: 0, upperMaterial: p.material, upperFrom: 99, ...p,
   };
 }

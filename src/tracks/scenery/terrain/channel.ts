@@ -102,7 +102,7 @@ interface BranchPass {
 function profilePass(
   style: TerrainStyle, stations: readonly BranchStations[], opts: ChannelOptions, dist: DistanceField,
 ): BranchPass[] {
-  const land = (x: number, z: number): number => style.land(x, z, dist.at(x, z));
+  const land = (x: number, z: number): number => style.land(x, z, dist.at(x, z), dist.inside(x, z));
   const { Ns } = opts;
   const K = nodeCount(Ns);
   const faceNodes = crestNode(Ns) + 1;
@@ -135,6 +135,8 @@ function profilePass(
           slope: st.slope, seaLevel: style.seaLevel,
           soft: smoothstep(0, 44, st.hardDist), open: st.wall === 'open' ? smoothstep(0, 44, st.nonOpenDist) : 0,
         };
+        delete blend.c;
+        blend.softMix = 0;
         style.wall(q, blend);
         const env: ProfileEnv = {
           Ns, fe, ex: st.cx + st.rx * side * st.hw, ez: st.cz + st.rz * side * st.hw, ox: st.rx * side, oz: st.rz * side,
@@ -148,7 +150,14 @@ function profilePass(
           fillProfile(blend.b, env, dB, hB);
           for (let k = 0; k < K; k++) { dA[k] = dA[k]! + (dB[k]! - dA[k]!) * mix; hA[k] = hA[k]! + (hB[k]! - hA[k]!) * mix; }
         }
-        mats[si]!.push({ ...(mix < 0.5 ? blend.a : blend.b) });
+        const sm = blend.c ? (blend.softMix ?? 0) : 0;
+        if (blend.c && sm > 0.002) {
+          fillProfile(blend.c, env, dB, hB);
+          if (sm > 0.998) { dA.set(dB); hA.set(hB); } else {
+            for (let k = 0; k < K; k++) { dA[k] = dA[k]! + (dB[k]! - dA[k]!) * sm; hA[k] = hA[k]! + (hB[k]! - hA[k]!) * sm; }
+          }
+        }
+        mats[si]!.push({ ...(sm > 0.5 && blend.c ? blend.c : mix < 0.5 ? blend.a : blend.b) });
         const kt = side * st.kappa;
         const c = kt > 1e-4 ? Math.max(12, 0.8 * (1 / kt - st.hw)) : Infinity;
         for (let k = 0; k < K; k++) {
@@ -167,6 +176,8 @@ export interface ChannelResult {
   walls: Map<string, WallPoints>;
   /** Floor spec per row of every branch (the tunnel pass reuses the floor-edge depth). */
   floors: Map<number, FloorSpec[]>;
+  /** Phase times (ms): wall profiles, face index, vertex trenching, patch emission (incl. lazy quad culling). */
+  ms: { profile: number; faceIndex: number; carve: number; emit: number; total: number };
 }
 
 export function buildChannels(
@@ -186,8 +197,13 @@ export function buildChannels(
   };
   const layoutTunnels = ctx.layout.tunnels;
 
+  const tp0 = performance.now();
   const passes = profilePass(style, stations, opts, dist);
+  const tp1 = performance.now();
   const faces = new FaceIndex(passes.map((p) => p.prof));
+  const tp2 = performance.now();
+  let tCarve = 0;
+  let tEmit = 0;
 
   for (const pass of passes) {
     const bs = pass.bs;
@@ -252,6 +268,7 @@ export function buildChannels(
         if (sk.branch !== branch || (sk.side !== 0 && sk.side !== side)) continue;
         for (let i = 0; i < R; i++) if (rows[i]!.s >= sk.s0 - 1e-3 && rows[i]!.s <= sk.s1 + 1e-3) skipRow[i] = 1;
       }
+      const tc0 = performance.now();
       for (let i = 0; i < R; i++) {
         const st = rows[i]!;
         const yEdge = st.cy + side * st.hw * st.bankTan;
@@ -272,6 +289,8 @@ export function buildChannels(
           wys[i * K + k] = yEdge;
         }
       }
+      tCarve += performance.now() - tc0;
+      const te0 = performance.now();
       const wallKey = (i: number): number => {
         const m = mats[i]!;
         const split = m.upperFrom > Ns || m.upperMaterial === m.material ? 0 : Math.min(crestCol, WET_NODES + 3 * m.upperFrom - 1);
@@ -306,8 +325,9 @@ export function buildChannels(
           emitter.add(src, { ...common, c0: split, c1: K - 1, kind: m.upperMaterial });
         }
       }
+      tEmit += performance.now() - te0;
       wallPoints.set(`${branch}:${side}`, { pts, K, R });
     }
   }
-  return { walls: wallPoints, floors: floorMap };
+  return { walls: wallPoints, floors: floorMap, ms: { profile: tp1 - tp0, faceIndex: tp2 - tp1, carve: tCarve, emit: tEmit, total: performance.now() - tp0 } };
 }

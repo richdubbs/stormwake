@@ -12,6 +12,8 @@ export class DistanceField {
   readonly nx: number;
   readonly nz: number;
   private readonly d: Float32Array;
+  /** 1 inside the closed main loop (the infield), 0 outside, on the same grid. */
+  private readonly inner: Uint8Array;
   readonly minX: number;
   readonly maxX: number;
   readonly minZ: number;
@@ -51,6 +53,25 @@ export class DistanceField {
         }
       }
     }
+    // infield mask: even-odd test of every grid point against the closed main centre-line
+    this.inner = new Uint8Array(this.nx * this.nz);
+    const main = stations[0];
+    if (main && main.closed) {
+      const px = main.rows.map((r) => r.cx);
+      const pz = main.rows.map((r) => r.cz);
+      const n = px.length;
+      for (let j = 0; j < this.nz; j++) {
+        const z = this.z0 + j * cell;
+        for (let k = 0; k < this.nx; k++) {
+          const x = this.x0 + k * cell;
+          let inside = false;
+          for (let a = 0, b = n - 1; a < n; b = a++) {
+            if ((pz[a]! > z) !== (pz[b]! > z) && x < ((px[b]! - px[a]!) * (z - pz[a]!)) / (pz[b]! - pz[a]!) + px[a]!) inside = !inside;
+          }
+          this.inner[j * this.nx + k] = inside ? 1 : 0;
+        }
+      }
+    }
     const diag = cell * Math.SQRT2;
     const nx = this.nx;
     const nz = this.nz;
@@ -78,6 +99,22 @@ export class DistanceField {
         d[j * nx + k] = v;
       }
     }
+  }
+
+  /** Smooth 0..1 "inside the main loop" (bilinear on the grid; 0 outside the field). */
+  inside(x: number, z: number): number {
+    const fx = (x - this.x0) / this.cell;
+    const fz = (z - this.z0) / this.cell;
+    if (fx < 0 || fz < 0 || fx > this.nx - 1 || fz > this.nz - 1) return 0;
+    const i = Math.min(this.nx - 2, Math.floor(fx));
+    const j = Math.min(this.nz - 2, Math.floor(fz));
+    const tx = fx - i;
+    const tz = fz - j;
+    const a = this.inner[j * this.nx + i]!;
+    const b = this.inner[j * this.nx + i + 1]!;
+    const c = this.inner[(j + 1) * this.nx + i]!;
+    const e = this.inner[(j + 1) * this.nx + i + 1]!;
+    return (a + (b - a) * tx) * (1 - tz) + (c + (e - c) * tx) * tz;
   }
 
   /** Distance from (x, z) to the nearest channel edge (0 inside a channel; large outside the field). */

@@ -34,7 +34,7 @@ function buildLandFill(ctx: BuildContext, model: TerrainModel, style: TerrainSty
       const x = x0 + i * mc;
       const z = z0 + j * mc;
       const k = (j * cols + i) * 3;
-      pts[k] = x; pts[k + 1] = style.land(x, z, dist.at(x, z)); pts[k + 2] = z;
+      pts[k] = x; pts[k + 1] = style.land(x, z, dist.at(x, z), dist.inside(x, z)); pts[k + 2] = z;
     }
   }
   // A cell is meshed only when nothing of the course lies under it: not on ribbon coverage (the ribbons' own far ends

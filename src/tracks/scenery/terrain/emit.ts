@@ -53,6 +53,9 @@ export interface DebugPatch { label: string; rows: number; cols: number; pts: Fl
 export class Emitter {
   triangles = 0;
   patches = 0;
+  /** Accumulated ms: GeoBuilder grid, ground/cover index registration. */
+  msBuild = 0;
+  msIndex = 0;
   /** Set before the pass to record every patch (tests / debugging only). */
   debug: DebugPatch[] | null = null;
 
@@ -91,7 +94,10 @@ export class Emitter {
     };
     const b = this.kit.terrain(w.kind, 0, 0);
     const before = b.triangleCount;
+    const tb0 = performance.now();
     b.grid(nr, nc, tp, { flip: w.flip, waterYs: tw, emitRows: [r0 - ra, r1 - ra], skipQuad });
+    this.msBuild += performance.now() - tb0;
+    const ti0 = performance.now();
     this.triangles += b.triangleCount - before;
     this.patches++;
     const coverMax = w.cover === false ? -1 : typeof w.cover === 'number' ? w.cover : cols;
@@ -116,6 +122,7 @@ export class Emitter {
         }
       }
     }
+    this.msIndex += performance.now() - ti0;
   }
 }
 

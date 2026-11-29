@@ -33,6 +33,8 @@ export interface TerrainBuildInfo {
   triangles: number;
   patches: number;
   stations: number;
+  /** Build time of each phase (ms): stations, channels, tunnels, farField. */
+  ms: { stations: number; channels: number; tunnels: number; far: number; channelPhases: { profile: number; faceIndex: number; carve: number; emit: number; total: number }; build: number; index: number };
 }
 
 export function styleFor(id: BuildContext['id']): TerrainStyle {
@@ -51,6 +53,7 @@ export function buildChannelTerrain(
   const Ns = q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 6 : 5;
   const Nf = q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 9 : 7;
 
+  const t0 = performance.now();
   const skips = style.skips(ctx.layout, ctx.spline);
   const stations: BranchStations[] = [];
   for (let b = 0; b < ctx.spline.branchCount; b++) {
@@ -58,16 +61,21 @@ export function buildChannelTerrain(
     for (const sk of skips) if (sk.branch === b) breaks.push(sk.s0, sk.s1);
     stations.push(buildStations(ctx.spline, ctx.layout, b, step, breaks));
   }
+  const t1 = performance.now();
   const tunnelStyles = ctx.layout.tunnels.map((t, i) => style.tunnel(t, i));
   const emitter = new Emitter(ctx.kit, model.ground, model.cover);
   if (debug) emitter.debug = debug;
   const dist = new DistanceField(stations, style.fill ? 1800 : 500);
   const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles);
+  const t2 = performance.now();
   buildTunnels(ctx, model, style, stations, emitter, channels.floors);
+  const t3 = performance.now();
   const far = buildFarField(ctx, model, style, dist);
+  const t4 = performance.now();
   return {
     triangles: emitter.triangles + far.triangles,
     patches: emitter.patches,
     stations: stations.reduce((a, b) => a + b.rows.length, 0),
+    ms: { stations: t1 - t0, channels: t2 - t1, tunnels: t3 - t2, far: t4 - t3, channelPhases: channels.ms, build: emitter.msBuild, index: emitter.msIndex },
   };
 }

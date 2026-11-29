@@ -1,0 +1,26 @@
+import { it } from 'vitest';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { TrackSpline } from '../src/tracks/TrackSpline';
+import { buildStations } from '../src/tracks/scenery/terrain/stations';
+import { fillProfile, nodeCount } from '../src/tracks/scenery/terrain/profile';
+import { solarisStyle } from '../src/tracks/scenery/terrain/solarisStyle';
+import { makeSpec } from '../src/tracks/scenery/terrain/styleTypes';
+import type { WallBlend, WallQuery } from '../src/tracks/scenery/terrain/styleTypes';
+it('dbg9', () => {
+  const layout = getTrackLayout('solaris');
+  const spline = new TrackSpline(layout.branches);
+  const bs = buildStations(spline, layout, 0, 6);
+  const st = bs.rows.reduce((a, b) => (Math.abs(b.s - 1536) < Math.abs(a.s - 1536) ? b : a));
+  const side = -1 as const;
+  const yEdge = st.cy;
+  const q: WallQuery = { branch: 0, s: st.s, mainS: st.mainS, side, hw: st.hw, cy: st.cy, yEdge, depth: st.depth, wall: st.wall, slope: 0, seaLevel: 0, soft: 1, open: 1 };
+  const blend: WallBlend = { a: makeSpec({ type: 'rise', material: 'rock' }), b: makeSpec({ type: 'rise', material: 'rock' }), mix: 0 };
+  solarisStyle.wall(q, blend);
+  const c = blend.c!;
+  console.log('c spec', JSON.stringify({ type: c.type, H: c.H, reach: c.reach, ledge: c.ledge, material: c.material }), 'softMix', blend.softMix, 'depth', st.depth, 'wall', st.wall);
+  const Ns = 8; const K = nodeCount(Ns);
+  const d = new Float32Array(K); const h = new Float32Array(K);
+  fillProfile(c, { Ns, fe: st.depth * 1, ex: 0, ez: 0, ox: -1, oz: 0, yEdge, cy: st.cy, s: st.s, sea: 0, land: () => 40, fill: false }, d, h);
+  console.log('d', Array.from(d).map((v) => v.toFixed(0)).join(' '));
+  console.log('h', Array.from(h).map((v) => v.toFixed(0)).join(' '));
+});

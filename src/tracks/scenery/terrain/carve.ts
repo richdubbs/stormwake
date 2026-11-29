@@ -41,7 +41,9 @@ export interface BranchProfiles {
 }
 
 export class FaceIndex {
+  /** Segments by cell: face zone reach (hw + crest distance) and footprint reach (hw) respectively. */
   private readonly cells = new Map<number, number[]>();
+  private readonly footCells = new Map<number, number[]>();
 
   constructor(private readonly branches: readonly BranchProfiles[]) {
     for (let b = 0; b < branches.length; b++) {
@@ -57,19 +59,23 @@ export class FaceIndex {
           const sd = bp.sides[side]!;
           for (const r of [i, i + 1]) face = Math.max(face, sd.d[r * K + bp.faceNodes - 1]!);
         }
-        const r = Math.max(a.hw, c.hw) + face + 2;
-        const x0 = Math.floor((Math.min(a.cx, c.cx) - r) / CELL);
-        const x1 = Math.floor((Math.max(a.cx, c.cx) + r) / CELL);
-        const z0 = Math.floor((Math.min(a.cz, c.cz) - r) / CELL);
-        const z1 = Math.floor((Math.max(a.cz, c.cz) + r) / CELL);
-        for (let ix = x0; ix <= x1; ix++) {
-          for (let iz = z0; iz <= z1; iz++) {
-            const key = (ix + 4096) * 8192 + (iz + 4096);
-            let list = this.cells.get(key);
-            if (!list) this.cells.set(key, (list = []));
-            list.push(b * 1048576 + i);
+        const reg = (map: Map<number, number[]>, r: number): void => {
+          const x0 = Math.floor((Math.min(a.cx, c.cx) - r) / CELL);
+          const x1 = Math.floor((Math.max(a.cx, c.cx) + r) / CELL);
+          const z0 = Math.floor((Math.min(a.cz, c.cz) - r) / CELL);
+          const z1 = Math.floor((Math.max(a.cz, c.cz) + r) / CELL);
+          for (let ix = x0; ix <= x1; ix++) {
+            for (let iz = z0; iz <= z1; iz++) {
+              const key = (ix + 4096) * 8192 + (iz + 4096);
+              let list = map.get(key);
+              if (!list) map.set(key, (list = []));
+              list.push(b * 1048576 + i);
+            }
           }
-        }
+        };
+        const hwMax = Math.max(a.hw, c.hw);
+        reg(this.cells, hwMax + face + 2);
+        reg(this.footCells, hwMax + 2);
       }
     }
   }
@@ -80,6 +86,7 @@ export class FaceIndex {
     const sd = bp.sides[side]!;
     let best = NaN;
     const o = row * K;
+    if (dist > sd.d[o + bp.faceNodes - 1]! + 0.5) return NaN;
     for (let k = 1; k < bp.faceNodes; k++) {
       const d0 = sd.d[o + k - 1]!;
       const d1 = sd.d[o + k]!;
@@ -98,7 +105,7 @@ export class FaceIndex {
    * water (minus the clearance): terrain there would stand in someone else's water.
    */
   footprintHit(x: number, y: number, z: number, ownBranch: number, ownS: number, ownWater: number, layered: boolean): boolean {
-    const list = this.cells.get((Math.floor(x / CELL) + 4096) * 8192 + (Math.floor(z / CELL) + 4096));
+    const list = this.footCells.get((Math.floor(x / CELL) + 4096) * 8192 + (Math.floor(z / CELL) + 4096));
     if (!list) return false;
     for (let k = 0; k < list.length; k++) {
       const ref = list[k]!;

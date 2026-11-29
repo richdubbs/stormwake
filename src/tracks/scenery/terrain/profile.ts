@@ -199,8 +199,9 @@ function fillShelf(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, 
   const fe = env.fe;
   const Hrel = env.cy + spec.H - env.yEdge;
   const land = Hrel > 0.3;
-  const beachW = clamp(fe / 0.085 + Hrel * 2.2, 10, 70);
+  const beachW = spec.reach > 0 ? spec.reach : clamp(fe / 0.085 + Hrel * 2.2, 10, 70);
   const W = land ? beachW : 230;
+  const steps = land && spec.ledge > 0.5 ? Math.max(2, Math.round(Hrel / 9)) : 0;
   const hTarget = land ? Hrel : Math.min(Hrel, -fe - 4);
   const inner = Math.max(30, W * 1.15);
   const Ni = WET_NODES + 3 * Ns;
@@ -212,7 +213,13 @@ function fillShelf(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, 
     d[i] = dd;
     const x = env.ex + env.ox * dd;
     const z = env.ez + env.oz * dd;
-    const S = smoothstep(0, 1, dd / W);
+    let S = smoothstep(0, 1, dd / W);
+    if (steps > 0 && S > 0.02 && S < 0.98) {
+      // terraces: quantise the rise into treads and short risers (villa terraces, rip-rap benches)
+      const t = S * steps;
+      const f = t - Math.floor(t);
+      S = (Math.floor(t) + smoothstep(0.5, 0.85, f)) / steps;
+    }
     let hh = -fe + (hTarget + fe) * S;
     const ripple = vnoise3(x * 0.07, 3.1, z * 0.07) - 0.5;
     hh += ripple * 0.5 * Math.min(1, dd / 12) + (land ? hillNoise(x, z) * spec.hill * 0.35 * S : hillNoise(x, z) * 1.5 * S);
