@@ -254,7 +254,7 @@ export const valkyrieCraft: CraftDef = {
     const dist = 0.62; // the module slides out horizontally (world +x) on rods that follow the same line
     const intake = c.pair({
       name: 'intake', pivot: [itX + FACE, itYc, IT.z0 + 0.55], slide: [dist, 0, 0],
-      axis: [Math.sin(flareA), Math.cos(flareA), 0], angle: -0.45, window: [0.0, 0.42], ease: 'out',
+      axis: [Math.sin(flareA), Math.cos(flareA), 0], angle: -0.45, scale: [1, 1.3, 1.1], window: [0.0, 0.42], ease: 'out',
     });
     const sleeve = c.pair({ name: 'sleeve', pivot: [0.52, 0.34, 4.3], slide: [0, 0, 0.42], window: [0.12, 0.55], ease: 'out' });
     const carriage = c.pair({ name: 'carriage', pivot: [0.2, 0.99, 3.75], slide: [0.36, 0, 0], window: [0.22, 0.62], ease: 'smooth' });

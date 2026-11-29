@@ -174,7 +174,15 @@ export const sunrunnerCraft: CraftDef = {
       c.add('trim', fuselage({
         stations: zs.map((z) => ({ z, cy: deckY(z) + 0.012, rx: Math.max(0.05, wK(uOf(z)) - 0.04), rt: 0.02, rb: 0.055, n: 5 })),
         around: c.seg(12, 12), subdivide: c.hero ? 1 : 0, capStart: true, capEnd: true,
-      }), { code: TrimCode.MATTE });
+      }), { code: TrimCode.CARBON });
+      // glowing furnace rim round the tray (soft amber, ignites with the morph)
+      for (const sx of [1, -1]) {
+        const zz = [0.5, 1.0, 1.6, 2.2, 2.8, 3.1];
+        c.add('emissive', tube({
+          path: zz.map((z) => [sx * (Math.max(0.05, wK(uOf(z)) - 0.04) - 0.03), deckY(z) + 0.036, z] as V3),
+          radius: 0.009, radial: 4, along: c.hero ? 3 : 2,
+        }), { code: EmissiveCode.RAMP, aux: [0.15, 1.5] });
+      }
     }
 
     // ───────── rig ─────────
@@ -218,7 +226,7 @@ export const sunrunnerCraft: CraftDef = {
 
     // ───────── engine hood: two clamshell halves (closed at both ends, ribbed and heat-lined inside) ─────────
     {
-      const nRows = c.seg(15, 18);
+      const nRows = c.seg(14, 14);
       const hoodRows = Array.from({ length: nRows }, (_, i) => {
         const u = i / (nRows - 1);
         const z = zA + u * (zB - zA);
@@ -253,8 +261,8 @@ export const sunrunnerCraft: CraftDef = {
         c.addPair('emissive', tube({ path, radius: 0.011, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true }), cowl, { code: EmissiveCode.RAMP, aux: [0.9, 2.4] });
       }
       // underside: titanium ribs across the leaf, plus glowing heat lines along it (seen once the clamshell is open)
-      const ribZ = c.hero ? [0.45, 0.85, 1.25, 1.65, 2.05, 2.45, 2.85] : [0.55, 1.2, 1.85, 2.5];
-      const fr = Array.from({ length: c.seg(9, 7) }, (_, i) => i / (c.seg(9, 7) - 1));
+      const ribZ = c.hero ? [0.45, 0.85, 1.25, 1.65, 2.05, 2.45, 2.85] : [0.7, 1.55, 2.4];
+      const fr = Array.from({ length: c.seg(9, 6) }, (_, i) => i / (c.seg(9, 6) - 1));
       for (const z of ribZ) {
         c.addPair('trim', tube({ path: fr.map((f) => skinAt(z, f, thick + 0.004)), radius: 0.013, radial: 4, along: 1 }), cowl, { code: TrimCode.WARM_STEEL });
       }
@@ -424,7 +432,10 @@ export const sunrunnerCraft: CraftDef = {
       xf(fin, { rot: [0, 0, Math.PI / 2], pos: [0, deckY(3.45) - 0.08, 3.2] });
       c.add('paint', fin, { code: PaintCode.SECONDARY });
       const f0 = deckY(3.45) - 0.08;
-      c.add('emissive', tube({ path: [[0, f0 + 0.14, 3.2], [0, f0 + 0.27, 3.27], [0, f0 + 0.4, 3.4]], radius: 0.013, radial: c.seg(5, 4), along: 3, capStart: true, capEnd: true }), { code: EmissiveCode.RAMP, aux: [0.8, 2.6] });
+      // amber light riding the fin's leading edge (span 0.46, sweep 0.34, rooted at z = 3.2)
+      c.add('emissive', tube({
+        path: [0.3, 0.5, 0.7, 0.88].map((q) => [0, f0 + 0.46 * q, 3.2 + 0.34 * q - 0.004] as V3), radius: 0.013, radial: c.seg(5, 4), along: 2, capStart: true, capEnd: true,
+      }), { code: EmissiveCode.RAMP, aux: [0.8, 2.6] });
     }
 
     // ───────── emissive conduits along the flank ribs ─────────

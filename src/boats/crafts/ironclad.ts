@@ -108,9 +108,9 @@ export const ironcladCraft: CraftDef = {
     // ── splitter wings: swept spray / debris deflector fins on the bow flanks at the waterline
     for (const [code, y] of [[TrimCode.GUNMETAL, 0.21]] as [number, number][]) {
       const hA = hwr(-1.9) - 0.06, hB = hwr(-2.95) - 0.06;
-      const fin = xf(plate({ outline: [[hA, -1.9], [hB, -2.95], [hB + 0.36, -3.28], [hB + 0.18, -2.7]], thickness: 0.05, bevel: 0.016 }), { pos: [0, y, 0] });
+      const fin = xf(plate({ outline: [[hA, -1.9], [hB, -2.95], [hB + 0.5, -3.34], [hB + 0.26, -2.7]], thickness: 0.05, bevel: 0.016 }), { pos: [0, y, 0] });
       c.addMirrored('trim', fin, { code });
-      c.addMirrored('emissive', tube({ path: [[hB + 0.0, y + 0.03, -2.95], [hB + 0.18, y + 0.03, -3.12], [hB + 0.36, y + 0.03, -3.28]], radius: 0.009, radial: rad(5, 3), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 3.5] });
+      c.addMirrored('emissive', tube({ path: [[hB + 0.0, y + 0.03, -2.95], [hB + 0.25, y + 0.03, -3.15], [hB + 0.5, y + 0.03, -3.34]], radius: 0.009, radial: rad(5, 3), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 3.5] });
     }
 
     // ═════════════════════════════ casemate (armoured citadel with a recessed cockpit trough) ═════════════════════════════
@@ -206,7 +206,8 @@ export const ironcladCraft: CraftDef = {
         const u = uOf(zr - cum[k]);
         return Math.max(0.008, (0.76 * Math.pow(Math.max(0, 1 - u), 0.75) + stepHw[k] * Math.sqrt(Math.max(0, 1 - u))) * W);
       };
-      const topE = (zr: number): number => 0.82 - 0.32 * uOf(zr - cum[k]) + stepTop[k] * (1 - uOf(zr - cum[k]));
+      const topE = (zr: number): number => 0.82 - 0.5 * Math.pow(Math.max(0, uOf(zr - cum[k])), 1.15) + stepTop[k] * (1 - uOf(zr - cum[k]));
+      const crest = (zr: number): number => CREST * (1 - 0.5 * Math.max(0, uOf(zr - cum[k])));
       const nose = (zr: number): number => clamp((zr - zf) / 0.1, 0, 1);
       const hwN = (zr: number): number => hwE(zr) * (0.9 + 0.1 * Math.sqrt(nose(zr)));
       const topN = (zr: number): number => topE(zr) - 0.04 * (1 - Math.sqrt(nose(zr)));
@@ -220,7 +221,7 @@ export const ironcladCraft: CraftDef = {
         capBow: true,
         capStern: true,
         points: [
-          { x: 0, y: kn((z) => topN(z) + CREST), sharp: true }, // 0 crest (gable roof)
+          { x: 0, y: kn((z) => topN(z) + crest(z)), sharp: true }, // 0 crest (gable roof)
           { x: kn((z) => hwN(z) * 0.5), y: kn(topN), sharp: true }, // 1 shoulder
           { x: kn(hwN), y: kn((z) => topN(z) - 0.2), sharp: true }, // 2 side edge
           { x: kn((z) => hwN(z) * 0.96), y: 0.06, sharp: true }, // 3 waist
@@ -228,7 +229,7 @@ export const ironcladCraft: CraftDef = {
         ],
       };
       const part = ramParts[k];
-      if (k === 3) c.add('trim', hullLoft(opts), { part, code: TrimCode.GUNMETAL }); // dark tungsten tip plate
+      if (k === 3) c.add('trim', hullLoft(opts), { part, code: TrimCode.CARBON }); // dark tungsten-carbon tip plate
       else c.add('paint', hullLoft(opts), { part, code: PaintCode.PRIMARY });
 
       // twin slide rails on the top facets; hairline glow along the crest and shoulders
@@ -236,14 +237,14 @@ export const ironcladCraft: CraftDef = {
       for (const s of [1, -1] as const) {
         const pts = rt.map((t) => {
           const z = zf + t * Lk;
-          return [s * hwN(z) * 0.5 * 0.58, topN(z) + CREST * (1 - 0.58) + 0.012, z] as V3;
+          return [s * hwN(z) * 0.5 * 0.58, topN(z) + crest(z) * (1 - 0.58) + 0.012, z] as V3;
         });
         c.add('trim', tube({ path: pts, radius: 0.014, radial: rad(6, 4), along: 1 }), { part, code: TrimCode.TITANIUM });
         const gp = hullPath(opts, 1, s, hts(c.seg(4, 3), 0.08, 0.92), [0, 0.008, 0]);
         c.add('emissive', tube({ path: gp, radius: 0.009, radial: rad(5, 3), along: 1 }), { part, code: EmissiveCode.RAMP, aux: [0.25, glowPeak[k]] });
       }
       c.add('emissive', tube({
-        path: hts(c.seg(4, 3), 0.08, 0.92).map((t) => [0, topN(zf + t * Lk) + CREST + 0.008, zf + t * Lk] as V3),
+        path: hts(c.seg(4, 3), 0.08, 0.92).map((t) => [0, topN(zf + t * Lk) + crest(zf + t * Lk) + 0.008, zf + t * Lk] as V3),
         radius: 0.009, radial: rad(5, 3), along: 1,
       }), { part, code: EmissiveCode.RAMP, aux: [0.25, glowPeak[k]] });
 
@@ -251,7 +252,7 @@ export const ironcladCraft: CraftDef = {
       const topS = (za: number, zb: number, f0: number, f1: number): Surface => (u, v) => {
         const z = lerp(za, zb, u);
         const f = lerp(f0, f1, v);
-        return [f * 0.5 * hwN(z), topN(z) + CREST * (1 - f), z];
+        return [f * 0.5 * hwN(z), topN(z) + crest(z) * (1 - f), z];
       };
       c.addMirrored('trim', bevelPanel(topS(zf + 0.06, zf + 0.28, 0.12, 0.46), { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.014, bevel: 0.018, out: [0, 1, 0] }), { part, code: TrimCode.HAZARD });
       c.addMirrored('trim', bevelPanel(topS(zf + 0.06, zf + 0.28, 0.68, 0.92), { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.014, bevel: 0.018, out: [0, 1, 0] }), { part, code: TrimCode.GUNMETAL });
@@ -263,17 +264,22 @@ export const ironcladCraft: CraftDef = {
         const z = lerp(za, zb, u);
         return [lerp(hwN(z), hwN(z) * 0.96, v), lerp(topN(z) - 0.2, 0.06, v), z];
       };
-      const sidePanels: [number, number, number][] = [[0.05, 0.3, TrimCode.TITANIUM], [0.38, 0.62, TrimCode.GUNMETAL], [0.7, VIS - 0.04, TrimCode.TITANIUM]];
-      sidePanels.forEach(([da, db, code], pi) => {
-        if (!hero && pi === 1) return;
-        const sf = sideS(zf + da, zf + db);
-        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.08, v1: 0.62, lift: 0.016, bevel: 0.022, out: [1, 0, 0] }), { part, code });
-        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.7, v1: 0.94, lift: 0.016, bevel: 0.018, out: [1, 0, 0] }), { part, code: TrimCode.HAZARD });
-        if (hero) addBoltsMirrored(boltLine(sf, [1, 0, 0], 0.18, 0.82, 0.35, 3, 0.016), 0.012, 0.012, part);
-      });
+      {
+        const sf = sideS(zf + 0.05, zf + VIS - 0.05);
+        const sc = k === 3 ? TrimCode.GUNMETAL : TrimCode.TITANIUM;
+        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.06, v1: 0.6, lift: 0.018, bevel: 0.04, out: [1, 0, 0], nu: 3 }), { part, code: k === 3 ? TrimCode.GUNMETAL : TrimCode.GUNMETAL });
+        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.66, v1: 0.72, lift: 0.024, bevel: 0.012, out: [1, 0, 0], nu: 3 }), { part, code: sc });
+        c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0.78, v1: 0.96, lift: 0.016, bevel: 0.02, out: [1, 0, 0], nu: 3 }), { part, code: TrimCode.HAZARD });
+        if (hero) addBoltsMirrored(boltLine(sf, [1, 0, 0], 0.04, 0.96, 0.33, 9, 0.018), 0.012, 0.012, part);
+        // vertical armour seams across the side plane
+        for (const d of [0.34, 0.68]) {
+          const zz = zf + d;
+          c.addMirrored('trim', tube({ path: [[hwN(zz) * 0.99, topN(zz) - 0.2, zz], [hwN(zz) * 0.975, 0.06, zz]], radius: 0.012, radial: rad(5, 3), along: 1 }), { part, code: TrimCode.TITANIUM });
+        }
+      }
       if (k === 3) {
         // faceted dark tip: bright leading knife edge
-        c.add('emissive', tube({ path: [[0, 0.1, zf - 0.004], [0, 0.3, zf - 0.004], [0, topN(zf) + CREST - 0.01, zf - 0.004]], radius: 0.012, radial: rad(6, 4), along: 2 }), { part, code: EmissiveCode.RAMP, aux: [0.15, 5.5] });
+        c.add('emissive', tube({ path: [[0, 0.1, zf - 0.004], [0, 0.3, zf - 0.004], [0, topN(zf) + crest(zf) - 0.01, zf - 0.004]], radius: 0.012, radial: rad(6, 4), along: 2 }), { part, code: EmissiveCode.RAMP, aux: [0.15, 5.5] });
       } else {
         // rolled lip around the front face (thin, same tone as the plate: a seam, not a bellows)
         const ring: V3[] = [];
