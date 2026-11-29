@@ -1,0 +1,27 @@
+import type { BoatId } from '../../core/types';
+import type { CraftDef } from './CraftDef';
+import { valkyrieCraft } from './valkyrie';
+import { ironcladCraft } from './ironclad';
+import { sunrunnerCraft } from './sunrunner';
+import { barracudaCraft } from './barracuda';
+import { tridentCraft } from './trident';
+import { corsairCraft } from './corsair';
+import { spectreCraft } from './spectre';
+import { krakenCraft } from './kraken';
+import { phantomCraft } from './phantom';
+
+const CRAFTS: Readonly<Record<BoatId, CraftDef>> = {
+  valkyrie: valkyrieCraft,
+  ironclad: ironcladCraft,
+  sunrunner: sunrunnerCraft,
+  barracuda: barracudaCraft,
+  trident: tridentCraft,
+  corsair: corsairCraft,
+  spectre: spectreCraft,
+  kraken: krakenCraft,
+  phantom: phantomCraft,
+};
+
+export function getCraft(id: BoatId): CraftDef {
+  return CRAFTS[id];
+}
