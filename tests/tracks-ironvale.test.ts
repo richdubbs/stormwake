@@ -433,9 +433,27 @@ describe('ironvale: gauntlet hazards, rings and set pieces', () => {
     expect(left.yawDeg).toBeGreaterThan(0); // angled toward the centre line
     expect(right.yawDeg).toBeLessThan(0);
     expect(left.s).toBe(right.s);
-    const boom = layout.destructibles.find((d) => d.kind === 'raft' && Math.abs(d.s - left.s) < 60)!;
-    expect(boom.u).toBeCloseTo(0, 0);
-    expect(layout.hazards.some((h) => h.kind === 'debris' && Math.abs(h.s - boom.s) < 10)).toBe(true);
+    // The debris boom: collidable rafts bank to bank at s ~1228 except one 10-12 m gap on the centre line.
+    const boom = layout.destructibles.filter((d) => d.kind === 'raft' && Math.abs(d.s - 1228) < 5);
+    expect(boom.length).toBeGreaterThanOrEqual(6);
+    const hwBoom = at(1228).halfWidth;
+    const spans = boom.map((d) => [d.u - d.width / 2, d.u + d.width / 2] as const).sort((a, b) => a[0] - b[0]);
+    const gaps: Array<[number, number]> = [];
+    let edge = -hwBoom;
+    for (const [lo, hi] of spans) {
+      if (lo - edge > 0.5) gaps.push([edge, lo]);
+      edge = Math.max(edge, hi);
+    }
+    if (hwBoom - edge > 0.5) gaps.push([edge, hwBoom]);
+    const inner = gaps.filter(([lo, hi]) => hi - lo > 2 && lo > -hwBoom + 1 && hi < hwBoom - 1);
+    expect(inner).toHaveLength(1);
+    expect(inner[0]![1] - inner[0]![0]).toBeGreaterThanOrEqual(10);
+    expect(inner[0]![1] - inner[0]![0]).toBeLessThanOrEqual(12);
+    expect(Math.abs((inner[0]![0] + inner[0]![1]) / 2)).toBeLessThan(1);
+    // The barge ramps sit one ramp length upstream of the boom, so a vault from either one clears it.
+    expect(boom[0]!.s - left.s).toBeGreaterThan(20);
+    expect(boom[0]!.s - left.s).toBeLessThan(60);
+    expect(layout.hazards.some((h) => h.kind === 'debris' && Math.abs(h.s - 1228) < 15)).toBe(true);
     const hook = layout.pickups.find((p) => p.kind === 'crimson' && Math.abs(p.s - 1248) < 5)!;
     expect(hook.u).toBeGreaterThan(20); // right-hand barge line
     expect(hook.h ?? 0).toBeGreaterThanOrEqual(7);
@@ -724,5 +742,80 @@ describe('ironvale: integration with the sim and AI rules', () => {
       }
       expect(grabbed, `${v} kt`).toBe(true);
     }
+  });
+});
+
+describe('ironvale: item placement', () => {
+  interface Item { kind: string; what: string; x: number; z: number; r: number; rect?: { fx: number; fz: number; hl: number; hw: number } }
+  const items: Item[] = [];
+  const pos = new THREE.Vector3();
+  const place = (branch: number, s: number, u: number): THREE.Vector3 => spline.positionAt(branch, s, u, 0, pos);
+  // Footprints in plan: pickups and hazards ~1.5 m, obstacles their radius, destructibles half their width, ramps their wedge.
+  layout.pickups.forEach((p, i) => {
+    if ((p.h ?? 0) >= 2.5) return; // floating above the water: nothing to hit
+    place(p.branch, p.s, p.u);
+    items.push({ kind: 'pickup', what: `pickup[${i}] ${p.kind} b${p.branch} s${p.s}`, x: pos.x, z: pos.z, r: 1.5 });
+  });
+  layout.hazards.forEach((h, i) => {
+    place(h.branch, h.s, h.u);
+    items.push({ kind: 'hazard', what: `hazard[${i}] ${h.kind} s${h.s} u${h.u}`, x: pos.x, z: pos.z, r: 1.5 });
+  });
+  layout.obstacles.forEach((o, i) => {
+    place(o.branch, o.s, o.u);
+    items.push({ kind: 'obstacle', what: `obstacle[${i}] ${o.kind} b${o.branch} s${o.s} u${o.u}`, x: pos.x, z: pos.z, r: o.radius });
+  });
+  layout.destructibles.forEach((d, i) => {
+    place(d.branch, d.s, d.u);
+    items.push({ kind: 'destructible', what: `destructible[${i}] ${d.kind} b${d.branch} s${d.s} u${d.u}`, x: pos.x, z: pos.z, r: Math.max(d.width, d.depth) / 2 });
+  });
+  layout.ramps.forEach((r, i) => {
+    const q2 = at(r.s, r.u, r.branch);
+    const hx = Math.hypot(q2.tx, q2.tz);
+    const a = -(r.yawDeg ?? 0) * (Math.PI / 180);
+    const bx = q2.tx / hx;
+    const bz = q2.tz / hx;
+    const fx = bx * Math.cos(a) + bz * Math.sin(a);
+    const fz = -bx * Math.sin(a) + bz * Math.cos(a);
+    place(r.branch, r.s, r.u);
+    items.push({ kind: 'ramp', what: `ramp[${i}] ${r.kind} b${r.branch} s${r.s} u${r.u}`, x: pos.x, z: pos.z, r: 0, rect: { fx, fz, hl: r.length / 2, hw: r.width / 2 } });
+  });
+
+  const overlap = (a: Item, b: Item): boolean => {
+    if (a.rect && b.rect) return Math.hypot(a.x - b.x, a.z - b.z) < Math.max(a.rect.hl, a.rect.hw) + Math.max(b.rect.hl, b.rect.hw);
+    const [rc, c] = a.rect ? [a, b] : b.rect ? [b, a] : [null, null];
+    if (rc && c) {
+      const dx = c.x - rc.x;
+      const dz = c.z - rc.z;
+      const along = Math.abs(dx * rc.rect!.fx + dz * rc.rect!.fz);
+      const across = Math.abs(dx * -rc.rect!.fz + dz * rc.rect!.fx);
+      return along < rc.rect!.hl + c.r && across < rc.rect!.hw + c.r;
+    }
+    return Math.hypot(a.x - b.x, a.z - b.z) < a.r + b.r + 0.5;
+  };
+
+  it('keeps pickups, hazards, obstacles, destructibles and ramps of different kinds off each other', () => {
+    const bad: string[] = [];
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i]!;
+        const b = items[j]!;
+        if (a.kind === b.kind) continue; // like with like is the author's call (e.g. staggered baffle blocks)
+        if (overlap(a, b)) bad.push(`${a.what}  x  ${b.what}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('does not stack two hazards or two pickups on the same spot either', () => {
+    const bad: string[] = [];
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i]!;
+        const b = items[j]!;
+        if (a.kind !== b.kind || (a.kind !== 'pickup' && a.kind !== 'hazard')) continue;
+        if (Math.hypot(a.x - b.x, a.z - b.z) < 3) bad.push(`${a.what}  x  ${b.what}`);
+      }
+    }
+    expect(bad).toEqual([]);
   });
 });

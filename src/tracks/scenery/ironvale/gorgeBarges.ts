@@ -245,7 +245,7 @@ function findShelfSite(ctx: BuildContext, canyon: Canyon, s0: number, side: -1 |
 export function buildBarges(ctx: BuildContext, canyon: Canyon): BargeHandles {
   const out: BargeHandles['barges'][number][] = [];
   // straight reaches, clear of the bridge (2780 +/- 35), the other wall props and the two collidable barges (2930 R, 3340 L)
-  const plan: Array<{ s: number; side: -1 | 1; win: number }> = [{ s: 2990, side: -1, win: 30 }, { s: 3300, side: 1, win: 40 }, { s: 2656, side: 1, win: 16 }];
+  const plan: Array<{ s: number; side: -1 | 1; win: number }> = [{ s: 2990, side: -1, win: 12 }, { s: 3300, side: 1, win: 14 }, { s: 3190, side: -1, win: 8 }];
   const n = ctx.q.density < 0.6 ? 2 : 3;
   for (const p of plan.slice(0, n)) {
     const site = findShelfSite(ctx, canyon, p.s, p.side, p.win);

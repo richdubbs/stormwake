@@ -106,7 +106,8 @@ function smoothedProfile(poly: readonly Pt[], windowAt: (d: number) => number): 
  *   0-90     crest approach        2 % grade   (-1.8 m)
  *   90-170   PLUNGE A, 26 deg      0.488       (-39.0 m)   hero plunge, slope override 1
  *   170-440  baffle terrace T1     4 %         (-10.8 m)   staggered baffle blocks, jump ramps down the spine
- *   440-470  PLUNGE B, 26 deg      0.488       (-14.6 m)   floodgate sluice #4 sits just above it (s 1840)
+ *   440-470  PLUNGE B, 26 deg      0.488       (-14.6 m)   floodgate sluice #4 sits just above it (s 1840); the 30 m reach is
+ *            rounded by the 30 m smoothing window, so the built gradient peaks at ~23 deg here (plunge A keeps 26)
  *   470-520  baffle terrace T2     3.5 %       (-1.75 m)
  *   520-end  stilling basin        flat at +4 m
  * Total drop 1.8 + 39.0 + 10.8 + 14.6 + 1.75 = 68 m. Peak spline gradient is 0.50 (< 0.55 limit).
@@ -337,6 +338,14 @@ const lm = (branch: number, s: number, note: string, u?: number, h?: number): Ir
 };
 
 const SPIRAL_MID = (S.vortex0! + S.vortex1!) / 2;
+/**
+ * The four overflow gates as built by src/tracks/scenery/ironvale/spillwayGates.ts (GATES: side, s): their lips are on the
+ * 100.5 m plateau a few metres outside the chute wall, so u = side x (half-width + 6) and the anchor is ~99.5 m up.
+ */
+const gateLm = (side: -1 | 1, s: number, note: string): IronvaleLandmark => {
+  const q = MAIN.spline.sampleAt(0, s, 0, createTrackSample());
+  return { branch: 0, s, u: side * Math.round(q.halfWidth + 6), h: Math.round(99.5 - q.cy), note };
+};
 /** Spline s at a planar offset (m) down the spillway from the crest; the 26 deg plunges add ~13 m of arc. */
 const chuteS = (dOff: number): number => MAIN.sOfD(PLAN.reservoirEnd + dOff);
 const T1 = { s0: r1(chuteS(170)), s1: r1(chuteS(440)) };
@@ -361,11 +370,11 @@ export const IRONVALE_LANDMARKS: Record<string, IronvaleLandmark> = {
   craneHook: lm(0, 1248, 'Swinging crane hook above the crimson core (+9 s), right-hand line', 30, 14),
   // Sector 2: mega-spillway
   spillwayCrest: lm(0, 1420, 'Concrete spillway crest, +72 m; overflow gates left and right; gold core above the lip', 0, 0),
-  overflowGates: lm(0, chuteS(90), 'Four parallel overflow-gate waterfalls beside the chute (see overflowGateA-D)', -76, 20),
-  overflowGateA: lm(0, chuteS(90), 'Overflow gate waterfall, far east', -118, 20),
-  overflowGateB: lm(0, chuteS(90), 'Overflow gate waterfall, east', -76, 20),
-  overflowGateC: lm(0, chuteS(90), 'Overflow gate waterfall, west', 76, 20),
-  overflowGateD: lm(0, chuteS(90), 'Overflow gate waterfall, far west', 118, 20),
+  overflowGates: gateLm(-1, 1472, 'Four overflow-gate waterfalls on the plateau beside the chute (see overflowGateA-D), built by the spillway module'),
+  overflowGateA: gateLm(-1, 1472, 'Overflow gate bay 1, left (east) wall'),
+  overflowGateB: gateLm(-1, 1594, 'Overflow gate bay 2, left (east) wall'),
+  overflowGateC: gateLm(1, 1506, 'Overflow gate bay 3, right (west) wall'),
+  overflowGateD: gateLm(1, 1634, 'Overflow gate bay 4, right (west) wall'),
   bafflesTerrace: lm(0, (T1.s0 + T1.s1) / 2, `Baffle terrace T1 (s ${T1.s0}-${T1.s1}): staggered concrete baffle blocks, jump ramps down the spine`, 0, 0),
   bafflesTerrace2: lm(0, (T2.s0 + T2.s1) / 2, `Baffle terrace T2 below plunge B (s ${T2.s0}-${T2.s1})`, 0, 0),
   floodgateSluice4: lm(1, 8, 'Crimson steel floodgate #4: 14 s cycle, raised 8 m above the chute, right (island) side, 340 m straight ledge before the first bend', 0, 0),
@@ -403,10 +412,14 @@ const BRIDGE_DECK_RISE = 24;
 
 /** Extra world geometry the splines do not give. World coordinates (x east, z south, y up), metres. */
 export const IRONVALE_STRUCTURES = {
-  /** 180 m concrete arch dam: crest circle passes through the spillway crest (crown); convex toward the reservoir. */
+  /**
+ * 180 m concrete arch dam: crest circle passes through the spillway crest (crown); convex toward the reservoir. The built dam
+ * (spillway module) carries its crest deck at y 142.5 over the 100.5 m plateau the terrain leaves around the chute, so the
+ * 180 m is nominal (foundation at -37.5 included) and the face seen from the stilling basin is ~138 m.
+ */
   damArch: {
     centreX: r1(crestPose.x), centreZ: r1(crestPose.z + 700), radius: 700, halfSpanDeg: 26,
-    crestY: 76, baseY: -104, height: 180, crestWidth: 34, spillwayCrownS: 1420,
+    crestY: 142.5, baseY: -37.5, height: 180, plateauY: 100.5, visibleFaceFromBasin: 138, crestWidth: 34, spillwayCrownS: 1420,
     abutmentLeft: { x: r1(crestPose.x - 700 * Math.sin(26 * DEG)), z: r1(crestPose.z + 700 - 700 * Math.cos(26 * DEG)) },
     abutmentRight: { x: r1(crestPose.x + 700 * Math.sin(26 * DEG)), z: r1(crestPose.z + 700 - 700 * Math.cos(26 * DEG)) },
   },
@@ -469,10 +482,10 @@ function buildPickups(): PickupDef[] {
   // Blue cells on the racing lines (apex-hugging through the corners, centre line on the straights).
   const blue: Array<[number, number]> = [
     [170, -12], [260, 12], [350, -12], // intake tunnel
-    [590, -22], [650, 10], [700, 28], [810, -24], [870, 6], [930, 26], [1040, 0], [1090, -18], // reservoir corners
+    [590, -10], [650, 10], [700, 28], [810, -24], [870, 6], [930, 26], [1040, 0], [1090, -18], // reservoir corners
     [1150, -10], [1330, 14], // dam approach
     [1475, -14], [1605, -12], [1675, 14], [1735, -12], [1930, 10], [2100, -10], // spillway
-    [2350, 10], [2480, -18], [2550, 10], [2660, -14], [2850, -12], [2930, 14], [3040, -14], [3220, -12], [3330, 10], [3430, -10], // gorge
+    [2350, 10], [2480, -18], [2550, 10], [2660, 10], [2850, -12], [2930, 2], [3040, -14], [3220, -12], [3330, -8], [3430, -10], // gorge
     [3560, 12], [3630, -8], [3740, 12], [3810, -12], // rapids
     [3950, 0], [4070, 0], [4190, 0], [4310, 0], [4430, 0], [4550, 0], // vortex lift, along the spiral axis
   ];
@@ -525,7 +538,7 @@ function buildRamps(): RampDef[] {
     { branch: B.main, s: 1800, u: -10, width: 10, length: 16, height: 3.4, kind: 'baffle' },
     // Submerged railcar deck: exists only once the bridge has hit the river.
     { branch: B.main, s: 2806, u: 6, width: 14, length: 30, height: 1.6, kind: 'railcar', yawDeg: -8, catastrophe: CAT_ID },
-    { branch: B.main, s: 3330, u: -12, width: 10, length: 18, height: 2.6, kind: 'stone' }, // concrete outfall apron
+    { branch: B.main, s: 3330, u: 10, width: 10, length: 18, height: 2.6, kind: 'stone' }, // concrete outfall apron (right: the nozzle exit lands left of it)
     { branch: B.main, s: 3540, u: 8, width: 12, length: 20, height: 2.4, kind: 'reef' }, // rock reef: hop over the drum field
     { branch: B.lane, s: 150, u: 3, width: 7, length: 12, height: 2.2, kind: 'wood' }, // jetty plank in the inside lane
   ];
@@ -542,14 +555,16 @@ function buildObstacles(): ObstacleDef[] {
   }
   out.push(ob('crane', 110, -5, 3.2, 80, B.lane), ob('crane', 230, 5, 3.2, 80, B.lane));
   // Half-sunk barge hulls behind the boom.
-  out.push(ob('barge', 1236, -50, 8, 5), ob('barge', 1236, 50, 8, 5));
+  out.push(ob('barge', 1244, -44, 8, 5), ob('barge', 1244, 44, 8, 5));
   // Concrete baffle blocks on the chute edges, staggered (terraces T1 and T2).
   for (let i = 0; i < 8; i++) out.push(ob('baffle', 1620 + i * 30, i % 2 === 0 ? -33 : 33, 3, 5.5));
   out.push(ob('baffle', 1905, -30, 3, 5), ob('baffle', 1925, 30, 3, 5));
   // Gorge: rocks, listing fuel barges, bridge pylons, the fallen arch.
-  out.push(ob('rock', 2370, -24, 4, 6.4), ob('rock', 3010, 22, 4, 6.4), ob('rock', 3260, -20, 4.5, 7), ob('rock', 3410, 20, 4, 6.4));
+  out.push(ob('rock', 2370, -24, 4, 6.4), ob('rock', 3010, 22, 4, 6.4), ob('rock', 3260, 18, 4.5, 7), ob('rock', 3410, 20, 4, 6.4));
   out.push(ob('barge', 2930, 22, 8, 5), ob('barge', 3340, -22, 8, 5));
   out.push(ob('pier', SPEC.bridgeS, -31, 5.2, 34), ob('pier', SPEC.bridgeS, 31, 5.2, 34));
+  // The tilted LEFT steel arch of the fallen bridge: a solid cylinder (r 9), so "weave under the arch" is realised as weaving
+  // around it (the open lane is on the right, with the submerged railcar ramp for the vault line).
   out.push(ob('wreck', 2796, -18, 9, 14, B.main, CAT_ID));
   // Rapids: oil barges.
   out.push(ob('barge', 3570, -21, 9, 5), ob('barge', 3705, 21, 9, 5), ob('rock', 3780, -14, 4, 6.4));
@@ -559,7 +574,10 @@ function buildObstacles(): ObstacleDef[] {
 function buildDestructibles(): DestructibleDef[] {
   return [
     { branch: B.main, s: 590, u: -24, width: 8, height: 7, depth: 3, kind: 'scaffold' },
-    { branch: B.main, s: 1228, u: 0, width: 16, height: 1.4, depth: 4, kind: 'raft' }, // the debris boom itself
+    // THE DEBRIS BOOM (s 1228): eight timber rafts, 14.5 m each, bank to bank except an 11 m gap on the centre line (u -5.5..5.5).
+    // Everything else is collidable: vault over it from a barge ramp, smash it in Overdrive, or pay the speed. The scenery's
+    // reservoirBoom.ts has to leave the same gap.
+    ...[-56.25, -41.75, -27.25, -12.75, 12.75, 27.25, 41.75, 56.25].map((u): DestructibleDef => ({ branch: B.main, s: 1228, u, width: 14.5, height: 1.4, depth: 4, kind: 'raft' })),
     { branch: B.main, s: 1398, u: -16, width: 12, height: 3.2, depth: 1.6, kind: 'barricade' },
     { branch: B.main, s: 1960, u: 14, width: 10, height: 4, depth: 2, kind: 'pier' },
     { branch: B.main, s: 3075, u: -8, width: 8, height: 7, depth: 3, kind: 'scaffold' },
@@ -571,11 +589,11 @@ function buildDestructibles(): DestructibleDef[] {
 function buildHazards(): HazardDef[] {
   const out: HazardDef[] = [];
   // Mines (Hazard Gauntlet only). None within 160 m of the grid.
-  for (const [s, u] of [[700, -22], [880, 6], [980, -26], [1100, 20], [2090, -20], [2180, 14], [2660, -16], [2960, 14], [3180, -12], [3380, 10]] as const) {
+  for (const [s, u] of [[700, -22], [880, 6], [980, -26], [1100, -10], [2090, -20], [2180, 14], [2660, -16], [2960, 14], [3180, -12], [3380, 10]] as const) {
     out.push(hz('mine', s, u));
   }
   // Debris chains (Gauntlet only): across the boom, in the gorge.
-  for (const [s, u] of [[1226, -14], [1226, 12], [2880, -8], [3250, 16], [1350, 20]] as const) out.push(hz('debris', s, u));
+  for (const [s, u] of [[1238, -14], [1238, 12], [2880, -8], [3250, 16], [1350, 20]] as const) out.push(hz('debris', s, u));
   // Outflow rapids: fuel drums are live in EVERY mode.
   for (const [s, u] of [[3545, -14], [3575, 12], [3605, -6], [3640, 16], [3665, -18], [3700, 4], [3745, -12], [3790, 14]] as const) {
     out.push(hz('drum', s, u, true));
