@@ -106,10 +106,10 @@ export const sunrunnerCraft: CraftDef = {
     c.add('paint', hullLoft(hull), { code: PaintCode.LIVERY });
 
     // sheer rub-rail in carbon: reads the S-curve in side view
-    const nRail = c.seg(22, 16);
+    const nRail = c.seg(18, 14);
     const rt = Array.from({ length: nRail }, (_, i) => 0.04 + (i / (nRail - 1)) * 0.94);
     for (const side of [1, -1] as const) {
-      c.add('trim', tube({ path: hullPath(hull, 4, side, rt, [0.004, 0.0, 0]), radius: 0.022, radial: c.seg(6, 5), along: 1 }), { code: TrimCode.CARBON });
+      c.add('trim', tube({ path: hullPath(hull, 4, side, rt, [0.004, 0.0, 0]), radius: 0.022, radial: c.hero ? 8 : 5, along: 1 }), { code: TrimCode.CARBON });
     }
 
     // bow spray rails along the flared chine
@@ -233,7 +233,7 @@ export const sunrunnerCraft: CraftDef = {
       c.addPair('paint', sh.endNose, cowl, { code: PaintCode.PRIMARY });
       // hinge barrel along the outer base edge (rides the hood)
       const bar = Array.from({ length: 6 }, (_, i): V3 => { const z = 0.5 + (i * 2.4) / 5; return [hingeX, axisY(z), z]; });
-      c.addPair('trim', tube({ path: bar, radius: 0.022, radial: c.seg(6, 5), along: 2, capStart: true, capEnd: true }), cowl, { code: TrimCode.CHROME });
+      c.addPair('trim', tube({ path: bar, radius: 0.022, radial: c.seg(6, 5), along: 1, capStart: true, capEnd: true }), cowl, { code: TrimCode.CHROME });
       // hinge ears: carbon struts tie the leaf's base edge to the barrel (they ride the leaf)
       for (const z of hingeZ) {
         const edge: V3 = [seam + wK(uOf(z)) - 0.02, hoodY0(z) + 0.03, z];
