@@ -20,7 +20,7 @@ import type { CraftBuilder } from '../kit/craftBuilder';
 import { makeGeometry, mirrorX, xf } from '../kit/grid';
 import { hullLoft, hullPath, type HullLoftOpts } from '../kit/hull';
 import type { PartId } from '../kit/rig';
-import { ellipsoid, fuselage, lathe, pillow, torusZ, tube, wing } from '../kit/shapes';
+import { ellipsoid, fuselage, lathe, pillow, ring, torusZ, tube, wing } from '../kit/shapes';
 import { fnOf, type Knots, type V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 
@@ -133,6 +133,17 @@ function ribLine(p: Panel, u: number): V3[] {
     pts.push([p.x(u), p.y0(u) + p.camber * ch * 4 * cc * (1 - cc) + yt + 0.004, p.zLE(u) + cc * ch]);
   }
   return pts;
+}
+
+/** Gold tip-third shell: a slightly fatter copy of the outer part of a panel (reads as a gold-painted wing tip). */
+function tipShell(p: Panel, u0: number, span: number, half: number, stations: number, pad = 0.016, fat = 1.08): THREE.BufferGeometry {
+  const g = wing({
+    span: span * (1 - u0), rootChord: p.chord(u0) + pad, tipChord: p.chord(1) + pad,
+    sweep: p.zLE(1) - p.zLE(u0), dihedral: p.y0(1) - p.y0(u0),
+    thickness: p.ratio(u0) * fat, tipThickness: p.ratio(1) * fat, camber: p.camber,
+    stations, half, roundTip: true, z0: p.zLE(u0) - pad / 2,
+  });
+  return xf(g, { pos: [p.x(u0), p.y0(u0), 0] });
 }
 
 // ───────────────────────────── craft ─────────────────────────────
@@ -251,6 +262,11 @@ export const phantomCraft: CraftDef = {
     nozzleBell(c, { at: [0, yN, zs], radius: 0.27, length: 0.52, part: hullP, plumeLength: 7.2, shock: 6, code: TrimCode.GOLD });
     c.add('trim', torusZ(0.3, 0.032, c.seg(8, 6), c.seg(30, 20), { pos: [0, yN, zs - 0.006] }), { part: hullP, code: TrimCode.GOLD });
     c.add('trim', torusZ(0.365, 0.02, c.seg(8, 6), c.seg(30, 20), { pos: [0, yN, zH + 0.012] }), { part: hullP, code: TrimCode.TITANIUM });
+    {
+      const zT = zs - 0.62 * 0.52; // plane of the glowing throat disc
+      c.add('trim', ring(0.145, 0.072, 0.02, c.seg(24, 16), { pos: [0, yN, zT + 0.012] }), { part: hullP, code: TrimCode.WARM_STEEL });
+      c.add('trim', torusZ(0.074, 0.01, c.hero ? 6 : 4, c.seg(24, 16), { pos: [0, yN, zT + 0.016] }), { part: hullP, code: TrimCode.GOLD });
+    }
     // transom: boost bar, side vent slats and an inset gold seam
     ledBar(c, { at: [0, 0.565, zH + 0.002], width: 0.84, height: 0.045, curve: 0.02, part: hullP });
     const nSlat = c.hero ? 6 : 3;
@@ -269,12 +285,13 @@ export const phantomCraft: CraftDef = {
       c.add('paint', tube({ path: seam, radius: 0.009, radial: c.seg(5, 4), along: c.seg(3, 2) }), { part: hullP, code: PaintCode.GLOW });
     }
 
-    // integrated waist sponson rail along each flank (the stowed wings lie on it; it stays when they deploy)
+    // dark gunmetal wing bay along each flank: the stowed wings lie in it (it frames them as a shallow recess)
+    // and it stays as a slim recess when they deploy
     {
-      const sts = [[-0.9, 1.22, 0.02], [-0.2, 1.38, 0.13], [0.8, 1.44, 0.15], [1.8, 1.38, 0.14], [2.5, 1.26, 0.09], [3.0, 1.12, 0.02]].map(([z, x, r]) => ({
-        z, cx: x, cy: 0.36, rx: r, rt: r * 0.36, rb: r * 0.5, n: 2.4,
+      const sts = [[-0.7, 1.26, 0.02], [-0.15, 1.38, 0.115], [0.8, 1.44, 0.135], [1.8, 1.38, 0.125], [2.4, 1.28, 0.075], [2.8, 1.18, 0.02]].map(([z, x, r]) => ({
+        z, cx: x, cy: 0.36, rx: r, rt: r * 0.3, rb: r * 0.45, n: 3,
       }));
-      c.addMirrored('paint', fuselage({ stations: sts, around: c.seg(12, 8), subdivide: c.hero ? 1 : 0 }), { part: hullP, code: PaintCode.PRIMARY });
+      c.addMirrored('trim', fuselage({ stations: sts, around: c.seg(12, 8), subdivide: c.hero ? 1 : 0 }), { part: hullP, code: TrimCode.GUNMETAL });
     }
 
     // ───────── foil rig: main wings ─────────
@@ -378,8 +395,8 @@ export const phantomCraft: CraftDef = {
       const tb = (path: V3[], r: number): THREE.BufferGeometry => tube({ path, radius: r, radial: c.hero ? 6 : 4, along: c.hero ? 2 : 1, capStart: true, capEnd: true });
       // gold leading-edge and trailing-edge strips (bright accent paint, so they stay gold in shade), a flap hinge line,
       // and a thin glowing conduit just behind the leading edge (ignites with the morph)
-      c.addPair('paint', toRest(tb(chordLine(inner, 0.0, uu(6, 0.03, 0.98), 0.0), 0.012), Mw), wingP, { code: PaintCode.GLOW });
-      c.addPair('paint', toRest(tb(chordLine(inner, 1.0, uu(6, 0.03, 0.98), 0.0), 0.009), Mw), wingP, { code: PaintCode.GLOW });
+      c.addPair('paint', toRest(tb(chordLine(inner, 0.0, uu(6, 0.03, 0.98), 0.0), 0.022), Mw), wingP, { code: PaintCode.GLOW });
+      c.addPair('paint', toRest(tb(chordLine(inner, 1.0, uu(6, 0.03, 0.98), 0.0), 0.016), Mw), wingP, { code: PaintCode.GLOW });
       c.addPair('trim', toRest(tb(chordLine(inner, 0.7, uu(6, 0.08, 0.95), 0.003), 0.005), Mw), wingP, { code: TrimCode.GOLD });
       c.addPair('emissive', toRest(tb(chordLine(inner, 0.08, uu(5, 0.05, 0.97), 0.004), 0.007), Mw), wingP, { code: EmissiveCode.RAMP, aux: [0.2, 2.5] });
       // gold flap hinge brackets
@@ -399,14 +416,29 @@ export const phantomCraft: CraftDef = {
       const ring = airfoilRing(HD[0] + s1, HD[1] + d1, zTip1, c1, 0.11, 0.012, hf);
       c.addPair('paint', toRest(fanCap(ring, [-1, 0, 0]), Mw, Mt), tipP, { code: PaintCode.PRIMARY });
       const tb = (path: V3[], r: number): THREE.BufferGeometry => tube({ path, radius: r, radial: c.hero ? 6 : 4, along: c.hero ? 2 : 1, capStart: true, capEnd: true });
-      c.addPair('paint', toRest(tb(chordLine(outer, 0.0, uu(5, 0.03, 0.93), 0.0), 0.011), Mw, Mt), tipP, { code: PaintCode.GLOW });
-      c.addPair('paint', toRest(tb(chordLine(outer, 1.0, uu(5, 0.03, 0.9), 0.0), 0.008), Mw, Mt), tipP, { code: PaintCode.GLOW });
+      c.addPair('paint', toRest(tb(chordLine(outer, 0.0, uu(5, 0.03, 0.93), 0.0), 0.02), Mw, Mt), tipP, { code: PaintCode.GLOW });
+      c.addPair('paint', toRest(tb(chordLine(outer, 1.0, uu(5, 0.03, 0.9), 0.0), 0.014), Mw, Mt), tipP, { code: PaintCode.GLOW });
       c.addPair('trim', toRest(tb(chordLine(outer, 0.7, uu(5, 0.08, 0.85), 0.003), 0.005), Mw, Mt), tipP, { code: TrimCode.GOLD });
       c.addPair('emissive', toRest(tb(chordLine(outer, 0.08, uu(4, 0.05, 0.9), 0.004), 0.007), Mw, Mt), tipP, { code: EmissiveCode.RAMP, aux: [0.2, 2.5] });
-      // drooping end-plate winglet at the tip (gold)
-      const wl = wing({ span: 0.3, rootChord: 0.2, tipChord: 0.1, sweep: 0.08, thickness: 0.1, tipThickness: 0.08, stations: 4, half: c.seg(6, 5), roundTip: true, z0: 0 });
+      // gold tip-third shell
+      c.addPair('paint', toRest(tipShell(outer, 0.6, s2, hf, c.seg(4, 3)), Mw, Mt), tipP, { code: PaintCode.GLOW });
+      // hidden tongue: an airfoil stub (0.9x section) running inboard along the inner panel, so the outer panel never
+      // separates from the inner one at spring overshoot (it stays inside the inner panel at any morph up to 1.12)
+      {
+        const uA = (s1 - 0.34) / s1, uB = (s1 + 0.12) / s1;
+        const zA = inner.zLE(uA) + 0.05 * inner.chord(uA), zB = inner.zLE(uB) + 0.05 * inner.chord(uB);
+        const tg = wing({
+          span: s1 * (uB - uA), rootChord: 0.9 * inner.chord(uA), tipChord: 0.9 * inner.chord(uB), sweep: zB - zA,
+          dihedral: d1 * (uB - uA), thickness: 0.095, tipThickness: 0.095, camber: 0.012, stations: 3, half: hf, roundTip: false, z0: zA,
+        });
+        xf(tg, { pos: [inner.x(uA), inner.y0(uA), 0] });
+        c.addPair('paint', toRest(tg, Mw, Mt), tipP, { code: PaintCode.PRIMARY });
+      }
+      // drooping end-plate winglet at the tip (gold airfoil, canted outward)
+      const wl = wing({ span: 0.36, rootChord: 0.3, tipChord: 0.13, sweep: 0.1, thickness: 0.17, tipThickness: 0.12, camber: 0.02, stations: c.seg(4, 3), half: c.seg(7, 6), roundTip: true, z0: 0 });
       xf(wl, { rot: [0, 0, -Math.PI / 2] });
-      xf(wl, { pos: [HD[0] + s1 + s2 - 0.03, HD[1] + d1 + d2 + 0.01, zTip1 + sw2 + 0.0] });
+      xf(wl, { axisAngle: [[0, 0, 1], 0.26] });
+      xf(wl, { pos: [HD[0] + s1 + s2 - 0.04, HD[1] + d1 + d2 + 0.02, zTip1 + sw2 - 0.04] });
       c.addPair('paint', toRest(wl, Mw, Mt), tipP, { code: PaintCode.GLOW });
     }
 
@@ -470,14 +502,16 @@ export const phantomCraft: CraftDef = {
       xf(g, { pos: [TD[0], TD[1], 0] });
       c.addPair('paint', toRest(g, MtW), tailFoil, { code: PaintCode.PRIMARY });
       const tb = (path: V3[], r: number): THREE.BufferGeometry => tube({ path, radius: r, radial: c.hero ? 6 : 4, along: c.hero ? 2 : 1, capStart: true, capEnd: true });
-      c.addPair('paint', toRest(tb(chordLine(rear, 0.0, uu(6, 0.03, 0.94), 0.0), 0.011), MtW), tailFoil, { code: PaintCode.GLOW });
-      c.addPair('paint', toRest(tb(chordLine(rear, 1.0, uu(6, 0.03, 0.9), 0.0), 0.008), MtW), tailFoil, { code: PaintCode.GLOW });
+      c.addPair('paint', toRest(tb(chordLine(rear, 0.0, uu(6, 0.03, 0.94), 0.0), 0.02), MtW), tailFoil, { code: PaintCode.GLOW });
+      c.addPair('paint', toRest(tb(chordLine(rear, 1.0, uu(6, 0.03, 0.9), 0.0), 0.014), MtW), tailFoil, { code: PaintCode.GLOW });
       c.addPair('trim', toRest(tb(chordLine(rear, 0.7, uu(5, 0.08, 0.85), 0.003), 0.005), MtW), tailFoil, { code: TrimCode.GOLD });
       c.addPair('emissive', toRest(tb(chordLine(rear, 0.08, uu(5, 0.05, 0.92), 0.004), 0.007), MtW), tailFoil, { code: EmissiveCode.RAMP, aux: [0.2, 2.5] });
-      // drooping gold end plate
-      const wl = wing({ span: 0.28, rootChord: 0.26, tipChord: 0.12, sweep: 0.1, thickness: 0.1, tipThickness: 0.08, stations: 4, half: c.seg(6, 5), roundTip: true, z0: 0 });
+      c.addPair('paint', toRest(tipShell(rear, 0.62, ts1, c.seg(7, 5), c.seg(4, 3)), MtW), tailFoil, { code: PaintCode.GLOW });
+      // drooping gold airfoil end plate, canted outward
+      const wl = wing({ span: 0.34, rootChord: 0.32, tipChord: 0.14, sweep: 0.12, thickness: 0.17, tipThickness: 0.12, camber: 0.02, stations: c.seg(4, 3), half: c.seg(7, 6), roundTip: true, z0: 0 });
       xf(wl, { rot: [0, 0, -Math.PI / 2] });
-      xf(wl, { pos: [TD[0] + ts1 - 0.03, TD[1] + td + 0.01, tz0 + tsw] });
+      xf(wl, { axisAngle: [[0, 0, 1], 0.26] });
+      xf(wl, { pos: [TD[0] + ts1 - 0.04, TD[1] + td + 0.02, tz0 + tsw - 0.04] });
       c.addPair('paint', toRest(wl, MtW), tailFoil, { code: PaintCode.GLOW });
       if (c.hero) {
         for (const u of [0.3, 0.6]) c.addPair('trim', toRest(tube({ path: ribLine(rear, u), radius: 0.005, radial: 4, along: 2 }), MtW), tailFoil, { code: TrimCode.GOLD });

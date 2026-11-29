@@ -82,13 +82,27 @@ export const ironcladCraft: CraftDef = {
       c.add('trim', tube({ path: hullPath(hull, 1, s, hts(c.seg(14, 10)), [0.0, 0.012, 0]), radius: 0.03, radial: rad(8, 5), along: 1 }), { code: TrimCode.TITANIUM });
       c.add('trim', tube({ path: hullPath(hull, 2, s, hts(c.seg(14, 10), 0.08, 0.97), [0.0, 0.0, 0]), radius: 0.042, radial: rad(8, 5), along: 1 }), { code: TrimCode.GUNMETAL });
     }
-    // bow receiver: rolled collar around the hull face (upper outline only)
+    // bow receiver: a chunky flat-faced bulkhead frame around the ram opening (upper outline of the hull face)
     {
-      const ring: V3[] = [];
-      for (const kk of [3, 2, 1]) ring.push(hullPath(hull, kk, -1, [0.0], [0, 0, -0.02])[0]);
-      ring.push(hullPath(hull, 0, 1, [0.0], [0, 0, -0.02])[0]);
-      for (const kk of [1, 2, 3]) ring.push(hullPath(hull, kk, 1, [0.0], [0, 0, -0.02])[0]);
-      c.add('trim', tube({ path: ring, radius: 0.045, radial: rad(8, 5), along: c.seg(3, 2) }), { code: TrimCode.GUNMETAL });
+      const base: V3[] = [];
+      for (const kk of [3, 2, 1]) base.push(hullPath(hull, kk, -1, [0.0])[0]);
+      base.push(hullPath(hull, 0, 1, [0.0])[0]);
+      for (const kk of [1, 2, 3]) base.push(hullPath(hull, kk, 1, [0.0])[0]);
+      const cy = 0.42;
+      const ringAt = (sc: number, dz: number): number[] => base.flatMap((q) => [q[0] * sc, cy + (q[1] - cy) * sc, HZ0 + dz]);
+      const O = ringAt(1.0, 0.12), M = ringAt(1.0, -0.12), I = ringAt(0.88, -0.12);
+      const n = base.length;
+      const strip = (A: number[], B: number[], hint: V3): ReturnType<typeof bevelPanel> => {
+        const P: number[] = [];
+        for (let i = 0; i < n; i++) P.push(A[i * 3], A[i * 3 + 1], A[i * 3 + 2], B[i * 3], B[i * 3 + 1], B[i * 3 + 2]);
+        return orientedGrid(P, n, 2, hint);
+      };
+      c.add('trim', strip(O, M, [0, 1, 0]), { code: TrimCode.GUNMETAL }); // skirt
+      c.add('trim', strip(M, I, [0, 0, -1]), { code: TrimCode.GUNMETAL }); // flat front face of the frame
+      // inner rolled bead on the opening edge
+      const bead: V3[] = [];
+      for (let i = 0; i < n; i++) bead.push([I[i * 3], I[i * 3 + 1], I[i * 3 + 2] - 0.01]);
+      c.add('trim', tube({ path: bead, radius: 0.016, radial: rad(6, 4), along: 1 }), { code: TrimCode.TITANIUM });
     }
 
     // ── flank armour: bevelled plates on the sloped glacis topsides (clear of the livery race-number badge zone)
@@ -105,12 +119,21 @@ export const ironcladCraft: CraftDef = {
       addBoltsMirrored(boltLine(sf, [1, 1, 0], 0.1, 0.9, 0.5, 5, 0.031), 0.018, 0.02);
     });
 
-    // ── splitter wings: swept spray / debris deflector fins on the bow flanks at the waterline
-    for (const [code, y] of [[TrimCode.GUNMETAL, 0.21]] as [number, number][]) {
+    // ── splitter wings: swept spray / debris deflector fins on the bow flanks at the waterline (matte, anhedral, hazard edge)
+    {
+      const y = 0.23;
       const hA = hwr(-1.9) - 0.06, hB = hwr(-2.95) - 0.06;
-      const fin = xf(plate({ outline: [[hA, -1.9], [hB, -2.95], [hB + 0.5, -3.34], [hB + 0.26, -2.7]], thickness: 0.05, bevel: 0.016 }), { pos: [0, y, 0] });
-      c.addMirrored('trim', fin, { code });
-      c.addMirrored('emissive', tube({ path: [[hB + 0.0, y + 0.03, -2.95], [hB + 0.25, y + 0.03, -3.15], [hB + 0.5, y + 0.03, -3.34]], radius: 0.009, radial: rad(5, 3), along: 1 }), { code: EmissiveCode.RAMP, aux: [0.2, 3.5] });
+      const tilt = <T extends ReturnType<typeof tube>>(g: T): T => {
+        xf(g, { pos: [-hB, -y, 0] });
+        xf(g, { rot: [0, 0, -0.2] });
+        xf(g, { pos: [hB, y, 0] });
+        return g;
+      };
+      const fin = xf(plate({ outline: [[hA, -1.9], [hB, -2.95], [hB + 0.5, -3.34], [hB + 0.26, -2.7]], thickness: 0.07, bevel: 0.025 }), { pos: [0, y, 0] });
+      c.addMirrored('trim', tilt(fin), { code: TrimCode.MATTE });
+      const edge = quadSurface([hB + 0.04, y + 0.036, -2.99], [hB + 0.47, y + 0.036, -3.31], [hB + 0.1, y + 0.036, -2.86], [hB + 0.5, y + 0.036, -3.12]);
+      c.addMirrored('trim', tilt(bevelPanel(edge, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.01, bevel: 0.012, out: [0, 1, 0] })), { code: TrimCode.HAZARD });
+      c.addMirrored('emissive', tilt(tube({ path: [[hB + 0.0, y + 0.05, -2.95], [hB + 0.25, y + 0.05, -3.15], [hB + 0.5, y + 0.05, -3.34]], radius: 0.012, radial: rad(5, 3), along: 1 })), { code: EmissiveCode.RAMP, aux: [0.2, 2.2] });
     }
 
     // ═════════════════════════════ casemate (armoured citadel with a recessed cockpit trough) ═════════════════════════════
@@ -179,7 +202,7 @@ export const ironcladCraft: CraftDef = {
     const PODX = 0.76;
     const PODZ = 2.5;
     const POD_Y0 = 0.34;
-    const RISE = 1.3;
+    const RISE = 1.15;
     const LY = 0.825; // well leaf mid-plane
     const leafI = c.pair({ name: 'leafI', pivot: [0.32, LY, PODZ], axis: [0, 0, 1], angle: 1.5, window: [0.46, 0.72], ease: 'out' });
     const leafO = c.pair({ name: 'leafO', pivot: [1.2, LY, PODZ], axis: [0, 0, 1], angle: -1.5, window: [0.46, 0.72], ease: 'out' });
@@ -194,7 +217,7 @@ export const ironcladCraft: CraftDef = {
     const plateLen = [1.5, 1.5, 1.6, 1.6];
     const stepHw = [0.0, -0.035, -0.07, -0.105]; // each inner plate is slimmer: the telescoping collars (fades out toward the tip)
     const stepTop = [0.0, -0.03, -0.06, -0.09];
-    const glowPeak = [2.8, 3.4, 4.0, 4.5];
+    const glowPeak = [1.8, 2.1, 2.5, 2.9];
     const uOf = (zd: number): number => clamp((ZB - zd) / RAM_LEN, -0.3, 1.0);
     const CREST = 0.13;
     const VIS = 1.0; // exposed length of a plate when deployed (for panel layout)
@@ -204,13 +227,16 @@ export const ironcladCraft: CraftDef = {
       // plan form: an ogive that narrows to a vertical knife edge at the tip; height drops toward the tip as well
       const hwE = (zr: number): number => {
         const u = uOf(zr - cum[k]);
-        return Math.max(0.008, (0.76 * Math.pow(Math.max(0, 1 - u), 0.75) + stepHw[k] * Math.sqrt(Math.max(0, 1 - u))) * W);
+        return Math.max(0.008, (0.7 * Math.pow(Math.max(0, 1 - u), 0.75) + stepHw[k] * Math.sqrt(Math.max(0, 1 - u))) * W);
       };
       const topE = (zr: number): number => 0.82 - 0.5 * Math.pow(Math.max(0, uOf(zr - cum[k])), 1.15) + stepTop[k] * (1 - uOf(zr - cum[k]));
       const crest = (zr: number): number => CREST * (1 - 0.5 * Math.max(0, uOf(zr - cum[k])));
+      const waistY = (zr: number): number => 0.06 + 0.16 * Math.max(0, uOf(zr - cum[k]));
+      const keelY = (zr: number): number => -0.28 + 0.3 * Math.max(0, uOf(zr - cum[k]));
       const nose = (zr: number): number => clamp((zr - zf) / 0.1, 0, 1);
       const hwN = (zr: number): number => hwE(zr) * (0.9 + 0.1 * Math.sqrt(nose(zr)));
       const topN = (zr: number): number => topE(zr) - 0.04 * (1 - Math.sqrt(nose(zr)));
+      const sideY = (zr: number): number => Math.max(waistY(zr) + 0.07, topN(zr) - 0.2);
       const zs = [0, 0.025, 0.06, 0.1, 0.16, 0.3, 0.5, 0.7, 0.85, 1].map((f) => f * Lk);
       const kn = (fn: (z: number) => number): [number, number][] => zs.map((d) => [d / Lk, fn(zf + d)] as [number, number]);
       const opts: HullLoftOpts = {
@@ -223,9 +249,9 @@ export const ironcladCraft: CraftDef = {
         points: [
           { x: 0, y: kn((z) => topN(z) + crest(z)), sharp: true }, // 0 crest (gable roof)
           { x: kn((z) => hwN(z) * 0.5), y: kn(topN), sharp: true }, // 1 shoulder
-          { x: kn(hwN), y: kn((z) => topN(z) - 0.2), sharp: true }, // 2 side edge
-          { x: kn((z) => hwN(z) * 0.96), y: 0.06, sharp: true }, // 3 waist
-          { x: 0, y: -0.28, sharp: true }, // 4 keel
+          { x: kn(hwN), y: kn(sideY), sharp: true }, // 2 side edge
+          { x: kn((z) => hwN(z) * 0.96), y: kn(waistY), sharp: true }, // 3 waist (rises toward the tip)
+          { x: 0, y: kn(keelY), sharp: true }, // 4 keel (rises toward the tip: wedge in elevation)
         ],
       };
       const part = ramParts[k];
@@ -241,11 +267,11 @@ export const ironcladCraft: CraftDef = {
         });
         c.add('trim', tube({ path: pts, radius: 0.014, radial: rad(6, 4), along: 1 }), { part, code: TrimCode.TITANIUM });
         const gp = hullPath(opts, 1, s, hts(c.seg(4, 3), 0.08, 0.92), [0, 0.008, 0]);
-        c.add('emissive', tube({ path: gp, radius: 0.009, radial: rad(5, 3), along: 1 }), { part, code: EmissiveCode.RAMP, aux: [0.25, glowPeak[k]] });
+        c.add('emissive', tube({ path: gp, radius: 0.012, radial: rad(5, 3), along: 1 }), { part, code: EmissiveCode.RAMP, aux: [0.25, glowPeak[k]] });
       }
       c.add('emissive', tube({
         path: hts(c.seg(4, 3), 0.08, 0.92).map((t) => [0, topN(zf + t * Lk) + crest(zf + t * Lk) + 0.008, zf + t * Lk] as V3),
-        radius: 0.009, radial: rad(5, 3), along: 1,
+        radius: 0.012, radial: rad(5, 3), along: 1,
       }), { part, code: EmissiveCode.RAMP, aux: [0.25, glowPeak[k]] });
 
       // top facets: hazard chevron plate between crest and rail (front 0.3 m is the stowed, visible part), plain plates behind
@@ -262,7 +288,7 @@ export const ironcladCraft: CraftDef = {
       // side planes: broken into bevelled armour plates (HAZARD band at the waterline strip, titanium / gunmetal above)
       const sideS = (za: number, zb: number): Surface => (u, v) => {
         const z = lerp(za, zb, u);
-        return [lerp(hwN(z), hwN(z) * 0.96, v), lerp(topN(z) - 0.2, 0.06, v), z];
+        return [lerp(hwN(z), hwN(z) * 0.96, v), lerp(sideY(z), waistY(z), v), z];
       };
       {
         const sf = sideS(zf + 0.05, zf + VIS - 0.05);
@@ -274,12 +300,12 @@ export const ironcladCraft: CraftDef = {
         // vertical armour seams across the side plane
         for (const d of [0.34, 0.68]) {
           const zz = zf + d;
-          c.addMirrored('trim', tube({ path: [[hwN(zz) * 0.99, topN(zz) - 0.2, zz], [hwN(zz) * 0.975, 0.06, zz]], radius: 0.012, radial: rad(5, 3), along: 1 }), { part, code: TrimCode.TITANIUM });
+          c.addMirrored('trim', tube({ path: [[hwN(zz) * 0.99, sideY(zz), zz], [hwN(zz) * 0.975, waistY(zz), zz]], radius: 0.012, radial: rad(5, 3), along: 1 }), { part, code: TrimCode.TITANIUM });
         }
       }
       if (k === 3) {
         // faceted dark tip: bright leading knife edge
-        c.add('emissive', tube({ path: [[0, 0.1, zf - 0.004], [0, 0.3, zf - 0.004], [0, topN(zf) + crest(zf) - 0.01, zf - 0.004]], radius: 0.012, radial: rad(6, 4), along: 2 }), { part, code: EmissiveCode.RAMP, aux: [0.15, 5.5] });
+        c.add('emissive', tube({ path: [[0, waistY(zf) + 0.02, zf - 0.004], [0, (waistY(zf) + topN(zf)) / 2, zf - 0.004], [0, topN(zf) + crest(zf) - 0.01, zf - 0.004]], radius: 0.013, radial: rad(6, 4), along: 2 }), { part, code: EmissiveCode.RAMP, aux: [0.15, 3.2] });
       } else {
         // rolled lip around the front face (thin, same tone as the plate: a seam, not a bellows)
         const ring: V3[] = [];
@@ -289,12 +315,6 @@ export const ironcladCraft: CraftDef = {
         c.add('trim', tube({ path: ring, radius: 0.017, radial: rad(6, 4), along: c.seg(2, 2) }), { part, code: TrimCode.GUNMETAL });
       }
     }
-    // armoured face plates on the bow bulkhead beside the ram
-    for (const [y0, y1, code] of [[0.1, 0.34, TrimCode.HAZARD], [0.38, 0.62, TrimCode.TITANIUM]] as [number, number, number][]) {
-      const sf = quadSurface([0.72 * W, y0, ZB], [0.86 * W, y0, ZB], [0.72 * W, y1, ZB], [0.86 * W, y1, ZB]);
-      c.addMirrored('trim', bevelPanel(sf, { u0: 0, u1: 1, v0: 0, v1: 1, lift: 0.03, bevel: 0.025, out: [0, 0, -1] }), { code });
-    }
-
     // ═════════════════════════════ stern: armoured transom, twin large nozzles, boost LED ═════════════════════════════
     const ZS = 4.5;
     const nx = 0.74 * W;
@@ -369,19 +389,23 @@ export const ironcladCraft: CraftDef = {
         ],
         around: c.seg(12, 8), capStart: true, capEnd: true,
       }), { part: podPart, code: TrimCode.GUNMETAL });
-      for (const dz of [-0.4, 0.4]) {
-        // chrome rod (hidden end inside the hull when risen), hydraulic barrel under the saddle, stage collars
-        c.add('trim', tube({ path: [[px, -0.56, PODZ + dz], [px, -0.3, PODZ + dz]], radius: 0.05, radial: rad(10, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.CHROME });
-        c.add('trim', tube({ path: [[px, -0.3, PODZ + dz], [px, -0.1, PODZ + dz]], radius: 0.085, radial: rad(12, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.GUNMETAL });
-        for (const ry of hero ? [-0.3, -0.17] : []) {
-          c.add('trim', xf(torusZ(0.088, 0.02, rad(6, 3), c.seg(14, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, ry, PODZ + dz] }), { part: podPart, code: TrimCode.TITANIUM });
-        }
+      const PYL = [-0.45, 0, 0.45];
+      for (const dz of PYL) {
+        // chrome rod (hidden end sits just inside the hull when risen), hydraulic barrel under the saddle, stage collars
+        c.add('trim', tube({ path: [[px, -0.43, PODZ + dz], [px, -0.2, PODZ + dz]], radius: 0.06, radial: rad(10, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.CHROME });
+        c.add('trim', tube({ path: [[px, -0.2, PODZ + dz], [px, -0.02, PODZ + dz]], radius: 0.095, radial: rad(12, 8), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.GUNMETAL });
+        if (hero) c.add('trim', xf(torusZ(0.098, 0.02, 6, c.seg(14, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, -0.2, PODZ + dz] }), { part: podPart, code: TrimCode.TITANIUM });
         // flush guide boot on the deck (static)
-        c.add('trim', tube({ path: [[px, 0.738, PODZ + dz], [px, 0.772, PODZ + dz]], radius: 0.1, radial: rad(12, 8), along: 1, capEnd: true }), { code: TrimCode.GUNMETAL });
-        if (hero) c.add('trim', xf(torusZ(0.1, 0.014, 6, c.seg(16, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, 0.772, PODZ + dz] }), { code: TrimCode.TITANIUM });
+        c.add('trim', tube({ path: [[px, 0.738, PODZ + dz], [px, 0.772, PODZ + dz]], radius: 0.11, radial: rad(12, 8), along: 1, capEnd: true }), { code: TrimCode.GUNMETAL });
+        if (hero) c.add('trim', xf(torusZ(0.11, 0.014, 6, c.seg(16, 9)), { rot: [Math.PI / 2, 0, 0], pos: [px, 0.772, PODZ + dz] }), { code: TrimCode.TITANIUM });
       }
-      // cross brace between the two pylons
-      c.add('trim', tube({ path: [[px, -0.2, PODZ - 0.4], [px, -0.2, PODZ + 0.4]], radius: 0.03, radial: rad(8, 5), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.GUNMETAL });
+      // stringer through the barrels + X braces between pylons
+      c.add('trim', tube({ path: [[px, -0.11, PODZ - 0.5], [px, -0.11, PODZ + 0.5]], radius: 0.035, radial: rad(8, 5), along: 1, capStart: true, capEnd: true }), { part: podPart, code: TrimCode.GUNMETAL });
+      for (let i = 0; i < 2; i++) {
+        const z0 = PODZ + PYL[i], z1 = PODZ + PYL[i + 1];
+        c.add('trim', tube({ path: [[px, -0.2, z0], [px, -0.02, z1]], radius: 0.022, radial: rad(6, 4), along: 1 }), { part: podPart, code: TrimCode.TITANIUM });
+        c.add('trim', tube({ path: [[px, -0.02, z0], [px, -0.2, z1]], radius: 0.022, radial: rad(6, 4), along: 1 }), { part: podPart, code: TrimCode.TITANIUM });
+      }
       // longitudinal armour ribs along the cowl
       for (const a of [Math.PI / 2, Math.PI / 2 - 0.62, Math.PI / 2 + 0.62]) {
         const path: V3[] = [-0.45, -0.05, 0.3, 0.52].map((dz) => [px + Math.cos(a) * (R0 + 0.008), POD_Y0 + Math.sin(a) * (R0 + 0.008), PODZ + dz]);
