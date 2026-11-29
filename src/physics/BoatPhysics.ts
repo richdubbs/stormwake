@@ -432,8 +432,8 @@ export function stepBoat(
     else if (s.roll < -ROLL_LIMIT) Tbr += Ir * LIMIT_SPRING * (-ROLL_LIMIT - s.roll);
     if (d.righting > 0) {
       // Rapid self-righting also swings the bow back toward the direction of travel.
-      let aY2 = -3 * wY;
-      if (hSpeed > 8) aY2 += 5 * clamp(Math.atan2(fz * vx - fx * vz, fx * vx + fz * vz), -1.4, 1.4);
+      let aY2 = -5 * wY;
+      if (hSpeed > 5) aY2 += 16 * clamp(Math.atan2(fz * vx - fx * vz, fx * vx + fz * vz), -1.6, 1.6);
       Tby += Iy * aY2;
     }
   }

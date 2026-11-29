@@ -510,7 +510,7 @@ describe('stability', () => {
     const b = rig.boats[0]!;
     rig.inputs[0]!.throttle = 1;
     rig.run(120 * 10);
-    sim.startTumble(dyn(rig), 1.2, 4, 2, 6);
+    sim.startTumble(dyn(rig), 1.5, 2.2, 0.7, 4.2); // the mine explosion spin
     b.velocity.y += 7;
     let t = 0;
     while (b.tumble > 0 && t < 5) {
