@@ -268,7 +268,7 @@ export function stepBoat(
   thr *= 1 - brake;
   const thrustFactor = s.overdrive ? AIR_AFTERBURNER_THRUST + (1 - AIR_AFTERBURNER_THRUST) * d.wetT : d.wetT;
   const baseCeil = s.overdrive ? h.overdriveSpeed : h.baseSpeed;
-  const ceil = baseCeil + s.slipstream * SLIP_PULL;
+  const ceil = baseCeil + s.slipstream * SLIP_PULL + s.rubberBandKt * KT;
   d.ceil = ceil;
   d.thrApplied = thr;
 
