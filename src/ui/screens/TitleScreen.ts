@@ -43,8 +43,7 @@ export const TITLE_CSS = /* css */ `
   animation: sw-title-pulse 1.7s ease-in-out infinite; }
 @keyframes sw-title-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .72; } }
 .sw-title__chev { display: inline-flex; gap: 3px; color: var(--sw-cyan); font-size: 30px; letter-spacing: 0; text-shadow: 0 0 12px var(--sw-cyan-glow); }
-.sw-title__chev > i { font-style: normal; animation: sw-title-pulse 1.7s ease-in-out infinite; }
-.sw-title__chev > i:nth-child(2) { animation-delay: .15s; } .sw-title__chev > i:nth-child(3) { animation-delay: .3s; }
+.sw-title__chev > i { font-style: normal; }
 .sw-title__rule { width: 360px; height: 3px; background: linear-gradient(90deg, transparent, var(--sw-cyan) 25%, #e6fdff 50%, var(--sw-cyan) 75%, transparent);
   box-shadow: 0 0 14px var(--sw-cyan-glow); transform-origin: 50% 50%; animation: sw-title-rule 1.7s ease-in-out infinite; }
 @keyframes sw-title-rule { 0%, 100% { transform: scaleX(.55); opacity: .6; } 50% { transform: scaleX(1); opacity: 1; } }

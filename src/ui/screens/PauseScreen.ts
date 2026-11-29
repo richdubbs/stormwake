@@ -4,7 +4,9 @@
  * arm-to-confirm: the first press arms the button ("CONFIRM QUIT?") for 3 s, the second acts.
  * Right: a controls reference card (spec 2.6). 'back' is handled by UIRoot (it resumes).
  */
-import { ArmGate } from '../art/titleLogic';
+import { GLYPH_CSS, keycaps, padChips } from '../art/settingsGlyphs';
+import { DRIVE_BINDINGS } from '../art/settingsLogic';
+import { ActivationGate, ArmGate } from '../art/titleLogic';
 import { button, hintBar, icon, ICON_GEAR } from '../kit/controls';
 import { Disposer, TextCell, el, retrigger } from '../kit/dom';
 import { navigable } from '../kit/nav';
@@ -15,18 +17,10 @@ const ICON_RESTART = 'M12 5V1L7 6l5 5V7c3.3 0 6 2.7 6 6s-2.7 6-6 6-6-2.7-6-6H4c0
 const ICON_CAMERA = 'M12 8.8a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4zM9 2 7.2 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-3.2L15 2zm3 15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z';
 const ICON_QUIT = 'M10.1 15.6 11.5 17l5-5-5-5-1.4 1.4 2.6 2.6H3v2h9.7zM19 3H5a2 2 0 0 0-2 2v4h2V5h14v14H5v-4H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z';
 
-/** Controls reference (spec 2.6): action, keyboard keycaps, gamepad glyphs. */
-const CONTROLS: readonly { action: string; kb: readonly string[]; pad: readonly string[] }[] = [
-  { action: 'Throttle', kb: ['W', '↑'], pad: ['RT'] },
-  { action: 'Brake', kb: ['S', '↓'], pad: ['LT'] },
-  { action: 'Steer', kb: ['A', 'D'], pad: ['L-STICK'] },
-  { action: 'Overdrive', kb: ['SHIFT', 'J'], pad: ['RB'] },
-  { action: 'Surge vault', kb: ['SPACE', 'K'], pad: ['A'] },
-  { action: 'Reset', kb: ['R'], pad: ['Y'] },
-  { action: 'Camera', kb: ['C'], pad: ['LB'] },
-  { action: 'Look back', kb: ['V', 'Q'], pad: ['R3'] },
-  { action: 'Pause', kb: ['ESC', 'P'], pad: ['START'] },
-];
+/** Shorter names for the card (the full spec wording lives in DRIVE_BINDINGS, the single source of truth for keys and pad glyphs). */
+const SHORT_NAME: Readonly<Record<string, string>> = {
+  brake: 'Brake', steer: 'Steer', reset: 'Reset', camera: 'Camera', pause: 'Pause', pitch: 'Air pitch',
+};
 
 export const PAUSE_CSS = /* css */ `
 /* z-index 4: above the HUD's own z-indexed parts (callouts = 3), below notices (5) and the gear (6). */
@@ -64,23 +58,28 @@ export const PAUSE_CSS = /* css */ `
 .sw-pause__stack .sw-btn--danger.is-armed { --edge: #ff8a9c; color: #fff; filter: drop-shadow(0 0 12px rgba(255,42,75,.7)); }
 .sw-pause__stack .sw-btn--danger.is-armed::before { background: linear-gradient(180deg, #d4153a, #7d0a22); }
 
-.sw-pause__card { right: 40px; width: 420px; }
-.sw-pause__card .sw-panel__pad { flex: 1; display: flex; flex-direction: column; padding: 18px 22px 12px; }
-.sw-pause__cardhead { margin-bottom: 8px; }
-.sw-pause__cols, .sw-pause__row { display: grid; grid-template-columns: 140px 132px 84px; column-gap: 10px; align-items: center; }
+.sw-pause__card { right: 40px; width: 516px; }
+.sw-pause__card .sw-panel__pad { flex: 1; display: flex; flex-direction: column; padding: 16px 22px 10px; }
+.sw-pause__cardhead { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+.sw-pause__cols, .sw-pause__row { display: grid; grid-template-columns: 126px 156px 1fr; column-gap: 12px; align-items: center; }
 .sw-pause__cols > .sw-label { font-size: 13px; letter-spacing: .14em; }
-.sw-pause__rows { flex: 1; display: flex; flex-direction: column; margin-top: 6px; }
+.sw-pause__rows { flex: 1; display: flex; flex-direction: column; margin-top: 4px; }
 .sw-pause__row { flex: 1; border-top: 1px solid rgba(130,225,255,.13); }
-.sw-pause__act { font-size: 19px; letter-spacing: .06em; text-transform: uppercase; color: var(--sw-ink); white-space: nowrap; }
-.sw-pause__keys { display: flex; gap: 6px; align-items: center; }
-.sw-pause__keys .sw-key { margin: 0; height: 25px; font-size: 12px; }
-.sw-pause__pad .sw-key { border-radius: 13px; padding: 0 9px; border-color: rgba(200,170,255,.6); background: linear-gradient(180deg, #3a3560, #211d3d); }
+.sw-pause__act { font-size: 18px; letter-spacing: .05em; text-transform: uppercase; color: var(--sw-ink); white-space: nowrap; }
+/* The glyph chips come from the settings drawer's binding viewer; here they are a touch smaller and never wrap. */
+.sw-pause__card .sw-set__caps, .sw-pause__card .sw-set__pads { flex-wrap: nowrap; gap: 5px; }
+.sw-pause__card .sw-set__caps .sw-key { height: 26px; min-width: 28px; font-size: 13px; padding: 0 6px; }
+.sw-pause__card .sw-pad { height: 26px; font-size: 13px; }
+.sw-pause__card .sw-pad > span { padding: 0 7px; }
+.sw-pause__card .sw-pad > span + span { padding: 0 6px; }
+.sw-pause__card .sw-pad__disc { width: 18px; height: 18px; }
 .sw-pause__hints { position: absolute; left: 44px; bottom: 28px; text-shadow: 0 1px 0 rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.9); }
 `;
 
-interface ArmButton { readonly el: HTMLButtonElement; disarm(): void }
+interface ArmButton { readonly el: HTMLButtonElement; disarm(): void; isArmed(): boolean }
 
 export function createPauseScreen(ctx: UIContext): PauseScreen {
+  ctx.addStyle('settings-glyphs', GLYPH_CSS); // keycap / pad-chip styles shared with the binding viewer (idempotent per key)
   ctx.addStyle('pause', PAUSE_CSS);
   const dispose = new Disposer();
   const arms: ArmButton[] = [];
@@ -104,30 +103,35 @@ export function createPauseScreen(ctx: UIContext): PauseScreen {
   const armed = (
     label: string, armLabel: string, path: string, variant: 'danger' | 'default', onConfirm: () => void,
   ): ArmButton => {
-    const gate = new ArmGate(3000);
+    const gate = new ArmGate(3000, 350);
     const text = new TextCell(label);
     let timer = 0;
+    let armedNow = false;
     const b = button(
       el('span', { style: 'display:contents' }, glyph(path), el('span', { class: 'sw-pause__label' }, text.node), go(), el('span', { class: 'sw-pause__arm' })),
       {
         variant, size: 'md',
         onClick: () => {
-          if (gate.press(performance.now()) === 'arm') {
+          const r = gate.press(performance.now());
+          if (r === 'arm') {
+            armedNow = true;
             text.set(armLabel);
             retrigger(b, 'is-armed');
             window.clearTimeout(timer);
             timer = window.setTimeout(() => api.disarm(), 3000);
             timers.add(timer);
-          } else {
+          } else if (r === 'confirm') {
             api.disarm();
             onConfirm();
-          }
+          } // 'ignore': a double tap right after arming. Stay armed, do nothing.
         },
       }, ctx.sound);
     b.style.setProperty('--i', String(idx++ + 1));
     const api: ArmButton = {
       el: b,
+      isArmed: () => armedNow,
       disarm: () => {
+        armedNow = false;
         gate.disarm();
         window.clearTimeout(timer);
         timers.delete(timer);
@@ -140,7 +144,10 @@ export function createPauseScreen(ctx: UIContext): PauseScreen {
     return api;
   };
 
-  const resume = plain('Resume', ICON_PLAY, 'primary', 'lg', () => ctx.actions.resume());
+  const resumeGate = new ActivationGate(450);
+  /** Resume exactly once per press, whichever route (RESUME button, pad Start, P) delivers it. */
+  const doResume = (): void => { if (resumeGate.tryFire(performance.now())) ctx.actions.resume(); };
+  const resume = plain('Resume', ICON_PLAY, 'primary', 'lg', doResume);
   const restart = armed('Restart', 'Confirm restart?', ICON_RESTART, 'default', () => ctx.actions.restart());
   const photo = plain('Photo mode', ICON_CAMERA, 'default', 'md', () => ctx.actions.enterPhotoMode());
   const settings = plain('Settings', ICON_GEAR, 'default', 'md', () => ctx.openSettings());
@@ -154,35 +161,49 @@ export function createPauseScreen(ctx: UIContext): PauseScreen {
   const menu = el('div', { class: 'sw-pause__menu sw-panel' },
     el('div', { class: 'sw-pause__stack' }, head, resume, restart.el, photo, settings, quit.el));
 
-  const keycaps = (keys: readonly string[], cls: string): HTMLElement =>
-    el('div', { class: `sw-pause__keys ${cls}` }, ...keys.map((k) => el('span', { class: 'sw-key' }, k)));
-  const rows = CONTROLS.map((c) => el('div', { class: 'sw-pause__row' },
-    el('span', { class: 'sw-pause__act' }, c.action), keycaps(c.kb, 'sw-pause__kb'), keycaps(c.pad, 'sw-pause__pad')));
+  const rows = DRIVE_BINDINGS.map((b) => el('div', { class: 'sw-pause__row' },
+    el('span', { class: 'sw-pause__act' }, SHORT_NAME[b.id] ?? b.action), keycaps(b.keys), padChips(b.pad)));
   const card = el('div', { class: 'sw-pause__card sw-panel' },
     el('div', { class: 'sw-panel__pad' },
       el('div', { class: 'sw-pause__cardhead' }, el('h3', { class: 'sw-h3 sw-cyan' }, 'Controls')),
-      el('div', { class: 'sw-pause__cols' }, el('span', { class: 'sw-label' }, 'Action'), el('span', { class: 'sw-label' }, 'Keyboard'), el('span', { class: 'sw-label' }, 'Gamepad')),
+      el('div', { class: 'sw-pause__cols' }, el('span', { class: 'sw-label' }, 'Action'), el('span', { class: 'sw-label' }, 'Keyboard'), el('span', { class: 'sw-label' }, 'Gamepad \u00B7 Xbox / PS')),
       el('div', { class: 'sw-pause__rows' }, ...rows)));
 
   const hints = el('div', { class: 'sw-pause__hints' }, hintBar([
     { kb: '↑ ↓', pad: 'D-PAD', label: 'Select' },
     { kb: 'ENTER', pad: 'A', label: 'Confirm' },
-    { kb: 'ESC', pad: 'B', label: 'Resume' },
+    { kb: 'ESC \u00B7 P', pad: 'B \u00B7 START', label: 'Resume' },
   ]));
   const root = el('div', { class: 'sw-screen sw-pause' },
     el('div', { class: 'sw-pause__dim' }), el('div', { class: 'sw-pause__ghost' }, 'Race paused'), menu, card, hints);
 
   const disarmAll = (): void => { for (const a of arms) a.disarm(); };
+  let lastConfirm = -Infinity;
 
   return {
     el: root,
     show() {
       disarmAll();
+      resumeGate.reset();
+      lastConfirm = -Infinity;
       retrigger(root, 'is-in');
     },
     hide() { disarmAll(); },
     onNav(nav) {
-      if (nav === 'back') disarmAll(); // fall through: UIRoot resumes
+      const now = performance.now();
+      if (nav === 'confirm') { lastConfirm = now; return false; }
+      if (nav === 'start') {
+        // Enter is reported as 'confirm' + 'start'; only a lone 'start' (pad Start / Options, P) resumes.
+        if (now - lastConfirm < 250) return false;
+        ctx.sound('back');
+        doResume();
+        return true;
+      }
+      if (nav === 'back') {
+        // Esc cancels a pending RESTART / QUIT confirmation first; only with nothing armed does it resume (UIRoot).
+        if (arms.some((a) => a.isArmed())) { disarmAll(); ctx.sound('back'); return true; }
+        return false;
+      }
       return false;
     },
     defaultFocus: () => resume,

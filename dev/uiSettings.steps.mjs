@@ -142,11 +142,21 @@ async function keys({ page, log }) {
   check(log, s.cameraMode === 2, 'arming alone changes nothing');
   await sleep(page, 3300);
   check(log, await page.evaluate(() => document.querySelector('.sw-set__reset')?.dataset.armed !== 'true'), 'arming expires after ~3 s');
-  await press(page, 'Enter'); await sleep(page, 150);
-  await press(page, 'Enter'); await sleep(page, 200);
+  // double tap: arm, then a second confirm 60 ms later must be ignored (still armed, nothing reset)
+  const armed = () => page.evaluate(() => document.querySelector('.sw-set__reset')?.dataset.armed === 'true');
+  await page.evaluate(() => window.__nav('confirm'));
+  await sleep(page, 60);
+  await page.evaluate(() => window.__nav('confirm'));
+  await sleep(page, 40);
+  s = await store(page);
+  check(log, (await armed()) && s.cameraMode === 2 && s.checkpointTimer === false, 'a double tap (60 ms) neither confirms nor disarms');
+  await sleep(page, 450);
+  await page.evaluate(() => window.__nav('confirm'));
+  await sleep(page, 200);
   s = await store(page);
   check(log, s.cameraMode === 0 && s.checkpointTimer === true && s.quality === 'high' && s.resolutionScale === 1
-    && s.showTelemetry === false && Math.abs(s.volumes.master - 0.8) < 1e-9, 'second press restores factory defaults');
+    && s.showTelemetry === false && Math.abs(s.volumes.master - 0.8) < 1e-9, 'a deliberate second press restores factory defaults');
+  check(log, !(await armed()), 'the button disarms after restoring');
 
   // external change re-syncs the open drawer
   await page.evaluate(() => window.__settings.update({ quality: 'low', volumes: { master: 0.3, sfx: 0.8, engine: 0.7, music: 0.55, announcer: 0.9 } }));
@@ -177,6 +187,45 @@ async function keys({ page, log }) {
   const feel = await page.evaluate(() => document.querySelector('.sw-set__feeltext')?.textContent ?? '');
   check(log, feel.length > 10, `feel strip shows a note (${feel.slice(0, 50)})`);
 
+  // hold ArrowDown / ArrowUp through the WHOLE list: every row exactly once, in order, never the tab bar
+  await press(page, 'KeyE'); await sleep(page, 400);
+  await press(page, 'KeyQ'); await sleep(page, 500); await settled(page);
+  const names = await page.evaluate(() => [...document.querySelectorAll('.sw-set__bind')].map((n) => n.querySelector('.sw-set__act').textContent.trim()));
+  check(log, names.length >= 22, `controls list has ${names.length} rows (drive + menu + photo)`);
+  check(log, (await focusedText(page)) === names[0].toUpperCase(), `focus starts on the first row (${await focusedText(page)})`);
+  await page.evaluate(() => {
+    const nameOf = (n) => (n.classList.contains('sw-set__tab') ? `TAB:${n.dataset.tab}` : (n.querySelector('.sw-set__act, .sw-row__name')?.textContent ?? n.className).trim());
+    window.__focusLog = [];
+    window.__mo?.disconnect();
+    window.__mo = new MutationObserver((recs) => {
+      const seen = new Map();
+      recs.forEach((r) => { const a = seen.get(r.target) ?? []; a.push(r); seen.set(r.target, a); });
+      for (const r of recs) {
+        const grp = seen.get(r.target); const k = grp.indexOf(r);
+        const next = k + 1 < grp.length ? grp[k + 1].oldValue : r.target.getAttribute('class');
+        if (r.target.hasAttribute('data-nav') && !(r.oldValue ?? '').split(' ').includes('is-focus') && (next ?? '').split(' ').includes('is-focus')) window.__focusLog.push(nameOf(r.target));
+      }
+    });
+    window.__mo.observe(document.querySelector('.sw-drawer'), { subtree: true, attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  });
+  await page.keyboard.down('ArrowDown');
+  await page.waitForFunction((last) => window.__focusLog.at(-1) === last, names.at(-1), { timeout: 15000, polling: 50 });
+  await sleep(page, 350); // keep holding past the end: must stay on the last row
+  await page.keyboard.up('ArrowDown');
+  const down = await page.evaluate(() => window.__focusLog.slice());
+  check(log, JSON.stringify(down) === JSON.stringify(names.slice(1)), `held ArrowDown visits every row once, in order (${down.length}/${names.length - 1}, tail ${down.at(-1)})`);
+  const scrolledTo = await page.evaluate(() => document.querySelector('.sw-set__list').scrollTop);
+  check(log, scrolledTo > 0, `the list scrolled with the focus (scrollTop ${Math.round(scrolledTo)})`);
+  await page.evaluate(() => { window.__focusLog.length = 0; });
+  await page.keyboard.down('ArrowUp');
+  await page.waitForFunction((first) => window.__focusLog.includes(first), names[0], { timeout: 15000, polling: 50 });
+  await page.keyboard.up('ArrowUp');
+  const up = await page.evaluate(() => window.__focusLog.slice());
+  const wantUp = names.slice(0, -1).reverse();
+  check(log, JSON.stringify(up.slice(0, wantUp.length)) === JSON.stringify(wantUp), `held ArrowUp visits every row once, in reverse (${up.length} moves)`);
+  check(log, up.slice(wantUp.length).every((n) => n.startsWith('TAB:') || n === ''), `after the first row, Up leaves the list only through the tab bar (${up.slice(wantUp.length).join(',') || 'stopped on the first row'})`);
+  await page.evaluate(() => window.__mo.disconnect());
+
   // mouse: click a tab, drag a slider, click an option
   await page.click('.sw-set__tab[data-tab="audio"]'); await sleep(page, 300); await settled(page);
   check(log, (await activeTab(page)) === 'audio', 'clicking the AUDIO tab switches page');
@@ -193,11 +242,43 @@ async function keys({ page, log }) {
   s = await store(page);
   check(log, s.quality === 'ultra', 'clicking an ULTRA segment sets the preset');
 
+  // no text under 13 px anywhere in the drawer (all four pages are in the DOM)
+  const small = await page.evaluate(() => {
+    const out = [];
+    const walker = document.createTreeWalker(document.querySelector('.sw-drawer'), NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const t = walker.currentNode;
+      if (!t.data.trim()) continue;
+      const fs = parseFloat(getComputedStyle(t.parentElement).fontSize);
+      if (fs < 13) out.push(`${t.parentElement.className}:${fs}px:${t.data.trim().slice(0, 16)}`);
+    }
+    return out;
+  });
+  check(log, small.length === 0, `no text below 13px in the drawer${small.length ? ` (${small.slice(0, 4).join(' | ')})` : ''}`);
+
   // Escape closes; the X button and a click outside close as well
   await press(page, 'Escape'); await sleep(page, 600);
   check(log, !(await isOpen(page)), 'Escape closes the drawer');
   await press(page, 'KeyO'); await sleep(page, 600);
   check(log, (await isOpen(page)) && (await activeTab(page)) === 'graphics', 'reopens on GRAPHICS');
+
+  // quick close -> reopen (and open -> close -> reopen -> close): ends in the right state, never stuck half-hidden
+  await page.evaluate(() => window.__nav('back'));
+  await sleep(page, 90);
+  await page.keyboard.press('KeyO');
+  await sleep(page, 700); await settled(page);
+  const reopened = await page.evaluate(() => { const d = document.querySelector('.sw-drawer'); return { open: d.dataset.open, hidden: d.hidden, x: new DOMMatrix(getComputedStyle(d).transform).m41 }; });
+  check(log, reopened.open === 'true' && !reopened.hidden && Math.abs(reopened.x) < 1, `close then reopen within 90 ms leaves the drawer fully open (${JSON.stringify(reopened)})`);
+  await page.evaluate(() => window.__nav('back'));
+  await sleep(page, 90);
+  await page.keyboard.press('KeyO');
+  await sleep(page, 90);
+  await page.evaluate(() => window.__nav('back'));
+  await sleep(page, 800); await settled(page);
+  const closed = await page.evaluate(() => { const d = document.querySelector('.sw-drawer'); return { open: d.dataset.open, hidden: d.hidden }; });
+  check(log, closed.open === 'false' && closed.hidden === true, `close, open, close in quick succession ends closed and hidden (${JSON.stringify(closed)})`);
+  await page.keyboard.press('KeyO'); await sleep(page, 700);
+  check(log, await isOpen(page), 'opens again after the rapid sequence');
   await page.click('.sw-set__close'); await sleep(page, 600);
   check(log, !(await isOpen(page)), 'the X button closes the drawer');
   await press(page, 'KeyO'); await sleep(page, 600);

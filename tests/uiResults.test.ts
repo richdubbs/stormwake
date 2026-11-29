@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ChampionshipView, StandingRow } from '../src/core/types';
 import {
-  ACTION_LOCK_MS, ArmGate, HEADER_TEXT, buttonPlan, champRowHeight, fastestLap, fmtMargin, gapText, headerText,
-  heroIsPosition, isSolo, kickerParts, lapView, limitChampRows, medalFor, photoFinishView, pilotView, playerRank,
+  ArmGate, HEADER_TEXT, NO_TIME, buttonPlan, champItems, champRowHeight, fastestLap, fmtMargin, fmtRaceTime, gapText, headerText,
+  heroIsPosition, isSolo, kickerParts, lapView, medalFor, ofLabel, photoFinishView, pilotView, playerRank,
   positionView, rankChampionship, resultsKind, rewardView, ringsView, roundPips, sortedStandings, standingViews,
   standingsRowHeight, tierForPosition, timeView,
 } from '../src/ui/art/resultsLogic';
@@ -52,6 +52,25 @@ describe('position and medal', () => {
     expect(positionView(fakeResults({ position: 12, failed: true, medal: null }))).toMatchObject({ num: 'DNF', suffix: '', tier: 'dnf' });
   });
 
+  it('never renders NaN or nonsense positions', () => {
+    for (const bad of [Number.NaN, 0, -3, Number.POSITIVE_INFINITY]) {
+      const v = positionView({ ...fakeResults({ position: 5, medal: null }), position: bad });
+      expect(v.num).toBe('—');
+      expect(v.suffix).toBe('');
+      expect(v.tier).toBe('plain');
+    }
+    expect(positionView({ ...fakeResults(), position: 2.4 }).num).toBe('2');
+  });
+
+  it('labels the field size, a lone boat and a DNF', () => {
+    expect(ofLabel(positionView(fakeResults()))).toBe('OF 12 RACERS');
+    const alone = fakeResults();
+    alone.standings = alone.standings.slice(0, 1);
+    alone.config.opponents = 0;
+    expect(ofLabel(positionView(alone))).toBe('SOLO RUN');
+    expect(ofLabel(positionView(fakeResults({ failed: true, position: 12, medal: null })))).toBe('DID NOT FINISH');
+  });
+
   it('stamps the awarded medal and never one on a failed race', () => {
     expect(medalFor(fakeResults({ position: 1 }))).toBe('gold');
     expect(medalFor(fakeResults({ position: 2 }))).toBe('silver');
@@ -78,7 +97,8 @@ describe('times, rings, laps', () => {
   it('has no time for a failed race', () => {
     const t = timeView(fakeResults({ failed: true, position: 12, medal: null }));
     expect(t.dnf).toBe(true);
-    expect(t.total).toBe('-:--.---');
+    expect(t.total).toBe(NO_TIME);
+    expect(NO_TIME).toBe('DNF');
     expect(t.raw).toBeNull();
   });
 
@@ -178,6 +198,24 @@ describe('standings rows', () => {
     expect(gapText(35.04, true)).toBe('~+35.0');
     expect(gapText(0, true)).toBe('—');
     expect(gapText(130, true)).toBe('~+2:10');
+    expect(gapText(2659.4)).toBe('+44:19'); // >= 10 minutes: m:ss, never "+44:19.4"
+    expect(gapText(600)).toBe('+10:00');
+    expect(gapText(599.9)).toBe('+9:59.9');
+    expect(gapText(2659.4, true)).toBe('~+44:19');
+    for (const g of [0.001, 9.9, 99.999, 100, 599.9, 600, 3599.9]) expect(gapText(g).length).toBeLessThanOrEqual(7);
+    for (const g of [0.5, 99.9, 100, 600, 3599.9]) expect(gapText(g, true).length).toBeLessThanOrEqual(8);
+  });
+
+  it('keeps long times inside the narrow table columns', () => {
+    expect(fmtRaceTime(158.402)).toBe('2:38.402');
+    expect(fmtRaceTime(599.999)).toBe('9:59.999');
+    expect(fmtRaceTime(600)).toBe('10:00.0');
+    expect(fmtRaceTime(3599.999)).toBe('59:59.9');
+    const r = fakeResults({ position: 1 });
+    r.standings[0]!.totalTime = 3599.999;
+    const v = standingViews(r.standings)[0]!;
+    expect(v.time).toBe('59:59.9');
+    expect(v.time.length).toBeLessThanOrEqual(8);
   });
 
   it('keeps a 12-row table within 34px rows', () => {
@@ -220,17 +258,35 @@ describe('championship table', () => {
     expect(rankChampionship([{ pilot: 'Z', points: 0, isPlayer: true }])[0]!.frac).toBe(0);
   });
 
-  it('shrinks rows for long tables and always keeps the player', () => {
+  it('shrinks rows as the table grows', () => {
     expect(champRowHeight(8)).toBe(28);
     expect(champRowHeight(10)).toBe(24);
     expect(champRowHeight(12)).toBe(22);
-    const table = Array.from({ length: 16 }, (_, i) => ({ pilot: `P${i}`, points: 100 - i, isPlayer: i === 14 }));
-    const ranked = rankChampionship(table);
-    const limited = limitChampRows(ranked);
-    expect(limited).toHaveLength(12);
-    expect(limited.some((r) => r.isPlayer)).toBe(true);
-    expect(limited[0]!.pilot).toBe('P0');
-    expect(limitChampRows(ranked.slice(0, 5))).toHaveLength(5);
+  });
+
+  it('fits long tables into 12 lines, keeping the player and marking what was left out', () => {
+    const mk = (n: number, me: number) => rankChampionship(Array.from({ length: n }, (_, i) => ({ pilot: `P${i}`, points: 100 - i, isPlayer: i === me })));
+    const lines = (items: ReturnType<typeof champItems>): string[] => items.map((it) => (it.kind === 'more' ? `…${it.count}` : it.row.pilot));
+    // short table: untouched
+    expect(champItems(mk(5, 2))).toHaveLength(5);
+    expect(champItems(mk(12, 11))).toHaveLength(12);
+    // 16 pilots, player 15th: top 9, "…5", YOU, "…1" = 12 lines
+    const far = champItems(mk(16, 14));
+    expect(far).toHaveLength(12);
+    expect(lines(far)).toEqual(['P0', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', '…5', 'P14', '…1']);
+    expect(far.filter((it) => it.kind === 'row' && it.row.isPlayer)).toHaveLength(1);
+    // player last: no trailing marker
+    const last = champItems(mk(16, 15));
+    expect(last).toHaveLength(12);
+    expect(lines(last).slice(-3)).toEqual(['P9', '…5', 'P15']);
+    // player inside the visible head: top 11 rows + a trailing count
+    const near = champItems(mk(15, 3));
+    expect(near).toHaveLength(12);
+    expect(lines(near).at(-1)).toBe('…4');
+    expect(near.some((it) => it.kind === 'row' && it.row.isPlayer)).toBe(true);
+    // the rank shown for the player is the real rank, not its position in the trimmed list
+    const mine = far.find((it) => it.kind === 'row' && it.row.isPlayer);
+    expect(mine && mine.kind === 'row' ? mine.row.rank : 0).toBe(15);
   });
 
   it('shows round pips', () => {
@@ -298,6 +354,22 @@ describe('buttons and arming', () => {
     g.disarm();
     expect(g.isArmed(5001)).toBe(false);
     expect(g.press(5002)).toBe('armed');
-    expect(ACTION_LOCK_MS).toBeGreaterThan(0);
+  });
+
+  it('ignores a double tap right after arming (stays armed, never confirms, never re-arms)', () => {
+    const g = new ArmGate(3000, 350);
+    expect(g.press(1000)).toBe('armed');
+    expect(g.press(1070)).toBe('ignored'); // 70 ms later: a stray double tap
+    expect(g.press(1349)).toBe('ignored');
+    expect(g.isArmed(1100)).toBe(true);
+    expect(g.press(1350)).toBe('confirmed'); // measured from the ORIGINAL arm, so the ignored taps did not re-arm
+  });
+
+  it('a double tap that lands after the window lapsed only arms again', () => {
+    const g = new ArmGate(3000, 350);
+    g.press(0);
+    expect(g.press(4000)).toBe('armed');
+    expect(g.press(4100)).toBe('ignored');
+    expect(g.press(4400)).toBe('confirmed');
   });
 });

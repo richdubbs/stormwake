@@ -55,7 +55,7 @@ export const PHOTO_CSS = /* css */ `
 
 .sw-photo__side { position: absolute; right: var(--sw-safe); top: 0; bottom: 0; display: flex; align-items: center; pointer-events: none; }
 .sw-photo__panel { width: 352px; }
-.sw-photo__panel::before { background: linear-gradient(160deg, rgba(10,20,32,.7), rgba(4,9,15,.62)) !important; }
+.sw-photo__panel::before { background: linear-gradient(160deg, rgba(10,20,32,.88), rgba(4,9,15,.82)) !important; }
 .sw-photo.is-in .sw-photo__panel { animation: sw-in-right .45s var(--sw-ease-out) both; }
 .sw-photo__stack { display: flex; flex-direction: column; gap: 4px; padding: 14px 14px 16px; }
 .sw-photo__head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 6px; }
@@ -63,7 +63,9 @@ export const PHOTO_CSS = /* css */ `
 .sw-photo__panel .sw-row__name { font-size: 16px; letter-spacing: .08em; }
 .sw-photo__panel .sw-slider { width: 128px; }
 .sw-photo__panel .sw-value { min-width: 50px; font-size: 14px; }
-.sw-photo__panel .sw-row[data-off] { opacity: .62; }
+.sw-photo__panel .sw-row[data-off] { opacity: .72; pointer-events: none !important; cursor: default; }
+.sw-photo__onoff { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 13px; letter-spacing: .04em; min-width: 30px; text-align: right; color: var(--sw-dim); font-variation-settings: normal; }
+.sw-photo[data-dof="on"] .sw-photo__onoff { color: var(--sw-cyan); }
 .sw-photo__btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
 .sw-photo__btns .sw-btn { padding: 0 6px; width: 100%; font-size: 15px; }
 .sw-photo__cap { margin-top: 8px; width: 100%; gap: 12px; }
@@ -81,7 +83,7 @@ export const PHOTO_CSS = /* css */ `
 .sw-photo[data-mode="camera"] .sw-photo__cap { animation: sw-photo-breathe 1.8s ease-in-out infinite alternate; }
 @keyframes sw-photo-breathe { from { filter: drop-shadow(0 0 3px rgba(25,227,255,.25)); } to { filter: drop-shadow(0 0 13px rgba(25,227,255,.8)); } }
 
-.sw-photo__hints { position: absolute; left: var(--sw-safe); bottom: 38px; max-width: 860px; padding: 10px 18px; }
+.sw-photo__hints { position: absolute; left: 84px; bottom: 34px; max-width: 1100px; padding: 10px 18px; } /* clear of the viewfinder's corner bracket */
 .sw-photo__hints .sw-hints { flex-wrap: wrap; gap: 8px 16px; font-size: 14px; letter-spacing: .07em; color: #c4dcec; }
 .sw-photo.is-in .sw-photo__hints { animation: sw-in-up .45s var(--sw-ease-out) .15s both; }
 
@@ -136,13 +138,21 @@ export function createPhotoScreen(ctx: UIContext): PhotoScreen {
     paintDof();
     emit();
   }, ctx.sound);
+  const dofWord = new TextCell('OFF');
+  dof.el.insertBefore(el('span', { class: 'sw-photo__onoff', aria: { hidden: 'true' } }, dofWord.node), dof.el.lastElementChild);
   const rowFocus = mk('Focus', R.focusDistance, 'focusDistance', (v) => `${v} m`);
   const rowAperture = mk('Aperture', R.aperture, 'aperture', (v) => v.toFixed(2));
   const rowExposure = mk('Exposure', R.exposure, 'exposure', (v) => `${v.toFixed(2)}x`);
 
   const paintDof = (): void => {
     root.dataset.dof = params.depthOfField ? 'on' : 'off';
-    for (const r of [rowFocus, rowAperture]) { if (params.depthOfField) r.removeAttribute('data-off'); else r.setAttribute('data-off', ''); }
+    dofWord.set(params.depthOfField ? 'ON' : 'OFF');
+    // Focus distance and aperture only mean something with depth of field on: genuinely inert while it is off
+    // (skipped by keyboard/pad navigation, no pointer, no adjust), not merely dimmed.
+    for (const r of [rowFocus, rowAperture]) {
+      if (params.depthOfField) { r.removeAttribute('data-off'); r.removeAttribute('data-nav-skip'); r.removeAttribute('aria-disabled'); }
+      else { r.setAttribute('data-off', ''); r.setAttribute('data-nav-skip', ''); r.setAttribute('aria-disabled', 'true'); }
+    }
   };
 
   const reset = (): void => {
@@ -158,7 +168,7 @@ export function createPhotoScreen(ctx: UIContext): PhotoScreen {
   };
 
   const flash = el('div', { class: 'sw-photo__flash' });
-  const toast = el('div', { class: 'sw-photo__toast' }, icon(ICON_CHECK, 24), el('span', {}, 'Photo saved'));
+  const toast = el('div', { class: 'sw-photo__toast' }, icon(ICON_CHECK, 24), el('span', {}, 'Captured'));
   const msg = el('div', { class: 'sw-photo__msg' }, 'UI hidden · press H or move to the right edge to bring it back');
 
   const capture = (): void => {
@@ -284,8 +294,10 @@ export function createPhotoScreen(ctx: UIContext): PhotoScreen {
     if (uiHidden && !CAMERA_KEYS.has(e.code)) setHidden(false);
   }) as EventListener;
 
-  return {
+  const api: PhotoScreen = {
     el: root,
+    /** True while the controls panel owns the keys (T); the game must then ignore its orbit/zoom input. */
+    get panelMode(): boolean { return mode === 'panel'; },
     show() {
       ptrs.clear();
       root.classList.remove('is-drag');
@@ -304,6 +316,7 @@ export function createPhotoScreen(ctx: UIContext): PhotoScreen {
       live.dispose();
       window.clearTimeout(hotTimer);
       ptrs.clear();
+      setMode('camera'); // panelMode must read false once the screen is gone
     },
     onNav(nav) {
       switch (nav) {
@@ -332,4 +345,5 @@ export function createPhotoScreen(ctx: UIContext): PhotoScreen {
       root.remove();
     },
   };
+  return api;
 }

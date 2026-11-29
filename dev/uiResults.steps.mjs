@@ -95,11 +95,18 @@ export default async ({ page, log }) => {
   await press('ArrowRight'); await press('ArrowRight'); await press('Enter');
   ok((await first()) === 'changeCraft()', `CHANGE CRAFT fires changeCraft (got ${JSON.stringify(await acts())})`);
 
-  // one click, one action: a double click must not fire twice
+  // one click, one action. After the first fire the screen is committed: NOTHING else may fire until the next
+  // show(), not even a different button (RACE AGAIN then NEXT TRACK while the game is still rebuilding the track).
   await show('results');
   await page.evaluate(() => { const b = document.querySelector('.rs .sw-btn--primary'); b.click(); b.click(); });
   const dbl = (await acts()).filter((a) => a === 'raceAgain()').length;
   ok(dbl === 1, `double click fires once (got ${dbl})`);
+  await show('results');
+  await page.evaluate(() => { const [a, b] = document.querySelectorAll('.rs .rs-actions .sw-btn'); a.click(); b.click(); });
+  ok(JSON.stringify(await acts()) === '["raceAgain()"]', `RACE AGAIN then NEXT TRACK: only the first fires (got ${JSON.stringify(await acts())})`);
+  ok(await page.evaluate(() => document.querySelector('.rs').classList.contains('is-committed') && document.querySelector('.rs').getAttribute('aria-busy') === 'true'), 'committed state is marked busy');
+  await show('results');
+  ok(await page.evaluate(() => !document.querySelector('.rs').classList.contains('is-committed')), 'show() clears the committed state');
 
   // mouse works too
   await show('results');
@@ -123,9 +130,12 @@ export default async ({ page, log }) => {
   await show('results-champ');
   await press('ArrowRight');
   ok(/^ABANDON CHAMPIONSHIP/.test((await focused()) ?? ''), `focus on abandon (got ${await focused()})`);
-  await press('Enter');
-  ok(await armed(), 'first press arms (CONFIRM?)');
-  ok(!(await acts()).includes('abandonChampionship()'), 'first press does not abandon');
+  // arm, then a double tap within a few ms: must stay armed and must NOT abandon
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(100);
+  ok(await armed(), 'first press arms (CONFIRM?) and an immediate double tap keeps it armed');
+  ok(!(await acts()).includes('abandonChampionship()'), 'double tap never abandons');
   const shownText = await page.evaluate(() => document.querySelector('.rs .sw-btn.is-armed').innerText.replace(/\s+/g, ' ').trim());
   ok(shownText === 'CONFIRM?', `armed button reads CONFIRM? (got "${shownText}")`);
   if (shots) await page.screenshot({ path: `${shots}-armed.png` });
@@ -187,8 +197,15 @@ export default async ({ page, log }) => {
     pips: document.querySelectorAll('.rs-gauge i').length, miss: document.querySelectorAll('.rs-gauge i.is-miss').length,
   }));
   ok(slalom.h1 === 'RING SLALOM COMPLETE' && slalom.table === 0, 'slalom: header and no table');
-  ok(slalom.text.includes('+5.0s') && slalom.text.includes('28 / 30') && slalom.text.includes('SILVER MEDAL') && slalom.text.includes('NEW BEST'), `slalom summary (${slalom.text})`);
+  ok(slalom.text.includes('+5.0s') && slalom.text.includes('28 / 30') && slalom.text.includes('NEW BEST'), `slalom summary (${slalom.text})`);
+  ok(!slalom.text.includes('MEDAL'), 'slalom: the medal is not repeated in the summary');
   ok(slalom.pips === 30 && slalom.miss === 2 && slalom.stamp === 1, 'slalom: ring gauge and medal stamp');
+  const once = await page.evaluate(() => {
+    const all = document.querySelector('.rs').textContent;
+    const count = (w) => all.split(w).length - 1;
+    return { finalTime: count('FINAL TIME'), silver: count('SILVER'), medalText: document.querySelector('.rs-solo__medal')?.textContent };
+  });
+  ok(once.finalTime === 1 && once.silver === 1 && once.medalText === 'SILVER', `solo: final time and medal each shown once (${JSON.stringify(once)})`);
   if (shots) await page.screenshot({ path: `${shots}-slalom.png` });
 
   await show('results-p5');

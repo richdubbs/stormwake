@@ -95,6 +95,7 @@ export default async ({ page, log }) => {
   }
 
   if (run('pause')) {
+    const label = (i) => page.evaluate((k) => document.querySelectorAll('.sw-pause__label')[k]?.textContent, i);
     await page.evaluate(() => window.__show('pause'));
     await page.waitForTimeout(1000);
     await shot('pause');
@@ -108,26 +109,65 @@ export default async ({ page, log }) => {
     await nav('confirm');
     await page.waitForTimeout(350);
     await shot('pause-quit-armed');
-    log('after 1st quit press:', JSON.stringify(await actions()));
+    log('after 1st quit press:', JSON.stringify(await actions()), '| label:', await label(4));
     await nav('confirm');
     log('after 2nd quit press:', JSON.stringify((await actions()).filter((a) => a.startsWith('quit'))));
+
+    // double tap: Enter + Enter 70 ms apart must NOT confirm; a deliberate second press does
+    await page.evaluate(() => window.__show('pause'));
+    await page.waitForTimeout(700);
+    await clearActions();
+    for (let i = 0; i < 4; i++) await nav('down');
+    await page.evaluate(async () => { window.__nav('confirm'); await new Promise((r) => setTimeout(r, 70)); window.__nav('confirm'); });
+    log('double tap quit ->', JSON.stringify((await actions()).filter((a) => a.startsWith('quit'))), '| label:', await label(4));
+    await page.waitForTimeout(400);
+    await nav('confirm');
+    log('deliberate 2nd press ->', JSON.stringify((await actions()).filter((a) => a.startsWith('quit'))));
+
+    // Esc ('back') cancels an armed button instead of resuming; with nothing armed it resumes (UIRoot)
+    await page.evaluate(() => window.__show('pause'));
+    await page.waitForTimeout(700);
+    await clearActions();
+    await nav('down');
+    await nav('confirm'); // arm RESTART
+    await nav('back');
+    log('back while armed -> actions', JSON.stringify((await actions()).filter((a) => a === 'resume()' || a === 'restart()')), '| restart label:', await label(1), '| screen:', await page.evaluate(() => window.__ui.screen));
+    await nav('back');
+    log('back with nothing armed -> actions', JSON.stringify((await actions()).filter((a) => a === 'resume()')));
+
+    // pad Start / P ('start' nav on its own) resumes; Enter's confirm+start pair does not double-fire
+    await page.evaluate(() => window.__show('pause'));
+    await page.waitForTimeout(700);
+    await clearActions();
+    await nav('start');
+    log('start nav ->', JSON.stringify((await actions()).filter((a) => a === 'resume()')));
+    await page.evaluate(() => window.__show('pause'));
+    await page.waitForTimeout(700);
+    await clearActions();
+    await page.keyboard.press('Enter'); // RESUME is focused: confirm + start in one batch
+    await page.waitForTimeout(250);
+    log('Enter on RESUME ->', JSON.stringify((await actions()).filter((a) => a === 'resume()')));
+
     // arming times out
     await page.evaluate(() => window.__show('pause'));
     await page.waitForTimeout(700);
     await nav('down');
     await nav('confirm'); // arm RESTART
     await page.waitForTimeout(3300);
-    log('restart label after 3.3s:', await page.evaluate(() => document.querySelectorAll('.sw-pause__label')[1]?.textContent));
+    log('restart label after 3.3s:', await label(1));
   }
 
   if (run('photo')) {
+    const focusText = () => page.evaluate(() => document.querySelector('.sw-photo .is-focus')?.textContent?.trim());
+    const panelOpen = () => page.evaluate(() => window.__ui.photoPanelOpen);
     await page.evaluate(() => window.__show('photo'));
     await page.waitForTimeout(900);
     await clearActions();
     await shot('photo');
     await nav('left'); // swallowed in camera mode
-    log('focus after a swallowed nav:', await page.evaluate(() => document.querySelector('.sw-photo .is-focus')?.textContent?.trim()));
+    log('focus after a swallowed nav:', await focusText(), '| panelOpen:', await panelOpen());
     await nav('morph');
+    log('panelOpen after T:', await panelOpen());
     await nav('up');
     await nav('up');
     await nav('right');
@@ -135,12 +175,19 @@ export default async ({ page, log }) => {
     await nav('right');
     await page.waitForTimeout(250);
     await shot('photo-panel');
-    await nav('up'); await nav('up'); await nav('up'); await nav('confirm'); // DEPTH OF FIELD on (EXPOSURE -> APERTURE -> FOCUS -> DOF)
+    // depth of field off: Focus / Aperture are inert (skipped by nav, no adjust); DoF row is the label with ON/OFF
+    log('DoF word:', await page.evaluate(() => document.querySelector('.sw-photo__onoff')?.textContent),
+      '| inert rows:', await page.evaluate(() => [...document.querySelectorAll('.sw-photo__row[data-nav-skip]')].length));
+    await nav('up'); // EXPOSURE -> (skips the inert APERTURE and FOCUS) -> DEPTH OF FIELD
+    log('focus after 1x up from EXPOSURE with DoF off:', await focusText());
+    await nav('confirm'); // DEPTH OF FIELD on
     await page.waitForTimeout(250);
-    log('photo actions:', JSON.stringify((await actions()).slice(-4)));
+    log('photo actions:', JSON.stringify((await actions()).filter((a) => a.startsWith('setPhoto')).slice(-1)));
     await shot('photo-panel-dof');
+    await nav('down');
+    log('focus after down from DoF with DoF on (FOCUS is live again):', await focusText());
     await nav('back');
-    log('mode after back:', await page.evaluate(() => document.querySelector('.sw-photo')?.dataset.mode));
+    log('mode after back:', await page.evaluate(() => document.querySelector('.sw-photo')?.dataset.mode), '| panelOpen:', await panelOpen());
     // mouse orbit + wheel
     await clearActions();
     await page.mouse.move(400, 300);
@@ -164,5 +211,7 @@ export default async ({ page, log }) => {
     await page.keyboard.press('h');
     await page.waitForTimeout(400);
     log('ui after H:', await page.evaluate(() => document.querySelector('.sw-photo')?.dataset.ui));
+    await page.evaluate(() => window.__show('title'));
+    log('panelOpen after leaving photo:', await panelOpen());
   }
 };

@@ -3,8 +3,8 @@ import { SettingsStore } from '../src/core/SettingsStore';
 import type { AudioMix, QualityPreset } from '../src/core/types';
 import { PAD_GLYPHS } from '../src/ui/art/settingsGlyphs';
 import {
-  CAMERA_OPTIONS, DRIVE_BINDINGS, FEEL_MAX_CHARS, MENU_BINDINGS, QUALITY_LABELS, QUALITY_PRESETS, RES_MAX, RES_MIN,
-  RES_STEP, RES_STEPS, RESET_ARM_MS, SETTINGS_TABS, VOLUME_ROWS, VOLUME_STEP, cameraKeyToMode, cameraModeToKey,
+  CAMERA_OPTIONS, DRIVE_BINDINGS, FEEL_MAX_CHARS, MENU_BINDINGS, PHOTO_BINDINGS, QUALITY_LABELS, QUALITY_PRESETS, RES_MAX,
+  RES_MIN, RES_STEP, RES_STEPS, RESET_ARM_MS, RESET_MIN_GAP_MS, SETTINGS_TABS, VOLUME_ROWS, VOLUME_STEP, cameraKeyToMode, cameraModeToKey,
   cycleIndex, cycleValue, defaultSettings, formatPercent, formatResolutionScale, isQualityPreset, percentToVolume,
   presetDescription, presetHint, presetTier, pressReset, resolutionToT, snapResolutionScale, stepTab, tToResolution,
   truncateNote, volumeToPercent, withVolume,
@@ -178,16 +178,29 @@ describe('reset to defaults', () => {
     expect(defaultSettings().volumes.master).toBe(fresh.volumes.master);
   });
 
-  it('arms on the first press, fires on the second inside the window', () => {
+  it('arms on the first press, fires on a deliberate second press inside the window', () => {
     const a = pressReset(null, 1000);
-    expect(a).toEqual({ armedAt: 1000, fire: false });
-    expect(pressReset(a.armedAt, 1000 + RESET_ARM_MS)).toEqual({ armedAt: null, fire: true });
-    expect(pressReset(a.armedAt, 1500)).toEqual({ armedAt: null, fire: true });
+    expect(a).toEqual({ armedAt: 1000, fire: false, ignored: false });
+    expect(pressReset(a.armedAt, 1000 + RESET_ARM_MS)).toEqual({ armedAt: null, fire: true, ignored: false });
+    expect(pressReset(a.armedAt, 1000 + RESET_MIN_GAP_MS)).toEqual({ armedAt: null, fire: true, ignored: false });
+    expect(pressReset(a.armedAt, 1500)).toEqual({ armedAt: null, fire: true, ignored: false });
+  });
+
+  it('ignores a double tap right after arming and keeps the armed state', () => {
+    expect(RESET_MIN_GAP_MS).toBeGreaterThanOrEqual(300);
+    const a = pressReset(null, 1000);
+    for (const dt of [0, 1, 60, 200, RESET_MIN_GAP_MS - 1]) {
+      expect(pressReset(a.armedAt, 1000 + dt), `+${dt}ms`).toEqual({ armedAt: 1000, fire: false, ignored: true });
+    }
+    // ...and the window does not restart: a deliberate press measured from the ORIGINAL arm still fires
+    const again = pressReset(a.armedAt, 1060);
+    expect(pressReset(again.armedAt, 1000 + RESET_MIN_GAP_MS + 5).fire).toBe(true);
+    expect(pressReset(again.armedAt, 1000 + RESET_ARM_MS + 1).fire).toBe(false);
   });
 
   it('re-arms instead of firing when the window has expired or the clock went backwards', () => {
-    expect(pressReset(1000, 1000 + RESET_ARM_MS + 1)).toEqual({ armedAt: 1000 + RESET_ARM_MS + 1, fire: false });
-    expect(pressReset(5000, 4000)).toEqual({ armedAt: 4000, fire: false });
+    expect(pressReset(1000, 1000 + RESET_ARM_MS + 1)).toEqual({ armedAt: 1000 + RESET_ARM_MS + 1, fire: false, ignored: false });
+    expect(pressReset(5000, 4000)).toEqual({ armedAt: 4000, fire: false, ignored: false });
   });
 
   it('a store reset really restores every option', () => {
@@ -208,7 +221,7 @@ describe('controls matrix (spec 2.6)', () => {
   });
 
   it('gives every row a unique id, at least one key and a note', () => {
-    const all = [...DRIVE_BINDINGS, ...MENU_BINDINGS];
+    const all = [...DRIVE_BINDINGS, ...MENU_BINDINGS, ...PHOTO_BINDINGS];
     expect(new Set(all.map((b) => b.id)).size).toBe(all.length);
     for (const b of all) {
       expect(b.keys.length, b.id).toBeGreaterThan(0);
@@ -219,6 +232,9 @@ describe('controls matrix (spec 2.6)', () => {
   it('matches the spec keys for the primary bindings', () => {
     const by = Object.fromEntries(DRIVE_BINDINGS.map((b) => [b.id, b]));
     expect(by.throttle!.keys).toEqual(['W', '↑']);
+    expect(by.steer!.keys).toEqual(['A', 'D', '←', '→']);
+    expect(by.steer!.pad).toEqual(['LSX', 'DPADX']);
+    expect(by.pitch!.pad).toEqual(['LSY', 'DPADY']);
     expect(by.throttle!.pad).toEqual(['RT']);
     expect(by.overdrive!.keys).toEqual(['SHIFT', 'J', 'R CTRL']);
     expect(by.overdrive!.pad).toEqual(['RB', 'B']);
@@ -232,19 +248,37 @@ describe('controls matrix (spec 2.6)', () => {
     expect(by.pause!.pad).toEqual(['START']);
   });
 
-  it('covers the menu navigation keys', () => {
-    expect(MENU_BINDINGS.map((b) => b.action)).toEqual(['Navigate', 'Confirm', 'Back / Close', 'Switch Page', 'Morph Preview', 'Settings']);
-    expect(MENU_BINDINGS.find((b) => b.id === 'tabs')!.keys).toEqual(expect.arrayContaining(['Q', 'E']));
+  it('covers the menu navigation keys the input manager emits (Tab / Shift+Tab, NumpadEnter, brackets)', () => {
+    const by = Object.fromEntries(MENU_BINDINGS.map((b) => [b.id, b]));
+    expect(MENU_BINDINGS.map((b) => b.action)).toEqual([
+      'Navigate', 'Confirm', 'Start / Launch', 'Back / Close', 'Previous Page', 'Next Page', 'Morph Preview', 'Settings',
+    ]);
+    expect(by.tabprev!.keys).toEqual(['Q', '[', 'SHIFT TAB']);
+    expect(by.tabnext!.keys).toEqual(['E', ']', 'TAB']);
+    expect(by.confirm!.keys).toEqual(expect.arrayContaining(['ENTER', 'NUM ↵', 'SPACE']));
+    expect(by.start!.pad).toEqual(['START']);
+  });
+
+  it('has a photo-mode section: orbit, zoom, hide UI, capture, controls', () => {
+    const by = Object.fromEntries(PHOTO_BINDINGS.map((b) => [b.id, b]));
+    expect(PHOTO_BINDINGS.map((b) => b.id)).toEqual(['orbit', 'zoom', 'hideui', 'capture', 'controls']);
+    expect(by.orbit!.keys).toEqual(['WASD', 'ARROWS']);
+    expect(by.orbit!.pad).toEqual(['RS']);
+    expect(by.zoom!.keys).toEqual(['Q', 'Z', 'E', 'X']);
+    expect(by.zoom!.pad).toEqual(['RT', 'LT']);
+    expect(by.hideui!.keys).toEqual(['H']);
+    expect(by.capture!.keys).toEqual(expect.arrayContaining(['ENTER']));
+    expect(by.controls!.keys).toEqual(['T']);
   });
 
   it('only references gamepad glyphs that have a chip definition', () => {
-    for (const b of [...DRIVE_BINDINGS, ...MENU_BINDINGS]) {
+    for (const b of [...DRIVE_BINDINGS, ...MENU_BINDINGS, ...PHOTO_BINDINGS]) {
       for (const g of b.pad) expect(PAD_GLYPHS[g], `${b.id}:${g}`).toBeDefined();
     }
   });
 
   it('keeps every feel note within the viewer budget so nothing is cut mid-thought', () => {
-    for (const b of [...DRIVE_BINDINGS, ...MENU_BINDINGS]) {
+    for (const b of [...DRIVE_BINDINGS, ...MENU_BINDINGS, ...PHOTO_BINDINGS]) {
       expect(b.feel.length, b.id).toBeLessThanOrEqual(FEEL_MAX_CHARS);
       expect(truncateNote(b.feel, FEEL_MAX_CHARS), b.id).toBe(b.feel);
     }

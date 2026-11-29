@@ -24,9 +24,7 @@ export const SETTINGS_CSS = /* css */ `
 .sw-set__gear { color: var(--sw-cyan); filter: drop-shadow(0 0 8px var(--sw-cyan-glow)); display: flex; }
 .sw-set__title { flex: 1 1 auto; margin: 0; font-size: 44px; line-height: 1; text-shadow: 0 2px 0 rgba(0,0,0,.5), 0 0 18px rgba(25,227,255,.28); }
 .sw-set__close { position: absolute; right: 28px; top: 24px; z-index: 3; }
-/* The gear button (UIRoot chrome) sits above the drawer in that corner: hide it while we are open, the X takes its place. */
-.sw-gear { transition: transform .16s var(--sw-ease-spring), filter .16s, color .16s, opacity .2s; }
-.sw-root:has(.sw-set[data-open="true"]) .sw-gear { opacity: 0; pointer-events: none; }
+/* UIRoot hides its gear button while the drawer is open; the X takes its place in the same corner. */
 
 /* ── tabs ────────────────────────────────────────────────── */
 .sw-set__tabs { display: flex; align-items: center; gap: 8px; padding: 14px 24px 10px 28px; flex: 0 0 auto; }
@@ -154,18 +152,10 @@ export const SETTINGS_CSS = /* css */ `
 .sw-set .sw-set__bind { min-height: 50px; cursor: default; padding: 3px 12px 3px 16px; gap: 0; column-gap: 6px; }
 .sw-set__act { font-size: 17px; line-height: 1.08; letter-spacing: .03em; text-transform: uppercase; min-width: 0; text-wrap: balance; overflow-wrap: break-word; transition: color .14s; }
 .sw-set__bind.is-focus .sw-set__act { color: #fff; text-shadow: 0 0 12px rgba(25,227,255,.5); }
-.sw-set__caps, .sw-set__pads { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 5px; min-width: 0; }
-.sw-set__caps .sw-key { margin: 0; min-width: 29px; height: 28px; font-size: 14px; padding: 0 7px; }
 .sw-set__bind.is-focus .sw-key { border-color: rgba(200,245,255,.85); background: linear-gradient(180deg, #3b5775, #223750); }
-.sw-set__none { color: var(--sw-faint); font-family: var(--sw-mono); font-style: normal; padding-left: 8px; }
-.sw-pad { display: inline-flex; align-items: stretch; height: 28px; font-family: var(--sw-mono); font-style: normal; font-size: 13px; font-weight: 800; letter-spacing: 0; color: var(--sw-ink);
-  background: linear-gradient(180deg, #243850, #15253a); border: 1px solid rgba(160,220,255,.42); border-radius: 14px; overflow: hidden; }
-.sw-pad > span { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; min-width: 26px; white-space: nowrap; }
-.sw-pad > span + span { border-left: 1px solid rgba(160,220,255,.3); background: rgba(255,255,255,.05); color: #c6e8fa; padding: 0 7px; }
-.sw-pad__x:has(.sw-pad__disc) { padding: 0 4px 0 5px; }
-.sw-pad__disc { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; font-style: normal; font-size: 13px; font-weight: 800; color: #04121c; background: var(--c); }
 .sw-set__bind.is-focus .sw-pad { border-color: rgba(200,245,255,.85); }
 .sw-set__sect { display: flex; align-items: center; gap: 12px; margin: 10px 0 0 0; font-size: 15px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; color: var(--sw-dim); }
+.sw-set__sect:first-child { margin-top: 0; }
 .sw-set__sect::before { content: ""; width: 10px; height: 10px; background: var(--sw-amber); transform: skewX(-24deg); box-shadow: 0 0 8px rgba(255,178,26,.6); }
 .sw-set__sect::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(255,178,26,.5), transparent); }
 .sw-set__feel { flex: 0 0 auto; display: flex; gap: 14px; align-items: flex-start; margin-top: 8px; padding: 10px 16px 10px 20px; min-height: 66px;

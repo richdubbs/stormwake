@@ -1,6 +1,15 @@
 /**
- * Keycap and gamepad glyph chips for the settings drawer's binding viewer. Pure DOM/SVG, no images:
- * every pad control is a split chip, Xbox name on the left half, PlayStation name on the right.
+ * Keycap and gamepad glyph chips for the binding viewer (settings drawer, and anything else that wants the
+ * same table). Pure DOM/SVG, no images: every pad control is a split chip, Xbox name on the left half,
+ * PlayStation name on the right.
+ *
+ * PUBLIC API (names are stable, other screens import them):
+ *   keycaps(keys: readonly string[]): HTMLElement          kit `.sw-key` caps in a wrapping flex cluster
+ *   padChips(ids: readonly PadGlyphId[]): HTMLElement      gamepad chips ("-" when the list is empty)
+ *   padChip(id: PadGlyphId): HTMLElement                   a single chip
+ *   GLYPH_CSS                                              styles for both; register once with
+ *                                                          ctx.addStyle('settings-glyphs', GLYPH_CSS)
+ * Feed them from DRIVE_BINDINGS / MENU_BINDINGS / PHOTO_BINDINGS in ./settingsLogic (BindingRow.keys / .pad).
  */
 import { el, svg } from '../kit/dom';
 import type { PadGlyphId } from './settingsLogic';
@@ -34,10 +43,13 @@ export const PAD_GLYPHS: Readonly<Record<PadGlyphId, PadGlyphDef>> = {
   LSX: { x: 'LS', axis: 'h', title: 'Left stick, horizontal' },
   LSY: { x: 'LS', axis: 'v', title: 'Left stick, vertical' },
   LS: { x: 'LS', title: 'Left stick' },
+  RS: { x: 'RS', title: 'Right stick' },
   R3: { x: 'R3', title: 'Right stick click' },
   START: { x: 'START', p: 'OPTIONS', title: 'Start / Options' },
   BACK: { x: 'BACK', title: 'Back / View' },
   DPAD: { x: 'D-PAD', title: 'D-pad' },
+  DPADX: { x: 'D-PAD', axis: 'h', title: 'D-pad, left and right' },
+  DPADY: { x: 'D-PAD', axis: 'v', title: 'D-pad, up and down' },
 };
 
 function shape(kind: PsShape): SVGSVGElement {
@@ -84,3 +96,16 @@ export function keycaps(keys: readonly string[]): HTMLElement {
   for (const k of keys) wrap.appendChild(el('span', { class: 'sw-key', text: k }));
   return wrap;
 }
+
+/** Styles for keycaps() / padChips(). Idempotent through ctx.addStyle('settings-glyphs', GLYPH_CSS). */
+export const GLYPH_CSS = /* css */ `
+.sw-set__caps, .sw-set__pads { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 5px; min-width: 0; }
+.sw-set__caps .sw-key { margin: 0; min-width: 29px; height: 28px; font-size: 14px; padding: 0 7px; }
+.sw-set__none { color: var(--sw-faint); font-family: var(--sw-mono); font-style: normal; font-size: 14px; padding-left: 8px; }
+.sw-pad { display: inline-flex; align-items: stretch; height: 28px; font-family: var(--sw-mono); font-style: normal; font-size: 13px; font-weight: 800; letter-spacing: 0; color: var(--sw-ink);
+  background: linear-gradient(180deg, #243850, #15253a); border: 1px solid rgba(160,220,255,.42); border-radius: 14px; overflow: hidden; }
+.sw-pad > span { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 8px; min-width: 26px; white-space: nowrap; }
+.sw-pad > span + span { border-left: 1px solid rgba(160,220,255,.3); background: rgba(255,255,255,.05); color: #c6e8fa; padding: 0 7px; }
+.sw-pad__x:has(.sw-pad__disc) { padding: 0 4px 0 5px; }
+.sw-pad__disc { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; font-style: normal; font-size: 13px; font-weight: 800; color: #04121c; background: var(--c); }
+`;

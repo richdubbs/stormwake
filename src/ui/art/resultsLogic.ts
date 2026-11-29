@@ -3,7 +3,7 @@
  * (tests/uiResults.test.ts) so the screen itself only has to turn these view models into nodes.
  */
 import type { ChampionshipView, EventMode, Medal, RaceResults, StandingRow } from '../../core/types';
-import { fmtGap, fmtTime, ordinalSuffix } from '../kit/dom';
+import { fmtTime, ordinalSuffix } from '../kit/dom';
 
 // ───────────────────────────── header / kind ─────────────────────────────
 
@@ -65,8 +65,16 @@ export interface PositionView {
 export function positionView(r: RaceResults): PositionView {
   const of = Math.max(1, r.standings.length, r.config.opponents + 1);
   if (r.failed) return { num: 'DNF', suffix: '', tier: 'dnf', of };
-  const pos = Math.max(1, Math.round(r.position));
+  const rounded = Math.round(r.position);
+  if (!Number.isFinite(rounded) || rounded < 1) return { num: '—', suffix: '', tier: 'plain', of }; // bad data: never "NaNTH"
+  const pos = rounded;
   return { num: String(pos), suffix: ordinalSuffix(pos).toUpperCase(), tier: tierForPosition(pos), of };
+}
+
+/** Line under the big position: "OF 12 RACERS", "SOLO RUN" for a lone boat, "DID NOT FINISH". */
+export function ofLabel(pv: PositionView): string {
+  if (pv.tier === 'dnf') return 'DID NOT FINISH';
+  return pv.of <= 1 ? 'SOLO RUN' : `OF ${pv.of} RACERS`;
 }
 
 /** The medal to stamp: whatever the game awarded, never on a failed race. */
@@ -85,7 +93,13 @@ export interface TimeView {
   penalty: string | null; // "+5.0s"
 }
 
-export const NO_TIME = '-:--.---';
+/** Shown instead of a time when there is none (failed race, bad data): a word, not loose dashes. */
+export const NO_TIME = 'DNF';
+
+/** Table-width time: m:ss.t from 10 minutes up so a 9-character time never overflows a narrow column. */
+export function fmtRaceTime(seconds: number): string {
+  return seconds >= 600 ? fmtTime(seconds, 1) : fmtTime(seconds);
+}
 
 export function fmtPenalty(seconds: number): string { return `+${seconds.toFixed(1)}s`; }
 
@@ -171,11 +185,17 @@ export function sortedStandings(rows: readonly StandingRow[]): StandingRow[] {
   return rows.map((row, i) => ({ row, i })).sort((a, b) => a.row.position - b.row.position || a.i - b.i).map((x) => x.row);
 }
 
-/** Gap text. Gaps of 100 s and more switch to m:ss.t so the column never overflows. */
+/**
+ * Gap text, at most 7 characters (8 with the "~" of an estimate): 3 decimals under 100 s, m:ss.t up to
+ * 10 minutes and m:ss beyond, so the column never overflows ("+44:19" instead of "+44:19.4").
+ */
 export function gapText(seconds: number, estimated = false): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return '—';
-  if (estimated) return `~+${seconds < 100 ? seconds.toFixed(1) : fmtTime(seconds, 0)}`;
-  return seconds < 100 ? fmtGap(seconds) : `+${fmtTime(seconds, 1)}`;
+  let body: string;
+  if (seconds < 100) body = estimated ? seconds.toFixed(1) : seconds.toFixed(3);
+  else if (seconds < 600) body = fmtTime(seconds, estimated ? 0 : 1);
+  else body = fmtTime(seconds, 0);
+  return `${estimated ? '~' : ''}+${body}`;
 }
 
 export function pilotView(row: Pick<StandingRow, 'pilot' | 'isPlayer'>): { name: string; tag: boolean } {
@@ -198,9 +218,9 @@ export function standingViews(rows: readonly StandingRow[]): RowView[] {
       craft: row.boatName,
       color: row.color,
       isPlayer: row.isPlayer,
-      bestLap: row.bestLap > 0 ? fmtTime(row.bestLap) : '—',
+      bestLap: row.bestLap > 0 ? fmtRaceTime(row.bestLap) : '—',
       fastestLap: fastest > 0 && row.bestLap > 0 && row.bestLap <= fastest + 1e-6,
-      time: dnf ? 'DNF' : fmtTime(row.totalTime),
+      time: dnf ? 'DNF' : fmtRaceTime(row.totalTime),
       gap: dnf ? gapText(row.gap, true) : row.position === 1 && row.gap <= 0 ? '—' : gapText(row.gap),
       dnf,
     };
@@ -243,16 +263,28 @@ export function playerRank(rows: readonly ChampRow[]): number | null {
   return rows.find((r) => r.isPlayer)?.rank ?? null;
 }
 
-/** Most championship rows the left column can hold on a 720px stage. */
+/** Most championship lines (rows plus "…" markers) the left column can hold on a 720px stage. */
 export const CHAMP_MAX_ROWS = 12;
 
-/** Keeps the top rows and always the player's own row (appended after a gap) when the table is too long. */
-export function limitChampRows(rows: readonly ChampRow[], max = CHAMP_MAX_ROWS): ChampRow[] {
-  if (rows.length <= max) return rows.slice();
-  const head = rows.slice(0, max - 1);
-  if (head.some((r) => r.isPlayer)) return rows.slice(0, max);
-  const me = rows.find((r) => r.isPlayer);
-  return me ? [...head, me] : rows.slice(0, max);
+export type ChampItem = { kind: 'row'; row: ChampRow } | { kind: 'more'; count: number };
+
+/**
+ * Fits a championship table into `max` lines. Long tables keep the top rows and always the player's own row,
+ * and say how many rows were left out with a "more" marker line (never a silent cut).
+ */
+export function champItems(rows: readonly ChampRow[], max = CHAMP_MAX_ROWS): ChampItem[] {
+  const row = (r: ChampRow): ChampItem => ({ kind: 'row', row: r });
+  const n = rows.length;
+  if (n <= max) return rows.map(row);
+  const me = rows.findIndex((r) => r.isPlayer);
+  if (me < 0 || me < max - 1) {
+    return [...rows.slice(0, max - 1).map(row), { kind: 'more', count: n - (max - 1) }];
+  }
+  const trailing = n - 1 - me;
+  const head = max - 2 - (trailing > 0 ? 1 : 0);
+  const out: ChampItem[] = [...rows.slice(0, head).map(row), { kind: 'more', count: me - head }, row(rows[me]!)];
+  if (trailing > 0) out.push({ kind: 'more', count: trailing });
+  return out;
 }
 
 /** Row height of the championship table for a given row count (keeps 12 pilots on a 720px stage). */
@@ -312,18 +344,23 @@ export function buttonPlan(ch: ChampionshipView | null): ButtonPlan[] {
   ];
 }
 
-/** First press arms, a second press inside the window confirms; the window then lapses by itself. */
+/**
+ * First press arms, a second press inside the window confirms; the window then lapses by itself. A second
+ * press that lands within `minConfirmMs` of arming is a double tap: it is ignored (stays armed, never
+ * confirms and never re-arms), so a stray double tap cannot abandon a championship.
+ */
 export class ArmGate {
   private armedAt = Number.NEGATIVE_INFINITY;
-  constructor(readonly windowMs = 3000) {}
+  constructor(readonly windowMs = 3000, readonly minConfirmMs = 350) {}
   isArmed(nowMs: number): boolean { return nowMs - this.armedAt < this.windowMs; }
-  press(nowMs: number): 'armed' | 'confirmed' {
-    if (this.isArmed(nowMs)) { this.armedAt = Number.NEGATIVE_INFINITY; return 'confirmed'; }
+  press(nowMs: number): 'armed' | 'confirmed' | 'ignored' {
+    if (this.isArmed(nowMs)) {
+      if (nowMs - this.armedAt < this.minConfirmMs) return 'ignored';
+      this.armedAt = Number.NEGATIVE_INFINITY;
+      return 'confirmed';
+    }
     this.armedAt = nowMs;
     return 'armed';
   }
   disarm(): void { this.armedAt = Number.NEGATIVE_INFINITY; }
 }
-
-/** After one action fired, further ones are ignored for this long (a double press must not fire twice). */
-export const ACTION_LOCK_MS = 900;

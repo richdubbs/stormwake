@@ -70,7 +70,7 @@ const CSS = /* css */ `
 .hA-ss__n { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 132px; letter-spacing: -.02em; --lt-sw: 14px; --lt-gr: 26px;
   --lt-g: rgba(25,227,255,.8); --lt-fill: linear-gradient(180deg, #ffffff 0%, #f6fcff 44%, #c4e6f4 52%, #ffffff 100%); }
 .hA-ss__stack[data-beat="1"] .hA-ss__n { --lt-g: rgba(255,178,26,.85); --lt-fill: linear-gradient(180deg, #ffffff 0%, #fffaf0 44%, #ffe0a8 52%, #ffffff 100%); }
-.hA-ss__stack[data-beat="0"] .hA-ss__num { transform: scale(calc(1 + var(--t) * .3)); opacity: calc(min(1, 1.6 * (1 - var(--t)))); }
+.hA-ss__stack[data-beat="0"] .hA-ss__num { transform: scale(calc(1 + var(--t) * .3)); opacity: calc(min(1, 2.2 * (1 - var(--t)))); }
 .hA-ss__stack[data-beat="0"] .hA-ss__n { font-size: 120px; --lt-g: rgba(39,224,143,.9);
   --lt-fill: linear-gradient(180deg, #f6fff2 0%, #8dffbd 38%, #12c874 52%, #ffe45c 100%); }
 .hA-ss__burst { position: absolute; left: -84px; top: -84px; width: 168px; height: 168px; border-radius: 50%; opacity: 0;

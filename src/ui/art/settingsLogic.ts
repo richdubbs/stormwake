@@ -161,24 +161,46 @@ export function defaultSettings(): Settings {
 }
 
 export const RESET_ARM_MS = 3000;
+/** A second press this soon after arming is a double tap, not a confirmation: it is ignored. */
+export const RESET_MIN_GAP_MS = 350;
 
-export interface ResetPress { armedAt: number | null; fire: boolean }
-
-/**
- * Confirm-arming for "Reset to defaults": the first press arms (and starts the clock), a second press
- * inside `windowMs` fires, a late second press just re-arms. `armedAt` is the previous result's value.
- */
-export function pressReset(armedAt: number | null, now: number, windowMs = RESET_ARM_MS): ResetPress {
-  if (armedAt !== null && now >= armedAt && now - armedAt <= windowMs) return { armedAt: null, fire: true };
-  return { armedAt: now, fire: false };
+export interface ResetPress {
+  /** Arm timestamp to carry into the next call (null = disarmed). */
+  armedAt: number | null;
+  /** True when this press confirms the reset. */
+  fire: boolean;
+  /** True when the press was swallowed as a double tap (state unchanged, nothing to repaint). */
+  ignored: boolean;
 }
 
-// ───────────────────────────── controls matrix (spec 2.6) ─────────────────────────────
+/**
+ * Confirm-arming for "Reset to defaults". The first press arms and starts the clock. A second press less than
+ * `minGapMs` later is a double tap and is ignored (the armed state is kept). A second press between `minGapMs`
+ * and `windowMs` fires; a later one just re-arms. `armedAt` is the previous result's value.
+ */
+export function pressReset(
+  armedAt: number | null, now: number, windowMs = RESET_ARM_MS, minGapMs = RESET_MIN_GAP_MS,
+): ResetPress {
+  if (armedAt !== null && now >= armedAt) {
+    const dt = now - armedAt;
+    if (dt < minGapMs) return { armedAt, fire: false, ignored: true };
+    if (dt <= windowMs) return { armedAt: null, fire: true, ignored: false };
+  }
+  return { armedAt: now, fire: false, ignored: false };
+}
 
-/** Gamepad glyph ids; the glyph module maps each to an Xbox / PlayStation chip. */
+// ───────────────────────────── controls matrix (spec 2.6 + InputManager) ─────────────────────────────
+//
+// SHARED DATA: the pause screen (or any other screen) can render the same table with
+//   DRIVE_BINDINGS / MENU_BINDINGS / PHOTO_BINDINGS   the rows below (stable names; spec-2.6 rows are exact)
+//   keycaps(row.keys), padChips(row.pad)              ../art/settingsGlyphs.ts, return ready-made DOM nodes
+//   GLYPH_CSS                                         register once: ctx.addStyle('settings-glyphs', GLYPH_CSS)
+// Keycap labels are plain strings, gamepad glyphs are PadGlyphId values; nothing here touches the DOM.
+
+/** Gamepad glyph ids; settingsGlyphs.ts maps each to an Xbox / PlayStation chip. */
 export type PadGlyphId =
   | 'RT' | 'LT' | 'RB' | 'LB' | 'A' | 'B' | 'X' | 'Y'
-  | 'LSX' | 'LSY' | 'LS' | 'R3' | 'START' | 'BACK' | 'DPAD';
+  | 'LSX' | 'LSY' | 'LS' | 'RS' | 'R3' | 'START' | 'BACK' | 'DPAD' | 'DPADX' | 'DPADY';
 
 export interface BindingRow {
   readonly id: string;
@@ -190,14 +212,15 @@ export interface BindingRow {
   readonly feel: string;
 }
 
+/** The ten driving actions of spec 2.6 (keys exactly as specified; D-pad chips added from InputManager). */
 export const DRIVE_BINDINGS: readonly BindingRow[] = [
   { id: 'throttle', action: 'Throttle', keys: ['W', '↑'], pad: ['RT'],
     feel: 'Progressive x^1.25 curve for a silky low-speed launch and instant full-power punch.' },
   { id: 'brake', action: 'Brake / Reverse', keys: ['S', '↓'], pad: ['LT'],
     feel: 'Water-brake flap deceleration and instant reverse thrust below 5 kt. Feeds Super Start and Dive-Vault.' },
-  { id: 'steer', action: 'Steer / Air Roll-Yaw', keys: ['A', 'D', '←', '→'], pad: ['LSX'],
-    feel: 'Exponential curve with a 0.08 deadzone and 45 ms anti-twitch smoothing.' },
-  { id: 'pitch', action: 'Air Pitch', keys: ['W', 'S', '↑', '↓'], pad: ['LSY'],
+  { id: 'steer', action: 'Steer / Air Roll-Yaw', keys: ['A', 'D', '←', '→'], pad: ['LSX', 'DPADX'],
+    feel: 'Exponential curve with a 0.08 deadzone and 45 ms anti-twitch smoothing. The D-pad steers too.' },
+  { id: 'pitch', action: 'Air Pitch', keys: ['W', 'S', '↑', '↓'], pad: ['LSY', 'DPADY'],
     feel: 'Airborne only. Trim the bow up or down to match the water slope on landing.' },
   { id: 'overdrive', action: 'Overdrive', keys: ['SHIFT', 'J', 'R CTRL'], pad: ['RB', 'B'],
     feel: 'Hold to engage Overdrive Morph and Aegis Hull. Release to coast cleanly in Overspeed.' },
@@ -213,19 +236,38 @@ export const DRIVE_BINDINGS: readonly BindingRow[] = [
     feel: 'Freezes the simulation. Includes free-orbit Photo Mode with depth of field and shutter freeze.' },
 ];
 
+/** Menu navigation (InputManager nav bindings). */
 export const MENU_BINDINGS: readonly BindingRow[] = [
   { id: 'nav', action: 'Navigate', keys: ['WASD', 'ARROWS'], pad: ['DPAD', 'LS'],
     feel: 'Move the highlight. Hold to repeat; left and right adjust sliders and options.' },
-  { id: 'confirm', action: 'Confirm', keys: ['ENTER', 'SPACE'], pad: ['A'],
-    feel: 'Activate the highlighted control.' },
+  { id: 'confirm', action: 'Confirm', keys: ['ENTER', 'NUM ↵', 'SPACE'], pad: ['A'],
+    feel: 'Activate the highlighted control. Numpad Enter works like Enter.' },
+  { id: 'start', action: 'Start / Launch', keys: ['ENTER', 'NUM ↵'], pad: ['START'],
+    feel: 'Title prompts and Launch buttons. Enter sends Confirm, then Start.' },
   { id: 'back', action: 'Back / Close', keys: ['ESC', 'BKSP'], pad: ['B'],
     feel: 'Close this drawer, or go back one screen.' },
-  { id: 'tabs', action: 'Switch Page', keys: ['Q', 'E'], pad: ['LB', 'RB'],
-    feel: 'Previous and next tab. The brackets [ and ] work too.' },
+  { id: 'tabprev', action: 'Previous Page', keys: ['Q', '[', 'SHIFT TAB'], pad: ['LB'],
+    feel: 'Previous tab or mode. Hold Shift with Tab, or use the left bracket.' },
+  { id: 'tabnext', action: 'Next Page', keys: ['E', ']', 'TAB'], pad: ['RB'],
+    feel: 'Next tab or mode. Tab and the right bracket work too.' },
   { id: 'morph', action: 'Morph Preview', keys: ['T'], pad: ['X', 'Y'],
     feel: 'Boat select only: toggle the Overdrive Morph preview.' },
   { id: 'settings', action: 'Settings', keys: ['O'], pad: [],
     feel: 'Open or close this drawer from any menu, or use the gear button.' },
+];
+
+/** Photo mode (InputManager look bindings + PhotoScreen keys). Positive zoom = dolly out (E / X, LT). */
+export const PHOTO_BINDINGS: readonly BindingRow[] = [
+  { id: 'orbit', action: 'Orbit', keys: ['WASD', 'ARROWS'], pad: ['RS'],
+    feel: 'Swing the free camera around the boat. Mouse drag orbits too.' },
+  { id: 'zoom', action: 'Zoom In / Out', keys: ['Q', 'Z', 'E', 'X'], pad: ['RT', 'LT'],
+    feel: 'Q or Z dolly in, E or X dolly out. RT dollies in, LT out. The mouse wheel zooms too.' },
+  { id: 'hideui', action: 'Hide UI', keys: ['H'], pad: [],
+    feel: 'Fade out the photo-mode interface for a clean frame. Any other key brings it back.' },
+  { id: 'capture', action: 'Capture', keys: ['ENTER', 'NUM ↵', 'SPACE'], pad: ['A'],
+    feel: 'Take the shot while the camera is live.' },
+  { id: 'controls', action: 'Photo Controls', keys: ['T'], pad: ['X', 'Y'],
+    feel: 'Switch between orbiting the camera and the field of view, depth of field and exposure panel.' },
 ];
 
 /** Longest feel note the viewer shows before trimming (the strip also clamps to two lines). */

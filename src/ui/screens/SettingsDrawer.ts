@@ -9,9 +9,9 @@
  */
 import type { QualityPreset, UINav, UISound } from '../../core/types';
 import { SETTINGS_CSS } from '../art/settingsStyle';
-import { keycaps, padChips } from '../art/settingsGlyphs';
+import { GLYPH_CSS, keycaps, padChips } from '../art/settingsGlyphs';
 import {
-  CAMERA_OPTIONS, DRIVE_BINDINGS, FEEL_MAX_CHARS, MENU_BINDINGS, QUALITY_LABELS, QUALITY_PRESETS, RES_MAX, RES_MIN, RES_STEP,
+  CAMERA_OPTIONS, DRIVE_BINDINGS, FEEL_MAX_CHARS, MENU_BINDINGS, PHOTO_BINDINGS, QUALITY_LABELS, QUALITY_PRESETS, RES_MAX, RES_MIN, RES_STEP,
   RES_STEPS, RESET_ARM_MS, SETTINGS_TABS, VOLUME_ROWS, VOLUME_STEP, cameraKeyToMode, cameraModeToKey, cycleValue,
   defaultSettings, formatPercent, formatResolutionScale, isQualityPreset, percentToVolume, presetDescription,
   presetHint, presetTier, pressReset, snapResolutionScale, stepTab, truncateNote, volumeToPercent, withVolume,
@@ -32,11 +32,11 @@ type FocusTarget = 'tab' | 'page' | 'none';
 type Dir = 'next' | 'prev' | 'none';
 
 export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
+  ctx.addStyle('settings-glyphs', GLYPH_CSS);
   ctx.addStyle('settings', SETTINGS_CSS);
   const dis = new Disposer();
   const settings = ctx.settings;
   const sound = (k: UISound): void => ctx.sound(k);
-  const reduceMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let isOpenNow = false;
   let active = 0;
@@ -60,9 +60,25 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
       confirm: () => { const next = cycleValue(values, api.get(), 1); api.set(next); sound('tick'); apply(next); },
     });
   };
-  /** Programmatic nav focus: UIRoot listens for mouse pointerover on the stage, so reuse that path. */
-  const focusNode = (n: HTMLElement | null): void => {
-    n?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+  /** Move the nav focus (shell `ctx.focus`) with the usual move sound; no-op when `n` already has it. */
+  const moveFocus = (n: HTMLElement | null): void => {
+    if (!n || n.classList.contains('is-focus')) return;
+    ctx.focus(n);
+    sound('move');
+  };
+  /**
+   * Deterministic Up/Down for a page: explicit index-based moves, so focus never depends on geometry (page
+   * animations, scrolling, key-repeat). Up from the first row goes to the active tab; Down from the last row
+   * stays put. Existing handlers (left/right/confirm/focus/blur) are kept.
+   */
+  const linkColumn = (rows: readonly HTMLElement[]): void => {
+    rows.forEach((r, i) => {
+      navigable(r, {
+        ...navHandlers(r),
+        up: () => { moveFocus(i === 0 ? tabs[active] ?? null : rows[i - 1] ?? null); return true; },
+        down: () => { moveFocus(rows[i + 1] ?? null); return true; },
+      });
+    });
   };
 
   // ── GRAPHICS ──────────────────────────────────────────────────────────────────
@@ -157,8 +173,16 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
     resetBtn.removeAttribute('data-armed');
     if (!resetBtn.hasAttribute('data-done')) resetLabel.textContent = 'Reset to defaults';
   };
+  /** Back to the idle look (also drops a lingering "restored" flash). */
+  const resetButtonState = (): void => {
+    window.clearTimeout(doneTimer);
+    resetBtn.removeAttribute('data-done');
+    disarm();
+    resetLabel.textContent = 'Reset to defaults';
+  };
   const onResetPress = (): void => {
     const r = pressReset(armedAt, performance.now(), RESET_ARM_MS);
+    if (r.ignored) return; // a double tap right after arming must not confirm: keep the armed state untouched
     window.clearTimeout(armTimer);
     if (r.fire) {
       disarm();
@@ -202,18 +226,26 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
     if (node === bindRows[0]) to = 0;
     else if (top < list.scrollTop) to = top;
     else if (bottom > list.scrollTop + list.clientHeight) to = bottom - list.clientHeight;
-    if (to !== null) list.scrollTo({ top: Math.max(0, to), behavior: reduceMotion ? 'auto' : 'smooth' });
+    // Instant, never animated: a smooth scroll restarts on every key-repeat and rows would never come into view.
+    if (to !== null) list.scrollTop = Math.max(0, to);
   };
   const showFeel = (b: BindingRow): void => feelText.set(truncateNote(b.feel, FEEL_MAX_CHARS));
   const bindRow = (b: BindingRow): HTMLElement => {
     const r = el('div', { class: 'sw-row sw-set__bind', aria: { label: `${b.action}: ${b.keys.join(' ')}` } },
       el('span', { class: 'sw-set__act' }, b.action), keycaps(b.keys), padChips(b.pad));
-    navigable(r, { focus: () => { showFeel(b); ensureVisible(r); }, confirm: () => showFeel(b) });
+    navigable(r, {
+      focus: () => { showFeel(b); ensureVisible(r); },
+      confirm: () => showFeel(b),
+      left: () => true, // read-only rows: never let a sideways press jump somewhere else
+      right: () => true,
+    });
     bindRows.push(r);
     return r;
   };
-  list.append(...DRIVE_BINDINGS.map(bindRow),
-    el('div', { class: 'sw-set__sect' }, 'Menu navigation'), ...MENU_BINDINGS.map(bindRow));
+  const sect = (text: string): HTMLElement => el('div', { class: 'sw-set__sect' }, text);
+  list.append(sect('Driving'), ...DRIVE_BINDINGS.map(bindRow),
+    sect('Menu navigation'), ...MENU_BINDINGS.map(bindRow),
+    sect('Photo mode'), ...PHOTO_BINDINGS.map(bindRow));
   showFeel(DRIVE_BINDINGS[0]!);
   dis.listen(list, 'scroll', updateFades, { passive: true });
   dis.add(ctx.onResize(updateFades));
@@ -239,7 +271,9 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
     navigable(node, {
       left: () => { go(stepTab(i, -1), 'tab', 'prev'); return true; },
       right: () => { go(stepTab(i, 1), 'tab', 'next'); return true; },
-      confirm: () => { if (i !== active) go(i, 'tab'); else focusNode(pages[i]!.first); },
+      up: () => { moveFocus(closeBtn); return true; },
+      down: () => { moveFocus(pages[active]!.first); return true; },
+      confirm: () => { if (i !== active) go(i, 'tab'); else moveFocus(pages[i]!.first); },
     });
     node.addEventListener('click', () => { sound('select'); go(i, 'tab'); });
     tablist.appendChild(node);
@@ -258,8 +292,8 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   }
   function go(i: number, focus: FocusTarget, dir?: Dir): void {
     if (i !== active) selectTab(i, dir ?? (i > active ? 'next' : 'prev'));
-    if (focus === 'tab') focusNode(tabs[i]!);
-    else if (focus === 'page') focusNode(pages[i]!.first);
+    if (focus === 'tab') moveFocus(tabs[i]!);
+    else if (focus === 'page') moveFocus(pages[i]!.first);
   }
   const bump = (kb: string, pad: string, step: -1 | 1, title: string): HTMLElement => {
     const b = el('span', { class: 'sw-set__bump', title, role: 'button', aria: { label: title } },
@@ -270,9 +304,14 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
 
   // ── shell ─────────────────────────────────────────────────────────────────────
   const closeBtn = button(icon(ICON_CLOSE, 22), {
-    size: 'icon', variant: 'ghost', label: 'Close settings', onClick: () => requestClose(),
-  }, () => undefined); // UIRoot plays the 'back' sound when it closes the drawer
+    size: 'icon', variant: 'ghost', label: 'Close settings', onClick: () => ctx.closeSettings(),
+  }, () => undefined); // the shell plays the 'back' sound when it closes the drawer
   closeBtn.classList.add('sw-set__close');
+  navigable(closeBtn, { ...navHandlers(closeBtn), down: () => { moveFocus(tabs[active] ?? null); return true; } });
+  linkColumn([quality.el, res.el, telemetry.el]);
+  linkColumn(volumeRows.map((v) => v.el));
+  linkColumn([timer.el, rumble.el, camera.el, resetBtn]);
+  linkColumn(bindRows);
 
   const panel = el('div', { class: 'sw-panel sw-set__panel' },
     el('header', { class: 'sw-set__head' },
@@ -288,7 +327,7 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
       { kb: 'ESC', pad: 'B', label: 'Close' },
     ])));
   const root = el('div', { class: 'sw-drawer sw-set', role: 'dialog', aria: { label: 'Settings', modal: true, hidden: true }, data: { open: 'false' } }, panel);
-  dis.listen(root, 'click', (e) => { if (e.target === root) requestClose(); });
+  dis.listen(root, 'click', (e) => { if (e.target === root) ctx.closeSettings(); }); // the dim area left of the panel
 
   // ── sync with the store ───────────────────────────────────────────────────────
   const sync = (): void => {
@@ -308,23 +347,15 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   selectTab(0, 'none');
 
   // ── open / close ──────────────────────────────────────────────────────────────
-  /**
-   * Ask UIRoot to close us through its own toggle path (the O hotkey handler) so its focus and `hidden`
-   * bookkeeping stays in one place; if it ignores the key on this screen, close ourselves.
-   */
-  function requestClose(): void {
-    if (!isOpenNow) return;
-    root.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyO', key: 'o', cancelable: true }));
-    if (isOpenNow) { sound('back'); api.close(); }
-  }
-
   const api: SettingsDrawer = {
     el: root,
     get isOpen() { return isOpenNow; },
     open() {
       if (isOpenNow) return;
       isOpenNow = true;
-      window.clearTimeout(hideTimer);
+      window.clearTimeout(hideTimer); // a quick close -> open must not be hidden by our own pending timer
+      root.hidden = false;
+      resetButtonState();
       sync();
       selectTab(0, 'none'); // always open on GRAPHICS, focus lands on the quality row
       root.setAttribute('aria-hidden', 'false');
@@ -336,7 +367,7 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
     close() {
       if (!isOpenNow) return;
       isOpenNow = false;
-      disarm();
+      resetButtonState();
       root.setAttribute('data-open', 'false');
       root.setAttribute('aria-hidden', 'true');
       window.clearTimeout(hideTimer);

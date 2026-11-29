@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HoverMemory, MODE_TABS, cardPose, courseStats, eventModeFor, fitRatio, fmtBest, fmtLaps, fmtLengthKm,
-  initialCardIndex, lapsForMode, medalLabel, parText, splitName, stepIndex, tabIndexOf, wrapIndex, NO_TIME,
+  CHAMP_POINTS, HoverMemory, MODE_TABS, NO_TIME, cardPose, championshipRounds, courseStats, eventModeFor,
+  firstClause, fitRatio, fmtBest, fmtLaps, fmtLengthKm, fmtPoints, initialCardIndex, lapsForMode, medalLabel,
+  neighbourShift, parText, splitName, stepIndex, tabIndexOf, wrapIndex,
   type RecordSource,
 } from '../src/ui/art/trackCardInfo';
 import { TRACKS, isPlayable } from '../src/tracks/trackCatalog';
@@ -76,6 +77,40 @@ describe('formatting', () => {
   });
 });
 
+describe('championship tour numbers', () => {
+  it('runs every playable track as a race, a slalom and a gauntlet heat', () => {
+    expect(championshipRounds(2)).toBe(6);
+    expect(championshipRounds(1)).toBe(3);
+    expect(championshipRounds(0)).toBe(0);
+    expect(championshipRounds(-4)).toBe(0);
+    expect(championshipRounds(TRACKS.filter((t) => t.playable).length)).toBe(6);
+  });
+  it('formats the points table', () => {
+    expect(CHAMP_POINTS).toEqual([12, 9, 7, 5]);
+    expect(fmtPoints()).toBe('12\u00b79\u00b77\u00b75\u2026');
+    expect(fmtPoints([3, 2, 1])).toBe('3\u00b72\u00b71\u2026');
+  });
+});
+
+describe('card facts', () => {
+  it('keeps the first hazard clause for the compact lock-card strip', () => {
+    expect(firstClause('Calving-glacier avalanche on Lap 2; brash ice; a cutting nuclear icebreaker')).toBe('Calving-glacier avalanche on Lap 2');
+    expect(firstClause('Erupting geysers; Lap 2 rig collapse')).toBe('Erupting geysers');
+    expect(firstClause('  No separator here  ')).toBe('No separator here');
+    expect(firstClause('')).toBe('');
+    for (const t of TRACKS.filter((x) => !x.playable)) expect(firstClause(t.hazards).length).toBeGreaterThan(5);
+  });
+  it('nudges only the neighbour of an end card, away from it', () => {
+    expect(neighbourShift(1, 0, 5)).toBe(10);
+    expect(neighbourShift(3, 4, 5)).toBe(-10);
+    expect(neighbourShift(2, 0, 5)).toBe(0);
+    expect(neighbourShift(1, 2, 5)).toBe(0);
+    expect(neighbourShift(0, 0, 5)).toBe(0);
+    expect(neighbourShift(1, 0, 1)).toBe(0);
+    expect(neighbourShift(1, 0, 5, 14)).toBe(14);
+  });
+});
+
 describe('records', () => {
   const store: RecordSource = {
     record: (t: PlayableTrackId, m: EventMode) =>
@@ -117,6 +152,7 @@ describe('carousel index maths', () => {
     const far = cardPose(3);
     expect(sel.scale).toBeGreaterThan(1);
     expect(sel.lift).toBeGreaterThan(0);
+    expect(sel.lift).toBeLessThanOrEqual(8); // brackets must clear the panels above the row
     expect(sel.dim).toBe(0);
     expect(sel.z).toBeGreaterThan(near.z);
     expect(near.scale).toBeLessThan(1);

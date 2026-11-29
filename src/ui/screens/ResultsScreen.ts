@@ -9,10 +9,10 @@ import type { ChampionshipView, Medal, RaceResults } from '../../core/types';
 import { TRACK_BY_ID } from '../../tracks/trackCatalog';
 import { MEDAL_CSS, createMedalArt } from '../art/medals';
 import {
-  ACTION_LOCK_MS, limitChampRows, ArmGate, MEDAL_NAME, UNLOCK_SUB, UNLOCK_TITLE, buttonPlan, champRowHeight, fmtMargin, headerText,
+  ArmGate, MEDAL_NAME, MODE_LABEL, champItems, ofLabel, UNLOCK_SUB, UNLOCK_TITLE, buttonPlan, champRowHeight, fmtMargin, headerText,
   heroIsPosition, isSolo, kickerParts, lapView, medalFor, photoFinishView, pilotView, playerRank, positionView, rankChampionship,
   resultsKind, rewardView, ringsView, roundPips, standingViews, standingsRowHeight, timeView,
-  type ButtonPlan, type ChampRow, type RewardView, type RowView,
+  type ButtonPlan, type ChampItem, type RewardView, type RowView,
 } from '../art/resultsLogic';
 import { lockOpenArt, phantomArt, shutterArt, stopwatchArt, trophyArt } from '../art/resultsArt';
 import { button, hintBar } from '../kit/controls';
@@ -94,13 +94,14 @@ export const RESULTS_CSS = /* css */ `
 .sw-medal__glint { opacity: 0; transform-box: fill-box; transform-origin: center; animation: rs-glint 2.8s ease-in-out 1.3s 4; }
 .rs-nomedal { display: flex; flex-direction: column; align-items: flex-end; text-align: right; gap: 3px; max-width: 150px; opacity: .92; animation: rs-in-right .5s var(--sw-ease-out) .5s backwards; }
 .rs-nomedal__t { font-size: 20px; letter-spacing: .1em; color: var(--sw-dim); }
-.rs-nomedal__s { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--sw-faint); line-height: 1.25; }
+.rs-nomedal__s { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--sw-dim); line-height: 1.25; }
 
 .rs-rule { height: 1px; margin: 10px 0 11px; background: linear-gradient(90deg, rgba(130,225,255,.55), rgba(130,225,255,.06)); }
 .rs-timeblock { display: flex; flex-direction: column; gap: 2px; animation: rs-in-left .45s var(--sw-ease-out) .5s backwards; }
-.rs-timeline { display: flex; align-items: center; gap: 12px; }
+.rs-timeline { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
 .rs-time { font-size: 46px; line-height: 1.05; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.5), 0 0 16px rgba(25,227,255,.25); }
-.rs-time.is-dnf { color: var(--sw-faint); text-shadow: none; }
+.rs-time.is-long { font-size: 38px; }
+.rs-time.is-dnf { color: #ffb3bf; text-shadow: none; }
 .rs-new { position: relative; overflow: hidden; flex: none; animation: sw-pop .5s var(--sw-ease-out) .95s backwards; }
 .rs-new::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.85) 50%, transparent 65%); transform: translateX(-120%); animation: sw-shine 2.2s var(--sw-ease-out) 1.2s infinite; }
 .rs-sub { font-size: 14px; letter-spacing: .1em; text-transform: uppercase; color: var(--sw-dim); }
@@ -123,9 +124,14 @@ export const RESULTS_CSS = /* css */ `
 .rs-flare::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.9) 50%, transparent 65%); transform: translateX(-120%); animation: sw-shine 1.8s var(--sw-ease-out) 1.4s infinite; }
 
 /* solo hero: big medal beside the final time */
-.rs-solo { display: flex; align-items: center; gap: 12px; min-height: 196px; }
-.rs-solo__info { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
-.rs-solo .rs-time { font-size: 36px; }
+.rs-solo { display: flex; align-items: center; gap: 16px; min-height: 196px; }
+.rs-solo__info { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.rs-solo__medal { font-size: 46px; line-height: 1; letter-spacing: .04em; padding-right: 6px; background: var(--rs-chrome); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 0 rgba(0,0,0,.5)) drop-shadow(0 0 12px var(--rs-glow)); }
+.rs-solo.is-empty { justify-content: center; min-height: 140px; }
+.rs-solo.is-empty .rs-nomedal { align-items: center; text-align: center; max-width: none; }
+.rs-solo.is-empty .rs-nomedal__t { font-size: 30px; }
+.rs-solo.is-empty .rs-nomedal__s { font-size: 14px; }
 
 /* ── compact variant of the left card + header (championship layouts) ── */
 .rs[data-champ="1"] .rs-h1 { font-size: 34px; }
@@ -147,11 +153,11 @@ export const RESULTS_CSS = /* css */ `
 .rs-cmp + .rs-cmp { margin-top: 6px; animation-delay: .6s; }
 .rs-cmp__k { flex: none; width: 106px; font-size: 13px; letter-spacing: .1em; text-transform: uppercase; color: var(--sw-dim); white-space: nowrap; }
 .rs-cmp__v { font-size: 24px; line-height: 1; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
-.rs-cmp__v.is-dnf { color: var(--sw-faint); text-shadow: none; }
+.rs-cmp__v.is-dnf { color: #ffb3bf; text-shadow: none; }
 .rs-cmp--lap { padding-left: 8px; margin-left: -2px; border-left: 3px solid var(--sw-violet); }
 .rs-cmp--lap .rs-cmp__k { color: #c9a8ff; width: 98px; }
-.rs-cmp .rs-flare { height: 24px; font-size: 12px; letter-spacing: .08em; padding: 0 12px 0 10px; margin-left: auto; }
-.rs-cmp .rs-new { height: 22px; font-size: 12px; letter-spacing: .1em; margin-left: auto; }
+.rs-cmp .rs-flare { height: 24px; font-size: 13px; letter-spacing: .08em; padding: 0 12px 0 10px; margin-left: auto; }
+.rs-cmp .rs-new { height: 22px; font-size: 13px; letter-spacing: .1em; margin-left: auto; }
 
 /* ── championship panel (left) ── */
 .rs-champ { padding: 8px 14px 10px; --edge: var(--sw-amber); animation: rs-in-left .5s var(--sw-ease-out) .3s backwards; }
@@ -165,16 +171,18 @@ export const RESULTS_CSS = /* css */ `
 .rs-crow { position: relative; display: grid; grid-template-columns: 30px minmax(0,1fr) auto; align-items: center; gap: 10px; height: var(--ch, 28px); padding: 0 10px 0 8px;
   background: rgba(120,170,200,.07); animation: rs-in-left .4s var(--sw-ease-out) backwards; animation-delay: calc(.42s + var(--i, 0) * 40ms); }
 .rs-crow:nth-child(even) { background: rgba(120,170,200,.12); }
+.rs-crow--more { grid-template-columns: 1fr; justify-items: center; background: transparent; box-shadow: none; }
+.rs-crow--more span { font-size: 14px; letter-spacing: .14em; text-transform: uppercase; color: var(--sw-dim); }
 .rs-crow__bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; transform: scaleX(var(--f, 0)); transform-origin: left; background: rgba(255,178,26,.55); }
 .rs-crow__rank { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 15px; color: var(--sw-dim); text-align: center; }
 .rs-crow__name { font-size: 17px; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .rs-crow__pts { font-size: 16px; color: var(--sw-ink); min-width: 74px; text-align: right; }
-.rs-crow__pts small { font-size: 12px; color: var(--sw-dim); margin-left: 4px; font-weight: 700; }
-.rs-crow.is-you { z-index: 1; transform: scale(1.03); background: linear-gradient(90deg, rgba(25,227,255,.42), rgba(25,227,255,.12)); box-shadow: inset 0 0 0 1.5px var(--sw-cyan), 0 0 14px var(--sw-cyan-glow); }
+.rs-crow__pts small { font-size: 13px; color: var(--sw-dim); margin-left: 4px; font-weight: 700; }
+.rs-crow.is-you { z-index: 1; background: linear-gradient(90deg, rgba(8,74,96,.86), rgba(8,60,80,.7)); box-shadow: inset 0 0 0 1.5px var(--sw-cyan), 0 0 14px var(--sw-cyan-glow); }
 .rs-crow.is-you .rs-crow__rank { color: #fff; }
 .rs-crow.is-you .rs-crow__bar { background: var(--sw-cyan); }
 .rs-crow[data-rank="1"] .rs-crow__rank { color: var(--sw-gold); }
-.rs-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 8px; font-size: 12px; font-weight: 800; letter-spacing: .14em; color: #021018; background: var(--sw-cyan);
+.rs-tag { display: inline-flex; align-items: center; height: 19px; padding: 0 8px; font-size: 13px; font-weight: 800; letter-spacing: .14em; color: #021018; background: var(--sw-cyan);
   clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%); flex: none; }
 
 /* ── right column ── */
@@ -182,7 +190,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-table { padding: 8px 10px 10px; --edge: var(--sw-cyan); animation: rs-in-right .5s var(--sw-ease-out) .14s backwards; }
 .rs-ph { display: flex; align-items: baseline; justify-content: space-between; height: 30px; padding: 2px 6px 0; }
 .rs-ph h2 { font-size: 21px; letter-spacing: .08em; }
-.rs-cols, .rs-row__in { display: grid; grid-template-columns: 30px 6px minmax(0,1fr) minmax(0,1.1fr) 80px 72px 64px; column-gap: 6px; align-items: center; }
+.rs-cols, .rs-row__in { display: grid; grid-template-columns: 30px 6px minmax(0,1.1fr) minmax(0,1fr) 80px 72px 76px; column-gap: 5px; align-items: center; }
 .rs-cols { height: 22px; padding: 0 4px; white-space: nowrap; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--sw-dim); border-bottom: 1px solid rgba(130,225,255,.35); }
 .rs-cols span:nth-child(n+5) { text-align: right; }
 .rs-cols span:first-child { text-align: center; }
@@ -207,12 +215,13 @@ export const RESULTS_CSS = /* css */ `
 .rs-c-time { color: var(--sw-ink); }
 .rs-c-gap { color: var(--sw-dim); }
 .rs-row.is-dnf .rs-c-time { color: #ff7d92; }
-.rs-row.is-dnf .rs-c-gap, .rs-row.is-dnf .rs-c-lap, .rs-row.is-dnf .rs-c-craft { opacity: .55; font-style: italic; }
-.rs-row.is-dnf .rs-c-pilot { opacity: .75; }
+.rs-row.is-dnf .rs-c-gap, .rs-row.is-dnf .rs-c-lap, .rs-row.is-dnf .rs-c-craft { opacity: .8; font-style: italic; }
+.rs-row.is-dnf .rs-c-pilot { opacity: .9; }
 .rs-row.is-you { z-index: 2; position: relative; }
-.rs-row.is-you .rs-row__in { transform: scale(1.028); background: linear-gradient(90deg, rgba(25,227,255,.46), rgba(25,227,255,.14)); box-shadow: inset 0 0 0 1.5px var(--sw-cyan), 0 0 16px var(--sw-cyan-glow); border-bottom-color: transparent; }
+.rs-row.is-you .rs-row__in { background: linear-gradient(90deg, rgba(8,74,96,.86), rgba(8,60,80,.7)); box-shadow: inset 0 0 0 1.5px var(--sw-cyan), 0 0 16px var(--sw-cyan-glow); border-bottom-color: transparent; }
 .rs-row.is-you .rs-c-pilot, .rs-row.is-you .rs-c-time { color: #fff; }
-.rs-row.is-you .rs-c-craft, .rs-row.is-you .rs-c-gap { color: #cfefff; }
+.rs-row.is-you .rs-c-craft, .rs-row.is-you .rs-c-gap, .rs-row.is-you .rs-c-lap { color: #f2fbff; }
+.rs-row.is-you .rs-c-lap.is-fl { color: #f0e4ff; }
 
 /* solo summary panel */
 .rs-sum { padding: 12px 18px 14px; --edge: var(--rs-edge); animation: rs-in-right .5s var(--sw-ease-out) .14s backwards; }
@@ -258,7 +267,7 @@ export const RESULTS_CSS = /* css */ `
 .rs-unlock__lock { position: absolute; left: -6px; top: -8px; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; color: #1c1300;
   background: var(--rs-gold); border-radius: 50%; box-shadow: 0 0 12px rgba(255,208,0,.7); animation: sw-pop .5s var(--sw-ease-out) 1s backwards; }
 .rs-unlock__lock::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 3px solid var(--sw-gold); opacity: 0; animation: rs-shock .6s ease-out 1s backwards; }
-.rs-unlock__badge { height: 18px; margin-bottom: 4px; font-size: 12px; animation: sw-pulse 1.3s ease-in-out 1.6s infinite; }
+.rs-unlock__badge { height: 19px; margin-bottom: 4px; font-size: 13px; animation: sw-pulse 1.3s ease-in-out 1.6s infinite; }
 .rs-unlock__t { font-size: 22px; line-height: 1; letter-spacing: .05em; text-transform: uppercase; background: linear-gradient(90deg,#ffd000,#fff3b0 30%,#c7a2ff 58%,#6defff 82%,#ffd000);
   -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; padding-right: 4px; white-space: nowrap; }
 .rs-unlock__s { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: var(--sw-ink); white-space: nowrap; }
@@ -280,6 +289,8 @@ export const RESULTS_CSS = /* css */ `
 .sw-btn.is-armed::before { background: linear-gradient(180deg, #e0213f, #8f0e27); }
 .rs-armbar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #fff; transform-origin: left; transform: scaleX(0); pointer-events: none; }
 .sw-btn.is-armed .rs-armbar { animation: rs-arm ${ARM_MS}ms linear forwards; }
+.rs.is-committed .rs-actions { opacity: .45; transition: opacity .15s; }
+.rs.is-committed .rs-actions .sw-btn { pointer-events: none; filter: saturate(.35); transform: none; }
 .rs-hints { position: absolute; left: var(--sw-safe); bottom: 38px; padding: 6px 14px 6px 12px; background: rgba(5,10,17,.62); border-left: 3px solid var(--sw-cyan); animation: rs-in-up .4s var(--sw-ease-out) 1.2s backwards; }
 `;
 
@@ -296,7 +307,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
   let primary: HTMLElement | null = null;
   let armedBtn: HTMLElement | null = null;
   let armTimer = 0;
-  let lockUntil = 0;
+  let committed = false; // an action fired: ignore every further activation until the next show()/hide()
 
   const later = (fn: () => void, ms: number): number => {
     const id = window.setTimeout(() => { timers.delete(id); fn(); }, ms);
@@ -311,10 +322,15 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     if (armTimer) { window.clearTimeout(armTimer); timers.delete(armTimer); armTimer = 0; }
   };
 
+  const setCommitted = (on: boolean): void => {
+    committed = on;
+    root.classList.toggle('is-committed', on);
+    if (on) root.setAttribute('aria-busy', 'true'); else root.removeAttribute('aria-busy');
+  };
+
   const fire = (action: ButtonPlan['action']): void => {
-    const now = performance.now();
-    if (now < lockUntil) return;
-    lockUntil = now + ACTION_LOCK_MS;
+    if (committed) return;
+    setCommitted(true); // dim the buttons: the game is leaving this screen (it may take a moment)
     ctx.actions[action]();
   };
 
@@ -380,19 +396,18 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
       ? div('rs-sub', 'TRACK BEST ', el('b', { text: fmtTime(best.bestTotal) })) : null;
 
     if (!heroIsPosition(r)) {
-      // solo event: the medal is the hero
-      const info = div('rs-solo__info',
-        div('sw-label', 'FINAL TIME'),
-        span(`rs-time sw-num${tv.dnf ? ' is-dnf' : ''}`, tv.total),
-        rec.newTotal && newBadge('NEW BEST'),
-        bestLine);
-      card.appendChild(div('rs-solo', medal ? medalStamp(medal, 128, true) : noMedal(r), info));
+      // Solo event: the medal is the hero here. Times, rings and records live in the run summary, so every
+      // fact is shown once.
+      const info = medal
+        ? div('rs-solo__info', div('sw-label', 'MEDAL AWARDED'), span('rs-solo__medal', MEDAL_NAME[medal]), div('rs-sub', MODE_LABEL[r.config.mode]))
+        : noMedal(r);
+      card.appendChild(div(`rs-solo${medal ? '' : ' is-empty'}`, medal && medalStamp(medal, 150, false), info));
       return card;
     }
 
     const pv = positionView(r);
     const pos = div(`rs-pos is-${pv.tier}`, span('rs-pos__num', pv.num), pv.suffix !== '' && span('rs-pos__suf', pv.suffix));
-    const hero = div('rs-hero', div('', pos, div('rs-of', pv.tier === 'dnf' ? 'DID NOT FINISH' : `OF ${pv.of} RACERS`)),
+    const hero = div('rs-hero', div('', pos, div('rs-of', ofLabel(pv))),
       medal ? medalStamp(medal, compact ? 84 : 132, !compact) : noMedal(r));
     card.appendChild(hero);
     card.appendChild(div('rs-rule'));
@@ -405,7 +420,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     if (tv.penalty) chips.push(div('rs-chip rs-chip--bad', el('b', { text: tv.penalty }), ' PENALTIES'));
     card.appendChild(div('rs-timeblock',
       div('sw-label', 'TOTAL TIME'),
-      div('rs-timeline', span(`rs-time sw-num${tv.dnf ? ' is-dnf' : ''}`, tv.total), rec.newTotal && newBadge('NEW BEST')),
+      div('rs-timeline', span(`rs-time sw-num${tv.dnf ? ' is-dnf' : ''}${tv.total.length >= 9 ? ' is-long' : ''}`, tv.total), rec.newTotal && newBadge('NEW BEST')),
       chips.length > 0 && div('rs-chips', ...chips),
       bestLine));
     const lap = buildLap(r, rec);
@@ -440,7 +455,6 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
   const buildSummary = (r: RaceResults, rec: Rec): HTMLElement => {
     const tv = timeView(r);
     const rings = ringsView(r);
-    const medal = medalFor(r);
     const best = ctx.settings.record(r.config.trackId, r.config.mode);
     let i = 0;
     const row = (cls: string, k: string, v: Node): HTMLElement => {
@@ -456,16 +470,13 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
       panel.appendChild(row('', 'PENALTIES', div('rs-sum__v is-bad sw-num', tv.penalty, missed > 0 && el('small', { text: `${missed} MISSED ${missed === 1 ? 'RING' : 'RINGS'}` }))));
     }
     panel.appendChild(row('rs-sum__row--final', 'FINAL TIME',
-      div('rs-sum__v sw-num', tv.total, rec.newTotal && newBadge('NEW BEST'))));
+      div(`rs-sum__v sw-num${tv.dnf ? ' is-bad' : ''}`, tv.total, rec.newTotal && newBadge('NEW BEST'))));
     if (rings) {
       const gauge = div('rs-gauge');
       for (let k = 0; k < rings.total; k++) gauge.appendChild(el('i', { class: k < rings.passed ? '' : 'is-miss' }));
       panel.appendChild(row('', 'RINGS', div('rs-ringline',
         div('rs-ringline__top', span('rs-sum__v sw-num', `${rings.passed} / ${rings.total}`), el('small', { class: 'rs-sub', text: `${rings.pct}% THREADED` })), gauge)));
     }
-    panel.appendChild(row('', 'MEDAL', medal
-      ? div('rs-medalrow', createMedalArt(medal, { size: 44, discOnly: true }), span('rs-medalrow__t', `${MEDAL_NAME[medal]} MEDAL`))
-      : div('rs-sum__v is-dim', el('small', { text: 'NO MEDAL — BEAT THE PAR TIMES' }))));
     const flags: Node[] = [];
     if (rec.newTotal) flags.push(span('rs-flare', 'NEW BEST TIME'));
     if (rec.newLap) flags.push(span('rs-flare', 'NEW LAP RECORD'));
@@ -475,24 +486,30 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     return panel;
   };
 
-  const buildChamp = (ch: ChampionshipView, rows: ChampRow[]): HTMLElement => {
-    const rh = champRowHeight(rows.length);
+  const buildChamp = (ch: ChampionshipView, items: ChampItem[]): HTMLElement => {
+    const rh = champRowHeight(items.length);
     const pips = roundPips(ch.round, ch.rounds, ch.complete);
     const panel = el('div', { class: `sw-panel sw-panel--flat sw-panel--clear rs-champ${ch.complete && ch.playerWon ? ' is-gold' : ''}` },
       div('rs-champ__title', ch.title),
       div('rs-champ__round', el('h2', { class: 'sw-h3', text: `ROUND ${ch.round} / ${ch.rounds}` }),
         div('rs-pips', ...pips.map((p) => div(`rs-pip${p === 'done' ? ' is-done' : ''}`)))));
-    rows.forEach((c, i) => {
-      const pv = pilotView(c);
-      const r = div(`rs-crow${c.isPlayer ? ' is-you' : ''}`,
-        span('rs-crow__rank sw-num', String(c.rank)),
-        span('rs-crow__name', pv.name !== '' && span('rs-name', pv.name), pv.tag && span('rs-tag', 'YOU')),
-        span('rs-crow__pts sw-num', String(c.points), el('small', { text: 'PTS' })),
-        span('rs-crow__bar'));
-      r.dataset.rank = String(c.rank);
+    items.forEach((item, i) => {
+      let r: HTMLElement;
+      if (item.kind === 'more') {
+        r = div('rs-crow rs-crow--more', span('', `… ${item.count} more`));
+      } else {
+        const c = item.row;
+        const pv = pilotView(c);
+        r = div(`rs-crow${c.isPlayer ? ' is-you' : ''}`,
+          span('rs-crow__rank sw-num', String(c.rank)),
+          span('rs-crow__name', pv.name !== '' && span('rs-name', pv.name), pv.tag && span('rs-tag', 'YOU')),
+          span('rs-crow__pts sw-num', String(c.points), el('small', { text: 'PTS' })),
+          span('rs-crow__bar'));
+        r.dataset.rank = String(c.rank);
+        r.style.setProperty('--f', c.frac.toFixed(3));
+      }
       r.style.setProperty('--i', String(i));
       r.style.setProperty('--ch', `${rh}px`);
-      r.style.setProperty('--f', c.frac.toFixed(3));
       panel.appendChild(r);
     });
     return panel;
@@ -541,8 +558,10 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
         variant: p.variant === 'default' ? undefined : p.variant,
         onClick: () => {
           if (!p.arm) { fire(p.action); return; }
-          if (performance.now() < lockUntil) return;
-          if (gate.press(performance.now()) === 'armed') {
+          if (committed) return;
+          const pressed = gate.press(performance.now());
+          if (pressed === 'ignored') return; // double tap right after arming: stay armed
+          if (pressed === 'armed') {
             btn.classList.add('is-armed');
             armedBtn = btn;
             const bar = btn.querySelector<HTMLElement>('.rs-armbar');
@@ -570,7 +589,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     clear(root);
     clearTimers();
     disarm();
-    lockUntil = 0;
+    setCommitted(false);
     const medal = medalFor(r);
     const pv = positionView(r);
     const kind = resultsKind(r);
@@ -580,11 +599,11 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     root.dataset.champ = ch ? '1' : '0';
     root.style.setProperty('--rs-row', `${standingsRowHeight(ch)}px`);
 
-    const champRows = ch ? limitChampRows(rankChampionship(ch.table)) : [];
+    const ranked = ch ? rankChampionship(ch.table) : [];
     const left = div('rs-left', buildHead(r, ch), buildCard(r, rec, ch !== null));
-    if (ch) left.appendChild(buildChamp(ch, champRows));
+    if (ch) left.appendChild(buildChamp(ch, champItems(ranked)));
     const right = div('rs-right', isSolo(r) ? buildSummary(r, rec) : buildTable(r));
-    const reward = buildReward(rewardView(ch, playerRank(champRows)));
+    const reward = buildReward(rewardView(ch, playerRank(ranked)));
     if (reward) right.appendChild(reward);
     root.append(
       left, right, buildActions(buttonPlan(ch)),
@@ -597,7 +616,7 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
   return {
     el: root,
     show(results, championship, records) { build(results, championship, records); },
-    hide() { clearTimers(); disarm(); },
+    hide() { clearTimers(); disarm(); }, // 'committed' stays until the next show(): a hidden screen must never fire twice
     onNav(nav) {
       // Moving away (or backing out) cancels a pending ABANDON arm. 'confirm' is the second press itself and
       // 'start' trails every Enter press (InputManager emits it after 'confirm'), so neither may disarm.

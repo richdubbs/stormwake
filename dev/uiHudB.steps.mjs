@@ -4,7 +4,7 @@
  *   HUDB=shots  node scripts/smoke.mjs dev/ui.html --no-webgpu --steps dev/uiHudB.steps.mjs
  *   HUDB=events ...   ring:pass / ring:miss / pickup / catastrophe / collide:wall mid-animation screenshots
  *   HUDB=perf   ...   ms per updateHUD call, DOM mutations + canvas redraws over 300 unchanged frames
- *   (default: all; also HUDB=resize|trace)  Output PNGs: artifacts/hudb-*.png
+ *   (default: shots+events+perf; also HUDB=resize|trace|robust)  Output PNGs: artifacts/hudb-*.png
  *
  * The harness loop is frozen (rAF stubbed) before scripted model updates so it cannot fight the script;
  * CSS animations are paused at fixed times through the Web Animations API for deterministic mid-animation shots.
@@ -14,7 +14,7 @@ const SIZES = ['1280x720', '1920x1080'];
 
 export default async function steps({ page, log }) {
   const what = (process.env.HUDB || 'all').split(',');
-  const want = (k) => (what.includes('all') && k !== 'resize' && k !== 'trace') || what.includes(k);
+  const want = (k) => (what.includes('all') && k !== 'resize' && k !== 'trace' && k !== 'robust') || what.includes(k);
   const base = new URL(page.url()).origin;
   const open = async (scenario, size) => {
     const [w, h] = size.split('x').map(Number);
@@ -126,6 +126,80 @@ export default async function steps({ page, log }) {
     await freeze(150);
     await shot('ev-catastrophe-hit', { x: 1520, y: 30, width: 400, height: 350 });
     await thaw();
+
+    // gauntlet: a mine detonates -> its diamond leaves the minimap (bus 'explode', other = hazard index)
+    await prepare('gauntlet', '');
+    await shot('ev-gauntlet-hazards-before', { x: 1520, y: 30, width: 400, height: 350 });
+    await emit(['explode', 0, 12, { x: 0, y: 0, z: -600 }, 0, 1]);
+    await page.waitForTimeout(150);
+    await shot('ev-gauntlet-hazards-after', { x: 1520, y: 30, width: 400, height: 350 });
+  }
+
+  if (want('robust')) {
+    // 1) non-finite model values must never reach the DOM (text, attributes, inline styles) of the four B parts
+    await prepare('slalom', '');
+    const scan = () => page.evaluate(() => {
+      const kids = [...document.querySelector('.sw-hud').children];
+      const names = ['EdgeFx', 'PositionPanel', 'CheckpointClock', 'Minimap', 'ModePanel', 'SpeedGauge', 'CalloutFeed', 'StartSequence'];
+      const bad = {};
+      kids.forEach((k, i) => {
+        const hits = [];
+        const check = (v, where) => { if (/NaN|Infinity/.test(v)) hits.push(where + ': ' + v.slice(0, 60)); };
+        const walk = (n) => {
+          if (n.nodeType === 3) check(n.data, 'text');
+          if (n.nodeType === 1) { for (const a of n.attributes) check(a.value, '@' + a.name); [...n.childNodes].forEach(walk); }
+        };
+        walk(k);
+        if (hits.length) bad[names[i]] = hits;
+      });
+      return bad;
+    });
+    const poison = (v) => page.evaluate((x) => {
+      const m = window.__hb.m;
+      for (const k of ['speedKt', 'baseKt', 'overdriveKt', 'fuel', 'hyperSurge', 'rpm01', 'airTime', 'slipstream', 'totalTime', 'penaltyTime',
+        'parGold', 'parSilver', 'parBronze', 'ringsPassed', 'ringsTotal', 'ringCombo', 'playerX', 'playerZ', 'playerYaw']) m[k] = x;
+      m.airborne = true; m.overdrive = true;
+      for (const r of m.rivals) { r.x = x; r.z = x; }
+      window.__hb.upd(Number.NaN);
+    }, v);
+    await page.evaluate(() => { window.__hb.upd(0.016); });
+    for (const [label, v] of [['NaN', Number.NaN], ['Infinity', Number.POSITIVE_INFINITY], ['-Infinity', Number.NEGATIVE_INFINITY], ['1e12', 1e12]]) {
+      await poison(v);
+      await page.waitForTimeout(100);
+      log('nonfinite', label, JSON.stringify(await scan()));
+    }
+    await page.evaluate(() => {
+      const m = window.__hb.m;
+      m.speedKt = 150; m.baseKt = 152; m.overdriveKt = 206; m.fuel = 7; m.hyperSurge = 0; m.rpm01 = 0.5; m.slipstream = 0;
+      m.totalTime = 50; m.penaltyTime = 0; m.parGold = 62; m.parSilver = 68; m.parBronze = 78; m.ringsPassed = 3; m.ringsTotal = 30; m.ringCombo = 2;
+      m.playerX = 0; m.playerZ = -100; m.playerYaw = 0; m.airborne = false; m.overdrive = false;
+      for (const r of m.rivals) { r.x = 0; r.z = -50; }
+      window.__hb.upd(0.016);
+    });
+    log('recovered after non-finite values', JSON.stringify(await scan()));
+    await shot('robust-after-nonfinite');
+
+    // 2) width wobbles: neighbours and anchors must not move when a counter gains a digit
+    const rects = () => page.evaluate(() => {
+      const q = (sel) => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return [+r.left.toFixed(1), +r.right.toFixed(1), +r.width.toFixed(1)]; };
+      return {
+        'gauge bolt icon': q('.hb-sg__fuel .hb-sg__bolt'), 'gauge fuel value box': q('.hb-sg__fuelv'), 'gauge digits': q('.hb-sg__num'),
+        'panel rings': q('.hb-mp__rings'), 'panel combo box': q('.hb-mp__combo'), 'panel penalty box': q('.hb-mp__penwrap'),
+        'panel time box': q('.hb-mp__time'), 'panel pips': q('.hb-mp__pips'), 'panel plate': q('.hb-mp__plate'),
+      };
+    });
+    const setM = (body) => page.evaluate((b) => { new Function('m', b)(window.__hb.m); window.__hb.upd(0.016); }, body);
+    const diff = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] && b[k] ? a[k].map((v, i) => +(b[k][i] - v).toFixed(1)) : null]).filter(([, d]) => d && d.some((x) => x !== 0)));
+    await setM('m.fuel = 9.9; m.ringCombo = 9; m.totalTime = 59.999; m.penaltyTime = 0; m.speedKt = 99;');
+    const a = await rects();
+    await setM('m.fuel = 10.0; m.ringCombo = 10; m.totalTime = 60.0; m.penaltyTime = 0; m.speedKt = 100;');
+    const b = await rects();
+    log('width change 9.9->10.0s, x9->x10, 0:59.999->1:00.000, 99->100 kt (non-zero = moved)', JSON.stringify(diff(a, b)));
+    await setM('m.fuel = 0.4; m.ringCombo = 0; m.totalTime = 9.9; m.penaltyTime = 0; m.speedKt = 5; m.airborne = false;');
+    const c = await rects();
+    await setM('m.fuel = 12; m.ringCombo = 12; m.totalTime = 134.5; m.penaltyTime = 10; m.speedKt = 217;');
+    const d = await rects();
+    log('width change 0.4s/x0/5kt -> 12.0s/x12/217kt/penalty 10s', JSON.stringify(diff(c, d)));
   }
 
   if (want('trace')) {
