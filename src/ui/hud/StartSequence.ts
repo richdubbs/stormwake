@@ -3,17 +3,18 @@
  *
  * Everything that follows the beat is one CSS custom property, `--t` (0..1 through the current beat), written on
  * the stack element in 1/120 steps through a StyleCell: the numeral's scale/opacity, the draining sweep arc and the
- * head dot are pure CSS calc() of it, so a frame that does not cross a step touches nothing. The emerald window is
- * the last 180 ms of the beat (the last 18% of the sweep, ending at 12 o'clock). Prompt, result and visibility
- * only change on beat / expectation / event changes.
+ * head dot are pure CSS calc() of it, so a frame that does not cross a step touches nothing. The window is the last
+ * 180 ms of the beat, drawn in the colour of the action to snap TO (brake now -> emerald throttle at the end,
+ * throttle now -> amber brake). HudModel carries no beat length, so BeatClock measures it from dt and countdownT and
+ * the window fraction (`--wa`) follows. Prompt, result and visibility only change on beat / expectation / event changes.
  */
 import { AttrCell, ClassCell, Disposer, StyleCell, el, retrigger, svg } from '../kit/dom';
 import type { HudPart, UIContext } from '../types';
 import type { HudModel } from '../../core/types';
 import { ensureKit, layeredText } from './partsAKit';
 import {
-  BEAT_SEC, GO_HOLD_SEC, RESULT_SEC, SWEET_SEC, T_STEPS, clamp01, countdownLabel, inSweetSpot, isPlayerBoat, startPrompt,
-  superStartText, sweetStart,
+  BEAT_SEC, BeatClock, GO_HOLD_SEC, RESULT_SEC, SWEET_SEC, T_STEPS, clamp01, countdownLabel, inSweetSpot, isPlayerBoat,
+  snapAction, startPrompt, superStartText, sweetStart,
 } from './partsALogic';
 
 const RADIUS = 86;
@@ -22,9 +23,13 @@ const CIRC = 2 * Math.PI * RADIUS;
 const CSS = /* css */ `
 .hA-ss { position: absolute; inset: 0; pointer-events: none; }
 .hA-ss__stack { --C: ${CIRC.toFixed(3)}; --wa: ${sweetStart(BEAT_SEC, SWEET_SEC).toFixed(4)}; --t: 0; --ring: #19e3ff; --win: #27e08f; --res: #fff; --burst: #7dffb4;
-  position: absolute; left: 50%; top: 44%; width: 0; height: 0; }
+  --wd: calc((1 - var(--wa)) * var(--C) * 1px); --wo: calc(var(--wa) * var(--C) * -1px);
+  position: absolute; left: 50%; top: 41%; width: 0; height: 0; }
 .hA-ss__stack[data-expect="brake"] { --ring: #ffb21a; }
 .hA-ss__stack[data-expect="throttle"] { --ring: #27e08f; }
+/* the window is the colour of the pedal to snap TO at the end of the beat, so it never matches the sweep */
+.hA-ss__stack[data-snap="brake"] { --win: #ffb21a; }
+.hA-ss__stack[data-snap="throttle"] { --win: #27e08f; }
 .hA-ss__stack[data-res="2"] { --res: #ffd000; --burst: #ffd84a; }
 .hA-ss__stack[data-res="1"] { --res: #27e08f; --burst: #7dffb4; }
 .hA-ss__stack[data-res="0"] { --res: #ff2a4b; --burst: #ff5570; }
@@ -42,15 +47,19 @@ const CSS = /* css */ `
 .hA-ss__glow { stroke: var(--ring); stroke-width: 22; opacity: .16; }
 .hA-ss__sweep { stroke: var(--ring); stroke-width: 10;
   stroke-dasharray: calc((1 - var(--t)) * var(--C) * 1px) calc(var(--C) * 2px); stroke-dashoffset: calc(var(--t) * var(--C) * -1px); }
-.hA-ss__sweet { stroke: var(--win); stroke-width: 15;
-  stroke-dasharray: calc((1 - var(--wa)) * var(--C) * 1px) calc(var(--C) * 2px); stroke-dashoffset: calc(var(--wa) * var(--C) * -1px); }
-.hA-ss__core { stroke: rgba(255,255,255,.85); stroke-width: 3;
-  stroke-dasharray: calc((1 - var(--wa)) * var(--C) * 1px) calc(var(--C) * 2px); stroke-dashoffset: calc(var(--wa) * var(--C) * -1px); }
-.hA-ss__mark { stroke: #fff; stroke-width: 3; transform-origin: 100px 100px; transform: rotate(calc(var(--wa) * 360deg)); }
+.hA-ss__wglow, .hA-ss__wcase, .hA-ss__sweet, .hA-ss__core { stroke-dasharray: var(--wd) calc(var(--C) * 2px); stroke-dashoffset: var(--wo); }
+.hA-ss__wglow { stroke: var(--win); stroke-width: 27; opacity: .38; }
+.hA-ss__wcase { stroke: #04080f; stroke-width: 22; }
+.hA-ss__sweet { stroke: var(--win); stroke-width: 16; }
+.hA-ss__core { stroke: #fff; stroke-width: 3.5; opacity: .92; }
+.hA-ss__mark { transform-origin: 100px 100px; }
+.hA-ss__mark--start { transform: rotate(calc(var(--wa) * 360deg)); }
+.hA-ss__mkc { stroke: #04080f; stroke-width: 8; }
+.hA-ss__mkw { stroke: #fff; stroke-width: 3.5; }
 .hA-ss__headwrap { position: absolute; inset: 0; transform: rotate(calc(var(--t) * 360deg)); }
 .hA-ss__head { position: absolute; left: 50%; top: 4px; width: 15px; height: 15px; margin-left: -7.5px; border-radius: 50%; background: #fff;
   box-shadow: 0 0 0 3px var(--ring), 0 0 14px 2px var(--ring); }
-.hA-ss__ringin.is-hot .hA-ss__glow { stroke: var(--win); opacity: .55; }
+.hA-ss__ringin.is-hot .hA-ss__wglow { opacity: .75; }
 .hA-ss__ringin.is-hot .hA-ss__head { box-shadow: 0 0 0 3px var(--win), 0 0 18px 4px var(--win); }
 
 /* numeral */
@@ -61,7 +70,7 @@ const CSS = /* css */ `
 .hA-ss__n { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 132px; letter-spacing: -.02em; --lt-sw: 14px; --lt-gr: 26px;
   --lt-g: rgba(25,227,255,.8); --lt-fill: linear-gradient(180deg, #ffffff 0%, #f6fcff 44%, #c4e6f4 52%, #ffffff 100%); }
 .hA-ss__stack[data-beat="1"] .hA-ss__n { --lt-g: rgba(255,178,26,.85); --lt-fill: linear-gradient(180deg, #ffffff 0%, #fffaf0 44%, #ffe0a8 52%, #ffffff 100%); }
-.hA-ss__stack[data-beat="0"] .hA-ss__num { transform: scale(calc(1 + var(--t) * .3)); opacity: calc(1 - var(--t) * var(--t) * var(--t) * .9); }
+.hA-ss__stack[data-beat="0"] .hA-ss__num { transform: scale(calc(1 + var(--t) * .3)); opacity: calc(min(1, 1.6 * (1 - var(--t)))); }
 .hA-ss__stack[data-beat="0"] .hA-ss__n { font-size: 120px; --lt-g: rgba(39,224,143,.9);
   --lt-fill: linear-gradient(180deg, #f6fff2 0%, #8dffbd 38%, #12c874 52%, #ffe45c 100%); }
 .hA-ss__burst { position: absolute; left: -84px; top: -84px; width: 168px; height: 168px; border-radius: 50%; opacity: 0;
@@ -69,7 +78,7 @@ const CSS = /* css */ `
 .hA-ss__burst.hA-ss-burst { animation: hA-ss-burst .62s ease-out both; }
 
 /* prompt + result under the ring */
-.hA-ss__slot { position: absolute; left: -220px; top: 98px; width: 440px; display: flex; justify-content: center; }
+.hA-ss__slot { position: absolute; left: -220px; top: 92px; width: 440px; display: flex; justify-content: center; }
 .hA-ss__prompt { display: flex; align-items: center; gap: 10px; }
 .hA-ss__prompt.hA-ss-pop, .hA-ss__res.hA-ss-pop { animation: hA-ss-pop .34s cubic-bezier(.2,1.5,.35,1) both; }
 .hA-ss__chev { width: 20px; height: 22px; background: var(--ring); }
@@ -80,7 +89,7 @@ const CSS = /* css */ `
   --lt-fill: linear-gradient(180deg, #ffffff 0%, var(--ring) 46%, var(--ring) 100%); }
 .hA-ss__res { transition: opacity .3s ease-in; }
 .hA-ss__res.is-out { opacity: 0; }
-.hA-ss__r { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 34px; letter-spacing: .05em; --lt-sw: 7px; --lt-gr: 14px;
+.hA-ss__r { font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: 30px; letter-spacing: .05em; --lt-sw: 6px; --lt-gr: 12px;
   --lt-fill: linear-gradient(180deg, #ffffff 0%, var(--res) 46%, var(--res) 100%); --lt-g: color-mix(in srgb, var(--res) 70%, transparent); }
 .hA-ss__stack[data-res="2"] .hA-ss__r { --lt-fill: linear-gradient(180deg, #fffbe0 0%, #ffe45c 40%, #d49a00 52%, #ffd651 100%); }
 
@@ -100,10 +109,14 @@ export function createStartSequence(ctx: UIContext): HudPart {
 
   // ring
   const circ = (cls: string, r = RADIUS): SVGCircleElement => svg('circle', { class: cls, cx: 100, cy: 100, r });
+  const bar = (cls: string, half: number): SVGLineElement => svg('line', { class: cls, x1: 100 + RADIUS - half, y1: 100, x2: 100 + RADIUS + half, y2: 100 });
+  const mark = (half: number, cap = false): SVGGElement => svg('g', {}, bar('hA-ss__mkc', half + (cap ? 1.5 : 0)), bar('hA-ss__mkw', half));
   const ringSvg = svg('svg', { class: 'hA-ss__svg', viewBox: '0 0 200 200', 'aria-hidden': 'true' },
     circ('hA-ss__base'), circ('hA-ss__glow'), circ('hA-ss__rim', 96), circ('hA-ss__rim', 76),
-    circ('hA-ss__sweep'), circ('hA-ss__sweet'), circ('hA-ss__core'),
-    svg('line', { class: 'hA-ss__mark', x1: 100 + RADIUS - 11, y1: 100, x2: 100 + RADIUS + 11, y2: 100 }));
+    circ('hA-ss__sweep'), circ('hA-ss__wglow'), circ('hA-ss__wcase'), circ('hA-ss__sweet'), circ('hA-ss__core'),
+    // start of the window (rotates with --wa) and its end cap at 12 o'clock, each a dark casing under a white bar
+    svg('g', { class: 'hA-ss__mark hA-ss__mark--start' }, mark(14)),
+    svg('g', { class: 'hA-ss__mark hA-ss__mark--end' }, mark(17, true)));
   const ringIn = el('div', { class: 'hA-ss__ringin' }, el('div', { class: 'hA-ss__disc' }), ringSvg,
     el('div', { class: 'hA-ss__headwrap' }, el('div', { class: 'hA-ss__head' })));
   const ring = el('div', { class: 'hA-ss__ring hA-off' }, ringIn);
@@ -135,6 +148,9 @@ export function createStartSequence(ctx: UIContext): HudPart {
   const expectAttr = new AttrCell(stack, 'data-expect');
   const resAttr = new AttrCell(stack, 'data-res');
   const tStyle = new StyleCell(stack, '--t');
+  const waStyle = new StyleCell(stack, '--wa');
+  const snapAttr = new AttrCell(stack, 'data-snap');
+  const beatClock = new BeatClock();
 
   let wasCounting = false;
   let seenBeat = -1; // last beat shown while counting, to know whether GO still has to be shown after the phase ends
@@ -159,6 +175,7 @@ export function createStartSequence(ctx: UIContext): HudPart {
 
   function reset(): void {
     wasCounting = false; seenBeat = -1; lastBeat = -2; lastExpect = '';
+    beatClock.reset(); // keeps the measured beat length: it is a property of the game, not of one race
     goHold = 0; goAge = 0; resLife = 0;
     resOutCell.set(false);
     resAttr.set('');
@@ -179,8 +196,13 @@ export function createStartSequence(ctx: UIContext): HudPart {
         goHold = 0;
         beat = m.countdown >= 0 ? m.countdown | 0 : -1;
         t = m.countdownT;
-        if (beat >= 0) seenBeat = beat;
+        if (beat >= 0) {
+          seenBeat = beat;
+          // measure the beat length from dt and countdownT; the window fraction follows
+          if (beatClock.feed(beat, clamp01(t), dt)) waStyle.set(sweetStart(beatClock.beatSec).toFixed(4));
+        } else beatClock.reset();
       } else {
+        beatClock.reset();
         if (wasCounting) {
           wasCounting = false;
           // The sim left the countdown: if GO was never drawn, give it its beat now.
@@ -222,11 +244,12 @@ export function createStartSequence(ctx: UIContext): HudPart {
           if (beat === 0) retrigger(burst, 'hA-ss-burst');
         }
       }
-      hotCell.set(counting && beat > 0 && !resShow && inSweetSpot(t));
+      hotCell.set(counting && beat > 0 && !resShow && inSweetSpot(t, beatClock.beatSec));
 
       if (counting && m.startExpect !== lastExpect) {
         lastExpect = m.startExpect;
         expectAttr.set(m.startExpect);
+        snapAttr.set(snapAction(m.startExpect));
         promptLT.set(startPrompt(m.startExpect));
         retrigger(prompt, 'hA-ss-pop');
       }

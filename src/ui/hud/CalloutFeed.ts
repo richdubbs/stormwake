@@ -9,14 +9,14 @@ import type { HudPart, UIContext } from '../types';
 import type { HudModel } from '../../core/types';
 import { ensureKit, layeredText, type LayeredText } from './partsAKit';
 import {
-  CalloutDedup, CalloutQueue, SIZE_HEIGHT, calloutHold, calloutSizeFor, clampStyle, isPlayerBoat, lapBannerText, stackOffsets,
-  type CalloutSize, type CalloutStyle,
+  CalloutDedup, CalloutQueue, EventRing, SIZE_HEIGHT, calloutHold, calloutSizeFor, clampStyle, ellipsize, isPlayerBoat,
+  isSuperStartText, lapBannerText, stackOffsets, type CalloutSize, type CalloutStyle,
 } from './partsALogic';
 
 const POOL = 6;
 
 const CSS = /* css */ `
-.hA-cf { position: absolute; left: 0; right: 0; top: 26%; height: 0; pointer-events: none; }
+.hA-cf { position: absolute; left: 0; right: 0; top: 28%; height: 0; pointer-events: none; }
 .hA-cb { --c: #19e3ff; --lt-g: rgba(25,227,255,.75); --lt-fill: linear-gradient(180deg, #f4feff 0%, #86f5ff 40%, #10b4d6 52%, #6defff 100%);
   --s: 1; --op: 1; --y: 0px; --base: 44px; --cap: 17; --len: 10;
   position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: center; transform-origin: 50% 0; opacity: 0;
@@ -39,7 +39,7 @@ const CSS = /* css */ `
 .hA-cb__bar i { display: block; width: 9px; background: var(--c); transform: skewX(-24deg); }
 .hA-cb__bar i + i { opacity: .55; }
 .hA-cb__bar--l { left: 26px; } .hA-cb__bar--r { right: 26px; }
-.hA-cb__t { position: relative; font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: calc(var(--base) * min(1, var(--cap) / var(--len))); letter-spacing: .04em;
+.hA-cb__t { position: relative; font-family: var(--sw-display); font-style: italic; font-weight: 900; font-size: max(20px, calc(var(--base) * min(1, var(--cap) / var(--len)))); letter-spacing: .04em;
   --lt-sw: 8px; --lt-gr: 18px; }
 .hA-cb[data-size="0"] { --base: 30px; --cap: 20; }
 .hA-cb[data-size="0"] .hA-cb__t { --lt-sw: 6px; --lt-gr: 12px; }
@@ -95,6 +95,8 @@ export function createCalloutFeed(ctx: UIContext): HudPart {
 
   const queue = new CalloutQueue(POOL, 3);
   const dedup = new CalloutDedup(1, 8);
+  // events are queued (cap 8, oldest dropped) and applied at most 2 per update(): each banner costs one forced reflow
+  const pending = new EventRing(8);
   const heights = new Float32Array(POOL).fill(SIZE_HEIGHT[1]!);
   const offsets = new Float32Array(POOL);
   let clock = 0;
@@ -116,8 +118,14 @@ export function createCalloutFeed(ctx: UIContext): HudPart {
     }
   }
 
-  function show(text: string, style: CalloutStyle, size: CalloutSize): void {
+  /** Queue a banner (de-duplicated now, drawn on the next update()). */
+  function enqueue(text: string, style: CalloutStyle, size: CalloutSize): void {
     if (text === '' || !dedup.accept(text, clock)) return;
+    pending.push(text, 0, style | (size << 2));
+  }
+
+  function show(rawText: string, style: CalloutStyle, size: CalloutSize): void {
+    const text = ellipsize(rawText);
     const i = queue.push(calloutHold(size));
     const e = entries[i]!;
     e.root.classList.add('hA-snap'); // jump to the new slot without sliding from the old one
@@ -132,21 +140,22 @@ export function createCalloutFeed(ctx: UIContext): HudPart {
   }
 
   bus.add(ctx.bus.on('callout', (e) => {
-    if (!isPlayerBoat(e.boat)) return;
-    show(e.text, clampStyle(e.value), calloutSizeFor(e.text));
+    if (!isPlayerBoat(e.boat) || isSuperStartText(e.text)) return; // StartSequence is the single renderer of start results
+    enqueue(e.text, clampStyle(e.value), calloutSizeFor(e.text));
   }));
-  bus.add(ctx.bus.on('finallap', (e) => { if (isPlayerBoat(e.boat)) show('FINAL LAP', 1, 2); }));
+  bus.add(ctx.bus.on('finallap', (e) => { if (isPlayerBoat(e.boat)) enqueue('FINAL LAP', 1, 2); }));
   bus.add(ctx.bus.on('lap', (e) => {
     if (!isPlayerBoat(e.boat)) return;
     const text = lapBannerText(e.value, lapCount);
-    if (text !== '') show(text, 0, 0);
+    if (text !== '') enqueue(text, 0, 0);
   }));
-  bus.add(ctx.bus.on('finish', (e) => { if (isPlayerBoat(e.boat)) show('FINISH!', 1, 2); }));
+  bus.add(ctx.bus.on('finish', (e) => { if (isPlayerBoat(e.boat)) enqueue('FINISH!', 1, 2); }));
 
   return {
     el: root,
     start() {
       queue.clear();
+      pending.clear();
       dedup.reset();
       clock = 0;
       sync();
@@ -154,6 +163,12 @@ export function createCalloutFeed(ctx: UIContext): HudPart {
     update(m: HudModel, dt: number) {
       clock += dt;
       lapCount = m.lapCount;
+      for (let n = 0; n < 2 && pending.count > 0; n++) {
+        const i = pending.oldest();
+        const f = pending.flags[i]!;
+        show(pending.texts[i]!, (f & 3) as CalloutStyle, (f >> 2) as CalloutSize);
+        pending.drop();
+      }
       if (queue.tick(dt)) sync();
     },
     dispose() { bus.dispose(); root.remove(); },

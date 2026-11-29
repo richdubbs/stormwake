@@ -271,7 +271,7 @@ export default async ({ page, log }) => {
       if (!n.childNodes.length || ![...n.childNodes].some((c) => c.nodeType === 3 && c.data.trim())) continue;
       if (n.closest('[hidden]') || cs.display === 'none') continue;
       const px = parseFloat(cs.fontSize);
-      if (px < 12) out.push(`${n.className || n.tagName} ${px}px`);
+      if (px < (n.classList.contains('bs-best') ? 12 : 13)) out.push(`${n.className || n.tagName} ${px}px`);
     }
     return out;
   });
