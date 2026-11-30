@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>audio engine probe</title>
+  </head>
+  <body style="margin:0;background:#000;color:#9fe;font:12px monospace">
+    <pre id="out">rendering...</pre>
+    <script type="module">
+      // Loads the REAL worklet file into OfflineAudioContexts (AudioWorkletNode + ctx.suspend() driven params),
+      // renders each engine class + the spray bed, and reports objective numbers in window.__result.
+      const SR = 48000;
+      const WORKLET = new URL('../src/audio/boat-engine-worklet.js', import.meta.url);
+      const errors = [];
+      window.addEventListener('error', (e) => errors.push('window.onerror: ' + e.message));
+      window.addEventListener('unhandledrejection', (e) => errors.push('unhandledrejection: ' + (e.reason && e.reason.message || e.reason)));
+
+      // ---- tiny analysis helpers (radix-2 FFT) ----
+      function fft(re, im) {
+        const n = re.length;
+        for (let i = 1, j = 0; i < n; i++) {
+          let bit = n >> 1;
+          for (; j & bit; bit >>= 1) j ^= bit;
+          j ^= bit;
+          if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+        }
+        for (let len = 2; len <= n; len <<= 1) {
+          const ang = (-2 * Math.PI) / len, wr = Math.cos(ang), wi = Math.sin(ang);
+          for (let i = 0; i < n; i += len) {
+            let cr = 1, ci = 0;
+            for (let k = 0; k < len / 2; k++) {
+              const a = i + k, b = i + k + len / 2;
+              const vr = re[b] * cr - im[b] * ci, vi = re[b] * ci + im[b] * cr;
+              re[b] = re[a] - vr; im[b] = im[a] - vi; re[a] += vr; im[a] += vi;
+              const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+            }
+          }
+        }
+      }
+      function spectrum(x, start, n = 16384) {
+        const re = new Float64Array(n), im = new Float64Array(n);
+        for (let i = 0; i < n; i++) re[i] = (x[start + i] || 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1)));
+        fft(re, im);
+        const m = new Float64Array(n / 2);
+        for (let k = 0; k < n / 2; k++) m[k] = Math.hypot(re[k], im[k]) / n;
+        return m;
+      }
+      function peakHz(x, t0, lo, hi, n = 16384) {
+        const s = spectrum(x, Math.round(t0 * SR), n), bh = SR / n;
+        let best = Math.max(1, Math.floor(lo / bh));
+        for (let k = best; k <= Math.min(s.length - 2, Math.ceil(hi / bh)); k++) if (s[k] > s[best]) best = k;
+        const d = s[best - 1] - 2 * s[best] + s[best + 1];
+        return (best + (Math.abs(d) < 1e-20 ? 0 : (0.5 * (s[best - 1] - s[best + 1])) / d)) * bh;
+      }
+      function bandDb(x, t0, lo, hi, n = 8192) {
+        const s = spectrum(x, Math.round(t0 * SR), n), bh = SR / n;
+        let e = 0;
+        for (let k = Math.floor(lo / bh); k <= Math.ceil(hi / bh); k++) e += s[k] * s[k];
+        return 20 * Math.log10(Math.sqrt(e) + 1e-12);
+      }
+      function stats(x, a = 0, b = x.length) {
+        let peak = 0, sq = 0, bad = 0;
+        for (let i = a; i < b; i++) { const v = x[i]; if (!Number.isFinite(v)) { bad++; continue; } peak = Math.max(peak, Math.abs(v)); sq += v * v; }
+        return { peak: +peak.toFixed(4), rms: +Math.sqrt(sq / Math.max(1, b - a)).toFixed(4), nonFinite: bad };
+      }
+
+      // ---- offline render with params driven from ctx.suspend() callbacks ----
+      async function render({ processor, channels, seconds, initial, events, options = {} }) {
+        const ctx = new OfflineAudioContext(channels, Math.round(seconds * SR), SR);
+        await ctx.audioWorklet.addModule(WORKLET);
+        const node = new AudioWorkletNode(ctx, processor, { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [channels], processorOptions: { seed: 7 }, ...options });
+        node.onprocessorerror = (e) => errors.push(processor + ' processorerror: ' + (e && e.message));
+        node.connect(ctx.destination);
+        for (const [k, v] of Object.entries(initial)) node.parameters.get(k).value = v;
+        const times = [...new Set(events.map((e) => e.t))].sort((a, b) => a - b);
+        for (const t of times) {
+          ctx.suspend(Math.round((t * SR) / 128) * 128 / SR).then(() => {
+            for (const e of events) if (e.t === t) node.parameters.get(e.name).value = e.value;
+            ctx.resume();
+          });
+        }
+        const buf = await ctx.startRendering();
+        return Array.from({ length: channels }, (_, c) => buf.getChannelData(c));
+      }
+
+      const result = { sampleRate: SR, worklet: String(WORKLET), classes: {}, spray: {} };
+      try {
+        // Timeline (s): 0-1.5 steady 4000 rpm; 1.5 unload on; 2.5 unload off; 3.0 slam; 4.0 boost on; 5.5 boost off; 8 end.
+        const timeline = (rpm) => [
+          { t: 1.5, name: 'unload', value: 1 }, { t: 2.5, name: 'unload', value: 0 },
+          { t: 3.0, name: 'slamSeq', value: 1 }, { t: 3.0, name: 'slamEnergy', value: 1 },
+          { t: 4.0, name: 'boost', value: 1 }, { t: 5.5, name: 'boost', value: 0 },
+          { t: 6.5, name: 'rpm', value: rpm * 2.2 },
+        ];
+        const names = { 0: 'V8', 1: 'V12', 2: 'turbine' };
+        for (const cls of [0, 1, 2]) {
+          const rpm = 4000;
+          const [x] = await render({
+            processor: 'sw-engine', channels: 1, seconds: 8,
+            initial: { rpm, throttle: 0.7, speed: 0.6, load: 1, unload: 0, boost: 0, cls, doppler: 1, gain: 1, slamSeq: 0, slamEnergy: 0 },
+            events: timeline(rpm),
+          });
+          const mult = cls === 0 ? 4 : cls === 1 ? 6 : 0;
+          const f0 = (rpm / 60) * mult;
+          const seg = (a, b) => stats(x, Math.round(a * SR), Math.round(b * SR));
+          result.classes[names[cls]] = {
+            overall: stats(x),
+            steady: seg(0.5, 1.4),
+            unloaded: seg(1.8, 2.4),
+            slam: seg(3.0, 3.3),
+            boosted: seg(4.6, 5.4),
+            afterBoost: seg(7, 8),
+            steadyPeakHz: +peakHz(x, 0.8, mult ? 0.7 * f0 : 500, mult ? 1.4 * f0 : 9000).toFixed(1),
+            expectedHz: mult ? +f0.toFixed(1) : +(800 + (4000 * (rpm - 900)) / 8600).toFixed(1),
+            peakHzAt9k: +peakHz(x, 7.0, mult ? 700 : 500, 9000).toFixed(1),
+            band2to5kDb: { steady: +bandDb(x, 0.8, 2000, 5000).toFixed(1), unloaded: +bandDb(x, 2.0, 2000, 5000).toFixed(1) },
+            band45to90Db: { before: +bandDb(x, 2.8, 45, 90, 4096).toFixed(1), slam: +bandDb(x, 3.005, 45, 90, 4096).toFixed(1) },
+            band40to70Db: { before: +bandDb(x, 3.85, 40, 70, 4096).toFixed(1), boostEdge: +bandDb(x, 4.01, 40, 70, 4096).toFixed(1) },
+            band1500to4000Db: { before: +bandDb(x, 3.7, 1500, 4000).toFixed(1), boosted: +bandDb(x, 5.2, 1500, 4000).toFixed(1) },
+          };
+          if (!(seg(0.5, 7.9).rms > 0.01)) errors.push(names[cls] + ' is silent');
+        }
+
+        // spray: speed ramps up, steer swings right then left, a jump (air) at 4..5 s
+        const [l, r] = await render({
+          processor: 'sw-spray', channels: 2, seconds: 7,
+          initial: { speed: 0.2, steer: 0, immersion: 1, air: 0, gain: 1 },
+          events: [
+            { t: 1, name: 'speed', value: 0.9 }, { t: 2, name: 'steer', value: 1 }, { t: 3, name: 'steer', value: -1 },
+            { t: 4, name: 'steer', value: 0 }, { t: 4, name: 'air', value: 1 }, { t: 5, name: 'air', value: 0 },
+          ],
+          options: { outputChannelCount: [2] },
+        });
+        const sp = (a, b) => ({ L: stats(l, Math.round(a * SR), Math.round(b * SR)), R: stats(r, Math.round(a * SR), Math.round(b * SR)) });
+        result.spray = { slow: sp(0.3, 0.9), fast: sp(1.5, 1.9), hardRight: sp(2.3, 2.9), hardLeft: sp(3.3, 3.9), airborne: sp(4.4, 4.9), landed: sp(5.5, 6.5) };
+        if (!(result.spray.fast.L.rms > 0.01)) errors.push('spray is silent');
+      } catch (e) {
+        errors.push('probe exception: ' + (e && e.stack || e));
+      }
+      result.errors = errors;
+      window.__result = result;
+      document.getElementById('out').textContent = JSON.stringify(result, null, 1);
+      window.__ready = true;
+    </script>
+  </body>
+</html>

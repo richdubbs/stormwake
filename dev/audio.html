@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STORMWAKE audio console</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b0e13;
+  --panel: #121720;
+  --panel2: #171e29;
+  --line: #243040;
+  --line2: #2f4054;
+  --text: #d8dfea;
+  --dim: #8393a8;
+  --accent: #38c8f0;
+  --accent-bg: #0f3a4a;
+  --gold: #f2b84b;
+  --ok: #4fd18b;
+  --bad: #ff5a6a;
+  --warn: #f2b84b;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+.shell { display: grid; grid-template-columns: 372px minmax(0, 1fr); min-height: 100vh; }
+
+/* ───────── sidebar ───────── */
+aside#side {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--panel); border-right: 1px solid var(--line);
+  padding: 14px; display: flex; flex-direction: column; gap: 12px;
+}
+h1 { margin: 0; font-size: 15px; letter-spacing: .16em; text-transform: uppercase; }
+h1 span { color: var(--dim); font-weight: 400; letter-spacing: .03em; text-transform: none; margin-left: 6px; }
+h2 { margin: 0 0 8px; font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 650; }
+h2 small { color: var(--dim); font-weight: 400; letter-spacing: .02em; text-transform: none; margin-left: 8px; font-size: 11.5px; }
+h3 { margin: 10px 0 5px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dim); font-weight: 600; }
+
+button.start {
+  font-size: 18px; font-weight: 700; letter-spacing: .06em; padding: 15px 12px; border-radius: 8px;
+  color: #04202a; background: linear-gradient(180deg, #5fdcff, #25a8d0); border: 1px solid #7fe6ff;
+}
+button.start:hover { background: linear-gradient(180deg, #78e3ff, #2fb6df); }
+button.start:disabled { opacity: .85; cursor: progress; }
+button.start.running { color: var(--ok); background: #0e2a1e; border-color: #2a7a54; cursor: default; }
+button.start.failed { color: #fff; background: #6b1f2a; border-color: var(--bad); }
+
+.status { display: grid; grid-template-columns: auto 1fr; gap: 1px 12px; font: 11.5px/1.5 var(--mono); }
+.status .k { color: var(--dim); }
+.status .v { color: var(--text); overflow-wrap: anywhere; }
+.v.ok { color: var(--ok); } .v.bad { color: var(--bad); font-weight: 700; } .v.warn { color: var(--warn); }
+
+.meterbox { position: relative; }
+canvas#meter { display: block; width: 100%; height: 62px; border-radius: 6px; background: #080b10; border: 1px solid var(--line); }
+#clip {
+  position: absolute; right: 6px; top: 6px; padding: 1px 7px; border-radius: 4px; font: 700 11px var(--mono);
+  color: #4a2a30; background: #2a1a1e; border: 1px solid #3a2a2e; cursor: pointer; user-select: none;
+}
+#clip.hot { color: #fff; background: var(--bad); border-color: #ff9aa4; }
+
+.transport { display: flex; gap: 8px; flex-wrap: wrap; }
+.meterread { font: 11px var(--mono); color: #9fb0c6; margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; }
+.dock {
+  grid-column: 1 / -1; order: 99; position: sticky; bottom: 0; z-index: 5; margin: 0;
+  border: 1px solid var(--line2); border-radius: 8px; background: rgba(10, 13, 18, .96); box-shadow: 0 -8px 18px rgba(0, 0, 0, .45);
+  display: flex; flex-direction: column;
+}
+.dockbar { display: flex; justify-content: space-between; align-items: center; padding: 3px 10px; border-bottom: 1px solid var(--line); color: var(--dim); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
+.dockbar button { padding: 0 8px; font-size: 11px; }
+#log { height: 104px; overflow: auto; padding: 5px 10px; font: 11px/1.45 var(--mono); white-space: pre; color: #aab6c6; }
+
+/* ───────── main ───────── */
+main { padding: 14px; display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 12px; align-content: start; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px 14px; min-width: 0; }
+.card.wide { grid-column: 1 / -1; }
+#banner { grid-column: 1 / -1; padding: 9px 14px; border-radius: 8px; border: 1px solid #6b5420; background: #2a2210; color: var(--gold); }
+#banner[hidden] { display: none; }
+.note { color: var(--dim); font-size: 11.5px; margin: 6px 0 0; }
+.note b { color: var(--text); font-weight: 600; }
+
+.row { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 6px 0; }
+.row > label.ctl { flex: 1 1 230px; min-width: 200px; margin: 0; }
+.grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.sep { height: 1px; background: var(--line); margin: 10px 0 4px; border: 0; }
+
+button {
+  font: inherit; color: var(--text); background: #1a2330; border: 1px solid var(--line2); border-radius: 6px;
+  padding: 5px 10px; cursor: pointer; line-height: 1.25;
+}
+button:hover { background: #223044; border-color: #46607c; }
+button:active { transform: translateY(1px); background: #2a3d57; }
+button.hot { background: var(--accent-bg); border-color: var(--accent); color: #dff6ff; }
+button.on { background: var(--accent-bg); border-color: var(--accent); color: #fff; box-shadow: 0 0 0 1px var(--accent) inset; }
+button.applied { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+button.on.applied { box-shadow: 0 0 0 1px var(--accent) inset, 0 0 0 3px #5a4a1a; }
+button.script { border-style: dashed; border-color: #5a6f87; }
+button.stop { background: #35181e; border-color: #7a2c38; color: #ffd5da; }
+button.stop:hover { background: #4a1f28; }
+button.bed { border-style: dashed; color: var(--dim); }
+button.nores { border-color: #7a5a1a; color: var(--warn); }
+button[disabled] { opacity: .4; cursor: not-allowed; }
+button.sfx { display: inline-flex; align-items: baseline; gap: 6px; font: 11.5px var(--mono); padding: 4px 8px; }
+button.sfx i { color: var(--dim); font-style: normal; font-size: 10px; }
+button.sfx b { color: var(--gold); font-weight: 600; font-size: 10px; }
+
+label.ctl { display: grid; grid-template-columns: 96px minmax(0, 1fr) 56px; align-items: center; gap: 8px; margin: 3px 0; font-size: 12px; }
+label.ctl .n { color: var(--dim); }
+label.ctl output { font: 11.5px var(--mono); text-align: right; color: var(--text); }
+label.chk { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+label.sel { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); }
+input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; }
+input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+select, input[type=number] { font: inherit; color: var(--text); background: #0f141c; border: 1px solid var(--line2); border-radius: 5px; padding: 3px 6px; }
+input[type=number] { width: 78px; }
+
+table { border-collapse: collapse; width: 100%; font: 11.5px var(--mono); margin-top: 6px; }
+th { text-align: left; color: var(--dim); font-weight: 500; padding: 2px 6px; border-bottom: 1px solid var(--line); }
+td { padding: 2px 6px; border-bottom: 1px solid #1b2430; }
+td.voiced.yes { color: var(--ok); font-weight: 700; }
+td.voiced.no { color: var(--dim); }
+tr[hidden] { display: none; }
+.tablewrap { overflow-x: auto; }
+table select, table input[type=number] { padding: 1px 3px; font-size: 11px; }
+table input[type=number] { width: 60px; }
+table th, table td { padding-left: 4px; padding-right: 4px; }
+td button { padding: 0 7px; }
+
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; }
+  aside#side { position: static; height: auto; }
+  main { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside id="side">
+    <h1>Stormwake <span>audio console</span></h1>
+    <button id="start" class="start" type="button" data-act="start">Start audio</button>
+    <div id="status" class="status"></div>
+    <div class="meterbox">
+      <canvas id="meter"></canvas>
+      <div id="clip" title="Peak above 0.97 in the last 2 s. Click to reset the counter.">CLIP</div>
+      <div class="meterread"><span id="meterPk">-</span><span id="meterRms"></span><span id="meterClips"></span></div>
+    </div>
+    <div id="transport" class="transport"></div>
+    <section id="mix"></section>
+  </aside>
+  <main id="main">
+    <section class="dock">
+      <div class="dockbar"><span>Log: events emitted and API calls (newest first)</span><button id="clearLog" type="button">clear</button></div>
+      <div id="log"></div>
+    </section>
+    <div id="banner" style="order:-1">Audio is not running. Press <b>Start audio</b> (needs a user gesture); sounds triggered before that are dropped.</div>
+  </main>
+</div>
+<script type="module" src="./audio.ts"></script>
+</body>
+</html>

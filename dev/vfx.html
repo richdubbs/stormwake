@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>STORMWAKE VFX preview</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #02060b; font: 12px/1.35 system-ui, sans-serif; color: #eaf6ff; }
+      canvas { display: block; }
+      #panel { position: fixed; left: 8px; top: 8px; max-width: 420px; background: rgba(4, 12, 20, 0.66); padding: 8px 10px; border-radius: 6px; }
+      #panel button { margin: 2px 2px 0 0; font: inherit; background: #12324a; color: #eaf6ff; border: 1px solid #2c5f82; border-radius: 4px; padding: 2px 7px; cursor: pointer; }
+      #panel pre { margin: 6px 0 0; font: 11px/1.35 ui-monospace, monospace; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <div id="panel"><div id="buttons"></div><pre id="stats">loading...</pre></div>
+    <script type="module" src="./vfxDemo.ts"></script>
+  </body>
+</html>

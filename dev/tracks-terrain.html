@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>STORMWAKE terrain-only viewer</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b1218; overflow: hidden; }
+      canvas { display: block; }
+      #hud { position: fixed; left: 8px; top: 8px; margin: 0; padding: 5px 8px; font: 11px/1.35 ui-monospace, monospace;
+        color: #e8f4ff; background: rgba(5, 12, 18, 0.62); border-radius: 4px; pointer-events: none; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <pre id="hud">booting...</pre>
+    <script type="module" src="./tracks-terrain.ts"></script>
+  </body>
+</html>

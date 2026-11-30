@@ -1,0 +1,226 @@
+/**
+ * Mega-spillway chute lining: poured-concrete training walls hugging both channel edges from the dam notch to the
+ * stilling basin (grid-lofted along the spline), expansion-joint pilasters, lift lines, wet staining and rain
+ * streaks, abrasion pits, weep slots and grated drains, cornice + walkway cap with slab joints and handrails, lamp posts,
+ * crenellated cap teeth (decor-only baffle blocks). Everything stands at |u| >= halfWidth (never in the racing channel).
+ */
+import * as THREE from 'three/webgpu';
+import type { GeoBuilder } from '../kit/GeoBuilder';
+import { fbm3 } from '../kit/noise';
+import { EMI, PLATEAU, clamp, lerp, loft, post, smooth, strut, type Sw } from './spillwayKit';
+
+export const S_START = 1340;
+export const S_END = 2280;
+
+/** West-side stretch where the facing is omitted (the penstock pipe overhangs the flume there). */
+export const NO_FACING = { side: 1 as const, s0: 1841, s1: 1968 };
+/** West-side stretch where the gate-house wall rises all the way to the plateau (sluice #4 mouth). */
+export const TALL_WALL = { side: 1 as const, s0: 1811, s1: 1840 };
+
+/** Absolute y of the wall top at s: full height to the plateau at the crest, lower along the chute. */
+export function wallTop(sw: Sw, s: number, side: 1 | -1): number {
+  const h = lerp(31, 23, smooth(1480, 1570, s)) + 5 * smooth(1950, 2010, s);
+  let top = Math.min(PLATEAU, sw.prof.water(s) + h);
+  if (side === TALL_WALL.side) {
+    const k = smooth(TALL_WALL.s0 - 6, TALL_WALL.s0, s) * (1 - smooth(TALL_WALL.s1 - 1, TALL_WALL.s1 + 3, s));
+    top = lerp(top, PLATEAU, k);
+  }
+  return top;
+}
+
+interface RowSet { rows: number[]; joint: boolean[] }
+
+/** Row stations: 12 m pitch (6 m on the 26 degree plunges and around the sluice), coarser at lower quality. */
+export function wallRows(density: number): RowSet {
+  const k = density >= 0.7 ? 1 : density >= 0.45 ? 1.5 : 2;
+  const rows: number[] = [];
+  const joint: boolean[] = [];
+  let s = S_START;
+  let phase = 0;
+  while (s < S_END - 0.01) {
+    const fast = (s > 1488 && s < 1625) || (s > 1852 && s < 1925) || (s > 1790 && s < 1850);
+    rows.push(s);
+    if (fast) { joint.push(phase % 2 === 0); phase++; } else { joint.push(true); phase = 0; }
+    s += (fast ? 6 : 12) * k;
+  }
+  rows.push(S_END);
+  joint.push(true);
+  return { rows, joint };
+}
+
+const inGap = (sw: Sw, side: 1 | -1, s: number, pad = 0): boolean => sw.gaps.some((g) => g.side === side && s >= g.s0 - pad && s <= g.s1 + pad);
+const skipped = (side: 1 | -1, s: number): boolean => side === NO_FACING.side && s >= NO_FACING.s0 && s <= NO_FACING.s1;
+
+export function buildChute(sw: Sw): void {
+  const { ctx, prof } = sw;
+  const dens = ctx.q.density;
+  const { rows, joint } = wallRows(dens);
+  const nR = rows.length;
+  const tmp = new THREE.Vector3();
+  const rnd = ctx.rng('spillway:chute');
+  const lampEvery = dens >= 0.7 ? 4 : 3;
+
+  for (const side of [1, -1] as const) {
+    const conc = (x: number, z: number): GeoBuilder => ctx.kit.surface('concrete', x, z);
+    const dark = (x: number, z: number): GeoBuilder => ctx.kit.surface('darkConcrete', x, z, false);
+    const carbon = (x: number, z: number): GeoBuilder => ctx.kit.surface('carbon', x, z, false);
+    const steel = (x: number, z: number): GeoBuilder => ctx.kit.surface('paintedSteel', x, z, false);
+    const hazard = (x: number, z: number): GeoBuilder => ctx.kit.surface('hazard', x, z, false);
+    const topAbs = rows.map((s) => wallTop(sw, s, side));
+    const ok = rows.map((s) => !skipped(side, s));
+    // world point at (s, offset beyond the channel edge, absolute y)
+    const W = (s: number, off: number, y: number): [number, number, number] => {
+      prof.p(s, side * (prof.hw(s) + off), 0, tmp);
+      return [tmp.x, y, tmp.z];
+    };
+    const hAbove = (i: number): number => topAbs[i]! - prof.water(rows[i]!);
+
+    // runs of consecutive usable rows, split at 400 m chunk borders so frustum culling stays effective
+    const runs: Array<[number, number]> = [];
+    {
+      let a = -1;
+      for (let i = 0; i < nR; i++) {
+        if (ok[i] && a < 0) a = i;
+        const last = i === nR - 1 || !ok[i + 1];
+        const chunkEdge = i < nR - 1 && Math.floor(prof.z(rows[i + 1]!) / 400) !== Math.floor(prof.z(rows[i]!) / 400);
+        if (a >= 0 && (last || chunkEdge)) { if (i > a) runs.push([a, i]); a = last ? -1 : i; }
+      }
+    }
+
+    // ---- facing grid ---------------------------------------------------------------------------------------------------------------
+    const fr = [0, 0.17, 0.34, 0.5, 0.66, 0.82];
+    const COLS = fr.length + 4;
+    const offAt = (j: number): number => (j < COLS - 2 ? 0.55 : j === COLS - 2 ? 0.1 : 0.0);
+    const hOf = (i: number, j: number): number => {
+      const H = hAbove(i);
+      if (j === 0) return -1.8;
+      if (j <= fr.length) return fr[j - 1]! * (H - 2.4);
+      if (j === COLS - 3) return H - 2.1;
+      if (j === COLS - 2) return H - 1.4;
+      return H - 0.05;
+    };
+    for (const [a, b] of runs) {
+      const g = conc(prof.x(rows[a]!), prof.z((rows[a]! + rows[b]!) / 2));
+      loft(g, b - a + 1, COLS, (i, j, o) => {
+        const s = rows[a + i]!;
+        const w = W(s, offAt(j), prof.water(s) + hOf(a + i, j));
+        o[0] = w[0]; o[1] = w[1]; o[2] = w[2];
+      }, { flip: side < 0 });
+    }
+
+    // ---- cap slab (walkway) -----------------------------------------------------------------------------------------------------------
+    const capW = new Float32Array(nR);
+    for (let i = 0; i < nR; i++) {
+      const s = rows[i]!;
+      let d = 0.8;
+      for (; d < 24; d += 0.5) {
+        const w = W(s, d, 0);
+        if (ctx.ground.heightAt(w[0], w[2]) >= topAbs[i]! - 0.4) break;
+      }
+      capW[i] = clamp(d + 1.5, 4, 22);
+    }
+    for (const [a, b] of runs) {
+      const g = conc(prof.x(rows[a]!), prof.z((rows[a]! + rows[b]!) / 2));
+      loft(g, b - a + 1, 3, (i, j, o) => {
+        const k = a + i;
+        const w = W(rows[k]!, j === 0 ? 0.0 : j === 1 ? 2.6 : capW[k]!, topAbs[k]!);
+        o[0] = w[0]; o[1] = w[1]; o[2] = w[2];
+      }, { flip: side < 0 });
+    }
+
+    // ---- ribbons: lift lines, wet band, walkway edge stripe --------------------------------------------------------------------------------
+    const ribbon = (
+      g: GeoBuilder, i0: number, i1: number, lo: (i: number) => number, hi: (i: number) => number, off: number,
+    ): void => {
+      loft(g, i1 - i0 + 1, 2, (i, j, o) => {
+        const k = i0 + i;
+        const s = rows[k]!;
+        const w = W(s, off, prof.water(s) + (j === 0 ? lo(k) : hi(k)));
+        o[0] = w[0]; o[1] = w[1]; o[2] = w[2];
+      }, { flip: side < 0 });
+    };
+    for (const [a, b] of runs) {
+      const g = dark(prof.x(rows[a]!), prof.z((rows[a]! + rows[b]!) / 2));
+      ribbon(g, a, b, () => -0.9, (k) => 1.4 + 2.6 * fbm3(rows[k]! * 0.04 + side * 9, 3.1, 0.7, 3), 0.5);
+      for (const f of [0.34, 0.66]) {
+        ribbon(g, a, b, (k) => f * (hAbove(k) - 2.4) - 0.1, (k) => f * (hAbove(k) - 2.4) + 0.12, 0.49);
+      }
+      // hazard stripe along the walkway kerb (flat on the cap)
+      const hz = hazard(prof.x(rows[a]!), prof.z((rows[a]! + rows[b]!) / 2));
+      loft(hz, b - a + 1, 2, (i, j, o) => {
+        const k = a + i;
+        const w = W(rows[k]!, j === 0 ? 0.12 : 0.5, topAbs[k]! + 0.03);
+        o[0] = w[0]; o[1] = w[1]; o[2] = w[2];
+      }, { flip: side < 0 });
+    }
+
+    // ---- per-bay details ------------------------------------------------------------------------------------------------------------------
+    for (let i = 0; i < nR; i++) {
+      const s = rows[i]!;
+      if (!ok[i]) continue;
+      const isJoint = joint[i]!;
+      const w0 = W(s, 0, 0);
+      const x = w0[0];
+      const z = w0[2];
+      const water = prof.water(s);
+      const H = hAbove(i);
+      const top = topAbs[i]!;
+      const open = inGap(sw, side, s, 6);
+      const outX = prof.rxAt(s) * side;
+      if (isJoint && !open && s > S_START + 1 && s < S_END - 1) {
+        // pilaster: a slender buttress on the joint (its front stays outside the channel edge)
+        conc(x, z).boxAt(x + outX * 0.34, water + (H - 3.9) / 2, z, 0.42, H - 0.3, 1.7);
+        carbon(x, z).boxAt(x + outX * 0.1, water + (H - 3.9) / 2, z, 0.08, H - 0.6, 0.26);
+        if (dens >= 0.7) conc(x, z).boxAt(x + outX * 0.3, water + H - 2.3, z, 0.5, 0.4, 2.3);
+        // weep slot between joints (grated drain) and abrasion pits near the waterline
+        carbon(x, z).boxAt(x + outX * 0.46, water + 2.9, z + 6.0, 0.06, 0.4, 1.8);
+        if (dens >= 0.7 && rnd() < 0.7) dark(x, z).boxAt(x + outX * 0.5, water + 0.4 + rnd() * 2.6, z + (rnd() - 0.2) * 8, 0.05, 0.4 + rnd() * 0.5, 0.7 + rnd() * 1.1);
+        // rain streaks hanging from the cornice
+        const streaks = Math.max(1, Math.round(2 * dens));
+        for (let k = 0; k < streaks; k++) {
+          const len = 4 + rnd() * Math.max(2, H - 8);
+          dark(x, z).boxAt(x + outX * 0.505, water + H - 1.5 - len / 2, z + (rnd() - 0.5) * 9, 0.04, len, 0.5 + rnd() * 0.5);
+        }
+        // slab joint across the walkway and a grated drain in it
+        if (!open) {
+          const a = W(s, 0.2, top + 0.02);
+          const b = W(s, 3.0, top + 0.02);
+          loft(dark(x, z), 2, 2, (ii, j, o) => {
+            const p = j === 0 ? a : b;
+            o[0] = p[0]; o[1] = p[1]; o[2] = p[2] + (ii === 0 ? -0.12 : 0.12);
+          }, { flip: side < 0 });
+          const g1 = W(s, 1.2, top + 0.03);
+          loft(carbon(x, z), 2, 2, (ii, j, o) => {
+            o[0] = g1[0] + (j === 0 ? -0.5 : 0.5) * prof.rxAt(s) * side; o[1] = g1[1]; o[2] = g1[2] + (ii === 0 ? 1.0 : 2.4);
+          }, { flip: side < 0 });
+        }
+      }
+      // handrail posts, lamp posts and crenellated cap teeth
+      if (!open && s < S_END - 1) {
+        const px = x + outX * 0.45;
+        const k1 = Math.min(nR - 1, i + 1);
+        const nxt = rows[k1]!;
+        const wn = W(nxt, 0, 0);
+        const pxn = wn[0] + prof.rxAt(nxt) * side * 0.45;
+        if (ok[k1] && nxt - s > 0.1) {
+          const st = steel(x, z);
+          if (dens >= 0.7 || i % 2 === 0) post(st, px, top, z, top + 1.15, 0.1);
+          strut(st, px, top + 1.15, z, pxn, topAbs[k1]! + 1.15, wn[2], 0.09);
+          if (dens >= 0.7) strut(st, px, top + 0.62, z, pxn, topAbs[k1]! + 0.62, wn[2], 0.05);
+        }
+        // lamp posts on alternating sides
+        if (i % lampEvery === (side > 0 ? 1 : (lampEvery > 3 ? 3 : 2)) && s > S_START + 20 && s < 2260) {
+          const lx = x + outX * 2.0;
+          steel(x, z).cylAt(lx, top, z, 0.16, 0.12, 6.2, 6, 'none');
+          steel(x, z).boxAt(lx - outX * 0.6, top + 6.3, z, 1.5, 0.12, 0.2);
+          ctx.kit.emissive(EMI.flood[0], EMI.flood[1], lx, z).boxAt(lx - outX * 1.2, top + 6.15, z, 0.7, 0.14, 0.5);
+        }
+        // staggered cap teeth: decor-only energy-dissipater blocks on the wall top
+        if (isJoint && s > 1440 && s < 2200 && ((i + (side > 0 ? 1 : 0)) % 3 === 0) && rnd() < clamp(dens, 0.4, 1)) {
+          const bw = 2.6 + rnd() * 1.4;
+          conc(x, z).boxAt(x + outX * (3.6 + rnd() * 0.8), top + 1.0, z + 3, bw, 2.0 + rnd() * 0.8, 3.4 + rnd() * 1.2);
+        }
+      }
+    }
+  }
+}
