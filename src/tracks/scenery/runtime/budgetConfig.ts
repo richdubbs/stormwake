@@ -1,0 +1,139 @@
+/**
+ * Budget tuning per track and quality: how the static scenery is partitioned and when parts of it are hidden by
+ * distance. Everything is in metres. Tests and tools may mutate `budgetOverrides` before building a runtime.
+ */
+import type { PlayableTrackId, QualityPreset } from '../../../core/types';
+import { TRACK_BY_ID } from '../../trackCatalog';
+
+export interface BudgetConfig {
+  /** false = the pre-budget behaviour (kit chunks of 400 m per module anchor, no culling): before/after comparisons. */
+  enabled: boolean;
+  /** Cell length along the main line (mainS) static triangles are binned into. */
+  cellLen: number;
+  /** Static triangles farther than this from the main line go to angular far sectors. */
+  nearR: number;
+  /** Number of far sectors around the course centroid. */
+  farSectors: number;
+  /** Chunk spans the planner tries per material group, and the triangles that cost as much as one draw (cost = draws + tris / trisPerDraw). */
+  planSpans: readonly number[];
+  trisPerDraw: number;
+  /** Use the planner (otherwise the minChunkTris / maxSpan / maxGap rules below). */
+  planChunks: boolean;
+  /** A static chunk is closed once it holds this many triangles (neighbouring cells of one material are packed). */
+  minChunkTris: number;
+  /** A material is cut into about this many chunks at most (heavy materials split, light ones stay whole). */
+  maxChunksPerMaterial: number;
+  /** A static chunk never spans more than this many metres of main line. */
+  maxSpan: number;
+  /** A gap larger than this between a material's cells starts a new chunk. */
+  maxGap: number;
+  /** Fold the minority shadow flag of a chunk into the majority when it holds at most this many triangles. */
+  foldTriangles: number;
+  /** Casting chunks smaller than this many triangles do not cast shadows (negligible shadow, real shadow-pass draws). */
+  minCasterTris: number;
+  /** Merge proven-static meshes of one material / fx family into per-window meshes (StaticMerge.ts). */
+  merge: boolean;
+  /** Debug: merge fx meshes under their ORIGINAL material (no palette variant): only valid for families without object-space inputs. */
+  mergeNoVariant: boolean;
+  /** Draw transparent double-sided materials in one pass (forceSinglePass). */
+  singlePass: boolean;
+  /** Debug: only these families merge ('waterfall', 'beam', 'flame', 'mist', 'rainbow', 'cloth', 'pulse', 'custom'); null = all. */
+  mergeKinds: readonly string[] | null;
+  /** Chunk spans (m of main line) the merge tries per group; it keeps the one that draws least over the chase views. */
+  mergeSpans: readonly number[];
+  /** Far-field triangles (see ChunkPartition) use one vertex-coloured LOD material (look change, off by default). */
+  farPalette: boolean;
+  /** Static chunks (kit meshes) are hidden when the nearest point of their AABB is farther than this from the camera. */
+  staticCull: number;
+  /** Pixels per radian of the reference camera (1080p, fov 62: 900). A triangle smaller than `pixelFloor` px is not worth drawing. */
+  pixelsPerRadian: number;
+  pixelFloor: number;
+  /** Lower bound of a chunk's detail-based cull distance, and of an emissive chunk's. */
+  minChunkCull: number;
+  emissiveCull: number;
+  /** Draw governor (Visibility.ts): at most this many governed (small / decorative) objects drawn at once; 0 = off. */
+  governMax: number;
+  /** Governed objects bigger than this many pixels are never dropped. */
+  governPx: number;
+  /** Casting chunks stop casting shadows when the nearest point of their AABB is farther than this. */
+  shadowDist: number;
+  /** Animated / placed objects: hidden when their apparent size drops below this many pixels (12 = 6 px radius at 1080p). */
+  objectPixelFloor: number;
+  /** Decorative effects (mist, spray, foam, glows, sparks, flames, wisps, motes): never drawn beyond this. */
+  fxCull: number;
+  /** Light shafts: never drawn beyond this. */
+  beamCull: number;
+  /** Gameplay objects (gates, gantry, pickups, rings, hazards, obstacles): never drawn beyond this, never hidden before gameplayMinCull. */
+  gameplayCull: number;
+  gameplayMinCull: number;
+}
+
+export const budgetOverrides: Partial<BudgetConfig> = {};
+
+/** Page-level overrides for tools (`window.__tracksBudget = { enabled: false }` before a runtime is built). */
+function globalOverrides(): Partial<BudgetConfig> {
+  const g = globalThis as { __tracksBudget?: Partial<BudgetConfig> };
+  return g.__tracksBudget ?? {};
+}
+
+/**
+ * Per-quality tuning. Everything scales with the preset: the lower it is, the sooner decorative effects and small
+ * detail leave the frame, the nearer the textured field ends (the far palette starts closer), the fewer shadows.
+ */
+export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): BudgetConfig {
+  const fogFar = TRACK_BY_ID[id].environment.fogFar;
+  const tier = quality === 'ultra' ? 0 : quality === 'high' ? 1 : quality === 'medium' ? 2 : 3;
+  const fogScale = [1, 0.97, 0.9, 0.8][tier]!;
+  const fx = [1, 1, 0.5, 0.3][tier]!;
+  const base: BudgetConfig = {
+    enabled: true,
+    cellLen: 250,
+    nearR: [500, 500, 350, 250][tier]!,
+    farSectors: 12,
+    planSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
+    trisPerDraw: [60000, 40000, 3800, 5000][tier]!,
+    planChunks: true,
+    minChunkTris: [100000, 100000, 60000, 60000][tier]!,
+    maxChunksPerMaterial: [0, 0, 3, 3][tier]!,
+    maxSpan: 3000,
+    maxGap: 1500,
+    foldTriangles: 16000,
+    merge: true,
+    mergeKinds: null,
+    singlePass: true,
+    mergeNoVariant: false,
+    mergeSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
+    minCasterTris: [2500, 2500, 6000, 0][tier]!,
+    farPalette: true,
+    staticCull: fogFar * 1.08 * fogScale,
+    pixelsPerRadian: 900,
+    pixelFloor: [1.2, 1.2, 9, 10][tier]!,
+    minChunkCull: [450, 450, 250, 250][tier]!,
+    emissiveCull: [800, 800, 350, 350][tier]!,
+    governMax: [9, 9, 6, 5][tier]!,
+    governPx: 80,
+    shadowDist: [320, 320, 260, 0][tier]!,
+    objectPixelFloor: [28, 28, 45, 60][tier]!,
+    fxCull: Math.min(700, fogFar * 0.45) * fx,
+    beamCull: Math.min(1500, fogFar * 0.8) * (tier >= 2 ? 0.7 : 1),
+    gameplayCull: Math.min(1100, fogFar * 0.9),
+    gameplayMinCull: [450, 450, 450, 350][tier]!,
+  };
+  return { ...base, ...globalOverrides(), ...budgetOverrides };
+}
+
+/**
+ * Purely cosmetic animated families (mesh name patterns) that a preset drops entirely: they are still built by their
+ * modules but never drawn, so draws and triangles fall as the preset drops. Names are the modules' own mesh names.
+ */
+export const COSMETIC_MEDIUM: readonly RegExp[] = [
+  /^world:gulls$/, /^colonnade:fish$/, /:crowd$/, /:buoys$/, /:buoyLamps$/, /^world:wakes$/,
+];
+export const COSMETIC_LOW: readonly RegExp[] = [
+  ...COSMETIC_MEDIUM, /^world:(sailboats|ferry|rotors|pennants)$/, /^colonnade:kelp$/, /:motes$/, /^ironvale:(gondolas|steam)$/,
+  /^gorge:(sparks|blinkers)$/, /^intake:wisps$/,
+];
+
+export function cosmeticDrops(quality: QualityPreset): readonly RegExp[] {
+  return quality === 'low' ? COSMETIC_LOW : quality === 'medium' ? COSMETIC_MEDIUM : [];
+}

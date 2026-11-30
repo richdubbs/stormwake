@@ -1,0 +1,103 @@
+/**
+ * Generic channel terrain pass: `buildChannelTerrain(ctx)`.
+ *
+ * For EVERY branch of the layout it builds, with `ctx.kit.terrain(kind, x, z)` builders (so everything merges
+ * into a few draw calls per material and 400 m chunk):
+ *   1. the seabed (floor) of the channel, sitting `depth` below the local water, dished toward the edges;
+ *   2. side walls per side from the style: 'rise' cliffs/retaining walls, 'drop' aqueduct faces, 'shelf' beaches
+ *      and open-sea shelves, all starting exactly at the channel edge;
+ *   3. tunnel shells (floor + walls + vault/pipe/cave) for every layout.tunnels entry, with portal headwalls;
+ *   4. far field: skirts on every ribbon plus a backdrop (islands for Solaris, a mountain ring for Ironvale).
+ * It also fills `ctx.ground` (a height query over the same triangles) and `ctx.terrain` (tunnel shells, skylights).
+ * Deterministic: only the layout, the style and the noise functions feed it.
+ */
+import type { BuildContext } from '../kit/types';
+import { buildChannels } from './channel';
+import { DistanceField } from './distField';
+import { Emitter } from './emit';
+import type { DebugPatch } from './emit';
+import { buildFarField } from './farField';
+import { buildTunnels } from './tunnels';
+import { ironvaleStyle } from './ironvaleStyle';
+import { TerrainModel } from './model';
+import { solarisStyle } from './solarisStyle';
+import { buildStations } from './stations';
+import { createTrackSample } from '../../../core/types';
+import type { BranchStations } from './stations';
+import type { TerrainStyle } from './styleTypes';
+
+export type { TerrainApi, TunnelShellInfo, Skylight } from './api';
+export { TerrainModel } from './model';
+export { GroundIndex } from './GroundIndex';
+
+export interface TerrainBuildInfo {
+  /** Footprint index (tests / debugging). */
+  faces?: import('./carve').FaceIndex;
+  triangles: number;
+  patches: number;
+  stations: number;
+  /** Build time of each phase (ms): stations, channels, tunnels, farField. */
+  ms: { stations: number; channels: number; tunnels: number; far: number; channelPhases: { profile: number; faceIndex: number; carve: number; emit: number; total: number }; build: number; index: number };
+}
+
+export function styleFor(id: BuildContext['id']): TerrainStyle {
+  return id === 'solaris' ? solarisStyle : ironvaleStyle;
+}
+
+export function buildChannelTerrain(
+  ctx: BuildContext, styleOverride?: TerrainStyle, debug?: DebugPatch[],
+): TerrainBuildInfo {
+  const model = ctx.terrain;
+  if (!(model instanceof TerrainModel)) throw new Error('buildChannelTerrain: ctx was not made by createBuildContext');
+  const style = styleOverride ?? styleFor(ctx.id);
+  model.seaLevel = style.seaLevel;
+  const q = ctx.q;
+  // sector:budget: medium / low tessellate coarser than before (9.5 / 6 / 9 and 13 / 5 / 7: now 14 / 4 / 6 and 16 / 4 / 5) for the 350k triangle budget on medium
+  const step = q.quality === 'ultra' ? 6 : q.quality === 'high' ? 7.5 : q.quality === 'medium' ? 14 : 16;
+  const Ns = q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 4 : 4;
+  const Nf = q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 6 : 5;
+
+  const t0 = performance.now();
+  style.prepare?.(ctx.layout, ctx.spline);
+  const skips = style.skips(ctx.layout, ctx.spline);
+  const stations: BranchStations[] = [];
+  for (let b = 0; b < ctx.spline.branchCount; b++) {
+    const breaks: number[] = [];
+    for (const sk of skips) if (sk.branch === b) breaks.push(sk.s0, sk.s1);
+    if (style.stationBreaks) breaks.push(...style.stationBreaks(b));
+    stations.push(buildStations(ctx.spline, ctx.layout, b, step, breaks));
+  }
+  // skylight axes (cave roof holes): known before any geometry so ribbons above can leave the shaft tops open
+  const sample = createTrackSample();
+  for (const sk of style.skylights(ctx.layout, ctx.spline)) {
+    const def = ctx.layout.tunnels[sk.tunnel];
+    if (!def || def.branch >= ctx.spline.branchCount) continue;
+    ctx.spline.sampleAt(def.branch, sk.s, 0, sample);
+    const off = sk.u * sample.halfWidth;
+    model.skylights.push({
+      x: sample.cx + sample.rx * off, z: sample.cz + sample.rz * off, yRoof: sample.y + def.height, yTop: sample.y + def.height + sk.rise,
+      radius: sk.radius, tunnel: sk.tunnel,
+    });
+  }
+  const t1 = performance.now();
+  if (style.depthAt) {
+    for (const bs of stations) for (const r of bs.rows) r.depth = style.depthAt(ctx.layout, bs.branch, r.s, bs.length, r.depth);
+  }
+  const tunnelStyles = ctx.layout.tunnels.map((t, i) => style.tunnel(t, i));
+  const emitter = new Emitter(ctx.kit, model.ground, model.cover);
+  if (debug) emitter.debug = debug;
+  const dist = new DistanceField(stations, style.fill ? 1800 : 500, 48, style.fillRegion === 'inside');
+  const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles, model.skylights);
+  const t2 = performance.now();
+  buildTunnels(ctx, model, style, stations, emitter, channels.floors, (x, z) => style.land(x, z, dist.at(x, z), dist.inside(x, z)), channels.faces);
+  const t3 = performance.now();
+  const far = buildFarField(ctx, model, style, dist);
+  const t4 = performance.now();
+  return {
+    faces: channels.faces,
+    triangles: emitter.triangles + far.triangles,
+    patches: emitter.patches,
+    stations: stations.reduce((a, b) => a + b.rows.length, 0),
+    ms: { stations: t1 - t0, channels: t2 - t1, tunnels: t3 - t2, far: t4 - t3, channelPhases: channels.ms, build: emitter.msBuild, index: emitter.msIndex },
+  };
+}
