@@ -28,6 +28,7 @@ jobs:
       - name: Push dist to gh-pages
         run: |
           touch dist/.nojekyll
+          echo stormwake.digidice.net > dist/CNAME
           cd dist
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"
