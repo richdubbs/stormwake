@@ -6,7 +6,7 @@ import * as THREE from 'three/webgpu';
 import type { BoatController } from '../boats/BoatController';
 import type { RaceResults } from '../core/types';
 import type { FramePlan } from '../net/client/RaceClock';
-import { GO_TICK } from '../net/protocol/constants';
+import { GO_TICK, SLOTS } from '../net/protocol/constants';
 import type { RaceSetup, ResultRow } from '../net/protocol/messages';
 import type { PeerRace } from '../net/sync/PeerRace';
 import type { NetOverlayModel, NetTag } from '../net/uiTypes';
@@ -31,7 +31,7 @@ export interface StepClock {
 export const createOverlayModel = (): NetOverlayModel => ({
   banner: '',
   sub: '',
-  tags: Array.from({ length: 7 }, (): NetTag => ({ visible: false, x: 0, y: 0, name: '', state: 'ok' })),
+  tags: Array.from({ length: SLOTS - 1 }, (): NetTag => ({ visible: false, x: 0, y: 0, name: '', state: 'ok' })),
 });
 
 interface Rival {
@@ -96,12 +96,15 @@ export class NetRace {
     return endedFor >= 0 ? endedFor >= RESULTS_AFTER_FINISH_S : this.rowsAge >= RESULTS_AFTER_ROWS_S;
   }
 
-  /** `reconnectSeconds`: time left to get the seat back, -1 while the link is up. */
-  writeBanner(model: NetOverlayModel, reconnectSeconds: number): void {
+  /**
+   * `reconnectSeconds`: how long the client keeps trying, -1 while the link is up. A private room holds the seat that
+   * long; a `matched` one may not, once its race is over.
+   */
+  writeBanner(model: NetOverlayModel, reconnectSeconds: number, matched = false): void {
     if (reconnectSeconds >= 0) {
       if (reconnectSeconds !== this.linkSecond) {
         this.linkSecond = reconnectSeconds;
-        this.linkText = `${reconnectSeconds} s left to get your seat back`;
+        this.linkText = `${reconnectSeconds} s left ${matched ? 'to reconnect' : 'to get your seat back'}`;
       }
       model.banner = 'RECONNECTING';
       model.sub = this.linkText;

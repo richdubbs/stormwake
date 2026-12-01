@@ -17,10 +17,13 @@ export interface Settings {
   reduceFlashing: ReduceFlashingPref; // off unless chosen; resolve with resolveReduceFlashing
 }
 
-/** The last multiplayer name and server address typed. The join code and host key are never stored. */
+/** What the multiplayer screen remembers. The join code and host key are never stored. */
 export interface MultiplayerPrefs {
   name: string;
-  address: string;
+  address: string; // a friend's host server
+  lobby: string; // a lobby server typed in place of the built-in one; '' means the built-in one
+  /** The way of playing last connected with on that screen; '' before any. */
+  mode: '' | 'quick' | 'join' | 'host';
 }
 
 export interface TrackRecord {
@@ -63,7 +66,7 @@ const defaults = (): SaveData => ({
   records: {},
   unlocks: { phantom: false, goldLivery: false },
   championship: null,
-  multiplayer: { name: '', address: '' },
+  multiplayer: { name: '', address: '', lobby: '', mode: '' },
 });
 
 const prefersReducedMotion = (query: string): boolean => {
@@ -132,7 +135,12 @@ const storedText = (v: unknown, limit: number): string =>
 
 function readMultiplayer(raw: unknown): MultiplayerPrefs {
   const m = fields(raw);
-  return { name: storedText(m?.name, NAME_LIMIT), address: storedText(m?.address, ADDRESS_LIMIT) };
+  const mode = m?.mode;
+  return {
+    name: storedText(m?.name, NAME_LIMIT), address: storedText(m?.address, ADDRESS_LIMIT),
+    lobby: storedText(m?.lobby, ADDRESS_LIMIT),
+    mode: mode === 'quick' || mode === 'join' || mode === 'host' ? mode : '',
+  };
 }
 
 function readRecords(raw: unknown): Record<string, TrackRecord> {
@@ -183,10 +191,13 @@ export class SettingsStore {
   get championship(): string | null { return this.data.championship; }
   get multiplayer(): Readonly<MultiplayerPrefs> { return this.data.multiplayer; }
 
-  /** Remembers only the name and the address, whatever else the caller's object holds. */
+  /** Remembers only the fields of MultiplayerPrefs, whatever else the caller's object holds. */
   saveMultiplayer(patch: Partial<MultiplayerPrefs>): void {
     const m = this.data.multiplayer;
-    this.data.multiplayer = readMultiplayer({ name: patch.name ?? m.name, address: patch.address ?? m.address });
+    this.data.multiplayer = readMultiplayer({
+      name: patch.name ?? m.name, address: patch.address ?? m.address, lobby: patch.lobby ?? m.lobby,
+      mode: patch.mode ?? m.mode,
+    });
     this.save();
   }
 

@@ -3,6 +3,10 @@
 How to build the Windows zip, host and join, sort out the network, and check it on two PCs. The player-facing version
 is `README.txt` inside the zip (source: `packaging/windows/README.txt`).
 
+This page is about **private races**: one player hosts, friends join with a code. **Quick race**, where a lobby server
+puts players into rooms of 12 with no code or address to pass around, is in [`LOBBY.md`](./LOBBY.md). It is not in the
+released v0.2.0, and no lobby server exists yet.
+
 ## Status when written (2026-12-01)
 
 Online play is built: the game has an "Online race" button, and the host server runs the computer rivals, the course
@@ -44,8 +48,9 @@ added network delay. It says nothing about two PCs, a firewall or a router, and 
 - The host's browser connects to `localhost:24565` with the **host key**. Friends connect to the host's address with
   the **join code**. The host screen always uses port 24565.
 - The server and every game must have the same **build id** (in the zip's name, its README and `game/build.txt`).
-- The `https://` web build is not for online play: a browser does not let a secure page open a plain `ws://`
-  connection to another PC. The game says so on its "Online race" screen and does not try to connect.
+- The `https://` web build cannot host or join by code: a browser does not let a secure page open a plain `ws://`
+  connection to another PC. The game says so on those two tabs and does not try to connect. Quick race can work there,
+  with a `wss://` lobby server only ([`LOBBY.md`](./LOBBY.md); not tried).
 - **Unproven assumption:** that Chrome and Edge let the page at `http://localhost:4173` open `ws://` to another PC.
   Only a try with two PCs can settle it. If the browser blocks it, online play needs a different transport.
 
@@ -163,6 +168,7 @@ Anything after the file name is passed on: `"Host STORMWAKE.cmd" --code <8 chara
 | `--version`, `--help` | Print and exit (run with `node server\stormwake-server.mjs`). |
 | `--port N`, `--listen IP\|all` | For testing. `--port` alone listens on 127.0.0.1 only, and the host screen still expects 24565. |
 | `--allow-dev-build` | For testing a server built without a build id. |
+| `--lobby`, `--trust-proxy`, `--allow-origin URL`, `--max-rooms N` | A public lobby instead of a private host: see [`LOBBY.md`](./LOBBY.md). `--lobby` takes no `--code`, `--host-key` or `--open`, so do not pass it to `Host STORMWAKE.cmd`. |
 
 ## When something goes wrong
 
@@ -177,14 +183,14 @@ Anything after the file name is passed on: `"Host STORMWAKE.cmd" --code <8 chara
 | Port 24565 is already in use | Close the other host window. |
 | Windows refused port 24565 | `netsh int ipv4 show excludedportrange protocol=tcp` shows reserved ranges. |
 | Port 4173 is already in use | Close the other STORMWAKE window (often an older copy). |
-| "Online play cannot work from this https web page" | That is the website. Use the zip: run `Play STORMWAKE.cmd`. |
+| "Hosting and joining by code cannot work from this https web page" | That is the website. Use the zip: run `Play STORMWAKE.cmd`. |
 | No "Online race" button | That copy is older than online play (v0.1.0 has none). Use the current zip. |
 
 ## Limits
 
 - Arcade race only, on Solaris Cove, Ironvale Spillway or Synesthesia Rapids, 1 to 5 laps. The host picks the course
-  and laps in the lobby. Up to 8 people (the host and 7 guests), with computer rivals in the other places of a 12-boat
-  field.
+  and laps in the lobby. A private race takes up to 8 people (the host and 7 guests), with computer rivals in the other
+  places of a 12-boat field. (A Quick race room takes 12: see [`LOBBY.md`](./LOBBY.md).)
 - Synesthesia Rapids has no DROP IN screen online: the race loads straight from the lobby.
 - A dropped connection is retried, and the seat is held, for 60 s. Reloading or closing the page leaves the race.
   Late joiners wait in the lobby for the next race. No spectating, host migration or chat.

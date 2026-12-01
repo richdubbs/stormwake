@@ -1,5 +1,5 @@
 /** Multiplayer protocol constants, shared by the browser client and the host server. Pure data: no DOM, no node: imports. */
-export const DEFAULT_PORT = 24565, PROTOCOL = 1, SUBPROTOCOL = 'stormwake';
+export const DEFAULT_PORT = 24565, PROTOCOL = 2, SUBPROTOCOL = 'stormwake';
 export const SLOTS = 12, MAX_GUESTS = 7, NAME_MAX = 16, CODE_LENGTH = 8;
 export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const BOAT_IDS = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom'] as const;
@@ -19,5 +19,5 @@ export const swapSlot = (id: number, mySlot: number): number =>
 
 export const CLOSE = {
   version: 4001, code: 4002, full: 4003, kicked: 4004, rate: 4005, protocol: 4006, shutdown: 4007, hello: 4008,
-  replaced: 4009, blocked: 4010,
+  replaced: 4009, blocked: 4010, idle: 4011,
 } as const;

@@ -12,15 +12,18 @@ import {
 } from '../src/net/client/MatchSession';
 import { RaceClock, type FramePlan } from '../src/net/client/RaceClock';
 import { canonicalServerUrl, hostKeyFor } from '../src/net/client/credentials';
-import { TEXT } from '../src/net/client/endMessages';
+import { LOBBY_TEXT, TEXT } from '../src/net/client/endMessages';
 import {
   bumpMessage, claimMessage, finishMessage, helloMessage, pickMessage, pingMessage, setupMessage, smashMessage,
 } from '../src/net/client/outbound';
-import { CLOSE, HEADER_BYTES, OFFLINE_QUEUE, SLOTS, STATE_BYTES } from '../src/net/protocol/constants';
+import {
+  CLOSE, DEFAULT_PORT, HEADER_BYTES, OFFLINE_QUEUE, PROTOCOL, SLOTS, STATE_BYTES,
+} from '../src/net/protocol/constants';
 import {
   parseClientMessage, parseServerMessage, type ClientMessage, type Ledger, type LobbyInfo, type RaceSetup,
   type ServerMessage,
 } from '../src/net/protocol/messages';
+import { parseAddress, parseLobbyAddress } from '../src/net/protocol/text';
 import { MSG, REC, writeHeader, writeRecord } from '../src/net/protocol/wire';
 
 const URL_REMOTE = 'ws://192.0.2.4:24565/';
@@ -208,7 +211,7 @@ function rig(store = new Map<string, string>()) {
 type Rig = ReturnType<typeof rig>;
 
 const lobbyInfo = (phase: LobbyInfo['phase'] = 'lobby', rev = 1): LobbyInfo => ({
-  rev, phase, track: 'solaris', laps: 3,
+  rev, phase, track: 'solaris', laps: 3, match: null,
   players: [{
     pid: MY_PID, name: 'Ada', boat: 'valkyrie', livery: 0, gold: false, ready: false, host: false, connected: true,
     away: false, rttMs: 0, slot: -1,
@@ -317,7 +320,7 @@ describe('handshake', () => {
     const [reason, message] = r.log.ended[0]!;
     expect(reason).toBe('rejected');
     if (why === 'version') {
-      for (const part of ['theirs-9', 'protocol 9', 'mine-123', 'protocol 1']) expect(message).toContain(part);
+      for (const part of ['theirs-9', 'protocol 9', 'mine-123', `protocol ${PROTOCOL}`]) expect(message).toContain(part);
     } else {
       expect(message).toBe(TEXT[why]);
     }
@@ -358,12 +361,23 @@ describe('handshake', () => {
     ['close 4007', 'shutdown', (s: FakeSocket) => s.drop(CLOSE.shutdown)],
     ['close 4009', 'lost', (s: FakeSocket) => s.drop(CLOSE.replaced)],
     ['close 4006', 'protocol', (s: FakeSocket) => s.drop(CLOSE.protocol)],
+    ['notice idle', 'idle', (s: FakeSocket) => s.say({ t: 'notice', code: 'idle' })],
+    ['close 4011', 'idle', (s: FakeSocket) => s.drop(CLOSE.idle)],
   ] as const)('%s ends the session without a retry', (_name, reason, act) => {
     const r = rig();
     act(r.join());
     r.time.advance(120_000);
     expect(r.log.ended.map((e) => e[0])).toEqual([reason]);
     expect([r.sockets.length, r.time.pending]).toEqual([1, 0]);
+  });
+
+  it('says why when a quick room goes on without this player, and forgets the seat', () => {
+    for (const act of [(s: FakeSocket) => s.say({ t: 'notice', code: 'idle' }), (s: FakeSocket) => s.drop(CLOSE.idle)]) {
+      const r = rig();
+      act(r.join());
+      expect(r.log.ended).toEqual([['idle', TEXT.idle]]);
+      expect([r.store.size, r.session.phase]).toEqual([0, 'idle']);
+    }
   });
 
   it('leaving on purpose says so and forgets the token', () => {
@@ -404,11 +418,20 @@ describe('credentials', () => {
     expect(everything).not.toContain('K7QM');
   });
 
-  it('only takes plain ws server addresses', () => {
+  it('only takes plain ws and wss server addresses', () => {
     expect(canonicalServerUrl('ws://HOST.example:24565/')).toBe('ws://host.example:24565/');
-    for (const bad of ['wss://a/', 'http://a/', 'ws://u@a/', 'ws://a/path', 'ws://a/?q=1', 'nonsense']) {
+    expect(canonicalServerUrl('wss://LOBBY.example:443/')).toBe('wss://lobby.example/');
+    expect(canonicalServerUrl('wss://lobby.example:8443')).toBe('wss://lobby.example:8443/');
+    for (const bad of ['http://a/', 'https://a/', 'ws://u@a/', 'wss://u:p@a/', 'wss://a/path', 'ws://a/?q=1', 'nonsense']) {
       expect(canonicalServerUrl(bad)).toBeNull();
     }
+  });
+
+  it('does not send a token issued over wss to the plain address of the same host, or the other way', () => {
+    const store = new Map<string, string>();
+    rig(store).join({}, 'wss://lobby.example:443/');
+    expect(rig(store).connect('wss://lobby.example/').of('hello')[0]!.resume).toBe(TOKEN);
+    expect(rig(store).connect('ws://lobby.example:443/').of('hello')[0]!.resume).toBe('');
   });
 
   it('copes with storage that throws', () => {
@@ -1073,5 +1096,141 @@ describe('RaceClock', () => {
     expect(run(100, 16)).toBeGreaterThan(100);
     run(600, 16);
     expect(Math.abs(behind())).toBeLessThan(2.5);
+  });
+});
+
+describe('a lobby address', () => {
+  it.each([
+    ['wss://lobby.example.com', 'wss://lobby.example.com:443/', 443, true],
+    ['  WSS://Lobby.Example.com/  ', 'wss://lobby.example.com:443/', 443, true],
+    ['wss://lobby.example.com:8443', 'wss://lobby.example.com:8443/', 8443, true],
+    ['wss://[2001:db8::1]:8443/', 'wss://[2001:db8::1]:8443/', 8443, true],
+    ['ws://192.168.1.20', 'ws://192.168.1.20:24565/', DEFAULT_PORT, false],
+    ['ws://127.0.0.1:5000/', 'ws://127.0.0.1:5000/', 5000, false],
+    ['192.168.1.20', 'ws://192.168.1.20:24565/', DEFAULT_PORT, false],
+    ['lobby.example.com:9000', 'ws://lobby.example.com:9000/', 9000, false],
+    ['2001:db8::1', 'ws://[2001:db8::1]:24565/', DEFAULT_PORT, false],
+  ] as const)('%j is read', (raw, url, port, secure) => {
+    const read = parseLobbyAddress(raw)!;
+    expect([read.url, read.port, read.secure]).toEqual([url, port, secure]);
+    expect(canonicalServerUrl(read.url)).not.toBeNull();
+  });
+
+  it.each([
+    '', '   ', 'wss://', 'ws:///', 'http://lobby.example.com', 'https://lobby.example.com', 'ftp://a',
+    'wss://lobby.example.com/path', 'wss://lobby.example.com//', 'wss://lobby.example.com?x=1',
+    'wss://lobby.example.com#a', 'wss://user@lobby.example.com', 'wss://a b', 'wss://lobby.example.com:0',
+    'wss://lobby.example.com:99999', 'lobby.example.com/', '//lobby.example.com', 'wss:lobby.example.com',
+    'wss://127.1', `wss://${'a'.repeat(300)}`,
+  ])('%j is refused', (raw) => {
+    expect(parseLobbyAddress(raw)).toBeNull();
+  });
+
+  it('leaves a friend’s address as it was: no scheme, and port 24565', () => {
+    expect(parseAddress('192.168.1.20'))
+      .toEqual({ url: 'ws://192.168.1.20:24565/', host: '192.168.1.20', port: 24565 });
+    for (const raw of ['ws://192.168.1.20', 'wss://192.168.1.20', '192.168.1.20/']) expect(parseAddress(raw)).toBeNull();
+  });
+});
+
+describe('at a lobby server', () => {
+  const LOBBY_URL = 'wss://lobby.example/';
+  const quick = (r: Rig): FakeSocket => {
+    r.session.connect({ url: LOBBY_URL, name: 'Ada', code: '', hostKey: '', lobby: true });
+    r.socket().open();
+    return r.socket();
+  };
+  const matchedLobby = (phase: LobbyInfo['phase'] = 'lobby', rev = 1): LobbyInfo =>
+    ({ ...lobbyInfo(phase, rev), match: { startsIn: 0, waitLeft: 0 } });
+  const admit = (r: Rig): FakeSocket => {
+    const s = quick(r);
+    s.say(welcome({ lobby: matchedLobby() }));
+    return s;
+  };
+
+  it('says hello with no join code and no host key', () => {
+    const s = quick(rig());
+    expect(s.url).toBe(LOBBY_URL);
+    expect(s.of('hello')[0]).toMatchObject({ code: '', hostKey: '', name: 'Ada' });
+    expect(s.invalid).toEqual([]);
+  });
+
+  it.each(['code', 'full', 'blocked', 'bad'] as const)('words a "%s" refusal for a lobby', (why) => {
+    const r = rig();
+    quick(r).say({ t: 'reject', why, proto: 0, build: '' });
+    expect(r.log.ended).toEqual([['rejected', LOBBY_TEXT[why]]]);
+  });
+
+  it('gives both builds when they differ, and says nothing of a zip or a host', () => {
+    const r = rig();
+    quick(r).say({ t: 'reject', why: 'version', proto: 9, build: 'theirs-9' });
+    const [, message] = r.log.ended[0]!;
+    for (const part of ['lobby server', 'theirs-9', 'protocol 9', 'mine-123', `protocol ${PROTOCOL}`]) {
+      expect(message).toContain(part);
+    }
+    expect(message).not.toMatch(/zip|host/i);
+  });
+
+  it('says the lobby server could not be reached, without a friend’s firewall or router', () => {
+    const r = rig();
+    quick(r).drop();
+    expect(r.log.ended).toEqual([['unreachable', LOBBY_TEXT.unreachable]]);
+    expect(LOBBY_TEXT.unreachable).toContain('wss://');
+    for (const text of Object.values(LOBBY_TEXT)) expect(text).not.toMatch(/zip|firewall|forward|the host\b/i);
+  });
+
+  it.each([
+    ['a close for a full server', (s: FakeSocket) => s.drop(CLOSE.full), LOBBY_TEXT.full],
+    ['a shutdown notice', (s: FakeSocket) => s.say({ t: 'notice', code: 'shutdown' }), LOBBY_TEXT.shutdown],
+    ['bad data', (s: FakeSocket) => s.raw('nonsense'), LOBBY_TEXT.protocol],
+    ['being left out', (s: FakeSocket) => s.say({ t: 'notice', code: 'idle' }), TEXT.idle],
+  ] as const)('words %s for a lobby', (_name, act, message) => {
+    const r = rig();
+    act(admit(r));
+    expect(r.log.ended[0]![1]).toBe(message);
+    expect(r.session.phase).toBe('idle');
+  });
+
+  it('says it lost the lobby server after a minute', () => {
+    const r = rig();
+    admit(r).drop();
+    r.time.advance(60_000);
+    expect(r.log.ended).toEqual([['lost', LOBBY_TEXT.lost]]);
+  });
+
+  it('words an address it cannot use for a lobby', () => {
+    const r = rig();
+    r.session.connect({ url: 'http://nope/', name: 'Ada', code: '', hostKey: '', lobby: true });
+    expect(r.log.ended).toEqual([['unreachable', LOBBY_TEXT.badAddress]]);
+  });
+
+  it('keeps a private host’s words for a private match', () => {
+    const r = rig();
+    r.connect().say({ t: 'reject', why: 'full', proto: 0, build: '' });
+    expect(r.log.ended).toEqual([['rejected', TEXT.full]]);
+  });
+
+  it('goes back to the room after the results with nothing to explain', () => {
+    const r = rig();
+    const s = admit(r);
+    sync(r);
+    s.say({ t: 'load', setup: raceSetup() });
+    r.session.attach(new FakePeer());
+    s.say({ t: 'results', raceId: RACE, rows: [] });
+    s.say({ t: 'lobby', lobby: matchedLobby('lobby', 3) });
+    expect([r.session.phase, r.log.aborted]).toEqual(['lobby', ['']]);
+  });
+
+  it('says a race was stopped, in a room rather than a lobby, and that the server lost a boat', () => {
+    const stopped = rig();
+    const a = admit(stopped);
+    a.say({ t: 'load', setup: raceSetup() });
+    a.say({ t: 'notice', code: 'aborted' });
+    expect(stopped.log.aborted).toEqual([LOBBY_TEXT.aborted]);
+    const retired = rig();
+    const b = admit(retired);
+    b.say({ t: 'load', setup: raceSetup() });
+    b.say({ t: 'retire', raceId: RACE, slot: MY_SLOT, why: 'timeout' });
+    expect(retired.log.aborted).toEqual([LOBBY_TEXT.timeout]);
   });
 });

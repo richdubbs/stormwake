@@ -4,13 +4,16 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setExtremeKnobOverride, EXTREME_KNOBS } from '../src/core/quality';
+import { createOverlayModel } from '../src/app/NetRace';
 import { SettingsStore } from '../src/core/SettingsStore';
 import type { QualityPreset } from '../src/core/types';
 import { DEFAULT_PORT, TRACK_IDS } from '../src/net/protocol/constants';
+import type { LobbyInfo, PlayerInfo } from '../src/net/protocol/messages';
 import type { NetOverlayModel, NetResultsView } from '../src/net/uiTypes';
 import {
-  CONNECT_ERRORS, FIELD_ORDER, HOST_ADDRESS, LAP_CHOICES, aiText, checkConnect, clampLaps, courseShortName, craftName,
-  inviteView, liveryColour, lobbyBanner, onlineCourses, pingText, playerStatus, stagePos,
+  CONNECT_ERRORS, CONNECT_TABS, FIELD_ORDER, HOST_ADDRESS, HTTPS_NEEDS_WSS, LAP_CHOICES, MAX_PLAYERS, NO_LOBBY, aiText,
+  checkConnect, clampLaps, courseShortName, craftName, inviteView, liveryColour, lobbyBanner, matchStatus,
+  onlineCourses, pingText, playerStatus, playersKicker, roomCapacity, stagePos,
 } from '../src/ui/art/netLogic';
 import { netButtonPlan, netStatusText } from '../src/ui/art/resultsLogic';
 import { navHandlers } from '../src/ui/kit/nav';
@@ -118,6 +121,82 @@ describe('connect form', () => {
   });
 });
 
+describe('quick race form', () => {
+  const QUICK = { ...FORM, mode: 'quick' as const, lobby: '  wss://lobby.example.com ' };
+  it('sends the name and the lobby address, and nothing that belongs to the other tabs', () => {
+    expect(checkConnect(QUICK)).toEqual({
+      ok: true,
+      form: { mode: 'quick', name: 'Rick', address: '', code: '', hostKey: '', lobby: 'wss://lobby.example.com' },
+    });
+  });
+  it('asks for the address first, then the name', () => {
+    expect(checkConnect({ ...QUICK, lobby: '', name: '' })).toMatchObject({ ok: false, field: 'lobby' });
+    expect(checkConnect({ ...QUICK, lobby: undefined })).toMatchObject({ ok: false, field: 'lobby' });
+    expect(checkConnect({ ...QUICK, lobby: 'https://x' })).toMatchObject({ ok: false, field: 'lobby' });
+    expect(checkConnect({ ...QUICK, name: '' })).toMatchObject({ ok: false, field: 'name' });
+    expect(FIELD_ORDER.quick).toEqual(['lobby', 'name']);
+  });
+  it('lets an https page use wss:// only', () => {
+    expect(checkConnect(QUICK, true).ok).toBe(true);
+    for (const lobby of ['ws://192.168.1.20', '192.168.1.20']) {
+      expect(checkConnect({ ...QUICK, lobby }, true)).toEqual({ ok: false, field: 'lobby', message: HTTPS_NEEDS_WSS });
+      expect(checkConnect({ ...QUICK, lobby }).ok).toBe(true);
+    }
+  });
+  it('has three tabs, and says how many each seats', () => {
+    expect(CONNECT_TABS).toEqual(['quick', 'join', 'host']);
+    expect(CONNECT_TABS.map(playersKicker)).toEqual([
+      'Arcade race · up to 12 players', 'Arcade race · up to 8 players', 'Arcade race · up to 8 players',
+    ]);
+    expect(NO_LOBBY).toMatch(/No lobby server is set.*Join a friend/);
+  });
+});
+
+describe('a matched room', () => {
+  const player = (pid: number, ready: boolean, connected = true): PlayerInfo => ({
+    pid, name: `P${pid}`, boat: 'valkyrie', livery: 0, gold: false, ready, host: false, connected, away: false,
+    rttMs: 0, slot: -1,
+  });
+  const room = (players: PlayerInfo[], startsIn = 0, waitLeft = 0): LobbyInfo =>
+    ({ rev: 1, phase: 'lobby', track: 'solaris', laps: 3, players, match: { startsIn, waitLeft } });
+
+  it.each([
+    ['alone', room([player(1, true)]), 'Waiting for another player'],
+    ['with only a lost player', room([player(1, false), player(2, false, false)]), 'Waiting for another player'],
+    ['nobody ready', room([player(1, false), player(2, false)]), 'Ready up to race'],
+    ['ready, with no deadline running', room([player(1, true), player(2, false)]), 'Waiting for the others'],
+    ['waited for', room([player(1, false), player(2, true)], 0, 33), 'Ready up: you are left out in 33 s'],
+    ['waiting', room([player(1, true), player(2, false)], 0, 33), 'Not-ready players are left out in 33 s'],
+    ['about to race', room([player(1, true), player(2, true)], 5), 'Race starts in 5 s'],
+  ])('says what it is waiting for: %s', (_name, lobby, line) => {
+    expect(matchStatus(lobby, 1)).toBe(line);
+  });
+
+  it('says nothing beside READY in a private room or during a race', () => {
+    const lobby = room([player(1, false), player(2, true)]);
+    expect(matchStatus({ ...lobby, match: null }, 1)).toBe('');
+    expect(matchStatus({ ...lobby, phase: 'racing' }, 1)).toBe('');
+  });
+
+  it('shows the countdown in the banner when the app has nothing of its own to say', () => {
+    const lobby = room([player(1, true), player(2, true)], 6);
+    expect(lobbyBanner({ banner: '', lobby })).toBe('Everyone is ready. The race starts in 6 s.');
+    expect(lobbyBanner({ banner: 'Reconnecting', lobby })).toBe('Reconnecting');
+    expect(lobbyBanner({ banner: '', lobby: room([player(1, true)]) })).toBe('');
+  });
+
+  it('seats twelve, where a private room seats eight', () => {
+    expect([roomCapacity(room([])), roomCapacity({ match: null })]).toEqual([12, 8]);
+    expect(MAX_PLAYERS).toBe(8);
+  });
+
+  it('offers the next race, not a rematch, and no host buttons', () => {
+    const view = { isHost: false, myReady: false, canStart: false, matched: true };
+    expect(netButtonPlan(view).map((p) => [p.action, p.label])).toEqual([['rematch', 'NEXT RACE'], ['leave', 'LEAVE']]);
+    expect(netButtonPlan({ ...view, myReady: true })[0]).toMatchObject({ label: 'READY ✓', pressed: true });
+  });
+});
+
 describe('lobby wording', () => {
   it('shows each player’s state, worst news first', () => {
     expect(playerStatus({ connected: false, away: true, ready: true })).toEqual({ text: 'DISCONNECTED', tone: 'lost' });
@@ -139,7 +218,7 @@ describe('lobby wording', () => {
     expect(liveryColour('valkyrie', 1, true)).not.toBe(liveryColour('valkyrie', 1, false));
   });
   it('says why the lobby cannot start, and the app’s own message wins', () => {
-    const lobby = { rev: 1, phase: 'lobby' as const, track: 'solaris' as const, laps: 3, players: [] };
+    const lobby = { rev: 1, phase: 'lobby' as const, track: 'solaris' as const, laps: 3, players: [], match: null };
     expect(lobbyBanner({ banner: '', lobby })).toBe('');
     expect(lobbyBanner({ banner: '', lobby: { ...lobby, phase: 'racing' } })).toMatch(/in progress/);
     expect(lobbyBanner({ banner: 'Reconnecting', lobby: { ...lobby, phase: 'racing' } })).toBe('Reconnecting');
@@ -180,7 +259,16 @@ describe('online results buttons', () => {
 describe('in-race name tags', () => {
   const model = (): NetOverlayModel => ({
     banner: '', sub: '',
-    tags: Array.from({ length: 7 }, () => ({ visible: false, x: 0, y: 0, name: '', state: 'ok' as const })),
+    tags: Array.from({ length: 11 }, () => ({ visible: false, x: 0, y: 0, name: '', state: 'ok' as const })),
+  });
+  it('has a tag for every other boat on the grid, in the app and in the overlay', () => {
+    expect(createOverlayModel().tags).toHaveLength(NET_TAG_COUNT);
+    const overlay = createNetOverlay(ctx(), () => 1);
+    const full = createOverlayModel();
+    full.tags.forEach((t, i) => Object.assign(t, { visible: true, x: 10 * i, y: 10, name: `P${i}` }));
+    overlay.update(full);
+    const shown = (overlay.el as unknown as FakeElement).all('nv-tag').filter((n) => !n.hidden);
+    expect(shown.map((n) => n.text)).toEqual(Array.from({ length: 11 }, (_, i) => `P${i}`));
   });
   it('converts CSS px to stage px and writes only what changed', () => {
     expect(stagePos(960, 1.5)).toBe(640);
@@ -190,7 +278,7 @@ describe('in-race name tags', () => {
     const m = model();
     Object.assign(m.tags[0]!, { visible: true, x: 300, y: 150, name: 'O <b>dd</b>', state: 'ok' });
     overlay.update(m);
-    expect(NET_TAG_COUNT).toBe(7);
+    expect(NET_TAG_COUNT).toBe(11);
     const first = root.all('nv-tag')[0]!;
     expect(first.style.transform).toBe('translate(200px, 100px)');
     expect(first.hidden).toBe(false);

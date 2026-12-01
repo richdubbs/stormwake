@@ -21,6 +21,15 @@ with it.
 - To play over the internet, the host usually forwards TCP port 24565 on their router, or both players use a VPN.
 - The steps are in `README.txt` inside the zip. Read its SAFETY part before you host.
 
+### Quick race (in this source, not in the released 0.2.0)
+
+Quick race puts everyone on the multiplayer screen into a shared room, with no join code. When two or more players in a
+room are all ready, it races on a random course. A room holds 12 players, and computer boats fill the other places.
+
+It needs a **lobby server**, and **none exists yet**: the game's built-in lobby address is empty. Someone has to run
+one and, for players on the website, give it a `wss://` address. See [`docs/LOBBY.md`](./docs/LOBBY.md). It has been
+tried only with headless browsers and a server on one PC.
+
 ## What is in the game
 
 ### Three courses
@@ -92,4 +101,5 @@ A push to `main` builds the web version and publishes it (`.github/workflows/pub
 - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md): how the first build was split into modules, and what each one
   exports.
 - [`docs/MULTIPLAYER.md`](./docs/MULTIPLAYER.md): building the zip, hosting, networking and the two-PC checklist.
+- [`docs/LOBBY.md`](./docs/LOBBY.md): running a Quick race lobby server (not part of the released 0.2.0).
 - [`docs/tracks/`](./docs/tracks/): course notes.

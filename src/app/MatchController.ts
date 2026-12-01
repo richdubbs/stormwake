@@ -3,22 +3,28 @@
  * session (MatchListener) and tells the app, through MatchHost, which screen or race comes next. It owns the
  * MatchSession; the app builds each race (it has the renderer and the course) and hands it back through attach().
  * Nothing here runs unless the player opens ONLINE RACE or the host page.
+ *
+ * Quick race (a lobby server) differs in two places: opening the multiplayer screen may connect at once (quickEntry),
+ * and leaving its room or race goes back to that screen, so that joining and hosting stay within reach.
  */
+import type { MultiplayerPrefs } from '../core/SettingsStore';
 import type { BoatId, PlayableTrackId } from '../core/types';
 import { BUILD_ID } from '../net/buildId';
 import { MatchSession } from '../net/client/MatchSession';
-import { TEXT } from '../net/client/endMessages';
+import { LOBBY_TEXT, TEXT } from '../net/client/endMessages';
+import { DEFAULT_LOBBY_URL } from '../net/client/lobbyDefault';
 import type { EndReason, MatchEnv, MatchListener, MatchPhase } from '../net/client/types';
 import type { SocketLike } from '../net/client/NetClient';
 import type { LiveryIndex, LobbyInfo, PlayerInfo, RaceSetup, ResultRow } from '../net/protocol/messages';
 import type {
   ConnectForm, LobbyView, MultiplayerFormView, MultiplayerUIActions, NetResultsView,
 } from '../net/uiTypes';
+import { HTTPS_NEEDS_WSS } from '../ui/art/netLogic';
 import type { UI } from '../ui/UIRoot';
 import type { AppState } from './App';
 import { createOverlayModel, type NetRace } from './NetRace';
 import {
-  LOAD_WAITING, blockedReason, connectParams, loadReconnecting, lobbyView, netResultsView,
+  LOAD_WAITING, blockedReason, connectParams, loadReconnecting, lobbyView, netResultsView, quickEntry,
 } from './netViews';
 
 export interface CraftPick {
@@ -37,8 +43,8 @@ export interface MatchHost {
   backdrop(track: PlayableTrackId): void;
   /** Back to single player's course select. */
   courseSelect(): void;
-  /** The dry dock, for a craft to race online with. */
-  lobbyCraft(track: PlayableTrackId, pick: CraftPick): void;
+  /** The dry dock, for a craft to race online with. `randomCourse`: the course is not drawn until the race starts. */
+  lobbyCraft(track: PlayableTrackId, pick: CraftPick, randomCourse: boolean): void;
   /** Build this race behind a loading screen, then attach() it. */
   load(setup: RaceSetup, mySlot: number): void;
   /** The start time has been set for the attached race. */
@@ -82,6 +88,9 @@ export function browserMatchEnv(): MatchEnv {
 /** How long the lobby keeps saying why the last race ended. */
 const BANNER_MS = 12000;
 const RECONNECTING = 'Connection lost. Reconnecting';
+/** A matched room holds a dropped player's seat for less time than the client keeps trying. */
+const NEW_SEAT = 'Your old seat was given up while you were away, so this is a new one. Ready up when you are set.';
+const NO_PREFS: Readonly<MultiplayerPrefs> = { name: '', address: '', lobby: '', mode: '' };
 
 export class MatchController implements MultiplayerUIActions, MatchListener {
   readonly session: MatchSession;
@@ -91,6 +100,11 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
   reconnectSeconds = -1;
 
   private readonly blocked: string;
+  /** An https page: its browser reaches a lobby server only over wss://. */
+  private readonly secure: boolean;
+  /** What a matched room has told a player in the dry dock, so that each countdown and deadline is said once. */
+  private toldStart = false;
+  private toldWait = false;
   /** From the host page's launch address. Held in memory only. */
   private hostKey = '';
   private form: MultiplayerFormView;
@@ -101,14 +115,20 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
   private shownTrack: PlayableTrackId | null = null;
   /** The last craft the player confirmed anywhere: offered to each new match. */
   private craft: CraftPick | null = null;
+  /** A matched room is owed that craft again: its seat may be a new one, or a race kept the room from taking it. */
+  private craftDue = false;
   private attached: NetRace | null = null;
 
   constructor(
     private readonly host: MatchHost, private readonly env: MatchEnv = browserMatchEnv(),
     pageProtocol: string = globalThis.location?.protocol ?? 'http:',
+    /** What the multiplayer screen remembers (the app's saved settings). */
+    private readonly prefs: () => Readonly<MultiplayerPrefs> = () => NO_PREFS,
+    private readonly defaultLobby: string = DEFAULT_LOBBY_URL,
   ) {
     this.session = new MatchSession(env, this);
     this.blocked = blockedReason(pageProtocol);
+    this.secure = pageProtocol === 'https:';
     this.form = this.blankForm();
   }
 
@@ -117,6 +137,11 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
   /** True from Connect until the connection is over, reconnecting included. */
   get inMatch(): boolean {
     return this.session.phase !== 'idle';
+  }
+
+  /** In a lobby server's room. */
+  get matched(): boolean {
+    return !!this.session.lobbyInfo?.match;
   }
 
   /** The page the host server opens: Multiplayer on the Host tab with the key filled in. */
@@ -180,9 +205,19 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
 
   // ───────────────────────── MultiplayerUIActions ─────────────────────────
 
+  /**
+   * The only place that connects without being asked: being on the Quick race tab is what puts players together.
+   * Coming back to the screen from a room, a race or a failure never does.
+   */
   openMultiplayer(): void {
     if (this.host.state() !== 'trackSelect') return;
-    this.openForm(this.hostKey ? 'host' : 'join');
+    if (this.hostKey) {
+      this.openForm('host');
+      return;
+    }
+    const entry = quickEntry(this.prefs(), this.defaultLobby, this.secure);
+    this.openForm(entry.mode);
+    if (entry.auto) this.connect(entry.auto);
   }
 
   closeMultiplayer(): void {
@@ -190,11 +225,17 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
   }
 
   connect(f: ConnectForm): void {
-    if (this.blocked) return;
+    const quick = f.mode === 'quick';
+    if (this.blocked && !quick) return;
     const params = connectParams(f);
-    this.form = { ...f, status: params ? 'connecting' : 'error', message: params ? '' : TEXT.badAddress, blocked: '' };
+    const refusal = !params ? (quick ? LOBBY_TEXT.badAddress : TEXT.badAddress)
+      : quick && this.secure && !params.url.startsWith('wss:') ? HTTPS_NEEDS_WSS : '';
+    this.form = {
+      ...f, lobby: f.lobby ?? this.lobbyAddress(), status: refusal ? 'error' : 'connecting', message: refusal,
+      blocked: this.blocked, secure: this.secure,
+    };
     this.pushForm();
-    if (!params) return;
+    if (!params || refusal) return;
     this.leaving = null;
     this.session.connect(params);
   }
@@ -216,7 +257,10 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
       return;
     }
     const mine = this.me(lobby);
-    this.host.lobbyCraft(lobby.track, mine ?? this.craft ?? { boat: 'valkyrie', livery: 0, gold: false });
+    // A matched room's `track` is only what stands behind its menus.
+    this.host.lobbyCraft(
+      lobby.track, mine ?? this.craft ?? { boat: 'valkyrie', livery: 0, gold: false }, lobby.match !== null,
+    );
   }
 
   setReady(on: boolean): void {
@@ -239,9 +283,13 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
     this.session.toLobby();
   }
 
+  /**
+   * Leaving a private match, or calling off a connection, goes to course select. Leaving a quick room or race goes to
+   * the multiplayer screen, idle: from course select, that screen would only join again.
+   */
   leaveMatch(): void {
     if (this.inMatch) {
-      this.leaving = 'courses';
+      this.leaving = this.form.mode === 'quick' && this.session.phase !== 'connecting' ? 'form' : 'courses';
       this.session.disconnect();
     } else {
       this.host.courseSelect();
@@ -266,6 +314,7 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
   }
 
   lobby(lobby: LobbyInfo): void {
+    if (this.craftDue && this.offerCraft(lobby)) this.craftDue = false;
     const state = this.host.state();
     if (state === 'multiplayer' && this.session.phase === 'lobby') {
       this.enterLobby(lobby);
@@ -278,6 +327,22 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
     } else if (state === 'results') {
       this.refresh();
     }
+    this.dockNotices(lobby, state === 'boatSelect');
+  }
+
+  /** A matched room goes on by itself while its player is in the dry dock, so say what is about to happen. */
+  private dockNotices(lobby: LobbyInfo, inDock: boolean): void {
+    const match = inDock && lobby.phase === 'lobby' ? lobby.match : null;
+    const startsIn = match?.startsIn ?? 0;
+    const waitLeft = match && this.me(lobby)?.ready === false ? match.waitLeft : 0;
+    if (startsIn > 0 && !this.toldStart) {
+      this.host.ui().showNotice(`The race starts in ${startsIn} s. It loads from here.`);
+    }
+    if (waitLeft > 0 && !this.toldWait) {
+      this.host.ui().showNotice(`Others are waiting. Confirm a craft and ready up within ${waitLeft} s to race.`);
+    }
+    this.toldStart = startsIn > 0;
+    this.toldWait = waitLeft > 0;
   }
 
   load(setup: RaceSetup, mySlot: number): void {
@@ -308,6 +373,14 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
     if (first && status === 'reconnecting' && state === 'boatSelect') {
       this.host.ui().showNotice(`${RECONNECTING}…`);
     }
+    if (status === 'ok' && this.matched) {
+      this.craftDue = true;
+      // Should the race have been lost too, what is said about that follows, and replaces this.
+      if (this.session.newSeat) {
+        this.say(NEW_SEAT);
+        if (state === 'boatSelect') this.host.ui().showNotice(NEW_SEAT);
+      }
+    }
     if (state === 'loading') this.loadingLink();
     this.refresh();
   }
@@ -329,6 +402,7 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
     this.leaving = null;
     this.reconnectSeconds = -1;
     this.shownTrack = null;
+    this.craftDue = false;
     this.say('');
     this.host.abandonRace();
     if (reason === 'left' && leaving === 'courses') this.host.courseSelect();
@@ -342,10 +416,16 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
 
   // ───────────────────────── screens ─────────────────────────
 
+  /** The lobby server the form offers: the one the player typed, else the built-in one. */
+  private lobbyAddress(): string {
+    return this.prefs().lobby || this.defaultLobby;
+  }
+
   private blankForm(mode: ConnectForm['mode'] = 'join'): MultiplayerFormView {
     // The screen fills an empty name and address from what it saved last.
     return {
-      mode, name: '', address: '', code: '', hostKey: this.hostKey, status: 'idle', message: '', blocked: this.blocked,
+      mode, name: '', address: '', code: '', hostKey: this.hostKey, lobby: this.lobbyAddress(), status: 'idle',
+      message: '', blocked: this.blocked, secure: this.secure,
     };
   }
 
@@ -365,13 +445,20 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
   }
 
   private enterLobby(lobby: LobbyInfo): void {
+    // A matched room can be joined while it races, when it takes no pick.
+    if (!this.offerCraft(lobby) && lobby.match) this.craftDue = true;
+    this.showLobby();
+  }
+
+  /** Sends the craft the player last confirmed, if their seat has another. False: not now, as a race is on. */
+  private offerCraft(lobby: LobbyInfo): boolean {
+    if (lobby.phase !== 'lobby') return false;
     const mine = this.me(lobby);
     const craft = this.craft;
-    if (mine && craft && lobby.phase === 'lobby'
-      && (mine.boat !== craft.boat || mine.livery !== craft.livery || mine.gold !== craft.gold)) {
+    if (mine && craft && (mine.boat !== craft.boat || mine.livery !== craft.livery || mine.gold !== craft.gold)) {
       this.session.pick(craft.boat, craft.livery as LiveryIndex, craft.gold);
     }
-    this.showLobby();
+    return true;
   }
 
   private me(lobby: LobbyInfo): PlayerInfo | undefined {
@@ -381,8 +468,10 @@ export class MatchController implements MultiplayerUIActions, MatchListener {
   private lobbyScreen(): LobbyView | null {
     const lobby = this.session.lobbyInfo;
     if (!lobby) return null;
+    // A matched room may have given the seat up before the client stops trying, so none is promised there.
+    const aim = lobby.match ? 'to reconnect' : 'to get your seat back';
     const banner = this.reconnectSeconds >= 0
-      ? `${RECONNECTING}… ${this.reconnectSeconds} s left to get your seat back.` : this.banner;
+      ? `${RECONNECTING}… ${this.reconnectSeconds} s left ${aim}.` : this.banner;
     return lobbyView(lobby, this.session.pid, this.session.isHost, this.session.hostInfo, banner);
   }
 

@@ -1,29 +1,45 @@
 /**
- * Pure logic of the online screens (host or join, lobby, race menu, in-race tags). No DOM: covered by
+ * Pure logic of the online screens (quick race, host or join, lobby, race menu, in-race tags). No DOM: covered by
  * tests/uiNet.test.ts. Names that arrive from other players are only ever placed in text nodes by the screens.
  */
 import { BOAT_BY_ID, CHAMPION_GOLD } from '../../boats/boatCatalog';
 import type { BoatId, PlayableTrackId } from '../../core/types';
-import { DEFAULT_PORT, MAX_GUESTS, MAX_LAPS, MIN_LAPS, NAME_MAX, TRACK_IDS } from '../../net/protocol/constants';
-import type { HostInfo, PlayerInfo } from '../../net/protocol/messages';
-import { formatCode, normalizeCode, parseAddress, sanitizeName } from '../../net/protocol/text';
+import {
+  DEFAULT_PORT, MAX_GUESTS, MAX_LAPS, MIN_LAPS, NAME_MAX, SLOTS, TRACK_IDS,
+} from '../../net/protocol/constants';
+import type { HostInfo, LobbyInfo, PlayerInfo } from '../../net/protocol/messages';
+import { formatCode, normalizeCode, parseAddress, parseLobbyAddress, sanitizeName } from '../../net/protocol/text';
 import type { ConnectForm, LobbyView } from '../../net/uiTypes';
 import { TRACK_BY_ID } from '../../tracks/trackCatalog';
 
 /** The host plays through its own server on this PC. */
 export const HOST_ADDRESS = `localhost:${DEFAULT_PORT}`;
+/** A private room: the host and its guests. */
 export const MAX_PLAYERS = MAX_GUESTS + 1;
+/** The most players a room holds: a lobby server's room fills the whole grid. */
+export const roomCapacity = (lobby: Pick<LobbyInfo, 'match'>): number => (lobby.match ? SLOTS : MAX_PLAYERS);
 
 export type ConnectMode = ConnectForm['mode'];
-export type ConnectField = 'name' | 'address' | 'code' | 'hostKey';
+export type ConnectField = 'lobby' | 'name' | 'address' | 'code' | 'hostKey';
+
+/** The tabs of the multiplayer screen, in the order Q/E and LB/RB step through them. */
+export const CONNECT_TABS: readonly ConnectMode[] = ['quick', 'join', 'host'];
+export const playersKicker = (mode: ConnectMode): string =>
+  `Arcade race · up to ${mode === 'quick' ? SLOTS : MAX_PLAYERS} players`;
 
 /** The text fields of each tab, in the order Enter walks them; Enter in the last one connects. */
 export const FIELD_ORDER: Readonly<Record<ConnectMode, readonly ConnectField[]>> = {
+  quick: ['lobby', 'name'],
   join: ['name', 'address', 'code'],
   host: ['name', 'hostKey'],
 };
 
+export const NO_LOBBY = 'No lobby server is set. Enter the address of a STORMWAKE lobby server to use Quick race, '
+  + 'or use Join a friend.';
+export const HTTPS_NEEDS_WSS = 'This https page can only use a wss:// lobby address.';
+
 export const CONNECT_ERRORS: Readonly<Record<ConnectField, string>> = {
+  lobby: 'Enter the lobby server’s address, such as wss://lobby.example.com, or 192.168.1.20 for one at home.',
   name: `Enter your name: letters, numbers, spaces, dots, dashes or underscores (up to ${NAME_MAX}).`,
   address: `Enter the host's address, for example 192.168.1.20 or 100.101.102.103 (port ${DEFAULT_PORT} is assumed).`,
   code: 'Enter the 8-character join code shown on the host’s screen.',
@@ -38,10 +54,19 @@ const fail = (field: ConnectField): ConnectCheck => ({ ok: false, field, message
 
 /**
  * Checks a typed form before it goes to the app. The accepted form is clean: a sanitised name, the canonical code,
- * and nothing that belongs to the other tab (a guest sends no host key; the host sends no code).
+ * and nothing that belongs to another tab (a guest sends no host key; the host sends no code; a quick race neither).
+ * `secure`: this is an https page, whose browser reaches a lobby server only over wss://.
  */
-export function checkConnect(f: ConnectForm): ConnectCheck {
+export function checkConnect(f: ConnectForm, secure = false): ConnectCheck {
   const name = sanitizeName(f.name);
+  if (f.mode === 'quick') {
+    const lobby = (f.lobby ?? '').trim();
+    const server = parseLobbyAddress(lobby);
+    if (server === null) return fail('lobby');
+    if (secure && !server.secure) return { ok: false, field: 'lobby', message: HTTPS_NEEDS_WSS };
+    if (name === null) return fail('name');
+    return { ok: true, form: { mode: 'quick', name, address: '', code: '', hostKey: '', lobby } };
+  }
   if (name === null) return fail('name');
   if (f.mode === 'host') {
     const hostKey = f.hostKey.trim();
@@ -98,10 +123,35 @@ export function aiText(count: number): string {
   return n === 0 ? 'No AI rivals' : `+ ${n} AI ${n === 1 ? 'rival' : 'rivals'}`;
 }
 
-/** The app's own message wins (reconnecting, kicked...); otherwise say when the lobby cannot start yet. */
+/**
+ * The app's own message wins (reconnecting, kicked...); otherwise say when the lobby cannot start yet, or, in a matched
+ * room, that its race is about to.
+ */
 export function lobbyBanner(v: Pick<LobbyView, 'banner' | 'lobby'>): string {
   if (v.banner !== '') return v.banner;
-  return v.lobby.phase === 'lobby' ? '' : 'A race is in progress. You will join the next one.';
+  if (v.lobby.phase !== 'lobby') return 'A race is in progress. You will join the next one.';
+  const startsIn = v.lobby.match?.startsIn ?? 0;
+  return startsIn > 0 ? `Everyone is ready. The race starts in ${startsIn} s.` : '';
+}
+
+/**
+ * The line beside READY in a matched room, which has no host to press Start: what it is waiting for. '' for a private
+ * room or while a race is on.
+ */
+export function matchStatus(lobby: Pick<LobbyInfo, 'phase' | 'match' | 'players'>, myPid: number): string {
+  const { match } = lobby;
+  if (!match || lobby.phase !== 'lobby') return '';
+  if (match.startsIn > 0) return `Race starts in ${match.startsIn} s`;
+  let connected = 0;
+  for (const p of lobby.players) if (p.connected) connected++;
+  if (connected < 2) return 'Waiting for another player';
+  const ready = lobby.players.find((p) => p.pid === myPid)?.ready === true;
+  if (match.waitLeft > 0) {
+    return ready
+      ? `Not-ready players are left out in ${match.waitLeft} s`
+      : `Ready up: you are left out in ${match.waitLeft} s`;
+  }
+  return ready ? 'Waiting for the others' : 'Ready up to race';
 }
 
 export interface InviteView {

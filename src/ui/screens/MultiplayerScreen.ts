@@ -1,17 +1,21 @@
 /**
- * ONLINE RACE: host or join. Two tabs (Q/E, LB/RB, click), real text fields, and one status line.
+ * ONLINE RACE: quick race, join or host. Three tabs (Q/E, LB/RB, click), real text fields, and one status line.
  *
  * TEXT FIELDS. Each input sits in a navigable row: Enter / A on the row focuses the input; a click focuses it
  * directly. Inside the input Enter commits and moves on (in the last field it connects) and Escape leaves it.
  * InputManager ignores keys typed into a field, and UIRoot leaves Enter / Space / O / G / M alone there.
  * update() never rebuilds a field and never overwrites one that is being typed in.
  *
- * The name and address are remembered (settings.saveMultiplayer); the join code and host key never are.
+ * The name, both addresses and the tab last connected from are remembered (settings.saveMultiplayer); the join code
+ * and host key never are. An https page blocks join and host, but not quick race, which can use wss://.
  */
+import { DEFAULT_LOBBY_URL } from '../../net/client/lobbyDefault';
 import { CODE_ALPHABET, CODE_LENGTH, NAME_MAX } from '../../net/protocol/constants';
+import { parseLobbyAddress } from '../../net/protocol/text';
 import type { ConnectForm, MultiplayerFormView } from '../../net/uiTypes';
 import {
-  CONNECT_ERRORS, FIELD_ORDER, HOST_ADDRESS, checkConnect, type ConnectField, type ConnectMode,
+  CONNECT_TABS, FIELD_ORDER, HOST_ADDRESS, HTTPS_NEEDS_WSS, NO_LOBBY, checkConnect, playersKicker,
+  type ConnectField, type ConnectMode,
 } from '../art/netLogic';
 import { button, hintBar } from '../kit/controls';
 import { Disposer, TextCell, el, retrigger } from '../kit/dom';
@@ -24,7 +28,7 @@ export const NET_FORM_CSS = /* css */ `
 .mp-pad { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 18px 28px 18px; }
 .mp-kicker { font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--sw-cyan); }
 .mp-title { margin: 2px 0 0; font-size: 44px; line-height: 1; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #fff; text-shadow: 0 0 22px var(--sw-cyan-glow), 0 3px 0 rgba(0,0,0,.5); }
-.mp-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mp-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .mp-tab.sw-btn { min-height: 40px; font-size: 19px; }
 .mp-tab.sw-btn[aria-selected="true"] { color: #031820; --edge: #fff; }
 .mp-tab.sw-btn[aria-selected="true"]::before { background: linear-gradient(180deg, #9ff7ff, #19b6d6); }
@@ -65,7 +69,11 @@ interface Field {
 
 interface FieldSpec { label: string; placeholder: string; maxLength: number; cls?: string }
 
+/** What is stored for a typed lobby address: '' for the built-in one, so that a later built-in one takes over. */
+const storedLobby = (typed: string): string => (typed.trim() === DEFAULT_LOBBY_URL ? '' : typed.trim());
+
 const FIELDS: Readonly<Record<ConnectField, FieldSpec>> = {
+  lobby: { label: 'Lobby server', placeholder: 'wss://lobby.example.com', maxLength: 270 },
   name: { label: 'Your name', placeholder: 'Pilot name', maxLength: NAME_MAX },
   address: { label: 'Host address', placeholder: '192.168.1.20', maxLength: 270 },
   // dashes and spaces are accepted, and O reads as 0, I and L as 1
@@ -107,12 +115,14 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
     dispose.listen(input, 'focus', () => ctx.focus(row));
     dispose.listen(input, 'input', () => {
       row.classList.remove('is-bad');
-      if (localError !== '') { localError = ''; paintStatus(); }
+      // The lobby address also decides what the status line says before anything is pressed.
+      if (localError !== '' || key === 'lobby') { localError = ''; paintStatus(); }
     });
-    // committed text: remember the two fields that may be remembered
+    // committed text: remember the fields that may be remembered
     dispose.listen(input, 'change', () => {
       if (key === 'name') ctx.settings.saveMultiplayer({ name: input.value.trim() });
       else if (key === 'address') ctx.settings.saveMultiplayer({ address: input.value.trim() });
+      else if (key === 'lobby') ctx.settings.saveMultiplayer({ lobby: storedLobby(input.value) });
     });
     dispose.listen(input, 'keydown', ((e: KeyboardEvent) => {
       if (e.isComposing) return;
@@ -144,12 +154,21 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
     b.setAttribute('role', 'tab');
     return b;
   };
-  const joinTab = tabButton('join', 'Join a friend');
-  const hostTab = tabButton('host', 'Host a race');
+  const tabs: Readonly<Record<ConnectMode, HTMLButtonElement>> = {
+    quick: tabButton('quick', 'Quick race'),
+    join: tabButton('join', 'Join a friend'),
+    host: tabButton('host', 'Host a race'),
+  };
 
   // ── bodies ────────────────────────────────────────────────────────────────────
+  const nameSlotQuick = el('div', { style: 'display:contents' });
   const nameSlotJoin = el('div', { style: 'display:contents' });
   const nameSlotHost = el('div', { style: 'display:contents' });
+  const quickBody = el('div', { class: 'mp-body' },
+    el('p', { class: 'sw-body mp-help' },
+      'No code, and nothing to send to anyone: you are put in a room with whoever else is here. Once two or more '
+      + 'are in it and all are ready, a race starts on a random course. Computer boats fill the other places.'),
+    fields.lobby.row, nameSlotQuick);
   const joinBody = el('div', { class: 'mp-body' },
     el('p', { class: 'sw-body mp-help' }, 'Type the address and the join code your friend sends you. You both need the same copy of the game.'),
     nameSlotJoin, fields.address.row, fields.code.row);
@@ -168,19 +187,20 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
   connect.classList.add('mp-connect');
   const cancel = button('Cancel', { variant: 'amber', size: 'lg', onClick: () => net()?.cancelConnect() }, ctx.sound);
   const back = button('Back', { variant: 'ghost', size: 'lg', sound: 'back', onClick: () => net()?.closeMultiplayer() }, ctx.sound);
+  const kickerText = new TextCell(playersKicker(mode));
 
   const root = el('div', { class: 'sw-screen mp' },
     el('div', { class: 'sw-panel mp-card' },
       el('div', { class: 'mp-pad' },
         el('div', {},
-          el('div', { class: 'mp-kicker' }, 'Arcade race · up to 8 players'),
+          el('div', { class: 'mp-kicker' }, kickerText.node),
           el('h1', { class: 'mp-title' }, 'Online race')),
-        el('div', { class: 'mp-tabs', role: 'tablist' }, joinTab, hostTab),
-        joinBody, hostBody, status,
+        el('div', { class: 'mp-tabs', role: 'tablist' }, ...CONNECT_TABS.map((m) => tabs[m])),
+        quickBody, joinBody, hostBody, status,
         el('div', { class: 'mp-actions' }, connect, cancel, back))),
     el('div', { class: 'mp-hints' }, hintBar([
       { kb: 'ENTER', pad: 'A', label: 'Edit / select' },
-      { kb: 'Q E', pad: 'LB RB', label: 'Join or host' },
+      { kb: 'Q E', pad: 'LB RB', label: 'Switch tab' },
       { kb: 'ESC', pad: 'B', label: 'Back' },
     ])));
 
@@ -188,20 +208,29 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
   const typed = (): ConnectForm => ({
     mode,
     name: fields.name.input.value,
-    address: mode === 'host' ? HOST_ADDRESS : fields.address.input.value,
+    address: mode === 'host' ? HOST_ADDRESS : mode === 'join' ? fields.address.input.value : '',
     code: mode === 'join' ? fields.code.input.value : '',
     hostKey: mode === 'host' ? fields.hostKey.input.value : '',
+    ...(mode === 'quick' ? { lobby: fields.lobby.input.value } : {}),
   });
 
-  const canConnect = (): boolean => view.status !== 'connecting' && view.blocked === '';
+  const canConnect = (): boolean => view.status !== 'connecting' && (mode === 'quick' || view.blocked === '');
 
   function paintStatus(): void {
     const connecting = view.status === 'connecting';
-    const message = view.blocked || localError || view.message || (connecting ? 'Connecting…' : '');
-    statusText.set(message);
-    status.setAttribute('data-tone',
-      view.blocked || localError || view.status === 'error' ? 'error' : connecting ? 'busy' : 'info');
-    connectText.set(connecting ? 'Connecting…' : mode === 'host' ? 'Host' : 'Connect');
+    const quick = mode === 'quick';
+    // What the app said about a quick race says nothing about the other two tabs, and the other way round.
+    const ours = quick === (view.mode === 'quick');
+    const said = ours ? view.message : '';
+    const lobby = quick ? fields.lobby.input.value.trim() : '';
+    const unsafe = view.secure === true && !connecting && parseLobbyAddress(lobby)?.secure === false;
+    const error = (quick ? '' : view.blocked) || localError || (unsafe ? HTTPS_NEEDS_WSS : '')
+      || (ours && view.status === 'error' ? said : '');
+    const busy = quick ? 'Looking for a room…' : 'Connecting…';
+    statusText.set(error || said || (connecting ? busy : quick && lobby === '' ? NO_LOBBY : ''));
+    status.setAttribute('data-tone', error ? 'error' : connecting ? 'busy' : 'info');
+    const idle = quick ? 'Find a race' : mode === 'host' ? 'Host' : 'Connect';
+    connectText.set(connecting ? (quick ? 'Searching…' : 'Connecting…') : idle);
     if (canConnect()) connect.removeAttribute('data-locked'); else connect.setAttribute('data-locked', '');
     const wasCancel = cancel.classList.contains('is-focus');
     cancel.hidden = !connecting;
@@ -209,11 +238,13 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
   }
 
   function paintMode(): void {
-    joinTab.setAttribute('aria-selected', String(mode === 'join'));
-    hostTab.setAttribute('aria-selected', String(mode === 'host'));
-    (mode === 'join' ? nameSlotJoin : nameSlotHost).appendChild(fields.name.row);
+    for (const m of CONNECT_TABS) tabs[m].setAttribute('aria-selected', String(mode === m));
+    const nameSlots = { quick: nameSlotQuick, join: nameSlotJoin, host: nameSlotHost };
+    nameSlots[mode].appendChild(fields.name.row);
+    quickBody.hidden = mode !== 'quick';
     joinBody.hidden = mode !== 'join';
     hostBody.hidden = mode !== 'host';
+    kickerText.set(playersKicker(mode));
     for (const f of Object.values(fields)) f.row.classList.remove('is-bad');
   }
 
@@ -227,9 +258,9 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
 
   function submit(): void {
     if (!canConnect()) { ctx.sound('lock'); retrigger(connect, 'sw-shake'); return; }
-    const check = checkConnect(typed());
+    const check = checkConnect(typed(), view.secure === true);
     if (!check.ok) {
-      localError = CONNECT_ERRORS[check.field];
+      localError = check.message;
       const bad = fields[check.field];
       bad.row.classList.add('is-bad');
       ctx.sound('lock');
@@ -239,19 +270,23 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
       return;
     }
     localError = '';
-    fields.name.input.value = check.form.name;
-    ctx.settings.saveMultiplayer(check.form.mode === 'join'
-      ? { name: check.form.name, address: check.form.address } : { name: check.form.name });
+    const { form } = check;
+    fields.name.input.value = form.name;
+    ctx.settings.saveMultiplayer({
+      name: form.name, mode: form.mode,
+      ...(form.mode === 'join' ? { address: form.address } : {}),
+      ...(form.mode === 'quick' ? { lobby: storedLobby(form.lobby ?? '') } : {}),
+    });
     paintStatus();
-    net()?.connect(check.form);
+    net()?.connect(form);
   }
 
   /** Put the app's values into the fields; a field being typed in is left alone. */
   function fill(next: MultiplayerFormView, previous: MultiplayerFormView | null): void {
     for (const key of Object.keys(fields) as ConnectField[]) {
       const { input } = fields[key];
-      const value = next[key];
-      if (previous && previous[key] === value) continue;
+      const value = next[key] ?? '';
+      if (previous && (previous[key] ?? '') === value) continue;
       if (input.ownerDocument.activeElement === input) continue;
       if (previous && value === '') continue; // an update never wipes what the player typed
       input.value = value;
@@ -264,9 +299,11 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
   };
 
   // Up from the first row reaches the tabs; the spatial navigation does the rest.
-  for (const tab of [joinTab, hostTab]) {
+  for (const tab of Object.values(tabs)) {
     const kit = navHandlers(tab);
-    navigable(tab, { ...kit, down: () => { ctx.focus(fields.name.row); ctx.sound('move'); return true; } });
+    navigable(tab, {
+      ...kit, down: () => { ctx.focus(fields[FIELD_ORDER[mode][0]!].row); ctx.sound('move'); return true; },
+    });
   }
 
   return {
@@ -276,7 +313,10 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
       view = next;
       mode = next.mode;
       localError = '';
-      fill({ ...next, name: next.name || saved.name, address: next.address || saved.address }, null);
+      fill({
+        ...next, name: next.name || saved.name, address: next.address || saved.address,
+        lobby: next.lobby || saved.lobby || DEFAULT_LOBBY_URL,
+      }, null);
       paintMode();
       paintStatus();
     },
@@ -293,8 +333,8 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
     },
     onNav(nav) {
       if (nav === 'tabLeft' || nav === 'tabRight') {
-        const next = nav === 'tabLeft' ? 'join' : 'host';
-        if (next !== mode) { ctx.sound('select'); setMode(next); ctx.focus(next === 'join' ? joinTab : hostTab); }
+        const next = CONNECT_TABS[CONNECT_TABS.indexOf(mode) + (nav === 'tabLeft' ? -1 : 1)];
+        if (next !== undefined) { ctx.sound('select'); setMode(next); ctx.focus(tabs[next]); }
         return true;
       }
       // A lone pad Start connects (UIRoot drops the 'start' that trails every Enter press).

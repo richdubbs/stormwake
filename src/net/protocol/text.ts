@@ -84,13 +84,8 @@ function readIPv6(text: string): string | null {
   }
 }
 
-/**
- * host, host:port, IPv4[:port], [v6][:port] or a bare v6 address. The port defaults to DEFAULT_PORT.
- * `host` is bracketed for IPv6, as in URL.hostname.
- */
-export function parseAddress(raw: string): { url: string; host: string; port: number } | null {
-  if (typeof raw !== 'string' || raw.length > MAX_RAW_ADDRESS) return null;
-  const text = raw.trim();
+/** Reads host, host:port, IPv4[:port], [v6][:port] or a bare v6 address. `host` is bracketed for IPv6. */
+function readHostPort(text: string, defaultPort: number): { host: string; port: number } | null {
   // An allow-list: it also rejects schemes with '//', '/', '\', '@', '?', '#', '%' and inner whitespace.
   if (!/^[A-Za-z0-9._:[\]-]+$/.test(text)) return null;
 
@@ -112,15 +107,50 @@ export function parseAddress(raw: string): { url: string; host: string; port: nu
   }
   if (host === null) return null;
   if (portText !== undefined && !/^\d{1,5}$/.test(portText)) return null;
-  const port = portText === undefined ? DEFAULT_PORT : Number(portText);
-  if (port < 1 || port > 65535) return null;
+  const port = portText === undefined ? defaultPort : Number(portText);
+  return port < 1 || port > 65535 ? null : { host, port };
+}
 
-  const url = `ws://${host}:${port}/`;
+/** The WebSocket URL of a host and port that have been read, or null if a URL parser reads another host from it. */
+function socketUrl(scheme: 'ws' | 'wss', host: string, port: number): string | null {
+  const url = `${scheme}://${host}:${port}/`;
   try {
     // The browser must read the same host that is shown to the player.
-    if (new URL(url).hostname !== host) return null;
+    return new URL(url).hostname === host ? url : null;
   } catch {
     return null;
   }
-  return { url, host, port };
+}
+
+/**
+ * host, host:port, IPv4[:port], [v6][:port] or a bare v6 address. The port defaults to DEFAULT_PORT.
+ * `host` is bracketed for IPv6, as in URL.hostname.
+ */
+export function parseAddress(raw: string): { url: string; host: string; port: number } | null {
+  if (typeof raw !== 'string' || raw.length > MAX_RAW_ADDRESS) return null;
+  const parts = readHostPort(raw.trim(), DEFAULT_PORT);
+  const url = parts && socketUrl('ws', parts.host, parts.port);
+  return url ? { url, host: parts!.host, port: parts!.port } : null;
+}
+
+/** The only schemes a lobby address may name, with at most a final slash: the server answers nothing but '/'. */
+const LOBBY_URL = /^(wss?):\/\/([^/]*)\/?$/i;
+const TLS_PORT = 443;
+
+/**
+ * A lobby server's address: wss://host[:port][/] (port 443 unless given), ws://host[:port][/], or any form that
+ * parseAddress takes (those two with DEFAULT_PORT). No other scheme, and no path, query or user name.
+ */
+export function parseLobbyAddress(raw: string): { url: string; host: string; port: number; secure: boolean } | null {
+  if (typeof raw !== 'string' || raw.length > MAX_RAW_ADDRESS) return null;
+  let text = raw.trim();
+  let secure = false;
+  const withScheme = LOBBY_URL.exec(text);
+  if (withScheme) {
+    secure = withScheme[1]!.toLowerCase() === 'wss';
+    text = withScheme[2]!;
+  }
+  const parts = readHostPort(text, secure ? TLS_PORT : DEFAULT_PORT);
+  const url = parts && socketUrl(secure ? 'wss' : 'ws', parts.host, parts.port);
+  return url ? { url, host: parts!.host, port: parts!.port, secure } : null;
 }

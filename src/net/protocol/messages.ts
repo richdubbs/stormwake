@@ -9,16 +9,15 @@
  */
 import { RIVAL_NAMES } from '../../boats/boatCatalog';
 import type { BoatId, PlayableTrackId } from '../../core/types';
-import {
-  BOAT_IDS, MAX_CLIENT_FRAME, MAX_GUESTS, MAX_LAPS, MAX_SERVER_FRAME, MIN_LAPS, SLOTS, TRACK_IDS,
-} from './constants';
+import { BOAT_IDS, MAX_CLIENT_FRAME, MAX_LAPS, MAX_SERVER_FRAME, MIN_LAPS, SLOTS, TRACK_IDS } from './constants';
 import { NAME_PATTERN } from './text';
 
 export type RoomPhase = 'lobby' | 'loading' | 'racing' | 'results';
 export type LiveryIndex = 0 | 1 | 2;
 export type RejectReason = 'version' | 'code' | 'full' | 'blocked' | 'bad';
 export type ClaimKind = 'pickup' | 'break' | 'hazard';
-export type RetireReason = 'left' | 'timeout' | 'noload' | 'invalid';
+/** 'idle' is only ever sent by a matched room: it has no host to remove a boat that goes nowhere. */
+export type RetireReason = 'left' | 'timeout' | 'noload' | 'invalid' | 'idle';
 
 export interface PlayerInfo {
   pid: number;
@@ -33,7 +32,19 @@ export interface PlayerInfo {
   rttMs: number;
   slot: number; // -1 not in the current race
 }
-export interface LobbyInfo { rev: number; phase: RoomPhase; track: PlayableTrackId; laps: number; players: PlayerInfo[] /* <=8 */ }
+/** A matched room's own clocks. It has no host, so these are what tells its players what happens next. */
+export interface MatchInfo {
+  startsIn: number; // whole seconds to the start of the race, 0 = no countdown
+  waitLeft: number; // whole seconds until players who are not ready are removed, 0 = no such deadline
+}
+export interface LobbyInfo {
+  rev: number;
+  phase: RoomPhase;
+  track: PlayableTrackId;
+  laps: number;
+  players: PlayerInfo[]; // <=12 (a private room holds 8)
+  match: MatchInfo | null; // null: a private room, run by its host
+}
 export interface HostInfo { code: string; addresses: string[] /* <=12 strings <=64 */; port: number }
 export interface GridEntry {
   slot: number;
@@ -103,7 +114,7 @@ export type ServerMessage =
   | { t: 'ledger'; raceId: number; ledger: Ledger }
   | { t: 'results'; raceId: number; rows: ResultRow[] }
   | { t: 'closed'; raceId: number }
-  | { t: 'notice'; code: 'kicked' | 'shutdown' | 'aborted' };
+  | { t: 'notice'; code: 'kicked' | 'shutdown' | 'aborted' | 'idle' };
 
 // ───────────────────────── readers ─────────────────────────
 // A reader returns a fresh, checked value, or undefined (which JSON cannot produce) when the input is not acceptable.
@@ -239,12 +250,15 @@ const playerInfo = record<PlayerInfo>({
   rttMs: rtt, slot: slotOrNone,
 });
 
+const matchInfo = record<MatchInfo>({ startsIn: int(0, 60), waitLeft: int(0, 120) });
+
 const lobbyInfo = record<LobbyInfo>({
   rev: int(0, ID_MAX),
   phase: oneOf(['lobby', 'loading', 'racing', 'results']),
   track,
   laps,
-  players: list(playerInfo, MAX_GUESTS + 1),
+  players: list(playerInfo, SLOTS),
+  match: nullable(matchInfo),
 });
 
 const hostInfo = record<HostInfo>({ code: joinCode, addresses: list(str(64), 12), port: int(1, 65535) });
@@ -258,10 +272,9 @@ const gridEntry = where(
   (e) => (e.pid === 0 ? e.rival >= 0 : e.rival === -1 && NAME_PATTERN.test(e.pilot)),
 );
 
-/** No more humans than a room holds (the host and its guests), each of them a different player. */
+/** Every human a different player. A matched room can fill the whole grid with them. */
 function humansFit(grid: readonly GridEntry[]): boolean {
-  const humans = grid.filter((e) => e.pid !== 0);
-  return humans.length <= MAX_GUESTS + 1 && distinct(humans, (e) => e.pid);
+  return distinct(grid.filter((e) => e.pid !== 0), (e) => e.pid);
 }
 
 const raceSetup = where(
@@ -354,12 +367,12 @@ const SERVER: Table<ServerMessage> = {
   bump: record<Server<'bump'>>({ t: oneOf(['bump']), raceId, from: slot, to: slot, ...bumpShape }),
   finished: record<Server<'finished'>>({ t: oneOf(['finished']), raceId, slot, time: raceTime, best: raceTime }),
   retire: record<Server<'retire'>>({
-    t: oneOf(['retire']), raceId, slot, why: oneOf(['left', 'timeout', 'noload', 'invalid']),
+    t: oneOf(['retire']), raceId, slot, why: oneOf(['left', 'timeout', 'noload', 'invalid', 'idle']),
   }),
   ledger: record<Server<'ledger'>>({ t: oneOf(['ledger']), raceId, ledger }),
   results: record<Server<'results'>>({ t: oneOf(['results']), raceId, rows: resultRows }),
   closed: record<Server<'closed'>>({ t: oneOf(['closed']), raceId }),
-  notice: record<Server<'notice'>>({ t: oneOf(['notice']), code: oneOf(['kicked', 'shutdown', 'aborted']) }),
+  notice: record<Server<'notice'>>({ t: oneOf(['notice']), code: oneOf(['kicked', 'shutdown', 'aborted', 'idle']) }),
 };
 
 /** The length is checked before parsing, so JSON.parse never sees more than `maxLength` characters. */

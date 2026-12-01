@@ -31,6 +31,7 @@ import { createRendererPipeline } from '../rendering/RendererPipeline';
 import { RoosterTailLens } from '../rendering/vfx/roosterTail';
 import { isPlayable, TRACK_BY_ID, TRACKS } from '../tracks/trackCatalog';
 import { createUI, type UI } from '../ui/UIRoot';
+import { RANDOM_COURSE } from '../ui/art/boatSelectLogic';
 import { createAttractFuel, feedAttract, preRollAttract, type AttractFuel } from './attract';
 import { AttractDirector } from './AttractDirector';
 import { AudioFrameBuilder } from './AudioFrameBuilder';
@@ -196,7 +197,7 @@ export class App implements UIActions {
     this.audio = createAudioSystem(this.bus, this.settings.settings.volumes);
     this.trip = new TripDirector(this.audio);
     // Passing UIOptions.multiplayer is what shows the multiplayer entry points.
-    this.match = new MatchController(this.matchHost());
+    this.match = new MatchController(this.matchHost(), undefined, undefined, () => this.settings.multiplayer);
     this.ui = createUI({
       root: options.uiRoot, bus: this.bus, actions: this, settings: this.settings, trip: this.trip.hudSource,
       multiplayer: this.match,
@@ -1397,7 +1398,7 @@ export class App implements UIActions {
       menu: (state, track) => this.goOnlineMenu(state, track),
       backdrop: (track) => void this.setBackdrop('tour', this.tourCourse(track)),
       courseSelect: () => this.goTrackSelect(this.sel.mode),
-      lobbyCraft: (track, pick) => this.goLobbyCraft(track, pick),
+      lobbyCraft: (track, pick, randomCourse) => this.goLobbyCraft(track, pick, randomCourse),
       load: (setup, mySlot) => this.queueNetLoad(setup, mySlot),
       go: () => this.startNetRace(),
       abandonRace: () => this.abandonNetRace(),
@@ -1418,13 +1419,14 @@ export class App implements UIActions {
   }
 
   /** The dry dock from the lobby: confirming or going back returns there. No championship rules apply. */
-  private goLobbyCraft(track: PlayableTrackId, pick: CraftPick): void {
+  private goLobbyCraft(track: PlayableTrackId, pick: CraftPick, randomCourse: boolean): void {
     this.state = 'boatSelect';
     this.input.setContext('menu');
     const { boat, livery, gold } = pick;
     Object.assign(this.sel, { boat, livery, gold });
     this.dock.setBoat(boat, livery, gold);
-    this.ui.showBoatSelect({ mode: 'arcade', trackId: track, boat, livery: gold ? 3 : livery });
+    const courseLabel = randomCourse ? RANDOM_COURSE : undefined;
+    this.ui.showBoatSelect({ mode: 'arcade', trackId: track, boat, livery: gold ? 3 : livery, courseLabel });
     this.audio.announce('chooseCraft');
     void this.setBackdrop('dock', 'solaris');
   }
@@ -1603,7 +1605,7 @@ export class App implements UIActions {
       return;
     }
     const model = this.match.overlay;
-    net.writeBanner(model, this.match.reconnectSeconds);
+    net.writeBanner(model, this.match.reconnectSeconds, this.match.matched);
     net.writeTags(model, this.stage.camera, this.boats.controllers, this.uiSize.width, this.uiSize.height);
     this.ui.updateNetOverlay(model);
   }

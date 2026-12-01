@@ -67,7 +67,7 @@ export interface LoadingScreen extends BaseScreen {
 }
 export interface TrackSelectScreen extends BaseScreen { show(mode: GameMode): void }
 export interface BoatSelectScreen extends BaseScreen {
-  show(c: { mode: GameMode; trackId: PlayableTrackId; boat: BoatId; livery: number }): void;
+  show(c: { mode: GameMode; trackId: PlayableTrackId; boat: BoatId; livery: number; courseLabel?: string }): void;
 }
 export interface PauseScreen extends BaseScreen {
   /** trip: a music-reactive course, so the music and trip panel shows too. */

@@ -1,15 +1,16 @@
 /**
  * The in-race layer of an online race: a banner with a sub-line (waiting for players, reconnecting...) and up to
- * seven name tags over the other human boats. The app calls update() every rendered frame with one reused model, so
+ * eleven name tags over the other human boats. The app calls update() every rendered frame with one reused model, so
  * this writes the DOM only when a shown value changed and allocates nothing otherwise. Names are text nodes only.
  */
 import type { NetOverlayModel, NetTag } from '../../net/uiTypes';
-import { MAX_GUESTS } from '../../net/protocol/constants';
+import { SLOTS } from '../../net/protocol/constants';
 import { stagePos } from '../art/netLogic';
 import { TextCell, el } from '../kit/dom';
 import type { UIContext } from '../types';
 
-export const NET_TAG_COUNT = MAX_GUESTS;
+/** Every other boat on the grid can be another player's. */
+export const NET_TAG_COUNT = SLOTS - 1;
 
 export const NET_OVERLAY_CSS = /* css */ `
 .nv { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }

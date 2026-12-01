@@ -278,7 +278,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
   // ONLINE exists only when the app offers multiplayer.
   const online = ctx.multiplayer
     ? button(el('span', { style: 'display:contents' }, el('i', {}), 'Online race'),
-      { variant: 'amber', size: 'sm', label: 'Online race: host or join', onClick: () => { ctx.multiplayer?.openMultiplayer(); } },
+      { variant: 'amber', size: 'sm', label: 'Online race: quick race, join or host', onClick: () => { ctx.multiplayer?.openMultiplayer(); } },
       ctx.sound)
     : null;
   if (online) {

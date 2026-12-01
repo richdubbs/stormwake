@@ -1,15 +1,18 @@
 /**
  * Harness for the online screens, with fake data and no server. `dev/ui-net.html?screen=<name>`:
- *   track | join | join-busy | join-error | join-blocked | host | lobby-host | lobby-guest | netmenu |
- *   results-host | results-guest | overlay
+ *   track | quick | quick-none | quick-busy | quick-error | quick-https | join | join-busy | join-error |
+ *   join-blocked | host | lobby-host | lobby-guest | lobby-quick | lobby-quick-3 | netmenu | results-host |
+ *   results-guest | results-quick | overlay
  * Every multiplayer action is logged to window.__actions. The real InputManager (menu context) is attached, so
  * typing into the fields behaves as in the game. window.__show, __ui, __nav, __settings, __ready.
  */
+import { HTTPS_BLOCKED } from '../src/app/netViews';
 import { EventBus } from '../src/core/EventBus';
 import { createInputManager } from '../src/core/InputManager';
 import { SettingsStore } from '../src/core/SettingsStore';
 import type { UIActions } from '../src/core/contracts';
 import { createHudModel } from '../src/core/state';
+import { LOBBY_TEXT } from '../src/net/client/endMessages';
 import type { LobbyInfo, PlayerInfo } from '../src/net/protocol/messages';
 import type {
   LobbyView, MultiplayerFormView, MultiplayerUIActions, NetOverlayModel, NetResultsView,
@@ -31,7 +34,7 @@ const bus = new EventBus();
 let ui!: UI;
 
 const form = (patch: Partial<MultiplayerFormView> = {}): MultiplayerFormView => ({
-  mode: 'join', name: '', address: '', code: '', hostKey: '', status: 'idle', message: '', blocked: '', ...patch,
+  mode: 'join', name: '', address: '', code: '', hostKey: '', lobby: '', status: 'idle', message: '', blocked: '', ...patch,
 });
 
 const player = (pid: number, name: string, patch: Partial<PlayerInfo> = {}): PlayerInfo => ({
@@ -45,11 +48,19 @@ const PLAYERS: PlayerInfo[] = [
   player(4, 'Jo', { boat: 'kraken', away: true, rttMs: 61 }),
   player(5, 'Max Power', { boat: 'phantom', gold: true, connected: false }),
 ];
-let lobby: LobbyInfo = { rev: 1, phase: 'lobby', track: 'solaris', laps: 3, players: PLAYERS };
+let lobby: LobbyInfo = { rev: 1, phase: 'lobby', track: 'solaris', laps: 3, players: PLAYERS, match: null };
+/** A lobby server's room filled to the grid: nobody is the host. The longest names must still fit. */
+const QUICK_PLAYERS: PlayerInfo[] = [
+  ...PLAYERS.map((p) => ({ ...p, host: false })),
+  ...['Priya', 'MMMMMMMMMMMMMMMM', 'Lena', 'Kofi', 'Yuki', 'Ines', 'Teo'].map((name, i) => player(6 + i, name, {
+    boat: (['sunrunner', 'corsair', 'spectre'] as const)[i % 3]!, ready: i % 3 !== 0, rttMs: 20 + i * 31,
+  })),
+];
 let myPid = 1;
 const lobbyView = (patch: Partial<LobbyView> = {}): LobbyView => ({
-  lobby, myPid, isHost: myPid === 1, canStart: false, aiCount: 12 - lobby.players.length,
-  hostInfo: myPid === 1 ? { code: 'ABCD1234', addresses: ['192.168.1.20', '100.101.102.103'], port: 24565 } : null,
+  lobby, myPid, isHost: !lobby.match && myPid === 1, canStart: false, aiCount: 12 - lobby.players.length,
+  hostInfo: !lobby.match && myPid === 1
+    ? { code: 'ABCD1234', addresses: ['192.168.1.20', '100.101.102.103'], port: 24565 } : null,
   banner: '', ...patch,
 });
 
@@ -99,21 +110,40 @@ const showHud = (): void => {
 
 const overlay: NetOverlayModel = {
   banner: 'Waiting for players', sub: '2 of 3 loaded',
-  tags: Array.from({ length: 7 }, (_, i) => ({
+  tags: Array.from({ length: 11 }, (_, i) => ({
     visible: i < 3, x: [420, 760, 980][i] ?? 0, y: [380, 330, 420][i] ?? 0,
     name: ['Sam', 'Jo', 'Max Power'][i] ?? '', state: (['ok', 'away', 'lost'] as const)[i] ?? 'ok',
   })),
 };
 
 function showScreen(name: string): void {
-  lobby = { ...lobby, players: PLAYERS };
+  lobby = { ...lobby, players: PLAYERS, match: null };
   myPid = name === 'lobby-guest' ? 3 : 1;
+  const quick = { mode: 'quick' as const, name: 'Rick', lobby: 'wss://lobby.example.com' };
+  const room = (players: PlayerInfo[], startsIn: number, waitLeft: number): void => {
+    lobby = { ...lobby, players, match: { startsIn, waitLeft } };
+    myPid = 3;
+    ui.showLobby(lobbyView());
+  };
   switch (name) {
     case 'track': ui.showTrackSelect('arcade'); break;
+    case 'quick': ui.showMultiplayer(form(quick)); break;
+    case 'quick-none': ui.showMultiplayer(form({ mode: 'quick' })); break;
+    case 'quick-busy': ui.showMultiplayer(form({ ...quick, status: 'connecting' })); break;
+    case 'quick-error': ui.showMultiplayer(form({ ...quick, status: 'error', message: LOBBY_TEXT.blocked })); break;
+    case 'quick-https':
+      ui.showMultiplayer(form({ ...quick, lobby: 'ws://192.168.1.20', blocked: HTTPS_BLOCKED, secure: true }));
+      break;
+    case 'lobby-quick': room(QUICK_PLAYERS, 0, 42); break;
+    case 'lobby-quick-3': room(QUICK_PLAYERS.slice(0, 3).map((p) => ({ ...p, ready: true })), 6, 0); break;
+    case 'results-quick':
+      ui.showNetResults(fakeResults({ position: 3 }),
+        { ...results, isHost: false, matched: true, status: 'Back to the room shortly' });
+      break;
     case 'join': ui.showMultiplayer(form()); break;
     case 'join-busy': ui.showMultiplayer(form({ name: 'Rick', address: '100.101.102.103', code: 'ABCD-1234', status: 'connecting' })); break;
     case 'join-error': ui.showMultiplayer(form({ name: 'Rick', address: '192.168.1.20', code: 'ABCD1234', status: 'error', message: 'No answer from that address. Check that the host window is open, and the firewall and address.' })); break;
-    case 'join-blocked': ui.showMultiplayer(form({ blocked: 'Online play needs the downloaded copy of the game: this https page cannot reach a home server.' })); break;
+    case 'join-blocked': ui.showMultiplayer(form({ blocked: HTTPS_BLOCKED, secure: true })); break;
     case 'host': ui.showMultiplayer(form({ mode: 'host', name: 'Rick', hostKey: '9f3c2a71b0d84e5fa6c1' })); break;
     case 'lobby-host': ui.showLobby(lobbyView()); break;
     case 'lobby-guest': ui.showLobby(lobbyView({ banner: 'Reconnecting: your seat is held for 42 s.' })); break;

@@ -16,7 +16,7 @@ import { ClockSync } from './ClockSync';
 import { NetClient } from './NetClient';
 import { RaceClock, type FramePlan } from './RaceClock';
 import { TokenVault, canonicalServerUrl, hostKeyFor } from './credentials';
-import { TEXT, rejectText, retiredText, terminalClose, unreachableText } from './endMessages';
+import { TEXT, lobbyWording, rejectText, retiredText, terminalClose, unreachableText } from './endMessages';
 import {
   bumpMessage, claimMessage, finishMessage, helloMessage, kickMessage, pickMessage, pingMessage, setupMessage,
   smashMessage,
@@ -82,6 +82,8 @@ export class MatchSession {
   private host: HostInfo | null = null;
   private myPid = 0;
   private hosting = false;
+  private token = ''; // of the seat the latest welcome gave
+  private seatReplaced = false;
   private race: ActiveRace | null = null;
   private away = false;
 
@@ -141,6 +143,11 @@ export class MatchSession {
   get hostInfo(): HostInfo | null { return this.host; }
   get pid(): number { return this.myPid; }
   get isHost(): boolean { return this.hosting; }
+  /**
+   * Whether the latest reconnect got a new seat because the old one was gone. The player id does not tell: a restarted
+   * server counts from 1 again. Only a seat's token is its own.
+   */
+  get newSeat(): boolean { return this.seatReplaced; }
   /** My slot in the current race, or -1. */
   get slot(): number { return this.race?.slot ?? -1; }
   get rttMs(): number { return this.sync.rttMs; }
@@ -155,10 +162,10 @@ export class MatchSession {
     const url = canonicalServerUrl(p.url);
     if (url === null) {
       this.setPhase('idle');
-      this.listener.ended('unreachable', TEXT.badAddress);
+      this.listener.ended('unreachable', p.lobby ? lobbyWording(TEXT.badAddress) : TEXT.badAddress);
       return;
     }
-    this.params = { url, name: p.name, code: p.code, hostKey: p.hostKey };
+    this.params = { url, name: p.name, code: p.code, hostKey: p.hostKey, lobby: p.lobby === true };
     this.sync = new ClockSync();
     this.dial();
     this.setPhase('connecting');
@@ -275,7 +282,7 @@ export class MatchSession {
     if (terminal) this.end(terminal.reason, terminal.message, terminal.forgetToken);
     else if (this.link === 'online') this.lose();
     else if (this.welcomed) this.retryLater();
-    else this.end('unreachable', unreachableText(this.params!.url), false);
+    else this.end('unreachable', unreachableText(this.params!.url, this.params!.lobby), false);
   }
 
   /** The link dropped unexpectedly. The race goes on locally while the seat is held for us. */
@@ -334,14 +341,21 @@ export class MatchSession {
     this.host = null;
     this.myPid = 0;
     this.hosting = false;
+    this.token = '';
+    this.seatReplaced = false;
     this.dropRace();
   }
 
   private end(reason: EndReason, message: string, forgetToken: boolean): void {
     if (this.link === 'off') return;
+    const text = this.worded(message); // before the teardown forgets what sort of server this was
     this.teardown(forgetToken);
     this.setPhase('idle');
-    this.listener.ended(reason, message);
+    this.listener.ended(reason, text);
+  }
+
+  private worded(message: string): string {
+    return this.params?.lobby ? lobbyWording(message) : message;
   }
 
   private setPhase(phase: MatchPhase): void {
@@ -492,7 +506,7 @@ export class MatchSession {
     } else if (m.t === 'reject') {
       const params = this.params!;
       const usedHostKey = hostKeyFor(params.url, params.hostKey) !== '';
-      this.end('rejected', rejectText(m, this.env.build, usedHostKey), m.why === 'code');
+      this.end('rejected', rejectText(m, this.env.build, usedHostKey, params.lobby), m.why === 'code');
     } else if (m.t === 'notice' && m.code !== 'aborted') {
       this.onNotice(m.code);
     } else {
@@ -510,6 +524,8 @@ export class MatchSession {
     this.hosting = m.host;
     this.host = m.hostInfo;
     this.lobby = m.lobby;
+    this.seatReplaced = resumed && m.token !== this.token;
+    this.token = m.token;
     this.tokens.set(this.params!.url, m.token);
     this.startPings();
     if (this.away) this.send({ t: 'away', on: true });
@@ -556,8 +572,9 @@ export class MatchSession {
     }
   }
 
-  private onNotice(code: 'kicked' | 'shutdown' | 'aborted'): void {
+  private onNotice(code: Extract<ServerMessage, { t: 'notice' }>['code']): void {
     if (code === 'kicked') this.end('kicked', TEXT.kicked, true);
+    else if (code === 'idle') this.end('idle', TEXT.idle, true);
     else if (code === 'shutdown') this.end('shutdown', TEXT.shutdown, true);
     else this.endRace(TEXT.aborted);
   }
@@ -565,7 +582,9 @@ export class MatchSession {
   private onLobby(lobby: LobbyInfo): void {
     this.lobby = lobby;
     const generation = this.generation;
-    if (this.race && lobby.phase === 'lobby') this.endRace(TEXT.returned);
+    // A matched room goes back to its lobby by itself after a race, which needs no words (and none that would hide the
+    // countdown to the next one).
+    if (this.race && lobby.phase === 'lobby') this.endRace(lobby.match ? '' : TEXT.returned);
     if (generation === this.generation) this.listener.lobby(lobby);
   }
 
@@ -663,8 +682,9 @@ export class MatchSession {
   private endRace(message: string): void {
     if (!this.race) return;
     this.dropRace();
+    const text = this.worded(message);
     const generation = this.generation;
     this.setPhase('lobby');
-    if (generation === this.generation) this.listener.aborted(message);
+    if (generation === this.generation) this.listener.aborted(text);
   }
 }

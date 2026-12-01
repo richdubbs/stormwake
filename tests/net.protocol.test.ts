@@ -39,7 +39,13 @@ const player = (pid: number): PlayerInfo => ({
   away: false, rttMs: 23.5, slot: -1,
 });
 
-const lobby: LobbyInfo = { rev: 3, phase: 'lobby', track: 'solaris', laps: 3, players: [player(1), player(2)] };
+const lobby: LobbyInfo = {
+  rev: 3, phase: 'lobby', track: 'solaris', laps: 3, players: [player(1), player(2)], match: null,
+};
+/** A matched room's: no host among its players, and its own clocks. */
+const matchedLobby: LobbyInfo = {
+  ...lobby, players: [player(2), player(3)], match: { startsIn: 8, waitLeft: 0 },
+};
 
 const grid: GridEntry[] = Array.from({ length: SLOTS }, (_, slot): GridEntry => {
   const human = slot < 2;
@@ -124,7 +130,11 @@ const SERVER: ServerSamples = {
 };
 
 const clientSamples: ClientMessage[] = Object.values(CLIENT);
-const serverSamples: ServerMessage[] = [...Object.values(SERVER), { ...SERVER.welcome, hostInfo: null, raceId: 9, slot: 1 }];
+const serverSamples: ServerMessage[] = [
+  ...Object.values(SERVER), { ...SERVER.welcome, hostInfo: null, raceId: 9, slot: 1 },
+  { t: 'welcome', pid: 2, token: HEX32, host: false, lobby: matchedLobby, hostInfo: null, raceId: 0, slot: -1 },
+  { t: 'lobby', lobby: matchedLobby }, { t: 'notice', code: 'idle' },
+];
 
 type Parser = (text: string) => unknown;
 const SIDES: readonly [string, Parser, readonly object[]][] = [
@@ -213,8 +223,9 @@ describe('JSON messages', () => {
             else if (value === null) wrong.push(0, '', false, [], {});
             else if (Array.isArray(value)) wrong.push({}, 'x', 0, null);
             else wrong.push([], 'x', 0);
-            // hostInfo is the one field that may be null.
-            if (value !== null && !Array.isArray(value) && typeof value === 'object' && path.at(-1) !== 'hostInfo') {
+            // hostInfo and a lobby's match are the fields that may be null.
+            if (value !== null && !Array.isArray(value) && typeof value === 'object'
+              && path.at(-1) !== 'hostInfo' && path.at(-1) !== 'match') {
               wrong.push(null);
             }
             for (const w of wrong) if (parse(replaced(message, path, w)) !== null) accepted.push(`${where} = ${JSON.stringify(w)}`);
@@ -285,7 +296,9 @@ describe('JSON messages', () => {
     [s, SERVER.welcome, 'token', [HEX32.toUpperCase()], ['', text(32), HEX32.slice(1), `${HEX32}0`, `${HEX32}\n`]],
     [s, SERVER.welcome, 'hostInfo.port', [1, 65535], [0, 65536]],
     [s, SERVER.welcome, 'hostInfo.addresses', [[], Array(12).fill(text(64))], [Array(13).fill('a'), [text(65)]]],
-    [s, SERVER.welcome, 'lobby.players', [[], Array(8).fill(player(1))], [Array(9).fill(player(1))]],
+    [s, SERVER.welcome, 'lobby.players', [[], Array(12).fill(player(1))], [Array(13).fill(player(1))]],
+    between(s, { t: 'lobby', lobby: matchedLobby }, 'lobby.match.startsIn', 0, 60, true),
+    between(s, { t: 'lobby', lobby: matchedLobby }, 'lobby.match.waitLeft', 0, 120, true),
     [s, SERVER.lobby, 'lobby.phase', ['lobby', 'loading', 'racing', 'results'], ['idle', 'constructor']],
     between(s, SERVER.lobby, 'lobby.laps', 1, 5, true),
     between(s, SERVER.lobby, 'lobby.players.0.rttMs', 0, 9999),
@@ -305,8 +318,8 @@ describe('JSON messages', () => {
     between(s, SERVER.cat, 'index', 0, 255, true),
     [s, SERVER.cat, 'impactAt', [30.5, 10000], [30.4, 10000.5, -1]],
     [s, SERVER.cat, 'triggeredAt', [0, 33.2], [-1, 33.3]],
-    [s, SERVER.retire, 'why', ['left', 'timeout', 'noload', 'invalid'], ['kicked', 'constructor']],
-    [s, SERVER.notice, 'code', ['kicked', 'shutdown', 'aborted'], ['closed', '__proto__']],
+    [s, SERVER.retire, 'why', ['left', 'timeout', 'noload', 'invalid', 'idle'], ['kicked', 'constructor']],
+    [s, SERVER.notice, 'code', ['kicked', 'shutdown', 'aborted', 'idle'], ['closed', '__proto__']],
     between(s, SERVER.ledger, 'ledger.tick', 0, 200000, true),
     between(s, SERVER.ledger, 'ledger.deadline', 0, 1000),
     between(s, SERVER.ledger, 'ledger.destroyed.0', 0, 255, true),
@@ -417,10 +430,11 @@ describe('JSON messages', () => {
       setup: { ...setup, grid: grid.map((e, i) => (i < pids.length ? { ...e, pid: pids[i], rival: -1, pilot: `P${i}` } : e)) },
     }));
     const ids = (n: number): number[] => Array.from({ length: n }, (_, i) => i + 1);
+    // A private room seats MAX_GUESTS and its host; a matched room can fill the whole grid.
     expect(humans(ids(MAX_GUESTS + 1))).not.toBeNull();
-    expect(humans(ids(MAX_GUESTS + 2))).toBeNull();
-    expect(humans(ids(SLOTS))).toBeNull();
+    expect(humans(ids(SLOTS))).not.toBeNull();
     expect(humans([1, 1])).toBeNull();
+    expect(humans([...ids(SLOTS - 1), 1])).toBeNull();
   });
 
   it('keeps the last of a repeated key, the same in both readers of hello', () => {
@@ -516,7 +530,10 @@ describe('JSON messages', () => {
     expect(parseServerMessage(body)).not.toBeNull();
     const welcome = JSON.stringify({
       ...SERVER.welcome,
-      lobby: { ...lobby, players: Array.from({ length: 8 }, (_, i) => ({ ...player(i + 1), name: 'W'.repeat(NAME_MAX) })) },
+      lobby: {
+        ...lobby, players: Array.from({ length: SLOTS }, (_, i) => ({ ...player(i + 1), name: 'W'.repeat(NAME_MAX) })),
+        match: { startsIn: 60, waitLeft: 120 },
+      },
       hostInfo: { code: 'ABCD-2345', addresses: Array(12).fill('a'.repeat(64)), port: 65535 },
     });
     expect(welcome.length).toBeLessThan(MAX_SERVER_FRAME);
@@ -1384,8 +1401,8 @@ describe('host address', () => {
 
 describe('constants', () => {
   it('keeps the agreed values', () => {
-    expect([PROTOCOL, SUBPROTOCOL, SLOTS, NAME_MAX, GO_TICK]).toEqual([1, 'stormwake', 12, 16, 480]);
-    expect(Object.values(CLOSE)).toEqual([4001, 4002, 4003, 4004, 4005, 4006, 4007, 4008, 4009, 4010]);
+    expect([PROTOCOL, SUBPROTOCOL, SLOTS, NAME_MAX, GO_TICK]).toEqual([2, 'stormwake', 12, 16, 480]);
+    expect(Object.values(CLOSE)).toEqual([4001, 4002, 4003, 4004, 4005, 4006, 4007, 4008, 4009, 4010, 4011]);
     expect([1, 2, 4, 5, 8].map(humanSendTicks)).toEqual([2, 2, 2, 4, 4]);
   });
 
