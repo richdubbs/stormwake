@@ -11,6 +11,10 @@
  *  - The player is always boat id 0.
  */
 import type * as THREE from 'three/webgpu';
+import type { LandingZone, TripSpec } from './trip';
+
+/** Trip-course (Synesthesia Rapids) layout data. Defined once, in core/trip. */
+export type { LandingZone, PortalDef, TripSpec, ZoneDef } from './trip';
 
 export const KT = 0.514444; // metres per second in one knot
 export const FIXED_DT = 1 / 120;
@@ -19,8 +23,9 @@ export const GRAVITY = 9.81;
 export const MAX_FUEL = 12;
 export const MAX_BOATS = 12;
 
-export type TrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera';
-export type PlayableTrackId = 'solaris' | 'ironvale';
+export type TrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera' | 'synesthesia';
+/** Courses with a layout and scenery. TrackCatalogEntry.playable says which of them the menus offer. */
+export type PlayableTrackId = 'solaris' | 'ironvale' | 'synesthesia';
 export type BoatId =
   | 'valkyrie' | 'ironclad' | 'sunrunner' | 'barracuda' | 'trident'
   | 'corsair' | 'spectre' | 'kraken' | 'phantom';
@@ -28,7 +33,8 @@ export type BoatClass = 'novice' | 'pro' | 'expert';
 export type GameMode = 'arcade' | 'slalom' | 'gauntlet' | 'championship';
 /** A single event; 'championship' is a series of these. */
 export type EventMode = Exclude<GameMode, 'championship'>;
-export type QualityPreset = 'ultra' | 'high' | 'medium' | 'low';
+/** 'extreme' is the HIGH QUALITY switch position and 'high' is HIGH PERFORMANCE (see core/quality). */
+export type QualityPreset = 'extreme' | 'ultra' | 'high' | 'medium' | 'low';
 export type Medal = 'gold' | 'silver' | 'bronze';
 
 // ───────────────────────────── Input ─────────────────────────────
@@ -117,6 +123,7 @@ export interface BranchDef {
   requiresBoost?: boolean;
   risk: number; // 0..1, used by AI
   targetSpeedKt: number; // suggested AI speed
+  catastrophe?: string; // the route opens only once this catastrophe has landed; until then physics and AI ignore it
 }
 
 /** Which branch an entity is on and how far along it. Mutated by TrackSpline.project. */
@@ -174,6 +181,11 @@ export interface RampDef extends TrackPos {
   yawDeg?: number; // rotation relative to the track tangent, + toward the right
   /** Ramp exists only once this catastrophe id has impacted. */
   catastrophe?: string;
+  /**
+   * Bass ramp: the deck climbs from `rest` (m) to `height` in steps on the beat, a pure function of sim time
+   * (core/beatClock.beatRampHeight). `height` stays the peak. Never mutate the def: the live value is RampPose.height.
+   */
+  beat?: { rest: number; offsetBeats: number };
 }
 /** Solid vertical cylinder. */
 export interface ObstacleDef extends TrackPos {
@@ -241,7 +253,7 @@ export interface WaveEventSpec {
 export interface CatastropheDef {
   id: string;
   name: string;
-  kind: 'barge' | 'bridge';
+  kind: 'barge' | 'bridge' | 'drop'; // 'drop': the impact waits for the next bar line (beatClock.nextBarTime)
   triggerLap: number; // arms when the race leader is on this lap...
   triggerS: number; // ...and passes this main-spline distance
   impactDelay: number; // s from trigger to splashdown
@@ -257,6 +269,8 @@ export interface WaveSetSpec {
   chopAmp: number; // m
   choppiness: number; // lambda
   seed: number;
+  /** Small kick-drum swell that travels along the main line, driven by sim time only (core/beatClock.beatSwell). */
+  beatSwell?: { gain: number; wavelength: number };
 }
 
 export interface TrackLayout {
@@ -278,6 +292,10 @@ export interface TrackLayout {
   tunnels: TunnelDef[];
   catastrophes: CatastropheDef[];
   par: { race: number; slalom: [number, number, number]; gauntlet: [number, number, number] }; // s; [gold, silver, bronze]
+  /** Present only on the music-reactive course. Zones, mirror portals and MPH speed units. */
+  trip?: TripSpec;
+  /** Soft-landing stretches with their own clean-skim limits. */
+  landingZones?: LandingZone[];
 }
 
 export interface WaterOptics {
@@ -312,6 +330,8 @@ export interface EnvironmentSpec {
   rain: number; // 0..1
   lightning: boolean;
   godRays: number; // 0..1
+  /** Replaces the sunny / storm dome with the nebula sky. */
+  skyStyle?: 'nebula';
 }
 
 export interface MistVolume {
@@ -466,7 +486,10 @@ export interface ChampionshipView {
   unlockedPhantom: boolean;
 }
 
-export interface HudRival { x: number; z: number; color: string; position: number; active: boolean }
+export interface HudRival {
+  x: number; z: number; color: string; position: number; active: boolean;
+  human?: boolean; // multiplayer: another player's boat
+}
 
 export interface HudModel {
   mode: EventMode;
@@ -506,6 +529,10 @@ export interface HudModel {
   playerYaw: number;
   mainS: number;
   rivals: HudRival[]; // preallocated, MAX_BOATS - 1 entries
+  // For the minimap: hazard i of the layout is used up while simTime < hazardReadyAt[i]. A drum that comes back sends
+  // no event. The array is the sim's own (WorldState), not a copy; null until a race supplies it.
+  simTime: number; // s
+  hazardReadyAt: Float64Array | null;
 }
 
 // ───────────────────────────── Audio ─────────────────────────────

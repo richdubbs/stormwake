@@ -1,16 +1,20 @@
 /**
  * HUD centre-upper: snappy arcade callout banners. Driven by the bus `callout` event plus banners derived from
- * finallap / lap / finish. Six pre-built nodes are recycled (at most three visible, newest on top, older ones
- * shrink and fade); identical texts inside one second are shown once. The DOM is touched only when an event
- * arrives or a banner expires: update() just ages the pool.
+ * finallap / lap / finish and from the player's reward events (RewardBanners in partsALogic). Six pre-built nodes
+ * are recycled (at most three visible, newest on top, older ones shrink and fade); identical texts inside one
+ * second are shown once. The DOM is touched only when an event arrives or a banner expires: update() just ages
+ * the pool.
  */
 import { AttrCell, ClassCell, Disposer, StyleCell, el, retrigger } from '../kit/dom';
+import { tripPickupBanner } from '../trip/logic';
+import { tripCourseOf } from '../trip/types';
 import type { HudPart, UIContext } from '../types';
 import type { HudModel } from '../../core/types';
 import { ensureKit, layeredText, type LayeredText } from './partsAKit';
 import {
-  CalloutDedup, CalloutQueue, EventRing, SIZE_HEIGHT, calloutHold, calloutSizeFor, clampStyle, ellipsize, isPlayerBoat,
-  isSuperStartText, lapBannerText, stackOffsets, type CalloutSize, type CalloutStyle,
+  CalloutDedup, CalloutQueue, EventRing, REWARD_EVENTS, RewardBanners, SIZE_HEIGHT, calloutHold, calloutSizeFor,
+  clampStyle, ellipsize, isPlayerBoat, isSuperStartText, lapBannerText, stackOffsets, type CalloutSize,
+  type CalloutStyle,
 } from './partsALogic';
 
 const POOL = 6;
@@ -95,12 +99,14 @@ export function createCalloutFeed(ctx: UIContext): HudPart {
 
   const queue = new CalloutQueue(POOL, 3);
   const dedup = new CalloutDedup(1, 8);
+  const rewards = new RewardBanners();
   // events are queued (cap 8, oldest dropped) and applied at most 2 per update(): each banner costs one forced reflow
   const pending = new EventRing(8);
   const heights = new Float32Array(POOL).fill(SIZE_HEIGHT[1]!);
   const offsets = new Float32Array(POOL);
   let clock = 0;
   let lapCount = 3;
+  let onTrip = false;
   const bus = new Disposer();
 
   /** Mirror the queue into the DOM. Runs on events and expiries only, never per frame. */
@@ -143,20 +149,41 @@ export function createCalloutFeed(ctx: UIContext): HudPart {
     if (!isPlayerBoat(e.boat) || isSuperStartText(e.text)) return; // StartSequence is the single renderer of start results
     enqueue(e.text, clampStyle(e.value), calloutSizeFor(e.text));
   }));
-  bus.add(ctx.bus.on('finallap', (e) => { if (isPlayerBoat(e.boat)) enqueue('FINAL LAP', 1, 2); }));
+  bus.add(ctx.bus.on('finallap', (e) => {
+    if (!isPlayerBoat(e.boat)) return;
+    rewards.headline(clock);
+    enqueue('FINAL LAP', 1, 2);
+  }));
+  bus.add(ctx.bus.on('pickup', (e) => {
+    if (!onTrip || e.boat !== 0) return;
+    const pod = tripPickupBanner(e.value);
+    enqueue(pod.text, pod.style, 0);
+  }));
   bus.add(ctx.bus.on('lap', (e) => {
     if (!isPlayerBoat(e.boat)) return;
     const text = lapBannerText(e.value, lapCount);
     if (text !== '') enqueue(text, 0, 0);
   }));
-  bus.add(ctx.bus.on('finish', (e) => { if (isPlayerBoat(e.boat)) enqueue('FINISH!', 1, 2); }));
+  bus.add(ctx.bus.on('finish', (e) => {
+    if (!isPlayerBoat(e.boat)) return;
+    rewards.headline(clock, Number.POSITIVE_INFINITY); // nothing frequent follows the flag onto the victory lap
+    enqueue('FINISH!', 1, 2);
+  }));
+  for (const type of REWARD_EVENTS) {
+    bus.add(ctx.bus.on(type, (e) => {
+      const b = rewards.from(e, clock);
+      if (b) enqueue(b.text, b.style, calloutSizeFor(b.text));
+    }));
+  }
 
   return {
     el: root,
-    start() {
+    start(layout) {
+      onTrip = tripCourseOf(layout) !== null;
       queue.clear();
       pending.clear();
       dedup.reset();
+      rewards.reset();
       clock = 0;
       sync();
     },

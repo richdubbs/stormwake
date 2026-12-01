@@ -4,6 +4,7 @@
  *  - update(): fx -> LightPool -> every DynamicPart. No allocation.
  *  - setMode(): forwarded to every DynamicPart ('championship' is treated as 'arcade').
  *  - ambience(): returns ONE reused object; read it before the next call.
+ *  - setBoats(): the drawn boats, for the magnet grab. waterfallEmitters: where the cascades are, for spatial audio.
  *  - flyover(): see Flyover.ts. `flyoverPeriod` (seconds) is exposed for callers that want to loop it.
  *  - dispose(): disposes parts, kit geometry, fx, lights; removes the group. The MaterialLibrary's shared
  *    materials are never touched.
@@ -14,12 +15,28 @@ import type { GameMode, MistVolume, PlayableTrackId, TrackLayout } from '../../.
 import type { TrackSpline } from '../../TrackSpline';
 import type { FxLibrary } from '../kit/fx';
 import type { KitChunk, SceneKit } from '../kit/SceneKit';
-import type { AmbienceSource, DynamicPart } from '../kit/types';
+import type { AmbienceSource, DynamicPart, SceneryBoats, SceneryBoatSlot } from '../kit/types';
 import type { GroundIndex } from '../terrain/GroundIndex';
 import { AmbienceProbe } from './Ambience';
 import { Flyover } from './Flyover';
 import type { RuntimeLightPool } from './LightPool';
 import type { VisibilityManager } from './Visibility';
+
+/** A cascade for spatial audio: full strength within radius * 0.4 m, silent beyond radius m (see ambience()). */
+export interface WaterfallEmitter {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly radius: number;
+}
+
+/** What this runtime offers beyond ITrackRuntime. Callers use these as optional members. */
+export interface SceneryRuntimeHooks {
+  /** The boats drawn this frame, indexed by boat id (the app's boat visuals), or null. Call before update(). */
+  setBoats(boats: SceneryBoats | null): void;
+  /** Every cascade of the course, fixed for the runtime's lifetime. Empty on a course without waterfalls. */
+  readonly waterfallEmitters: readonly WaterfallEmitter[];
+}
 
 export interface TrackRuntimeStats {
   meshes: number;
@@ -27,8 +44,9 @@ export interface TrackRuntimeStats {
   vertices: number;
 }
 
-export class TrackRuntime implements ITrackRuntime {
+export class TrackRuntime implements ITrackRuntime, SceneryRuntimeHooks {
   readonly id: PlayableTrackId;
+  readonly waterfallEmitters: readonly WaterfallEmitter[];
   readonly group: THREE.Group;
   readonly mistVolumes: readonly MistVolume[];
   readonly flyoverPeriod: number;
@@ -41,13 +59,19 @@ export class TrackRuntime implements ITrackRuntime {
     private readonly fx: FxLibrary, private readonly lights: RuntimeLightPool,
     private readonly dynamics: DynamicPart[], mist: MistVolume[], waterfalls: readonly AmbienceSource[],
     ground: GroundIndex, readonly visibility: VisibilityManager | null = null, private readonly leftovers: readonly THREE.BufferGeometry[] = [],
+    private readonly boatSlot: SceneryBoatSlot | null = null,
   ) {
+    this.waterfallEmitters = waterfalls;
     this.id = layout.id;
     this.group = root;
     this.mistVolumes = mist;
     this.flight = new Flyover(spline, layout.tunnels, ground);
     this.flyoverPeriod = this.flight.period;
     this.probe = new AmbienceProbe(spline, layout.tunnels, waterfalls);
+  }
+
+  setBoats(boats: SceneryBoats | null): void {
+    if (this.boatSlot) this.boatSlot.list = boats;
   }
 
   setMode(mode: GameMode): void {
@@ -78,6 +102,7 @@ export class TrackRuntime implements ITrackRuntime {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.setBoats(null);
     for (const p of this.dynamics) p.dispose();
     this.dynamics.length = 0;
     this.lights.dispose();

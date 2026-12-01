@@ -3,6 +3,7 @@
  * (tests/uiResults.test.ts) so the screen itself only has to turn these view models into nodes.
  */
 import type { ChampionshipView, EventMode, Medal, RaceResults, StandingRow } from '../../core/types';
+import type { NetResultsView } from '../../net/uiTypes';
 import { fmtTime, ordinalSuffix } from '../kit/dom';
 
 // ───────────────────────────── header / kind ─────────────────────────────
@@ -344,6 +345,42 @@ export function buttonPlan(ch: ChampionshipView | null): ButtonPlan[] {
     { action: 'nextTrack', label: 'NEXT TRACK', variant: 'default', arm: false },
     { action: 'changeCraft', label: 'CHANGE CRAFT', variant: 'default', arm: false },
   ];
+}
+
+// ───────────────────────────── online results buttons ─────────────────────────────
+
+export type NetResultAction = 'rematch' | 'startRematch' | 'toLobby' | 'leave';
+
+export interface NetButtonPlan {
+  action: NetResultAction;
+  label: string;
+  variant: 'primary' | 'default' | 'danger';
+  /** False: shown locked (the host cannot start until the guests are ready). */
+  enabled: boolean;
+  /** Toggle state of the guest's REMATCH (their ready mark). */
+  pressed?: boolean;
+}
+
+/** The set and order of buttons depends only on who you are; updates change labels and enabling in place. */
+export function netButtonPlan(v: Pick<NetResultsView, 'isHost' | 'myReady' | 'canStart'>): NetButtonPlan[] {
+  const leave: NetButtonPlan = { action: 'leave', label: 'LEAVE', variant: 'danger', enabled: true };
+  if (v.isHost) {
+    return [
+      { action: 'startRematch', label: 'START REMATCH', variant: 'primary', enabled: v.canStart },
+      { action: 'toLobby', label: 'BACK TO LOBBY', variant: 'default', enabled: true },
+      leave,
+    ];
+  }
+  return [
+    { action: 'rematch', label: v.myReady ? 'READY \u2713' : 'REMATCH', variant: 'primary', enabled: true, pressed: v.myReady },
+    leave,
+  ];
+}
+
+/** "2 / 3 ready" plus the app's own line ("Waiting for the host", "Reconnecting..."). */
+export function netStatusText(v: Pick<NetResultsView, 'readyCount' | 'humanCount' | 'status'>): string {
+  const ready = v.humanCount > 1 ? `${Math.max(0, Math.min(v.readyCount, v.humanCount))} / ${v.humanCount} ready` : '';
+  return [ready, v.status].filter((part) => part !== '').join('  \u00b7  ');
 }
 
 /**

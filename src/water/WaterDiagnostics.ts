@@ -1,13 +1,15 @@
 /**
  * Proof that the drawn macro surface is the one boats float on. The vertex shader's own node
- * builder (macroSurfaceNode) is evaluated in a compute pass on real ribbon vertex data, read back
- * and compared with WaterField.sample() on the CPU. Debug / test harness only.
+ * builder (macroSurfaceNode, plus tripSwellNode on the music-reactive course) is evaluated in a compute
+ * pass on real ribbon vertex data, read back and compared with WaterField.sample() on the CPU. The bass
+ * ripple is left out: it is only drawn. Debug / test harness only.
  */
 import * as THREE from 'three/webgpu';
 import { createTrackCursor, createTrackSample, createWaterSample } from '../core/types';
 import type { TrackSpline } from '../tracks/TrackSpline';
 import type { WaterField } from './AnalyticalWaves';
 import { macroSurfaceNode } from './MasterWaterShader';
+import { tripSwellNode } from './TripWaterStyle';
 import type { WaterSystem } from './WaterSystem';
 import { Fn, instanceIndex, storage, vec4 } from './tsl';
 
@@ -86,15 +88,27 @@ export async function verifyMacroHeights(
     input[i * 4 + 3] = d.wave[vertex * 4]!;
   }
   const inAttr = new THREE.StorageBufferAttribute(input, 4);
+  const trip = water.tripWater;
+  let tripAttr: THREE.StorageBufferAttribute | null = null;
+  if (trip) {
+    trip.update(time);
+    const values = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const { ribbon, vertex } = picked[i]!;
+      values.set(water.ribbonData[ribbon]!.trip!.subarray(vertex * 4, vertex * 4 + 4), i * 4);
+    }
+    tripAttr = new THREE.StorageBufferAttribute(values, 4);
+  }
+  const tripBuf = tripAttr ? storage(tripAttr, 'vec4', n).toReadOnly() : null;
   const outAttr = new THREE.StorageBufferAttribute(new Float32Array(n * 4), 4);
   const inBuf = storage(inAttr, 'vec4', n).toReadOnly();
   const outBuf = storage(outAttr, 'vec4', n);
   const kernel = Fn(() => {
     const p = inBuf.element(instanceIndex).toVar();
     const surface = macroSurfaceNode(macro, p.xz, p.y, p.w);
-    outBuf.element(instanceIndex).assign(
-      vec4(p.y.add(surface.offset), surface.wake.x, surface.events.x, surface.swell.y),
-    );
+    const height = p.y.add(surface.offset);
+    const drawn = trip && tripBuf ? height.add(tripSwellNode(trip, tripBuf.element(instanceIndex))) : height;
+    outBuf.element(instanceIndex).assign(vec4(drawn, surface.wake.x, surface.events.x, surface.swell.y));
   })().compute(n, [64]);
   kernel.setName('water.verifyHeights');
   await renderer.computeAsync(kernel);
@@ -142,6 +156,7 @@ export async function verifyMacroHeights(
   }
   errors.sort((a, b) => a - b);
   inAttr.dispose();
+  tripAttr?.dispose();
   outAttr.dispose();
   kernel.dispose();
 

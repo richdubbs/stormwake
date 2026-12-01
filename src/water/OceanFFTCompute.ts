@@ -248,6 +248,11 @@ export class OceanFFTCompute {
     }
   }
 
+  /** Every compute kernel this uses, for pipeline warm-up (WaterSystem.warmup). Not a dispatch order. */
+  get computeNodes(): readonly Node[] {
+    return this.nodes;
+  }
+
   update(renderer: THREE.WebGPURenderer, time: number, dt: number): void {
     const t = ((time % SPECTRUM_PERIOD) + SPECTRUM_PERIOD) % SPECTRUM_PERIOD;
     this.uTime.value = t;

@@ -8,7 +8,7 @@ import { TrackSpline } from '../src/tracks/TrackSpline';
 import { findChannelOverlaps } from '../src/water/WaterMeshBuilder';
 import type { PlayableTrackId } from '../src/core/types';
 
-describe.each(['solaris', 'ironvale'] as PlayableTrackId[])('%s water integration', (id) => {
+describe.each(['solaris', 'ironvale', 'synesthesia'] as PlayableTrackId[])('%s water integration', (id) => {
   it('has no channel overlaps where two water sheets would cross', () => {
     const layout = getTrackLayout(id);
     const spline = new TrackSpline(layout.branches);

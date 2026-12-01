@@ -5,7 +5,9 @@ import {
   mergeMaxMagnitude, pitchCurve, rampToward, rescaleDeadzone, smoothAxis, steerCurve, throttleCurve,
   type InputContext, type InputManager,
 } from '../src/core/InputManager';
-import { KT, type BoatInput, type BoatState, type UINav } from '../src/core/types';
+import { BOAT_BY_ID } from '../src/boats/boatCatalog';
+import { FIXED_DT, KT, MAX_FUEL, type BoatId, type BoatInput, type BoatState, type UINav } from '../src/core/types';
+import { createFlatLayout, createRig, FLAT_WAVES } from '../src/physics/testing';
 
 // ───────────────────────────── harness: a fake Window, frames and pads ─────────────────────────────
 
@@ -251,6 +253,8 @@ describe('keyboard bindings (drive)', () => {
 
   it('air pitch: W/Up = bow up, S/Down = bow down (one named sign); steering still works in the air', () => {
     const up = harness(), dn = harness(), ground = harness();
+    up.frame(16, true); // already flying when the keys go down (one held at take-off does not pitch: see below)
+    dn.frame(16, true);
     up.key('down', 'KeyW');
     up.key('down', 'KeyD');
     dn.key('down', 'ArrowDown');
@@ -391,6 +395,30 @@ describe('keyboard bindings (drive)', () => {
     expect(h.key('down', 'Space', 0, { repeat: true }).defaultPrevented).toBe(true);
   });
 
+  it('ignores the auto-repeat of a key pressed in a text field until it is released', () => {
+    const h = harness('menu');
+    const field = { tagName: 'INPUT', type: 'text' };
+    h.key('down', 'Enter', 0, { target: field }); // Enter commits and blurs the field...
+    h.key('down', 'Enter', 30, { repeat: true }); // ...and its repeats now target the page
+    h.frame(16);
+    expect(h.navNow()).toEqual([]);
+    expect(h.im.actions.anyPressed).toBe(false);
+    h.key('up', 'Enter', 60);
+    h.key('down', 'Enter', 90); // a fresh press works as before
+    h.poll(16);
+    expect(h.navNow()).toEqual(['confirm', 'start']);
+  });
+
+  it('keeps the UI hotkeys O and G out of "any key" (the title would start the game)', () => {
+    for (const code of ['KeyO', 'KeyG']) {
+      const h = harness('menu');
+      h.key('down', code, 1);
+      h.poll(16);
+      expect(h.im.actions.anyPressed, code).toBe(false);
+      expect(h.navNow(), code).toEqual([]);
+    }
+  });
+
   it('does not steal keys typed into text fields (but does for sliders and buttons)', () => {
     const h = harness();
     const e = h.key('down', 'KeyW', 0, { target: { tagName: 'INPUT', type: 'text' } });
@@ -402,6 +430,157 @@ describe('keyboard bindings (drive)', () => {
     expect(h.key('down', 'KeyD', 0, { target: { tagName: 'INPUT', type: 'range' } }).defaultPrevented).toBe(true);
     expect(h.key('down', 'Space', 0, { target: { tagName: 'BUTTON' } }).defaultPrevented).toBe(true);
   });
+});
+
+// ───────────────────────────── air pitch vs. the throttle / brake keys ─────────────────────────────
+
+describe('keys already held at take-off do not pitch the boat', () => {
+  const settle = (h: ReturnType<typeof harness>, airborne: boolean): void => {
+    for (let i = 0; i < 20; i++) h.frame(16, airborne);
+  };
+  const up = (h: ReturnType<typeof harness>): number => h.im.boat.pitch * AIR_PITCH_UP_SIGN;
+
+  it('W (or ArrowUp) held through take-off is throttle only; releasing and pressing it again in the air pitches', () => {
+    for (const code of ['KeyW', 'ArrowUp']) {
+      const h = harness();
+      h.key('down', code);
+      settle(h, false);
+      for (let i = 0; i < 40; i++) {
+        h.frame(16, true);
+        expect(h.im.boat.pitch, code).toBe(0);
+        expect(h.im.boat.throttle, code).toBe(1);
+      }
+      h.key('up', code);
+      settle(h, true);
+      expect(h.im.boat.pitch, code).toBe(0);
+      h.key('down', code);
+      settle(h, true);
+      expect(up(h), code).toBeGreaterThan(0.99);
+    }
+  });
+
+  it('the same goes for a brake key held at take-off', () => {
+    const h = harness();
+    h.key('down', 'KeyS');
+    settle(h, false);
+    settle(h, true);
+    expect(h.im.boat.pitch).toBe(0);
+    expect(h.im.boat.brake).toBe(1);
+    h.key('up', 'KeyS');
+    h.key('down', 'KeyS'); // released and pressed again between two polls
+    settle(h, true);
+    expect(up(h)).toBeLessThan(-0.99);
+  });
+
+  it('a fresh mid-air press works while the held throttle key stays ignored (no cancelling out)', () => {
+    const h = harness();
+    h.key('down', 'KeyW');
+    settle(h, false);
+    settle(h, true);
+    h.key('down', 'KeyS');
+    settle(h, true);
+    expect(up(h)).toBeLessThan(-0.99);
+    h.key('up', 'KeyS');
+    h.key('down', 'ArrowUp'); // the other bow-up key is a fresh press of its own
+    settle(h, true);
+    expect(up(h)).toBeGreaterThan(0.99);
+  });
+
+  it('every new take-off starts over: a key that trimmed one flight and is held into the next is ignored again', () => {
+    const h = harness();
+    settle(h, true);
+    h.key('down', 'KeyW'); // fresh press in flight one
+    settle(h, true);
+    expect(up(h)).toBeGreaterThan(0.99);
+    settle(h, false);
+    settle(h, true);
+    expect(h.im.boat.pitch).toBe(0);
+  });
+
+  it('OS auto-repeat of the held key is not a fresh press', () => {
+    const h = harness();
+    h.key('down', 'KeyW');
+    settle(h, false);
+    for (let i = 0; i < 20; i++) {
+      h.key('down', 'KeyW', 0, { repeat: true });
+      h.frame(16, true);
+    }
+    expect(h.im.boat.pitch).toBe(0);
+  });
+
+  it('a pause in mid-air changes nothing: a held key stays ignored, a trimming key keeps trimming', () => {
+    for (const fresh of [false, true]) {
+      const h = harness();
+      if (!fresh) h.key('down', 'KeyW');
+      settle(h, false);
+      settle(h, true);
+      if (fresh) h.key('down', 'KeyW');
+      settle(h, true);
+      h.im.setContext('menu');
+      settle(h, true);
+      h.im.setContext('drive');
+      settle(h, true);
+      if (fresh) expect(up(h)).toBeGreaterThan(0.99);
+      else expect(h.im.boat.pitch).toBe(0);
+    }
+  });
+
+  it('the pad is unaffected: a stick already pushed at take-off trims at once', () => {
+    const h = harness();
+    const pad = makePad();
+    h.setPads([pad]);
+    pad.axes = [0, -1, 0, 0];
+    settle(h, false);
+    settle(h, true);
+    expect(up(h)).toBeGreaterThan(0.99);
+  });
+
+  /** Real InputManager + real simulation on flat water: keyboard throttle held, Surge Vaults with Space. */
+  function vaultLandings(boat: BoatId, liftThrottleInAir: boolean, vaults = 6): number[] {
+    const h = harness();
+    const rig = createRig({ layout: createFlatLayout(16000, 90), waves: FLAT_WAVES, boats: [boat] });
+    const player = rig.boats[0]!;
+    rig.inputs[0] = h.im.boat;
+    const grades: number[] = [];
+    rig.bus.on('land', (e) => { if (e.boat === 0) grades.push(e.value); });
+    const frame = (): void => {
+      h.poll(1000 / 60, player.airborne);
+      for (let i = 0; i < 2; i++) rig.sim.step(rig.inputs, FIXED_DT);
+      h.im.endFrame(2);
+    };
+    const seconds = (s: number): void => { for (let i = 0; i < Math.round(s * 60); i++) frame(); };
+    h.key('down', 'KeyW');
+    seconds(12);
+    expect(player.speed, 'at speed').toBeGreaterThan(BOAT_BY_ID[boat].baseKt * KT * 0.9);
+    const results: number[] = [];
+    for (let n = 0; n < vaults; n++) {
+      player.fuel = MAX_FUEL;
+      const before = grades.length;
+      h.key('down', 'Space');
+      seconds(0.35);
+      h.key('up', 'Space');
+      let lifted = false;
+      for (let i = 0; i < 240 && grades.length === before; i++) {
+        frame();
+        if (liftThrottleInAir && !lifted && player.airborne) { lifted = true; h.key('up', 'KeyW'); }
+      }
+      expect(grades.length, `vault ${n} landed`).toBeGreaterThan(before);
+      results.push(grades[before]!);
+      if (lifted) h.key('down', 'KeyW');
+      seconds(3);
+    }
+    return results;
+  }
+
+  for (const boat of ['valkyrie', 'trident'] as BoatId[]) {
+    it(`${boat}: holding W through a Surge Vault lands as cleanly as lifting off it (no bow-up belly-flop)`, { timeout: 60000 }, () => {
+      const clean = (g: number[]): number => g.filter((x) => x === 0).length;
+      const lifted = vaultLandings(boat, true);
+      const held = vaultLandings(boat, false);
+      expect(clean(lifted), `lifted: ${lifted.join()}`).toBeGreaterThanOrEqual(5);
+      expect(clean(held), `held: ${held.join()}`).toBeGreaterThanOrEqual(5);
+    });
+  }
 });
 
 // ───────────────────────────── edge handling ─────────────────────────────

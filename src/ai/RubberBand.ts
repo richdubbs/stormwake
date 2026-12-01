@@ -7,7 +7,8 @@
  * visible to the player AND within MASK_RANGE metres of the player's boat, the value is damped towards 0 so the AI
  * can only gain on screen through genuine drafting, pickups and lines.
  */
-import { MAX_BOATS, type BoatState } from '../core/types';
+import { DEG } from '../core/math';
+import { MAX_BOATS, type BoatState, type PlayableTrackId } from '../core/types';
 
 export const RB_K = 0.04; // kt per metre of race distance
 export const RB_CATCH = 10; // kt, maximum catch-up
@@ -23,6 +24,41 @@ export const VIS_INTERVAL = 6; // ticks between visibility probe calls per boat
 export const STAB_FAR = 240; // m: becomes distant
 export const STAB_NEAR = 200; // m: becomes near again
 export const STAB_RATE = 4; // 1/s
+
+/** Half angle of the "the player can see it" cone about the player's heading, rad. */
+export const SIGHT_HALF_ANGLE = 55 * DEG;
+const SIGHT_COS = Math.cos(SIGHT_HALF_ANGLE);
+
+/**
+ * The race session's visibility rule, from simulation state alone: is `boat` inside the cone ahead of `viewer`'s
+ * heading (in plan view)? A camera test would make rival speed, and so the whole race, depend on frame rate, aspect
+ * ratio, camera mode and look-back. Boats behind the player are never masked.
+ */
+export function inSightCone(viewer: Readonly<BoatState>, boat: Readonly<BoatState>): boolean {
+  const dx = boat.position.x - viewer.position.x;
+  const dz = boat.position.z - viewer.position.z;
+  const ahead = -Math.sin(viewer.yaw) * dx - Math.cos(viewer.yaw) * dz;
+  return ahead >= SIGHT_COS * Math.sqrt(dx * dx + dz * dz);
+}
+
+/** How a course paces the AI field, on top of the band's shape. */
+export interface CoursePace {
+  /** Signed offset on every rival's top speed, kt. Never masked: it is how fast the field is, not catch-up. */
+  readonly trimKt: number;
+  /** Share of the catch-up half of the band that applies, 0..1. It only reaches rivals behind the player. */
+  readonly catchShare: number;
+}
+
+export const PLAIN_PACE: CoursePace = { trimKt: 0, catchShare: 1 };
+
+/**
+ * Courses that differ from PLAIN_PACE. Ironvale: v0.1.0 was raced against a field whose slower half kept jamming in the
+ * wall pockets. With the pockets gone those rivals finished seconds sooner, so the field is held back on open water
+ * instead, mostly at the back. Tuned on paired Arcade races against the v0.1.0 results.
+ */
+export const COURSE_PACE: Readonly<Partial<Record<PlayableTrackId, CoursePace>>> = {
+  ironvale: { trimKt: -2, catchShare: 0.35 },
+};
 
 /** Raw (unsmoothed, unmasked) rubber band in knots. Exposed for tests. */
 export function rubberBandTarget(distPlayer: number, distAi: number, finalLap: boolean): number {
@@ -41,6 +77,8 @@ export class RubberBandDirector {
   private readonly seeded = new Uint8Array(MAX_BOATS);
   private probe: ((boat: BoatState) => boolean) | null = null;
   private tick = 0;
+
+  constructor(private readonly pace: CoursePace = PLAIN_PACE) {}
 
   setProbe(probe: ((boat: BoatState) => boolean) | null): void {
     this.probe = probe;
@@ -83,8 +121,10 @@ export class RubberBandDirector {
     boat.stabilityAssist = this.assist[id]! < 0.001 ? 0 : this.assist[id]! > 0.999 ? 1 : this.assist[id]!;
 
     // ── Rubber band ──
+    const rival = player !== undefined && player !== boat;
     let target = 0;
-    if (player && player !== boat && !boat.finished) target = rubberBandTarget(distPlayer, distAi, finalLap);
+    if (rival && !boat.finished) target = rubberBandTarget(distPlayer, distAi, finalLap);
+    if (target > 0) target *= this.pace.catchShare;
     const a = 1 - Math.exp(-dt / RB_SMOOTH);
     this.rb[id] += (target - this.rb[id]!) * a;
 
@@ -101,7 +141,7 @@ export class RubberBandDirector {
     const m = this.mask[id]!;
     const rate = masked ? MASK_RATE_UP : MASK_RATE_DOWN;
     this.mask[id] = m + ((masked ? 1 : 0) - m) * (1 - Math.exp(-rate * dt));
-    const out = this.rb[id]! * (1 - this.mask[id]!);
+    const out = this.rb[id]! * (1 - this.mask[id]!) + (rival ? this.pace.trimKt : 0);
     boat.rubberBandKt = Math.abs(out) < 1e-4 ? 0 : out;
   }
 

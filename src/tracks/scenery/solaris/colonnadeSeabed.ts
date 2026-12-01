@@ -1,9 +1,10 @@
 /**
  * The drowned temple on the channel floor. Everything here sits INSIDE the racing channels, so every object is capped to
  * stay at least 1.6 m under the local water surface (the cap is measured from the real terrain height under it): mosaic
- * carpets and flagstone patches drawn with the `mosaic` / `marble` terrain materials (their `waterY` set so the caustics
- * apply), column bases and stumps, toppled shafts, fallen capitals, entablature blocks, amphorae and bronze braziers
- * whose coals still glow under the keel (emissive + a pooled warm light; flames only exist above water).
+ * carpets and flagstone patches, column bases and stumps, toppled shafts, fallen capitals, entablature blocks, amphorae
+ * and bronze braziers whose coals still glow under the keel (emissive + a pooled warm light; flames only exist above
+ * water). Floors and ruins alike are drawn with the terrain materials at their local water height (`Out.terr` /
+ * `Out.submerged`), so the caustics play over all of them.
  */
 import type { MaterialKind } from '../../../core/contracts';
 import { drum, entablature, fallenCapital, lyingShaft, stumpColumn } from './colonnadeColumns';
@@ -83,23 +84,25 @@ export function buildSeabed(sh: Shared): void {
       if (!sp || sp.cap < 1.4) continue;
       const F = new LF(sp.x, sp.y, sp.z, rnd() * TAU);
       const k = rnd();
-      if (k < 0.45) {
-        const h = Math.min(rr(rnd, 1.4, 2.6), sp.cap - 0.1);
-        stumpColumn(out, F, { R: 1.25, H: 12, seed: 70 + idx }, Math.max(1.2, h), detail);
-      } else if (k < 0.7 && sp.cap >= 2.5) {
-        const F2 = new LF(sp.x, sp.y, sp.z, sp.yaw + rr(rnd, -0.5, 0.5));
-        const len = rr(rnd, 3.5, 6);
-        lyingShaft(out, F2, 1.05, 0, 0.95, 0, len, 90 + idx, detail, { taperFrom: 0.3, taperTo: 0.9 });
-        if (rnd() < 0.7) lyingShaft(out, F2, 1.0, 0.2, 0.9, len + 0.5, len + 2.8, 91 + idx, detail, { ragged: true, taperFrom: 0.9, taperTo: 1 });
-      } else if (k < 0.82 && sp.cap >= 2.5) {
-        // lying on its side the abacus corners reach 1.4 x the half size above the axis
-        fallenCapital(out, new LF(sp.x, sp.y + 0.7, sp.z, rnd() * TAU, Math.PI / 2, rnd() * 0.6), 0.78, detail);
-      } else if (sp.cap >= 2.3) {
-        drum(out, new LF(sp.x, sp.y - 0.15, sp.z, rnd() * TAU, (rnd() - 0.5) * 0.4, rnd() < 0.5 ? Math.PI / 2 : 0), 1.1, rr(rnd, 1.0, 1.6), 100 + idx, detail, 'limestone');
-      }
+      out.submerged(sp.water, () => {
+        if (k < 0.45) {
+          const h = Math.min(rr(rnd, 1.4, 2.6), sp.cap - 0.1);
+          stumpColumn(out, F, { R: 1.25, H: 12, seed: 70 + idx }, Math.max(1.2, h), detail);
+        } else if (k < 0.7 && sp.cap >= 2.5) {
+          const F2 = new LF(sp.x, sp.y, sp.z, sp.yaw + rr(rnd, -0.5, 0.5));
+          const len = rr(rnd, 3.5, 6);
+          lyingShaft(out, F2, 1.05, 0, 0.95, 0, len, 90 + idx, detail, { taperFrom: 0.3, taperTo: 0.9 });
+          if (rnd() < 0.7) lyingShaft(out, F2, 1.0, 0.2, 0.9, len + 0.5, len + 2.8, 91 + idx, detail, { ragged: true, taperFrom: 0.9, taperTo: 1 });
+        } else if (k < 0.82 && sp.cap >= 2.5) {
+          // lying on its side the abacus corners reach 1.4 x the half size above the axis
+          fallenCapital(out, new LF(sp.x, sp.y + 0.7, sp.z, rnd() * TAU, Math.PI / 2, rnd() * 0.6), 0.78, detail);
+        } else if (sp.cap >= 2.3) {
+          drum(out, new LF(sp.x, sp.y - 0.15, sp.z, rnd() * TAU, (rnd() - 0.5) * 0.4, rnd() < 0.5 ? Math.PI / 2 : 0), 1.1, rr(rnd, 1.0, 1.6), 100 + idx, detail, 'limestone');
+        }
+      });
       if (rnd() < 0.3) {
         const rs = spotAt(sh, 0, s + rr(rnd, -3, 3), side * 15 + rr(rnd, -3, 3));
-        if (rs && rs.cap >= 1.3) rubble(out, new LF(rs.x, rs.y, rs.z, rnd() * TAU), rnd, 1.4, Math.round(4 * sh.density) + 2, 'limestone');
+        if (rs && rs.cap >= 1.3) out.submerged(rs.water, () => rubble(out, new LF(rs.x, rs.y, rs.z, rnd() * TAU), rnd, 1.4, Math.round(4 * sh.density) + 2, 'limestone'));
       }
     }
   }
@@ -107,7 +110,7 @@ export function buildSeabed(sh: Shared): void {
   for (const [s, u] of [[508, 2], [606, 4], [700, 3]] as const) {
     const sp = spotAt(sh, 0, s, u);
     if (!sp || sp.cap < 2) continue;
-    entablature(out, new LF(sp.x, sp.y, sp.z, sp.yaw + rr(rnd, -0.6, 0.6)), rr(rnd, 4, 6), Math.min(0.5, (sp.cap - 0.1) / 4), detail);
+    out.submerged(sp.water, () => entablature(out, new LF(sp.x, sp.y, sp.z, sp.yaw + rr(rnd, -0.6, 0.6)), rr(rnd, 4, 6), Math.min(0.5, (sp.cap - 0.1) / 4), detail));
   }
 
   // ── amphora clusters and bowls
@@ -117,11 +120,13 @@ export function buildSeabed(sh: Shared): void {
     if (!sp || sp.cap < 1.3) continue;
     const F = new LF(sp.x, sp.y, sp.z, rnd() * TAU);
     const n = 3;
-    for (let a = 0; a < n; a++) {
-      const lie = a % 2 === 0;
-      amphora(out, F.child(rr(rnd, -1, 1) + a * 0.5, lie ? 0.25 : 0, rr(rnd, -1, 1), rnd() * TAU, lie ? Math.PI / 2 : (rnd() - 0.5) * 0.3, 0), detail);
-    }
-    if (i % 4 === 0) bowl(out, F.child(1.5, 0, 1.2, rnd() * 3, 0.4, 0), detail);
+    out.submerged(sp.water, () => {
+      for (let a = 0; a < n; a++) {
+        const lie = a % 2 === 0;
+        amphora(out, F.child(rr(rnd, -1, 1) + a * 0.5, lie ? 0.25 : 0, rr(rnd, -1, 1), rnd() * TAU, lie ? Math.PI / 2 : (rnd() - 0.5) * 0.3, 0), detail);
+      }
+      if (i % 4 === 0) bowl(out, F.child(1.5, 0, 1.2, rnd() * 3, 0.4, 0), detail);
+    });
   }
 
   // ── bronze braziers whose coals still glow under the keel (emissive coals + pooled warm lights)
@@ -130,7 +135,7 @@ export function buildSeabed(sh: Shared): void {
     const sp = spotAt(sh, 0, s, u);
     if (!sp || sp.cap < 1.45) continue;
     const F = new LF(sp.x, sp.y - 0.05, sp.z, rnd() * TAU, 0, (rnd() - 0.5) * 0.12);
-    brazier(out, F, { scale: Math.min(1.0, sp.cap / 1.35), glow: 7.5 }, detail);
+    out.submerged(sp.water, () => brazier(out, F, { scale: Math.min(1.0, sp.cap / 1.35), glow: 7.5 }, detail));
     if (i % 2 === 0) addLight(sh, sp.x, sp.y + 1.2, sp.z, '#ff9440', 340, 20, i * 1.3);
   }
 }

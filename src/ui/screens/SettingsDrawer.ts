@@ -8,20 +8,22 @@
  * CSS in ../art/settingsStyle.ts.
  */
 import type { QualityPreset, UINav, UISound } from '../../core/types';
+import { drawScale, onDrawScaleChange } from '../../rendering/drawScale';
 import { SETTINGS_CSS } from '../art/settingsStyle';
 import { GLYPH_CSS, keycaps, padChips } from '../art/settingsGlyphs';
 import {
   CAMERA_OPTIONS, DRIVE_BINDINGS, FEEL_MAX_CHARS, MENU_BINDINGS, PHOTO_BINDINGS, QUALITY_LABELS, QUALITY_PRESETS, RES_MAX, RES_MIN, RES_STEP,
   RES_STEPS, RESET_ARM_MS, SETTINGS_TABS, VOLUME_ROWS, VOLUME_STEP, cameraKeyToMode, cameraModeToKey, cycleValue,
   defaultSettings, formatPercent, formatResolutionScale, isQualityPreset, percentToVolume, presetDescription,
-  presetHint, presetTier, pressReset, snapResolutionScale, stepTab, truncateNote, volumeToPercent, withVolume,
-  type BindingRow, type CameraKey,
+  presetHint, presetTier, presetTitle, pressReset, snapResolutionScale, stepTab, supersampleNote, truncateNote,
+  volumeToPercent, withVolume, type BindingRow, type CameraKey,
 } from '../art/settingsLogic';
 import {
   button, hintBar, icon, ICON_GEAR, segmentedRow, sliderRow, toggleRow, type SegmentedApi,
 } from '../kit/controls';
 import { Disposer, TextCell, el, retrigger } from '../kit/dom';
 import { navHandlers, navigable } from '../kit/nav';
+import { createTripSettingsRows } from '../trip/settingsControls';
 import type { SettingsDrawer, UIContext } from '../types';
 
 const ICON_CLOSE = 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z';
@@ -87,13 +89,14 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
     'Quality preset', QUALITY_PRESETS.map((p) => ({ value: p, label: QUALITY_LABELS[p] })),
     isQualityPreset(s0.quality) ? s0.quality : 'high', (v) => settings.update({ quality: v }), sound,
   );
-  quality.el.classList.add('sw-set__row--stack');
+  quality.el.classList.add('sw-set__row--stack', 'sw-set__row--quality');
+  addSub(quality.el, 'Every launch starts on HIGH (high performance). Low and Medium are remembered.');
   cycleOnConfirm(quality, QUALITY_PRESETS, (v) => settings.update({ quality: v }));
 
   const specName = new TextCell('');
   const specDesc = new TextCell('');
   const specHint = new TextCell('');
-  const pips = [0, 1, 2, 3].map(() => el('span', { class: 'sw-set__pip' }));
+  const pips = QUALITY_PRESETS.map(() => el('span', { class: 'sw-set__pip' }));
   const specCard = el('div', { class: 'sw-set__spec', aria: { live: 'polite' } },
     el('div', { class: 'sw-set__spechead' },
       el('span', { class: 'sw-set__specname' }, specName.node),
@@ -103,7 +106,7 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   let lastPreset: QualityPreset | null = null;
   const paintSpec = (p: QualityPreset): void => {
     const preset = isQualityPreset(p) ? p : 'high';
-    specName.set(QUALITY_LABELS[preset]);
+    specName.set(presetTitle(preset));
     specDesc.set(presetDescription(preset));
     specHint.set(presetHint(preset));
     const tier = presetTier(preset);
@@ -118,7 +121,17 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   }, sound);
   res.el.classList.add('sw-set__row--sliderstack');
   res.el.style.setProperty('--seg', `${100 / RES_STEPS}%`);
-  addSub(res.el, 'Render resolution multiplier. Lower it for more FPS.');
+  addSub(res.el, 'Lower for more FPS. Above 1.25x supersamples: sharper edges, much heavier (a new launch stops at 1.25x).');
+  // Shown only while the renderer really draws larger than the number on the slider.
+  const resNote = el('span', { class: 'sw-row__sub' });
+  res.el.querySelector('.sw-row__name')?.appendChild(resNote);
+  const paintResNote = (): void => {
+    const text = supersampleNote(settings.settings.resolutionScale, drawScale());
+    resNote.textContent = text;
+    resNote.style.display = text === '' ? 'none' : ''; // .sw-row__sub sets display, which would beat `hidden`
+  };
+  // the renderer may resize after the drawer has re-synced, or with no setting changed at all (a window resize)
+  dis.add(onDrawScaleChange(paintResNote));
 
   /** Toggle row with an ON / OFF word beside the switch and a one-line caption. */
   const makeToggle = (name: string, sub: string, value: boolean, onChange: (v: boolean) => void) => {
@@ -133,8 +146,12 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   const telemetry = makeToggle('Telemetry', 'FPS and GPU frame-time readout.', s0.showTelemetry,
     (v) => settings.update({ showTelemetry: v }));
 
+  const trip = createTripSettingsRows(ctx);
+  dis.add(() => trip.dispose());
+
   const gfxPage = el('section', { class: 'sw-set__page', role: 'tabpanel', data: { page: 'graphics' } },
-    group('Quality'), quality.el, specCard, group('Display'), res.el, telemetry.el);
+    group('Quality'), quality.el, specCard, group('Display'), res.el, telemetry.el,
+    group('Synesthesia Rapids'), trip.intensity.el, trip.reduce.el);
 
   // ── AUDIO ─────────────────────────────────────────────────────────────────────
   const volumeRows = VOLUME_ROWS.map(({ key, label }) => {
@@ -308,7 +325,22 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   }, () => undefined); // the shell plays the 'back' sound when it closes the drawer
   closeBtn.classList.add('sw-set__close');
   navigable(closeBtn, { ...navHandlers(closeBtn), down: () => { moveFocus(tabs[active] ?? null); return true; } });
-  linkColumn([quality.el, res.el, telemetry.el]);
+  const gfxRows = [quality.el, res.el, telemetry.el, trip.intensity.el, trip.reduce.el];
+  linkColumn(gfxRows);
+  // The graphics page is taller than the drawer: keep the highlighted row in view (instant, as on CONTROLS).
+  for (const r of gfxRows) {
+    const handlers = navHandlers(r);
+    navigable(r, {
+      ...handlers,
+      focus: () => {
+        handlers?.focus?.();
+        if (r === quality.el) gfxPage.scrollTop = 0;
+        else if (r.offsetTop + r.offsetHeight + 10 > gfxPage.scrollTop + gfxPage.clientHeight) {
+          gfxPage.scrollTop = r.offsetTop + r.offsetHeight + 10 - gfxPage.clientHeight;
+        } else if (r.offsetTop - 10 < gfxPage.scrollTop) gfxPage.scrollTop = r.offsetTop - 10;
+      },
+    });
+  }
   linkColumn(volumeRows.map((v) => v.el));
   linkColumn([timer.el, rumble.el, camera.el, resetBtn]);
   linkColumn(bindRows);
@@ -336,11 +368,14 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
     quality.set(q);
     paintSpec(q);
     res.slider.set(snapResolutionScale(s.resolutionScale));
+    paintResNote();
     telemetry.set(s.showTelemetry);
     for (const v of volumeRows) v.slider.set(volumeToPercent(s.volumes[v.key]));
     timer.set(s.checkpointTimer);
     rumble.set(s.rumble);
     camera.set(cameraModeToKey(s.cameraMode));
+    trip.intensity.sync();
+    trip.reduce.sync();
   };
   dis.add(settings.onChange(sync));
   sync();

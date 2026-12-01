@@ -79,6 +79,7 @@ export const COMPILE_ORDER: readonly (SetName | UtilityPassName)[] = [
 ];
 
 const SIZES: Record<QualityPreset, Record<SizeClass, number>> = {
+  extreme: { hero: 2048, standard: 1024, small: 512, utility: 512 }, // = ultra
   ultra: { hero: 2048, standard: 1024, small: 512, utility: 512 },
   high: { hero: 1024, standard: 1024, small: 512, utility: 512 },
   medium: { hero: 1024, standard: 512, small: 256, utility: 512 },
@@ -87,7 +88,7 @@ const SIZES: Record<QualityPreset, Record<SizeClass, number>> = {
 
 export const textureSizeFor = (name: SetName, quality: QualityPreset): number => SIZES[quality][SETS[name].size];
 
-const ANISOTROPY: Record<QualityPreset, number> = { ultra: 16, high: 8, medium: 4, low: 2 };
+const ANISOTROPY: Record<QualityPreset, number> = { extreme: 16, ultra: 16, high: 8, medium: 4, low: 2 };
 export const anisotropyFor = (quality: QualityPreset): number => ANISOTROPY[quality];
 
 export const utilitySizeFor = (quality: QualityPreset): number => SIZES[quality].utility;

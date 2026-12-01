@@ -4,19 +4,21 @@
  * on the right, the nine-craft carousel along the bottom, confirm bottom right. The centre stays clear.
  *
  * Focus zones (spatial nav handles the vertical moves): carousel, overdrive toggle, livery strip,
- * back, confirm. Left/Right inside the carousel and the livery strip are own handlers (wrap).
+ * back, confirm, and the HIGH QUALITY / HIGH PERFORMANCE switch beside the settings button. Left/Right inside the
+ * carousel and the livery strip are own handlers (wrap).
  * Hover/focus on a craft or livery reports actions.hoverBoat once per change (+ once on open).
  */
 import { BOATS, CHAMPION_GOLD } from '../../boats/boatCatalog';
-import type { BoatId, BoatSpec, Livery } from '../../core/types';
+import type { BoatId, BoatSpec, GameMode, Livery } from '../../core/types';
 import { TRACK_BY_ID } from '../../tracks/trackCatalog';
 import { GLYPH_BOUNDS, GLYPH_CSS, createHullGlyph, type HullGlyph } from '../art/boatGlyphs';
 import {
   cardName, classTagline, clampSlot, cycleSlot, easeOutCubic, fitScaleX, fmtKt, fmtMass, fmtMetres, fmtPercent, fmtScore,
-  hullLabel, isLocked, isRosterBest, liverySlotCount, lerpNum, LOCK_TEXT, modeTitle, pad2, slotReport, speedScale,
+  headerTitle, hullLabel, isLocked, isRosterBest, liverySlotCount, lerpNum, LOCK_TEXT, pad2, slotReport, speedScale,
   statTargets, stepWrap, wrapIndex, type StatKey, type StatTargets,
 } from '../art/boatSelectLogic';
 import { button, hint, hintBar, icon, ICON_LOCK, ICON_STAR } from '../kit/controls';
+import { createPerfSwitch } from '../kit/perfSwitch';
 import { ActivationGate } from '../art/titleLogic';
 import { TextCell, el, retrigger } from '../kit/dom';
 import { navigable } from '../kit/nav';
@@ -41,6 +43,8 @@ const BOAT_CSS = /* css */ `
 .bs-wrap { position: absolute; top: 0; bottom: 0; left: 32px; right: 32px; max-width: 1480px; margin: 0 auto; pointer-events: none; }
 .bs-head { position: absolute; left: 0; top: 22px; display: flex; align-items: center; gap: 26px; }
 .bs-back { margin-top: 6px; }
+/* graphics switch: left of the settings button (the shell owns the 42px at right 28px) */
+.bs .sw-perf { position: absolute; right: 82px; top: 28px; }
 .bs-head__tag { display: flex; align-items: center; gap: 10px; font-size: 13px; letter-spacing: .24em; color: var(--sw-cyan); text-transform: uppercase;
   text-shadow: 0 1px 0 rgba(0,0,0,.7), 0 0 12px rgba(0,0,0,.8); }
 .bs-head__tag::before { content: ""; width: 28px; height: 4px; background: var(--sw-cyan); box-shadow: 0 0 10px var(--sw-cyan-glow); transform: skewX(-32deg); }
@@ -285,6 +289,8 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
   // ── state ────────────────────────────────────────────────────────────────────
   let sel = 0;
   let slot = 0;
+  let shownMode: GameMode = 'arcade';
+  let shownCourse = '';
   let slotCount = 3;
   let previewOn = false;
   let lastHover = '';
@@ -517,6 +523,10 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     }
   };
 
+  const perf = createPerfSwitch(ctx);
+  perf.el.classList.add('sw-perf--right');
+  root.appendChild(perf.el);
+
   // ── behaviour ────────────────────────────────────────────────────────────────
 
   function emitHover(): void {
@@ -620,6 +630,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     } else {
       stateBadge.hidden = true;
     }
+    headTitle.set(headerTitle(shownMode, shownCourse, b.cls)); // a championship's length depends on the class
     nameText.set(b.name);
     tagText.set(classTagline(b.cls));
     blurbText.set(b.blurb);
@@ -765,7 +776,8 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
       const idx = BOATS.findIndex((b) => b.id === boat);
       const prev = sel;
       sel = idx >= 0 ? idx : 0;
-      headTitle.set(`${modeTitle(mode)} · ${TRACK_BY_ID[trackId]?.name ?? ''}`);
+      shownMode = mode;
+      shownCourse = TRACK_BY_ID[trackId]?.name ?? '';
       // entrance: bars and carousel marker spring in from empty
       root.classList.add('is-reset');
       for (const r of [rowAccel, rowHandling, rowArmor, rowBoost]) r.fill.style.setProperty('--v', '0');
@@ -811,6 +823,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     defaultFocus() { return carousel; },
     dispose() {
       endFrame();
+      perf.dispose();
       root.remove();
     },
   };

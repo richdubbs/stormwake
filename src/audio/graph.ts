@@ -1,5 +1,5 @@
 import type { AudioMix } from '../core/types';
-import { LIMITER_PROCESSOR } from './protocol';
+import { LIMITER_PARAMS, LIMITER_PROCESSOR } from './protocol';
 
 /**
  * Master bus topology:
@@ -10,6 +10,9 @@ import { LIMITER_PROCESSOR } from './protocol';
  *  musicBus ► musicDuck ► musicPauseLP ► musicPause ───┤
  *  announcerBus ───────────────────────────────────────┤
  *  uiBus ──────────────────────────────────────────────┴► master ► limiter ► destination
+ *
+ *  The music-reactive course also feeds musicBus, through the nodes CourseSoundtrack (ExternalSources.ts) owns
+ *  while it is selected: its song or the player's file, a mute gain after the analysis tap.
  */
 export interface AudioGraph {
   readonly master: GainNode;
@@ -34,6 +37,21 @@ export interface AudioGraph {
 /** Fixed per-bus trims chosen so the default AudioMix sounds balanced. Tune by ear here. */
 export const BUS_TRIM = { master: 1, engine: 1.5, sfx: 0.85, music: 1.4, announcer: 1.5, ui: 0.9 } as const;
 export const DUCK_DB = -4;
+
+/** The master limiter's own ceiling (sample peak). */
+export const LIMITER_CEILING = LIMITER_PARAMS.find((p) => p.name === 'ceiling')!.def;
+/**
+ * The limiter ceiling while the music-reactive course's soundtrack is selected. The limiter bounds samples, not the
+ * waveform between them, so at 0.97 a hard hit can rebuild above full scale (a race there measured a true peak of
+ * 1.015). The lower ceiling is headroom for that, not a true-peak guarantee. Only this course uses it: a session
+ * that never selects it never writes the param.
+ */
+export const ACID_LIMITER_CEILING = 0.92;
+
+/** No effect on the fallback chain (no AudioWorklet), which has no ceiling to set. */
+export function setLimiterCeiling(g: AudioGraph, ceiling: number, now: number): void {
+  if (g.hasWorkletLimiter) (g.limiter as AudioWorkletNode).parameters.get('ceiling')?.setValueAtTime(ceiling, now);
+}
 
 /** Perceptual-ish slider -> gain curve (0 -> silent, 1 -> unity). */
 export const volumeCurve = (v: number): number => {

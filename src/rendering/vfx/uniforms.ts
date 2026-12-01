@@ -1,5 +1,6 @@
 /** Uniforms shared by the compute kernels and the particle materials. */
 import * as THREE from 'three/webgpu';
+import { safeRgbLinear } from '../../core/flashSafety';
 import { DEG, saturate } from '../../core/math';
 import type { EnvironmentSpec } from '../../core/types';
 import {
@@ -63,6 +64,9 @@ export function createSharedUniforms() {
 
 export type SharedUniforms = ReturnType<typeof createSharedUniforms>;
 
+/** How far the course neon is pushed away from grey, relative to the course foam colour. */
+export const NEON_CHROMA_GAIN = 3;
+
 /** Radiance gain of the particles from daylight (dusk 0) to storm twilight (dusk 1). */
 export const lightMatch = (dusk: number): number => 1.55 - 0.43 * dusk;
 
@@ -73,6 +77,9 @@ export class LightingState {
   private readonly ambient = new THREE.Color('#a9d4f5');
   private ambientIntensity = 0.9;
   private scale = 1;
+  /** The course foam colour as given; null until one is set. */
+  private foam: THREE.Color | null = null;
+  private foamSaturation = 0;
 
   constructor(private readonly u: SharedUniforms) {
     this.apply();
@@ -107,12 +114,33 @@ export class LightingState {
   }
 
   setFoamTint(color: THREE.Color | string): void {
+    (this.foam ??= new THREE.Color()).set(color);
+    this.applyFoam();
+  }
+
+  /** 0 (default) keeps the shipped clamp; 1 lets the spray take the course colour at full neon chroma. */
+  setSpraySaturation(amount: number): void {
+    this.foamSaturation = Number.isFinite(amount) ? saturate(amount) : 0;
+    this.applyFoam();
+  }
+
+  private applyFoam(): void {
+    const foam = this.foam;
+    if (!foam) return;
     const tint = this.u.foamTint.value as THREE.Color;
-    tint.set(color);
     // Keep the tint subtle: spray is white water, not paint.
-    tint.r = 0.55 + 0.45 * tint.r;
-    tint.g = 0.55 + 0.45 * tint.g;
-    tint.b = 0.55 + 0.45 * tint.b;
+    tint.r = 0.55 + 0.45 * foam.r;
+    tint.g = 0.55 + 0.45 * foam.g;
+    tint.b = 0.55 + 0.45 * foam.b;
+    const k = this.foamSaturation;
+    if (k <= 0) return;
+    // The neon: brightest channel kept at full, the others pushed away from it, then the red clamp.
+    const top = Math.max(foam.r, foam.g, foam.b, 1e-4);
+    const push = (c: number): number => Math.max(0, 1 - NEON_CHROMA_GAIN * (1 - c / top));
+    const neon = safeRgbLinear({ r: push(foam.r), g: push(foam.g), b: push(foam.b) }, { r: 0, g: 0, b: 0 });
+    tint.r += (neon.r - tint.r) * k;
+    tint.g += (neon.g - tint.g) * k;
+    tint.b += (neon.b - tint.b) * k;
   }
 
   /** Sun direction follows the three.js SkyMesh convention (elevation above horizon, azimuth). */

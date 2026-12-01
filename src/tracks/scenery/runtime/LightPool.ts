@@ -77,6 +77,7 @@ export interface LightPoolConfig {
 
 /** Real lights per quality (see COMPOSITION above). */
 export const LIGHT_POOL_BY_QUALITY: Readonly<Record<QualityPreset, LightPoolConfig>> = {
+  extreme: { spots: 4, points: 3 }, // = ultra
   ultra: { spots: 4, points: 3 },
   high: { spots: 4, points: 3 },
   medium: { spots: 3, points: 3 },
@@ -357,7 +358,7 @@ export class RuntimeLightPool implements LightPool {
       const def = this.sources[src]!;
       const pulse = def.pulse ? def.pulse(time) : 1;
       const x = this.px[src]!;
-      const y = this.py[src]!;
+      const y = def.moving ? def.y : this.py[src]!;
       const z = this.pz[src]!;
       // direct field writes: calls such as Vector3.set(x, y, z) / Color.setRGB(r, g, b) box their double arguments
       const lp = light.position;

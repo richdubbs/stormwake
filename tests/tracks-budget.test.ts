@@ -8,13 +8,15 @@
  *  - Both real runtimes at every quality (flat material library, headless): mesh and triangle totals, tight chunks, the
  *    chase-view numbers (a camera 12 m behind / 5 m above the main line looking 60 m ahead, every 100 m) with the same
  *    counting rules as the renderer, medium/low smaller than high, cosmetic families dropped on medium/low.
+ *  - HIGH QUALITY: Ultra's scenery with the view-distance knobs.
  * The measured numbers are printed (`budget:` lines); the asserted limits are the achieved numbers plus ~12 % so a
  * regression shows. Product budget (round 2): high median <= 55 and p95 <= 85 draws, medium p95 <= 85 draws and <= 350k triangles p95:
  * see the "Where the budget stands" section of dev/tracks-README.md.
  */
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { EventBus } from '../src/core/EventBus';
+import { EXTREME_KNOBS, setExtremeKnobOverride } from '../src/core/quality';
 import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
 import type { PlayableTrackId, QualityPreset } from '../src/core/types';
 import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
@@ -33,8 +35,8 @@ import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
 import { VisibilityManager } from '../src/tracks/scenery/runtime/Visibility';
 
 const T = 240_000;
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale'];
-const QUALITIES: QualityPreset[] = ['ultra', 'high', 'medium', 'low'];
+const IDS: PlayableTrackId[] = ['solaris', 'ironvale', 'synesthesia'];
+const QUALITIES: QualityPreset[] = ['extreme', 'ultra', 'high', 'medium', 'low'];
 
 interface NodeProcess {
   memoryUsage(): { heapUsed: number };
@@ -338,6 +340,64 @@ describe('object classes', () => {
   });
 });
 
+// ───────────────────────────── HIGH QUALITY ('extreme') ─────────────────────────────
+
+describe('HIGH QUALITY scenery', () => {
+  afterEach(() => setExtremeKnobOverride(null));
+
+  const VIEW_KEYS = [
+    'pixelFloor', 'objectPixelFloor', 'minChunkCull', 'emissiveCull', 'governMax', 'fxCull', 'beamCull', 'gameplayCull',
+    'gameplayMinCull', 'shadowDist', 'minCasterTris', 'cullScale',
+  ] as const;
+
+  it.each(IDS)('%s: farView and farTexture are separate overrides on top of Ultra', (id) => {
+    const ultra = budgetConfig(id, 'ultra');
+    expect(ultra.cullScale).toBe(1);
+    for (const q of ['high', 'medium', 'low'] as const) expect(budgetConfig(id, q).cullScale).toBe(1);
+
+    setExtremeKnobOverride(EXTREME_KNOBS);
+    expect(budgetConfig(id, 'extreme')).toEqual(ultra);
+
+    setExtremeKnobOverride(['farTexture']); // farView alone
+    const far = budgetConfig(id, 'extreme');
+    expect(far).toMatchObject({
+      pixelFloor: 0.6, objectPixelFloor: 14, minChunkCull: 700, emissiveCull: 1400, governMax: 14, gameplayMinCull: 700,
+      shadowDist: 450, minCasterTris: 2000, cullScale: 1.5, farPalette: true,
+    });
+    for (const key of ['fxCull', 'beamCull', 'gameplayCull'] as const) expect(far[key]).toBeGreaterThanOrEqual(ultra[key]);
+    // everything that is not view distance is Ultra's
+    for (const key of Object.keys(ultra) as Array<keyof typeof ultra>) {
+      if (!(VIEW_KEYS as readonly string[]).includes(key)) expect(far[key], key).toEqual(ultra[key]);
+    }
+
+    setExtremeKnobOverride(EXTREME_KNOBS.filter((k) => k !== 'farTexture'));
+    expect(budgetConfig(id, 'extreme')).toEqual({ ...ultra, farPalette: false });
+    setExtremeKnobOverride(null); // shipped: both
+    expect(budgetConfig(id, 'extreme')).toEqual({ ...far, farPalette: false });
+    expect(budgetConfig(id, 'ultra')).toEqual(ultra); // knobs never reach the four old presets
+  });
+
+  it.each(IDS)('%s: builds Ultra\'s geometry, lights and mist; with the knobs off also its meshes', (id) => {
+    const layout = getTrackLayout(id);
+    const spline = new TrackSpline(layout.branches);
+    const build = (quality: QualityPreset): { meshes: number; triangles: number; lights: number; real: number; mist: string } => {
+      const materials = createFlatMaterialLibrary();
+      const runtime = buildTrackRuntime({ layout, spline, materials, quality, bus: new EventBus() });
+      const pool = (runtime as unknown as { lights: { count: number; maxLights: number } }).lights;
+      const out = { ...totals(runtime.group), lights: pool.count, real: pool.maxLights, mist: JSON.stringify(runtime.mistVolumes) };
+      runtime.dispose();
+      materials.dispose();
+      return out;
+    };
+    const ultra = build('ultra');
+    setExtremeKnobOverride(EXTREME_KNOBS);
+    expect(build('extreme')).toEqual(ultra);
+    setExtremeKnobOverride([]); // every knob on: only budget, material and visibility choices may differ
+    const full = build('extreme');
+    expect({ ...full, meshes: 0 }).toEqual({ ...ultra, meshes: 0 });
+  }, T);
+});
+
 // ───────────────────────────── the real runtimes ─────────────────────────────
 
 interface Limits {
@@ -354,18 +414,38 @@ interface Limits {
 }
 
 /** Achieved + ~10 % after the final module wave (new custom fx materials, hero barge hull, destructible clusters: see dev/tracks-README.md): raise only with a written reason. Numbers: `budget:` lines of this test. Medium triangles p95: <= 350k. */
+/**
+ * 'extreme' (HIGH QUALITY) builds Ultra's geometry with the farView knob: the longer view distance draws more of it per
+ * view (measured: median / p95 draws +13 / +17 on Solaris, +7 / +12 on Ironvale, -1 / +1 on Synesthesia, whose far
+ * chunks farTexture folds into the textured terrain, so it also builds two fewer static chunks than Ultra).
+ */
 const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
   solaris: {
+    extreme: { kitMeshes: 38, meshes: 204, triangles: 870000, drawsMedian: 81, drawsP95: 116, trisMedian: 740000, trisP95: 792000 },
     ultra: { kitMeshes: 38, meshes: 215, triangles: 870000, drawsMedian: 72, drawsP95: 96, trisMedian: 735000, trisP95: 780000 },
     high: { kitMeshes: 38, meshes: 215, triangles: 720000, drawsMedian: 71, drawsP95: 96, trisMedian: 598000, trisP95: 647000 },
     medium: { kitMeshes: 112, meshes: 290, triangles: 482000, drawsMedian: 66, drawsP95: 96, trisMedian: 240000, trisP95: 305000 },
     low: { kitMeshes: 88, meshes: 268, triangles: 412000, drawsMedian: 56, drawsP95: 78, trisMedian: 228000, trisP95: 276000 },
   },
   ironvale: {
+    extreme: { kitMeshes: 37, meshes: 247, triangles: 918000, drawsMedian: 69, drawsP95: 120, trisMedian: 782000, trisP95: 814000 },
     ultra: { kitMeshes: 39, meshes: 253, triangles: 918000, drawsMedian: 62, drawsP95: 101, trisMedian: 772000, trisP95: 800000 },
     high: { kitMeshes: 37, meshes: 251, triangles: 810000, drawsMedian: 62, drawsP95: 98, trisMedian: 676000, trisP95: 703000 },
     medium: { kitMeshes: 116, meshes: 337, triangles: 525000, drawsMedian: 64, drawsP95: 99, trisMedian: 275000, trisP95: 349000 },
     low: { kitMeshes: 98, meshes: 327, triangles: 448000, drawsMedian: 52, drawsP95: 86, trisMedian: 222000, trisP95: 281000 },
+  },
+  // Flat materials, no water / sky / particles. The light course: wide open water, instanced and shader-driven set pieces.
+  // Raised on 2026-12-01 to about 10 % over what then measured (extreme, ultra, high, medium, low): static chunks
+  // 5/7/7/26/25, meshes 50/52/52/71/70, draws median 23/24/24/26/24 and p95 31/30/30/31/31. The reason: the course
+  // gained set pieces after these limits were set (canyon walls, rose window, lancets, lotus crown, parapet, petals on
+  // the arches and the tunnel, whale skin, veil, static ramp decks) and edge lamps on medium and low. All of it is far
+  // under the product budget (high: median 55 / p95 85 draws; medium: p95 85 draws and 350k triangles).
+  synesthesia: {
+    extreme: { kitMeshes: 10, meshes: 56, triangles: 350000, drawsMedian: 26, drawsP95: 35, trisMedian: 257000, trisP95: 318000 },
+    ultra: { kitMeshes: 10, meshes: 58, triangles: 350000, drawsMedian: 27, drawsP95: 33, trisMedian: 254000, trisP95: 312000 },
+    high: { kitMeshes: 10, meshes: 58, triangles: 287000, drawsMedian: 27, drawsP95: 33, trisMedian: 209000, trisP95: 251000 },
+    medium: { kitMeshes: 29, meshes: 78, triangles: 170000, drawsMedian: 29, drawsP95: 35, trisMedian: 65000, trisP95: 88000 },
+    low: { kitMeshes: 28, meshes: 77, triangles: 141000, drawsMedian: 27, drawsP95: 35, trisMedian: 57000, trisP95: 73000 },
   },
 };
 
@@ -408,7 +488,8 @@ describe.each(IDS)('%s budget', (id) => {
     const group = runtime.group;
     const t = totals(group);
     const chunks = runtime.staticChunks;
-    expect(chunks.length).toBeGreaterThan(5);
+    // Synesthesia has few static chunks, and extreme folds its far ones into the terrain: 5 of them.
+    expect(chunks.length).toBeGreaterThan(id === 'synesthesia' ? 4 : 5);
 
     // every kit chunk: finite attributes, a bounding sphere that holds every vertex and is tight against the AABB
     for (const c of chunks) {
@@ -464,6 +545,8 @@ describe.each(IDS)('%s budget', (id) => {
     expect(ul.triangles).toBeGreaterThanOrEqual(hi.triangles);
     expect(hi.triangles).toBeGreaterThan(md.triangles);
     expect(md.triangles).toBeGreaterThanOrEqual(lo.triangles);
+    const ex = by.get('extreme')!;
+    expect(ex.triangles).toBe(ul.triangles); // the same geometry: HIGH QUALITY only draws it from farther away
     // medium splits heavy materials into more chunks to hold its 350k triangle budget, which costs a few draws over high
     expect(md.draws.median).toBeLessThanOrEqual(hi.draws.median + 8);
     expect(lo.draws.median).toBeLessThanOrEqual(md.draws.median);
@@ -487,7 +570,8 @@ describe.each(IDS)('%s budget', (id) => {
         dropped++;
         expect(o.layers.test(cam.layers), `${o.name} on ${q}`).toBe(false);
       });
-      expect(dropped).toBeGreaterThan(0);
+      // Synesthesia has no cosmetic families: its decorative life is instanced and shader-driven
+      if (id !== 'synesthesia') expect(dropped).toBeGreaterThan(0);
       runtime.dispose();
       materials.dispose();
     }
@@ -499,7 +583,8 @@ describe.each(IDS)('%s budget', (id) => {
     const materials = createFlatMaterialLibrary();
     const runtime = buildTrackRuntime({ layout, spline, materials, quality: 'high', bus: new EventBus() }) as TrackRuntime;
     const vis = runtime.visibility!;
-    expect(vis.count).toBeGreaterThan(50);
+    const sparse = id === 'synesthesia'; // a handful of static chunks: open water, no towns or cliffs
+    expect(vis.count).toBeGreaterThan(sparse ? 15 : 50);
     const camA = chaseCamera(spline, 100);
     runtime.update(1 / 60, 10, camA, null);
     const shownA = new Set<number>();
@@ -513,7 +598,7 @@ describe.each(IDS)('%s budget', (id) => {
       if (d < vis.cullDistance(i) * 0.9) { expect(vis.isShown(i)).toBe(true); checked++; }
       if (d > vis.cullDistance(i) * 1.1) expect(vis.isShown(i)).toBe(false);
     }
-    expect(checked).toBeGreaterThan(20);
+    expect(checked).toBeGreaterThan(sparse ? 1 : 20);
     // the far end of the lap hides something that was shown near the start, and vice versa
     const camB = chaseCamera(spline, spline.mainLength * 0.55);
     for (let k = 0; k < 3; k++) runtime.update(1 / 60, 10, camB, null);
@@ -579,6 +664,37 @@ describe.each(IDS)('%s budget', (id) => {
 describe('budget pass wiring', () => {
   const layout = getTrackLayout('solaris');
   const spline = new TrackSpline(layout.branches);
+
+  it('farView stretches only the cull distances a module set by hand, never one the merge pass derived', () => {
+    for (const [quality, scale] of [['ultra', 1], ['extreme', 1.5]] as const) {
+      const materials = createFlatMaterialLibrary();
+      const parts = createBuildContext({ layout, spline, materials, quality, bus: new EventBus() });
+      const part = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+      const derived = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+      const far = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial());
+      hand.userData.cullDist = 400;
+      derived.userData.cullDist = 400;
+      derived.userData.cullDerived = true;
+      far.userData.cullDist = 9000; // beyond the fog distance already: never shortened
+      parts.root.add(part, hand, derived, far);
+      parts.ctx.addDynamic({ update() {}, dispose() {}, bounds: { x: 0, y: 0, z: 0, radius: 5, cullDist: 120, objects: [part] } });
+      parts.kit.flush(parts.root);
+      parts.budget.merge = false;
+      const vis = applyBudgetPass(parts);
+      const cull = (o: THREE.Object3D): number => {
+        for (let i = 0; i < vis.count; i++) if (vis.object(i) === o) return vis.cullDistance(i);
+        throw new Error('not registered');
+      };
+      expect(cull(part)).toBe(120 * scale);
+      expect(cull(hand)).toBe(400 * scale);
+      expect(cull(derived)).toBe(400);
+      expect(cull(far)).toBe(9000);
+      parts.kit.dispose();
+      parts.fx.dispose();
+      materials.dispose();
+    }
+  });
 
   it('DynamicPart.bounds overrides the automatic region of its objects', () => {
     const materials = createFlatMaterialLibrary();

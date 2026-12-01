@@ -17,9 +17,15 @@ const RESELECT_INTERVAL = 0.4;
 const PUFFS_PER_VOLUME = 85;
 
 export interface MistVolumeLayer extends VFXLayer {
+  /**
+   * Placement and size are copied here. `density` stays live: update() re-reads it from these objects, because scenery
+   * animates it (catastrophe surges start from a density of zero).
+   */
   set(volumes: readonly MistVolume[]): void;
   /** Keeps the nearest MAX_MIST_VOLUMES active. Returns the number of live volumes. */
   update(time: number, cameraPosition: THREE.Vector3): number;
+  /** The density last handed to the GPU for one of the set() volumes, or null while it is not among the active ones. */
+  uploadedDensity(volume: MistVolume): number | null;
 }
 
 export function createMistVolumeLayer(
@@ -118,8 +124,9 @@ export function createMistVolumeLayer(
   const geometry = createSpriteGeometry(0.97);
   const mesh = createParticleMesh('vfx.mistVolumes', geometry, material, puffCount, 20);
 
-  // Copies of the caller's volumes, plus fixed scratch for the nearest-N selection.
-  const source = new Float32Array(MAX_SOURCE_VOLUMES * 6);
+  // Copies of the caller's placements, plus fixed scratch for the nearest-N selection. Densities are read from `live`.
+  const source = new Float32Array(MAX_SOURCE_VOLUMES * 5);
+  let live: readonly MistVolume[] = [];
   let sourceCount = 0;
   let active = 0;
   let nextSelect = 0;
@@ -129,7 +136,7 @@ export function createMistVolumeLayer(
   const select = (camera: THREE.Vector3): void => {
     let n = 0;
     for (let i = 0; i < sourceCount; i++) {
-      const o = i * 6;
+      const o = i * 5;
       const dx = source[o]! - camera.x;
       const dy = source[o + 1]! - camera.y;
       const dz = source[o + 2]! - camera.z;
@@ -147,43 +154,57 @@ export function createMistVolumeLayer(
       if (n < MAX_MIST_VOLUMES) n++;
     }
     for (let k = 0; k < n; k++) {
-      const o = bestIndex[k]! * 6;
+      const o = bestIndex[k]! * 5;
       shapes[k]!.set(source[o]!, source[o + 1]!, source[o + 2]!, source[o + 3]!);
-      extras[k]!.set(source[o + 4]!, source[o + 5]!, 0, 0);
+      extras[k]!.x = source[o + 4]!;
     }
     active = n;
     uActive.value = Math.max(1, n);
   };
 
+  /** Every frame, not only at reselection: a surge that rises over 0.4 s would otherwise arrive in one step. */
+  const refreshDensities = (): void => {
+    for (let k = 0; k < active; k++) {
+      extras[k]!.y = Math.max(0, Math.min(1, live[bestIndex[k]!]!.density));
+    }
+  };
+
   return {
     mesh,
     set(volumes: readonly MistVolume[]): void {
+      live = volumes;
       sourceCount = Math.min(MAX_SOURCE_VOLUMES, volumes.length);
       for (let i = 0; i < sourceCount; i++) {
         const v = volumes[i]!;
-        const o = i * 6;
+        const o = i * 5;
         source[o] = v.x;
         source[o + 1] = v.y;
         source[o + 2] = v.z;
         source[o + 3] = Math.max(0.5, v.radius);
         source[o + 4] = Math.max(0.5, v.height);
-        source[o + 5] = Math.max(0, Math.min(1, v.density));
       }
+      // The old selection indexes the old list: the next update() reselects before it reads anything.
+      active = 0;
       nextSelect = -Infinity;
-      if (sourceCount === 0) active = 0;
     },
     update(time: number, camera: THREE.Vector3): number {
       if (sourceCount > 0 && (time >= nextSelect || time < nextSelect - RESELECT_INTERVAL * 2)) {
         select(camera);
         nextSelect = time + RESELECT_INTERVAL;
       }
+      refreshDensities();
       // Share puffs so a single small volume does not receive the whole budget.
       (mesh as THREE.Mesh & { count: number }).count = Math.min(puffCount, active * PUFFS_PER_VOLUME);
       return active;
     },
+    uploadedDensity(volume: MistVolume): number | null {
+      for (let k = 0; k < active; k++) if (live[bestIndex[k]!] === volume) return extras[k]!.y;
+      return null;
+    },
     dispose(): void {
       geometry.dispose();
       material.dispose();
+      live = [];
     },
   };
 }

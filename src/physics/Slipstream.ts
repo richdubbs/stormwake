@@ -17,7 +17,7 @@ export function updateSlipstream(ctx: SimContext, dt: number): void {
   for (let j = 0; j < n; j++) {
     const lead = boats[j]!;
     const ls = lead.state;
-    if (ls.speed < 18 || ls.airborne || ls.frozen) continue;
+    if (lead.ghost || ls.speed < 18 || ls.airborne || ls.frozen) continue;
     const hl = Math.sqrt(lead.fx * lead.fx + lead.fz * lead.fz) || 1;
     const lfx = lead.fx / hl;
     const lfz = lead.fz / hl;

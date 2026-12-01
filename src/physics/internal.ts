@@ -6,8 +6,14 @@
  *   world.beginTick  -> for each boat: world.preBoat, hull step (forces + integration) ->
  *   for each boat: world.postBoat (walls, obstacles, gates, destructibles, hazards, pickups) ->
  *   world.pairs (boat-boat) -> finalize each boat (Euler angles, speeds, wake, events) -> world.endTick
+ *
+ * A boat another machine owns (BoatDyn.external, multiplayer) is driven by its ExternalDriver instead of preBoat and
+ * the hull step; postBoat is only a provisional prop sweep (none for a ghost); after pairs the driver reads the contact
+ * result and finalizeExternal derives the rest. No walls, containment, hazards or shoves act on it, and pairs of two
+ * external boats or with a ghost are skipped.
  */
 import type { EventBus, XYZ } from '../core/EventBus';
+import type { ExternalDriver } from '../net/contracts';
 import type { TrackSpline } from '../tracks/TrackSpline';
 import type { WaterField } from '../water/AnalyticalWaves';
 import type { WorldState } from '../core/contracts';
@@ -59,6 +65,7 @@ export class BoatDyn {
   vaultCooldown = 0;
   vaultDip = 0; // 0..1 stern-compression factor for the hull step
   airSince = 0; // s since the boat last had water contact (coyote time)
+  jumpHeldUntil = -1; // sim time until which a jump pressed off the water still fires on contact (player only)
   diveKick = 0; // bow-down then rebound torque envelope
 
   // Timers.
@@ -75,6 +82,12 @@ export class BoatDyn {
   vaultFlight = false; // the current flight was started by a Surge Vault
   refundReadyAt = 0; // sim time before which a natural (non-vault) flight pays no clean-skim refund
   odLatch = false; // Overdrive burned out while the button was held: needs a fresh press
+
+  // Multiplayer seam. With both at their defaults every branch that reads them is inert.
+  /** Non-null: another machine owns this boat. The driver replaces input, hull step and world hooks (see external.ts). */
+  external: ExternalDriver | null = null;
+  /** A ghost takes no part in contacts, slipstream, wakes or prop sweeps (a stale or just-teleported remote boat). */
+  ghost = false;
 
   constructor(id: number, state: BoatState, spec: BoatSpec, hull: HullModel) {
     this.id = id;
@@ -157,6 +170,27 @@ export interface SimContext {
   startTumble(b: BoatDyn, seconds: number, spinPitch: number, spinYaw: number, spinRoll: number): void;
   /** Surface height (world Y, includes swell/wake/events, excludes ramps) for scenery-independent queries. */
   waterHeightAt(x: number, y: number, z: number, b: BoatDyn | null): number;
+  /**
+   * Who must not see a used-up prop come back (world/respawn.ts). undefined: the single-player rule (the player's
+   * boat). null: this sim never brings a prop back (a network client: the host's ledger does). A list of boat ids:
+   * every one of them (the network authority, with its human boats).
+   */
+  readonly propViewers: readonly number[] | null | undefined;
+}
+
+/** What a network race applies from other machines (see ISimulation's net extension in net/contracts). */
+export interface NetFeatures {
+  applyPickup(index: number, at: number, by: number): boolean;
+  applyBreak(index: number, at: number, by: number): boolean;
+  applyHazard(index: number, at: number, by: number): boolean;
+  applyCatastrophe(index: number, triggeredAt: number, impactAt: number): void;
+  applySmash(attacker: number, victim: number, k: number, side: 1 | -1, rx: number, rz: number): boolean;
+  applyBump(boat: number, other: number, dvx: number, dvz: number, dyaw: number): void;
+  lastContactAt(a: number, b: number): number;
+  lastAegisAt(a: number, b: number): number;
+  muteContact(a: number, b: number, until: number): void;
+  restoreProp(kind: 'break' | 'hazard', index: number): boolean;
+  isProvisionalBreak(index: number): boolean;
 }
 
 /** Everything that is not the hull itself. Implemented by WorldSystem.ts. */
@@ -167,6 +201,9 @@ export interface SimFeatures {
   pairs(dt: number): void;
   endTick(dt: number): void;
   setLeaderProgress(lap: number, mainS: number): void;
+  /** postBoat for an external boat: it breaks props it drives through, provisionally and without any speed effect. */
+  proxySweep(b: BoatDyn): void;
+  readonly net: NetFeatures;
 }
 
 export type SimFeaturesFactory = (ctx: SimContext) => SimFeatures;

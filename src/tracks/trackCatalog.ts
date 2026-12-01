@@ -1,5 +1,6 @@
-/** Metadata, water optics, atmosphere and waves for ALL FIVE tracks (spec section 6). */
+/** Metadata, water optics, atmosphere and waves for every track: the five of spec section 6, then SYNESTHESIA RAPIDS. */
 import type { EnvironmentSpec, PlayableTrackId, TrackId, WaterOptics, WaveSetSpec } from '../core/types';
+import { SYNESTHESIA_WAVES } from './layouts/synesthesia';
 
 export interface TrackCatalogEntry {
   id: TrackId;
@@ -21,6 +22,12 @@ export interface TrackCatalogEntry {
   optics: WaterOptics;
   environment: EnvironmentSpec;
   waves: WaveSetSpec;
+  /** 'acid': the course has its own beat-locked soundtrack (audio setSoundtrack). Absent: the arcade music. */
+  soundtrack?: 'acid';
+  /** Boat select leads to the DROP IN screen before loading. */
+  dropIn?: boolean;
+  /** 'trip': the music-reactive water (WaterSystemOptions.surfaceStyle). */
+  waterStyle?: 'trip';
 }
 
 export const TRACKS: readonly TrackCatalogEntry[] = [
@@ -133,6 +140,33 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
       grade: { saturation: 1.1, contrast: 1.1, tint: '#ffe8d6' }, rain: 0, lightning: true, godRays: 0.35,
     },
     waves: { windDirDeg: 140, windSpeed: 15, swellAmp: 1.1, chopAmp: 0.55, choppiness: 1.3, seed: 5505 },
+  },
+  {
+    id: 'synesthesia', index: 6, name: 'SYNESTHESIA RAPIDS', subtitle: 'Music-Reactive Acid-Trip Rapids',
+    // Online play offers it too: 'synesthesia' is in the net protocol's TRACK_IDS.
+    tier: 'Bonus — Psychedelic Showcase', stars: 3, lengthM: 5160, laps: 3, parTime: '2:50', playable: true,
+    weather: 'Perpetual nebula twilight · 150 BPM', biome: 'Impossible psychedelic river',
+    opticsSummary: 'Oil-slick, mercury, stained glass, plasma',
+    hazards: 'Bad-trip mines and drifting debris; Lap 2 bass-drop shockwave',
+    highlights: ['Bass-Drop Ramps', 'Möbius Sky Ribbon', 'Kaleidoscope Cathedral', 'Ego-Death Superjump'],
+    card: { sky: '#1b0638', horizon: '#ff4fd8', water: '#12d6c8', accent: '#ffe14d' },
+    optics: {
+      extinction: [0.35, 0.12, 0.05], inscatter: [0.1, 0.02, 0.18], sssColor: '#ff4fd8', sssIntensity: 1.2,
+      shallowColor: '#35f0ff', deepColor: '#12032e', foamColor: '#b4cbe4', causticStrength: 0.8, causticDepth: 10,
+    },
+    environment: {
+      sunElevationDeg: 55, sunAzimuthDeg: 150, sunColor: '#eed8ff', sunIntensity: 1.9,
+      sky: { turbidity: 4, rayleigh: 1, mieCoefficient: 0.005, mieDirectionalG: 0.8 },
+      storm: false, skyTint: '#2a0a4a', ambientColor: '#a99cf4', ambientIntensity: 1.05,
+      fogColor: '#1c0b38', fogNear: 220, fogFar: 2200, fogHeightDensity: 0.003, exposure: 1.14,
+      // never stronger than Solaris Cove's bloom: the world's own ceilings keep large surfaces under it
+      bloom: { threshold: 0.95, strength: 0.4, radius: 0.45 },
+      // The tint stays white: the grade runs after the course's red clamp.
+      grade: { saturation: 1.1, contrast: 1.05, tint: '#ffffff' }, rain: 0, lightning: false, godRays: 0,
+      skyStyle: 'nebula',
+    },
+    waves: SYNESTHESIA_WAVES,
+    soundtrack: 'acid', dropIn: true, waterStyle: 'trip',
   },
 ];
 

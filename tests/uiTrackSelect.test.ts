@@ -1,12 +1,22 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  CHAMP_POINTS, HoverMemory, MODE_TABS, NO_TIME, cardPose, championshipRounds, courseStats, eventModeFor,
-  firstClause, fitRatio, fmtBest, fmtLaps, fmtLengthKm, fmtPoints, initialCardIndex, lapsForMode, medalLabel,
-  neighbourShift, parText, splitName, stepIndex, tabIndexOf, wrapIndex,
+  CHAMP_POINTS, HoverMemory, MODE_TABS, NO_TIME, cardPose, championshipRoundRange, championshipRounds, courseStats,
+  eventModeFor, firstClause, fitRatio, fmtBest, fmtLaps, fmtLengthKm, fmtPoints, initialCardIndex, lapsForMode, launchLabel,
+  medalLabel, neighbourShift, parText, splitName, stepIndex, tabIndexOf, wrapIndex,
   type RecordSource,
 } from '../src/ui/art/trackCardInfo';
-import { TRACKS, isPlayable } from '../src/tracks/trackCatalog';
+import { BOATS } from '../src/boats/boatCatalog';
+import { ITINERARIES, startChampionship } from '../src/game/Championship';
+import { TRACKS, TRACK_BY_ID, isPlayable } from '../src/tracks/trackCatalog';
 import type { EventMode, PlayableTrackId, TrackId } from '../src/core/types';
+import { EventBus } from '../src/core/EventBus';
+import { SettingsStore } from '../src/core/SettingsStore';
+import { createRaceSession } from '../src/game/RaceSession';
+import { defaultRaceConfig } from '../src/game/config';
+import { TrackSpline } from '../src/tracks/TrackSpline';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { WaterField } from '../src/water/AnalyticalWaves';
 
 const ids: TrackId[] = TRACKS.map((t) => t.id);
 
@@ -78,17 +88,54 @@ describe('formatting', () => {
 });
 
 describe('championship tour numbers', () => {
-  it('runs every playable track as a race, a slalom and a gauntlet heat', () => {
-    expect(championshipRounds(2)).toBe(6);
-    expect(championshipRounds(1)).toBe(3);
-    expect(championshipRounds(0)).toBe(0);
-    expect(championshipRounds(-4)).toBe(0);
-    expect(championshipRounds(TRACKS.filter((t) => t.playable).length)).toBe(6);
+  it('promises the length of the real itinerary of each class (4, 5 or 6 rounds), not a made-up number', () => {
+    for (const cls of ['novice', 'pro', 'expert'] as const) {
+      expect(championshipRounds(cls), cls).toBe(startChampionship(cls, BOATS.find((b) => b.cls === cls)!.id, 0, false, 1).view().rounds);
+    }
+    expect([championshipRounds('novice'), championshipRounds('pro'), championshipRounds('expert')]).toEqual([4, 5, 6]);
+    // the class is only chosen on the next screen, so the course screen shows the range
+    expect(championshipRoundRange()).toBe('4–6');
+  });
+  it('says on the tab what every itinerary does: Solaris and Ironvale, fixed order, opening at Solaris', () => {
+    for (const list of Object.values(ITINERARIES)) {
+      expect([...new Set(list.map((r) => r.track))].sort()).toEqual(['ironvale', 'solaris']);
+      expect(list[0]!.track).toBe('solaris');
+    }
+    const blurb = MODE_TABS[tabIndexOf('championship')]!.blurb;
+    expect(blurb).toMatch(/fixed tour of solaris and ironvale/i);
+    expect(blurb).not.toMatch(/both courses|every course|all courses/i);
+    expect(blurb).toMatch(/starting at solaris/i);
+    expect(blurb).toContain(`${championshipRoundRange()} rounds by class`);
   });
   it('formats the points table', () => {
     expect(CHAMP_POINTS).toEqual([12, 9, 7, 5]);
     expect(fmtPoints()).toBe('12\u00b79\u00b77\u00b75\u2026');
     expect(fmtPoints([3, 2, 1])).toBe('3\u00b72\u00b71\u2026');
+  });
+});
+
+describe('launch button', () => {
+  it('reads DROP IN on a course with a DROP IN screen, except on the championship tab', () => {
+    expect(launchLabel({}, 'arcade')).toBe('LAUNCH');
+    expect(launchLabel({ dropIn: true }, 'arcade')).toBe('DROP IN');
+    expect(launchLabel({ dropIn: true }, 'slalom')).toBe('DROP IN');
+    expect(launchLabel({ dropIn: true }, 'championship')).toBe('START TOUR');
+    expect(TRACKS.filter((t) => t.dropIn).map((t) => t.id)).toEqual(['synesthesia']);
+  });
+});
+
+describe('course screen text', () => {
+  it('carries no warning about any course\'s visuals', () => {
+    const warning = /flashing|shifting visuals|seizure|epilep|photosensitiv|strob/i;
+    const shown = [
+      ...MODE_TABS.flatMap((t) => [t.label, t.blurb]),
+      ...TRACKS.flatMap((t) => [t.name, t.subtitle, t.tier, t.weather, t.biome, t.opticsSummary, t.hazards, ...t.highlights]),
+    ];
+    for (const text of shown) expect(text).not.toMatch(warning);
+    // the screen and its logic module hold no such line of their own either
+    for (const file of ['../src/ui/screens/TrackSelectScreen.ts', '../src/ui/art/trackCardInfo.ts']) {
+      expect(readFileSync(new URL(file, import.meta.url), 'utf8'), file).not.toMatch(warning);
+    }
   });
 });
 
@@ -161,9 +208,10 @@ describe('carousel index maths', () => {
     expect(cardPose(-2)).toEqual(cardPose(2));
   });
   it('opens on the last hovered playable track, else the first playable one', () => {
-    expect(ids).toEqual(['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera']);
+    expect(ids).toEqual(['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera', 'synesthesia']);
     expect(initialCardIndex(ids, null, isPlayable)).toBe(0);
     expect(initialCardIndex(ids, 'ironvale', isPlayable)).toBe(1);
+    expect(initialCardIndex(ids, 'synesthesia', isPlayable)).toBe(5); // the last card, past the locked ones
     expect(initialCardIndex(ids, 'kowloon', isPlayable)).toBe(0); // locked tracks are never restored
     expect(initialCardIndex(ids, 'nope' as TrackId, isPlayable)).toBe(0);
     expect(initialCardIndex(ids, null, () => false)).toBe(0);
@@ -194,9 +242,9 @@ describe('hoverTrack bookkeeping', () => {
 });
 
 describe('track catalog as shown by the screen', () => {
-  it('has five tracks of which exactly the first two are playable', () => {
-    expect(TRACKS).toHaveLength(5);
-    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale']);
+  it('has six tracks: Solaris, Ironvale and Synesthesia are playable, the other three are locked', () => {
+    expect(TRACKS).toHaveLength(6);
+    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', 'synesthesia']);
     for (const t of TRACKS) {
       expect(t.card.sky).toMatch(/^#[0-9a-f]{6}$/i);
       expect(t.card.horizon).toMatch(/^#[0-9a-f]{6}$/i);
@@ -205,5 +253,43 @@ describe('track catalog as shown by the screen', () => {
       expect(t.highlights.length).toBeGreaterThan(0);
       expect(fmtLengthKm(t.lengthM)).toMatch(/^\d\.\d\d km$/);
     }
+  });
+});
+
+describe('medals and records on every playable course', () => {
+  const playable = TRACKS.filter((t) => t.playable).map((t) => t.id as PlayableTrackId);
+
+  it.each(playable)('%s: the race session sets its medal times from the layout, and the card shows the same race par', (id) => {
+    const layout = getTrackLayout(id);
+    const spline = new TrackSpline(layout.branches);
+    const water = new WaterField(spline, TRACK_BY_ID[id].waves);
+    const parsOf = (mode: EventMode): number[] => {
+      const session = createRaceSession(defaultRaceConfig(id, mode, 'valkyrie', 0), { layout, spline, water, bus: new EventBus() });
+      const { parGold, parSilver, parBronze } = session.hud;
+      session.dispose();
+      return [parGold, parSilver, parBronze];
+    };
+    expect(parsOf('slalom')).toEqual(layout.par.slalom);
+    expect(parsOf('gauntlet')).toEqual(layout.par.gauntlet);
+    expect(parsOf('arcade')[0]).toBe(layout.par.race);
+    const [minutes, seconds] = TRACK_BY_ID[id].parTime.split(':').map(Number);
+    expect(minutes! * 60 + seconds!).toBe(layout.par.race);
+  });
+
+  it('pins the Synesthesia medal times (docs/tracks/synesthesia-layout.md)', () => {
+    expect(getTrackLayout('synesthesia').par).toEqual({ race: 170, slalom: [64, 71, 79], gauntlet: [65, 73, 82] });
+  });
+
+  it('keeps a Synesthesia record across a reload and shows it on the card', () => {
+    const saved = new Map<string, string>();
+    const disk = {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => { saved.set(key, value); },
+    };
+    new SettingsStore(disk).submitRecord('synesthesia', 'gauntlet', 64.5, 64.5, 'gold');
+    const reloaded = new SettingsStore(disk);
+    expect(courseStats(reloaded, 'synesthesia', true, 'gauntlet')).toEqual({ best: 64.5, medal: 'gold' });
+    expect(courseStats(reloaded, 'synesthesia', true, 'arcade')).toEqual({ best: 0, medal: null });
+    expect(courseStats(reloaded, 'solaris', true, 'gauntlet')).toEqual({ best: 0, medal: null });
   });
 });

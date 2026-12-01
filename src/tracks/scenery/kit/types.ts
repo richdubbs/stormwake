@@ -8,6 +8,8 @@
 import type * as THREE from 'three/webgpu';
 import type { MaterialLibrary, WorldState } from '../../../core/contracts';
 import type { EventBus } from '../../../core/EventBus';
+import type { BasePreset } from '../../../core/quality';
+import type { TripUniforms } from '../../../rendering/trip/TripUniforms';
 import type { GameMode, MistVolume, PlayableTrackId, QualityPreset, TrackLayout } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import type { TerrainApi } from '../terrain/api';
@@ -15,7 +17,7 @@ import type { FxLibrary } from './fx';
 import type { SceneKit } from './SceneKit';
 
 export interface QualityScale {
-  quality: QualityPreset;
+  quality: BasePreset;
   /** Count multiplier for decorative instances: ultra 1, high 0.75, medium 0.5, low 0.3. */
   density: number;
   /** Radial/segment multiplier for curved detail: ultra 1, high 0.85, medium 0.65, low 0.5. */
@@ -25,6 +27,7 @@ export interface QualityScale {
 
 export function qualityScale(quality: QualityPreset): QualityScale {
   switch (quality) {
+    case 'extreme': return { quality: 'ultra', density: 1, detail: 1, castShadow: true }; // scenery is Ultra's
     case 'ultra': return { quality, density: 1, detail: 1, castShadow: true };
     case 'high': return { quality, density: 0.75, detail: 0.85, castShadow: true };
     case 'medium': return { quality, density: 0.5, detail: 0.65, castShadow: true };
@@ -90,6 +93,8 @@ export interface LightSource {
   distance: number;
   /** Optional animation: returns a 0..1+ multiplier for the current time (flicker, strobe, alarm pulse). */
   pulse?: (time: number) => number;
+  /** The owner moves this emitter up and down (a floating canister): the pool re-reads `y` every frame. */
+  moving?: boolean;
   /** Makes this emitter a SpotLight (competes for the pool's spot slots). Absent = omnidirectional point. */
   spot?: LightSpot;
   /**
@@ -130,14 +135,40 @@ export interface GroundSampler {
   heightAt(x: number, z: number): number;
 }
 
+/**
+ * What floating props need from the course water (water/AnalyticalWaves WaterField satisfies it): the vertical wave
+ * motion at an authored anchor. `scale` is swellScale() there, `mainS` the main-line distance or -1 on a side branch.
+ */
+export interface FloatingWater {
+  floatOffset(x: number, y: number, z: number, t: number, scale: number, mainS: number): number;
+  /** Non-null on a beat course (WaterField). */
+  readonly beatSwellField?: object | null;
+}
+
+/** Drawn boats, indexed by boat id (IBoatVisual satisfies the entry: its root carries the interpolated pose). */
+export type SceneryBoats = ArrayLike<
+  { readonly root: { readonly position: THREE.Vector3; readonly quaternion: THREE.Quaternion } } | undefined
+>;
+
+/** Holder the runtime fills each frame (TrackRuntime.setBoats): the magnet grab flies canisters into these boats. */
+export interface SceneryBoatSlot {
+  list: SceneryBoats | null;
+}
+
 export interface BuildContext {
   readonly id: PlayableTrackId;
   readonly layout: TrackLayout;
   readonly spline: TrackSpline;
   readonly materials: MaterialLibrary;
-  readonly quality: QualityPreset;
+  readonly quality: BasePreset;
   readonly q: QualityScale;
   readonly bus: EventBus;
+  /** Music-reactive course: the App's trip uniforms (TrackRuntimeOptions.trip). */
+  readonly trip?: TripUniforms;
+  /** Course water for floating props; absent on bare contexts (props then stay at their authored height). */
+  readonly water?: FloatingWater;
+  /** Drawn boat poses for the magnet grab; empty until the app calls TrackRuntime.setBoats. */
+  readonly boats?: SceneryBoatSlot;
   /** Static, merged geometry. */
   readonly kit: SceneKit;
   /** Parent of every animated object. */

@@ -86,7 +86,46 @@ const AIM_PASSED = 3;
 /** Speed (m/s) of the run-up to a vaulted shortcut, per class. */
 const VAULT_RUNUP_SPEED: Record<BoatClass, number> = { novice: 56, pro: 50, expert: 44 };
 const PROBE_ANGLE = 30 * Math.PI / 180;
+
+// Overdrive is a commitment: without these a rival lights it, outruns its speed target, brakes, drops it and relights.
+/** Shortest burst a rival means to hold, s, and the pause before it lights the next one. */
+const OD_COMMIT = 1.2;
+const OD_RELIGHT_GAP = 1;
+/** Speed (m/s) a boosting hull may carry over its profile before the speed controller starts to brake. */
+const OD_SPEED_MARGIN = 3;
+/**
+ * Excess over the safe speed (m/s) that ends a burst: a real corner while committed, less once the burst has had its
+ * time. Looser limits sent more hulls off the chop wide of the Solaris lagoon bend (more stuck resets).
+ */
+const OD_CUT_COMMITTED = 7;
+const OD_CUT = 5;
+/** Seconds of travel ahead that must need no braking before a burst is lit. */
+const OD_LOOKAHEAD = 1;
+/** Longest hop (s airborne) the burst is held through, and how long after touching a ramp a flight is never held. */
+const OD_HOP = 0.45;
+const OD_RAMP_MEMORY = 1.5;
+
+// Aegis courtesy: a held burst keeps a hull armoured for seconds, and the probes only look along the planned path, so
+// an armoured rival used to drift sideways into a person it never saw. A bruiser's ram on its target is exempt.
+/** Armed, the line may not move closer than this to a person's line, m sideways. */
+const HUMAN_CLEAR = 6.5;
+/** That applies from this far astern of the bow to this far ahead, m, plus the closing speed times HUMAN_CLOSING_S. */
+const HUMAN_ASTERN = 3;
+const HUMAN_AHEAD = 14;
+const HUMAN_CLOSING_S = 1.2;
+/** Track-lateral window, m: nearer the middle is dead ahead (the probes steer round it), further out cannot touch. */
+const HUMAN_DEAD_AHEAD = 1.5;
+const HUMAN_FAR_SIDE = 18;
+/** No ignition with a person this close beside (m sideways) and no further ahead than this (m). */
+const HUMAN_HOLD_SIDE = 9;
+const HUMAN_HOLD_AHEAD = 18;
 const INF = 1e9;
+
+/** A person's boat: the humans of a network race, otherwise the boat the camera follows. */
+function isHuman(info: AIRaceInfo, id: number): boolean {
+  const humans = info.humans;
+  return humans && humans.length > 0 ? humans.includes(id) : id === info.playerId;
+}
 
 // Plan states.
 const P_NONE = 0;
@@ -186,9 +225,15 @@ export class Racer {
   private vCap = INF;
   private draftId = -1;
   private ramId = -1;
+  /** Track-lateral bounds on the steering target that keep an armoured hull off a person. */
+  private guardLo = -INF;
+  private guardHi = INF;
 
   // boost / brake bookkeeping
-  private boostHoldUntil = 0;
+  private odLitAt = -10; // when the burst now running (or last run) was lit
+  private odEndAt = -10; // when it was let go
+  private odOn = false; // the boost button as this driver left it on the last tick
+  private onRampAt = -10;
   private heavyBrakeT = -10;
 
   // plan
@@ -358,6 +403,7 @@ export class Racer {
     this.pinnedT = 0;
     this.planState = P_NONE;
     this.planMouth = null;
+    this.odOn = false;
   }
 
   // ───────────────────────────── main entry ─────────────────────────────
@@ -444,6 +490,9 @@ export class Racer {
     this.du += (this.duTarget - this.du) * (1 - Math.exp(-rate * dt));
 
     // ── pure pursuit target ──
+    this.guardLo = -INF;
+    this.guardHi = INF;
+    if (b.overdrive && !airborne) this.guardHumans(ctx, info, q);
     const Ld = clamp(0.48 * v, 16, 68);
     this.pursuit(ctx, q, s, geo, line, Ld);
 
@@ -500,6 +549,8 @@ export class Racer {
       this.wallF += ((b.wallContact > 0 ? 1 : 0) - this.wallF) * (1 - Math.exp(-dt * (b.wallContact > 0 ? 10 : 2.5)));
       vt *= 1 - WALL_SLOW * this.wallF;
     }
+    // A hull in Overdrive is given a little more rope, or every burst would end the moment it started to work.
+    if (b.overdrive && !airborne && this.planState === P_NONE) vt += OD_SPEED_MARGIN;
     if (cruise) vt = Math.min(vt, this.hull.baseSpeed * 0.5);
     if (this.planState === P_APPROACH && this.planMouth && this.isRaised(this.planMouth) && this.planRamp < 0) {
       // A controlled run-up: keeps the hull planted and shortens the flight.
@@ -535,7 +586,29 @@ export class Racer {
     }
     // A heavy brake tap followed by boost within 180 ms is a Dive-Vault: never ignite boost right after braking.
     if (input.boost && !b.overdrive && time - this.heavyBrakeT < 0.5 && this.planState !== P_DIVE) input.boost = false;
-    if (input.brake > 0.3) input.boost = false;
+    // No lighting up while braking, and planned manoeuvres (run-ups) drop the burst for it. A burst under way is held
+    // through light braking instead (the hull still brakes; boostLogic ends it for a real corner), and holding the button
+    // makes no new press, so it cannot start a Dive-Vault.
+    if (input.brake > 0.3 && !(b.overdrive && this.planState === P_NONE)) input.boost = false;
+    if (this.odOn && !input.boost) this.odEndAt = time;
+    else if (!this.odOn && input.boost) this.odLitAt = time;
+    this.odOn = input.boost;
+  }
+
+  /** Remember when the hull was last on a ramp: a flight off one is never boosted (see assessRamps). */
+  private noteRamps(ctx: DriverCtx, branch: number, time: number): void {
+    const aw = ctx.aw;
+    const p = this.boat.position;
+    for (let i = 0; i < aw.ramps.length; i++) {
+      if (aw.rampBranch[i] !== branch || !aw.rampActive(i, ctx.sim.world)) continue;
+      const r = aw.ramps[i]!;
+      const dx = p.x - r.x;
+      const dz = p.z - r.z;
+      const along = dx * r.fx + dz * r.fz;
+      const across = dx * r.rx + dz * r.rz;
+      const half = r.def.length * 0.5;
+      if (along > -half && along < half + 6 && Math.abs(across) < r.def.width * 0.5 + 2) this.onRampAt = time;
+    }
   }
 
   // ───────────────────────────── stuck / recovery ─────────────────────────────
@@ -703,6 +776,8 @@ export class Racer {
       if (u < lo) u = lo;
       else if (u > hi) u = hi;
     }
+    if (u < this.guardLo) u = this.clampU(geo, sT, this.guardLo);
+    if (u > this.guardHi) u = this.clampU(geo, sT, this.guardHi);
     ctx.spline.sampleAt(q.branch, sT, u, tmp);
     this.lastTargetX = tmp.cx + tmp.rx * u;
     this.lastTargetZ = tmp.cz + tmp.rz * u;
@@ -718,6 +793,46 @@ export class Racer {
     const hw = geo.at(geo.hw, s);
     const lim = Math.max(0.5, Math.min(hw * 0.82, hw - this.hull.radius - 1.2));
     return u < -lim ? -lim : u > lim ? lim : u;
+  }
+
+  // ───────────────────────────── Aegis courtesy ─────────────────────────────
+
+  /** Armed: never steer across into a person alongside or just ahead. Writes guardLo / guardHi. */
+  private guardHumans(ctx: DriverCtx, info: AIRaceInfo, q: TrackSample): void {
+    const b = this.boat;
+    const boats = ctx.boats;
+    for (let i = 0; i < boats.length; i++) {
+      const o = boats[i]!;
+      if (o === b || o.finished || i === this.ramId || !isHuman(info, i) || o.sample.branch !== q.branch) continue;
+      const dx = o.position.x - b.position.x;
+      const dz = o.position.z - b.position.z;
+      const along = dx * this.hfx + dz * this.hfz;
+      const closing = (b.velocity.x - o.velocity.x) * this.hfx + (b.velocity.z - o.velocity.z) * this.hfz;
+      if (along < -HUMAN_ASTERN || along > HUMAN_AHEAD + Math.max(closing, 0) * HUMAN_CLOSING_S) continue;
+      const side = o.sample.u - q.u;
+      if (Math.abs(side) < HUMAN_DEAD_AHEAD || Math.abs(side) > HUMAN_FAR_SIDE) continue;
+      // Already closer than the clearance: hold this offset (easing away a little) rather than swerve.
+      if (side > 0) this.guardHi = Math.min(this.guardHi, Math.max(o.sample.u - HUMAN_CLEAR, q.u - 1.5));
+      else this.guardLo = Math.max(this.guardLo, Math.min(o.sample.u + HUMAN_CLEAR, q.u + 1.5));
+    }
+    // People on both sides: split the difference.
+    if (this.guardLo > this.guardHi) this.guardLo = this.guardHi = (this.guardLo + this.guardHi) * 0.5;
+  }
+
+  /** Is a person right beside the hull, or just ahead of it and to one side? */
+  private humanBeside(ctx: DriverCtx, info: AIRaceInfo): boolean {
+    const b = this.boat;
+    const boats = ctx.boats;
+    for (let i = 0; i < boats.length; i++) {
+      const o = boats[i]!;
+      if (o === b || o.finished || i === this.ramId || !isHuman(info, i)) continue;
+      const dx = o.position.x - b.position.x;
+      const dz = o.position.z - b.position.z;
+      const along = dx * this.hfx + dz * this.hfz;
+      if (along > -HUMAN_ASTERN && along < HUMAN_HOLD_AHEAD
+        && Math.abs(dx * this.hrx + dz * this.hrz) < HUMAN_HOLD_SIDE) return true;
+    }
+    return false;
   }
 
   // ───────────────────────────── attractors (pickups, ramps, draft, ram) ─────────────────────────────
@@ -1081,6 +1196,8 @@ export class Racer {
     for (let k = 0; k < aw.mouths.length; k++) {
       const m = aw.mouths[k]!;
       const dm = wrapDelta(m.entryMainS, q.mainS, mainLen);
+      // Not built by the time we get there: no dice, no approach.
+      if (!aw.mouthOpenAt(m, ctx.sim.world, time + Math.max(dm, 0) / Math.max(v, 40))) continue;
       const window = this.approachDistance(m, v);
       if (dm < -25 || dm > window + 120) {
         if (dm > window + 120 || dm < -60) this.decided[m.branch] = 0;
@@ -1164,6 +1281,7 @@ export class Racer {
     if (this.isRaised(m) && !(m.ramp >= 0 && this.rampOk[m.ramp])) {
       const D = this.vaultSolution(m, this.approachSpeed);
       if (D < 0 || !this.buildCorridor(ctx, m, D)) {
+        this.take[m.branch] = 0; // the answer will not change: no retry every tick
         this.planState = P_NONE;
         this.planMouth = null;
         return;
@@ -1219,7 +1337,8 @@ export class Racer {
     const dz = (az - m.ez) / cl;
     const px = m.ex - dx * dPre;
     const pz = m.ez - dz * dPre;
-    // The launch point must be comfortably inside the main channel.
+    // The launch point must be inside the main channel with room for the hull. In a wide channel that reaches closer to
+    // the wall than 80% of the half width (the Grotto's run-up does: its mouth sits at the very edge of the lagoon).
     let nb = ie;
     let bd = Infinity;
     for (let k = -90; k <= 12; k++) {
@@ -1233,7 +1352,7 @@ export class Racer {
       }
     }
     const uP = (px - mg.cx[nb]!) * mg.rx[nb]! + (pz - mg.cz[nb]!) * mg.rz[nb]!;
-    if (Math.abs(uP) > 0.8 * mg.hw[nb]!) return false;
+    if (Math.abs(uP) > Math.max(0.8 * mg.hw[nb]!, mg.hw[nb]! - this.hull.radius - 2)) return false;
     this.cpx = px;
     this.cpz = pz;
     this.cdx = dx;
@@ -1706,14 +1825,24 @@ export class Racer {
         return;
       }
     }
+    this.noteRamps(ctx, q.branch, time);
+    // A vault run-up is driven at a set speed (see drive()); lighting up there only carries the boat past its launch.
+    if ((this.planState === P_APPROACH || this.planState === P_JUMP) && m && this.planRamp < 0 && this.isRaised(m)) {
+      input.boost = false;
+      return;
+    }
     if (airborne) {
-      // Keep whatever we have; do not ignite for nothing.
-      input.boost = od && fuel > 0.3 && this.planState === P_NONE ? false : false;
+      // Hold a burst through a hop off the chop, never ignite one. A longer flight, and any flight off a ramp, drops
+      // it: the afterburner lengthens flights, and ramps are judged on unboosted arcs.
+      input.boost = od && this.odOn && fuel > 0.3 && this.planState === P_NONE && b.airTime < OD_HOP
+        && time - this.onRampAt > OD_RAMP_MEMORY;
       return;
     }
 
     const vNow = geo.at(prof, s);
-    const headroom = vNow > Math.max(v + 1.5, base * 1.06);
+    // Ignition wants room to use it: speed in hand now, and no braking due within the commitment.
+    let headroom = vNow > Math.max(v + 1.5, base * 1.06);
+    for (let k = 1; k <= 4 && headroom; k++) headroom = geo.at(prof, s + v * OD_LOOKAHEAD * k * 0.25) > v + 1;
     let reserve: number;
     switch (this.archetype) {
       case 'shortcutHunter': reserve = 4.5; break;
@@ -1737,20 +1866,22 @@ export class Racer {
     }
     if (!want) {
       if (od) {
-        // Keep burning while the profile lets us carry the speed.
-        want = fuel > 0.12 && vNow > v - 0.3 && time < this.boostHoldUntil + 4 + fuel * 2;
-        want = fuel > 0.12 && vNow > v - 0.3;
-      } else {
+        // Keep burning until a real corner (or something in the way) needs the speed gone. Past the committed second
+        // the archetype's reserve is respected again, so there is still fuel for the shortcuts that need it.
+        const excess = v - Math.min(vNow, this.vCap);
+        const committed = time - this.odLitAt < OD_COMMIT;
+        want = fuel > 0.12 && excess < (committed ? OD_CUT_COMMITTED : OD_CUT) && (committed || fuel > reserve - 0.5);
+      } else if (time - this.odEndAt >= OD_RELIGHT_GAP && this.vCap > v + 1) {
         const free = fuel > Math.max(reserve, OVERDRIVE_MIN_FUEL + 0.5);
         want = headroom && (free || (overtake && fuel > reserve * 0.5 + 0.6));
         if (this.archetype === 'draftTactician' && !finalSector && !(finalLap && fuel > 6)) {
           want = headroom && fuel > reserve + 2.5 && this.draftId < 0;
         }
+        // Never light up right beside a person: the armour would arrive with no room to keep clear.
+        if (want && this.humanBeside(ctx, info)) want = false;
       }
     }
-    if (want && !od) this.boostHoldUntil = time + 0.6;
     input.boost = want;
-    void info;
     void q;
   }
 }

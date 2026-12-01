@@ -15,7 +15,8 @@ import { SOLARIS_LANDMARKS, SOLARIS_SECTORS } from '../src/tracks/layouts/solari
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
-import { COLONNADE_ARCHES, buildColonnade } from '../src/tracks/scenery/solaris/colonnade';
+import { COLONNADE_ARCHES, buildColonnade, createShared } from '../src/tracks/scenery/solaris/colonnade';
+import { WET_COURSE_M, buildArch } from '../src/tracks/scenery/solaris/colonnadeArches';
 import { solarisModules } from '../src/tracks/scenery/solaris';
 import type { LightSource } from '../src/tracks/scenery/kit/types';
 
@@ -293,6 +294,106 @@ describe('Sunken Colonnade (solaris sector 1)', () => {
       expect(b.kitTris + b.instancedTris).toBeLessThanOrEqual(60000);
       b.dispose();
     }
+  });
+
+  it('lights the drowned ruins with caustics: every lit vertex under water in a channel knows the local water height', { timeout: 60000 }, () => {
+    // Only the terrain materials have caustics and the wet look, and they read both from the aWaterY attribute.
+    const samples = channelSamples(ULTRA.spline);
+    let drowned = 0;
+    const dry = new Map<string, number>();
+    let worst = 0;
+    ULTRA.group.updateMatrixWorld(true);
+    ULTRA.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || m.name.startsWith('kit:emissive')) return; // glowing coals are light sources, not lit stone
+      const pos = m.geometry.getAttribute('position');
+      const wy = m.geometry.getAttribute('aWaterY');
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i); const y = pos.getY(i); const z = pos.getZ(i);
+        const w = waterIfInside(samples, x, z);
+        if (w === null || y > w - 1.48) continue;
+        drowned++;
+        // a metre or more under its own water plane: fully submerged for the shader, caustics at full strength
+        if (!wy || wy.getX(i) < y + 1) dry.set(m.name, (dry.get(m.name) ?? 0) + 1);
+        else worst = Math.max(worst, Math.abs(wy.getX(i) - w));
+      }
+    });
+    expect(drowned).toBeGreaterThan(3000);
+    expect([...dry], 'drowned vertices without caustics, per mesh').toEqual([]);
+    expect(worst, 'water height error (one value per piece, on a banked and climbing channel)').toBeLessThan(1.5);
+  });
+
+  it('gives the arch feet that stand through the waterline the wet material, at the water height of their own side', { timeout: 60000 }, () => {
+    const layout = getTrackLayout('solaris');
+    const spline = new TrackSpline(layout.branches);
+    const materials = createFlatMaterialLibrary();
+    const rt = createBuildContext({ layout, spline, materials, quality: 'ultra', bus: new EventBus() });
+    const sh = createShared(rt.ctx);
+    // bare arches without pier pads, so the feet meet the water: a complete one and a one-sided ruin with its stump
+    const bare = { ...COLONNADE_ARCHES[2]!, columns: false, statues: null, ivy: false, pads: false, lanterns: false };
+    const ruin = { ...COLONNADE_ARCHES[3]!, columns: false, statues: null, ivy: false, pads: false };
+    const built = [buildArch(sh, bare, rt.ctx.rng('test:bare'), 1), buildArch(sh, ruin, rt.ctx.rng('test:ruin'), 2)];
+    const group = new THREE.Group();
+    rt.kit.flush(group);
+    let feet = 0;
+    for (const arch of built) {
+      expect(arch.piers).toHaveLength(2);
+      const q = spline.sampleAt(0, arch.spec.s, 0, createTrackSample());
+      for (const pier of arch.piers) {
+        const water = q.cy + pier.side * q.halfWidth * q.bankTan;
+        let wet = 0;
+        let dryLimestone = 0;
+        let wetTop = -Infinity;
+        let plainTop = -Infinity;
+        group.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || !/:limestone:/.test(m.name)) return;
+          const pos = m.geometry.getAttribute('position');
+          const wy = m.geometry.getAttribute('aWaterY');
+          for (let i = 0; i < pos.count; i++) {
+            if (Math.hypot(pos.getX(i) - pier.x, pos.getZ(i) - pier.z) > pier.pw + arch.spec.depth) continue;
+            if (wy && Math.abs(wy.getX(i) - water) < 0.01) wetTop = Math.max(wetTop, pos.getY(i));
+            if (!wy) plainTop = Math.max(plainTop, pos.getY(i));
+            if (pos.getY(i) > water + 0.5) continue;
+            if (!wy) dryLimestone++;
+            else if (Math.abs(wy.getX(i) - water) < 0.01) wet++;
+          }
+        });
+        expect(wet, `wet foot of the ${arch.spec.variant} arch, side ${pier.side}`).toBeGreaterThan(0);
+        expect(dryLimestone, `dry limestone below the waterline, ${arch.spec.variant} side ${pier.side}`).toBe(0);
+        // the wet material weathers limestone like a cliff, so it stops just above the tide line
+        expect(wetTop, `wet course, ${arch.spec.variant} side ${pier.side}`).toBeLessThan(water + WET_COURSE_M + 0.01);
+        expect(plainTop, `dry stone above it, ${arch.spec.variant} side ${pier.side}`).toBeGreaterThan(water + 2);
+        feet++;
+      }
+    }
+    expect(feet).toBe(4);
+    rt.kit.dispose();
+    rt.fx.dispose();
+    materials.dispose();
+  });
+
+  it('Out.submerged switches prop geometry to the terrain material only for the duration of the piece', () => {
+    const layout = getTrackLayout('solaris');
+    const materials = createFlatMaterialLibrary();
+    const rt = createBuildContext({ layout, spline: new TrackSpline(layout.branches), materials, quality: 'high', bus: new EventBus() });
+    const out = createShared(rt.ctx).out;
+    const dry = out.surf('marble');
+    out.submerged(3, () => {
+      const wet = out.surf('marble');
+      expect(wet).not.toBe(dry);
+      expect(wet).toBe(out.terr('marble', 3));
+      expect(wet.waterY).toBe(3);
+      expect(out.surf('marble', false)).not.toBe(wet); // the shadow flag still picks its own builder
+      out.submerged(5, () => expect(out.surf('marble').waterY).toBe(5));
+      expect(out.surf('marble').waterY).toBe(3);
+    });
+    expect(out.surf('marble')).toBe(dry);
+    expect(() => out.submerged(1, () => { throw new Error('builder failed'); })).toThrow('builder failed');
+    expect(out.surf('marble')).toBe(dry);
+    rt.kit.dispose();
+    rt.fx.dispose();
+    materials.dispose();
   });
 
   it('culls the fish by camera distance without allocating and disposes cleanly', () => {

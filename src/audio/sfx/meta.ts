@@ -43,6 +43,7 @@ export const SFX_META: Record<SfxId, SfxMeta> = {
   splash_big: sp(1.69, 18, 3, 0.1), wakejump: m(1.0, 2, 0.2), superstart_whoosh: m(2.15, 1, 0.5),
   thunder_close: m(2.13, 2, 0.5), thunder_far: m(2.41, 2, 0.5),
   bridge_shriek: sp(1.72, 60, 1, 1), bridge_collapse: sp(3.06, 90, 1, 1), barge_impact: sp(3.21, 70, 1, 1),
+  barge_creak: sp(0.9, 40, 1, 2), // ambience: stays under the Lap-2 trigger groan at every distance
   gate_open: sp(1.38, 22, 2, 0.2), gate_close: sp(1.37, 22, 2, 0.2),
   loop_rain: m(0.4, 1, 0), loop_wind: m(0.4, 1, 0), loop_waterfall: sp(0.8, 30, 1, 0), loop_drips: m(0.4, 1, 0),
   ir_tunnel: m(1, 1, 0),

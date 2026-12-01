@@ -96,11 +96,11 @@ describe.each(IDS)('%s runtime', (id) => {
     const lines: string[] = [];
     // Terrain (meshes with aWaterY) has its own in-view budget; the whole scenery is only reported and loosely guarded
     // because gameplay objects and sector modules come from other agents.
-    const terrainBounds: Record<QualityPreset, { draws: number; tris: number }> = {
+    const terrainBounds: Record<Exclude<QualityPreset, 'extreme'>, { draws: number; tris: number }> = {
       ultra: { draws: 48, tris: 330_000 }, high: { draws: 44, tris: 240_000 },
       medium: { draws: 40, tris: 150_000 }, low: { draws: 36, tris: 100_000 },
     };
-    for (const q of ['ultra', 'high', 'medium', 'low'] as QualityPreset[]) {
+    for (const q of ['ultra', 'high', 'medium', 'low'] as const) {
       const t0 = performance.now();
       const { runtime, spline } = make(id, q);
       const ms = performance.now() - t0;

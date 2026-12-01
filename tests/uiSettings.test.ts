@@ -1,19 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { SettingsStore } from '../src/core/SettingsStore';
+import { highQualityDescription } from '../src/core/quality';
 import type { AudioMix, QualityPreset } from '../src/core/types';
 import { PAD_GLYPHS } from '../src/ui/art/settingsGlyphs';
 import {
   CAMERA_OPTIONS, DRIVE_BINDINGS, FEEL_MAX_CHARS, MENU_BINDINGS, PHOTO_BINDINGS, QUALITY_LABELS, QUALITY_PRESETS, RES_MAX,
   RES_MIN, RES_STEP, RES_STEPS, RESET_ARM_MS, RESET_MIN_GAP_MS, SETTINGS_TABS, VOLUME_ROWS, VOLUME_STEP, cameraKeyToMode, cameraModeToKey,
   cycleIndex, cycleValue, defaultSettings, formatPercent, formatResolutionScale, isQualityPreset, percentToVolume,
-  presetDescription, presetHint, presetTier, pressReset, resolutionToT, snapResolutionScale, stepTab, tToResolution,
-  truncateNote, volumeToPercent, withVolume,
+  presetDescription, presetHint, presetTier, presetTitle, pressReset, resolutionToT, snapResolutionScale, stepTab, supersampleNote,
+  tToResolution, truncateNote, volumeToPercent, withVolume,
 } from '../src/ui/art/settingsLogic';
 
 describe('quality presets (spec 10.1 item 4)', () => {
-  it('lists the four presets best to worst with upper-case labels', () => {
-    expect(QUALITY_PRESETS).toEqual(['ultra', 'high', 'medium', 'low']);
-    expect(QUALITY_PRESETS.map((p) => QUALITY_LABELS[p])).toEqual(['ULTRA', 'HIGH', 'MEDIUM', 'LOW']);
+  it('lists the five presets best to worst with upper-case labels', () => {
+    expect(QUALITY_PRESETS).toEqual(['extreme', 'ultra', 'high', 'medium', 'low']);
+    expect(QUALITY_PRESETS.map((p) => QUALITY_LABELS[p])).toEqual(['HIGH QUALITY', 'ULTRA', 'HIGH', 'MEDIUM', 'LOW']);
+    expect(QUALITY_PRESETS.map(presetTitle)).toEqual(['HIGH QUALITY', 'ULTRA', 'HIGH PERFORMANCE', 'MEDIUM', 'LOW']);
+    // HIGH QUALITY names only the extras that are on, and promises no frame rate
+    expect(presetDescription('extreme')).toBe(highQualityDescription());
+    for (const p of QUALITY_PRESETS) expect(`${presetDescription(p)} ${presetHint(p)}`).not.toMatch(/fps/i);
   });
 
   it('describes each preset with the spec text', () => {
@@ -32,7 +37,8 @@ describe('quality presets (spec 10.1 item 4)', () => {
   });
 
   it('ranks fidelity 4 (ULTRA) down to 1 (LOW)', () => {
-    expect(QUALITY_PRESETS.map(presetTier)).toEqual([4, 3, 2, 1]);
+    expect(QUALITY_PRESETS.map(presetTier)).toEqual([5, 4, 3, 2, 1]);
+    expect(presetTier('bogus' as unknown as QualityPreset)).toBe(3);
   });
 
   it('validates preset strings', () => {
@@ -43,16 +49,16 @@ describe('quality presets (spec 10.1 item 4)', () => {
 });
 
 describe('resolution scale', () => {
-  it('spans 0.60x to 1.25x in 0.05 steps (14 values, 13 intervals)', () => {
+  it('spans 0.60x to 2.00x in 0.05 steps (29 values, 28 intervals)', () => {
     expect(RES_MIN).toBe(0.6);
-    expect(RES_MAX).toBe(1.25);
+    expect(RES_MAX).toBe(2);
     expect(RES_STEP).toBe(0.05);
-    expect(RES_STEPS).toBe(13);
+    expect(RES_STEPS).toBe(28);
   });
 
   it('clamps and snaps to the step grid', () => {
     expect(snapResolutionScale(0.1)).toBe(0.6);
-    expect(snapResolutionScale(9)).toBe(1.25);
+    expect(snapResolutionScale(9)).toBe(2);
     expect(snapResolutionScale(0.87)).toBe(0.85);
     expect(snapResolutionScale(1)).toBe(1);
     expect(snapResolutionScale(Number.NaN)).toBe(1);
@@ -67,6 +73,15 @@ describe('resolution scale', () => {
     expect(formatResolutionScale(1.234)).toBe('1.25x');
   });
 
+  it('adds the supersampling note only while the frame really is drawn larger than the slider says', () => {
+    expect(supersampleNote(1, 1.25)).toBe('HIGH QUALITY supersamples: 1.00x really draws at 1.25x.');
+    expect(supersampleNote(0.6, 1.25)).toBe('HIGH QUALITY supersamples: 0.60x really draws at 0.75x.');
+    // the pixel cap leaves only part of the extra
+    expect(supersampleNote(1.2, 1.25 / 1.2)).toBe('HIGH QUALITY supersamples: 1.20x really draws at 1.25x.');
+    // nothing extra (any other preset, clamped HIGH QUALITY, a screen with no room), or too little to show
+    for (const factor of [1, 1.003, 0.9, 0, Number.NaN]) expect(supersampleNote(1, factor), String(factor)).toBe('');
+  });
+
   it('converts value <-> slider position without drift on every step', () => {
     expect(resolutionToT(RES_MIN)).toBe(0);
     expect(resolutionToT(RES_MAX)).toBe(1);
@@ -75,7 +90,7 @@ describe('resolution scale', () => {
       expect(tToResolution(resolutionToT(v))).toBe(v);
     }
     expect(tToResolution(-1)).toBe(0.6);
-    expect(tToResolution(2)).toBe(1.25);
+    expect(tToResolution(2)).toBe(2);
   });
 });
 
@@ -153,9 +168,9 @@ describe('cycling and tabs', () => {
 
   it('cycles option values, starting from the first for an unknown current', () => {
     expect(cycleValue(QUALITY_PRESETS, 'ultra', 1)).toBe('high');
-    expect(cycleValue(QUALITY_PRESETS, 'low', 1)).toBe('ultra');
-    expect(cycleValue(QUALITY_PRESETS, 'ultra', -1)).toBe('low');
-    expect(cycleValue(QUALITY_PRESETS, 'nope' as QualityPreset, 1)).toBe('high');
+    expect(cycleValue(QUALITY_PRESETS, 'low', 1)).toBe('extreme');
+    expect(cycleValue(QUALITY_PRESETS, 'extreme', -1)).toBe('low');
+    expect(cycleValue(QUALITY_PRESETS, 'nope' as QualityPreset, 1)).toBe('ultra');
   });
 
   it('has the four pages in spec order and wraps bumper presses', () => {

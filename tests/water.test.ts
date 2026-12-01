@@ -3,6 +3,8 @@ import { createRng } from '../src/core/math';
 import { createTrackCursor, createTrackSample, createWaterSample } from '../src/core/types';
 import { createTestLayout, TEST_WAVES } from '../src/tracks/testTrack';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { MOLE_S1 } from '../src/tracks/scenery/solaris/harborMole';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { WaterField } from '../src/water/AnalyticalWaves';
 import { MacroSurfaceData } from '../src/water/MacroSurfaceData';
@@ -10,7 +12,7 @@ import {
   CASCADE_PATCH, FFT_SIZE, buildCascadeSpectrum, cascadeHeightRms, jacobianThreshold,
 } from '../src/water/OceanSpectrum';
 import {
-  LOD_STRIDES, RibbonMesh, SEA_BAND, buildCoverageMask, buildRibbons, createHorizonGeometry,
+  DRY_RANGES, LOD_STRIDES, RibbonMesh, SEA_BAND, buildCoverageMask, buildRibbons, createHorizonGeometry,
   findChannelOverlaps, seaLevelOf,
   type CoverageMask, type RibbonData,
 } from '../src/water/WaterMeshBuilder';
@@ -207,6 +209,123 @@ describe('water ribbons', () => {
     expect(mesh.geometry.drawRange.count).toBe(mesh.indexCount);
     mesh.dispose();
   });
+
+  it('uploads only what moved, and the GPU copy still matches when frames are skipped', () => {
+    const data = [...ribbons].sort((a, b) => b.chunks.length - a.chunks.length)[0]!;
+    const mesh = new RibbonMesh(data, new THREE.MeshBasicNodeMaterial());
+    const index = mesh.geometry.index!;
+    const cpu = index.array as Uint32Array;
+    const gpu = new Uint32Array(cpu.length).fill(0xffffffff);
+    let sentVersion = -1;
+    let sent = 0;
+    let whole = 0;
+    /** What the renderer does when it draws the mesh: send the listed ranges, then forget them. */
+    const draw = (): void => {
+      if (index.version === sentVersion) return;
+      for (const r of index.updateRanges) {
+        gpu.set(cpu.subarray(r.start, r.start + r.count), r.start);
+        sent += r.count;
+      }
+      index.clearUpdateRanges();
+      sentVersion = index.version;
+      whole += mesh.indexCount;
+    };
+    const camera = new THREE.PerspectiveCamera(65, 16 / 9, 0.5, 3000);
+    const frustum = new THREE.Frustum();
+    const view = new THREE.Matrix4();
+    let seed = 7;
+    const random = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    const lodOf = (i: number): number => {
+      const d = data.chunks[i]!.box.distanceToPoint(camera.position);
+      return d < 80 ? 0 : d < 200 ? 1 : d < 480 ? 2 : 3;
+    };
+    for (let step = 0; step < 600; step++) {
+      const chunk = data.chunks[Math.floor(step / 4) % data.chunks.length]!;
+      chunk.box.getCenter(camera.position);
+      camera.position.y += 6;
+      // mostly looking along the course; now and then away, so that the list empties or jumps
+      const turn = random() < 0.06 ? random() * Math.PI * 2 : Math.sin(step / 9) * 0.4;
+      camera.rotation.set(random() < 0.02 ? Math.PI / 2 : 0, turn, 0, 'YXZ');
+      camera.updateMatrixWorld();
+      view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(view);
+      mesh.update(frustum, camera.position, [80, 200, 480]);
+      if (random() < 0.35) continue; // updated, but not drawn
+      draw();
+      const want: number[] = [];
+      data.chunks.forEach((c, i) => {
+        if (frustum.intersectsBox(c.box)) for (const v of c.lods[lodOf(i)]!) want.push(v);
+      });
+      expect(mesh.indexCount).toBe(want.length);
+      let wrong = 0;
+      for (let k = 0; k < want.length; k++) if (gpu[k] !== want[k]) wrong++;
+      expect(wrong, `step ${step}`).toBe(0);
+    }
+    expect(sent).toBeGreaterThan(0);
+    // (this camera jerks about on purpose; on a chase camera along the course about half is saved)
+    expect(sent).toBeLessThan(whole * 0.95);
+    mesh.dispose();
+  });
+});
+
+describe('dry ranges', () => {
+  const solaris = new TrackSpline(getTrackLayout('solaris').branches);
+  const LEAP = 3;
+
+  /** Lowest and highest along-branch distance of every triangle of one LOD. */
+  function spans(r: RibbonData, lod: number): { low: number; high: number; centre: number }[] {
+    return r.chunks.flatMap((chunk) => {
+      const list = chunk.lods[lod]!;
+      return Array.from({ length: list.length / 3 }, (_, t) => {
+        const s = [0, 1, 2].map((k) => r.geo[list[t * 3 + k]! * 4]!);
+        return { low: Math.min(...s), high: Math.max(...s), centre: (s[0]! + s[1]! + s[2]!) / 3 };
+      });
+    });
+  }
+
+  it('names a real stretch: the Breakwater Leap up to where the mole ends', () => {
+    expect(DRY_RANGES).toEqual([{ branch: 'Breakwater Leap', s0: 0, s1: MOLE_S1 }]);
+    expect(solaris.branchInfo(LEAP).name).toBe(DRY_RANGES[0]!.branch);
+    expect(getTrackLayout('solaris').branches[LEAP]!.catastrophe).toBeDefined();
+  });
+
+  it('draws no water hanging over the Solaris harbor, at any LOD', () => {
+    const leap = buildRibbons(solaris)[LEAP]!;
+    LOD_STRIDES.forEach((_, lod) => {
+      const drawn = spans(leap, lod);
+      expect(drawn.length).toBeGreaterThan(0);
+      for (const t of drawn) {
+        expect(t.high).toBeGreaterThanOrEqual(MOLE_S1 - 0.01); // no triangle lies wholly in the dry stretch
+        expect(t.low).toBeGreaterThan(MOLE_S1 - 8); // a coarse stride may straddle the boundary
+      }
+    });
+    // the canal-lip flume beyond it is still water, to its end
+    const far = Math.max(...spans(leap, 0).map((t) => t.centre));
+    expect(far).toBeGreaterThan(solaris.length(LEAP) - 3);
+
+    // without the range, the sheet is back over the main channel, more than 7 m above it
+    const wet = buildRibbons(solaris, { dryRanges: [] })[LEAP]!;
+    const early = spans(wet, 0).filter((t) => t.high < 40);
+    expect(early.length).toBeGreaterThan(100);
+    const lowest = Math.min(...Array.from({ length: wet.columns * 40 }, (_, v) => wet.position[v * 3 + 1]!));
+    expect(lowest).toBeGreaterThan(7);
+  }, 60000);
+
+  it('changes only triangle lists: vertices match, and other branches keep every triangle', () => {
+    const dry = buildRibbons(solaris);
+    const wet = buildRibbons(solaris, { dryRanges: [] });
+    const recorded = buildRibbons(solaris, { recordOwners: true });
+    dry.forEach((r, b) => {
+      for (const key of ['position', 'wave', 'geo', 'base', 'sea', 'covered'] as const) {
+        expect(r[key]).toEqual(wet[b]![key]);
+        expect(r[key]).toEqual(recorded[b]![key]);
+      }
+      expect(recorded[b]!.chunks.map((c) => c.lods)).toEqual(r.chunks.map((c) => c.lods));
+      expect(r.owners).toBeUndefined();
+      expect(r.trip).toBeUndefined();
+      if (b !== LEAP) expect(r.chunks.map((c) => c.lods)).toEqual(wet[b]!.chunks.map((c) => c.lods));
+    });
+  }, 60000);
 });
 
 describe('horizon coverage', () => {

@@ -3,6 +3,7 @@
  * option cycling, the reset-confirm state machine and the controls matrix (spec 2.6). No DOM here so
  * everything is covered by tests/uiSettings.test.ts.
  */
+import { highQualityDescription } from '../../core/quality';
 import { SettingsStore, type Settings } from '../../core/SettingsStore';
 import type { AudioMix, QualityPreset } from '../../core/types';
 
@@ -40,13 +41,14 @@ export function stepTab(i: number, dir: number): number {
 
 // ───────────────────────────── graphics ─────────────────────────────
 
-export const QUALITY_PRESETS: readonly QualityPreset[] = ['ultra', 'high', 'medium', 'low'];
+/** Heaviest first. 'extreme' is HIGH QUALITY; 'high' is HIGH PERFORMANCE, where every launch starts. */
+export const QUALITY_PRESETS: readonly QualityPreset[] = ['extreme', 'ultra', 'high', 'medium', 'low'];
 export const QUALITY_LABELS: Readonly<Record<QualityPreset, string>> = {
-  ultra: 'ULTRA', high: 'HIGH', medium: 'MEDIUM', low: 'LOW',
+  extreme: 'HIGH QUALITY', ultra: 'ULTRA', high: 'HIGH', medium: 'MEDIUM', low: 'LOW',
 };
 
-/** Spec 10.1 item 4, verbatim in content. */
-const PRESET_DESCRIPTIONS: Readonly<Record<QualityPreset, string>> = {
+/** Spec 10.1 item 4, verbatim in content. HIGH QUALITY's text names only the extras that are really on. */
+const PRESET_DESCRIPTIONS: Readonly<Record<Exclude<QualityPreset, 'extreme'>, string>> = {
   ultra: '3-cascade FFT, 512×512 SWE, SSR + GTAO + Bloom + 130k particles, 2048 CSM',
   high: '3-cascade FFT, 512×512 SWE, SSR + Bloom + 80k particles',
   medium: '2-cascade FFT, 256×256 SWE, Bloom + 40k particles, 1024 CSM',
@@ -55,7 +57,8 @@ const PRESET_DESCRIPTIONS: Readonly<Record<QualityPreset, string>> = {
 
 /** One line of plain-language guidance shown under the spec text. */
 const PRESET_HINTS: Readonly<Record<QualityPreset, string>> = {
-  ultra: 'Showcase visuals. Needs a high-end GPU.',
+  extreme: 'For RTX 5060-class GPUs or better. Heavier than Ultra and uses more video memory.',
+  ultra: 'Heavy effects for high-end GPUs.',
   high: 'Recommended for most modern GPUs.',
   medium: 'Balanced for integrated and older GPUs.',
   low: 'Highest frame rate on modest hardware.',
@@ -66,21 +69,29 @@ export function isQualityPreset(v: unknown): v is QualityPreset {
 }
 
 export function presetDescription(p: QualityPreset): string {
-  return PRESET_DESCRIPTIONS[isQualityPreset(p) ? p : 'high'];
+  const preset = isQualityPreset(p) ? p : 'high';
+  return preset === 'extreme' ? highQualityDescription() : PRESET_DESCRIPTIONS[preset];
+}
+
+/** The name on the spec card: the two presets of the in-game switch go by the switch's names. */
+export function presetTitle(p: QualityPreset): string {
+  const preset = isQualityPreset(p) ? p : 'high';
+  return preset === 'high' ? 'HIGH PERFORMANCE' : QUALITY_LABELS[preset];
 }
 
 export function presetHint(p: QualityPreset): string {
   return PRESET_HINTS[isQualityPreset(p) ? p : 'high'];
 }
 
-/** Fidelity tier 1 (LOW) .. 4 (ULTRA), for the little pip meter. */
+/** Fidelity tier 1 (LOW) .. 5 (HIGH QUALITY), for the little pip meter. */
 export function presetTier(p: QualityPreset): number {
-  const i = QUALITY_PRESETS.indexOf(p);
-  return i < 0 ? 3 : QUALITY_PRESETS.length - i;
+  const i = QUALITY_PRESETS.indexOf(isQualityPreset(p) ? p : 'high');
+  return QUALITY_PRESETS.length - i;
 }
 
 export const RES_MIN = 0.6;
-export const RES_MAX = 1.25;
+/** The pipeline's ceiling. Above 1.25x it supersamples (and caps the pixel buffer); a save loads at 1.25x at most. */
+export const RES_MAX = 2;
 export const RES_STEP = 0.05;
 /** Number of slider steps between min and max (for the LED-segment overlay). */
 export const RES_STEPS = Math.round((RES_MAX - RES_MIN) / RES_STEP);
@@ -93,6 +104,17 @@ export function snapResolutionScale(v: number): number {
 
 export function formatResolutionScale(v: number): string {
   return `${snapResolutionScale(v).toFixed(2)}x`;
+}
+
+/**
+ * Extra caption line while the frame is drawn larger than the slider says (HIGH QUALITY supersampling; `factor` is
+ * what the renderer reports in rendering/drawScale.ts). '' when it does not apply or would show the same number.
+ */
+export function supersampleNote(scale: number, factor: number): string {
+  if (!(factor > 1)) return '';
+  const shown = formatResolutionScale(scale);
+  const drawn = `${(snapResolutionScale(scale) * factor).toFixed(2)}x`;
+  return drawn === shown ? '' : `HIGH QUALITY supersamples: ${shown} really draws at ${drawn}.`;
 }
 
 /** Scale -> 0..1 slider position. */
@@ -221,13 +243,13 @@ export const DRIVE_BINDINGS: readonly BindingRow[] = [
   { id: 'steer', action: 'Steer / Air Roll-Yaw', keys: ['A', 'D', '←', '→'], pad: ['LSX', 'DPADX'],
     feel: 'Exponential curve with a 0.08 deadzone and 45 ms anti-twitch smoothing. The D-pad steers too.' },
   { id: 'pitch', action: 'Air Pitch', keys: ['W', 'S', '↑', '↓'], pad: ['LSY', 'DPADY'],
-    feel: 'Airborne only. Trim the bow up or down to match the water slope on landing.' },
+    feel: 'Airborne only. Trim the bow to the water slope. Keys held at take-off don’t count: press again.' },
   { id: 'overdrive', action: 'Overdrive', keys: ['SHIFT', 'J', 'R CTRL'], pad: ['RB', 'B'],
     feel: 'Hold to engage Overdrive Morph and Aegis Hull. Release to coast cleanly in Overspeed.' },
   { id: 'vault', action: 'Surge Vault', keys: ['SPACE', 'K'], pad: ['A'],
     feel: 'Tap for a low hop, hold up to 250 ms for max loft. Chains with Brake into Boost.' },
   { id: 'reset', action: 'Instant Reset', keys: ['R'], pad: ['Y', 'BACK'],
-    feel: 'Zero-latency fade-snap back to the spline center, facing forward at 25 kt.' },
+    feel: 'Zero-latency snap back to the spline center, facing forward at 25 kt.' },
   { id: 'camera', action: 'Camera View', keys: ['C'], pad: ['LB'],
     feel: 'Cycles Dynamic Arcade Chase, Close Action Cam and Bow Waterline Cam.' },
   { id: 'lookback', action: 'Look Back', keys: ['V', 'Q'], pad: ['R3'],

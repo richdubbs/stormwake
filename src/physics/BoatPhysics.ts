@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { clamp, saturate, smoothstep } from '../core/math';
-import { GRAVITY, type BoatInput } from '../core/types';
+import { GRAVITY, createTrackSample, type BoatInput, type TrackSample } from '../core/types';
 import type { HullWater } from './HullWater';
 import { PROBE_COUNT, Role } from './hulls';
 import type { BoatDyn, SimContext } from './internal';
@@ -16,7 +16,9 @@ import {
   ACCEL_LOW_SPEED_FLOOR, ANG_DAMP_PITCH, ANG_DAMP_ROLL, ANG_DAMP_YAW, ATTITUDE_KD, ATTITUDE_KP, BANK_SPEED_HI,
   BANK_SPEED_LO, BRAKE_DECEL, CAVITATION_RPM, HEAVE_ZETA, HUG_MAX_G, HUG_RIDE, HUG_SPEED_HI, HUG_SPEED_LO, LIFT_SATURATE_H, LOW_SPEED_DRAG, TRIM_GAIN, LIMIT_SPRING, OVERDRIVE_ACCEL_MUL,
   OVERFLOW_KICK_MUL, OVERSPEED_DECAY_AIR_KT, OVERSPEED_DECAY_CHUTE_KEEP, OVERSPEED_DECAY_WATER_KT,
-  PITCH_LIMIT_DOWN, PITCH_LIMIT_UP, PLANE_SPEED_HI, PLANE_SPEED_LO, REVERSE_MAX, REVERSE_SWITCH, RIGHTING_TIME,
+  PITCH_LIMIT_DOWN, PITCH_LIMIT_UP, PLANE_SPEED_HI, PLANE_SPEED_LO, RAMP_BIG_AIR_ALIGN_COS, RAMP_BIG_AIR_EDGE,
+  RAMP_BIG_AIR_RUNOUT, RAMP_BIG_AIR_SEARCH_STEPS, RAMP_BIG_AIR_SPEED_HI, RAMP_BIG_AIR_SPEED_LO, RAMP_BIG_AIR_THROTTLE,
+  RAMP_BIG_AIR_VY_MAX, RAMP_VY_KICK, RAMP_VY_MARGIN, REVERSE_MAX, REVERSE_SWITCH, RIGHTING_TIME,
   ROLL_LIMIT, RPM_IDLE, RPM_MAX, SLAM_EVENT_GAP, SLAM_EVENT_MIN, SLAM_K, SLAM_THRESHOLD, SLIP_DRAG_CUT, SLIP_PULL,
   STEER_RATE, THRUST_DEFLECT, THROTTLE_FALL, THROTTLE_RISE, TRIM_FADE_HI, TRIM_FADE_LO, WAKE_JUMP_COOLDOWN,
   WAKE_JUMP_FUEL, WAKE_JUMP_LIFT, WAKE_JUMP_MAX_DEG, WAKE_JUMP_MIN_DEG, WAVE_FILTER_TAU, YAW_MIN_SPEED, YAW_RATE_LOW,
@@ -89,6 +91,9 @@ export function stepBoat(
   let wetCount = 0;
   let dragLong = 0;
   let slamJ = 0, slamX = 0, slamY = 0, slamZ = 0;
+  let rampContact = false;
+  let rampRise = 0; // m/s at which the ramp surface under the hull rises at the current horizontal velocity
+  let rampGx = 0, rampGz = 0, rampIndex = -1; // slope vector and index of the ramp that rise belongs to
 
   for (let i = 0; i < PROBE_COUNT; i++) {
     const lx = h.lx[i]!;
@@ -140,6 +145,15 @@ export function stepBoat(
       const m12 = h.mass12[i]!;
 
       if (onRamp) {
+        // sx/sz are the ramp's own slope here: the surface rises by -(sx dx + sz dz) as the hull moves.
+        const rise = -(sx * vx + sz * vz);
+        if (!rampContact || rise > rampRise) {
+          rampRise = rise;
+          rampGx = sx;
+          rampGz = sz;
+          rampIndex = water.rampHit;
+        }
+        rampContact = true;
         // The ramp is a firm surface: water-like support plus a stiff spring against deep penetration.
         const kr = m12 * 900;
         const pen = Math.max(0, hi - 1.15 * Math.abs(h.draft[i]!));
@@ -494,6 +508,20 @@ export function stepBoat(
   let nvx = vel.x + (Fx * invM + extX) * dt;
   let nvy = vel.y + (Fy * invM - GRAVITY + extY) * dt;
   let nvz = vel.z + (Fz * invM + extZ) * dt;
+  // A ramp launches the hull, but the deck spring may not catapult it (see RAMP_VY_MARGIN); the player's fast, straight
+  // run at one may still throw it high (see RAMP_BIG_AIR_SPEED_LO).
+  if (rampContact) {
+    let limit = Math.max(RAMP_VY_MARGIN * rampRise, RAMP_VY_KICK, vel.y);
+    if (nvy > limit) {
+      limit = bigAirLimit(ctx, water, d, rampIndex, rampGx, rampGz, rampRise, limit, nvx, nvy, nvz);
+    }
+    if (nvy > limit) nvy = limit;
+    // Driving up the face, a climb already under way is not lost again before the lip.
+    if (rampRise > 0) {
+      const held = Math.min(vel.y, rampRise);
+      if (nvy < held) nvy = held;
+    }
+  }
   if (frozen) {
     nvx = 0;
     nvz = 0;
@@ -550,6 +578,68 @@ export function stepBoat(
   } else if (d.righting > 0) {
     d.righting -= dt;
   }
+}
+
+/**
+ * The player's big air (see RAMP_BIG_AIR_SPEED_LO): this tick's launch ceiling, `limit` or higher. (gx, gz) is the
+ * slope vector of the ramp under the hull and `rise` the rate its face rises, both as the probe loop found them;
+ * (vx, vy, vz) is the velocity the hull forces ask for. d.state.velocity is still the one the tick started with.
+ */
+function bigAirLimit(
+  ctx: SimContext, water: HullWater, d: BoatDyn, ramp: number, gx: number, gz: number, rise: number, limit: number,
+  vx: number, vy: number, vz: number,
+): number {
+  const s = d.state;
+  if (!s.isPlayer || s.tumble > 0 || ctx.water.beatSwellField !== null) return limit;
+  if (!s.overdrive && s.throttle < RAMP_BIG_AIR_THROTTLE) return limit;
+  const slope = Math.sqrt(gx * gx + gz * gz);
+  if (slope < 1e-3) return limit;
+  const along = rise / slope; // m/s of travel up the ramp's axis
+  const share = smoothstep(RAMP_BIG_AIR_SPEED_LO * KT, RAMP_BIG_AIR_SPEED_HI * KT, along);
+  const top = limit + (RAMP_BIG_AIR_VY_MAX - limit) * share;
+  if (!(top > limit)) return limit;
+  const travel = Math.hypot(s.velocity.x, s.velocity.z);
+  const bow = -(gx * d.fx + gz * d.fz) / (slope * (Math.hypot(d.fx, d.fz) || 1));
+  if (along < RAMP_BIG_AIR_ALIGN_COS * travel || bow < RAMP_BIG_AIR_ALIGN_COS) return limit;
+  if (!water.overRampWidth(ramp, s.position.x, s.position.z)) return limit;
+
+  let tooHigh = Math.min(vy, top);
+  if (landsOnCourse(ctx, d, vx, tooHigh, vz)) return top;
+  let onCourse = limit;
+  for (let i = 0; i < RAMP_BIG_AIR_SEARCH_STEPS; i++) {
+    const mid = 0.5 * (onCourse + tooHigh);
+    if (landsOnCourse(ctx, d, vx, mid, vz)) onCourse = mid;
+    else tooHigh = mid;
+  }
+  return onCourse;
+}
+
+const landing = createTrackSample();
+
+const insideChannel = (q: TrackSample, x: number, z: number): boolean =>
+  Math.hypot(x - q.cx, z - q.cz) <= q.halfWidth + RAMP_BIG_AIR_EDGE;
+
+/** Whether the arc from here at (vx, vy, vz) comes down on the course and leaves room to turn. */
+function landsOnCourse(ctx: SimContext, d: BoatDyn, vx: number, vy: number, vz: number): boolean {
+  const s = d.state;
+  const p = s.position;
+  // air drag shortens the arc; Overdrive's air thrust makes up for it
+  const drag = s.overdrive ? 0 : 0.5 * AIR_DRAG * Math.hypot(vx, vz);
+  let surface = s.sample.y;
+  let x = p.x;
+  let z = p.z;
+  // two passes: the second uses the height of the course where the first one came down
+  for (let pass = 0; pass < 2; pass++) {
+    const t = (vy + Math.sqrt(Math.max(0, vy * vy + 2 * GRAVITY * (p.y - surface)))) / GRAVITY;
+    const reach = t * (1 - drag * t);
+    x = p.x + vx * reach;
+    z = p.z + vz * reach;
+    surface = ctx.projector.project(x, surface, z, null, landing).y;
+  }
+  if (!insideChannel(landing, x, z)) return false;
+  x += vx * RAMP_BIG_AIR_RUNOUT;
+  z += vz * RAMP_BIG_AIR_RUNOUT;
+  return insideChannel(ctx.projector.project(x, surface, z, null, landing), x, z);
 }
 
 /** After the world systems ran: derived state, engine model, wake stamping. */

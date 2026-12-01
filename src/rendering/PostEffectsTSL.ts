@@ -15,6 +15,10 @@
  *     -> SMAA or FXAA
  *
  * PostUniforms outlive graph rebuilds, so quality / track / camera changes keep their values.
+ *
+ * MUSIC-REACTIVE COURSE: with features.trip and a PostTripUniforms, the steps of trip/PostTrip.ts are added to
+ * the lens pass (warp, fringe cap, kaleidoscope fold, bloom gain, neutral prism, exposure gain, then hue
+ * rotation and the red clamp after AgX). They are build-time branches: without the flag the graph is unchanged.
  */
 import * as THREE from 'three/webgpu';
 import {
@@ -31,7 +35,12 @@ import { fxaa } from 'three/addons/tsl/display/FXAANode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import type { Node } from 'three/webgpu';
+import { baseQuality, withExtremeKnobs } from '../core/quality';
 import type { QualityPreset } from '../core/types';
+import {
+  tripBloomNode, tripChromaNode, tripExposureNode, tripFoldNode, tripGradeNode, tripPrismNode, tripWarpOffsetNode,
+  type PostTripUniforms,
+} from './trip/PostTrip';
 import { createBeamNode, type VolumetricBeams } from './WeatherBeams';
 
 // The TSL typings are far stricter than the runtime; graph wiring below uses this loose alias.
@@ -53,20 +62,43 @@ export interface PostFeatures {
   chroma: boolean;
   /** Photo-mode depth of field. */
   dof: boolean;
+  /** SSR: buffer scale (the calm-normal target follows it), march quality 0..1, reach m, blur kernel 1..3. */
+  ssrScale: number;
+  ssrQuality: number;
+  ssrDistance: number;
+  ssrBlur: number;
+  /** GTAO: buffer scale (its blur targets follow it) and samples. */
+  aoScale: number;
+  aoSamples: number;
+  /** Samples per floodlight beam. */
+  beamSamples: number;
+  /** Adds the music-reactive course's post steps. Set by the pipeline, never by a quality preset. */
+  trip?: boolean;
 }
 
 export function featuresForQuality(quality: QualityPreset, isWebGPU: boolean, depthOfField = false): PostFeatures {
+  // HIGH QUALITY needs WebGPU: on the fallback it builds exactly what HIGH builds.
+  const preset: QualityPreset = quality === 'extreme' && !isWebGPU ? 'high' : quality;
+  // 'extreme' takes ULTRA's row here; its knobs are applied at the end.
+  const base = baseQuality(preset);
   const f: PostFeatures = {
-    ao: quality === 'ultra',
-    ssr: quality === 'ultra' || quality === 'high',
-    godrays: quality !== 'low',
-    bloom: quality === 'low' ? 'light' : 'full',
-    aa: quality === 'ultra' || quality === 'high' ? 'smaa' : 'fxaa',
-    blurTaps: quality === 'ultra' ? 8 : quality === 'high' ? 7 : quality === 'medium' ? 6 : 5,
-    blurFineTaps: quality === 'ultra' ? 6 : quality === 'high' ? 5 : 4,
-    beams: quality !== 'low',
-    chroma: quality !== 'low',
+    ao: base === 'ultra',
+    ssr: base === 'ultra' || base === 'high',
+    godrays: base !== 'low',
+    bloom: base === 'low' ? 'light' : 'full',
+    aa: base === 'ultra' || base === 'high' ? 'smaa' : 'fxaa',
+    blurTaps: base === 'ultra' ? 8 : base === 'high' ? 7 : base === 'medium' ? 6 : 5,
+    blurFineTaps: base === 'ultra' ? 6 : base === 'high' ? 5 : 4,
+    beams: base !== 'low',
+    chroma: base !== 'low',
     dof: depthOfField,
+    ssrScale: 0.5,
+    ssrQuality: 0.58,
+    ssrDistance: 38,
+    ssrBlur: 2,
+    aoScale: 0.5,
+    aoSamples: 16,
+    beamSamples: 10,
   };
   if (!isWebGPU) {
     // The WebGL2 fallback keeps the look (bloom, shafts, lens) and drops the ray-marched effects.
@@ -76,7 +108,11 @@ export function featuresForQuality(quality: QualityPreset, isWebGPU: boolean, de
     f.blurTaps = Math.min(f.blurTaps, 6);
     f.blurFineTaps = 4;
   }
-  return f;
+  return withExtremeKnobs<PostFeatures>(preset, f, {
+    // 0.6 of the supersampled frame is 0.75 of the screen: sharper reflections at about 1.4x Ultra's SSR pixels
+    ssr: { ssrScale: 0.6 },
+    polish: { blurTaps: 12, blurFineTaps: 8, beamSamples: 16 },
+  });
 }
 
 /** Every artist-facing and per-frame value of the graph. */
@@ -125,6 +161,8 @@ export interface PostGraph {
   readonly camera: THREE.PerspectiveCamera;
   readonly scenePass: N;
   readonly pipeline: THREE.RenderPipeline;
+  /** The lens and display transform pass (diagnostics and headless shader tests). */
+  readonly lensPass: N;
   /**
    * Point the scene pass at another scene seen by the same camera. Nothing in the post chain
    * depends on the scene, so a track switch compiles no new post pipelines.
@@ -146,6 +184,8 @@ export interface PostGraphOptions {
   lensTexture: THREE.Texture;
   noiseTexture: THREE.Texture;
   beams: VolumetricBeams;
+  /** The governed effect values. Used only while features.trip is set. */
+  trip?: PostTripUniforms;
 }
 
 /**
@@ -277,6 +317,7 @@ const agxLook = Fn(([color, exposure, saturation, contrast]: N[]) => {
 
 export function createPostGraph(options: PostGraphOptions): PostGraph {
   const { renderer, scene, camera, features, uniforms: u } = options;
+  const trip = features.trip === true ? options.trip ?? null : null;
   const disposables: { dispose(): void }[] = [];
   const own = <T extends { dispose(): void }>(node: T): T => {
     disposables.push(node);
@@ -307,11 +348,11 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
   let aoResult: N = null;
   if (features.ao) {
     const aoNode: N = own(ao(depthTex, normalTex, camera) as N);
-    aoNode.resolutionScale = 0.5;
+    aoNode.resolutionScale = features.aoScale;
     aoNode.radius.value = 2.8;
     aoNode.thickness.value = 2.4;
     aoNode.scale.value = 1.7;
-    aoNode.samples.value = 16;
+    aoNode.samples.value = features.aoSamples;
 
     const blurPass = (source: N, dx: number, dy: number): N => Fn(() => {
       const st = uv();
@@ -329,8 +370,9 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
       }
       return vec4(sum.div(weights), 0, 0, 1);
     })();
-    const blurH: N = own(rtt(blurPass(aoNode.getTextureNode(), 1, 0), null, null, { resolutionScale: 0.5, depthBuffer: false }) as N);
-    const blurV: N = own(rtt(blurPass(blurH, 0, 1), null, null, { resolutionScale: 0.5, depthBuffer: false }) as N);
+    const blurTarget = (): N => ({ resolutionScale: features.aoScale, depthBuffer: false });
+    const blurH: N = own(rtt(blurPass(aoNode.getTextureNode(), 1, 0), null, null, blurTarget()) as N);
+    const blurV: N = own(rtt(blurPass(blurH, 0, 1), null, null, blurTarget()) as N);
     blurH.name = 'aoBlurH';
     blurV.name = 'aoBlurV';
     aoResult = blurV;
@@ -377,7 +419,8 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
       return vec4(result as N, 1);
     })();
     // (render target names become WGSL identifiers: no spaces)
-    const ssrNormal: N = own(rtt(calmNormal, null, null, { resolutionScale: 0.5, depthBuffer: false }) as N);
+    const ssrNormal: N = own(rtt(calmNormal, null, null,
+      { resolutionScale: features.ssrScale, depthBuffer: false }) as N);
     ssrNormal.name = 'ssrNormal';
     const ssrNode: N = own(ssr(colorTex, depthTex, ssrNormal, {
       metalnessNode: reflectivity,
@@ -386,13 +429,13 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
       roughnessNode: clamp(mix(float(0.2), float(0.52), smoothstep(0.065, 0.13, rough)).add(max(rough.sub(0.2), 0)), 0, 1),
       camera,
     }) as N);
-    ssrNode.resolutionScale = 0.5;
+    ssrNode.resolutionScale = features.ssrScale;
     // Reach is measured from the reflecting plane. Taller / farther things come from the PMREM;
     // marching further only turns thin distant lamps into dotted noise.
-    ssrNode.maxDistance.value = 38;
+    ssrNode.maxDistance.value = features.ssrDistance;
     ssrNode.thickness.value = 1.1;
-    ssrNode.quality.value = 0.58;
-    ssrNode.blurQuality = 2;
+    ssrNode.quality.value = features.ssrQuality;
+    ssrNode.blurQuality = features.ssrBlur;
     ssrTex = ssrNode.getTextureNode();
   }
 
@@ -444,8 +487,8 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
   // ── Floodlight beams through rain mist: analytic single scattering, half resolution ──
   let beamTex: N = null;
   if (features.beams) {
-    const beamNode: N = own(rtt(createBeamNode(options.beams, depthTex, projectionInverse), null, null,
-      { resolutionScale: 0.5, depthBuffer: false }) as N);
+    const beamNode: N = own(rtt(createBeamNode(options.beams, depthTex, projectionInverse, features.beamSamples),
+      null, null, { resolutionScale: 0.5, depthBuffer: false }) as N);
     beamNode.name = 'floodBeams';
     beamTex = beamNode;
     idleWhen(beamNode, () => options.beams.activeCount > 0);
@@ -572,7 +615,11 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
   })();
   const coarse: N = own(rtt(coarseBlur, null, null, { depthBuffer: false }) as N);
   coarse.name = 'speedBlur';
-  idleWhen(coarse, () => (u.speedBlur as N).value + (u.chroma as N).value > 0.0005);
+  // The lens pass samples this only while speedBlur + fringe is above the threshold. On a trip course the fringe is
+  // whatever the hook returns: if that is ever more than the speed fringe, prepare() cannot tell, so never idle.
+  const lensFringe: N = trip ? tripChromaNode(trip, u.chroma) : u.chroma;
+  const speedFringeOnly = lensFringe === u.chroma;
+  idleWhen(coarse, () => !speedFringeOnly || (u.speedBlur as N).value + (u.chroma as N).value > 0.0005);
 
   // ── Lens + display transform ──
   const lensTex: N = texture(options.lensTexture);
@@ -628,14 +675,17 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
     });
 
     const base = st.add(sheetOffset).toVar();
+    // trip 1: swirl and tunnel waves, outside the steering centre only
+    if (trip) base.addAssign(tripWarpOffsetNode(trip, st, u.aspect));
     const centred = base.sub(blurCentre).toVar();
     const radial = length(centred.mul(vec2(u.aspect, 1))).toVar();
     const color = vec3(0).toVar();
 
     // Speed: centre-weighted radial blur with a split red / blue edge.
-    If(u.speedBlur.add(u.chroma).greaterThan(0.0005), () => {
+    // trip 2: the fringe is lensFringe (above), through its hook on a trip course
+    If(u.speedBlur.add(lensFringe).greaterThan(0.0005), () => {
       const smear = smearAt(centred).toVar();
-      const fringe = centred.mul(u.chroma.mul(2.2).mul(smoothstep(0.08, 0.7, radial))).toVar();
+      const fringe = centred.mul(lensFringe.mul(2.2).mul(smoothstep(0.08, 0.7, radial))).toVar();
       const sum = vec3(0).toVar();
       for (let i = 0; i < TAPS; i++) {
         // the fine taps cover exactly one coarse step
@@ -668,7 +718,12 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
       color.assign(mix(color, soft.div(SHEET_TAPS), clamp(sheetAmount.mul(2.2), 0, 0.85)));
     });
 
-    const halo = bloomTex.sample(base).level(0).rgb.toVar();
+    // trip 3: six-sector kaleidoscope fold at the edges
+    if (trip) color.assign(tripFoldNode(trip, color, base, u.aspect, (at: N) => hdr.sample(at).level(0).rgb));
+
+    // trip 4: governed bloom gain
+    const bloomSample: N = bloomTex.sample(base).level(0).rgb;
+    const halo = ((trip ? tripBloomNode(trip, bloomSample) : bloomSample) as N).toVar();
     color.addAssign(halo);
     color.addAssign(color.mul(0.5).add(0.06).mul(sheetGlint.mul(0.42)));
 
@@ -714,8 +769,13 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
       color.assign(mix(color, body, cover));
     });
 
-    const mapped = agxLook(max(color, vec3(0)), u.exposure, u.saturation, u.contrast) as N;
-    const display = sRGBTransferOETF(mapped) as N;
+    // trip 5: brightness-neutral prism and the soft Reduce Flashing rim
+    if (trip) color.assign(tripPrismNode(trip, color, st, u.aspect));
+    // trip 6: governed exposure gain, kept apart from the track's exposure uniform
+    const exposure: N = trip ? tripExposureNode(trip, u.exposure) : u.exposure;
+    const mapped = agxLook(max(color, vec3(0)), exposure, u.saturation, u.contrast) as N;
+    // trip 7: hue rotation in linear light, then the red clamp as the last chromatic operation
+    const display = sRGBTransferOETF((trip ? tripGradeNode(trip, mapped) : mapped) as N) as N;
     const graded = display.mul(u.tint).toVar();
     const shade = uv().sub(0.5).mul(vec2(u.aspect.mul(0.62), 1.05));
     graded.mulAssign(float(1).sub(smoothstep(0.34, 1.02, length(shade)).mul(u.vignette)));
@@ -740,6 +800,7 @@ export function createPostGraph(options: PostGraphOptions): PostGraph {
     camera,
     scenePass,
     pipeline,
+    lensPass: display,
     retarget(next: THREE.Scene) {
       activeScene = next;
       scenePass.scene = next;

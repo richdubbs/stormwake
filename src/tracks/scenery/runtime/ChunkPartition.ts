@@ -7,7 +7,7 @@
  * angular FAR sectors around the course centroid. SceneKit.flush classifies every static triangle (centroid) with
  * `classify`, then packs neighbouring cells of one material into chunks using `order` (see SceneKit).
  *
- * Build-time only (allocates); `classify` itself does not allocate.
+ * Build-time only: it allocates (the constructor, and each grid cell's neighbourhood the first time classify asks for it).
  */
 import type { TrackSpline } from '../../TrackSpline';
 import type { ChunkPartition } from '../kit/SceneKit';
@@ -38,6 +38,12 @@ const FAR_ORDER = 1e6;
 const FAR_STEP = 500;
 const GRID = 96;
 
+/** The samples around one grid cell in search order (ring by ring); ring r is list[ringStart[r] .. ringStart[r + 1]). */
+interface Neighbourhood {
+  list: Int32Array;
+  ringStart: Int32Array;
+}
+
 export class SplinePartition implements ChunkPartition {
   readonly cellCount: number;
   readonly cellLen: number;
@@ -51,6 +57,8 @@ export class SplinePartition implements ChunkPartition {
   private readonly ss: Float32Array;
   private readonly grid = new Map<number, number[]>();
   private readonly ring: number;
+  /** Flush classifies hundreds of thousands of triangles: each cell's ring walk is done once. */
+  private readonly around = new Map<number, Neighbourhood>();
 
   constructor(spline: TrackSpline, private readonly opts: PartitionOptions) {
     const L = spline.mainLength;
@@ -84,35 +92,49 @@ export class SplinePartition implements ChunkPartition {
 
   private cellKey(ix: number, iz: number): number { return (ix + 8192) * 16384 + (iz + 8192); }
 
+  private neighbourhood(ix: number, iz: number): Neighbourhood {
+    const key = this.cellKey(ix, iz);
+    let hood = this.around.get(key);
+    if (hood) return hood;
+    const found: number[] = [];
+    const ringStart = new Int32Array(this.ring + 2);
+    for (let r = 0; r <= this.ring; r++) {
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const list = this.grid.get(this.cellKey(ix + dx, iz + dz));
+          if (list) for (let k = 0; k < list.length; k++) found.push(list[k]!);
+        }
+      }
+      ringStart[r + 1] = found.length;
+    }
+    hood = { list: Int32Array.from(found), ringStart };
+    this.around.set(key, hood);
+    return hood;
+  }
+
   /**
    * Nearest main-line sample (index) within `nearR` metres horizontally, or -1. Height counts too (0.7 x), so stacked
    * channels (cave above lagoon, spiral lift) bin to the sector they belong to.
    */
   private nearest(x: number, y: number, z: number): number {
-    const ix = Math.floor(x / GRID);
-    const iz = Math.floor(z / GRID);
+    const { list, ringStart } = this.neighbourhood(Math.floor(x / GRID), Math.floor(z / GRID));
+    if (list.length === 0) return -1;
     let best = -1;
     const lim = this.opts.nearR * this.opts.nearR;
     let bestScore = Infinity;
     for (let r = 0; r <= this.ring; r++) {
       // ring r cannot hold anything horizontally closer than (r - 1) * GRID
       if (best >= 0 && (r - 1) * GRID > Math.sqrt(bestScore)) break;
-      for (let dx = -r; dx <= r; dx++) {
-        for (let dz = -r; dz <= r; dz++) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-          const list = this.grid.get(this.cellKey(ix + dx, iz + dz));
-          if (!list) continue;
-          for (let k = 0; k < list.length; k++) {
-            const i = list[k]!;
-            const ex = this.sx[i]! - x;
-            const ez = this.sz[i]! - z;
-            const h2 = ex * ex + ez * ez;
-            if (h2 > lim) continue;
-            const ey = (this.sy[i]! - y) * 0.7;
-            const d = h2 + ey * ey;
-            if (d < bestScore) { bestScore = d; best = i; }
-          }
-        }
+      for (let k = ringStart[r]!; k < ringStart[r + 1]!; k++) {
+        const i = list[k]!;
+        const ex = this.sx[i]! - x;
+        const ez = this.sz[i]! - z;
+        const h2 = ex * ex + ez * ez;
+        if (h2 > lim) continue;
+        const ey = (this.sy[i]! - y) * 0.7;
+        const d = h2 + ey * ey;
+        if (d < bestScore) { bestScore = d; best = i; }
       }
     }
     return best;

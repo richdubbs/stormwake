@@ -14,10 +14,14 @@ import type { AnnouncerCue, AudioFrame, AudioMix, MusicState, UISound } from '..
 import type { EventBus } from '../core/EventBus';
 import type { IAudioSystem } from '../core/contracts';
 import { AnnouncerQueue } from './AnnouncerQueue';
-import { Ambience } from './Ambience';
+import { Ambience, type WaterfallEmitter } from './Ambience';
+import { AudioReactive, type ReactiveReading, type SoundtrackSync } from './AudioReactive';
 import { EngineVoicePool } from './EngineVoices';
 import { EventRouter, type RouterSink } from './eventRouter';
-import { applyMix, buildGraph, DUCK_DB, volumeCurve, type AudioGraph } from './graph';
+import { BUILTIN_STATUS, CourseSoundtrack, type AudioSourceStatus } from './ExternalSources';
+import {
+  ACID_LIMITER_CEILING, applyMix, buildGraph, DUCK_DB, LIMITER_CEILING, setLimiterCeiling, volumeCurve, type AudioGraph,
+} from './graph';
 import { createReactiveMusic, type ReactiveMusic } from './ReactiveMusicSynth';
 import { SfxBank } from './SfxBank';
 import { SfxPlayer } from './SfxPlayer';
@@ -40,6 +44,9 @@ export interface AudioSystemOptions {
 }
 
 export type AnnouncerMode = 'synth' | 'speech';
+/** 'arcade' = the reactive race music (sw-music); 'acid' = the music-reactive course's own song or the player's audio. */
+export type Soundtrack = 'arcade' | 'acid';
+export type { AudioSourceStatus, ReactiveReading, SoundtrackSync, WaterfallEmitter };
 
 export interface AudioStats {
   worklets: WorkletSupport;
@@ -74,8 +81,35 @@ export interface AudioSystem extends IAudioSystem {
   readonly announcerMode: AnnouncerMode;
   /** 'speech' uses the browser's speechSynthesis (opt-in): not processed by the broadcast chain. */
   setAnnouncerMode(mode: AnnouncerMode): void;
-  /** Optional world positions of waterfalls so their roar is truly spatial; otherwise it floats ahead of the listener. */
-  setWaterfallEmitters(points: ArrayLike<{ x: number; y: number; z: number }> | null): void;
+  /**
+   * Optional world positions (and reach) of waterfalls, so their roar comes from the right direction; otherwise it
+   * floats ahead of the listener. Loudness always follows AudioFrame.waterfall. Pass null for a scene without them.
+   */
+  setWaterfallEmitters(points: ArrayLike<WaterfallEmitter> | null): void;
+  /**
+   * Cuts every engine, rival and spray voice and every ambience bed, paused or not. Call it whenever the scene on
+   * screen is torn down (restart, race again, quit, a course change), because nothing feeds audio during a load.
+   * The next update() with boats brings them back. A paused update() with no boats at all does the same.
+   */
+  silence(): void;
+
+  // ── soundtrack. The calls below act only while 'acid' is selected; every other course stays on 'arcade'. ──
+  /** Select on entering a course, and select 'arcade' again on EVERY way out of it (that releases mic and file). */
+  setSoundtrack(soundtrack: Soundtrack): void;
+  /** Once per rendered frame: keeps the built-in song locked to the rendered sim time. */
+  syncSoundtrack(input: Readonly<SoundtrackSync>): void;
+  /** Mutes the course's song or file after the analysis tap, so the visuals keep reacting. */
+  setMusicMuted(muted: boolean): void;
+  /** Once per rendered frame (visuals only). One reused object; made up from the beat clock when nothing is audible. */
+  readReactive(dt: number, renderSimTime: number): ReactiveReading;
+  /** Play the player's own .mp3/.wav on a loop. False (see sourceStatus().notice) if refused or not on 'acid'. */
+  loadFile(file: Blob): Promise<boolean>;
+  /** Only from an explicit button. The microphone drives the visuals and is never heard or recorded. */
+  useMicrophone(): Promise<boolean>;
+  useBuiltin(): void;
+  releaseExternal(): void;
+  /** Read-only; `version` changes whenever anything else in it does. */
+  sourceStatus(): Readonly<AudioSourceStatus>;
   /** Audition helpers (used by dev/audio.html): play any catalog sample, centred or at a world position. */
   playSfx(id: SfxId, gain?: number, rate?: number): boolean;
   playSfxAt(id: SfxId, x: number, y: number, z: number, gain?: number): boolean;
@@ -95,7 +129,14 @@ function mergeMix(prev: AudioMix, next: Partial<AudioMix> | null | undefined): A
   };
 }
 
-const EMPTY_WORKLETS: WorkletSupport = { engine: false, music: false, limiter: false };
+const EMPTY_WORKLETS: WorkletSupport = { engine: false, music: false, limiter: false, acid: false };
+
+/** A frame with neither the player nor any rival: no scene is being voiced. */
+function noCraft(frame: AudioFrame): boolean {
+  if (frame.player) return false;
+  for (let i = 0; i < frame.rivals.length; i++) if (frame.rivals[i]!.active) return false;
+  return true;
+}
 
 class AudioEngineImpl implements AudioSystem, RouterSink {
   private ctx: BaseAudioContext | null = null;
@@ -139,6 +180,13 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   private musicApplied: MusicState = 'off';
   private intenseHold = 0;
   private mode: AnnouncerMode;
+  /** Racers in the event the player is in, counted from the last frame that had the player (0 = none yet). */
+  private racers = 0;
+
+  private soundtrack: Soundtrack = 'arcade';
+  private course: CourseSoundtrack | null = null; // exists only while 'acid' is selected and the graph is up
+  private musicMuted = false;
+  private readonly idleReactive = new AudioReactive();
 
   // listener cache (for distance culling + change detection)
   private lx = 0; private ly = 0; private lz = 0;
@@ -251,7 +299,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
       try {
         this.musicSynth = createReactiveMusic(ctx, g.musicBus);
         this.watch('music', this.musicSynth.node);
-        this.musicSynth.setState(this.musicState);
+        if (this.soundtrack === 'arcade') this.musicSynth.setState(this.musicState);
         this.musicApplied = this.musicState;
       } catch (err) { console.warn('[audio] music unavailable:', err); }
     }
@@ -274,6 +322,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
       this.visibilityHandler = () => {
         const c = this.ctx as AudioContext | null;
         if (!c || this.disposed) return;
+        this.course?.setHidden(document.hidden); // the player's file would otherwise play on under a suspended context
         if (document.hidden) void c.suspend().catch(() => undefined);
         else void c.resume().catch(() => undefined);
       };
@@ -287,6 +336,9 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
       }, 100);
     }
     this.isReady = true;
+    // a soundtrack or music state chosen while the bank was rendering takes effect now
+    if (this.soundtrack === 'acid') this.buildCourse();
+    else this.applyMusic(ctx.currentTime, false);
     if (this.paused) this.applyPause(true);
     if (this.pendingCue && !this.paused && performance.now() - this.pendingCueAt < 3000) this.queue.request(this.pendingCue, ctx.currentTime);
     this.pendingCue = null;
@@ -306,10 +358,19 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     const L = frame.listener;
     if (L.x - L.x === 0 && L.y - L.y === 0 && L.z - L.z === 0) { this.lx = L.x; this.ly = L.y; this.lz = L.z; }
     this.updateListener(L);
+    if (frame.player) {
+      let racers = 1;
+      for (let i = 0; i < frame.rivals.length; i++) if (frame.rivals[i]!.active) racers++;
+      this.racers = racers;
+    }
     if (!this.paused) {
       this.pool!.update(d, now, frame);
       this.amb!.update(d, frame);
       this.player!.update(d, now, L.x, L.y, L.z, L.vx, L.vy, L.vz);
+    } else if (noCraft(frame)) {
+      // A paused race frame still carries the player, so an empty one means the scene is being torn down
+      // (restart from the pause menu): its voices must not come back when the pause lifts during the load.
+      this.silence();
     }
     this.updateMusic(now, frame);
     this.queue.update(now);
@@ -365,6 +426,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     this.amb?.dispose(); this.amb = null;
     this.pool?.dispose(); this.pool = null;
     this.musicSynth?.dispose(); this.musicSynth = null;
+    this.course?.dispose(); this.course = null;
     this.graph?.dispose(); this.graph = null;
     this.bank?.buffers.clear();
     const c = this.ctx as AudioContext | null;
@@ -374,8 +436,61 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
 
   // ───────────────────────── extras ─────────────────────────
 
-  setWaterfallEmitters(points: ArrayLike<{ x: number; y: number; z: number }> | null): void { this.amb?.setWaterfallEmitters(points); this.pendingEmitters = points; }
-  private pendingEmitters: ArrayLike<{ x: number; y: number; z: number }> | null = null;
+  setWaterfallEmitters(points: ArrayLike<WaterfallEmitter> | null): void { this.amb?.setWaterfallEmitters(points); this.pendingEmitters = points; }
+  private pendingEmitters: ArrayLike<WaterfallEmitter> | null = null;
+
+  silence(): void {
+    if (!this.isReady || this.disposed) return;
+    try {
+      this.pool!.silence();
+      this.amb!.silence(this.ctx!.currentTime);
+    } catch (err) { this.warnOnce('silence', err); }
+  }
+
+  // ───────────────────────── soundtrack ─────────────────────────
+
+  setSoundtrack(soundtrack: Soundtrack): void {
+    if (this.disposed || soundtrack === this.soundtrack) return;
+    this.soundtrack = soundtrack;
+    this.finalLap = false;
+    this.intenseHold = 0;
+    if (this.isReady) this.buildCourse(); // before unlock, doUnlock() does it
+  }
+
+  /** Brings the graph in line with the selected soundtrack. The course's nodes exist only while 'acid' is selected. */
+  private buildCourse(): void {
+    const ctx = this.ctx, g = this.graph;
+    this.course?.dispose();
+    this.course = null;
+    if (!ctx || !g) return;
+    const acid = this.soundtrack === 'acid';
+    this.musicSynth?.setLevel(acid ? 0 : 1); // level 0 silences sw-music at once; its 'off' waits for a bar line
+    setLimiterCeiling(g, acid ? ACID_LIMITER_CEILING : LIMITER_CEILING, ctx.currentTime);
+    if (acid) {
+      try {
+        const course = new CourseSoundtrack(ctx, g.musicBus, {
+          acidAvailable: this.worklets.acid,
+          onProcessorError: () => { this.workletErrorCount++; this.opts.onWorkletError?.('acid'); },
+        });
+        if (course.songError) console.warn('[audio] course song unavailable:', course.songError);
+        course.setMuted(this.musicMuted);
+        course.setPaused(this.paused);
+        this.course = course;
+      } catch (err) { console.warn('[audio] course soundtrack unavailable:', err); }
+    }
+    this.applyMusic(ctx.currentTime, false);
+  }
+
+  syncSoundtrack(input: Readonly<SoundtrackSync>): void { this.course?.sync(input); }
+  setMusicMuted(muted: boolean): void { this.musicMuted = muted; this.course?.setMuted(muted); }
+  readReactive(dt: number, renderSimTime: number): ReactiveReading {
+    return this.course ? this.course.readReactive(dt, renderSimTime) : this.idleReactive.update(dt, renderSimTime, false);
+  }
+  loadFile(file: Blob): Promise<boolean> { return this.course ? this.course.loadFile(file) : Promise.resolve(false); }
+  useMicrophone(): Promise<boolean> { return this.course ? this.course.useMicrophone() : Promise.resolve(false); }
+  useBuiltin(): void { this.course?.useBuiltin(); }
+  releaseExternal(): void { this.course?.releaseExternal(); }
+  sourceStatus(): Readonly<AudioSourceStatus> { return this.course?.status ?? BUILTIN_STATUS; }
 
   playSfx(id: SfxId, gain = 1, rate = 1): boolean {
     return this.isReady && !!this.player && this.player.play(id, gain, rate, false, 0, 0, 0, 0);
@@ -411,6 +526,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   }
   cue(cue: AnnouncerCue): void { this.queue.request(cue, this.now()); }
   slam(boat: number, energy: number): void { this.pool?.slam(boat, energy); }
+  fieldSize(): number { return this.racers; }
   /** RouterSink: the final lap lifts the race arrangement automatically (the integrator may also call setMusic('final')). */
   music(state: MusicState): void {
     if (state !== 'final') return;
@@ -448,19 +564,22 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
   }
 
   private updateMusic(now: number, frame: AudioFrame): void {
-    if (!this.musicSynth) return;
+    if (!this.musicSynth && !this.course) return;
     this.applyMusic(now, !!(frame.player && frame.player.overdrive));
   }
 
   private applyMusic(now: number, boosting: boolean): void {
-    if (!this.musicSynth) return;
+    if (!this.musicSynth && !this.course) return;
     let eff = this.musicState;
     if (this.finalLap && (eff === 'race' || eff === 'intense')) eff = 'final';
     else if (eff === 'race') {
       if (boosting) this.intenseHold = now + 3.6; // ~2 bars at 142 BPM: Overdrive raises layer 3, then lets go
       if (now < this.intenseHold) eff = 'intense';
     }
-    if (eff !== this.musicApplied) { this.musicSynth.setState(eff); this.musicApplied = eff; }
+    // only the selected soundtrack is given the state; both setState()s ignore a repeat
+    if (this.soundtrack === 'acid') { this.musicSynth?.setState('off'); this.course?.setState(eff); }
+    else this.musicSynth?.setState(eff);
+    this.musicApplied = eff;
   }
 
   private applyPause(p: boolean): void {
@@ -473,6 +592,7 @@ class AudioEngineImpl implements AudioSystem, RouterSink {
     g.musicPauseLP.frequency.setTargetAtTime(p ? 700 : 20000, now, 0.08);
     g.musicPause.gain.cancelScheduledValues(now);
     g.musicPause.gain.setTargetAtTime(p ? 0.6 : 1, now, 0.08);
+    this.course?.setPaused(p); // the beat-locked song holds its place (and the player's file pauses) with the game
     if (p) { this.queue.clear(); this.player?.stopAll(); }
   }
 

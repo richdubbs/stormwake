@@ -3,9 +3,11 @@
  * realistic fake data. All actions are logged to window.__actions and wired to plausible navigation so
  * the whole menu flow can be clicked or driven with keyboard / gamepad.
  *
- *   ?screen=title | track | track-ironvale | track-slalom | track-champ | track-locked | boat | boat-morph |
- *           boat-phantom | boat-phantom-unlocked | loading | pause | settings | results | results-p5 |
- *           results-failed | results-slalom | results-champ | results-champ-won | photo | notice | hud-<scenario>
+ *   ?screen=title | track | track-ironvale | track-slalom | track-champ | track-locked | track-sixth | boat |
+ *           boat-morph | boat-phantom | boat-phantom-unlocked | loading | pause | pause-trip | settings | results |
+ *           results-p5 | results-failed | results-slalom | results-champ | results-champ-won | photo | notice |
+ *           dropin | hud-<scenario> | trip-<scenario> (the HUD of a trip course)
+ * Online screens have their own harness: dev/ui-net.html.
  *   &still=1   freeze animation (deterministic screenshots)    &fresh=1  no saved records
  *   &unlocked=1  Apex Phantom + gold livery unlocked           &log=1    on-screen action log
  *   &input=0   do not attach the real InputManager
@@ -13,14 +15,14 @@
  */
 import { EventBus } from '../src/core/EventBus';
 import { SettingsStore } from '../src/core/SettingsStore';
-import type { IInputManager, IUI, UIActions } from '../src/core/contracts';
+import type { IInputManager, TripHudSource, UIActions } from '../src/core/contracts';
 import { createHudModel } from '../src/core/state';
 import type { BoatId, GameMode, HudModel, PhotoParams, TrackId, UINav } from '../src/core/types';
 import {
   HUD_SCENARIOS, applyHudScenario, fakeChampionship, fakeCourse, fakeResults, fakeStats, hudScenarioMode,
   type HudScenarioName,
 } from '../src/ui/fixtures';
-import { createUI } from '../src/ui/UIRoot';
+import { createUI, type UI } from '../src/ui/UIRoot';
 import { BOAT_BY_ID } from '../src/boats/boatCatalog';
 import { createBackdrop } from './uiBackdrop';
 
@@ -49,8 +51,21 @@ const log = (name: string, ...args: unknown[]): void => {
 };
 
 const course = fakeCourse();
+/** The test course dressed as a trip course, with a fake soundtrack. */
+const tripLayout = {
+  ...course.layout,
+  trip: {
+    zones: [{ s0: 0, key: 'melt' as const, name: 'THE MELTING SPILLWAY' }], blendM: 60, portals: [], speedUnit: 'mph' as const,
+  },
+};
+const tripStatus = { source: 'builtin' as const, muted: false };
+const tripSource: TripHudSource = {
+  bands: Float32Array.from({ length: 32 }, (_, i) => 0.25 + 0.6 * Math.abs(Math.sin(i * 0.7))),
+  status: () => tripStatus,
+  requestHudFlash: () => true,
+};
 const backdrop = createBackdrop(document.getElementById('app')!, still);
-let ui!: IUI;
+let ui!: UI;
 let hudName: HudScenarioName = 'racing';
 const model: HudModel = createHudModel();
 let hudT = still ? 0 : 0;
@@ -59,12 +74,13 @@ let mode: GameMode = 'arcade';
 let trackId: TrackId = 'solaris';
 let boat: BoatId = 'barracuda';
 
+let onTrip = false;
 const showHud = (name: HudScenarioName): void => {
   hudName = name;
   hudT = 0;
   hudClock = 0;
   applyHudScenario(model, name, 0, course.spline);
-  ui.showHUD(course.layout, course.spline, hudScenarioMode(name));
+  ui.showHUD(onTrip ? tripLayout : course.layout, course.spline, hudScenarioMode(name));
   ui.updateHUD(model, 0);
   window.setTimeout(() => fireDemoEvents(name), 120);
 };
@@ -86,8 +102,12 @@ function fireDemoEvents(name: HudScenarioName): void {
 const photo: PhotoParams = { fov: 60, roll: 0, depthOfField: false, focusDistance: 20, aperture: 0.4, exposure: 1 };
 
 function showScreen(name: string): void {
-  if (name.startsWith('hud-')) { showHud(name.slice(4) as HudScenarioName); return; }
+  onTrip = name.startsWith('trip-') || name === 'pause-trip';
+  if (name.startsWith('hud-') || name.startsWith('trip-')) { showHud(name.slice(name.indexOf('-') + 1) as HudScenarioName); return; }
   switch (name) {
+    case 'dropin': ui.showDropIn(); break;
+    case 'pause-trip': showHud('racing'); ui.showPause(); break;
+    case 'track-sixth': ui.showTrackSelect('arcade'); for (let i = 0; i < 5; i++) nav('right'); break;
     case 'title': ui.showTitle(); break;
     case 'track': mode = 'arcade'; ui.showTrackSelect('arcade'); break;
     case 'track-ironvale': mode = 'arcade'; ui.showTrackSelect('arcade'); trackId = 'ironvale'; nav('right'); break;
@@ -101,7 +121,11 @@ function showScreen(name: string): void {
     case 'boat-phantom-unlocked': ui.showBoatSelect({ mode: 'arcade', trackId: 'solaris', boat: 'phantom', livery: 0 }); break;
     case 'loading': ui.showLoading(0.62, 'COMPILING WATER SHADERS'); break;
     case 'pause': showHud('racing'); ui.showPause(); break;
-    case 'settings': ui.showTrackSelect('arcade'); (document.querySelector('.sw-gear') as HTMLElement | null)?.click(); break;
+    case 'settings':
+      ui.showTrackSelect('arcade');
+      // after the shell's short click lock on a fresh screen
+      window.setTimeout(() => (document.querySelector('.sw-gear') as HTMLElement | null)?.click(), 400);
+      break;
     case 'results': ui.showResults(fakeResults({ position: 1 }), null, { newLap: true, newTotal: true }); break;
     case 'results-p5': ui.showResults(fakeResults({ position: 5, medal: null }), null, { newLap: false, newTotal: false }); break;
     case 'results-failed': ui.showResults(fakeResults({ position: 12, failed: true, medal: null }), null, { newLap: false, newTotal: false }); break;
@@ -160,9 +184,11 @@ const actions: UIActions = {
   orbitPhoto(a, b, c) { log('orbitPhoto', a.toFixed(3), b.toFixed(3), c.toFixed(3)); },
   capturePhoto() { log('capturePhoto'); },
   uiSound(kind) { log('uiSound', kind); },
+  dropIn() { log('dropIn'); showScreen('trip-countdown3'); },
+  toggleMusicMute() { log('toggleMusicMute'); (tripStatus as { muted: boolean }).muted = !tripStatus.muted; },
 };
 
-ui = createUI({ root: document.getElementById('ui')!, bus, actions, settings });
+ui = createUI({ root: document.getElementById('ui')!, bus, actions, settings, trip: tripSource });
 const w = window as unknown as Record<string, unknown>;
 w.__ui = ui;
 w.__actions = actionLog;

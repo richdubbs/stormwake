@@ -2,11 +2,14 @@
  * Title / attract screen: the live 3D flyover shows through; on top sit the chrome STORMWAKE emblem
  * (art/emblem.ts, with its water-caustic reflection sweep), a pulsing PRESS START prompt and a footer.
  * The whole screen is one hit area: a click anywhere, Enter or the pad's A/Start calls actions.start()
- * exactly once per activation (the first user gesture, which also unlocks audio).
+ * exactly once per activation (the first user gesture, which also unlocks audio). The graphics switch under the
+ * prompt is the exception: clicking it, or Enter / A while it is highlighted, only changes the preset.
  */
+import { TRACKS } from '../../tracks/trackCatalog';
 import { createEmblem, EMBLEM_CSS, type EmblemArt } from '../art/emblem';
 import { ActivationGate, sweepPhase } from '../art/titleLogic';
 import { hint } from '../kit/controls';
+import { createPerfSwitch } from '../kit/perfSwitch';
 import { Disposer, el, retrigger } from '../kit/dom';
 import { navigable } from '../kit/nav';
 import type { TitleScreen, UIContext } from '../types';
@@ -34,7 +37,7 @@ export const TITLE_CSS = /* css */ `
 .sw-title__tag::after { left: 100%; background: linear-gradient(270deg, transparent, var(--sw-cyan)); }
 .sw-title__dot { width: 7px; height: 7px; background: var(--sw-cyan); transform: rotate(45deg); box-shadow: 0 0 8px var(--sw-cyan); flex: none; }
 
-.sw-title__prompt { position: absolute; left: 50%; bottom: 84px; width: 760px; margin-left: -380px; display: flex; flex-direction: column; align-items: center; gap: 12px;
+.sw-title__prompt { position: absolute; left: 50%; bottom: 128px; width: 760px; margin-left: -380px; display: flex; flex-direction: column; align-items: center; gap: 12px;
   padding: 18px 0 14px; pointer-events: auto; cursor: pointer; }
 .sw-title__prompt::before { content: ""; position: absolute; inset: -10px -30px; z-index: -1; pointer-events: none;
   background: radial-gradient(ellipse at center, rgba(2,8,14,.62) 0%, rgba(2,8,14,.4) 45%, transparent 72%); }
@@ -56,6 +59,10 @@ export const TITLE_CSS = /* css */ `
   font-size: 14px; letter-spacing: .18em; text-transform: uppercase; color: #a9c6da; text-shadow: 0 1px 0 rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.9); }
 .sw-title__foot .sw-mono { font-size: 13px; letter-spacing: .08em; text-transform: none; }
 .sw-title__foot .sw-key { margin-right: 8px; }
+
+/* the graphics switch: centred between the prompt and the footer, its caption always readable */
+.sw-title .sw-perf { position: absolute; left: 50%; bottom: 68px; transform: translateX(-50%); }
+.sw-title.is-in .sw-perf { animation: sw-fade .6s ease-out 1s both; }
 `;
 
 export function createTitleScreen(ctx: UIContext): TitleScreen {
@@ -70,10 +77,8 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   const tag = el('div', { class: 'sw-title__tag' },
     el('span', { class: 'sw-title__tagbg' }),
     el('span', { class: 'sw-badge' }, 'PHASE I'),
-    el('span', { class: 'sw-title__dot' }),
-    el('span', {}, 'SOLARIS COVE'),
-    el('span', { class: 'sw-title__dot' }),
-    el('span', {}, 'IRONVALE SPILLWAY'));
+    // every course that can be raced, in catalog order
+    ...TRACKS.filter((t) => t.playable).flatMap((t) => [el('span', { class: 'sw-title__dot' }), el('span', {}, t.name)]));
   const top = el('div', { class: 'sw-title__top' }, emblemBox, tag);
 
   const chev = (): HTMLElement => el('span', { class: 'sw-title__chev' }, el('i', {}, '▶'), el('i', {}, '▶'), el('i', {}, '▶'));
@@ -86,11 +91,14 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   prompt.setAttribute('aria-label', 'Press start');
 
   const foot = el('div', { class: 'sw-title__foot' },
-    el('span', { class: 'sw-mono' }, 'v0.1 · PHASE I'),
+    el('span', { class: 'sw-mono' }, 'v0.2 · PHASE I'),
     el('span', { class: 'sw-kb-only' }, el('span', { class: 'sw-key' }, 'O'), 'SETTINGS'));
 
   const hit = el('div', { class: 'sw-title__hit' });
-  const root = el('div', { class: 'sw-screen sw-title' }, hit, top, prompt, foot);
+  const perf = createPerfSwitch(ctx);
+  perf.el.classList.add('sw-perf--open');
+  const root = el('div', { class: 'sw-screen sw-title' }, hit, top, prompt, perf.el, foot);
+  dispose.add(() => perf.dispose());
 
   let elapsed = 0;
   let offFrame: (() => void) | null = null;
@@ -108,6 +116,11 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   navigable(prompt, { confirm: () => { fire(); } });
   dispose.listen(hit, 'click', () => { if (!drawerOpen()) fire(); });
   dispose.listen(prompt, 'click', () => { if (!drawerOpen()) fire(); });
+  // A mouse that used the switch hands the highlight back when it leaves, so Enter still does what PRESS START says.
+  // A highlight moved there by keys or pad stays: no pointer leaves.
+  dispose.listen(perf.el, 'pointerleave', () => {
+    if (!ctx.settingsOpen() && perf.el.classList.contains('is-focus')) ctx.focus(prompt);
+  });
 
   const tick = (dt: number): void => {
     if (document.hidden) return; // nothing to show; the shared rAF loop is paused by the browser anyway
@@ -138,9 +151,9 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
     onNav(nav) {
       if (nav === 'start') return fire();
       if (nav === 'confirm') {
-        // Something else owns the focus (the settings gear, reached by mouse hover or pad): let it act.
+        // Something else owns the focus (the graphics switch or the settings gear): let it act.
         const f = root.closest('.sw-root')?.querySelector('.is-focus');
-        if (f && !root.contains(f)) return false;
+        if (f && f !== prompt) return false;
         return fire();
       }
       return false;

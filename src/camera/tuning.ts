@@ -136,6 +136,78 @@ export const CAMERA = {
     liftReleaseRate: 3, // 1/s
   },
 
+  /** PERFECT SUPER START (spec 2.2): the camera is thrown back and snaps in again, with an FOV punch and blur. */
+  superStart: {
+    aftImpulse: 22, // m/s into the arm spring: about 2 m of pull-back, back within about half a second
+    trauma: 0.22,
+    blurS: 0.6, // s: launchBlur falls from 1 to 0 over this
+  },
+
+  /** Results podium (spec 10.2): a short, raised orbit round the winner, whatever the chase camera was doing. */
+  podium: {
+    distance: 13.5, // m
+    pitchDeg: 15,
+    lookHeight: 1.0, // m above the winner's origin
+    yawFromHeadingDeg: 140, // starts off the front quarter, with the wake behind the boat
+    /** Where a wall pulls the camera in closer than this (m, in 3D), it rises instead, up to maxRise. */
+    minDistance: 7.5,
+    maxRise: 6.5, // m above the winner, low enough for the tunnels and arches
+    pullSpeed: 12, // m/s: the fastest the walls may move the camera off its orbit (the orbit itself runs at about 3)
+  },
+
+  /**
+   * Extra water clearance of the music-reactive course. It applies only where the water sampler has a beat swell
+   * (WaterField.beatSwellField), which no other course has.
+   *
+   * Why it exists: on that course the hull is carried up to 2.7 m under the surface for a moment (the Ascension climb,
+   * the foot of The Fall, the Lotus Slipstream), and its water is close to opaque. A camera that follows the hull down
+   * ends up half a metre over the water, or under the main channel's sheet when the boat is on the side route below.
+   */
+  beatCourse: {
+    /** The camera's least height over every water sheet at its own position, m (applied at once). */
+    hardAbove: 0.9,
+    /** The height it settles to over that water, m. */
+    above: 1.6,
+    /**
+     * While the hull is under the surface, the camera also stays this far above the SURFACE at the boat, m: in full
+     * once the surface is underFull over the hull's origin, not at all up to underFrom (an ordinary ride).
+     */
+    aboveBoatWater: 2.5,
+    underFrom: 0.2,
+    underFull: 1.1,
+    /** Height of the point on the boat the camera must see: over its origin, and never under the surface above it. */
+    targetUp: 1.0,
+    targetOverWater: 0.35,
+    /** The line from the lens to that point clears the water by this much, m ... */
+    lineMargin: 0.6,
+    /** ... at these shares of the way. Nearer the boat than hullRadius the drawn water opens round the hull. */
+    lineAt: [0.18, 0.34, 0.5, 0.66] as readonly number[],
+    hullRadius: 4.5,
+    maxLift: 7,
+    /** Share of the hull's depth under the surface that the look-at point rises by. */
+    aimFollow: 0.75,
+    liftAttackRate: 9, // 1/s
+    liftReleaseRate: 1.8, // 1/s
+    /**
+     * The main channel is also asked directly while the boat or the lens is beside a side route: the route can lie
+     * metres under the main sheet and its skirt. Searched from `searchBack` m behind the boat to `searchAhead` m ahead
+     * of it, as far outside the channel as its water is drawn, and ignored where that sheet is more than `overhead` m
+     * above both the boat and the lens.
+     */
+    searchBack: 48,
+    searchAhead: 24,
+    overhead: 7,
+  },
+
+  /** Music-reactive course view offsets (setTripView). They never reach writeProbeView. */
+  trip: {
+    fovMaxDeg: 4,
+    rollMaxDeg: 15,
+    fovRate: 8, // 1/s
+    rollRate: 3, // 1/s
+    rollMaxDegPerS: 24,
+  },
+
   /** A boat jump larger than this between frames is a reset/teleport: snap. */
   teleportDistance: 60,
   /** dt is clamped to this inside the rig (hitch protection). */

@@ -205,9 +205,11 @@ export function buildInnerRun(sh: Shared): void {
   for (let i = 0; i < 4; i++) {
     const sp = spotAt(sh, 1, rr(rnd, 60, 440), rr(rnd, -7, 7));
     if (!sp || sp.cap < 1.4) continue;
-    if (i % 2 === 0) {
-      brazier(out, new LF(sp.x, sp.y, sp.z, rnd() * TAU), { scale: Math.min(0.95, sp.cap / 1.35), glow: 7.5 }, detail);
-      addLight(sh, sp.x, sp.y + 1.2, sp.z, '#ff9440', 300, 18, i * 2.1);
-    } else for (let a = 0; a < 3; a++) amphora(out, new LF(sp.x + a * 0.6, sp.y + 0.22, sp.z + (a % 2) * 0.5, rnd() * 3, Math.PI / 2, 0), detail);
+    out.submerged(sp.water, () => {
+      if (i % 2 === 0) {
+        brazier(out, new LF(sp.x, sp.y, sp.z, rnd() * TAU), { scale: Math.min(0.95, sp.cap / 1.35), glow: 7.5 }, detail);
+        addLight(sh, sp.x, sp.y + 1.2, sp.z, '#ff9440', 300, 18, i * 2.1);
+      } else for (let a = 0; a < 3; a++) amphora(out, new LF(sp.x + a * 0.6, sp.y + 0.22, sp.z + (a % 2) * 0.5, rnd() * 3, Math.PI / 2, 0), detail);
+    });
   }
 }

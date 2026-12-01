@@ -6,10 +6,12 @@
 import { describe, expect, it } from 'vitest';
 import { BOATS } from '../src/boats/boatCatalog';
 import { createAIDirector } from '../src/ai/AIDirector';
-import { RB_CATCH, RB_FINAL_LAP_CATCH, RB_SLOW, rubberBandTarget } from '../src/ai/RubberBand';
+import {
+  COURSE_PACE, RB_CATCH, RB_FINAL_LAP_CATCH, RB_SLOW, RubberBandDirector, inSightCone, rubberBandTarget,
+} from '../src/ai/RubberBand';
 import type { AIArchetype, AIRaceInfo } from '../src/ai/types';
 import { wrapDelta } from '../src/core/math';
-import { FIXED_DT, type BoatId, type BoatState, type RacerProgress } from '../src/core/types';
+import { FIXED_DT, createTrackSample, type BoatId, type BoatState, type RacerProgress } from '../src/core/types';
 import { createRig, FLAT_WAVES, heapUsed, obtainGc, type Rig } from '../src/physics/testing';
 
 const log = (s: string): void => {
@@ -351,6 +353,27 @@ describe('Rubber band', () => {
     expect(ai.rubberBandKt, 'within 90 m but off screen').toBeGreaterThan(RB_CATCH - 2.5);
   });
 
+  it('sees rivals within 55 degrees of the player heading, in plan view, and none behind', () => {
+    const rig = createRig({ boats: ['valkyrie', 'barracuda'] });
+    const player = rig.boats[0]!;
+    const rival = rig.boats[1]!;
+    const cases: readonly [number, boolean][] = [
+      [0, true], [54, true], [-54, true], [56, false], [-56, false], [90, false], [180, false],
+    ];
+    for (const yaw of [0, 0.7, 2.9, -2.2]) {
+      player.yaw = yaw;
+      for (const [deg, seen] of cases) {
+        const a = yaw + deg * (Math.PI / 180);
+        rival.position.set(
+          player.position.x - Math.sin(a) * 60, player.position.y + 25, player.position.z - Math.cos(a) * 60,
+        );
+        expect(inSightCone(player, rival), `yaw ${yaw} bearing ${deg}`).toBe(seen);
+      }
+    }
+    rival.position.copy(player.position);
+    expect(inSightCone(player, rival)).toBe(true);
+  });
+
   it('applies to an attract-mode AI that drives the player\'s own boat (distance term is zero)', () => {
     const rig = createRig({ boats: ['valkyrie', 'barracuda'] });
     const director = createAIDirector({ sim: rig.sim, layout: rig.layout, spline: rig.spline });
@@ -370,6 +393,101 @@ describe('Rubber band', () => {
     expect(rig.boats[0]!.rubberBandKt).toBe(0);
     expect(rig.boats[1]!.rubberBandKt).toBeLessThan(-RB_SLOW + 0.5); // 300 m ahead of the camera boat
   });
+});
+
+describe('Course pace', () => {
+  it('Ironvale trims every rival, masked or not, and keeps only part of the catch-up; the player is untouched', () => {
+    const pace = COURSE_PACE.ironvale!;
+    expect(pace.trimKt).toBeLessThan(0);
+    expect(pace.catchShare).toBeGreaterThan(0);
+    expect(pace.catchShare).toBeLessThan(1);
+    expect(COURSE_PACE.solaris, 'Solaris keeps the plain band').toBeUndefined();
+    const rig = createRig({ boats: ['valkyrie', 'barracuda'] });
+    const player = rig.boats[0]!;
+    const rival = rig.boats[1]!;
+    const bands = new RubberBandDirector(pace);
+    const run = (metresAway: number, distPlayer: number, distAi: number): number => {
+      rival.position.copy(player.position);
+      rival.position.x += metresAway;
+      for (let i = 0; i < 120 * 10; i++) {
+        bands.beginTick();
+        bands.update(rival, player, distPlayer, distAi, false, FIXED_DT);
+      }
+      return rival.rubberBandKt;
+    };
+    expect(run(600, 1000, 600), 'far behind').toBeCloseTo(RB_CATCH * pace.catchShare + pace.trimKt, 1);
+    expect(run(600, 600, 1000), 'far ahead').toBeCloseTo(-RB_SLOW + pace.trimKt, 1);
+    expect(run(30, 1000, 600), 'in sight and close: no band, still the course pace').toBeCloseTo(pace.trimKt, 1);
+    bands.update(player, player, 1000, 1000, false, FIXED_DT);
+    expect(player.rubberBandKt).toBe(0);
+  });
+});
+
+describe('Aegis courtesy', () => {
+  /** One AI tick on a straight: the rival runs left of its line, a boat sits just astern to its right. */
+  function steerBeside(armed: boolean, person: boolean): number {
+    const rig = createRig({ boats: ['valkyrie', 'barracuda'], waves: FLAT_WAVES });
+    const director = createAIDirector({ sim: rig.sim, layout: rig.layout, spline: rig.spline });
+    director.addRacer(rig.boats[1]!, 'apexCarver', 9);
+    const [other, ai] = rig.boats as [BoatState, BoatState];
+    const q = createTrackSample();
+    const s = 60;
+    const lineU = director.racerOf(1)!.lines[0]!.u[Math.round(s / (rig.spline.mainLength / director.racerOf(1)!.lines[0]!.u.length))]!;
+    const place = (b: BoatState, along: number, u: number): void => {
+      rig.spline.sampleAt(0, s + along, u, q);
+      b.position.set(q.cx + q.rx * u, b.position.y, q.cz + q.rz * u);
+      b.yaw = Math.atan2(-q.tx, -q.tz);
+      b.velocity.set(q.tx * 45, 0, q.tz * 45);
+      b.speed = 45;
+      b.cursor.branch = 0;
+      b.cursor.s = b.cursor.mainS = s + along;
+      b.finished = false;
+      b.frozen = false;
+      rig.spline.project(b.position.x, b.position.y, b.position.z, b.cursor, b.sample);
+    };
+    place(ai, 0, lineU - 9);
+    place(other, -2, lineU - 3);
+    ai.overdrive = armed;
+    ai.airTime = 0;
+    const progress: RacerProgress[] = [0, 1].map((i) => ({
+      boat: i, lap: 1, distance: s, lapTime: 0, lapTimes: [], bestLap: 0, totalTime: 0, position: i + 1,
+      finished: false, finishTime: 0, nextCheckpoint: 0,
+    }));
+    // person = false: nobody in this field is that boat (the one human is the AI's own id).
+    director.update(rig.inputs, FIXED_DT, {
+      progress, playerId: 0, racing: true, lapCount: 3, time: 20, humans: person ? [0] : [1],
+    });
+    return rig.inputs[1]!.steer;
+  }
+
+  it('an armoured rival does not steer across into a person beside it; otherwise it takes its line', () => {
+    const toLine = steerBeside(false, true);
+    expect(toLine, 'unarmed: back toward the line, to the right').toBeGreaterThan(0.2);
+    expect(steerBeside(true, false), 'armed beside another AI').toBeGreaterThan(0.2);
+    expect(steerBeside(true, true), 'armed beside a person').toBeLessThan(0.1);
+  });
+
+  it('does not light Overdrive with a person right beside it', () => {
+    const lights = (beside: boolean): number => {
+      const h = createHarness({ boats: ['valkyrie', 'barracuda'], archetypes: ['apexCarver'], laps: 2, ai: [1] });
+      const [person, ai] = h.rig.boats as [BoatState, BoatState];
+      person.frozen = true;
+      let ignitions = 0;
+      for (let i = 0; i < 120 * 12; i++) {
+        ai.fuel = 8;
+        const side = beside ? 7 : 600;
+        const fx = -Math.sin(ai.yaw);
+        const fz = -Math.cos(ai.yaw);
+        person.position.set(ai.position.x + fx * 8 - fz * side, ai.position.y, ai.position.z + fz * 8 + fx * side);
+        const was = h.rig.inputs[1]!.boost;
+        h.step();
+        if (h.rig.inputs[1]!.boost && !was) ignitions++;
+      }
+      return ignitions;
+    };
+    expect(lights(false)).toBeGreaterThanOrEqual(1);
+    expect(lights(true)).toBe(0);
+  }, 60_000);
 });
 
 // ───────────────────────────── 5. stability assist ─────────────────────────────

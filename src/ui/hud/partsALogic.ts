@@ -1,7 +1,9 @@
 /**
  * Pure, DOM-free logic behind the "A" HUD parts (PositionPanel, CheckpointClock, CalloutFeed, StartSequence).
- * Everything here is unit-tested in tests/uiHudA.test.ts and allocation-free on the per-frame paths.
+ * Everything here is unit-tested in tests/uiHudA.test.ts (reward banners: tests/uiHudRewards.test.ts) and
+ * allocation-free on the per-frame paths.
  */
+import type { GameEvent, GameEventType } from '../../core/EventBus';
 import { FADE_FRACTION, SNAP_WINDOW } from '../../game/StartRhythm';
 
 // ───────────────────────────── time formatting ─────────────────────────────
@@ -341,6 +343,105 @@ export class EventRing {
   }
 
   clear(): void { this.head = 0; this.count = 0; }
+}
+
+// ───────────────────────────── reward banners ─────────────────────────────
+
+/** The gameplay events that announce a reward in the callout feed (spec 10.2). */
+export const REWARD_EVENTS = [
+  'overdrive:on', 'vault', 'wakejump', 'megaair', 'land', 'aegis', 'shortcut',
+] as const satisfies readonly GameEventType[];
+
+/**
+ * The four rewards that come up all the time: each has a minimum gap of its own (seconds). Between them, any two are
+ * MINOR_BANNER_SPACING apart unless the newer one ranks higher, so one landing never stacks two of them. One that is
+ * held back is dropped without restarting its gap.
+ */
+export const MINOR_BANNERS = {
+  megaAir: { rank: 3, gap: 15 },
+  cleanSkim: { rank: 2, gap: 15 },
+  wakeJump: { rank: 1, gap: 20 },
+  overdrive: { rank: 0, gap: 25 },
+} as const;
+export type MinorBanner = keyof typeof MINOR_BANNERS;
+export const MINOR_BANNER_SPACING = 5;
+/**
+ * AEGIS SMASH!, SHORTCUT DISCOVERED!, DOUBLE VAULT! and FINAL LAP are rare and always show. After one of them the four
+ * frequent rewards wait this long, so nothing pushes it down the stack.
+ */
+export const HEADLINE_QUIET = 2.5;
+/** `vault` event style of a Double Vault. */
+const DOUBLE_VAULT_STYLE = 3;
+
+/**
+ * A Clean Skim worth announcing: a clean landing of a flight the simulation graded. On `land`, `value` is the grade
+ * (0 = clean) and `other` is the seconds of fuel the landing paid back, or -1 (the default) for a flight that was
+ * not graded: chop skips and short hops also report grade 0 but earn nothing.
+ */
+export function isCleanSkim(grade: number, refund: number): boolean { return grade === 0 && refund >= 0; }
+
+/** "CLEAN SKIM +0.5s" with what was really paid (hundredths), or "CLEAN SKIM!" when nothing was. */
+export function cleanSkimText(refund: number): string {
+  const r = Math.round(refund * 100) / 100;
+  return r > 0 ? `CLEAN SKIM +${r}s` : 'CLEAN SKIM!';
+}
+
+export interface Banner { readonly text: string; readonly style: CalloutStyle }
+
+const banner = (text: string, style: CalloutStyle): Banner => ({ text, style });
+
+/**
+ * Turns the player's reward events into banners. Only boat 0 counts (for `aegis`, `boat` is the attacker, so being
+ * rammed shows nothing). `now` is any clock in seconds that only runs while the race does.
+ */
+export class RewardBanners {
+  /** When each frequent reward last showed, by rank. */
+  private readonly shownAt = new Float64Array(4).fill(Number.NEGATIVE_INFINITY);
+  private minorAt = Number.NEGATIVE_INFINITY;
+  private minorRank = 0;
+  private quietUntil = Number.NEGATIVE_INFINITY;
+
+  from(e: Readonly<GameEvent>, now: number): Banner | null {
+    if (e.boat !== 0) return null;
+    switch (e.type) {
+      case 'overdrive:on': return this.minor('overdrive', now) ? banner('OVERDRIVE!', 0) : null;
+      case 'wakejump': return this.minor('wakeJump', now) ? banner('WAKE JUMP!', 3) : null;
+      case 'megaair': return this.minor('megaAir', now) ? banner(`MEGA AIR — ${Math.round(e.value)}m!`, 1) : null;
+      case 'land':
+        return isCleanSkim(e.value, e.other) && this.minor('cleanSkim', now) ? banner(cleanSkimText(e.other), 0) : null;
+      case 'vault': return e.value === DOUBLE_VAULT_STYLE ? this.major('DOUBLE VAULT!', 3, now) : null;
+      case 'aegis': return this.major('AEGIS SMASH!', 2, now);
+      case 'shortcut': return this.major('SHORTCUT DISCOVERED!', 1, now);
+      default: return null;
+    }
+  }
+
+  /** A banner that matters more is going up: the frequent rewards wait `quiet` seconds (Infinity: until reset). */
+  headline(now: number, quiet = HEADLINE_QUIET): void {
+    this.quietUntil = Math.max(this.quietUntil, now + quiet);
+  }
+
+  reset(): void {
+    this.shownAt.fill(Number.NEGATIVE_INFINITY);
+    this.minorAt = Number.NEGATIVE_INFINITY;
+    this.minorRank = 0;
+    this.quietUntil = Number.NEGATIVE_INFINITY;
+  }
+
+  private major(text: string, style: CalloutStyle, now: number): Banner {
+    this.headline(now);
+    return banner(text, style);
+  }
+
+  private minor(kind: MinorBanner, now: number): boolean {
+    const { rank, gap } = MINOR_BANNERS[kind];
+    if (now < this.quietUntil || now - this.shownAt[rank]! < gap) return false;
+    if (now - this.minorAt < MINOR_BANNER_SPACING && rank <= this.minorRank) return false;
+    this.shownAt[rank] = now;
+    this.minorAt = now;
+    this.minorRank = rank;
+    return true;
+  }
 }
 
 /** "LAP 2" for the lap event, or '' when it must not show (single lap, the final lap, or nonsense). */

@@ -4,19 +4,23 @@
  *  - static layer (canvas, drawn once per race and on resize): glowing ribbon, dashed shortcuts, start line,
  *    checkpoint ticks, hazard diamonds. North-up, whole course fitted, uniform scale.
  *  - ring layer (canvas, slalom only): the rings still to come; redrawn only when the ring counter changes.
- *  - dynamic layer (canvas): rival dots and the player chevron. It is cleared and redrawn ONLY when a dot moved
+ *  - dynamic layer (canvas): rival dots (a white outer ring marks another human online) and the player chevron. It is cleared and redrawn ONLY when a dot moved
  *    more than ~0.6 px, a dot appeared/disappeared/changed colour or the chevron turned noticeably (see DotGate).
  *    Unchanged frames touch nothing.
  *  - catastrophe markers are tiny DOM elements pulsed by CSS: hidden until bus `catastrophe` 0 (warning ring),
  *    solid hazard mark after value 1 (impact).
  *  - hazards drawn in the static layer disappear when they detonate: bus `explode` (other = index into
  *    layout.hazards, any boat) marks them dead and the static layer is redrawn once per such event.
+ *    One that comes back (fuel drums) has no event: update() sees it in HudModel.hazardReadyAt, marks it alive
+ *    and redraws the static layer once.
  *    (`break` indexes destructibles, which are not on the minimap, so it is not used.)
  */
 import { MAX_BOATS } from '../../core/types';
 import type { EventMode, TrackLayout } from '../../core/types';
 import type { TrackSpline } from '../../tracks/TrackSpline';
 import { el } from '../kit/dom';
+import { TRIP_ALERT, TRIP_ALERT_RGB } from '../trip/flashSafeHud';
+import { tripCourseOf } from '../trip/types';
 import type { HudPart, UIContext } from '../types';
 import {
   courseBounds, drawStaticMap, makeChevronSprite, plateOf,
@@ -30,6 +34,8 @@ const INSET = 8;
 const SIZE = PLATE - INSET * 2; // canvas size in reference px
 const FIT_PAD = 15;
 const SPRITE = 32;
+/** Hazard diamonds on a trip course: magenta-violet instead of crimson. */
+const TRIP_HAZARD = { fill: TRIP_ALERT, glow: `rgba(${TRIP_ALERT_RGB},.9)` };
 const SLOTS = MAX_BOATS; // slot 0 = player, 1..11 = rivals
 
 const CSS = /* css */ `
@@ -85,6 +91,7 @@ export function createMinimap(ctx: UIContext): HudPart {
 
   const gate = new DotGate(SLOTS, 0.6, 0.05);
   const lastColor: string[] = Array.from({ length: SLOTS }, () => '');
+  const lastHuman = new Uint8Array(SLOTS);
   let fit: PlateFit = { scale: 1, tx: 0, ty: 0 };
   let spline: TrackSpline | null = null;
   let layout: TrackLayout | null = null;
@@ -113,7 +120,22 @@ export function createMinimap(ctx: UIContext): HudPart {
   function renderStatic(): void {
     if (!sg || !spline || !layout) return;
     hudBStats.minimapStatic++;
-    drawStaticMap(sg, ps, { spline, layout, mode, fit, width: SIZE, height: SIZE, dead });
+    drawStaticMap(sg, ps, {
+      spline, layout, mode, fit, width: SIZE, height: SIZE, dead,
+      ...(tripCourseOf(layout) ? { hazard: TRIP_HAZARD } : {}),
+    });
+  }
+
+  /** Give used-up hazards that are ready again their diamond back. */
+  function restoreReturned(readyAt: Float64Array, now: number): void {
+    if (!layout) return;
+    let shown = false;
+    for (let i = 0; i < dead.length; i++) {
+      if (dead[i] !== 1 || !(now >= readyAt[i]!)) continue;
+      dead[i] = 0;
+      if (hazardShown(layout.hazards[i]!.always, mode, null, i)) shown = true;
+    }
+    if (shown) renderStatic();
   }
 
   function rebuildRings(): void {
@@ -184,6 +206,13 @@ export function createMinimap(ctx: UIContext): HudPart {
       dg.arc(x, y, 3.2, 0, Math.PI * 2);
       dg.fillStyle = lastColor[i]!;
       dg.fill();
+      if (lastHuman[i] === 1) {
+        dg.beginPath();
+        dg.arc(x, y, 6.1, 0, Math.PI * 2);
+        dg.strokeStyle = '#ffffff';
+        dg.lineWidth = 1.5;
+        dg.stroke();
+      }
     }
 
     // player chevron on top
@@ -243,6 +272,7 @@ export function createMinimap(ctx: UIContext): HudPart {
       lastRings = -1;
       if (rg) rg.clearRect(0, 0, ringCv.width, ringCv.height);
       for (let i = 0; i < SLOTS; i++) lastColor[i] = '';
+      lastHuman.fill(0);
       gate.invalidate();
     },
     update(m) {
@@ -264,11 +294,14 @@ export function createMinimap(ctx: UIContext): HudPart {
         const ok = r.active && Number.isFinite(rx) && Number.isFinite(ry);
         gate.set(i + 1, ok ? rx : 0, ok ? ry : 0, ok);
         if (ok && r.color !== lastColor[i + 1]) { lastColor[i + 1] = r.color; gate.invalidate(); }
+        const human = ok && r.human === true ? 1 : 0;
+        if (human !== lastHuman[i + 1]) { lastHuman[i + 1] = human; gate.invalidate(); }
       }
       if (mode === 'slalom') {
         const passed = Math.max(0, Math.floor(fin(m.ringsPassed, 0)));
         if (passed !== lastRings) { lastRings = passed; drawRings(passed); }
       }
+      if (m.hazardReadyAt) restoreReturned(m.hazardReadyAt, m.simTime);
       if (gate.dirty) redraw();
     },
     dispose() {

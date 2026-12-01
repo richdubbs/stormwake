@@ -3,9 +3,9 @@
  * Solaris Cove and Ironvale Spillway, scored against the 11 persistent rivals. Pure data, no THREE.
  *
  * Race rounds take positions from the real standings. Solo rounds (slalom, gauntlet) have no rivals on the water:
- * their times are synthesized deterministically from REFERENCE_PARS, each rival's skill and seeded noise, and the
- * player's result is ranked among the 12. The championship never sees the layouts, so keep REFERENCE_PARS roughly
- * in line with `layout.par` (the player's medal is also used to keep the ranking consistent with it).
+ * their times are synthesized deterministically around the course's medal times (`layout.par`, the same ones the race
+ * session awards medals against), in an order set by each rival's skill and seeded noise, and the player's result is
+ * ranked among the 12.
  */
 import type { IChampionship } from '../core/contracts';
 import { clamp, createRng } from '../core/math';
@@ -13,6 +13,7 @@ import type {
   BoatClass, BoatId, ChampionshipView, EventMode, Medal, PlayableTrackId, RaceConfig, RaceResults,
 } from '../core/types';
 import { BOAT_BY_ID } from '../boats/boatCatalog';
+import { getTrackLayout } from '../tracks/layouts';
 import { defaultRaceConfig, hashSeed } from './config';
 import { PLAYER_PILOT, RIVALS } from './rivals';
 
@@ -36,11 +37,12 @@ export const ITINERARIES: Readonly<Record<BoatClass, readonly RoundDef[]>> = {
 /** Points for finishing 1st..8th; 9th and below score nothing. */
 export const POINTS: readonly number[] = [12, 9, 7, 5, 4, 3, 2, 1];
 
-/** Reference [gold, silver, bronze] times (s) for the synthesized rival results of solo rounds. */
-export const REFERENCE_PARS: Record<PlayableTrackId, Record<'slalom' | 'gauntlet', [number, number, number]>> = {
-  solaris: { slalom: [60, 66, 73], gauntlet: [58, 64, 71] },
-  ironvale: { slalom: [66, 73, 81], gauntlet: [64, 70, 78] },
-};
+/**
+ * Where the 11 rivals of a solo round stand against the medal times, fastest first: 0 = the gold time, 1 = the silver
+ * time, 2 = the bronze time. All are slower than gold, five are inside silver and seven inside bronze, so a gold wins,
+ * a silver places 6th or better (3rd to 6th unless it all but made gold) and a bronze 6th to 8th, which still scores.
+ */
+const RIVAL_MARKS: readonly number[] = [0.02, 0.06, 0.35, 0.58, 0.82, 1.3, 1.7, 2.1, 2.35, 2.65, 3];
 
 const TITLES: Record<BoatClass, string> = {
   novice: 'NOVICE CHAMPIONSHIP',
@@ -170,21 +172,27 @@ class Championship implements IChampionship {
 
   /** Pilot indices in finishing order for a solo round: the player against synthesized rival times. */
   private soloOrder(results: RaceResults, round: RoundDef): number[] {
-    const par = REFERENCE_PARS[round.track][round.mode as 'slalom' | 'gauntlet'];
-    const gold = par[0];
+    const par = getTrackLayout(round.track).par[round.mode as 'slalom' | 'gauntlet'];
+    const [g, s, b] = par;
     const rng = createRng(hashSeed('solo-times', this.seed, this.recorded));
-    const times: number[] = [this.effectivePlayerTime(results, par)];
-    for (let i = 0; i < RIVALS.length; i++) {
-      const noise = (rng() * 2 - 1) * 0.012;
-      times.push(gold * (1 + 0.025 + 0.2 * (1 - RIVALS[i]!.skill) + noise));
-    }
+    // Skill plus a little seeded noise decides who is quick today; the marks decide how quick.
+    const form = RIVALS.map((x) => 0.2 * (1 - x.skill) + (rng() * 2 - 1) * 0.012);
+    const quickest = form.map((_, i) => i).sort((x, y) => form[x]! - form[y]! || x - y);
+    const times = new Array<number>(PILOTS).fill(this.effectivePlayerTime(results, par));
+    quickest.forEach((rival, rank) => {
+      const mark = RIVAL_MARKS[rank]!;
+      times[rival + 1] = mark <= 1 ? g + mark * (s - g) : s + (mark - 1) * (b - s);
+    });
     if (results.failed) times[0] = Infinity;
     const idx = times.map((_, i) => i);
     idx.sort((a, b) => times[a]! - times[b]! || a - b);
     return idx;
   }
 
-  /** The player's time, nudged inside the band of the medal they actually earned so the rank agrees with it. */
+  /**
+   * The player's time, nudged inside the band of the medal they actually earned so the rank agrees with it. Without a
+   * medal it ranks behind every rival and scores nothing.
+   */
   private effectivePlayerTime(results: RaceResults, par: [number, number, number]): number {
     const t = results.totalTime > 0 ? results.totalTime : Infinity;
     const medal: Medal | null = results.medal;
@@ -193,7 +201,7 @@ class Championship implements IChampionship {
     if (medal === 'gold') return Math.min(t, g);
     if (medal === 'silver') return clamp(t, g + eps, s);
     if (medal === 'bronze') return clamp(t, s + eps, b);
-    return Math.max(t, b + eps);
+    return Infinity;
   }
 }
 

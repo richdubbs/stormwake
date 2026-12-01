@@ -79,7 +79,8 @@ function quadCuller(
     const maxX = Math.max(P[a]!, P[b]!, P[cc]!, P[d]!);
     const minZ = Math.min(P[a + 2]!, P[b + 2]!, P[cc + 2]!, P[d + 2]!);
     const maxZ = Math.max(P[a + 2]!, P[b + 2]!, P[cc + 2]!, P[d + 2]!);
-    if (!faces.footprintNear(minX, maxX, minZ, maxZ)) { state[id] = 1; return false; }
+    const maxY = Math.max(P[a + 1]!, P[b + 1]!, P[cc + 1]!, P[d + 1]!);
+    if (!faces.footprintReaches(minX, maxX, minZ, maxZ, maxY, branch, s)) { state[id] = 1; return false; }
     // sample spacing ~4 m: a narrow channel (24 m) must not slip between samples of a long skinny triangle
     const n = Math.min(26, Math.max(1, Math.ceil(Math.max(ex, ey) / 4)));
     // sample the two TRIANGLES the quad is rendered as (a,b,c) and (b,d,c), not the bilinear patch

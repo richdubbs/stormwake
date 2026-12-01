@@ -643,7 +643,41 @@ describe('arcade checkpoint clock', () => {
     run(s, T(40));
     expect(s.phase).toBe('racing');
     expect(s.hud.checkpointTime).toBeLessThan(0);
-    expect(w.of('checkpoint')).toHaveLength(0);
+    expect(w.of('checkpoint')).toHaveLength(0); // 400 m in: short of the first arch
+  });
+
+  it('classic unlimited arcade (timer off) still announces every arch, with no time bonus and no second banner', () => {
+    const w = makeWorld();
+    const s = newSession(w, solo({ checkpointTimer: false }));
+    const sc = installScript(s, w);
+    sc.v = [60];
+    startRace(s);
+    until(s, () => s.hud.totalTime >= (700 - 60) / 60 + 0.5, T(20));
+    expect(w.of('checkpoint')).toHaveLength(1);
+    expect(w.of('checkpoint')[0]).toMatchObject({ boat: 0, value: 0, text: 'Arch One' });
+    expect(s.progress[0]!.nextCheckpoint).toBe(1);
+    expect(s.hud.checkpointTime).toBeLessThan(0);
+    until(s, () => s.phase !== 'racing', T(400));
+    expect(s.phase).toBe('finished');
+    expect(w.of('checkpoint').map((e) => e.text)).toEqual(['Arch One', 'Arch Two', 'Arch One', 'Arch Two', 'Arch One', 'Arch Two']);
+    expect(w.of('checkpoint').every((e) => e.value === 0)).toBe(true);
+    // the checkpoint clock widget raises its own CHECKPOINT! banner for a zero bonus; a callout would double it
+    expect(w.of('callout').some((c) => c.text === 'CHECKPOINT!')).toBe(false);
+    expect(w.of('timeout')).toHaveLength(0);
+    expect(s.hud.checkpointTime).toBeLessThan(0);
+  });
+
+  it('the solo events, which never run the clock, stay free of checkpoint events', () => {
+    for (const mode of ['slalom', 'gauntlet'] as const) {
+      const w = makeWorld();
+      const s = newSession(w, cfg({ laps: 1, opponents: 0, checkpointTimer: false }, mode));
+      const sc = installScript(s, w);
+      sc.v = [60];
+      startRace(s);
+      until(s, () => s.phase !== 'racing', T(200));
+      expect(s.phase, mode).toBe('finished');
+      expect(w.of('checkpoint'), mode).toHaveLength(0);
+    }
   });
 
   it('with real physics a deliberately slow player times out', { timeout: 60000 }, () => {
@@ -1103,6 +1137,9 @@ describe('HudModel', () => {
     until(s, () => s.hud.totalTime >= 3, T(5));
     const h = s.hud;
     allFinite();
+    // what the minimap needs to put a respawned fuel drum back: the sim's own readiness array and its clock
+    expect(h.hazardReadyAt).toBe(s.sim.world.hazardReadyAt);
+    expect(h.simTime).toBe(s.sim.time);
     expect(h.phase).toBe('racing');
     expect(h.speedKt).toBeCloseTo(55 / KT, 6);
     expect(h.rpm01).toBeCloseTo((5000 - 900) / (9500 - 900), 9);
@@ -1307,14 +1344,22 @@ describe('rival roster, grid and the AI contract', () => {
     expect(spy.infos.some((i) => i.racing)).toBe(true);
   });
 
-  it('forwards setVisibilityProbe to the director and releases it on dispose()', () => {
+  it('installs its own sim-state sight rule, ignores a camera probe and releases the director on dispose()', () => {
     const w = makeWorld();
     const { spy, factory } = spyAI(fakeAI(w.spline));
     const s = newSession(w, cfg(), factory);
-    const probe = (): boolean => true;
-    s.setVisibilityProbe(probe);
-    expect(spy.probe).toBe(probe);
+    const own = spy.probe as ((boat: BoatState) => boolean) | null | undefined;
+    expect(own).not.toBeNull();
+    s.setVisibilityProbe(() => true); // what the app passes: a camera frustum
+    expect(spy.probe).toBe(own);
     expect(spy.probeCalls).toBe(1);
+    // the rule reads only sim state: ahead of the player is seen, behind is not, whatever any camera shows
+    const other = s.sim.boats[1]!;
+    const yaw = s.player.yaw;
+    other.position.set(s.player.position.x - Math.sin(yaw) * 40, 0, s.player.position.z - Math.cos(yaw) * 40);
+    expect(own!(other)).toBe(true);
+    other.position.set(s.player.position.x + Math.sin(yaw) * 40, 0, s.player.position.z + Math.cos(yaw) * 40);
+    expect(own!(other)).toBe(false);
     s.dispose();
     expect(spy.disposed).toBe(1);
     s.dispose(); // idempotent
@@ -1430,8 +1475,10 @@ describe('a full 12-boat race (real simulation + real AI director)', () => {
     expect(w.of('lap').filter((e) => e.boat === 0).map((e) => e.value)).toEqual([2, 3]);
     expect(w.of('finish').filter((e) => e.boat === 0)).toHaveLength(1);
     expect(w.of('finish').filter((e) => e.boat === 0)[0]!.value).toBe(r.position);
+    // clock disabled here: the two arches are still announced on each of the three laps, without a time bonus
     const cps = w.of('checkpoint');
-    expect(cps).toHaveLength(0); // clock disabled here
+    expect(cps).toHaveLength(6);
+    expect(cps.every((e) => e.value === 0)).toBe(true);
     // finish positions announced match the final standings for finishers
     for (const e of w.of('finish')) expect(r.standings[e.value - 1]!.boat).toBe(e.boat);
   });
@@ -1451,6 +1498,9 @@ describe('a full 12-boat race (real simulation + real AI director)', () => {
     expect(s.phase).toBe('finished');
     expect(w.of('checkpoint')).toHaveLength(6); // two arches per lap, three laps
     expect(w.of('timeout')).toHaveLength(0);
+    // the HUD's clock for the minimap follows the real simulation's
+    expect(s.sim.time).toBeGreaterThan(60);
+    expect(s.hud.simTime).toBe(s.sim.time);
   });
 });
 

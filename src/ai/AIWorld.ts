@@ -43,6 +43,8 @@ export interface BranchMouth {
   ramp: number;
   /** Ramp launch apex estimate, m (0 when no ramp). */
   rampApex: number;
+  /** Index of the catastrophe that opens the route, or -1. */
+  cat: number;
 }
 
 export class AIWorld {
@@ -98,8 +100,6 @@ export class AIWorld {
       out.y = tmp.y;
     };
     const p = { x: 0, y: 0, z: 0 };
-    const catIndex = (id: string | undefined): number =>
-      id === undefined ? -1 : layout.catastrophes.findIndex((c) => c.id === id);
 
     const hz = layout.hazards;
     this.hazX = new Float64Array(hz.length);
@@ -131,7 +131,7 @@ export class AIWorld {
       this.obsX[i] = p.x;
       this.obsZ[i] = p.z;
       this.obsR[i] = o.radius;
-      this.obsCat[i] = catIndex(o.catastrophe);
+      this.obsCat[i] = this.catIndex(o.catastrophe);
       this.obsBranch[i] = o.branch;
       this.obsS[i] = o.s;
       this.obsU[i] = o.u;
@@ -198,7 +198,7 @@ export class AIWorld {
     this.rampU = new Float64Array(this.ramps.length);
     this.ramps.forEach((r, i) => {
       this.rampR[i] = Math.hypot(r.def.width * 0.5, r.def.length * 0.5);
-      this.rampCat[i] = catIndex(r.def.catastrophe);
+      this.rampCat[i] = this.catIndex(r.def.catastrophe);
       this.rampBranch[i] = r.def.branch;
       this.rampS[i] = r.def.s;
       this.rampU[i] = r.def.u;
@@ -213,6 +213,10 @@ export class AIWorld {
     });
 
     for (let b = 1; b < spline.branchCount; b++) this.mouths.push(this.buildMouth(b, tmp));
+  }
+
+  private catIndex(id: string | undefined): number {
+    return id === undefined ? -1 : this.layout.catastrophes.findIndex((c) => c.id === id);
   }
 
   private buildMouth(b: number, tmp: TrackSample): BranchMouth {
@@ -250,6 +254,7 @@ export class AIWorld {
       branch: b, entryMainS: info.entryMainS, exitMainS: info.exitMainS, kind: info.kind,
       requiresBoost: info.requiresBoost, risk: info.risk, length: info.length,
       ex, ey, ez, etx, etz, erx, erz, rise, exitU, gain: span - info.length, gate, ramp: -1, rampApex: 0,
+      cat: this.catIndex(this.layout.branches[b]!.catastrophe),
     };
     // A ramp whose forward axis leads to the entry within a short distance.
     let best = Infinity;
@@ -287,6 +292,16 @@ export class AIWorld {
   /** Is the hazard currently armed (present)? */
   hazardActive(i: number, w: WorldState): boolean {
     return (this.hazAlways[i] === 1 || w.mode === 'gauntlet') && w.hazardReadyAt[i]! <= w.time;
+  }
+
+  /**
+   * Will the route exist at time t? (The Breakwater Leap opens when the barge has landed.) While the barge is falling
+   * its landing time is known, so a driver who will arrive after it may already line up; before that, never.
+   */
+  mouthOpenAt(m: BranchMouth, w: WorldState, t: number): boolean {
+    if (m.cat < 0) return true;
+    const c = w.catastrophes[m.cat]!;
+    return c.phase === 2 || (c.phase === 1 && t >= c.impactAt);
   }
 
   obstacleActive(i: number, w: WorldState): boolean {

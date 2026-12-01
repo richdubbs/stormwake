@@ -12,6 +12,8 @@
  *     Brake     S / ArrowDown               pad LT(6) analog, linear
  *     Steer     A D / ArrowLeft ArrowRight  pad left stick X, dpad L/R; deadzone .08, |x|^1.65, 45 ms smoothing
  *     Air pitch W S / ArrowUp ArrowDown     pad left stick Y, dpad U/D (only while `airborne`); bow up = +1
+ *               These keys are also throttle and brake: one already down when `airborne` rises only drives. It trims
+ *               the pitch once it is pressed again. The pad has its own pitch axis and is not filtered.
  *     Overdrive Shift(L/R) / J / ControlRight   pad RB(5) / B(1)           -> boat.boost (held)
  *     Surge Vault Space / K                 pad A(0)                       -> boat.jump (held)
  *     Reset     R                           pad Y(3) / Back(8)             -> boat.reset (edge, sticky)
@@ -54,7 +56,9 @@
  *    Call poll() exactly once per frame; a skipped endFrame cannot replay nav edges (poll clears them first).
  *  - Ctrl/Meta/Alt chords are left to the browser. While ControlRight (boost) is down its Ctrl flag does not block
  *    other keys. Pressing Meta/Cmd releases everything (macOS drops the key-up of other keys while Cmd is held).
- *    Text fields (input/textarea/contentEditable) keep their keys.
+ *    Text fields (input/textarea/contentEditable) keep their keys. A key that was pressed inside one stays ignored
+ *    until it is released: Enter or Escape leaves the field, and its auto-repeat must not then press a menu button.
+ *  - O (settings) and G (graphics switch) belong to the UI: they never count as actions.anyPressed.
  *  - Allocation: no objects, arrays, closures or strings are created in poll/endFrame/event handlers in steady
  *    state. Per-frame doubles live in the `st` object because V8 boxes doubles written to closure variables.
  */
@@ -91,6 +95,8 @@ export const NAV_REPEAT_DELAY_S = 0.4;
 export const NAV_REPEAT_INTERVAL_S = 0.09;
 export const STICK_NAV_ON = 0.55;
 export const STICK_NAV_OFF = 0.4;
+/** KeyboardEvent.code values the UI itself handles: they are not "any key". */
+const UI_HOTKEYS: ReadonlySet<string> = new Set(['KeyO', 'KeyG']);
 const LOOK_SMOOTH_TAU = 0.05;
 const LOOK_DEADZONE = 0.1;
 const MAX_POLL_DT = 0.25;
@@ -147,6 +153,7 @@ const CTL_COUNT = 12;
 const bit = (n: number): number => 1 << n;
 const B_THR = bit(CTL.Throttle), B_BRAKE = bit(CTL.Brake), B_LEFT = bit(CTL.Left), B_RIGHT = bit(CTL.Right);
 const B_PUP = bit(CTL.PitchUp), B_PDN = bit(CTL.PitchDown), B_BOOST = bit(CTL.Boost), B_JUMP = bit(CTL.Jump);
+const PITCH_MASK = B_PUP | B_PDN;
 const B_RESET = bit(CTL.Reset), B_CAM = bit(CTL.Camera), B_LOOK = bit(CTL.Look), B_PAUSE = bit(CTL.Pause);
 /** Latches the simulation reads per step; endFrame(0) carries these to the next frame. */
 const CARRY_MASK = B_THR | B_BRAKE | B_LEFT | B_RIGHT | B_PUP | B_PDN | B_BOOST | B_JUMP;
@@ -283,7 +290,8 @@ export interface InputManager extends IInputManager {
 const defaultNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const NOOP = (): void => undefined;
 
-function isTextEntry(target: unknown): boolean {
+/** Whether a key event's target types text: such keys belong to the field, not to the game or the menus. */
+export function isTextEntry(target: unknown): boolean {
   if (target === null || typeof target !== 'object') return false;
   const el = target as { tagName?: string; type?: string; isContentEditable?: boolean };
   if (el.tagName === 'TEXTAREA') return true;
@@ -335,11 +343,14 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   const down = new Uint8Array(NK);
   const stale = new Uint8Array(NK); // pressed in a UI context and consumed there: ignored by 'drive' until released
   const prevented = new Uint8Array(NK); // keydown was preventDefault-ed, so keyup is too
+  const typed = new Uint8Array(NK); // pressed inside a text field: its auto-repeat is ignored after the field blurs
   const keyNav = new Uint16Array(NK); // nav kinds this key triggered at press time
   let heldMask = 0; // drive controls physically held (any bound key down)
   let latchMask = 0; // press edges since the last poll (plus carried / deferred ones)
   let shownMask = 0; // latches presented by the current poll
   let relMask = 0; // controls released since the last poll
+  let pitchHeldOver = 0; // keyboard pitch controls already down at take-off: ignored until pressed again
+  let pollAirborne = false; // `airborne` at the last drive poll (kept across pauses)
   let gateMask = 0; // boost/jump presses being deferred behind a brake release
   let gateKeep = false; // endFrame(0) ran: the gate survives the next poll
   let seq = 0;
@@ -437,6 +448,7 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   const pressKey = (slot: number, e: KeyboardEvent, t: number): void => {
     down[slot] = 1;
     if (ctx === 'drive') {
+      if (e.repeat !== true) pitchHeldOver &= ~TABLES.ctl[slot]!; // a fresh press may pitch, whatever was held before
       if (TABLES.ctl[slot] !== 0) { prevent(e); prevented[slot] = 1; }
       recomputeHeld(t, true);
       return;
@@ -458,7 +470,12 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   const onKeyDown = (ev: Event): void => {
     if (disposed) return;
     const e = ev as KeyboardEvent;
-    if (e.isComposing === true || isTextEntry(e.target)) return;
+    if (e.isComposing === true) return;
+    if (isTextEntry(e.target)) {
+      const s = TABLES.slotOf.get(e.code);
+      if (s !== undefined) typed[s] = 1;
+      return;
+    }
     // macOS swallows the key-up of every other key while Cmd is down, which would leave keys stuck.
     if (e.code === 'MetaLeft' || e.code === 'MetaRight') { releaseAll(); return; }
     const slot = TABLES.slotOf.get(e.code);
@@ -467,14 +484,18 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     const rightCtrl = down[SLOT_CTRL_RIGHT] === 1;
     if (e.altKey || e.metaKey || (e.ctrlKey && e.code !== 'ControlRight' && !rightCtrl)) return;
     if (slot === undefined) {
-      if (!e.repeat && e.code !== 'KeyO') anyPending = true; // O is the settings hotkey
+      if (!e.repeat && !UI_HOTKEYS.has(e.code)) anyPending = true;
       return;
+    }
+    if (typed[slot] === 1) {
+      if (e.repeat) return;
+      typed[slot] = 0; // a fresh press outside the field
     }
     if (e.repeat && down[slot] === 1) {
       if (prevented[slot] === 1) prevent(e);
       return;
     }
-    if (!e.repeat && e.code !== 'KeyO') anyPending = true; // O is the settings hotkey
+    if (!e.repeat && !UI_HOTKEYS.has(e.code)) anyPending = true;
     pressKey(slot, e, stamp(e));
   };
 
@@ -482,7 +503,9 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     if (disposed) return;
     const e = ev as KeyboardEvent;
     const slot = TABLES.slotOf.get(e.code);
-    if (slot === undefined || down[slot] === 0) return;
+    if (slot === undefined) return;
+    typed[slot] = 0;
+    if (down[slot] === 0) return;
     down[slot] = 0; stale[slot] = 0; keyNav[slot] = 0;
     if (prevented[slot] === 1) { prevented[slot] = 0; prevent(e); }
     if (ctx === 'drive') recomputeHeld(stamp(e), true);
@@ -497,9 +520,10 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
       if ((heldMask & B_THR) !== 0) edges.throttleReleaseAt = ts;
       if ((heldMask & B_BRAKE) !== 0) edges.brakeReleaseAt = ts;
     }
-    down.fill(0); stale.fill(0); prevented.fill(0); keyNav.fill(0);
+    down.fill(0); stale.fill(0); prevented.fill(0); keyNav.fill(0); typed.fill(0);
     heldMask = 0; latchMask = 0; shownMask = 0; relMask = 0; gateMask = 0; gateKeep = false;
     kbNavHeld = 0; navQueueLen = 0; navFresh = 0; anyPending = false; st.thrRamp = 0;
+    pitchHeldOver = 0; pollAirborne = false;
     zeroBoat();
     zeroLook();
     clearActions();
@@ -662,10 +686,14 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     }
     if (steerT !== 0 || boat.steer !== 0) boat.steer = smoothAxis(boat.steer, steerT, st.dt);
 
-    // Pitch trim: only while airborne; W / ArrowUp / stick up = bow up (AIR_PITCH_UP_SIGN).
+    // Pitch trim: only while airborne; W / ArrowUp / stick up = bow up (AIR_PITCH_UP_SIGN). A throttle or brake key
+    // that was already down at take-off is not a pitch command: held throttle would land every jump bow-high.
+    if (airborne && !pollAirborne) pitchHeldOver = heldMask & PITCH_MASK;
+    pollAirborne = airborne;
     let pitchT = 0;
     if (airborne) {
-      pitchT = ((lv & B_PUP) !== 0 ? 1 : 0) - ((lv & B_PDN) !== 0 ? 1 : 0);
+      const kp = lv & ~pitchHeldOver;
+      pitchT = ((kp & B_PUP) !== 0 ? 1 : 0) - ((kp & B_PDN) !== 0 ? 1 : 0);
       if (padOn) {
         const ay = -padAx[1]!;
         if (ay > STEER_DEADZONE || ay < -STEER_DEADZONE) pitchT = mergeMaxMagnitude(pitchT, pitchCurve(ay));

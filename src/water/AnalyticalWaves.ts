@@ -1,14 +1,34 @@
 /**
  * Deterministic macro water surface, shared by 120 Hz physics (CPU) and the water vertex shader (GPU):
- *   Y = spline base + 8 Gerstner swells + per-boat Kelvin wakes + scripted wave events.
- * The GPU side MUST mirror the formulas here (uniforms come from WaterField.waves / .events / .wakes).
+ *   Y = spline base + 8 Gerstner swells + per-boat Kelvin wakes + scripted wave events
+ *       (+ on a beat course, core/beatClock's kick swell along the main branch).
+ * The GPU side MUST mirror the formulas here (uniforms come from WaterField.waves / .events / .wakes / .beatSwellField).
  */
+import { beatSwell, createBeatSwellField, type BeatSwellField, type BeatSwellSample } from '../core/beatClock';
 import { DEG, clamp, createRng, saturate, smoothstep } from '../core/math';
 import {
   GRAVITY, MAX_BOATS, createTrackCursor, createTrackSample,
   type TrackCursor, type WaterSample, type WaterSampler, type WaveEventSpec, type WaveSetSpec,
 } from '../core/types';
 import type { TrackSpline } from '../tracks/TrackSpline';
+
+export { junctionWeight, type BeatSwellField } from '../core/beatClock';
+
+/**
+ * The wave set's beat swell. `calmAt` lists further main-line distances to flatten exactly like a junction (a set piece
+ * whose launch must not depend on the music, such as the superjump lip).
+ */
+export type BeatSwellSpec = NonNullable<WaveSetSpec['beatSwell']> & { calmAt?: readonly number[] };
+
+/** Main-line distance of every side-branch mouth (entry and exit): the beat swell is flat around each of them. */
+export function swellJoints(spline: TrackSpline): number[] {
+  const joints: number[] = [];
+  for (let b = 1; b < spline.branchCount; b++) {
+    const info = spline.branchInfo(b);
+    joints.push(info.entryMainS, info.exitMainS);
+  }
+  return joints;
+}
 
 export interface GerstnerWave {
   dirX: number;
@@ -93,12 +113,47 @@ export class WaterField implements WaterSampler {
     speed: 0, amplitude: 0, width: 1, halfSpan: 0, duration: 0, delay: 0,
   }));
 
+  /**
+   * Constants of the beat course's travelling swell (wavelength = lambda, joints = side-branch mouths, gain), or null
+   * on every other course. The water mesh builder and shader must use this same object.
+   */
+  readonly beatSwellField: BeatSwellField | null;
+
   private readonly cursor = createTrackCursor();
   private readonly track = createTrackSample();
   private readonly disp = { x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0 };
+  private readonly beat: BeatSwellSample = { h: 0, dhds: 0 };
 
   constructor(readonly spline: TrackSpline, spec: WaveSetSpec) {
     this.waves = buildWaveSet(spec);
+    const beat: BeatSwellSpec | undefined = spec.beatSwell;
+    this.beatSwellField = beat
+      ? createBeatSwellField(spline.mainLength, [...swellJoints(spline), ...(beat.calmAt ?? [])], beat)
+      : null;
+  }
+
+  /**
+   * The beat swell at main-line distance mainS: height h and dh/dmainS. Callers pass main-branch positions only (side
+   * branches carry no swell). Returns a shared object; zeros on a course without a beat swell.
+   */
+  beatSwellAt(mainS: number, t: number): Readonly<BeatSwellSample> {
+    const out = this.beat;
+    if (this.beatSwellField) return beatSwell(mainS, t, this.beatSwellField, out);
+    out.h = 0;
+    out.dhds = 0;
+    return out;
+  }
+
+  /**
+   * Vertical wave motion of a floating course item anchored at (x, y, z): the Gerstner swell, scripted wave events and,
+   * on the main branch of a beat course, the beat swell. No boat wakes. `scale` is swellScale() of the track sample at
+   * the anchor; `mainS` is its main-line distance, or -1 on a side branch. Add the result to the authored height, so
+   * aerial items keep their altitude. The pickup grab test and the pickup visuals must both use this.
+   */
+  floatOffset(x: number, y: number, z: number, t: number, scale: number, mainS: number): number {
+    let h = this.swellAt(x, z, t, scale).y + this.eventHeight(x, y, z, t);
+    if (this.beatSwellField && mainS >= 0) h += this.beatSwellAt(mainS, t).h;
+    return h;
   }
 
   /** Forward Gerstner: displacement and normal of the surface particle whose rest position is (x0,z0). */
@@ -282,6 +337,16 @@ export class WaterField implements WaterSampler {
     nx -= (q.tx / h) * alongGrad + q.rx * q.bankTan;
     nz -= (q.tz / h) * alongGrad + q.rz * q.bankTan;
 
+    // Beat swell (main branch only): part of the base surface. dh/ds is per metre of arc; h converts to horizontal.
+    let kick = 0;
+    if (this.beatSwellField && q.branch === 0) {
+      const swellBeat = this.beatSwellAt(q.mainS, t);
+      kick = swellBeat.h;
+      const grad = swellBeat.dhds / h;
+      nx -= (q.tx / h) * grad;
+      nz -= (q.tz / h) * grad;
+    }
+
     const wake = this.wakeHeight(x, y, z, t, ignoreBoat);
     const event = this.eventHeight(x, y, z, t);
     if (wake !== 0 || event !== 0) {
@@ -293,7 +358,7 @@ export class WaterField implements WaterSampler {
       nz -= (dzh - here) / E;
     }
     const l = Math.hypot(nx, 1, nz);
-    out.height = q.y + swellY + wake + event;
+    out.height = q.y + kick + swellY + wake + event;
     out.nx = nx / l;
     out.ny = 1 / l;
     out.nz = nz / l;

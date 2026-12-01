@@ -9,8 +9,11 @@ import {
 } from '../src/core/types';
 import { BOATS } from '../src/boats/boatCatalog';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { getTrackLayout } from '../src/tracks/layouts';
 import { createTestLayout, TEST_WAVES } from '../src/tracks/testTrack';
 import { WaterField } from '../src/water/AnalyticalWaves';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import { SKIRT } from '../src/water/WaterMeshBuilder';
 import { createChaseCameraRig, type ChaseCameraRig } from '../src/camera/ChaseCameraRig';
 import { SpringChannel } from '../src/camera/spring';
 import { fbm3, valueNoise1D } from '../src/camera/noise';
@@ -1052,6 +1055,152 @@ describe('water clearance', () => {
   });
 });
 
+describe('the beat course keeps the boat in view', () => {
+  const bc = CAMERA.beatCourse;
+  /** The same surface as fnWater, as the beat course's WaterField presents itself. */
+  const beatWater = (fn: (x: number, z: number, t: number) => number): WaterSampler => Object.assign(fnWater(fn), {
+    beatSwellField: {}, beatSwellAt: () => ({ h: 0 }),
+  });
+  /** A hull that sinks 2.7 m under a flat surface for two seconds, then comes back up, at 60 kt. */
+  const dive = (water: WaterSampler): { y: number[]; pose: number[] } => {
+    const r = makeRig();
+    const boat = straightBoat(60);
+    const y: number[] = [];
+    const pose: number[] = [];
+    for (let k = 1; k <= 360; k++) {
+      const t = k / 60;
+      boat.position.z -= 60 / 60;
+      boat.position.y = t > 2 && t < 4 ? -2.7 * Math.sin(((t - 2) / 2) * Math.PI) : 0;
+      step(r, boat, 1 / 60, t, water);
+      y.push(r.camera.position.y);
+      pose.push(...r.camera.position.toArray(), ...r.camera.quaternion.toArray(), r.camera.fov);
+    }
+    return { y, pose };
+  };
+
+  it('does not change one bit of the view on a course without a beat swell', () => {
+    const plain = dive(fnWater(() => 0));
+    const shipped = dive(Object.assign(fnWater(() => 0), { beatSwellField: null, beatSwellAt: () => ({ h: 0 }) }));
+    expect(shipped.pose).toEqual(plain.pose);
+    // and the beat course really does differ once the hull goes under
+    expect(dive(beatWater(() => 0)).pose).not.toEqual(plain.pose);
+  });
+
+  it('is the ordinary chase view while the boat rides on flat water', () => {
+    const a = makeRig();
+    const b = makeRig();
+    const boat = straightBoat(60);
+    settle(a, boat, 2, 0, 1 / 60, fnWater(() => 0));
+    settle(b, boat, 2, 0, 1 / 60, beatWater(() => 0));
+    expect(b.camera.position.distanceTo(a.camera.position)).toBeLessThan(1e-9);
+    expect(b.camera.quaternion.angleTo(a.camera.quaternion)).toBeLessThan(1e-6);
+  });
+
+  it('does not follow a hull under the surface, and moves there and back without a jump', () => {
+    const plain = dive(fnWater(() => 0));
+    const beat = dive(beatWater(() => 0));
+    // the shared rig ends up barely over the water at the bottom of the dive
+    expect(Math.min(...plain.y.slice(150, 200))).toBeLessThan(1.2);
+    expect(Math.min(...beat.y.slice(150, 200))).toBeGreaterThan(2.1);
+    for (let i = 1; i < beat.y.length; i++) expect(Math.abs(beat.y[i]! - beat.y[i - 1]!)).toBeLessThan(0.3);
+    expect(beat.y[359]!).toBeCloseTo(plain.y[359]!, 1);
+  });
+
+  it('lifts over a crest between the lens and the boat until the line to the boat is clear', () => {
+    // a 3.5 m hump of water 6 m behind the boat; the lens is about 12 m behind it
+    const hump = (_x: number, z: number): number => 3.5 * Math.exp(-(((z - 6) / 1.6) ** 2));
+    const clearance = (water: WaterSampler): number => {
+      const r = makeRig();
+      const boat = straightBoat(0);
+      settle(r, boat, 3, 0, 1 / 60, water);
+      const target = boat.position.clone().add(new THREE.Vector3(0, bc.targetUp, 0));
+      let least = Infinity;
+      for (let f = 0; f < 0.75; f += 0.01) {
+        const p = r.camera.position.clone().lerp(target, f);
+        least = Math.min(least, p.y - hump(p.x, p.z));
+      }
+      return least;
+    };
+    expect(clearance(fnWater(hump))).toBeLessThan(-0.5); // the shared rig looks into the hump
+    expect(clearance(beatWater(hump))).toBeGreaterThan(0);
+  });
+
+  it('stays out of the water at the lens in every chase mode, looking back included', () => {
+    const swell = (x: number, z: number, t: number): number => 1.4 * Math.sin(0.6 * x + 2 * t) * Math.cos(0.5 * z);
+    const r = makeRig();
+    const boat = straightBoat(70);
+    for (let k = 1; k <= 600; k++) {
+      const t = k / 60;
+      boat.position.z -= 70 / 60;
+      if (k % 150 === 0) r.rig.setMode((k / 150) % 2);
+      r.rig.setLookBack(k > 400 && k < 480);
+      step(r, boat, 1 / 60, t, beatWater(swell));
+      const c = r.camera.position;
+      expect(c.y).toBeGreaterThanOrEqual(swell(c.x, c.z, t) + bc.hardAbove - 1e-9);
+    }
+  });
+
+  it('looking back, ignores the boat that is behind the lens', () => {
+    const r = makeRig();
+    const boat = straightBoat(0);
+    boat.position.y = -2.5;
+    r.rig.setLookBack(true);
+    settle(r, boat, 2, 0, 1 / 60, beatWater(() => 0));
+    // only the rule at the lens itself applies: bc.above over the water there
+    expect(r.camera.position.y).toBeCloseTo(bc.above, 6);
+  });
+
+  it('leaves the bow camera on its mount', () => {
+    const a = makeRig();
+    const b = makeRig();
+    const boat = straightBoat(40);
+    boat.position.y = -2;
+    for (const r of [a, b]) r.rig.setMode(2);
+    settle(a, boat, 1, 0, 1 / 60, fnWater(() => 0));
+    settle(b, boat, 1, 0, 1 / 60, beatWater(() => 0));
+    expect(b.camera.position.distanceTo(a.camera.position)).toBe(0);
+  });
+
+  it('stays over the main channel\'s water when the boat is on a side route beneath it', () => {
+    // the real course: the Mirror Aisle runs under the main channel's rising floor and its wide skirt
+    const course = new TrackSpline(getTrackLayout('synesthesia').branches);
+    const field = new WaterField(course, TRACK_BY_ID.synesthesia.waves);
+    const r = makeRig();
+    const boat = makeBoat();
+    const q = createTrackSample();
+    const probe = createTrackSample();
+    let worst = Infinity;
+    let beside = 0;
+    for (let i = 0; i < 360; i++) {
+      const s = 60 + i * 0.8;
+      // along the side of the route that faces the main channel
+      course.sampleAt(3, s, 9, q);
+      boat.position.set(q.cx + q.rx * 9, q.y, q.cz + q.rz * 9);
+      boat.quaternion.setFromEuler(new THREE.Euler(0, Math.atan2(-q.tx, -q.tz), 0, 'YXZ'));
+      boat.velocity.set(q.tx * 48, q.ty * 48, q.tz * 48);
+      boat.speed = 48;
+      Object.assign(boat.sample, q);
+      Object.assign(boat.cursor, { branch: 3, s, mainS: q.mainS });
+      r.rig.update(1 / 60, i / 60, boat, boat.position, boat.quaternion, course, field);
+      // the main channel's water, skirt included, where it passes the lens: found the slow way
+      const c = r.camera.position;
+      for (let at = q.mainS - 50; at < q.mainS + 25; at += 1) {
+        course.sampleAt(0, at, 0, probe);
+        const along = (c.x - probe.cx) * probe.tx + (c.z - probe.cz) * probe.tz;
+        const u = (c.x - probe.cx) * probe.rx + (c.z - probe.cz) * probe.rz;
+        if (Math.abs(along) > 0.6 || Math.abs(u) > probe.halfWidth + SKIRT[probe.wall]) continue;
+        const h = probe.cy + Math.max(-probe.halfWidth, Math.min(probe.halfWidth, u)) * probe.bankTan;
+        if (h > boat.position.y + bc.overhead) continue;
+        beside++;
+        worst = Math.min(worst, c.y - h);
+        break;
+      }
+    }
+    expect(beside).toBeGreaterThan(20); // the case really occurs
+    expect(worst).toBeGreaterThan(0.3);
+  });
+});
+
 describe('waves do not whip the view', () => {
   it('vertical heave of the boat is strongly attenuated at the camera', () => {
     const r = makeRig();
@@ -1790,5 +1939,252 @@ describe('followed boat id', () => {
     expect(r.rig.trauma).toBe(0);
     r.bus.emit('slam', 3, 1, { x: 0, y: 0, z: 0 });
     expect(r.rig.trauma).toBeGreaterThan(0.5);
+  });
+});
+
+// ───────────────────────────── Super Start, bow mount, podium ─────────────────────────────
+
+describe('Super Start camera kick', () => {
+  const launch = (value: number, boatId = 0) => {
+    const r = makeRig();
+    const boat = straightBoat(0);
+    let t = settle(r, boat, 2);
+    const aft = r.camera.position.z;
+    const fov = r.camera.fov;
+    r.bus.emit('superstart', boatId, value, boat.position, 8);
+    const track: { back: number; fov: number; blur: number }[] = [];
+    for (let i = 0; i < 90; i++) {
+      t += 1 / 60;
+      step(r, boat, 1 / 60, t);
+      track.push({ back: r.camera.position.z - aft, fov: r.camera.fov - fov, blur: r.rig.launchBlur });
+    }
+    return { r, boat, track, t };
+  };
+
+  it('a PERFECT SUPER START throws the camera about 2 m back, punches the FOV, and snaps in again', () => {
+    const { track } = launch(2);
+    const back = track.map((s) => s.back);
+    const peak = Math.max(...back);
+    expect(peak).toBeGreaterThan(1.5);
+    expect(peak).toBeLessThan(2.6);
+    expect(back.indexOf(peak)).toBeLessThan(24); // out within 0.4 s
+    expect(Math.abs(back[54]!)).toBeLessThan(0.5); // mostly back by 0.9 s
+    expect(Math.abs(back[72]!)).toBeLessThan(0.2); // and settled by 1.2 s (the spec spring, 18 / 7.6)
+    const punch = Math.max(...track.map((s) => s.fov));
+    expect(punch).toBeGreaterThan(CAMERA.fov.punchDeg * 0.85);
+    expect(punch).toBeLessThan(CAMERA.fov.punchDeg * 1.1);
+  });
+
+  it('gives a blur kick that starts full and is gone after about 0.6 s', () => {
+    const { track } = launch(2);
+    expect(track[0]!.blur).toBeGreaterThan(0.9);
+    expect(track[14]!.blur).toBeGreaterThan(0.5); // above the pipeline's ignition threshold
+    expect(track[40]!.blur).toBe(0);
+    for (let i = 1; i < track.length; i++) expect(track[i]!.blur).toBeLessThanOrEqual(track[i - 1]!.blur);
+  });
+
+  it('a good (not perfect) start, no start and a rival start do nothing', () => {
+    for (const [value, id] of [[1, 0], [0, 0], [2, 4]] as const) {
+      const { track } = launch(value, id);
+      for (const s of track) {
+        expect(Math.abs(s.back)).toBeLessThan(0.01);
+        expect(Math.abs(s.fov)).toBeLessThan(0.01);
+        expect(s.blur).toBe(0);
+      }
+    }
+  });
+
+  it('a Boost press right at the launch does not stack a second punch', () => {
+    const r = makeRig();
+    const boat = straightBoat(0);
+    let t = settle(r, boat, 2);
+    const fov = r.camera.fov;
+    r.bus.emit('superstart', 0, 2, boat.position, 8);
+    let peak = 0;
+    for (let i = 0; i < 60; i++) {
+      t += 1 / 60;
+      if (i === 5) r.bus.emit('overdrive:on', 0);
+      step(r, boat, 1 / 60, t);
+      peak = Math.max(peak, r.camera.fov - fov);
+    }
+    expect(peak).toBeLessThan(CAMERA.fov.punchDeg * 1.1);
+  });
+
+  it('a reset snap clears it', () => {
+    const r = makeRig();
+    const boat = straightBoat(0);
+    const t = settle(r, boat, 1);
+    r.bus.emit('superstart', 0, 2, boat.position, 8);
+    step(r, boat, 1 / 60, t + 1 / 60);
+    r.rig.snap();
+    expect(r.rig.launchBlur).toBe(0);
+  });
+});
+
+describe('bow mount per craft', () => {
+  const lensAt = (mount: THREE.Vector3 | null, quat = new THREE.Quaternion()) => {
+    const r = makeRig();
+    const boat = makeBoat();
+    boat.position.set(0, 0, -40);
+    boat.quaternion.copy(quat);
+    r.rig.setBowMount(mount);
+    r.rig.setMode(2);
+    settle(r, boat, 1, 0, 1 / 60, flatWater(-5));
+    return { r, boat, local: r.camera.position.clone().sub(boat.position).applyQuaternion(quat.clone().invert()) };
+  };
+
+  it('puts the lens on the craft mount, rigid with the hull, even inside the hull push-out radius', () => {
+    const mount = new THREE.Vector3(0, 1.1, -0.6); // 1.25 m from the origin
+    const pitched = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.2, 0.7, 0.15, 'YXZ'));
+    for (const quat of [new THREE.Quaternion(), pitched]) {
+      expect(lensAt(mount, quat).local.distanceTo(mount)).toBeLessThan(1e-6);
+    }
+  });
+
+  it('follows a mount that moves, as a cockpit on a lifting hull does', () => {
+    const live = new THREE.Vector3(0, 1.4, -2.95);
+    const { r, boat } = lensAt(live);
+    live.y = 2;
+    settle(r, boat, 0.1, 1, 1 / 60, flatWater(-5));
+    expect(r.camera.position.y - boat.position.y).toBeCloseTo(2, 6);
+  });
+
+  it('falls back to the generic mount with null or junk', () => {
+    const half = HALF * CAMERA.bow.zFraction;
+    for (const mount of [null, new THREE.Vector3(Number.NaN, 1, 0)]) {
+      const { local } = lensAt(mount);
+      expect(local.y).toBeCloseTo(CAMERA.bow.height, 5);
+      expect(local.z).toBeCloseTo(-half, 5);
+    }
+    const r = lensAt(new THREE.Vector3(0, 1.8, -1));
+    r.r.rig.setBowMount(null);
+    settle(r.r, r.boat, 0.2, 1, 1 / 60, flatWater(-5));
+    expect(r.r.camera.position.z - r.boat.position.z).toBeCloseTo(-half, 5);
+  });
+});
+
+describe('podium shot', () => {
+  /** A rival wins far from where the chase camera was left. */
+  const finish = (sp: TrackSpline, winnerS: number, winnerU: number) => {
+    const r = makeRig();
+    const player = makeBoat();
+    for (let i = 0; i < 60; i++) {
+      placeOnTrack(player, 150 + i, 0, 40);
+      r.rig.update(1 / 60, i / 60, player, player.position, player.quaternion, sp, flatWater(-100));
+    }
+    const winner = createBoatState(5, SPEC);
+    const q = sp.sampleAt(0, winnerS, winnerU, createTrackSample());
+    winner.position.set(q.cx + q.rx * winnerU, q.y, q.cz + q.rz * winnerU);
+    winner.quaternion.setFromEuler(new THREE.Euler(0, Math.atan2(-q.tx, -q.tz), 0, 'YXZ'));
+    winner.cursor.branch = 0;
+    winner.cursor.s = winnerS;
+    winner.cursor.mainS = winnerS;
+    return { r, player, winner, half: q.halfWidth };
+  };
+
+  const walled = (kind: 'open' | 'hard' | 'soft') => {
+    const lay = createTestLayout();
+    for (const b of lay.branches) for (const p of b.points) p.wall = kind;
+    return new TrackSpline(lay.branches);
+  };
+
+  it('frames the winner from 13.5 m and 15 degrees up, however far away the chase camera was', () => {
+    for (const winnerS of [205, 900]) {
+      const { r, winner } = finish(walled('open'), winnerS, 0);
+      r.rig.startPodium(winner.position, winner);
+      for (let i = 0; i < 240; i++) {
+        r.rig.updateOrbit(1 / 60, winner.position, 0.22);
+        const off = r.camera.position.clone().sub(winner.position);
+        expect(off.length()).toBeCloseTo(CAMERA.podium.distance, 3);
+        expect(Math.asin(off.y / off.length()) / DEG).toBeCloseTo(CAMERA.podium.pitchDeg, 3);
+        const aim = winner.position.clone();
+        aim.y += CAMERA.podium.lookHeight;
+        expect(forwardOf(r.camera).dot(aim.sub(r.camera.position).normalize())).toBeGreaterThan(0.999);
+      }
+      expect(r.camera.fov).toBe(CAMERA.fov.orbit);
+    }
+  });
+
+  it('stays inside walled water, soft walls included, anchored on the winner and not on the player', () => {
+    for (const wall of ['hard', 'soft'] as const) {
+      const sp = walled(wall);
+      for (const side of [-1, 0, 1]) {
+        const half = finish(sp, 700, 0).half;
+        const { r, winner } = finish(sp, 700, side * Math.max(0, half - 3));
+        r.rig.startPodium(winner.position, winner);
+        const project = createTrackSample();
+        let last: THREE.Vector3 | null = null;
+        let worstExcess = -Infinity;
+        let nearest = Infinity;
+        let farthest = 0;
+        let lowest = Infinity;
+        let worstStep = 0;
+        for (let i = 0; i < 1800; i++) { // a full turn and more
+          r.rig.updateOrbit(1 / 60, winner.position, 0.22);
+          const cam = r.camera.position;
+          sp.project(cam.x, cam.y, cam.z, null, project);
+          worstExcess = Math.max(worstExcess, Math.abs(project.u) - (project.halfWidth - 1.2));
+          nearest = Math.min(nearest, cam.distanceTo(winner.position));
+          farthest = Math.max(farthest, Math.hypot(cam.x - winner.position.x, cam.z - winner.position.z));
+          lowest = Math.min(lowest, cam.y - winner.position.y); // the height is kept when pulled in
+          if (last) worstStep = Math.max(worstStep, cam.distanceTo(last));
+          last = cam.clone();
+        }
+        const label = `${wall} ${side}`;
+        expect(worstExcess, label).toBeLessThan(0.4);
+        expect(nearest, label).toBeGreaterThan(6.4);
+        expect(farthest, label).toBeLessThanOrEqual(CAMERA.podium.distance + 0.05);
+        expect(lowest, label).toBeGreaterThan(3);
+        expect(worstStep, label).toBeLessThan(0.4); // no pops while orbiting
+      }
+    }
+  });
+
+  it('never jumps on the real courses, where another branch runs close to the winner', () => {
+    // Both spots threw the camera about 9 m in one frame when the walls were read from the camera's own projection:
+    // open start-bay water beside a walled side branch, and a hard-walled branch where it rejoins the main one.
+    for (const [id, branch, s, share] of [['solaris', 0, 462, -0.85], ['ironvale', 1, 1014, -0.85]] as const) {
+      const sp = new TrackSpline(getTrackLayout(id).branches);
+      const u = share * sp.sampleAt(branch, s, 0, createTrackSample()).halfWidth;
+      const q = sp.sampleAt(branch, s, u, createTrackSample());
+      const winner = createBoatState(5, SPEC);
+      winner.position.set(q.cx + q.rx * u, q.y, q.cz + q.rz * u);
+      winner.quaternion.setFromEuler(new THREE.Euler(0, Math.atan2(-q.tx, -q.tz), 0, 'YXZ'));
+      winner.cursor.branch = branch;
+      winner.cursor.s = s;
+      winner.cursor.mainS = q.mainS;
+      const r = makeRig();
+      r.rig.update(1 / 60, 0, winner, winner.position, winner.quaternion, sp, flatWater(-100));
+      r.rig.startPodium(winner.position, winner);
+      const last = r.camera.position.clone();
+      let worstStep = 0;
+      let nearest = Infinity;
+      for (let i = 0; i < 1800; i++) {
+        r.rig.updateOrbit(1 / 60, winner.position, 0.22);
+        worstStep = Math.max(worstStep, r.camera.position.distanceTo(last));
+        nearest = Math.min(nearest, r.camera.position.distanceTo(winner.position));
+        last.copy(r.camera.position);
+      }
+      expect(worstStep, id).toBeLessThan(0.4);
+      expect(nearest, id).toBeGreaterThan(6.4);
+    }
+  });
+
+  it('leaves the photo-mode orbit as it was, and endOrbit() hands the chase camera back', () => {
+    const { r, player, winner } = finish(walled('open'), 900, 0);
+    const chase = r.camera.position.clone();
+    const fov = r.camera.fov;
+    r.rig.startPodium(winner.position, winner);
+    r.rig.endOrbit();
+    expect(r.camera.fov).toBeCloseTo(fov, 0);
+    expect(r.camera.position.distanceTo(chase)).toBeLessThan(0.5);
+    r.rig.setOrbitFov(35);
+    r.rig.startOrbit(player.position);
+    r.rig.updateOrbit(1 / 60, player.position, 0);
+    expect(r.camera.fov).toBe(35);
+    // Photo mode starts from the chase distance and aims at the target itself.
+    const toPlayer = player.position.clone().sub(r.camera.position);
+    expect(toPlayer.length()).toBeCloseTo(chase.distanceTo(player.position), 0);
+    expect(forwardOf(r.camera).dot(toPlayer.normalize())).toBeGreaterThan(0.9999);
   });
 });

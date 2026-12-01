@@ -7,12 +7,19 @@ import { clamp, lerp, saturate } from '../../core/math';
 import type { VFXBurstKind } from '../../core/contracts';
 import type { EmitSinks } from './boatEmitters';
 import {
-  COLOR_AMBER, COLOR_FIRE, COLOR_NEUTRAL, COLOR_SPARK, COLOR_WOOD_DUST, DebrisKind, GlowKind, MistKind, Shape,
-  SprayKind, type QualityBudget,
+  COLOR_AMBER, COLOR_FIRE, COLOR_NEON, COLOR_NEUTRAL, COLOR_SPARK, COLOR_WOOD_DUST, DebrisKind, GlowKind, MistKind,
+  Shape, SprayKind, type QualityBudget,
 } from './constants';
 import { applyPlane, createWaterPlane, type WaterPlane, type WaterProbe } from './waterPlane';
 
-export type BurstType = VFXBurstKind | 'geyser';
+/**
+ * 'softExplosion' and 'foamColumn' are the music-reactive course's replacements for 'explosion' and 'geyser'
+ * (setCourseSoftFx): no flame, no red, no orange sparks, and a low water column.
+ */
+export type BurstType = VFXBurstKind | 'geyser' | 'softExplosion' | 'foamColumn';
+
+/** Glow of a soft explosion beside a normal one. */
+export const SOFT_GLOW = 0.6;
 
 const MAX_BURSTS = 48;
 /** A water impact this close to the surface is snapped onto it. Everything else stays where asked. */
@@ -38,6 +45,8 @@ const NEEDS: Readonly<Record<BurstType, readonly [number, number, number, number
   debris: [0, 1, 1, 2, 0],
   explosion: [3, 4, 3, 2, 2800],
   geyser: [2, 2, 0, 0, 2400],
+  softExplosion: [3, 2, 2, 2, 2100],
+  foamColumn: [3, 1, 0, 0, 1200],
 };
 
 const finite = (v: number): number => (Number.isFinite(v) ? v : 0);
@@ -67,9 +76,15 @@ export class BurstQueue {
   private budget!: QualityBudget;
   /** Level of detail of the burst being expanded. */
   private lod = 1;
+  /** Reduce Flashing on the soft course: soft explosions get no flash and a weaker glow. */
+  private reduceFlash = false;
 
   setBudget(budget: QualityBudget): void {
     this.budget = budget;
+  }
+
+  setReduceFlash(on: boolean): void {
+    this.reduceFlash = on;
   }
 
   clear(): void {
@@ -105,7 +120,8 @@ export class BurstQueue {
     slot.intensity = clamp(Number.isFinite(intensity) ? intensity : 1, 0, 3);
     slot.color = color;
     slot.age = 0;
-    slot.duration = kind === 'explosion' ? 1.15 : kind === 'geyser' ? 0.75 : kind === 'crown' ? 0.12 : 0;
+    slot.duration = kind === 'explosion' ? 1.15 : kind === 'geyser' ? 0.75 : kind === 'crown' ? 0.12
+      : kind === 'softExplosion' ? 0.34 : kind === 'foamColumn' ? 0.6 : 0;
   }
 
   update(dt: number, water: WaterProbe, sinks: EmitSinks, camera: THREE.Vector3 | null = null): void {
@@ -131,7 +147,7 @@ export class BurstQueue {
         burst.started = true;
         water.probeBurst(burst.position.x, burst.position.y + 0.5, burst.position.z, burst.plane);
         const impact = burst.kind === 'splash' || burst.kind === 'crown' || burst.kind === 'geyser' ||
-          burst.kind === 'explosion';
+          burst.kind === 'explosion' || burst.kind === 'softExplosion' || burst.kind === 'foamColumn';
         if (impact && Math.abs(burst.position.y - burst.plane.height) < SURFACE_SNAP) {
           burst.position.y = burst.plane.height + 0.06;
         }
@@ -149,8 +165,8 @@ export class BurstQueue {
     if (!camera) return 1;
     const distance = Math.max(1, burst.position.distanceTo(camera));
     // Set pieces are landmarks seen from across the course.
-    if (burst.kind === 'geyser') return clamp(240 / distance, 0.5, 1);
-    if (burst.kind === 'explosion') return clamp(170 / distance, 0.4, 1);
+    if (burst.kind === 'geyser' || burst.kind === 'foamColumn') return clamp(240 / distance, 0.5, 1);
+    if (burst.kind === 'explosion' || burst.kind === 'softExplosion') return clamp(170 / distance, 0.4, 1);
     const minor = burst.kind === 'splash' || burst.kind === 'spray' || burst.kind === 'sparks' ||
       burst.kind === 'embers';
     if (minor && distance > CULL_DISTANCE) return 0;
@@ -159,7 +175,7 @@ export class BurstQueue {
 
   private fits(kind: BurstType, lod: number, sinks: EmitSinks): boolean {
     const need = NEEDS[kind];
-    const particles = need[4] * this.budget.burstScale * lod;
+    const particles = need[4] * this.budget.sprayBurst * lod;
     // An untouched buffer always counts as room, so a burst larger than the per-frame cap still goes.
     return sinks.spray.freeCommands >= need[0] && sinks.mist.freeCommands >= need[1] &&
       sinks.glow.freeCommands >= need[2] && sinks.debris.freeCommands >= need[3] &&
@@ -169,6 +185,11 @@ export class BurstQueue {
   /** An ultra-quality particle count scaled to the active budget and the burst's distance. */
   private scaled(count: number): number {
     return Math.max(1, Math.round(count * this.budget.burstScale * this.lod));
+  }
+
+  /** The same for pushes into the spray pool (foam included), which HIGH QUALITY draws finer and doubled. */
+  private scaledSpray(count: number): number {
+    return Math.max(1, Math.round(count * this.budget.sprayBurst * this.lod));
   }
 
   /** Share of a sustained emission that falls in this frame, over [0, span] seconds of the burst. */
@@ -218,14 +239,14 @@ export class BurstQueue {
           p.sizeMax = (0.78 + 0.42 * I) * size;
           p.lifeMin = 0.55;
           p.lifeMax = 1.15 + 0.62 * Math.min(I, 1.6);
-          sinks.spray.push(p, this.scaled(droplets * 0.7));
+          sinks.spray.push(p, this.scaledSpray(droplets * 0.7));
 
           p.shape = Shape.Column;
           p.radius = reach * 0.55;
           p.speedA = 2;
           p.speedB = (big ? 9 : 6) + (big ? 9 : 5) * I;
           p.lifeMax = 1.35 + 0.65 * Math.min(I, 1.6);
-          sinks.spray.push(p, this.scaled(droplets * 0.3));
+          sinks.spray.push(p, this.scaledSpray(droplets * 0.3));
 
           p.shape = Shape.Puff;
           p.kind = MistKind.Mist;
@@ -259,7 +280,7 @@ export class BurstQueue {
           p.sizeMax = 2.4 * size;
           p.lifeMin = 1.1;
           p.lifeMax = 2.3;
-          sinks.spray.push(p, this.scaled(18 + 26 * I));
+          sinks.spray.push(p, this.scaledSpray(18 + 26 * I));
         }
         break;
       }
@@ -279,7 +300,7 @@ export class BurstQueue {
         p.sizeMax = 0.62 * size;
         p.lifeMin = 0.4;
         p.lifeMax = 1.15;
-        sinks.spray.push(p, this.scaled(lerp(100, 440, saturate(I))));
+        sinks.spray.push(p, this.scaledSpray(lerp(100, 440, saturate(I))));
         p.kind = MistKind.Mist;
         p.sizeMin = 0.7;
         p.sizeMax = 1.7;
@@ -421,7 +442,7 @@ export class BurstQueue {
           p.sizeMax = 0.6 * size;
           p.lifeMin = 0.45;
           p.lifeMax = 1.1;
-          sinks.spray.push(p, this.scaled(80 + 160 * I));
+          sinks.spray.push(p, this.scaledSpray(80 + 160 * I));
         } else {
           p.shape = Shape.Sphere;
           p.kind = GlowKind.Spark;
@@ -443,6 +464,14 @@ export class BurstQueue {
 
       case 'geyser':
         this.geyser(burst, first, previousAge, sinks);
+        break;
+
+      case 'softExplosion':
+        this.softExplosion(burst, first, previousAge, sinks);
+        break;
+
+      case 'foamColumn':
+        this.foamColumn(burst, first, previousAge, sinks);
         break;
     }
   }
@@ -532,7 +561,7 @@ export class BurstQueue {
       p.sizeMax = 1.05 * size;
       p.lifeMin = 0.6;
       p.lifeMax = 1.7;
-      sinks.spray.push(p, this.scaled(650 * s));
+      sinks.spray.push(p, this.scaledSpray(650 * s));
 
       p.kind = MistKind.Mist;
       p.radius = 2 * s;
@@ -553,7 +582,7 @@ export class BurstQueue {
       p.sizeMax = 3.6 * size;
       p.lifeMin = 1.4;
       p.lifeMax = 2.3;
-      sinks.spray.push(p, this.scaled(70 * s));
+      sinks.spray.push(p, this.scaledSpray(70 * s));
     }
 
     // Water column: most of it in the first tenth of a second, then a collapsing root.
@@ -571,7 +600,7 @@ export class BurstQueue {
       p.sizeMax = 1.4 * size;
       p.lifeMin = 1.0;
       p.lifeMax = 3.1;
-      sinks.spray.push(p, this.scaled(2400 * s * column));
+      sinks.spray.push(p, this.scaledSpray(2400 * s * column));
     }
 
     // Embers drifting out of the fireball.
@@ -633,7 +662,7 @@ export class BurstQueue {
     p.sizeMax = 2.6 * size;
     p.lifeMin = 1.4;
     p.lifeMax = 3.8;
-    sinks.spray.push(p, this.scaled(3600 * portion));
+    sinks.spray.push(p, this.scaledSpray(3600 * portion));
 
     p.shape = Shape.Ring;
     p.radius = 8 * s;
@@ -641,7 +670,7 @@ export class BurstQueue {
     p.speedB = 13;
     p.lifeMin = 0.8;
     p.lifeMax = 2.1;
-    sinks.spray.push(p, this.scaled(1900 * portion));
+    sinks.spray.push(p, this.scaledSpray(1900 * portion));
 
     p.shape = Shape.Column;
     p.kind = MistKind.Mist;
@@ -659,5 +688,178 @@ export class BurstQueue {
     p.speedA = 15;
     p.speedB = 2.5;
     sinks.mist.push(p, this.scaled(50 * portion));
+  }
+
+  /**
+   * The soft course's mine explosion: neon embers, tinted vapour, white water and debris. No flame (its shader
+   * is red-orange), no orange sparks, no black smoke, and a smaller flash that Reduce Flashing removes.
+   */
+  private softExplosion(burst: Burst, first: boolean, previousAge: number, sinks: EmitSinks): void {
+    const s = 0.5 + 0.55 * Math.min(burst.intensity, 2);
+    const size = this.budget.sizeBoost * Math.pow(this.lod, -0.25);
+    const dim = this.reduceFlash ? 0.5 : 1;
+    if (first) {
+      let p = this.prepare(burst, sinks, COLOR_NEON);
+      p.p0.y += 1.4;
+      p.p1.y += 1.4;
+      p.shape = Shape.Puff;
+      p.radius = 0.6;
+      if (!this.reduceFlash) {
+        p.kind = GlowKind.Flash;
+        p.sizeMin = 4.5 * s * SOFT_GLOW;
+        p.sizeMax = 7 * s * SOFT_GLOW;
+        p.lifeMin = 0.14;
+        p.lifeMax = 0.22;
+        sinks.glow.push(p, 1);
+      }
+
+      p.shape = Shape.Sphere;
+      p.kind = GlowKind.Ember;
+      p.radius = 1.2 * s;
+      p.speedA = 5;
+      p.speedB = 22 * s;
+      p.jitter = 1.6;
+      p.sizeMin = 0.07;
+      p.sizeMax = 0.17;
+      p.lifeMin = 0.4;
+      p.lifeMax = 1.25;
+      sinks.glow.push(p, this.scaled(190 * s * SOFT_GLOW * dim));
+
+      // Vapour lit from within by the course colour, where the fireball would be.
+      p.kind = MistKind.Mist;
+      p.glow = 0.55 * SOFT_GLOW * dim;
+      p.radius = 2.4 * s;
+      p.speedA = 4;
+      p.speedB = 16 * s;
+      p.jitter = 2;
+      p.sizeMin = 1.8 * s;
+      p.sizeMax = 4 * s;
+      p.lifeMin = 0.7;
+      p.lifeMax = 1.7;
+      sinks.mist.push(p, this.scaled(46 * s));
+
+      p = this.prepare(burst, sinks);
+      p.p0.y += 0.5;
+      p.p1.y += 0.5;
+      p.shape = Shape.Sphere;
+      p.kind = DebrisKind.Metal;
+      p.radius = 1.4;
+      p.speedA = 8;
+      p.speedB = 22 * s;
+      p.jitter = 2;
+      p.sizeMin = 0.25;
+      p.sizeMax = 0.95;
+      p.lifeMin = 2.2;
+      p.lifeMax = 4.4;
+      sinks.debris.push(p, this.scaled(34 * s));
+      p.kind = DebrisKind.Wood;
+      sinks.debris.push(p, this.scaled(22 * s));
+
+      p = this.prepare(burst, sinks);
+      p.shape = Shape.Ring;
+      p.kind = SprayKind.CrownMix;
+      p.radius = 2 * s;
+      p.speedA = 13 * s;
+      p.speedB = 9 * s;
+      p.jitter = 1.6;
+      p.sizeMin = 0.35 * size;
+      p.sizeMax = 1.05 * size;
+      p.lifeMin = 0.6;
+      p.lifeMax = 1.7;
+      sinks.spray.push(p, this.scaledSpray(650 * s));
+
+      p.kind = MistKind.Mist;
+      p.speedA = 14 * s;
+      p.speedB = 2;
+      p.sizeMin = 1.8;
+      p.sizeMax = 3.8;
+      p.lifeMin = 0.9;
+      p.lifeMax = 2.2;
+      sinks.mist.push(p, this.scaled(30 * s));
+
+      p.shape = Shape.Puff;
+      p.kind = SprayKind.Foam;
+      p.radius = 5 * s;
+      p.speedA = 5;
+      p.speedB = 0;
+      p.sizeMin = 1.6 * size;
+      p.sizeMax = 3.6 * size;
+      p.lifeMin = 1.4;
+      p.lifeMax = 2.3;
+      sinks.spray.push(p, this.scaledSpray(60 * s));
+    }
+
+    const column = (first ? 0.55 : 0) + 0.45 * this.share(burst, previousAge, 0, 0.34);
+    if (column > 0) {
+      const p = this.prepare(burst, sinks);
+      p.shape = Shape.Column;
+      p.kind = SprayKind.CrownMix;
+      p.radius = 1.5 * s;
+      p.speedA = 2.6;
+      p.speedB = 28 * s;
+      p.jitter = 1.5;
+      p.sizeMin = 0.5 * size;
+      p.sizeMax = 1.3 * size;
+      p.lifeMin = 0.9;
+      p.lifeMax = 2.6;
+      sinks.spray.push(p, this.scaledSpray(1500 * s * column));
+    }
+  }
+
+  /**
+   * The one restrained effect of The Drop on the soft course, in place of both geysers: a column well under half
+   * as tall as a geyser, a low foam ring and a little tinted mist.
+   */
+  private foamColumn(burst: Burst, first: boolean, previousAge: number, sinks: EmitSinks): void {
+    const s = clamp(burst.intensity, 0.5, 1.5);
+    const size = this.budget.sizeBoost * Math.pow(this.lod, -0.25);
+    if (first) {
+      const p = this.prepare(burst, sinks);
+      p.shape = Shape.Puff;
+      p.kind = SprayKind.Foam;
+      p.radius = 9 * s;
+      p.speedA = 6;
+      p.speedB = 0;
+      p.sizeMin = 1.4 * size;
+      p.sizeMax = 3.2 * size;
+      p.lifeMin = 1.4;
+      p.lifeMax = 2.3;
+      sinks.spray.push(p, this.scaledSpray(90 * s));
+    }
+    const portion = (first ? 0.4 : 0) + 0.6 * this.share(burst, previousAge, 0, 0.5);
+    if (portion <= 0) return;
+    const p = this.prepare(burst, sinks);
+    p.shape = Shape.Column;
+    p.kind = SprayKind.CrownMix;
+    p.radius = 4.5 * s;
+    p.speedA = 3;
+    p.speedB = 13 + 3 * s;
+    p.jitter = 1.5;
+    p.sizeMin = 0.7 * size;
+    p.sizeMax = 1.9 * size;
+    p.lifeMin = 1.0;
+    p.lifeMax = 2.4;
+    sinks.spray.push(p, this.scaledSpray(1600 * s * portion));
+
+    p.shape = Shape.Ring;
+    p.radius = 6 * s;
+    p.speedA = 10;
+    p.speedB = 6;
+    p.lifeMin = 0.7;
+    p.lifeMax = 1.6;
+    sinks.spray.push(p, this.scaledSpray(600 * s * portion));
+
+    p.shape = Shape.Column;
+    p.kind = MistKind.Mist;
+    p.color = COLOR_NEON;
+    p.glow = this.reduceFlash ? 0.12 : 0.25;
+    p.radius = 5 * s;
+    p.speedA = 3;
+    p.speedB = 9 + 3 * s;
+    p.sizeMin = 2.2;
+    p.sizeMax = 5;
+    p.lifeMin = 1.2;
+    p.lifeMax = 2.8;
+    sinks.mist.push(p, this.scaled(48 * portion));
   }
 }

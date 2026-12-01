@@ -15,7 +15,9 @@ import type { EventBus } from '../core/EventBus';
 import { BoatEmitters, type EmitSinks } from './vfx/boatEmitters';
 import { BurstQueue, type BurstType } from './vfx/bursts';
 import { EmitParams } from './vfx/commands';
-import { BUDGETS, type PoolName, type QualityBudget } from './vfx/constants';
+import {
+  budgetFor, COLOR_NEON, COLOR_PICKUP_CRIMSON, type PoolName, type QualityBudget,
+} from './vfx/constants';
 import { createDebrisLayer } from './vfx/debrisMaterial';
 import { bindVFXEvents } from './vfx/events';
 import { createGlowLayer } from './vfx/glowMaterial';
@@ -25,7 +27,7 @@ import { createMistVolumeLayer, type MistVolumeLayer } from './vfx/mistVolumes';
 import { createPool, FOAM_MAX_LIFE, type ParticlePool } from './vfx/pool';
 import { createSprayLayer } from './vfx/sprayMaterial';
 import { createSpriteAtlases, type SpriteAtlases } from './vfx/textures';
-import type { Node } from './vfx/tsl';
+import { T, type Node } from './vfx/tsl';
 import { CLOCK_PERIOD, createSharedUniforms, LightingState, type SharedUniforms } from './vfx/uniforms';
 import { WaterProbe } from './vfx/waterPlane';
 import { createWeatherLayer, type WeatherLayer } from './vfx/weather';
@@ -77,6 +79,13 @@ export interface IStormVFXSystem extends IVFXSystem {
   setChaseClearing(amount: number): void;
   /** Drive bursts from gameplay events. Returns an unsubscribe function. */
   bindEventBus(bus: EventBus): () => void;
+  /** Music-reactive course neon spray: 0 (default) is the shipped white water, 1 is full neon. */
+  setSpraySaturation(amount: number): void;
+  /**
+   * Music-reactive course effects: explosions without flame or red, and one low foam column for The Drop instead of
+   * the geysers. `reduce` is Reduce Flashing. Off (default) leaves every effect as before. Not reset by clear().
+   */
+  setCourseSoftFx(on: boolean, reduce: boolean): void;
   /** Kill every live particle (track change, race restart). */
   clear(): void;
   stats(): VFXStats;
@@ -87,7 +96,11 @@ export interface IStormVFXSystem extends IVFXSystem {
 interface Resources {
   budget: QualityBudget;
   pools: Record<PoolName, ParticlePool>;
+  /** The spray layer in use: `plainSpray`, or `neonSpray` while the spray is saturated. */
   spray: VFXLayer;
+  plainSpray: VFXLayer;
+  /** Built on first use, over the same pool. */
+  neonSpray: VFXLayer | null;
   mist: VFXLayer;
   glow: VFXLayer;
   debris: VFXLayer;
@@ -97,6 +110,13 @@ interface Resources {
   kernels: Node[];
   dispatch: Node[];
 }
+
+/** Slot colours the soft course swaps in: its neon for the fire slot, magenta for the crimson pickup. */
+const SOFT_SLOTS: ReadonlyArray<readonly [number, string, string]> = [
+  // [slot, shipped colour, soft course colour]
+  [COLOR_NEON, '#ff5a14', '#a85cff'],
+  [COLOR_PICKUP_CRIMSON, '#ff2a4b', '#ff3ad8'],
+];
 
 /** Frames during which every layer stays visible so all pipelines are compiled up front. */
 const WARM_FRAMES = 3;
@@ -121,6 +141,9 @@ class VFXSystem implements IStormVFXSystem {
   private rain = 0;
   private windOverride = false;
   private waterSource: WaterSampler | null = null;
+  private soft = false;
+  private spraySaturation = 0;
+  private readonly uNeon: Node = T.uniform(0);
   private readonly boatColorOverride: (THREE.Color | null)[] = Array.from({ length: 12 }, () => null);
 
   private frame = 0;
@@ -153,7 +176,9 @@ class VFXSystem implements IStormVFXSystem {
   }
 
   private build(quality: QualityPreset): Resources {
-    const budget = BUDGETS[quality];
+    // Read at every build: the renderer has settled on its backend by the time it has been initialised.
+    const backend = this.renderer.backend as unknown as { isWebGPUBackend?: boolean };
+    const budget = budgetFor(quality, backend.isWebGPUBackend === true);
     const u = this.uniforms;
     const pools: Record<PoolName, ParticlePool> = {
       spray: createPool('spray', budget.spray, u),
@@ -167,14 +192,14 @@ class VFXSystem implements IStormVFXSystem {
     const glow = createGlowLayer(pools.glow, u, depth);
     const debris = createDebrisLayer(pools.debris, u);
     const volumes = createMistVolumeLayer(u, this.atlases, depth, budget.volumePuffs);
-    const weather = createWeatherLayer(u, depth, budget.rain, budget.speedDrops);
+    const weather = createWeatherLayer(u, depth, budget.rain, budget.speedDrops, budget.rainAlpha);
     volumes.set(this.mistVolumes);
     this.group.add(debris.mesh, volumes.mesh, mist.mesh, spray.mesh, glow.mesh, weather.mesh);
     this.emitters.setBudget(budget);
     this.bursts.setBudget(budget);
     this.frame = 0;
-    return {
-      budget, pools, spray, mist, glow, debris, volumes, weather,
+    const res: Resources = {
+      budget, pools, spray, plainSpray: spray, neonSpray: null, mist, glow, debris, volumes, weather,
       sinks: {
         spray: pools.spray.commands, mist: pools.mist.commands, glow: pools.glow.commands,
         debris: pools.debris.commands, params: new EmitParams(),
@@ -182,10 +207,30 @@ class VFXSystem implements IStormVFXSystem {
       kernels: [pools.spray.kernel, pools.mist.kernel, pools.glow.kernel, pools.debris.kernel],
       dispatch: [],
     };
+    this.selectSpray(res);
+    return res;
+  }
+
+  /** Put the plain or the neon spray mesh in the group. Both draw the same pool; each is compiled once. */
+  private selectSpray(res: Resources): void {
+    const neon = this.spraySaturation > 0;
+    if (neon && !res.neonSpray) {
+      const depth = res.budget.softDepth ? this.sceneDepth.node : null;
+      res.neonSpray = createSprayLayer(res.pools.spray, this.uniforms, this.atlases, depth, this.uNeon);
+    }
+    const next = neon ? res.neonSpray! : res.plainSpray;
+    if (next === res.spray) return;
+    this.group.remove(res.spray.mesh);
+    next.mesh.visible = res.spray.mesh.visible;
+    res.spray = next;
+    this.group.add(next.mesh);
+    // Compile it up front, like the layers built with the system.
+    this.frame = 0;
   }
 
   private release(res: Resources): void {
-    for (const layer of [res.spray, res.mist, res.glow, res.debris, res.volumes, res.weather]) {
+    for (const layer of [res.plainSpray, res.neonSpray, res.mist, res.glow, res.debris, res.volumes, res.weather]) {
+      if (!layer) continue;
       this.group.remove(layer.mesh);
       layer.dispose();
     }
@@ -207,7 +252,22 @@ class VFXSystem implements IStormVFXSystem {
     kind: VFXBurstKind | BurstType, x: number, y: number, z: number, intensity: number,
     dirX = 0, dirY = 0, dirZ = 0,
   ): void {
-    this.bursts.push(kind, x, y, z, intensity, dirX, dirY, dirZ);
+    this.bursts.push(this.soft ? softKind(kind) : kind, x, y, z, intensity, dirX, dirY, dirZ);
+  }
+
+  setSpraySaturation(amount: number): void {
+    if (this.disposed) return;
+    this.spraySaturation = Number.isFinite(amount) ? saturate(amount) : 0;
+    this.uNeon.value = this.spraySaturation;
+    this.lighting.setSpraySaturation(this.spraySaturation);
+    this.selectSpray(this.res);
+  }
+
+  setCourseSoftFx(on: boolean, reduce: boolean): void {
+    this.bursts.setReduceFlash(on && reduce);
+    if (on === this.soft) return;
+    this.soft = on;
+    for (const [slot, shipped, soft] of SOFT_SLOTS) this.uniforms.boatColorData[slot]!.set(on ? soft : shipped);
   }
 
   bindEventBus(bus: EventBus): () => void {
@@ -215,6 +275,9 @@ class VFXSystem implements IStormVFXSystem {
     const off = bindVFXEvents({
       get boats() {
         return system.lastBoats;
+      },
+      get soft() {
+        return system.soft;
       },
       emit: (kind, x, y, z, intensity, dx, dy, dz, color) => {
         this.bursts.push(kind, x, y, z, intensity, dx, dy, dz, color ?? -1);
@@ -475,6 +538,11 @@ class VFXSystem implements IStormVFXSystem {
     this.group.removeFromParent();
     this.lastBoats = [];
   }
+}
+
+/** Direct burst() calls on the soft course get the same replacements as the events. */
+function softKind(kind: VFXBurstKind | BurstType): VFXBurstKind | BurstType {
+  return kind === 'explosion' ? 'softExplosion' : kind === 'geyser' ? 'foamColumn' : kind;
 }
 
 export function createVFXSystem(renderer: THREE.WebGPURenderer, quality: QualityPreset): IStormVFXSystem {

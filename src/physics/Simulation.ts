@@ -3,8 +3,10 @@
  * the hull physics lives in BoatPhysics, the course features in WorldSystem.
  */
 import * as THREE from 'three/webgpu';
+import { beatRampHeight } from '../core/beatClock';
 import { EventBus, type XYZ } from '../core/EventBus';
 import type { ISimulation, SimulationOptions, WorldState } from '../core/contracts';
+import type { ExternalDriver, NetSimulation } from '../net/contracts';
 import { clamp, createRng } from '../core/math';
 import { createBoatState } from '../core/state';
 import {
@@ -18,6 +20,7 @@ import { finalizeBoat, stepBoat } from './BoatPhysics';
 import { buildHull } from './hulls';
 import { HullWater } from './HullWater';
 import { BoatDyn, type SimContext, type SimFeatures } from './internal';
+import { finalizeExternal } from './external';
 import { addFuel, addGold } from './OverdriveSystem';
 import { TrackProjector } from './TrackProjector';
 import { updateSlipstream } from './Slipstream';
@@ -47,7 +50,7 @@ export interface SimulationExtras {
   seed?: number;
 }
 
-class Simulation implements ISimulation, SimContext {
+class Simulation implements NetSimulation, SimContext {
   readonly layout: TrackLayout;
   readonly spline: TrackSpline;
   readonly projector: TrackProjector;
@@ -60,11 +63,17 @@ class Simulation implements ISimulation, SimContext {
   readonly ev: XYZ = { x: 0, y: 0, z: 0 };
   readonly rng: () => number;
   time = 0;
+  /** Network races only (see SimContext.propViewers); undefined keeps the single-player respawn rule. */
+  propViewers: readonly number[] | null | undefined = undefined;
 
   private readonly features: SimFeatures;
   private readonly hullWater: HullWater;
   private readonly ramps: RampPose[];
+  /** The poses of bass ramps (def.beat): their live lip height follows the beat clock of this sim's time. */
+  private readonly beatRamps: RampPose[];
   private readonly rampCatastrophe: Int16Array;
+  /** Per branch: index of the catastrophe that opens it, -1 for a route that always exists. */
+  private readonly branchCatastrophe: Int16Array;
   private readonly sampleScratch: WaterSample = createWaterSample();
   private readonly euler = new THREE.Euler();
 
@@ -77,7 +86,16 @@ class Simulation implements ISimulation, SimContext {
     this.mode = opts.mode;
     this.rng = createRng(opts.seed ?? 12345);
     this.world = createWorldState(opts.layout, opts.mode);
+    this.branchCatastrophe = new Int16Array(opts.spline.branchCount).fill(-1);
+    opts.layout.branches.forEach((def, i) => {
+      if (def.catastrophe) {
+        this.branchCatastrophe[i] = opts.layout.catastrophes.findIndex((c) => c.id === def.catastrophe);
+      }
+    });
+    this.updateRoutes();
     this.ramps = opts.layout.ramps.map((r) => createRampPose(r, opts.spline));
+    this.beatRamps = this.ramps.filter((r) => r.def.beat !== undefined);
+    this.driveBeatRamps();
     this.rampCatastrophe = new Int16Array(this.ramps.length).fill(-1);
     this.ramps.forEach((r, i) => {
       if (r.def.catastrophe) {
@@ -178,6 +196,7 @@ class Simulation implements ISimulation, SimContext {
     if (!(dt > 0)) return;
     this.time += dt;
     this.world.time = this.time;
+    this.driveBeatRamps(); // before any hull step
     let eventsActive = false;
     const events = this.water.events;
     for (let i = 0; i < events.length; i++) {
@@ -190,9 +209,14 @@ class Simulation implements ISimulation, SimContext {
     const boats = this.dyns;
     const n = boats.length;
     this.features.beginTick(dt);
+    this.updateRoutes();
     updateSlipstream(this, dt);
     for (let i = 0; i < n; i++) {
       const d = boats[i]!;
+      if (d.external !== null) {
+        d.external.drive(d, this.time, dt);
+        continue;
+      }
       const input = inputs[i]!;
       if (input.reset) {
         input.reset = false;
@@ -201,10 +225,108 @@ class Simulation implements ISimulation, SimContext {
       this.features.preBoat(d, dt);
       stepBoat(this, this.hullWater, d, input, dt, eventsActive);
     }
-    for (let i = 0; i < n; i++) this.features.postBoat(boats[i]!, dt);
+    for (let i = 0; i < n; i++) {
+      const d = boats[i]!;
+      if (d.external === null) this.features.postBoat(d, dt);
+      else if (!d.ghost) this.features.proxySweep(d);
+    }
     this.features.pairs(dt);
-    for (let i = 0; i < n; i++) finalizeBoat(this, boats[i]!, dt);
+    for (let i = 0; i < n; i++) {
+      const d = boats[i]!;
+      if (d.external === null) {
+        finalizeBoat(this, d, dt);
+      } else {
+        d.external.afterPairs(d, this.time, dt);
+        finalizeExternal(this, d, dt);
+      }
+    }
     this.features.endTick(dt);
+  }
+
+  // ── NetSimulation (multiplayer; inert unless a boat is made external) ──
+
+  setExternal(id: number, driver: ExternalDriver | null): void {
+    const d = this.dyns[id];
+    if (!d) return;
+    d.external = driver;
+    if (driver === null) d.ghost = false;
+  }
+
+  setGhost(id: number, on: boolean): void {
+    const d = this.dyns[id];
+    if (!d || d.ghost === on) return;
+    d.ghost = on;
+    if (on) this.water.clearWake(id);
+  }
+
+  isGhost(id: number): boolean {
+    return this.dyns[id]?.ghost ?? false;
+  }
+
+  setPropViewers(viewers: readonly number[] | null | undefined): void {
+    this.propViewers = viewers;
+  }
+
+  applyPickup(index: number, at: number, by: number): boolean {
+    return this.features.net.applyPickup(index, at, by);
+  }
+
+  applyBreak(index: number, at: number, by: number): boolean {
+    return this.features.net.applyBreak(index, at, by);
+  }
+
+  applyHazard(index: number, at: number, by: number): boolean {
+    return this.features.net.applyHazard(index, at, by);
+  }
+
+  applyCatastrophe(index: number, triggeredAt: number, impactAt: number): void {
+    this.features.net.applyCatastrophe(index, triggeredAt, impactAt);
+  }
+
+  applySmash(attacker: number, victim: number, k: number, side: 1 | -1, rx: number, rz: number): boolean {
+    return this.features.net.applySmash(attacker, victim, k, side, rx, rz);
+  }
+
+  applyBump(boat: number, other: number, dvx: number, dvz: number, dyaw: number): void {
+    this.features.net.applyBump(boat, other, dvx, dvz, dyaw);
+  }
+
+  lastContactAt(a: number, b: number): number {
+    return this.features.net.lastContactAt(a, b);
+  }
+
+  lastAegisAt(a: number, b: number): number {
+    return this.features.net.lastAegisAt(a, b);
+  }
+
+  muteContact(a: number, b: number, until: number): void {
+    this.features.net.muteContact(a, b, until);
+  }
+
+  restoreProp(kind: 'break' | 'hazard', index: number): boolean {
+    return this.features.net.restoreProp(kind, index);
+  }
+
+  isProvisionalBreak(index: number): boolean {
+    return this.features.net.isProvisionalBreak(index);
+  }
+
+  /** Write each bass ramp's height for the current sim time. Only the pose changes: the shared def never does. */
+  private driveBeatRamps(): void {
+    const list = this.beatRamps;
+    for (let i = 0; i < list.length; i++) {
+      const pose = list[i]!;
+      pose.height = beatRampHeight(pose.def, this.time);
+    }
+  }
+
+  /** Routes that a catastrophe opens (the Breakwater Leap) are invisible to the hulls until it has landed. */
+  private updateRoutes(): void {
+    const hidden = this.projector.hidden;
+    for (let i = 0; i < hidden.length; i++) {
+      const c = this.branchCatastrophe[i]!;
+      if (c >= 0) hidden[i] = this.world.catastrophes[c]!.phase === 2 ? 0 : 1;
+    }
   }
 
   // ── SimContext ──
@@ -276,6 +398,7 @@ class Simulation implements ISimulation, SimContext {
     d.vaultPhase = 0;
     d.vaultDip = 0;
     d.vaultCooldown = 0;
+    d.jumpHeldUntil = -1;
     d.diveKick = 0;
     d.probeWet.fill(1);
     d.probeWet[1] = 0;
@@ -283,7 +406,7 @@ class Simulation implements ISimulation, SimContext {
   }
 }
 
-export function createSimulation(opts: SimulationOptions & SimulationExtras): ISimulation {
+export function createSimulation(opts: SimulationOptions & SimulationExtras): ISimulation & NetSimulation {
   return new Simulation(opts);
 }
 

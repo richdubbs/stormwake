@@ -1,13 +1,13 @@
 /**
- * Physical SFX, part 4: the Ironvale Spillway set-pieces. Rail bridge shriek + collapse, fuel-barge
+ * Physical SFX, part 4: the set-pieces. Rail bridge shriek + collapse, the hanging barge's creak and
  * plunge, floodgate hydraulics. Mostly layered metal (inharmonic partial banks, struck modal clangs,
  * stick-slip screech) over deep water booms, long washes and droplet cascades.
  */
 import { Rng, addInto, smoothstep, softClip, TAU } from '../dsp';
 import type { SfxRecipe } from './types';
 import {
-  CHAOS_RATIOS, PLATE_RATIOS, addBubble, addCrackle, addPingStereo, addDroplets, addPing, addTick, burst, finish, noiseLayer, normRms, nSamples,
-  panInto, slowNoise, subBoom, sweepFilter, tsin, white,
+  CHAOS_RATIOS, PLATE_RATIOS, addBubble, addCrackle, addPingStereo, addDroplets, addPing, addTick, bump, burst, finish,
+  modalRing, noiseLayer, normRms, nSamples, panInto, slowNoise, subBoom, sweepFilter, tsin, white,
 } from './physicalHelpers';
 import { thump } from './physicalImpacts';
 
@@ -246,6 +246,59 @@ const barge_impact: SfxRecipe = {
 };
 
 /* ------------------------------------------------------------------------------------------------
+ * barge_creak: the loaded barge straining on its cable overhead (mono, 2.2 s). Two slow heaves, each
+ * a stick-slip creak (a train of slips ringing timber and steel) over a low hull groan, plus two
+ * frayed strands ticking. Kept below the Lap-2 sounds in weight: no sub boom, little top end.
+ * ---------------------------------------------------------------------------------------------- */
+const barge_creak: SfxRecipe = {
+  seconds: 2.2,
+  render(sr) {
+    const n = nSamples(sr, 2.2);
+    const rng = new Rng(0x6d17);
+    const heave = (t: number): number => bump(t, 0.55, 0.95) + 0.75 * bump(t, 1.52, 1.15);
+
+    // A. stick-slip: slips come faster as each heave loads the cable, with uneven spacing
+    const slips = new Float32Array(n);
+    let phase = 0.9;
+    for (let i = 0; i < n; i++) {
+      const h = heave(i / sr);
+      phase += (14 + 38 * h) / sr;
+      if (phase >= 1) {
+        phase -= 1 + 0.35 * (rng.next() - 0.5);
+        slips[i] = h * (0.55 + 0.45 * rng.next());
+      }
+    }
+    const creak = modalRing(slips, sr, [
+      { f: 236, tau: 0.022, amp: 0.9 }, { f: 389, tau: 0.018, amp: 1 }, { f: 612, tau: 0.012, amp: 0.7 },
+      { f: 941, tau: 0.008, amp: 0.45 }, { f: 1490, tau: 0.005, amp: 0.2 },
+    ]);
+    normRms(creak, 1);
+
+    // B. hull groan: a slow, rough low tone bending through a moving formant
+    const src = new Float32Array(n);
+    const wander = slowNoise(rng, n, sr, 6, false);
+    let ph = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / sr;
+      ph += (64 + 13 * bump(t, 0.7, 1.3) - 9 * smoothstep(1.2, 2.1, t) + 1.5 * wander[i]!) / sr;
+      src[i] = softClip(3.5 * tsin(ph));
+    }
+    const groan = sweepFilter(src, sr, 'bp', (t) => 250 + 150 * heave(t), 3.2);
+    normRms(groan, 1);
+
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) out[i] = creak[i]! * 0.75 + groan[i]! * 0.65 * heave(i / sr);
+
+    // C. frayed strands parting
+    for (const [at, f] of [[0.36, 2350], [1.41, 1900]] as const) {
+      addTick(out, rng, at * sr, 1.1, 10);
+      addPing(out, at * sr, f, 0.012, 0.8, sr, rng.next() * TAU);
+    }
+    return finish(sr, [out], { tail: 0.15 });
+  },
+};
+
+/* ------------------------------------------------------------------------------------------------
  * Floodgates: hydraulic rumble + whine + steel clanks
  * ---------------------------------------------------------------------------------------------- */
 function gate(open: boolean): SfxRecipe {
@@ -299,5 +352,5 @@ function gate(open: boolean): SfxRecipe {
 }
 
 export const SETPIECE_SFX = {
-  bridge_shriek, bridge_collapse, barge_impact, gate_open: gate(true), gate_close: gate(false),
+  bridge_shriek, bridge_collapse, barge_impact, barge_creak, gate_open: gate(true), gate_close: gate(false),
 } satisfies Record<string, SfxRecipe>;

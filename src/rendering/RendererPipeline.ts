@@ -6,16 +6,26 @@
  * Call order each frame: update(dt, time, focus) then render().
  * Per track: applyEnvironment(scene, env), setView(scene, camera), await compile().
  *
+ * HIGH QUALITY ('extreme') is the player's choice; activeQuality is what gets built (HIGH without core WebGPU).
+ * A nebula-sky environment, or setTripMode(true), adds the music-reactive post steps. Their only inputs are the
+ * governed values of setTripEffects.
+ *
  * Sun angles follow three.js spherical coordinates: azimuth 0 = toward +Z, 90 = toward +X.
  */
 import * as THREE from 'three/webgpu';
-import type { IRendererPipeline, RendererOptions } from '../core/contracts';
+import type { GpuFailure, IRendererPipeline, RendererOptions } from '../core/contracts';
 import type { EventBus } from '../core/EventBus';
+import type { TripEffects } from '../core/flashSafety';
 import type { EnvironmentSpec, PhotoParams, QualityPreset, RenderStats } from '../core/types';
 import { clamp, damp, DEG, saturate, smoothstep } from '../core/math';
+import { baseQuality, effectiveQuality, extremeKnob, type GpuCaps } from '../core/quality';
+import { reportDrawScale } from './drawScale';
 import {
   createPostGraph, featuresForQuality, PostUniforms, ScenePassCache, type PostFeatures, type PostGraph,
 } from './PostEffectsTSL';
+import { isNebulaSky } from './SkyNebula';
+import { PostTripUniforms } from './trip/PostTrip';
+import type { TripUniforms } from './trip/TripUniforms';
 import { AtmosphereUniforms, createAtmosphereFogNode } from './WeatherFog';
 import { LightningDirector } from './WeatherLightning';
 import { LensDropletLayer } from './WeatherLensDroplets';
@@ -30,12 +40,68 @@ export interface RendererPipelineOptions extends RendererOptions {
 
 /** Highest device pixel ratio rendered at resolution scale 1. */
 const MAX_BASE_PIXEL_RATIO = 1.5;
+export const MIN_RESOLUTION_SCALE = 0.6;
+export const MAX_RESOLUTION_SCALE = 2;
+/** Scales up to this are never capped. */
+const UNCAPPED_SCALE = 1.25;
+/** Above UNCAPPED_SCALE the drawing buffer stays within a 4K frame's pixels and this many per side. */
+export const MAX_BUFFER_PIXELS = 3840 * 2160;
+export const MAX_BUFFER_SIDE = 8192;
+
+export function clampResolutionScale(scale: number): number {
+  return Number.isFinite(scale) && scale > 0 ? clamp(scale, MIN_RESOLUTION_SCALE, MAX_RESOLUTION_SCALE) : 1;
+}
+
+/**
+ * Device pixel ratio to render a `width` x `height` CSS-pixel view at. Above UNCAPPED_SCALE it is limited by
+ * MAX_BUFFER_PIXELS and MAX_BUFFER_SIDE, but is never lower than what UNCAPPED_SCALE itself gives.
+ */
+export function renderPixelRatio(devicePixelRatio: number, width: number, height: number, scale: number): number {
+  const base = Math.min(devicePixelRatio > 0 ? devicePixelRatio : 1, MAX_BASE_PIXEL_RATIO);
+  const asked = clampResolutionScale(scale);
+  if (asked <= UNCAPPED_SCALE) return base * asked;
+  const w = Math.max(1, width);
+  const h = Math.max(1, height);
+  const cap = Math.min(Math.sqrt(MAX_BUFFER_PIXELS / (w * h)), MAX_BUFFER_SIDE / w, MAX_BUFFER_SIDE / h);
+  return Math.max(base * UNCAPPED_SCALE, Math.min(base * asked, cap));
+}
+
+/** HIGH QUALITY knob 'supersample': the frame is drawn this much larger per side and filtered down to the screen. */
+export const SUPERSAMPLE_FACTOR = 1.25;
+/** Supersampling never takes the drawing buffer past this many pixels: 1080p at 1.25. */
+export const SUPERSAMPLE_MAX_PIXELS = 2400 * 1350;
+
+/**
+ * `ratio` (from renderPixelRatio) raised by `factor` within SUPERSAMPLE_MAX_PIXELS. It is never lowered, so a
+ * screen that already has more pixels than that is drawn as before.
+ */
+export function supersampledPixelRatio(ratio: number, width: number, height: number, factor: number): number {
+  if (!(factor > 1)) return ratio;
+  const cap = Math.sqrt(SUPERSAMPLE_MAX_PIXELS / (Math.max(1, width) * Math.max(1, height)));
+  return Math.max(ratio, Math.min(ratio * factor, cap));
+}
+
+/** Image-based lighting strength under the nebula, and the sky luminance that starts to bloom there. */
+const NEBULA_ENVIRONMENT_INTENSITY = 1;
+const NEBULA_SKY_BLOOM_FLOOR = 0.9;
+
+const NO_SHADOWS: readonly THREE.DirectionalLightShadow[] = Object.freeze([]);
+
+/** What three hands its device-lost and uncaptured-error callbacks. */
+interface GpuFailureInfo {
+  api?: string;
+  type?: string;
+  reason?: string | null;
+  message?: string;
+}
 
 export async function createRendererPipeline(
   container: HTMLElement, opts: RendererPipelineOptions,
 ): Promise<RendererPipeline> {
   const forceWebGL = opts.forceWebGL === true || !(await hasWebGPUAdapter());
-  const renderer = new THREE.WebGPURenderer({ antialias: false, powerPreference: 'high-performance', forceWebGL });
+  const renderer = new THREE.WebGPURenderer({
+    antialias: false, powerPreference: 'high-performance', forceWebGL, trackTimestamp: opts.trackTimestamp === true,
+  });
   await renderer.init();
   return new RendererPipeline(renderer, container, opts);
 }
@@ -65,6 +131,17 @@ export class RendererPipeline implements IRendererPipeline {
   private readonly lens = new LensDropletLayer();
   private readonly lightning = new LightningDirector();
   private readonly beams = new VolumetricBeams();
+  private readonly postTrip = new PostTripUniforms();
+  private readonly caps: Readonly<GpuCaps>;
+  private readonly failureListeners = new Set<(failure: GpuFailure) => void>();
+  private readonly timestamps: boolean;
+  private gpuTime: number | null = null;
+  private gpuTimePending = false;
+  private tripRequested = false;
+  private tripSsr = true;
+  /** The trip setup the post graph was last built for. */
+  private tripBuilt: 'off' | 'on' | 'noSsr' = 'off';
+  private rainExposure = 1;
 
   private qualityPreset: QualityPreset;
   private resolutionScale = 1;
@@ -109,8 +186,15 @@ export class RendererPipeline implements IRendererPipeline {
     this.renderer = renderer;
     this.bus = opts.bus;
     this.qualityPreset = opts.quality;
-    this.resolutionScale = clamp(opts.resolutionScale || 1, 0.6, 1.25);
-    this.isWebGPU = (renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
+    this.resolutionScale = clampResolutionScale(opts.resolutionScale);
+    const backend = renderer.backend as unknown as {
+      isWebGPUBackend?: boolean; compatibilityMode?: boolean | null; trackTimestamp?: boolean;
+    };
+    this.isWebGPU = backend.isWebGPUBackend === true;
+    this.caps = Object.freeze({ isWebGPU: this.isWebGPU, compatibilityMode: backend.compatibilityMode === true });
+    // the backend switches the flag off by itself when the adapter has no timestamp queries
+    this.timestamps = opts.trackTimestamp === true && backend.trackTimestamp === true;
+    this.hookGpuFailures();
     this.statsValue = {
       fps: 60, frameMs: 16.7, cpuSimMs: 0, drawCalls: 0, triangles: 0, backend: this.isWebGPU ? 'webgpu' : 'webgl2',
     };
@@ -137,6 +221,14 @@ export class RendererPipeline implements IRendererPipeline {
   // ───────────────────────── read-only extras ─────────────────────────
 
   get quality(): QualityPreset { return this.qualityPreset; }
+  /** The preset actually built: HIGH QUALITY runs as HIGH where the GPU cannot do it. */
+  get activeQuality(): QualityPreset { return effectiveQuality(this.qualityPreset, this.caps).quality; }
+  /** Whether the music-reactive post steps are in the graph. */
+  get tripMode(): boolean {
+    return this.tripRequested || (this.environment !== null && isNebulaSky(this.environment));
+  }
+  /** The trip values the post steps are showing (for diagnostics). */
+  get tripValues(): Readonly<TripEffects> { return this.postTrip.values; }
   /** Active post features (for diagnostics). */
   get features(): Readonly<PostFeatures> | null { return this.graph?.features ?? null; }
   /** Droplets currently on the lens (for diagnostics). */
@@ -148,13 +240,121 @@ export class RendererPipeline implements IRendererPipeline {
     return { active: this.beams.activeCount, registered: this.beams.registeredCount };
   }
 
+  // ───────────────────────── GPU hooks ─────────────────────────
+
+  /** The sun's cascade shadows: the same array every call, empty until the cascades exist. */
+  sunShadows(): readonly THREE.DirectionalLightShadow[] {
+    return this.rig?.cascadeShadows() ?? NO_SHADOWS;
+  }
+
+  gpuCaps(): GpuCaps {
+    return this.caps;
+  }
+
+  /** Device loss or an uncaptured GPU error. Returns an unsubscribe function. */
+  onGpuFailure(cb: (failure: GpuFailure) => void): () => void {
+    this.failureListeners.add(cb);
+    return () => { this.failureListeners.delete(cb); };
+  }
+
+  /** GPU time of a recent frame, ms; null without RendererOptions.trackTimestamp and timestamp queries. */
+  gpuTimeMs(): number | null {
+    return this.gpuTime;
+  }
+
+  /** Chain onto three's two failure callbacks. The originals still run, with the renderer as `this`. */
+  private hookGpuFailures(): void {
+    type Callback = (info: GpuFailureInfo) => void;
+    const target = this.renderer as unknown as { onDeviceLost?: Callback; onError?: Callback };
+    const lost = target.onDeviceLost;
+    const error = target.onError;
+    target.onDeviceLost = (info) => {
+      lost?.call(this.renderer, info);
+      this.reportGpuFailure('lost', info);
+    };
+    target.onError = (info) => {
+      error?.call(this.renderer, info);
+      this.reportGpuFailure('error', info);
+    };
+  }
+
+  private reportGpuFailure(kind: GpuFailure['kind'], info: GpuFailureInfo | undefined): void {
+    if (this.disposed) return;
+    const message = [info?.api, info?.type ?? info?.reason, info?.message].filter(Boolean).join(': ')
+      || 'unknown GPU failure';
+    for (const listener of this.failureListeners) {
+      try {
+        listener({ kind, message });
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  }
+
+  /** Read back the timestamp queries, one request at a time. */
+  private pollGpuTime(): void {
+    if (this.gpuTimePending) return;
+    this.gpuTimePending = true;
+    const renderer = this.renderer as unknown as {
+      resolveTimestampsAsync(type: 'render' | 'compute'): Promise<number | undefined>;
+    };
+    Promise.all([renderer.resolveTimestampsAsync('render'), renderer.resolveTimestampsAsync('compute')])
+      .then(([render, compute]) => {
+        const total = (render ?? 0) + (compute ?? 0);
+        if (Number.isFinite(total) && total > 0) this.gpuTime = total;
+      })
+      .catch(() => { /* measurement only */ })
+      .finally(() => { this.gpuTimePending = false; });
+  }
+
+  // ───────────────────────── music-reactive course ─────────────────────────
+
+  /**
+   * Add or remove the trip post steps. A nebula-sky environment always has them (they hold the red clamp and
+   * the flash ceilings), and loading any other environment drops an earlier request, so the other courses
+   * never keep them. `ssr: false` is that course's performance fallback.
+   */
+  setTripMode(on: boolean, options: { ssr?: boolean } = {}): void {
+    if (this.disposed) return;
+    this.tripRequested = on;
+    if (options.ssr !== undefined) this.tripSsr = options.ssr;
+    this.syncTripGraph();
+  }
+
+  /** Governed values (FlashGovernor.out). Clamped again and ramped; null releases to neutral without a snap. */
+  setTripEffects(effects: TripEffects | null, reduce?: boolean): void {
+    this.postTrip.setEffects(effects, reduce);
+  }
+
+  /** Snap the trip values to neutral. Behind a loading screen only. */
+  resetTripEffects(): void {
+    this.postTrip.hardReset();
+  }
+
+  /** Live trip uniforms for the nebula sky. Write them before update() each frame. */
+  setTrip(trip: TripUniforms | null): void {
+    this.sky.setTrip(trip);
+  }
+
+  private syncTripGraph(): void {
+    const wanted = !this.tripMode ? 'off' : this.tripSsr ? 'on' : 'noSsr';
+    if (wanted === this.tripBuilt) return;
+    this.tripBuilt = wanted;
+    // leaving the course: the steps leave the graph, behind its loading screen
+    if (wanted === 'off') this.postTrip.hardReset();
+    if (this.graph) this.buildGraph();
+  }
+
   // ───────────────────────── environment ─────────────────────────
 
   applyEnvironment(scene: THREE.Scene, environment: EnvironmentSpec): void {
     if (this.disposed) return;
     if (this.environmentScene && this.environmentScene !== scene) this.releaseEnvironment();
+    const nebula = isNebulaSky(environment);
+    if (!nebula && environment !== this.environment) this.tripRequested = false;
     this.environmentScene = scene;
     this.environment = environment;
+    this.rainExposure = 1;
 
     this.sunDirection.setFromSphericalCoords(
       1, (90 - environment.sunElevationDeg) * DEG, environment.sunAzimuthDeg * DEG);
@@ -162,11 +362,12 @@ export class RendererPipeline implements IRendererPipeline {
 
     this.atmosphere.configure(environment, this.sunDirection);
     this.atmosphere.flash.value = 0;
-    this.sky.configure(environment, this.sunDirection);
+    const base = baseQuality(this.activeQuality);
+    this.sky.configure(environment, this.sunDirection, base === 'high' || base === 'ultra');
     this.sky.setFlash(0, this.lightning.direction, 0, false);
     this.sky.attach(scene);
 
-    this.rig ??= new SkySunRig(this.qualityPreset);
+    this.rig ??= new SkySunRig(this.activeQuality);
     this.rig.configure(environment, this.sunDirection);
     this.rig.attach(scene);
     this.rig.update(this.focus, this.viewCamera, 0, this.lightning.direction);
@@ -177,7 +378,7 @@ export class RendererPipeline implements IRendererPipeline {
 
     this.envTexture = this.sky.captureEnvironment(this.renderer, environmentKey(environment));
     scene.environment = this.envTexture;
-    scene.environmentIntensity = environment.storm ? 1.5 : 0.78;
+    scene.environmentIntensity = nebula ? NEBULA_ENVIRONMENT_INTENSITY : environment.storm ? 1.5 : 0.78;
 
     const u = this.uniforms;
     u.saturation.value = 1.16 * environment.grade.saturation;
@@ -195,9 +396,11 @@ export class RendererPipeline implements IRendererPipeline {
     u.godrayColor.value.copy(this.sunColor).multiply(
       new THREE.Color(environment.storm ? '#b9a48c' : '#ffd9a0'));
 
-    this.lightning.setEnabled(environment.lightning);
+    // lightning would bypass the flash governor, so the music-reactive sky never has it
+    this.lightning.setEnabled(environment.lightning && !nebula);
     this.beams.configure(environment);
     this.lens.clear();
+    this.syncTripGraph();
   }
 
   environmentMap(): THREE.Texture | null {
@@ -221,7 +424,7 @@ export class RendererPipeline implements IRendererPipeline {
     const scene = this.environmentScene;
     const env = this.environment;
     if (!scene || !env) return;
-    this.rig = new SkySunRig(this.qualityPreset);
+    this.rig = new SkySunRig(this.activeQuality);
     this.rig.configure(env, this.sunDirection);
     this.rig.attach(scene);
     this.rig.update(this.focus, this.viewCamera, this.lightning.envelope, this.lightning.direction);
@@ -230,14 +433,14 @@ export class RendererPipeline implements IRendererPipeline {
   private applyBloom(): void {
     const env = this.environment;
     if (!env) return;
-    const light = this.qualityPreset === 'low';
+    const light = this.activeQuality === 'low';
     // Spec 6 gives the artistic values. The strength is scaled because this soft-knee, five-mip
     // bloom is more energetic than the nominal number suggests; in daylight the threshold is
     // lifted so sunlit stone does not halate.
     this.uniforms.bloomStrength.value = env.bloom.strength * (env.storm ? 0.8 : 0.5) * (light ? 0.75 : 1);
     this.uniforms.bloomRadius.value = env.bloom.radius;
     this.uniforms.bloomThreshold.value = env.bloom.threshold * (env.storm ? 1 : 1.6);
-    this.uniforms.skyBloomFloor.value = env.storm ? 1.4 : 3.6;
+    this.uniforms.skyBloomFloor.value = isNebulaSky(env) ? NEBULA_SKY_BLOOM_FLOOR : env.storm ? 1.4 : 3.6;
   }
 
   private applyExposure(): void {
@@ -278,30 +481,46 @@ export class RendererPipeline implements IRendererPipeline {
     this.graph?.dispose();
     this.graph = null;
     if (!this.viewScene || !this.viewCamera) return;
+    const features = featuresForQuality(this.activeQuality, this.isWebGPU, this.photo?.depthOfField === true);
+    if (this.tripMode) {
+      features.trip = true;
+      if (!this.tripSsr) features.ssr = false;
+    }
     this.graph = createPostGraph({
       renderer: this.renderer,
       passes: this.passes,
       scene: this.viewScene,
       camera: this.viewCamera,
-      features: featuresForQuality(this.qualityPreset, this.isWebGPU, this.photo?.depthOfField === true),
+      features,
       uniforms: this.uniforms,
       lensTexture: this.lens.target.texture,
       noiseTexture: this.sky.noise,
       beams: this.beams,
+      trip: this.postTrip,
     });
   }
 
   setQuality(quality: QualityPreset): void {
     if (this.disposed || quality === this.qualityPreset) return;
+    const before = this.activeQuality;
     this.qualityPreset = quality;
-    if (this.rig?.needsRebuildFor(quality)) this.rebuildRig();
-    else this.rig?.setReach(quality);
+    const active = this.activeQuality;
+    // Without core WebGPU, HIGH and HIGH QUALITY build the same thing: that switch must not rebuild (and stall).
+    if (active === before) return;
+    if (this.rig?.needsRebuildFor(active)) this.rebuildRig();
+    else this.rig?.setReach(active);
     this.applyBloom();
+    if (this.supersample(active) !== this.supersample(before)) this.applySize();
     if (this.graph) this.buildGraph();
   }
 
+  /** How much larger than asked the frame is drawn under `quality`: 1 except HIGH QUALITY on core WebGPU. */
+  private supersample(quality: QualityPreset): number {
+    return extremeKnob(quality, 'supersample') ? SUPERSAMPLE_FACTOR : 1;
+  }
+
   setResolutionScale(scale: number): void {
-    const next = clamp(scale, 0.6, 1.25);
+    const next = clampResolutionScale(scale);
     if (next === this.resolutionScale) return;
     this.resolutionScale = next;
     this.applySize();
@@ -320,11 +539,14 @@ export class RendererPipeline implements IRendererPipeline {
 
   private applySize(): void {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    this.renderer.setPixelRatio(Math.min(dpr, MAX_BASE_PIXEL_RATIO) * this.resolutionScale);
+    const ratio = renderPixelRatio(dpr, this.width, this.height, this.resolutionScale);
+    const drawn = supersampledPixelRatio(ratio, this.width, this.height, this.supersample(this.activeQuality));
+    this.renderer.setPixelRatio(drawn);
     this.renderer.setSize(this.width, this.height);
     this.renderer.getDrawingBufferSize(this.bufferSize);
     this.lens.setSize(this.bufferSize.x * 0.5, this.bufferSize.y * 0.5);
     this.uniforms.aspect.value = this.bufferSize.x / Math.max(1, this.bufferSize.y);
+    reportDrawScale(drawn / ratio);
   }
 
   // ───────────────────────── effects ─────────────────────────
@@ -342,6 +564,16 @@ export class RendererPipeline implements IRendererPipeline {
     this.wind = s;
   }
 
+  /** The radial blur and fringe punch of an Overdrive ignition, for a Super Start. It decays by itself. */
+  kickRadialBlur(): void {
+    this.ignition = 1;
+  }
+
+  /** How much of the course's rain reaches the lens, 0..1 (0 inside a tunnel). A new environment resets it. */
+  setRainExposure(exposure: number): void {
+    this.rainExposure = Number.isFinite(exposure) ? saturate(exposure) : 1;
+  }
+
   addLensWater(amount: number): void {
     this.lens.sim.addWater(amount);
   }
@@ -356,6 +588,7 @@ export class RendererPipeline implements IRendererPipeline {
 
   /** Force a discharge now (scripted beats). Emits the bus 'lightning' event. */
   triggerLightning(strength?: number, azimuth?: number): void {
+    if (this.tripMode) return;
     this.lightning.trigger(strength, azimuth);
     this.bus.emit('lightning', -1, this.lightning.strength);
   }
@@ -407,9 +640,11 @@ export class RendererPipeline implements IRendererPipeline {
     const paused = this.photo !== null;
     this.uniforms.speedBlur.value = paused ? 0 : Math.min(1, this.speed + this.ignition * 0.45);
     this.uniforms.chroma.value = paused ? 0 : Math.min(0.007, this.chroma + this.ignition * 0.0028);
+    // in every state, photo mode included: the trip values only ever move over their ramps
+    this.postTrip.update(step);
 
     if (!paused) {
-      const rain = this.environment?.rain ?? 0;
+      const rain = (this.environment?.rain ?? 0) * this.rainExposure;
       if (rain > 0) this.lens.sim.addRain(step, rain * 0.8);
       this.lens.sim.update(step, smoothstep(0.55, 1, this.wind));
     }
@@ -456,6 +691,7 @@ export class RendererPipeline implements IRendererPipeline {
     this.lens.render(renderer);
     graph.prepare();
     graph.pipeline.render();
+    if (this.timestamps) this.pollGpuTime();
 
     if (photo) {
       camera.fov = savedFov;
@@ -537,6 +773,7 @@ export class RendererPipeline implements IRendererPipeline {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.failureListeners.clear();
     for (const c of this.captures) c.reject(new Error('RendererPipeline disposed'));
     this.captures = [];
     this.graph?.dispose();
@@ -603,16 +840,33 @@ export function exposeForWarmup(root: THREE.Object3D): () => void {
  * the canvas and log a format-mismatch error whenever compile() runs after a frame was drawn,
  * i.e. on every track load but the first. The copy is meaningless while precompiling, so it is
  * skipped exactly then; real frames rendered in between are untouched. Returns the undo.
+ *
+ * The destination is still created here, for the pass being compiled, as the real copy would create it. Left to
+ * the binding step it takes the screen's format (r187), and once the frame has changed size (HIGH QUALITY
+ * supersampling, a window resize) every later copy into it fails.
  */
-function skipFramebufferCopiesDuringPrecompile(renderer: THREE.WebGPURenderer): () => void {
+export function skipFramebufferCopiesDuringPrecompile(renderer: THREE.WebGPURenderer): () => void {
   const internals = renderer as unknown as {
     _precompilationState?: unknown;
+    _textures?: {
+      updateRenderTarget(target: unknown): void;
+      updateTexture(texture: unknown, options: { renderTarget: unknown }): void;
+    };
+    getRenderTarget?: () => unknown;
     copyFramebufferToTexture: (...args: unknown[]) => unknown;
   };
   const own = Object.prototype.hasOwnProperty.call(internals, 'copyFramebufferToTexture');
   const original = internals.copyFramebufferToTexture;
-  internals.copyFramebufferToTexture = (...args: unknown[]) =>
-    internals._precompilationState ? undefined : original.apply(renderer, args);
+  internals.copyFramebufferToTexture = (...args: unknown[]) => {
+    if (!internals._precompilationState) return original.apply(renderer, args);
+    const texture = args[0] as { isFramebufferTexture?: boolean } | undefined;
+    const target = internals.getRenderTarget?.() ?? null;
+    if (texture?.isFramebufferTexture === true && target !== null && internals._textures) {
+      internals._textures.updateRenderTarget(target);
+      internals._textures.updateTexture(texture, { renderTarget: target });
+    }
+    return undefined;
+  };
   return () => {
     if (own) internals.copyFramebufferToTexture = original;
     else delete (internals as unknown as Record<string, unknown>)['copyFramebufferToTexture'];
@@ -622,7 +876,7 @@ function skipFramebufferCopiesDuringPrecompile(renderer: THREE.WebGPURenderer): 
 /** Everything that changes how the sky looks, so the PMREM is only recaptured when needed. */
 function environmentKey(e: EnvironmentSpec): string {
   return [
-    e.storm, e.sunElevationDeg, e.sunAzimuthDeg, e.sunColor, e.skyTint, e.ambientColor, e.fogColor,
-    e.sky.turbidity, e.sky.rayleigh, e.sky.mieCoefficient, e.sky.mieDirectionalG,
+    e.skyStyle ?? '', e.storm, e.sunElevationDeg, e.sunAzimuthDeg, e.sunColor, e.skyTint, e.ambientColor,
+    e.fogColor, e.sky.turbidity, e.sky.rayleigh, e.sky.mieCoefficient, e.sky.mieDirectionalG,
   ].join('|');
 }

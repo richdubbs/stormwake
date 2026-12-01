@@ -2,7 +2,8 @@
  * Destructible visuals: breakable boxes (width across the channel x height x depth) standing on the water at
  * (branch, s, u). Each lives in its own Group and is hidden when `world.destroyed[i] === 1` (index into
  * layout.destructibles); the smash VFX are another package's job. A destroyed timber/stone prop leaves a few
- * low pieces of debris that bob on the water.
+ * low pieces of debris that bob on the water. Rafts and floating wreckage ride the waves where their hitboxes are
+ * (floating.ts); piers, scaffolds, barricades and masonry are fixed architecture and stay put.
  *
  * Assumed placement (matches the physics box): footprint centred on (s, u), base at the surface (+h), the
  * box rises `height` above it.
@@ -11,6 +12,7 @@ import * as THREE from 'three/webgpu';
 import type { WorldState } from '../../../core/contracts';
 import type { DestructibleDef } from '../../../core/types';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
+import { FloatSet } from './floating';
 import { GroupSink, LFrame, Owned, strut, TAU } from './propGeo';
 
 interface D {
@@ -365,6 +367,9 @@ interface Entry {
   group: THREE.Group;
   debris: THREE.Group;
   phase: number;
+  /** The standing prop floats (a raft) / its wreckage floats (anything but stone). */
+  floats: boolean;
+  wreckFloats: boolean;
 }
 
 export const buildDestructibles: SceneryModule = (ctx) => {
@@ -373,9 +378,11 @@ export const buildDestructibles: SceneryModule = (ctx) => {
   const owned = new Owned();
   const entries: Entry[] = [];
   const solaris = ctx.layout.id === 'solaris';
+  const float = new FloatSet(ctx, defs.length);
 
   defs.forEach((def, i) => {
     const fr = ctx.frame(def.branch, def.s, def.u, def.h ?? 0);
+    float.set(i, def, fr.x, fr.y, fr.z);
     const F = new LFrame(fr.x, fr.y, fr.z, fr.yaw);
     const rnd = ctx.rng(`destructible:${i}`);
     const sink = owned.sink(new GroupSink(ctx.materials, ctx.q.castShadow));
@@ -397,7 +404,9 @@ export const buildDestructibles: SceneryModule = (ctx) => {
     dg.visible = false;
     ctx.root.add(dg);
     owned.object(dg);
-    entries.push({ group, debris: dg, phase: rnd() * TAU });
+    entries.push({
+      group, debris: dg, phase: rnd() * TAU, floats: def.kind === 'raft', wreckFloats: def.kind !== 'masonry',
+    });
   });
 
   const part: DynamicPart = {
@@ -407,7 +416,9 @@ export const buildDestructibles: SceneryModule = (ctx) => {
         const gone = world !== null && world.destroyed[i] === 1;
         if (e.group.visible === gone) e.group.visible = !gone;
         if (e.debris.visible !== gone) e.debris.visible = gone;
-        if (gone) e.debris.position.y = 0.05 * Math.sin(time * 1.8 + e.phase);
+        // the geometry is in world space under a group at the origin: the group's y IS the wave offset
+        if (gone) e.debris.position.y = (e.wreckFloats ? float.clamped(i, time) : 0) + 0.05 * Math.sin(time * 1.8 + e.phase);
+        else if (e.floats) e.group.position.y = float.clamped(i, time);
       }
     },
     dispose() { owned.dispose(); },

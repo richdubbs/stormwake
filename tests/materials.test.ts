@@ -10,7 +10,7 @@ import { createForgeMaterialLibrary } from '../src/rendering/ProceduralPBRForge'
 import { KINDS, MATERIAL_KINDS } from '../src/rendering/forge/kinds';
 import {
   COMPILE_ORDER, SETS, SET_NAMES, UTILITY_LAYERS, UTILITY_LAYER_COUNT, UTILITY_PASSES, anisotropyFor,
-  estimateTextureBytes, textureSizeFor,
+  estimateTextureBytes, textureSizeFor, utilitySizeFor,
 } from '../src/rendering/forge/sets';
 import { VOLUME_MEAN, VOLUME_SD, VOLUME_SIZE, noiseVolumeData } from '../src/rendering/forge/volume';
 
@@ -79,6 +79,13 @@ describe('forge tables', () => {
     for (let i = 1; i < bytes.length; i++) expect(bytes[i]).toBeGreaterThan(bytes[i - 1]);
     expect(estimateTextureBytes('high')).toBeLessThan(160 * 1024 * 1024);
     expect(anisotropyFor('ultra')).toBeGreaterThan(anisotropyFor('low'));
+  });
+
+  it('gives HIGH QUALITY (extreme) exactly the ultra texture sizes and filtering', () => {
+    for (const name of SET_NAMES) expect(textureSizeFor(name, 'extreme'), name).toBe(textureSizeFor(name, 'ultra'));
+    expect(utilitySizeFor('extreme')).toBe(utilitySizeFor('ultra'));
+    expect(anisotropyFor('extreme')).toBe(anisotropyFor('ultra'));
+    expect(estimateTextureBytes('extreme')).toBe(estimateTextureBytes('ultra'));
   });
 
   it('keeps weathering and macro relief settings in range', () => {

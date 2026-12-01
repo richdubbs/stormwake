@@ -166,6 +166,7 @@ export function buildTunnels(
   ctx.layout.tunnels.forEach((def, ti) => {
     const ts = style.tunnel(def, ti);
     shells.push(new Shell(ti, def, ts, ctx));
+    if (ts.custom) return; // drawn by a sector module
     const bs = stations[def.branch];
     if (!bs) return;
     const rows = bs.rows;

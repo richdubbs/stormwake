@@ -14,6 +14,7 @@ const NOMINAL: Record<PhysicalSfxId, { sec: number; ch: 1 | 2; loop?: true }> = 
   break_wood: { sec: 0.8, ch: 1 }, break_shatter: { sec: 1.0, ch: 1 }, explosion_small: { sec: 1.4, ch: 1 }, explosion_big: { sec: 3.2, ch: 2 },
   splash_big: { sec: 1.2, ch: 1 }, wakejump: { sec: 0.7, ch: 1 }, superstart_whoosh: { sec: 1.2, ch: 2 }, thunder_close: { sec: 4.5, ch: 2 }, thunder_far: { sec: 5.5, ch: 2 },
   bridge_shriek: { sec: 3.6, ch: 1 }, bridge_collapse: { sec: 6.0, ch: 2 }, barge_impact: { sec: 4.0, ch: 2 }, gate_open: { sec: 1.2, ch: 1 }, gate_close: { sec: 1.2, ch: 1 },
+  barge_creak: { sec: 2.2, ch: 1 },
   loop_rain: { sec: 8, ch: 2, loop: true }, loop_wind: { sec: 6, ch: 1, loop: true }, loop_waterfall: { sec: 7, ch: 1, loop: true }, loop_drips: { sec: 6, ch: 2, loop: true },
   ir_tunnel: { sec: 2.8, ch: 2 },
 };
@@ -477,6 +478,18 @@ describe('physical SFX catalog: set-pieces', () => {
     expect(rmsRange(x, 1.5, 2.0)).toBeGreaterThan(0.01);
     // metallic hull ring in the first 100 ms: inharmonic peaks well above the sub band
     expect(bandRms(x, SR, 0, 4096, 150, 1500)).toBeGreaterThan(0);
+  });
+
+  it('barge_creak: two heaves of stick-slip creaking, low and woody, with a lull between them', () => {
+    const x = get('barge_creak').channels[0]!;
+    const lull = rmsRange(x, 0.98, 1.12);
+    expect(rmsRange(x, 0.45, 0.65)).toBeGreaterThan(lull * 2);
+    expect(rmsRange(x, 1.4, 1.65)).toBeGreaterThan(lull * 2);
+    expect(rmsRange(x, 2.05, 2.2)).toBeLessThan(rmsRange(x, 0.45, 0.65) * 0.35);
+    // slips are separate events (impulsive), not a steady tone
+    expect(kurtosis(filtered(x, 'highpass', 700), at(0.2), at(1.9))).toBeGreaterThan(4);
+    // weight in the low mids, hardly any top end: it must not cut through the mix like the Lap-2 sounds
+    expect(bandRms(x, SR, at(0.3), 16384, 150, 1500)).toBeGreaterThan(bandRms(x, SR, at(0.3), 16384, 4000, 12000) * 10);
   });
 
   it('gate_open / gate_close: mechanical clank transients over a hydraulic rumble', () => {

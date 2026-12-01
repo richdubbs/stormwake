@@ -10,12 +10,15 @@ import type {
   UINav, UISound,
 } from '../core/types';
 import type { UIActions } from '../core/contracts';
+import type { MultiplayerUIActions, NetResultsView } from '../net/uiTypes';
 
 /** Everything a screen or HUD part may use. Built once by UIRoot. */
 export interface UIContext {
   readonly bus: EventBus;
   readonly actions: UIActions;
   readonly settings: SettingsStore;
+  /** Online play; null or missing hides every multiplayer entry point. */
+  readonly multiplayer?: MultiplayerUIActions | null;
   /** Device pixels per reference pixel (stage scale * devicePixelRatio): size canvases with this. */
   pixelScale(): number;
   /** Fires after the stage was rescaled (window resize, DPR change). Returns an unsubscribe. */
@@ -66,7 +69,10 @@ export interface TrackSelectScreen extends BaseScreen { show(mode: GameMode): vo
 export interface BoatSelectScreen extends BaseScreen {
   show(c: { mode: GameMode; trackId: PlayableTrackId; boat: BoatId; livery: number }): void;
 }
-export interface PauseScreen extends BaseScreen { show(): void }
+export interface PauseScreen extends BaseScreen {
+  /** trip: a music-reactive course, so the music and trip panel shows too. */
+  show(trip?: boolean): void;
+}
 export interface PhotoScreen extends BaseScreen {
   show(): void;
   /** True while the settings panel (not the free camera) owns the directional input. */
@@ -74,6 +80,10 @@ export interface PhotoScreen extends BaseScreen {
 }
 export interface ResultsScreen extends BaseScreen {
   show(results: RaceResults, championship: ChampionshipView | null, records: { newLap: boolean; newTotal: boolean }): void;
+  /** Online race: the arcade layout with rematch / lobby / leave buttons. */
+  showNet(results: RaceResults, view: NetResultsView): void;
+  /** Labels, enabling and the status line only: nothing is rebuilt or re-animated. */
+  updateNet(view: NetResultsView): void;
 }
 export interface SettingsDrawer extends BaseScreen {
   open(): void;

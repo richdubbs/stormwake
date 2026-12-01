@@ -257,7 +257,19 @@ async function compileOffscreen(
   try {
     renderer.setMRT(null);
     renderer.setRenderTarget(target);
-    const done = renderer.compileAsync(scene, camera);
+    // r187: compileAsync() takes the depth and stencil flags from the renderer, render() takes them from the target. On
+    // the forge's depthless targets that is another pipeline on WebGPU: every precompiled one missed and the draw built
+    // it a second time. The flags are read before compileAsync first yields, so they are put straight back.
+    const { depth, stencil } = renderer;
+    renderer.depth = target.depthBuffer;
+    renderer.stencil = target.stencilBuffer;
+    let done: Promise<unknown>;
+    try {
+      done = renderer.compileAsync(scene, camera);
+    } finally {
+      renderer.depth = depth;
+      renderer.stencil = stencil;
+    }
     // compileAsync returns from inside its first slice (still building) or between two slices.
     const running = wrappable ? hooks._precompilationState : null;
     if (running) found.set(running, caller);

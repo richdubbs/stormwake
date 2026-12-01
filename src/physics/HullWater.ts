@@ -2,7 +2,8 @@
  * Fast water query for the hull probes. Equivalent to WaterField.sample() but organised around one boat:
  * the track projection is done once per boat per tick and every probe reuses it (first-order extrapolation of
  * the spline surface), the Gerstner swell is evaluated once per probe from a shared horizontal-displacement
- * estimate, and Kelvin wakes are linearised around the hull centre. Allocation free.
+ * estimate, and Kelvin wakes are linearised around the hull centre. On a beat course the travelling kick swell
+ * (main branch only) joins the UNDAMPED base channel, so wave damping never touches it. Allocation free.
  */
 import { clamp } from '../core/math';
 import { swellScale, type WaterField } from '../water/AnalyticalWaves';
@@ -17,6 +18,7 @@ export class HullWater {
   yBase = 0; // spline base surface at the probe
   yDyn = 0; // swell + wake + event offset (what wave damping acts on)
   yRamp = NO_RAMP; // ramp top surface at the probe, NO_RAMP when none
+  rampHit = -1; // index of the ramp yRamp belongs to (stale while yRamp is NO_RAMP)
   /** Surface slope components: normal = normalize(sx, 1, sz). Ramp slopes are in rampSx/rampSz. */
   sx = 0; sz = 0;
   rampSx = 0; rampSz = 0;
@@ -33,6 +35,11 @@ export class HullWater {
   private flat = false;
   wakeH = 0; wgx = 0; wgz = 0; // Kelvin-wake height at the hull centre and its gradient (read by wake-jump logic)
   private events = false;
+  // Beat swell: on only on the main branch of a beat course.
+  private beat = false;
+  private beatMainS = 0; // main-line distance of the hull centre
+  private beatPerM = 1; // main-line metres per horizontal metre along the track
+  private beatSlope = 0; // horizontal gradient of the beat swell along the track at the hull centre
   private readonly near = new Int32Array(8);
   private readonly wakeFlip = new Uint8Array(16);
   private readonly wakeAge = new Uint8Array(16);
@@ -144,6 +151,22 @@ export class HullWater {
       this.near[this.nearCount++] = i;
     }
     this.centreYDyn = this.sy0 + this.wakeH + (eventsActive ? w.eventHeight(p.x, p.y, p.z, t) : 0);
+
+    this.beat = w.beatSwellField !== null && q.branch === 0;
+    if (this.beat) {
+      this.beatMainS = q.mainS;
+      this.beatPerM = 1 / th;
+      const kick = w.beatSwellAt(q.mainS, t);
+      // Part of the surface the hull rides, so part of the hug reference too.
+      this.centreYDyn += kick.h;
+      this.beatSlope = kick.dhds * this.beatPerM;
+    }
+  }
+
+  /** Whether (x, z) lies within the width of ramp i, wherever it is along the ramp. */
+  overRampWidth(i: number, x: number, z: number): boolean {
+    const rp = this.ramps[i];
+    return rp !== undefined && Math.abs((x - rp.x) * rp.rx + (z - rp.z) * rp.rz) <= rp.def.width / 2;
   }
 
   /** Hull-centre surface normal slope components (damped), for attitude alignment. */
@@ -152,6 +175,10 @@ export class HullWater {
     const hwOk = Math.abs(this.u0) < this.hw ? q : 0;
     this.sx = this.snx0 * this.keep - (this.thx * this.gradAlong + this.rtx * hwOk) - this.wgx;
     this.sz = this.snz0 * this.keep - (this.thz * this.gradAlong + this.rtz * hwOk) - this.wgz;
+    if (this.beat) {
+      this.sx -= this.thx * this.beatSlope;
+      this.sz -= this.thz * this.beatSlope;
+    }
   }
 
   probe(px: number, py: number, pz: number, t: number): void {
@@ -183,6 +210,13 @@ export class HullWater {
     this.yDyn = dyn;
     this.sx = snx * this.keep - (this.thx * this.gradAlong + this.rtx * bt) - this.wgx;
     this.sz = snz * this.keep - (this.thz * this.gradAlong + this.rtz * bt) - this.wgz;
+    if (this.beat) {
+      const kick = this.water.beatSwellAt(this.beatMainS + along * this.beatPerM, t);
+      this.yBase += kick.h;
+      const grad = kick.dhds * this.beatPerM;
+      this.sx -= this.thx * grad;
+      this.sz -= this.thz * grad;
+    }
 
     let best = NO_RAMP;
     for (let k = 0; k < this.nearCount; k++) {
@@ -191,7 +225,8 @@ export class HullWater {
       // A probe far inside the wedge came in from the side or behind: the ramp is not a launcher from there.
       if (hgt > best && hgt - py < 1.6) {
         best = hgt;
-        const slope = rp.def.height / rp.def.length;
+        this.rampHit = this.near[k]!;
+        const slope = rp.height / rp.def.length; // live lip height: bass ramps move
         this.rampSx = -slope * rp.fx;
         this.rampSz = -slope * rp.fz;
       }

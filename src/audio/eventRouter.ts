@@ -14,6 +14,8 @@ export interface RouterSink {
   /** Automatic music transitions that the audio system owns (final lap). */
   music(state: MusicState): void;
   distance(x: number, y: number, z: number): number;
+  /** Racers in the player's event, the player included; 0 = not known. Used when a finish event does not say. */
+  fieldSize?(): number;
 }
 
 const RIVAL_RANGE = 170; // m: farther rival one-shots are inaudible anyway
@@ -166,7 +168,10 @@ export class EventRouter {
       case 'finish':
         if (player) {
           s.sfx('finish_fanfare', 1, 1, false, 0, 0, 0, 0);
-          s.cue(Math.round(v) === 1 ? 'firstPlace' : 'raceOver'); // value = finishing position, 1-based
+          // value = finishing position, 1-based; other = racers in the event, -1 when the sender does not say.
+          // A solo event (slalom, gauntlet) has nobody to beat: its 1st position is not a FIRST PLACE.
+          const racers = e.other >= 1 ? e.other : s.fieldSize?.() ?? 0;
+          s.cue(racers !== 1 && Math.round(v) === 1 ? 'firstPlace' : 'raceOver');
         }
         break;
       case 'shortcut':
@@ -182,6 +187,13 @@ export class EventRouter {
         break;
       case 'catastrophe': {
         const d = s.distance(e.x, e.y, e.z);
+        // The music-reactive course's drop is a musical hit, not a falling structure. Exact name only: 'Barge Drop'
+        // is Solaris's. The trigger is centred: finallap_alert's panner reference distance would make it inaudible.
+        if (e.text === 'The Drop') {
+          if (v === 0) s.sfx('finallap_alert', 1, 0.7, false, 0, 0, 0, 0);
+          else s.sfx('barge_impact', 1, 0.75, true, e.x, e.y, e.z, soundDelay(d));
+          break;
+        }
         const barge = /barge/i.test(e.text);
         if (v === 0) {
           // the trigger is the structure failing: a bridge screams; a barge only groans (lower, softer)

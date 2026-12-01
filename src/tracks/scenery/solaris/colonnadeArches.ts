@@ -9,8 +9,24 @@ import * as THREE from 'three/webgpu';
 import { createTrackSample } from '../../../core/types';
 import { standingColumn } from './colonnadeColumns';
 import { buildIslet, type Islet } from './colonnadeIslets';
-import { LF, OVERHEAD, type Shared, blob, groundMin, lerp, rr } from './colonnadeKit';
+import { LF, OVERHEAD, type Out, type Shared, blob, groundMin, lerp, rr } from './colonnadeKit';
 import { addLight, lantern, plinth, rubble, statue, type StatueKind } from './colonnadeProps';
+
+/** How far above the water the piers' limestone takes the wet terrain material, m: past its tide line. */
+export const WET_COURSE_M = 0.7;
+
+/**
+ * A limestone block, centred across the arch's plane, that stands through the waterline. Only the terrain materials
+ * have the wet band and the caustics, but they also weather limestone like a natural cliff. So only the part below
+ * WET_COURSE_M above the water takes one; the dry stone above keeps its own material.
+ */
+function waterlineBlock(
+  out: Out, F: LF, x: number, y0: number, y1: number, width: number, depth: number, water: number,
+): void {
+  const split = Math.min(y1, Math.max(y0, water + WET_COURSE_M));
+  if (split > y0) out.terr('limestone', water).box(F.m(x, (y0 + split) / 2, 0, width, split - y0, depth));
+  if (y1 > split) out.surf('limestone').box(F.m(x, (split + y1) / 2, 0, width, y1 - split, depth));
+}
 
 export interface ArchSpec {
   /** Branch the arch spans (0 = main channel, 1 = Inner Temple Run). */
@@ -200,7 +216,8 @@ export function buildArch(sh: Shared, spec: ArchSpec, rnd: () => number, seed: n
     // limestone foot course, ashlar string courses, impost, cornice and quoins
     const px = sg * (A + pw);
     const foot = pier.padTop + 1.3 - yb;
-    lime.box(F.m(px, yb + foot / 2, 0, 2 * pw + 0.8, foot, D + 0.8));
+    // the foot course stands through the waterline (it wraps the pier wall up to here)
+    waterlineBlock(out, F, px, yb, yb + foot, 2 * pw + 0.8, D + 0.8, waterEdge[String(sg)]!);
     for (let k = 1; k <= 3; k++) g.box(F.m(px, lerp(pier.padTop + 1.3, ys, k / 4), 0, 2 * pw + 0.4, 0.32, D + 0.42));
     g.box(F.m(sg * (A + 0.55), ys - 0.55, 0, 1.9, 1.1, D + 1.0));
     g.box(F.m(sg * (A + 0.15), ys - 1.25, 0, 1.2, 0.34, D + 1.3));
@@ -252,7 +269,7 @@ export function buildArch(sh: Shared, spec: ArchSpec, rnd: () => number, seed: n
     if (variant === 'oneSide' && !armSides.has(pier.side)) {
       const hS = pier.padTop + rr(rnd, 5, 8.5);
       const px = pier.side * (A + pier.pw);
-      lime.box(F.m(px, (hS + pier.yBase) / 2, 0, 2 * pier.pw + 0.4, hS - pier.yBase, D + 0.4));
+      waterlineBlock(out, F, px, pier.yBase, hS, 2 * pier.pw + 0.4, D + 0.4, waterEdge[String(pier.side)]!);
       for (let k = 0; k < 5; k++) {
         g.box(F.m(px + (rnd() - 0.5) * pier.pw * 1.4, hS + 0.25 + rnd() * 0.3, (rnd() - 0.5) * D * 0.8, 1.2 + rnd(), 0.5 + rnd() * 0.5, 1 + rnd() * 1.4, rnd() * 3, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.4));
       }

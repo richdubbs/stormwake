@@ -159,8 +159,10 @@ export class VolumetricBeams {
   }
 }
 
-/** In-scattered radiance along the view ray of each pixel. */
-export function createBeamNode(beams: VolumetricBeams, depthTex: N, projectionInverse: N): Node {
+/** In-scattered radiance along the view ray of each pixel, with `samples` taps per lamp. */
+export function createBeamNode(
+  beams: VolumetricBeams, depthTex: N, projectionInverse: N, samples = SAMPLES,
+): Node {
   return Fn(() => {
     const st = uv();
     const depth = depthTex.sample(st).r.toVar();
@@ -184,15 +186,15 @@ export function createBeamNode(beams: VolumetricBeams, depthTex: N, projectionIn
           const from = atan(along.negate().div(miss)).toVar();
           const to = atan(reach.sub(along).div(miss)).toVar();
           const sum = float(0).toVar();
-          for (let k = 0; k < SAMPLES; k++) {
-            const t = along.add(miss.mul(tan(mix(from, to, (k + 0.5) / SAMPLES))));
+          for (let k = 0; k < samples; k++) {
+            const t = along.add(miss.mul(tan(mix(from, to, (k + 0.5) / samples))));
             const offset = ray.mul(t).sub(light.xyz).toVar();
             const r = max(length(offset), 0.001);
             const window = max(float(1).sub(r.mul(r).div(range.mul(range))), 0);
             const cone = smoothstep(colour.w, axis.w, dot(offset.div(r), axis.xyz));
             sum.addAssign(window.mul(window).mul(cone));
           }
-          total.addAssign(colour.rgb.mul(sum.div(SAMPLES)).mul(to.sub(from).div(miss)));
+          total.addAssign(colour.rgb.mul(sum.div(samples)).mul(to.sub(from).div(miss)));
         });
       });
     }

@@ -12,7 +12,9 @@ import { BoatEmitters, type EmitSinks } from '../src/rendering/vfx/boatEmitters'
 import { bindVFXEvents, geyserIntensity } from '../src/rendering/vfx/events';
 import { BurstQueue } from '../src/rendering/vfx/bursts';
 import { CommandBuffer, EmitParams } from '../src/rendering/vfx/commands';
-import { BUDGETS, COLOR_NEUTRAL, COMMAND_VEC4S, MAX_COMMANDS, type QualityBudget } from '../src/rendering/vfx/constants';
+import {
+  BUDGETS, budgetFor, COLOR_NEUTRAL, COMMAND_VEC4S, MAX_COMMANDS, type QualityBudget,
+} from '../src/rendering/vfx/constants';
 import { createSharedUniforms } from '../src/rendering/vfx/uniforms';
 import { createWaterPlane, WaterProbe } from '../src/rendering/vfx/waterPlane';
 
@@ -118,6 +120,44 @@ describe('pile-ups', () => {
       expect(player, `frame ${frame}`).toBeGreaterThan(150);
       if (frame === 4) expect(bursts).toBeGreaterThan(4000);
     }
+  });
+});
+
+describe('HIGH QUALITY under load', () => {
+  it('drops no more commands than Ultra with twelve boats boosting through a pile-up', () => {
+    const run = (budget: QualityBudget) => {
+      const emitters = new BoatEmitters();
+      emitters.setBudget(budget);
+      const { queue, probe, sinks } = queueFor(sampler(() => 0), budget);
+      queue.setBudget(budget);
+      const boats = Array.from({ length: 12 }, (_, i) => boatAt(i, (i % 4) * 8, -i * 7));
+      for (const b of boats) {
+        b.overdrive = true;
+        b.morph = 1;
+        b.steer = b.id % 2 ? 0.8 : -0.8;
+      }
+      const camera = new THREE.Vector3(0, 3, 12);
+      let spawned = 0;
+      for (let frame = 0; frame < 240; frame++) {
+        for (const b of boats) b.position.z -= b.speed / 60;
+        camera.z -= boats[0]!.speed / 60;
+        if (frame % 40 === 5) {
+          for (let i = 0; i < 16; i++) {
+            queue.push(i % 3 === 0 ? 'explosion' : 'crown', i * 3, 0, camera.z - 30 - i, 1.5, 0, 0, 0);
+          }
+        }
+        begin(sinks);
+        emitters.update(1 / 60, camera, boats, [], probe, sinks, queue);
+        spawned += sinks.spray.total;
+      }
+      const buffers = [sinks.spray, sinks.mist, sinks.glow, sinks.debris];
+      return { dropped: buffers.map((b) => b.dropped), spawned };
+    };
+    const ultra = run(BUDGETS.ultra);
+    const extreme = run(budgetFor('extreme', true));
+    for (let i = 0; i < 4; i++) expect(extreme.dropped[i], `pool ${i}`).toBeLessThanOrEqual(ultra.dropped[i]!);
+    expect(extreme.spawned).toBeGreaterThan(ultra.spawned * 1.8);
+    expect(extreme.spawned).toBeLessThan(ultra.spawned * 2.2);
   });
 });
 
@@ -267,5 +307,32 @@ describe('event wiring', () => {
     expect(geyserIntensity(20)).toBeCloseTo(0.733, 2);
     expect(geyserIntensity(35)).toBeCloseTo(1.733, 2);
     expect(geyserIntensity(500)).toBe(2);
+  });
+
+  const listen = () => {
+    const bus = new EventBus();
+    const seen: string[] = [];
+    bindVFXEvents({ boats: [], emit: (kind) => seen.push(kind), resetBoatHistory: () => {} }, bus);
+    return { bus, seen };
+  };
+
+  it("a catastrophe impact throws one geyser: its 'splash' echo at the same point adds nothing", () => {
+    const { bus, seen } = listen();
+    const at = { x: 120, y: 2, z: -300 };
+    bus.emit('catastrophe', -1, 0, at); // armed: no water yet
+    bus.emit('catastrophe', -1, 1, at);
+    bus.emit('splash', -1, 20, at); // the scripted echo, exactly as physics emits it
+    expect(seen).toEqual(['geyser', 'mist']);
+    // Only one echo is swallowed, and only at that point.
+    bus.emit('splash', -1, 20, at);
+    bus.emit('catastrophe', -1, 1, at);
+    bus.emit('splash', -1, 20, { x: 121, y: 2, z: -300 });
+    expect(seen.slice(2)).toEqual(['geyser', 'geyser', 'mist', 'geyser']);
+  });
+
+  it('a splash tagged value2 = 1 is an echo too', () => {
+    const { bus, seen } = listen();
+    bus.emit('splash', -1, 20, { x: 1, y: 0, z: 1 }, 1);
+    expect(seen).toEqual([]);
   });
 });

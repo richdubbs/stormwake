@@ -100,6 +100,10 @@ export const SETTINGS_CSS = /* css */ `
 .sw-set .sw-row.is-focus .sw-seg__opt[aria-checked="true"] { background: linear-gradient(180deg, #d2fcff, #4fdcf2); }
 .sw-set .sw-row.is-focus .sw-seg__opt:not([aria-checked="true"]) { color: #d8f0fb; background: rgba(120,170,200,.2); }
 
+/* five quality segments: HIGH QUALITY needs the widest one */
+.sw-set .sw-set__row--quality .sw-seg__opt { font-size: 15px; letter-spacing: .03em; padding: 0 2px; white-space: nowrap; }
+.sw-set .sw-set__row--quality .sw-seg__opt:first-child { flex-grow: 1.75; }
+
 /* toggle rows: ON / OFF word beside the switch */
 .sw-set__onoff { font-family: var(--sw-mono); font-style: normal; font-weight: 800; font-size: 16px; letter-spacing: .06em; min-width: 34px; text-align: right; color: var(--sw-faint); transition: color .14s; }
 .sw-set__onoff[data-on="true"] { color: var(--sw-cyan); }

@@ -1,4 +1,8 @@
-/** Gameplay-object visuals shared by both tracks (each file is owned by one agent). */
+/**
+ * Gameplay-object visuals (each file is owned by one agent). Solaris and Ironvale share one set (its builders restyle
+ * themselves for the industrial course); Synesthesia Rapids uses the neon set in ./neon.
+ */
+import type { PlayableTrackId } from '../../../core/types';
 import type { SceneryModule } from '../kit/types';
 import { buildBoosters } from './boosters';
 import { buildCheckpoints } from './checkpoints';
@@ -6,22 +10,24 @@ import { buildCurtains } from './curtains';
 import { buildDestructibles } from './destructibles';
 import { buildGates } from './gates';
 import { buildHazards } from './hazards';
+import { GAMEPLAY_SLOTS, NEON_GAMEPLAY_BUILDERS, type GameplaySlot } from './neon';
 import { buildObstacles } from './obstacles';
 import { buildPickups } from './pickups';
 import { buildRamps } from './ramps';
 import { buildRings } from './rings';
 import { buildStartGantry } from './startGantry';
 
+export const GAMEPLAY_THEME: Readonly<Record<PlayableTrackId, 'solaris' | 'industrial' | 'neon'>> = {
+  solaris: 'solaris', ironvale: 'industrial', synesthesia: 'neon',
+};
+
 export const buildGameplayVisuals: SceneryModule = (ctx) => {
-  buildStartGantry(ctx);
-  buildCheckpoints(ctx);
-  buildPickups(ctx);
-  buildRings(ctx);
-  buildHazards(ctx);
-  buildRamps(ctx);
-  buildObstacles(ctx);
-  buildDestructibles(ctx);
-  buildGates(ctx);
-  buildCurtains(ctx);
-  buildBoosters(ctx);
+  // (built at call time: the neon and shared modules import helpers from each other's folders)
+  const shared: Readonly<Record<GameplaySlot, SceneryModule>> = {
+    startGantry: buildStartGantry, checkpoints: buildCheckpoints, pickups: buildPickups, rings: buildRings,
+    hazards: buildHazards, ramps: buildRamps, obstacles: buildObstacles, destructibles: buildDestructibles,
+    gates: buildGates, curtains: buildCurtains, boosters: buildBoosters,
+  };
+  const set = GAMEPLAY_THEME[ctx.id] === 'neon' ? NEON_GAMEPLAY_BUILDERS : shared;
+  for (const slot of GAMEPLAY_SLOTS) set[slot](ctx);
 };

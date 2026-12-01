@@ -518,6 +518,7 @@ export function mergeStaticMeshes(parts: RuntimeParts, skip: Set<THREE.Object3D>
       mesh.renderOrder = proto.renderOrder;
       mesh.layers.mask = proto.layers.mask;
       mesh.userData.cullDist = chosen.cull[p]!;
+      mesh.userData.cullDerived = true; // from this budget config already: the view-distance scale must not apply twice
       mesh.matrixAutoUpdate = false;
       mesh.updateMatrix();
       out.add(mesh);

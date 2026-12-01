@@ -18,7 +18,7 @@
  */
 import * as THREE from 'three/webgpu';
 import type { PartBounds } from '../kit/types';
-import { cosmeticDrops, type BudgetConfig } from './budgetConfig';
+import { cosmeticDrops, handCull, type BudgetConfig } from './budgetConfig';
 import { apparentSize, classifyObject, namePath, objectCull } from './classify';
 import type { RuntimeParts } from './context';
 import { mergeStaticMeshes, type MergeStats } from './StaticMerge';
@@ -92,7 +92,7 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
       worldToLocal.set(b.x, b.y, b.z).applyMatrix4(new THREE.Matrix4().copy(o.matrixWorld).invert());
       vis.addObject(o, {
         cx: worldToLocal.x, cy: worldToLocal.y, cz: worldToLocal.z, radius: b.radius,
-        cullDist: b.cullDist ?? cfg.staticCull,
+        cullDist: b.cullDist === undefined ? cfg.staticCull : handCull(b.cullDist, cfg),
       });
       stats.objectEntries++;
     }
@@ -155,7 +155,9 @@ export function applyBudgetPass(parts: RuntimeParts): VisibilityManager {
       vis.addObject(o, {
         cx: gs.center.x, cy: gs.center.y, cz: gs.center.z, radius: gs.radius,
         ...(govern ? { governSize: apparentSize(geo) } : {}),
-        cullDist: typeof o.userData.cullDist === 'number' ? (o.userData.cullDist as number) : objectCull(cls, sized ? apparentSize(geo) : 1e6, cfg),
+        cullDist: typeof o.userData.cullDist !== 'number' ? objectCull(cls, sized ? apparentSize(geo) : 1e6, cfg)
+          // a merged chunk's distance was derived from this same config: only a module's own number is stretched
+          : o.userData.cullDerived === true ? (o.userData.cullDist as number) : handCull(o.userData.cullDist as number, cfg),
         frustum: !mesh.frustumCulled,
       });
     }

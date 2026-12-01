@@ -11,6 +11,8 @@ import { createTrackSample, type TrackSample } from '../src/core/types';
 import { wrapDelta } from '../src/core/math';
 import { FIXED_DT, createBoatInput } from '../src/core/types';
 import { createRig } from '../src/physics/testing';
+import { RING_PASS, RingTracker } from '../src/game/RingTracker';
+import type { BoatId } from '../src/core/types';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import * as THREE from 'three/webgpu';
 
@@ -391,6 +393,101 @@ describe('ironvale: lap-2 rail bridge collapse', () => {
     expect(layout.ramps.filter((r) => r.catastrophe)).toHaveLength(1);
     expect(layout.obstacles.filter((o) => o.kind === 'pier' && o.s === 2780)).toHaveLength(2); // the pylons
   });
+});
+
+// ───────────────────────────── the spillway ring chain, flown ─────────────────────────────
+
+describe('ironvale: the spillway rings can be threaded in one run', () => {
+  /** What a player can reasonably do between the dam approach and the foot of the first terrace. */
+  interface Input { vault?: [atS: number, hold: number]; crestKt?: number }
+  const INPUTS: readonly Input[] = [{}, { vault: [1405, 0.2] }, { crestKt: 90 }];
+  const FROM = 1300;
+  /** From the ring before the crest to the last one on the first terrace (the next, aerial one is a fresh launch). */
+  const chain = layout.rings.filter((r) => r.s >= 1345 && r.s <= 1860).map((r) => r.s);
+
+  /** One real-physics run down the chute, steering from ring to ring: the ring distances RingTracker counts as passed. */
+  function flyChain(boat: BoatId, kt: number, wait: number, input: Input): Set<number> {
+    const lay = createIronvaleLayout();
+    const rig = createRig({ layout: lay, waves: TRACK_BY_ID.ironvale.waves, boats: [boat] });
+    const b = rig.boats[0]!;
+    b.frozen = true;
+    rig.run(Math.round(wait / FIXED_DT));
+    b.frozen = false;
+    b.cursor.branch = 0;
+    b.cursor.s = FROM;
+    b.cursor.mainS = FROM;
+    rig.sim.resetBoat(b, kt);
+    rig.sim.grantFuel(b, 12);
+    const tracker = new RingTracker(lay, rig.spline, 1);
+    tracker.begin(FROM);
+    const lane = (s: number): number => {
+      let prevS = FROM;
+      let prevU = 0;
+      for (const r of lay.rings) {
+        if (r.s <= FROM) continue;
+        if (s <= r.s) return prevU + (r.u - prevU) * Math.max(0, (s - prevS) / (r.s - prevS));
+        prevS = r.s;
+        prevU = r.u;
+      }
+      return prevU;
+    };
+    const passed = new Set<number>();
+    const target = createTrackSample();
+    let held = 0;
+    let px = b.position.x;
+    let py = b.position.y;
+    let pz = b.position.z;
+    for (let tick = 0; tick < 120 * 14 && b.sample.s < 1945; tick++) {
+      const s = b.sample.s;
+      const look = 18 + b.speed * 0.35;
+      const u = lane(s + look);
+      rig.spline.sampleAt(0, s + look, u, target);
+      const inp = rig.inputs[0]!;
+      const yaw = Math.atan2(-(target.cx + target.rx * u - b.position.x), -(target.cz + target.rz * u - b.position.z));
+      inp.steer = Math.max(-1, Math.min(1, Math.atan2(Math.sin(b.yaw - yaw), Math.cos(b.yaw - yaw)) * 2.5));
+      const want = input.crestKt !== undefined && s > 1340 && s < 1480 ? input.crestKt : kt;
+      if (kt >= 165 && want === kt) {
+        inp.throttle = 1;
+        inp.brake = 0;
+        inp.boost = true;
+      } else {
+        const err = want * KT - b.speed;
+        inp.throttle = Math.max(0, Math.min(1, 0.5 + err * 0.5));
+        inp.brake = err < -3 ? Math.min(1, (-err - 3) / 4) : 0;
+        inp.boost = false;
+      }
+      inp.jump = input.vault !== undefined && s >= input.vault[0] && held < input.vault[1];
+      if (inp.jump) held += FIXED_DT;
+      rig.run(1);
+      tracker.update(px, py, pz, b.position.x, b.position.y, b.position.z, b.sample.branch, b.sample.mainS, false);
+      for (let k = 0; k < tracker.resolved; k++) {
+        if (tracker.kind[k] === RING_PASS) passed.add(lay.rings[tracker.ringIndex[k]!]!.s);
+      }
+      px = b.position.x;
+      py = b.position.y;
+      pz = b.position.z;
+    }
+    return passed;
+  }
+
+  for (const kt of [100, 130, 170]) {
+    it(`at ${kt} kt no ring of the chain is a forced miss, and a good run takes nearly all of them`, () => {
+      expect(chain.length).toBeGreaterThanOrEqual(6);
+      const reachable = new Map<number, number>(chain.map((s) => [s, 0]));
+      let runs = 0;
+      let best = 0;
+      for (const boat of ['valkyrie', 'barracuda', 'spectre', 'kraken'] as const) {
+        for (let phase = 0; phase < 3; phase++) {
+          const got = INPUTS.map((input) => flyChain(boat, kt, phase * 0.93, input));
+          runs++;
+          best += Math.max(...got.map((set) => chain.filter((s) => set.has(s)).length));
+          for (const s of chain) if (got.some((set) => set.has(s))) reachable.set(s, reachable.get(s)! + 1);
+        }
+      }
+      for (const s of chain) expect(reachable.get(s)! / runs, `ring s ${s}: share of craft and waves that can thread it`).toBeGreaterThanOrEqual(0.6);
+      expect(best / runs, 'rings threaded by the best single run').toBeGreaterThanOrEqual(chain.length - 1);
+    }, 120_000);
+  }
 });
 
 describe('ironvale: gauntlet hazards, rings and set pieces', () => {

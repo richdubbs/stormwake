@@ -4,8 +4,10 @@
  * horizon sheet).
  */
 import * as THREE from 'three/webgpu';
+import { createBeatSwellField } from '../core/beatClock';
 import type { IWaterSystem, WaterSystemOptions } from '../core/contracts';
-import { MAX_BOATS, type BoatState, type QualityPreset } from '../core/types';
+import { MAX_BOATS, createTrackSample, type BoatState, type QualityPreset } from '../core/types';
+import { TripUniforms } from '../rendering/trip/TripUniforms';
 import { MacroSurfaceData } from './MacroSurfaceData';
 import { createMacroSurfaceNodes, type MacroSurfaceNodes } from './MacroSurfaceTSL';
 import {
@@ -15,10 +17,12 @@ import {
 } from './MasterWaterShader';
 import { OceanFFTCompute } from './OceanFFTCompute';
 import { ToroidalSWECompute } from './ToroidalSWECompute';
+import { TripWaterUniforms, buildTripAttribute, tripWaveBound } from './TripWaterStyle';
 import {
   RibbonMesh, buildCoverageMask, buildRibbons, createCoverageTexture, createHorizonGeometry,
   createOpennessTexture, seaLevelOf, type CoverageMask, type RibbonData,
 } from './WaterMeshBuilder';
+import { WaterSunShadow, waterDetailReach, waterLodDistances, waterSunShadowEnabled } from './WaterSunShadow';
 import { createDetailNormalTexture, createFallbackSkyTexture, createFoamTexture } from './WaterTextures';
 import type { Node } from './tsl';
 
@@ -30,6 +34,7 @@ export interface WaterQualitySettings {
 }
 
 export const WATER_QUALITY: Record<QualityPreset, WaterQualitySettings> = {
+  extreme: { cascades: 3, sweSize: 512, lodDistances: [105, 240, 560] }, // = ultra
   ultra: { cascades: 3, sweSize: 512, lodDistances: [105, 240, 560] },
   high: { cascades: 3, sweSize: 512, lodDistances: [85, 200, 480] },
   medium: { cascades: 2, sweSize: 256, lodDistances: [55, 150, 380] },
@@ -49,6 +54,22 @@ export interface WaterFrameStats {
   buildMs: number;
 }
 
+/**
+ * The music-reactive course's extra water state, or null for the shipped water. The swell comes from the WaterField
+ * physics floats boats on, so the two cannot drift apart; a field without one draws none.
+ */
+function createTripWater({ surfaceStyle, tripWater, spline, field }: WaterSystemOptions): TripWaterUniforms | null {
+  if (surfaceStyle !== 'trip') return null;
+  const lapLength = spline.mainLength;
+  return new TripWaterUniforms({
+    trip: tripWater?.uniforms ?? new TripUniforms(), // none given: a still, neutral surface
+    zones: tripWater?.zones ?? [],
+    blendM: tripWater?.blendM ?? 0,
+    lapLength,
+    swell: field.beatSwellField ?? createBeatSwellField(lapLength, [], { gain: 0, wavelength: 38.4 }),
+  });
+}
+
 export class WaterSystem implements IWaterSystem {
   readonly group = new THREE.Group();
   /** Shader uniforms, exposed for tuning by the integrator and the dev page. */
@@ -58,6 +79,10 @@ export class WaterSystem implements IWaterSystem {
   fft: OceanFFTCompute | null = null;
   swe: ToroidalSWECompute | null = null;
   readonly macroData = new MacroSurfaceData();
+  /** Set on the music-reactive course only (WaterSystemOptions.surfaceStyle 'trip'). */
+  readonly tripWater: TripWaterUniforms | null;
+  /** HIGH QUALITY only: the sun's shadows on the water. Null builds the shipped shader. */
+  sunShadow: WaterSunShadow | null = null;
 
   private quality: QualityPreset;
   private ribbons: RibbonMesh[] = [];
@@ -80,6 +105,7 @@ export class WaterSystem implements IWaterSystem {
   private initialised = false;
   private disposed = false;
   private forcedFog: boolean | null = null;
+  private lods: WaterQualitySettings['lodDistances'] = WATER_QUALITY.low.lodDistances;
 
   constructor(private readonly opts: WaterSystemOptions) {
     this.quality = opts.quality;
@@ -91,6 +117,9 @@ export class WaterSystem implements IWaterSystem {
     this.uniforms.windiness.value = Math.min(1, Math.max(0, (this.windSpeed() - 6) / 16));
     const lead = opts.field.waves[0];
     if (lead) this.uniforms.windDir.value.set(lead.dirX, lead.dirZ);
+    this.tripWater = createTripWater(opts);
+    // The kick swell's troughs go deeper than the Gerstner swells alone.
+    if (this.tripWater) this.uniforms.waveBound.value += tripWaveBound(this.tripWater.field);
   }
 
   /** The CPU wave set does not keep its wind speed; recover a stand-in from the swell length. */
@@ -103,7 +132,14 @@ export class WaterSystem implements IWaterSystem {
     if (this.initialised) return;
     const start = performance.now();
     const { spline, environment } = this.opts;
-    this.ribbonData = buildRibbons(spline);
+    const trip = this.tripWater;
+    this.ribbonData = buildRibbons(spline, { recordOwners: trip !== null });
+    if (trip) {
+      const scratch = createTrackSample();
+      for (const data of this.ribbonData) {
+        data.trip = buildTripAttribute(spline, data, trip.field, scratch, (v) => data.owners!.get(v) ?? null);
+      }
+    }
     this.mask = buildCoverageMask(spline, this.seaLevel);
     this.textures = {
       foam: createFoamTexture(),
@@ -115,6 +151,25 @@ export class WaterSystem implements IWaterSystem {
     this.buildMs = performance.now() - start;
     this.createGpuResources();
     this.initialised = true;
+    // Part of loading the course: without this the first rendered frame builds the compute pipelines.
+    await this.warmup();
+  }
+
+  /**
+   * Compile the FFT and ripple compute pipelines without running them: foam, ripple state and the ping-pong order are
+   * left as they were. init() awaits this. A live quality change makes new compute nodes, so a loader may await it
+   * again before a race. Does nothing on LOW, on WebGL2 or before the renderer is initialised.
+   */
+  async warmup(): Promise<void> {
+    const renderer = this.opts.renderer;
+    if (this.disposed || renderer.initialized !== true) return;
+    const nodes = [...(this.fft?.computeNodes ?? []), ...(this.swe?.computeNodes ?? [])];
+    if (nodes.length === 0) return;
+    try {
+      await renderer.compileComputeAsync(nodes);
+    } catch (error) {
+      console.warn('[water] compute warm-up failed; the first frame will compile instead', error);
+    }
   }
 
   /** Spectrum parameters for the FFT: the track's wave spec, recovered from the CPU wave set. */
@@ -133,10 +188,13 @@ export class WaterSystem implements IWaterSystem {
     return { windDirDeg, windSpeed: wind, swellAmp, chopAmp, choppiness, seed: 977 + Math.round(wind * 31) };
   }
 
+  private isWebGPU(): boolean {
+    return (this.opts.renderer.backend as unknown as { isWebGPUBackend?: boolean }).isWebGPUBackend === true;
+  }
+
   /** The preset actually built: the WebGL2 fallback cannot run the compute passes. */
   private settings(): WaterQualitySettings {
-    const backend = this.opts.renderer.backend as unknown as { isWebGPUBackend?: boolean };
-    return backend.isWebGPUBackend === true ? WATER_QUALITY[this.quality] : WATER_QUALITY.low;
+    return this.isWebGPU() ? WATER_QUALITY[this.quality] : WATER_QUALITY.low;
   }
 
   private createGpuResources(): void {
@@ -148,9 +206,13 @@ export class WaterSystem implements IWaterSystem {
       ? new OceanFFTCompute(this.spectrumSpec(), settings.cascades as 2 | 3)
       : null;
     this.swe = settings.sweSize > 0 ? new ToroidalSWECompute(settings.sweSize as 256 | 512) : null;
-    this.viewport = createViewportNodes(
-      (renderer as unknown as { reversedDepthBuffer?: boolean }).reversedDepthBuffer === true,
-    );
+    const reversedDepth = (renderer as unknown as { reversedDepthBuffer?: boolean }).reversedDepthBuffer === true;
+    this.viewport = createViewportNodes(reversedDepth);
+    // HIGH QUALITY knobs (core/quality). Both are off on every other preset and on WebGL2.
+    this.sunShadow = waterSunShadowEnabled(this.quality, this.isWebGPU(), this.opts.environment.storm)
+      ? new WaterSunShadow({ reversedDepth })
+      : null;
+    this.lods = waterLodDistances(this.quality, this.isWebGPU(), settings.lodDistances);
     this.boatNodes = createBoatCalmNode(this.boatSlots);
     this.envNodes = [];
     const resources: WaterShaderResources = {
@@ -171,6 +233,9 @@ export class WaterSystem implements IWaterSystem {
       sceneDepth: this.viewport.depth,
       envNodes: this.envNodes,
       boatNodes: this.boatNodes,
+      sunShadow: this.sunShadow,
+      detailReach: waterDetailReach(this.quality, this.isWebGPU()),
+      trip: this.tripWater,
     };
     const ribbonMaterial = createRibbonMaterial(resources);
     const horizonMaterial = createHorizonMaterial(resources);
@@ -198,7 +263,7 @@ export class WaterSystem implements IWaterSystem {
     }
     this.horizon!.renderOrder = -19;
     // Everything selected until the first update, so renderer.compileAsync sees the meshes.
-    for (const r of this.ribbons) r.update(null, this.cameraWorld, settings.lodDistances);
+    for (const r of this.ribbons) r.update(null, this.cameraWorld, this.lods);
     if (this.envTexture) this.applyEnvironmentTexture();
   }
 
@@ -211,6 +276,8 @@ export class WaterSystem implements IWaterSystem {
     this.swe = null;
     this.viewport?.dispose();
     this.viewport = null;
+    this.sunShadow?.dispose();
+    this.sunShadow = null;
     for (const node of this.envNodes) node.dispose();
     this.envNodes = [];
   }
@@ -230,6 +297,7 @@ export class WaterSystem implements IWaterSystem {
     u.time.value = time % 3600;
     this.macroData.pack(this.opts.field, time);
     this.macro!.sync();
+    this.tripWater?.update(time); // the unwrapped time, as physics uses it
 
     let calm = 0;
     for (let i = 0; i < boats.length && calm < MAX_BOATS; i++) {
@@ -251,8 +319,7 @@ export class WaterSystem implements IWaterSystem {
     this.cameraWorld.setFromMatrixPosition(camera.matrixWorld);
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix, camera.coordinateSystem, camera.reversedDepth);
-    const lods = this.settings().lodDistances;
-    for (let i = 0; i < this.ribbons.length; i++) this.ribbons[i]!.update(this.frustum, this.cameraWorld, lods);
+    for (let i = 0; i < this.ribbons.length; i++) this.ribbons[i]!.update(this.frustum, this.cameraWorld, this.lods);
 
     // Snapping the polar grid stops its coarse far vertices from swimming.
     const anchor = this.horizonUniforms!.anchor.value as THREE.Vector2;
@@ -272,6 +339,14 @@ export class WaterSystem implements IWaterSystem {
   /** Override the automatic choice between the water's own fog and the scene's. null = automatic. */
   setOwnFog(enabled: boolean | null): void {
     this.forcedFog = enabled;
+  }
+
+  /**
+   * The sun's cascade shadows, nearest first (IRendererPipeline.sunShadows). Call once per frame before rendering.
+   * Only the HIGH QUALITY water reads them; until all three have a map it stays fully lit.
+   */
+  setSunShadows(shadows: readonly THREE.DirectionalLightShadow[]): void {
+    this.sunShadow?.update(shadows);
   }
 
   addImpulse(x: number, z: number, radius: number, strength: number): void {

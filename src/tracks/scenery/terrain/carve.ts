@@ -25,6 +25,11 @@ const FACE_REACH = 8;
 const CLEAR = 0.45;
 /** A channel whose water is this much above another's, over its footprint, is a stacked layer (aqueduct, conduit turn): its FLOOR is exempt. */
 const STACK = 2.5;
+/**
+ * Per footprint segment, `reach` holds REACH_STRIDE numbers: the xz box outside which footprintHit can never answer true
+ * (min x, max x, min z, max z) and the height at or below which it cannot either.
+ */
+const REACH_STRIDE = 5;
 
 export interface SideProfiles {
   /** rows * K: final lateral distance from the channel edge (after curvature compression) and absolute y. */
@@ -46,12 +51,16 @@ export class FaceIndex {
   /** Segments by cell: face zone reach (hw + crest distance) and footprint reach (hw) respectively. */
   private readonly cells = new Map<number, number[]>();
   private readonly footCells = new Map<number, number[]>();
+  /** One table per branch, indexed by segment: a cheap, conservative reject that spares footprintHit most of its work. */
+  private readonly reach: Float64Array[] = [];
 
   constructor(private readonly branches: readonly BranchProfiles[], omit?: (branch: number, s: number) => boolean) {
     for (let b = 0; b < branches.length; b++) {
       const bp = branches[b]!;
       const rows = bp.stations.rows;
       const K = bp.K;
+      const reach = new Float64Array(Math.max(0, rows.length - 1) * REACH_STRIDE);
+      this.reach.push(reach);
       for (let i = 0; i + 1 < rows.length; i++) {
         const a = rows[i]!;
         const c = rows[i + 1]!;
@@ -79,6 +88,16 @@ export class FaceIndex {
         const hwMax = Math.max(a.hw, c.hw);
         reg(this.cells, hwMax + face + 2);
         reg(this.footCells, hwMax + 2);
+        // A hit needs |u| <= hw - INSET and an along-track miss of at most 3 m, so the point is within this radius of the
+        // segment, and above the lowest water that part of the cross-section can have (1 mm of slack for rounding).
+        const uMax = Math.max(0, hwMax - INSET);
+        const radius = Math.hypot(uMax, 3) + 0.001;
+        const o = i * REACH_STRIDE;
+        reach[o] = Math.min(a.cx, c.cx) - radius;
+        reach[o + 1] = Math.max(a.cx, c.cx) + radius;
+        reach[o + 2] = Math.min(a.cz, c.cz) - radius;
+        reach[o + 3] = Math.max(a.cz, c.cz) + radius;
+        reach[o + 4] = Math.min(a.cy, c.cy) - uMax * Math.max(Math.abs(a.bankTan), Math.abs(c.bankTan)) - CLEAR + 0.02 - 0.001;
       }
     }
   }
@@ -103,15 +122,37 @@ export class FaceIndex {
     return best;
   }
 
-  /** True when any channel footprint cell intersects the xz box (cheap pre-test before dense sampling). */
-  footprintNear(x0: number, x1: number, z0: number, z1: number): boolean {
+  /**
+   * Cheap pre-test before dense sampling: can footprintHit answer true for ANY point of the xz box at heights up to
+   * `yMax`, asked on behalf of section (ownBranch, ownS)? False means every sample would miss, so none need be taken.
+   */
+  footprintReaches(x0: number, x1: number, z0: number, z1: number, yMax: number, ownBranch: number, ownS: number): boolean {
     const ix0 = Math.floor(x0 / CELL);
     const ix1 = Math.floor(x1 / CELL);
     const iz0 = Math.floor(z0 / CELL);
     const iz1 = Math.floor(z1 / CELL);
     for (let ix = ix0; ix <= ix1; ix++) {
       for (let iz = iz0; iz <= iz1; iz++) {
-        if (this.footCells.has((ix + 4096) * 8192 + (iz + 4096))) return true;
+        const list = this.footCells.get((ix + 4096) * 8192 + (iz + 4096));
+        if (!list) continue;
+        for (let k = 0; k < list.length; k++) {
+          const ref = list[k]!;
+          const b = Math.floor(ref / 1048576);
+          const i = ref - b * 1048576;
+          const box = this.reach[b]!;
+          const o = i * REACH_STRIDE;
+          if (x1 < box[o]! || x0 > box[o + 1]! || z1 < box[o + 2]! || z0 > box[o + 3]! || yMax <= box[o + 4]!) continue;
+          if (b === ownBranch) {
+            // a segment wholly within OWN_FOOT of the asking section is ignored by footprintHit wherever on it a point lands
+            const bp = this.branches[b]!;
+            const a = bp.stations.rows[i]!;
+            const c = bp.stations.rows[i + 1]!;
+            const da = bp.stations.closed ? Math.abs(wrapDelta(a.s, ownS, bp.stations.length)) : Math.abs(a.s - ownS);
+            const dc = bp.stations.closed ? Math.abs(wrapDelta(c.s, ownS, bp.stations.length)) : Math.abs(c.s - ownS);
+            if (da < OWN_FOOT && dc < OWN_FOOT && Math.abs(c.s - a.s) < OWN_FOOT) continue;
+          }
+          return true;
+        }
       }
     }
     return false;
@@ -128,6 +169,9 @@ export class FaceIndex {
       const ref = list[k]!;
       const b = Math.floor(ref / 1048576);
       const i = ref - b * 1048576;
+      const box = this.reach[b]!;
+      const o = i * REACH_STRIDE;
+      if (x < box[o]! || x > box[o + 1]! || z < box[o + 2]! || z > box[o + 3]! || y <= box[o + 4]!) continue;
       const bp = this.branches[b]!;
       const rows = bp.stations.rows;
       const a = rows[i]!;

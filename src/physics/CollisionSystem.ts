@@ -1,19 +1,23 @@
 /**
- * Collisions of the headless simulation: channel walls, obstacle cylinders, closed gates and boat-boat contacts.
+ * Collisions of the headless simulation: channel walls, obstacle cylinders, barge-ramp sides, closed gates and
+ * boat-boat contacts.
  * Arcade rules (spec 3.4): a hull is deflected along whatever it hits, never stopped dead, and never leaves the
  * channel. Aegis hulls (Overdrive armour) lose 80% less speed and smash rivals aside. Allocation free.
+ *
+ * A cylinder moored so close to a wall that a hull cannot pass between them gets a wedge-shaped deflector: on a bare
+ * circle the rear wall-side quarter pushes the hull into the wall, the wall pushes it back, and it stops dead.
  */
 import { clamp, saturate } from '../core/math';
-import { MAX_BOATS } from '../core/types';
+import { MAX_BOATS, createTrackSample, type TrackSample } from '../core/types';
 import type { BoatDyn, SimContext } from './internal';
 import { AEGIS_SMASH_REFUND, WALL_SCRUB } from './tuning';
 import { boxContact, contact } from './world/boxes';
 import {
-  BowGuide, calibrateScrub, emit, hullHi, hullLo, limitAegisLoss, resolveContact, spin, surfaceOffset,
+  BOAT_REACH, BowGuide, calibrateScrub, emit, hullHi, hullLo, limitAegisLoss, resolveContact, spin, surfaceOffset,
   type ContactProfile,
 } from './world/common';
 import { GATE_PASSABLE } from './world/gates';
-import type { WorldPoses } from './world/poses';
+import { SOLID_RAMP_HEIGHT, type WorldPoses } from './world/poses';
 
 // ───────────── Contact profiles ─────────────
 const HARD_WALL: ContactProfile = {
@@ -39,6 +43,29 @@ const WALL_CONTACT = 0.25; // s of BoatState.wallContact after a touch
 const ARMOR_SCRUB_CUT = 0.04; // per armour point
 const IMPACT_SPEED = 35; // m/s that counts as impact 1.0
 
+/** Lateral distance from the centreline at which the wall pass stops a hull. */
+function wallBound(q: TrackSample): number {
+  if (q.wall === 'hard') return q.halfWidth - HARD_MARGIN;
+  return q.wall === 'soft' ? q.halfWidth : q.halfWidth + OPEN_MARGIN;
+}
+
+// Cylinder-against-wall deflector: a flat face that leaves the cylinder on its channel side and runs upstream to the wall.
+const DEFLECT_SIN = Math.SQRT1_2; // the face stands at 45 degrees to the wall
+const DEFLECT_COS = Math.SQRT1_2;
+const SQUEEZE_SLACK = 0.6; // m: a hull fits past a cylinder when the gap to the wall exceeds 2 radii plus this
+const DEFLECT_BEHIND_WALL = 4; // m the face carries on past the wall line, so a widening wall opens no crack
+const DEFLECT_MAX_PUSH = 0.75; // m per tick: a hull caught inside (a catastrophe landing on it) eases out
+const AXIS_SAMPLES = 5; // points along the hull axis tested against the deflector
+
+// Barge-ramp sides. A side stops a hull only where the deck stands this far above it, so a hull can still drive up the
+// low end, ride the deck and drop off any edge.
+const RAMP_FACE_STEP = 1.6; // m, coming up the ramp: the depth at which the hull probes stop seeing the deck
+const RAMP_FACE_STEP_ACROSS = 0.8; // m, crossing it: the hull solver then ignores the deck, so nothing holds the hull up
+// A side with less open water than this between it and the wall stays open: the corridor along the lodged barge ends in
+// its wreckage, so a solid outboard side would turn it into a dead end that stops boats.
+const RAMP_FACE_MIN_ROOM = 12; // m
+const RAMP_FACE_MAX_PUSH = 0.5; // m per tick
+
 // Boat-boat.
 const PAIR_VERTICAL = 1.8;
 const PAIR_RESTITUTION = 0.35;
@@ -55,6 +82,8 @@ const COLLIDE_EVENT_GAP = 0.2;
 const AEGIS_EVENT_GAP = 0.6;
 const SPIN_FROM_CONTACT = 0.5;
 const MAX_CONTACT_SPIN = 3;
+/** A remote bump of this speed change counts as impact 1.0: the dv an equal-mass pair gets at IMPACT_SPEED closing. */
+const BUMP_IMPACT_DV = (IMPACT_SPEED * (1 + PAIR_RESTITUTION)) / 2;
 
 // Closest points found by segSeg().
 let segAx = 0;
@@ -117,16 +146,122 @@ export interface CollisionSystem {
   pairs(dt: number): void;
   /** Positional wall containment only, after the pair pushes. */
   contain(): void;
+  // ── multiplayer (all ids are boat ids; times are sim seconds) ──
+  applySmash(attacker: number, victim: number, k: number, side: 1 | -1, rx: number, rz: number): boolean;
+  applyBump(boat: number, other: number, dvx: number, dvz: number, dyaw: number): void;
+  lastContactAt(a: number, b: number): number;
+  lastAegisAt(a: number, b: number): number;
+  muteContact(a: number, b: number, until: number): void;
 }
+
+/** Index of an unordered boat pair. */
+const pairIndex = (a: number, b: number): number => (a < b ? a * MAX_BOATS + b : b * MAX_BOATS + a);
 
 export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): CollisionSystem {
   const world = ctx.world;
   const obs = poses.obstacles;
   const gates = poses.gates;
+  const ramps = poses.solidRamps;
   const guide = new BowGuide();
   const nextWallEvent = new Float64Array(MAX_BOATS);
   const lastCollide = new Float64Array(MAX_BOATS * MAX_BOATS).fill(-1e9);
   const lastAegis = new Float64Array(MAX_BOATS * MAX_BOATS).fill(-1e9);
+  // Network races: when a pair last traded an impulse here, and until when its contacts are muted (a remote bump).
+  const lastContact = new Float64Array(MAX_BOATS * MAX_BOATS).fill(-Infinity);
+  const mutedUntil = new Float64Array(MAX_BOATS * MAX_BOATS).fill(-Infinity);
+
+  // Deflector frame of every cylinder: gap to the nearer wall, along-track unit (t) and unit toward that wall (w).
+  const gap = new Float64Array(obs.n);
+  const defTx = new Float64Array(obs.n);
+  const defTz = new Float64Array(obs.n);
+  const defWx = new Float64Array(obs.n);
+  const defWz = new Float64Array(obs.n);
+  const defReach = new Float64Array(obs.n);
+  {
+    const q = createTrackSample();
+    ctx.layout.obstacles.forEach((o, i) => {
+      ctx.spline.sampleAt(o.branch, o.s, o.u, q);
+      const side = o.u >= 0 ? 1 : -1;
+      gap[i] = wallBound(q) - (Math.abs(o.u) + o.radius);
+      const th = Math.sqrt(q.tx * q.tx + q.tz * q.tz) || 1;
+      defTx[i] = q.tx / th;
+      defTz[i] = q.tz / th;
+      defWx[i] = side * q.rx;
+      defWz[i] = side * q.rz;
+      const lMax = o.radius + Math.max(0, gap[i]!) + DEFLECT_BEHIND_WALL;
+      const aMax = (o.radius + lMax * DEFLECT_COS) / DEFLECT_SIN;
+      defReach[i] = Math.max(obs.reach[i]!, Math.sqrt(aMax * aMax + lMax * lMax) + BOAT_REACH);
+    });
+  }
+
+  // Which sides of each barge ramp are solid: bit 1 = the ramp's right side, bit 2 = its left side.
+  const solidSides = new Uint8Array(ramps.n);
+  {
+    const q = createTrackSample();
+    const tall = ctx.layout.ramps.filter((r) => r.height >= SOLID_RAMP_HEIGHT);
+    tall.forEach((def, i) => {
+      for (const side of [1, -1]) {
+        let room = Infinity;
+        for (const end of [-1, 1]) {
+          const x = ramps.x[i]! + ramps.fx[i]! * end * ramps.hLength[i]! + ramps.rx[i]! * side * ramps.hWidth[i]!;
+          const z = ramps.z[i]! + ramps.fz[i]! * end * ramps.hLength[i]! + ramps.rz[i]! * side * ramps.hWidth[i]!;
+          ctx.spline.sampleAt(def.branch, def.s + end * ramps.hLength[i]!, 0, q);
+          const u = (x - q.cx) * q.rx + (z - q.cz) * q.rz;
+          const outward = side * (ramps.rx[i]! * q.rx + ramps.rz[i]! * q.rz) >= 0 ? 1 : -1;
+          room = Math.min(room, wallBound(q) - outward * u);
+        }
+        if (room >= RAMP_FACE_MIN_ROOM) solidSides[i]! |= side > 0 ? 1 : 2;
+      }
+    });
+  }
+
+  // Deepest point found by deflectorContact(): depth, normal x, normal z (a typed array so the stores never box).
+  const deep = new Float64Array(3);
+  let deepOnFace = false;
+
+  /**
+   * Hull capsule against cylinder i plus its deflector (the cylinder and, upstream of it, everything between the face
+   * and the wall). Fills `deep`; deepOnFace is true when that point is on the flat face.
+   * (cx, cz) runs from the cylinder's centre to the closest point of the hull axis.
+   */
+  function deflectorContact(b: BoatDyn, i: number, cx: number, cz: number): void {
+    const p = b.state.position;
+    const ox = obs.x[i]!;
+    const oz = obs.z[i]!;
+    const r = obs.radius[i]!;
+    const R = b.hull.radius;
+    const hs = b.hull.halfSpan;
+    const tx = defTx[i]!;
+    const tz = defTz[i]!;
+    const wx = defWx[i]!;
+    const wz = defWz[i]!;
+    const lMax = r + Math.max(0, gap[i]!) + DEFLECT_BEHIND_WALL;
+    deep[0] = 0;
+    for (let k = 0; k <= AXIS_SAMPLES; k++) {
+      let dx = cx;
+      let dz = cz;
+      if (k < AXIS_SAMPLES) {
+        const off = (k / (AXIS_SAMPLES - 1) - 0.5) * 2 * hs;
+        dx = p.x + b.fx * off - ox;
+        dz = p.z + b.fz * off - oz;
+      }
+      const a = dx * tx + dz * tz; // < 0 upstream of the centre
+      const l = dx * wx + dz * wz; // > 0 toward the wall
+      const face = a < 0 && l < lMax && l * DEFLECT_SIN - a * DEFLECT_COS > 0;
+      const len = Math.sqrt(dx * dx + dz * dz);
+      const pen = R - (face ? -a * DEFLECT_SIN - l * DEFLECT_COS - r : len - r);
+      if (pen <= deep[0]!) continue;
+      deep[0] = pen;
+      deepOnFace = face;
+      if (face) {
+        deep[1] = -tx * DEFLECT_SIN - wx * DEFLECT_COS;
+        deep[2] = -tz * DEFLECT_SIN - wz * DEFLECT_COS;
+      } else {
+        deep[1] = len > 1e-3 ? dx / len : -wx;
+        deep[2] = len > 1e-3 ? dz / len : -wz;
+      }
+    }
+  }
 
   function wallHit(b: BoatDyn, impact: number, x: number, y: number, z: number): void {
     const s = b.state;
@@ -151,7 +286,8 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
     let hi = 0;
     let dyn = 0;
     for (let i = 0; i < n; i++) {
-      const reach = obs.reach[i]!;
+      const squeeze = gap[i]! < 2 * R + SQUEEZE_SLACK; // this hull cannot get past on the wall side
+      const reach = squeeze ? defReach[i]! : obs.reach[i]!;
       const ox = obs.x[i]!;
       const oz = obs.z[i]!;
       const ddx = p.x - ox;
@@ -171,7 +307,10 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
       const dz = az + ez * t - oz;
       const rr = R + obs.radius[i]!;
       const d2 = dx * dx + dz * dz;
-      if (d2 >= rr * rr) continue;
+      if (squeeze) {
+        deflectorContact(b, i, dx, dz);
+        if (deep[0]! <= 0) continue;
+      } else if (d2 >= rr * rr) continue;
       if (lo !== lo) {
         lo = hullLo(b);
         hi = hullHi(b);
@@ -179,6 +318,16 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
       }
       const base = obs.y[i]! + dyn;
       if (hi < base - 0.5 || lo > base + obs.height[i]!) continue;
+      if (squeeze) {
+        const push = deepOnFace ? Math.min(deep[0]!, DEFLECT_MAX_PUSH) : deep[0]!;
+        const sx = deep[1]!;
+        const sz = deep[2]!;
+        p.x += sx * push;
+        p.z += sz * push;
+        const hit = resolveContact(b, sx, sz, OBSTACLE, scrubMul, guide);
+        wallHit(b, hit, p.x - sx * R, p.y, p.z - sz * R);
+        continue;
+      }
       let nx: number;
       let nz: number;
       let d = Math.sqrt(d2);
@@ -199,6 +348,62 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
       p.z += nz * pen;
       const impact = resolveContact(b, nx, nz, OBSTACLE, scrubMul, guide);
       wallHit(b, impact, ox + nx * obs.radius[i]!, p.y, oz + nz * obs.radius[i]!);
+    }
+  }
+
+  /**
+   * Sides of the barge ramps. Only a hull whose centre is beside the footprint is stopped (the top surface is the hull
+   * solver's business, so a boat on the deck can still drop off), and it is pushed back out along that side's normal.
+   */
+  function rampSidePass(b: BoatDyn): void {
+    const n = ramps.n;
+    const s = b.state;
+    const p = s.position;
+    const v = s.velocity;
+    const R = b.hull.radius;
+    const hs = b.hull.halfSpan;
+    for (let i = 0; i < n; i++) {
+      const reach = ramps.reach[i]!;
+      const dx = p.x - ramps.x[i]!;
+      if (dx > reach || dx < -reach) continue;
+      const dz = p.z - ramps.z[i]!;
+      if (dz > reach || dz < -reach) continue;
+      const cat = ramps.catastrophe[i]!;
+      if (cat !== -1 && (cat < 0 || world.catastrophes[cat]!.phase !== 2)) continue;
+      const base = ramps.y[i]!;
+      if (p.y < base - 4) continue; // a channel far below
+      const rx = ramps.rx[i]!;
+      const rz = ramps.rz[i]!;
+      const hw = ramps.hWidth[i]!;
+      const across = dx * rx + dz * rz;
+      const side = across > hw ? 1 : across < -hw ? -1 : 0;
+      if (side === 0 || (solidSides[i]! & (side > 0 ? 1 : 2)) === 0) continue;
+      const fx = ramps.fx[i]!;
+      const fz = ramps.fz[i]!;
+      const hl = ramps.hLength[i]!;
+      // The deck rises from the low end: for this hull it is a wall from `tallFrom` up to the lip.
+      const climbing = v.x * fx + v.z * fz >= 0.5 * Math.sqrt(v.x * v.x + v.z * v.z);
+      const step = climbing ? RAMP_FACE_STEP : RAMP_FACE_STEP_ACROSS;
+      const tallFrom = ((p.y + step - base) / ramps.height[i]!) * 2 * hl - hl;
+      if (tallFrom >= hl) continue;
+      let depth = 0;
+      for (let k = 0; k < AXIS_SAMPLES; k++) {
+        const off = (k / (AXIS_SAMPLES - 1) - 0.5) * 2 * hs;
+        const ax = dx + b.fx * off;
+        const az = dz + b.fz * off;
+        const a = ax * fx + az * fz;
+        if (a < tallFrom || a > hl) continue;
+        const d = hw + R - side * (ax * rx + az * rz);
+        if (d > depth) depth = d;
+      }
+      if (depth <= 0) continue;
+      const nx = side * rx;
+      const nz = side * rz;
+      const push = Math.min(depth, RAMP_FACE_MAX_PUSH);
+      p.x += nx * push;
+      p.z += nz * push;
+      const hit = resolveContact(b, nx, nz, OBSTACLE, 1 - ARMOR_SCRUB_CUT * b.spec.armor, guide);
+      wallHit(b, hit, p.x - nx * R, p.y, p.z - nz * R);
     }
   }
 
@@ -245,17 +450,8 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
     const u = (p.x - q.cx) * q.rx + (p.z - q.cz) * q.rz;
     wallExt = Math.abs(b.fx * q.rx + b.fz * q.rz) * b.hull.length * 0.5
       + Math.abs(b.rx * q.rx + b.rz * q.rz) * b.hull.beam * 0.5;
-    let bound: number;
-    if (q.wall === 'hard') {
-      bound = q.halfWidth - HARD_MARGIN;
-      wallKind = HARD_WALL;
-    } else if (q.wall === 'soft') {
-      bound = q.halfWidth;
-      wallKind = SOFT_WALL;
-    } else {
-      bound = q.halfWidth + OPEN_MARGIN;
-      wallKind = OPEN_WALL;
-    }
+    const bound = wallBound(q);
+    wallKind = q.wall === 'hard' ? HARD_WALL : q.wall === 'soft' ? SOFT_WALL : OPEN_WALL;
     wallSide = u >= 0 ? 1 : -1;
     wallNx = -wallSide * q.rx;
     wallNz = -wallSide * q.rz;
@@ -343,6 +539,7 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
     const speedA = Math.sqrt(preAx * preAx + preAz * preAz);
     const speedB = Math.sqrt(preBx * preBx + preBz * preBz);
 
+    lastContact[i * MAX_BOATS + j] = ctx.time;
     const jn = ((1 + PAIR_RESTITUTION) * closing) / iSum;
     vA.x -= nx * jn * iA;
     vA.z -= nz * jn * iA;
@@ -407,19 +604,34 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
     const dx = vic.state.position.x - att.state.position.x;
     const dz = vic.state.position.z - att.state.position.z;
     const side = dx * rx + dz * rz >= 0 ? 1 : -1;
+    smashVictim(vic, preVx, preVz, k, side, rx, rz);
+    ctx.giveFuel(att, AEGIS_SMASH_REFUND, false);
+    emit(ctx, 'aegis', att.id, impact, x, y, z, vic.id);
+  }
+
+  /** The victim's half of an Aegis smash, from its velocity before the hit. */
+  function smashVictim(
+    vic: BoatDyn, preVx: number, preVz: number, k: number, side: number, rx: number, rz: number,
+  ): void {
     const keep = 1 - SMASH_SPEED_LOSS * k;
     const v = vic.state.velocity;
     v.x = preVx * keep + rx * side * SMASH_SIDE_SPEED * k;
     v.z = preVz * keep + rz * side * SMASH_SIDE_SPEED * k;
     spin(vic, 0, side * SMASH_SPIN * k, 0);
-    ctx.giveFuel(att, AEGIS_SMASH_REFUND, false);
-    emit(ctx, 'aegis', att.id, impact, x, y, z, vic.id);
+  }
+
+  /** The midpoint between two boats, where a contact reported by another machine is drawn and heard. */
+  function emitBetween(type: 'aegis' | 'collide:boat', a: BoatDyn, b: BoatDyn, impact: number): void {
+    const pa = a.state.position;
+    const pb = b.state.position;
+    emit(ctx, type, a.id, impact, (pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5, (pa.z + pb.z) * 0.5, b.id);
   }
 
   return {
     solids(b) {
       if (b.state.frozen) return;
       obstaclePass(b);
+      rampSidePass(b);
       gatePass(b);
     },
     walls: wallPass,
@@ -433,6 +645,9 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
         for (let j = i + 1; j < n; j++) {
           const B = boats[j]!;
           if (A.state.frozen && B.state.frozen) continue;
+          // Network races: a contact between two remote boats is resolved by their owners, and ghosts touch nothing.
+          if (A.ghost || B.ghost || (A.external !== null && B.external !== null)) continue;
+          if (mutedUntil[i * MAX_BOATS + j]! > ctx.time) continue;
           const pB = B.state.position;
           const reach = reachA + B.hull.radius + B.hull.halfSpan;
           const dx = pB.x - pA.x;
@@ -449,13 +664,53 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
       const boats = ctx.dyns;
       for (let i = 0; i < boats.length; i++) {
         const b = boats[i]!;
-        if (b.state.frozen) continue;
+        // A remote boat's walls are its owner's business. On a tight bend of a wide channel a point has two possible
+        // cross-sections, and containing a proxy against the other one threw it 22 m sideways.
+        if (b.state.frozen || b.external !== null) continue;
         const pen = wallPenetration(b);
         if (pen > 0) {
           b.state.position.x += wallNx * pen;
           b.state.position.z += wallNz * pen;
         }
       }
+    },
+    applySmash(attacker, victim, k, side, rx, rz) {
+      const att = ctx.dyns[attacker];
+      const vic = ctx.dyns[victim];
+      if (!att || !vic || attacker === victim) return false;
+      if (vic.external !== null || vic.ghost || vic.state.frozen) return false;
+      const pair = pairIndex(attacker, victim);
+      if (ctx.time - lastAegis[pair]! < AEGIS_EVENT_GAP) return false; // this sim already felt it
+      lastAegis[pair] = ctx.time;
+      lastContact[pair] = ctx.time;
+      const strength = saturate(k);
+      vic.refreshBasis();
+      const v = vic.state.velocity;
+      smashVictim(vic, v.x, v.z, strength, side, rx, rz);
+      const impact = saturate((strength * SMASH_FULL_CLOSING) / IMPACT_SPEED);
+      const pa = att.state.position;
+      const pv = vic.state.position;
+      emit(ctx, 'aegis', attacker, impact, (pa.x + pv.x) * 0.5, (pa.y + pv.y) * 0.5, (pa.z + pv.z) * 0.5, victim);
+      return true;
+    },
+    applyBump(boat, other, dvx, dvz, dyaw) {
+      const b = ctx.dyns[boat];
+      const o = ctx.dyns[other];
+      if (!b || !o || boat === other || b.external !== null || b.state.frozen) return;
+      lastContact[pairIndex(boat, other)] = ctx.time;
+      b.refreshBasis();
+      b.state.velocity.x += dvx;
+      b.state.velocity.z += dvz;
+      spin(b, 0, dyaw, 0);
+      emitBetween('collide:boat', b, o, saturate(Math.sqrt(dvx * dvx + dvz * dvz) / BUMP_IMPACT_DV));
+    },
+    lastContactAt: (a, b) => lastContact[pairIndex(a, b)] ?? -Infinity,
+    lastAegisAt: (a, b) => {
+      const at = lastAegis[pairIndex(a, b)] ?? -1e9;
+      return at <= -1e9 ? -Infinity : at;
+    },
+    muteContact(a, b, until) {
+      mutedUntil[pairIndex(a, b)] = until;
     },
   };
 }

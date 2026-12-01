@@ -37,14 +37,34 @@ export const OVERHEAD = 10;
 
 /** Routes geometry into the kit. Terrain builders get their `waterY` set on every request. */
 export class Out {
+  /** Local water height while inside `submerged()`, else null. */
+  private sunk: number | null = null;
   constructor(readonly ctx: BuildContext) {}
-  surf(kind: MaterialKind, shadow = true): GeoBuilder { return this.ctx.kit.surface(kind, ANCHOR_X, ANCHOR_Z, shadow); }
-  terr(kind: MaterialKind, waterY: number): GeoBuilder {
-    const b = this.ctx.kit.terrain(kind, ANCHOR_X, ANCHOR_Z);
+  surf(kind: MaterialKind, shadow = true): GeoBuilder {
+    if (this.sunk !== null) return this.terr(kind, this.sunk, shadow);
+    return this.ctx.kit.surface(kind, ANCHOR_X, ANCHOR_Z, shadow);
+  }
+  terr(kind: MaterialKind, waterY: number, shadow = true): GeoBuilder {
+    const b = this.ctx.kit.terrain(kind, ANCHOR_X, ANCHOR_Z, shadow);
     b.waterY = waterY;
     return b;
   }
   emis(color: string, intensity: number): GeoBuilder { return this.ctx.kit.emissive(color, intensity, ANCHOR_X, ANCHOR_Z); }
+
+  /**
+   * Build one piece that stands in water. Only terrain materials carry the underwater caustics and the wet waterline
+   * band, so every `surf()` request made inside `build` (shared prop helpers included) gets the terrain material of that
+   * kind at `waterY`, the water surface height at the piece. Emissive geometry is unaffected.
+   */
+  submerged(waterY: number, build: () => void): void {
+    const outer = this.sunk;
+    this.sunk = waterY;
+    try {
+      build();
+    } finally {
+      this.sunk = outer;
+    }
+  }
 }
 
 // ───────────────────────────── local frames ─────────────────────────────

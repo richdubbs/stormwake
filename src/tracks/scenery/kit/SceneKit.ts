@@ -169,6 +169,17 @@ function meanEdge(geo: THREE.BufferGeometry): number {
 const DEFAULT_GROUPING: KitGrouping = { minChunkTris: 30000, maxSpan: 1500, maxGap: 750, foldTriangles: 4000, emissivePalette: true };
 const _c = new THREE.Color();
 
+/** Grows the box [min x, y, z, max x, y, z] to hold the vertex at pos[v .. v + 2]. */
+function growBox(box: Float64Array, pos: Float32Array, v: number): void {
+  const x = pos[v]!, y = pos[v + 1]!, z = pos[v + 2]!;
+  if (x < box[0]!) box[0] = x;
+  if (y < box[1]!) box[1] = y;
+  if (z < box[2]!) box[2] = z;
+  if (x > box[3]!) box[3] = x;
+  if (y > box[4]!) box[4] = y;
+  if (z > box[5]!) box[5] = z;
+}
+
 export class SceneKit {
   readonly chunk: number;
   private readonly castShadow: boolean;
@@ -400,8 +411,13 @@ export class SceneKit {
       }
       if (totalTris === 0) continue;
       // 3. pack the cells into chunks (contiguous along `order`), per material
+      // (consecutive triangles mostly share a cell, so these loops go to their maps only when the cell changes)
       const cellTris = new Map<number, number>();
-      for (let i = 0; i < totalTris; i++) cellTris.set(triCell[i]!, (cellTris.get(triCell[i]!) ?? 0) + 1);
+      for (let i = 0, run = 0; i < totalTris; i++) {
+        run++;
+        const id = triCell[i]!;
+        if (i + 1 === totalTris || triCell[i + 1] !== id) { cellTris.set(id, (cellTris.get(id) ?? 0) + run); run = 0; }
+      }
       const cells = [...cellTris.keys()].map((id) => ({ id, o: part.order(id), n: cellTris.get(id)! })).sort((a, b) => a.o - b.o);
       const K = gp.maxChunksPerMaterial ?? 0;
       let minTris = K > 0 ? Math.min(gp.minChunkTris, Math.max(gp.minChunkTris / 4, totalTris / K)) : gp.minChunkTris;
@@ -413,17 +429,21 @@ export class SceneKit {
         const boxes = new Map<number, Float64Array>();
         let sumA = 0;
         let sumAe = 0;
+        let boxCell = NaN;
+        let bx!: Float64Array;
         for (let ti = 0; ti < totalTris; ti++) {
           const r = raws[triSrc[ti]!]!;
           const f = triFirst[ti]!;
           const a = r.idx[f]! * 3, b = r.idx[f + 1]! * 3, c = r.idx[f + 2]! * 3;
-          let bx = boxes.get(triCell[ti]!);
-          if (!bx) { bx = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]); boxes.set(triCell[ti]!, bx); }
-          for (const v of [a, b, c]) {
-            const x = r.pos[v]!, y = r.pos[v + 1]!, z = r.pos[v + 2]!;
-            if (x < bx[0]!) bx[0] = x; if (y < bx[1]!) bx[1] = y; if (z < bx[2]!) bx[2] = z;
-            if (x > bx[3]!) bx[3] = x; if (y > bx[4]!) bx[4] = y; if (z > bx[5]!) bx[5] = z;
+          if (triCell[ti] !== boxCell) {
+            boxCell = triCell[ti]!;
+            let found = boxes.get(boxCell);
+            if (!found) { found = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]); boxes.set(boxCell, found); }
+            bx = found;
           }
+          growBox(bx, r.pos, a);
+          growBox(bx, r.pos, b);
+          growBox(bx, r.pos, c);
           const ux = r.pos[b]! - r.pos[a]!, uy = r.pos[b + 1]! - r.pos[a + 1]!, uz = r.pos[b + 2]! - r.pos[a + 2]!;
           const vx = r.pos[c]! - r.pos[a]!, vy = r.pos[c + 1]! - r.pos[a + 1]!, vz = r.pos[c + 2]! - r.pos[a + 2]!;
           const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
@@ -458,8 +478,11 @@ export class SceneKit {
       const castN = new Int32Array(packs.length);
       const noCastN = new Int32Array(packs.length);
       const triPack = new Int32Array(totalTris);
+      let packCell = NaN;
+      let packNow = 0;
       for (let i = 0; i < totalTris; i++) {
-        const p = packOfCell.get(triCell[i]!)!;
+        if (triCell[i] !== packCell) { packCell = triCell[i]!; packNow = packOfCell.get(packCell)!; }
+        const p = packNow;
         triPack[i] = p;
         if (triCast[i]) castN[p]!++; else noCastN[p]!++;
       }
@@ -493,12 +516,13 @@ export class SceneKit {
       for (let i = 0; i < totalTris; i++) order[fill[triSlot[i]!]!++] = i;
       // 6. emit one geometry per slot
       const remap = new Int32Array(totalVerts).fill(-1);
+      const used = new Int32Array(totalVerts); // the current slot's source vertices, in first-use order
       for (let s = 0; s < slotKeys.length; s++) {
         const key = slotKeys[s]!;
         const pk = packs[Math.floor(key / 2)]!;
         const cast = key % 2 === 1;
         const n = slotCount[s]!;
-        const used: number[] = [];
+        let nv = 0;
         const idx = new Uint32Array(n * 3);
         for (let k = 0; k < n; k++) {
           const ti = order[slotStart[s]! + k]!;
@@ -507,23 +531,25 @@ export class SceneKit {
           const f = triFirst[ti]!;
           for (let e = 0; e < 3; e++) {
             const gv = vbase[bi]! + r.idx[f + e]!;
-            let nv = remap[gv]!;
-            if (nv < 0) { nv = used.length; remap[gv] = nv; used.push(gv); }
-            idx[k * 3 + e] = nv;
+            let local = remap[gv]!;
+            if (local < 0) { local = nv; remap[gv] = local; used[nv++] = gv; }
+            idx[k * 3 + e] = local;
           }
         }
-        const nv = used.length;
         const pos = new Float32Array(nv * 3);
         const nrm = new Float32Array(nv * 3);
         const uv = new Float32Array(nv * 2);
         const wy = g.terrain ? new Float32Array(nv) : null;
         const col = g.palette ? new Float32Array(nv * 3) : null;
         const pul = g.pulse ? new Float32Array(nv * 2) : null;
+        let lo = 0; // the bucket that owns the vertex; neighbours in the list mostly share it
         for (let v = 0; v < nv; v++) {
           const gv = used[v]!;
-          let lo = 0;
-          let hi = raws.length - 1;
-          while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (vbase[mid]! <= gv) lo = mid; else hi = mid - 1; }
+          if (gv < vbase[lo]! || gv >= vbase[lo]! + raws[lo]!.vertices) {
+            lo = 0;
+            let hi = raws.length - 1;
+            while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (vbase[mid]! <= gv) lo = mid; else hi = mid - 1; }
+          }
           const r = raws[lo]!;
           const lv = gv - vbase[lo]!;
           pos[v * 3] = r.pos[lv * 3]!; pos[v * 3 + 1] = r.pos[lv * 3 + 1]!; pos[v * 3 + 2] = r.pos[lv * 3 + 2]!;
@@ -545,7 +571,7 @@ export class SceneKit {
         if (wy) geo.setAttribute('aWaterY', new THREE.BufferAttribute(wy, 1));
         if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
         if (pul) geo.setAttribute('aPulse', new THREE.BufferAttribute(pul, 2));
-        geo.setIndex(new THREE.BufferAttribute(nv < 65536 ? Uint16Array.from(idx) : idx, 1));
+        geo.setIndex(new THREE.BufferAttribute(nv < 65536 ? new Uint16Array(idx) : idx, 1));
         geo.computeBoundingBox();
         geo.computeBoundingSphere();
         const name = (id: number): string => (part.cellName ? part.cellName(id) : String(id));

@@ -8,6 +8,7 @@ import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
 import { EventBus } from '../src/core/EventBus';
 import type { WorldState } from '../src/core/contracts';
 import { createRng } from '../src/core/math';
+import { baseQuality } from '../src/core/quality';
 import { createTrackSample, type GameMode, type PlayableTrackId, type QualityPreset, type TrackLayout } from '../src/core/types';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { createTestLayout } from '../src/tracks/testTrack';
@@ -64,7 +65,7 @@ function makeHarness(id: PlayableTrackId = 'solaris', quality: QualityPreset = '
     return f;
   };
   const ctx: BuildContext = {
-    id, layout, spline, materials, quality, q, bus, kit, root,
+    id, layout, spline, materials, quality: baseQuality(quality), q, bus, kit, root,
     lights: { maxLights: 8, add: (s) => { lights.push(s); return s; } },
     ground: { heightAt: () => -1000 },
     terrain: STUB_TERRAIN,

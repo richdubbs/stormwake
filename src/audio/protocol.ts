@@ -9,6 +9,7 @@
  *    processor; the main thread only writes them when the value has changed.
  *  - Discrete triggers use a *sequence counter* param (rising integer) plus a payload param, never
  *    port messages, so OfflineAudioContext rendering stays deterministic and no trigger is lost.
+ *    (The one port message is teardown only: sw-acid takes 'dispose' so process() can return false.)
  *  - Output must never be NaN/Infinity and never exceed |x| <= 1.
  *  - No allocation inside `process()`.
  */
@@ -57,6 +58,20 @@ export const MUSIC_STATE_CODE: Record<MusicState, number> = {
 };
 export const MUSIC_BPM = 142;
 export const MUSIC_FINAL_LIFT = 1.06;
+
+// ───────────────────────────── acid-worklet.js ─────────────────────────────
+
+/** Stereo output. The beat-locked song of the music-reactive course; the node exists only while it is selected. */
+export const ACID_PROCESSOR = 'sw-acid';
+export const ACID_PARAMS: readonly ParamSpec[] = [
+  { name: 'state', def: 0, min: 0, max: 5 }, // MUSIC_STATE_CODE
+  { name: 'level', def: 1, min: 0, max: 1 }, // post-fader, smoothed
+  { name: 'run', def: 1, min: 0, max: 1 }, // 0 = fade out and hold the song position
+  // song position minus context time, s. AudioParams are float32, so whole seconds and fraction go separately.
+  { name: 'offsetSec', def: 0, min: -1e7, max: 1e7 },
+  { name: 'offsetFrac', def: 0, min: 0, max: 1 },
+  { name: 'seq', def: 0, min: 0, max: 1e6 }, // rising integer, written last: latches the offset
+];
 
 // ───────────────────────────── master-limiter-worklet.js ─────────────────────────────
 

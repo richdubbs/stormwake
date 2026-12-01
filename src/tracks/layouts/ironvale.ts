@@ -514,11 +514,14 @@ function buildPickups(): PickupDef[] {
 
 function buildRings(): RingDef[] {
   // Course order (ascending main s). Aerial rings (h >= 6): barge jump, crest, both plunges, the whole lift.
+  // Past the s 1540 ring a hull is in the air for seconds, anywhere from 0 m up (braked) to 35 m up (boosting), and
+  // cannot change course, so the next three rings wait at s 1735-1845 where those flights have come down again, on a
+  // gentle line clear of the baffle-ramp spine (u -15..-5). tests/tracks-ironvale flies the chain with the real hulls.
   return [
     ring(190, 0, 2.2, 6.5), ring(300, -8, 2.2, 6), ring(410, 8, 2.2, 6), ring(540, 0, 2.5, 6), ring(640, -14, 2.2, 6),
     ring(745, 20, 2.2, 6), ring(840, 28, 2.5, 6), ring(950, 24, 2.2, 6), ring(1060, 4, 2.2, 6), ring(1140, -14, 2.2, 6),
-    ring(1252, 30, 8.5, 5), ring(1345, 0, 2.2, 6), ring(1440, 0, 8, 6), ring(1540, 0, 7, 6), ring(1580, -14, 3, 6),
-    ring(1680, 12, 2.5, 6), ring(1770, -10, 2.5, 6), ring(1900, 0, 8, 6), ring(2050, 0, 2.5, 6), ring(2230, -12, 2.5, 6),
+    ring(1252, 30, 8.5, 5), ring(1345, 0, 2.2, 6), ring(1440, 0, 8, 6), ring(1540, 0, 7, 6), ring(1735, 0, 5, 6),
+    ring(1790, 5, 3, 6), ring(1845, 1, 3, 6), ring(1900, 0, 8, 6), ring(2050, 0, 2.5, 6), ring(2230, -12, 2.5, 6),
     ring(2420, 18, 2.5, 5.5), ring(2560, 14, 2.5, 5.5), ring(2700, -10, 2.5, 5.5), ring(2860, 12, 2.5, 5.5),
     ring(3010, -6, 2.5, 5.5), ring(3230, 8, 2.5, 5.5), ring(3420, -10, 2.5, 5.5), ring(3600, 6, 2.5, 5.5),
     ring(3720, -8, 2.5, 5.5), ring(3960, 0, 7.5, 6), ring(4130, 0, 8, 6), ring(4300, 0, 8, 6), ring(4470, 0, 8, 6),
@@ -547,7 +550,9 @@ function buildRamps(): RampDef[] {
 function buildObstacles(): ObstacleDef[] {
   const out: ObstacleDef[] = [];
   // 80 m gantry cranes (legs) and submerged intake pylons in the reservoir.
-  for (const [s, u] of [[615, -54], [790, -56], [905, 56], [1010, -54], [1120, 54], [1255, -54], [1300, 54]] as const) {
+  // The crane at s 1255 stands 6 m further out than its neighbours: at u -54 it formed a pocket with the sunken barge
+  // at s 1244 that stopped the widest hulls dead (rivals could sit there until they missed the finish).
+  for (const [s, u] of [[615, -54], [790, -56], [905, 56], [1010, -54], [1120, 54], [1255, -60], [1300, 54]] as const) {
     out.push(ob('crane', s, u, 3.5, 80));
   }
   for (const [s, u] of [[760, -34], [830, 30], [880, -12], [960, 32], [1040, -30], [1100, 20]] as const) {

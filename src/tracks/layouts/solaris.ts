@@ -303,6 +303,7 @@ function buildBreakwaterLeap(stations: readonly Station[]): BranchDef {
   return {
     name: 'Breakwater Leap', kind: 'shortcut', closed: false, risk: 0.9, targetSpeedKt: 170,
     entryS: 2302, exitS: 3065, // landing flown at 140-190 kt: main s 3052-3079
+    catastrophe: BARGE_ID, // before the barge has fallen there is no water here to ride, however a boat gets there
     points,
   };
 }
@@ -368,8 +369,9 @@ const PICKUPS: PickupDef[] = [
  * Ramps (every launch below was flown at 135-190 kt against the spline, see tests/tracks-solaris.test.ts).
  * wood = floating wooden jump ramps on the drift S, yawed to follow the curve, ~2 s of air; reef = slanted
  * mossy Grotto ramp on the left edge (16 m wide, u -46, centre s 1382), a LOW 2.6 m lip 67 m ahead of the +7.5 m cave
- * mouth: the capture needs about 5 m at the mouth plane, so it works from ~130-150 kt (analytic harness 135 kt; real
- * physics 120-185 kt by lane and hull, never at 110 kt or less); below that the Surge Vault is the way in; barge = the
+ * mouth: the capture needs about 5 m at the mouth plane, so it works from ~130-150 kt (analytic harness 135 kt; with
+ * the real hulls it also depends on lane, craft and the wave under the ramp: the test's "never at 110 kt" holds at its
+ * one wave phase only); below that the Surge Vault is the dependable way in; barge = the
  * lodged cargo barge (exists only after the Lap-2 impact) pointing along the Breakwater Leap; stone = the
  * crest launch lip (3.6 m over 32 m: ~6.4 deg, 4+ s of air at 150-210 kt over the 45 m drop).
  */

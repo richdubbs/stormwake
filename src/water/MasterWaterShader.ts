@@ -13,6 +13,11 @@
  * and lightning. Storm tracks add jade scattering from the overcast, gale whitecaps and spume.
  * Both faces are drawn: from below the surface is a dim ceiling of water.
  *
+ * Two optional branches are chosen when the material is BUILT (a JavaScript if, never a uniform), so every other
+ * course and preset gets exactly the same shader without them:
+ *   res.sunShadow  HIGH QUALITY: direct sunlight and glint are shaded by the sun's cascade maps (WaterSunShadow)
+ *   res.trip       the music-reactive course: kick swell, bass ripple and four zone materials (TripWaterStyle)
+ *
  * MRT contract (pass(scene, camera) with mrt({ output, emissive, normal, metalrough })):
  *   output    lit water colour (the material also renders correctly without MRT)
  *   emissive  sun glitter only, scaled by emissiveGlint, for selective bloom
@@ -28,6 +33,11 @@ import type { MacroSurfaceNodes } from './MacroSurfaceTSL';
 import type { OceanFFTCompute } from './OceanFFTCompute';
 import { FFT_SIZE } from './OceanSpectrum';
 import { SWE_WINDOW, type ToroidalSWECompute } from './ToroidalSWECompute';
+import {
+  tripAttributeNode, tripDetailSlopeNode, tripRimDropNode, tripSheetHollowNode, tripSurfaceNode, tripSwellSlopeNode,
+  tripVarying, tripVertexOffsetNode, type TripWaterUniforms,
+} from './TripWaterStyle';
+import type { WaterSunShadow } from './WaterSunShadow';
 import { DETAIL_SLOPE_RANGE, sunDirectionFromSpec } from './WaterTextures';
 import { HORIZON_GROWTH, type CoverageMask } from './WaterMeshBuilder';
 import {
@@ -123,6 +133,12 @@ export interface WaterShaderResources {
   /** PMREM nodes created by the materials; setEnvironmentMap swaps their value. */
   envNodes: Node[];
   boatNodes: Node;
+  /** HIGH QUALITY only; null builds the shipped shader. */
+  sunShadow: WaterSunShadow | null;
+  /** Multiplier of the fine detail's fade distances (HIGH QUALITY raises it); 1 builds the shipped shader. */
+  detailReach: number;
+  /** The music-reactive course only; null builds the shipped shader. */
+  trip: TripWaterUniforms | null;
 }
 
 export function createViewportNodes(reversedDepth: boolean): { color: Node; depth: Node; dispose(): void } {
@@ -207,8 +223,10 @@ function noise2(p: Node): Node {
 }
 
 /** Interpolants handed from either vertex shader to the shared fragment shader. */
-function varyings() {
+function varyings(res: WaterShaderResources) {
   return {
+    /** music-reactive course only: interpolated aTrip (main-line s, swell weight, tangent x, z) */
+    trip: res.trip ? tripVarying() : null,
     /** undisplaced world x, z, base height, macro wave height above base */
     surf: varyingProperty('vec4', 'vwSurf'),
     /** Gerstner rest position x, z, wave scale used for normals, displacement edge fade */
@@ -251,13 +269,20 @@ function ribbonPosition(res: WaterShaderResources, v: Varyings): Node {
       offset.addAssign(coarse.y.add(surface.events.x.mul(eventGrid)).mul(handover));
     });
     const calm = boatCalm(res, xz, baseY).toVar();
+    if (res.trip) {
+      // The kick swell physics floats boats on, plus a small bass ripple that is only drawn. Both fade out with
+      // the skirt like every other macro offset, so the ribbon still meets the sheet (which has neither).
+      const aTrip = tripAttributeNode();
+      v.trip.assign(aTrip);
+      offset.addAssign(tripVertexOffsetNode(res.trip, aTrip, calm).mul(fade));
+    }
     const chute = smoothstep(0.35, 0.65, slope).toVar();
 
     const camDist = length(cameraPosition.sub(vec3(p.x, baseY, p.z))).toVar();
     const detail = vec3(0).toVar();
     if (res.fft) {
       const weight = calm.mul(fade).mul(float(1).sub(chute.mul(0.85)))
-        .mul(float(1).sub(smoothstep(150, 330, camDist))).toVar();
+        .mul(float(1).sub(smoothstep(150 * res.detailReach, 330 * res.detailReach, camDist))).toVar();
       // Approximate spacing of the ribbon vertices at this distance picks the displacement mip.
       const spacing = max(float(0.8), camDist.mul(0.014));
       for (let i = 0; i < res.fft.cascadeCount; i++) {
@@ -294,6 +319,8 @@ function ribbonPosition(res: WaterShaderResources, v: Varyings): Node {
     If(aSea.y.greaterThan(0.5), () => {
       const depth = min(camDist.mul(0.004).add(0.35), 4).add(sheetFloorDepth(res, scale));
       y.assign(min(y, res.u.seaLevel).sub(depth));
+      // the music-reactive course: the sheet goes down round a sunken hull, and the rim stays under it
+      if (res.trip) y.subAssign(tripRimDropNode(res.trip, xz));
     });
 
     v.surf.assign(vec4(xz.x, xz.y, baseY, offset));
@@ -356,7 +383,12 @@ function horizonPosition(res: WaterShaderResources, v: Varyings, h: HorizonUnifo
     v.medium.assign(vec4(0, 0, mask.x, 60));
     v.track.assign(vec4(0, 0, 0, 0));
     v.extra.assign(vec4(0, 1, 0, 0));
-    return vec3(world.x, baseY.add(offset).sub(sink).sub(floorDrop), world.y);
+    const floor = baseY.add(offset).sub(sink).sub(floorDrop);
+    if (!res.trip) return vec3(world.x, floor, world.y);
+    v.trip.assign(vec4(0, 0, 0, 1));
+    // The music-reactive course opens a hollow in the ribbon water round a sunken hull: the sheet goes down with it,
+    // never less far than the water over it, so it can never show through (TripWaterStyle HULL_FLOOR).
+    return vec3(world.x, floor.sub(tripSheetHollowNode(res.trip, world, baseY, spacing, res.u.waveBound)), world.y);
   })();
 }
 
@@ -430,7 +462,7 @@ function createFragment(
         const uvNode = xz.div(cascade.patch).add(0.5 / FFT_SIZE);
         const sampled = texture(res.fft.derivatives[i]!, uvNode).toVar();
         const near = i === 2
-          ? float(1).sub(smoothstep(35, 150, dist))
+          ? float(1).sub(smoothstep(35 * res.detailReach, 150 * res.detailReach, dist))
           : i === 1 ? float(1).sub(smoothstep(500, 1600, dist).mul(0.7)) : float(1);
         const weight = near.mul(float(1).sub(chute.mul(0.7))).toVar();
         detailSlope.addAssign(sampled.xy.mul(weight).mul(i === 0 ? float(1) : gustRoughness));
@@ -495,9 +527,11 @@ function createFragment(
     const ripplesFine = flowTile(1.73, vec2(wind.y, wind.x.negate()).mul(0.31).sub(wind.mul(0.22)), 0.71);
     const rippleGain = u.windiness.mul(0.12).add(0.07).add(gale.mul(0.06)).add(min(flowSpeed, 6).mul(0.035))
       .mul(gustRoughness).toVar();
-    detailSlope.addAssign(ripples.mul(rippleGain).mul(float(1).sub(smoothstep(90, 420, dist).mul(0.85))));
+    detailSlope.addAssign(ripples.mul(rippleGain)
+      .mul(float(1).sub(smoothstep(90 * res.detailReach, 420 * res.detailReach, dist).mul(0.85))));
     detailSlope.addAssign(
-      ripplesFine.mul(rippleGain.mul(0.62)).mul(float(1).sub(smoothstep(18, 90, dist))),
+      ripplesFine.mul(rippleGain.mul(0.62))
+        .mul(float(1).sub(smoothstep(18 * res.detailReach, 90 * res.detailReach, dist))),
     );
     if (!res.fft) {
       // Analytic-only preset: two broad wind-driven layers stand in for the spectral cascades.
@@ -526,7 +560,7 @@ function createFragment(
     const waveFoam = v.extra.x.add(sheetEvents.w).toVar();
     const churned = saturate(waveFoam.mul(0.9)).toVar();
     detailSlope.addAssign(ripplesFine.add(ripples.mul(0.5)).mul(churned.mul(0.34))
-      .mul(float(1).sub(smoothstep(60, 220, dist))));
+      .mul(float(1).sub(smoothstep(60 * res.detailReach, 220 * res.detailReach, dist))));
 
     // Interactive shallow-water ripples and wake foam around the focus boat.
     const sweFoam = float(0).toVar();
@@ -573,6 +607,11 @@ function createFragment(
     // Tumbling clumps break the face up into lumps, so it catches the light unevenly.
     detailSlope.addAssign(downhill.mul(clump.sub(0.5).mul(0.55).add(shred.sub(0.35).mul(0.22))).mul(chute));
 
+    if (res.trip) {
+      if (!horizonSheet) macroSlope.addAssign(tripSwellSlopeNode(res.trip, v.trip, v.extra.y));
+      detailSlope.addAssign(tripDetailSlopeNode(res.trip, xz, footprint));
+    }
+
     const slopes = macroSlope.add(detailSlope).toVar();
     const N = normalize(vec3(slopes.x.negate(), 1, slopes.y.negate())).toVar();
     // Back-facing normals at grazing angles would read as black pinholes: tip them toward the eye.
@@ -585,7 +624,10 @@ function createFragment(
 
     // ── Light levels ────────────────────────────────────────────────────
     const sunUp = saturate(L.y.mul(2.4).add(0.1)).toVar();
-    const sunLight = u.sunColor.mul(u.sunIntensity).mul(sunUp).toVar();
+    const openSun = u.sunColor.mul(u.sunIntensity).mul(sunUp);
+    // Share of direct sun that reaches this point of the water. Lightning and the sky's reflection are not shaded.
+    const sunShade: Node | null = res.sunShadow ? res.sunShadow.sunFactor(world).toVar() : null;
+    const sunLight = (sunShade ? openSun.mul(sunShade) : openSun).toVar();
     const flashLight = vec3(0.6, 0.72, 1.0).mul(u.flash).toVar();
     const skyLight = u.ambientColor.mul(u.ambientIntensity).add(flashLight.mul(0.5)).toVar();
     const irradiance = sunLight.mul(0.2).add(skyLight.mul(0.5)).toVar();
@@ -682,6 +724,15 @@ function createFragment(
     environment.assign(mix(environment, scatterColor.add(environment.mul(0.22)), hitSelf.mul(0.8)));
 
     const color = mix(body.add(sss), environment, fresnel).toVar();
+    // The music-reactive course puts its zone material in place of that mix; foam, glint, whitewater and fog go on
+    // top as everywhere else. (Called at the top level of the shader: it takes screen derivatives.)
+    const trip = res.trip
+      ? tripSurfaceNode(res.trip, {
+        vTrip: v.trip, across: v.track.y, xz, footprint, N, V, L, NoV, environment, fresnel,
+        refracted: body.add(sss), sunLight, wakeFoam: waveFoam.add(sweFoam), foam: res.foam, horizon: horizonSheet,
+      })
+      : null;
+    if (trip) color.assign(trip.color);
 
     // ── Dual-lobe GGX sun glitter ───────────────────────────────────────
     const H = normalize(V.add(L)).toVar();
@@ -694,7 +745,7 @@ function createFragment(
     const facetA = texture(res.foam, xz.mul(0.173).add(vec2(time.mul(0.021), time.mul(0.013)))).y;
     const facetB = texture(res.foam, xz.mul(0.211).sub(vec2(time.mul(0.017), time.mul(-0.024)))).y;
     const sparkle = smoothstep(0.16, 0.55, facetA.mul(facetB)).mul(2.6)
-      .mul(float(1).sub(smoothstep(80, 420, dist))).toVar();
+      .mul(float(1).sub(smoothstep(80 * res.detailReach, 420 * res.detailReach, dist))).toVar();
     const lobeTight = ggx(NoH, alphaTight).mul(smithVisibility(NoV, NoL, alphaTight));
     const lobeBroad = ggx(NoH, alphaBroad).mul(smithVisibility(NoV, NoL, alphaBroad));
     const glintAmount = lobeTight.mul(sparkle.add(0.42)).add(lobeBroad.mul(0.5))
@@ -703,6 +754,7 @@ function createFragment(
     const glint = u.sunColor.mul(u.sunIntensity).mul(saturate(L.y.mul(12))).mul(min(glintAmount, 14.0))
       .mul(float(1).sub(u.stormness.mul(0.6)))
       .toVar();
+    if (sunShade) glint.mulAssign(sunShade);
 
     // ── Whitewater ──────────────────────────────────────────────────────
     const dist0Along = max(dist0.sub(waterZ), 0).mul(rayScale);
@@ -793,6 +845,7 @@ function createFragment(
         .add(foamSky.mul(0.66))
         .add(flashLight.mul(0.34)),
     ).mul(bubbleShade).mul(u.foamBrightness).add(sss.mul(0.4)).toVar();
+    if (trip) foamLit.mulAssign(trip.foamTint);
     const veilColor = u.shallow.mul(irradiance).mul(0.72).add(foamLit.mul(0.22));
     color.assign(mix(color, veilColor, aerated.mul(float(1).sub(foamMask))));
     color.addAssign(glint.mul(float(1).sub(foamMask)));
@@ -810,8 +863,9 @@ function createFragment(
     const fallBody = mix(glass, u.shallow.mul(irradiance).mul(0.5).add(scatterColor.mul(0.4)), onset);
     // Thick white is lumpy: clumps stand proud and bright, the hollows between them go blue-grey.
     const lumps = clump.mul(0.62).add(shred.mul(0.25)).add(0.55);
-    const fallWhite = u.foamColor.mul(sunLight.mul(0.27).add(foamSky.mul(0.92)).add(flashLight.mul(0.4)))
+    const plainWhite = u.foamColor.mul(sunLight.mul(0.27).add(foamSky.mul(0.92)).add(flashLight.mul(0.4)))
       .mul(u.foamBrightness.mul(u.foamBrightness.mul(0.35).add(0.65))).mul(lumps);
+    const fallWhite = trip ? plainWhite.mul(trip.foamTint) : plainWhite;
     const fallColor = mix(fallBody, fallWhite, saturate(ribbonsWhite.mul(0.9).add(sb.mul(onset).mul(0.12))))
       .add(environment.mul(fresnel).mul(0.4))
       .add(glint.mul(0.3));
@@ -853,9 +907,11 @@ function createFragment(
       .mul(u.ssrWeight).mul(ssrReach).mul(above);
     metalness.assign(saturate(reflectivity));
     roughness.assign(mix(max(waterRoughness.mul(0.6), float(1).sub(ssrReach).mul(0.5)), float(0.92), white));
-    emissive.assign(
-      glint.mul(float(1).sub(white)).mul(u.emissiveGlint).mul(float(1).sub(fogAmount)).mul(above),
-    );
+    const glitter = glint.mul(float(1).sub(white)).mul(u.emissiveGlint).mul(float(1).sub(fogAmount)).mul(above);
+    // The trip gain (governed glow and pulse) scales the whole emissive value, the glint included, exactly once.
+    emissive.assign(trip
+      ? glitter.add(trip.emissive.mul(float(1).sub(white)).mul(float(1).sub(fogAmount)).mul(above)).mul(trip.gain)
+      : glitter);
 
     const debug = u.debugView;
     color.assign(select(debug.equal(int(1)), vec3(coverage, foamMask, aerated), color));
@@ -900,7 +956,7 @@ function baseMaterial(name: string): THREE.NodeMaterial {
 
 export function createRibbonMaterial(res: WaterShaderResources): THREE.NodeMaterial {
   const material = baseMaterial('water.ribbon');
-  const v = varyings();
+  const v = varyings(res);
   const normalOut = property('vec3', 'waterNormalView');
   const m = material as unknown as Record<string, Node>;
   m.positionNode = ribbonPosition(res, v);
@@ -913,7 +969,7 @@ export function createHorizonMaterial(
   res: WaterShaderResources,
 ): { material: THREE.NodeMaterial; uniforms: HorizonUniforms } {
   const material = baseMaterial('water.horizon');
-  const v = varyings();
+  const v = varyings(res);
   const normalOut = property('vec3', 'waterNormalView');
   const uniforms: HorizonUniforms = { anchor: uniform(new THREE.Vector2()) };
   const m = material as unknown as Record<string, Node>;

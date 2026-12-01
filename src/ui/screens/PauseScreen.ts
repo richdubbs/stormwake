@@ -3,13 +3,18 @@
  * console menu (RESUME / RESTART / PHOTO MODE / SETTINGS / QUIT TO MENU). RESTART and QUIT are
  * arm-to-confirm: the first press arms the button ("CONFIRM QUIT?") for 3 s, the second acts.
  * Right: a controls reference card (spec 2.6). 'back' is handled by UIRoot (it resumes).
+ * The menu also carries the HIGH QUALITY / HIGH PERFORMANCE switch; on a trip course the music and trip panel
+ * (trip/TripPausePanel) fills the gap between the two.
  */
 import { GLYPH_CSS, keycaps, padChips } from '../art/settingsGlyphs';
 import { DRIVE_BINDINGS } from '../art/settingsLogic';
 import { ActivationGate, ArmGate } from '../art/titleLogic';
 import { button, hintBar, icon, ICON_GEAR } from '../kit/controls';
+import { createPerfSwitch } from '../kit/perfSwitch';
 import { Disposer, TextCell, el, retrigger } from '../kit/dom';
 import { navigable } from '../kit/nav';
+import { createTripPausePanel, type TripPausePanel } from '../trip/TripPausePanel';
+import type { TripHudSource } from '../trip/types';
 import type { PauseScreen, UIContext } from '../types';
 
 const ICON_PLAY = 'M7 4.5v15l13-7.5z';
@@ -78,7 +83,7 @@ export const PAUSE_CSS = /* css */ `
 
 interface ArmButton { readonly el: HTMLButtonElement; disarm(): void; isArmed(): boolean }
 
-export function createPauseScreen(ctx: UIContext): PauseScreen {
+export function createPauseScreen(ctx: UIContext, tripSource?: TripHudSource): PauseScreen {
   ctx.addStyle('settings-glyphs', GLYPH_CSS); // keycap / pad-chip styles shared with the binding viewer (idempotent per key)
   ctx.addStyle('pause', PAUSE_CSS);
   const dispose = new Disposer();
@@ -151,6 +156,8 @@ export function createPauseScreen(ctx: UIContext): PauseScreen {
   const restart = armed('Restart', 'Confirm restart?', ICON_RESTART, 'default', () => ctx.actions.restart());
   const photo = plain('Photo mode', ICON_CAMERA, 'default', 'md', () => ctx.actions.enterPhotoMode());
   const settings = plain('Settings', ICON_GEAR, 'default', 'md', () => ctx.openSettings());
+  const perf = createPerfSwitch(ctx, { layout: 'stack' });
+  perf.el.style.setProperty('--i', String(idx++ + 1));
   const quit = armed('Quit to menu', 'Confirm quit?', ICON_QUIT, 'danger', () => ctx.actions.quitToMenu());
   arms.push(restart, quit);
 
@@ -159,7 +166,7 @@ export function createPauseScreen(ctx: UIContext): PauseScreen {
     el('h1', { class: 'sw-pause__title' }, 'Paused'),
     el('div', { class: 'sw-pause__rule' }));
   const menu = el('div', { class: 'sw-pause__menu sw-panel' },
-    el('div', { class: 'sw-pause__stack' }, head, resume, restart.el, photo, settings, quit.el));
+    el('div', { class: 'sw-pause__stack' }, head, resume, restart.el, photo, settings, perf.el, quit.el));
 
   const rows = DRIVE_BINDINGS.map((b) => el('div', { class: 'sw-pause__row' },
     el('span', { class: 'sw-pause__act' }, SHORT_NAME[b.id] ?? b.action), keycaps(b.keys), padChips(b.pad)));
@@ -179,16 +186,22 @@ export function createPauseScreen(ctx: UIContext): PauseScreen {
 
   const disarmAll = (): void => { for (const a of arms) a.disarm(); };
   let lastConfirm = -Infinity;
+  let tripPanel: TripPausePanel | null = null; // built on the first pause of a trip course
 
   return {
     el: root,
-    show() {
+    show(trip = false) {
       disarmAll();
       resumeGate.reset();
       lastConfirm = -Infinity;
+      if (trip && !tripPanel) {
+        tripPanel = createTripPausePanel(ctx, tripSource);
+        root.insertBefore(tripPanel.el, hints);
+      }
+      if (trip) tripPanel?.show(); else tripPanel?.hide();
       retrigger(root, 'is-in');
     },
-    hide() { disarmAll(); },
+    hide() { disarmAll(); tripPanel?.hide(); },
     onNav(nav) {
       const now = performance.now();
       if (nav === 'confirm') { lastConfirm = now; return false; }
@@ -210,6 +223,8 @@ export function createPauseScreen(ctx: UIContext): PauseScreen {
     dispose() {
       for (const t of timers) window.clearTimeout(t);
       timers.clear();
+      perf.dispose();
+      tripPanel?.dispose();
       dispose.dispose();
       root.remove();
     },

@@ -3,8 +3,11 @@
  *
  *   top      ARCADE RACE | RING SLALOM | HAZARD GAUNTLET | CHAMPIONSHIP tabs (Q/E, LB/RB, click) + mode line
  *   sides    course dossier (left) and course telemetry (right): the centre stays clear for the live 3D flyover
- *   bottom   five procedurally painted track cards. Tracks 1-2 are playable (hover drives the live backdrop through
- *            `actions.hoverTrack`); tracks 3-5 are painted previews behind a PHASE II EXPANSION lock overlay
+ *   bottom   six procedurally painted track cards (190 px wide; the 232 px art is cropped at the sides). Playable
+ *            tracks drive the live backdrop through `actions.hoverTrack`; the others are painted previews behind a
+ *            PHASE II EXPANSION lock overlay. A course with a DROP IN screen says so on its launch button
+ *   extras   the HIGH QUALITY / HIGH PERFORMANCE switch under the mode line, and ONLINE (top left, only when the
+ *            app offers multiplayer)
  *
  * The screen never switches screens itself: confirm on a playable card calls `actions.confirmTrack(id, mode)`.
  * Locked cards stay focusable (so their info can be read), answer confirm with the lock sound + shake, and never
@@ -14,13 +17,14 @@ import type { GameMode, Medal, PlayableTrackId, TrackId, UINav } from '../../cor
 import { TRACKS, type TrackCatalogEntry } from '../../tracks/trackCatalog';
 import { createMedalArt } from '../art/medals';
 import {
-  HoverMemory, MODE_TABS, cardPose, championshipRounds, courseStats, firstClause, fitRatio, fmtBest, fmtLaps,
-  fmtLengthKm, fmtPoints, initialCardIndex, lapsForMode, medalLabel, neighbourShift, parText, splitName, stepIndex, tabIndexOf,
-  wrapIndex,
+  HoverMemory, MODE_TABS, cardPose, championshipRoundRange, courseStats, firstClause, fitRatio, fmtBest, fmtLaps,
+  fmtLengthKm, fmtPoints, initialCardIndex, lapsForMode, launchLabel, medalLabel, neighbourShift, parText, splitName, stepIndex,
+  tabIndexOf, wrapIndex,
 } from '../art/trackCardInfo';
 import { ActivationGate } from '../art/titleLogic';
 import { TrackCardArt } from '../art/trackCards';
 import { button, hintBar, icon, ICON_LOCK, ICON_STAR } from '../kit/controls';
+import { createPerfSwitch } from '../kit/perfSwitch';
 import { Disposer, TextCell, el, retrigger, svg } from '../kit/dom';
 import { navigable } from '../kit/nav';
 import type { TrackSelectScreen, UIContext } from '../types';
@@ -57,6 +61,12 @@ const CSS = /* css */ `
 .ts-back.sw-btn { position: absolute; left: 0; top: 29px; min-height: 40px; padding: 0 12px; gap: 8px; animation: sw-fade .5s .1s ease-out both; }
 .ts-back .sw-key { margin: 0; }
 .ts-back svg { flex: none; }
+.ts-online.sw-btn { position: absolute; left: 0; top: 77px; min-height: 34px; padding: 0 14px; gap: 9px; white-space: nowrap; animation: sw-fade .5s .15s ease-out both; }
+.ts-online i { width: 9px; height: 9px; border-radius: 50%; background: var(--sw-amber); box-shadow: 0 0 8px var(--sw-amber); }
+
+/* between the two side panels (456px apart), directly under the mode line */
+.ts-root .sw-perf { position: absolute; left: 50%; top: 112px; transform: translateX(-50%); gap: 6px; padding-left: 9px; }
+.ts-root .sw-perf__opt { padding: 0 10px; }
 
 /* ── side panels ──────────────────────────────────────────────────── */
 .ts-panel { position: absolute; bottom: 280px; width: 380px; height: 324px; }
@@ -121,7 +131,7 @@ const CSS = /* css */ `
 
 /* ── carousel ─────────────────────────────────────────────────────── */
 .ts-carousel { position: absolute; left: 0; right: 0; bottom: 58px; height: 172px; display: flex; gap: 14px; }
-.ts-card { position: relative; flex: 0 0 232px; width: 232px; height: 172px; pointer-events: auto; cursor: pointer; z-index: var(--z, 2);
+.ts-card { position: relative; flex: 0 0 190px; width: 190px; height: 172px; pointer-events: auto; cursor: pointer; z-index: var(--z, 2);
   --e1: rgba(130,225,255,.55); --e2: rgba(130,225,255,.16); --glow: rgba(25,227,255,.6); --br: #e9fdff; }
 .ts-card[data-locked] { --e1: rgba(255,178,26,.6); --e2: rgba(255,178,26,.2); --glow: rgba(255,178,26,.55); --br: #ffe3a1; }
 .ts-card.is-sel { --e1: #ffffff; --e2: var(--sw-cyan); }
@@ -141,7 +151,7 @@ const CSS = /* css */ `
 .ts-card__frame { position: absolute; inset: 2px; overflow: hidden; background: #050b14;
   clip-path: polygon(13.5px 0, 100% 0, 100% calc(100% - 13.5px), calc(100% - 13.5px) 100%, 0 100%, 0 13.5px); }
 .ts-card__art { position: absolute; inset: 0; }
-.ts-card__art canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ts-card__art canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; }
 .ts-card.is-sel .ts-card__art { animation: ts-drift 14s ease-in-out infinite alternate; }
 @keyframes ts-drift { from { transform: scale(1.015) translateX(-1%); } to { transform: scale(1.075) translateX(1%); } }
 .ts-card__shade { position: absolute; inset: 0; pointer-events: none;
@@ -155,30 +165,31 @@ const CSS = /* css */ `
 .ts-card__tr > svg { color: var(--sw-amber); filter: drop-shadow(0 1px 2px rgba(0,0,0,.9)); }
 .ts-card__stars { display: inline-flex; gap: 2px; color: var(--sw-amber); filter: drop-shadow(0 1px 2px rgba(0,0,0,.8)); }
 .ts-card__stars .is-off { color: rgba(220,235,245,.32); }
-.ts-card__meta { position: absolute; left: 13px; right: 52px; bottom: 9px; line-height: 1; pointer-events: none; }
-.ts-card__n1 { font-size: 25px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; color: #fff; white-space: nowrap;
+.ts-card__meta { position: absolute; left: 13px; right: 47px; bottom: 9px; line-height: 1; pointer-events: none; }
+/* --nfit shrinks a long name to its card (measured once, see fitCards) */
+.ts-card__n1 { font-size: calc(24px * var(--nfit, 1)); font-weight: 800; letter-spacing: .03em; text-transform: uppercase; color: #fff; white-space: nowrap;
   text-shadow: 0 2px 8px rgba(0,0,0,.95), 0 0 3px rgba(0,0,0,.7); }
-.ts-card__n2 { margin-top: 4px; font-size: 14px; font-weight: 700; letter-spacing: .28em; text-transform: uppercase; color: var(--acc, #fff); white-space: nowrap;
+.ts-card__n2 { margin-top: 4px; font-size: calc(14px * var(--nfit, 1)); font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: var(--acc, #fff); white-space: nowrap;
   text-shadow: 0 1px 4px rgba(0,0,0,.95); }
 .ts-card__badge { position: absolute; right: 11px; bottom: 9px; width: 34px; height: 34px; display: grid; place-items: center; pointer-events: none;
   filter: drop-shadow(0 2px 5px rgba(0,0,0,.7)); }
 .ts-card__badge .ts-slot { color: rgba(220,235,245,.75); }
-.ts-card__lock { position: absolute; left: -22%; width: 144%; top: 30px; height: 46px; transform: rotate(-8deg); pointer-events: none;
+.ts-card__lock { position: absolute; left: -22%; width: 144%; top: 37px; height: 42px; transform: rotate(-8deg); pointer-events: none;
   display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05;
   background: linear-gradient(180deg, rgba(8,12,20,.4), rgba(8,12,20,.56)); }
 .ts-card__lock::before, .ts-card__lock::after { content: ""; position: absolute; left: 0; right: 0; height: 6px;
   background: repeating-linear-gradient(-45deg, #ffb21a 0 8px, #17120a 8px 16px); opacity: .92; }
 .ts-card__lock::before { top: 0; } .ts-card__lock::after { bottom: 0; }
-.ts-card__lock b { font-size: 15px; font-weight: 800; letter-spacing: .15em; color: #ffc548; text-shadow: 0 1px 0 rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.8); }
-.ts-card__lock i { font-size: 13px; font-weight: 700; letter-spacing: .34em; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.9); margin-top: 1px; }
-.ts-card__facts { position: absolute; left: 12px; right: 12px; top: 104px; display: flex; flex-direction: column; padding: 1px 8px 1px 8px; pointer-events: none;
-  border-left: 2px solid var(--sw-amber); background: linear-gradient(90deg, rgba(5,9,15,.62), rgba(5,9,15,.34)); }
-.ts-card__facts span { display: block; font-size: 13px; line-height: 14px; font-weight: 600; letter-spacing: .02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  text-shadow: 0 1px 2px rgba(0,0,0,.95); }
+.ts-card__lock b { font-size: 14px; font-weight: 800; letter-spacing: .07em; white-space: nowrap; color: #ffc548; text-shadow: 0 1px 0 rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.8); }
+.ts-card__lock i { font-size: 13px; font-weight: 700; letter-spacing: .24em; white-space: nowrap; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.9); margin-top: 1px; }
+/* biome and first hazard share three lines, so either may wrap on the narrow card */
+.ts-card__facts { position: absolute; left: 9px; right: 9px; top: 94px; padding: 0 5px 0 7px; pointer-events: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  font-size: 13px; line-height: 14px; font-weight: 600; letter-spacing: 0; text-shadow: 0 1px 2px rgba(0,0,0,.95);
+  border-left: 2px solid var(--sw-amber); background: linear-gradient(90deg, rgba(5,9,15,.7), rgba(5,9,15,.42)); }
 .ts-card__f1 { color: #eaf6ff; } .ts-card__f2 { color: #ffd28a; }
-.ts-card[data-locked] .ts-card__meta { right: 12px; display: flex; align-items: baseline; gap: 8px; }
-.ts-card[data-locked] .ts-card__n1 { font-size: 22px; }
-.ts-card[data-locked] .ts-card__n2 { margin-top: 0; font-size: 13px; letter-spacing: .22em; }
+.ts-card[data-locked] .ts-card__meta { right: 10px; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.ts-card[data-locked] .ts-card__n1 { font-size: calc(20px * var(--nfit, 1)); }
+.ts-card[data-locked] .ts-card__n2 { margin-top: 0; font-size: calc(13px * var(--nfit, 1)); letter-spacing: .1em; }
 .ts-br { position: absolute; width: 22px; height: 22px; border: 0 solid var(--br); opacity: 0; transform: scale(1.3);
   transition: opacity .25s, transform .45s var(--sw-ease-spring); pointer-events: none; filter: drop-shadow(0 0 5px var(--glow)); }
 .ts-br--tl { left: -7px; top: -7px; border-top-width: 3px; border-left-width: 3px; }
@@ -208,7 +219,6 @@ interface CardRef {
 }
 
 const ALL_IDS: readonly TrackId[] = TRACKS.map((t) => t.id);
-const PLAYABLE_COUNT = TRACKS.filter((t) => t.playable).length;
 /** Chevron-left on the 24px icon grid (Back button). */
 const ICON_BACK = 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z';
 
@@ -265,6 +275,17 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
   backBtn.classList.add('ts-back');
   wrap.appendChild(backBtn);
 
+  // ONLINE exists only when the app offers multiplayer.
+  const online = ctx.multiplayer
+    ? button(el('span', { style: 'display:contents' }, el('i', {}), 'Online race'),
+      { variant: 'amber', size: 'sm', label: 'Online race: host or join', onClick: () => { ctx.multiplayer?.openMultiplayer(); } },
+      ctx.sound)
+    : null;
+  if (online) {
+    online.classList.add('ts-online');
+    wrap.appendChild(online);
+  }
+
   const tabEls: HTMLElement[] = [];
   const tabs = el('div', { class: 'ts-tabs', role: 'tablist' });
   const bump = (dir: -1 | 1): HTMLElement => {
@@ -282,7 +303,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
       left: () => (i === 0 ? focusNode(backBtn) : moveTab(i, -1)),
       right: () => (i === MODE_TABS.length - 1 ? false : moveTab(i, 1)), // last tab: let spatial nav reach the gear
       up: () => false,
-      down: () => focusCta(),
+      down: () => focusPerf(),
     });
     tab.addEventListener('click', () => { activateMode(i, true); });
     tabEls.push(tab);
@@ -375,7 +396,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
         el('span', { class: 'ts-card__tr' }, track.playable ? null : icon(ICON_LOCK, 15), topStars)),
       track.playable ? null : el('div', { class: 'ts-card__lock' }, el('b', {}, 'PHASE II EXPANSION'), el('i', {}, 'COMING SOON')),
       track.playable ? null : el('div', { class: 'ts-card__facts' },
-        el('span', { class: 'ts-card__f1' }, track.biome), el('span', { class: 'ts-card__f2' }, firstClause(track.hazards))),
+        el('span', { class: 'ts-card__f1' }, track.biome), el('br'), el('span', { class: 'ts-card__f2' }, firstClause(track.hazards))),
       el('div', { class: 'ts-card__meta' }, el('div', { class: 'ts-card__n1' }, n1), el('div', { class: 'ts-card__n2' }, n2)),
       badge,
     );
@@ -421,24 +442,45 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     { kb: 'ESC', pad: 'B', label: 'BACK' },
   ])));
 
-  // Launch / locked plate: replace the kit handlers so Up/Down move between the tab row, the CTA and the carousel.
+  // The graphics switch sits between the tab row and the launch plate.
+  const perf = createPerfSwitch(ctx, {
+    nav: {
+      up: () => focusSound(tabEls[modeIdx]!),
+      down: () => focusCta(),
+      left: () => (online ? focusSound(online) : true),
+      right: () => true,
+    },
+  });
+  wrap.appendChild(perf.el);
+  dispose.add(() => perf.dispose());
+
+  // Launch / locked plate: replace the kit handlers so Up/Down move between the switch, the CTA and the carousel.
   for (const b of [launchBtn, lockedBtn]) {
     navigable(b, {
       confirm: () => { b.click(); },
-      up: () => focusNode(tabEls[modeIdx]!),
+      up: () => focusSound(perf.el),
       down: () => focusNode(cards[sel]!.root),
-      left: () => true,
+      left: () => (online ? focusSound(online) : true), // two presses from a card: Up, Left
       right: () => true,
     });
   }
-  // Back button (top-left): Right goes to the active tab, Down to the launch plate.
+  // Back button (top-left): Right goes to the active tab, Down to ONLINE (or the launch plate).
   navigable(backBtn, {
     confirm: () => { backBtn.click(); },
     right: () => focusNode(tabEls[modeIdx]!),
-    down: () => focusCta(),
+    down: () => (online ? focusSound(online) : focusCta()),
     up: () => true,
     left: () => true,
   });
+  if (online) {
+    navigable(online, {
+      confirm: () => { online.click(); },
+      up: () => focusSound(backBtn),
+      right: () => focusSound(perf.el),
+      down: () => focusCta(),
+      left: () => true,
+    });
+  }
 
   // ── behaviour ────────────────────────────────────────────────────────────────
 
@@ -458,6 +500,14 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     ctx.focus(node);
     return node.classList.contains('is-focus');
   }
+
+  function focusSound(node: HTMLElement): boolean {
+    const ok = focusNode(node);
+    if (ok) ctx.sound('move');
+    return ok;
+  }
+
+  function focusPerf(): boolean { return focusSound(perf.el); }
 
   function shake(node: HTMLElement): void {
     retrigger(node, 'sw-shake');
@@ -539,6 +589,24 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     nameEl.style.setProperty('--fit', String(ratio));
   }
 
+  let cardsFitted = false;
+  /** Shrink any card name that does not fit its 190 px card (all reads first, then the writes; once). */
+  function fitCards(): void {
+    if (cardsFitted) return;
+    const fits = cards.map((c) => {
+      const meta = c.root.querySelector<HTMLElement>('.ts-card__meta');
+      if (!meta || !(meta.clientWidth > 0)) return null;
+      // locked cards put both words on one line; playable cards stack them
+      const needed = c.track.playable
+        ? Math.max(...Array.from(meta.children, (line) => (line as HTMLElement).scrollWidth))
+        : meta.scrollWidth;
+      return { meta, ratio: fitRatio(meta.clientWidth, needed, 0.7) };
+    });
+    if (fits.some((f) => f === null)) return; // not laid out yet: try again on the next open
+    cardsFitted = true;
+    for (const f of fits) f!.meta.style.setProperty('--nfit', f!.ratio.toFixed(3));
+  }
+
   /** Everything that depends on the selected course. */
   function renderCourse(): void {
     const t = cards[sel]!.track;
@@ -579,12 +647,12 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     const st = courseStats(ctx.settings, t.id, t.playable, mode);
     // The championship tab reads as a tour: rounds and points replace laps and the single-track best time.
     setText(lapsLabel, tour ? 'ROUNDS' : 'LAPS');
-    setText(lapsV, tour ? String(championshipRounds(PLAYABLE_COUNT)) : fmtLaps(lapsForMode(mode, t.laps)));
+    setText(lapsV, tour ? championshipRoundRange() : fmtLaps(lapsForMode(mode, t.laps)));
     setText(bestLabel, tour ? 'POINTS' : 'BEST TIME');
     setText(bestV, tour ? fmtPoints() : fmtBest(st.best));
     bestV.classList.toggle('is-none', !tour && st.best <= 0);
     setText(parEl, tour ? 'PER ROUND' : parText(mode, t.parTime));
-    launchText.set(tour ? 'START TOUR' : 'LAUNCH');
+    launchText.set(launchLabel(t, mode));
     launchBtn.setAttribute('aria-label', tour ? 'Start the championship tour' : 'Launch course');
     medalHost.replaceChildren(medalCell(t.playable, st.medal, 34));
   }
@@ -675,6 +743,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
       sel = initialCardIndex(ALL_IDS, hover.lastPlayable, (id) => cards[ALL_IDS.indexOf(id)]!.track.playable);
       ensurePainted();
       applyPoses();
+      fitCards();
       renderMode();
       renderCourse();
       select(sel); // announces the initially selected card to the live backdrop (once)

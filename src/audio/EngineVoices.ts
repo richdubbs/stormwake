@@ -181,6 +181,21 @@ export class EngineVoicePool {
     }
   }
 
+  /** Every engine and the spray bed go quiet now (the scene is gone). The next update() voices what it is given. */
+  silence(): void {
+    this.player.set(P_GAIN, 0);
+    this.setSpray(4, 0, 0.01);
+    this.wasAir = false; this.edgeAt = 0; // a boat that was airborne must not "land" on the next course
+    for (let v = 0; v < MAX_RIVAL_VOICES; v++) {
+      const vo = this.rivals[v]!.voice;
+      // fade first, free on a later update (as when a boat drops out of range): the panner must not jump while audible
+      if (vo.state === 1) { vo.state = 2; vo.readyAt = this.clock + 0.07; }
+      vo.set(P_GAIN, 0);
+      this.voicedIds[v] = -1;
+    }
+    this.activeRivals = 0;
+  }
+
   /** Called every frame. Zero allocation. */
   update(dt: number, now: number, frame: AudioFrame): void {
     const L = frame.listener;

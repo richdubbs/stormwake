@@ -3,7 +3,7 @@
  * the GPU, boat emitters, bursts and sprite atlases. The compute kernels themselves are verified on
  * a real GPU by dev/vfxVerify.mjs.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { BOATS } from '../src/boats/boatCatalog';
 import { createBoatState } from '../src/core/state';
@@ -14,12 +14,18 @@ import { WaterField } from '../src/water/AnalyticalWaves';
 import { BoatEmitters, type EmitSinks } from '../src/rendering/vfx/boatEmitters';
 import { BurstQueue } from '../src/rendering/vfx/bursts';
 import { CommandBuffer, EmitParams } from '../src/rendering/vfx/commands';
+import { createVFXSystem } from '../src/rendering/GPUVFXSystem';
 import {
-  BUDGETS, COMMAND_VEC4S, DebrisKind, GlowKind, MAX_COMMANDS, MistKind, SprayKind,
+  BUDGETS, COMMAND_VEC4S, DebrisKind, GlowKind, MAX_COMMANDS, MistKind, SprayKind, effectiveBudget,
 } from '../src/rendering/vfx/constants';
 import { createSpriteAtlases } from '../src/rendering/vfx/textures';
 import { createSharedUniforms } from '../src/rendering/vfx/uniforms';
+import { ROOSTER_TAIL, RoosterTailLens, tailExposure } from '../src/rendering/vfx/roosterTail';
+import { budgetFor, type QualityBudget } from '../src/rendering/vfx/constants';
+import { EXTREME_KNOBS, setExtremeKnobOverride } from '../src/core/quality';
 import { createWaterPlane, WaterProbe } from '../src/rendering/vfx/waterPlane';
+
+const PRESETS = ['ultra', 'high', 'medium', 'low'] as const;
 
 const layout = createTestLayout();
 const spline = new TrackSpline(layout.branches);
@@ -132,6 +138,35 @@ describe('budgets', () => {
 
   it('command uniforms stay under the 16 KB WebGL2 uniform block limit', () => {
     for (const max of Object.values(MAX_COMMANDS)) expect(max * COMMAND_VEC4S * 16).toBeLessThanOrEqual(16384);
+  });
+
+  it('the WebGL2 fallback caps the whole budget at Medium and never raises a lower preset', () => {
+    for (const q of PRESETS) expect(effectiveBudget(q, 'webgpu')).toBe(BUDGETS[q]);
+    expect(effectiveBudget('ultra', 'webgl2')).toBe(BUDGETS.medium);
+    expect(effectiveBudget('high', 'webgl2')).toBe(BUDGETS.medium);
+    expect(effectiveBudget('medium', 'webgl2')).toBe(BUDGETS.medium);
+    expect(effectiveBudget('low', 'webgl2')).toBe(BUDGETS.low);
+  });
+
+  it('the particle system builds the capped pools on WebGL2, at boot and after a quality change', async () => {
+    // Pools, materials and buffers are plain objects until a renderer draws them: only the backend flag is read here.
+    const renderer = (isWebGPUBackend: boolean) => ({
+      backend: isWebGPUBackend ? { isWebGPUBackend } : { isWebGLBackend: true },
+      computeAsync: async () => {},
+    }) as unknown as THREE.WebGPURenderer;
+    const capacities = (webgpu: boolean): number[] => {
+      const system = createVFXSystem(renderer(webgpu), 'high');
+      const seen = [system.stats().capacity];
+      for (const q of ['ultra', 'low', 'medium', 'high'] as const) {
+        system.setQuality(q);
+        expect(system.stats().quality).toBe(q); // the player's choice is reported unchanged
+        seen.push(system.stats().capacity);
+      }
+      system.dispose();
+      return seen;
+    };
+    expect(capacities(true)).toEqual([80000, 130000, 15000, 40000, 80000]);
+    expect(capacities(false)).toEqual([40000, 40000, 15000, 40000, 40000]);
   });
 });
 
@@ -385,5 +420,160 @@ describe('sprite atlases', () => {
       expect(covered / (size * size)).toBeGreaterThan(0.02);
       texture.dispose();
     }
+  });
+});
+
+describe('HIGH QUALITY particles', () => {
+  afterEach(() => setExtremeKnobOverride(null));
+
+  const total = (b: QualityBudget) => b.spray + b.mist + b.glow + b.debris;
+
+  it('leaves the four old presets exactly as they were, whatever the knobs say', () => {
+    const shipped = {
+      ultra: [108000, 11000, 9000, 2000, 15000, 520, 560, 1, 1],
+      high: [66000, 7500, 5200, 1300, 10500, 400, 420, 1.14, 0.78],
+      medium: [33000, 3800, 2600, 600, 6000, 280, 260, 1.34, 0.52],
+      low: [12400, 1500, 900, 200, 2600, 150, 120, 1.65, 0.32],
+    } as const;
+    setExtremeKnobOverride([]); // every knob on
+    for (const q of PRESETS) {
+      const b = budgetFor(q, true);
+      expect(b).toBe(BUDGETS[q]);
+      expect([b.spray, b.mist, b.glow, b.debris, b.rain, b.speedDrops, b.volumePuffs, b.sizeBoost, b.burstScale]).toEqual(shipped[q]);
+      expect(b.sprayBurst).toBe(b.burstScale);
+      expect(b.rainAlpha).toBe(1);
+      expect(b.fullDetailDistance).toBe(24);
+    }
+  });
+
+  it('doubles only the spray with the spray knob: 238 000 particles, finer', () => {
+    setExtremeKnobOverride(['polish']);
+    const b = budgetFor('extreme', true);
+    expect(total(b)).toBe(238000);
+    // count x size^2, the fill, is a little under High's: finer water, not a whiter wall in front of the course
+    const fill = (q: QualityBudget) => q.spray * q.sizeBoost ** 2;
+    expect(fill(b)).toBeLessThan(fill(BUDGETS.high));
+    expect(fill(b)).toBeGreaterThanOrEqual(0.8 * fill(BUDGETS.high));
+    expect(b).toMatchObject({
+      spray: 216000, sizeBoost: 0.58, sprayBurst: 2, burstScale: 1, mist: 11000, glow: 9000, debris: 2000,
+      volumePuffs: 560, rain: 15000, speedDrops: 520, rainAlpha: 1, fullDetailDistance: 24,
+    });
+    expect(BUDGETS.extreme).toEqual(BUDGETS.ultra); // the table row itself never changes
+  });
+
+  it('equals Ultra with every knob off, and adds the polish knob on its own', () => {
+    setExtremeKnobOverride(EXTREME_KNOBS);
+    expect(budgetFor('extreme', true)).toEqual(BUDGETS.ultra);
+    expect(total(budgetFor('extreme', true))).toBe(130000);
+    setExtremeKnobOverride(EXTREME_KNOBS.filter((k) => k !== 'polish'));
+    expect(budgetFor('extreme', true)).toEqual({
+      ...BUDGETS.ultra, rain: 24000, rainAlpha: 0.7, speedDrops: 700, fullDetailDistance: 28,
+    });
+  });
+
+  it('is High without WebGPU, so the WebGL2 ceiling still applies', () => {
+    setExtremeKnobOverride([]);
+    expect(budgetFor('extreme', false)).toBe(BUDGETS.medium);
+    expect(effectiveBudget('extreme', 'webgl2')).toBe(BUDGETS.medium);
+  });
+
+  it('builds the pools it promises, and switches back', () => {
+    const renderer = (isWebGPUBackend: boolean) => ({
+      backend: isWebGPUBackend ? { isWebGPUBackend } : { isWebGLBackend: true }, computeAsync: async () => {},
+    }) as unknown as THREE.WebGPURenderer;
+    const system = createVFXSystem(renderer(true), 'high');
+    system.setQuality('extreme');
+    expect(system.stats()).toMatchObject({ quality: 'extreme', capacity: 238000 });
+    system.setQuality('high');
+    expect(system.stats().capacity).toBe(80000);
+    system.dispose();
+    const fallback = createVFXSystem(renderer(false), 'extreme');
+    expect(fallback.stats().capacity).toBe(40000);
+    fallback.dispose();
+  });
+
+  it('scales spray bursts only: mist, glow and debris stay as white as on Ultra', () => {
+    const count = (kind: Parameters<BurstQueue['push']>[0], budget: QualityBudget) => {
+      const queue = new BurstQueue();
+      queue.setBudget(budget);
+      const probe = new WaterProbe(createSharedUniforms());
+      probe.bind(flatWater, 0);
+      const sinks: EmitSinks = {
+        spray: new CommandBuffer(MAX_COMMANDS.spray, budget.spray), mist: new CommandBuffer(MAX_COMMANDS.mist, budget.mist),
+        glow: new CommandBuffer(MAX_COMMANDS.glow, budget.glow), debris: new CommandBuffer(MAX_COMMANDS.debris, budget.debris),
+        params: new EmitParams(),
+      };
+      queue.push(kind, 0, 0, 0, 1, 0, 0, 0);
+      const totals = { spray: 0, mist: 0, glow: 0, debris: 0 };
+      for (let f = 0; f < 120; f++) {
+        begin(sinks);
+        queue.update(1 / 60, probe, sinks);
+        totals.spray += sinks.spray.total;
+        totals.mist += sinks.mist.total;
+        totals.glow += sinks.glow.total;
+        totals.debris += sinks.debris.total;
+      }
+      expect(sinks.spray.dropped).toBe(0);
+      return totals;
+    };
+    const fine = budgetFor('extreme', true);
+    for (const kind of ['splash', 'crown', 'spray', 'explosion', 'wood', 'geyser'] as const) {
+      const ultra = count(kind, BUDGETS.ultra);
+      const extreme = count(kind, fine);
+      expect(extreme.spray / ultra.spray, kind).toBeGreaterThan(fine.sprayBurst - 0.03);
+      expect(extreme.spray / ultra.spray, kind).toBeLessThan(fine.sprayBurst + 0.03);
+      expect([extreme.mist, extreme.glow, extreme.debris], kind).toEqual([ultra.mist, ultra.glow, ultra.debris]);
+    }
+  });
+});
+
+describe("a rival's rooster tail on the lens", () => {
+  const at = (id: number, x: number, y: number, z: number, speed = 60): BoatState => {
+    const boat = createBoatState(id, BOATS[0]!);
+    boat.position.set(x, y, z);
+    boat.speed = speed;
+    return boat;
+  };
+
+  it('needs the player close behind a fast rival that is on the water', () => {
+    const rival = at(3, 0, 0, 0); // heading -Z, so "behind" is +Z
+    const behind = at(0, 0, 0, 10);
+    expect(tailExposure(behind, rival)).toBeGreaterThan(0.6);
+    expect(tailExposure(at(0, 0, 0, 26), rival)).toBeLessThan(tailExposure(behind, rival));
+    for (const miss of [at(0, 0, 0, -10), at(0, 0, 0, 2), at(0, 0, 0, 34), at(0, 8, 0, 10), at(0, 0, 9, 10)]) {
+      expect(tailExposure(miss, rival)).toBe(0);
+    }
+    expect(tailExposure(behind, at(3, 0, 0, 0, 12))).toBe(0);
+    const flying = at(3, 0, 0, 0);
+    flying.airborne = true;
+    expect(tailExposure(behind, flying)).toBe(0);
+    expect(tailExposure(rival, rival)).toBe(0);
+  });
+
+  it('follows the rival heading', () => {
+    const rival = at(3, 50, 0, 50);
+    rival.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2); // heading -X
+    expect(tailExposure(at(0, 60, 0, 50), rival)).toBeGreaterThan(0.5);
+    expect(tailExposure(at(0, 40, 0, 50), rival)).toBe(0);
+    expect(tailExposure(at(0, 50, 0, 60), rival)).toBe(0);
+  });
+
+  it('dabs small amounts on its own timer while the player stays there', () => {
+    const lens = new RoosterTailLens();
+    const boats = [at(0, 0, 0, 9), at(1, 0, 0, 0)];
+    const dabs: number[] = [];
+    for (let f = 0; f < 180; f++) {
+      const water = lens.update(1 / 60, boats[0]!, boats);
+      if (water > 0) dabs.push(water);
+    }
+    expect(dabs.length).toBeGreaterThanOrEqual(7);
+    expect(dabs.length).toBeLessThanOrEqual(9);
+    for (const d of dabs) {
+      expect(d).toBeGreaterThanOrEqual(ROOSTER_TAIL.minAmount);
+      expect(d).toBeLessThanOrEqual(ROOSTER_TAIL.maxAmount);
+    }
+    boats[0]!.position.set(30, 0, 9); // pulled out of line
+    for (let f = 0; f < 60; f++) expect(lens.update(1 / 60, boats[0]!, boats)).toBe(0);
+    expect(lens.update(0, boats[0]!, boats)).toBe(0);
   });
 });

@@ -344,6 +344,11 @@ export class ToroidalSWECompute {
     this.nodes.push(ab, ba);
   }
 
+  /** Every compute kernel this uses, for pipeline warm-up (WaterSystem.warmup). Not a dispatch order. */
+  get computeNodes(): readonly Node[] {
+    return this.nodes;
+  }
+
   /** Queue a splash ring (landing, explosion, catastrophe). Applied on the next update. */
   addImpulse(x: number, z: number, radius: number, strength: number): void {
     if (!Number.isFinite(x + z + radius + strength) || strength === 0) return;

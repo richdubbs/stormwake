@@ -1,5 +1,5 @@
 /**
- * Allocation-free twin of TrackSpline.project() for the 120 Hz hot path.
+ * Allocation-free twin of TrackSpline.project() for the 120 Hz hot path (plus `hidden`, which the spline has not).
  *
  * TrackSpline.project() builds a closure on every call (a small per-call allocation that adds up to tens of
  * kilobytes per second with 12 boats). The spline file is a frozen foundation file, so the identical scoring
@@ -23,6 +23,8 @@ export class TrackProjector {
   private readonly length: number[] = [];
   private readonly grid = new Map<number, Int32Array>();
   private readonly mainLength: number;
+  /** Per branch: 1 while the route does not exist yet, so nothing projects onto it. Maintained by the owner. */
+  readonly hidden: Uint8Array;
 
   private bestScore = Infinity;
   private bestBranch = 0;
@@ -32,6 +34,7 @@ export class TrackProjector {
 
   constructor(private readonly spline: TrackSpline) {
     this.mainLength = spline.mainLength;
+    this.hidden = new Uint8Array(spline.branchCount);
     const lists: (readonly Readonly<SplineNode>[])[] = [];
     const building = new Map<number, number[]>();
     for (let b = 0; b < spline.branchCount; b++) {
@@ -96,6 +99,7 @@ export class TrackProjector {
   private consider(
     branch: number, i: number, x: number, y: number, z: number, cursor: TrackCursor | null,
   ): void {
+    if (this.hidden[branch] !== 0) return;
     const list = this.lists[branch]!;
     const closed = this.closed[branch]!;
     const a = list[i]!;

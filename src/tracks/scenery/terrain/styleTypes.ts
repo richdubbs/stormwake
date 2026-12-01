@@ -111,6 +111,11 @@ export interface TunnelStyle {
   exterior: boolean;
   /** The tube hangs over another channel's water (the penstock over the chute): its skin is not culled by that channel's footprint. */
   stacked?: boolean;
+  /**
+   * A sector module draws this shell itself (Synesthesia's wide Kaleidoscope Vortex): no generic shell geometry is built.
+   * The tunnel still gets its TunnelShellInfo, and the generic walls still stop in its rows.
+   */
+  custom?: boolean;
 }
 
 export interface SkylightSpec {

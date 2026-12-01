@@ -1,7 +1,8 @@
 /**
- * Hazard Gauntlet objects (spec 2.7): mines, fuel drums and debris. Each detonates once, tumbles the boat that
- * hit it, shoves its neighbours and injects a shockwave ring into the water. Aegis hulls plough through drums
- * and debris (the explosion still happens); mines still hurt.
+ * Hazard Gauntlet objects (spec 2.7): mines, fuel drums and debris. Each detonates once (respawn.ts later restores
+ * the always-live drums outside the Gauntlet), tumbles the boat that hit it, shoves its neighbours and injects a
+ * shockwave ring into the water. Aegis hulls plough through drums and debris (the explosion still happens); mines
+ * still hurt.
  */
 import type { WaveEventSpec } from '../../core/types';
 import type { BoatDyn, SimContext } from '../internal';
@@ -29,9 +30,24 @@ const HULL_BOTTOM = 0.4; // m below the reference point
 const HIT_CEILING = 0.7;
 const NEIGHBOUR_PUSH = 11; // m/s outward at the centre of the blast
 const NEIGHBOUR_LIFT = 4;
-const NEVER = 1e9;
+/** A detonated hazard is ready again this many seconds later, i.e. not within a race (see respawn.ts). */
+export const HAZARD_SPENT = 1e9;
+/** A remote detonation older than this is only recorded: no ring, no push, no event. */
+const RECENT_BLAST_S = 0.5;
 
-export function createHazards(ctx: SimContext, set: HazardSet): (b: BoatDyn) => void {
+export interface HazardSystem {
+  /** The owned boat's detonations. */
+  touch(b: BoatDyn): void;
+  /**
+   * Another machine's detonation. `at` is its sim time, `by` the boat that hit it (-1: from the ledger, no event).
+   * That boat's own owner tumbles it; this pushes only the boats this sim owns.
+   */
+  apply(i: number, at: number, by: number): boolean;
+  /** The drum is back (a network client following the host's ledger). */
+  restore(i: number): boolean;
+}
+
+export function createHazards(ctx: SimContext, set: HazardSet): HazardSystem {
   const { n, x, y, z, kind, lift, always } = set;
   const ready = ctx.world.hazardReadyAt;
   const world = ctx.world;
@@ -48,7 +64,7 @@ export function createHazards(ctx: SimContext, set: HazardSet): (b: BoatDyn) => 
     const hx = x[i]!;
     const hz = z[i]!;
     const hy = surface + lift[i]!;
-    ready[i] = ctx.time + NEVER;
+    ready[i] = ctx.time + HAZARD_SPENT;
     emit(ctx, 'explode', hit.id, BLAST[k]!, hx, hy, hz, i);
 
     const s = hit.state;
@@ -77,7 +93,7 @@ export function createHazards(ctx: SimContext, set: HazardSet): (b: BoatDyn) => 
     const boats = ctx.dyns;
     for (let j = 0; j < boats.length; j++) {
       const o = boats[j]!;
-      if (o === hit || o.state.frozen) continue;
+      if (o === hit || o.state.frozen || o.external !== null) continue;
       const dx = o.state.position.x - hx;
       const dz = o.state.position.z - hz;
       const d = Math.sqrt(dx * dx + dz * dz);
@@ -95,7 +111,41 @@ export function createHazards(ctx: SimContext, set: HazardSet): (b: BoatDyn) => 
     }
   }
 
-  return (b) => {
+  /** apply()'s blast: the ring at its original time, and the same push and close-range tumble on owned boats. */
+  function remoteBlast(i: number, at: number): void {
+    const k = kind[i]!;
+    const hx = x[i]!;
+    const hz = z[i]!;
+    const hy = y[i]!;
+    shock.x = hx;
+    shock.z = hz;
+    shock.baseY = hy;
+    shock.amplitude = AMPLITUDE[k]!;
+    ctx.water.addEvent(shock, at);
+    const radius = BLAST[k]!;
+    const boats = ctx.dyns;
+    for (let j = 0; j < boats.length; j++) {
+      const o = boats[j]!;
+      if (o.state.frozen || o.external !== null) continue;
+      const dx = o.state.position.x - hx;
+      const dz = o.state.position.z - hz;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      if (d >= radius || Math.abs(o.state.position.y - hy) > radius) continue;
+      const fall = 1 - d / radius;
+      const out = d > 1e-3 ? (NEIGHBOUR_PUSH * fall) / d : 0;
+      const m = o.hull.mass;
+      const p = o.state.position;
+      o.refreshBasis();
+      o.impulse(dx * out * m, NEIGHBOUR_LIFT * fall * m, dz * out * m, p.x, p.y, p.z);
+      if (d < radius * 0.45) {
+        ctx.startTumble(
+          o, TUMBLE[k]! * 0.7, signed(PITCH_SPIN[k]! * 0.7), signed(YAW_SPIN[k]! * 0.5), signed(ROLL_SPIN[k]! * 0.7),
+        );
+      }
+    }
+  }
+
+  const touch = (b: BoatDyn): void => {
     const s = b.state;
     if (n === 0 || s.frozen) return;
     const gauntlet = world.mode === 'gauntlet';
@@ -117,5 +167,23 @@ export function createHazards(ctx: SimContext, set: HazardSet): (b: BoatDyn) => 
       if (s.position.y + HULL_DECK <= centre - 1.5) continue; // other channel, far below the boat
       detonate(i, b, centre - lift[i]!);
     }
+  };
+
+  return {
+    touch,
+    apply(i, at, by) {
+      if (!(i >= 0 && i < n) || ready[i]! > ctx.time) return false;
+      ready[i] = at + HAZARD_SPENT;
+      if (ctx.time - at <= RECENT_BLAST_S) {
+        remoteBlast(i, at);
+        if (by >= 0) emit(ctx, 'explode', by, BLAST[kind[i]!]!, x[i]!, y[i]!, z[i]!, i);
+      }
+      return true;
+    },
+    restore(i) {
+      if (!(i >= 0 && i < n) || !(ready[i]! - ctx.time >= HAZARD_SPENT / 2)) return false;
+      ready[i] = ctx.time;
+      return true;
+    },
   };
 }

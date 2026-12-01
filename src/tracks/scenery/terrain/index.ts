@@ -21,8 +21,9 @@ import { buildTunnels } from './tunnels';
 import { ironvaleStyle } from './ironvaleStyle';
 import { TerrainModel } from './model';
 import { solarisStyle } from './solarisStyle';
+import { synesthesiaTerrainStyle } from '../synesthesia/terrainStyle';
 import { buildStations } from './stations';
-import { createTrackSample } from '../../../core/types';
+import { createTrackSample, type PlayableTrackId } from '../../../core/types';
 import type { BranchStations } from './stations';
 import type { TerrainStyle } from './styleTypes';
 
@@ -41,7 +42,11 @@ export interface TerrainBuildInfo {
 }
 
 export function styleFor(id: BuildContext['id']): TerrainStyle {
-  return id === 'solaris' ? solarisStyle : ironvaleStyle;
+  // Looked up at call time: the styles sit in modules that import each other's helpers.
+  const styles: Readonly<Record<PlayableTrackId, TerrainStyle>> = {
+    solaris: solarisStyle, ironvale: ironvaleStyle, synesthesia: synesthesiaTerrainStyle,
+  };
+  return styles[id];
 }
 
 export function buildChannelTerrain(

@@ -1,5 +1,5 @@
 /**
- * Procedural track card painter. Each of the five tracks has a hand-composed canvas scene (trackCard<Name>.ts)
+ * Procedural track card painter. Each track has a hand-composed canvas scene (trackCard<Name>.ts)
  * painted from its catalog `card` palette. A `TrackCardArt` owns the three stacked canvases of one card:
  *
  *   sky  (optional, animated, beneath)  ->  art (static key art, painted once per size)  ->  fx (animated overlay)
@@ -15,6 +15,7 @@ import { ironvaleScene } from './trackCardIronvale';
 import { frostmawScene } from './trackCardFrostmaw';
 import { kowloonScene } from './trackCardKowloon';
 import { calderaScene } from './trackCardCaldera';
+import { synesthesiaScene } from './trackCardSynesthesia';
 
 export { CARD_H, CARD_W };
 
@@ -24,6 +25,7 @@ export const TRACK_CARD_SCENES: Readonly<Record<TrackId, TrackCardScene>> = {
   frostmaw: frostmawScene,
   kowloon: kowloonScene,
   caldera: calderaScene,
+  synesthesia: synesthesiaScene,
 };
 
 const MAX_SCALE = 3;

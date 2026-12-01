@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DMT pattern library</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #000; font: 12px/1.35 system-ui, sans-serif; color: #f4ecff; }
+      canvas { display: block; }
+      #labels span { position: fixed; padding: 1px 7px; background: rgba(0, 0, 0, 0.72); border-radius: 3px; font: 600 12px/1.5 system-ui, sans-serif; pointer-events: none; }
+      #panel { position: fixed; left: 8px; bottom: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; background: rgba(0, 0, 0, 0.62); padding: 6px 8px; border-radius: 6px; }
+      #panel button, #panel select { font: inherit; background: #1c1030; color: #f4ecff; border: 1px solid #6a43a8; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
+      #panel button[aria-pressed="true"] { background: #6a22c8; }
+      #panel label { display: inline-flex; gap: 4px; align-items: center; margin-left: 8px; }
+      #stats { margin-left: auto; font: 11px ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <div id="labels"></div>
+    <div id="panel"></div>
+    <script type="module" src="./dmt.ts"></script>
+  </body>
+</html>

@@ -51,6 +51,8 @@ export class BoatVisual implements IBoatVisual {
   readonly state: BoatShaderState;
   readonly build: CraftBuild;
   readonly detail: 'hero' | 'rival';
+  /** Trim shadow casting and heat haze: the player's craft, not a hero-detail rival. */
+  readonly playerExtras: boolean;
   liveryIndex = 0;
   gold = false;
 
@@ -66,6 +68,7 @@ export class BoatVisual implements IBoatVisual {
 
   constructor(readonly spec: BoatSpec, opts: BoatVisualOptions) {
     this.detail = opts.detail;
+    this.playerExtras = opts.playerExtras ?? opts.detail === 'hero';
     const builder = new CraftBuilder(spec, opts.detail);
     getCraft(spec.id).build(builder);
     this.build = builder.finalize();
@@ -88,7 +91,7 @@ export class BoatVisual implements IBoatVisual {
       );
       mesh.userData.bv = this.state;
       // The painted hull carries the silhouette; only the player's craft also casts its trim.
-      mesh.castShadow = grp === 'paint' || (grp === 'trim' && opts.detail === 'hero');
+      mesh.castShadow = grp === 'paint' || (grp === 'trim' && this.playerExtras);
       mesh.receiveShadow = grp === 'paint' || grp === 'trim';
       if (grp === 'plume') mesh.renderOrder = 4;
       if (grp === 'haze') mesh.renderOrder = 5;
@@ -186,7 +189,7 @@ export class BoatVisual implements IBoatVisual {
     const plumeMesh = this.meshByGroup.plume;
     if (plumeMesh) plumeMesh.visible = s.plume > 0.003;
     const hazeMesh = this.meshByGroup.haze;
-    if (hazeMesh) hazeMesh.visible = s.plume > 0.02;
+    if (hazeMesh) hazeMesh.visible = this.playerExtras && s.plume > 0.02;
 
     // rig
     const steer = f.steer < -1 ? -1 : f.steer > 1 ? 1 : f.steer;
@@ -236,9 +239,12 @@ export class BoatVisual implements IBoatVisual {
     return { drawCalls: this.meshes.length, triangles, vertices };
   }
 
+  /** Frees the craft and takes it out of its scene. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    // Every caller used to have to detach the root itself, and the dry dock did not: one dead group per craft viewed.
+    this.root.removeFromParent();
     for (const m of this.meshes) { m.geometry.dispose(); this.root.remove(m); }
     for (const m of this.sharedMats) releaseMaterial(m);
     this.sharedMats.length = 0;

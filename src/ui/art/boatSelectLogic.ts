@@ -3,6 +3,7 @@
  * formatting, name fitting, colour maths for the hull glyphs. Covered by tests/uiBoatSelect.test.ts.
  */
 import type { BoatClass, BoatSpec, GameMode, HullKind } from '../../core/types';
+import { championshipRounds } from './trackCardInfo';
 
 // ───────────────────────────── index / livery cycling ─────────────────────────────
 
@@ -111,6 +112,15 @@ export function modeTitle(mode: GameMode): string {
     case 'gauntlet': return 'HAZARD GAUNTLET';
     case 'championship': return 'CHAMPIONSHIP';
   }
+}
+
+/**
+ * The dry-dock header. A championship runs its class's own fixed itinerary whatever course card was picked, so it
+ * names the length of the highlighted craft's tour instead of a course.
+ */
+export function headerTitle(mode: GameMode, trackName: string, cls: BoatClass): string {
+  const detail = mode === 'championship' ? `${championshipRounds(cls)} ROUNDS` : trackName;
+  return `${modeTitle(mode)} · ${detail}`;
 }
 
 const HULL_LABEL: Record<HullKind, string> = {

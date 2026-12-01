@@ -19,6 +19,9 @@
  * Overlaps: where a higher-priority (lower index) branch covers a point at the same height, the
  * lower-priority ribbon adopts its surface and drops the fully covered triangles.
  *
+ * Dry ranges: stretches of a branch that the spline carries as a surface but that are not water
+ * (DRY_RANGES). Their rows keep their vertices and drop their triangles.
+ *
  * Horizon: camera-centred polar grid (64 rings x 128 segments to 8 km) hidden under sea-level
  * ribbons through a coverage mask. Elevated reservoirs and stacked channels are not in the mask, so
  * the sea carries on underneath them. The two sheets never share vertices, so every sea-level
@@ -61,12 +64,42 @@ export interface RibbonData {
   /** 1 where a higher-priority ribbon owns this point (the vertex carries its surface). */
   covered: Uint8Array;
   chunks: RibbonChunk[];
+  /** With RibbonOptions.recordOwners: for each merged vertex, the higher-priority point whose surface it carries. */
+  owners?: Map<number, { branch: number; s: number; u: number }>;
+  /**
+   * With RibbonOptions.recordOwners: per vertex, metres to add to its row's main-line distance to get what physics
+   * reports there. They differ on bends, far from the centreline.
+   */
+  mainShift?: Float32Array;
+  /** Music-reactive course only: the vec4 vertex attribute 'aTrip' (TripWaterStyle.buildTripAttribute). */
+  trip?: Float32Array;
 }
+
+/** A stretch of the named branch, s0 <= s < s1 in metres along it, where no water is drawn. */
+export interface DryRange {
+  branch: string;
+  s0: number;
+  s1: number;
+}
+
+/**
+ * The Solaris Breakwater Leap starts as a "ghost" surface 8.5 m and more above the harbor. Physics only puts boats
+ * there after the Barge Drop, and what they ride is the stone mole (scenery/solaris/harborMole.ts, which ends at
+ * MOLE_S1). Water drawn there would hang in the air over the main channel.
+ */
+export const DRY_RANGES: readonly DryRange[] = [{ branch: 'Breakwater Leap', s0: 0, s1: 226 }];
 
 export interface RibbonOptions {
   rowSpacing?: number;
   corridorSpacing?: number;
   chunkRows?: number;
+  /** Default DRY_RANGES. */
+  dryRanges?: readonly DryRange[];
+  /**
+   * Fill RibbonData.owners and mainShift. The trip water needs both: merged vertices must move exactly with their
+   * owner, and the kick swell it draws must sit where physics has it.
+   */
+  recordOwners?: boolean;
 }
 
 export interface CoverageMask {
@@ -228,15 +261,17 @@ class BranchIndex {
       const t = saturate(raw);
       const dx = x - (a.x + abx * t);
       const dz = z - (a.z + abz * t);
-      const d = Math.hypot(dx, dz);
       const rx = a.rx + (b.rx - a.rx) * t;
       const rz = a.rz + (b.rz - a.rz) * t;
       const u = dx * rx + dz * rz;
       const w = a.w + (b.w - a.w) * t;
       const extent = w + this.skirt[i]! * (1 - t) + this.skirt[j]! * t;
-      if (d > extent) continue;
+      // Math.hypot is slow and this runs millions of times: points clearly outside never reach it.
+      if (dx * dx + dz * dz > extent * extent + 1e-6) continue;
       const surface = a.y + (b.y - a.y) * t + clamp(u, -w, w) * (a.bankTan + (b.bankTan - a.bankTan) * t);
       if (Math.abs(surface - y) > maxDy) continue;
+      const d = Math.hypot(dx, dz);
+      if (d > extent) continue;
       const score = d - w;
       if (score < best) {
         best = score;
@@ -413,8 +448,13 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
     const base = new Float32Array(count * 4);
     const sea = new Float32Array(count * 2);
     const covered = new Uint8Array(count);
-    // Covered deeply enough that the owner draws it: triangles made only of these are dropped.
+    // Covered deeply enough that the owner draws it, or dry: triangles made only of these are dropped.
     const buried = new Uint8Array(count);
+    const name = spline.branchInfo(branch).name;
+    const dry = (options.dryRanges ?? DRY_RANGES).filter((range) => range.branch === name);
+    const owners = options.recordOwners ? new Map<number, { branch: number; s: number; u: number }>() : null;
+    const mainShift = options.recordOwners ? new Float32Array(count) : null;
+    const rowShift = new Float64Array(columns);
 
     // Per-row scratch: the spline's cross-section and the physics correction on top of it.
     const rowOwn = new Float64Array(columns * TERMS);
@@ -433,6 +473,7 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
       const halfWidth = mid.halfWidth;
       const extent = halfWidth + index.skirtAt(s);
       const rowOpen = index.openAt(s);
+      const rowDry = dry.some((range) => s >= range.s0 && s < range.s1);
       const aeration = aerationAt(spline, branch, s, scratch);
       projectionColumns(columns, inner, outer, halfWidth, extent, asked);
       for (let c = 0; c < columns; c++) {
@@ -445,6 +486,7 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
         rowZ[c] = z;
         rowWall[c] = own.wall;
         surfaceTerms(own, rowOwn, c * TERMS);
+        rowShift[c] = 0;
         if (!asked[c]) continue;
         // Ask the spline what a boat on this branch would be told at this position.
         cursor.branch = branch;
@@ -453,6 +495,7 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
         spline.project(x, own.y, z, cursor, proj);
         const sDelta = closed ? wrapDelta(proj.s, s, length) : proj.s - s;
         if (proj.branch === branch && Math.abs(sDelta) < 10) {
+          rowShift[c] = wrapDelta(proj.mainS, own.mainS, spline.mainLength);
           surfaceTerms(proj, projected, 0);
           rowWall[c] = proj.wall;
           for (let k = 0; k < TERMS; k++) rowFix[c * TERMS + k] = projected[k]! - rowOwn[c * TERMS + k]!;
@@ -471,6 +514,7 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
             rowFix[between * TERMS + k] =
               rowFix[previous * TERMS + k]! * (1 - t) + rowFix[c * TERMS + k]! * t;
           }
+          rowShift[between] = rowShift[previous]! * (1 - t) + rowShift[c]! * t;
         }
         previous = c;
       }
@@ -510,6 +554,7 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
             open = winOpen;
             covered[v] = winFade > 0.02 ? 1 : 0;
             buried[v] = covered[v]! && inside > 2.2 ? 1 : 0;
+            owners?.set(v, { branch: other, s: winner.s, u: winner.u });
             yBias = -0.025;
             break;
           } else if (Math.abs(hit.u) <= hit.halfWidth) {
@@ -544,6 +589,8 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
           if (below && below.y < projected[0]! - MERGE_HEIGHT) rim = false;
         }
         sea[v * 2 + 1] = rim ? 1 : 0;
+        if (rowDry) buried[v] = 1;
+        if (mainShift) mainShift[v] = rowShift[c]!;
       }
     }
 
@@ -565,7 +612,10 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
       box.max.y += 9; // tidal bores and tsunami rings
       chunks.push({ rowStart: start, rowEnd: end, lods, box });
     }
-    ribbons.push({ branch, columns, rows, position, wave, geo, base, sea, covered, chunks });
+    const ribbon: RibbonData = { branch, columns, rows, position, wave, geo, base, sea, covered, chunks };
+    if (owners) ribbon.owners = owners;
+    if (mainShift) ribbon.mainShift = mainShift;
+    ribbons.push(ribbon);
   }
   return ribbons;
 }
@@ -627,12 +677,18 @@ export function findChannelOverlaps(spline: TrackSpline, step = 3): ChannelOverl
   return found;
 }
 
-/** One draw call per branch: visible chunks are packed into a single dynamic index buffer. */
+/**
+ * One draw call per branch: visible chunks are packed into a single dynamic index buffer. A repack uploads only from
+ * the first chunk that moved: the whole list is around a megabyte, and on the move it changes many times a second.
+ */
 export class RibbonMesh {
   readonly mesh: THREE.Mesh;
   readonly geometry = new THREE.BufferGeometry();
   private readonly index: THREE.Uint32BufferAttribute;
   private readonly lodOfChunk: Int8Array;
+  /** What the index array holds, in order: chunk * LOD_STRIDES.length + lod. */
+  private readonly packed: Int32Array;
+  private packedCount = 0;
   private readonly bounds = new THREE.Box3();
   indexCount = 0;
   visibleChunks = 0;
@@ -644,6 +700,7 @@ export class RibbonMesh {
     g.setAttribute('aGeo', new THREE.BufferAttribute(data.geo, 4));
     g.setAttribute('aBase', new THREE.BufferAttribute(data.base, 4));
     g.setAttribute('aSea', new THREE.BufferAttribute(data.sea, 2));
+    if (data.trip) g.setAttribute('aTrip', new THREE.BufferAttribute(data.trip, 4));
     let capacity = 0;
     for (const chunk of data.chunks) capacity += chunk.lods[0]!.length;
     this.index = new THREE.Uint32BufferAttribute(new Uint32Array(Math.max(3, capacity)), 1);
@@ -651,6 +708,7 @@ export class RibbonMesh {
     g.setDrawRange(0, EMPTY_DRAW);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
     this.lodOfChunk = new Int8Array(data.chunks.length).fill(-2);
+    this.packed = new Int32Array(data.chunks.length);
     this.mesh = new THREE.Mesh(g, material);
     this.mesh.name = `water.ribbon${data.branch}`;
     this.mesh.frustumCulled = false; // chunks are culled here instead
@@ -681,27 +739,47 @@ export class RibbonMesh {
     const target = this.index.array as Uint32Array;
     let offset = 0;
     let visible = 0;
+    let from = -1; // first index that differs from what the array already holds
     this.bounds.makeEmpty();
     for (let i = 0; i < chunks.length; i++) {
       const lod = this.lodOfChunk[i]!;
       if (lod < 0) continue;
       const list = chunks[i]!.lods[lod]!;
-      target.set(list, offset);
+      const entry = i * LOD_STRIDES.length + lod;
+      if (from < 0 && (visible >= this.packedCount || this.packed[visible] !== entry)) from = offset;
+      if (from >= 0) target.set(list, offset);
+      this.packed[visible] = entry;
       offset += list.length;
       visible++;
       this.bounds.union(chunks[i]!.box);
     }
+    this.packedCount = visible;
     this.indexCount = offset;
     this.visibleChunks = visible;
     this.mesh.visible = offset > 0;
     // A pipeline warm-up may draw hidden meshes: an empty ribbon then draws one degenerate
     // triangle, because WebGPU warns about a draw with no indices at all.
-    if (offset === 0) target.fill(0, 0, EMPTY_DRAW);
+    if (offset === 0) {
+      target.fill(0, 0, EMPTY_DRAW);
+      from = 0;
+    }
     this.geometry.setDrawRange(0, Math.max(offset, EMPTY_DRAW));
-    this.index.clearUpdateRanges();
-    this.index.addUpdateRange(0, Math.max(offset, EMPTY_DRAW));
-    this.index.needsUpdate = true;
+    if (from >= 0) this.queueUpload(from, Math.max(offset, EMPTY_DRAW));
     if (offset > 0) this.bounds.getBoundingSphere(this.geometry.boundingSphere!);
+  }
+
+  /**
+   * Asks the renderer to upload indices [from, to). The renderer clears the ranges once it has sent them, so a range
+   * still listed here has not reached the GPU yet (no frame was drawn in between): it is folded into the new one.
+   */
+  private queueUpload(from: number, to: number): void {
+    const waiting = this.index.updateRanges[0];
+    const start = waiting ? Math.min(from, waiting.start) : from;
+    // Empty when all that changed is an empty list at the very end. (WebGL2 reads a zero length as "all the rest".)
+    if (to <= start) return;
+    this.index.clearUpdateRanges();
+    this.index.addUpdateRange(start, to - start);
+    this.index.needsUpdate = true;
   }
 
   dispose(): void {
@@ -821,13 +899,18 @@ export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 
           if (y > seaLevel + SEA_BAND) continue;
           const sd = Math.sqrt(dx * dx + dz * dz) -
             (a.w + (c.w - a.w) * t + skirt[i]! + (skirt[j]! - skirt[i]!) * t);
+          const o = (tz * size + tx) * 4;
+          // The value below is never less than sd: most texels already hold something closer.
+          if (sd >= data[o + 2]!) continue;
           // A ribbon is a strip of cross-sections, so a segment only covers ground abeam of itself.
           // Its rounded end cap would reach tens of metres up the track and hide the sea beneath a
           // ramp that the low end of the same channel never draws over. The small allowance closes
           // the wedges between neighbouring cross-sections on the outside of bends.
           const overshoot = Math.abs(raw - t) * Math.sqrt(len2) - CAP_ALLOWANCE;
+          // Past an end the value is min(overshoot, half the distance): when neither can win, skip the slow hypot.
+          const held = data[o + 2]!;
+          if (overshoot > 0 && overshoot >= held && (held <= 0 || dx * dx + dz * dz > 4 * held * held + 1e-6)) continue;
           const value = overshoot > 0 ? Math.max(sd, Math.min(overshoot, Math.hypot(dx, dz) * 0.5)) : sd;
-          const o = (tz * size + tx) * 4;
           if (value < data[o + 2]!) {
             data[o] = a.depth + (c.depth - a.depth) * t;
             data[o + 1] = swellScale(a.waves + (c.waves - a.waves) * t, a.slope + (c.slope - a.slope) * t);

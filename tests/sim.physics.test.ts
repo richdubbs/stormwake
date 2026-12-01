@@ -6,13 +6,14 @@ import {
   createChuteLayout, createFlatLayout, createRig, FLAT_WAVES, heapUsed, obtainGc, type Rig,
 } from '../src/physics/testing';
 import type { Simulation } from '../src/physics/Simulation';
-import { MORPH_OMEGA, MORPH_ZETA } from '../src/physics/tuning';
+import { MORPH_OMEGA, MORPH_ZETA, RAMP_BIG_AIR_VY_MAX, RAMP_VY_KICK } from '../src/physics/tuning';
+import { createRampPose } from '../src/tracks/ramps';
 import { TEST_WAVES, createTestLayout } from '../src/tracks/testTrack';
 import { TRACKS } from '../src/tracks/trackCatalog';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { TrackProjector } from '../src/physics/TrackProjector';
 import { createRng } from '../src/core/math';
-import { createTrackCursor, createTrackSample } from '../src/core/types';
+import { createTrackCursor, createTrackSample, type RampDef } from '../src/core/types';
 
 const DEG = Math.PI / 180;
 const STRIP = createFlatLayout(16000, 90);
@@ -318,6 +319,141 @@ describe('Surge Vault', () => {
     rig.inputs[0]!.jump = true;
     rig.run(30);
     expect(ev.length).toBe(0);
+  });
+
+  /**
+   * Boat `i` hops off flat water (a full vault, so the landing is a real flight) and taps jump for 3 ticks when it is
+   * `lead` seconds from the water. Returns the vault and land events, and when the touchdown happened after the tap.
+   */
+  function tapBeforeTouchdown(lead: number, opts: { boats?: BoatId[]; i?: number; pitch?: number; reset?: boolean } = {}) {
+    const i = opts.i ?? 0;
+    const rig = strip(opts.boats ?? ['valkyrie'], { layout: createFlatLayout(16000, 120) });
+    const b = rig.boats[i]!;
+    const ev = collect(rig, ['vault', 'land']);
+    const inp = rig.inputs[i]!;
+    inp.throttle = 1;
+    rig.run(120 * 12);
+    b.fuel = 12;
+    // The AI-owned boat has no buffer, so it is launched with the same ordinary grounded press as the player.
+    inp.jump = true;
+    rig.run(40);
+    inp.jump = false;
+    if (opts.pitch !== undefined) inp.pitch = opts.pitch;
+    let pressedAt = -1;
+    let touchAt = -1;
+    let height = 0;
+    for (let k = 0; k < 120 * 6; k++) {
+      const timeToWater = b.velocity.y < 0 ? (b.position.y - 0.2) / -b.velocity.y : Infinity;
+      if (pressedAt < 0 && b.airborne && timeToWater < lead) {
+        pressedAt = k;
+        if (opts.reset) inp.jump = true;
+      }
+      if (pressedAt >= 0) inp.jump = k < pressedAt + 3;
+      if (opts.reset && k === pressedAt + 3) rig.sim.resetBoat(b);
+      rig.run(1);
+      if (pressedAt >= 0 && touchAt < 0 && ev.some((e) => e.type === 'land' && e.boat === i)) {
+        touchAt = (k - pressedAt) * FIXED_DT;
+      }
+      if (touchAt >= 0) height = Math.max(height, b.position.y);
+    }
+    const vaults = ev.filter((e) => e.type === 'vault' && e.boat === i);
+    return { vaults, lands: ev.filter((e) => e.type === 'land' && e.boat === i), pressedAt, touchAt, height };
+  }
+
+  it('a tap just before touchdown is held and fires on contact: a low hop, a Double Vault after a Clean Skim', () => {
+    const r = tapBeforeTouchdown(0.14);
+    expect(r.pressedAt).toBeGreaterThan(0);
+    expect(r.touchAt, 'the tap really was early').toBeGreaterThan(0.05);
+    expect(r.touchAt).toBeLessThan(0.22);
+    expect(r.lands[0]!.value, 'clean landing').toBe(0);
+    expect(r.vaults.map((e) => e.value)).toEqual([1, 3]); // the buffered vault lands inside the chain window
+    // released long ago, so it is the quick-release hop (about 3 m), not an apex vault
+    expect(r.vaults[1]!.value2).toBeLessThan(3.4);
+    expect(r.height).toBeGreaterThan(1.5);
+  });
+
+  it('after a landing that is not clean the held press is an ordinary low hop', () => {
+    const r = tapBeforeTouchdown(0.14, { pitch: -1 }); // bow held down through the flight
+    expect(r.lands[0]!.value, 'not a clean landing').not.toBe(0);
+    expect(r.vaults.map((e) => e.value)).toEqual([1, 0]);
+  });
+
+  it('a press well before touchdown is still dropped (no wider eligibility than the 220 ms hold)', () => {
+    const r = tapBeforeTouchdown(0.6);
+    expect(r.touchAt).toBeGreaterThan(0.3);
+    expect(r.vaults.map((e) => e.value)).toEqual([1]);
+  });
+
+  it('only the player is buffered: the same tap by an AI boat does nothing', () => {
+    const r = tapBeforeTouchdown(0.14, { boats: ['valkyrie', 'valkyrie'], i: 1 });
+    expect(r.touchAt).toBeGreaterThan(0.05);
+    expect(r.vaults.map((e) => e.value)).toEqual([1]);
+  });
+
+  it('a track reset throws a held press away', () => {
+    const r = tapBeforeTouchdown(0.14, { reset: true });
+    expect(r.vaults.map((e) => e.value)).toEqual([1]);
+  });
+});
+
+describe("the player's big air off a ramp", () => {
+  /**
+   * One pass over a wedge whose base sits 1.3 m above flat water. The hull meets its end face, as it does from a wave
+   * trough on the real courses, and the deck spring throws it far harder than the face's own rise (8 m/s at 160 kt).
+   * Returns the highest vertical speed, with the launch ceiling at 13 m/s here.
+   */
+  function throwOff(o: {
+    rival?: boolean; kt?: number; throttle?: number; bowDeg?: number; lane?: number; u?: number; yawDeg?: number;
+  } = {}): number {
+    const def: RampDef = {
+      branch: 0, s: 600, u: o.u ?? 0, width: 16, length: 26, height: 2.6, h: 1.3, kind: 'wood', yawDeg: o.yawDeg ?? 0,
+    };
+    const layout = { ...createFlatLayout(9000, 70), ramps: [def] };
+    const rig = createRig({ layout, waves: FLAT_WAVES, boats: ['valkyrie'] });
+    const b = rig.boats[0]!;
+    if (o.rival) b.isPlayer = false;
+    const pose = createRampPose(def, rig.spline);
+    const kt = o.kt ?? 160;
+    const back = 22 + def.length / 2;
+    b.cursor.s = b.cursor.mainS = def.s - back;
+    rig.sim.resetBoat(b, kt);
+    // the whole run-up turned by bowDeg about the ramp centre, then slid `lane` m to the right
+    const turn = (o.bowDeg ?? 0) * DEG;
+    const dx = pose.fx * Math.cos(turn) - pose.fz * Math.sin(turn);
+    const dz = pose.fx * Math.sin(turn) + pose.fz * Math.cos(turn);
+    const lane = o.lane ?? 0;
+    place(b, pose.x - dx * back + pose.rx * lane, 0.25, pose.z - dz * back + pose.rz * lane, 0, 0, dx * kt * KT, 0, dz * kt * KT);
+    b.quaternion.setFromEuler(eulerTmp.set(0, Math.atan2(-dx, -dz), 0, 'YXZ'));
+    rig.inputs[0]!.throttle = o.throttle ?? 1;
+    let vy = 0;
+    for (let tick = 0; tick < 120; tick++) {
+      rig.run(1);
+      vy = Math.max(vy, b.velocity.y);
+    }
+    return vy;
+  }
+
+  const CEILING = RAMP_VY_KICK + 0.01;
+
+  it('a fast, straight run on the gas is thrown high; a rival on the same line is not', () => {
+    const player = throwOff();
+    expect(player).toBeGreaterThan(19);
+    expect(player).toBeLessThanOrEqual(RAMP_BIG_AIR_VY_MAX + 0.01);
+    expect(throwOff({ rival: true })).toBeLessThanOrEqual(CEILING);
+  });
+
+  it('needs speed, throttle, a bow near the ramp axis and the hull centre over the deck', () => {
+    expect(throwOff({ kt: 115 }), 'below big-air speed').toBeLessThanOrEqual(CEILING);
+    expect(throwOff({ throttle: 0 }), 'coasting').toBeLessThanOrEqual(CEILING);
+    expect(throwOff({ bowDeg: 35 }), 'crossing the ramp').toBeLessThanOrEqual(CEILING);
+    expect(throwOff({ lane: 7.5 }), 'centre just on the deck').toBeGreaterThan(CEILING + 2);
+    expect(throwOff({ lane: 8.4 }), 'centre just off it').toBe(throwOff({ lane: 8.4, rival: true }));
+  });
+
+  it('is withheld when the flight would leave the course', () => {
+    // the same wedge near the right-hand edge of a 140 m channel, aimed out of it and then back into it
+    expect(throwOff({ u: 52, yawDeg: 20 })).toBeLessThanOrEqual(CEILING);
+    expect(throwOff({ u: 52, yawDeg: -20 })).toBeGreaterThan(19);
   });
 });
 

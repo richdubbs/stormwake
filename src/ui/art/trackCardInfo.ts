@@ -3,8 +3,21 @@
  * mode, carousel index maths, card poses and the hoverTrack de-duplication. Unit-tested in
  * tests/uiTrackSelect.test.ts; the screen (screens/TrackSelectScreen.ts) only wires these to the DOM.
  */
-import type { EventMode, GameMode, Medal, PlayableTrackId, TrackId } from '../../core/types';
+import type { BoatClass, EventMode, GameMode, Medal, PlayableTrackId, TrackId } from '../../core/types';
+import { ITINERARIES } from '../../game/Championship';
 import { fmtTime } from '../kit/dom';
+
+// ───────────────────────────── championship tour length ─────────────────────────────
+
+/** Rounds in a tour: each boat class runs its own fixed itinerary (spec 2.7). */
+export function championshipRounds(cls: BoatClass): number { return ITINERARIES[cls].length; }
+
+/** "4–6": the shortest to the longest tour, for the course screen (the class is only chosen on the next one). */
+export function championshipRoundRange(): string {
+  const lengths = Object.values(ITINERARIES).map((list) => list.length);
+  const min = Math.min(...lengths), max = Math.max(...lengths);
+  return min === max ? String(min) : `${min}–${max}`;
+}
 
 // ───────────────────────────── modes ─────────────────────────────
 
@@ -30,9 +43,16 @@ export const MODE_TABS: readonly ModeTab[] = [
   },
   {
     mode: 'championship', label: 'CHAMPIONSHIP',
-    blurb: 'Sequential multi-event tour  ·  points 12 / 9 / 7 / 5 …',
+    // The course cards do not steer a tour: say so, and name its courses. (The points table has its own tile.)
+    blurb: `Fixed tour of Solaris and Ironvale, starting at Solaris Cove  ·  ${championshipRoundRange()} rounds by class`,
   },
 ];
+
+/** The launch button's word. A championship runs its own fixed tour, whatever card is selected. */
+export function launchLabel(course: { readonly dropIn?: boolean }, mode: GameMode): 'LAUNCH' | 'DROP IN' | 'START TOUR' {
+  if (mode === 'championship') return 'START TOUR';
+  return course.dropIn ? 'DROP IN' : 'LAUNCH';
+}
 
 export function tabIndexOf(mode: GameMode): number {
   const i = MODE_TABS.findIndex((t) => t.mode === mode);
@@ -74,12 +94,6 @@ export function parText(mode: GameMode, parTime: string): string {
 
 /** Championship points for 1st, 2nd, 3rd, 4th... (spec 2.7: 12 / 9 / 7 / 5 ...). */
 export const CHAMP_POINTS: readonly number[] = [12, 9, 7, 5];
-/** Every playable track is run once as a race, a ring slalom and a hazard gauntlet heat. */
-export const CHAMP_HEATS_PER_TRACK = 3;
-
-export function championshipRounds(playableTracks: number): number {
-  return Math.max(0, Math.floor(playableTracks)) * CHAMP_HEATS_PER_TRACK;
-}
 
 /** [12, 9, 7, 5] -> "12·9·7·5…" */
 export function fmtPoints(table: readonly number[] = CHAMP_POINTS): string {

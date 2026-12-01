@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import type { GameEvent, GameEventType } from '../src/core/EventBus';
 import {
-  FIXED_DT, KT, MAX_FUEL, createBoatInput, createTrackSample, type BoatId, type BoatState, type TrackLayout,
+  FIXED_DT, KT, MAX_FUEL, createBoatInput, createTrackSample, type BoatId, type BoatState, type TrackLayout, type TrackPos,
 } from '../src/core/types';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { SURFACE_PICKUP_MAX_H } from '../src/tracks/scenery/dynamic/floating';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import { swellScale } from '../src/water/AnalyticalWaves';
 import type { SimContext } from '../src/physics/internal';
 import type { Simulation } from '../src/physics/Simulation';
 import { createFlatLayout, createRig, FLAT_WAVES, heapUsed, obtainGc, type Rig } from '../src/physics/testing';
@@ -59,6 +63,16 @@ function place(rig: Rig, i: number, branch: number, s: number, u: number, speed:
   b.fuel = 0;
 }
 
+/** A pickup's authored anchor and the height it floats at at time t (what the drawing uses for surface canisters). */
+function floatingAt(rig: Rig, p: TrackPos, t: number): { x: number; z: number; anchor: number; floating: number } {
+  const q = rig.spline.sampleAt(p.branch, p.s, p.u, createTrackSample());
+  const x = q.cx + q.rx * p.u;
+  const z = q.cz + q.rz * p.u;
+  const anchor = q.y + (p.h ?? 1.1);
+  const rise = rig.water.floatOffset(x, anchor, z, t, swellScale(q.waves, q.slope), p.branch === 0 ? q.mainS : -1);
+  return { x, z, anchor, floating: anchor + rise };
+}
+
 /** Run ticks until pred() is true (checked after every tick); returns the ticks used or -1. */
 function runUntil(rig: Rig, pred: () => boolean, maxTicks: number): number {
   for (let k = 1; k <= maxTicks; k++) {
@@ -98,10 +112,10 @@ describe('pickups', () => {
     expect(b.fuel).toBeCloseTo(4, 1);
     const grabbedAt = ev[0]!.t;
     expect(rig.sim.world.pickupReadyAt[0]).toBeCloseTo(grabbedAt + 12, 1);
-    // The event is at the pickup centre: 1.1 m above the water at (s=120, u=-8).
-    const centre = rig.spline.sampleAt(0, 120, -8, createTrackSample());
-    expect(ev[0]!.y).toBeCloseTo(centre.y + 1.1, 3);
-    expect(ev[0]!.x).toBeCloseTo(centre.cx + centre.rx * -8, 3);
+    // The event is at the pickup centre: 1.1 m above the water at (s=120, u=-8), riding the waves there.
+    const at = floatingAt(rig, { branch: 0, s: 120, u: -8, h: 1.1 }, grabbedAt);
+    expect(ev[0]!.y).toBeCloseTo(at.floating, 6);
+    expect(ev[0]!.x).toBeCloseTo(at.x, 3);
 
     // Driving through again right away finds it empty ...
     place(rig, 0, 0, 90, -8, 40);
@@ -177,16 +191,80 @@ describe('pickups', () => {
     const rig = createRig({ layout, boats: ['valkyrie'] });
     const ev = listen(rig, 'pickup');
     const b = rig.boats[0]!;
-    const c = rig.spline.sampleAt(0, 120, -8, createTrackSample());
+    const cell = { branch: 0, s: 120, u: -8, h: 1.1 };
     place(rig, 0, 0, 119, -8, 0);
-    b.position.y = c.y + 1.1 + 6;
+    b.position.y = floatingAt(rig, cell, rig.sim.time).floating + 6;
     b.velocity.set(0, 0, 0);
     rig.run(2);
     expect(ev.length).toBe(0);
-    b.position.y = c.y + 1.1 + 3;
+    b.position.y = floatingAt(rig, cell, rig.sim.time).floating + 3;
     b.velocity.set(0, 0, 0);
     rig.run(1);
     expect(ev.length).toBe(1);
+  });
+
+  /** Drops boat 0 motionless, `above` m over pickup k as it floats at the next tick; true when it is grabbed. */
+  function grabsFrom(rig: Rig, k: number, above: number, rides: boolean): boolean {
+    const p = rig.layout.pickups[k]!;
+    const at = floatingAt(rig, p, rig.sim.time + FIXED_DT);
+    const b = rig.boats[0]!;
+    place(rig, 0, p.branch, p.s, p.u, 0);
+    b.position.set(at.x, (rides ? at.floating : at.anchor) + above, at.z);
+    const ev = listen(rig, 'pickup');
+    rig.sim.world.pickupReadyAt[k] = 0;
+    rig.run(1);
+    const hit = ev.find((e) => e.other === k);
+    if (hit) expect(hit.y).toBeCloseTo(rides ? at.floating : at.anchor, 6);
+    return hit !== undefined;
+  }
+
+  /** Waits (boat 0 parked) for the moment in the next 40 s when pickup k floats highest over its anchor; returns the rise. */
+  function waitForCrest(rig: Rig, k: number): number {
+    const p = rig.layout.pickups[k]!;
+    const rise = (t: number): number => {
+      const at = floatingAt(rig, p, t);
+      return at.floating - at.anchor;
+    };
+    let best = 0;
+    let when = 0;
+    for (let tick = 1; tick < 40 * 120; tick++) {
+      const r = rise(tick * FIXED_DT);
+      if (r > best) {
+        best = r;
+        when = tick;
+      }
+    }
+    rig.boats[0]!.frozen = true;
+    rig.run(when - 1);
+    return rise(rig.sim.time + FIXED_DT);
+  }
+
+  it('on the shipped courses the grab point of a surface canister rides the waves with the drawn one', { timeout: 60_000 }, () => {
+    for (const id of ['ironvale', 'solaris'] as const) {
+      const layout = getTrackLayout(id);
+      const k = layout.pickups.findIndex((p) => p.branch === 0 && (p.h ?? 1.1) <= SURFACE_PICKUP_MAX_H);
+      const rig = createRig({ layout, waves: TRACK_BY_ID[id].waves });
+      const rise = waitForCrest(rig, k);
+      expect(rise, `${id}: the wave really moves it`).toBeGreaterThan(0.4);
+      // 4.3 m over the floating canister is inside the 4.5 m window, and (on this crest) outside the old fixed one
+      expect(4.3 + rise, id).toBeGreaterThan(4.5);
+      expect(grabsFrom(rig, k, 4.7, true), `${id}: 4.7 m over the canister`).toBe(false);
+      rig.sim.world.pickupReadyAt[k] = 0;
+      const again = createRig({ layout, waves: TRACK_BY_ID[id].waves });
+      waitForCrest(again, k);
+      expect(grabsFrom(again, k, 4.3, true), `${id}: 4.3 m over the canister`).toBe(true);
+    }
+  });
+
+  it('an aerial core stays at its authored height, as it is drawn', { timeout: 60_000 }, () => {
+    const layout = getTrackLayout('solaris');
+    const k = layout.pickups.findIndex((p) => p.s === 1638 && p.h === 14); // the core past floating ramp A
+    expect(k).toBeGreaterThanOrEqual(0);
+    for (const [above, grabbed] of [[4.3, true], [4.7, false], [-4.3, true], [-4.7, false]] as const) {
+      const rig = createRig({ layout, waves: TRACK_BY_ID.solaris.waves });
+      expect(Math.abs(waitForCrest(rig, k))).toBeGreaterThan(0.4);
+      expect(grabsFrom(rig, k, above, false), `${above} m`).toBe(grabbed);
+    }
   });
 });
 
@@ -1002,6 +1080,176 @@ describe('obstacles', () => {
     rig.run(24);
     expect(ev.length).toBe(0);
     expect(b.position.z).toBeLessThan(q.cz - 1);
+  });
+});
+
+// ───────────────────────────── barge ramp sides ─────────────────────────────
+
+describe('barge ramp sides', () => {
+  const barge = { branch: 0, s: 400, u: 0, width: 22, length: 28, height: 8, kind: 'barge' as const };
+  /** Deck height at distance `along` from the middle of the 28 m barge (flat water, base 0). */
+  const deck = (along: number): number => 8 * (along / 28 + 0.5);
+
+  /** Aim a boat at the barge's right side `ahead` m up from its middle, crossing at `angle` degrees to its axis. */
+  function intoSide(boat: BoatId, angle: number, ahead: number, speed: number) {
+    const rig = flatRig({ ramps: [barge] }, [boat]);
+    const ev = listen(rig, 'collide:wall');
+    const b = rig.boats[0]!;
+    const a = angle * DEG;
+    const run = 24;
+    place(rig, 0, 0, 400 + ahead - run * Math.cos(a), 11 + run * Math.sin(a), speed, angle);
+    rig.inputs[0]!.throttle = 1;
+    const mid = rig.spline.sampleAt(0, 400, 0, createTrackSample());
+    let under = 0;
+    for (let k = 0; k < 360; k++) {
+      rig.run(1);
+      const along = -(b.position.z - mid.cz); // the strip heads -Z
+      if (Math.abs(along) <= 14 && Math.abs(b.position.x - mid.cx) <= 11) under = Math.max(under, deck(along) - b.position.y);
+    }
+    return { under, hits: ev.length };
+  }
+
+  it('a hull hitting the flank is turned away instead of passing through the steel', () => {
+    for (const boat of ['valkyrie', 'spectre'] as const) {
+      for (const angle of [25, 40, 75, 90]) {
+        for (const speed of [30, 60]) {
+          const r = intoSide(boat, angle, 4, speed);
+          expect(r.under, `${boat} ${angle} deg ${speed} m/s: depth under the deck`).toBeLessThan(2.2);
+          expect(r.hits, `${boat} ${angle} deg ${speed} m/s: contact events`).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('the low end stays open: a hull drives up the barge and launches without touching anything', () => {
+    const rig = flatRig({ ramps: [barge] });
+    const ev = listen(rig, 'collide:wall');
+    const b = rig.boats[0]!;
+    place(rig, 0, 0, 340, 0, 50);
+    rig.inputs[0]!.throttle = 1;
+    let top = 0;
+    for (let k = 0; k < 300; k++) {
+      rig.run(1);
+      top = Math.max(top, b.position.y);
+    }
+    expect(top).toBeGreaterThan(8);
+    expect(ev.length).toBe(0);
+  });
+
+  it('a hull on the deck can still drop off either side', () => {
+    for (const side of [1, -1]) {
+      const rig = flatRig({ ramps: [barge] });
+      const ev = listen(rig, 'collide:wall');
+      const b = rig.boats[0]!;
+      place(rig, 0, 0, 398, 3 * side, 32, -35 * side, deck(-2) + 0.1);
+      b.velocity.y = (8 / 28) * 32 * Math.cos(35 * DEG);
+      rig.inputs[0]!.throttle = 1;
+      rig.run(150);
+      expect(b.position.x * side, `side ${side}`).toBeGreaterThan(16);
+      expect(ev.length, `side ${side}`).toBe(0);
+    }
+  });
+
+  it('low floating ramps keep their open sides', () => {
+    const rig = flatRig({ ramps: [{ ...barge, height: 2.4, length: 22, width: 14, kind: 'wood' as const }] });
+    const ev = listen(rig, 'collide:wall');
+    const b = rig.boats[0]!;
+    place(rig, 0, 0, 404, 30, 40, 90);
+    rig.inputs[0]!.throttle = 1;
+    rig.run(150);
+    expect(ev.length).toBe(0);
+    expect(b.position.x).toBeLessThan(-7);
+  });
+});
+
+// ───────────────────────────── prop respawns ─────────────────────────────
+
+describe('props that come back during a race', () => {
+  const box = { branch: 0, s: 400, u: 0, width: 30, height: 3, depth: 1.5, kind: 'barricade' as const };
+
+  /** Hold boat `i` still at main-line distance s (frozen boats trigger nothing). */
+  function park(rig: Rig, i: number, s: number, u = 0): void {
+    place(rig, i, 0, s, u, 0);
+    rig.boats[i]!.frozen = true;
+    rig.inputs[i]!.throttle = 0;
+  }
+
+  function smash(rig: Rig): number {
+    const ev = listen(rig, 'break');
+    place(rig, 0, 0, 340, 0, 50);
+    rig.inputs[0]!.throttle = 0.5;
+    expect(runUntil(rig, () => ev.length > 0, 400)).toBeGreaterThan(0);
+    return ev[0]!.t;
+  }
+  const until = (rig: Rig, t: number): void => {
+    while (rig.sim.time < t) rig.run(1);
+  };
+
+  it('a smashed destructible returns after 20 s once the player is well past it', () => {
+    const rig = flatRig({ destructibles: [box] });
+    const broken = smash(rig);
+    park(rig, 0, 900);
+    until(rig, broken + 19.5);
+    expect(rig.sim.world.destroyed[0]).toBe(1);
+    until(rig, broken + 20.5);
+    expect(rig.sim.world.destroyed[0]).toBe(0);
+    // and it can be smashed again
+    const again = listen(rig, 'break');
+    place(rig, 0, 0, 340, 0, 50);
+    expect(runUntil(rig, () => again.length > 0, 400)).toBeGreaterThan(0);
+  });
+
+  it('never appears where the player could see it: not ahead, not just behind', () => {
+    const rig = flatRig({ destructibles: [box] });
+    const broken = smash(rig);
+    park(rig, 0, 150); // the barricade is 250 m ahead of the player
+    until(rig, broken + 30);
+    expect(rig.sim.world.destroyed[0]).toBe(1);
+    park(rig, 0, 500); // only 100 m past it
+    rig.run(120);
+    expect(rig.sim.world.destroyed[0]).toBe(1);
+    park(rig, 0, 700);
+    rig.run(2);
+    expect(rig.sim.world.destroyed[0]).toBe(0);
+  });
+
+  it('waits while another boat is within 40 m', () => {
+    const rig = flatRig({ destructibles: [box] }, ['valkyrie', 'valkyrie']);
+    park(rig, 1, 200, 40);
+    const broken = smash(rig);
+    park(rig, 0, 900);
+    park(rig, 1, 425);
+    until(rig, broken + 30);
+    expect(rig.sim.world.destroyed[0]).toBe(1);
+    park(rig, 1, 480);
+    rig.run(2);
+    expect(rig.sim.world.destroyed[0]).toBe(0);
+  });
+
+  it('only arcade races rebuild destructibles', () => {
+    const rig = flatRig({ destructibles: [box] }, ['valkyrie'], 'gauntlet');
+    const broken = smash(rig);
+    park(rig, 0, 900);
+    until(rig, broken + 30);
+    expect(rig.sim.world.destroyed[0]).toBe(1);
+  });
+
+  it('always-live fuel drums return in a race; Gauntlet objects stay spent', () => {
+    const drum = { branch: 0, s: 400, u: 0, kind: 'drum' as const };
+    for (const [mode, always, back] of [['arcade', true, true], ['gauntlet', true, false], ['gauntlet', false, false]] as const) {
+      const rig = flatRig({ hazards: [{ ...drum, always }] }, ['valkyrie'], mode);
+      const ev = listen(rig, 'explode');
+      place(rig, 0, 0, 340, 0, 50);
+      rig.inputs[0]!.throttle = 0.5;
+      expect(runUntil(rig, () => ev.length > 0, 400)).toBeGreaterThan(0);
+      rig.run(1);
+      const spent = (): boolean => rig.sim.world.hazardReadyAt[0]! > rig.sim.time;
+      expect(spent()).toBe(true);
+      rig.boats[0]!.tumble = 0;
+      park(rig, 0, 900);
+      until(rig, ev[0]!.t + 21);
+      expect(spent(), `${mode} always=${always}`).toBe(!back);
+    }
   });
 });
 

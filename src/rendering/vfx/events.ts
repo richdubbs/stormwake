@@ -16,6 +16,44 @@ export interface VFXEventSink {
     dx: number, dy: number, dz: number, color?: number,
   ): void;
   resetBoatHistory(id: number): void;
+  /** True on the music-reactive course (setCourseSoftFx): softer explosions and one foam column for The Drop. */
+  readonly soft?: boolean;
+}
+
+/**
+ * A catastrophe impact also emits a scripted 'splash' at the very same point (the audio mix uses it). The water it
+ * throws is the catastrophe's own, so that echo must not add a second geyser, ripple or lens drench. Call impact()
+ * from a 'catastrophe' listener and isEcho() from the 'splash' listener on the same bus. A splash tagged value2 = 1
+ * counts as an echo too.
+ */
+export interface CatastropheEcho {
+  impact(e: GameEvent): void;
+  isEcho(e: GameEvent): boolean;
+}
+
+export function createCatastropheEcho(): CatastropheEcho {
+  let pending = false;
+  let x = 0;
+  let y = 0;
+  let z = 0;
+  return {
+    impact(e) {
+      if (e.value !== 1) return;
+      pending = true;
+      x = e.x;
+      y = e.y;
+      z = e.z;
+    },
+    isEcho(e) {
+      if (e.value2 === 1) {
+        pending = false;
+        return true;
+      }
+      if (!pending || e.x !== x || e.y !== y || e.z !== z) return false;
+      pending = false;
+      return true;
+    },
+  };
 }
 
 const PICKUP_COLORS = [COLOR_PICKUP_BLUE, COLOR_PICKUP_CRIMSON, COLOR_PICKUP_GOLD] as const;
@@ -30,6 +68,7 @@ export function bindVFXEvents(target: VFXEventSink, bus: EventBus): () => void {
   const at = new THREE.Vector3();
   const velocity = new THREE.Vector3();
   const side = new THREE.Vector3();
+  const echo = createCatastropheEcho();
 
   const boatOf = (id: number): BoatState | undefined => target.boats[id];
 
@@ -94,15 +133,16 @@ export function bindVFXEvents(target: VFXEventSink, bus: EventBus): () => void {
       // value is the blast radius in metres.
       if (locate(e)) {
         velocity.set(0, 0, 0);
-        emit('explosion', clamp(e.value / 8, 0.7, 1.7), velocity);
+        emit(target.soft === true ? 'softExplosion' : 'explosion', clamp(e.value / 8, 0.7, 1.7), velocity);
       }
     }),
     bus.on('splash', (e) => {
       // value is the splash size in metres.
-      if (!locate(e)) return;
+      if (echo.isEcho(e) || !locate(e)) return;
       velocity.set(0, 0, 0);
-      if (e.value >= 14) emit('geyser', geyserIntensity(e.value), velocity);
-      else emit('crown', clamp(e.value / 12, 0.25, 2), velocity);
+      if (e.value < 14) emit('crown', clamp(e.value / 12, 0.25, 2), velocity);
+      else if (target.soft === true) emit('foamColumn', 1, velocity);
+      else emit('geyser', geyserIntensity(e.value), velocity);
     }),
     bus.on('wakejump', (e) => {
       if (locate(e)) emit('splash', 0.45, velocity);
@@ -116,8 +156,14 @@ export function bindVFXEvents(target: VFXEventSink, bus: EventBus): () => void {
       emit('embers', e.value >= 2 ? 1 : 0.4, velocity, e.boat >= 0 ? e.boat : undefined);
     }),
     bus.on('catastrophe', (e) => {
-      if (e.value !== 1 || !locate(e)) return;
+      if (e.value !== 1) return;
+      echo.impact(e);
+      if (!locate(e)) return;
       velocity.set(0, 0, 0);
+      if (target.soft === true) {
+        emit('foamColumn', 1, velocity);
+        return;
+      }
       emit('geyser', 1.5, velocity);
       emit('mist', 1, velocity);
     }),

@@ -1,21 +1,95 @@
 # STORMWAKE
 
-**AAA Browser-Playable Arcade Transforming-Powerboat Racing — Master Specification & Build Prompt**
+Arcade racing in powerboats that change shape. This page describes version 0.2.0.
 
-This repository contains the complete, production-grade design and WebGPU / Three.js technical implementation prompt for **`STORMWAKE`**: [`STORMWAKE_PROMPT.md`](./STORMWAKE_PROMPT.md).
+## Play in your browser
 
-## Overview
+**https://stormwake.digidice.net/**
 
-- **Target Stack:** TypeScript (Strict), Vite, Three.js (`three/webgpu` & `three/tsl`), WGSL Compute Shaders, Web Audio API (`AudioWorklet`), Gamepad API.
-- **Core Visual Architecture:** 3-cascade Stockham FFT spectral ocean compute, 512×512 toroidal Shallow Water Equation (SWE) live boat wakes, Beer-Lambert volumetric water optics, chromatic refraction, wave-crest subsurface scattering, dual-layer Voronoi caustics, half-res SSR & GTAO, Cascaded Shadow Maps, 100k+ GPU spray/rooster-tail particles, and screen-space gravity-dripping camera lens water droplets.
-- **Watercraft Roster:** 9 procedurally lofted, mechanically transforming watercraft across Novice, Pro, and Expert classes (`Valkyrie GT`, `Ironclad Mk-IV`, `Sunrunner`, `Barracuda X`, `Trident Zero`, `Corsair V12`, `Spectre Apex`, `Kraken-9`, and unlockable `Apex Phantom`).
-- **Track Scope (5 Designed / 2 Playable Built):**
-  1. **Solaris Cove** *(Playable Build — Sun-Drenched Aegean Archipelago & Sunken Colonnade)*
-  2. **Ironvale Spillway** *(Playable Build — Storm-Lashed Megastructure Hydroelectric Dam & Flooded Canyon)*
-  3. **Frostmaw Fjord** *(Designed Blueprint — Locked Phase II UI Showcase)*
-  4. **Kowloon Deluge** *(Designed Blueprint — Locked Phase II UI Showcase)*
-  5. **Caldera Abyss** *(Designed Blueprint — Locked Phase II UI Showcase)*
+The web version is single-player. It cannot host or join an online race. Use Chrome or Edge on a computer.
 
-## Usage
+## Play online with friends
 
-Read or feed [`STORMWAKE_PROMPT.md`](./STORMWAKE_PROMPT.md) directly into an engineering workflow or autonomous coding agent to build the playable game.
+Online play needs the **downloaded Windows zip** (`STORMWAKE-v0.2.0-<build>-windows.zip`). You can also play alone
+with it.
+
+- Every player needs the same zip.
+- Only the host needs Node.js (version 22 or newer). Friends do not need it. If the host uses a VPN such as Tailscale,
+  friends need that VPN too.
+- Online play is Arcade Race only, on any of the three courses, 1 to 5 laps. Up to 8 people can race. Computer boats
+  fill the other places in a 12-boat field.
+- To play over the internet, the host usually forwards TCP port 24565 on their router, or both players use a VPN.
+- The steps are in `README.txt` inside the zip. Read its SAFETY part before you host.
+
+## What is in the game
+
+### Three courses
+
+- **Solaris Cove:** sunny Greek-island waters with a sunken colonnade.
+- **Ironvale Spillway:** a storm-lashed hydroelectric dam and a flooded canyon.
+- **Synesthesia Rapids** (new): psychedelic rapids that react to the music. You can use the built-in song, your own
+  MP3 or WAV file, or your microphone. It has its own Trip Intensity and Reduce Flashing settings.
+
+The course screen also shows Frostmaw Fjord, Kowloon Deluge and Caldera Abyss. They are locked and cannot be played.
+
+### Four modes
+
+- **Arcade Race:** you against 11 computer boats over 3 laps, with a checkpoint clock.
+- **Ring Slalom:** a one-lap solo time trial through rings. Each ring you miss adds 2.5 seconds.
+- **Hazard Gauntlet:** a one-lap solo time trial past mines, fuel drums and drifting debris.
+- **Championship:** a fixed tour of 4 to 6 events, depending on your boat class, on Solaris Cove and Ironvale
+  Spillway.
+
+Arcade Race, Ring Slalom and Hazard Gauntlet work on all three courses.
+
+### Nine boats
+
+There are Novice, Pro and Expert boats. To unlock the ninth, the Apex Phantom, win the Pro or Expert Championship.
+
+### Graphics switch: HIGH PERFORMANCE / HIGH QUALITY
+
+The game starts on **HIGH PERFORMANCE** every time you open it. (A Low or Medium choice made in Settings is kept.)
+To switch, click the control or press **G** on the title, course, boat or pause screen. HIGH QUALITY asks much more of
+your graphics card. It needs WebGPU; without it, the game runs as High Performance.
+
+## Not tested yet
+
+- **Online play on two real PCs.** It has not been tried on a home network, over the internet or over a VPN.
+- **A gamepad.** The game has gamepad controls, but they have not been tried with a real gamepad.
+
+---
+
+## For developers
+
+You need Node.js 22 or newer (`npm run package:win` needs 22.2 or newer).
+
+```
+npm ci
+npm run dev                 # the game, with live reload
+npm run build               # type check, then the web build in dist/
+npm test
+npm run typecheck           # game, tests and dev pages
+npm run typecheck:server    # multiplayer host server
+npm run build:server        # host server in dist-server/
+npm run package:win         # Windows zip in release/
+npm run mp:smoke            # two players on one PC; first run: npx vite build, npm run build:server
+```
+
+A push to `main` builds the web version and publishes it (`.github/workflows/publish.yml`).
+
+- **Stack:** TypeScript (strict), Vite, Three.js (`three/webgpu` and `three/tsl`) with a WebGL2 fallback, GPU compute
+  written in TSL, Web Audio (including `AudioWorklet`) and the Gamepad API. The multiplayer host server runs on Node.js
+  and uses `ws`.
+- **Water and rendering:** a spectral FFT ocean, a boat-centred shallow-water simulation for wakes, absorption,
+  refraction, caustics, screen-space reflections and ambient occlusion, cascaded shadow maps, GPU spray particles and
+  water droplets on the camera lens. The graphics presets differ in how much of this they use. For example, the ocean
+  has 3 cascades and the wake grid is 512×512 on High and above, and the spray budget passes 100,000 particles only
+  on Ultra and HIGH QUALITY.
+- **Boats:** Valkyrie GT, Ironclad Mk-IV and Sunrunner (Novice); Barracuda X, Trident Zero and Corsair V12 (Pro);
+  Spectre Apex, Kraken-9 and the unlockable Apex Phantom (Expert).
+- [`STORMWAKE_PROMPT.md`](./STORMWAKE_PROMPT.md): the original design and build specification. It designs five
+  courses; Synesthesia Rapids is a bonus beyond them.
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md): how the first build was split into modules, and what each one
+  exports.
+- [`docs/MULTIPLAYER.md`](./docs/MULTIPLAYER.md): building the zip, hosting, networking and the two-PC checklist.
+- [`docs/tracks/`](./docs/tracks/): course notes.

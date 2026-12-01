@@ -8,7 +8,7 @@ import type { AIArchetype, AIDirectorOptions, AIRaceInfo, IAIDirector } from './
 import { AIWorld } from './AIWorld';
 import { PathLibrary } from './PathModel';
 import { Racer, type AIStats, type DriverCtx } from './Racer';
-import { RubberBandDirector } from './RubberBand';
+import { COURSE_PACE, RubberBandDirector } from './RubberBand';
 
 export interface AIDirectorDebug {
   readonly stats: AIStats;
@@ -23,10 +23,11 @@ class AIDirector implements IAIDirector, AIDirectorDebug {
   private readonly ctx: DriverCtx;
   private readonly racers: Racer[] = [];
   private readonly byId: (Racer | undefined)[] = new Array(MAX_BOATS).fill(undefined);
-  private readonly bands = new RubberBandDirector();
+  private readonly bands: RubberBandDirector;
   private disposed = false;
 
   constructor(opts: AIDirectorOptions) {
+    this.bands = new RubberBandDirector(COURSE_PACE[opts.layout.id]);
     const paths = new PathLibrary(opts.spline);
     this.ctx = {
       sim: opts.sim,
@@ -68,6 +69,8 @@ class AIDirector implements IAIDirector, AIDirectorDebug {
     const progress = info.progress;
     const playerProg = progress[info.playerId];
     const playerDist = playerProg ? playerProg.distance : 0;
+    const humans = info.humans;
+    const several = humans !== undefined && humans !== null && humans.length > 0;
     this.bands.beginTick();
     for (let i = 0; i < this.racers.length; i++) {
       const r = this.racers[i]!;
@@ -76,10 +79,31 @@ class AIDirector implements IAIDirector, AIDirectorDebug {
       if (!input) continue;
       const prog = progress[boat.id];
       const lap = prog ? prog.lap : 1;
-      this.bands.update(
-        boat, player, playerDist, prog ? prog.distance : 0, lap >= info.lapCount, dt,
-      );
-      if (!info.racing || boat.frozen) {
+      const own = prog ? prog.distance : 0;
+      let reference = player;
+      let referenceDist = playerDist;
+      if (several) {
+        // The nearest human in space drives stability and masking; the nearest in race distance drives the pace.
+        let bestSpace = Infinity;
+        let bestRace = Infinity;
+        for (let k = 0; k < humans.length; k++) {
+          const human = boats[humans[k]!];
+          if (!human) continue;
+          const space = human.position.distanceToSquared(boat.position);
+          if (space < bestSpace) {
+            bestSpace = space;
+            reference = human;
+          }
+          const race = progress[human.id]?.distance ?? 0;
+          if (Math.abs(race - own) < bestRace) {
+            bestRace = Math.abs(race - own);
+            referenceDist = race;
+          }
+        }
+      }
+      this.bands.update(boat, reference, referenceDist, own, lap >= info.lapCount, dt);
+      const cruising = info.cruiseFinished === true && boat.finished;
+      if ((!info.racing && !cruising) || boat.frozen) {
         r.idle(input);
         continue;
       }

@@ -15,8 +15,13 @@
  *
  * Boat filter: the sim emits per-boat events and the player is always boat 0, so every event here counts only for
  * boat 0. (-1 means "table-wide" and is accepted only for `callout`, which this part does not listen to.)
+ *
+ * On a trip course each wash first asks TripHudSource.requestHudFlash (no source, no wash) and takes the slow,
+ * dim shape and colours of trip/flashSafeHud. The callout, chip and sound still tell the player what happened.
  */
+import type { TripHudSource } from '../../core/contracts';
 import { ClassCell, StyleCell, el, retrigger } from '../kit/dom';
+import { tripCourseOf } from '../trip/types';
 import type { HudPart, UIContext } from '../types';
 import { SLIP_STEPS, WALL_FLASH_GAP, seeded, slipStep } from './partsBLogic';
 
@@ -119,7 +124,7 @@ function buildStreaks(): StreakSpec[] {
 
 const SS_STR: string[] = Array.from({ length: SLIP_STEPS + 1 }, (_, i) => String(i / SLIP_STEPS));
 
-export function createEdgeFx(ctx: UIContext): HudPart {
+export function createEdgeFx(ctx: UIContext, trip?: TripHudSource): HudPart {
   ctx.addStyle('hudb-edgefx', CSS);
 
   const slip = el('div', { class: 'hb-ef__slip' },
@@ -144,24 +149,31 @@ export function createEdgeFx(ctx: UIContext): HudPart {
   let lastStep = -1;
   let clock = 0;
   let lastWall = -10;
+  let onTrip = false;
+  const wash = (node: HTMLElement, strength: number): void => {
+    if (onTrip && trip?.requestHudFlash(strength) !== true) return;
+    retrigger(node, 'is-on');
+  };
 
   const offs = [
-    ctx.bus.on('ring:miss', (e) => { if (e.boat === 0) retrigger(flashMiss, 'is-on'); }),
+    ctx.bus.on('ring:miss', (e) => { if (e.boat === 0) wash(flashMiss, 1); }),
     ctx.bus.on('pickup', (e) => {
       if (e.boat !== 0) return;
-      retrigger(e.value === 1 ? flashRed : e.value === 2 ? flashGold : flashBlue, 'is-on');
+      wash(e.value === 1 ? flashRed : e.value === 2 ? flashGold : flashBlue, 0.6);
     }),
     ctx.bus.on('collide:wall', (e) => {
       if (e.boat !== 0 || clock - lastWall < WALL_FLASH_GAP) return;
       lastWall = clock;
-      flashWall.classList.toggle('is-hard', e.value >= 0.5); // hard hit: stronger flash (NaN counts as soft)
-      retrigger(flashWall, 'is-on');
+      const hard = e.value >= 0.5; // hard hit: stronger flash (NaN counts as soft)
+      flashWall.classList.toggle('is-hard', hard);
+      wash(flashWall, hard ? 0.9 : 0.5);
     }),
   ];
 
   return {
     el: root,
-    start() {
+    start(layout) {
+      onTrip = tripCourseOf(layout) !== null;
       lastStep = -1;
       lastWall = -10;
       for (const f of flashes) f.classList.remove('is-on');

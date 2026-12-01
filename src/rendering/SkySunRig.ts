@@ -9,10 +9,13 @@
  * material). Only a change of shadow resolution replaces it: resizing live cascade maps in r187
  * leaves bind groups pointing at destroyed depth textures. It also re-splits whenever the
  * camera's FOV or aspect moves (speed FOV warp).
+ *
+ * cascadeShadows() lends the cascade maps to the water (HIGH QUALITY sun shadows).
  */
 import * as THREE from 'three/webgpu';
 import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import type { EnvironmentSpec, QualityPreset } from '../core/types';
+import { withExtremeKnobs } from '../core/quality';
 import { smoothstep } from '../core/math';
 
 export interface ShadowConfig {
@@ -22,6 +25,7 @@ export interface ShadowConfig {
 }
 
 export const SHADOW_CONFIG: Record<QualityPreset, ShadowConfig> = {
+  extreme: { mapSize: 2048, splits: [35, 140, 550] }, // = ultra
   ultra: { mapSize: 2048, splits: [35, 140, 550] },
   high: { mapSize: 1536, splits: [35, 140, 550] },
   medium: { mapSize: 1024, splits: [35, 140, 550] },
@@ -29,6 +33,13 @@ export const SHADOW_CONFIG: Record<QualityPreset, ShadowConfig> = {
   // `low` just reaches less far, so the far cascade holds fewer casters.
   low: { mapSize: 768, splits: [30, 90, 240] },
 };
+
+/** The preset's shadow setup, with HIGH QUALITY's knobs applied. Resolved at call time. */
+export function shadowConfigFor(quality: QualityPreset): ShadowConfig {
+  return withExtremeKnobs<ShadowConfig>(quality, SHADOW_CONFIG[quality], { shadowRes: { mapSize: 3072 } });
+}
+
+const NO_SHADOWS: readonly THREE.DirectionalLightShadow[] = Object.freeze([]);
 
 /** Fill `target` with CSMShadowNode break fractions (of min(camera.far, maxFar)). */
 export function cascadeBreaks(splits: readonly number[], far: number, target: number[]): number[] {
@@ -98,9 +109,10 @@ export class SkySunRig {
   private lastAspect = -1;
   private lastNear = -1;
   private lastFar = -1;
+  private shadowList: readonly THREE.DirectionalLightShadow[] = NO_SHADOWS;
 
   constructor(quality: QualityPreset) {
-    const config = SHADOW_CONFIG[quality];
+    const config = shadowConfigFor(quality);
     const sun = new THREE.DirectionalLight(0xffffff, 1);
     sun.name = 'StormwakeSun';
     sun.castShadow = true;
@@ -159,12 +171,22 @@ export class SkySunRig {
 
   /** True when `quality` needs different shadow maps, which means a new rig. */
   needsRebuildFor(quality: QualityPreset): boolean {
-    return SHADOW_CONFIG[quality].mapSize !== this.sun.shadow.mapSize.width;
+    return shadowConfigFor(quality).mapSize !== this.sun.shadow.mapSize.width;
+  }
+
+  /**
+   * The cascades' shadow objects, near to far. Empty until a lit material has compiled and built them.
+   * The same array every call, so it is safe to read each frame.
+   */
+  cascadeShadows(): readonly THREE.DirectionalLightShadow[] {
+    const lights = this.cascadeLights();
+    if (lights.length !== this.shadowList.length) this.shadowList = lights.map((light) => light.shadow);
+    return this.shadowList;
   }
 
   /** Apply the cascade reach of a preset with the same map size. */
   setReach(quality: QualityPreset): void {
-    const splits = SHADOW_CONFIG[quality].splits;
+    const splits = shadowConfigFor(quality).splits;
     for (let i = 0; i < splits.length; i++) this.splits[i] = splits[i]!;
     this.csm.maxFar = splits[splits.length - 1]!;
     this.lastFov = -1; // force a re-split

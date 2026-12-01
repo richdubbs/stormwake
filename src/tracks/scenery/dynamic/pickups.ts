@@ -5,12 +5,16 @@
  * Draw calls: ONE InstancedMesh each for canister caps (library titanium), glowing cores and holographic
  * rings, covering every pickup of every kind (per-instance colour/scale), plus one fx.beam per gold core.
  * Index i of layout.pickups matches world.pickupReadyAt[i]; pickups scale-pop in/out in ~0.15 s.
+ * Surface canisters (with their rings, lights and beams) ride the waves by the simulation's own offset (floating.ts), and a
+ * collected canister arcs into the grabbing boat in 120 ms (magnet.ts).
  * update() allocates nothing: phases/orientations are precomputed and scratch objects are shared.
  */
 import * as THREE from 'three/webgpu';
 import type { PickupKind } from '../../../core/types';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
-import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../kit/types';
+import type { BuildContext, DynamicPart, LightSource, SceneryModule, TrackFrame } from '../kit/types';
+import { FloatSet, pickupRides } from './floating';
+import { PickupMagnet } from './magnet';
 import {
   Owner, UP, addPhaseAttribute, createInstanced, dist2, frameQuat, holoTubeMaterial, instanceEmissiveMaterial, phaseOf, popScale,
 } from './gameplayKit';
@@ -93,12 +97,17 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
   const vis = new Float32Array(n); // 0..1 (pop)
   const burst = new Float32Array(n); // collect flash 1..0
   let ringTotal = 0;
+  const float = new FloatSet(ctx, n);
+  const rides = new Uint8Array(n);
+  const magnet = new PickupMagnet(n, ctx.boats);
   const f: TrackFrame = ctx.frame(0, 0, 0, 0);
   for (let i = 0; i < n; i++) {
     const p = pickups[i]!;
     ctx.frame(p.branch, p.s, p.u, p.h ?? 1.2, f);
     kinds.push(p.kind);
     px[i] = f.x; py[i] = f.y; pz[i] = f.z;
+    float.set(i, p, f.x, f.y, f.z);
+    rides[i] = pickupRides(ctx.water, p.h ?? 1.2) ? 1 : 0;
     phase[i] = phaseOf(i, 3);
     ringMax[i] = Math.max(0.75, (p.h ?? 1.2) - LOOK[p.kind].bob - 0.08); // keep the lowest arc out of the water
     baseQuat.push(frameQuat(f, new THREE.Quaternion()));
@@ -126,6 +135,7 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
 
   // gold beacon shafts + sparing real lights
   const beams: Array<{ mesh: THREE.Mesh; i: number }> = [];
+  const lamps: Array<LightSource | undefined> = new Array(n).fill(undefined);
   for (let i = 0; i < n; i++) {
     const kind = kinds[i]!;
     if (kind === 'gold') {
@@ -140,8 +150,9 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
       const base = kind === 'gold' ? 60 : 42;
       const ph = phase[i]!;
       const idx = i;
-      ctx.lights.add({
+      lamps[i] = ctx.lights.add({
         x: px[i]!, y: py[i]! + 0.3, z: pz[i]!, color: look.color, intensity: base, distance: kind === 'gold' ? 24 : 18,
+        moving: true,
         pulse: (time: number) => vis[idx]! * (0.82 + 0.18 * Math.sin(time * 3.1 + ph)),
       });
     }
@@ -150,12 +161,15 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
   // collect flash
   owner.on(ctx.bus.on('pickup', (e) => {
     const k = e.other;
-    if (k >= 0 && k < n) burst[k] = 1;
+    if (k < 0 || k >= n) return;
+    burst[k] = 1;
+    if (slotOf[k]! >= 0) magnet.start(k, e.boat); // only a canister that is on screen flies
   }));
 
   // scratch
   const m4 = new THREE.Matrix4();
   const pos = new THREE.Vector3();
+  const can = new THREE.Vector3(); // the canister: at its rest point, or on its way into a boat
   const sca = new THREE.Vector3();
   const q = new THREE.Quaternion();
   const q2 = new THREE.Quaternion();
@@ -184,8 +198,9 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
         }
         const kind = kinds[i]!;
         const look = LOOK[kind];
-        const active = (v > 0.001 || b > 0.001) && dist2(camera, px[i]!, py[i]!, pz[i]!) < cull2;
+        const active = (v > 0.001 || b > 0.001 || magnet.flying(i)) && dist2(camera, px[i]!, py[i]!, pz[i]!) < cull2;
         if (!active) {
+          magnet.cancel(i);
           slotOf[i] = -1;
           ringSlotOf[i] = -1;
           continue;
@@ -195,12 +210,21 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
         const ph = phase[i]!;
         const bob = Math.sin(time * 1.6 + ph) * look.bob;
         const spin = time * look.spin + ph;
-        const pop = popScale(v, target === 1) * look.scale;
-        pos.set(px[i]!, py[i]! + bob, pz[i]!);
+        const rise = rides[i] === 1 ? float.offset(i, time) : 0;
+        pos.set(px[i]!, py[i]! + bob + rise, pz[i]!);
+        const lamp = lamps[i];
+        if (lamp) lamp.y = py[i]! + 0.3 + rise;
+        can.copy(pos);
+        const flight = magnet.step(i, dt, can);
+        if (flight === 'arrived') {
+          v = 0;
+          vis[i] = 0; // it went into the boat: nothing is left behind to shrink
+        }
+        const pop = (flight === 'flying' ? magnet.shrink : popScale(v, target === 1)) * look.scale;
         // canister: spin about the vertical, tiny sway
         eul.set(Math.sin(time * 1.1 + ph) * 0.06, spin, Math.cos(time * 0.9 + ph) * 0.05, 'YXZ');
         q.setFromEuler(eul);
-        m4.compose(pos, q, sca.set(pop, pop, pop));
+        m4.compose(can, q, sca.set(pop, pop, pop));
         slotOf[i] = wc;
         caps.setMatrixAt(wc, m4);
         cores.setMatrixAt(wc, m4);
@@ -249,6 +273,7 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
         const v = vis[bm.i]!;
         bm.mesh.visible = v > 0.01;
         bm.mesh.scale.set(v, 1, v);
+        bm.mesh.position.y = py[bm.i]! - 0.5 + (rides[bm.i] === 1 ? float.offset(bm.i, time) : 0);
       }
     },
     dispose() {

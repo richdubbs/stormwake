@@ -4,8 +4,8 @@
  *
  * Visible in 'gauntlet' mode, plus ALWAYS for layout hazards flagged `always: true`. A hazard is hidden
  * (scale-pop) while world && world.time < world.hazardReadyAt[i] (exploded; i indexes layout.hazards).
- * Draw calls: mine hull + mine tips + drums + debris = 4 InstancedMeshes; they bob on the swell (sinus,
- * precomputed phases) and slowly rotate. update() allocates nothing.
+ * Draw calls: mine hull + mine tips + drums + debris = 4 InstancedMeshes; they ride the waves where their hitboxes
+ * are (floating.ts), with a small sine bob of their own, and slowly rotate. update() allocates nothing.
  */
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -14,6 +14,7 @@ import type { GameMode } from '../../../core/types';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import { smoothstepRev } from '../kit/fxImpl';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../kit/types';
+import { FloatSet } from './floating';
 import { Owner, UP, addPhaseAttribute, createInstanced, dist2, phaseOf, popScale, timeNode } from './gameplayKit';
 
 const POP_SECONDS = 0.12;
@@ -195,10 +196,13 @@ export const buildHazards: SceneryModule = (ctx: BuildContext) => {
   const vis = new Float32Array(n);
   const f: TrackFrame = ctx.frame(0, 0, 0, 0);
   const rng = ctx.rng('hazards');
+  const float = new FloatSet(ctx, n);
+  const sineShare = ctx.water ? 0.35 : 1; // on real waves the prop's own bob is only a shiver
   for (let i = 0; i < n; i++) {
     const d = defs[i]!;
     ctx.frame(d.branch, d.s, d.u, d.h ?? 0, f);
     px[i] = f.x; py[i] = f.y; pz[i] = f.z;
+    float.set(i, d, f.x, f.y, f.z);
     yaw0[i] = rng() * Math.PI * 2;
     phase[i] = phaseOf(i, 11);
     always[i] = d.always ? 1 : 0;
@@ -247,7 +251,7 @@ export const buildHazards: SceneryModule = (ctx: BuildContext) => {
         const s = used[kind]++;
         slotOf[i] = s;
         const ph = phase[i]!;
-        const bob = Math.sin(time * 1.25 + ph) * bobAmp[kind];
+        const bob = Math.sin(time * 1.25 + ph) * bobAmp[kind] * sineShare + float.clamped(i, time);
         const w = wobble[kind];
         eul.set(Math.sin(time * 0.9 + ph * 1.3) * w, yaw0[i]! + time * spinRate[kind], Math.sin(time * 1.1 + ph) * w, 'YXZ');
         q.setFromEuler(eul);

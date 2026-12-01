@@ -36,6 +36,11 @@ export const PICKUP_GRAB_VERTICAL = 4.5;
 export const PICKUP_DEFAULT_HEIGHT = 1.1; // m above the water when a PickupDef has no `h`
 export const GOLD_HYPER_SURGE = 2.5;
 
+// ───────────── Course props that come back (world/respawn.ts) ─────────────
+export const PROP_RESPAWN_DELAY = 20; // s after it was used up, at the earliest
+export const PROP_RESPAWN_CLEAR = 40; // m: no boat may be closer
+export const PROP_RESPAWN_PASSED = 150; // m the player must be past it, along the course and in a straight line
+
 // ───────────── Surge Vault [2.4] ─────────────
 export const VAULT_COST = 0.8;
 export const VAULT_MIN_FUEL = 0.5;
@@ -52,6 +57,11 @@ export const VAULT_COOLDOWN = 0.3;
 export const VAULT_CHAIN_WINDOW = 0.22;
 export const VAULT_CHAIN_MOMENTUM = 1.05;
 export const VAULT_COYOTE = 0.1; // s after leaving the water in which a vault is still accepted
+/**
+ * s the player's jump press is held when the hull is off the water; it fires on the next contact. The same length as
+ * the chain window, so a press just before a Clean Skim touchdown counts like one just after it (a Double Vault).
+ */
+export const VAULT_BUFFER = 0.22;
 /** Class loft multiplier ("colossal jump loft" for Expert). */
 export const VAULT_CLASS_LOFT = { novice: 0.92, pro: 1, expert: 1.14 } as const;
 
@@ -76,6 +86,41 @@ export const LAND_HEAVY_DEG = 26;
 export const LAND_HEAVY_FALL = 24; // m/s (spec: 18; raised so 20-35 m ramp jumps can still land clean)
 export const LAND_MIN_CLEARANCE = 1.5; // m the hull must have risen above the surface for a flight to be graded
 export const VAULT_MAX_VY = 26.2; // m/s: caps vault + ramp launches at ~35 m apex
+/**
+ * Launch ceiling while any hull probe rests on a ramp: the hull forces may not push the vertical speed past the larger
+ * of RAMP_VY_MARGIN x the rate the ramp face rises under the boat and RAMP_VY_KICK. Without a ceiling the
+ * anti-penetration spring fires a hull that met the wedge low in a wave trough 20-35 m into the air, off the course.
+ * Speed the hull already had (a vault, a wave, a wake jump) is kept, and flights under the ceiling are untouched.
+ * RAMP_VY_KICK (about 8.5 m of free rise) is what keeps the low reef ramp working as the way into the Grotto, 5 m up
+ * at the cave mouth: with the margin alone most wave phases fall short even at 185 kt. At 13.5 and above, Solaris
+ * floating ramp A starts to throw boats off the course again. The solver also keeps a climb from decaying before the
+ * lip (vertical speed stays at least min(current, face rise rate)), so the speed a hull leaves with is repeatable.
+ */
+export const RAMP_VY_MARGIN = 1.15;
+export const RAMP_VY_KICK = 13; // m/s
+/**
+ * The player's big air: v0.1.0's jumps, for a fast, deliberate run. The ceiling above lifts toward RAMP_BIG_AIR_VY_MAX
+ * when all of these hold: the player's own hull (rivals keep the ceiling), not tumbling, Overdrive or at least
+ * RAMP_BIG_AIR_THROTTLE, bow and travel within RAMP_BIG_AIR_ALIGN_COS of the ramp axis, hull centre within the ramp's
+ * width, and a predicted flight that comes down on the course. The extra fades in with speed along the ramp between
+ * _SPEED_LO and _SPEED_HI: none at 124 kt or less, so the wave-trough catapult stays gone (every hull cruises at 132 kt
+ * or more). Beat courses never get it: their ramps and superjump were tuned under the ceiling.
+ */
+export const RAMP_BIG_AIR_SPEED_LO = 124; // kt
+export const RAMP_BIG_AIR_SPEED_HI = 136; // kt
+export const RAMP_BIG_AIR_VY_MAX = 27; // m/s: about 37 m of free rise; v0.1.0's reef ramp peaked at 25 to 27
+export const RAMP_BIG_AIR_THROTTLE = 0.5;
+export const RAMP_BIG_AIR_ALIGN_COS = 0.9; // about 26 degrees
+/**
+ * "On the course": both where the arc comes down and where the hull would be RAMP_BIG_AIR_RUNOUT later, still going
+ * straight (room to turn, and cover for a landing in a wave trough), are within RAMP_BIG_AIR_EDGE of the channel. When
+ * the full launch would not be, the largest one found in RAMP_BIG_AIR_SEARCH_STEPS bisections that would is allowed.
+ * A shorter run-out gives more air on Solaris floating ramp A, whose big arcs end at the outside of a bend, but throws
+ * more straight, unsteered flights off the course there (at 0.5 s: 38 of 576 against 15).
+ */
+export const RAMP_BIG_AIR_EDGE = 6; // m beyond the channel's half width
+export const RAMP_BIG_AIR_RUNOUT = 0.8; // s
+export const RAMP_BIG_AIR_SEARCH_STEPS = 3;
 export const LAND_CLEAN_KEEP = 0.97;
 export const LAND_HEAVY_KEEP = 0.82;
 export const LAND_NOSE_KEEP = 0.62;

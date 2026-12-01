@@ -10,7 +10,7 @@ import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { createTrackCursor, createTrackSample, type PlayableTrackId, type TrackPos } from '../src/core/types';
 import { wrapDelta } from '../src/core/math';
 
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale'];
+const IDS: PlayableTrackId[] = ['solaris', 'ironvale', 'synesthesia'];
 const SLOWEST_BASE_KT = 132; // Ironclad MK-IV
 const KT = 0.514444;
 

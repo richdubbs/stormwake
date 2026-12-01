@@ -283,6 +283,35 @@ describe('finish event position', () => {
     bus.emit('finish', 0, 1); bus.emit('finish', 0, 0.9999999); bus.emit('finish', 0, 2);
     expect(k.cues).toEqual(['firstPlace', 'firstPlace', 'raceOver']);
   });
+  it('a solo event never calls FIRST PLACE, whether the event or the sink says it was solo', () => {
+    const run = (other: number, field?: number): AnnouncerCue[] => {
+      const k = makeSink(); const bus = new EventBus();
+      const r = new EventRouter(field === undefined ? k.sink : { ...k.sink, fieldSize: () => field });
+      bus.onAny((e) => r.handle(e));
+      bus.emit('finish', 0, 1, null, 80, other);
+      expect(k.calls.map((c) => c.id)).toEqual(['finish_fanfare']); // the fanfare stays either way
+      return k.cues;
+    };
+    expect(run(1)).toEqual(['raceOver']);
+    expect(run(-1, 1)).toEqual(['raceOver']);
+    expect(run(-1, 12)).toEqual(['firstPlace']);
+    expect(run(-1, 0)).toEqual(['firstPlace']); // not known
+    expect(run(12, 1)).toEqual(['firstPlace']); // the event's own count wins
+  });
+});
+
+describe('The Drop (music-reactive course)', () => {
+  it('is a centred alert at the trigger and a lowered spatial boom at the impact', () => {
+    const k = makeSink(300); const bus = new EventBus(); const r = new EventRouter(k.sink);
+    bus.onAny((e) => r.handle(e));
+    bus.emit('catastrophe', -1, 0, { x: 1, y: 2, z: 3 }, 0, 0, 'The Drop');
+    bus.emit('catastrophe', -1, 1, { x: 1, y: 2, z: 3 }, 0, 0, 'The Drop');
+    expect(k.calls).toEqual([
+      { id: 'finallap_alert', gain: 1, rate: 0.7, spatial: false, delay: 0 },
+      { id: 'barge_impact', gain: 1, rate: 0.75, spatial: true, delay: soundDelay(300) },
+    ]);
+    expect(k.cues).toEqual([]); // no announcer line
+  });
 });
 
 import { createSpeechAnnouncer } from '../src/audio/announcer/speech';

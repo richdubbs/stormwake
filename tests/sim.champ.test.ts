@@ -2,15 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { BOAT_BY_ID, RIVAL_NAMES } from '../src/boats/boatCatalog';
 import type { IChampionship } from '../src/core/contracts';
 import { TRACKS } from '../src/tracks/trackCatalog';
-import type { BoatClass, Medal, RaceConfig, RaceResults, StandingRow } from '../src/core/types';
-import {
-  ITINERARIES, POINTS, REFERENCE_PARS, loadChampionship, startChampionship,
-} from '../src/game/Championship';
+import type { BoatClass, Medal, PlayableTrackId, RaceConfig, RaceResults, StandingRow } from '../src/core/types';
+import { ITINERARIES, POINTS, loadChampionship, startChampionship } from '../src/game/Championship';
 import { defaultRaceConfig, hashSeed } from '../src/game/config';
 import { RIVALS } from '../src/game/rivals';
+import { getTrackLayout } from '../src/tracks/layouts';
 
 const CLASSES: BoatClass[] = ['novice', 'pro', 'expert'];
 const ROUNDS: Record<BoatClass, number> = { novice: 4, pro: 5, expert: 6 };
+
+/** The [gold, silver, bronze] times RaceSession awards the medals of a solo event against. */
+const parOf = (track: PlayableTrackId, mode: 'slalom' | 'gauntlet'): [number, number, number] => getTrackLayout(track).par[mode];
 
 // ───────────────────────────── fake results ─────────────────────────────
 
@@ -51,7 +53,7 @@ function soloResults(config: RaceConfig, totalTime: number, medal: Medal | null)
 /** Record every remaining round with the player winning it (1st in races, gold in solo events). */
 function winEverything(c: IChampionship): void {
   for (let cfg = c.nextConfig(); cfg; cfg = c.nextConfig()) {
-    c.record(cfg.mode === 'arcade' ? raceResults(cfg, 1) : soloResults(cfg, REFERENCE_PARS[cfg.trackId][cfg.mode][0] - 1, 'gold'));
+    c.record(cfg.mode === 'arcade' ? raceResults(cfg, 1) : soloResults(cfg, parOf(cfg.trackId, cfg.mode as 'slalom')[0] - 1, 'gold'));
   }
 }
 
@@ -198,7 +200,7 @@ describe('championship scoring', () => {
       expect(after - before).toBe(POINTS.reduce((a, b) => a + b, 0));
       return pointsOf(c, 'YOU') - 0;
     };
-    const [g, s, b] = REFERENCE_PARS.ironvale.slalom;
+    const [g, s, b] = parOf('ironvale', 'slalom');
     expect(slalom('gold', g - 1)).toBe(12); // a gold time beats every rival
     expect(slalom('gold', g)).toBe(12);
     const silver = slalom('silver', (g + s) / 2);
@@ -210,6 +212,46 @@ describe('championship scoring', () => {
     // better times never score worse
     expect(slalom('gold', g - 1)).toBeGreaterThanOrEqual(silver);
     expect(silver).toBeGreaterThanOrEqual(bronze);
+  });
+
+  it('every medal earned on the layout pars scores, and a slower time never scores more', { timeout: 30_000 }, () => {
+    // Every (track, mode) solo round of every tour, judged against the same layout.par the race session uses.
+    let checked = 0;
+    for (const cls of CLASSES) {
+      ITINERARIES[cls].forEach((round, at) => {
+        if (round.mode === 'arcade') return;
+        const [g, s, b] = parOf(round.track, round.mode);
+        for (const seed of [1, 99, 777, 31337, 20240229]) {
+          /** Points the player takes in round `at` for a time of `t` seconds, with the medal the race would award. */
+          const score = (t: number): number => {
+            const c = start(cls, seed);
+            for (let k = 0; k < at; k++) c.record(resFor(c.nextConfig()!));
+            const before = pointsOf(c, 'YOU');
+            const medal: Medal | null = t <= g ? 'gold' : t <= s ? 'silver' : t <= b ? 'bronze' : null;
+            c.record(soloResults(c.nextConfig()!, t, medal));
+            return pointsOf(c, 'YOU') - before;
+          };
+          const tag = `${cls} ${round.track} ${round.mode} seed ${seed}`;
+          let last = Infinity;
+          for (let t = g - 1; t <= b + 8; t += 0.05) {
+            const p = score(t);
+            expect(p, `${tag}: ${t.toFixed(2)} s scores more than a faster time`).toBeLessThanOrEqual(last);
+            last = p;
+          }
+          expect(score(g), `${tag} gold limit`).toBe(POINTS[0]);
+          // silver: 3rd..6th for all but the very best of the band; the limit still pays
+          expect(score(g + 0.25 * (s - g)), `${tag} good silver`).toBeLessThanOrEqual(POINTS[2]!);
+          expect(score(g + 0.25 * (s - g)), `${tag} good silver`).toBeGreaterThanOrEqual(POINTS[3]!);
+          expect(score(s), `${tag} silver limit`).toBe(POINTS[5]);
+          // bronze: 6th..8th, never 9th (which pays nothing)
+          expect(score(s + 0.01), `${tag} best bronze`).toBeLessThanOrEqual(POINTS[5]!);
+          expect(score(b), `${tag} bronze limit`).toBeGreaterThanOrEqual(POINTS[7]!);
+          expect(score(b + 0.01), `${tag} no medal`).toBe(0);
+          checked++;
+        }
+      });
+    }
+    expect(checked).toBeGreaterThanOrEqual(25);
   });
 
   it('solo times are deterministic: same championship, same rounds, same table', () => {
@@ -275,7 +317,7 @@ describe('championship result: winner, Phantom unlock, completion', () => {
   it('finishing second overall is not a win', () => {
     const c = start('expert');
     for (let cfg = c.nextConfig(); cfg; cfg = c.nextConfig()) {
-      c.record(cfg.mode === 'arcade' ? raceResults(cfg, 2) : soloResults(cfg, REFERENCE_PARS[cfg.trackId][cfg.mode][0] * 1.05, 'silver'));
+      c.record(cfg.mode === 'arcade' ? raceResults(cfg, 2) : soloResults(cfg, parOf(cfg.trackId, cfg.mode as 'slalom')[0] * 1.05, 'silver'));
     }
     const v = c.view();
     expect(v.complete).toBe(true);
@@ -321,7 +363,7 @@ describe('championship persistence', () => {
         expect(back.serialize()).toBe(json);
         const cfg = c.nextConfig();
         if (!cfg) break;
-        const res = cfg.mode === 'arcade' ? raceResults(cfg, 1 + (guard % 5)) : soloResults(cfg, REFERENCE_PARS[cfg.trackId][cfg.mode][1], 'silver');
+        const res = cfg.mode === 'arcade' ? raceResults(cfg, 1 + (guard % 5)) : soloResults(cfg, parOf(cfg.trackId, cfg.mode as 'slalom')[1], 'silver');
         c.record(res);
         back.record(res);
         expect(back.view()).toEqual(c.view());
@@ -379,7 +421,7 @@ describe('championship persistence', () => {
 });
 
 const resFor = (cfg: RaceConfig): RaceResults =>
-  cfg.mode === 'arcade' ? raceResults(cfg, 1) : soloResults(cfg, REFERENCE_PARS[cfg.trackId][cfg.mode][0] - 1, 'gold');
+  cfg.mode === 'arcade' ? raceResults(cfg, 1) : soloResults(cfg, parOf(cfg.trackId, cfg.mode as 'slalom')[0] - 1, 'gold');
 
 describe('review fixes: only the offered round counts, saves always reload', () => {
   it('a foreign result with the right track and mode but another seed is ignored and the save still loads', () => {

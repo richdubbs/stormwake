@@ -75,6 +75,7 @@ export type TonalSfxId =
  *  bridge_shriek [deafening metallic shriek/groan, rising pitch, rivets popping, 3.6 s]
  *  bridge_collapse (S) [massive steel crash + splashdown boom + long water wash, 6.0 s]
  *  barge_impact (S) [heavy hull plunge + boom + wash, 4.0 s]
+ *  barge_creak [the hanging barge straining: two heaves of stick-slip creak over a low hull groan, 2.2 s]
  *  gate_open / gate_close [hydraulic rumble + steel clank, 1.2 s each]
  *  loop_rain (S, loop) [dense rain on water, 8 s]   loop_wind [mono, loop, wind bed, 6 s]
  *  loop_waterfall [mono, loop, roaring cascade: low roar + broadband hiss, 7 s]
@@ -87,7 +88,7 @@ export type PhysicalSfxId =
   | 'wall_scrape' | 'wall_hit_soft' | 'wall_hit_hard' | 'boat_crunch' | 'aegis_smash'
   | 'break_wood' | 'break_shatter' | 'explosion_small' | 'explosion_big' | 'splash_big' | 'wakejump'
   | 'superstart_whoosh' | 'thunder_close' | 'thunder_far' | 'bridge_shriek' | 'bridge_collapse'
-  | 'barge_impact' | 'gate_open' | 'gate_close'
+  | 'barge_impact' | 'barge_creak' | 'gate_open' | 'gate_close'
   | 'loop_rain' | 'loop_wind' | 'loop_waterfall' | 'loop_drips' | 'ir_tunnel';
 
 export type SfxId = TonalSfxId | PhysicalSfxId;

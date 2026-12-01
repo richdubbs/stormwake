@@ -25,7 +25,7 @@ export interface WeatherLayer extends VFXLayer {
 }
 
 export function createWeatherLayer(
-  u: SharedUniforms, sceneDepth: Node | null, rainCount: number, speedCount: number,
+  u: SharedUniforms, sceneDepth: Node | null, rainCount: number, speedCount: number, rainAlpha = 1,
 ): WeatherLayer {
   const {
     Fn, If, Discard, float, vec2, vec3, vec4, fract, abs, max, exp, sin, cos, dot, cross, length, mix,
@@ -88,7 +88,9 @@ export function createWeatherLayer(
         const nearFade = smoothstep(0.7, 3.2, distance);
         const coverage = baseWidth.div(width).mul(0.55).add(0.45);
         const gust = sin(point.x.mul(0.11).add(point.z.mul(0.07)).add(u.time.mul(2.2))).mul(0.28).add(0.86);
-        const alpha = edge.mul(nearFade).mul(coverage).mul(gust).mul(select(isNear, float(0.32), float(0.24)));
+        const baseAlpha = edge.mul(nearFade).mul(coverage).mul(gust).mul(select(isNear, float(0.32), float(0.24)));
+        // Only the denser HIGH QUALITY rain adds a factor, so the other presets keep the same shader.
+        const alpha = rainAlpha === 1 ? baseAlpha : baseAlpha.mul(rainAlpha);
         // Streaks catch the sky, the lightning and the sun behind them.
         const view = toEye.div(max(distance, 0.01)).negate();
         const backlight = saturate(dot(view, u.sunDir)).pow(4).mul(1.1);

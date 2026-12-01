@@ -5,6 +5,9 @@
  *
  * Per tick (fixedStep): countdown/start rhythm -> AI inputs -> setLeaderProgress -> sim.step -> rules -> HUD.
  * Nothing is allocated per tick; everything is preallocated here. No Math.random: createRng(config.seed).
+ *
+ * Network races (deps.net, built by net/sync/PeerRace) share this: each machine runs the rules for the boats it owns
+ * and takes everyone else's progress from the network. With deps.net absent none of that exists.
  */
 import { BOAT_BY_ID } from '../boats/boatCatalog';
 import type { EventBus, XYZ } from '../core/EventBus';
@@ -16,7 +19,9 @@ import {
   type RacePhase, type RaceResults, type RacerProgress, type StandingRow, type StartRating, type TrackLayout,
 } from '../core/types';
 import { createAIDirector } from '../ai/AIDirector';
+import { inSightCone } from '../ai/RubberBand';
 import type { AIArchetype, AIRaceInfo, CreateAIDirector, IAIDirector } from '../ai/types';
+import type { NetSimulation, RaceNet } from '../net/contracts';
 import { createSimulation } from '../physics/Simulation';
 import type { TrackSpline } from '../tracks/TrackSpline';
 import type { WaterField } from '../water/AnalyticalWaves';
@@ -34,6 +39,8 @@ export interface RaceSessionDeps {
   bus: EventBus;
   /** Override the AI director factory (tests). Default: the real createAIDirector. */
   createAI?: CreateAIDirector;
+  /** A network race: who sits where, which boats this machine owns, and the others' progress. Arcade only. */
+  net?: RaceNet;
 }
 
 /** Player's grid slot in a full 12-boat arcade grid (solo modes start in slot 0). */
@@ -54,7 +61,7 @@ const SILENT_AI_ARCHETYPE: AIArchetype = 'apexCarver';
 
 export class RaceSession implements IRaceSession {
   readonly config: RaceConfig;
-  readonly sim: ISimulation;
+  readonly sim: ISimulation & NetSimulation;
   readonly player: BoatState;
   readonly hud: HudModel;
   readonly progress: RacerProgress[];
@@ -68,6 +75,12 @@ export class RaceSession implements IRaceSession {
   private readonly length: number; // main-line lap length, m
   private readonly attract: boolean;
   private readonly rng: () => number;
+
+  // Network race (null otherwise). boat 0 is the local human only when localPilot (false on the host's authority).
+  private readonly net: RaceNet | null;
+  private readonly localPilot: boolean;
+  private readonly owned: Uint8Array; // 1: this machine runs this boat's rules (all of them outside a network race)
+  private readonly remoteFinished: Uint8Array; // unowned boats whose finish has been announced
 
   // Per-boat static data.
   private readonly colors: string[];
@@ -93,8 +106,9 @@ export class RaceSession implements IRaceSession {
   private goodPending = false;
   private readonly rhythm = new StartRhythm();
 
-  // Checkpoint clock.
+  // Checkpoint gates and clock. Arcade announces the gates even with the clock off (classic unlimited time).
   private readonly clockEnabled: boolean;
+  private readonly gatesTracked: boolean;
   private readonly cpOrder: Int32Array; // layout indices sorted by in-lap distance, finish line (s = 0) last
   private readonly cpEffS: Float64Array;
   private readonly cpBonus: Float64Array;
@@ -143,51 +157,90 @@ export class RaceSession implements IRaceSession {
     this.length = deps.spline.mainLength;
     this.rng = createRng(config.seed);
     this.playerFinishedAt = -1;
+    const net = deps.net ?? null;
+    this.net = net;
+    this.localPilot = net ? net.localPilot : true;
     const solo = config.mode !== 'arcade';
-    const opponents = solo ? 0 : clamp(Math.floor(config.opponents), 0, MAX_BOATS - 1);
+    const opponents = net ? net.seats.length - 1
+      : solo ? 0 : clamp(Math.floor(config.opponents), 0, MAX_BOATS - 1);
 
     const sim = createSimulation({
       layout: deps.layout, spline: deps.spline, water: deps.water, bus: deps.bus, mode: config.mode,
       seed: config.seed,
     });
     this.sim = sim;
-    const playerSpec = BOAT_BY_ID[config.playerBoat];
-    this.player = sim.addBoat(playerSpec, { pilot: PLAYER_PILOT, livery: config.playerLivery, isPlayer: true });
-    for (let i = 0; i < opponents; i++) {
-      const r = RIVALS[i]!;
-      sim.addBoat(r.spec, { pilot: r.name, livery: r.livery, isPlayer: false });
+    const playerSpec = BOAT_BY_ID[net ? net.seats[0]!.boat : config.playerBoat];
+    if (net) {
+      for (let i = 0; i < net.seats.length; i++) {
+        const seat = net.seats[i]!;
+        sim.addBoat(BOAT_BY_ID[seat.boat], {
+          pilot: seat.pilot, livery: seat.livery, isPlayer: i === 0 && net.localPilot,
+        });
+      }
+      this.player = sim.boats[0]!;
+    } else {
+      this.player = sim.addBoat(playerSpec, { pilot: PLAYER_PILOT, livery: config.playerLivery, isPlayer: true });
+      for (let i = 0; i < opponents; i++) {
+        const r = RIVALS[i]!;
+        sim.addBoat(r.spec, { pilot: r.name, livery: r.livery, isPlayer: false });
+      }
     }
     this.boats = sim.boats;
     const n = this.boats.length;
     this.n = n;
+    this.owned = new Uint8Array(n).fill(1);
+    if (net) for (let i = 0; i < n; i++) this.owned[i] = net.owns(i) ? 1 : 0;
+    this.remoteFinished = new Uint8Array(n);
 
-    this.colors = [liveryColor(config.playerBoat, config.playerLivery, config.goldLivery)];
-    this.boatNames = [playerSpec.name];
-    for (let i = 0; i < opponents; i++) {
-      this.colors.push(RIVALS[i]!.color);
-      this.boatNames.push(RIVALS[i]!.spec.name);
-    }
+    if (net) {
+      this.colors = net.seats.map((seat) => liveryColor(seat.boat, seat.livery, seat.gold));
+      this.boatNames = net.seats.map((seat) => BOAT_BY_ID[seat.boat].name);
+      // The host decided the grid.
+      for (let i = 0; i < n; i++) sim.placeOnGrid(this.boats[i]!, net.seats[i]!.gridSlot, n);
+    } else {
+      this.colors = [liveryColor(config.playerBoat, config.playerLivery, config.goldLivery)];
+      this.boatNames = [playerSpec.name];
+      for (let i = 0; i < opponents; i++) {
+        this.colors.push(RIVALS[i]!.color);
+        this.boatNames.push(RIVALS[i]!.spec.name);
+      }
 
-    // Grid: the player at slot 8 (arcade) or 0 (solo); rivals fill the rest, quicker pilots toward the front.
-    const playerSlot = solo ? 0 : Math.min(PLAYER_GRID_SLOT, n - 1);
-    const rivalIds: number[] = [];
-    const key: number[] = [0];
-    for (let i = 1; i < n; i++) {
-      rivalIds.push(i);
-      key[i] = 1 - RIVALS[i - 1]!.skill + (this.rng() - 0.5) * 0.6;
+      // Grid: the player at slot 8 (arcade) or 0 (solo); rivals fill the rest, quicker pilots toward the front.
+      const playerSlot = solo ? 0 : Math.min(PLAYER_GRID_SLOT, n - 1);
+      const rivalIds: number[] = [];
+      const key: number[] = [0];
+      for (let i = 1; i < n; i++) {
+        rivalIds.push(i);
+        key[i] = 1 - RIVALS[i - 1]!.skill + (this.rng() - 0.5) * 0.6;
+      }
+      rivalIds.sort((a, b) => key[a]! - key[b]! || a - b);
+      const freeSlots: number[] = [];
+      for (let s = 0; s < n; s++) if (s !== playerSlot) freeSlots.push(s);
+      sim.placeOnGrid(this.player, playerSlot, n);
+      for (let k = 0; k < rivalIds.length; k++) sim.placeOnGrid(this.boats[rivalIds[k]!]!, freeSlots[k]!, n);
     }
-    rivalIds.sort((a, b) => key[a]! - key[b]! || a - b);
-    const freeSlots: number[] = [];
-    for (let s = 0; s < n; s++) if (s !== playerSlot) freeSlots.push(s);
-    sim.placeOnGrid(this.player, playerSlot, n);
-    for (let k = 0; k < rivalIds.length; k++) sim.placeOnGrid(this.boats[rivalIds[k]!]!, freeSlots[k]!, n);
 
     // AI.
     const makeAI = deps.createAI ?? createAIDirector;
     this.director = makeAI({ sim, layout: deps.layout, spline: deps.spline });
-    if (this.attract) this.director.addRacer(this.player, SILENT_AI_ARCHETYPE, (this.rng() * 4294967296) >>> 0);
-    for (let i = 1; i < n; i++) {
-      this.director.addRacer(this.boats[i]!, RIVALS[i - 1]!.archetype, (this.rng() * 4294967296) >>> 0);
+    // Which rivals the player can see (it masks the rubber band) is decided from sim state, so races replay the same
+    // at any frame rate, preset or camera. The host's authority asks the same of every human.
+    const humans = net?.humans ?? null;
+    this.director.setVisibilityProbe(
+      humans ? (boat) => this.seenByAny(humans, boat) : (boat) => inSightCone(this.player, boat),
+    );
+    if (net) {
+      for (let i = 0; i < n; i++) {
+        const ai = net.seats[i]!.ai;
+        if (ai !== null && this.owned[i]) {
+          this.director.addRacer(this.boats[i]!, ai, (this.rng() * 4294967296) >>> 0);
+        }
+      }
+    } else {
+      if (this.attract) this.director.addRacer(this.player, SILENT_AI_ARCHETYPE, (this.rng() * 4294967296) >>> 0);
+      for (let i = 1; i < n; i++) {
+        this.director.addRacer(this.boats[i]!, RIVALS[i - 1]!.archetype, (this.rng() * 4294967296) >>> 0);
+      }
     }
 
     // Per-boat state.
@@ -212,7 +265,9 @@ export class RaceSession implements IRaceSession {
       });
     }
     this.sortPositions();
-    this.info = { progress: this.progress, playerId: 0, racing: false, lapCount: this.laps, time: 0 };
+    this.info = {
+      progress: this.progress, playerId: 0, racing: false, cruiseFinished: false, lapCount: this.laps, time: 0, humans,
+    };
 
     // Checkpoint clock. A checkpoint with s = 0 is the finish line: it pays out when a lap completes.
     const cps = deps.layout.checkpoints;
@@ -226,6 +281,7 @@ export class RaceSession implements IRaceSession {
     const hasFinishCp = cps.some((c) => c.s <= 0);
     this.cpTotal = Math.max(0, this.laps * this.cpCount - (hasFinishCp ? 1 : 0));
     this.clockEnabled = config.checkpointTimer && !this.attract;
+    this.gatesTracked = this.clockEnabled || (config.mode === 'arcade' && !this.attract);
     this.clock = this.clockEnabled ? deps.layout.initialCountdown : -1;
 
     this.rings = config.mode === 'slalom' && deps.layout.rings.length > 0
@@ -252,6 +308,7 @@ export class RaceSession implements IRaceSession {
     this.hud.baseKt = playerSpec.baseKt;
     this.hud.overdriveKt = playerSpec.overdriveKt;
     this.hud.ringsTotal = this.rings ? this.rings.total : 0;
+    this.hud.hazardReadyAt = this.sim.world.hazardReadyAt;
     for (let i = 0; i < this.hud.rivals.length; i++) {
       const r = this.hud.rivals[i]!;
       r.active = i + 1 < n;
@@ -276,8 +333,12 @@ export class RaceSession implements IRaceSession {
     this.fillHud();
   }
 
-  setVisibilityProbe(probe: (boat: BoatState) => boolean): void {
-    this.director.setVisibilityProbe(probe);
+  /**
+   * Ignored. The session installs its own pure rule (inSightCone) when it is built; letting a camera frustum replace it
+   * made race results depend on how often the screen was drawn. Kept because IRaceSession still declares it.
+   */
+  setVisibilityProbe(_probe: (boat: BoatState) => boolean): void {
+    // deliberately empty
   }
 
   fixedStep(playerInput: BoatInput, dt: number): void {
@@ -289,7 +350,7 @@ export class RaceSession implements IRaceSession {
     // Inputs. Frozen grid boats ignore the player's controls; a pending reset must not teleport them off the grid.
     const phase = this._phase;
     const inputs = this.inputs;
-    if (!this.attract) {
+    if (!this.attract && this.localPilot) {
       if (phase === 'grid' || phase === 'countdown') {
         playerInput.reset = false;
         inputs[0] = this.idleInput;
@@ -298,12 +359,18 @@ export class RaceSession implements IRaceSession {
       }
     }
     const info = this.info;
-    info.racing = phase === 'racing' || (phase === 'finished' && this.rivalsMayRace());
+    // The authority's AI keep racing through the results: players are still watching them.
+    info.racing = phase === 'racing' || (phase === 'finished' && (!this.localPilot || this.rivalsMayRace()));
+    // Finishers stay under way for the podium shot, which a timed-out race has too.
+    info.cruiseFinished = phase === 'finished' || phase === 'failed';
     info.time = this.sim.time;
     this.director.update(inputs, dt, info);
 
-    const leader = this.order[0]!;
-    this.sim.setLeaderProgress(this.progress[leader]!.lap, this.boats[leader]!.sample.mainS);
+    // In a network race only the authority arms catastrophes; clients are told when.
+    if (!this.net || this.net.armsCatastrophes) {
+      const leader = this.order[0]!;
+      this.sim.setLeaderProgress(this.progress[leader]!.lap, this.boats[leader]!.sample.mainS);
+    }
     this.sim.step(inputs, dt);
 
     if (phase === 'racing' || phase === 'finished') this.updateRules(dt);
@@ -321,11 +388,25 @@ export class RaceSession implements IRaceSession {
     this.director.dispose();
   }
 
+  /** Ends the race as it stands and returns the standings (the host's authority, when the end rule is met). */
+  finishNow(): RaceResults {
+    if (this._phase !== 'failed') this._phase = 'finished';
+    return this.results()!;
+  }
+
+  private seenByAny(viewers: readonly number[], boat: BoatState): boolean {
+    for (let i = 0; i < viewers.length; i++) {
+      const viewer = this.boats[viewers[i]!];
+      if (viewer && inSightCone(viewer, boat)) return true;
+    }
+    return false;
+  }
+
   // ───────────────────────────── countdown / start ─────────────────────────────
 
   private stepCountdown(input: BoatInput): void {
     const t = this.cdTime;
-    if (!this.attract) this.rhythm.feed(t, input);
+    if (!this.attract && this.localPilot) this.rhythm.feed(t, input);
     while (this.nextNumeral < 3 && t >= PRE_ROLL + this.nextNumeral * BEAT - EPS) {
       this.emit('countdown', -1, 3 - this.nextNumeral);
       this.nextNumeral++;
@@ -341,7 +422,7 @@ export class RaceSession implements IRaceSession {
     const player = this.player;
     if (this.attract) {
       this.sim.launchStart(player, this.rng() * 0.5);
-    } else {
+    } else if (this.localPilot) {
       const r = this.rhythm;
       let rating = 0;
       let fuel = 0;
@@ -361,7 +442,9 @@ export class RaceSession implements IRaceSession {
       if (fuel > 0) this.sim.grantFuel(player, fuel);
       if (!this.goodPending) this.announceStart(rating, fuel);
     }
-    for (let i = 1; i < this.n; i++) this.sim.launchStart(this.boats[i]!, this.rng() * 0.5);
+    for (let i = this.localPilot ? 1 : 0; i < this.n; i++) {
+      if (this.owned[i]) this.sim.launchStart(this.boats[i]!, this.rng() * 0.5);
+    }
     if (this.rings) this.rings.begin(this.progress[0]!.distance);
     // Checkpoints already behind the start position do not pay out.
     while (this.cpNext < this.cpTotal && this.cpThreshold(this.cpNext) < this.progress[0]!.distance) this.cpNext++;
@@ -399,7 +482,8 @@ export class RaceSession implements IRaceSession {
 
   /** Distance bookkeeping only (grid / countdown): boats are frozen but may drift a little. */
   private integrateProgress(): void {
-    for (let i = 0; i < this.n; i++) this.advanceDistance(i);
+    for (let i = 0; i < this.n; i++) if (this.owned[i]) this.advanceDistance(i);
+    if (this.net) this.net.writeRemoteProgress(this.progress);
     this.sortPositions();
   }
 
@@ -428,10 +512,10 @@ export class RaceSession implements IRaceSession {
     let playerDone = this.progress[0]!.finished;
     for (let i = 0; i < this.n; i++) {
       const p = this.progress[i]!;
-      if (p.finished) continue;
+      if (!this.owned[i] || p.finished) continue;
       const prevD = this.advanceDistance(i);
       const d = p.distance;
-      const isPlayer = i === 0 && !this.attract;
+      const isPlayer = i === 0 && !this.attract && this.localPilot;
       if (isPlayer) this.playerRules(dt, d);
 
       // Laps and finish.
@@ -468,6 +552,7 @@ export class RaceSession implements IRaceSession {
         p.totalTime = t1 + (isPlayer ? this.penalty : 0);
       }
     }
+    if (this.net) this.takeRemoteProgress(this.net);
     this.sortPositions();
 
     // Finish events, in finishing order.
@@ -485,12 +570,13 @@ export class RaceSession implements IRaceSession {
       for (let a = 0; a < this.finishCount; a++) {
         const id = ids[a]!;
         const p = this.progress[id]!;
-        this.emit('finish', id, p.position, this.boats[id]!.position, p.finishTime);
+        const place = this.net ? this.net.announcedPosition(id, p.position) : p.position;
+        this.emit('finish', id, place, this.boats[id]!.position, p.finishTime);
         if (id === 0) playerDone = true;
       }
     }
 
-    if (playerDone && this._phase === 'racing') {
+    if (playerDone && this.localPilot && this._phase === 'racing') {
       this._phase = 'finished';
       this.playerFinishedAt = this.raceTime;
       this.emit('race:over', -1, 0);
@@ -502,18 +588,31 @@ export class RaceSession implements IRaceSession {
     }
   }
 
-  /** Player-only rules for this tick: the checkpoint clock and ring slalom scoring. */
+  /** The boats this machine does not own: their progress from the network, and each new finish noted once. */
+  private takeRemoteProgress(net: RaceNet): void {
+    net.writeRemoteProgress(this.progress);
+    for (let i = 0; i < this.n; i++) {
+      if (this.owned[i] || this.remoteFinished[i] || !this.progress[i]!.finished) continue;
+      this.remoteFinished[i] = 1;
+      this.boats[i]!.finished = true;
+      this.finishIds[this.finishCount++] = i;
+    }
+  }
+
+  /** Player-only rules for this tick: checkpoint gates (and their clock) and ring slalom scoring. */
   private playerRules(dt: number, distance: number): void {
-    if (this.clockEnabled) {
-      this.clock -= dt;
+    if (this.gatesTracked) {
+      const timed = this.clockEnabled;
+      if (timed) this.clock -= dt;
       while (this.cpNext < this.cpTotal && distance >= this.cpThreshold(this.cpNext)) {
         const k = this.cpNext % this.cpCount;
         this.cpNext++;
-        const bonus = this.cpBonus[k]!;
-        this.clock += bonus;
+        const bonus = timed ? this.cpBonus[k]! : 0;
+        if (timed) this.clock += bonus;
         const cp = this.layout.checkpoints[this.cpOrder[k]!]!;
         this.emit('checkpoint', 0, bonus, this.player.position, 0, -1, cp.name);
-        this.callout('CHECKPOINT!', 0);
+        // Without a clock the HUD clock widget shows its own CHECKPOINT! banner for the zero bonus.
+        if (timed) this.callout('CHECKPOINT!', 0);
       }
       this.progress[0]!.nextCheckpoint = this.cpNext >= this.cpTotal ? this.cpCount : this.cpOrder[this.cpNext % this.cpCount]!;
     }
@@ -641,6 +740,7 @@ export class RaceSession implements IRaceSession {
     h.playerZ = b.position.z;
     h.playerYaw = b.yaw;
     h.mainS = b.sample.mainS;
+    h.simTime = this.sim.time;
     const rivals = h.rivals;
     for (let i = 1; i < this.n; i++) {
       const r = rivals[i - 1]!;
@@ -742,6 +842,6 @@ export class RaceSession implements IRaceSession {
   }
 }
 
-export function createRaceSession(config: RaceConfig, deps: RaceSessionDeps): IRaceSession {
+export function createRaceSession(config: RaceConfig, deps: RaceSessionDeps): IRaceSession & RaceSession {
   return new RaceSession(config, deps);
 }

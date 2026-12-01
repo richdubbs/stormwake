@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BOATS, CHAMPION_GOLD } from '../src/boats/boatCatalog';
 import {
   cardName, classTagline, clampSlot, cycleSlot, darken, easeOutCubic, fitScaleX, fmtKt, fmtMass, fmtMetres,
-  fmtPercent, fmtScore, hullLabel, isLocked, isRosterBest, lighten, liverySlotCount, LOCK_TEXT, luminance,
+  fmtPercent, fmtScore, headerTitle, hullLabel, isLocked, isRosterBest, lighten, liverySlotCount, LOCK_TEXT, luminance,
   mixHex, modeTitle, pad2, parseHex, slotReport, speedNorm, speedScale, statTargets, stepWrap, toHex, wrapIndex,
 } from '../src/ui/art/boatSelectLogic';
 import { GLYPH_BOUNDS } from '../src/ui/art/boatGlyphs';
@@ -115,6 +115,13 @@ describe('formatting and labels', () => {
     expect(fmtPercent(0.65)).toBe('65');
     expect(pad2(7)).toBe('07');
     expect(pad2(12)).toBe('12');
+  });
+  it('heads a championship with the length of that class\'s tour, never with the course card that was picked', () => {
+    expect(headerTitle('championship', 'IRONVALE SPILLWAY', 'novice')).toBe('CHAMPIONSHIP · 4 ROUNDS');
+    expect(headerTitle('championship', 'IRONVALE SPILLWAY', 'pro')).toBe('CHAMPIONSHIP · 5 ROUNDS');
+    expect(headerTitle('championship', 'SOLARIS COVE', 'expert')).toBe('CHAMPIONSHIP · 6 ROUNDS');
+    expect(headerTitle('arcade', 'IRONVALE SPILLWAY', 'pro')).toBe('ARCADE RACE · IRONVALE SPILLWAY');
+    expect(headerTitle('slalom', 'SOLARIS COVE', 'novice')).toBe('RING SLALOM · SOLARIS COVE');
   });
   it('titles every mode and labels every hull', () => {
     expect(modeTitle('arcade')).toBe('ARCADE RACE');

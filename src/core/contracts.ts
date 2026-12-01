@@ -3,15 +3,19 @@
  * interface. Implementations may add members; they must not remove or change these.
  */
 import type * as THREE from 'three/webgpu';
+import type { MultiplayerUIActions } from '../net/uiTypes';
+import type { TripUniforms } from '../rendering/trip/TripUniforms';
 import type { WaterField } from '../water/AnalyticalWaves';
 import type { TrackSpline } from '../tracks/TrackSpline';
 import type { SettingsStore } from './SettingsStore';
 import type { EventBus } from './EventBus';
+import type { TripEffects } from './flashSafety';
+import type { GpuCaps } from './quality';
 import type {
   AnnouncerCue, AudioFrame, AudioMix, BoatId, BoatInput, BoatSpec, BoatState, ChampionshipView,
   EnvironmentSpec, EventMode, FrameActions, GameMode, HudModel, MistVolume, MusicState, PhotoParams,
   PlayableTrackId, QualityPreset, RaceConfig, RacePhase, RaceResults, RacerProgress, RenderStats,
-  TrackId, TrackLayout, UINav, UISound, WaterOptics, WaterSampler,
+  TrackId, TrackLayout, UINav, UISound, WaterOptics, WaterSampler, ZoneDef,
 } from './types';
 
 // ───────────────────────── Simulation  (src/physics) ─────────────────────────
@@ -134,6 +138,8 @@ export interface TrackRuntimeOptions {
   materials: MaterialLibrary;
   quality: QualityPreset;
   bus: EventBus;
+  /** Music-reactive course: the App's one set of trip uniforms. Builders make their own neutral set when absent. */
+  trip?: TripUniforms;
 }
 
 // ───────────────────────── Water rendering  (src/water) ─────────────────────────
@@ -153,6 +159,15 @@ export interface IWaterSystem {
   setFlash(intensity: number): void; // lightning
   setQuality(quality: QualityPreset): void;
   dispose(): void;
+  /** HIGH QUALITY sun shadows on the water. Call every rendered frame with IRendererPipeline.sunShadows(). */
+  setSunShadows?(shadows: readonly THREE.DirectionalLightShadow[]): void;
+}
+
+/** Inputs of the music-reactive course water (water/TripWaterStyle). Build-time only. */
+export interface TripWaterOptions {
+  uniforms: TripUniforms;
+  zones: ZoneDef[];
+  blendM: number;
 }
 
 export interface WaterSystemOptions {
@@ -162,6 +177,9 @@ export interface WaterSystemOptions {
   field: WaterField;
   optics: WaterOptics;
   environment: EnvironmentSpec;
+  /** 'trip' builds the music-reactive course water from `tripWater`. Absent: the shipped shader, unchanged. */
+  surfaceStyle?: 'trip';
+  tripWater?: TripWaterOptions;
 }
 
 // ───────────────────────── Boats  (src/boats) ─────────────────────────
@@ -197,6 +215,8 @@ export interface BoatVisualOptions {
   livery: number;
   gold?: boolean;
   detail: 'hero' | 'rival';
+  /** Trim shadow casting and heat haze. Default: detail === 'hero'. False for hero-detail rivals. */
+  playerExtras?: boolean;
 }
 
 // ───────────────────────── Rendering + VFX  (src/rendering) ─────────────────────────
@@ -227,12 +247,38 @@ export interface IRendererPipeline {
   /** PNG data URL of the next rendered frame (photo mode). */
   capture(): Promise<string>;
   dispose(): void;
+
+  // HIGH QUALITY hooks. Optional so that fakes and partial implementations stay valid.
+  /** The sun's cascade shadows: a cached array, empty until they exist, no per-frame allocation. */
+  sunShadows?(): readonly THREE.DirectionalLightShadow[];
+  gpuCaps?(): GpuCaps;
+  /** Device loss or an uncaptured GPU error. Returns an unsubscribe function. */
+  onGpuFailure?(cb: (failure: GpuFailure) => void): () => void;
+  /** GPU frame time, ms; null unless RendererOptions.trackTimestamp is on and the backend supports it. */
+  gpuTimeMs?(): number | null;
+
+  // Music-reactive course hooks.
+  /** Adds or removes the trip post-processing steps (rebuilds the graph). */
+  setTripMode?(on: boolean): void;
+  /** Governed values from FlashGovernor.out, with FlashGovernor.reduce. null releases to neutral without a snap. */
+  setTripEffects?(effects: TripEffects | null, reduce?: boolean): void;
+  /** Snap the trip post values to neutral. Behind a loading screen only. */
+  resetTripEffects?(): void;
+  /** Live trip uniforms for the nebula sky (SkyRig.setTrip). */
+  setTrip?(trip: TripUniforms | null): void;
+}
+
+export interface GpuFailure {
+  kind: 'lost' | 'error';
+  message: string;
 }
 
 export interface RendererOptions {
   quality: QualityPreset;
   resolutionScale: number;
   bus: EventBus;
+  /** GPU timestamp queries for measurement. Off by default. */
+  trackTimestamp?: boolean;
 }
 
 export type VFXBurstKind =
@@ -252,6 +298,10 @@ export interface IVFXSystem {
   setRain(amount: number): void;
   setQuality(quality: QualityPreset): void;
   dispose(): void;
+  /** Music-reactive course neon spray. 0 (default) keeps the shipped colour clamp. */
+  setSpraySaturation?(amount: number): void;
+  /** Softer, non-red explosions and one foam column for The Drop. Off (default) leaves every effect as before. */
+  setCourseSoftFx?(on: boolean, reduce: boolean): void;
 }
 
 // ───────────────────────── Camera + input  (src/camera, src/core/InputManager) ─────────────────────────
@@ -272,6 +322,15 @@ export interface IChaseCameraRig {
   updateOrbit(dt: number, target: THREE.Vector3, autoSpin: number): void;
   endOrbit(): void;
   dispose(): void;
+  /** Music-reactive course: extra FOV on boost and a smoothed roll. null: no effect. */
+  setTripView?(view: TripView | null): void;
+  /** Pose and projection without the trip offsets. The AI visibility probe must use this, never the shown camera. */
+  writeProbeView?(out: THREE.PerspectiveCamera): void;
+}
+
+export interface TripView {
+  fovBoostDeg: number;
+  rollDeg: number;
 }
 
 export interface IInputManager {
@@ -331,10 +390,23 @@ export interface UIActions {
   orbitPhoto(deltaYaw: number, deltaPitch: number, deltaZoom: number): void;
   capturePhoto(): void;
   uiSound(kind: UISound): void;
+
+  // Music-reactive course. Optional: the UI calls them with ?.
+  setTripIntensity?(value01: number): void;
+  setReduceFlashing?(on: boolean): void;
+  selectBuiltinAudio?(): void;
+  useMicrophone?(): void;
+  loadAudioFile?(file: Blob): void;
+  toggleMusicMute?(): void;
+  /** Called right before a file or microphone dialog; the app pauses a solo race. */
+  prepareAudioDialog?(): void;
+  /** The DROP IN press. The app must call audio.unlock() first, then start loading. */
+  dropIn?(): void;
 }
 
 export type UIScreen =
-  | 'title' | 'trackSelect' | 'boatSelect' | 'loading' | 'hud' | 'pause' | 'results' | 'photo' | 'none';
+  | 'title' | 'trackSelect' | 'boatSelect' | 'loading' | 'hud' | 'pause' | 'results' | 'photo' | 'none'
+  | 'dropIn' | 'multiplayer' | 'lobby' | 'netMenu';
 
 export interface IUI {
   readonly screen: UIScreen;
@@ -355,6 +427,29 @@ export interface IUI {
   /** Gamepad / keyboard menu navigation. Returns true when consumed. */
   navigate(nav: UINav): boolean;
   dispose(): void;
+  /** The DROP IN screen of the music-reactive course. */
+  showDropIn?(): void;
+}
+
+export type TripAudioSource = 'builtin' | 'file' | 'mic';
+
+export interface TripAudioStatus {
+  source: TripAudioSource;
+  muted: boolean;
+  /** True until the browser lets audio play (no mouse or keyboard gesture yet). */
+  locked?: boolean;
+  /** Why the microphone cannot be used; empty or missing when it can. */
+  micBlocked?: string;
+}
+
+/** What the trip HUD reads every frame. Created by the app. */
+export interface TripHudSource {
+  /** 32 log bands, 0..1. The same array every frame, updated in place. */
+  readonly bands: ArrayLike<number>;
+  /** Polled every frame: return a stable object mutated in place, do not allocate. */
+  status(): Readonly<TripAudioStatus>;
+  /** Flash governor for full-screen HUD washes: governor.request('hud', strength). */
+  requestHudFlash(strength: number): boolean;
 }
 
 export interface UIOptions {
@@ -362,4 +457,7 @@ export interface UIOptions {
   bus: EventBus;
   actions: UIActions;
   settings: SettingsStore;
+  trip?: TripHudSource;
+  /** Present when online play is available; its absence hides every multiplayer entry point. */
+  multiplayer?: MultiplayerUIActions;
 }

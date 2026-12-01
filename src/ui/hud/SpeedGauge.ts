@@ -9,6 +9,8 @@
  */
 import { MAX_FUEL } from '../../core/types';
 import { AttrCell, ClassCell, Quantised, StyleCell, TextCell, el, retrigger, svg } from '../kit/dom';
+import { TRIP_ALERT } from '../trip/flashSafeHud';
+import { tripCourseOf } from '../trip/types';
 import type { HudPart, UIContext } from '../types';
 import {
   BOOST_SEGMENTS, DIAL_START_DEG, FUEL_STEPS, MAX_DIAL_KT, arcPath, baseFrac, boostReadiness, buildTicks, clamp, clamp01, dialAngle,
@@ -353,6 +355,7 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
   let lastFuelText = '';
   let lastHyperOn = false;
   let lastKt = -1;
+  let onTrip = false;
 
   function rebuildScale(baseKt: number, odKt: number): void {
     lastBase = baseKt;
@@ -393,13 +396,14 @@ export function createSpeedGauge(ctx: UIContext): HudPart {
   const offPickup = ctx.bus.on('pickup', (e) => {
     if (e.boat !== 0) return;
     const k = e.value;
-    bflash.style.setProperty('--fk', k === 1 ? '#ff4a5a' : k === 2 ? '#ffe066' : '#bffbff');
+    bflash.style.setProperty('--fk', k === 1 ? (onTrip ? TRIP_ALERT : '#ff4a5a') : k === 2 ? '#ffe066' : '#bffbff');
     retrigger(bflash, 'is-on');
   });
 
   return {
     el: root,
-    start() {
+    start(layout) {
+      onTrip = tripCourseOf(layout) !== null;
       lastBase = Number.NaN;
       lastOd = Number.NaN;
       lastFuelText = '';

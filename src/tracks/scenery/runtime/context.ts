@@ -4,13 +4,16 @@
  */
 import * as THREE from 'three/webgpu';
 import { createRng } from '../../../core/math';
+import { baseQuality } from '../../../core/quality';
 import type { TrackRuntimeOptions } from '../../../core/contracts';
 import type { MistVolume } from '../../../core/types';
 import { createTrackSample } from '../../../core/types';
+import { WaterField } from '../../../water/AnalyticalWaves';
+import { TRACK_BY_ID } from '../../trackCatalog';
 import { createFxLibrary } from '../kit/fxImpl';
 import type { FxLibrary } from '../kit/fx';
 import { SceneKit } from '../kit/SceneKit';
-import type { AmbienceSource, BuildContext, DynamicPart, TrackFrame } from '../kit/types';
+import type { AmbienceSource, BuildContext, DynamicPart, FloatingWater, SceneryBoatSlot, TrackFrame } from '../kit/types';
 import { qualityScale } from '../kit/types';
 import { TerrainModel } from '../terrain/model';
 import { budgetConfig, type BudgetConfig } from './budgetConfig';
@@ -18,7 +21,18 @@ import { SplinePartition } from './ChunkPartition';
 import { createChunkPlanner } from './ChunkPlanner';
 import { lightPoolConfig, RuntimeLightPool } from './LightPool'; // sector:lights
 
+/** TrackRuntimeOptions plus what the scenery can use beyond the contract. Everything added here is optional. */
+export interface SceneryOptions extends TrackRuntimeOptions {
+  /**
+   * The course's water field. Pass the SAME object the race simulates (World.field) so floating props also ride its
+   * scripted wave events. Absent: the builder makes its own from the catalog's wave set (swell and beat swell only).
+   */
+  water?: FloatingWater;
+}
+
 export interface RuntimeParts {
+  /** Drawn boats for the magnet grab (see TrackRuntime.setBoats). */
+  boats: SceneryBoatSlot;
   ctx: BuildContext;
   kit: SceneKit;
   fx: FxLibrary;
@@ -57,12 +71,14 @@ export function hashSeed(text: string): number {
   return h >>> 0;
 }
 
-export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
-  const { layout, spline, materials, quality, bus } = opts;
+export function createBuildContext(opts: SceneryOptions): RuntimeParts {
+  const { layout, spline, materials, bus } = opts;
+  // Scenery knows four tiers: HIGH QUALITY ('extreme') builds exactly what 'ultra' builds.
+  const quality = baseQuality(opts.quality);
   const q = qualityScale(quality);
   const root = new THREE.Group();
   root.name = `track:${layout.id}`;
-  const budget = budgetConfig(layout.id, quality);
+  const budget = budgetConfig(layout.id, opts.quality); // the REAL preset: its view-distance knobs live in the budget
   const partition = new SplinePartition(spline, { cellLen: budget.cellLen, nearR: budget.nearR, farSectors: budget.farSectors });
   // The kit starts in its legacy mode (one mesh per material and 400 m XZ cell): sector tests build modules on a bare context and
   // flush it themselves. `installBudgetPartition` (called by buildTrackRuntime before the flush) switches it to the budget layout.
@@ -74,6 +90,9 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
   const mist: MistVolume[] = [];
   const waterfalls: AmbienceSource[] = [];
   const scratch = createTrackSample();
+  const boats: SceneryBoatSlot = { list: null };
+  // the swell is a pure function of the catalog's wave set, so a private field matches the simulation's
+  const water: FloatingWater = opts.water ?? new WaterField(spline, TRACK_BY_ID[layout.id].waves);
 
   const frame = (branch: number, s: number, u = 0, h = 0, out?: TrackFrame): TrackFrame => {
     const f = out ?? ({} as TrackFrame);
@@ -100,6 +119,9 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
     quality,
     q,
     bus,
+    trip: opts.trip,
+    water,
+    boats,
     kit,
     root,
     lights,
@@ -112,5 +134,5 @@ export function createBuildContext(opts: TrackRuntimeOptions): RuntimeParts {
     frame,
     addDynamic: (part) => { dynamics.push(part); },
   };
-  return { ctx, kit, fx, lights, terrain, dynamics, mist, waterfalls, root, budget, partition, leftovers: [] };
+  return { ctx, kit, fx, lights, terrain, dynamics, mist, waterfalls, root, budget, partition, leftovers: [], boats };
 }

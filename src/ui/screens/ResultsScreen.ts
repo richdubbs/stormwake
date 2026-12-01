@@ -11,12 +11,13 @@ import { MEDAL_CSS, createMedalArt } from '../art/medals';
 import {
   ArmGate, MEDAL_NAME, champItems, ofLabel, UNLOCK_SUB, UNLOCK_TITLE, buttonPlan, champRowHeight, fmtMargin, headerText,
   heroIsPosition, isSolo, kickerParts, lapView, medalFor, photoFinishView, pilotView, playerRank, positionView, rankChampionship,
-  resultsKind, rewardView, ringsView, roundPips, standingViews, standingsRowHeight, timeView,
-  type ButtonPlan, type ChampItem, type RewardView, type RowView,
+  netButtonPlan, netStatusText, resultsKind, rewardView, ringsView, roundPips, standingViews, standingsRowHeight, timeView,
+  type ButtonPlan, type ChampItem, type NetButtonPlan, type NetResultAction, type RewardView, type RowView,
 } from '../art/resultsLogic';
+import type { NetResultsView } from '../../net/uiTypes';
 import { lockOpenArt, phantomArt, shutterArt, stopwatchArt, trophyArt } from '../art/resultsArt';
 import { button, hintBar } from '../kit/controls';
-import { clear, el, fmtTime } from '../kit/dom';
+import { TextCell, clear, el, fmtTime } from '../kit/dom';
 import type { ResultsScreen, UIContext } from '../types';
 
 const ARM_MS = 3000;
@@ -292,6 +293,11 @@ export const RESULTS_CSS = /* css */ `
 .rs-armbar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #fff; transform-origin: left; transform: scaleX(0); pointer-events: none; }
 .sw-btn.is-armed .rs-armbar { animation: rs-arm ${ARM_MS}ms linear forwards; }
 .rs-hints .sw-key { font-size: 13px; }
+.rs-netstatus { position: absolute; right: var(--sw-safe); bottom: calc(var(--sw-safe) + 62px); max-width: 548px; padding: 4px 14px; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; text-align: right;
+  color: var(--sw-ink); background: rgba(5,10,17,.78); border-right: 3px solid var(--sw-cyan); }
+.rs-netstatus:empty { display: none; }
+.rs-act .sw-btn[aria-pressed="true"] { --edge: #b8ffda; color: #02180d; }
+.rs-act .sw-btn[aria-pressed="true"]::before { background: linear-gradient(180deg, #7dffc0, #17c877); }
 .rs.is-committed .rs-actions { opacity: .45; transition: opacity .15s; }
 .rs.is-committed .rs-actions .sw-btn { pointer-events: none; filter: saturate(.35); transform: none; }
 .rs-hints { position: absolute; left: var(--sw-safe); bottom: 38px; padding: 6px 14px 6px 12px; background: rgba(5,10,17,.62); border-left: 3px solid var(--sw-cyan); animation: rs-in-up .4s var(--sw-ease-out) 1.2s backwards; }
@@ -335,6 +341,52 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     if (committed) return;
     setCommitted(true); // dim the buttons: the game is leaving this screen (it may take a moment)
     ctx.actions[action]();
+  };
+
+  // ── online results ───────────────────────────────────────────────────────────
+  let netView: NetResultsView | null = null;
+  const netButtons = new Map<NetResultAction, { btn: HTMLButtonElement; label: TextCell }>();
+  const netStatus = new TextCell('');
+
+  /** Only LEAVE locks the screen: ready, rematch and back-to-lobby keep the player here until the app moves on. */
+  const fireNet = (action: NetResultAction): void => {
+    const net = ctx.multiplayer;
+    if (committed || !net || !netView) return;
+    if (action === 'rematch') net.setReady(!netView.myReady);
+    else if (action === 'startRematch') net.startRace();
+    else if (action === 'toLobby') net.returnToLobby();
+    else { setCommitted(true); net.leaveMatch(); }
+  };
+
+  const paintNetButtons = (v: NetResultsView): void => {
+    netStatus.set(netStatusText(v));
+    for (const p of netButtonPlan(v)) {
+      const node = netButtons.get(p.action);
+      if (!node) continue;
+      node.label.set(p.label);
+      if (p.enabled) node.btn.removeAttribute('data-locked'); else node.btn.setAttribute('data-locked', '');
+      if (p.pressed !== undefined) node.btn.setAttribute('aria-pressed', String(p.pressed));
+    }
+  };
+
+  const buildNetActions = (plan: NetButtonPlan[]): HTMLElement => {
+    const wrap = div('rs-actions');
+    primary = null;
+    netButtons.clear();
+    plan.forEach((p, i) => {
+      const label = new TextCell(p.label);
+      const btn = button(el('span', {}, label.node), {
+        variant: p.variant === 'default' ? undefined : p.variant,
+        onClick: () => fireNet(p.action),
+      }, ctx.sound);
+      btn.dataset.action = p.action;
+      netButtons.set(p.action, { btn, label });
+      const cell = div('rs-act', btn);
+      cell.style.setProperty('--i', String(i));
+      wrap.appendChild(cell);
+      if (p.variant === 'primary') primary = btn;
+    });
+    return wrap;
   };
 
   // ── pieces ──────────────────────────────────────────────────────────────────
@@ -588,7 +640,9 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
 
   // ── build ───────────────────────────────────────────────────────────────────
 
-  const build = (r: RaceResults, ch: ChampionshipView | null, rec: Rec): void => {
+  const build = (r: RaceResults, ch: ChampionshipView | null, rec: Rec, net: NetResultsView | null = null): void => {
+    netView = net;
+    netButtons.clear();
     clear(root);
     clearTimers();
     disarm();
@@ -609,16 +663,33 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     const reward = buildReward(rewardView(ch, playerRank(ranked)));
     if (reward) right.appendChild(reward);
     root.append(
-      left, right, buildActions(buttonPlan(ch)),
+      left, right, net ? buildNetActions(netButtonPlan(net)) : buildActions(buttonPlan(ch)),
       div('rs-hints', hintBar([
         { kb: '← →', pad: 'D-PAD', label: 'Select' },
         { kb: 'ENTER', pad: 'A', label: 'Confirm' },
       ])));
+    if (net) {
+      root.appendChild(el('div', { class: 'rs-netstatus', role: 'status', aria: { live: 'polite' } }, netStatus.node));
+      paintNetButtons(net);
+    }
   };
 
   return {
     el: root,
     show(results, championship, records) { build(results, championship, records); },
+    // the arcade layout with no records and no championship
+    showNet(results, view) { build(results, null, { newLap: false, newTotal: false }, view); },
+    updateNet(view) {
+      if (!netView) return;
+      // a new role (host left, host changed) changes the button set; anything else is updated in place
+      const sameButtons = netButtonPlan(view).map((p) => p.action).join() === [...netButtons.keys()].join();
+      netView = view;
+      if (!sameButtons) {
+        root.querySelector('.rs-actions')?.replaceWith(buildNetActions(netButtonPlan(view)));
+        ctx.focus(primary);
+      }
+      paintNetButtons(view);
+    },
     hide() { clearTimers(); disarm(); }, // 'committed' stays until the next show(): a hidden screen must never fire twice
     onNav(nav) {
       // Moving away (or backing out) cancels a pending ABANDON arm. 'confirm' is the second press itself and

@@ -28,7 +28,6 @@ const FULL_BOAT_DEMAND = 27000; // particles alive per full-rate boat, for budge
 
 const MAX_NOZZLES = 3;
 const CULL_DISTANCE = 650;
-const FULL_DETAIL_DISTANCE = 24;
 
 class BoatFx {
   active = false;
@@ -177,8 +176,8 @@ export class BoatEmitters {
         fx.primed = false;
         continue;
       }
-      fx.lod = fx.distance < FULL_DETAIL_DISTANCE
-        ? 1 : clamp(Math.pow(FULL_DETAIL_DISTANCE / fx.distance, 1.15), 0.05, 1);
+      const full = this.budget.fullDetailDistance;
+      fx.lod = fx.distance < full ? 1 : clamp(Math.pow(full / fx.distance, 1.15), 0.05, 1);
       if (boat.isPlayer) fx.lod = 1;
       const demand = FULL_BOAT_DEMAND * fx.lod * saturate(boat.speed / 60);
       if (boat.isPlayer) playerDemand += demand;

@@ -1,7 +1,8 @@
 /**
  * STORMWAKE camera rig (spec 8.1 / 8.2): three chase modes, spring arm, carve swing and bank,
- * jump / chute framing, speed FOV with Overdrive punch, trauma shake, look-back, orbit, and
- * water / hard-wall / hull clearance.
+ * jump / chute framing, speed FOV with Overdrive punch, the Super Start snap-back, trauma shake, look-back,
+ * orbit, the results podium, and water / hard-wall / hull clearance. The music-reactive course adds a view-only
+ * FOV and roll offset (setTripView); writeProbeView() gives the pose without it.
  *
  * Pipeline of update():
  *   render pose -> heading frame (yaw rigid, pitch/roll partial) -> spring-smoothed arm offset
@@ -15,10 +16,13 @@
  * spring so waves do not bob the view. All springs are closed-form (see spring.ts) and every
  * smoothing uses exp(-rate*dt), so trajectories do not depend on the frame rate.
  *
+ * The course with a beat swell (and no other: see beatClearance) lifts the chase and look-back views further, so
+ * that its near-opaque water never stands between the lens and the boat.
+ *
  * Nothing in update() / updateOrbit() allocates.
  */
 import * as THREE from 'three/webgpu';
-import type { IChaseCameraRig } from '../core/contracts';
+import type { IChaseCameraRig, TripView } from '../core/contracts';
 import type { EventBus } from '../core/EventBus';
 import { DEG, clamp, lerp, saturate, smoothstep, wrapAngle } from '../core/math';
 import {
@@ -26,6 +30,7 @@ import {
   type BoatState, type WaterSampler,
 } from '../core/types';
 import type { TrackSpline } from '../tracks/TrackSpline';
+import { SKIRT } from '../water/WaterMeshBuilder';
 import { SpringChannel } from './spring';
 import { TraumaShake } from './TraumaShake';
 import { CAMERA, fovForSpeed } from './tuning';
@@ -59,6 +64,24 @@ export interface ChaseCameraRig extends IChaseCameraRig {
   setOrbitFov(deg: number): void;
   /** Add shake trauma (0..1, saturating) directly. */
   addTrauma(amount: number): void;
+  /**
+   * Radial-blur kick of a PERFECT SUPER START: 1 at the launch, 0 about 0.6 s later. The pipeline's speed argument
+   * gives no blur at launch speed, so pass max(morph, launchBlur) as the boost of setSpeedEffects.
+   */
+  readonly launchBlur: number;
+  /**
+   * Where the bow camera sits, in boat space: the followed craft's cockpitAnchor.position. The object is read
+   * every frame, not copied, so a cockpit that rides a lifting hull (Phantom in Overdrive) carries the lens with
+   * it. null restores the generic mount. Set it for every race, before the first update().
+   */
+  setBowMount(mount: Readonly<{ x: number; y: number; z: number }> | null): void;
+  /**
+   * The results podium: an orbit at a fixed distance and pitch round `winner`, kept inside the channel. Drive it
+   * with updateOrbit(dt, winnerRenderPosition, autoSpin) and leave it with endOrbit().
+   */
+  startPodium(target: THREE.Vector3, winner: BoatState): void;
+  setTripView(view: TripView | null): void;
+  writeProbeView(out: THREE.PerspectiveCamera): void;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -67,6 +90,33 @@ const AXIS_Z = new THREE.Vector3(0, 0, 1);
 
 const fin = (v: number, d = 0): number => (Number.isFinite(v) ? v : d);
 const finite3 = (x: number, y: number, z: number): boolean => Number.isFinite(x + y + z);
+
+/** The water of a course with a beat swell (WaterField on the music-reactive course; no other course has one). */
+type BeatWater = WaterSampler & {
+  readonly beatSwellField: object;
+  beatSwellAt(mainS: number, t: number): Readonly<{ h: number }>;
+};
+
+const asBeatWater = (water: WaterSampler): BeatWater | null => {
+  const w = water as Partial<BeatWater>;
+  return w.beatSwellField != null && typeof w.beatSwellAt === 'function' ? (water as BeatWater) : null;
+};
+
+/** The most the surface at the boat is believed to lie over its origin, m. */
+const MAX_HULL_DEPTH = 3.5;
+
+/** x up to half of room, then bending so that it never exceeds room and never grows faster than x. */
+function softLimit(x: number, room: number): number {
+  const knee = room * 0.5;
+  if (x <= knee) return x;
+  return knee > 1e-3 ? knee + knee * Math.tanh((x - knee) / knee) : room;
+}
+
+/** Frame-rate independent ease toward target that lands exactly, so a released offset ends at exactly 0. */
+function ease(value: number, target: number, rate: number, dt: number): number {
+  const next = target + (value - target) * Math.exp(-rate * dt);
+  return Math.abs(next - target) < 1e-4 ? target : next;
+}
 
 const SPRING_K = CAMERA.spring.stiffness;
 const SPRING_C = CAMERA.spring.damping;
@@ -112,6 +162,17 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   private fovTarget: number = CAMERA.fov.idle;
   private punchCooldown = 0;
   private lookBackBlend = 0;
+  private launchKick = 0;
+
+  private bowMount: Readonly<{ x: number; y: number; z: number }> | null = null;
+
+  // Trip view: targets, eased values, and what is currently on the camera.
+  private tripFovTarget = 0;
+  private tripRollTarget = 0;
+  private tripFov = 0;
+  private tripRoll = 0;
+  private appliedFov = 0;
+  private appliedRoll = 0;
 
   // Last good boat render pose.
   private readonly B = new THREE.Vector3();
@@ -134,6 +195,11 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   private lift = 0;
   private minY = Number.NaN;
   private shiftAmount = 0;
+
+  // The music-reactive course's extra clearance (beatClearance): the eased lift and the eased depth of the hull.
+  private courseLift = 0;
+  private courseSink = 0;
+  private readonly courseSample = createTrackSample();
 
   // Outputs for getters.
   private readonly baseP = new THREE.Vector3();
@@ -164,6 +230,12 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   private orbitFovDeg: number = CAMERA.fov.orbit;
   private preOrbitFov: number = CAMERA.fov.idle;
   private orbitTime = 0;
+  /** The winner while the orbit is the results podium. */
+  private podium: BoatState | null = null;
+  /** Where the walls have moved the podium camera off its orbit, m (world x, z); eased by fitPodium(). */
+  private podiumPullX = 0;
+  private podiumPullZ = 0;
+  private podiumSnap = true;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, bus: EventBus) {
     this.subscribe(bus);
@@ -185,6 +257,33 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   get clearanceShift(): number { return this.shiftAmount; }
   get lookingBack(): boolean { return this.lookBackOn; }
   get orbiting(): boolean { return this.orbitOn; }
+  get launchBlur(): number { return this.launchKick; }
+
+  setBowMount(mount: Readonly<{ x: number; y: number; z: number }> | null): void {
+    this.bowMount = mount;
+  }
+
+  setTripView(view: TripView | null): void {
+    const t = CAMERA.trip;
+    this.tripFovTarget = view ? clamp(fin(view.fovBoostDeg), 0, t.fovMaxDeg) : 0;
+    // Same sign as bankDeg: negative drops the right side.
+    this.tripRollTarget = view ? clamp(fin(view.rollDeg), -t.rollMaxDeg, t.rollMaxDeg) * DEG : 0;
+  }
+
+  writeProbeView(out: THREE.PerspectiveCamera): void {
+    const cam = this.camera;
+    out.position.copy(cam.position);
+    out.quaternion.copy(cam.quaternion);
+    if (this.appliedRoll !== 0) out.quaternion.multiply(this.qTmp.setFromAxisAngle(AXIS_Z, -this.appliedRoll));
+    out.fov = cam.fov - this.appliedFov;
+    out.aspect = cam.aspect;
+    out.near = cam.near;
+    out.far = cam.far;
+    out.zoom = cam.zoom;
+    out.coordinateSystem = cam.coordinateSystem; // the renderer sets it; a frustum built from the probe needs it
+    out.updateProjectionMatrix();
+    out.updateMatrixWorld();
+  }
 
   setMode(mode: number): void {
     const m = Number.isFinite(mode) ? clamp(Math.round(mode), 0, 2) : 0;
@@ -315,6 +414,9 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       this.lookBackBlend = this.lookBackOn ? 1 : 0;
       this.pull.set(0, 0, 0);
       this.lift = 0;
+      this.launchKick = 0;
+      this.tripFov = this.tripFovTarget;
+      this.tripRoll = this.tripRollTarget;
     } else {
       this.sx.step(lateralT, dt);
       this.sy.step(mt.height, dt);
@@ -327,12 +429,15 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       this.sFov.step(fovT, dt);
       this.punch.step(0, dt);
       this.punchCooldown = Math.max(0, this.punchCooldown - dt);
+      this.launchKick = Math.max(0, this.launchKick - dt / CAMERA.superStart.blurS);
+      this.stepTrip(dt);
     }
     // The bow camera is a cut (cockpit-style view change), not a glide through the hull; the chase
     // springs keep tracking underneath so cutting back is already settled.
     const bow = this.modeIndex === 2 && !this.lookBackOn;
 
     // 5. Camera position (unconstrained).
+    let ownMount = false;
     const P = this.P;
     const T = this.T;
     const lookingBack = this.lookBackOn;
@@ -349,12 +454,20 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       if (bow) {
         // Rigid hull mount: no spring, the hull pitch / roll shakes the view.
         const bw = CAMERA.bow;
-        P.set(0, bw.height, -half * bw.zFraction).applyQuaternion(this.qB).add(this.B);
+        const mount = this.bowMount;
+        ownMount = mount !== null && finite3(mount.x, mount.y, mount.z);
+        if (ownMount) P.set(mount!.x, mount!.y, mount!.z);
+        else P.set(0, bw.height, -half * bw.zFraction);
+        P.applyQuaternion(this.qB).add(this.B);
       }
     }
 
-    // 6. Clearance: hard walls, hull, water.
-    this.constrain(P, boat, spline, water, dt);
+    // 6. Clearance: hard walls, hull, water. A craft's own mount is verified clear of its hull, and some sit
+    // nearer the origin than the push-out radius.
+    this.constrain(P, boat, spline, water, dt, !ownMount);
+    const beat = bow ? null : asBeatWater(water);
+    if (beat) this.beatClearance(P, T, boat, spline, beat, dt, snapping, !lookingBack);
+    else this.courseLift = this.courseSink = 0;
 
     // 7. Aim.
     const q = this.q;
@@ -395,15 +508,22 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     }
     // Hard water minimum, after everything. Shake moved the camera sideways, so re-measure the surface there.
     if (Math.abs(P.x - this.baseP.x) + Math.abs(P.z - this.baseP.z) > 1e-9) {
-      water.sample(P.x, P.y, P.z, this.time, this.rigCursor, this.rigWater);
-      const h = this.rigWater.height;
-      if (Number.isFinite(h)) this.minY = h + CAMERA.clearance.water;
+      if (beat) {
+        const h = this.sheetHeight(P.x, P.y, P.z, boat, spline, beat);
+        if (Number.isFinite(h)) this.minY = h + CAMERA.beatCourse.hardAbove;
+      } else {
+        water.sample(P.x, P.y, P.z, this.time, this.rigCursor, this.rigWater);
+        const h = this.rigWater.height;
+        if (Number.isFinite(h)) this.minY = h + CAMERA.clearance.water;
+      }
     }
     if (!Number.isNaN(this.minY) && P.y < this.minY) P.y = this.minY;
 
-    // 9. Write the camera.
+    // 9. Write the camera. The trip roll goes on last, so writeProbeView() can take it off again exactly.
     this.camera.position.copy(P);
     this.camera.quaternion.copy(q);
+    this.appliedRoll = lookingBack ? 0 : this.tripRoll;
+    if (this.appliedRoll !== 0) this.camera.quaternion.multiply(this.qTmp.setFromAxisAngle(AXIS_Z, this.appliedRoll));
     this.camera.updateMatrixWorld(); // consumers (VFX, audio listener, culling) may read matrixWorld before render
     // Speed FOV plus the Overdrive punch, never above overdrive + one punch peak (re-ignitions cannot stack).
     const fv = CAMERA.fov;
@@ -413,7 +533,7 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     if (lookingBack) this.lookBackBlend = 1;
     else if (dt > 0) this.lookBackBlend *= Math.exp(-fv.lookBackReleaseRate * dt);
     if (this.lookBackBlend < 1e-3) this.lookBackBlend = 0;
-    this.applyFov(lerp(speedFov, fv.lookBack, this.lookBackBlend));
+    this.applyFov(lerp(speedFov, fv.lookBack, this.lookBackBlend), this.tripFov * (1 - this.lookBackBlend));
 
     this.prevB.copy(this.B);
     this.hasPose = true;
@@ -428,6 +548,7 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
    * The chase state is left untouched; endOrbit() hands control back and snaps.
    */
   startOrbit(target: THREE.Vector3): void {
+    this.podium = null;
     if (finite3(target.x, target.y, target.z)) this.orbitTarget.copy(target);
     else if (!this.orbitOn) this.orbitTarget.copy(this.hasPose ? this.B : this.camera.position);
     const oc = CAMERA.orbit;
@@ -446,13 +567,37 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     }
     dist = clamp(dist, oc.minDist, oc.maxDist);
     pitch = clamp(pitch, oc.minPitchDeg * DEG, oc.maxPitchDeg * DEG);
+    this.beginOrbit(yaw, pitch, dist, this.orbitFovDeg);
+  }
+
+  startPodium(target: THREE.Vector3, winner: BoatState): void {
+    const at = finite3(target.x, target.y, target.z) ? target : winner.position;
+    if (finite3(at.x, at.y, at.z)) this.orbitTarget.copy(at);
+    else this.orbitTarget.copy(this.hasPose ? this.B : this.camera.position);
+    const pd = CAMERA.podium;
+    const heading = fin(this.eul.setFromQuaternion(winner.quaternion, 'YXZ').y);
+    this.podium = winner;
+    this.podiumSnap = true; // the first frame is a cut: it goes straight to where the walls allow
+    this.podiumPullX = 0;
+    this.podiumPullZ = 0;
+    // The standard orbit FOV, whatever the photo-mode slider was left on.
+    this.beginOrbit(heading + pd.yawFromHeadingDeg * DEG, pd.pitchDeg * DEG, pd.distance, CAMERA.fov.orbit);
+    this.updateOrbit(0, this.orbitTarget, 0);
+  }
+
+  private beginOrbit(yaw: number, pitch: number, dist: number, fov: number): void {
+    // The orbit takes the camera over, so any trip offset comes off first.
+    if (this.appliedFov !== 0) this.writeFov(this.camera.fov - this.appliedFov, 0);
+    this.appliedFov = 0;
+    this.appliedRoll = 0;
+    this.launchKick = 0;
     this.oYaw.snap(yaw); this.oYawT = yaw;
     this.oPitch.snap(pitch); this.oPitchT = pitch;
     this.oDist.snap(dist); this.oDistT = dist;
     if (!this.orbitOn) this.preOrbitFov = this.camera.fov;
     this.orbitOn = true;
     this.orbitTime = this.time;
-    this.writeFov(this.orbitFovDeg, 0.001);
+    this.writeFov(fov, 0.001);
   }
 
   /**
@@ -493,14 +638,18 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       this.orbitTarget.y + Math.sin(pitch) * dist,
       this.orbitTarget.z + Math.cos(yaw) * cp * dist,
     );
+    const winner = this.podium;
+    if (winner && this.ctxSpline) this.fitPodium(P, winner, this.ctxSpline, dt);
     // Never under water (uses the last water sampler seen by update()).
     if (this.ctxWater) {
-      this.syncCursor(this.ctxBoat);
+      this.syncCursor(winner ?? this.ctxBoat);
       this.ctxWater.sample(P.x, P.y, P.z, this.orbitTime, this.rigCursor, this.rigWater);
       const h = this.rigWater.height;
       if (Number.isFinite(h) && P.y < h + CAMERA.clearance.water) P.y = h + CAMERA.clearance.water;
     }
-    this.m4.lookAt(P, this.orbitTarget, UP);
+    const aim = this.v2.copy(this.orbitTarget);
+    if (winner) aim.y += CAMERA.podium.lookHeight;
+    this.m4.lookAt(P, aim, UP);
     this.q.setFromRotationMatrix(this.m4);
     this.camera.position.copy(P);
     this.camera.quaternion.copy(this.q);
@@ -513,6 +662,7 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   endOrbit(): void {
     if (!this.orbitOn) return;
     this.orbitOn = false;
+    this.podium = null;
     this.writeFov(this.preOrbitFov, 0.001);
     this.snap();
   }
@@ -527,9 +677,75 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     this.ctxQuat = null;
     this.ctxSpline = null;
     this.ctxWater = null;
+    this.podium = null;
+    this.bowMount = null;
   }
 
   // ───────────────────────────── internals ─────────────────────────────
+
+  /**
+   * Keep the podium camera inside the winner's channel, clear of its walls and the scenery beyond them (soft walls
+   * too). The anchor is the winner: the chase anchors stopped moving at the finish. First the sideways part of the
+   * orbit is squeezed, smoothly; then the channel is measured again level with the camera, for bends and narrows.
+   * Only the winner's own branch is ever consulted: the camera's own projection can snap to a neighbouring branch
+   * between two frames. What is left to jump (a wall that starts part way round the orbit, a winner coasting onto
+   * another branch) is eased in at podium.pullSpeed. The height is kept, so a tight spot looks down more steeply.
+   */
+  private fitPodium(P: THREE.Vector3, winner: BoatState, spline: TrackSpline, dt: number): void {
+    const cl = CAMERA.clearance;
+    const pd = CAMERA.podium;
+    const anchor = this.orbitTarget;
+    const rawX = P.x;
+    const rawZ = P.z;
+    this.syncCursor(winner);
+    const s = this.rigSample;
+    spline.project(anchor.x, anchor.y, anchor.z, this.rigCursor, s);
+    // A winner clearly outside its channel (off course, over land) has no walls to respect.
+    if (Math.abs(s.u) <= s.halfWidth + cl.wallBoatSlack) {
+      const walled = s.wall !== 'open';
+      if (walled) {
+        const side = (P.x - anchor.x) * s.rx + (P.z - anchor.z) * s.rz;
+        const limit = Math.max(0.5, s.halfWidth - cl.wallMargin);
+        const room = Math.max(0, side >= 0 ? limit - s.u : limit + s.u);
+        const shift = Math.sign(side) * softLimit(Math.abs(side), room) - side;
+        P.x += s.rx * shift;
+        P.z += s.rz * shift;
+      }
+      const branch = s.branch;
+      let along = s.s;
+      for (let it = 0; it < 3; it++) {
+        spline.sampleAt(branch, along, 0, s);
+        const flat2 = Math.max(0.25, s.tx * s.tx + s.tz * s.tz);
+        const step = ((P.x - s.cx) * s.tx + (P.z - s.cz) * s.tz) / flat2;
+        along = s.s + clamp(step, -pd.distance, pd.distance);
+      }
+      spline.sampleAt(branch, along, 0, s);
+      if (walled || s.wall !== 'open') {
+        const u = (P.x - s.cx) * s.rx + (P.z - s.cz) * s.rz;
+        const excess = Math.abs(u) - Math.max(0.5, s.halfWidth - cl.wallMargin);
+        if (excess > 0) {
+          P.x -= s.rx * Math.sign(u) * excess;
+          P.z -= s.rz * Math.sign(u) * excess;
+        }
+      }
+    }
+    const dx = P.x - rawX - this.podiumPullX;
+    const dz = P.z - rawZ - this.podiumPullZ;
+    const change = Math.hypot(dx, dz);
+    const most = pd.pullSpeed * dt;
+    const k = this.podiumSnap ? 1 : change > most ? most / change : 1;
+    this.podiumSnap = false;
+    this.podiumPullX += dx * k;
+    this.podiumPullZ += dz * k;
+    P.x = rawX + this.podiumPullX;
+    P.z = rawZ + this.podiumPullZ;
+    // A winner against a wall leaves no room on that side: look down on it from there rather than from inside it.
+    const flat = Math.hypot(P.x - anchor.x, P.z - anchor.z);
+    if (flat < pd.minDistance) {
+      const rise = Math.min(pd.maxRise, Math.sqrt(pd.minDistance * pd.minDistance - flat * flat));
+      P.y = Math.max(P.y, anchor.y + rise);
+    }
+  }
 
   private minOrbitPitch(): number {
     // Without a water sampler the camera must not drop below the target plane.
@@ -563,8 +779,24 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     }
   }
 
-  private applyFov(deg: number): void {
-    this.writeFov(deg, CAMERA.fov.apply);
+  private stepTrip(dt: number): void {
+    if (dt <= 0) return;
+    const t = CAMERA.trip;
+    this.tripFov = ease(this.tripFov, this.tripFovTarget, t.fovRate, dt);
+    const limit = t.rollMaxDegPerS * DEG * dt;
+    this.tripRoll += clamp(ease(this.tripRoll, this.tripRollTarget, t.rollRate, dt) - this.tripRoll, -limit, limit);
+  }
+
+  /** `deg` is the chase FOV; `extra` the trip offset on top of it, which writeProbeView() leaves out. */
+  private applyFov(deg: number, extra: number): void {
+    if (extra === 0 && this.appliedFov === 0) {
+      this.writeFov(deg, CAMERA.fov.apply);
+      return;
+    }
+    let base = this.camera.fov - this.appliedFov;
+    if (Math.abs(base - deg) > CAMERA.fov.apply) base = deg;
+    this.appliedFov = extra;
+    this.writeFov(base + extra, 1e-6);
   }
 
   /**
@@ -572,7 +804,7 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
    * Hard-wall pull-in is instant when it grows (never a frame outside) and releases over ~80 ms.
    */
   private constrain(
-    P: THREE.Vector3, boat: BoatState, spline: TrackSpline, water: WaterSampler, dt: number,
+    P: THREE.Vector3, boat: BoatState, spline: TrackSpline, water: WaterSampler, dt: number, hull: boolean,
   ): void {
     const cl = CAMERA.clearance;
     const x0 = P.x;
@@ -608,7 +840,7 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
     let dy = P.y - B.y;
     let dz = P.z - B.z;
     const d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 < cl.minBoatDist * cl.minBoatDist) {
+    if (hull && d2 < cl.minBoatDist * cl.minBoatDist) {
       if (d2 > 1e-8) {
         const s = cl.minBoatDist / Math.sqrt(d2);
         dx *= s; dy *= s; dz *= s;
@@ -634,6 +866,109 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       this.minY = Number.NaN;
     }
     this.shiftAmount = Math.sqrt((P.x - x0) ** 2 + (P.y - y0) ** 2 + (P.z - z0) ** 2);
+  }
+
+  /**
+   * The music-reactive course only (see CAMERA.beatCourse): lift the lens until it stands well over every sheet of
+   * water at its own position and over the surface at the boat, and until its line to the boat clears the water
+   * between them. T (the look-at point) rises with a hull that is under the surface. Looking back, the boat is behind
+   * the lens (framesBoat false), so only the water at the lens itself counts. Mutates P and T.
+   */
+  private beatClearance(
+    P: THREE.Vector3, T: THREE.Vector3, boat: BoatState, spline: TrackSpline, water: BeatWater, dt: number,
+    snapping: boolean, framesBoat: boolean,
+  ): void {
+    const bc = CAMERA.beatCourse;
+    const B = this.B;
+    const hCam = this.sheetHeight(P.x, P.y, P.z, boat, spline, water);
+    let need = Number.isFinite(hCam) ? hCam + bc.above - P.y : 0;
+
+    // The surface at the boat, as physics has it. It counts only as the hull goes UNDER it: a boat riding on the water,
+    // climbing or flying keeps the shared rig's height, which on a climb is level with the boat or under it.
+    this.syncCursor(boat);
+    water.sample(B.x, B.y, B.z, this.time, this.rigCursor, this.rigWater);
+    const raw = this.rigWater.height;
+    const surface = Number.isFinite(raw) ? Math.min(raw, B.y + MAX_HULL_DEPTH) : B.y;
+    const depth = framesBoat ? surface - B.y : 0;
+    const under = smoothstep(bc.underFrom, bc.underFull, depth);
+    if (under > 0) need = Math.max(need, (surface + bc.aboveBoatWater - P.y) * under);
+
+    // The line from the lens to the boat. Nearer than hullRadius the water is the boat's own.
+    const targetY = Math.max(B.y + bc.targetUp, surface + bc.targetOverWater);
+    for (let i = 0; framesBoat && i < bc.lineAt.length; i++) {
+      const f = bc.lineAt[i]!;
+      const x = P.x + (B.x - P.x) * f;
+      const z = P.z + (B.z - P.z) * f;
+      if (Math.hypot(x - B.x, z - B.z) < bc.hullRadius) continue;
+      const y = P.y + (targetY - P.y) * f;
+      const h = this.sheetHeight(x, y, z, boat, spline, water);
+      // lifting the lens by n raises this point of the line by n * (1 - f)
+      if (Number.isFinite(h)) need = Math.max(need, (h + bc.lineMargin - y) / (1 - f));
+    }
+    need = clamp(need, 0, bc.maxLift);
+
+    const sink = Math.max(0, depth - bc.underFrom);
+    if (snapping) {
+      this.courseLift = need;
+      this.courseSink = sink;
+    } else {
+      const lift = need > this.courseLift ? bc.liftAttackRate : bc.liftReleaseRate;
+      this.courseLift = need + (this.courseLift - need) * Math.exp(-lift * dt);
+      const aim = sink > this.courseSink ? bc.liftAttackRate : bc.liftReleaseRate;
+      this.courseSink = sink + (this.courseSink - sink) * Math.exp(-aim * dt);
+    }
+    const y0 = P.y;
+    P.y += this.courseLift;
+    if (Number.isFinite(hCam)) {
+      const floor = hCam + bc.hardAbove;
+      if (P.y < floor) P.y = floor;
+      this.minY = Number.isNaN(this.minY) ? floor : Math.max(this.minY, floor);
+    }
+    T.y += this.courseSink * bc.aimFollow;
+    this.shiftAmount += P.y - y0;
+  }
+
+  /**
+   * The water that can come between the lens and the boat at a world position: what physics reports to a boat on
+   * the followed boat's stretch, and, while the boat or that answer is on a side route, the main channel's sheet
+   * too, which can lie metres above the route.
+   */
+  private sheetHeight(
+    x: number, y: number, z: number, boat: BoatState, spline: TrackSpline, water: BeatWater,
+  ): number {
+    this.syncCursor(boat);
+    water.sample(x, y, z, this.time, this.rigCursor, this.rigWater);
+    let height = this.rigWater.height;
+    if (boat.sample.branch !== 0 || this.rigCursor.branch !== 0) {
+      const main = this.mainSheetHeight(x, z, fin(boat.sample.mainS), spline, water);
+      if (main > height && main <= Math.max(y, this.B.y) + CAMERA.beatCourse.overhead) height = main;
+    }
+    return height;
+  }
+
+  /** Height of the main channel's water at (x, z), searched near main-line distance nearS; -Infinity beside it. */
+  private mainSheetHeight(x: number, z: number, nearS: number, spline: TrackSpline, water: BeatWater): number {
+    const bc = CAMERA.beatCourse;
+    const q = this.courseSample;
+    let best = Infinity;
+    let along = nearS;
+    for (let s = nearS - bc.searchBack; s <= nearS + bc.searchAhead; s += 6) {
+      spline.sampleAt(0, s, 0, q);
+      const d = (x - q.cx) * (x - q.cx) + (z - q.cz) * (z - q.cz);
+      if (d < best) {
+        best = d;
+        along = s;
+      }
+    }
+    for (let i = 0; i < 2; i++) {
+      spline.sampleAt(0, along, 0, q);
+      const flat2 = Math.max(0.25, q.tx * q.tx + q.tz * q.tz);
+      along += clamp(((x - q.cx) * q.tx + (z - q.cz) * q.tz) / flat2, -6, 6);
+    }
+    spline.sampleAt(0, along, 0, q);
+    const u = (x - q.cx) * q.rx + (z - q.cz) * q.rz;
+    if (Math.abs(u) > q.halfWidth + SKIRT[q.wall] || Math.abs((x - q.cx) * q.tx + (z - q.cz) * q.tz) > 6) return -Infinity;
+    return q.cy + clamp(u, -q.halfWidth, q.halfWidth) * q.bankTan + water.beatSwellAt(q.mainS, this.time).h;
   }
 
   /**
@@ -735,15 +1070,30 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       if (me(e)) sk.addTrauma(0.14 + 0.1 * saturate(e.value));
     }));
     this.unsubs.push(on('overdrive:on', (e) => {
-      if (!me(e)) return;
-      // Elastic snap-punch: an impulse into the FOV spring, scaled so the peak is punchDeg. Pulsing
-      // Overdrive must give one punch per ignition, never a stack: ignitions inside the cooldown are
-      // ignored and the impulse replaces (does not add to) any velocity left in the spring.
-      if (this.punchCooldown > 0) return;
-      this.punchCooldown = CAMERA.fov.punchCooldown;
-      this.punch.v = Math.max(this.punch.v, CAMERA.fov.punchDeg / PUNCH_PEAK_PER_V);
+      if (!me(e) || !this.fovPunch()) return;
       sk.addTrauma(0.12);
     }));
+    this.unsubs.push(on('superstart', (e) => {
+      // 2 = PERFECT SUPER START: thrown back, then the arm spring snaps the camera in again.
+      if (!me(e) || e.value < 2) return;
+      const ss = CAMERA.superStart;
+      this.sz.v = Math.max(this.sz.v, ss.aftImpulse);
+      this.fovPunch(); // its cooldown stops a Boost press right at the launch stacking a second punch
+      sk.addTrauma(ss.trauma);
+      this.launchKick = 1;
+    }));
+  }
+
+  /**
+   * Elastic snap-punch: an impulse into the FOV spring, scaled so the peak is punchDeg. Pulsing
+   * Overdrive must give one punch per ignition, never a stack: ignitions inside the cooldown are
+   * ignored and the impulse replaces (does not add to) any velocity left in the spring.
+   */
+  private fovPunch(): boolean {
+    if (this.punchCooldown > 0) return false;
+    this.punchCooldown = CAMERA.fov.punchCooldown;
+    this.punch.v = Math.max(this.punch.v, CAMERA.fov.punchDeg / PUNCH_PEAK_PER_V);
+    return true;
   }
 
   /** 0..1 falloff of an event at (x,y,z) measured from the followed boat (or the camera before the first frame). */

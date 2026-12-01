@@ -1,14 +1,14 @@
 /**
- * Surge Vault: hold-duration loft, Dive-Vault combo, chain double vault, emergency hop (spec 2.4), and the
- * three landing grades (Clean Skim / Heavy Belly-flop / Nose-dive).
+ * Surge Vault: hold-duration loft, Dive-Vault combo, chain double vault, emergency hop (spec 2.4), the player's
+ * early-press buffer, and the three landing grades (Clean Skim / Heavy Belly-flop / Nose-dive).
  */
 import { clamp } from '../core/math';
-import { GRAVITY, type BoatInput } from '../core/types';
+import { GRAVITY, type BoatInput, type LandingZone, type TrackCursor } from '../core/types';
 import type { BoatDyn, SimContext } from './internal';
 import { addFuel } from './OverdriveSystem';
 import {
   LAND_CLEAN_FUEL, LAND_CLEAN_KEEP, LAND_HEAVY_DEG, LAND_HEAVY_FALL, LAND_HEAVY_KEEP, LAND_MIN_AIRTIME, LAND_MIN_CLEARANCE,
-  LAND_NOSE_KEEP, MEGA_AIR_DISTANCE, MEGA_AIR_TIME, VAULT_ANTICIPATION, VAULT_CHAIN_MOMENTUM,
+  LAND_NOSE_KEEP, MEGA_AIR_DISTANCE, MEGA_AIR_TIME, VAULT_ANTICIPATION, VAULT_BUFFER, VAULT_CHAIN_MOMENTUM,
   VAULT_CHAIN_WINDOW, VAULT_COOLDOWN, VAULT_COST, VAULT_COYOTE, VAULT_DIVE_APEX_BONUS, VAULT_DIVE_CARRY,
   VAULT_DIVE_WINDOW, VAULT_EMERGENCY_APEX, VAULT_FULL_HOLD, VAULT_MAX_VY, VAULT_MIN_FUEL, vaultApexFor,
 } from './tuning';
@@ -41,10 +41,15 @@ export function updateVault(ctx: SimContext, d: BoatDyn, input: BoatInput, dt: n
   const grounded = !s.airborne || d.airSince <= VAULT_COYOTE || chain;
   const hasFuel = s.fuel >= VAULT_MIN_FUEL || s.hyperSurge > 0;
 
+  // A press while the hull is off the water would be lost even if it touches down a moment later, so the player's is
+  // held briefly. Not the AI's: it takes an ignored press as "not yet", and a late launch would fire a dropped plan.
+  if (d.vaultPhase !== 0 || s.frozen || s.finished || s.tumble > 0) d.jumpHeldUntil = -1;
+  else if (jumpEdge && !grounded && s.isPlayer) d.jumpHeldUntil = t + VAULT_BUFFER;
+
   if (idle && grounded) {
     if (boostEdge && t < d.diveUntil && hasFuel) {
       startVault(ctx, d, KIND_DIVE);
-    } else if (jumpEdge) {
+    } else if (jumpEdge || t <= d.jumpHeldUntil) {
       startVault(ctx, d, !hasFuel ? KIND_EMERGENCY : chain ? KIND_DOUBLE : KIND_NORMAL);
     }
   }
@@ -65,6 +70,7 @@ export function updateVault(ctx: SimContext, d: BoatDyn, input: BoatInput, dt: n
 function startVault(ctx: SimContext, d: BoatDyn, kind: number): void {
   const s = d.state;
   d.vaultPhase = 1;
+  d.jumpHeldUntil = -1;
   d.vaultKind = kind;
   s.vaultCharge = 0;
   d.vaultDip = 0;
@@ -146,6 +152,16 @@ function launch(ctx: SimContext, d: BoatDyn): void {
   ctx.bus.emit('vault', d.id, style, ctx.ev, apex);
 }
 
+/** The course's soft landing zone under the cursor, if any. */
+function landingZoneAt(zones: readonly LandingZone[] | undefined, c: TrackCursor): LandingZone | null {
+  if (zones === undefined) return null;
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i]!;
+    if (c.branch === z.branch && c.s >= z.s0 && c.s <= z.s1) return z;
+  }
+  return null;
+}
+
 /**
  * Called on the first tick any probe touches water after a flight. Uses the hull attitude and velocities of this
  * instant (before the contact forces are integrated) and applies the velocity retention.
@@ -158,9 +174,14 @@ export function evaluateLanding(ctx: SimContext, d: BoatDyn): void {
   const fh = Math.hypot(d.fx, d.fz) || 1;
   const slope = -(d.waterNx * d.fx + d.waterNz * d.fz) / fh / (d.waterNy || 1);
   const delta = (hullPitch - Math.atan(slope)) / DEG;
+  // A soft landing zone (a superjump's splashdown) forgives a harder, less level touchdown. Only the clean-skim test
+  // changes: the nose-dive limit is the same everywhere.
+  const zone = landingZoneAt(ctx.layout.landingZones, s.cursor);
+  const maxFall = zone ? zone.heavyFall : LAND_HEAVY_FALL;
+  const tolerance = d.spec.landingToleranceDeg + (zone ? zone.toleranceBonusDeg : 0);
   let grade: number;
   if (delta < -LAND_HEAVY_DEG) grade = 2;
-  else if (Math.abs(delta) <= d.spec.landingToleranceDeg && fall <= LAND_HEAVY_FALL) grade = 0;
+  else if (Math.abs(delta) <= tolerance && fall <= maxFall) grade = 0;
   else grade = 1;
 
   const v = s.velocity;
@@ -176,7 +197,9 @@ export function evaluateLanding(ctx: SimContext, d: BoatDyn): void {
   d.refundCap = LAND_CLEAN_FUEL;
   const wasVault = d.vaultFlight;
   d.vaultFlight = false;
+  let paidBack = -1; // land.other: s of fuel a graded landing paid back; -1 = not graded
   if (graded) {
+    paidBack = 0;
     const keep = grade === 0 ? LAND_CLEAN_KEEP : grade === 1 ? LAND_HEAVY_KEEP : LAND_NOSE_KEEP;
     d.landKeepSpeed = hs;
     v.x *= keep;
@@ -185,7 +208,9 @@ export function evaluateLanding(ctx: SimContext, d: BoatDyn): void {
       // A vault only gives back what it cost; natural flights (ramps, swell) pay at most every 3 s, and small ones half.
       const natural = !wasVault;
       if (!natural || ctx.time >= d.refundReadyAt) {
+        const before = s.fuel;
         addFuel(d, Math.min(LAND_CLEAN_FUEL, refund) * (natural && d.flightMaxClear < 4 ? 0.5 : 1), false);
+        paidBack = s.fuel - before;
         if (natural) d.refundReadyAt = ctx.time + 3;
       }
       s.chainWindow = VAULT_CHAIN_WINDOW;
@@ -200,5 +225,5 @@ export function evaluateLanding(ctx: SimContext, d: BoatDyn): void {
     }
     if (flown >= MEGA_AIR_DISTANCE && airTime >= MEGA_AIR_TIME) ctx.bus.emit('megaair', d.id, flown, ctx.ev, airTime);
   }
-  if (airTime > 0.3 && d.flightMaxClear >= 0.8) ctx.bus.emit('land', d.id, grade, ctx.ev, airTime);
+  if (airTime > 0.3 && d.flightMaxClear >= 0.8) ctx.bus.emit('land', d.id, grade, ctx.ev, airTime, paidBack);
 }

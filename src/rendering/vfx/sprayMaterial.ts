@@ -4,6 +4,7 @@
  * surface. Edges are kept crisp: soft edges turn thousands of overlapping sprites into milky fog.
  */
 import * as THREE from 'three/webgpu';
+import { safeRgbNode } from '../trip/PostTrip';
 import { SprayKind } from './constants';
 import {
   VFXMaterial, cameraBasis, chaseSeeThrough, createParticleMesh, createSpriteGeometry, fogAmount, slotColor,
@@ -40,8 +41,17 @@ const NEAR: ReadonlyArray<readonly [number, number]> = [
   [2.4, 10], [1.6, 7.5], [1.2, 6], [2, 8.5], [1.5, 5],
 ];
 
+/** Emissive strength of the neon spray at full saturation. Constant: no audio signal reaches it. */
+export const NEON_SPRAY_GLOW = 0.3;
+/** Share of a boat's livery glow in the neon colour of its own water. */
+const NEON_BOAT_SHARE = 0.7;
+
+/**
+ * `neon` (a 0..1 float uniform) builds the music-reactive course variant, whose water also glows in a red-safe
+ * neon colour. null, the default, builds the shipped shader.
+ */
 export function createSprayLayer(
-  pool: ParticlePool, u: SharedUniforms, atlases: SpriteAtlases, sceneDepth: Node | null,
+  pool: ParticlePool, u: SharedUniforms, atlases: SpriteAtlases, sceneDepth: Node | null, neon: Node | null = null,
 ): VFXLayer {
   const {
     Fn, If, Discard, float, vec2, vec3, vec4, floor, fract, mod, max, min, pow, exp, sin, cos, sqrt, dot, length,
@@ -65,8 +75,9 @@ export function createSprayLayer(
   const vLight: Node = varyingProperty('vec4', 'vSprayLight'); // forward scatter, height AO, fog, view z
   const vGlow: Node = varyingProperty('vec3', 'vSprayGlow');
   const vFar: Node = varyingProperty('float', 'vSprayFar'); // 0 near .. 1 minified
+  const vNeon: Node | null = neon === null ? null : varyingProperty('vec3', 'vSprayNeon');
 
-  const material = new VFXMaterial('vfx.spray');
+  const material = new VFXMaterial(neon === null ? 'vfx.spray' : 'vfx.spray.neon');
 
   material.positionNode = Fn(() => {
     const a = vec4(aAttr).toVar();
@@ -82,6 +93,7 @@ export function createSprayLayer(
     vLight.assign(vec4(0, 1, 0, -1));
     vGlow.assign(vec3(0));
     vFar.assign(0);
+    if (vNeon !== null) vNeon.assign(vec3(0));
 
     If(c.x.greaterThan(0).and(a.w.lessThan(c.x)), () => {
       const slot = floor(c.z.div(16)).toVar();
@@ -223,6 +235,11 @@ export function createSprayLayer(
 
       const glow = c.w.mul(exp(a.w.mul(-4.2)));
       vGlow.assign(slotColor(u, slot).mul(glow.mul(1.7)));
+      if (vNeon !== null) {
+        // A boat's water leans to its livery glow; splashes take the course foam colour.
+        const share = select(slot.lessThan(12), float(NEON_BOAT_SHARE), float(0));
+        vNeon.assign(safeRgbNode(mix(u.foamTint, slotColor(u, slot), share)));
+      }
     });
     return out;
   })();
@@ -272,7 +289,9 @@ export function createSprayLayer(
     color.addAssign(u.sunRad.mul(glint));
     // Lightning lights every droplet at once.
     color.addAssign(vec3(0.7, 0.8, 1).mul(u.flash.mul(skyBlend.mul(0.9).add(0.45))));
-    const glow = vGlow.mul(coverage.mul(0.7).add(0.3));
+    const plume = vGlow.mul(coverage.mul(0.7).add(0.3));
+    const glow = neon === null || vNeon === null
+      ? plume : plume.add(vNeon.mul(neon.mul(NEON_SPRAY_GLOW)).mul(coverage.mul(0.6).add(0.4)));
     color.addAssign(glow);
     color.assign(mix(color, u.fogColor, vLight.z));
 

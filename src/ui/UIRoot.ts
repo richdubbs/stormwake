@@ -3,10 +3,17 @@
  * animation frame, navigation routing (UIRoot -> settings drawer -> screen.onNav -> spatial nav) and
  * the global chrome (settings button, notices, telemetry readout).
  *
+ * Also here: the online screens and in-race overlay (IMultiplayerUI; UIOptions.multiplayer), the DROP IN screen,
+ * the clickable trip strip over the HUD (UIOptions.trip), and the menu hotkeys O (settings), G (HIGH QUALITY /
+ * HIGH PERFORMANCE) and, on a trip course, M (mute music). Keys typed into a text field reach none of them.
+ *
  * Flow decisions (what comes after a button press) belong to the game: screens only call UIActions.
  * `#ui` has pointer-events:none; every interactive element opts back in (kit controls do).
  */
 import type { IUI, UIOptions, UIScreen } from '../core/contracts';
+import { isTextEntry } from '../core/InputManager';
+import { togglePerformanceMode } from '../core/quality';
+import type { IMultiplayerUI, LobbyView, MultiplayerFormView, NetOverlayModel, NetResultsView } from '../net/uiTypes';
 import type {
   BoatId, ChampionshipView, EventMode, GameMode, HudModel, PlayableTrackId, RaceResults, RenderStats,
   TrackLayout, UINav, UISound,
@@ -16,15 +23,23 @@ import { createHud, type Hud } from './hud/Hud';
 import { button, ICON_GEAR, icon } from './kit/controls';
 import { Disposer, TextCell, el } from './kit/dom';
 import { NavScope } from './kit/nav';
+import { PERF_HOTKEY } from './kit/perfSwitch';
 import { UI_CSS } from './kit/theme';
 import { createBoatSelectScreen } from './screens/BoatSelectScreen';
 import { createLoadingScreen } from './screens/LoadingScreen';
+import { createLobbyScreen, type LobbyScreen } from './screens/LobbyScreen';
+import { createMultiplayerScreen, type MultiplayerScreen } from './screens/MultiplayerScreen';
+import { createNetMenuScreen, type NetMenuScreen } from './screens/NetMenuScreen';
+import { createNetOverlay, type NetOverlay } from './screens/NetOverlay';
 import { createPauseScreen } from './screens/PauseScreen';
 import { createPhotoScreen } from './screens/PhotoScreen';
 import { createResultsScreen } from './screens/ResultsScreen';
 import { createSettingsDrawer } from './screens/SettingsDrawer';
 import { createTitleScreen } from './screens/TitleScreen';
 import { createTrackSelectScreen } from './screens/TrackSelectScreen';
+import { createDropInScreen, type DropInScreen } from './trip/DropInScreen';
+import { createTripStrip, type TripStrip } from './trip/TripStrip';
+import { tripCourseOf } from './trip/types';
 import type {
   BaseScreen, BoatSelectScreen, LoadingScreen, PauseScreen, PhotoScreen, ResultsScreen, SettingsDrawer,
   TitleScreen, TrackSelectScreen, UIContext,
@@ -33,15 +48,27 @@ import type {
 export const REF_W = 1280;
 export const REF_H = 720;
 const NOTICE_SECONDS = 6;
-/** Screens that show the settings button and answer the O hotkey. */
-const SETTINGS_SCREENS: readonly UIScreen[] = ['title', 'trackSelect', 'boatSelect', 'pause', 'results'];
-/** The pause menu has its own SETTINGS item (and the minimap lives under that corner): no gear there, O still works. */
-const GEAR_SCREENS: readonly UIScreen[] = ['title', 'trackSelect', 'boatSelect', 'results'];
+/** Screens that answer the O hotkey (settings). */
+const SETTINGS_SCREENS: readonly UIScreen[] = [
+  'title', 'trackSelect', 'boatSelect', 'pause', 'results', 'dropIn', 'multiplayer', 'lobby', 'netMenu',
+];
+/** The two race menus have their own SETTINGS item (and the minimap lives under that corner): no gear, O still works. */
+const GEAR_SCREENS: readonly UIScreen[] = [
+  'title', 'trackSelect', 'boatSelect', 'results', 'dropIn', 'multiplayer', 'lobby',
+];
 /** Screens drawn over a dark scrim (menus). The HUD and photo mode keep the 3D scene unobstructed. */
-const SCRIM_SCREENS: readonly UIScreen[] = ['title', 'trackSelect', 'boatSelect', 'loading', 'results'];
+const SCRIM_SCREENS: readonly UIScreen[] = [
+  'title', 'trackSelect', 'boatSelect', 'loading', 'results', 'multiplayer', 'lobby',
+];
+/** Screens that carry the HIGH QUALITY / HIGH PERFORMANCE switch and answer the G hotkey. */
+const PERF_SCREENS: readonly UIScreen[] = ['title', 'trackSelect', 'boatSelect', 'pause'];
+/** A race is on screen: the HUD (and the online overlay) stay visible and keep updating. */
+const HUD_SCREENS: readonly UIScreen[] = ['hud', 'pause', 'netMenu'];
 
-/** IUI plus additive members for the game loop. */
-export interface UI extends IUI {
+/** IUI and the online screens, plus additive members for the game loop. */
+export interface UI extends IUI, IMultiplayerUI {
+  /** The DROP IN screen of a course whose catalog entry has `dropIn`. */
+  showDropIn(): void;
   /** True while the photo-mode settings panel is open (the game should zero the orbit axes then: `input.setLookEnabled(!ui.photoPanelOpen)`). */
   readonly photoPanelOpen: boolean;
   /** Return from pause to the HUD without restarting it (showHUD resets callouts, minimap and counters). */
@@ -60,12 +87,15 @@ export function createUI(opts: UIOptions): UI {
   const scrim = el('div', { class: 'sw-scrim' });
   const screenLayer = el('div', { class: 'sw-layer' });
   const hudLayer = el('div', { class: 'sw-layer' });
+  const netLayer = el('div', { class: 'sw-layer' }); // online banner and name tags
+  const tripLayer = el('div', { class: 'sw-layer' }); // the clickable trip strip: outside the aria-hidden, click-through HUD
   const chrome = el('div', { class: 'sw-layer' });
   const drawerLayer = el('div', { class: 'sw-layer' });
-  stage.append(scrim, hudLayer, screenLayer, chrome, drawerLayer);
+  stage.append(scrim, hudLayer, netLayer, tripLayer, screenLayer, chrome, drawerLayer);
   root.appendChild(stage);
   host.appendChild(root);
   hudLayer.hidden = true;
+  netLayer.hidden = true;
   scrim.hidden = true;
 
   const styleKeys = new Set<string>();
@@ -138,8 +168,9 @@ export function createUI(opts: UIOptions): UI {
   let returnFocus: HTMLElement | null = null;
   let closeTimer = 0;
   let drawer: SettingsDrawer | null = null;
+  const multiplayer = opts.multiplayer ?? null;
   const ctx: UIContext = {
-    bus, actions, settings,
+    bus, actions, settings, multiplayer,
     pixelScale: () => k * (win.devicePixelRatio || 1),
     onResize: (fn) => { resizeFns.push(fn); return () => { const i = resizeFns.indexOf(fn); if (i >= 0) resizeFns.splice(i, 1); }; },
     sound,
@@ -168,10 +199,17 @@ export function createUI(opts: UIOptions): UI {
   const loading = (): LoadingScreen => mount('loading', () => createLoadingScreen(ctx));
   const trackSelect = (): TrackSelectScreen => mount('trackSelect', () => createTrackSelectScreen(ctx));
   const boatSelect = (): BoatSelectScreen => mount('boatSelect', () => createBoatSelectScreen(ctx));
-  const pause = (): PauseScreen => mount('pause', () => createPauseScreen(ctx));
+  const pause = (): PauseScreen => mount('pause', () => createPauseScreen(ctx, opts.trip));
+  const dropInScreen = (): DropInScreen => mount('dropIn', () => createDropInScreen(ctx, opts.trip));
+  const multiplayerScreen = (): MultiplayerScreen => mount('multiplayer', () => createMultiplayerScreen(ctx));
+  const lobbyScreen = (): LobbyScreen => mount('lobby', () => createLobbyScreen(ctx));
+  const netMenuScreen = (): NetMenuScreen => mount('netMenu', () => createNetMenuScreen(ctx));
   const results = (): ResultsScreen => mount('results', () => createResultsScreen(ctx));
   const photo = (): PhotoScreen => mount('photo', () => createPhotoScreen(ctx));
   let hud: Hud | null = null;
+  let tripCourse = false; // the course on the HUD is a trip course
+  let strip: TripStrip | null = null;
+  let netOverlay: NetOverlay | null = null;
 
   const getDrawer = (): SettingsDrawer => {
     if (!drawer) {
@@ -197,9 +235,12 @@ export function createUI(opts: UIOptions): UI {
   addStyle('root', /* css */ `
     .sw-notices { position: absolute; left: 50%; top: 22px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; z-index: 5; width: max-content; max-width: min(900px, calc(100% - 200px)); pointer-events: none; }
     /* Keep notices off each screen's primary controls. */
-    .sw-root[data-screen="trackSelect"] .sw-notices { top: 112px; max-width: 400px; }
+    .sw-root[data-screen="trackSelect"] .sw-notices { top: 156px; max-width: 400px; }
     .sw-root[data-screen="boatSelect"] .sw-notices { top: 84px; max-width: 480px; }
     .sw-root[data-screen="title"] .sw-notices { top: 268px; }
+    .sw-root[data-screen="dropIn"] .sw-notices { top: 172px; max-width: 460px; }
+    .sw-root[data-screen="lobby"] .sw-notices { top: auto; bottom: 124px; }
+    .sw-root[data-screen="multiplayer"] .sw-notices { top: 12px; max-width: 640px; }
     .sw-notice { padding: 8px 22px; font-size: 18px; letter-spacing: .1em; text-transform: uppercase; animation: sw-in-down .35s var(--sw-ease-out) both;
       background: linear-gradient(160deg, rgba(14,26,40,.88), rgba(5,10,17,.82)); border: 1px solid var(--sw-amber); border-left: 4px solid var(--sw-amber);
       clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); color: var(--sw-ink); }
@@ -227,6 +268,7 @@ export function createUI(opts: UIOptions): UI {
     px = e.clientX;
     py = e.clientY;
     if (win.performance.now() - lastNavAt < 300) return;
+    if (isTextEntry(doc.activeElement)) return; // a resting or drifting mouse must not pull focus out of a field
     const n = (e.target as Element).closest<HTMLElement>('[data-nav]');
     if (n && n !== scope.current) scope.focus(n, true);
   });
@@ -243,11 +285,12 @@ export function createUI(opts: UIOptions): UI {
   });
 
   // Native Enter/Space activation of a DOM-focused button must never double-fire with navigate().
+  // Text fields keep both keys.
   dispose.listen(host, 'keydown', ((e: KeyboardEvent) => {
-    if (e.key === 'Enter' || e.key === ' ') e.preventDefault();
+    if ((e.key === 'Enter' || e.key === ' ') && !isTextEntry(e.target)) e.preventDefault();
   }) as EventListener, true);
   dispose.listen(host, 'keyup', ((e: KeyboardEvent) => {
-    if (e.key === ' ') e.preventDefault();
+    if (e.key === ' ' && !isTextEntry(e.target)) e.preventDefault();
   }) as EventListener, true);
 
   // Input-glyph mode (keyboard vs gamepad hints). Last device used wins.
@@ -257,8 +300,14 @@ export function createUI(opts: UIOptions): UI {
   dispose.listen(doc, 'keydown', ((e: KeyboardEvent) => {
     if (!e.isTrusted) return; // screens never fake keys, but a synthetic event must not flip glyph mode or toggle settings
     setInput('kb');
-    if (e.code === 'KeyO' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && SETTINGS_SCREENS.includes(current)) {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTextEntry(e.target)) return;
+    if (e.code === 'KeyO' && SETTINGS_SCREENS.includes(current)) {
       if (drawer && drawer.isOpen) closeDrawer(); else openDrawer();
+    } else if (e.code === PERF_HOTKEY && PERF_SCREENS.includes(current) && !(drawer && drawer.isOpen)) {
+      sound('select');
+      settings.update({ quality: togglePerformanceMode(settings.settings.quality) });
+    } else if (e.code === 'KeyM' && (current === 'dropIn' || (tripCourse && HUD_SCREENS.includes(current)))) {
+      actions.toggleMusicMute?.();
     }
   }) as EventListener);
   dispose.listen(doc, 'pointerdown', ((e: PointerEvent) => { if (e.isTrusted) setInput('kb'); }) as EventListener);
@@ -298,8 +347,11 @@ export function createUI(opts: UIOptions): UI {
     root.dataset.screen = name;
     scrim.hidden = !SCRIM_SCREENS.includes(name);
     gear.hidden = !GEAR_SCREENS.includes(name);
-    hudLayer.hidden = !(name === 'hud' || name === 'pause');
-    hudLayer.dataset.dim = name === 'pause' ? 'true' : 'false';
+    const inRace = HUD_SCREENS.includes(name);
+    hudLayer.hidden = !inRace;
+    netLayer.hidden = !inRace;
+    hudLayer.dataset.dim = name === 'pause' || name === 'netMenu' ? 'true' : 'false';
+    if (name === 'hud' && tripCourse) strip?.show(); else strip?.hide();
   }
   function activate<T extends BaseScreen>(name: UIScreen, s: T, show: (s: T) => void): void {
     if (drawer && drawer.isOpen) { drawer.close(); drawer.el.hidden = true; }
@@ -326,8 +378,11 @@ export function createUI(opts: UIOptions): UI {
       activate('loading', loading(), (s) => s.show(progress01, label));
     },
     showHUD(layoutDef: TrackLayout, spline: TrackSpline, mode: EventMode) {
-      if (!hud) { hud = createHud(ctx); hudLayer.appendChild(hud.el); }
+      if (!hud) { hud = createHud(ctx, opts.trip); hudLayer.appendChild(hud.el); }
       hud.start(layoutDef, spline, mode);
+      tripCourse = tripCourseOf(layoutDef) !== null;
+      if (tripCourse && !strip) { strip = createTripStrip(ctx, opts.trip); tripLayer.appendChild(strip.el); }
+      netOverlay?.update(null); // a new race: the app sends this race's tags
       if (drawer && drawer.isOpen) { drawer.close(); drawer.el.hidden = true; }
       hideScreens();
       scope.clear();
@@ -343,9 +398,30 @@ export function createUI(opts: UIOptions): UI {
       setChrome('hud');
     },
     updateHUD(model: HudModel, dt: number) {
-      if (hud && (current === 'hud' || current === 'pause')) hud.update(model, dt);
+      if (hud && HUD_SCREENS.includes(current)) hud.update(model, dt);
     },
-    showPause() { activate('pause', pause(), (s) => s.show()); },
+    showPause() { activate('pause', pause(), (s) => s.show(tripCourse)); },
+    showDropIn() { activate('dropIn', dropInScreen(), (s) => s.show()); },
+
+    // ── online ────────────────────────────────────────────────────────────────
+    showMultiplayer(v: MultiplayerFormView) { activate('multiplayer', multiplayerScreen(), (s) => s.show(v)); },
+    updateMultiplayer(v: MultiplayerFormView) { if (current === 'multiplayer') multiplayerScreen().update(v); },
+    showLobby(v: LobbyView) {
+      if (current === 'lobby') { lobbyScreen().update(v); scope.ensure(null); return; } // keep the highlight
+      activate('lobby', lobbyScreen(), (s) => s.show(v));
+    },
+    updateLobby(v: LobbyView) { if (current === 'lobby') lobbyScreen().update(v); },
+    showNetMenu() { activate('netMenu', netMenuScreen(), (s) => s.show()); },
+    showNetResults(r: RaceResults, v: NetResultsView) { activate('results', results(), (s) => s.showNet(r, v)); },
+    updateNetResults(v: NetResultsView) { if (current === 'results') results().updateNet(v); },
+    updateNetOverlay(m: NetOverlayModel | null) {
+      if (!netOverlay) {
+        if (m === null) return;
+        netOverlay = createNetOverlay(ctx, () => k);
+        netLayer.appendChild(netOverlay.el);
+      }
+      netOverlay.update(m);
+    },
     showResults(r: RaceResults, ch: ChampionshipView | null, rec: { newLap: boolean; newTotal: boolean }) {
       activate('results', results(), (s) => s.show(r, ch, rec));
     },
@@ -356,6 +432,7 @@ export function createUI(opts: UIOptions): UI {
       scope.clear();
       current = 'none';
       setChrome('none');
+      netOverlay?.update(null);
     },
     showNotice(text: string) {
       const n = el('div', { class: 'sw-notice sw-display' }, text);
@@ -397,6 +474,8 @@ export function createUI(opts: UIOptions): UI {
       for (const s of Object.values(screens)) s?.dispose();
       drawer?.dispose();
       hud?.dispose();
+      strip?.dispose();
+      netOverlay?.dispose();
       dispose.dispose();
       root.remove();
     },
@@ -417,6 +496,8 @@ export function createUI(opts: UIOptions): UI {
       switch (current) {
         case 'trackSelect': case 'boatSelect': sound('back'); actions.back(); return true;
         case 'pause': sound('back'); actions.resume(); return true;
+        case 'multiplayer': sound('back'); multiplayer?.closeMultiplayer(); return true;
+        case 'netMenu': sound('back'); multiplayer?.closeNetMenu(); return true;
         case 'photo': sound('back'); actions.exitPhotoMode(); return true;
         default: return false;
       }

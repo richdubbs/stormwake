@@ -2,6 +2,7 @@
  * Budget tuning per track and quality: how the static scenery is partitioned and when parts of it are hidden by
  * distance. Everything is in metres. Tests and tools may mutate `budgetOverrides` before building a runtime.
  */
+import { baseQuality, withExtremeKnobs } from '../../../core/quality';
 import type { PlayableTrackId, QualityPreset } from '../../../core/types';
 import { TRACK_BY_ID } from '../../trackCatalog';
 
@@ -66,7 +67,39 @@ export interface BudgetConfig {
   /** Gameplay objects (gates, gantry, pickups, rings, hazards, obstacles): never drawn beyond this, never hidden before gameplayMinCull. */
   gameplayCull: number;
   gameplayMinCull: number;
+  /** Multiplier of the cull distances modules set by hand (PartBounds.cullDist, userData.cullDist); see handCull. */
+  cullScale: number;
 }
+
+/**
+ * A module's hand-set cull distance under `cfg`. cullScale 1 returns it unchanged. A longer view stretches it, but never
+ * past the preset's static (fog) distance, and never makes it shorter than the module asked for.
+ */
+export function handCull(distance: number, cfg: BudgetConfig): number {
+  if (cfg.cullScale === 1) return distance;
+  return Math.max(distance, Math.min(distance * cfg.cullScale, cfg.staticCull));
+}
+
+/** HIGH QUALITY knob K3 (farView): small detail, decorative effects, shadows and gameplay objects stay drawn farther out. */
+export function farViewPatch(fogFar: number): Partial<BudgetConfig> {
+  return {
+    pixelFloor: 0.6,
+    objectPixelFloor: 14,
+    minChunkCull: 700,
+    emissiveCull: 1400,
+    governMax: 14,
+    fxCull: Math.min(1100, fogFar * 0.65),
+    beamCull: Math.min(2200, fogFar * 0.85),
+    gameplayCull: Math.min(1600, fogFar * 0.9),
+    gameplayMinCull: 700,
+    shadowDist: 450,
+    minCasterTris: 2000,
+    cullScale: 1.5,
+  };
+}
+
+/** HIGH QUALITY knob K4 (farTexture): distant terrain keeps its textures instead of the flat vertex-coloured material. */
+export const FAR_TEXTURE_PATCH: Readonly<Partial<BudgetConfig>> = { farPalette: false };
 
 export const budgetOverrides: Partial<BudgetConfig> = {};
 
@@ -79,10 +112,12 @@ function globalOverrides(): Partial<BudgetConfig> {
 /**
  * Per-quality tuning. Everything scales with the preset: the lower it is, the sooner decorative effects and small
  * detail leave the frame, the nearer the textured field ends (the far palette starts closer), the fewer shadows.
+ * Pass the REAL preset: 'extreme' is Ultra's row plus the farView / farTexture knobs that are on.
  */
 export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): BudgetConfig {
   const fogFar = TRACK_BY_ID[id].environment.fogFar;
-  const tier = quality === 'ultra' ? 0 : quality === 'high' ? 1 : quality === 'medium' ? 2 : 3;
+  const preset = baseQuality(quality);
+  const tier = preset === 'ultra' ? 0 : preset === 'high' ? 1 : preset === 'medium' ? 2 : 3;
   const fogScale = [1, 0.97, 0.9, 0.8][tier]!;
   const fx = [1, 1, 0.5, 0.3][tier]!;
   const base: BudgetConfig = {
@@ -118,8 +153,13 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     beamCull: Math.min(1500, fogFar * 0.8) * (tier >= 2 ? 0.7 : 1),
     gameplayCull: Math.min(1100, fogFar * 0.9),
     gameplayMinCull: [450, 450, 450, 350][tier]!,
+    cullScale: 1,
   };
-  return { ...base, ...globalOverrides(), ...budgetOverrides };
+  const tuned = withExtremeKnobs<BudgetConfig>(quality, base, {
+    farView: farViewPatch(fogFar),
+    farTexture: FAR_TEXTURE_PATCH,
+  });
+  return { ...tuned, ...globalOverrides(), ...budgetOverrides };
 }
 
 /**

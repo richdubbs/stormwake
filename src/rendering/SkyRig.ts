@@ -1,5 +1,5 @@
 /**
- * The two skies and the image-based lighting captured from them.
+ * The skies and the image-based lighting captured from them.
  *
  *  - sunny: Three's SkyMesh (Preetham) wrapped with an exposure/saturation trim, the shared
  *    atmosphere haze at the horizon, a sea-bounce lower hemisphere and a clamped solar disc
@@ -7,8 +7,10 @@
  *  - storm: a TSL cloud dome - three parallax cloud decks from a tileable noise texture,
  *    pseudo self-shadowing, a twilight slit under the deck, horizon rain curtains, and
  *    lightning that lights the clouds from inside with an optional forked bolt.
+ *  - nebula: SkyNebula.ts, the music-reactive course's sky, built only when an environment asks for
+ *    it with skyStyle 'nebula'.
  *
- * Both are depth-pinned to the far plane and drawn last among opaques, and both use
+ * All are depth-pinned to the far plane and drawn last among opaques, and all use
  * `colorNode` (never `fragmentNode`) so they work directly and inside the MRT scene pass.
  */
 import * as THREE from 'three/webgpu';
@@ -21,6 +23,8 @@ import type { Node } from 'three/webgpu';
 import type { EnvironmentSpec } from '../core/types';
 import { AtmosphereUniforms, atmosphereColor } from './WeatherFog';
 import { createSkyNoiseTexture } from './SkyNoise';
+import { SkyNebula, isNebulaSky } from './SkyNebula';
+import type { TripUniforms } from './trip/TripUniforms';
 
 // three's TSL typings reject several valid conversions (uniform colour -> vec3 and friends).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -66,12 +70,26 @@ export class SkyRig {
   private pmrem: THREE.PMREMGenerator | null = null;
   private envTarget: THREE.CubeRenderTarget | null = null;
   private envKey = '';
+  private nebulaSky: SkyNebula | null = null;
+  private nebulaDetail = true;
+  private trip: TripUniforms | null = null;
 
   constructor(private readonly atmosphere: AtmosphereUniforms) {
     this.noise = createSkyNoiseTexture();
     this.sunny = this.buildSunny();
     this.storm = this.buildStorm();
     this.active = this.sunny;
+  }
+
+  /** The nebula dome, or null while no environment has asked for it. */
+  get nebula(): SkyNebula | null {
+    return this.nebulaSky;
+  }
+
+  /** Live trip uniforms for the nebula sky (the other skies ignore them). null makes it neutral. */
+  setTrip(trip: TripUniforms | null): void {
+    this.trip = trip;
+    this.nebulaSky?.setTrip(trip);
   }
 
   private buildSunny(): SkyMesh {
@@ -222,9 +240,21 @@ export class SkyRig {
     mesh.renderOrder = 1e6;
   }
 
-  /** Select and tune the dome for an environment. Does not add it to a scene. */
-  configure(env: EnvironmentSpec, sunDirection: THREE.Vector3): void {
-    if (env.storm) {
+  /**
+   * Select and tune the dome for an environment. Does not add it to a scene.
+   * @param detail the nebula's fourth noise fetch
+   */
+  configure(env: EnvironmentSpec, sunDirection: THREE.Vector3, detail = true): void {
+    if (isNebulaSky(env)) {
+      if (this.nebulaSky && this.nebulaDetail !== detail) {
+        this.nebulaSky.dispose();
+        this.nebulaSky = null;
+      }
+      this.nebulaDetail = detail;
+      this.nebulaSky ??= new SkyNebula({ noise: this.noise, atmosphere: this.atmosphere, trip: this.trip, detail });
+      this.nebulaSky.configure(env, sunDirection);
+      this.active = this.nebulaSky.mesh;
+    } else if (env.storm) {
       const u = this.stormUniforms;
       const tint = new THREE.Color(env.skyTint);
       const ambient = new THREE.Color(env.ambientColor);
@@ -247,20 +277,25 @@ export class SkyRig {
     }
   }
 
-  /** Put the active dome into `scene` (and take the inactive one out). */
+  /** Every dome built so far. */
+  private domes(): THREE.Mesh[] {
+    return this.nebulaSky ? [this.sunny, this.storm, this.nebulaSky.mesh] : [this.sunny, this.storm];
+  }
+
+  /** Put the active dome into `scene` (and take every other one out). */
   attach(scene: THREE.Scene): void {
-    const idle = this.active === this.sunny ? this.storm : this.sunny;
-    idle.removeFromParent();
+    for (const dome of this.domes()) if (dome !== this.active) dome.removeFromParent();
     if (this.active.parent !== scene) scene.add(this.active);
   }
 
   detach(): void {
-    this.sunny.removeFromParent();
-    this.storm.removeFromParent();
+    for (const dome of this.domes()) dome.removeFromParent();
   }
 
   update(time: number): void {
     this.stormUniforms.time.value = time;
+    const nebula = this.nebulaSky;
+    if (nebula && this.active === nebula.mesh) nebula.update(time);
   }
 
   /** Keep the dome centred on the viewer so it never clips however far the course runs. */
@@ -296,6 +331,8 @@ export class SkyRig {
     this.sunny.showSunDisc.value = 0;
     this.stormUniforms.flash.value = 0;
     this.sunnyUniforms.haze.value = haze * 0.8;
+    // reflections show a still, neutral nebula, whatever the live trip is doing
+    const releaseNebula = this.nebulaSky && dome === this.nebulaSky.mesh ? this.nebulaSky.holdNeutral() : null;
     dome.position.set(0, 0, 0);
     this.envScene.add(dome);
     dome.updateMatrixWorld();
@@ -313,6 +350,7 @@ export class SkyRig {
     this.sunny.showSunDisc.value = sunDisc;
     this.stormUniforms.flash.value = flash;
     this.sunnyUniforms.haze.value = haze;
+    releaseNebula?.();
     this.envScene.remove(dome);
     dome.position.copy(position);
     parent?.add(dome);
@@ -330,6 +368,8 @@ export class SkyRig {
     this.sunny.material.dispose();
     this.storm.geometry.dispose();
     (this.storm.material as THREE.Material).dispose();
+    this.nebulaSky?.dispose();
+    this.nebulaSky = null;
     this.noise.dispose();
     this.envTarget?.dispose();
     this.envTarget = null;

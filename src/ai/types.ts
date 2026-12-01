@@ -13,11 +13,22 @@ export interface AIRaceInfo {
   progress: readonly RacerProgress[];
   /** Boat id the camera follows (rubber banding and stability assist are measured against it). */
   playerId: number;
-  /** false during grid/countdown/failed: the AI idles. true while racing, and also after the player finished while rivals can still cross the line (finished boats idle via progress[i].finished). */
+  /** false during grid/countdown/failed: the AI idles. true while racing, and also after the player finished while rivals can still cross the line. */
   racing: boolean;
+  /**
+   * The race is over and still on show (podium, results): boats that have finished keep cruising even with racing
+   * false. Boats that have not finished follow `racing` alone.
+   */
+  cruiseFinished?: boolean;
   lapCount: number;
   /** Simulation time, s. */
   time: number;
+  /**
+   * The host of a network race: the boat ids of the human players still in it (the same array, kept up to date). When
+   * non-empty, each AI paces and masks itself against the nearest of them instead of playerId, and its Overdrive
+   * courtesy (keeping an armoured hull off a person) covers all of them.
+   */
+  humans?: readonly number[] | null;
 }
 
 export interface IAIDirector {

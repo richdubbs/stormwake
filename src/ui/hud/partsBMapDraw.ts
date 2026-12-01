@@ -58,6 +58,8 @@ export interface StaticMapInput {
   height: number;
   /** 1 at index i = hazard i (layout.hazards order) already detonated: not drawn. */
   dead: Uint8Array | null;
+  /** Hazard diamond colour and its glow; default crimson. */
+  hazard?: { fill: string; glow: string };
 }
 
 /** Draw the whole static layer. `g` is a context of a canvas sized width*ps x height*ps. */
@@ -122,7 +124,7 @@ export function drawStaticMap(g: CanvasRenderingContext2D, ps: number, a: Static
     const h = layout.hazards[i]!;
     if (!hazardShown(h.always, mode, dead, i)) continue;
     const q = spline.sampleAt(h.branch, h.s, h.u, scratch);
-    drawDiamond(g, plateX(fit, q.cx + q.rx * h.u), plateY(fit, q.cz + q.rz * h.u), 3.6);
+    drawDiamond(g, plateX(fit, q.cx + q.rx * h.u), plateY(fit, q.cz + q.rz * h.u), 3.6, a.hazard);
   }
 }
 
@@ -178,7 +180,9 @@ function drawStartLine(g: CanvasRenderingContext2D, spline: TrackSpline, fit: Pl
   g.restore();
 }
 
-export function drawDiamond(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+export function drawDiamond(
+  g: CanvasRenderingContext2D, x: number, y: number, r: number, colour?: { fill: string; glow: string },
+): void {
   g.save();
   g.beginPath();
   g.moveTo(x, y - r - 0.6);
@@ -194,8 +198,8 @@ export function drawDiamond(g: CanvasRenderingContext2D, x: number, y: number, r
   g.lineTo(x, y + r);
   g.lineTo(x - r, y);
   g.closePath();
-  g.fillStyle = MAP_CRIMSON;
-  g.shadowColor = 'rgba(255,42,75,.9)';
+  g.fillStyle = colour?.fill ?? MAP_CRIMSON;
+  g.shadowColor = colour?.glow ?? 'rgba(255,42,75,.9)';
   g.shadowBlur = 6;
   g.fill();
   g.restore();

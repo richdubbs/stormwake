@@ -488,7 +488,7 @@ export class GeoBuilder {
     g.setAttribute('uv', new THREE.BufferAttribute(this.uvs.a.slice(0, this.count * 2), 2));
     if (terrain) g.setAttribute('aWaterY', new THREE.BufferAttribute(this.wy.a.slice(0, this.count), 1));
     const ia = this.idx.a.subarray(0, this.idx.n);
-    g.setIndex(new THREE.BufferAttribute(this.count < 65536 ? Uint16Array.from(ia) : ia.slice(), 1));
+    g.setIndex(new THREE.BufferAttribute(this.count < 65536 ? new Uint16Array(ia) : ia.slice(), 1));
     g.computeBoundingSphere();
     g.computeBoundingBox();
     return g;

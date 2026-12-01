@@ -30,5 +30,6 @@ export function createHudModel(): HudModel {
     rivals: Array.from({ length: MAX_BOATS - 1 }, () => ({
       x: 0, z: 0, color: '#fff', position: 0, active: false,
     })),
+    simTime: 0, hazardReadyAt: null,
   };
 }

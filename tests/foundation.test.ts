@@ -7,6 +7,20 @@ import { createRampPose, rampSurfaceHeight } from '../src/tracks/ramps';
 import { createTrackCursor, createTrackSample, createWaterSample } from '../src/core/types';
 import { BOATS } from '../src/boats/boatCatalog';
 import { TRACKS } from '../src/tracks/trackCatalog';
+import { anisotropyFor, utilitySizeFor } from '../src/rendering/forge/sets';
+import { SHADOW_CONFIG } from '../src/rendering/SkySunRig';
+import { BUDGETS } from '../src/rendering/vfx/constants';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { createIronvaleLayout } from '../src/tracks/layouts/ironvale';
+import { createSolarisLayout } from '../src/tracks/layouts/solaris';
+import { qualityScale } from '../src/tracks/scenery/kit/types';
+import { LIGHT_POOL_BY_QUALITY } from '../src/tracks/scenery/runtime/LightPool';
+import { synesthesiaTerrainStyle } from '../src/tracks/scenery/synesthesia/terrainStyle';
+import { styleFor } from '../src/tracks/scenery/terrain';
+import { ironvaleStyle } from '../src/tracks/scenery/terrain/ironvaleStyle';
+import { solarisStyle } from '../src/tracks/scenery/terrain/solarisStyle';
+import { TRACK_CARD_SCENES } from '../src/ui/art/trackCards';
+import { WATER_QUALITY } from '../src/water/WaterSystem';
 
 const layout = createTestLayout();
 const spline = new TrackSpline(layout.branches);
@@ -124,9 +138,38 @@ describe('data', () => {
     expect(rampSurfaceHeight(pose, pose.x + 40, pose.z)).toBe(-Infinity);
   });
 
-  it('has 9 boats and 5 tracks with 2 playable', () => {
+  it('has 9 boats and 6 tracks with 3 playable', () => {
     expect(BOATS).toHaveLength(9);
-    expect(TRACKS).toHaveLength(5);
-    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale']);
+    expect(TRACKS).toHaveLength(6);
+    expect(TRACKS.map((t) => t.index)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', 'synesthesia']);
+  });
+});
+
+describe('per-course and per-preset tables', () => {
+  it('resolves every course id to its own layout and terrain style; the shipped ids are unchanged', () => {
+    for (const id of ['solaris', 'ironvale', 'synesthesia'] as const) {
+      expect(getTrackLayout(id).id).toBe(id);
+      expect(TRACK_CARD_SCENES[id]).toBeDefined();
+    }
+    expect(getTrackLayout('solaris')).toEqual(createSolarisLayout());
+    expect(getTrackLayout('ironvale')).toEqual(createIronvaleLayout());
+    expect(styleFor('solaris')).toBe(solarisStyle);
+    expect(styleFor('ironvale')).toBe(ironvaleStyle);
+    expect(styleFor('synesthesia')).toBe(synesthesiaTerrainStyle);
+  });
+
+  it("gives 'extreme' a row equal to 'ultra' in every preset table", () => {
+    expect(WATER_QUALITY.extreme).toEqual(WATER_QUALITY.ultra);
+    expect(SHADOW_CONFIG.extreme).toEqual(SHADOW_CONFIG.ultra);
+    expect(BUDGETS.extreme).toEqual(BUDGETS.ultra);
+    expect(LIGHT_POOL_BY_QUALITY.extreme).toEqual(LIGHT_POOL_BY_QUALITY.ultra);
+    expect(anisotropyFor('extreme')).toBe(anisotropyFor('ultra'));
+    expect(utilitySizeFor('extreme')).toBe(utilitySizeFor('ultra'));
+    expect(qualityScale('extreme')).toEqual(qualityScale('ultra'));
+  });
+
+  it('starts every ramp pose at the authored lip height', () => {
+    for (const def of layout.ramps) expect(createRampPose(def, spline).height).toBe(def.height);
   });
 });

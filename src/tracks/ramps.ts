@@ -12,6 +12,11 @@ export interface RampPose {
   x: number; y: number; z: number; // centre, y = base of the wedge
   fx: number; fz: number; // unit horizontal direction up the ramp
   rx: number; rz: number; // unit horizontal right
+  /**
+   * Live lip height, m. Starts at def.height; the simulation rewrites it each tick for bass ramps (def.beat).
+   * Each simulation owns its poses, and the shared def is never mutated.
+   */
+  height: number;
 }
 
 export function createRampPose(def: RampDef, spline: TrackSpline): RampPose {
@@ -25,6 +30,7 @@ export function createRampPose(def: RampDef, spline: TrackSpline): RampPose {
   return {
     def, x: q.cx + q.rx * def.u, y: q.y + (def.h ?? 0), z: q.cz + q.rz * def.u,
     fx, fz, rx: -fz, rz: fx,
+    height: def.height,
   };
 }
 
@@ -34,7 +40,7 @@ export function rampSurfaceHeight(pose: RampPose, x: number, z: number): number 
   const dz = z - pose.z;
   const along = dx * pose.fx + dz * pose.fz;
   const across = dx * pose.rx + dz * pose.rz;
-  const { length, width, height } = pose.def;
+  const { length, width } = pose.def;
   if (Math.abs(along) > length / 2 || Math.abs(across) > width / 2) return -Infinity;
-  return pose.y + height * (along / length + 0.5);
+  return pose.y + pose.height * (along / length + 0.5);
 }

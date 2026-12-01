@@ -1,3 +1,4 @@
+import { smoothstep } from '../core/math';
 import type { AudioFrame } from '../core/types';
 import type { SfxId } from './sfx/types';
 
@@ -8,12 +9,40 @@ const fin = (x: number, fallback: number): number => (x - x === 0 ? x : fallback
 /** Storm-wind bed level. Measured: at 0.5 it out-shouted the engine at speed; the engine must lead, wind is texture. Tune by ear. */
 const WIND_LEVEL = 0.45;
 
+/** A waterfall in the world. radius, m: full strength inside 40% of it, silent at it (the track ambience probe's rule). */
+export interface WaterfallEmitter { x: number; y: number; z: number; radius?: number }
+/** Reach assumed for an emitter that gives no radius, m. */
+const WATERFALL_REACH_M = 260;
+/** The roar is placed this far from the listener along the bearing of its fall. Its panner has no distance rolloff. */
+const WATERFALL_PAN_M = 25;
+/** Time constant of the bearing, s: a change of fall swings across instead of jumping. */
+const BEARING_SMOOTH_S = 0.25;
+/** Another fall must score this much higher than the held one to take over. */
+const SWITCH_MARGIN = 0.12;
+/** Below this roar gain a new bearing is taken at once: there is nothing to hear swinging. */
+const INAUDIBLE = 0.01;
+/** Time constant of silence(), s: short, but without a click. */
+const SILENCE_TAU = 0.02;
+
+/** 0 out of reach; otherwise the proximity, plus a little for being deeper inside (separates full-strength falls). */
+function fallScore(e: WaterfallEmitter, x: number, y: number, z: number): number {
+  const r = e.radius !== undefined && e.radius > 0 ? e.radius : WATERFALL_REACH_M;
+  const d = Math.hypot(e.x - x, e.y - y, e.z - z);
+  const prox = 1 - smoothstep(r * 0.4, r, d);
+  return prox > 0 ? prox + 0.1 * (1 - Math.min(1, d / r)) : 0; // a NaN position scores 0
+}
+
+function fadeOut(p: AudioParam, now: number): void {
+  p.cancelScheduledValues(now);
+  p.setTargetAtTime(0, now, SILENCE_TAU);
+}
+
 interface Loop { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode | null; panner: PannerNode | null }
 
 /**
- * Continuous beds driven by AudioFrame: rain on water, storm wind (speed / airborne), the positional
- * waterfall roar, and the tunnel (drips + reverb send). Loop sources are created once when their
- * buffer lands; per frame only AudioParam values are written (smoothed here, no node churn).
+ * Continuous beds driven by AudioFrame: rain on water, storm wind (speed / airborne), the waterfall roar
+ * (loudness from frame.waterfall, bearing from the emitters), and the tunnel (drips + reverb send). Loop sources are
+ * created once when their buffer lands; per frame only AudioParam values are written (smoothed here, no node churn).
  */
 export class Ambience {
   private rain: Loop | null = null;
@@ -22,7 +51,10 @@ export class Ambience {
   private drips: Loop | null = null;
   private rainG = 0; private windG = 0; private wfG = 0; private dripG = 0; private tunnel = 0;
   private windHz = 400; private rainHz = 9000;
-  private emitters: ArrayLike<{ x: number; y: number; z: number }> | null = null;
+  private emitters: ArrayLike<WaterfallEmitter> | null = null;
+  private fall = -1; // index of the emitter that gives the roar its bearing (-1 = none chosen)
+  private bx = 0; private by = 0; private bz = -1; // smoothed unit bearing from the listener to it
+  private readonly at = { x: 0, y: 0, z: 0 }; // scratch: where the roar goes this frame
 
   constructor(
     private readonly ctx: BaseAudioContext,
@@ -30,7 +62,23 @@ export class Ambience {
     private readonly tunnelSend: GainNode,
   ) {}
 
-  setWaterfallEmitters(points: ArrayLike<{ x: number; y: number; z: number }> | null): void { this.emitters = points; }
+  setWaterfallEmitters(points: ArrayLike<WaterfallEmitter> | null): void {
+    if (points === this.emitters) return;
+    this.emitters = points;
+    this.fall = -1;
+  }
+
+  /**
+   * Every bed off now and the smoothing back at rest, whether or not update() runs again soon: the scene is gone
+   * (a loading screen). The next update() fades the beds back in from silence.
+   */
+  silence(now: number): void {
+    this.rainG = 0; this.windG = 0; this.wfG = 0; this.dripG = 0; this.tunnel = 0;
+    this.windHz = 400; this.rainHz = 9000;
+    this.fall = -1;
+    fadeOut(this.tunnelSend.gain, now);
+    for (const l of [this.rain, this.wind, this.waterfall, this.drips]) if (l) fadeOut(l.gain.gain, now);
+  }
 
   /** Offer a freshly rendered buffer; the ambience starts the loops it needs. */
   onBuffer(id: SfxId, buf: AudioBuffer): void {
@@ -45,7 +93,8 @@ export class Ambience {
       let panner: PannerNode | null = null;
       if (spatial) {
         panner = ctx.createPanner();
-        panner.panningModel = 'HRTF'; panner.distanceModel = 'inverse'; panner.refDistance = 30; panner.maxDistance = 10000; panner.rolloffFactor = 1;
+        // direction only (rolloff 0): frame.waterfall already carries the distance, so it is not attenuated twice
+        panner.panningModel = 'HRTF'; panner.distanceModel = 'inverse'; panner.refDistance = 30; panner.maxDistance = 10000; panner.rolloffFactor = 0;
         node.connect(panner); node = panner;
       }
       node.connect(gain); gain.connect(this.out);
@@ -85,33 +134,78 @@ export class Ambience {
       this.wind.filter!.frequency.value = this.windHz;
     }
 
-    // waterfall: positional when emitters are known, otherwise the proximity float sits just ahead of the listener
-    const L = frame.listener;
-    let prox = clamp(frame.waterfall, 0, 1);
-    let wx = L.x + L.fx * 25, wy = L.y + L.fy * 25, wz = L.z + L.fz * 25;
-    const em = this.emitters;
-    if (em && em.length > 0) {
-      let best = 1e18, bi = 0;
-      for (let i = 0; i < em.length; i++) {
-        const e = em[i]!;
-        const d2 = (e.x - L.x) * (e.x - L.x) + (e.y - L.y) * (e.y - L.y) + (e.z - L.z) * (e.z - L.z);
-        if (d2 < best) { best = d2; bi = i; }
-      }
-      const e = em[bi]!;
-      wx = e.x; wy = e.y; wz = e.z;
-      prox = Math.max(prox, clamp(1 - Math.sqrt(best) / 260, 0, 1));
-    }
-    const wfT = Math.pow(prox, 1.3) * 0.95;
+    // waterfall: loudness is the course's proximity value alone; the emitters only say where the roar comes from
+    const wfT = Math.pow(clamp(frame.waterfall, 0, 1), 1.3) * 0.95;
+    const at = this.roarPosition(dt, frame.listener); // before wfG moves: it asks whether the roar is audible yet
     this.wfG += (wfT - this.wfG) * k;
     if (this.waterfall) {
       this.waterfall.gain.gain.value = this.wfG;
       const pn = this.waterfall.panner!;
-      pn.positionX.value = fin(wx, 0); pn.positionY.value = fin(wy, 0); pn.positionZ.value = fin(wz, -25);
+      pn.positionX.value = fin(at.x, 0); pn.positionY.value = fin(at.y, 0); pn.positionZ.value = fin(at.z, -25);
     }
 
     const dripT = this.tunnel * 0.8;
     this.dripG += (dripT - this.dripG) * k;
     if (this.drips) this.drips.gain.gain.value = this.dripG;
+  }
+
+  /**
+   * Where to put the roar. Without emitters it floats ahead of the listener. With them it sits on the bearing of the
+   * fall that reaches the listener most strongly; with none in reach the last one is kept, so a fading roar stays
+   * behind the boat that left it. Allocation free.
+   */
+  private roarPosition(dt: number, L: AudioFrame['listener']): { x: number; y: number; z: number } {
+    const at = this.at;
+    at.x = L.x + L.fx * WATERFALL_PAN_M; at.y = L.y + L.fy * WATERFALL_PAN_M; at.z = L.z + L.fz * WATERFALL_PAN_M;
+    const em = this.emitters;
+    if (!em || em.length === 0) return at;
+
+    let best = -1, bestScore = 0;
+    for (let i = 0; i < em.length; i++) {
+      const score = fallScore(em[i]!, L.x, L.y, L.z);
+      if (score > bestScore) { bestScore = score; best = i; }
+    }
+    const unset = this.fall < 0;
+    const held = unset || this.fall >= em.length ? 0 : fallScore(em[this.fall]!, L.x, L.y, L.z);
+    if (best >= 0 && (held <= 0 || bestScore > held + SWITCH_MARGIN)) this.fall = best;
+    const e = this.fall >= 0 ? em[this.fall] : undefined;
+    if (!e) return at;
+
+    const dx = e.x - L.x, dy = e.y - L.y, dz = e.z - L.z;
+    const d = Math.hypot(dx, dy, dz);
+    if (!(d > 1e-3 && d - d === 0)) return at;
+    if (unset || this.wfG < INAUDIBLE) { this.bx = dx / d; this.by = dy / d; this.bz = dz / d; }
+    else this.turnBearing(dx / d, dy / d, dz / d, 1 - Math.exp(-dt / BEARING_SMOOTH_S), L);
+    at.x = L.x + this.bx * WATERFALL_PAN_M; at.y = L.y + this.by * WATERFALL_PAN_M; at.z = L.z + this.bz * WATERFALL_PAN_M;
+    return at;
+  }
+
+  /** Rotates the bearing the fraction k of the angle to the unit vector (tx, ty, tz). */
+  private turnBearing(tx: number, ty: number, tz: number, k: number, L: AudioFrame['listener']): void {
+    const { bx, by, bz } = this;
+    const dot = bx * tx + by * ty + bz * tz;
+    // (px, py, pz): the direction to turn in, at right angles to the bearing
+    let px = tx - bx * dot, py = ty - by * dot, pz = tz - bz * dot;
+    let len = Math.hypot(px, py, pz);
+    const angle = Math.atan2(len, dot);
+    if (len < 1e-3) {
+      if (dot > 0) { this.bx = tx; this.by = ty; this.bz = tz; return; }
+      // dead opposite: go round by the front, or by the right if the swing is front to back
+      const f = L.fx * bx + L.fy * by + L.fz * bz;
+      px = L.fx - bx * f; py = L.fy - by * f; pz = L.fz - bz * f;
+      len = Math.hypot(px, py, pz);
+      if (!(len > 1e-3)) {
+        const rx = L.fy * L.uz - L.fz * L.uy, ry = L.fz * L.ux - L.fx * L.uz, rz = L.fx * L.uy - L.fy * L.ux;
+        const r = rx * bx + ry * by + rz * bz;
+        px = rx - bx * r; py = ry - by * r; pz = rz - bz * r;
+        len = Math.hypot(px, py, pz);
+      }
+    }
+    const c = Math.cos(angle * k), s = Math.sin(angle * k) / len;
+    const x = bx * c + px * s, y = by * c + py * s, z = bz * c + pz * s;
+    const n = Math.hypot(x, y, z);
+    if (n > 1e-6 && n - n === 0) { this.bx = x / n; this.by = y / n; this.bz = z / n; }
+    else { this.bx = tx; this.by = ty; this.bz = tz; }
   }
 
   dispose(): void {
