@@ -24,7 +24,7 @@ import type {
   FloorQuery, FloorSpec, SkipRange, SkylightSpec, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec,
 } from '../terrain/styleTypes';
 import { makeSpec } from '../terrain/styleTypes';
-import { frostmawSecretOmit } from './secrets/omit';
+import * as secretOmit from './secrets/omit';
 
 /** Height of the clifftop / snow plateau over the main-line water at main distance s (m). Smoothly interpolated. */
 export const PLATEAU: ReadonlyArray<readonly [s: number, rel: number]> = [
@@ -151,6 +151,21 @@ function bank(q: WallQuery, crestAbs: number): WallSpec {
   });
 }
 
+/**
+ * A level route's doorway mouth on the main loop (the shape of the secrets agent's `frostmawSecretMouths()` entries): the
+ * generic wall is not built over [s0, s1] on `side`.
+ */
+export interface SecretMouth { key: string; s0: number; s1: number; side: -1 | 0 | 1 }
+
+/**
+ * What ./secrets/omit exports as `frostmawSecretMouths`, read through the module namespace so the style also builds while
+ * the export does not exist yet (a stub secrets module): then there are no mouths and the wall is whole.
+ */
+export function secretMouths(): readonly SecretMouth[] {
+  const ns = secretOmit as unknown as { frostmawSecretMouths?: () => readonly SecretMouth[] };
+  return 'frostmawSecretMouths' in ns && typeof ns.frostmawSecretMouths === 'function' ? ns.frostmawSecretMouths() : [];
+}
+
 export const frostmawTerrainStyle: TerrainStyle = {
   seaLevel: -12,
   fill: true,
@@ -193,10 +208,13 @@ export const frostmawTerrainStyle: TerrainStyle = {
   },
 
   omitRow(branch: number, s: number): boolean {
-    return frostmawSecretOmit(branch, s);
+    return secretOmit.frostmawSecretOmit(branch, s);
   },
 
-  skips(): SkipRange[] { return []; },
+  /** The wall is cut over every level route's doorway mouth (a doorway in an uncut wall is a physics window in solid rock). */
+  skips(): SkipRange[] {
+    return secretMouths().map((m) => ({ branch: 0, s0: m.s0, s1: m.s1, side: m.side }));
+  },
 
   tunnel(def: TunnelDef): TunnelStyle {
     if (def.kind === 'cave') {

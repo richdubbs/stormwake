@@ -8,6 +8,7 @@
  */
 import type { SceneryModule } from '../kit/types';
 import { frostmawSecretModules } from './secrets';
+import { buildFrostmawCascade } from './cascade';
 import { buildFrostmawCavern } from './cavern';
 import { buildFrostmawFjord } from './fjord';
 import { buildFrostmawGlacier } from './glacier';
@@ -16,7 +17,7 @@ import { buildFrostmawMarkers } from './markers';
 import { buildFrostmawSky } from './sky';
 import { buildFrostmawStrait } from './strait';
 
-const mainModules: SceneryModule[] = [buildFrostmawSky, buildFrostmawMarkers, buildFrostmawHarbor, buildFrostmawFjord, buildFrostmawStrait, buildFrostmawCavern, buildFrostmawGlacier];
+const mainModules: SceneryModule[] = [buildFrostmawSky, buildFrostmawMarkers, buildFrostmawHarbor, buildFrostmawFjord, buildFrostmawStrait, buildFrostmawCavern, buildFrostmawGlacier, buildFrostmawCascade];
 
 export const frostmawModules: SceneryModule[] = [...mainModules, ...frostmawSecretModules];
 
