@@ -7,6 +7,12 @@
  * than the water it bypasses, the junction excuse is wider (the 80 m parallel run-outs are intended), a child route
  * sits inside its parent, two catastrophes. Solaris and Ironvale have no secret, so none of those relaxations reaches
  * them: every rule below is exactly what it was for them.
+ *
+ * Frostmaw Fjord, Kowloon Deluge and Caldera Abyss (docs/tracks/more-tracks/BRIEF.md) run here once they are playable or
+ * named in STORMWAKE_READY (tests/support/courses.ts). They have hidden routes, so a course of theirs that carries `secret`
+ * records gets the same relaxations as Synesthesia; their lap is held to 2 % of the catalog length, and they may have one
+ * or two catastrophes. A course that is still the stage-0 placeholder (a Solaris clone) fails the length rule: that is the
+ * only thing it says.
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
@@ -17,8 +23,9 @@ import {
   createTrackCursor, createTrackSample, type BranchDef, type PlayableTrackId, type TrackPos,
 } from '../src/core/types';
 import { wrapDelta } from '../src/core/math';
+import { activeCourseIds, isNewCourse } from './support/courses';
 
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale', 'synesthesia'];
+const IDS: PlayableTrackId[] = activeCourseIds();
 const SLOWEST_BASE_KT = 132; // Ironclad MK-IV
 const KT = 0.514444;
 /** A mouth or merge of a hidden route may blend into the water it leaves: its 80 m parallel run-out plus the approach (measured: 130 m is not enough, 160 m is). */
@@ -41,6 +48,8 @@ describe.each(IDS)('%s layout', (id) => {
   const meta = TRACK_BY_ID[id];
   const tmp = createTrackSample();
   const hasSecrets = layout.branches.some((b) => secretOf(b) !== undefined);
+  /** One of the three more-tracks courses: 2 % on the lap length, one or two catastrophes, secrets need not be every route. */
+  const added = isNewCourse(id);
   /** The branch a hidden route leaves: the main loop, or its parent route. */
   const parentOf = (b: number): number => secretOf(layout.branches[b]!)?.parent ?? 0;
   /** Within `width` m (along the branch) of either end of branch b. */
@@ -51,8 +60,8 @@ describe.each(IDS)('%s layout', (id) => {
     expect(layout.laps).toBe(3);
     expect(layout.branches[0]!.closed).toBe(true);
     expect(layout.branches[0]!.kind).toBe('main');
-    // the rebuilt Synesthesia lap is held to 1 % (AC-01); the two older courses keep their 3 %
-    expect(Math.abs(spline.mainLength - meta.lengthM) / meta.lengthM).toBeLessThan(hasSecrets ? 0.01 : 0.03);
+    // the rebuilt Synesthesia lap is held to 1 % (AC-01), the three newest courses to 2 % (BRIEF bar item 1); the two older courses keep their 3 %
+    expect(Math.abs(spline.mainLength - meta.lengthM) / meta.lengthM).toBeLessThan(added ? 0.02 : hasSecrets ? 0.01 : 0.03);
     expect(layout.startS).toBeGreaterThan(40);
     expect(layout.startS).toBeLessThan(200);
     expect(layout.initialCountdown).toBeGreaterThanOrEqual(24);
@@ -61,9 +70,13 @@ describe.each(IDS)('%s layout', (id) => {
     // hidden routes has up to nine, every one of them an alternate line (a secret is never a public shortcut).
     const extra = layout.branches.slice(1);
     expect(extra.length).toBeGreaterThanOrEqual(3);
-    expect(extra.length).toBeLessThanOrEqual(hasSecrets ? 9 : 5);
-    if (hasSecrets) expect(extra.every((b) => b.kind === 'alt' && secretOf(b) !== undefined)).toBe(true);
-    else expect(extra.some((b) => b.kind === 'shortcut')).toBe(true);
+    expect(extra.length).toBeLessThanOrEqual(hasSecrets ? (added ? 11 : 9) : 5);
+    if (hasSecrets) {
+      const hidden = extra.filter((b) => secretOf(b) !== undefined);
+      expect(hidden.every((b) => b.kind === 'alt')).toBe(true);
+      // every route of Synesthesia is a hidden one; a newest course may keep a public route beside its hidden ones
+      if (!added) expect(hidden.length).toBe(extra.length);
+    } else expect(extra.some((b) => b.kind === 'shortcut')).toBe(true);
     expect(extra.some((b) => b.kind === 'alt')).toBe(true);
     for (const b of layout.branches) {
       expect(b.risk).toBeGreaterThanOrEqual(0);
@@ -386,8 +399,12 @@ describe.each(IDS)('%s layout', (id) => {
     expect(new Set(gateIds).size).toBe(gateIds.length);
     const catIds = layout.catastrophes.map((c) => c.id);
     expect(new Set(catIds).size).toBe(catIds.length);
-    // Synesthesia has two: The Drop opens the Organ Pipes on lap 2 and the Lotus Crown opens on the last lap
-    expect(layout.catastrophes.length).toBe(hasSecrets ? 2 : 1);
+    // Synesthesia has two: The Drop opens the Organ Pipes on lap 2 and the Lotus Crown opens on the last lap. Each of the
+    // three newest has the one its catalog line names (Caldera's rig collapse and maelstrom may be told as two).
+    if (added) {
+      expect(layout.catastrophes.length).toBeGreaterThanOrEqual(1);
+      expect(layout.catastrophes.length).toBeLessThanOrEqual(2);
+    } else expect(layout.catastrophes.length).toBe(hasSecrets ? 2 : 1);
     for (const r of layout.ramps) if (r.catastrophe) expect(catIds).toContain(r.catastrophe);
     for (const o of layout.obstacles) if (o.catastrophe) expect(catIds).toContain(o.catastrophe);
     layout.branches.forEach((br, b) => {
@@ -472,8 +489,11 @@ describe.each(IDS)('%s layout', (id) => {
   });
 
   it('has medal pars in order, matching the catalogue race time', () => {
-    const [m, s] = meta.parTime.split(':').map(Number);
-    expect(layout.par.race).toBe(m! * 60 + s!);
+    // A course that is still locked has no catalog par ('—') until the integrator opens it with the layout's own race par.
+    if (meta.playable || /^\d+:\d\d$/.test(meta.parTime)) {
+      const [m, s] = meta.parTime.split(':').map(Number);
+      expect(layout.par.race).toBe(m! * 60 + s!);
+    } else expect(layout.par.race).toBeGreaterThan(0);
     for (const arr of [layout.par.slalom, layout.par.gauntlet]) {
       expect(arr[0]).toBeLessThan(arr[1]);
       expect(arr[1]).toBeLessThan(arr[2]);

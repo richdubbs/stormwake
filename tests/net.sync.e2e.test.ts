@@ -26,6 +26,7 @@ import { nearestNodeS, steerFor } from '../src/tracks/layouts/ride/routeBuild';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { GO_TICK } from '../src/net/protocol/constants';
 import { createNetWorld, type NetPlayer } from './net.sync.harness';
+import { activeNewCourseIds } from './support/courses';
 
 const quantile = (values: number[], q: number): number => {
   if (values.length === 0) return 0;
@@ -372,13 +373,17 @@ let rideRace: Race | null = null;
 const theRide = (): Race => (rideRace ??= race('synesthesia', 2, 60, 20, true));
 const RIDE_TIMEOUT_MS = 2_400_000;
 
-describe.each([
-  ['solaris' as const, 2, 35, 10],
-  ['ironvale' as const, 2, 90, 25],
+const ONLINE_RACES: ReadonlyArray<readonly [PlayableTrackId, number, number, number]> = [
+  ['solaris', 2, 35, 10],
+  ['ironvale', 2, 90, 25],
   // The beat-locked course: bass ramps and the travelling swell follow sim time, and the two catastrophes fall on lap 2. One
   // friend flies the Heart Chamber and the Pearl (see HeartTour).
-  ['synesthesia' as const, 2, 60, 20],
-])('an online race on %s (%i laps, %i ms each way)', (track, laps, delay, jitter) => {
+  ['synesthesia', 2, 60, 20],
+  // frostmaw, kowloon and caldera, once they are playable or listed in STORMWAKE_READY: Ironvale's link
+  ...activeNewCourseIds().map((id): readonly [PlayableTrackId, number, number, number] => [id, 2, 90, 25]),
+];
+
+describe.each(ONLINE_RACES)('an online race on %s (%i laps, %i ms each way)', (track, laps, delay, jitter) => {
   it('runs to agreed results with the host accepting what both players send', { timeout: track === 'synesthesia' ? RIDE_TIMEOUT_MS : 240_000 }, () => {
     const result = track === 'synesthesia' ? theRide() : race(track, laps, delay, jitter);
     const { net, players, errors, impacts, returns } = result;

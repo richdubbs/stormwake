@@ -16,6 +16,7 @@ import { createSharedUniforms } from '../src/rendering/vfx/uniforms';
 import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { activeNewCourseIds } from './support/courses';
 
 const volume = (x: number, density: number): MistVolume => ({ x, y: 0, z: 0, radius: 10, height: 8, density });
 const layer = (): MistVolumeLayer => createMistVolumeLayer(createSharedUniforms(), createSpriteAtlases(), null, 420);
@@ -96,7 +97,7 @@ describe('mist volume densities', () => {
 });
 
 describe('catastrophe mist surges reach the particle system', () => {
-  it.each(['solaris', 'ironvale'] as PlayableTrackId[])('%s: the splash mist of the real scenery rises after the impact', { timeout: 120000 }, (id) => {
+  it.each(['solaris', 'ironvale', ...activeNewCourseIds()] as PlayableTrackId[])('%s: the splash mist of the real scenery rises after the impact', { timeout: 120000 }, (id) => {
     const layout = getTrackLayout(id);
     const spline = new TrackSpline(layout.branches);
     const materials = createFlatMaterialLibrary();

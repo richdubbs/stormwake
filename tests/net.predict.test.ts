@@ -16,6 +16,7 @@ import { getTrackLayout } from '../src/tracks/layouts';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { WaterField } from '../src/water/AnalyticalWaves';
+import { activeNewCourseIds } from './support/courses';
 
 const RACE_TICKS = 480 + 60 * 120; // the countdown and a minute of racing
 const FROM_TICK = 480 + 240; // two seconds after GO
@@ -159,7 +160,13 @@ function table(title: string, errors: Map<string, Errors>): string {
 
 const CLEAN: Link = { delayMs: 100, jitterMs: 0, stallMs: 0, stallEveryS: 0 };
 
-describe.each([['solaris' as const, 31], ['ironvale' as const, 57], ['synesthesia' as const, 83]])('proxy prediction on %s', (track, seed) => {
+const PREDICTED: ReadonlyArray<readonly [PlayableTrackId, number]> = [
+  ['solaris', 31], ['ironvale', 57], ['synesthesia', 83],
+  // frostmaw, kowloon and caldera, once they are playable or listed in STORMWAKE_READY
+  ...activeNewCourseIds().map((id, i): readonly [PlayableTrackId, number] => [id, 101 + 12 * i]),
+];
+
+describe.each(PREDICTED)('proxy prediction on %s', (track, seed) => {
   const recording = record(track, seed);
   // Replaying 12 boats is slow, the ride's 4866 m lap more so, and a loaded machine (the whole suite runs in parallel) slows both:
   // the limits are wide, and only the limits: every bound asserted below is unchanged.
