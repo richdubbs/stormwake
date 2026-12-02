@@ -94,14 +94,21 @@ export const GEYSER_IDLE = 0.22;
 // ───────────────────────────── travelling patterns (the lit marker rows) ─────────────────────────────
 
 /**
+ * Spacing of the lit edge markers along the main loop (metres between two neighbouring posts of one edge; both edges carry the
+ * same rows). The plan (markers.ts) never leaves a larger gap than `straight`; corners and the hot spots (squeezes, drops,
+ * geyser mounds, the cave) are denser so the line reads in the haze exactly where it matters.
+ */
+export const MARKER_SPACING = { straight: 36, corner: 24, tight: 18, hot: 18, stud: 6, arrow: 35, fissure: 22 } as const;
+
+/**
  * Rows of lit things the boat drives past. They are small thin emitters (the area is the largest share of the screen they cover),
  * so the pattern rule exempts them from any contrast; the spacings and areas are registered so the test can check it.
  */
 export const PATTERNS = {
-  edgePosts: registerPattern({ name: 'caldera:edgePosts', periodM: 36, scrollMps: 0, contrast: 0.9, area: 0.008 }),
-  edgeStuds: registerPattern({ name: 'caldera:edgeStuds', periodM: 6, scrollMps: 0, contrast: 0.7, area: 0.01 }),
-  cornerArrows: registerPattern({ name: 'caldera:cornerArrows', periodM: 35, scrollMps: 0, contrast: 0.9, area: 0.012 }),
-  caveFissures: registerPattern({ name: 'caldera:caveFissures', periodM: 22, scrollMps: 0, contrast: 0.9, area: 0.015 }),
+  edgePosts: registerPattern({ name: 'caldera:edgePosts', periodM: MARKER_SPACING.tight, scrollMps: 0, contrast: 0.9, area: 0.008 }),
+  edgeStuds: registerPattern({ name: 'caldera:edgeStuds', periodM: MARKER_SPACING.stud, scrollMps: 0, contrast: 0.7, area: 0.01 }),
+  cornerArrows: registerPattern({ name: 'caldera:cornerArrows', periodM: MARKER_SPACING.arrow, scrollMps: 0, contrast: 0.9, area: 0.012 }),
+  caveFissures: registerPattern({ name: 'caldera:caveFissures', periodM: MARKER_SPACING.fissure, scrollMps: 0, contrast: 0.9, area: 0.015 }),
   archRibs: registerPattern({ name: 'caldera:archRibs', periodM: 60, scrollMps: 0, contrast: 0.12, area: 0.2 }),
   basaltColumns: registerPattern({ name: 'caldera:basaltColumns', periodM: 9, scrollMps: 0, contrast: 0.09, area: 0.4 }),
   lavaCurtainBands: registerPattern({ name: 'caldera:lavaCurtainBands', periodM: 14, scrollMps: 0, contrast: 0.2, area: 0.015 }),
