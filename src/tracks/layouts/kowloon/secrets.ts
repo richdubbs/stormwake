@@ -17,7 +17,7 @@ export const SECRET_FACTS: readonly SecretFacts[] = [
   {
     branch: KOWLOON_ROUTE_BRANCH.atrium,
     id: 'atrium-skylight',
-    name: 'Atrium Skylight',
+    name: 'Shopping Atrium Skylight',
     hiding: 'jump',
     entry: 'jump',
     clue: {

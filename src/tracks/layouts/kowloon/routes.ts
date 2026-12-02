@@ -339,6 +339,8 @@ function constructItems(b: Built, catastropheIds: readonly string[]): RouteItems
   pod('gap', at('gap', 0.56), 0, 'gold', 3);
   pod('gap', at('gap', 0.78), 0, 'blue');
   ring('gap', at('gap', 0.66), 4);
+  items.hazards.push({ branch: B.gap, s: at('gap', 0.72), u: 5, kind: 'drum', always: true });
+  smash('gap', at('gap', 0.9), -3, 4.5, 3.5, 2.5, 'barricade'); // a board of the broken platform's rail, across the way out
   items.boosters.push({ branch: B.gap, s0: at('gap', 0.12), s1: at('gap', 0.36), accel: 7, maxKt: 135, kind: 'jet' });
   return items;
 }

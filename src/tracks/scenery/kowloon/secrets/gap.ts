@@ -5,20 +5,18 @@
  * is left of the viaduct, runs along its broken girders (a railcar to launch off, a gold core, a jet) and drops back to the canal.
  *
  * THE CLUE (named `kowloon-clue-gapbreach:*`, readable from the canal 100 m before the bay, on every lap): a sealed SERVICE BAY
- * in the left wall, a steel shutter striped with hazard paint, framed by AMBER LAMPS (a row of five along the header, each a small
- * lit box: the registered `breachLamps` pattern) with TORN CABLE ENDS hanging from the frame. The shutter is drawn until the
+ * in the left wall, a steel shutter striped with hazard paint, framed by AMBER LAMPS (a row along the header, one every 4.4 m, each a
+ * small lit box: the registered `breachLamps` pattern) with TORN CABLE ENDS hanging from the frame. The shutter is drawn until the
  * collapse has landed (world.catastrophes[i].phase 2) and gone after it; the frame and its lamps stay, now around an opening.
  *
  * THE BROKEN VIADUCT: leaning girders along both sides of the route every 30 m with an amber hazard lamp on each, and the route's
  * rails and lamp standards (rails.ts).
  */
 import type { SceneryModule } from '../../kit/types';
-import { FLOOR, PAL } from './patterns';
-import { PropBuilder, bar, edgeFrame, findRoute, frameAt, mainIndexOf, slab } from './kit';
+import { FLOOR, PAL, SECRET_PATTERNS } from './patterns';
+import { PropBuilder, bar, edgeFrame, findRoute, frameAt, mainIndexOf, openingOnWall, slab } from './kit';
 
-export const SEAL_LENGTH_M = 22;
 export const SEAL_HEIGHT_M = 8;
-export const BREACH_LAMPS = 5;
 export const GIRDER_SPACING_M = 30;
 /** The catastrophe that opens the route (main s 4440, lap 3). */
 export const GAP_CATASTROPHE_ID = 'monorailCollapse';
@@ -35,8 +33,10 @@ export const buildGap: SceneryModule = (ctx) => {
   if (door) {
     const side = door.side;
     const clue = new PropBuilder(ctx, 'kowloon-clue-gapbreach');
-    const s0 = door.s0 + 14;
-    const s1 = s0 + SEAL_LENGTH_M;
+    // the seal fills the opening the route's water makes in the wall, and the frame stands 2 m outside it on either end
+    const op = openingOnWall(ctx, r.branch, side, door.s0, door.s1) ?? { s0: door.s0 + 16, s1: door.s0 + 34 };
+    const s0 = op.s0 - 2;
+    const s1 = op.s1 + 2;
     const wallU = (s: number): number => side * (frameAt(ctx, 0, s).halfWidth - 0.2);
     const a = frameAt(ctx, 0, s0, wallU(s0), 0);
     const b = frameAt(ctx, 0, s1, wallU(s1), 0);
@@ -48,8 +48,9 @@ export const buildGap: SceneryModule = (ctx) => {
     for (const p of [a, b]) slab(frame, p.x, p.y, p.z, 0.7, SEAL_HEIGHT_M + 0.8, 0.5, p.yaw);
     bar(frame, a.x, a.y + SEAL_HEIGHT_M + 0.6, a.z, b.x, b.y + SEAL_HEIGHT_M + 0.6, b.z, 0.7, 0.5);
     const lamps = clue.lit('lamps', PAL.ice, FLOOR.lampIntensity + 0.6);
-    for (let i = 0; i < BREACH_LAMPS; i++) {
-      const f = frameAt(ctx, 0, s0 + (i + 0.5) * (SEAL_LENGTH_M / BREACH_LAMPS), wallU(s0) - side * 0.5, SEAL_HEIGHT_M + 1.4);
+    const lampStep = SECRET_PATTERNS.breachLamps.periodM;
+    for (let i = 0; (i + 0.5) * lampStep < s1 - s0; i++) {
+      const f = frameAt(ctx, 0, s0 + (i + 0.5) * lampStep, wallU(s0) - side * 0.5, SEAL_HEIGHT_M + 1.4);
       lamps.boxAt(f.x, f.y, f.z, 0.6, 0.5, 0.6, f.yaw);
     }
     // torn cable ends hanging from the header: thin steel with a lit cyan tip
@@ -57,8 +58,8 @@ export const buildGap: SceneryModule = (ctx) => {
     const tips = clue.lit('tips', PAL.cyan, FLOOR.lampIntensity);
     const rnd = ctx.rng('kowloon:secret:cables');
     for (let i = 0; i < 6; i++) {
-      const f = frameAt(ctx, 0, s0 + 2 + rnd() * (SEAL_LENGTH_M - 4), wallU(s0) - side * 0.9, SEAL_HEIGHT_M + 0.4);
-      const len = 1.8 + rnd() * 2.4;
+      const f = frameAt(ctx, 0, s0 + 2 + rnd() * (s1 - s0 - 4), wallU(s0) - side * 0.9, SEAL_HEIGHT_M + 0.4);
+      const len = 1.6 + rnd() * 1.4; // the longest ends 5 m over the water: above any boat
       slab(cables, f.x, f.y - len, f.z, 0.1, len, 0.1, f.yaw);
       tips.boxAt(f.x, f.y - len - 0.1, f.z, 0.16, 0.2, 0.16, f.yaw);
     }

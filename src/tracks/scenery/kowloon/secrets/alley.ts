@@ -21,6 +21,8 @@ export const SEAM_HEIGHT_M = 8.6;
 
 export const buildAlley: SceneryModule = (ctx) => {
   const { kit } = ctx;
+  const r = findRoute(ctx, 'market-alley');
+  if (!r) return;
   const main = mainIndexOf(ctx);
 
   // ───────────── THE CLUE: the lit crack and the green lanterns on the main alley's left wall ─────────────
@@ -34,7 +36,7 @@ export const buildAlley: SceneryModule = (ctx) => {
     for (let i = 1; i <= 7; i++) {
       const p = frameAt(ctx, 0, ALLEY_PANEL.s + (i % 2 === 0 ? -0.7 : 0.7), -(hw - 0.15), 0.4 + (SEAM_HEIGHT_M - 0.4) * (i / 7));
       bar(crack, prev.x, prev.y, prev.z, p.x, p.y, p.z, 0.3, 0.2);
-      bar(glow, prev.x, prev.y, prev.z, p.x, p.y, p.z, 1.1, 0.1);
+      bar(glow, prev.x, prev.y, prev.z, p.x, p.y, p.z, 0.8, 0.1);
       prev = p;
     }
     // the bracket and five green lanterns hung from it, 4 to 6 m out from the wall and 7 m over the water
@@ -56,9 +58,6 @@ export const buildAlley: SceneryModule = (ctx) => {
     const green = frameAt(ctx, 0, ALLEY_PANEL.s - 3, -(hw - 3), 6.5);
     ctx.lights.add({ x: green.x, y: green.y, z: green.z, color: '#6dffb0', intensity: 360, distance: 30 });
   }
-
-  const r = findRoute(ctx, 'market-alley');
-  if (!r) return;
 
   // ───────────── THE BACK LANE: lantern strings across it, lit awnings along both sides ─────────────
   const tints = [PAL.lantern, PAL.pink, PAL.violet, PAL.amber] as const;

@@ -16,7 +16,7 @@
  */
 import type { SceneryModule } from '../../kit/types';
 import { FLOOR, PAL } from './patterns';
-import { PropBuilder, bar, edgeFrame, findRoute, frameAt, mainIndexOf, post, slab } from './kit';
+import { PropBuilder, bar, edgeFrame, findRoute, frameAt, mainIndexOf, openingOnWall, post, slab } from './kit';
 
 export const MAST_HEIGHT_M = 14;
 export const PILLAR_SPACING_M = 24;
@@ -55,11 +55,12 @@ export const buildGarage: SceneryModule = (ctx) => {
     amber.sphereAt(lensX, headY + 1.0, lensZ, 1.0, 1.0, 1.0, 10, 6);
     // the bay frame: two lit uprights and a header on the wall around the first stretch of the doorway
     const bay = clue.lit('bay', PAL.amber, FLOOR.lampIntensity);
-    const bayA = frameAt(ctx, 0, door.s0 + 8, side * (frameAt(ctx, 0, door.s0 + 8).halfWidth - 0.15), 0);
-    const bayB = frameAt(ctx, 0, door.s0 + 44, side * (frameAt(ctx, 0, door.s0 + 44).halfWidth - 0.15), 0);
+    // (the uprights stand 4 m outside the opening the route's water makes in the wall, so no boat drives through one)
+    const gap = openingOnWall(ctx, r.branch, side, door.s0, door.s1) ?? { s0: door.s0 + 12, s1: door.s0 + 40 };
+    const bayA = frameAt(ctx, 0, gap.s0 - 4, side * (frameAt(ctx, 0, gap.s0 - 4).halfWidth - 0.15), 0);
+    const bayB = frameAt(ctx, 0, gap.s1 + 4, side * (frameAt(ctx, 0, gap.s1 + 4).halfWidth - 0.15), 0);
     for (const p of [bayA, bayB]) slab(bay, p.x, p.y, p.z, 0.35, 9, 0.35, p.yaw);
     bar(bay, bayA.x, bayA.y + 9.1, bayA.z, bayB.x, bayB.y + 9.1, bayB.z, 0.4, 0.4);
-    bar(clue.lit('baySill', PAL.ice, FLOOR.railIntensity), bayA.x, bayA.y + 0.5, bayA.z, bayB.x, bayB.y + 0.5, bayB.z, 0.3, 0.2);
     // the lens that shows follows the gate
     const meshes = clue.commit({
       cullDist: 480,

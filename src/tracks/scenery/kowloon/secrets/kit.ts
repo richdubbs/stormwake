@@ -55,6 +55,25 @@ export function edgeFrame(ctx: BuildContext, branch: number, s: number, side: -1
   return frameAt(ctx, branch, s, side * (hw + out), h);
 }
 
+/**
+ * The stretch of the main loop's wall (on `side`, between main distances `from` and `to`) that a route's water crosses: where a boat
+ * on the route goes out through the wall. Null when it crosses nowhere in that range. Props that frame the opening stand outside it.
+ */
+export function openingOnWall(ctx: BuildContext, branch: number, side: -1 | 1, from: number, to: number): { s0: number; s1: number } | null {
+  const nodes = ctx.spline.samples(branch);
+  let lo = Infinity; let hi = -Infinity;
+  for (let s = from; s <= to; s += 1) {
+    const f = frameAt(ctx, 0, s, side * frameAt(ctx, 0, s).halfWidth);
+    let best = Infinity; let w = 0;
+    for (const c of nodes) {
+      const d = (f.x - c.x) ** 2 + (f.z - c.z) ** 2;
+      if (d < best) { best = d; w = c.w; }
+    }
+    if (Math.sqrt(best) <= w + 1) { lo = Math.min(lo, s); hi = Math.max(hi, s); }
+  }
+  return hi >= lo ? { s0: lo, s1: hi } : null;
+}
+
 /** Half width of a route at s. */
 export const halfWidthAt = (ctx: BuildContext, branch: number, s: number): number => frameAt(ctx, branch, s).halfWidth;
 
