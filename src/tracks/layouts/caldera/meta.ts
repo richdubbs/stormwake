@@ -1,7 +1,5 @@
 /**
- * PLACEHOLDER: replaced by the caldera agent.
- *
- * The few numbers that registries elsewhere need from the Caldera layout without importing the layout itself. No imports
+ * CALDERA ABYSS: the few numbers that registries elsewhere need from the Caldera layout without importing the layout itself. No imports
  * except types, so that src/ai/RubberBand.ts and src/core/SettingsStore.ts can read it cheaply.
  */
 import type { CoursePace } from '../../../ai/RubberBand';
