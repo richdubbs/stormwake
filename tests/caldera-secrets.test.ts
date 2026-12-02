@@ -53,6 +53,8 @@ const geo = calderaRouteGeo(buildCalderaMain());
 const HULLS: readonly BoatId[] = ['barracuda', 'valkyrie', 'spectre'];
 const SPEEDS = [70, 95] as const;
 const TURN_IN_M = 70;
+/** The vault's claimed entry lies 5 m after its first node (routes.ts ENTRY_SHIFT_M), so its pilot turns in 5 m earlier to turn in at the same place. */
+const TURN_IN: Readonly<Partial<Record<CalderaRouteKey, number>>> = { obsidian: TURN_IN_M + 5 };
 
 /** The main node nearest a route node (3D, heights count double) and the node's lateral distance from the main's centre line (+ right). */
 function againstMain(n: { x: number; y: number; z: number }) {
@@ -357,7 +359,7 @@ describe('caldera: scripted drives of the level routes from the main loop', () =
     it(`${defOf(key).name}: every hull at 70 kt and at least five of six drives get in, ride it and rejoin, with no reset`, () => {
       const res: PilotResult[] = [];
       for (const boat of HULLS) for (const kt of SPEEDS) {
-        res.push(drivePilot(rigFor(boat), { boat, kt, route: B[key], start: 'main', approachM: 150, turnInM: TURN_IN_M, maxSeconds: 90 }));
+        res.push(drivePilot(rigFor(boat), { boat, kt, route: B[key], start: 'main', approachM: 150, turnInM: TURN_IN[key] ?? TURN_IN_M, maxSeconds: 90 }));
       }
       expect(res.filter((r) => r.kt === 70).every(complete), label(res)).toBe(true);
       expect(res.filter(complete).length, label(res)).toBeGreaterThanOrEqual(5);

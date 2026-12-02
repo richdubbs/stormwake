@@ -139,6 +139,14 @@ const SHAPES: Readonly<Record<CalderaRouteKey, ShapeOf>> = {
 
 // ───────────────────────────── 3. building ─────────────────────────────
 
+/**
+ * Race progress on a route is linear from its explicit entry to its exit, but a boat only takes the route a few tens of metres in, when
+ * it has crossed the wall; a route that drives more than it claims (the Obsidian Vault: 487 m driven for 410 m) then steps the progress
+ * back at the handover. Starting its claim this many metres later puts the mapping nearer where the hull is at the mouth (worst
+ * one-tick step -11.4 m to -6.6 m at 95 kt, the forward credit at 70 kt up to +7.5 m). The route's own first node stays where it was.
+ */
+const ENTRY_SHIFT_M: Readonly<Partial<Record<CalderaRouteKey, number>>> = { obsidian: 5 };
+
 /** Where a route stands against the main's wall, in route distance and main distance (all measured on the built spline). */
 export interface RouteGeo {
   readonly key: CalderaRouteKey;
@@ -231,7 +239,7 @@ function construct(main: BranchDef): Built {
       name: def.name, kind: 'alt', closed: false, risk: def.risk, targetSpeedKt: def.targetSpeedKt, points, secret,
     };
     if (def.event) b.catastrophe = 'rigCollapse';
-    if ('m' in first) b.entryS = first.m[0];
+    if ('m' in first) b.entryS = first.m[0] + (ENTRY_SHIFT_M[def.key] ?? 0);
     if ('m' in last) b.exitS = last.m[0];
     out.push(b);
     const spline = new TrackSpline([main, ...out]);
