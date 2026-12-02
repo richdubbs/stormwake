@@ -218,7 +218,8 @@ export const frostmawTerrainStyle: TerrainStyle = {
 
   tunnel(def: TunnelDef): TunnelStyle {
     if (def.kind === 'cave') {
-      return { material: 'yachtWhite', floorMaterial: 'rock', spring: 0.42, rough: 1.8, shape: 'rock', exterior: true };
+      // the spiral crosses over its own exit canyon: that canyon's cliff must not stand inside the cave (clearAir)
+      return { material: 'yachtWhite', floorMaterial: 'rock', spring: 0.42, rough: 1.8, shape: 'rock', exterior: true, clearAir: true };
     }
     return { material: 'yachtWhite', floorMaterial: 'rock', spring: 0.5, rough: 0.4, shape: 'vault', exterior: true };
   },

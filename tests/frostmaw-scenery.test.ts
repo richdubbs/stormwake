@@ -17,6 +17,7 @@ import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { FROST_CATASTROPHE } from '../src/tracks/layouts/frostmaw/landmarks';
 import { cascadeStats } from '../src/tracks/scenery/frostmaw/cascade';
+import { frostmawTerrainStyle } from '../src/tracks/scenery/frostmaw/terrainStyle';
 import { voronoiEdges } from '../src/tracks/scenery/frostmaw/fjord';
 import { glacierStats } from '../src/tracks/scenery/frostmaw/glacier';
 import { LUMINANCE_FLOOR, PAINTS, PAL, relLuma } from '../src/tracks/scenery/frostmaw/kit';
@@ -26,6 +27,10 @@ import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import type { LightSource } from '../src/tracks/scenery/kit/types';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
+import { createBuildContext } from '../src/tracks/scenery/runtime/context';
+import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
+import type { DebugPatch } from '../src/tracks/scenery/terrain/emit';
+import type { TerrainStyle } from '../src/tracks/scenery/terrain/styleTypes';
 
 const T = 240_000;
 const layout = getTrackLayout('frostmaw');
@@ -120,6 +125,92 @@ describe('frostmaw terrain style: what it consumes from ./secrets/omit', () => {
       console.log('frostmaw terrain: secrets/omit does not export frostmawSecretMouths yet; the style uses the safe default (no mouths)');
     }
   });
+});
+
+// ───────────────────────────── the cavern's air: no cliff of the exit canyon inside the cave ─────────────────────────────
+
+/**
+ * The spiral crosses OVER its own exit canyon (24 m up), so the canyon's right cliff climbs through the cave. Built walls of a
+ * LOWER stretch of the main water that stand in the cave's air (its water up to its roof, inside its footprint) are returned as
+ * "main s of the wall row -> main s of the cave row" strings. `clear` is the style's `clearAir` for the cave.
+ */
+function wallsInCaveAir(clear: boolean): string[] {
+  const parts = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'high', bus: new EventBus() });
+  const debug: DebugPatch[] = [];
+  const rowS: number[] = [];
+  const style: TerrainStyle = {
+    ...frostmawTerrainStyle,
+    depthAt: (_l, branch, s, _len, depth) => { if (branch === 0) rowS.push(s); return depth; },
+    tunnel: (def, i) => ({ ...frostmawTerrainStyle.tunnel(def, i), clearAir: clear }),
+  };
+  buildChannelTerrain(parts.ctx, style, debug);
+  const cave = layout.tunnels.find((t) => t.kind === 'cave' && t.branch === 0)!;
+  const sm = createTrackSample();
+  const rows: Array<{ s: number; cx: number; cz: number; cy: number; rx: number; rz: number; tx: number; tz: number; hw: number; bank: number }> = [];
+  for (let s = cave.s0; s <= cave.s1; s += 2) {
+    spline.sampleAt(0, s, 0, sm);
+    rows.push({ s, cx: sm.cx, cz: sm.cz, cy: sm.cy, rx: sm.rx, rz: sm.rz, tx: sm.tx, tz: sm.tz, hw: sm.halfWidth, bank: sm.bankTan });
+  }
+  const inAir = (x: number, y: number, z: number, ownS: number, ownWater: number): number => {
+    for (const r of rows) {
+      const dx = x - r.cx;
+      const dz = z - r.cz;
+      if (Math.abs(dx * r.tx + dz * r.tz) > 1.5) continue;
+      const u = dx * r.rx + dz * r.rz;
+      if (Math.abs(u) > r.hw - 0.6 || Math.abs(r.s - ownS) < 24) continue;
+      const yw = r.cy + u * r.bank;
+      if (ownWater < yw && y > yw - 0.45 && y < yw + cave.height) return r.s;
+    }
+    return -1;
+  };
+  const found = new Set<string>();
+  for (const p of debug) {
+    if (!p.label.startsWith('wall b0')) continue;
+    for (let r = p.r0; r < p.r1; r++) {
+      const ownS = rowS[r]!;
+      spline.sampleAt(0, ownS, 0, sm);
+      const ownWater = sm.cy;
+      for (let c = p.c0; c < p.c1; c++) {
+        if (p.skip && p.skip(r, c)) continue;
+        const a = (r * p.cols + c) * 3;
+        const b = a + 3;
+        const d = ((r + 1) * p.cols + c) * 3;
+        const e = d + 3;
+        for (const [i0, i1, i2] of [[a, b, d], [b, e, d]] as const) {
+          for (let i = 0; i <= 4; i++) {
+            for (let j = 0; j + i <= 4; j++) {
+              const w1 = i / 4;
+              const w2 = j / 4;
+              const w0 = 1 - w1 - w2;
+              const q = p.pts;
+              const hit = inAir(
+                q[i0]! * w0 + q[i1]! * w1 + q[i2]! * w2, q[i0 + 1]! * w0 + q[i1 + 1]! * w1 + q[i2 + 1]! * w2,
+                q[i0 + 2]! * w0 + q[i1 + 2]! * w1 + q[i2 + 2]! * w2, ownS, ownWater,
+              );
+              if (hit >= 0) found.add(`${Math.round(ownS / 10) * 10} -> ${Math.round(hit / 10) * 10}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  expect(rowS.length, 'the style saw every row of the main loop').toBeGreaterThan(600);
+  return [...found].sort();
+}
+
+describe('frostmaw terrain: the cavern keeps its air clear of the cliffs below it', () => {
+  it('asks the generic terrain to keep the cave air clear, for the cave only', () => {
+    layout.tunnels.forEach((t, i) => {
+      expect(frostmawTerrainStyle.tunnel(t, i).clearAir === true, `tunnel ${i} (${t.kind})`).toBe(t.kind === 'cave');
+    });
+  });
+
+  it('no wall of the exit canyon stands inside the cave (without the request the cliff does, so the check is not vacuous)', () => {
+    const stray = wallsInCaveAir(false);
+    expect(stray.length, 'the cliff of the exit canyon crosses the cave when nothing is culled').toBeGreaterThan(0);
+    expect(stray.every((k) => Number(k.split(' -> ')[0]) > 3100), `only exit rows: ${stray.join(', ')}`).toBe(true);
+    expect(wallsInCaveAir(true)).toEqual([]);
+  }, T);
 });
 
 // ───────────────────────────── the marker plan: where the lights go ─────────────────────────────
