@@ -103,7 +103,9 @@ function edgePoint(ctx: BuildContext, s: number, side: -1 | 1, lift: number, out
   if (cave) u = hw - 0.5;
   else {
     const face = wallU(ctx, s, side, lift * 0.75);
-    u = face >= hw + 39 ? hw + 0.9 : Math.min(hw + 5, Math.max(hw - 0.2, face - 0.55));
+    // a flat bank (the start basin and the landing: the water is a raised ribbon with the terrain far below it) has no wall to stand on:
+    // the post stands on the water's own edge
+    u = face >= hw + 39 ? hw - 0.3 : Math.min(hw + 5, Math.max(hw - 0.2, face - 0.55));
   }
   const g = siteScratch(ctx, s, side * u, 0);
   out.x = g.x; out.z = g.z; out.yaw = g.yaw; out.u = u; out.cave = cave;

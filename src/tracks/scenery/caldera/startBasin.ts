@@ -73,10 +73,13 @@ export const startBasinModule: SceneryModule = (ctx) => {
 
   // ───── the quay ─────
   for (const side of [-1, 1] as const) {
+    // the channel here is a raised ribbon: the terrain beside it lies 14 to 36 m below the water, so the quay is a solid harbour wall
+    // that carries its deck (12 m wide, 4 m over the water) down to the ground, and everything else stands on that deck
     for (let s = -80; s <= 120; s += 10) {
-      const p = site(ctx, s, side * (hw + 5.5), 0);
-      const gy = bankAt(s, side);
-      surf('concrete', p.x, p.z).boxAt(p.x, gy + 0.45, p.z, 6.5, 0.9, 10.4, p.yaw);
+      const p = site(ctx, s, side * (hw + 8), 0);
+      const top = bankAt(s, side) + 0.9;
+      const foot = Math.min(top - 6, ctx.ground.heightAt(p.x, p.z) - 0.5);
+      surf('concrete', p.x, p.z).boxAt(p.x, (top + foot) / 2, p.z, 12, top - foot, 10.4, p.yaw);
       info.quay++;
     }
     for (let s = -70; s <= 110; s += 20) {
@@ -112,7 +115,7 @@ export const startBasinModule: SceneryModule = (ctx) => {
   }
 
   // ───── the harbour behind the quay ─────
-  for (const [s, u] of [[10, 36], [58, 40], [104, 34]] as const) {
+  for (const [s, u] of [[10, 50], [58, 56], [104, 48]] as const) {
     const p = site(ctx, s, hw + u, 0);
     const gy = bankAt(s, 1);
     surf('concrete', p.x, p.z, true).boxAt(p.x, gy + 3.4, p.z, 20, 7, 13, p.yaw);
@@ -125,7 +128,7 @@ export const startBasinModule: SceneryModule = (ctx) => {
   }
   {
     // the light: a limestone tower on the left headland, a brass gallery, a steady lit lantern
-    const p = site(ctx, 42, -(hw + 44), 0);
+    const p = site(ctx, 42, -(hw + 56), 0);
     const gy = bankAt(42, -1) - 1;
     surf('limestone', p.x, p.z, true).cylAt(p.x, gy, p.z, 4.6, 3.0, 30, 12, 'both');
     surf('brass', p.x, p.z).cylAt(p.x, gy + 30, p.z, 4.1, 4.1, 0.8, 12, 'both');
@@ -136,13 +139,13 @@ export const startBasinModule: SceneryModule = (ctx) => {
   }
   {
     // a quay crane on the right bank, its boom reaching over the kerb
-    const p = site(ctx, -42, hw + 17, 0);
-    const gy = bankAt(-42, 1);
+    const p = site(ctx, -42, hw + 11, 0);
+    const gy = bankAt(-42, 1) + 0.9;
     const st = surf('rustSteel', p.x, p.z, true);
     st.boxAt(p.x, gy + 11, p.z, 2.4, 22, 2.4, p.yaw);
-    const tip = site(ctx, -42, hw + 2.5, 0);
+    const tip = site(ctx, -42, hw + 1.5, 0);
     beam(st, p.x, gy + 22, p.z, tip.x, gy + 19, tip.z, 0.7);
-    beam(st, p.x, gy + 22, p.z, site(ctx, -42, hw + 28, 0).x, gy + 20, site(ctx, -42, hw + 28, 0).z, 0.7);
+    beam(st, p.x, gy + 22, p.z, site(ctx, -42, hw + 22, 0).x, gy + 20, site(ctx, -42, hw + 22, 0).z, 0.7);
     st.boxAt(tip.x, gy + 18, tip.z, 0.5, 2.4, 0.5, p.yaw);
     ctx.kit.emissive(PAL.rigLamp, 4.2, p.x, p.z).boxAt(p.x, gy + 23.1, p.z, 0.9, 0.9, 0.9, p.yaw);
   }
@@ -150,14 +153,14 @@ export const startBasinModule: SceneryModule = (ctx) => {
   for (const side of [-1, 1] as const) {
     for (let k = 0; k < 5; k++) {
       const s = -120 + k * 70 + rnd() * 30;
-      const p = site(ctx, s, side * (hw + 52 + rnd() * 24), 0);
+      const p = site(ctx, s, side * (hw + 56 + rnd() * 24), 0);
       const gy = bankAt(s, side);
       if (ctx.quality === 'low') continue; // the dunes are the only sand part: on low they are a static chunk of their own
       surf('sand', p.x, p.z).sphereAt(p.x, gy - 1.8, p.z, 13 + rnd() * 8, 5 + rnd() * 2.5, 10 + rnd() * 6, 12, 7);
     }
     for (let k = 0; k < 6; k++) {
       const s = -90 + k * 40 + rnd() * 20;
-      const p = site(ctx, s, side * (hw + 16 + rnd() * 26), 0);
+      const p = site(ctx, s, side * (hw + 46 + rnd() * 26), 0);
       const gy = bankAt(s, side);
       surf('mossRock', p.x, p.z, true).sphereAt(p.x, gy + 0.5, p.z, 3 + rnd() * 2.5, 2.4 + rnd() * 1.4, 3 + rnd() * 2.2, 8, 5);
     }

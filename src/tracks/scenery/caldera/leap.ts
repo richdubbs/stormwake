@@ -6,13 +6,15 @@
  *     the channel falls away. Before the lip two rows of lit chevrons point at it (the last 150 m of the run-up)
  *   - roaring lava cascades down the amphitheatre slopes that flank the face and the landing (the terrain's finaleRim), each with a
  *     light, a steam plume where it meets the sea, a standing mist volume and a halo on the rim above it
+ *   - a lit stripe across the whole channel at the lip, lit beacon posts either side at the foot of the face and along the landing to the
+ *     finish gate (docs/tracks/caldera-layout.md section 9)
  *   - the landing zone: four big glow pads lying on the flat ocean on the line, so the touch-down reads from the air
  *
  * Nothing here flashes: every glow swells on the registry (./flash.ts); the halos fade out near the camera (fxKit).
  */
 import * as THREE from 'three/webgpu';
 import type { SceneryModule } from '../kit/types';
-import { CALDERA_FACE_FOOT_S, CALDERA_LAP_M, CALDERA_LIP_S, PAL, column, site } from './common';
+import { CALDERA_FACE_FOOT_S, CALDERA_LAP_M, CALDERA_LIP_S, PAL, column, lowKind, site } from './common';
 import { SWELLS, swellPulse } from './flash';
 import {
   buildSprites, calderaFx, createGlowPadMaterial, createHaloMaterial, createSteamMaterial, ownedPart, shared, spriteMesh, type SpriteSeed,
@@ -20,7 +22,7 @@ import {
 import { lavaFall, type FallInfo, type FallSpec } from './lavaFalls';
 import { calderaTerrainStyle } from './terrainStyle';
 
-export interface LeapInfo { towers: number; chevrons: number; falls: FallInfo[]; fallsSkipped: number; pads: number; halos: number }
+export interface LeapInfo { towers: number; chevrons: number; stripes: number; beacons: number; falls: FallInfo[]; fallsSkipped: number; pads: number; halos: number }
 
 let lastInfo: LeapInfo | null = null;
 /** What the last build made (tests). */
@@ -49,7 +51,7 @@ export const leapModule: SceneryModule = (ctx) => {
   const fx = calderaFx(ctx);
   const lip = CALDERA_LIP_S;
   const rnd = ctx.rng('leap');
-  const info: LeapInfo = { towers: 0, chevrons: 0, falls: [], fallsSkipped: 0, pads: 0, halos: 0 };
+  const info: LeapInfo = { towers: 0, chevrons: 0, stripes: 0, beacons: 0, falls: [], fallsSkipped: 0, pads: 0, halos: 0 };
 
   // ───── the lip towers ─────
   for (const side of [-1, 1] as const) {
@@ -58,7 +60,11 @@ export const leapModule: SceneryModule = (ctx) => {
     const e = site(ctx, lip - 3, side * f.halfWidth, 0);
     // the ash shelf the tower stands on is 3.5 to 5 m over the water's edge (the terrain under it lies far below the channel here)
     const y = e.y + (side < 0 ? 3.5 : 5) - 1.2;
-    column(ctx.kit.surface('rock', p.x, p.z, ctx.q.castShadow), p.x, y, p.z, 6.2, 3.8, TOWER_H, 6, side);
+    // the channel is a raised ribbon here (the terrain beside it lies 14 m or more below the water): the tower is a sea stack that
+    // stands on the ground and rises to its crown over the lip
+    const base = Math.min(y - 4, ctx.ground.heightAt(p.x, p.z) - 1);
+    const drop = y - base;
+    column(ctx.kit.surface('rock', p.x, p.z, ctx.q.castShadow), p.x, base, p.z, Math.min(11, 6.2 + drop * 0.06), 3.8, TOWER_H + drop, 6, side);
     ctx.kit.surface('hazard', p.x, p.z, false).boxAt(p.x, y + 2.2, p.z, 9.5, 4.4, 9.5, f.yaw);
     ctx.kit.emissive(PAL.core, 6, p.x, p.z).boxAt(p.x, y + TOWER_H + 1.2, p.z, 7.4, 2.4, 7.4, f.yaw);
     ctx.kit.emissive(PAL.magmaHot, 3.6, p.x, p.z).boxAt(p.x, y + TOWER_H * 0.55, p.z, 6.6, 0.8, 6.6, f.yaw);
@@ -74,13 +80,36 @@ export const leapModule: SceneryModule = (ctx) => {
   for (const side of [-1, 1] as const) {
     for (let s = lip - 150; s < lip - 12; s += 18) {
       const f = site(ctx, s, 0, 0);
-      const u = side * (f.halfWidth + 1.6);
+      // on the water, just inside the edge: the ground beside the channel lies far below it here
+      const u = side * (f.halfWidth - 2.6);
       for (const arm of [-1, 1] as const) {
         const q = site(ctx, s - 2.1, u + arm * 1.2, 0);
-        const gy = ctx.ground.heightAt(q.x, q.z) + 0.3;
-        ctx.kit.emissive(PAL.arrow, 4.2, q.x, q.z).boxAt(q.x, gy, q.z, 0.55, 0.4, 4.6, q.yaw + arm * 0.55);
+        ctx.kit.emissive(PAL.arrow, 4.2, q.x, q.z).boxAt(q.x, q.y + 0.4, q.z, 0.55, 0.4, 4.6, q.yaw + arm * 0.55);
       }
       info.chevrons++;
+    }
+  }
+
+  // ───── the lip stripe across the whole channel, and the beacons from the foot of the face to the finish gate ─────
+  {
+    const f = site(ctx, lip, 0, 0);
+    ctx.kit.emissive(PAL.core, 5.5, f.cx, f.cz).boxAt(f.cx, f.y + 0.3, f.cz, 2 * f.halfWidth, 0.3, 1.6, f.yaw);
+    info.stripes = 1;
+    const foot = CALDERA_FACE_FOOT_S;
+    const beacons = [foot, foot + 70, foot + 140, foot + 210, CALDERA_LAP_M - 60];
+    for (const s of beacons) {
+      for (const side of [-1, 1] as const) {
+        const f2 = site(ctx, s, 0, 0);
+        const q = site(ctx, s, side * (f2.halfWidth + 0.8), 0);
+        const y0 = q.y - 1;
+        const post = ctx.kit.surface(lowKind(ctx, 'rustSteel'), q.x, q.z, false);
+        post.cylAt(q.x, y0, q.z, 0.5, 0.35, 10, 6, 'both');
+        ctx.kit.emissive(PAL.arrow, 6, q.x, q.z).boxAt(q.x, y0 + 10.8, q.z, 1.7, 1.7, 1.7, q.yaw);
+        info.beacons++;
+        if (s === foot) {
+          ctx.lights.add({ x: q.x, y: y0 + 11.5, z: q.z, color: PAL.arrow, intensity: 520, distance: 80, pulse: swellPulse(SWELLS.rigLamp, side * 0.8 + 1.7) });
+        }
+      }
     }
   }
 
