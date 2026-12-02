@@ -58,7 +58,7 @@ export const leapModule: SceneryModule = (ctx) => {
     const e = site(ctx, lip - 3, side * f.halfWidth, 0);
     // the ash shelf the tower stands on is 3.5 to 5 m over the water's edge (the terrain under it lies far below the channel here)
     const y = e.y + (side < 0 ? 3.5 : 5) - 1.2;
-    column(ctx.kit.surface('rock', p.x, p.z, true), p.x, y, p.z, 6.2, 3.8, TOWER_H, 6, side);
+    column(ctx.kit.surface('rock', p.x, p.z, ctx.q.castShadow), p.x, y, p.z, 6.2, 3.8, TOWER_H, 6, side);
     ctx.kit.surface('hazard', p.x, p.z, false).boxAt(p.x, y + 2.2, p.z, 9.5, 4.4, 9.5, f.yaw);
     ctx.kit.emissive(PAL.core, 6, p.x, p.z).boxAt(p.x, y + TOWER_H + 1.2, p.z, 7.4, 2.4, 7.4, f.yaw);
     ctx.kit.emissive(PAL.magmaHot, 3.6, p.x, p.z).boxAt(p.x, y + TOWER_H * 0.55, p.z, 6.6, 0.8, 6.6, f.yaw);

@@ -11,8 +11,9 @@
  * The light of the lighthouse does not sweep: it is a lit lantern that swells on the registry (a sweeping beam is a strobe in a
  * boat's view). Everything stands outside the channel (u beyond the water's edge).
  */
+import type { MaterialKind } from '../../../core/contracts';
 import type { SceneryModule } from '../kit/types';
-import { PAL, beam, site } from './common';
+import { PAL, beam, lowKind, site } from './common';
 import { SWELLS, swellPulse } from './flash';
 import { buildSprites, calderaFx, createHaloMaterial, ownedPart, shared, spriteMesh, type SpriteSeed } from './fxKit';
 
@@ -29,9 +30,10 @@ export const startBasinModule: SceneryModule = (ctx) => {
   const fx = calderaFx(ctx);
   const rnd = ctx.rng('startBasin');
   const kinds = new Set<string>();
-  const surf = (kind: Parameters<typeof ctx.kit.surface>[0], x: number, z: number, cast = false): ReturnType<typeof ctx.kit.surface> => {
-    kinds.add(kind);
-    return ctx.kit.surface(kind, x, z, cast);
+  const surf = (kind: MaterialKind, x: number, z: number, cast = false): ReturnType<typeof ctx.kit.surface> => {
+    const k = lowKind(ctx, kind);
+    kinds.add(k);
+    return ctx.kit.surface(k, x, z, cast && ctx.q.castShadow);
   };
   // the banks here are ash shelves 3.5 m (left) and 5 m (right) over the water's edge; the ground under them lies far below the channel
   const bankAt = (s: number, side: -1 | 1): number => {
@@ -150,6 +152,7 @@ export const startBasinModule: SceneryModule = (ctx) => {
       const s = -120 + k * 70 + rnd() * 30;
       const p = site(ctx, s, side * (hw + 52 + rnd() * 24), 0);
       const gy = bankAt(s, side);
+      if (ctx.quality === 'low') continue; // the dunes are the only sand part: on low they are a static chunk of their own
       surf('sand', p.x, p.z).sphereAt(p.x, gy - 1.8, p.z, 13 + rnd() * 8, 5 + rnd() * 2.5, 10 + rnd() * 6, 12, 7);
     }
     for (let k = 0; k < 6; k++) {

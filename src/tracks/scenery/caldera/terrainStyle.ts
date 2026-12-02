@@ -21,7 +21,8 @@ import type { TunnelDef } from '../../../core/types';
 import { fbm3, ridged3 } from '../kit/noise';
 import type { FloorQuery, FloorSpec, SkipRange, SkylightSpec, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from '../terrain/styleTypes';
 import { makeSpec } from '../terrain/styleTypes';
-import { calderaSecretMouths, calderaSecretOmit } from './secrets/omit';
+import { calderaSecretMouths, calderaSecretOmit, ledgeShelfEnd } from './secrets/omit';
+import { CALDERA_ROUTE_BRANCH } from '../../layouts/caldera/routes';
 import { CAVERN_SHELL, SECTORS, calderaS, calderaWorld } from '../../layouts/caldera/landmarks';
 
 /** The island of the whirlpool: centre and top height (the rig stands on it, whirlpool.ts / rig.ts read these). */
@@ -160,6 +161,15 @@ export const calderaTerrainStyle: TerrainStyle = {
 
   omitRow(branch: number, s: number): boolean {
     return calderaSecretOmit(branch, s);
+  },
+
+  /**
+   * A station just past where the Geyser Ledge's own shelf ends (`ledgeShelfEnd`): rows before it are the secrets scenery's, so the
+   * generic floor, walls and footprint begin within a metre of that distance and no unbuilt stretch is left between the two (a row
+   * 0.75 m or less before a break swallows it, so the break sits 0.8 m on).
+   */
+  stationBreaks(branch: number): readonly number[] {
+    return branch === CALDERA_ROUTE_BRANCH.ledge ? [ledgeShelfEnd() + 0.8] : [];
   },
 
   /** The main's wall face is cut over each level route's doorway mouth (the secrets agent's `calderaSecretMouths`); ./mouths.ts stands rock there. */

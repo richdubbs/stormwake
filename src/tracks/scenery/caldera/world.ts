@@ -77,7 +77,8 @@ function buildVolcanoes(ctx: BuildContext, fx: CalderaFx): void {
   const haloSeeds: SpriteSeed[] = [];
   const ashSeeds: SpriteSeed[] = [];
   const rnd = ctx.rng('volcanoes');
-  const lava = shared(fx, 'lava:river', () => createLavaMaterial(fx, 'river'));
+  // low: the flows on the cones use the pool's lava (one lava material fewer is one static chunk fewer)
+  const lava = ctx.quality === 'low' ? shared(fx, 'lava:pool', () => createLavaMaterial(fx, 'pool')) : shared(fx, 'lava:river', () => createLavaMaterial(fx, 'river'));
   VOLCANOES.forEach(([cx, cz, r, h], i) => {
     const top = farLand(cx, cz);
     // the crater glow: a broad orange halo and a small hot core, both above the rim

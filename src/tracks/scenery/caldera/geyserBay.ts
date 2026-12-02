@@ -98,7 +98,7 @@ export function buildArch(ctx: BuildContext, s: number, seed: number, base?: num
     seam[so + 4] = ys + iv * 0.985;
     seam[so + 5] = f.cz + f.rz * (c + iu * 0.985) + tz * (depth * 0.5 - 1.5);
   }
-  const rock = ctx.kit.surface('rock', f.cx, f.cz);
+  const rock = ctx.kit.surface('rock', f.cx, f.cz, ctx.q.castShadow);
   rock.grid(rows, cols, pts, { closeCols: false, flip: true });
   // glowing seam on the intrados (the registry's archRibs: dim, wide, slow to pass)
   ctx.kit.emissive(PAL.magma, 1.4, f.cx, f.cz).grid(rows, 2, seam, { flip: false });
@@ -116,6 +116,7 @@ export function buildArch(ctx: BuildContext, s: number, seed: number, base?: num
   for (const side of [-1, 1] as const) {
     const u = side < 0 ? -aL : aR;
     for (let k = 0; k < 5; k++) {
+      if (ctx.quality === 'low' && k % 2 === 1) continue; // low: three organ pipes an abutment, not five
       const p = site(ctx, s + (k - 2) * 2.8, side * (Math.abs(u) + 0.4 + rnd() * 0.8), 0);
       column(rock, p.x, p.cy - 1, p.z, 1.5, 1.25, 22 + rnd() * 6, 6, p.yaw);
     }
@@ -130,7 +131,9 @@ export function buildCliffs(ctx: BuildContext, s0: number, s1: number, skip: rea
   const rnd = ctx.rng(tag);
   let columns = 0;
   let spires = 0;
-  for (let s = s0 + 8; s < s1; s += 9) {
+  // every 9 m (the registry's basaltColumns); every 18 m on low, where the rock chunks are the preset's biggest static cost
+  const colStep = ctx.quality === 'low' ? 18 : 9;
+  for (let s = s0 + 8; s < s1; s += colStep) {
     if (skip.some((a) => Math.abs(a - s) < 14)) continue;
     for (const side of [-1, 1] as const) {
       if (rnd() < 0.18) continue;
@@ -143,7 +146,7 @@ export function buildCliffs(ctx: BuildContext, s0: number, s1: number, skip: rea
       columns++;
     }
   }
-  for (let s = s0 + 20; s < s1; s += 52) {
+  for (let s = s0 + 20; s < s1; s += colStep * 5.8) {
     if (skip.some((a) => Math.abs(a - s) < 30)) continue;
     for (const side of [-1, 1] as const) {
       const u = wallAt(ctx, s + (side > 0 ? 17 : 0), side, 30);
@@ -151,7 +154,7 @@ export function buildCliffs(ctx: BuildContext, s0: number, s1: number, skip: rea
       const p = site(ctx, s + (side > 0 ? 17 : 0), side * (u + 5 + rnd() * 18), 0);
       const gy = ctx.ground.heightAt(p.x, p.z);
       if (gy < p.cy + 10) continue;
-      spire(ctx.kit.surface('rock', p.x, p.z), p.x, gy - 1.5, p.z, 3 + rnd() * 3, 14 + rnd() * 22, 3, (rnd() - 0.5) * 0.25, rnd() * 6, 6);
+      spire(ctx.kit.surface('rock', p.x, p.z, ctx.q.castShadow), p.x, gy - 1.5, p.z, 3 + rnd() * 3, 14 + rnd() * 22, 3, (rnd() - 0.5) * 0.25, rnd() * 6, 6);
       spires++;
     }
   }
@@ -220,7 +223,7 @@ function buildGeysers(ctx: BuildContext, fx: CalderaFx): GeyserSite[] {
       }
     } else {
       const gy = ctx.ground.heightAt(p.x, p.z);
-      ctx.kit.surface('rock', p.x, p.z).lathe(xf(p.x, gy - 0.6, p.z), [0, 0, 8.5, 0, 6.2, 2.2, 3.4, 5.5, 2.4, 7.4, 1.9, 7.4], 10);
+      ctx.kit.surface('rock', p.x, p.z, ctx.q.castShadow).lathe(xf(p.x, gy - 0.6, p.z), [0, 0, 8.5, 0, 6.2, 2.2, 3.4, 5.5, 2.4, 7.4, 1.9, 7.4], 10);
       em.cylAt(p.x, gy + 7.2, p.z, 1.9, 1.9, 0.5, 8, 'top');
     }
     void f;

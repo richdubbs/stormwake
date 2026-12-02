@@ -18,7 +18,7 @@
 import * as THREE from 'three/webgpu';
 import { attribute, cameraPosition, clamp, cos, float, fract, length, mix, mx_noise_float, pow, sin, smoothstep, step, uv, vec2, vec3 } from 'three/tsl';
 import type { BuildContext, SceneryModule } from '../kit/types';
-import { PAL, SECTORS, calderaS, column, scaled, site, whirlpoolCentre } from './common';
+import { PAL, SECTORS, calderaS, column, lowKind, scaled, site, whirlpoolCentre } from './common';
 import { SWELLS, swellPulse } from './flash';
 import {
   buildSprites, calderaFx, createSteamMaterial, newUniform, ownedPart, shared, spriteMesh, swellNode, type CalderaFx, type SpriteSeed,
@@ -153,7 +153,7 @@ const PYLON_H = 14;
 
 function buildPylons(ctx: BuildContext, boosters: ReadonlyArray<{ s0: number; s1: number }>): number {
   let n = 0;
-  const rock = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('rock', x, z, true);
+  const rock = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('rock', x, z, ctx.q.castShadow);
   for (const b of boosters) {
     for (const [s, end] of [[b.s0, 0], [b.s1, 1]] as const) {
       for (const side of [-1, 1] as const) {
@@ -191,8 +191,8 @@ function buildIsland(ctx: BuildContext, fx: CalderaFx): void {
   const w = (lx: number, lz: number): { x: number; z: number } => st.at(lx, lz, P);
   const yaw = st.yaw;
   const rnd = ctx.rng('island');
-  const concrete = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('concrete', x, z, true);
-  const steel = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('rustSteel', x, z, true);
+  const concrete = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface(lowKind(ctx, 'concrete'), x, z, ctx.q.castShadow);
+  const steel = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('rustSteel', x, z, ctx.q.castShadow);
   const hazard = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('hazard', x, z, false);
 
   // the pad: a slab over the highest ground under it, a skirt down to the lowest

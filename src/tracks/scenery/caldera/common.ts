@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { clamp, smoothstep } from '../../../core/math';
+import type { MaterialKind } from '../../../core/contracts';
 import type { TrackLayout } from '../../../core/types';
 import {
   CALDERA_LAP_M, CALDERA_LIP_S, CALDERA_FACE_FOOT_S, CATASTROPHE, CAVERN_SHELL, SECTORS, SET_PIECES, STRETCHES, calderaS,
@@ -49,6 +50,20 @@ export interface Site extends TrackFrame {
 const scratch: TrackFrame = {} as TrackFrame;
 
 /** World frame of main-loop distance `s` (wraps) at lateral offset `u` and height `h` above the local water. */
+/**
+ * The material a static part is built in. On LOW every material kind is one more static chunk (the preset's kit-mesh ceiling), so the
+ * rare kinds fold into the common ones there: brass and timber into rustSteel, limestone and terracotta into concrete,
+ * mossRock into rock (hazard stays: other modules' hazard parts decide how that material is chunked). Every other preset keeps the kind it was asked for.
+ */
+export function lowKind(ctx: BuildContext, kind: MaterialKind): MaterialKind {
+  if (ctx.quality !== 'low') return kind;
+  switch (kind) {
+    case 'brass': case 'timber': return 'rustSteel';
+    case 'limestone': case 'terracotta': case 'concrete': case 'mossRock': return 'rock';
+    default: return kind;
+  }
+}
+
 export function site(ctx: BuildContext, s: number, u = 0, h = 0, out?: TrackFrame): TrackFrame {
   const len = ctx.spline.mainLength;
   return ctx.frame(0, ((s % len) + len) % len, u, h, out ?? ({} as TrackFrame));
