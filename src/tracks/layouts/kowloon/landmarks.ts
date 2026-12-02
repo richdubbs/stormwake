@@ -196,7 +196,7 @@ export const RAMP_SPOTS: readonly RampSpot[] = [
     note: 'a sunken metro car in the station hall: hop it or go round' },
   { id: 'containerLid', s: 3365, u: 8, width: 10, length: 18, height: 1.8, kind: 'wood',
     note: 'a floating container lid in the yard, right of centre' },
-  { id: 'freighterDeck', s: 3678, u: 0, width: 22, length: 36, height: 5.5, kind: 'barge',
+  { id: 'freighterDeck', s: 3678, u: 14, width: 18, length: 36, height: 5.5, kind: 'barge',
     note: 'THE FREIGHTER DECK RAMP: lip at s 3696, the water falls 12 m from s 3727; the barge ramps of 5 m or more are exempt from the small-ramp catapult test' },
   { id: 'monorailSpan', s: 4772, u: 8, width: 14, length: 30, height: 1.8, kind: 'railcar', yawDeg: -8, catastrophe: CATASTROPHE.id,
     note: 'the fallen monorail car in the canal; stands only after the collapse' },
@@ -206,7 +206,7 @@ export interface BoosterSpot { readonly id: string; readonly s0: number; readonl
 export const BOOSTER_SPOTS: readonly BoosterSpot[] = [
   { id: 'torrentRun', s0: 1075, s1: 1190, accel: 6, maxKt: 150, kind: 'penstock' },
   { id: 'escalatorJets', s0: 1795, s1: 1900, accel: 7, maxKt: 135, kind: 'jet' },
-  { id: 'freighterJets', s0: 3595, s1: 3672, accel: 8, maxKt: 160, kind: 'jet' },
+  { id: 'freighterJets', s0: 3595, s1: 3672, accel: 6, maxKt: 145, kind: 'jet' },
 ];
 
 export interface CurtainSpot { readonly id: string; readonly s: number; readonly width: number; readonly height: number; readonly style: 'jaws' | 'waterfall' | 'veil' | 'mirror' }
