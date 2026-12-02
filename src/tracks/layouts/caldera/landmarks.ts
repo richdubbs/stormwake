@@ -289,7 +289,7 @@ export const CHECKPOINT_SITES: readonly { readonly s: number; readonly name: str
   { s: 3600, name: 'Maelstrom Rim' },
   { s: 4300, name: 'Basalt Arch Gauntlet' },
   { s: 4800, name: 'Lava Falls Climb' },
-  { s: 5000, name: 'Magma Falls Plateau' },
+  { s: 4985, name: 'Magma Falls Plateau' },
 ];
 
 // ───────────────────────────── heights ─────────────────────────────

@@ -200,7 +200,7 @@ export const LEAP = {
   /** Plateau water height, m. */
   topY: 36,
   /** Planar metres from the lip to the end of the lap (the line). */
-  lipBeforeLine: 330,
+  lipBeforeLine: 390,
   /** Gradient and rounding of the fall face. */
   faceGradient: 0.55,
   faceEase: 36,
@@ -223,20 +223,22 @@ function yKeys(): Keys {
   k.push([0, 0], [at('bayB', 0), 0]);
   // Geyser Bay climbs onto the lava shelf across its second S-bend, then lies flat at +10 for the Great Geyser
   k.push([at('bayB', 0.55), HEIGHTS.shelf * 0.5], [at('bayB', 1), HEIGHTS.shelf], [at('bayC', 1), HEIGHTS.shelf]);
-  // Magma Tube Cavern: two steps down, 10 -> -4 at the mouth, -4 -> -22 deep inside, then the basin floor
+  // Magma Tube Cavern: two steps down, 10 -> -4 at the mouth, -4 -> -22 deep inside, then the basin floor. Each drop is eased
+  // over 250 m or more: a flat-ended drop of h metres over L peaks at 6h/L^2 of vertical curvature, and a hull at 150 kt
+  // (77 m/s) leaves the water above g / v^2 = 1.7e-3, so 14 m needs L over 220 m and 15 m needs L over 230 m.
   const c = M.cavern;
   const cl = c.d1 - c.d0;
   k.push(
-    [c.d0 + cl * 0.04, HEIGHTS.shelf], [c.d0 + cl * 0.22, HEIGHTS.cavernMid], [c.d0 + cl * 0.52, HEIGHTS.cavernMid],
-    [c.d0 + cl * 0.76, HEIGHTS.basin + 3], [c.d0 + cl * 0.95, HEIGHTS.basin],
+    [c.d0 + cl * 0.02, HEIGHTS.shelf], [c.d0 + cl * 0.33, HEIGHTS.cavernMid], [c.d0 + cl * 0.42, HEIGHTS.cavernMid],
+    [c.d0 + cl * 0.8, HEIGHTS.basin + 3], [c.d0 + cl * 0.95, HEIGHTS.basin],
   );
   k.push([M.whirl.d1, HEIGHTS.basin], [M.rim.d0 + (M.rim.d1 - M.rim.d0) * 0.5, HEIGHTS.basin]);
-  // the climb out of the caldera: four terraces of about 14 m, each a 5 degree ramp up to a flat
+  // the climb out of the caldera: two long climbs of 29 m with a flat between (a flat-ended climb of 29 m over 400 m peaks at
+  // 1.1e-3 of vertical curvature, under the 1.7e-3 a 150 kt hull needs to leave the water; the older four terraces of 14 m
+  // over 150 m peaked at 3.7e-3 and launched every hull at the top of each step)
   const g = M.gauntA.d0;
   k.push(
-    [g, HEIGHTS.basin + 4], [g + 60, HEIGHTS.basin + 5], [g + 210, HEIGHTS.basin + 19], [g + 300, HEIGHTS.basin + 19],
-    [g + 450, HEIGHTS.basin + 33], [g + 540, HEIGHTS.basin + 33], [g + 690, HEIGHTS.basin + 47], [g + 740, HEIGHTS.basin + 47],
-    [g + 850, HEIGHTS.plateau],
+    [g - 70, HEIGHTS.basin], [g + 330, HEIGHTS.basin + 29], [g + 420, HEIGHTS.basin + 29], [g + 830, HEIGHTS.plateau],
   );
   // the plateau, then the Magma Falls Leap: a flat run to the lip and an eased fall to sea level
   const face = easedRun(lip, HEIGHTS.plateau, 0, LEAP.faceGradient, LEAP.faceEase);
@@ -255,11 +257,11 @@ function wKeys(): Keys {
   return [
     [0, 46], [90, 44], [at('sweep', 0.2), 40], [at('sweep', 1), 36], [at('bayA', 0.3), 32], [at('mound', 0), 32], [at('mound', 0.5), 30],
     [at('mound', 1), 32], [at('bayB', 0.5), 32], [at('geyser', 0), 34], [at('geyser', 0.5), 36], [at('geyser', 1), 34],
-    [at('bayC', 0.8), 30], [at('cavern', 0.04), 24], [at('cavern', 0.15), 20], [at('cavern', 0.35), 21], [at('cavern', 0.55), 19],
-    [at('cavern', 0.75), 22], [at('cavern', 0.95), 22], [at('approach', 0.3), 28], [at('approach', 1), 40],
+    [at('bayC', 0.8), 30], [at('cavern', 0.04), 26], [at('cavern', 0.15), 24], [at('cavern', 0.35), 25], [at('cavern', 0.55), 23],
+    [at('cavern', 0.75), 25], [at('cavern', 0.95), 25], [at('approach', 0.3), 28], [at('approach', 1), 40],
     [at('whirl', 0.08), 44], [at('whirl', 0.92), 44], [at('rim', 0.5), 34], [at('gauntA', 0.1), 28], [at('gauntA', 0.8), 27],
     [at('gauntB', 0.2), 26], [at('gauntB', 0.8), 26], [at('gauntC', 0.3), 27], [at('gauntC', 1), 28],
-    [lip - 175, 30], [lip - 80, 38], [lip, 48], [lip + 160, 50], [lapPlanar - 130, 46], [lapPlanar, 46],
+    [lip - 100, 32], [lip - 45, 40], [lip, 48], [lip + 160, 50], [lapPlanar - 130, 46], [lapPlanar, 46],
   ];
 }
 
@@ -296,11 +298,11 @@ function wallKeys(): Array<readonly [number, WallKind]> {
   return [[0, 'soft'], [calderaAt('sweep', 0.05), 'hard'], [leapLipD() - 90, 'soft']];
 }
 
-const MAX_BANK_DEG = 16;
+const MAX_BANK_DEG = 7;
 
 /**
  * Bank in degrees; positive raises the right side, so a left turn banks positive. It is decoration: it follows the plan's
- * curvature smoothed over 120 m (so it rolls in gently), at 2200 deg per (rad/m) up to MAX_BANK_DEG.
+ * curvature smoothed over 120 m (so it rolls in gently), at 1600 deg per (rad/m) up to MAX_BANK_DEG.
  */
 function bankAt(stations: readonly Station[], i: number): number {
   const lo = Math.max(0, i - 6);
@@ -308,7 +310,7 @@ function bankAt(stations: readonly Station[], i: number): number {
   const a = stations[lo]!;
   const b = stations[hi]!;
   const k = (b.heading - a.heading) / Math.max(1e-6, b.d - a.d);
-  return Math.max(-MAX_BANK_DEG, Math.min(MAX_BANK_DEG, k * 2200));
+  return Math.max(-MAX_BANK_DEG, Math.min(MAX_BANK_DEG, k * 1100));
 }
 
 /** Every envelope of the main loop, exported so a test can check that the keys stay strictly sorted. */

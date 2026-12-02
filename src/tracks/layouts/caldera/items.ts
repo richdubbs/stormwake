@@ -99,8 +99,8 @@ export function buildCalderaPickups(): PickupDef[] {
     ...chain('blue', S('gauntA', 0.12), S('gauntC', 0.85), 5, 0, 0, 0.3),
     pk('crimson', S('gauntB', 0.7), -0.3),
     // Magma Falls: two cores fill the tank before the lip; the gold core hangs in the air of the leap
-    pk('crimson', S('plateau', 0.2), -0.3), pk('crimson', S('plateau', 0.3), 0.3),
-    pk('gold', CALDERA_LIP_S + 55, 0, 9),
+    pk('crimson', S('plateau', 0.05), -0.3), pk('crimson', S('plateau', 0.12), 0.3),
+    pk('gold', CALDERA_LIP_S + 120, 0, 35),
     ...chain('blue', CALDERA_LAP_M - 190, CALDERA_LAP_M - 40, 3, 0),
   ];
 }
@@ -122,9 +122,9 @@ export function buildCalderaRings(): RingDef[] {
     ring(S('whirl', 0.15), 0.5, 2.6, 6), ring(S('whirl', 0.4), 0.5, 2.6, 6), ring(S('whirl', 0.65), 0.5, 2.6, 6), ring(S('whirl', 0.88), 0.5, 2.6, 6),
     ring(S('rim', 0.5), 0.2, 2.6),
     ring(S('gauntA', 0.3), 0, 2.6), ring(S('gauntA', 0.8), 0, 2.6), ring(S('gauntB', 0.65), 0, 2.6), ring(S('gauntC', 0.75), 0, 2.6),
-    ring(S('plateau', 0.55), 0, 2.6),
+    ring(S('plateau', 0.09), 0, 2.6),
     // the leap: two rings on the arc of the flight and one on the landing
-    ring(CALDERA_LIP_S + 35, 0, 10, 7), ring(CALDERA_LIP_S + 105, 0, 8, 7),
+    ring(CALDERA_LIP_S + 40, 0, 15, 7), ring(CALDERA_LIP_S + 105, 0, 33, 8),
     ring(CALDERA_LAP_M - 120, 0, 2.6, 6),
   ];
 }
@@ -132,7 +132,7 @@ export function buildCalderaRings(): RingDef[] {
 // ───────────────────────────── ramps ─────────────────────────────
 
 /** The Magma Falls Leap ramp: a 34 m stone wedge whose lip is the lip of the fall (the ramp is centred 17 m before it). */
-export const LEAP_RAMP = { width: 60, length: 34, height: 3.4 } as const;
+export const LEAP_RAMP = { width: 60, length: 34, height: 2.0 } as const;
 
 /**
  * Index of each ramp in `layout.ramps` (the main loop's ramps come first; a route ramp is `rampBase + its index`). Kept as a
@@ -146,7 +146,7 @@ export function buildCalderaRamps(): RampDef[] {
   });
   const list: RampDef[] = [];
   // a small basalt mound on the right of the first Bay straight: a hop with a jet at its crest
-  list[RAMP_INDEX.moundI] = ramp(S('mound', 0.05), 0.55, 20, 22, 2.0, 'reef');
+  list[RAMP_INDEX.moundI] = ramp(S('mound', 0.05), 0.55, 20, 22, 1.0, 'reef');
   // the Great Geyser: a wider mound at the start of the long straight, right of centre (the steam-vent merge is on the left)
   list[RAMP_INDEX.greatGeyser] = ramp(S('geyser', 0.05), 0.65, 24, 26, 2.4, 'reef');
   // an arch hop on the first terrace of the gauntlet, in the right half of the lane
@@ -212,7 +212,7 @@ export function buildCalderaHazards(): HazardDef[] {
     hz('mine', S('cavern', 0.28), 0.2), hz('debris', S('cavern', 0.5), -0.4), hz('drum', S('cavern', 0.72), 0.2), hz('mine', S('cavern', 0.9), -0.3),
     hz('mine', S('whirl', 0.3), 0.3), hz('debris', S('whirl', 0.62), 0.3), hz('mine', S('whirl', 0.82), 0.3),
     hz('drum', S('gauntA', 0.45), 0.4), hz('mine', S('gauntB', 0.45), -0.2), hz('debris', S('gauntC', 0.25), -0.3),
-    hz('drum', S('plateau', 0.4), 0.55),
+    hz('drum', S('plateau', 0.08), 0.55),
   ];
 }
 
@@ -220,8 +220,7 @@ export function buildCalderaHazards(): HazardDef[] {
 
 export function buildCalderaBoosters(): BoosterDef[] {
   return [
-    // the geyser jets: short, hard pushes at the crest of each mound
-    { branch: MAIN, s0: S('mound', 0.07), s1: S('mound', 0.07) + 22, accel: 14, maxKt: 165, kind: 'jet' },
+    // the Great Geyser's jet: a short, hard push at the crest of the hop (the first mound has none: its straight is only 185 m)
     { branch: MAIN, s0: S('geyser', 0.07), s1: S('geyser', 0.07) + 26, accel: 14, maxKt: 170, kind: 'jet' },
     // the whirlpool's current lifts a boat along the rim from the entry to the exit
     { branch: MAIN, s0: S('whirl', 0.1), s1: S('whirl', 0.95), accel: 5, maxKt: 165, kind: 'vortex' },
