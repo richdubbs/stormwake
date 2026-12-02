@@ -7,12 +7,12 @@ import * as THREE from 'three/webgpu';
 import { clamp, smoothstep } from '../../../core/math';
 import type { TrackLayout } from '../../../core/types';
 import {
-  CALDERA_LAP_M, CALDERA_LIP_S, CALDERA_FACE_FOOT_S, CATASTROPHE, SECTORS, STRETCHES, calderaS,
+  CALDERA_LAP_M, CALDERA_LIP_S, CALDERA_FACE_FOOT_S, CATASTROPHE, CAVERN_SHELL, SECTORS, SET_PIECES, STRETCHES, calderaS,
 } from '../../layouts/caldera/landmarks';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import type { BuildContext, TrackFrame } from '../kit/types';
 
-export { CALDERA_LAP_M, CALDERA_LIP_S, CALDERA_FACE_FOOT_S, CATASTROPHE, SECTORS, STRETCHES, calderaS };
+export { CALDERA_LAP_M, CALDERA_LIP_S, CALDERA_FACE_FOOT_S, CATASTROPHE, CAVERN_SHELL, SECTORS, SET_PIECES, STRETCHES, calderaS };
 
 // ───────────────────────────── palette ─────────────────────────────
 
