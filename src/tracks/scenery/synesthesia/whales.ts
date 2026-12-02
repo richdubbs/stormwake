@@ -1,6 +1,8 @@
 /**
  * Sky life of Zone 2: neon sky whales (40-80 m) on slow paths outside every channel, one of them hanging over the
- * Whale Throat mouth, and an instanced swarm of sky jellyfish with thin strip tentacles.
+ * whale's jaws (the host: RIDE_LANDMARKS.whaleJaws, the mouth of the Swallowed ride), and an instanced swarm of sky
+ * jellyfish with thin strip tentacles around the Jellyfish Corkscrew, with strays along the sky river. Every place is
+ * read from RIDE_LANDMARKS / RIDE_RIDES / RIDE_ARC_CENTRES: nothing here knows a distance of its own.
  *   whales      a wireframe of jewel struts over a translucent skin carrying quasicrystal geometry that flows from
  *               nose to tail, with a mandala for each eye
  *   jellyfish   every bell a mandala of its own fold order, a ring of light on its rim, tentacles of travelling
@@ -15,7 +17,7 @@ import { dmtPixelNode, dmtSignalNode } from '../../../rendering/trip/dmt/mapping
 import { dmtJewelNode } from '../../../rendering/trip/dmt/palette';
 import { WORLD_SOFTEN, courseColor, worldGradeNode } from '../../../rendering/trip/courseDmt';
 import { T, type Node } from '../../../rendering/vfx/tsl';
-import { SYNESTHESIA_SECTORS } from '../../layouts/synesthesia';
+import { RIDE_ARC_CENTRES, RIDE_LANDMARKS, RIDE_RIDES } from '../../layouts/ride/landmarks';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../kit/types';
 import {
   AttrGrid, SYN, additiveMaterial, beatSwellOf, distanceFade, governed, hueTurns, lumaMatched, paintSurface,
@@ -235,19 +237,31 @@ export function orbitIsClear(o: WhaleOrbit, shared: SynShared, samples = 72): bo
   return true;
 }
 
-/** [main s, lateral offset, height over the water there, ellipse a, b, length, rad/s] */
+/** The coaster the whales cross (RIDE_LANDMARKS.whaleFlyby): s 2029-2601, the sky hills round the park. */
+const COASTER_S0: number = RIDE_LANDMARKS.whaleFlyby.s;
+const COASTER_S1: number = RIDE_LANDMARKS.whaleFlyby.s1;
+/** Main-line distance at fraction `f` of the coaster. */
+const coasterAt = (f: number): number => COASTER_S0 + f * (COASTER_S1 - COASTER_S0);
+
+/**
+ * [fraction of the coaster, lateral offset, height over the water there, ellipse a, b, length, rad/s]. Lateral + is the
+ * right of travel, which is the park inside the coaster's turns (the coaster turns right); - is outside it. Where a whale
+ * has no room at its offset (the lift, the half-pipe and the corkscrew stand close to the first turn) planWhales pushes it
+ * further out until it clears. In order: one outside the first turn, one over the park inside the east leg, one outside
+ * the second turn, one high over the river where the coaster passes over the lagoon.
+ */
 const WHALE_PLANS: ReadonlyArray<readonly [number, number, number, number, number, number, number]> = [
-  [1840, -190, 30, 62, 34, 62, 0.055],
-  [2190, 205, 18, 76, 42, 76, -0.045],
-  [2520, -215, 44, 58, 46, 50, 0.062],
-  [2090, 20, 105, 46, 30, 44, -0.07],
+  [0.22, -140, 30, 62, 34, 62, 0.055],
+  [0.45, 205, 18, 76, 42, 76, -0.045],
+  [0.88, -215, 44, 58, 46, 50, 0.062],
+  [0.4, 20, 105, 46, 30, 44, -0.07],
 ];
 
 export function planWhales(ctx: BuildContext, shared: SynShared): WhaleOrbit[] {
   const frame = {} as TrackFrame;
   const out: WhaleOrbit[] = [];
-  WHALE_PLANS.forEach(([s, lateral, height, a, b, length, rate], i) => {
-    trackPoint(ctx, 0, s, 0, 0, frame);
+  WHALE_PLANS.forEach(([f, lateral, height, a, b, length, rate], i) => {
+    trackPoint(ctx, 0, coasterAt(f), 0, 0, frame);
     const water = frame.y;
     for (let tries = 0; tries < 24; tries++) {
       const push = lateral + Math.sign(lateral) * tries * 18;
@@ -260,8 +274,8 @@ export function planWhales(ctx: BuildContext, shared: SynShared): WhaleOrbit[] {
       break;
     }
   });
-  // the host: hovering over the Whale Throat mouth, nose toward the arriving boats; the jaws are the curtain prop
-  const mouth = trackPoint(ctx, 2, 58, 0, 0, frame);
+  // the host: hovering over the whale's jaws, nose toward the arriving boats; the jaws are the curtain prop
+  const mouth = trackPoint(ctx, 0, RIDE_LANDMARKS.whaleJaws.s, 0, 0, frame);
   const host: WhaleOrbit = {
     cx: mouth.x, cy: mouth.y + 46, cz: mouth.z, a: 0, b: 0, turn: 0, rate: 0, phase: 0.4, length: 80, bob: 1.2,
     yaw: mouth.yaw + Math.PI,
@@ -409,26 +423,39 @@ export function jellyGeometry(detail: number): THREE.BufferGeometry {
 
 export interface Jelly { x: number; y: number; z: number; scale: number; phase: number; hue: number }
 
+const corkscrewRide = RIDE_RIDES.find((r) => r.id === 'corkscrew');
+if (!corkscrewRide) throw new Error('whales: RIDE_RIDES has no corkscrew ride');
+/** Where the swarm lives: the corkscrew, which the giant jellyfish fills, and strays along the sky river. */
+const SWARM_CORE = { s0: corkscrewRide.s0, s1: corkscrewRide.s1, share: 0.72 } as const;
+const SWARM_STRAYS = { s0: RIDE_LANDMARKS.mobiusTwist.s, s1: COASTER_S1 } as const;
+/** The swarm keeps this far (horizontally) from the corkscrew's axis: the core belongs to the giant jellyfish (ride/jelly.ts). */
+export const JELLY_CORE_KEEP_OUT_M = 58;
+
 export function planJellies(ctx: BuildContext, shared: SynShared, count: number): Jelly[] {
   const rng = ctx.rng('syn:jellyfish');
   const sample = createTrackSample();
-  const sectors = SYNESTHESIA_SECTORS.mobiusRapids;
-  const s0 = sectors.s0 + 220;
-  const s1 = sectors.s1 + 40;
+  const core = RIDE_ARC_CENTRES.corkscrew;
   const out: Jelly[] = [];
-  for (let tries = 0; tries < count * 30 && out.length < count; tries++) {
-    const s = s0 + rng() * (s1 - s0);
-    ctx.spline.sampleAt(0, s, 0, sample);
-    const side = rng() < 0.5 ? -1 : 1;
-    const lateral = side * (sample.halfWidth + 20 + rng() * rng() * 170);
-    const scale = 0.7 + rng() * rng() * 1.9;
-    const x = sample.cx + sample.rx * lateral + (rng() - 0.5) * 20;
-    const z = sample.cz + sample.rz * lateral + (rng() - 0.5) * 20;
-    const y = sample.cy - 24 + rng() * 78;
-    const below = (JELLY_TENTACLE_M + 1.5) * scale + 2;
-    if (y - below < 3) continue;
-    if (!shared.clear.airClear(x, y - below, z, JELLY_BELL_R * 2 * scale, 9)) continue;
-    out.push({ x, y, z, scale, phase: rng() * Math.PI * 2, hue: rng() });
+  const coreWanted = Math.round(count * SWARM_CORE.share);
+  for (const [s0, s1, wanted, guarded] of [
+    [SWARM_CORE.s0, SWARM_CORE.s1, coreWanted, true],
+    [SWARM_STRAYS.s0, SWARM_STRAYS.s1, count, false],
+  ] as const) {
+    for (let tries = 0; tries < count * 30 && out.length < wanted; tries++) {
+      const s = s0 + rng() * (s1 - s0);
+      ctx.spline.sampleAt(0, s, 0, sample);
+      const side = rng() < 0.5 ? -1 : 1;
+      const lateral = side * (sample.halfWidth + 20 + rng() * rng() * 170);
+      const scale = 0.7 + rng() * rng() * 1.9;
+      const x = sample.cx + sample.rx * lateral + (rng() - 0.5) * 20;
+      const z = sample.cz + sample.rz * lateral + (rng() - 0.5) * 20;
+      const y = sample.cy - 24 + rng() * 78;
+      const below = (JELLY_TENTACLE_M + 1.5) * scale + 2;
+      if (y - below < 3) continue;
+      if (guarded && Math.hypot(x - core.x, z - core.z) < JELLY_CORE_KEEP_OUT_M + JELLY_BELL_R * scale) continue;
+      if (!shared.clear.airClear(x, y - below, z, JELLY_BELL_R * 2 * scale, 9)) continue;
+      out.push({ x, y, z, scale, phase: rng() * Math.PI * 2, hue: rng() });
+    }
   }
   return out;
 }

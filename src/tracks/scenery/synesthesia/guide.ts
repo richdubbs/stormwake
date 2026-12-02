@@ -5,20 +5,51 @@
  *               every throat in the sky points the way
  *   touchdown   how long until the followed boat meets water again (the superjump's sky closes in time for it)
  *
- * It also sets the pattern detail and the centre of the far sea's mandala, so it is built first.
+ * It also sets the pattern detail and the centre of the far sea's mandala (under the middle of the sky river, the
+ * RIDE_LANDMARKS mobiusTwist to whaleFlyby stretch), so it is built first.
  * It is a DynamicPart only because it is handed the camera. Presentation only; update() allocates nothing.
  */
 import * as THREE from 'three/webgpu';
 import { wrap } from '../../../core/math';
 import { GRAVITY, createTrackSample } from '../../../core/types';
 import type { TripCourse } from '../../../rendering/trip/TripCourse';
+import { RIDE_LANDMARKS } from '../../layouts/ride/landmarks';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { synShared } from './synKit';
 
-const SEA_MANDALA_S = 2150;
+/** The sky river: from the foot of the Mobius twist to the end of the coaster (the whales' stretch). */
+const SKY_RIVER_S0: number = RIDE_LANDMARKS.mobiusTwist.s;
+const SKY_RIVER_S1: number = RIDE_LANDMARKS.whaleFlyby.s1;
+/** Metres between the main-line samples the sea mandala's centre is averaged over. */
+const SKY_RIVER_STEP_M = 20;
 const SKY_AHEAD_M = 280;
 const PREDICT_STEP_S = 0.1;
 const PREDICT_MAX_S = 8;
+
+/** Distance along `branch` of the node nearest to a world point (build time only: a linear scan of the branch). */
+function nearestS(spline: BuildContext['spline'], branch: number, x: number, y: number, z: number): number {
+  let best = Infinity;
+  let at = 0;
+  for (const node of spline.samples(branch)) {
+    const d = (node.x - x) ** 2 + (node.y - y) ** 2 + (node.z - z) ** 2;
+    if (d < best) { best = d; at = node.s; }
+  }
+  return at;
+}
+
+/** World (x, z) of the middle of the sky river: the mean of the main line over the sky run, which is the park interior. */
+function skyRiverCentre(ctx: BuildContext, sample: ReturnType<typeof createTrackSample>): [number, number] {
+  let x = 0;
+  let z = 0;
+  let n = 0;
+  for (let s = SKY_RIVER_S0; s <= SKY_RIVER_S1; s += SKY_RIVER_STEP_M) {
+    ctx.spline.sampleAt(0, s, 0, sample);
+    x += sample.cx;
+    z += sample.cz;
+    n++;
+  }
+  return [x / n, z / n];
+}
 
 export const buildSynGuide: SceneryModule = (ctx: BuildContext) => {
   const shared = synShared(ctx);
@@ -31,33 +62,43 @@ export const buildSynGuide: SceneryModule = (ctx: BuildContext) => {
   const spline = ctx.spline;
   const lap = spline.length(0);
   const sample = createTrackSample();
-  // the far sea's giant mandala lies under the middle of the sky river
-  const river = spline.sampleAt(0, SEA_MANDALA_S, 0, sample);
-  trip.seaCentre.set(river.cx, river.cz);
+  // the far sea's giant mandala lies under the middle of the sky river: the centre of the park the coaster loops round
+  trip.seaCentre.set(...skyRiverCentre(ctx, sample));
+  // every route and where it leaves and rejoins the road it belongs to: the main loop, or (a route off a route) its parent
   const forks = Array.from({ length: spline.branchCount - 1 }, (_, i) => {
     const branch = i + 1;
     const length = spline.length(branch);
-    const entry = spline.sampleAt(branch, 0, 0, sample).mainS;
-    const exit = spline.sampleAt(branch, length - 0.05, 0, sample).mainS;
-    return { branch, length, entry, exit };
+    const parent = ctx.layout.branches[branch]?.secret?.parent ?? 0;
+    const first = spline.sampleAt(branch, 0, 0, sample);
+    const last = spline.sampleAt(branch, length - 0.05, 0, sample);
+    if (parent === 0) return { branch, length, parent, entry: first.mainS, exit: last.mainS };
+    // a child route ends on its parent route, not on the main loop: find where along the parent
+    return {
+      branch, length, parent,
+      entry: nearestS(spline, parent, first.cx, first.cy, first.cz), exit: nearestS(spline, parent, last.cx, last.cy, last.cz),
+    };
   });
 
-  /** The point `ahead` metres on from (branch, s), following an alternative branch back onto the main loop. */
+  /** The point `ahead` metres on from (branch, s), following a route back onto the road it belongs to (and on, by hops). */
   const walk = { branch: 0, s: 0 };
   const walkTo = (branch: number, s: number, ahead: number): typeof walk => {
     walk.branch = branch;
     walk.s = s + ahead;
-    if (branch > 0) {
-      const fork = forks[branch - 1]!;
+    // a few hops at most: a route off a route off the main loop is two
+    for (let hop = 0; hop < 3 && walk.branch > 0; hop++) {
+      const fork = forks[walk.branch - 1]!;
       if (walk.s > fork.length) {
-        walk.branch = 0;
         walk.s = fork.exit + (walk.s - fork.length);
+        walk.branch = fork.parent;
       } else if (walk.s < 0) {
-        walk.branch = 0;
         walk.s = fork.entry + walk.s;
+        walk.branch = fork.parent;
+      } else {
+        break;
       }
     }
     if (walk.branch === 0) walk.s = wrap(walk.s, lap);
+    else walk.s = Math.max(0, Math.min(spline.length(walk.branch), walk.s));
     return walk;
   };
 

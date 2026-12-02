@@ -1,11 +1,13 @@
 /**
  * SYNESTHESIA RAPIDS key art: a rainbow river running out of a nebula twilight, a petal lotus arch, equalizer
- * monoliths, a wireframe sky whale and a neon mandala.
+ * monoliths, a wireframe sky whale, a neon mandala, and the ride itself: a neon coaster rail over the horizon (a lift hill, a
+ * drop, two smaller hills) with a lit car that crawls along it, and a little arch of light in the river bank that is a hidden
+ * way in.
  *
  * Layers: `skyAnim` (nebula and slowly turning star trails, under a transparent sky), `paint` (static art) and `fx`
- * (mandala, jellyfish, light streaks). All motion is slow and smooth: nothing blinks, nothing changes brightness
- * faster than about once in three seconds, and the mandala passes spokes at under 1 Hz. The key art stays inside
- * the middle 190 px so a narrower card can crop the sides.
+ * (mandala, jellyfish, the coaster car, light streaks). All motion is slow and smooth: nothing blinks, nothing changes
+ * brightness faster than about once in three seconds, and the mandala passes spokes at under 1 Hz. The coaster car takes
+ * 40 s for the rail. The key art stays inside the middle 190 px so a narrower card can crop the sides.
  */
 import { createRng } from '../../core/math';
 import {
@@ -26,6 +28,20 @@ const geometry = (W: number, H: number) => ({
   cx: W * 0.5,
   mandala: { x: W * 0.69, y: H * 0.2, r: H * 0.15 },
 });
+
+/** Height of a hill that rises smoothly between a and b of the way along the rail and falls fast by c (0..1 each). */
+function hill(t: number, a: number, b: number, c: number): number {
+  const ease = (x: number): number => x * x * (3 - 2 * x);
+  if (t <= a || t >= c) return 0;
+  return t < b ? ease((t - a) / (b - a)) : 1 - ease(Math.pow((t - b) / (c - b), 0.8));
+}
+
+/** The coaster rail over the horizon: x, y of the rail at 0..1 along it. A long lift hill, a drop, two smaller hills. */
+function rail(W: number, H: number, t: number): { x: number; y: number } {
+  const { hy } = geometry(W, H);
+  const rise = hill(t, 0.06, 0.3, 0.42) * 0.3 + hill(t, 0.44, 0.58, 0.67) * 0.17 + hill(t, 0.7, 0.82, 0.9) * 0.1;
+  return { x: W * (0.03 + 0.94 * t), y: hy - H * 0.035 - rise * H * 0.55 };
+}
 
 /** Centre line and half width of the river at depth k (0 at the horizon, 1 at the bottom edge). */
 function river(W: number, H: number, k: number): { x: number; y: number; half: number } {
@@ -125,6 +141,29 @@ function lotusArch(g: G, W: number, H: number): void {
   });
 }
 
+/** A small arch of light in the right bank of the river, just brighter than the bank: the way into a hidden route. */
+function hiddenDoorway(g: G, W: number, H: number): void {
+  const { u } = geometry(W, H);
+  const r = river(W, H, 0.3);
+  const x = r.x + r.half + 5 * u;
+  const base = r.y + 1.5 * u;
+  const w = 7 * u;
+  const h = 10 * u;
+  additive(g, () => {
+    glow(g, x, base - h * 0.5, h * 1.2, '#ffe14d', 0.2);
+    g.beginPath();
+    g.moveTo(x - w / 2, base);
+    g.lineTo(x - w / 2, base - h * 0.55);
+    g.arc(x, base - h * 0.55, w / 2, Math.PI, 0);
+    g.lineTo(x + w / 2, base);
+    g.strokeStyle = rgba('#ffe14d', 0.85);
+    g.lineWidth = 1.1 * u;
+    g.stroke();
+    g.fillStyle = rgba('#ffe14d', 0.12);
+    g.fill();
+  });
+}
+
 /** Equalizer monolith columns on both banks, bright caps included. */
 function monoliths(g: G, W: number, H: number): void {
   const { u, hy } = geometry(W, H);
@@ -163,6 +202,29 @@ function paint(g: G, W: number, H: number, c: CardPalette): void {
   });
   whale(g, W * 0.27, H * 0.2, 1.05 * u, '#22e6ff', 0.85);
   whale(g, W * 0.84, H * 0.42, 0.45 * u, '#c9a2ff', 0.7);
+
+  // ── the coaster: a neon rail with thin supports, behind the horizon glow of the river
+  {
+    const N = 90;
+    const top: number[] = [];
+    const under: number[] = [];
+    for (let i = 0; i <= N; i++) {
+      const p = rail(W, H, i / N);
+      top.push(p.x, p.y);
+      under.push(p.x, p.y + 1.7 * u);
+    }
+    additive(g, () => {
+      for (let i = 2; i < N - 1; i += 3) {
+        const p = rail(W, H, i / N);
+        g.fillStyle = rgba(SYN_CARD_HUES[i % 6]!, 0.2);
+        g.fillRect(p.x - 0.3 * u, p.y + 1.7 * u, 0.6 * u, hy - p.y);
+      }
+      strokePts(g, top, rgba('#22e6ff', 0.32), 3.4 * u);
+      strokePts(g, under, rgba('#ff4fd8', 0.3), 2.6 * u);
+    });
+    strokePts(g, top, '#bdf8ff', 0.9 * u);
+    strokePts(g, under, '#ffd0f2', 0.7 * u);
+  }
 
   // ── the psychedelic sea
   g.fillStyle = linear(g, 0, hy, 0, H, [[0, mix(c.horizon, c.sky, 0.45)], [0.25, c.sky], [1, '#0b0220']]);
@@ -207,6 +269,7 @@ function paint(g: G, W: number, H: number, c: CardPalette): void {
 
   monoliths(g, W, H);
   lotusArch(g, W, H);
+  hiddenDoorway(g, W, H);
 
   vignette(g, W, H, 0.45, '#07001a');
   grain(g, W, H, 15, 0.025);
@@ -258,6 +321,11 @@ function fx(g: G, W: number, H: number, c: CardPalette, t: number): void {
     jellyfish(g, W * 0.17, H * 0.4 + Math.sin(t * 0.6) * 3 * u, u, '#2dffc8', t, 0);
     jellyfish(g, W * 0.43, H * 0.13 + Math.sin(t * 0.5 + 2) * 2.4 * u, 0.62 * u, '#ff4fd8', t, 2.2);
     jellyfish(g, W * 0.9, H * 0.27 + Math.sin(t * 0.7 + 4) * 2 * u, 0.74 * u, '#c9a2ff', t, 4.1);
+    // the coaster car crawls along the rail: one slow lap in 40 s, a soft lit dot with a short tail
+    for (let k = 0; k < 4; k++) {
+      const p = rail(W, H, (((t / 40) % 1) + 1 - k * 0.012) % 1);
+      glow(g, p.x, p.y - 0.9 * u, (4.4 - k * 0.8) * u, k === 0 ? '#fff6c9' : '#22e6ff', 0.5 - k * 0.1);
+    }
     // light streaks sliding down the river toward the viewer
     for (let i = 0; i < 10; i++) {
       const k = (t * 0.16 + i / 10) % 1;

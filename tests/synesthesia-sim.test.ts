@@ -1,11 +1,16 @@
 /**
  * Synesthesia Rapids, the simulation side of the beat: the travelling swell, the bass ramps, the bar-locked Drop, the
  * soft landing zones, wave-riding pickups, and determinism. Mechanics run on small synthetic layouts.
+ *
+ * On the rebuilt course nine hidden routes leave the main line, and none of them may flatten the swell around its mouth
+ * (design change 6: a swell with a flat patch at every mouth would be flat for a third of the lap). Only the three calm
+ * spots of the superjump (s 4112, 4242, 4412) do. The mechanics of an ordinary side route are tested on the old test
+ * layout, whose side route is not a secret and so still flattens the swell around its mouth exactly as before.
  */
 import { describe, expect, it } from 'vitest';
 import { BEAT_S, beatRampHeight, beatSwell, nextBarTime } from '../src/core/beatClock';
 import { EventBus, type GameEvent } from '../src/core/EventBus';
-import { DEG } from '../src/core/math';
+import { DEG, wrapDelta } from '../src/core/math';
 import {
   FIXED_DT, createBoatInput, createTrackCursor, createTrackSample, createWaterSample, type BoatId, type CatastropheDef,
   type RampDef, type TrackLayout, type WaveSetSpec,
@@ -21,8 +26,8 @@ import { SCRIPTED_SPLASH } from '../src/physics/world/catastrophes';
 import { createTestLayout, TEST_WAVES } from '../src/tracks/testTrack';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { createRampPose, rampSurfaceHeight, type RampPose } from '../src/tracks/ramps';
-import { createSynesthesiaLayout, SYNESTHESIA_WAVES } from '../src/tracks/layouts/synesthesia';
-import { WaterField, swellJoints } from '../src/water/AnalyticalWaves';
+import { BEAT_SWELL_CALM_S, createSynesthesiaLayout, SYNESTHESIA_WAVES } from '../src/tracks/layouts/synesthesia';
+import { WaterField, junctionWeight, swellJoints } from '../src/water/AnalyticalWaves';
 
 const SWELL = { gain: 1, wavelength: 38.4 };
 /** No Gerstner motion at all: the only moving thing is the beat swell. */
@@ -46,7 +51,7 @@ describe('beat swell in the water field', () => {
     expect(Math.abs(waves - Math.round(waves))).toBeLessThan(1e-9); // a whole number of waves per lap
   });
 
-  it('raises the main line only, and not at all near a side-branch mouth', () => {
+  it('raises the main line only, flat around the calm spots, and full at every mouth of a hidden route', () => {
     const layout = createSynesthesiaLayout();
     const spline = new TrackSpline(layout.branches);
     const swell = new WaterField(spline, SYNESTHESIA_WAVES);
@@ -61,25 +66,79 @@ describe('beat swell in the water field', () => {
       cursor.s = s;
       cursor.mainS = q.mainS;
       const x = q.cx;
-      const z = q.cz;
       const y = q.y + 0.4;
+      const z = q.cz;
       swell.sample(x, y, z, t, { ...cursor }, a);
       still.sample(x, y, z, t, { ...cursor }, b);
       return a.height - b.height;
     };
-    let strongest = 0;
+    const joints = swell.beatSwellField!.joints;
+    expect(joints.length, 'hidden routes opt out: only the calm spots flatten the swell').toBe(BEAT_SWELL_CALM_S.length);
+    // every mouth of a hidden route that is clear of the calm spots (they lie 100 m or more from the climb's start)
+    const mouths: number[] = [];
+    for (let br = 1; br < spline.branchCount; br++) {
+      const info = spline.branchInfo(br);
+      for (const m of [info.entryMainS, info.exitMainS]) {
+        if (joints.every((j) => Math.abs(wrapDelta(m, j, spline.mainLength)) > 160)) mouths.push(m);
+      }
+    }
+    expect(mouths.length, 'mouths clear of the calm spots').toBeGreaterThanOrEqual(14);
+    const strongest = new Map<number, number>();
     for (let t = 4; t < 10.4; t += 0.1) {
-      for (const joint of swell.beatSwellField!.joints) {
+      for (const joint of joints) {
         for (const off of [-79, -40, 0, 40, 79]) expect(Math.abs(added(0, spline.wrapS(0, joint + off), t))).toBeLessThan(0.02);
       }
       for (let br = 1; br < spline.branchCount; br++) {
-        // the middle of each side route, where the projection cannot hand over to the main line
+        // the middle of each hidden route, where the projection cannot hand over to the main line: the route carries no swell
         expect(added(br, spline.length(br) / 2, t)).toBe(0);
       }
-      // away from every joint; sampled over one swell length, because the phase at a single point moves with the lap
-      for (let at = 3680; at <= 3720; at += 8) strongest = Math.max(strongest, Math.abs(added(0, at, t)));
+      // 2 m either side of each mouth: the swell there is the swell of the rest of the lap
+      for (const m of mouths) {
+        for (const off of [-8, 0, 8]) strongest.set(m, Math.max(strongest.get(m) ?? 0, Math.abs(added(0, spline.wrapS(0, m + off), t))));
+      }
     }
-    expect(strongest).toBeGreaterThan(0.2);
+    for (const [m, peak] of strongest) expect(peak, `mouth at s ${m.toFixed(0)}`).toBeGreaterThan(0.2);
+  });
+
+  it('keeps the swell on for most of the lap and flat only around the three calm spots of the superjump (AC-25)', () => {
+    const layout = createSynesthesiaLayout();
+    const spline = new TrackSpline(layout.branches);
+    const field = new WaterField(spline, SYNESTHESIA_WAVES).beatSwellField!;
+    let full = 0;
+    let flat = 0;
+    let n = 0;
+    for (let s = 0; s < spline.mainLength; s += 5) {
+      const w = junctionWeight(s, field.joints, field.length);
+      if (w >= 0.999) full++;
+      if (w <= 0.001) flat++;
+      n++;
+    }
+    expect(full / n, 'share of the lap at full swell').toBeGreaterThanOrEqual(0.6);
+    expect(flat / n, 'share of the lap flat').toBeLessThanOrEqual(0.25);
+    // the calm spots of the design stay exactly flat, which keeps the superjump honest
+    for (const calm of [4112, 4242, 4412]) expect(junctionWeight(calm, field.joints, field.length), `s ${calm}`).toBe(0);
+  });
+
+  it('flattens the beat swell from the vortex exit over the Ego Lip, so the superjump never depends on the music', () => {
+    const layout = createSynesthesiaLayout();
+    const spline = new TrackSpline(layout.branches);
+    const water = new WaterField(spline, SYNESTHESIA_WAVES);
+    expect(water.beatSwellField!.joints.slice(-BEAT_SWELL_CALM_S.length)).toEqual([...BEAT_SWELL_CALM_S]);
+    const lipS = BEAT_SWELL_CALM_S[BEAT_SWELL_CALM_S.length - 1]!;
+    let climb = 0;
+    let lip = 0;
+    let elsewhere = 0;
+    for (let t = 4; t < 10.4; t += 0.05) {
+      for (let at = lipS - 300; at <= lipS + 80; at += 3) {
+        const h = Math.abs(water.beatSwellAt(at, t).h);
+        if (Math.abs(at - lipS) <= 72) lip = Math.max(lip, h);
+        else climb = Math.max(climb, h);
+      }
+      elsewhere = Math.max(elsewhere, Math.abs(water.beatSwellAt(1200, t).h));
+    }
+    expect(lip).toBe(0);
+    expect(climb).toBeLessThan(0.12); // the climb is flat between the calm spots
+    expect(elsewhere).toBeGreaterThan(0.25);
   });
 
   it('adds the swell slope to the normal with the sign of the base gradient', () => {
@@ -405,7 +464,8 @@ describe('determinism and cost on the course itself', () => {
   it('uses the real beat constants of the course', () => {
     const rig = createRig({ layout: createSynesthesiaLayout(), waves: SYNESTHESIA_WAVES });
     const field = rig.water.beatSwellField!;
-    expect(field.joints.length).toBe(6 + 3); // three side routes' two mouths each, then the calm spots
+    // nine hidden routes opt out of the junction rule: only the three calm spots of the superjump are joints
+    expect(field.joints).toEqual([...BEAT_SWELL_CALM_S]);
     expect(field.gain).toBe(1);
     expect(Math.abs(field.wavelength - 38.4)).toBeLessThan(0.15);
     const out = beatSwell(3700, 10, field, { h: 0, dhds: 0 });

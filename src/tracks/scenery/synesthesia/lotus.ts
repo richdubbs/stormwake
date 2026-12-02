@@ -1,26 +1,65 @@
 /**
- * Glowing petal lotus arches (s290, s690 and the sky lagoon s2050; their legs are the layout's pylons), the petal
- * tunnel over the Lotus Slipstream and the steady buoy light lines along every stretch without a parapet. The arch
- * ribs and buoys are static neon in the kit's one emissive palette. Every petal is a DMT blade, a golden-angle flower with veins
- * spiralling out of it and a burning edge, and it unfurls on every beat; a floating mandala crowns each arch,
- * high above the flight clearance. In the petal tunnel the spiral turns on from arch to arch, one flower throat.
+ * Glowing petal lotus arches (RIDE_LANDMARKS lotusArchA / B / C: s 60 over the grid, s 300 mid-lift, s 660 at the foot of
+ * the Melt Drop). The ones the layout stands on pylons come from SYNESTHESIA_ARCHES, their legs the layout's pylons; the
+ * ones it leaves look-only (a pylon inside a soft landing zone is a wall for a boat that lands) are drawn here from the
+ * landmarks, as floating rings 30 m or more over the water with no legs at all. Then the petal
+ * tunnel inside secret I (The Lotus Crown, found by route id, never by branch number) and the steady buoy light lines
+ * along every stretch without a parapet. The arch ribs and buoys are static neon in the kit's one emissive palette.
+ * Every petal is a DMT blade, a golden-angle flower with veins spiralling out of it and a burning edge, and it unfurls
+ * on every beat; a floating mandala crowns each arch, high above the flight clearance. In the petal tunnel the spiral
+ * turns on from arch to arch, one flower throat.
+ *
+ * The buoy lines leave every doorway of the main loop unmarked on its own side (edges.ts, mainDoorways): a soft wall
+ * with a mouth in it must not be outlined.
  */
 import * as THREE from 'three/webgpu';
-import { createTrackSample } from '../../../core/types';
+import { createTrackSample, type TrackLayout } from '../../../core/types';
 import { courseBeat } from '../../../rendering/trip/courseDmt';
 import { dmtPixelNode } from '../../../rendering/trip/dmt/mapping';
 import { T, type Node } from '../../../rendering/vfx/tsl';
+import { RIDE_LANDMARKS } from '../../layouts/ride/landmarks';
 import { SYNESTHESIA_ARCHES } from '../../layouts/synesthesia';
 import type { BuildContext, SceneryModule, TrackFrame } from '../kit/types';
+import { inDoorway, mainDoorways } from './edges';
 import {
   AttrGrid, SYN, SYN_PATTERNS, SYN_RAINBOW, additiveMaterial, courseMotion, distanceFade, glowBuilder, opaqueMaterial,
-  neonNode, paintSurface, polygon, polyline, strut, synShared, trackPoint, type CourseMotion, type SynShared, type V3,
+  neonNode, paintSurface, polygon, polyline, strut, synShared, trackPoint, CLEAR_H, type CourseMotion, type SynShared,
+  type V3,
 } from './synKit';
 
 /** The arch curve starts on top of its pylon obstacles. */
 const LEG_TOP_H = 30;
 const ARCH_RISE = 9;
 const TUNNEL_CROWN_H = 31;
+/** The tunnel's flanks stand at least this far outside the water wherever they are lower than CLEAR_H, m. */
+const TUNNEL_EDGE_CLEAR_M = 0.6;
+/** ...and a little more than that in height, m (the clear volume is open at CLEAR_H itself). */
+const TUNNEL_HEIGHT_SLACK_M = 1;
+
+/** An arch of the lotus: where it crosses the course, how far out its feet stand and how high its petals clear. */
+export interface LotusArch { id: string; branch: number; s: number; legU: number; crownH: number }
+
+/** A look-only arch stands this far outside the channel edge, m. */
+const LOOK_ONLY_OUTSIDE_M = 0.5;
+/** A layout arch within this many metres of a landmark's s is that landmark's arch. */
+const LANDMARK_MATCH_M = 12;
+
+/**
+ * Every lotus arch to draw: the layout's (their legs are its pylons) and, for each of the design's three arch landmarks
+ * the layout does not stand, a look-only ring over the course (legU = the channel's half width + 0.5 at that s).
+ */
+export function lotusArches(ctx: BuildContext): LotusArch[] {
+  const out: LotusArch[] = SYNESTHESIA_ARCHES.map((a) => ({ ...a }));
+  const marks = [
+    ['lotusArchA', RIDE_LANDMARKS.lotusArchA], ['lotusArchB', RIDE_LANDMARKS.lotusArchB], ['lotusArchC', RIDE_LANDMARKS.lotusArchC],
+  ] as const;
+  for (const [id, mark] of marks) {
+    if (out.some((a) => a.branch === mark.branch && Math.abs(a.s - mark.s) < LANDMARK_MATCH_M)) continue;
+    const f = trackPoint(ctx, mark.branch, mark.s, 0, 0, {} as TrackFrame);
+    out.push({ id, branch: mark.branch, s: mark.s, legU: f.halfWidth + LOOK_ONLY_OUTSIDE_M, crownH: mark.h });
+  }
+  return out;
+}
 
 /** How far a petal unfurls (grows from its root) at the top of a beat. */
 export const PETAL_UNFURL = 0.24;
@@ -102,10 +141,10 @@ function crownMaterial(shared: SynShared): THREE.MeshBasicNodeMaterial {
   return m;
 }
 
-function crowns(ctx: BuildContext, shared: SynShared): void {
+function crowns(ctx: BuildContext, shared: SynShared, arches: readonly LotusArch[]): void {
   const grid = new AttrGrid([['aCrown', 3]]);
   const scratch = {} as TrackFrame;
-  SYNESTHESIA_ARCHES.forEach((arch, i) => {
+  arches.forEach((arch, i) => {
     const crown = Math.max(arch.crownH + 10, LEG_TOP_H + ARCH_RISE);
     const f = trackPoint(ctx, arch.branch, arch.s, 0, crown + CROWN_LIFT_M, scratch);
     const cx = f.x, cy = f.y, cz = f.z, rx = f.rx, rz = f.rz;
@@ -169,29 +208,71 @@ function lotusArch(ctx: BuildContext, petals: Petals, branch: number, s: number,
   }
 }
 
+/**
+ * Exponent of the tunnel's superellipse for a channel of half width `halfWidth` with legs at `legU`: 0.35 where that keeps
+ * the flank outside the water below CLEAR_H, flatter (a squarer arch) on the wide stretches of a route, where it would not.
+ */
+function tunnelExponent(halfWidth: number, legU: number): number {
+  const phiClear = Math.asin(Math.min(1, (CLEAR_H + TUNNEL_HEIGHT_SLACK_M - 2) / (TUNNEL_CROWN_H - 2)));
+  const need = Math.log((halfWidth + TUNNEL_EDGE_CLEAR_M) / legU) / Math.log(Math.cos(phiClear));
+  return Math.max(0.1, Math.min(0.35, need));
+}
+
 /** Superellipse cross-section: legs outside the channel, inside |u| <= halfWidth never below CLEAR_H. */
 function tunnelPoint(
-  ctx: BuildContext, branch: number, s: number, legU: number, phi: number, scratch: TrackFrame,
+  ctx: BuildContext, branch: number, s: number, legU: number, phi: number, scratch: TrackFrame, exponent = 0.35,
 ): V3 {
   const c = Math.cos(phi);
-  const u = legU * Math.sign(c) * Math.pow(Math.abs(c), 0.35);
+  const u = legU * Math.sign(c) * Math.pow(Math.abs(c), exponent);
   return crossPoint(ctx, branch, s, u, 2 + (TUNNEL_CROWN_H - 2) * Math.max(0, Math.sin(phi)), scratch);
 }
 
-/** Petal arches over the Lotus Slipstream, one per registered period, wherever they clear every channel. */
-function petalTunnel(ctx: BuildContext, shared: SynShared, petals: Petals): number {
+/**
+ * How the petal tunnel's route is told apart: the id the route's SecretDef carries, the catastrophe that opens it, or
+ * its name. The tunnel is the Lotus Crown's (secret I, opened on lap 3 by the-bloom). Never a branch number: routes are
+ * added and reordered, and a number would silently move the tunnel onto another one.
+ */
+export const PETAL_TUNNEL_ROUTE = {
+  ids: ['bloom', 'lotusCrown', 'lotus-crown', 'crown', 'the-bloom'] as readonly string[],
+  catastrophe: 'the-bloom',
+  name: /lotus\s+crown|bloom/i,
+};
+
+/** Indices of the branches that are the petal tunnel's route (normally one; none when the course has no such route). */
+export function petalTunnelRoutes(layout: Pick<TrackLayout, 'branches'>): number[] {
+  const out: number[] = [];
+  layout.branches.forEach((def, i) => {
+    if (i === 0) return;
+    const id = def.secret?.id;
+    if (
+      (id !== undefined && PETAL_TUNNEL_ROUTE.ids.includes(id)) || def.catastrophe === PETAL_TUNNEL_ROUTE.catastrophe
+      || (def.secret !== undefined && PETAL_TUNNEL_ROUTE.name.test(def.name))
+    ) out.push(i);
+  });
+  return out;
+}
+
+/** The tunnel stays this far from the route's start (the ledge and the flower) and from its end (the merge), m. */
+const TUNNEL_LEAD_M = 40;
+const TUNNEL_TAIL_M = 40;
+
+/**
+ * Petal arches over route `branch`, one per registered period, wherever they clear every channel (so the stretch
+ * that merges back into the main loop, and any place a deck above or below is closer than the arch, is left open).
+ */
+function petalTunnel(ctx: BuildContext, shared: SynShared, petals: Petals, branch: number): number {
   const spec = SYN_PATTERNS.lotusPetals;
-  const branch = 1;
   const length = ctx.spline.length(branch);
   const scratch = {} as TrackFrame;
   const SEG = 26;
   let built = 0;
   let k = 0;
-  for (let s = 96; s <= length - 150; s += spec.periodM, k++) {
+  for (let s = TUNNEL_LEAD_M; s <= length - TUNNEL_TAIL_M; s += spec.periodM, k++) {
     const f = trackPoint(ctx, branch, s, 0, 0, {} as TrackFrame);
     const legU = f.halfWidth + 2.8;
     const pts: V3[] = [];
-    for (let i = 0; i <= SEG; i++) pts.push(tunnelPoint(ctx, branch, s, legU, (Math.PI * i) / SEG, scratch));
+    const exponent = tunnelExponent(f.halfWidth, legU);
+    for (let i = 0; i <= SEG; i++) pts.push(tunnelPoint(ctx, branch, s, legU, (Math.PI * i) / SEG, scratch, exponent));
     let clear = true;
     for (let i = 0; i < SEG && clear; i++) {
       const a = pts[i]!;
@@ -215,7 +296,7 @@ function petalTunnel(ctx: BuildContext, shared: SynShared, petals: Petals): numb
     if (ctx.q.quality === 'low' && k % 2 === 1) continue;
     for (const t of [0.27, 0.38, 0.5, 0.62, 0.73]) {
       const phi = Math.PI * t;
-      const base = tunnelPoint(ctx, branch, s, legU, phi, scratch);
+      const base = tunnelPoint(ctx, branch, s, legU, phi, scratch, exponent);
       const out = Math.cos(phi);
       const axis = unit(f.rx * out * 0.8 + f.tx * 0.35, 0.65, f.rz * out * 0.8 + f.tz * 0.35);
       const wide = unit(-f.rx, 0.1 * out, -f.rz);
@@ -237,15 +318,16 @@ const BUOY_MAX_SCALE = 2.2;
 
 /**
  * Steady buoy light lines just outside both edges wherever the main channel has no parapet to carry a neon crest
- * (edges.ts): the start basin, and the open sea of the Mobius Rapids and the Fall, where the channel is up to 130 m
- * wide and the paint on the water alone did not show where the road went. Cyan on the left, pink on the right, as on
- * the water and the parapets.
+ * (edges.ts): the splashdown lagoon, the sky ribbon and coaster, and the splashdown after the superjump, where the
+ * water has a soft wall and the paint on the water alone did not show where the road went. Cyan on the left, pink on
+ * the right, as on the water and the parapets.
  */
 function buoyLines(ctx: BuildContext, shared: SynShared): void {
   const spec = SYN_PATTERNS.buoys;
   const scratch = {} as TrackFrame;
   const sample = createTrackSample();
   const length = ctx.spline.length(0);
+  const doorways = mainDoorways(ctx.layout);
   for (let s = spec.periodM / 2; s < length; s += spec.periodM) {
     if (ctx.spline.sampleAt(0, s, 0, sample).wall === 'hard') continue;
     trackPoint(ctx, 0, s, 0, 0, scratch);
@@ -253,6 +335,7 @@ function buoyLines(ctx: BuildContext, shared: SynShared): void {
     // the farther off the edges are, the bigger the lamps, so that both lines still read from the middle
     const size = Math.min(BUOY_MAX_SCALE, Math.max(1, hw / BUOY_PLAIN_HALF_WIDTH_M));
     for (const side of [-1, 1] as const) {
+      if (inDoorway(doorways, side, s)) continue; // a mouth is open and unmarked
       const f = trackPoint(ctx, 0, s, side * (hw + 2.4), 0, scratch);
       if (shared.clear.columnBlocked(f.x, f.z, f.y - 1, f.y + 2.2 * size, 0.7 * size)) continue;
       const base: V3 = [f.x, f.y - 0.9, f.z];
@@ -272,16 +355,15 @@ export const buildSynLotus: SceneryModule = (ctx) => {
   const shared = synShared(ctx);
   const motion = courseMotion(ctx, shared);
   const archPetals = new Petals();
-  for (const arch of SYNESTHESIA_ARCHES) {
-    lotusArch(ctx, archPetals, arch.branch, arch.s, arch.legU, arch.crownH);
-  }
+  const arches = lotusArches(ctx);
+  for (const arch of arches) lotusArch(ctx, archPetals, arch.branch, arch.s, arch.legU, arch.crownH);
   archPetals.mesh(ctx, shared, motion, 'syn:petals:arches');
   const tunnelPetals = new Petals();
-  petalTunnel(ctx, shared, tunnelPetals);
+  for (const branch of petalTunnelRoutes(ctx.layout)) petalTunnel(ctx, shared, tunnelPetals, branch);
   tunnelPetals.mesh(ctx, shared, motion, 'syn:petals:tunnel', 520);
-  crowns(ctx, shared);
+  crowns(ctx, shared, arches);
   buoyLines(ctx, shared);
-  for (const arch of SYNESTHESIA_ARCHES) {
+  for (const arch of arches) {
     const f = trackPoint(ctx, arch.branch, arch.s, 0, LEG_TOP_H + 4, {} as TrackFrame);
     ctx.lights.add({ x: f.x, y: f.y, z: f.z, color: SYN.magenta, intensity: 900, distance: 70 });
   }

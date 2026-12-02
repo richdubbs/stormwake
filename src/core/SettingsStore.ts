@@ -40,9 +40,12 @@ interface SaveData {
   unlocks: Unlocks;
   championship: string | null; // opaque JSON owned by the Championship class
   multiplayer: MultiplayerPrefs;
+  /** Hidden routes the player has found, by course: the stable `SecretDef.id`s, in the order found. */
+  secrets: Record<string, string[]>;
 }
 
 const KEY = 'stormwake.save.v1';
+const NONE: readonly string[] = Object.freeze([]) as readonly string[];
 /** Where Trip Intensity starts: vivid, and clearly readable. */
 export const DEFAULT_TRIP_INTENSITY = 0.65;
 /**
@@ -54,6 +57,31 @@ const MEDAL_RANK: Record<Medal, number> = { bronze: 1, silver: 2, gold: 3 };
 const NAME_LIMIT = 32;
 const ADDRESS_LIMIT = 128;
 
+/**
+ * Courses whose geometry changed under the same name get a version, so the old best times do not sit on the new course.
+ * A versioned course saves under `<track>@<n>:<mode>`; every other course keeps `<track>:<mode>` byte for byte. The
+ * record kept under the old key stays in the save, untouched, and is simply never read again. Must equal
+ * `TrackLayout.recordVersion` (tests/ride-discovery.test.ts holds them equal).
+ */
+export const RECORD_VERSIONS: Readonly<Partial<Record<PlayableTrackId, number>>> = { synesthesia: 2 };
+
+/**
+ * Courses with hidden routes: how many there are to find (the petals on the course's counter). Must equal
+ * `TrackLayout.secretCount` (tests/ride-discovery.test.ts holds them equal). It is here so that the results screen and
+ * the track card can show "n / total" without building a whole layout.
+ */
+export const SECRET_TOTALS: Readonly<Partial<Record<PlayableTrackId, number>>> = { synesthesia: 10 };
+
+/** The key a course's best times are saved under. */
+export function recordKey(track: PlayableTrackId, mode: EventMode): string {
+  const version = RECORD_VERSIONS[track];
+  return version === undefined ? `${track}:${mode}` : `${track}@${version}:${mode}`;
+}
+
+const SECRET_ID_LIMIT = 48;
+/** More found secrets than any course has: bounds what a damaged save can make the game hold. */
+const SECRETS_PER_TRACK_LIMIT = 64;
+
 const defaults = (): SaveData => ({
   settings: {
     quality: 'high', resolutionScale: 1, showTelemetry: false,
@@ -64,6 +92,7 @@ const defaults = (): SaveData => ({
   unlocks: { phantom: false, goldLivery: false },
   championship: null,
   multiplayer: { name: '', address: '' },
+  secrets: {},
 });
 
 const prefersReducedMotion = (query: string): boolean => {
@@ -150,6 +179,25 @@ function readRecords(raw: unknown): Record<string, TrackRecord> {
   return out;
 }
 
+/** A saved secret id: short printable text. Anything else is dropped; duplicates are folded; the list is bounded. */
+function secretId(v: unknown): string {
+  return typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, SECRET_ID_LIMIT) : '';
+}
+
+function readSecrets(raw: unknown): Record<string, string[]> {
+  const out = Object.create(null) as Record<string, string[]>; // a saved key "__proto__" is only a key
+  for (const [track, value] of Object.entries(fields(raw) ?? {})) {
+    if (!/^[a-z0-9_-]{1,32}$/.test(track) || !Array.isArray(value)) continue;
+    const ids: string[] = [];
+    for (const v of value) {
+      const id = secretId(v);
+      if (id !== '' && !ids.includes(id) && ids.length < SECRETS_PER_TRACK_LIMIT) ids.push(id);
+    }
+    if (ids.length > 0) out[track] = ids;
+  }
+  return out;
+}
+
 function readSave(parsed: unknown): SaveData {
   const save = fields(parsed);
   if (!save) return defaults();
@@ -160,11 +208,14 @@ function readSave(parsed: unknown): SaveData {
     unlocks: { phantom: unlocks?.phantom === true, goldLivery: unlocks?.goldLivery === true },
     championship: typeof save.championship === 'string' ? save.championship : null, // Championship checks its contents
     multiplayer: readMultiplayer(save.multiplayer),
+    secrets: readSecrets(save.secrets),
   };
 }
 
 export class SettingsStore {
   private data: SaveData = defaults();
+  /** Hidden routes new to this profile since the last `beginRace`. Memory only. */
+  private readonly fresh: Record<string, string[]> = {};
   private readonly listeners: (() => void)[] = [];
   private readonly storage: StorageLike | null;
 
@@ -205,7 +256,7 @@ export class SettingsStore {
   }
 
   record(track: PlayableTrackId, mode: EventMode): TrackRecord {
-    return this.data.records[`${track}:${mode}`] ?? { bestLap: 0, bestTotal: 0, medal: null };
+    return this.data.records[recordKey(track, mode)] ?? { bestLap: 0, bestTotal: 0, medal: null };
   }
 
   submitRecord(
@@ -217,9 +268,50 @@ export class SettingsStore {
     if (newLap) r.bestLap = lap;
     if (newTotal) r.bestTotal = total;
     if (medal && (!r.medal || MEDAL_RANK[medal] > MEDAL_RANK[r.medal])) r.medal = medal;
-    this.data.records[`${track}:${mode}`] = r;
+    this.data.records[recordKey(track, mode)] = r;
     this.save();
     return { newLap, newTotal };
+  }
+
+  // ───────────────────────── hidden routes ─────────────────────────
+
+  /** The hidden routes found on a course, by stable id, in the order found. */
+  secretsFound(track: PlayableTrackId): readonly string[] {
+    return this.data.secrets[track] ?? NONE;
+  }
+
+  /** How many hidden routes the course has to find; 0 for a course with none. */
+  secretTotal(track: PlayableTrackId): number {
+    return SECRET_TOTALS[track] ?? 0;
+  }
+
+  /**
+   * The ones found since the last `beginRace` that were new to this profile (the results screen says "+n NEW").
+   * Held in memory only: a reload forgets it, the saved list does not.
+   */
+  freshSecrets(track: PlayableTrackId): readonly string[] {
+    return this.fresh[track] ?? NONE;
+  }
+
+  /** A race has started on this course: nothing is "new this race" yet. */
+  beginRace(track: PlayableTrackId): void {
+    delete this.fresh[track];
+  }
+
+  /**
+   * The player found a hidden route. `isNew` is true the first time on this profile (the id is saved then); `count` is
+   * how many the profile has found on the course. An id that is empty, too long or not plain text is refused: it is
+   * not new and nothing is saved.
+   */
+  discoverSecret(track: PlayableTrackId, id: string): { isNew: boolean; count: number } {
+    const have = this.data.secrets[track] ?? NONE;
+    if (id === '' || secretId(id) !== id || have.includes(id) || have.length >= SECRETS_PER_TRACK_LIMIT) {
+      return { isNew: false, count: have.length };
+    }
+    this.data.secrets[track] = [...have, id];
+    (this.fresh[track] ??= []).push(id);
+    this.save();
+    return { isNew: true, count: have.length + 1 };
   }
 
   unlockChampion(): void {

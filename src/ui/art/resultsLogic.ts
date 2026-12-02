@@ -403,3 +403,32 @@ export class ArmGate {
   }
   disarm(): void { this.armedAt = Number.NEGATIVE_INFINITY; }
 }
+
+// ───────────────────────────── hidden routes ─────────────────────────────
+
+export const SECRETS_LABEL = 'SECRETS';
+
+export interface SecretsView {
+  found: number; // hidden routes this profile has found on the course
+  total: number; // how many the course has
+  fresh: number; // of the found ones, new in this race
+  complete: boolean;
+  /** "4 / 10" */
+  count: string;
+  /** "+1 NEW", or '' when none was new this race. */
+  freshText: string;
+}
+
+const whole = (v: number): number => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+
+/**
+ * The results line for a course's hidden routes: null when the course has none. Bad numbers never show: the count is
+ * kept inside 0..total and the new ones inside 0..count.
+ */
+export function secretsView(total: number, found: number, fresh: number): SecretsView | null {
+  const t = whole(total);
+  if (t <= 0) return null;
+  const f = Math.min(t, whole(found));
+  const n = Math.min(f, whole(fresh));
+  return { found: f, total: t, fresh: n, complete: f >= t, count: `${f} / ${t}`, freshText: n > 0 ? `+${n} NEW` : '' };
+}

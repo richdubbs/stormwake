@@ -224,6 +224,17 @@ export class RainbowWakes {
     }
   }
 
+  /**
+   * Build every boat's outline now, before the first frame of the race: update() makes them on its first moving frame,
+   * so their four materials (ink and neon line, the player's and the rivals') were first seen, and compiled, a few
+   * frames into the countdown: a stall of about 0.6 s. The App calls this while the course loads, so that compile()
+   * finds the outlines in the scene. Draws nothing and changes no history.
+   */
+  prepareOutlines(boats: readonly WakeBoat[], visuals: readonly (WakeAnchor | undefined)[] | null): void {
+    if (this.disposed) return;
+    this.rims.sync(boats, visuals);
+  }
+
   /** Current history size, length and strength of one boat's ribbons (tests and diagnostics). */
   trailState(slot: number): { points: number; length: number; strength: number; boost: number } {
     const t = this.trails[slot]!;

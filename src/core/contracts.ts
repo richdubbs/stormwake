@@ -65,6 +65,12 @@ export interface ISimulation {
   launchStart(boat: BoatState, strength: number): void;
   /** Drives catastrophe triggering. */
   setLeaderProgress(lap: number, mainS: number): void;
+  /**
+   * Does branch `i` exist yet? False only for a route that a catastrophe opens (the Breakwater Leap, the Organ Pipes)
+   * until that catastrophe has landed. The water layer hides such a route's water on it. Optional: a stand-in
+   * simulation without hidden routes may leave it out, and then every route exists.
+   */
+  routeOpen?(i: number): boolean;
   /** One fixed tick. inputs[i] drives boats[i]. Consumes input.reset. */
   step(inputs: readonly BoatInput[], dt: number): void;
 }

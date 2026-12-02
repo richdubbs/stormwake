@@ -566,7 +566,7 @@ describe('skirts over a lower route', () => {
       const x = ribbon.position[v * 3]!;
       const y = ribbon.position[v * 3 + 1]!;
       const z = ribbon.position[v * 3 + 2]!;
-      // the Mirror Aisle's first 200 m, found the slow way
+      // branch 3's first 200 m (the Third Eye's chord, level with the coaster), found the slow way
       for (let at = 2; at < 200; at += 2) {
         spline.sampleAt(3, at, 0, probe);
         const along = (x - probe.cx) * probe.tx + (z - probe.cz) * probe.tz;
@@ -580,7 +580,7 @@ describe('skirts over a lower route', () => {
     return count;
   };
 
-  it('tucks the main channel\'s skirt under the Mirror Aisle and moves nothing inside the main channel', () => {
+  it('tucks the main channel\'s skirt under a lower route (the Third Eye) and moves nothing inside the main channel', () => {
     const [main] = buildRibbons(spline, { recordOwners: true });
     const before = Float32Array.from(main!.position);
     expect(covering(main!)).toBeGreaterThan(20); // the fault: drawn water over the water boats float on

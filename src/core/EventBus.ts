@@ -24,6 +24,7 @@
  *  finallap        boat
  *  finish          boat, value=finishing position, value2=total time
  *  shortcut        boat, text=shortcut name, pos
+ *  secret          boat, value=petal 0..9 (SecretDef.petal), other=branch index, text=route name, pos
  *  ring:pass       boat, value=combo, other=ring index, pos
  *  ring:miss       boat, other=ring index
  *  catastrophe     value=0 triggered | 1 impact, other=index, text=name, pos
@@ -38,7 +39,7 @@
 export type GameEventType =
   | 'slam' | 'launch' | 'land' | 'overdrive:on' | 'overdrive:off' | 'vault' | 'pickup' | 'aegis'
   | 'collide:wall' | 'collide:boat' | 'break' | 'explode' | 'splash' | 'wakejump' | 'megaair'
-  | 'superstart' | 'countdown' | 'checkpoint' | 'lap' | 'finallap' | 'finish' | 'shortcut'
+  | 'superstart' | 'countdown' | 'checkpoint' | 'lap' | 'finallap' | 'finish' | 'shortcut' | 'secret'
   | 'ring:pass' | 'ring:miss' | 'catastrophe' | 'gate' | 'lightning' | 'timeout' | 'reset'
   | 'race:start' | 'race:over' | 'callout';
 

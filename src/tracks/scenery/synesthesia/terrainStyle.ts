@@ -6,12 +6,22 @@
  *    nave and launch scenery stand outside it, built by the sector modules); raised channels settle onto the
  *    seabed on its outer face.
  *  - 'soft' / 'open' rows shelve away under the sea.
- *  - No floor, wall or skirt at all over SYNESTHESIA_OMIT_RANGES (the floating sky river, the Whale Throat and
- *    the light-waterfall climb): skyRibbon.ts builds their underside deck.
+ *  - No floor, wall or skirt at all over SYNESTHESIA_OMIT_RANGES (the climbing and floating stretches of the lap and the
+ *    airborne hidden routes): skyRibbon.ts builds their underside deck, a thin slab under the water. That includes the
+ *    upper channel of the two places where the lap passes over itself 21 and 23 m above its own half-pipe and tower foot:
+ *    a generic floor 12 m under such water would hang 9 m over the channel below. Those stretches are checked against the
+ *    omit ranges (stackDeckRows).
+ *  - The ranges of a hidden route are KEYED BY ROUTE, not by branch number: each carries the key of its route
+ *    (SynesthesiaOmitRange.route), and the branch is found by that route's secret id in the layout the terrain is built
+ *    for (prepare), so reordering or inserting a branch moves the omit with its route instead of onto a stranger.
  *  - The Kaleidoscope Vortex asks for a `custom` shell: vortex.ts draws the R40 tube.
  */
 import { smoothstep } from '../../../core/math';
-import { SYNESTHESIA_OMIT_RANGES, SYNESTHESIA_SECTORS } from '../../layouts/synesthesia';
+import type { TrackLayout } from '../../../core/types';
+import { RIDE_STACKS } from '../../layouts/ride/landmarks';
+import { RIDE_ROUTE_BRANCH, RIDE_ROUTE_DEFS, type RideRouteKey } from '../../layouts/ride/routes';
+import { SYNESTHESIA_OMIT_RANGES, SYNESTHESIA_SECTORS, type SynesthesiaOmitRange } from '../../layouts/synesthesia';
+import type { TrackSpline } from '../../TrackSpline';
 import type {
   FloorQuery, FloorSpec, SkipRange, SkylightSpec, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec,
 } from '../terrain/styleTypes';
@@ -21,11 +31,68 @@ export const SYN_SEABED_Y = -14;
 /** Crest of the parapet on 'hard' rows above the water at that edge (m). */
 export const SYN_PARAPET_M = 3.2;
 
+// ───────────────────────────── omit ranges, keyed by route ─────────────────────────────
+
+/** One stretch where nothing of the generic terrain is built, on a resolved branch index. */
+export interface OmitStretch { readonly branch: number; readonly s0: number; readonly s1: number; readonly route?: RideRouteKey }
+
+const SECRET_ID_OF: Readonly<Record<string, string>> = Object.fromEntries(RIDE_ROUTE_DEFS.map((d) => [d.key, d.secretId]));
+
+/**
+ * The omit ranges of `layout` with every route range on the branch that carries that route: found by its secret id in
+ * `layout.branches`, so it follows the route wherever the layout put it. Without a layout (a bare call from a module or a
+ * test before the terrain was built) the route table of the ride is used (RIDE_ROUTE_BRANCH), which the assembler builds
+ * the layout from. A range whose route the layout does not have is dropped: there is nothing there to leave open.
+ */
+export function resolveOmitRanges(
+  layout?: Pick<TrackLayout, 'branches'>, ranges: readonly SynesthesiaOmitRange[] = SYNESTHESIA_OMIT_RANGES,
+): OmitStretch[] {
+  const out: OmitStretch[] = [];
+  for (const r of ranges) {
+    if (r.route === undefined) {
+      out.push({ branch: r.branch, s0: r.s0, s1: r.s1 });
+      continue;
+    }
+    const key = r.route as RideRouteKey;
+    const branch = layout
+      ? layout.branches.findIndex((b) => b.secret?.id === SECRET_ID_OF[key])
+      : RIDE_ROUTE_BRANCH[key] ?? -1;
+    if (branch >= 0) out.push({ branch, s0: r.s0, s1: r.s1, route: key });
+  }
+  return out;
+}
+
+let omitted: readonly OmitStretch[] = resolveOmitRanges();
+
+/** True where the generic terrain builds nothing: row `s` of branch `branch` (the layout's branch numbers). */
 export function isOmittedRow(branch: number, s: number): boolean {
-  for (const r of SYNESTHESIA_OMIT_RANGES) {
+  for (const r of omitted) {
     if (r.branch === branch && s >= r.s0 && s <= r.s1) return true;
   }
   return false;
+}
+
+/** The branch the omit ranges of route `key` sit on right now (-1 when the layout has none of it). */
+export function omittedBranchOf(key: RideRouteKey): number {
+  return omitted.find((r) => r.route === key)?.branch ?? -1;
+}
+
+/**
+ * The stretches of the lap that pass over another stretch of it close enough (under CLEAR_H + 2 m) that the water of the
+ * upper one needs a thin deck, not a generic floor: the corkscrew over the half-pipe (21.1 m) and the nave over the foot of
+ * the Bell Tower (22.6 m). The skyOverLagoon crossing is 51 m up and keeps no excuse.
+ */
+export function stackDeckRanges(): ReadonlyArray<{ id: string; s0: number; s1: number; gap: number }> {
+  return RIDE_STACKS.filter((k) => k.gap < 26).map((k) => ({ id: k.id, s0: k.upper[0], s1: k.upper[1], gap: k.gap }));
+}
+
+/** Rows (every `step` m) of those upper stretches that the terrain would still build over: empty when the omit covers them all. */
+export function stackDeckRows(step = 10): number[] {
+  const open: number[] = [];
+  for (const k of stackDeckRanges()) {
+    for (let s = k.s0; s <= k.s1; s += step) if (!isOmittedRow(0, s)) open.push(s);
+  }
+  return open;
 }
 
 function inCathedral(mainS: number): boolean {
@@ -74,13 +141,18 @@ export const synesthesiaTerrainStyle: TerrainStyle = {
     };
   },
 
+  /** Once per terrain build: put every route's omit ranges on the branch that carries that route in THIS layout. */
+  prepare(layout: TrackLayout, _spline: TrackSpline): void {
+    omitted = resolveOmitRanges(layout);
+  },
+
   omitRow(branch: number, s: number): boolean {
     return isOmittedRow(branch, s);
   },
 
   stationBreaks(branch: number): readonly number[] {
     const out: number[] = [];
-    for (const r of SYNESTHESIA_OMIT_RANGES) {
+    for (const r of omitted) {
       if (r.branch !== branch) continue;
       out.push(r.s0);
       if (Number.isFinite(r.s1)) out.push(r.s1);

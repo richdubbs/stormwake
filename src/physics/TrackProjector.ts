@@ -5,11 +5,13 @@
  * kilobytes per second with 12 boats). The spline file is a frozen foundation file, so the identical scoring
  * lives here, reading the spline's public node lists; the final TrackSample is produced by the spline's own
  * (allocation-free) sampleAt(). tests/sim.physics.test.ts asserts that both agree on thousands of random queries.
- * If TrackSpline's scoring constants or rules change, update this file with it.
+ * If TrackSpline's scoring constants or rules change, update this file with it. That includes the opt-in grid-trap
+ * fix (spline.cursorAssist: courses with hidden routes also score the cursor's own branch near the cursor); a test in
+ * tests/ride-engine-core.test.ts holds the two equal on such a course as well.
  */
-import { clamp, lerp, wrapDelta } from '../core/math';
+import { clamp, lerp, wrap, wrapDelta } from '../core/math';
 import type { TrackCursor, TrackSample } from '../core/types';
-import type { SplineNode, TrackSpline } from '../tracks/TrackSpline';
+import { CURSOR_SCAN_NODES, type RouteGuard, type SplineNode, type TrackSpline } from '../tracks/TrackSpline';
 
 // Mirrors the private constants of TrackSpline.ts.
 const CELL = 32;
@@ -31,9 +33,15 @@ export class TrackProjector {
   private bestIndex = 0;
   private bestT = 0;
   private bestU = 0;
+  private readonly cursorAssist: boolean;
+  /** TrackSpline's route guard when the course has hidden routes (see RouteGuard), else null. */
+  private readonly guard: RouteGuard | null;
+  private rival = false;
 
   constructor(private readonly spline: TrackSpline) {
     this.mainLength = spline.mainLength;
+    this.cursorAssist = spline.cursorAssist;
+    this.guard = spline.routeGuard.active ? spline.routeGuard : null;
     this.hidden = new Uint8Array(spline.branchCount);
     const lists: (readonly Readonly<SplineNode>[])[] = [];
     const building = new Map<number, number[]>();
@@ -63,7 +71,9 @@ export class TrackProjector {
     for (const [key, cell] of building) this.grid.set(key, Int32Array.from(cell));
   }
 
-  project(x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample): TrackSample {
+  /** `rival`: the hull is an AI's, which never moves onto a hidden route (TrackSpline's RouteGuard). */
+  project(x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false): TrackSample {
+    this.rival = rival;
     const cell = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     this.bestScore = Infinity;
     this.bestBranch = 0;
@@ -74,6 +84,18 @@ export class TrackProjector {
       for (let k = 0; k < cell.length; k++) {
         const ref = cell[k]!;
         this.consider(ref >>> 20, ref & 0xfffff, x, y, z, cursor);
+      }
+    }
+    // The grid-trap fix, as in TrackSpline.project(): the cursor's own branch near the cursor is always scored.
+    if (this.cursorAssist && cursor && cursor.branch >= 0 && cursor.branch < this.lists.length) {
+      const cb = cursor.branch;
+      const n = this.lists[cb]!.length;
+      const closed = this.closed[cb]!;
+      const i0 = this.spline.nodeIndexAt(cb, cursor.s);
+      for (let k = -CURSOR_SCAN_NODES; k <= CURSOR_SCAN_NODES; k++) {
+        const i = i0 + k;
+        if (closed) this.consider(cb, wrap(i, n), x, y, z, cursor);
+        else if (i >= 0 && i < n) this.consider(cb, i, x, y, z, cursor);
       }
     }
     if (this.bestScore === Infinity) {
@@ -129,6 +151,7 @@ export class TrackProjector {
         const d = Math.abs(closed ? wrapDelta(s, cursor.s, len) : s - cursor.s);
         score += Math.max(0, d - 20) * 0.6;
       } else {
+        if (this.guard && this.guard.refuses(branch, s, cursor.branch, this.rival)) return;
         const d = Math.abs(wrapDelta(this.spline.mainSAt(branch, s), cursor.mainS, this.mainLength));
         score += Math.max(0, d - 40) * 0.6 + 1.5;
         if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below

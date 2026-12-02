@@ -1,7 +1,11 @@
 /**
- * Equalizer monoliths along the nave: ONE InstancedMesh standing in the sea on both sides, band 0-31 per
- * instance, mirrored left and right. Height above the local water = 6 m + 34 m * band level (plus a jump on every
- * beat), applied in the vertex shader. Reduce Flashing slows the height attack to 250 ms. No shadows, no collision.
+ * Equalizer monoliths along the nave (RIDE_LANDMARKS.monoliths: the Organ Nave, real s 2877, on outside the Bell Tower's
+ * first bend to about s 3200): ONE InstancedMesh standing in the sea on both sides, band 0-31 per instance, mirrored
+ * left and right. They keep the old density (one pair of rows every 12-14 m) on a stretch about half as long, so the
+ * counts below are about half of v0.2.0's; the nave's sides are busy (the speaker cones, the Organ Pipes and the Bell
+ * Tower's foot), so about three quarters of them find a place.
+ * Height above the local water = 6 m + 34 m * band level (plus a jump on every beat), applied in the vertex shader.
+ * Reduce Flashing slows the height attack to 250 ms. No shadows, no collision.
  *
  * The shader changes the height, so the bounds are declared for the tallest pose and the mesh is registered with
  * explicit PartBounds (which keeps it out of the static-merge and automatic budget passes).
@@ -16,8 +20,9 @@ import { TRIP_BAND_COUNT } from '../../../core/trip';
 import { WORLD_SOFTEN, courseColor } from '../../../rendering/trip/courseDmt';
 import { dmtPixelNode, dmtSignalNode } from '../../../rendering/trip/dmt/mapping';
 import { T, type Node } from '../../../rendering/vfx/tsl';
-import { SYNESTHESIA_LANDMARKS, SYNESTHESIA_MONOLITHS } from '../../layouts/synesthesia';
+import { SYNESTHESIA_MONOLITHS } from '../../layouts/synesthesia';
 import type { BuildContext, SceneryModule, TrackFrame } from '../kit/types';
+import { planDropCones } from './dropSet';
 import {
   beatSwellNode, courseMotion, depthHaze, neonNode, opaqueMaterial, synShared, trackPoint, type CourseMotion,
   type SynShared,
@@ -37,7 +42,9 @@ const TILE_M = HALF * 2;
 /** Share of the height range the beat adds. */
 const BEAT_JUMP = 0.2;
 
-export const MONOLITH_COUNT = { ultra: 192, high: 160, medium: 112, low: 72 } as const;
+export const MONOLITH_COUNT = { ultra: 104, high: 88, medium: 60, low: 40 } as const;
+/** No monolith stands on the speakers' side of the nave this close (m along it) to the middle of the cones of The Drop. */
+const DROP_GAP_M = 40;
 
 export interface Monolith {
   s: number;
@@ -54,7 +61,8 @@ export function planMonoliths(ctx: BuildContext, shared: SynShared, count: numbe
   const { s0, s1, uInner, uOuter } = SYNESTHESIA_MONOLITHS;
   const perRow = Math.floor(count / 4);
   const spacing = (s1 - s0) / (perRow + 0.5);
-  const drop = SYNESTHESIA_LANDMARKS.dropSpeakers!;
+  // where the speaker cones of The Drop stand (the east, left side of the nave): the monoliths leave them room
+  const drop = planDropCones(ctx, shared);
   const frame = {} as TrackFrame;
   const out: Monolith[] = [];
   for (let i = 0; i < perRow; i++) {
@@ -66,7 +74,7 @@ export function planMonoliths(ctx: BuildContext, shared: SynShared, count: numbe
       const hw = frame.halfWidth;
       const nominal = row === 0 ? uInner + HALF + 0.3 : uOuter - HALF - 0.3;
       for (const side of [-1, 1] as const) {
-        if (side > 0 && Math.abs(s - drop.s) < 40) continue; // the speaker cones of The Drop stand here
+        if (side === drop.side && Math.abs(s - drop.s) < DROP_GAP_M) continue; // the speaker cones of The Drop stand here
         const water = trackPoint(ctx, 0, s, side * hw, 0, frame).y;
         // push outward only where another channel (the Mirror Aisle) occupies the nominal strip
         for (let push = 0; push <= 60; push += 4) {

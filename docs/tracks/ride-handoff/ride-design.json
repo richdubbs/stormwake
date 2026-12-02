@@ -1,0 +1,794 @@
+{
+  "engine": {
+    "summary": "The full report is written. The engine can express a ride with many hidden routes. Over/under weaves, spirals, routes off routes, merges, jump ledges, drop-offs, breakable walls, one-way wall-burst exits and lap-2 openings worked in headless tests, with the rules and limits in the report. It cannot drive half-pipes, full tubes, corkscrews or vertical loops: those have to be faked visually or need large new engine work. Teleporting portals need a medium change.\n\nThe report also records a projector bug that should be fixed before secrets go behind open walls. Measured on the current course: 56% of the lap is near-straight (radius over 800 m) and no bend is tighter than 150 m.\n\nNothing in the repo was edited, and git status was clean afterwards. The experiment scripts and report are in the scratch ride-engine folder. One process slip: one of my commands ended in `cat > /dev/null`, which can wait for input. It hung after its experiment output had printed; I stopped it, and it changed nothing.",
+    "findings": [
+      "Projector grid trap (measured with throwaway layouts): a boat drifting through an open wall can be grabbed by an unrelated route when that route is the only one registered in its 32 m grid cell. A deck 25 or 60 m overhead, claiming a far-away race distance, captured the hull and flung it upward. Whether it happens depends on grid alignment. Fix it (small change in TrackSpline.project and TrackProjector) before hiding routes behind open walls.",
+      "A boat can leave the main line into a level side route only through an 'open' wall: open 24/24, soft 0/24, hard 0/24, with walls effectively infinitely tall. Open applies to both sides and allows 40 m of invisible overshoot. An 80 m doorway worked 24/24. A proper one-sided hidden doorway is a small engine change.",
+      "Works today in headless tests: routes off side routes (explicit entryS/exitS required, otherwise never entered), merges into another side route 9/9, and a skip of 1238 m with correct progress and checkpoints. A one-way exit through a solid wall worked 45/45 when its last 80 m ran parallel inside the main channel. Never rejoin behind the entry: from the formula that would give nearly a free lap (not run).",
+      "Stacked routes drive cleanly at 4-8 m separation, but water sheets clash at 4 m. A flat-water vault can be captured by a deck up to about 15 m above if it claims the same race distance (none at 18 m, or at any tested gap when it claimed +600 m). On Synesthesia's camera rules, a route 6-8 m under the main puts the camera above the upper deck. Generic terrain was clean at 20 m per spiral turn and intruded at 12 m. Nothing collides overhead.",
+      "3-turn spirals (radius 90-200 m) never jumped layers. With no braking at 130 kt, a 180-degree bend at half width 20 needs about 150-180 m radius (160 kt: 200-300 m); with braking, 30 m is clean at 60-70 kt. The AI ran tight S-bends and spirals with 0 resets.",
+      "Slopes are nearly free and crests are the limit. Short steep climbs launched boats 74-196 m above the water; a 50 m climb at 22 degrees with 100 m rounded ends still launched in Overdrive. Drops up to 200 m were drivable, with landing penalties on the steep ones.",
+      "Banking gives no cornering help, and the hull leaves the surface from about 45 degrees. The water cross-section is a straight tilted line, so bowls and half-pipes are a large change. Full tubes, corkscrews and vertical loops are not practical as free driving (loop test: never came out, flew over 1000 m). A scripted rail ride would be a large, unprototyped addition.",
+      "Jump-only entrances work. In beat-course tests with the best vault timing, a low ramp plus vault without Overdrive reached ledges up to 20 m, so ledge height cannot require boost. A vault does need boost fuel. A strict boost-only barrier is a small change. The ledge must overlap the main channel footprint.",
+      "Breakable walls work today (24/24; any boat breaks them, and in arcade they return for later laps). Curtains have no physics, but the neon theme draws whale jaws rather than a waterfall. Periodic gates work. Lap-2 routes work through the catastrophe mechanism, but it announces itself and the hidden route's water and terrain are built from the start. Switch-triggered doors do not exist.",
+      "Teleport portals have no physics today (medium change; larger online). In an outside-the-engine fake, forward jumps under half a lap counted correctly, over half a lap broke progress, and backward jumps froze it. Online checks refused a 200 m move and an instant 100 m progress gain.",
+      "Online anti-cheat, fed synthetic honest reports: a shortcut is refused when skip > 400 + drive x (175/speed - 1) metres, or when its claimed rate stays above 350 m/s. A fast shortcut ending at the finish line can have the finish refused. Per-route allowances derived from the layout are a small change. The wire format allows 31 side routes.",
+      "Secrets leak today: the minimap draws every route, and the AI takes routes. The AI also planned from the main line toward a route that forks off a side route (46 plans in 6 races). A 'secret' flag for minimap and AI is a small change. In slalom, bypassed rings count as misses unless the route has at least one ring of its own (57 misses fell to 3).",
+      "Course records are keyed only by track and mode, so old bests would carry onto a new layout. Layout tests cap side routes at 5, require every 'shortcut' mouth to be more than 3 m up, require shortcut exits to land on the main line, and pin the current Synesthesia route names and lengths. These are test rules, not engine limits.",
+      "Synesthesia scenery is tied to the current layout: at least 10 scenery files import its constants, and terrain omit ranges are keyed by branch index and distance, so a re-layout means re-anchoring the effects the owner likes. Many route mouths also flatten the beat swell (flat within 80 m of each mouth, fully back at 150 m; from the code)."
+    ],
+    "file": "<scratch>\\ride-engine\\ENGINE.md",
+    "unverified": [
+      "Nothing was looked at on screen: camera framing, water and terrain appearance, and clipping through decks are unseen.",
+      "No person drove any of it. Most drives used a simple autopilot, so bend radii and entry success rates do not show how it feels.",
+      "Swell and beat swell were off in the shape and route experiments. Beat-course rules were emulated where the report says so.",
+      "No frame-rate or simulation-cost measurement, no live multiplayer session, and the repo test suite was not run. Anti-cheat results come from synthetic reports fed to SlotTracker and judgeFinish.",
+      "Not run: dead-end routes, rejoining behind the entry, capture under decks at ramp-plus-vault heights, portals that turn the boat, AI on merges, narrow doorways, stacks and new ledge heights, and remote boats or the 40 m path slack on new geometry.",
+      "Statements marked [code] in the report come from reading the source, not from running it. These include lap-2 side effects, minimap leaks, most AI behaviour, record keys, test limits and beat-swell flattening.",
+      "The small, medium and large sizes are estimates. No engine change was prototyped; the teleport was faked from outside the engine."
+    ]
+  },
+  "current": {
+    "summary": "The complaint shows up in the geometry. Even the smoothest line kept 4 m inside the water is never tighter than 262 m radius (Solaris 115 m, Ironvale 73 m), so by geometry no corner has to be driven. The lap is a near-rounded rectangle: its area is 97.4 % of its convex hull. The Lotus Slipstream and Mirror Aisle make up 74 % of side-route metres and are open lanes about 9 m from the main water. The only real shortcut, the Whale Throat, is heavily signposted and is a nearly straight open ribbon with no interior of its own. Straight-road share and event count do not explain it by themselves: Ironvale is just as straight by share, and Synesthesia's median gap between events in seconds is the shortest of the three. The report also covers elevation, width, all nine side routes, how Solaris and Ironvale build their secrets, which effects can be reused, which lap distances are tied to them, and the rules a new shape would run into. The repo was read only and git status was clean. The plan and elevation images (synesthesia-plan.png, three-courses-plan.png, elevation-profiles.png) are in the same folder as the report.",
+    "findings": [
+      "Corners (order Synesthesia / Solaris / Ironvale): corners where the smoothest in-water line is under 250 m radius: 0 / 4 / 5. Tightest radius of that line: 262 / 115 / 73 m. Total turning per lap: 576 / 1008 / 926 deg. The seven Synesthesia turns all measure 190-205 m at their tightest on the centre line. Four are the same authored 225 m, 90 deg corner and the other three form one S at 220 m. The widest water is at the start and third arc of that S.",
+      "By the steering model's yaw limit, the flat-out radius at base speed is 134-183 m across the nine craft, so every craft fits even Synesthesia's centre line. This is a calculation, not a recorded no-brake lap.",
+      "Four near-straights total 2872 m (56 % of the lap), about 34 s of a 64 s median-speed AI profile: 1144 m / 12.7 s (s4318-300), 686 m / 8.6 s (s654-1338), 682 m / 8.4 s (s3286-3966) and 360 m / 4.0 s (s2574-2932). Real AI laps averaged about 71 s.",
+      "Share of road alone is not the cause: share with radius over 400 m is 58.1 / 30.0 / 60.3 %, and Ironvale has a longer straight (1342 m). Ironvale also has 78-134 m corners, a 455 deg spiral and 27 % of its main lap in tunnels. The AI steering proxy does not separate Synesthesia from Ironvale either.",
+      "Elevation is not scarce: 121 / 54 / 72 m of climb per lap. Synesthesia's comes in a few long shapes, and s3028-4390 (1364 m, about 17 s) is level. Longest flats on Solaris and Ironvale are longer still (1480 m and 1900 m).",
+      "Median half width is 27.7 / 41.4 / 34.4 m, so width in general is not the cause. Locally, half width reaches 57-64 m at the sky S, and the smoothest line cuts across it.",
+      "Events (turns, slopes, ramps, forks and rejoins, tunnel mouths, boosters, curtains, smashables): median gap 1.1 / 1.5 / 1.5 s and longest 7.4 / 9.3 / 13.8 s. Longest Synesthesia gaps are s2934-3558 and s4646-105.",
+      "Change of place is thin. Side-route metres inside a tunnel: 0 of 1991 / 489 of 1571 / 1012 of 1693. Main lap in tunnels: 7.5 / 0 / 27 %. Synesthesia has no gate and nothing that appears only after the lap-2 event.",
+      "Lotus Slipstream (740 m, saves 78 m) and Mirror Aisle (729 m, saves 75 m) have an edge gap of 8.6-9.2 m, open mouths and no skill needed to enter. Lotus forks at s105, 5 m past the front grid row. Solo AI took each 10 times in 12 lap chances.",
+      "Whale Throat (522 m, saves 143 m, 10 deg of turning) is marked by an 80 m whale, giant jaws and a light. Past the jaws, the course's scenery code builds only the deck under the water; the layout adds 4 pickups and 1 drum, and terrain floor and walls are omitted.",
+      "The minimap draws every side route on all three courses from the start, including the Breakwater Leap before its lap-2 event. The 'SHORTCUT DISCOVERED!' callout and voice fire only for routes of kind shortcut.",
+      "The Solaris and Ironvale pattern: the mouth is disguised, locked or not yet there (a waterfall over the cave, a gate open 7 of every 14 s, a barge that only becomes a ramp on lap 2). It takes skill or timing to enter, leads to a separate place and ends in a memorable exit. The Inner Temple Run and the two Ironvale lanes are plainer side lanes. Solaris grotto*.ts scenery is 2890 lines for one route.",
+      "Lap distances hard-coded outside the layout file that must move with a new shape: canyon.ts:27-28; lotus.ts:184-190 (petal tunnel on branch 1); whales.ts:239-244 and 264; skyRibbon.ts:330; cathedral.ts:27, 29 and 34; guide.ts:18; rendering/trip/stage.ts:14 (JUMP_WINDOW 4598-5200); TripWaterStyle.ts:195-196 and 862; App.ts:94 (DROP_ORBIT s230); and the trackCatalog.ts length and text. Many more are layout exports, tabled in section 8.2 together with the world-coordinate DROP_POINT.",
+      "Rules that will bite a ride with secrets: 24 m clearance over every channel, and scenery gets pushed away from routes. Tunnels draw no shell on this course. The neon curtain is always whale jaws, with no water sheet. Four fixed zone keys, one use each. The beat swell flattens around every route mouth (now full on 53 % of the lap, flat on 29 %).",
+      "Test limits for a new shape: 3-5 side routes, each shorter than the road it skips (so a longer treasure detour fails). Shortcuts must save about 120-585 m and need an entry device and a gold pickup. Exactly 1 catastrophe and 28-36 rings. synesthesia-layout.test.ts also pins the current names, lengths and counts. net/room/checks.ts notes 'shortcuts gain under 580 m a lap' next to its movement limit.",
+      "The engine already supports routes that open after the lap-2 event (the catastrophe field; The Drop currently opens nothing) and timed gates. The cathedral arch note at synesthesia-layout.md:104 is stale: it says s2820, the code has 2915."
+    ],
+    "file": "<scratch>\\ride-current\\CURRENT.md",
+    "unverified": [
+      "The game was not run on screen and no rendered frame was viewed. How visible or hidden each route is comes from layout geometry and scenery code, as does the inference that little blocks the view across the infield.",
+      "No human driving. Speeds, seconds and side-route use come from headless solo AI laps (one AI style, one seed, six craft, two flying laps each), using the median speed per 10 m. Actual AI mean lap times were longer than that profile.",
+      "The smoothest line is a geometric minimum-curvature bound that ignores obstacles and pickups. The flat-out radius comes from the yaw-limit formula; no no-brake, no-drift lap was driven to prove it. The AI still braked 17 % of the time on Synesthesia, and the reason was not isolated.",
+      "The explanation of why the course feels like straights is an interpretation of these measurements. It was not checked with the owner.",
+      "The vitest suite and build were not run (node_modules is a junction into the other checkout). Test and online-check limits come from reading the source and were not tried against any new layout.",
+      "Petal-arch count, and which whales or arches get silently dropped at build time, were not counted. No frame-rate measurement was made."
+    ]
+  },
+  "designs": [
+    {
+      "name": "THEME PARK RIDE: SYNESTHESIA RAPIDS as one continuous 14-ride attraction with nine hidden routes",
+      "pitch": "A 4566 m lap of 14 distinct rides with almost no plain straights (turning 1925 deg against 576; radius-over-400 m share 20% against 58%; the only long straight is the superjump you fly). Same four zones, song and effects, new shape: lift hill, flume plunge, banked half-pipe, 540 deg jellyfish corkscrew, sky coaster, swallowed by a whale, rose-window fly-through, 360 deg Bell Tower helix that passes under its own entry, crypt, kaleidoscope tube, mandala superjump. The loop crosses over and under itself three times (sky over lagoon 51 m; corkscrew over itself and the half-pipe 21 m; Bell Tower under the nave 23 m). Nine hidden routes replace the three visible lanes. Verified on real engine code, headless, main loop only: 12/12 AI boats finish 3 laps in 3 seeds with 0 resets, AI 3-lap median 244-246 s (best 230-235 s). The shipped course on the same rig runs 221-223 s median with about half the wall contacts. Nothing was seen on screen or driven by a person.",
+      "rideSequence": [
+        "1 Splashdown Lagoon (s 0-150, straight, hw 30-40, y 0): release; the sky river hangs 51 m overhead; lap 3 the lotus blooms",
+        "2 Lotus Lift (s 150-569, L90 R145 then L90 R120, y 0 to 36, hw 26-30, bank 12, vortex jets s 207-540): anticipation; lift hill under closing petals",
+        "3 Melt Drop (s 569-661, straight, y 33 to 14, 19 deg): drop; a gentler plunge than first drafted because a steeper one threw the AI field into the walls",
+        "4 Tie-Dye Half-Pipe (s 661-1000, R30 L60 R60 L30 at R108, y 14-12, hw 24, bank 22): flow; half-pipe is a visual fake of canyon skirts, water cross-section stays flat",
+        "5 Jellyfish Corkscrew (s 1000-1756, L540 R80, climbs 12 to 54, hw 25, bank 22, updraft jets s 1061-1529): long build around a giant jellyfish in a 55 m core; passes over the half-pipe and its own first turn (21 m)",
+        "6 Mobius Sky Ribbon (s 1756-2029, S at R140, y 54-58, hw 26-29): release and vista over the whole park",
+        "7 Skywhale Coaster (s 2029-2601, two 90 deg turns R130 plus an S, hills y 50-56, hw 26-30): anticipation as a huge whale turns to face you",
+        "8 Swallowed (s 2601-2841, S at R190, y 52 down to 40, hw 24-38): through the jaws, ribbed gullet, then a 76 m wide belly with a pumping heart ramp (reveal)",
+        "9 Blowhole and Rose Window (s 2841-2877, straight, y 38 to 32): slide out and fly through a 72 m rose window (rim about 31 m over the water); a true blowhole launch is a stretch goal",
+        "10 Organ Nave (s 2877-3038, gentle S at R230, y 32-30, hw 24-28): equalizer monoliths, organ bass ramp, The Drop speakers; lap 2 shatters the organ",
+        "11 Bell Tower Helix (s 3038-3529, L360 R78, y 30 down to 5, hw 25, bank 14): vertigo descent that ends directly under where it began; the Mirror World mouth is on its outside",
+        "12 Sunken Crypt (s 3529-3639, S at R90, y 5-4, hw 22): quiet and tight",
+        "13 Kaleidoscope Vortex (s 3639-4041, R180 at R127, climbs 4 to 41, hw 24): rising build in the existing tube shell on a curved climbing U-turn",
+        "14 Ego-Death Superjump (s 4041-4566): 81 m light-waterfall climb, Ego Lip at s 4112, mandala hoops in flight, splashdown; lip, 12 deg climb and fall face kept from the shipped geometry"
+      ],
+      "secrets": [
+        {
+          "name": "A. The Rabbit Hole (melt)",
+          "howHidden": "A parapet panel on the outer wall at the top of the Lotus Lift (doorway s 440-505). Tell: a cracked panel painted with a spiral pocket watch and a neon rabbit hopping toward it.",
+          "howToGetIn": "Smash the panel (a barricade destructible across the doorway), drop into a steep flume (to 25 deg) outside the lift. Level water mouth. 473 m, claims s 446-866, 53 m longer than the road it skips. Scripted drive from the main through a simulated doorway: 6/6.",
+          "payoff": "1 gold and 2 crimson; a showpiece flume of floating clocks. Costs about 53 m of distance.",
+          "engineNeeds": "One-sided doorway; secret flag; discovery callout. Test rule must allow a route longer than its bypass."
+        },
+        {
+          "name": "B. The Lava Lamp Grotto (melt)",
+          "howHidden": "A molten tie-dye waterfall curtain that reads as canyon wall where the half-pipe's first bend turns right (doorway s 652-712, left side). Tell: the falls run downward everywhere except one strip that runs up.",
+          "howToGetIn": "Do not turn; drive straight through the falls. 321 m, same length as the road it skips; 44 m wide lava-lamp room, exits by bursting through the canyon wall (80 m parallel run-out). Scripted: 6/6 from the main.",
+          "payoff": "1 gold and 3 blue at no distance cost.",
+          "engineNeeds": "Waterfall curtain art for the neon theme (today every curtain here becomes whale jaws); doorway; secret flag; discovery callout."
+        },
+        {
+          "name": "C. The Third Eye (mobius)",
+          "howHidden": "A closed iris eye on the giant jellyfish at the inner wall of the corkscrew's first turn (doorway s 1184-1232). The iris is a timed gate (period 6.4 s, open fraction 0.5) that opens for the two drop bars of each four-bar phrase.",
+          "howToGetIn": "Time the beat and drive in. A coil of about 300 deg climbing 36 m inside the jellyfish, rejoining the second turn. 338 m, claims s 1180-1712, saves 194 m (about 2.4 s at the test speed). Scripted: 6/6 from the main, but the built coil is too tight for race speed (22-24 m measured; median 1 wall event at 55-65 kt, 171 at 70-95 kt).",
+          "payoff": "Gold in the pupil plus the shortcut; music-reactive door.",
+          "engineNeeds": "Iris gate art; gate phase field (or list it as the second gate: by the formula that opens it on phrase beats 8-16, door animation lag untested); doorway. Rebuild with a larger corkscrew radius (about 90 m) and denser anchors."
+        },
+        {
+          "name": "D. The Mobius Underside (mobius)",
+          "howHidden": "A gap in the right rail of the sky ribbon behind the twist veil (doorway s 1824-1880). Tell: the rail twists under and a stream of light follows it.",
+          "howToGetIn": "Follow the rail over the edge, lined up early. Slides 20 m down under the ribbon (about 18-20 m gap, above the 10 m camera floor), upside-down jellyfish overhead, light geyser back up. 452 m, 84 m longer than the road it skips. Scripted: 6/6 when turning in 95 m ahead; only 3/6 (all 70 kt) at 55 m.",
+          "payoff": "Gold and 2 crimson; costs about 84 m.",
+          "engineNeeds": "Doorway; secret flag; discovery callout; camera check under the main; test rule for longer routes."
+        },
+        {
+          "name": "E. The Heart Chamber (inside the whale)",
+          "howHidden": "A ledge behind a rib in the whale's belly, lit only when the heart beats; the heartbeat bass ramp (s 2707, u +24, rest 1.2 m to 3.6 m on the sub boom) is the feeder.",
+          "howToGetIn": "Hit the ramp and Surge Vault, or catch the ramp at full height. Headless sweep of 72 approaches (3 hulls, 3 speeds, 8 music phases), ledge starting 35 m past the ramp, 8 m high: with a well-timed vault 65/72; ramp alone 19/72, which is 16/36 when the ramp was up against 3/36 when low. So the beat really matters. 285 m, claims s 2730-2978, exits bursting out of the whale's flank into the nave.",
+          "payoff": "Gold and crimson inside a beating heart room; 37 m longer than the road it skips.",
+          "engineNeeds": "Secret flag must also keep the AI off the feeder ramp (all 12 boats judge it drivable and a ramp-only hop can land on the ledge); camera check for boats passing under an 8 m ledge; beat swell per-route opt-out."
+        },
+        {
+          "name": "F. The Pearl (secret inside E)",
+          "howHidden": "A pearly membrane (destructible) on the far side of the heart room that reads as chamber wall, visible only from inside E. A child route of E with explicit entryS/exitS taken from E.",
+          "howToGetIn": "Brake to about 70 kt, smash the membrane, turn in. A wide lens through an oyster hall around a 10 m pearl and back into E. 336 m, claims s 2762-2950. Scripted from the parent route: 3/6 (every 70 kt run made it, every 95 kt run missed the fork).",
+          "payoff": "2 gold and the biggest callout; costs about 148 m.",
+          "engineNeeds": "Route off a route works for players today with explicit entry and exit; AI must ignore child routes (small change); rebuild the loop with denser anchors (built radius 26 m)."
+        },
+        {
+          "name": "G. The Mirror World (cathedral)",
+          "howHidden": "A tall mirror on the outside of the Bell Tower's first bend showing the nave (doorway s 2996-3062, right side). Tell: the reflected monoliths move half a beat late. All world geometry, no screen flip or overlay.",
+          "howToGetIn": "Drive straight into your reflection while the main course turns left. An enclosed continuous route through the cathedral upside down (monoliths hanging from 24 m or more up), a mirrored 360 deg carousel falling 22 m, out into the vortex mouth. 593 m, claims s 2996-3796, saves 207 m. Scripted: 6/6 from the main.",
+          "payoff": "Gold, 2 blue and the shortcut; a signature reveal.",
+          "engineNeeds": "Doorway; secret flag; discovery callout; a custom interior shell (a tunnels entry draws nothing on this course). Built route has bends of 30 m at the carousel and tail."
+        },
+        {
+          "name": "H. The Organ Pipes (lap 2 and 3 only)",
+          "howHidden": "Does not exist on lap 1. The Drop's lap-2 impact shatters the pipe organ on the left of the nave. Branch and ramp use catastrophe the-drop (supported today); the existing loud announcement is the clue.",
+          "howToGetIn": "Take the fallen-pipe ramp (s 2928, u -15) and vault to a ledge from s 2954, 8 m up, into the broken pipe, then up over the Bell Tower to y 50 and a plunge down a pipe into the crypt. 421 m, claims s 2954-3724, saves 349 m (about 4.5 s). Scripted ride from just inside the mouth: 6/6; the entry jump is untested.",
+          "payoff": "Gold and the biggest shortcut; lap-2 spectacle.",
+          "engineNeeds": "Hide the closed route's water until it opens; the shipped test rules (kind 'shortcut' mouth over 3 m, ramp, gold) fit it; scenery must cover the closed route."
+        },
+        {
+          "name": "I. The Lotus Crown (final lap only)",
+          "howHidden": "A new second catastrophe the-bloom (triggerLap 3, kind drop so it lands on a bar line): the great lotus in the splashdown lagoon opens and a petal becomes a ramp (s 74, u -20; ledge from s 104, u -22, 7 m up). The ramp is inside the grid area but does not exist on lap 1.",
+          "howToGetIn": "After the splash, line up left and vault off the petal, through the flower, across the inside of the lift hill, landing on the lip of the Melt Drop. 331 m, claims s 104-624, saves 189 m. Scripted ride from just inside the mouth: 6/6; the entry jump is untested.",
+          "payoff": "Gold and a last-lap comeback shortcut.",
+          "engineNeeds": "Hide closed route water; the shipped test insists on exactly one catastrophe with triggerLap 2 (engine already loops over all; two were not run); petal ramp art."
+        }
+      ],
+      "engineWork": [
+        "1. Grid-trap fix in TrackSpline.project and TrackProjector (always score the cursor's own branch): S, do first; every doorway and stack needs it.",
+        "2. One-sided per-route doorway in a hard wall (check the camera wall clamp): S; needed by A, B, C, D, G.",
+        "3. Secret flag: off the minimap until found, AI never plans it, AI keeps off its feeder ramp and ignores child routes: S.",
+        "4. Discovery system: named callout for any secret (today only kind shortcut), n/9 count, saved, shown in results: S-M.",
+        "5. Hide a closed route's water until its catastrophe lands (H and I): S.",
+        "6. Beat swell per-route opt-out or blend at route ends: S with M risk. With every mouth flattening, the swell is full on only 28% of the lap (flat on 50%); water-level mouths only gives 42%/40%; secrets opted out gives 87%/10%.",
+        "7. Gate phase field so the Third Eye iris locks to the bar (or list it as gate index 1, formula says it opens on phrase beats 8-16): S.",
+        "8. Version this course's record keys, keep Solaris and Ironvale keys; new lengthM, par, medal pars, checkpoint bonuses: S.",
+        "9. Neon waterfall curtain with art chosen per curtain, plus iris gate art: S.",
+        "10. Anchor set pieces by named layout landmarks instead of hard-coded distances (about 10 scenery files, stage.ts, TripWaterStyle.ts, App.ts, terrain omit ranges keyed by branch index): S-M.",
+        "11. Interior shell builders (whale, heart and pearl, grotto, jellyfish, rabbit flume, mirror hall, organ pipes, bell tower, crypt) and half-pipe skirts: M-L art.",
+        "12. Test-rule changes (not engine limits): side-route cap 5 to at least 9, one catastrophe to two, routes longer than their bypass, 70 m junction blend and child-route overlap exemptions, retire tests pinned to the old course, 24 m scenery rule versus stacked decks (smallest stacks are 18-23 m).",
+        "13. Optional: collectible eyes (S-M). Not needed: teleport portals, rail rides, curved cross-sections, switch triggers. Run tests/net.room.honest on the final layout; all nine routes pass skip <= 400 + 0.45*drive and ratio <= 2.9 by calculation."
+      ],
+      "risks": [
+        "Hidden-route merges and mouths are the main unfinished work: applying the shipped overlap rule exactly flags 7 route pairs (long merge run-outs on A, B, C, D, G, I and the Pearl against its parent), and water sheets cross 0.4-4 m apart at most mouths. Three routes have bends under the 40 m side-route floor: C down to 22 m, F 26 m, G 30 m.",
+        "Superjump robustness is not proven: only about 70 m of straight water between the vortex exit (s 4041) and the lip (s 4112); s 4100 is a top wall hot spot (56-77 events a race); the flight reads lower than shipped (about 62-76 m over the water beneath against 83-102 m on the shipped course in the same rig). No scripted sweep like the shipped 360-run one was done; mandala hoops, aerial rings and air pickups must be refitted.",
+        "Wall contacts about double the shipped course (438-529 a race against 198-264, similar to Ironvale), mostly s 500, 900, 2100-2200, 2600, 4100. AI 3-lap median is 4:04-4:06, about 10% slower than the shipped course on the same rig; the AI best is under 4:00. A person's time was not measured.",
+        "Drops are gentle (19, 11, 10 deg) because steeper first drafts threw AI boats up to 36 m into the half-pipe walls; the thrill level may need a playtest pass. A bass ramp needs about 200 m of nearly straight water after it or the AI treats it as an obstacle and slows to as low as 14 kt.",
+        "Nothing was seen on screen: camera (high camera on this course; Heart ledge only 8-9 m over the belly edge), interior visibility (no darkness, no fog, rims lit, 24 m ceilings), draw and triangle budget (nine route meshes against three, 78% more side-route water), multiplayer, the repo test suite and the entry jumps for the Organ Pipes and Lotus Crown are all unverified. The Third Eye coil needs a larger corkscrew radius (about 90 m) to be raceable.",
+        "All checks are first-pass headless scratch scripts on the real engine (race rig had no obstacles, hazards, rings, destructibles or scenery; main loop only). The doorway was simulated with open walls and the drive tests used a simple pure-pursuit pilot on flat water."
+      ],
+      "file": "<scratch>\\ride-design-ride\\DESIGN.md"
+    },
+    {
+      "name": "THE GREAT LOTUS (SYNESTHESIA RAPIDS, Secret Hunter design)",
+      "pitch": "One compact, knotted theme-park ride (1.2 x 0.75 km, 4927 m lap) wrapped around a giant glowing lotus. It twists through 2028 deg of turning a lap (v0.2.0: 576), crosses over itself and has 11 hidden routes plus one air-only prize. These make 12 Echoes with 12 different hiding methods, two of them inside other secrets. The Great Lotus has 12 petals and each saved Echo lights one, so the secrets count lives in the world, not as an overlay. Measured on the repo's real spline: 20 % near-straight (was 58 %), 73 % of the lap tighter than R 150 (was none under R 180), no stacked channels closer than 26 m. Headless AI: 12 of 12 finish with 0 resets, solo median 3:54 from GO. The main route has been run by AI only. No secret route has been driven, the doorway they depend on does not exist yet, and nothing was seen on screen. Clues are one consistent language, and nothing about the visuals is an overlay.",
+      "rideSequence": [
+        "A Dream Dock s0-70: splash out of the superjump, the lit Great Lotus ahead",
+        "B Melting Spillway s70-561: right-left-right tie-dye canyon, R94-144, under the lift's deck; First Drop bass ramp near s345",
+        "C Lotus Lift s561-1413: 414 deg jet climb round the Lotus, 0 to 56 m, with a petal kink; you see the secret balcony and core inside it",
+        "D Sky Lagoon s1413-1560: breath and view, lotus arch, a faint rainbow behind a pane",
+        "E Mobius Twist s1560-1834: fast S through mobius rails and jellyfish, y 56",
+        "F Whale Hairpin s1834-2117: 180 deg, R85, round a breaching whale, cathedral 41+ m below",
+        "G Skywhale Run s2117-2456: wiggles beside flying whales, moonlight spilling over one parapet",
+        "H The Fall s2456-2687: curving 53 m plunge to the cathedral, up to 20 deg",
+        "I Rose Window Hairpin s2687-2970: 180 deg, R87, round a wall-sized rose window",
+        "J Cathedral nave and aisle s2970-3454: live-FFT monoliths, column slalom, Organ bass ramp near s3160",
+        "K Kaleidoscope Vortex s3454-4047: S-bending tunnel (tube s3510-3830), R111-139",
+        "L Light-waterfall Climb s4047-4431: banked 180 deg climb up falling light, 15 to 34 m",
+        "M Ego Lip run-up s4431-4533: 100 m straight, fins, lip at s4533",
+        "N Superjump s4533-4927: about 4.8 s airborne through four mandala hoops, peak about 59 m, splash back into the dock"
+      ],
+      "secrets": [
+        {
+          "name": "1 Tie-Dye Grotto (396 m, about 34 m saved)",
+          "howHidden": "Behind a curtain of light: three falls on the Spillway wall, two painted on solid rock, one hollow. Only the real one has foam and stray notes flowing under it.",
+          "howToGetIn": "Drive through the real fall at s196, right side. Any hull, any speed. This is the tutorial secret.",
+          "payoff": "Echo 1, one gold pod, a paint-pot cave with a mural clue to the Petal Perch. Rivals ignore it (secret flag).",
+          "engineNeeds": "Doorway (E2), secret flag (E3), light-fall curtain art (E11), Echo (E7)."
+        },
+        {
+          "name": "2 Bloom Room (216 m, about 80 m saved)",
+          "howHidden": "A closed lotus iris at the foot of the lift that looks like carving.",
+          "howToGetIn": "A beat-locked door at s662: open on the bass drop (phrase beats 8-16, 3.2 s of every 6.4 s), shut on the build. Four petal lamps count beats 5-8 like the bass ramps.",
+          "payoff": "Echo 2, one gold, a flower room whose petals open on each kick. Missing the beat just bumps off.",
+          "engineNeeds": "Beat-locked gate rule (E6), doorway, Echo."
+        },
+        {
+          "name": "3 Petal Perch (320 m, about 194 m saved)",
+          "howHidden": "A ledge 9 m above the banked lift water that looks like one of the Lotus's own petals.",
+          "howToGetIn": "Hit a petal-shaped reef ramp (about 14 x 26 x 3.4 m, near s900) fast, or Surge Vault, onto the ledge at s938. Engine report jump table suggests 89 % ramp alone at 8 m, 100 % with vault. Not tested on this ledge.",
+          "payoff": "Echo 3, a balcony spiral up the inside of the Lotus, rejoining the top of the lift at s1452.",
+          "engineNeeds": "Doorway, Echo, per-route swell calm (E8) so the ledge mouth stays consistent."
+        },
+        {
+          "name": "4 Heart of the Lotus (259 m, about 318 m saved, 346 m with the Perch)",
+          "howHidden": "Secret inside a secret: a stained-glass seed pod in the Perch wall, the only thing in the Lotus that beats off the kick.",
+          "howToGetIn": "Break the pod about 49 m into the Perch (any boat). Child route with its own entry and exit distances.",
+          "payoff": "Echo 4, one gold core, the crystal heart at the exact centre of the Lotus, then out the top onto the Sky Lagoon at s1592. The biggest prize that costs no Overdrive.",
+          "engineNeeds": "Doorway on a side-route parent (E2), AI skips routes off routes (E3), Echo."
+        },
+        {
+          "name": "5 Moon Pool / Mirror Sea (864 m, 244 m LONGER than the road it replaces)",
+          "howHidden": "Under the main river: a gap in the Skywhale Run parapet that looks like a sheet of moonlight spilling over the side. Notes rise from below as a clue.",
+          "howToGetIn": "Steer off the edge at s2172, right side: a spill that pitches to 34 deg and drops 54 m to sea level, with a soft landing zone. Not tested at this size.",
+          "payoff": "Echo 5, two gold, a black-glass sea reflecting an upside-down sky under the sky river. Tide boosters should bring the time close to level.",
+          "engineNeeds": "Doorway (drop), landing zone (exists), booster, Echo."
+        },
+        {
+          "name": "6 Whale's Belly (480 m, 64 m shorter than the rest of the pool)",
+          "howHidden": "Second secret inside a secret, hidden in plain sight: the sleeping whale reads as the pool's centrepiece island until its jaw is seen lying open at water level.",
+          "howToGetIn": "Steer into the jaws about 216 m into the Moon Pool; up the throat and over the blowhole, rejoining the pool.",
+          "payoff": "Echo 6, one gold, ribs, krill lanterns and a singing baby whale. The prototype blowhole is only a 23 m hump; a true launch must be tuned and tested.",
+          "engineNeeds": "Doorway on a side-route parent, crest tuning, Echo."
+        },
+        {
+          "name": "7 Rainbow Bridge (613 m, about 319 m saved)",
+          "howHidden": "Boost-only: a prism pane at the Sky Lagoon's left parapet with a faint rainbow behind it that seems to end in mid-air. The bridge is not drawn until the pane breaks.",
+          "howToGetIn": "Hit the pane at s1476 in Overdrive or armour; it is solid otherwise. Crimson pods lead up to it. The bridge unrolls ahead, arcs to 70 m over the cathedral, and lands on the Skywhale Run at s2408.",
+          "payoff": "Echo 7 at the apex, the biggest time save, skips the whale hairpin. Once broken it stays open for followers until arcade respawn.",
+          "engineNeeds": "Armour-only breakable (E5), hidden water until opened (E4), doorway, Echo."
+        },
+        {
+          "name": "8 Hall of Mirrors (299 m, about 89 m saved)",
+          "howHidden": "False wall: the Rose Window itself fills the inner wall of the hairpin. Every other pane breathes with the kick; the lowest lancet is dead still and the water streaks run under it.",
+          "howToGetIn": "Drive straight into the glass at s2704, inner side. It is a picture with no collision in front of a doorway.",
+          "payoff": "Echo 8, a tight R50 mirrored corridor with mirror portals and reflected boats (instanced scenery), out in the nave at s3092.",
+          "engineNeeds": "Doorway, dead-pane false-wall art (E11), Echo."
+        },
+        {
+          "name": "9 Stained-Glass Undercroft (500 m, 80 m longer)",
+          "howHidden": "A cracked stained-glass window in the nave's outer wall where the nave bends right; gold light leaks through on the bass.",
+          "howToGetIn": "Smash the pane at s3004 (any boat; plain hit keeps 70 % speed, Overdrive 97 %).",
+          "payoff": "Echo 9 and two gold in a crypt of organ pipes under the sky river: fuel bought with time. Out into the aisle at s3424.",
+          "engineNeeds": "Doorway plus breakable (exist), Echo."
+        },
+        {
+          "name": "10 Inside the Subwoofer (567 m, 43 m longer but boosted)",
+          "howHidden": "Door that opens only from lap 2: a wall-sized speaker cone at the vortex entry, solid on lap 1, with two light bars above it as the clue.",
+          "howToGetIn": "On lap 2 The Drop bursts the membrane (route tied to the existing catastrophe, open for laps 2 and 3). Trigger moves to about s2690, splash beside the cone.",
+          "payoff": "Echo 10, nested pulsing rings and a sub-bass cannon booster, out at s3986.",
+          "engineNeeds": "Catastrophe-gated route (exists) with hidden water until opened (E4), doorway, Echo."
+        },
+        {
+          "name": "11 Golden Sanctum (312 m, about 128 m saved)",
+          "howHidden": "A sealed gold door at the foot of the climb with three bell marks, passed every lap.",
+          "howToGetIn": "Ring three crystal bells over any laps of the same race (Spillway s318, Mobius Twist s1752, Cathedral s3176). Bells cost no speed, never respawn and ignore rival hulls; the door reads the shared broken-prop list.",
+          "payoff": "Echo 11, one gold straight into the superjump, a gold hall rising to the Ego Lip run-up.",
+          "engineNeeds": "Open-when-broken gate rule and breakable flags (E5, E6), doorway, Echo."
+        },
+        {
+          "name": "12 The Third Eye (no route)",
+          "howHidden": "Exists only in the air, 70 m above the water at s4663, inside the third mandala hoop; every hoop eye looks up at it.",
+          "howToGetIn": "Surge Vault at the Ego Lip. In my jump test 126 of 144 vaulted flights touched it (6 hulls, 3 speeds, Overdrive on and off, 4 press points) and 0 of 36 un-vaulted ones did.",
+          "payoff": "Echo 12, plus the Great Lotus opens for good when all 12 are found. Vaulted flights overshoot the 464 m of straight water, so the first Spillway bend needs soft walls and a landing zone.",
+          "engineNeeds": "Echo pickup volume only (E7), landing-zone and soft-wall work at the dock."
+        }
+      ],
+      "engineWork": [
+        "E1 Grid-trap fix behind a layout flag so Solaris and Ironvale project exactly as now (S)",
+        "E2 Doorway: one-sided per-route window in a hard wall into the child's footprint only, also for side-route parents; camera and AI honour it (S to M). The keystone of the design",
+        "E3 Secret flag: hidden from the minimap until found, AI ignores it and all routes off routes, no shortcut banner (S)",
+        "E4 Hide a route's water and walls until it opens by catastrophe or broken prop (S)",
+        "E5 Breakable flags: armorOnly, noRespawn, noSlow, humanOnly (S)",
+        "E6 Gate rules: beat-locked window; open once listed props are broken (S+S)",
+        "E7 Echo pickup volume, per-track saved secrets (stable ids), event, HUD callout, results line, track-card riddles, Great Lotus petal state (M)",
+        "E8 Per-route opt-out of beat-swell flattening so 22 mouths do not flatten the lap (S)",
+        "E9 Versioned record key for this track only (S)",
+        "E10 Anti-cheat allowances derived from the layout for courses with secrets; chained gain up to about 650 m a lap exceeds the current assumption; run net.room.honest (S)",
+        "E11 Neon curtain styles: light-fall and dead-pane false wall (S, art)",
+        "E12 Draw distance for secret water and interiors (S)",
+        "E13 Parametric secret-room shell and prop kit, radius 30 m or more to keep the 24 m rule (M, art)",
+        "E14 Test changes: rewrite synesthesia-layout; lift the 3-5 route cap for courses with secrets; exempt secret routes from the shorter-than-bypass, gold and raised-mouth rules; wider junction excuse (M)",
+        "E15 Optional: a choir layer per Echo and cosmetic milestone unlocks (S to M)",
+        "Move the hard-coded scenery anchors, terrain omit ranges, beat-swell calm spots, catalog length and pars; build the Great Lotus as an open lattice with no solid within 24 m above any channel",
+        "Build order: the ride first with every secret shut; keystones; Tier A (Grotto, Perch, Heart, Moon Pool, Mirrors, Undercroft, Subwoofer, Third Eye); Tier B (Bloom, Rainbow Bridge, Whale's Belly, Sanctum); E10 before any online release"
+      ],
+      "risks": [
+        "The doorway (E2) carries the whole design. The open-wall fallback opens both sides, leaves 40 m of invisible containment and meets the grid trap.",
+        "The main river is much busier: 2.8 wall events per boat-km in a 12-boat headless race (Solaris 2.05, Ironvale 3.37, current Synesthesia 1.32 in the same harness), 0 resets. The prototype had no hazards, obstacles or bass ramps. Widen or open radii if it feels tight.",
+        "Race length: AI solo median 3:54 from GO (range 3:53 to 4:17). A person is estimated at 3:15 to 3:45 but that is not measured. First trim: one vortex S (about 150 m).",
+        "Superjump: the straight run-up is only 100 m (current course about 270 m). More than half of the Third Eye vaults land past the 464 m of straight water, in the first Spillway bend. Needs soft walls, a wider dock, a landing zone and a full re-sweep.",
+        "Chained secrets can save about 650 m (roughly 10 s) a lap; records and online play need E10 and a version key.",
+        "Build size: eleven interiors is the long pole (Solaris's single grotto is about 2900 lines); the shell kit and tiers exist to manage it.",
+        "Performance unmeasured: side-route water grows from about 1990 m to about 4830 m plus 11 interiors; draw-distance culling is required.",
+        "Mouth and exit blends overlap the main at the same height for up to 133 m (mouths) and 170 m (exits) against the shared test's 70 m excuse; Bloom (38 m) and Heart (39 m) are just under the 40 m side-route minimum.",
+        "Untested set pieces: the Perch ledge, the 54 m Moon spill, the blowhole launch, the Bridge at 70 m, both relocated bass ramps. An AI hop of up to 10 m for 2.5 s in the vortex weave (s3720-3885) needs a look.",
+        "Nothing was seen on screen and no person drove it. Sight distances, clue readability, room brightness and secret difficulty are unverified; the vitest suite and a build were not run."
+      ],
+      "file": "<scratch>\\ride-design-secrets\\DESIGN.md"
+    },
+    {
+      "name": "SYNESTHESIA RAPIDS: THE RIDE (Hydro Thunder arcade design)",
+      "pitch": "A 4311 m lap that folds over itself like a theme-park ride: lotus hairpin, melt cascade, two climbing switchbacks, floating sky river, a 436 degree spiral drain, a cloister omega, a vortex helix and the superjump home. 60 % of the lap is tighter than R150 (shipped: 0 %) and the longest ground straight is 220 m. Six secret routes, each with a tell, a skill or timing to get in, an interior and an exit with a bang, plus a lap-2 course change: The Drop shatters the Rose Window floor and opens the Eye of the Drain. The headline result, measured on the real physics, is a music lock: the Weeping Wall ledge takes 0 of 36 boats with the bass ramp resting and 36 of 36 on the bass drop. All routes are real branches on the real spline, every entrance was driven headlessly, and no repo file was touched. Effects, zones and music reactivity are kept and re-anchored. Honest caveat: the AI median boat takes 4:18 for 3 laps (Ironvale 4:02 on the same harness), and nobody has driven it or seen it on screen.",
+      "rideSequence": [
+        "Splashdown basin 0-156 m: the superjump lands here, grid at s100, lap line s0",
+        "Lotus Bloom hairpin 156-435 m, R84, left 190 deg, rises 0 to 12 m around a giant lotus; secret 1 (Lotus Heart) leaves the inner edge at s176",
+        "Melt Cascade 435-604 m, R78 right 101 deg, 12 m fall, canyon walls begin",
+        "First Drop straight 604-816 m, 212 m, bass-music ramp at s661 is the key to secret 2; Weeping Wall ledge mouth at s706",
+        "Jacob's Ladder 816-1516 m: two R76 switchback hairpins climbing 1 to 50 m with current jets; zone change to Moebius at s1327",
+        "Sky River 1516-1735 m, 219 m, rolling crests, jets, jellyfish; Breach ramp s1625 throws you at the whale mouth (secret 3) at s1668",
+        "Lagoon hairpin 1735-2032 m, R80 left 212 deg around the whale's belly route",
+        "The Drain 2032-2625 m: R72, 436 degree spiral plunge from 54 to 14 m around the Rose Window glass floor; lap 2 The Drop shatters it and opens the Eye of the Drain (secret 4) from the inner rail s2200-2300",
+        "Nave 2625-2817 m, 192 m, equalizer monoliths, Organ bass ramp s2648; the mirror (secret 5) stands straight ahead at s2830",
+        "Cloister omega 2817-3323 m: R72 left, right, left, 14 to 21 to 9 m; the Mirror World runs under its infield and the Third Eye (secret 6) hides inside it",
+        "Vortex approach 3323-3477 m, then Kaleidoscope Vortex tunnel and Light Helix 3477-3835 m, R76 right 270 deg, climbing 8 to 32 m and passing 31 m over the nave floor",
+        "Ego straight 3835-4311 m: 12 deg climb, Ego Lip at s3991, 4.8 s flight through the mandala hoops, splashdown 343 m later (Ego's Crown pickup secret for a vault at the lip)"
+      ],
+      "secrets": [
+        {
+          "name": "1 LOTUS HEART (level, petal wall) - main s176 to 518, 190 m long, skips 152 m",
+          "howHidden": "Inner edge of the Lotus Bloom hairpin, right after the grid. A closed lotus bud with a petal wall (destructible reskinned as petals) across the mouth. Tells: pollen motes drift into it, the buoy light line stops at it, the bud swells once per bar (0.6 Hz, a smooth pulse).",
+          "howToGetIn": "Break the petals and slow to 70-90 kt: the interior is R43. Measured with the real physics and a pure-pursuit pilot: 12 of 18 at 70-90 kt, 0 of 18 at 100-136 kt (mouth 34 m wide narrowing to 22 m).",
+          "payoff": "152 m skipped (arithmetic: about 2.8 s of distance minus braking), a gold core (2.5 s Hyper Surge) and 2 crimson pods. It is the teaching secret: walls break and braking can be fast. Shipped AI took it in 13-16 of 36 boat-laps unflagged; policy: never.",
+          "engineNeeds": "One-sided doorway, secret flag (minimap and AI policy), grid-trap fix, petal-wall skin and a petal dome shell; lotus.ts petal tunnel hard-codes s96 to length-150 so its range must be re-set for a 190 m route."
+        },
+        {
+          "name": "2 WEEPING WALL (Jacob's Ladder) - ledge at s706, 629 m long, skips 257 m, the music lock",
+          "howHidden": "A raised ledge (+8.4 m) behind a tie-dye waterfall curtain weeping down the canyon wall at the end of the First Drop straight. The key is the beat-driven bass ramp at s661 (24 wide, 22 long, rests at 1.2 m, booms to 3.6 m); its four step lamps and the curtain ripple on the same beats. A rival vanishing into the wall on lap 2 is the other hint.",
+          "howToGetIn": "Hit the bass ramp on the drop. Measured, 3 hulls x 4 speeds x 3 lines, no vault, no boost: ramp resting 0/36, 2.8 m 7/36, 3.0 m 19/36, 3.2 m 28/36, 3.4 m 33/36, peak 3.6 m 36/36. The ramp stands at 3.0 m or more for 59 % of each 6.4 s phrase. Mouth distance is the knob: 45 m past the ramp 36/36, 60 m 21/36, 78 m 2/36. A vault also opens it at rest (4 of 6), so fuel is an alternative key. Do not boost into the peak ramp: at 160-190 kt it throws hulls 114-283 m into the next hairpin wall.",
+          "payoff": "257 m skipped, the biggest cut; a grotto stair of light climbing 9 to 62 m (R86 or wider), 2 crimson pods and a gold core, exits over the sky river. Miss costs: a 1-2 m hop and a landing back on the straight, no reset. Shipped AI took it in 10-16 of 36 boat-laps unflagged; policy: shortcut-hunters only, laps 2-3.",
+          "engineNeeds": "Doorway or open window on the right of the straight, secret flag with hunter AI policy, per-route beat-swell opt-out so the key ramp approach stays alive, neon waterfall curtain art (the neon theme only draws whale jaws for curtains), a grotto shell (terrain draws nothing for tunnels on this style)."
+        },
+        {
+          "name": "3 WHALE SWALLOW (yawning jaws, blowhole exit) - mouth s1668, 315 m long, skips 149 m",
+          "howHidden": "Not hidden but billboarded: a wireframe whale curls through the Lagoon hairpin, its jaws opening on a 6.4 s cycle (one 16-beat phrase), open 60 %. The mouth is 8.3 m above the sky river.",
+          "howToGetIn": "Hit the Breach ramp at s1625 (u -14) and time the jaws. Measured without the gate: 3.4 m ramp 16/18 at 100-136 kt and 18/18 fast; 4.9 m ramp 18/18. With a GateDef jaws gate (period 6.4 s, open 0.6): arriving in the open part of the cycle 6/6 at each of four phases, arriving closed 0/6, and 0 resets in 48 tries (boats bounce back to the sky river).",
+          "payoff": "149 m skipped, a belly with a pulsing heart (once per bar), a current jet, gold core and 2 pods, a Pearl gold core in a rib alcove reachable only with a Surge Vault, and a blowhole drop of 15 m onto the Drain lip. Shipped AI took it in 2-6 of 36 boat-laps unflagged; policy: shortcut-hunters only.",
+          "engineNeeds": "Secret flag, a phase field on GateDef to lock the jaws to the bar line (gates.ts phase is per list index today), whale belly interior shell (large; nothing solid may hang below the whale deck, which is only 14 m over the lagoon, 10 m under the 24 m clear-height rule), grid-trap fix."
+        },
+        {
+          "name": "4 EYE OF THE DRAIN (lap 2 only, The Drop changes the course) - mouth s2228, 359 m flume, skips 125 m",
+          "howHidden": "Does not exist on lap 1. The Drain spirals around a Rose Window: a flat stained-glass rose that is also the scenery hiding the route's water (the engine draws gated route water from the start). On lap 2 the leader passing s1700 arms The Drop; the bass impact, 2-3.6 s later on a bar line, shatters the glass and ring waves run out. BranchDef.catastrophe = the-drop works today.",
+          "howToGetIn": "After the shatter, the inner (right) rail at s2200-2300 opens onto a level-entry spiral flume (R41-45) that plunges 42 to 14 m inside the drain. Measured with a plain open window: braked 65-86 kt 16/18, cruise 95-120 kt 15/18 (Spectre weakest at 3-4 of 6). A first version that dropped boats 21 m onto the curve got 0/18, so it must be a level entry.",
+          "payoff": "125 m skipped, gold core and pods, and a course-changing spectacle every rider sees on lap 2. The route stays open on lap 3. Shipped AI used it in 0-1 of 36 boat-laps; policy: hunters, lap 2 on.",
+          "engineNeeds": "One-sided doorway (the window is 42 m above sea and the layout test forbids open edges over 6 m; it must also stay closed on lap 1), quiet unlock / hide route water until open, glass floor as a layout item exempt from the 24 m clear-height test, secret flag."
+        },
+        {
+          "name": "5 THE MIRROR THAT LIES (level, breakable mirror) - mouth s2830, 316 m, skips 234 m",
+          "howHidden": "At the end of the Nave, where the main turns left into the Cloister, a 22 m mirror wall (destructible kind masonry reskinned as mirror glass) stands straight ahead and shows the Nave's reflection running on instead of turning; it is the only wall whose reflection does not match the track. In arcade mode it returns 20 s after the player is 150 m past.",
+          "howToGetIn": "Do not turn. Measured 36/36 at 100-165 kt with no braking (3 hulls). It is the cheapest entrance and therefore the one most likely found by accident.",
+          "payoff": "234 m skipped, the biggest level cut: an inverted mirrored cathedral hall at nave height with a portal ring, a gold core, and the fork to the Third Eye. The shipped AI took it in 25-28 of 36 boat-laps (about 74 %), which is why the secret flag is mandatory; policy: never.",
+          "engineNeeds": "Doorway, secret flag, mirror skin, a hall shell (medium), the merge running 80-100 m parallel inside the main (the proven wall-burst exit), widened test junction window."
+        },
+        {
+          "name": "6 THE THIRD EYE (route off a route, inside the Mirror World) - claims main 2937-3251, 220 m loop",
+          "howHidden": "A second breakable mirror panel on the right of the Mirror World at its first quarter, leading to a room of eyes that exists only inside the secret.",
+          "howToGetIn": "Break the second mirror with the Mirror's wall open at the fork. Measured 36/36 at 75-120 kt from the Mirror (a child needs explicit entryS and exitS; auto values never enter it).",
+          "payoff": "About 40 m longer than the stretch it replaces, so it pays in fuel not metres: gold core, 2 crimson pods and a slingshot booster back onto the Mirror. The AI only plans routes while on the main line, so it never finds it.",
+          "engineNeeds": "Open wall window on the parent at the fork, secret flag, exemption of child routes from the shorter-than-the-bypass and ballistic-exit-lands-on-main tests."
+        },
+        {
+          "name": "7 EGO'S CROWN (pickup secret) and three caches",
+          "howHidden": "A fifth mandala hidden in the dark above the superjump arc at about lip + 215 m, 80 m up, carrying a gold core; three breakable barricades with crimson pairs on the Melt Cascade outside edge, Sky River left edge and the Cloister apex.",
+          "howToGetIn": "Hold a Surge Vault at the Ego Lip (the existing suite measured 5.8-7 s flights up to 89 m on the shipped lip; not rerun on the new layout, though the lip, climb and fall face are identical). Caches: break the barricade.",
+          "payoff": "Gold core (2.5 s Hyper Surge) and pods; bragging rights. Counts toward the SECRETS FOUND meter.",
+          "engineNeeds": "None for the pickups; the results-screen secrets-found log is the only optional addition."
+        }
+      ],
+      "engineWork": [
+        "1 Grid-trap fix (S): always score the cursor's own branch near cursor.s in TrackSpline.project and physics/TrackProjector.ts (keep them equal). Required before the open windows and stacks.",
+        "2 One-sided doorway (S): a layout field letting a hull out of a hard wall only into one target route's footprint (CollisionSystem.wallPenetration; check the camera hard-wall clamp); must stay closed while a gated route is hidden. Required; plain open walls removed both walls and a 42 m high Eye window breaks the 6 m rule.",
+        "3 secret flag on BranchDef (S): not on the minimap (ui/hud/partsBMapDraw.ts), AI policy never or hunter with a lap rule (ai/AIWorld.ts). Required: unflagged AI took the Mirror in about 74 % of boat-laps.",
+        "4 Quiet unlock / hide route water until open (S): the Eye's water is drawn from the start today.",
+        "5 Per-route beat-swell opt-out (S, then rerun the two bass-ramp suites): 12 route ends leave only 28 % of the lap with full swell and 50 % flat (shipped 53 % / 29 %); not flattening the raised, lap-2 and child routes gives 52 % full.",
+        "6 Net allowances derived from the layout (S) and a rerun of tests/net.room.honest.test.ts: all five main routes chained skip 917 m a lap against a 580 m note in checks.ts; every single route passes the online rule.",
+        "7 Record key version for this track only (S) plus lengthM 4311 and a new parTime; Solaris and Ironvale keys untouched.",
+        "8 Phase field on GateDef (S) so the whale jaws open on the bar line.",
+        "9 Secrets-found log on the results screen (S-M), built from the existing shortcut event.",
+        "Not needed: rail rides, curved cross-sections, portals, switches, moving obstacles. Art is the real cost: six new interiors (a new tunnel draws nothing on this terrain style), curtain, mirror and petal skins, glass floor."
+      ],
+      "risks": [
+        "Nothing was seen on screen and nobody has driven it; all entrances were driven by a pure-pursuit pilot on flat water. Spectre is the weak hull (3-4 of 6 into the Eye, 3 of 6 into the Lotus).",
+        "Pace: same 12-boat 3-lap AI harness, median boat Solaris 3:28-3:31, shipped Synesthesia 3:41-3:43, Ironvale 4:02-4:03, this design 4:18-4:20 with the AI blind to secrets and 3:57-4:04 when it uses them, so about 15 s over a 4 minute aim at AI pace. A player near 3:10-3:25 is only an estimate from the shipped par ratio. Trim levers are in the document (second ladder hairpin about 380 m, lagoon hairpin about 340 m; arithmetic only).",
+        "The roll-over crest at the mouth of the drain still launches AI boats about 9 m for 2.3 s in 8 of 18 laps and needs a longer rounded end.",
+        "The bass-ramp key peak throws boats at 160-190 kt 114-283 m into the next hairpin's outer wall; the AI behaviour around that ramp was not isolated.",
+        "The grid is at s100 and the Lotus hairpin starts at s156 (56 m), so a standing-start pile-up is untested; the superjump landing crosses the finish line in the air and vaulted flights (up to 7 s) were not tested on the new layout.",
+        "Ego's Crown vault flight was not rerun on the new layout; the five-route chain of 917 m was not run through the net checks; the vitest suite was not run, only the shared route tests replayed in scripts.",
+        "Tests will push back: the 3-5 route cap, the raised-mouth-over-3 m rule, open edges over 6 m, the 70 m junction window, pinned names and counts in synesthesia-layout.test.ts, and the 24 m clear-height rule for the glass floor and whale ribs.",
+        "Seven water meshes against four today, no frame-time measurement, and all new repeating motion must be registered with the flash governor; nothing here can see rendered content."
+      ],
+      "file": "<scratch>\\ride-design-hydro\\DESIGN.md"
+    }
+  ],
+  "final": {
+    "ownerSummary": "The track is now a theme-park ride, not a racing circuit. You climb a lift hill through a giant lotus, plunge down a melting flume, spiral up around a jellyfish, glide over the park on a sky river, get swallowed by a whale, burst out through a stained-glass window into a cathedral, corkscrew down under your own path, then climb the kaleidoscope tube to the big jump. Almost no plain straights remain. Nine hidden routes wait: a cracked wall panel, a waterfall that is really a door, an eye that opens on the beat, a heart you jump into with a secret inside it, a mirror you drive into, and two doors that appear only on laps two and three.",
+    "rideSequence": [
+      "1 Splashdown Lagoon (s 0-150, straight, y 0): release; lotus arch, sky river 51 m overhead, the ten-petal counter lotus on the left",
+      "2 Lotus Lift (s 150-569, L90 R145 then L90 R120, y 0 to 36): anticipation; vortex jets s 207-540, petals closing overhead; cracked parapet = secret A",
+      "3 Melt Drop (s 569-661, straight 19 deg plunge, y 33 to 14): drop into a running tie-dye flume; soft landing zone",
+      "4 Tie-Dye Half-Pipe (s 661-1000, R30 L60 R60 L30 at R108, bank 22): flow; visual half-pipe skirts above 24 m; molten falls = secret B",
+      "5 Jellyfish Corkscrew (s 1000-1756, L540 at R80, y 12 to 54): long build around a giant jellyfish; updraft jets, two tentacle veils, a cache; passes over the half-pipe and itself (21 m)",
+      "6 Mobius Sky Ribbon (s 1756-2029, S at R140, y 54-58): vista over the whole park; twisting right rail = secret D",
+      "7 Skywhale Coaster (s 2029-2601, two 90 deg turns at R130 plus an S): sky hills, a whale turns to face you; closed jellyfish eye = secret C",
+      "8 Swallowed (s 2601-2841, S at R190, y 52 to 38): jaws, ribbed gullet, then a 76 m wide belly with a beating heart ramp; secrets E and F",
+      "9 Blowhole and Rose Window (s 2841-2877, straight, y 38 to 32): slide out and fly through a 72 m rose window",
+      "10 Organ Nave (s 2877-3038, S at R230, y 32-30): live-FFT monoliths, organ ramp, The Drop speakers; lap 2 shatters the organ = secret H",
+      "11 Bell Tower Helix (s 3038-3529, L360 at R78, y 30 to 5): vertigo spiral that ends 22.6 m under its own entry; mirror on the outside of the first bend = secret G",
+      "12 Sunken Crypt and Tomb Corridor (s 3529-3789, S at R90 then a 150 m column corridor, y 5 to 4): quiet; secrets G and H come back out here",
+      "13 Kaleidoscope Vortex (s 3789-4188, R180 at R127, climbs 4 to 15): rising build inside the existing tube shell",
+      "14 Ego-Death Superjump (s 4188-4866): about 230 m light-waterfall climb to the Ego Lip at s 4412, flight through the mandala hoops with a gold eye above the arc, splash back into the lagoon"
+    ],
+    "secrets": [
+      "A The Rabbit Hole (melt): false wall. A cracked parapet panel with a pocket watch and a hopping neon rabbit at the top of the Lotus Lift (doorway s 440-505). Smash the panel, ride a flume of floating clocks back into the half-pipe at s 866. 473 m, 53 m longer than the road it skips, pays 1 gold 2 crimson. Scripted 6/6 (designer).",
+      "B The Lava Lamp Grotto (melt): false waterfall. Molten tie-dye falls on the left at the half-pipe's first bend (s 652-712); the falls run down everywhere except one strip that runs up. Do not turn, drive through. 44 m lava-lamp room, exits bursting through the canyon wall. 321 m, no distance cost, 1 gold 3 blue. Scripted 6/6 (designer).",
+      "C The Third Eye (mobius): timed. A closed iris on a giant jellyfish over the coaster interior, doorway s 2250-2345 on the inner side. Gate period 6.4 s, open half the time, locked to the bar; arriving closed means waiting then going through. Hovering dome room, gold core in the pupil. Moved from the too-tight corkscrew coil: measured by me 404 m, min radius 110 m, saves 71 m, scripted 6/6 with 0 wall events.",
+      "D The Mobius Underside (mobius): edge drop. The right rail of the sky ribbon twists under behind the veil (s 1824-1880); follow it over the edge and slide 20 m onto the underside of the ribbon with the park hanging upside down, light geyser back up at s 2118-2190. 452 m, costs 84 m, 1 gold 2 crimson. Scripted 6/6 turning in 95 m early, 3/6 at 55 m (designer); doorway to start 30 m earlier.",
+      "E The Heart Chamber (inside the whale): beat-locked jump. Hit the heart ramp (s 2707, u +24, 24 x 22 m, rest 1.2 to peak 3.6 m) when it is up, with a lamp row on beats 5-8, onto a ledge 38 m past it and 8 m up behind a rib. Measured by me over 72 arrivals: 23/36 get in with the ramp up, 3/36 with it down, 65/72 with a timed vault. Heart room, exit through the whale's flank. AI barred from the feeder ramp.",
+      "F The Pearl (inside E): nested. A pearly membrane on the far side of the heart room that reads as wall; brake to about 70 kt and smash it, ride a lens round a glowing pearl back into E. Pays 2 gold and the biggest callout, costs about 120 m. Scripted from E 3/6 (every 70 kt run made it); needs 5/6 at 70 kt after rebuilding with a larger radius.",
+      "G The Mirror World (cathedral): false wall. A tall mirror outside the Bell Tower's first bend (s 2996-3062) showing the nave, reflection half a beat late. Drive straight into your reflection: upside-down nave, mirrored carousel falling 22 m, second mirror, exit into the tomb corridor. About 615 m, saves about 130 m, 1 gold 2 blue. Scripted 6/6 with the old exit (designer); tail needs rebuilding to 45 m radius.",
+      "H The Organ Pipes (lap 2 and 3 only): event. Does not exist on lap 1; The Drop's lap-2 impact shatters the pipe organ. Take the fallen-pipe ramp (s 2928) and vault into the broken pipe, over the Bell Tower to y 50 and plunge down a pipe into the tomb corridor. Measured by me: 390 m, saves 380 m (the biggest), 1 gold; entry jump untested.",
+      "I The Lotus Crown (final lap only): event. A second catastrophe, the-bloom, fires as the leader crosses into lap 3 and the great lagoon lotus opens a petal ramp (s 74, u -20). Vault through the flower and across the lift hill to land on the Melt Drop lip. Measured by me: 331 m, saves 189 m, 1 gold; entry jump untested, two catastrophes together never run.",
+      "J Ego's Third Eye: air only. A gold core 130 m past the Ego Lip and 70 m up in a mandala hoop, reached only by a Surge Vault at the lip; fitted by a sweep (the secrets draft measured 126/144 vaulted and 0/36 un-vaulted flights on its own geometry).",
+      "Caches (not counted): three breakable barricades each hiding 2 crimson pods, near s 250 (lift inner rail), s 2300 (coaster apex), s 2860 (rose window slide).",
+      "Counter and clues: the lagoon lotus has ten petals, each secret you have ever found lights one (saved, no overlay), plus a callout 'SECRET FOUND n/10', stray notes drifting into mouths, an echo hum, a lotus sigil on each mouth, and real walls that breathe with the kick while fake ones do not."
+    ],
+    "engineWork": [
+      "1 Grid-trap fix in TrackSpline.project and TrackProjector (always score the cursor's own branch), behind a layout flag so Solaris and Ironvale project exactly as before (S, do first)",
+      "2 One-sided doorway: a wall window that lets a hull out only into the target route's footprint, opposite wall stays solid, camera clamp honours it, AI sees an ordinary wall (S-M; CollisionSystem, ChaseCameraRig, types)",
+      "3 Secret flag: off the minimap until found, AI never plans a secret, routes off routes or feeder ramps; hunter policy built but off (S; AIWorld, Racer, partsBMapDraw)",
+      "4 Discovery: a 'secret' event and callout for any secret branch, n/10 count, saved under secrets.synesthesia, results and track card line, one chime (S-M)",
+      "5 Hide a closed route's water until its catastrophe lands, for secrets H and I (S; WaterMeshBuilder, WaterSystem, Simulation)",
+      "6 Beat swell per-route opt-out so nine routes do not flatten the music swell; recheck ramp and lip sweeps (S, M risk)",
+      "7 Gate phase field phaseBeats so the Third Eye iris locks to the bar line (S)",
+      "8 Version this course's record key (synesthesia@2:mode), new lengthM, pars and checkpoint bonuses; Solaris and Ironvale keys untouched (S)",
+      "9 Neon curtain styles (jaws, waterfall, veil, mirror) and neon iris gate art chosen per curtain and gate (S, art)",
+      "10 Anchor every set piece by named layout landmarks instead of hard-coded distances, about 12 scenery files (S-M)",
+      "11 Interior shell builders for nine routes plus whale belly, tower, crypt, half-pipe skirts and jellyfish, on a shared kit with a brightness and 24 m ceiling rule (M-L, art)",
+      "12 Net allowances derived from the layout (skip <= 400 + 0.45*drive, claim/drive <= 2.9, chain rule) because one lap can chain 640 m (S)",
+      "13 Test-rule changes: route cap 5 to 9 for courses with secrets, two catastrophes, secret routes exempt from shorter-than-bypass, mouth-device, gold and raised-mouth rules, wider junction excuse, child routes exempt, thin decks of stacked channels exempt from the 24 m rule, retire tests pinned to the old course",
+      "14 Layout change found by experiment: a 150 m tomb corridor at the end of the Sunken Crypt (lap 4566 to 4866 m) so the superjump has a 230 m climbing run-up like v0.2.0"
+    ],
+    "acceptanceCriteria": [
+      "AC-01 Lap 4866 m within 1 percent; catalog lengthM within 1 percent of measured",
+      "AC-02 Turning at least 1850 deg; share with radius over 400 m at most 28 percent (design 24.7); longest such run at most 850 m and it is the superjump chain (822 m); every other run at most 160 m (design 140 and 86)",
+      "AC-03 Minimum main radius at least 70 m (design 73.1); share under R150 at least 55 percent (design 62.9)",
+      "AC-04 Three over/under crossings with vertical gaps 50.9, 21.1, 22.6 m (within 2 m); no main-over-main pair under 18 m",
+      "AC-05 Bank at most 22 deg, lowest banked edge at least 0.3 m over sea, climb at most 13 deg, fall at most 20 deg except the superjump face",
+      "AC-06 Longest gap between new events at most 450 m (v0.2.0 624 m), median at most 120 m, corkscrew at least 4 events and Bell Tower at least 3",
+      "AC-07 12 boats, 3 laps, 3 seeds, real physics and AI with full items: 12/12 finish, 0 resets, no boat under 10 kt for over 3 s after the first 5 s",
+      "AC-08 AI 3-lap median at most 270 s and best at most 250 s (measured main-only: median 253 and 258 s)",
+      "AC-09 Wall events per race at most 520 (measured 323 and 426 main-only; shipped 198-264; Ironvale 484-537)",
+      "AC-10 AI takes no secret: 0 boat-laps on any secret branch in 3 seeds x 3 laps and no boat launched onto a ledge by a feeder ramp",
+      "AC-11 Superjump sweep, 216 flights (9 hulls x 95/110/125 kt x offsets 0, +-8, +16 x Overdrive off/on) plus 48 vaulted: all fly, 0 tumbles, all land in the channel, no-vault landing at most 430 m and vault at most 520 m past the lip, un-vaulted peak at most 70 m, in-air wall contacts at most 80 of 216 (shipped 66, this layout 67), median airtime 4.2-5.0 s; the shipped 360-run superjump test adapted passes",
+      "AC-12 Air-only gold eye fitted so at least 70 percent of vaulted flights touch it and no un-vaulted flight does",
+      "AC-13 Both bass ramps pass the 360-run sweep; heart lock: ramp-only entry at least 55 percent with ramp up and at most 15 percent with it down (design 64 and 8), with a timed vault at least 85 percent (design 90)",
+      "AC-14 Nine hidden routes with the named kinds, all kind alt with a secret record, at least 6 kinds of hiding, at least one nested, one timed, two event-gated, one beat-locked; pickups as listed; one ring on every route that skips main rings",
+      "AC-15 Scripted driver reaches every route: levels A B C D G from the main with 3 hulls at 70 and 95 kt all 6 at 70 and at least 5 of 6 at 95; E per AC-13; F from E at least 5/6 at 70 kt; C closed arrivals wait at most 3.2 s then pass 24/24 with 0 resets; H and I 0/24 before their catastrophe, at least 22/24 after",
+      "AC-16 Escapable without a reset: scripted exit of all nine with 0 resets, progress never decreasing, laps counted correctly; a hands-off boat at 60 kt reaches the rejoin or stops at a wall within 25 s; no dead ends; every route radius at least 45 m; route-to-bypassed-stretch separation at least 4.5 m outside mouth and merge run-out; no wrong-branch handover in cursor-follow tests",
+      "AC-17 Doorways hold: 0/24 get out at 5 positions outside each doorway, at least 23/24 inside, the opposite wall stays solid; no secret on the minimap before discovery",
+      "AC-18 Named callout once per secret per profile, saved under secrets.synesthesia, lit petals after reload, count on results, profile reset clears, nothing on Solaris or Ironvale",
+      "AC-19 Honest scripted runs taking every route chain a lap allows (H+C+I = 640 m) pass net checks; a dishonest +300 m jump is refused",
+      "AC-20 Screenshot sheet from at least 40 stations (every 120 m of main, inside each route, at each doorway): water, boat and next 150 m always visible, no overlay, interior luminance at least 0.9 of the main river, every interior ceiling at least 24 m",
+      "AC-21 Every new repeating pattern registered in flashSafety at 2 Hz or slower, flash tests pass, no strobe, no warning text about the visuals",
+      "AC-22 synesthesia-post test unchanged and passing; Mirror World is real geometry with no screen flip",
+      "AC-23 Solaris and Ironvale untouched: empty git diff for their layout and scenery files, sim.golden passes with no snapshot change, all solaris and ironvale tests pass, projector differential test over 100000 queries identical, record keys unchanged",
+      "AC-24 Grid-trap regression (deck 25 m and 60 m above, level, 20 m below an open edge) shows 0 captures with the fix",
+      "AC-25 Beat swell full on at least 60 percent of the lap and flat on at most 25 percent; calm spots s 4112, 4242, 4412 kept",
+      "AC-26 Multiplayer: net suite and net.room.honest pass; net.sync.e2e Synesthesia case with one client taking E then F and a lap-2 catastrophe, both clients agree on branch, laps, catastrophe and broken props; mp-smoke passes on 127.0.0.1 on a port that is not 4173 or 24565",
+      "AC-27 New record key synesthesia@2:mode; old Synesthesia record not shown; Solaris and Ironvale keys byte-identical",
+      "AC-28 npm run typecheck, npm test and npm run build green; tracks-budget passes for Synesthesia (median draws at most 65, at most 800k triangles); no frame-rate benchmark run"
+    ],
+    "buildParts": [
+      {
+        "name": "Part 1. Engine core: contract types, projector fix, doorway, gate phase, camera",
+        "order": 1,
+        "owns": [
+          "src/core/types.ts",
+          "src/core/EventBus.ts",
+          "src/tracks/TrackSpline.ts",
+          "src/physics/TrackProjector.ts",
+          "src/physics/CollisionSystem.ts",
+          "src/physics/Simulation.ts",
+          "src/physics/world/gates.ts",
+          "src/camera/ChaseCameraRig.ts",
+          "tests/ride-engine-core.test.ts"
+        ],
+        "task": "Write the contract types once (DoorwayDef, SecretDef, BranchDef.secret/doorway, GateDef.phaseBeats/style, CurtainDef.style, TrackLayout.recordVersion/secretCount, 'secret' event). Change 1 behind a layout flag, change 2 doorway, gate phaseBeats, routeOpen(i) for the water layer. Tests AC-17, AC-23 differential, AC-24."
+      },
+      {
+        "name": "Part 2. Main loop geometry and landmarks",
+        "order": 1,
+        "owns": [
+          "src/tracks/layouts/ride/main.ts",
+          "src/tracks/layouts/ride/landmarks.ts",
+          "tests/ride-main.test.ts",
+          "tests/ride-ai-race.test.ts"
+        ],
+        "task": "Port appendix B exactly (turtle program with the 150 m tomb corridor, height/width/bank/waves/wall keys). Export buildRideMain() and RIDE_LANDMARKS. Tests for AC-01 to AC-06 and the 12-boat 3-lap AI race helper for AC-07 to AC-10."
+      },
+      {
+        "name": "Part 3. Test rules",
+        "order": 1,
+        "owns": [
+          "tests/tracks-layout.test.ts",
+          "tests/synesthesia-layout.test.ts",
+          "tests/synesthesia-scenery.test.ts",
+          "tests/synesthesia-sim.test.ts",
+          "tests/tracks-playable.test.ts",
+          "tests/tracks-budget.test.ts",
+          "tests/tracks-water.test.ts"
+        ],
+        "task": "Change 13 exactly, keeping every rule for Solaris and Ironvale. Rewrite synesthesia-layout.test.ts as invariants from the design (names, counts, three crossings, AC-14 data, superjump and bass-ramp sweeps, lap-2 and lap-3 catastrophes). They go red until later parts land."
+      },
+      {
+        "name": "Part 4. AI and minimap for secrets",
+        "order": 2,
+        "owns": [
+          "src/ai/AIWorld.ts",
+          "src/ai/Racer.ts",
+          "src/ui/hud/partsBMapDraw.ts",
+          "tests/ride-ai-secrets.test.ts"
+        ],
+        "task": "Change 3: AI ignores secret routes, routes off routes and feeder ramps; hunter policy built but off; minimap hides secret routes until found then draws them dashed."
+      },
+      {
+        "name": "Part 5. Discovery, saves, results, records",
+        "order": 2,
+        "owns": [
+          "src/physics/world/shortcuts.ts",
+          "src/ui/hud/partsALogic.ts",
+          "src/audio/eventRouter.ts",
+          "src/core/SettingsStore.ts",
+          "src/ui/screens/ResultsScreen.ts",
+          "src/ui/art/resultsLogic.ts",
+          "tests/ride-discovery.test.ts"
+        ],
+        "task": "Changes 4 and 8 (record key): secret event, named callout n/10, saved ids, results line, chime. AC-18 and AC-27."
+      },
+      {
+        "name": "Part 6. Online allowances and beat swell opt-out",
+        "order": 2,
+        "owns": [
+          "src/net/room/checks.ts",
+          "src/net/room/trackFacts.ts",
+          "src/water/AnalyticalWaves.ts",
+          "src/core/beatClock.ts",
+          "tests/ride-net-allowances.test.ts"
+        ],
+        "task": "Changes 12 and 6. AC-19 and AC-25."
+      },
+      {
+        "name": "Part 7. The nine hidden routes (data and scripted driver)",
+        "order": 2,
+        "owns": [
+          "src/tracks/layouts/ride/routes.ts",
+          "src/tracks/layouts/ride/routeBuild.ts",
+          "tests/ride-routes.test.ts"
+        ],
+        "task": "Build the nine routes from appendix C (Catmull-Rom, even 16 m spacing, radius relaxation), doorways, iris gate, secret records, child route F with explicit entryS/exitS, catastrophes the-drop (H) and the-bloom (I), route pickups and rings, RIDE_ROUTE_ITEMS, buildRideRoutes(). Port the pure-pursuit scripted driver. AC-14 to AC-16. Rebuild G tail and carousel and F lens to 45 m radius and re-measure G."
+      },
+      {
+        "name": "Part 8. Items, assembly and catalogue",
+        "order": 2,
+        "owns": [
+          "src/tracks/layouts/ride/items.ts",
+          "src/tracks/layouts/synesthesia.ts",
+          "src/tracks/layouts.ts",
+          "src/tracks/trackCatalog.ts",
+          "src/ui/art/trackCardSynesthesia.ts",
+          "tests/ride-items.test.ts"
+        ],
+        "task": "Main-line pickups, 28-36 rings, hazards, obstacles, destructibles and caches, boosters, ramps (heart, organ, lip), curtains (jaws s 2605, falls, veils, mirrors), checkpoints, landing zones, zones (ego 4030), portals, omit ranges, calm spots 4112/4242/4412, lengthM, pars, highlights. Assemble createSynesthesiaLayout() from parts 2 and 7 and keep the old SYNESTHESIA_* export names."
+      },
+      {
+        "name": "Part 9. Effects re-anchor, zones 1 and 2",
+        "order": 2,
+        "owns": [
+          "src/tracks/scenery/synesthesia/canyon.ts",
+          "src/tracks/scenery/synesthesia/lotus.ts",
+          "src/tracks/scenery/synesthesia/whales.ts",
+          "src/tracks/scenery/synesthesia/skyRibbon.ts",
+          "src/tracks/scenery/synesthesia/guide.ts",
+          "src/tracks/scenery/synesthesia/edges.ts"
+        ],
+        "task": "Move canyon, arches, petal tunnel (re-key by route id), whales, sky ribbon and guide to landmarks; edges.ts leaves every doorway range open and unmarked."
+      },
+      {
+        "name": "Part 10. Effects re-anchor, zones 3 and 4, stage",
+        "order": 2,
+        "owns": [
+          "src/tracks/scenery/synesthesia/cathedral.ts",
+          "src/tracks/scenery/synesthesia/monoliths.ts",
+          "src/tracks/scenery/synesthesia/dropSet.ts",
+          "src/tracks/scenery/synesthesia/ego.ts",
+          "src/tracks/scenery/synesthesia/vortex.ts",
+          "src/rendering/trip/stage.ts",
+          "src/water/TripWaterStyle.ts",
+          "src/app/App.ts"
+        ],
+        "task": "Re-anchor arches, windows, monoliths, The Drop point and trigger, tube, light waterfall and fins, hoops and splash mandala by lip offsets, EGO_LIP_S s 4412, funnel fade, stage superjump window, DROP IN orbit."
+      },
+      {
+        "name": "Part 11. Neon art set",
+        "order": 2,
+        "owns": [
+          "src/tracks/scenery/dynamic/neon/curtains.ts",
+          "src/tracks/scenery/dynamic/neon/destructibles.ts",
+          "src/tracks/scenery/dynamic/neon/gates.ts",
+          "src/tracks/scenery/dynamic/neon/ramps.ts",
+          "src/tracks/scenery/dynamic/neon/index.ts"
+        ],
+        "task": "Change 9: waterfall, veil, mirror and jaws curtains, iris gate, panel/petal/mirror/membrane destructible skins, petal ramp and fallen-pipe ramp, all pulses within flash rules."
+      },
+      {
+        "name": "Part 12. Interior kit, registry, terrain omits, water hide",
+        "order": 2,
+        "owns": [
+          "src/tracks/scenery/synesthesia/synKit.ts",
+          "src/tracks/scenery/synesthesia/terrainStyle.ts",
+          "src/tracks/scenery/synesthesia/index.ts",
+          "src/tracks/scenery/synesthesia/interiors/kit.ts",
+          "src/tracks/scenery/synesthesia/interiors/index.ts",
+          "src/tracks/scenery/synesthesia/interiors/rabbit.ts",
+          "src/tracks/scenery/synesthesia/interiors/grotto.ts",
+          "src/tracks/scenery/synesthesia/interiors/thirdEye.ts",
+          "src/tracks/scenery/synesthesia/interiors/underside.ts",
+          "src/tracks/scenery/synesthesia/interiors/heart.ts",
+          "src/tracks/scenery/synesthesia/interiors/pearl.ts",
+          "src/tracks/scenery/synesthesia/interiors/mirror.ts",
+          "src/tracks/scenery/synesthesia/interiors/organ.ts",
+          "src/tracks/scenery/synesthesia/interiors/bloom.ts",
+          "src/tracks/scenery/synesthesia/ride/index.ts",
+          "src/tracks/scenery/synesthesia/ride/halfPipe.ts",
+          "src/tracks/scenery/synesthesia/ride/jelly.ts",
+          "src/tracks/scenery/synesthesia/ride/counter.ts",
+          "src/tracks/scenery/synesthesia/ride/belly.ts",
+          "src/tracks/scenery/synesthesia/ride/tower.ts",
+          "src/tracks/scenery/synesthesia/ride/crypt.ts",
+          "src/water/WaterMeshBuilder.ts",
+          "src/water/WaterSystem.ts"
+        ],
+        "task": "Shell builder with lit rims, 24 m ceiling and brightness rule; register every interior and set-piece stub; terrain omit ranges keyed by route id; change 5 (route water visible only after its catastrophe); thin-deck skirt for the two stacks; distance culling helper for budget."
+      },
+      {
+        "name": "Part 13. Secret A, Rabbit Hole",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/interiors/rabbit.ts",
+          "tests/ride-interior-rabbit.test.ts"
+        ],
+        "task": "Cracked panel and hopping rabbit tell, clock flume, toadstool glows."
+      },
+      {
+        "name": "Part 14. Secret B, Lava Lamp Grotto",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/interiors/grotto.ts",
+          "tests/ride-interior-grotto.test.ts"
+        ],
+        "task": "Molten falls with one upward strip, lava-lamp room, wall-burst exit."
+      },
+      {
+        "name": "Part 15. Secret C, Third Eye",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/interiors/thirdEye.ts",
+          "tests/ride-interior-thirdEye.test.ts"
+        ],
+        "task": "Jellyfish dome over the coaster interior, beat-locked iris, pupil gold, the park below."
+      },
+      {
+        "name": "Part 16. Secret D, Mobius Underside",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/interiors/underside.ts",
+          "tests/ride-interior-underside.test.ts"
+        ],
+        "task": "Twisting rail and light stream tell, upside-down jellyfish and whales, light geyser exit."
+      },
+      {
+        "name": "Part 17. Secrets E and F, Heart Chamber and Pearl",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/interiors/heart.ts",
+          "src/tracks/scenery/synesthesia/interiors/pearl.ts",
+          "tests/ride-interior-heart.test.ts"
+        ],
+        "task": "Rib and lamp-row tell, heart room, pearly membrane, oyster hall, flank exit."
+      },
+      {
+        "name": "Part 18. Secret G, Mirror World",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/interiors/mirror.ts",
+          "tests/ride-interior-mirror.test.ts"
+        ],
+        "task": "Mirror frame with the late reflection, inverted nave hall, mirrored carousel, second mirror, tomb corridor exit; real geometry, no screen flip."
+      },
+      {
+        "name": "Part 19. Secret H, Organ Pipes",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/interiors/organ.ts",
+          "tests/ride-interior-organ.test.ts"
+        ],
+        "task": "Lap-2 shatter reveal, fallen pipe, pipe interior over the Bell Tower, plunge into the corridor."
+      },
+      {
+        "name": "Part 20. Secret I and the counter lotus",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/interiors/bloom.ts",
+          "src/tracks/scenery/synesthesia/ride/counter.ts",
+          "tests/ride-interior-bloom.test.ts"
+        ],
+        "task": "Lap-3 bloom, petal ramp scenery, ten-petal counter lotus reading saved secrets with no overlay."
+      },
+      {
+        "name": "Part 21. Main-line set pieces, zones 1 and 2",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/ride/halfPipe.ts",
+          "src/tracks/scenery/synesthesia/ride/jelly.ts",
+          "tests/ride-setpieces-a.test.ts"
+        ],
+        "task": "Half-pipe canyon skirts above 24 m, corkscrew jellyfish with tentacle veils and pod trail."
+      },
+      {
+        "name": "Part 22. Main-line set pieces, zone 3",
+        "order": 3,
+        "owns": [
+          "src/tracks/scenery/synesthesia/ride/belly.ts",
+          "src/tracks/scenery/synesthesia/ride/tower.ts",
+          "src/tracks/scenery/synesthesia/ride/crypt.ts",
+          "tests/ride-setpieces-b.test.ts"
+        ],
+        "task": "Whale belly and heart, stained-glass Bell Tower with veils, crypt and tomb corridor with the column slalom."
+      },
+      {
+        "name": "Part 23. Sweeps and tuning",
+        "order": 4,
+        "owns": [
+          "tests/ride-sweeps.test.ts",
+          "src/tracks/layouts/ride/main.ts",
+          "src/tracks/layouts/ride/items.ts",
+          "src/tracks/layouts/ride/routes.ts"
+        ],
+        "task": "Run AC-11, AC-12, AC-13 on the assembled course, fit the air-only eye and mandala heights, refit bass ramps, rerun AI races with the full item set (AC-07 to AC-10), tune until they pass, resolve the merge overlaps in risk 1."
+      },
+      {
+        "name": "Part 24. Multiplayer",
+        "order": 4,
+        "owns": [
+          "tests/net.room.honest.test.ts",
+          "tests/net.sync.e2e.test.ts",
+          "scripts/mp-smoke.mjs"
+        ],
+        "task": "AC-26: chain honest runs, e2e case with a client taking E then F and a lap-2 catastrophe, two-catastrophe check, loopback smoke on a port that is not 4173 or 24565."
+      },
+      {
+        "name": "Part 25. Release gate",
+        "order": 5,
+        "owns": [
+          "docs/tracks/synesthesia-layout.md",
+          "tests/synesthesia-flash.test.ts",
+          "tests/synesthesia-post.test.ts",
+          "dev/tracks-full-shots.mjs"
+        ],
+        "task": "AC-20 to AC-23, AC-27, AC-28: screenshot sheet, flash and overlay checks, Solaris and Ironvale untouched proof, full test suite and build; rewrite the layout reference; report every acceptance item pass or fail and call back the owning part for any fix."
+      }
+    ],
+    "risks": [
+      "Hidden-route merges and mouths are the main unfinished work: the shipped overlap rule flags 7 route pairs and my check still shows water sheets 0.1-6.4 m apart at every mouth and merge (G at the crypt end 0.4 m, F against E 0.1 m); reshape or widen the junction excuse",
+      "Three routes have bends under the 40 m floor in my re-run (Pearl 26 m, Mirror World 35 m, Organ Pipes 33 m); rebuild from denser anchors to 45 m",
+      "Wall contacts are about double the shipped course (323 and 426 a race main-only versus 198-264) and hazards will add more; AI 3-lap median 253-258 s versus 221-223 s on the shipped course; a person's time is not measured",
+      "The R127 vortex hairpin: a no-braking pilot touches a wall before the lip in 156 of 216 flights versus 48 on the shipped corner; the AI takes it with 0 resets, but widen the tube if a playtest finds it rough",
+      "Entry jumps for H and I, the lap-3 catastrophe and two catastrophes together were never run (code read says the sim and net layer support it); fallback is to open the Lotus Crown on lap 2",
+      "Drops are gentle (19, 11, 10 deg) because steeper drafts threw boats 36 m into the walls; thrill level needs a playtest, one drop at a time",
+      "Interior build size is the long pole (Solaris's one grotto is about 2900 lines); the kit and nine parallel parts mitigate it, and the counter reads from what shipped",
+      "Performance is unmeasured: nine route water meshes versus three, 78 percent more side-route water, many interiors; cull by distance and run the budget test, no benchmarks",
+      "Doorway (change 2) carries the design; the open-wall fallback also removes the opposite wall, leaves 40 m of invisible containment and must not ship",
+      "Nothing was seen on screen and no person has driven any of it: clear view, clue readability, camera under stacked routes and the feel of every secret remain unverified; slalom and gauntlet modes on this course were not run"
+    ],
+    "designFile": "<repo>\\docs\\tracks\\synesthesia-ride-design.md"
+  }
+}

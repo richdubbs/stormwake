@@ -11,8 +11,9 @@ import { MEDAL_CSS, createMedalArt } from '../art/medals';
 import {
   ArmGate, MEDAL_NAME, champItems, ofLabel, UNLOCK_SUB, UNLOCK_TITLE, buttonPlan, champRowHeight, fmtMargin, headerText,
   heroIsPosition, isSolo, kickerParts, lapView, medalFor, photoFinishView, pilotView, playerRank, positionView, rankChampionship,
-  netButtonPlan, netStatusText, resultsKind, rewardView, ringsView, roundPips, standingViews, standingsRowHeight, timeView,
-  type ButtonPlan, type ChampItem, type NetButtonPlan, type NetResultAction, type RewardView, type RowView,
+  netButtonPlan, netStatusText, resultsKind, rewardView, ringsView, roundPips, secretsView, standingViews, standingsRowHeight,
+  timeView, SECRETS_LABEL,
+  type ButtonPlan, type ChampItem, type NetButtonPlan, type NetResultAction, type RewardView, type RowView, type SecretsView,
 } from '../art/resultsLogic';
 import type { NetResultsView } from '../../net/uiTypes';
 import { lockOpenArt, phantomArt, shutterArt, stopwatchArt, trophyArt } from '../art/resultsArt';
@@ -113,6 +114,8 @@ export const RESULTS_CSS = /* css */ `
   background: rgba(120,170,200,.16); border-left: 3px solid var(--sw-cyan); }
 .rs-chip b { font-family: var(--sw-mono); font-style: normal; font-weight: 800; letter-spacing: 0; }
 .rs-chip--bad { border-left-color: var(--sw-crimson); background: rgba(255,42,75,.16); } .rs-chip--bad b { color: #ff7d92; }
+.rs-chip--secret { border-left-color: var(--sw-gold); background: rgba(255,208,0,.14); } .rs-chip--secret b { color: #ffe680; }
+.rs-chip--secret.is-new { background: rgba(255,208,0,.28); }
 
 .rs-lap { position: relative; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; padding: 8px 12px; color: #d6b8ff;
   background: linear-gradient(90deg, rgba(138,92,255,.28), rgba(138,92,255,.06)); border-left: 3px solid var(--sw-violet); animation: rs-in-left .45s var(--sw-ease-out) .62s backwards; }
@@ -406,6 +409,17 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
 
   const newBadge = (text: string): HTMLElement => span('sw-badge sw-badge--gold rs-new', text);
 
+  /** The course's hidden routes found so far, or null when it has none. Read from the profile, so it is final when shown. */
+  const secretsOf = (r: RaceResults): SecretsView | null => {
+    const track = r.config.trackId;
+    const store = ctx.settings;
+    return secretsView(store.secretTotal(track), store.secretsFound(track).length, store.freshSecrets(track).length);
+  };
+
+  const secretsChip = (v: SecretsView): HTMLElement =>
+    div(`rs-chip rs-chip--secret${v.fresh > 0 ? ' is-new' : ''}`, `${SECRETS_LABEL} `, el('b', { text: v.count }),
+      v.fresh > 0 && el('b', { text: v.freshText }));
+
   const buildHead = (r: RaceResults, ch: ChampionshipView | null): HTMLElement => {
     const track = TRACK_BY_ID[r.config.trackId];
     const title = div('rs-title',
@@ -473,6 +487,8 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
     const chips: HTMLElement[] = [];
     if (rings) chips.push(div('rs-chip', 'RINGS ', el('b', { text: `${rings.passed}/${rings.total}` })));
     if (tv.penalty) chips.push(div('rs-chip rs-chip--bad', el('b', { text: tv.penalty }), ' PENALTIES'));
+    const secrets = secretsOf(r);
+    if (secrets) chips.push(secretsChip(secrets));
     card.appendChild(div('rs-timeblock',
       div('sw-label', 'TOTAL TIME'),
       div('rs-timeline', span(`rs-time sw-num${tv.dnf ? ' is-dnf' : ''}${tv.total.length >= 9 ? ' is-long' : ''}`, tv.total), rec.newTotal && newBadge('NEW BEST')),
@@ -531,6 +547,11 @@ export function createResultsScreen(ctx: UIContext): ResultsScreen {
       for (let k = 0; k < rings.total; k++) gauge.appendChild(el('i', { class: k < rings.passed ? '' : 'is-miss' }));
       panel.appendChild(row('', 'RINGS', div('rs-ringline',
         div('rs-ringline__top', span('rs-sum__v sw-num', `${rings.passed} / ${rings.total}`), el('small', { class: 'rs-sub', text: `${rings.pct}% THREADED` })), gauge)));
+    }
+    const secrets = secretsOf(r);
+    if (secrets) {
+      panel.appendChild(row('', SECRETS_LABEL, div('rs-sum__v sw-num', secrets.count,
+        secrets.fresh > 0 && el('small', { text: secrets.freshText }))));
     }
     const flags: Node[] = [];
     if (rec.newTotal) flags.push(span('rs-flare', 'NEW BEST TIME'));

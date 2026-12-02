@@ -31,6 +31,7 @@ import {
 } from '../core/types';
 import type { TrackSpline } from '../tracks/TrackSpline';
 import { SKIRT } from '../water/WaterMeshBuilder';
+import { rivalHullDistance } from './rivalHulls';
 import { SpringChannel } from './spring';
 import { TraumaShake } from './TraumaShake';
 import { CAMERA, fovForSpeed } from './tuning';
@@ -82,6 +83,13 @@ export interface ChaseCameraRig extends IChaseCameraRig {
   startPodium(target: THREE.Vector3, winner: BoatState): void;
   setTripView(view: TripView | null): void;
   writeProbeView(out: THREE.PerspectiveCamera): void;
+  /**
+   * The music-reactive course only: the drawn boats (their visual roots, boat i at index i), with `followed` the index
+   * of the one the camera follows. The chase and look-back lens then keeps CAMERA.rivals.margin from every other boat's
+   * hull, eased, so that a rival overtaking through the camera never has a wing under the lens. null (the default, and
+   * every other course) leaves the camera exactly as it was.
+   */
+  setRivals(roots: readonly (THREE.Object3D | undefined)[] | null, followed: number): void;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -165,6 +173,13 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   private launchKick = 0;
 
   private bowMount: Readonly<{ x: number; y: number; z: number }> | null = null;
+
+  // Other boats (setRivals): the drawn hulls and the eased offset that keeps the lens off them.
+  private rivals: readonly (THREE.Object3D | undefined)[] | null = null;
+  private rivalFollowed = 0;
+  private readonly rivalPush = new THREE.Vector3();
+  private readonly rivalWant = new THREE.Vector3();
+  private readonly rivalDir = new THREE.Vector3();
 
   // Trip view: targets, eased values, and what is currently on the camera.
   private tripFovTarget = 0;
@@ -261,6 +276,12 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
 
   setBowMount(mount: Readonly<{ x: number; y: number; z: number }> | null): void {
     this.bowMount = mount;
+  }
+
+  setRivals(roots: readonly (THREE.Object3D | undefined)[] | null, followed: number): void {
+    this.rivals = roots;
+    this.rivalFollowed = followed;
+    if (!roots) this.rivalPush.set(0, 0, 0);
   }
 
   setTripView(view: TripView | null): void {
@@ -462,8 +483,10 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       }
     }
 
-    // 6. Clearance: hard walls, hull, water. A craft's own mount is verified clear of its hull, and some sit
-    // nearer the origin than the push-out radius.
+    // 6. Clearance: other boats, hard walls, hull, water. A craft's own mount is verified clear of its hull, and
+    // some sit nearer the origin than the push-out radius. The other boats first: the walls and the water have the last
+    // word on where the lens may end up.
+    if (this.rivals !== null && !bow) this.rivalClearance(P, dt, snapping);
     this.constrain(P, boat, spline, water, dt, !ownMount);
     const beat = bow ? null : asBeatWater(water);
     if (beat) this.beatClearance(P, T, boat, spline, beat, dt, snapping, !lookingBack);
@@ -800,6 +823,38 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
   }
 
   /**
+   * Keep P CAMERA.rivals.margin away from every other boat's hull (setRivals): the nearest surface of each one pushes the
+   * lens away from it by the shortfall. Measured from where the lens would be without the push (nothing feeds back), and
+   * eased: a fast step out, a slower return. Mutates P in place.
+   */
+  private rivalClearance(P: THREE.Vector3, dt: number, snapping: boolean): void {
+    const rc = CAMERA.rivals;
+    const roots = this.rivals!;
+    const want = this.rivalWant.set(0, 0, 0);
+    // Surfaces up to this far are searched, so that a lens already inside a hull is found and sent out through its face.
+    const search = rc.margin + 1.5;
+    for (let i = 0; i < roots.length; i++) {
+      const root = roots[i];
+      if (!root || i === this.rivalFollowed || !root.visible) continue;
+      const rx = root.position.x - P.x;
+      const ry = root.position.y - P.y;
+      const rz = root.position.z - P.z;
+      if (!(rx * rx + ry * ry + rz * rz < rc.reach * rc.reach)) continue;
+      const d = rivalHullDistance(root, P, search, this.rivalDir);
+      if (d < rc.margin) want.addScaledVector(this.rivalDir, rc.margin - d);
+    }
+    const push = this.rivalPush;
+    if (snapping) {
+      push.copy(want);
+    } else if (dt > 0) {
+      const rate = want.lengthSq() + 1e-9 >= push.lengthSq() ? rc.attackRate : rc.releaseRate;
+      push.lerp(want, 1 - Math.exp(-rate * dt));
+      if (push.lengthSq() < 1e-8 && want.lengthSq() === 0) push.set(0, 0, 0);
+    }
+    if (push.x !== 0 || push.y !== 0 || push.z !== 0) P.add(push);
+  }
+
+  /**
    * Keep P out of the water, out of hard channel walls and out of the hull. Mutates P in place.
    * Hard-wall pull-in is instant when it grows (never a frame outside) and releases over ~80 ms.
    */
@@ -989,6 +1044,9 @@ class ChaseCameraRigImpl implements ChaseCameraRig {
       const excess = Math.abs(uc) - limit;
       if (!(excess > 1e-3)) return moved;
       const sign = uc >= 0 ? 1 : -1;
+      // A doorway (BranchDef.doorway) is a hole in this wall for the hull, and so for the lens that follows it: inside
+      // the route's footprint, in the window, on the doorway's side, the wall is not there.
+      if (spline.hasDoorways && spline.doorwayOpen(s.branch, s.s, sign, p.x, p.y, p.z)) return moved;
       const ub = (B.x - s.cx) * s.rx + (B.z - s.cz) * s.rz;
       // The boat itself is clearly outside this channel (another layer, off course, over land): nothing to protect.
       if (Math.abs(ub) > s.halfWidth + cl.wallBoatSlack) return moved;

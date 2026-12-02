@@ -44,6 +44,8 @@ const BEAT_CORE = 0.28;
 const BEAT_RING = 0.16;
 const POP_SECONDS = 0.15;
 const CULL = 520;
+/** Height of the shaft over a gold pod on a hidden route, m: well under every room's 24 m ceiling. */
+export const SECRET_BEAM_M = 14;
 /** Tube radius of a unit ring. */
 const RING_TUBE = 0.06;
 /**
@@ -177,8 +179,11 @@ export const buildNeonPickups: SceneryModule = (ctx: BuildContext) => {
   for (let i = 0; i < n; i++) {
     const kind = pickups[i]!.kind;
     if (kind === 'gold') {
+      // a gold pod of a hidden route must not announce the route from across the park: it keeps a short shaft that
+      // the room's own walls hide (the clues are the notes, the sigil and each route's own tell)
+      const hidden = ctx.layout.branches[pickups[i]!.branch]?.secret !== undefined;
       const beam = ctx.fx.beam({
-        radiusBottom: 0.9, radiusTop: 2.2, height: 220, color: NEON.gold, intensity: 3.4, flicker: 0,
+        radiusBottom: 0.9, radiusTop: hidden ? 1.4 : 2.2, height: hidden ? SECRET_BEAM_M : 220, color: NEON.gold, intensity: 3.4, flicker: 0,
       });
       beam.position.set(px[i]!, py[i]! - 0.5, pz[i]!);
       owner.obj(beam, ctx.root);

@@ -136,6 +136,21 @@ export const CAMERA = {
     liftReleaseRate: 3, // 1/s
   },
 
+  /**
+   * Clearance from the other boats (the music-reactive course only: the rig is given their hulls by the App, and nowhere
+   * else). The lens keeps this far from every rival's surface, so that a rival overtaking THROUGH the chase camera never
+   * puts a wing under the lens (see camera/rivalHulls). It moves the lens, never the boat: nothing pops in or out.
+   */
+  rivals: {
+    /** Least distance from the lens to a rival's surface, m: over the near plane's corner reach (0.6 m) with room to spare. */
+    margin: 1.0,
+    /** Hulls whose origin is further than this from the lens are not measured, m. */
+    reach: 14,
+    /** The lens steps out at this rate and comes back at the slower one, 1/s. */
+    attackRate: 36,
+    releaseRate: 7,
+  },
+
   /** PERFECT SUPER START (spec 2.2): the camera is thrown back and snaps in again, with an FOV punch and blur. */
   superStart: {
     aftImpulse: 22, // m/s into the arm spring: about 2 m of pull-back, back within about half a second

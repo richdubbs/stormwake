@@ -1,11 +1,13 @@
 /**
  * Zone 4, The Ego-Death Superjump:
- *  - side ribbons of rising light standing in the sea along the light-waterfall climb, golden-angle flower spirals
- *    pouring upward (the funnel on the water itself belongs to the water look);
- *  - the launch structure around the Ego Lip: two pairs of horn fins, entirely outside |u| > halfWidth;
- *  - the mandala rings on the superjump arc (the layout's four, radius 31): slim DMT-painted hoops turning against
- *    each other, eyes looking out of the third, swelling outward on every beat. Slim on purpose, so that they never
- *    cover the view (see MANDALA_HOOP_M). Their geometry stays clear of the flight line; the parts that would cross
+ *  - side ribbons of rising light standing in the sea along the light-waterfall climb (RIDE_LANDMARKS.lightfall, real s
+ *    4182 up to the lip, 230 m), golden-angle flower spirals pouring upward (the funnel on the water itself belongs to
+ *    the water look);
+ *  - the launch structure around the Ego Lip (RIDE_LANDMARKS.lip, real s 4412): two pairs of horn fins, entirely
+ *    outside |u| > halfWidth;
+ *  - the mandala rings on the superjump arc (the layout's four, radius 31, 56, 106, 156 and 206 m past the lip): slim
+ *    DMT-painted hoops turning against each other, eyes looking out of the third, swelling outward on every beat. Slim
+ *    on purpose, so that they never cover the view (see MANDALA_HOOP_M). Their geometry stays clear of the flight line; the parts that would cross
  *    a channel below 24 m are simply left out, so the lowest is a crown over it.
  */
 import * as THREE from 'three/webgpu';
@@ -14,7 +16,8 @@ import { createTrackSample } from '../../../core/types';
 import { courseBeat, courseColor } from '../../../rendering/trip/courseDmt';
 import { dmtPixelNode, dmtSignalNode } from '../../../rendering/trip/dmt/mapping';
 import { T, type Node } from '../../../rendering/vfx/tsl';
-import { SYNESTHESIA_LANDMARKS, SYNESTHESIA_MANDALAS, SYNESTHESIA_SECTORS } from '../../layouts/synesthesia';
+import { RIDE_LANDMARKS } from '../../layouts/ride/landmarks';
+import { SYNESTHESIA_EYE_HOOP, SYNESTHESIA_MANDALAS, SYNESTHESIA_TUBE } from '../../layouts/synesthesia';
 import type { BuildContext, SceneryModule, TrackFrame } from '../kit/types';
 import {
   AttrGrid, CLEAR_H, MANDALA_SPOKE_HZ, MANDALA_SPOKE_HZ_REDUCE, SYN, SYN_PATTERNS, additiveMaterial, courseMotion,
@@ -25,6 +28,10 @@ import {
 /** [offset beyond the channel edge (m), height of the ribbon top over the water there, lean outward at the top] */
 const RIBBONS: ReadonlyArray<readonly [number, number, number]> = [[4.6, 5, 1.2], [9.5, 11, 3], [16.5, 19, 5.5]];
 const SEA_FOOT_Y = -3;
+/** The ribbons run on past the lip this far (m) and fade out, as in v0.2.0 (84 m past its lip). */
+const RIBBON_PAST_LIP_M = 84;
+/** ... and start this far after the vortex mouth ring (the tube's exit), so no ribbon touches the ring. */
+const RIBBON_AFTER_TUBE_M = 4;
 /** Metres per unit of the ribbons' flowers, and how fast they pour upward, m/s. */
 const RISE_TILE_M = 13;
 const RISE_MPS = 9;
@@ -55,9 +62,8 @@ function riseMaterial(shared: SynShared, motion: CourseMotion): THREE.MeshBasicN
 }
 
 function buildRibbonsUp(ctx: BuildContext, shared: SynShared): void {
-  const { s0, s1 } = SYNESTHESIA_SECTORS.lightWaterfall;
-  const from = s0;
-  const to = s1 + 90;
+  const from = Math.max(RIDE_LANDMARKS.lightfall.s, SYNESTHESIA_TUBE.s1 + RIBBON_AFTER_TUBE_M);
+  const to = RIDE_LANDMARKS.lip.s + RIBBON_PAST_LIP_M;
   const stations = span(from, to, ctx.q.quality === 'low' ? 12 : ctx.q.quality === 'medium' ? 9 : 6);
   const sample = createTrackSample();
   const grid = new AttrGrid([['aRise', 3]]);
@@ -98,7 +104,7 @@ const HORN: ReadonlyArray<readonly [number, number, number]> = [
 ];
 
 function launchFins(ctx: BuildContext): void {
-  const lip = SYNESTHESIA_LANDMARKS.egoLip!.s;
+  const lip = RIDE_LANDMARKS.lip.s;
   const spacing = SYN_PATTERNS.launchFins.periodM;
   const frame = {} as TrackFrame;
   const pairs: ReadonlyArray<readonly [number, number]> = [[lip - spacing, 0.74], [lip, 1.1]];
@@ -168,8 +174,11 @@ export const MANDALA_HOOP_M = 1.7;
 const EYE_HOOP_M = 2.6;
 /** How far a ring swells outward at the top of a beat, m. */
 export const MANDALA_SWELL_M = 3;
-/** The third ring of the layout looks back: three eyes on it, at these angles (turns) and this size, m. */
-const EYE_RING = 2;
+/**
+ * The ring that carries the air-only gold eye (secret J; the layout's SYNESTHESIA_EYE_HOOP, the third) looks back: three
+ * eyes on it, at these angles (turns) and this size, m.
+ */
+const EYE_RING: number = SYNESTHESIA_EYE_HOOP;
 const EYE_TURNS = [0.25, 0.5833, 0.9167] as const;
 const EYE_SIZE_M = 0.95;
 

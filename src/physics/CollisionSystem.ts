@@ -159,6 +159,9 @@ const pairIndex = (a: number, b: number): number => (a < b ? a * MAX_BOATS + b :
 
 export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): CollisionSystem {
   const world = ctx.world;
+  const spline = ctx.spline;
+  const hasDoorways = spline.hasDoorways;
+  const hidden = ctx.projector.hidden; // routes that do not exist yet: their doorway stays shut
   const obs = poses.obstacles;
   const gates = poses.gates;
   const ramps = poses.solidRamps;
@@ -455,7 +458,15 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
     wallSide = u >= 0 ? 1 : -1;
     wallNx = -wallSide * q.rx;
     wallNz = -wallSide * q.rz;
-    return wallSide * u + wallExt - bound;
+    const pen = wallSide * u + wallExt - bound;
+    // A doorway (BranchDef.doorway): a window in a hard or soft wall that lets a hull out, on its own side only,
+    // into the footprint of the route it opens into. Anywhere else, on the opposite wall, and for a rival (AI) hull
+    // unless the secret is a `hunter` one, the wall stays solid.
+    if (pen > 0 && hasDoorways && q.wall !== 'open'
+      && spline.doorwayOpen(q.branch, q.s, wallSide, p.x, p.y, p.z, hidden, !b.state.isPlayer || b.state.aiDriven === true)) {
+      return 0;
+    }
+    return pen;
   }
 
   function wallPass(b: BoatDyn, dt: number): void {

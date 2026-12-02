@@ -237,7 +237,10 @@ export class RaceSession implements IRaceSession {
         }
       }
     } else {
-      if (this.attract) this.director.addRacer(this.player, SILENT_AI_ARCHETYPE, (this.rng() * 4294967296) >>> 0);
+      if (this.attract) {
+        this.player.aiDriven = true; // the backdrop's boat 0 is a rival to the hidden routes, like the other eleven
+        this.director.addRacer(this.player, SILENT_AI_ARCHETYPE, (this.rng() * 4294967296) >>> 0);
+      }
       for (let i = 1; i < n; i++) {
         this.director.addRacer(this.boats[i]!, RIVALS[i - 1]!.archetype, (this.rng() * 4294967296) >>> 0);
       }

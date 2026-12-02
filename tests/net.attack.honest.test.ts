@@ -134,7 +134,9 @@ describe('honest claims replayed after dropped links are all accepted', () => {
       console.log(`[${track}] ${expected.length} claims, ${replayed} of them replayed after a drop, ${missing.length} refused`);
       expect(retired).toEqual([]);
       expect(missing).toEqual([]);
-      expect(replayed).toBeGreaterThan(20);
+      // enough claims fell inside a drop to prove the replay (the ride's rivals take no hidden route, so it has fewer pickups to
+      // claim than the first count of 24 that included route pods: 20 to 24 across builds)
+      expect(replayed).toBeGreaterThan(10);
     }, 300_000);
   }
 });

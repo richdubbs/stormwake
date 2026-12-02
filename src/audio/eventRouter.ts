@@ -18,6 +18,9 @@ export interface RouterSink {
   fieldSize?(): number;
 }
 
+/** How a callout of a new hidden-route find begins (ui/hud/partsALogic SECRET_FOUND; a test holds the two equal). */
+export const SECRET_CALLOUT_PREFIX = 'SECRET FOUND';
+
 const RIVAL_RANGE = 170; // m: farther rival one-shots are inaudible anyway
 const WORLD_RANGE = 650;
 
@@ -177,6 +180,11 @@ export class EventRouter {
       case 'shortcut':
         if (player) { s.sfx('shortcut_chime', 1, 1, false, 0, 0, 0, 0); s.cue('secretShortcut'); }
         break;
+      case 'secret':
+        // One chime when the player is on a hidden route, whether or not it is new to the profile. The voice is kept for
+        // a new find: it comes with its callout (below), which only a new find posts.
+        if (player) s.sfx('shortcut_chime', 1, 1, false, 0, 0, 0, 0);
+        break;
       case 'ring:pass': {
         if (!player) break;
         s.sfx('ring_chime', 1, Math.pow(2, ringSemitones(v) / 12), false, 0, 0, 0, 0);
@@ -227,6 +235,11 @@ export class EventRouter {
         if (v >= 1) s.cue('raceOver');
         break;
       case 'callout': {
+        if (e.text.startsWith(SECRET_CALLOUT_PREFIX)) {
+          // a new find (ui/hud/partsALogic SecretDiscovery): the chime already sounded; this is its voice, not a whoosh
+          if (player) s.cue('secretShortcut');
+          break;
+        }
         const now = s.now();
         if (now - this.lastCallout < 0.15) break;
         this.lastCallout = now;

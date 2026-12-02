@@ -2,6 +2,11 @@
  * Synesthesia Rapids scenery: the clearance rule (nothing in a channel below 24 m over local water, layout items
  * excepted), the vortex tube, the twisting rails, the monoliths, the no-strobe rule, the draw / triangle budget
  * and that every custom TSL material builds to WGSL and GLSL. Headless: it cannot see anything on screen.
+ *
+ * The rebuilt course (docs/tracks/synesthesia-ride-design.md) changes three things here. The clearance rule also runs
+ * over every interior of the nine hidden routes (a ceiling is 24 m or more over its water: AC-20), and the lap passes
+ * over itself in two places only 21 and 23 m apart, so another channel's own thin deck is not clutter in the one
+ * beneath it. Nothing is pinned to where the old course stood: anchors are read from the layout.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
@@ -84,7 +89,26 @@ function sceneryOnly(quality: QualityPreset) {
 
 // ───────────────────────────── an independent clearance check ─────────────────────────────
 
-interface Cut { x: number; z: number; tx: number; tz: number; ty: number; rx: number; rz: number; y: number; hw: number; bank: number }
+interface Cut {
+  x: number; z: number; tx: number; tz: number; ty: number; rx: number; rz: number; y: number; hw: number; bank: number;
+  branch: number; s: number; closed: boolean; length: number;
+}
+
+/**
+ * How far under, and above, another channel's water surface a point may lie and still be that channel's own deck: a
+ * slab hung under the upper channel at the two places where the lap crosses itself (a thin-deck skirt, design change 13),
+ * 2 m wider than the water on each side and 0.6 m proud of it for a rim. The two gaps are 21.1 and 22.6 m, so the deck
+ * is what lets the lower channel keep its 24 m rule without a ceiling that the upper channel could not stand on.
+ */
+const DECK_UNDER_M = 5;
+const DECK_PROUD_M = 0.6;
+const DECK_EDGE_M = 2;
+/**
+ * How far along a channel (m) a point may lie from one of its 2 m cross-sections and still count as that channel's deck. The
+ * cross-sections fan out on the outside of a bend (R80 corkscrew, R230 nave: more than 2.1 m apart there), so the window
+ * that finds the water itself (1.05) would leave points of a slab that stands exactly where it should unrecognised.
+ */
+const DECK_ALONG_M = 2.2;
 
 class Channels {
   private readonly cells = new Map<string, Cut[]>();
@@ -97,7 +121,7 @@ class Channels {
         const h = Math.hypot(s.tx, s.tz) || 1;
         const cut: Cut = {
           x: s.cx, z: s.cz, tx: s.tx / h, tz: s.tz / h, ty: s.ty / h, rx: s.rx, rz: s.rz, y: s.cy, hw: s.halfWidth,
-          bank: s.bankTan,
+          bank: s.bankTan, branch: b, s: d, closed: spline.branchInfo(b).closed, length,
         };
         const reach = s.halfWidth + 2;
         for (let ix = Math.floor((cut.x - reach) / 32); ix <= Math.floor((cut.x + reach) / 32); ix++) {
@@ -124,9 +148,50 @@ class Channels {
       const u = dx * c.rx + dz * c.rz;
       if (Math.abs(u) > c.hw - 0.1) continue;
       const above = y - (c.y + u * c.bank + along * c.ty);
-      if (above > 0.1 && above < 23.8) return above;
+      if (above > 0.1 && above < 23.8 && !this.isOtherDeck(x, y, z, c, list)) return above;
     }
     return null;
+  }
+
+  /** Two cuts belong to different channels: another branch, or a stretch of the same one 160 m or more away along it. */
+  private static apart(a: Cut, b: Cut): boolean {
+    if (a.branch !== b.branch) return true;
+    const d = Math.abs(a.s - b.s);
+    return Math.min(d, a.closed ? a.length - d : Infinity) >= 160;
+  }
+
+  /** (x, y, z) lies on the deck, rim or underside of the water of a different channel that covers this place. */
+  private isOtherDeck(x: number, y: number, z: number, c: Cut, list: readonly Cut[]): boolean {
+    for (const o of list) {
+      if (o === c || !Channels.apart(c, o)) continue;
+      const dx = x - o.x;
+      const dz = z - o.z;
+      const along = dx * o.tx + dz * o.tz;
+      if (Math.abs(along) > DECK_ALONG_M) continue;
+      const u = dx * o.rx + dz * o.rz;
+      if (Math.abs(u) > o.hw + DECK_EDGE_M) continue;
+      const above = y - (o.y + u * o.bank + along * o.ty);
+      if (above >= -DECK_UNDER_M && above <= DECK_PROUD_M) return true;
+    }
+    return false;
+  }
+
+  /** The water height of every different channel that covers (x, z) in plan, lowest first. */
+  waters(x: number, z: number): number[] {
+    const list = this.cells.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) ?? [];
+    const seen: Cut[] = [];
+    const heights: number[] = [];
+    for (const c of list) {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const along = dx * c.tx + dz * c.tz;
+      const u = dx * c.rx + dz * c.rz;
+      if (Math.abs(along) > 1.05 || Math.abs(u) > c.hw - 0.1) continue;
+      if (seen.some((o) => !Channels.apart(o, c) && Math.abs(o.y - c.y) < 8)) continue;
+      seen.push(c);
+      heights.push(c.y + u * c.bank + along * c.ty);
+    }
+    return heights.sort((a, b) => a - b);
   }
 }
 
@@ -172,9 +237,39 @@ const channels = new Channels();
 describe('clearance', () => {
   it('the checker itself catches something planted in a channel', () => {
     const s = createTrackSample();
-    spline.sampleAt(0, 500, 3, s);
-    expect(channels.intrusion(s.cx + s.rx * 3, s.y + 5, s.cz + s.rz * 3)).toBeCloseTo(5, 1);
-    expect(channels.intrusion(s.cx + s.rx * 3, s.y + 30, s.cz + s.rz * 3)).toBeNull();
+    let alone = 0;
+    for (let d = 300; d < spline.mainLength - 300; d += 97) {
+      spline.sampleAt(0, d, 3, s);
+      const x = s.cx + s.rx * 3;
+      const z = s.cz + s.rz * 3;
+      if (channels.waters(x, z).length !== 1) continue; // a place where only one channel stands
+      expect(channels.intrusion(x, s.y + 5, z), `s ${d}`).toBeCloseTo(5, 1);
+      expect(channels.intrusion(x, s.y + 30, z), `s ${d}`).toBeNull();
+      alone++;
+    }
+    expect(alone, 'isolated places checked').toBeGreaterThanOrEqual(10);
+  });
+
+  it('excuses the thin deck of the channel above, 5 m deep, and nothing else of it', () => {
+    // Wherever two channels of the lap cover one spot 18-30 m apart (the corkscrew over the half-pipe, the bell tower
+    // over its own entry), the lower one's volume ends under the upper one's deck: 3 m under the upper water is the
+    // deck, 6.5 m under it is scenery hanging in the lower channel.
+    const s = createTrackSample();
+    const places: number[] = [];
+    for (let d = 20; d < spline.mainLength - 20; d += 5) {
+      spline.sampleAt(0, d, 0, s);
+      const w = channels.waters(s.cx, s.cz);
+      if (w.length !== 2 || w[1]! - w[0]! < 18 || w[1]! - w[0]! > 30) continue;
+      if (places.length && d - places[places.length - 1]! < 120) continue;
+      places.push(d);
+      const [lower, upper] = w as [number, number];
+      expect(channels.intrusion(s.cx, lower + 5, s.cz), `s ${d}: the lower channel's own volume`).toBeCloseTo(5, 1);
+      expect(channels.intrusion(s.cx, upper - 3, s.cz), `s ${d}: the deck of the upper one`).toBeNull();
+      const hanging = channels.intrusion(s.cx, upper - 6.5, s.cz);
+      expect(hanging, `s ${d}: 6.5 m under the upper water is the lower channel's`).not.toBeNull();
+      expect(hanging!).toBeCloseTo(upper - 6.5 - lower, 1);
+    }
+    expect(places.length, 'places where the lap crosses itself 18-30 m apart').toBeGreaterThanOrEqual(2);
   });
 
   it.each(['high', 'low'] as QualityPreset[])('%s: no static or shader-still scenery in any channel below 24 m', (quality) => {
@@ -201,11 +296,25 @@ describe('clearance', () => {
     const mesh = parts.root.getObjectByName('syn:speakers') as THREE.Mesh;
     const pos = mesh.geometry.getAttribute('position');
     const weight = mesh.geometry.getAttribute('aPump');
+    // The speakers stand beside the nave, outside the channel; a pumping membrane moves toward the water. Which side of
+    // the nave they are on, and where along it, is read from the mesh: the main-line sample nearest to its middle.
+    const middle = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) middle.add(new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+    middle.divideScalar(pos.count);
     const s = createTrackSample();
-    spline.sampleAt(0, 3470, 0, s);
+    let best = Infinity;
+    let along = 0;
+    for (let d = 0; d < spline.mainLength; d += 4) {
+      spline.sampleAt(0, d, 0, s);
+      const dist = Math.hypot(s.cx - middle.x, s.cy - middle.y, s.cz - middle.z);
+      if (dist < best) { best = dist; along = d; }
+    }
+    spline.sampleAt(0, along, 0, s);
+    const side = Math.sign((middle.x - s.cx) * s.rx + (middle.z - s.cz) * s.rz) || 1;
+    expect(best, 'the speakers stand beside the lap').toBeLessThan(120);
     for (let i = 0; i < pos.count; i++) {
       const push = PUMP_MAX_M * weight.getX(i);
-      expect(channels.intrusion(pos.getX(i) - s.rx * push, pos.getY(i), pos.getZ(i) - s.rz * push)).toBeNull();
+      expect(channels.intrusion(pos.getX(i) - side * s.rx * push, pos.getY(i), pos.getZ(i) - side * s.rz * push)).toBeNull();
     }
   }, T);
 
@@ -213,9 +322,10 @@ describe('clearance', () => {
     const parts = sceneryOnly('ultra');
     const shared = synShared(parts.ctx);
     const monoliths = planMonoliths(parts.ctx, shared, MONOLITH_COUNT.ultra);
-    expect(monoliths.length).toBeGreaterThan(140);
-    expect(monoliths.filter((m) => m.side < 0).length).toBeGreaterThan(60);
-    expect(new Set(monoliths.map((m) => m.band)).size).toBe(32);
+    // the nave and the stretch outside the bell tower are about 320 m, not the 680 m of the old south leg
+    expect(monoliths.length).toBeGreaterThan(60);
+    expect(monoliths.filter((m) => m.side < 0).length).toBeGreaterThan(25);
+    expect(new Set(monoliths.map((m) => m.band)).size).toBe(Math.min(32, monoliths.length));
     for (const m of monoliths) {
       // mirrored: a monolith opposite at the same s has the same band
       for (const other of monoliths) if (other.s === m.s) expect(other.band).toBe(m.band);
@@ -227,7 +337,7 @@ describe('clearance', () => {
       }
     }
     const jellies = planJellies(parts.ctx, shared, 116);
-    expect(jellies.length).toBeGreaterThanOrEqual(80);
+    expect(jellies.length).toBeGreaterThanOrEqual(60);
     for (const j of jellies) {
       for (let k = 0; k < 8; k++) {
         const r = 4.6 * j.scale;
@@ -265,7 +375,7 @@ describe('clearance', () => {
     expect(jellyGeometry(1).boundingBox!.min.y).toBeGreaterThanOrEqual(-9);
   });
 
-  it('both rails clear the main line and the Whale Throat and keep their radius', () => {
+  it('both rails clear every channel and keep their radius', () => {
     const parts = sceneryOnly('high');
     const shared = synShared(parts.ctx);
     for (const rail of [0, 1] as const) {
@@ -355,13 +465,24 @@ describe('clearance', () => {
 
 describe('terrain and behaviour', () => {
   it('omits floors and walls exactly over the layout omit ranges', () => {
+    expect(SYNESTHESIA_OMIT_RANGES.length).toBeGreaterThan(0);
+    const covered = (branch: number, d: number): boolean =>
+      SYNESTHESIA_OMIT_RANGES.some((r) => r.branch === branch && d >= r.s0 && d <= r.s1);
     for (const r of SYNESTHESIA_OMIT_RANGES) {
       expect(isOmittedRow(r.branch, r.s0 + 1)).toBe(true);
       expect(synesthesiaTerrainStyle.omitRow!(r.branch, Math.min(r.s1, spline.length(r.branch)) - 1)).toBe(true);
     }
-    expect(isOmittedRow(0, 400)).toBe(false);
-    expect(isOmittedRow(0, 3000)).toBe(false);
-    expect(isOmittedRow(1, 300)).toBe(false);
+    // and nowhere else: every row of every branch agrees with the list, 15 m either side of each edge excepted: the terrain draws in rows
+    let outside = 0;
+    for (let b = 0; b < spline.branchCount; b++) {
+      for (let d = 5; d < spline.length(b); d += 17) {
+        const edge = SYNESTHESIA_OMIT_RANGES.some((r) => r.branch === b && (Math.abs(d - r.s0) < 15 || Math.abs(d - r.s1) < 15));
+        if (edge) continue;
+        expect(isOmittedRow(b, d), `b${b} s${d}`).toBe(covered(b, d));
+        if (!covered(b, d)) outside++;
+      }
+    }
+    expect(outside, 'rows left to draw').toBeGreaterThan(50);
   });
 
   it('slews monolith heights no faster than 120 ms, slower under Reduce Flashing', () => {
@@ -470,8 +591,9 @@ describe('runtime', () => {
     const world = (phase: 0 | 1 | 2): WorldState => ({
       time: 50, mode: 'arcade', leaderLap: 2, leaderMainS: 3000,
       pickupReadyAt: new Float64Array(layout.pickups.length), destroyed: new Uint8Array(layout.destructibles.length),
-      hazardReadyAt: new Float64Array(layout.hazards.length), gateOpen: new Float32Array(0),
-      catastrophes: [{ id: 'the-drop', phase, triggeredAt: 47, impactAt: 49.6 }],
+      hazardReadyAt: new Float64Array(layout.hazards.length), gateOpen: new Float32Array(layout.gates.length).fill(1),
+      // both catastrophes (The Drop, the bloom) walk through the phases together
+      catastrophes: layout.catastrophes.map((c) => ({ id: c.id, phase, triggeredAt: 47, impactAt: 49.6 })),
     });
     const draws: number[] = [];
     const tris: number[] = [];
@@ -565,11 +687,14 @@ describe('shader graphs', () => {
       const material = mesh.material as THREE.Material;
       if (material.name.startsWith('syn:') && !seen.has(material.name)) seen.set(material.name, mesh);
     });
-    expect([...seen.keys()].sort()).toEqual([
+    // Every effect the owner likes is still built (the old eighteen materials); the ride adds its own on top of them.
+    const liked = [
       'syn:deck', 'syn:jellyfish', 'syn:lancets', 'syn:lightRibbons', 'syn:lotusCrown', 'syn:mandalas',
       'syn:monoliths', 'syn:parapet', 'syn:petals', 'syn:portalFilm', 'syn:rose', 'syn:speakers', 'syn:tieDye',
       'syn:tube', 'syn:tubeRibbons', 'syn:veil', 'syn:whaleSkin', 'syn:whales',
-    ]);
+    ];
+    expect([...seen.keys()].filter((name) => liked.includes(name)).sort()).toEqual([...liked].sort());
+
     const renderer = stubRenderer(webgl);
     for (const [name, mesh] of seen) {
       const problems: string[] = [];

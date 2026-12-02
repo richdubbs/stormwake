@@ -1,7 +1,9 @@
 /**
  * The Kaleidoscope Vortex: the "twisting inverted water tunnel", as far as single-height water allows. The physical
  * water only rolls; this file draws a 40 m radius tube whose axis stands 8 m over the centre of the water
- * (SYNESTHESIA_TUBE), the last step before the Ego climb. Its whole shell is a DMT tunnel: star tilework and
+ * (SYNESTHESIA_TUBE: the layout's tunnel, real s 3789-4188, the rising R127 hairpin after the Tomb Corridor), the last
+ * step before the light-waterfall climb to the Ego Lip. It reads the tube's range and size from the layout alone, so it
+ * follows the tunnel wherever the layout puts it; the climb's ribbons (ego.ts) start just after its exit ring. Its whole shell is a DMT tunnel: star tilework and
  * morphing lattices taking turns ring band by ring band, counter-turning, under a kaleidoscope that morphs between
  * six and twelve folds once every two bars, with a ring of light every 24 m that swells on each beat. Three Truchet
  * water ribbons spiral over the ceiling and a neon rib stands every 56 m. Ceiling and ribbons stay at least 24 m

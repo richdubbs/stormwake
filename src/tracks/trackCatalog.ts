@@ -142,13 +142,13 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
     waves: { windDirDeg: 140, windSpeed: 15, swellAmp: 1.1, chopAmp: 0.55, choppiness: 1.3, seed: 5505 },
   },
   {
-    id: 'synesthesia', index: 6, name: 'SYNESTHESIA RAPIDS', subtitle: 'Music-Reactive Acid-Trip Rapids',
+    id: 'synesthesia', index: 6, name: 'SYNESTHESIA RAPIDS', subtitle: 'Music-Reactive Acid-Trip Theme-Park Ride',
     // Online play offers it too: 'synesthesia' is in the net protocol's TRACK_IDS.
-    tier: 'Bonus — Psychedelic Showcase', stars: 3, lengthM: 5160, laps: 3, parTime: '2:50', playable: true,
-    weather: 'Perpetual nebula twilight · 150 BPM', biome: 'Impossible psychedelic river',
+    tier: 'Bonus — Psychedelic Showcase', stars: 3, lengthM: 4866, laps: 3, parTime: '3:15', playable: true,
+    weather: 'Perpetual nebula twilight · 150 BPM', biome: 'Impossible psychedelic river ride',
     opticsSummary: 'Oil-slick, mercury, stained glass, plasma',
-    hazards: 'Bad-trip mines and drifting debris; Lap 2 bass-drop shockwave',
-    highlights: ['Bass-Drop Ramps', 'Möbius Sky Ribbon', 'Kaleidoscope Cathedral', 'Ego-Death Superjump'],
+    hazards: 'Bad-trip mines and drifting debris; Lap 2 bass-drop shockwave; nine hidden routes',
+    highlights: ['Jellyfish Corkscrew', 'Swallowed by a Whale', 'Nine Hidden Routes', 'Ego-Death Superjump'],
     card: { sky: '#1b0638', horizon: '#ff4fd8', water: '#12d6c8', accent: '#ffe14d' },
     optics: {
       extinction: [0.35, 0.12, 0.05], inscatter: [0.1, 0.02, 0.18], sssColor: '#ff4fd8', sssIntensity: 1.2,

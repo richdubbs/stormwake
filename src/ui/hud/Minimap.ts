@@ -2,8 +2,11 @@
  * Top-right 2D spline minimap.
  *
  *  - static layer (canvas, drawn once per race and on resize): glowing ribbon, dashed shortcuts, start line,
- *    checkpoint ticks, hazard diamonds. North-up, whole course fitted, uniform scale.
- *  - ring layer (canvas, slalom only): the rings still to come; redrawn only when the ring counter changes.
+ *    checkpoint ticks, hazard diamonds. North-up, whole course fitted, uniform scale. A hidden route (BranchDef.secret)
+ *    is on it only once the profile has found it: the saved ids at the start of a race, and bus `secret` (boat 0) during
+ *    it, which redraws the static layer once.
+ *  - ring layer (canvas, slalom only): the rings still to come; redrawn only when the ring counter changes (and when a
+ *    hidden route is found, so its ring bead appears). Rings that stand on a hidden route not yet found are left out.
  *  - dynamic layer (canvas): rival dots (a white outer ring marks another human online) and the player chevron. It is cleared and redrawn ONLY when a dot moved
  *    more than ~0.6 px, a dot appeared/disappeared/changed colour or the chevron turned noticeably (see DotGate).
  *    Unchanged frames touch nothing.
@@ -23,7 +26,7 @@ import { TRIP_ALERT, TRIP_ALERT_RGB } from '../trip/flashSafeHud';
 import { tripCourseOf } from '../trip/types';
 import type { HudPart, UIContext } from '../types';
 import {
-  courseBounds, drawStaticMap, makeChevronSprite, plateOf,
+  courseBounds, drawStaticMap, makeChevronSprite, plateOf, secretHidden,
 } from './partsBMapDraw';
 import {
   DotGate, chevronAngle, fin, fitBounds, hazardShown, hudBStats, plateX, plateY, type PlateFit,
@@ -102,6 +105,7 @@ export function createMinimap(ctx: UIContext): HudPart {
   let lastRings = -1;
   let catMarkers: CatMarker[] = [];
   let dead = new Uint8Array(0); // detonated hazards, indexes into layout.hazards
+  let found = new Set<number | string>(); // hidden routes the profile has found: saved ids, then branch indices found this race
 
   /** Returns false when the backing store already matches the current pixel scale (resize events often come in pairs). */
   function sizeCanvases(): boolean {
@@ -121,7 +125,7 @@ export function createMinimap(ctx: UIContext): HudPart {
     if (!sg || !spline || !layout) return;
     hudBStats.minimapStatic++;
     drawStaticMap(sg, ps, {
-      spline, layout, mode, fit, width: SIZE, height: SIZE, dead,
+      spline, layout, mode, fit, width: SIZE, height: SIZE, dead, found,
       ...(tripCourseOf(layout) ? { hazard: TRIP_HAZARD } : {}),
     });
   }
@@ -144,6 +148,11 @@ export function createMinimap(ctx: UIContext): HudPart {
     ringXY = new Float32Array(layout.rings.length * 2);
     for (let i = 0; i < layout.rings.length; i++) {
       const r = layout.rings[i]!;
+      if (secretHidden(layout, r.branch, found)) { // a bead out in the blue would give the route away: leave a gap
+        ringXY[i * 2] = Number.NaN;
+        ringXY[i * 2 + 1] = Number.NaN;
+        continue;
+      }
       plateOf(spline, fit, r.branch, r.s, r.u, ringXY, i * 2);
     }
   }
@@ -171,10 +180,13 @@ export function createMinimap(ctx: UIContext): HudPart {
     rg.clearRect(0, 0, ringCv.width, ringCv.height);
     rg.setTransform(ps, 0, 0, ps, 0, 0);
     const n = ringXY.length >> 1;
+    let next = -1; // the first ring still to come that is on the plate (one on a hidden route is not)
     for (let i = Math.max(0, passed); i < n; i++) {
       const x = ringXY[i * 2]!;
       const y = ringXY[i * 2 + 1]!;
-      const isNext = i === passed;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (next < 0) next = i;
+      const isNext = i === next;
       rg.beginPath();
       rg.arc(x, y, isNext ? 4.2 : 2.7, 0, Math.PI * 2);
       rg.fillStyle = 'rgba(3,10,18,.9)';
@@ -245,6 +257,17 @@ export function createMinimap(ctx: UIContext): HudPart {
     c.root.classList.toggle('is-hit', next === 2);
   });
 
+  // The player's own find only (boat 0): the route's branch index joins the found set and the plate is drawn again.
+  const offSecret = ctx.bus.on('secret', (e) => {
+    if (e.boat !== 0 || !layout || found.has(e.other)) return;
+    found.add(e.other);
+    renderStatic();
+    if (mode === 'slalom') {
+      rebuildRings();
+      if (lastRings >= 0) drawRings(lastRings);
+    }
+  });
+
   // Boat filter: `catastrophe` is a world event (no boat) and `explode` may be set off by any boat (rivals included),
   // so neither is filtered by boat. Per-boat events (pickup / ring / collide) are handled in the other parts, boat 0 only.
   const offExplode = ctx.bus.on('explode', (e) => {
@@ -266,6 +289,7 @@ export function createMinimap(ctx: UIContext): HudPart {
       fit = fitBounds(courseBounds(sp), SIZE, SIZE, FIT_PAD);
       sizeCanvases(); // no-op when the scale is unchanged; the static layer is redrawn for the new course either way
       dead = new Uint8Array(l.hazards.length); // a new race: every hazard is back
+      found = new Set<number | string>(ctx.settings.secretsFound(l.id)); // what the profile has found so far
       renderStatic();
       rebuildRings();
       rebuildCatastrophes();
@@ -308,6 +332,7 @@ export function createMinimap(ctx: UIContext): HudPart {
       offResize();
       offCat();
       offExplode();
+      offSecret();
       root.remove();
     },
   };

@@ -320,12 +320,21 @@ class Simulation implements NetSimulation, SimContext {
     }
   }
 
+  /**
+   * Does branch `i` exist yet? A route with no catastrophe always does; one that a catastrophe opens (the Breakwater
+   * Leap, the Organ Pipes) does only once it has landed. Until then the hulls cannot project onto it (updateRoutes),
+   * and the water layer should not draw its water either: it asks here, per route, on the sim's own clock.
+   */
+  routeOpen(i: number): boolean {
+    const c = this.branchCatastrophe[i];
+    return c === undefined || c < 0 || this.world.catastrophes[c]!.phase === 2;
+  }
+
   /** Routes that a catastrophe opens (the Breakwater Leap) are invisible to the hulls until it has landed. */
   private updateRoutes(): void {
     const hidden = this.projector.hidden;
     for (let i = 0; i < hidden.length; i++) {
-      const c = this.branchCatastrophe[i]!;
-      if (c >= 0) hidden[i] = this.world.catastrophes[c]!.phase === 2 ? 0 : 1;
+      if (this.branchCatastrophe[i]! >= 0) hidden[i] = this.routeOpen(i) ? 0 : 1;
     }
   }
 

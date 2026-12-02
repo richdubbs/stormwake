@@ -70,6 +70,15 @@ function createTripWater({ surfaceStyle, tripWater, spline, field }: WaterSystem
   });
 }
 
+/**
+ * What the water layer asks about hidden routes: does branch `i` exist yet? ISimulation satisfies it (routeOpen is false
+ * only for a route that a catastrophe has still to open: the Organ Pipes before The Drop, the Lotus Crown before the
+ * bloom). A source without the method, or none at all, leaves every route drawn.
+ */
+export interface RouteOpenSource {
+  routeOpen?(branch: number): boolean;
+}
+
 export class WaterSystem implements IWaterSystem {
   readonly group = new THREE.Group();
   /** Shader uniforms, exposed for tuning by the integrator and the dev page. */
@@ -101,6 +110,7 @@ export class WaterSystem implements IWaterSystem {
   private readonly matrix = new THREE.Matrix4();
   private readonly cameraWorld = new THREE.Vector3();
   private readonly lastFocus = new THREE.Vector3();
+  private routeSource: RouteOpenSource | null = null;
   private buildMs = 0;
   private initialised = false;
   private disposed = false;
@@ -319,6 +329,7 @@ export class WaterSystem implements IWaterSystem {
     this.cameraWorld.setFromMatrixPosition(camera.matrixWorld);
     this.matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.matrix, camera.coordinateSystem, camera.reversedDepth);
+    this.applyRouteState();
     for (let i = 0; i < this.ribbons.length; i++) this.ribbons[i]!.update(this.frustum, this.cameraWorld, this.lods);
 
     // Snapping the polar grid stops its coarse far vertices from swimming.
@@ -339,6 +350,34 @@ export class WaterSystem implements IWaterSystem {
   /** Override the automatic choice between the water's own fog and the scene's. null = automatic. */
   setOwnFog(enabled: boolean | null): void {
     this.forcedFog = enabled;
+  }
+
+  /**
+   * Design change 5: the water of a hidden route is drawn only once the route exists. `source` is the running simulation
+   * (ISimulation.routeOpen): a route that a catastrophe opens (the Organ Pipes after The Drop, the Lotus Crown after the
+   * bloom) has no water on screen until that catastrophe has landed, so nothing hangs in the air to give it away. Routes
+   * that always exist, and every route of the other courses (only a hidden route, BranchDef.secret, is ever held back),
+   * are drawn as before. Pass the live simulation every frame, or whenever it changes: a restarted race has a new one.
+   * null (menus) draws every route.
+   */
+  setRouteSource(source: RouteOpenSource | null): void {
+    this.routeSource = source;
+    this.applyRouteState();
+  }
+
+  /** Is branch `branch`'s water on screen right now? False only while a hidden route is held back. */
+  routeDrawn(branch: number): boolean {
+    const ribbon = this.ribbons.find((r) => r.data.branch === branch);
+    return ribbon ? !ribbon.hidden : true;
+  }
+
+  private applyRouteState(): void {
+    const source = this.routeSource;
+    for (let i = 0; i < this.ribbons.length; i++) {
+      const ribbon = this.ribbons[i]!;
+      if (!ribbon.data.secret) continue;
+      ribbon.setHidden(source?.routeOpen ? !source.routeOpen(ribbon.data.branch) : false);
+    }
   }
 
   /**

@@ -434,18 +434,20 @@ const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
     medium: { kitMeshes: 116, meshes: 337, triangles: 525000, drawsMedian: 64, drawsP95: 99, trisMedian: 275000, trisP95: 349000 },
     low: { kitMeshes: 98, meshes: 327, triangles: 448000, drawsMedian: 52, drawsP95: 86, trisMedian: 222000, trisP95: 281000 },
   },
-  // Flat materials, no water / sky / particles. The light course: wide open water, instanced and shader-driven set pieces.
-  // Raised on 2026-12-01 to about 10 % over what then measured (extreme, ultra, high, medium, low): static chunks
-  // 5/7/7/26/25, meshes 50/52/52/71/70, draws median 23/24/24/26/24 and p95 31/30/30/31/31. The reason: the course
-  // gained set pieces after these limits were set (canyon walls, rose window, lancets, lotus crown, parapet, petals on
-  // the arches and the tunnel, whale skin, veil, static ramp decks) and edge lamps on medium and low. All of it is far
-  // under the product budget (high: median 55 / p95 85 draws; medium: p95 85 draws and 350k triangles).
+  // Flat materials, no water / sky / particles. The rebuilt ride (docs/tracks/synesthesia-ride-design.md): nine interior
+  // rooms, the half-pipe, jellyfish, belly, tower, crypt and counter set pieces, nine more water ribbons, the neon art set.
+  // Tightened after stage 3 (the art has landed) to about 10-12 % over what then measured (extreme, ultra, high, medium,
+  // low): static chunks 5/5/5/23/14, meshes 156/156/156/174/164, triangles total 433k/433k/371k/237k/193k, draws median
+  // 59/53/53/58/53 and p95 107/82/82/90/86, view triangles median 314k/307k/265k/127k/106k and p95 381k/359k/305k/164k/148k.
+  // Interiors are culled by distance (src/tracks/scenery/synesthesia/interiors/kit.ts), so draws and view triangles stay a
+  // chase view's worth. The product limits of AC-28 (median draws at most 65, at most 800k triangles) hold with room: the old
+  // light course was 24 / 27 draws median and 350k triangles. Raise only with a written reason.
   synesthesia: {
-    extreme: { kitMeshes: 10, meshes: 56, triangles: 350000, drawsMedian: 26, drawsP95: 35, trisMedian: 257000, trisP95: 318000 },
-    ultra: { kitMeshes: 10, meshes: 58, triangles: 350000, drawsMedian: 27, drawsP95: 33, trisMedian: 254000, trisP95: 312000 },
-    high: { kitMeshes: 10, meshes: 58, triangles: 287000, drawsMedian: 27, drawsP95: 33, trisMedian: 209000, trisP95: 251000 },
-    medium: { kitMeshes: 29, meshes: 78, triangles: 170000, drawsMedian: 29, drawsP95: 35, trisMedian: 65000, trisP95: 88000 },
-    low: { kitMeshes: 28, meshes: 77, triangles: 141000, drawsMedian: 27, drawsP95: 35, trisMedian: 57000, trisP95: 73000 },
+    extreme: { kitMeshes: 8, meshes: 172, triangles: 477000, drawsMedian: 65, drawsP95: 118, trisMedian: 346000, trisP95: 420000 },
+    ultra: { kitMeshes: 8, meshes: 172, triangles: 477000, drawsMedian: 59, drawsP95: 91, trisMedian: 338000, trisP95: 395000 },
+    high: { kitMeshes: 8, meshes: 172, triangles: 408000, drawsMedian: 59, drawsP95: 91, trisMedian: 292000, trisP95: 336000 },
+    medium: { kitMeshes: 26, meshes: 192, triangles: 261000, drawsMedian: 64, drawsP95: 100, trisMedian: 140000, trisP95: 181000 },
+    low: { kitMeshes: 16, meshes: 181, triangles: 213000, drawsMedian: 59, drawsP95: 95, trisMedian: 117000, trisP95: 163000 },
   },
 };
 

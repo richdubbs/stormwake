@@ -2,6 +2,10 @@
  * Canvas 2D drawing for the minimap: the static course layer (drawn once per race / resize), the player
  * chevron sprite and the small marker shapes. No per-frame code lives here except the tiny `drawDot`s the
  * dynamic layer calls when it actually redraws.
+ *
+ * Hidden routes (BranchDef.secret) are NOT on the plate until the profile has found them: the static layer takes the
+ * found ones as `found` (FoundSecrets) and draws those dashed; everything else about a hidden route, its hazards
+ * included, is left out. `secretHidden` is the one test for the caller's own marks (ring beads) to ask too.
  */
 import { createTrackSample } from '../../core/types';
 import type { EventMode, TrackLayout } from '../../core/types';
@@ -13,10 +17,41 @@ import {
 export const MAP_CYAN = '#19e3ff';
 export const MAP_AMBER = '#ffb21a';
 export const MAP_CRIMSON = '#ff2a4b';
+/** A hidden route the profile has found: pale lilac, dashed (long dash, dot) so it reads apart from the amber shortcuts. */
+export const MAP_SECRET = '#c9a7ff';
+const MAP_SECRET_CORE = '#f6edff';
 
 const scratch = createTrackSample();
 
-/** Bounds of every branch (so shortcuts that leave the main loop still fit). */
+/**
+ * The hidden routes this profile has found, for the minimap: branch indices (layout.branches order) and/or secret ids
+ * (SecretDef.id, the stable id the save keeps). Either form names a route; a route is found when either one is listed.
+ */
+export type FoundSecrets = ReadonlySet<number | string> | readonly (number | string)[];
+
+function listed(found: FoundSecrets, key: number | string): boolean {
+  return 'has' in found ? found.has(key) : found.includes(key);
+}
+
+/** Is branch `b` a hidden route (it carries a SecretDef)? The main loop never is. */
+export function isSecretBranch(layout: TrackLayout, b: number): boolean {
+  return b > 0 && layout.branches[b]?.secret !== undefined;
+}
+
+/**
+ * True when branch `b` is a hidden route that has NOT been found: nothing of it may be drawn (neither its line nor the
+ * hazards and rings that stand on it, which would give it away). False for every ordinary branch and for a found secret.
+ */
+export function secretHidden(layout: TrackLayout, b: number, found?: FoundSecrets | null): boolean {
+  if (!isSecretBranch(layout, b)) return false;
+  if (!found) return true;
+  return !(listed(found, b) || listed(found, layout.branches[b]!.secret!.id));
+}
+
+/**
+ * Bounds of every branch (so shortcuts that leave the main loop still fit). Hidden routes count too, found or not: the
+ * fit is made once per race and the dynamic layer is placed with it, so it must not move when a secret turns up.
+ */
 export function courseBounds(spline: TrackSpline): Bounds {
   const b = newBounds();
   for (let i = 0; i < spline.branchCount; i++) {
@@ -60,6 +95,11 @@ export interface StaticMapInput {
   dead: Uint8Array | null;
   /** Hazard diamond colour and its glow; default crimson. */
   hazard?: { fill: string; glow: string };
+  /**
+   * The hidden routes found so far (see FoundSecrets). Absent or empty: every hidden route stays off the plate. A found
+   * one is drawn dashed in MAP_SECRET. Redraw the static layer when it grows.
+   */
+  found?: FoundSecrets | null;
 }
 
 /** Draw the whole static layer. `g` is a context of a canvas sized width*ps x height*ps. */
@@ -77,11 +117,15 @@ export function drawStaticMap(g: CanvasRenderingContext2D, ps: number, a: Static
   const noGlow = (): void => { g.shadowColor = 'transparent'; g.shadowBlur = 0; };
   const dash = (...v: number[]): void => { g.setLineDash(v); };
 
+  // A hidden route that has not been found is not on the plate at all: no path is even traced for it.
+  const paths: Array<Path2D | null> = [];
+  for (let b = 0; b < spline.branchCount; b++) {
+    paths.push(secretHidden(layout, b, a.found) ? null : tracePath(spline, b, fit, 1.4));
+  }
+
   // alt routes: thinner solid lines, drawn first so the main ribbon sits on top where they merge
-  const paths: Path2D[] = [];
-  for (let b = 0; b < spline.branchCount; b++) paths.push(tracePath(spline, b, fit, 1.4));
   for (let b = 1; b < spline.branchCount; b++) {
-    if (spline.branchInfo(b).kind !== 'alt') continue;
+    if (spline.branchInfo(b).kind !== 'alt' || isSecretBranch(layout, b)) continue;
     const p = paths[b]!;
     g.strokeStyle = 'rgba(3,10,18,.85)'; g.lineWidth = 4.4; g.stroke(p);
     g.strokeStyle = 'rgba(140,215,240,.85)'; g.lineWidth = 2; g.stroke(p);
@@ -89,7 +133,7 @@ export function drawStaticMap(g: CanvasRenderingContext2D, ps: number, a: Static
 
   // shortcuts: amber dashed with a dark casing so they read against the cyan ribbon and bright water
   for (let b = 1; b < spline.branchCount; b++) {
-    if (spline.branchInfo(b).kind !== 'shortcut') continue;
+    if (spline.branchInfo(b).kind !== 'shortcut' || isSecretBranch(layout, b)) continue;
     const p = paths[b]!;
     glow(9, 'rgba(255,178,26,.95)');
     g.strokeStyle = 'rgba(255,178,26,.28)'; g.lineWidth = 6; g.stroke(p);
@@ -99,6 +143,22 @@ export function drawStaticMap(g: CanvasRenderingContext2D, ps: number, a: Static
     g.lineCap = 'butt';
     g.strokeStyle = MAP_AMBER; g.lineWidth = 2.6; g.stroke(p);
     g.strokeStyle = '#fff1c4'; g.lineWidth = 1; g.stroke(p);
+    dash();
+    g.lineCap = 'round';
+  }
+
+  // hidden routes the profile has found: dashed (long dash, dot) lilac with a dark casing, whatever their kind
+  for (let b = 1; b < spline.branchCount; b++) {
+    const p = paths[b];
+    if (!p || !isSecretBranch(layout, b)) continue;
+    glow(8, 'rgba(201,167,255,.9)');
+    g.strokeStyle = 'rgba(201,167,255,.24)'; g.lineWidth = 5.4; g.stroke(p);
+    noGlow();
+    g.strokeStyle = 'rgba(3,10,18,.78)'; g.lineWidth = 4.2; g.stroke(p);
+    dash(6.5, 3, 1.4, 3);
+    g.lineCap = 'butt';
+    g.strokeStyle = MAP_SECRET; g.lineWidth = 2.4; g.stroke(p);
+    g.strokeStyle = MAP_SECRET_CORE; g.lineWidth = 0.9; g.stroke(p);
     dash();
     g.lineCap = 'round';
   }
@@ -123,6 +183,7 @@ export function drawStaticMap(g: CanvasRenderingContext2D, ps: number, a: Static
   for (let i = 0; i < layout.hazards.length; i++) {
     const h = layout.hazards[i]!;
     if (!hazardShown(h.always, mode, dead, i)) continue;
+    if (secretHidden(layout, h.branch, a.found)) continue; // a diamond out in the blue would give the route away
     const q = spline.sampleAt(h.branch, h.s, h.u, scratch);
     drawDiamond(g, plateX(fit, q.cx + q.rx * h.u), plateY(fit, q.cz + q.rz * h.u), 3.6, a.hazard);
   }

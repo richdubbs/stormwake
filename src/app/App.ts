@@ -29,8 +29,10 @@ import { SLOTS } from '../net/protocol/constants';
 import { PeerRace } from '../net/sync/PeerRace';
 import { createRendererPipeline } from '../rendering/RendererPipeline';
 import { RoosterTailLens } from '../rendering/vfx/roosterTail';
+import { RIDE_LANDMARKS } from '../tracks/layouts/ride/landmarks';
 import { isPlayable, TRACK_BY_ID, TRACKS } from '../tracks/trackCatalog';
 import { createUI, type UI } from '../ui/UIRoot';
+import { bindSecretDiscovery } from '../ui/hud/partsALogic';
 import { createAttractFuel, feedAttract, preRollAttract, type AttractFuel } from './attract';
 import { AttractDirector } from './AttractDirector';
 import { AudioFrameBuilder } from './AudioFrameBuilder';
@@ -90,14 +92,28 @@ const GOLD = '#ffd000';
 /** One ceiling for every craft, so speed blur starts near 150 kt (spec 8.2) whatever boat is driven. */
 const SPEED_EFFECT_CEILING_KT = 234;
 const NO_AMBIENCE = { tunnel: 0, waterfall: 0 };
-/** The DROP IN orbit: a slow circle over the trip course's start basin. */
-const DROP_ORBIT = { s: 230, targetLift: 2, radius: 38, height: 12, radPerS: 0.1 } as const;
+/**
+ * The DROP IN orbit: a slow circle over the trip course's start basin, the Splashdown Lagoon. It is centred on the grid
+ * 20 m ahead (the ride's startGrid landmark, so it follows the grid) and 8 m right of the middle: the giant counter lotus
+ * stands left of the lagoon (RIDE_LANDMARKS.lagoonLotus, u -48) and the circle keeps 26 m or more from its middle. The
+ * first lotus arch (s 60) is 30 m behind the nearest point of the circle, and the coaster's deck passes 50 m overhead.
+ */
+const DROP_ORBIT = {
+  s: RIDE_LANDMARKS.startGrid.s + 20, u: 8, targetLift: 2, radius: 30, height: 14, radPerS: 0.1,
+} as const;
 /** Field of view of the menu flyover and the DROP IN orbit. */
 const MENU_FOV = 58;
 /** Holds the beat-locked song at the start line while its race loads. */
 const SONG_HELD = { renderSimTime: 0, running: false, lock: false } as const;
 /** Main-line s of the Ironvale blast doors (IRONVALE_LANDMARKS.blastDoors): the exit into the reservoir flashes lightning. */
 const IRONVALE_BLAST_DOOR_S = 480;
+/**
+ * Real frames the music-reactive course draws behind its loading screen AFTER compile()'s own: the post graph builds more
+ * of its pipelines on its next frames (the screen-space reflections, the bloom passes, the render-to-texture quads), and
+ * without these they were first made 0.1 s into the race (a stall of about 0.45 s, measured with a fresh browser profile).
+ * Three more were enough: after them nothing is compiled again during the race.
+ */
+const TRIP_SETTLE_FRAMES = 3;
 /** Resolves after the browser has had a chance to paint (with a timer fallback for hidden tabs). */
 const yieldFrame = (): Promise<void> => new Promise((resolve) => {
   const timer = setTimeout(resolve, 60);
@@ -183,6 +199,8 @@ export class App implements UIActions {
 
   private readonly focus = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
+  /** The drawn boats' roots, handed to the camera rig every frame on the music-reactive course (ChaseCameraRig.setRivals). */
+  private readonly rivalRoots: (THREE.Object3D | undefined)[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly viewProjection = new THREE.Matrix4();
   /** The camera without the trip course's FOV and roll: what the AI's visibility probe is built from. */
@@ -257,6 +275,9 @@ export class App implements UIActions {
     };
     bindEffects(bus, this.stage, () => this.state === 'race', rules);
     bindEffects(this.attractBus, this.stage, () => false, rules);
+    // A find on a hidden route (or the air-only gold core) is saved and announced once per profile. The bus lives as long
+    // as the app, so the unsubscribe function is not kept.
+    bindSecretDiscovery(bus, settings, () => this.race?.world.layout ?? null);
     bus.on('reset', (e) => {
       if (e.boat === 0) this.snapCamera = true;
     });
@@ -435,6 +456,8 @@ export class App implements UIActions {
   private async compileCourse(world: World): Promise<void> {
     const { pipeline } = this.stage;
     await pipeline.compile();
+    // Music-reactive course only (the other courses are drawn as they always were): see TRIP_SETTLE_FRAMES.
+    if (world.trip && pipeline.isWebGPU) for (let i = 0; i < TRIP_SETTLE_FRAMES; i++) await pipeline.compile();
     if (!pipeline.isWebGPU) await gpuSettled((pipeline.renderer.backend as unknown as { gl?: FenceContext }).gl);
     this.compiled.add(world);
   }
@@ -556,6 +579,8 @@ export class App implements UIActions {
     }
     // Before the camera and stage.frame(): the sky reads the trip uniforms in the renderer's update.
     if (world.trip) this.tripRaceFrame(race, time, effectsDt, dt);
+    // The music-reactive course only: the camera keeps clear of the rivals' hulls (no other course is given them).
+    this.giveRivalsToCamera(world.trip !== null);
 
     if (this.state === 'photo') {
       const look = this.input.look;
@@ -603,6 +628,19 @@ export class App implements UIActions {
       if (race.net) this.watchNetFinish(race, race.net, dt);
       else this.watchFinish(race, dt);
     }
+  }
+
+  /** The camera rig's view of the other boats: this frame's drawn roots on the music-reactive course, none elsewhere. */
+  private giveRivalsToCamera(on: boolean): void {
+    if (!on) {
+      this.rig.setRivals(null, 0);
+      return;
+    }
+    const roots = this.rivalRoots;
+    const visuals = this.boats.visuals;
+    roots.length = visuals.length;
+    for (let i = 0; i < visuals.length; i++) roots[i] = visuals[i]?.root;
+    this.rig.setRivals(roots, 0); // the followed boat is boat 0 (BoatSet.controllers[0])
   }
 
   /** One frame of the music-reactive course while a race is on screen (running, paused, photo or results). */
@@ -734,7 +772,7 @@ export class App implements UIActions {
   private dropInOrbit(dt: number, world: World): void {
     const camera = this.stage.camera;
     this.dropAngle += dt * DROP_ORBIT.radPerS;
-    world.spline.positionAt(0, DROP_ORBIT.s, 0, 0, this.focus);
+    world.spline.positionAt(0, DROP_ORBIT.s, DROP_ORBIT.u, 0, this.focus);
     camera.position.set(
       this.focus.x + Math.cos(this.dropAngle) * DROP_ORBIT.radius,
       this.focus.y + DROP_ORBIT.height,
@@ -845,6 +883,7 @@ export class App implements UIActions {
     this.attractBoats.mount(session.sim.boats, false, world.scene, this.heroRivals());
     this.attractBoats.sync(1, 0, session.sim.time);
     world.wakes?.reset();
+    world.wakes?.prepareOutlines(session.sim.boats, this.attractBoats.visuals); // compiled with the rest, not a frame later
     this.attract = { session, world, fuel };
     this.director.restart();
   }
@@ -908,6 +947,7 @@ export class App implements UIActions {
       this.boats.mount(session.sim.boats, config.goldLivery, world.scene, this.heroRivals());
       stage.vfx.setBoatColor(0, config.goldLivery ? GOLD : null);
       this.boats.sync(1, 0, 0);
+      world.wakes?.prepareOutlines(session.sim.boats, this.boats.visuals); // so that compile() sees the boat outlines
       rig.setBowMount(this.boats.bowMount()); // after the sync: a reused craft may have been left deployed
       rig.setTripView(null);
       this.tailLens.reset();
@@ -971,6 +1011,7 @@ export class App implements UIActions {
     this.rig.endOrbit();
     this.rig.setBowMount(null);
     this.rig.setTripView(null);
+    this.rig.setRivals(null, 0);
     this.input.setRumbleEnabled(this.settings.settings.rumble);
     if (!race) return;
     this.trip.release();
@@ -1485,6 +1526,7 @@ export class App implements UIActions {
       this.boats.mount(session.sim.boats, gold, world.scene, this.heroRivals());
       for (let i = 0; i < gold.length; i++) stage.vfx.setBoatColor(i, gold[i] ? GOLD : null);
       this.boats.sync(1, 0, 0);
+      world.wakes?.prepareOutlines(session.sim.boats, this.boats.visuals);
       rig.setBowMount(this.boats.bowMount());
       rig.setTripView(null);
       this.tailLens.reset();

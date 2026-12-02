@@ -1,18 +1,30 @@
 /**
- * Acceptance tests that BOTH playable layouts must pass. Track-specific landmark checks live in
- * tests/tracks-solaris.test.ts and tests/tracks-ironvale.test.ts.
+ * Acceptance tests that EVERY playable layout must pass. Track-specific landmark checks live in
+ * tests/tracks-solaris.test.ts, tests/tracks-ironvale.test.ts and tests/synesthesia-layout.test.ts.
+ *
+ * A course with hidden routes (any branch that carries a `secret` record: Synesthesia Rapids) is measured by
+ * docs/tracks/synesthesia-ride-design.md, change 13: up to 9 side routes and no public shortcut, a route may be longer
+ * than the water it bypasses, the junction excuse is wider (the 80 m parallel run-outs are intended), a child route
+ * sits inside its parent, two catastrophes. Solaris and Ironvale have no secret, so none of those relaxations reaches
+ * them: every rule below is exactly what it was for them.
  */
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
-import { createTrackCursor, createTrackSample, type PlayableTrackId, type TrackPos } from '../src/core/types';
+import {
+  createTrackCursor, createTrackSample, type BranchDef, type PlayableTrackId, type TrackPos,
+} from '../src/core/types';
 import { wrapDelta } from '../src/core/math';
 
 const IDS: PlayableTrackId[] = ['solaris', 'ironvale', 'synesthesia'];
 const SLOWEST_BASE_KT = 132; // Ironclad MK-IV
 const KT = 0.514444;
+/** A mouth or merge of a hidden route may blend into the water it leaves: its 80 m parallel run-out plus the approach (measured: 130 m is not enough, 160 m is). */
+const SECRET_JUNCTION_M = 160;
+/** Hidden routes are tighter than the main loop's 70 m but never under this (acceptance AC-16). */
+const SECRET_MIN_RADIUS_M = 45;
 
 function setup(id: PlayableTrackId) {
   const layout = getTrackLayout(id);
@@ -20,26 +32,38 @@ function setup(id: PlayableTrackId) {
   return { layout, spline };
 }
 
+/** The hidden-route record of a branch, read without depending on which part of the engine types landed first. */
+interface SecretRecord { id?: string; name?: string; petal?: number; parent?: number }
+const secretOf = (b: BranchDef): SecretRecord | undefined => (b as unknown as { secret?: SecretRecord }).secret;
+
 describe.each(IDS)('%s layout', (id) => {
   const { layout, spline } = setup(id);
   const meta = TRACK_BY_ID[id];
   const tmp = createTrackSample();
+  const hasSecrets = layout.branches.some((b) => secretOf(b) !== undefined);
+  /** The branch a hidden route leaves: the main loop, or its parent route. */
+  const parentOf = (b: number): number => secretOf(layout.branches[b]!)?.parent ?? 0;
+  /** Within `width` m (along the branch) of either end of branch b. */
+  const nearEnds = (b: number, s: number, width: number): boolean => s < width || s > spline.length(b) - width;
 
   it('builds splines with sane length and metadata', () => {
     expect(layout.id).toBe(id);
     expect(layout.laps).toBe(3);
     expect(layout.branches[0]!.closed).toBe(true);
     expect(layout.branches[0]!.kind).toBe('main');
-    expect(Math.abs(spline.mainLength - meta.lengthM) / meta.lengthM).toBeLessThan(0.03);
+    // the rebuilt Synesthesia lap is held to 1 % (AC-01); the two older courses keep their 3 %
+    expect(Math.abs(spline.mainLength - meta.lengthM) / meta.lengthM).toBeLessThan(hasSecrets ? 0.01 : 0.03);
     expect(layout.startS).toBeGreaterThan(40);
     expect(layout.startS).toBeLessThan(200);
     expect(layout.initialCountdown).toBeGreaterThanOrEqual(24);
     expect(layout.initialCountdown).toBeLessThanOrEqual(40);
-    // 2-4 branching or shortcut splines (spec 7.1), at least one real shortcut and one alternate line.
+    // 2-4 branching or shortcut splines (spec 7.1), at least one real shortcut and one alternate line. A course of
+    // hidden routes has up to nine, every one of them an alternate line (a secret is never a public shortcut).
     const extra = layout.branches.slice(1);
     expect(extra.length).toBeGreaterThanOrEqual(3);
-    expect(extra.length).toBeLessThanOrEqual(5);
-    expect(extra.some((b) => b.kind === 'shortcut')).toBe(true);
+    expect(extra.length).toBeLessThanOrEqual(hasSecrets ? 9 : 5);
+    if (hasSecrets) expect(extra.every((b) => b.kind === 'alt' && secretOf(b) !== undefined)).toBe(true);
+    else expect(extra.some((b) => b.kind === 'shortcut')).toBe(true);
     expect(extra.some((b) => b.kind === 'alt')).toBe(true);
     for (const b of layout.branches) {
       expect(b.risk).toBeGreaterThanOrEqual(0);
@@ -57,7 +81,7 @@ describe.each(IDS)('%s layout', (id) => {
   it('has no impossibly tight corners and no cliffs in the main water surface', () => {
     for (let b = 0; b < spline.branchCount; b++) {
       const nodes = spline.samples(b);
-      const minR = b === 0 ? 70 : 40;
+      const minR = b === 0 ? 70 : secretOf(layout.branches[b]!) ? SECRET_MIN_RADIUS_M : 40;
       const step = 4; // compare nodes ~12 m apart
       for (let i = 0; i + 2 * step < nodes.length; i += 1) {
         const a = nodes[i]!;
@@ -102,10 +126,16 @@ describe.each(IDS)('%s layout', (id) => {
   it('never lets unrelated channels overlap at the same height', () => {
     const MIN_SEP = 12; // stacked turns and unrelated channels
     const RELATED_SEP = 4.5; // a shortcut above/below the main stretch it bypasses
-    const JUNCTION = 70; // the mouth and the landing may blend into the main channel
+    // The mouth and the landing may blend into the main channel. A hidden route enters and leaves through an 80 m
+    // parallel run-out (intended), so its junction is wider than the 70 m of the older courses.
+    const JUNCTION = hasSecrets ? SECRET_JUNCTION_M : 70;
+    // The rebuilt lap passes over or under itself three times, 21-51 m apart: nothing under 18 m (AC-04).
+    const MAIN_STACK_SEP = hasSecrets ? 18 : MIN_SEP;
     const mainLen = spline.mainLength;
     const infos = Array.from({ length: spline.branchCount }, (_, b) => spline.branchInfo(b));
     const nodes = Array.from({ length: spline.branchCount }, (_, b) => spline.samples(b));
+    const isChildOf = (child: number, parent: number): boolean =>
+      child !== 0 && secretOf(layout.branches[child]!) !== undefined && parentOf(child) === parent;
     const bad: string[] = [];
     for (let a = 0; a < nodes.length; a++) {
       for (let b = a; b < nodes.length; b++) {
@@ -121,7 +151,7 @@ describe.each(IDS)('%s layout', (id) => {
               const ds = infos[a]!.closed
                 ? Math.abs(wrapDelta(na.s, nb.s, infos[a]!.length))
                 : Math.abs(na.s - nb.s);
-              if (ds >= 160 && dy < MIN_SEP) {
+              if (ds >= 160 && dy < (a === 0 ? MAIN_STACK_SEP : MIN_SEP)) {
                 bad.push(`b${a} s=${na.s.toFixed(0)} vs s=${nb.s.toFixed(0)} dy=${dy.toFixed(1)}`);
               }
               continue;
@@ -139,6 +169,20 @@ describe.each(IDS)('%s layout', (id) => {
                 }
                 continue;
               }
+            } else if (hasSecrets) {
+              // a child route (the Pearl inside the Heart Chamber) merges into its parent at both ends and floats
+              // 4.5 m or more off it in between
+              const childNode = isChildOf(b, a) ? nb : isChildOf(a, b) ? na : null;
+              const childBranch = childNode === nb ? b : a;
+              if (childNode) {
+                if (nearEnds(childBranch, childNode.s, JUNCTION)) continue;
+                if (dy < RELATED_SEP) {
+                  bad.push(`b${a} s=${na.s.toFixed(0)} vs b${b} s=${nb.s.toFixed(0)} dy=${dy.toFixed(1)} (child)`);
+                }
+                continue;
+              }
+              // two routes that leave or rejoin the same stretch of the main line meet inside both junctions
+              if (nearEnds(a, na.s, JUNCTION) && nearEnds(b, nb.s, JUNCTION)) continue;
             }
             if (dy < MIN_SEP) {
               bad.push(`b${a} s=${na.s.toFixed(0)} vs b${b} s=${nb.s.toFixed(0)} dy=${dy.toFixed(1)}`);
@@ -164,9 +208,10 @@ describe.each(IDS)('%s layout', (id) => {
       spline.project(p.x, p.y, p.z, cursor, tmp);
       if (tmp.branch !== 0) {
         const b = tmp.branch;
-        // Allowed only where an alt line shares the water at the same level.
+        // Allowed only where an alt line shares the water at the same level. A hidden route never takes a boat that is
+        // following the main line (AC-16): its doorway is a window in a wall, not a place where the projection hands over.
         const alt = layout.branches[b]!;
-        if (alt.kind !== 'alt') bad.push(`s=${s}: switched to branch ${b} (${alt.name})`);
+        if (alt.kind !== 'alt' || hasSecrets) bad.push(`s=${s}: switched to branch ${b} (${alt.name})`);
         else { cursor.branch = 0; cursor.s = s; cursor.mainS = s; }
         continue;
       }
@@ -193,10 +238,26 @@ describe.each(IDS)('%s layout', (id) => {
         if (tmp.branch !== b) off++;
         else expect(Math.abs(tmp.s - s)).toBeLessThan(6);
       }
-      // Overlap with the main line right at the mouth is fine; losing the branch half way is not.
-      expect(off).toBeLessThan(len * 0.12);
+      // Overlap with the main line right at the mouth is fine; losing the branch half way is not. A hidden route is
+      // followed end to end with no handover at all (AC-16).
+      if (hasSecrets) expect(off, `${layout.branches[b]!.name}: samples that lost the route`).toBe(0);
+      else expect(off).toBeLessThan(len * 0.12);
     }
   });
+
+  /**
+   * The distance along hidden route b at which its centre line first lies outside the water of the road it leaves (the
+   * main line, or its parent for a route off a route; in plan, or more than 6 m above it): where a boat has to belong to
+   * the route.
+   */
+  function leavesMainAt(b: number, entryMainS: number, from = 0): number {
+    const main = spline.samples(from).filter((m) => Math.abs(wrapDelta(spline.mainSAt(from, m.s), entryMainS, spline.mainLength)) < 400);
+    for (const n of spline.samples(b)) {
+      const inside = main.some((m) => Math.hypot(n.x - m.x, n.z - m.z) < m.w - 1 && Math.abs(n.y - m.y) < 6);
+      if (!inside) return n.s;
+    }
+    return spline.length(b) - 20;
+  }
 
   describe('shortcuts', () => {
     const SPEED = 78; // m/s, ~150 kt
@@ -208,19 +269,29 @@ describe.each(IDS)('%s layout', (id) => {
         const mainSpan = ((info.exitMainS - info.entryMainS) % spline.mainLength + spline.mainLength) % spline.mainLength;
         expect(mainSpan).toBeGreaterThan(100);
         expect(mainSpan).toBeLessThan(1500);
-        // It must actually be shorter than the water it bypasses.
-        expect(info.length).toBeLessThan(mainSpan - (br.kind === 'shortcut' ? 120 : 15));
+        // It must actually be shorter than the water it bypasses. A hidden route is a treasure detour: it may be
+        // longer (the Rabbit Hole is 53 m longer, the Mobius Underside 84 m) because it pays in pickups instead.
+        if (!secretOf(br)) expect(info.length).toBeLessThan(mainSpan - (br.kind === 'shortcut' ? 120 : 15));
 
         // ENTRY: a boat on the branch surface just inside the mouth belongs to the branch...
-        const mouth = spline.positionAt(b, 12, 0, 0.5, new THREE.Vector3());
-        const cur = { branch: 0, s: info.entryMainS, mainS: info.entryMainS };
+        // A hidden route starts INSIDE the main channel (its first anchor sits 8 m from the centre line, level with the
+        // water, or on a ledge above it): a boat there is still on the main line until it has gone out through the
+        // doorway. So the probe is 8 m past the first node that lies outside the main channel.
+        const mouthS = secretOf(br) ? leavesMainAt(b, info.entryMainS, parentOf(b)) + 8 : 12;
+        const mouth = spline.positionAt(b, mouthS, 0, 0.5, new THREE.Vector3());
+        // (a route off a route, the Pearl, is entered from its parent: the engine hands a cursor to it from there only)
+        const from = secretOf(br) ? parentOf(b) : 0;
+        const cur = { branch: from, s: from === 0 ? info.entryMainS : 0, mainS: info.entryMainS };
         const into = spline.project(mouth.x, mouth.y, mouth.z, cur, createTrackSample());
         expect(into.branch).toBe(b);
         // ...and for a raised mouth, a boat on the lagoon below it is not on the branch.
-        const q = spline.sampleAt(b, 12, 0, createTrackSample());
+        const q = spline.sampleAt(b, mouthS, 0, createTrackSample());
         const probe = new THREE.Vector3(q.cx, q.cy, q.cz);
         const below = spline.project(probe.x, 0, probe.z, null, createTrackSample());
         const mouthLift = q.cy - below.y;
+        // Only a shortcut has a raised mouth by rule. A hidden route enters at water level through a doorway, or over a
+        // ramp onto a ledge: whether a boat below a ledge is kept off the route is the doorway tests' business
+        // (tests/ride-engine-core.test.ts, tests/ride-routes.test.ts), because "what is below" is another channel there.
         if (br.kind === 'shortcut') {
           expect(mouthLift).toBeGreaterThan(3);
           const lowCursor = { branch: 0, s: below.s, mainS: below.mainS };
@@ -246,7 +317,9 @@ describe.each(IDS)('%s layout', (id) => {
           if (y <= land.y + 0.3) landed = true;
         }
         expect(landed).toBe(true);
-        expect(land.branch).toBe(0);
+        // a child route (the Pearl) rejoins its parent, which itself rejoins the main line a few metres on
+        if (secretOf(br) && parentOf(b) !== 0) expect([parentOf(b), 0]).toContain(land.branch);
+        else expect(land.branch).toBe(0);
         expect(Math.abs(land.u)).toBeLessThan(land.halfWidth * 0.95);
         // It must not land far before where the shortcut claims to rejoin.
         expect(Math.abs(wrapDelta(land.mainS, info.exitMainS, spline.mainLength))).toBeLessThan(260);
@@ -313,9 +386,21 @@ describe.each(IDS)('%s layout', (id) => {
     expect(new Set(gateIds).size).toBe(gateIds.length);
     const catIds = layout.catastrophes.map((c) => c.id);
     expect(new Set(catIds).size).toBe(catIds.length);
-    expect(layout.catastrophes.length).toBe(1);
+    // Synesthesia has two: The Drop opens the Organ Pipes on lap 2 and the Lotus Crown opens on the last lap
+    expect(layout.catastrophes.length).toBe(hasSecrets ? 2 : 1);
     for (const r of layout.ramps) if (r.catastrophe) expect(catIds).toContain(r.catastrophe);
     for (const o of layout.obstacles) if (o.catastrophe) expect(catIds).toContain(o.catastrophe);
+    layout.branches.forEach((br, b) => {
+      if (br.catastrophe) expect(catIds, `branch ${b} "${br.name}"`).toContain(br.catastrophe);
+      // a doorway is a window in the wall of the branch its route leaves, on one side only
+      if (br.doorway) {
+        expect(secretOf(br), `branch ${b} "${br.name}": a doorway belongs to a hidden route`).toBeDefined();
+        expect(br.doorway.s1).toBeGreaterThan(br.doorway.s0);
+        expect(br.doorway.s0).toBeGreaterThanOrEqual(0);
+        expect(br.doorway.s1).toBeLessThanOrEqual(spline.length(parentOf(b)) + 0.01);
+        expect([-1, 1]).toContain(br.doorway.side);
+      }
+    });
     for (const t of layout.tunnels) {
       expect(t.s1).toBeGreaterThan(t.s0);
       expect(t.s1).toBeLessThanOrEqual(spline.length(t.branch) + 0.01);
@@ -327,7 +412,10 @@ describe.each(IDS)('%s layout', (id) => {
     }
     for (const c of layout.catastrophes) {
       expect(c.waves.length).toBeGreaterThanOrEqual(1);
-      expect(c.triggerLap).toBe(2);
+      // armed on lap 2 (or, for a set piece that fires as the leader crosses the line, lap 3): never on lap 1, so a
+      // one-lap run never arms one
+      if (hasSecrets) expect([2, 3]).toContain(c.triggerLap);
+      else expect(c.triggerLap).toBe(2);
       for (const w of c.waves) {
         expect(w.amplitude).toBeGreaterThan(2);
         expect(w.speed).toBeGreaterThan(8);

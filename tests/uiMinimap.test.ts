@@ -93,6 +93,7 @@ function setup(mode: EventMode) {
   const rig = createRig({ layout, waves: FLAT_WAVES, boats: ['valkyrie'], mode });
   const ctx = {
     bus: rig.bus, addStyle: () => undefined, pixelScale: () => 1, onResize: () => () => undefined,
+    settings: { secretsFound: () => [] as readonly string[] }, // the plate reads the profile's finds at the start of a race
   } as unknown as UIContext;
   contexts.length = 0;
   const minimap = createMinimap(ctx);

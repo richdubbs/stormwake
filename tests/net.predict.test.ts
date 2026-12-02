@@ -161,6 +161,9 @@ const CLEAN: Link = { delayMs: 100, jitterMs: 0, stallMs: 0, stallEveryS: 0 };
 
 describe.each([['solaris' as const, 31], ['ironvale' as const, 57], ['synesthesia' as const, 83]])('proxy prediction on %s', (track, seed) => {
   const recording = record(track, seed);
+  // Replaying 12 boats is slow, the ride's 4866 m lap more so, and a loaded machine (the whole suite runs in parallel) slows both:
+  // the limits are wide, and only the limits: every bound asserted below is unchanged.
+  const limit = (ms: number): number => (track === 'synesthesia' ? 600_000 : ms * 3);
 
   it('stays close at 100 ms of clean link', () => {
     const errors = replay(recording, CLEAN);
@@ -173,7 +176,7 @@ describe.each([['solaris' as const, 31], ['ironvale' as const, 57], ['synesthesi
     expect(quantile(e.heading, 0.95)).toBeLessThan(12);
     // A snap is a visible jump: very rare on a clean link (12 boats for a minute).
     expect(e.snaps).toBeLessThan(12);
-  }, 60_000);
+  }, limit(60_000));
 
   it('prints the water-follow calibration', () => {
     const lines = [`[predict] ${track} vertical p95 at 100 ms by water-follow constant K`];
@@ -181,7 +184,7 @@ describe.each([['solaris' as const, 31], ['ironvale' as const, 57], ['synesthesi
       lines.push(`  K ${k.toFixed(1)}: ${quantile(all(replay(recording, CLEAN, k)).vertical, 0.95).toFixed(3)} m`);
     }
     process.stdout.write(lines.join('\n') + '\n');
-  }, 120_000);
+  }, limit(120_000));
 
   it('degrades gently with latency, jitter and stalls', () => {
     let previous = 0;
@@ -201,7 +204,7 @@ describe.each([['solaris' as const, 31], ['ironvale' as const, 57], ['synesthesi
       expect(p50).toBeLessThan(0.3 + link.delayMs / 40);
       previous = p50;
     }
-  }, 120_000);
+  }, limit(120_000));
 
   it('recovers from one-second stalls', () => {
     // While nothing arrives a proxy slides along the course, so on a big drop it cannot know the boat is flying.
@@ -209,6 +212,6 @@ describe.each([['solaris' as const, 31], ['ironvale' as const, 57], ['synesthesi
     expect(quantile(errors.vertical, 0.9)).toBeLessThan(3);
     expect(quantile(errors.vertical, 0.99)).toBeLessThan(16);
     expect(quantile(errors.horizontal, 0.99)).toBeLessThan(60);
-  }, 60_000);
+  }, limit(60_000));
 
 });

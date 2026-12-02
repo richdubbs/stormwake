@@ -2,10 +2,18 @@
  * Catmull-Rom track network: elevation, width, banking, current and branch topology.
  * project() is the single source of truth for "where on the course is this point",
  * including stacked channels (cave above lagoon, spiral lift) via the TrackCursor.
+ *
+ * Two opt-in behaviours belong to courses with hidden routes (any branch carrying `secret` or `doorway`) and stay off
+ * for every other course, so those project exactly as they always have:
+ *  - cursorAssist: project() also scores the cursor's own branch near cursor.s (the "grid trap" fix, below);
+ *  - doorwayOpen(): the one-sided window in a parent's wall (BranchDef.doorway);
+ *  - routeGuard: project() only moves a cursor ONTO a hidden route by its mouth (never by its tail, which is a way out
+ *    that overlaps the main line for the last 80 m or so), and never for a rival unless the secret is a hunter one.
+ * physics/TrackProjector.ts mirrors project() and must be changed together with it.
  */
 import type * as THREE from 'three/webgpu';
 import { DEG, clamp, lerp, wrap, wrapDelta } from '../core/math';
-import type { BranchDef, SplinePoint, TrackCursor, TrackSample, WallKind } from '../core/types';
+import type { BranchDef, DoorwayDef, SplinePoint, TrackCursor, TrackSample, WallKind } from '../core/types';
 
 export interface SplineNode {
   s: number;
@@ -33,6 +41,13 @@ export interface BranchInfo {
   risk: number;
   requiresBoost: boolean;
   targetSpeedKt: number;
+  /** A hidden route (BranchDef.secret): off the minimap until found, never taken by the AI. */
+  secret: boolean;
+  /**
+   * The route leaves the main line's beat swell alone: it adds no flat joints at its mouth and exit (the water layer's
+   * swellJoints). True for a secret unless its SecretDef says `swellOptOut: false`; false for every other branch.
+   */
+  swellOptOut: boolean;
 }
 
 const NODE_SPACING = 3;
@@ -40,8 +55,80 @@ const CELL = 32;
 const MARGIN = 18;
 /** A boat may only switch ONTO a different branch if it is no further than this below its surface. */
 const LIP_TOLERANCE = 2.5;
+/**
+ * Grid-trap fix: on a cursorAssist course project() also scores this many nodes either side of the cursor's own
+ * position on the cursor's own branch (about 50-70 m each way), whether or not the boat's grid cell lists them.
+ */
+export const CURSOR_SCAN_NODES = 24;
+/** A doorway lets a hull out into the target route's footprint: its half width plus this, m. */
+export const DOORWAY_MARGIN = 2;
+/** The hull must be no lower than this below the target's surface to pass a doorway (a deck above is not an exit). */
+export const DOORWAY_BELOW = LIP_TOLERANCE;
+/** ... and no higher than this above it (a vault clears a ledge, not the sky). */
+export const DOORWAY_ABOVE = 40;
 
 const cellKey = (ix: number, iz: number): number => (ix + 4096) * 8192 + (iz + 4096);
+
+/** A doorway in the wall of `parent`, entered into branch `target` (see DoorwayDef). */
+export interface DoorwayInfo {
+  readonly target: number;
+  readonly parent: number;
+  readonly s0: number;
+  readonly s1: number;
+  readonly side: 1 | -1;
+  /** Rival (AI) hulls may use it too: only a secret that says `ai: 'hunter'`. Otherwise their wall stays solid. */
+  readonly rivals: boolean;
+}
+
+/** How much of a hidden route, from its start, counts as its mouth: the rest is where it merges back into its parent. */
+export const ROUTE_MOUTH_SHARE = 0.4;
+
+/**
+ * Where a cursor may be moved ONTO a hidden route (a branch with a `secret`), shared by TrackSpline.project() and
+ * TrackProjector.project(). A route's tail runs level with, and inside the footprint of, the road it rejoins (a merge
+ * 80 m long), and its mouth starts beside the wall it leaves through: without this a boat that flew or scraped the wall
+ * there had its cursor taken by the route, which announced a find nobody made and, for a rival, put it on a road that is
+ * not its to take. The cursor still moves OFF a route anywhere, and a child route hands back to its parent anywhere.
+ * Does nothing (`active` false) on a course without hidden routes.
+ */
+export class RouteGuard {
+  readonly active: boolean;
+  private readonly secret: Uint8Array;
+  private readonly hunter: Uint8Array;
+  private readonly parent: Int16Array;
+  private readonly reach: Float64Array;
+
+  constructor(branches: readonly BranchDef[], lengthOf: (branch: number) => number) {
+    const n = branches.length;
+    this.secret = new Uint8Array(n);
+    this.hunter = new Uint8Array(n);
+    this.parent = new Int16Array(n);
+    this.reach = new Float64Array(n);
+    let any = false;
+    branches.forEach((def, i) => {
+      if (def.secret === undefined || i === 0) return;
+      any = true;
+      this.secret[i] = 1;
+      this.hunter[i] = def.secret.ai === 'hunter' ? 1 : 0;
+      this.parent[i] = def.secret.parent ?? 0;
+      this.reach[i] = lengthOf(i) * ROUTE_MOUTH_SHARE;
+    });
+    this.active = any;
+  }
+
+  /**
+   * True when a hull whose cursor is on branch `from` may NOT be moved onto branch `to` at distance `s` along it.
+   * `rival`: an AI hull (the sim's `!isPlayer`, or a human-flagged boat that an AI drives).
+   */
+  refuses(to: number, s: number, from: number, rival: boolean): boolean {
+    if (this.secret[to] === 0 || from === to) return false;
+    if (rival && this.hunter[to] === 0) return true;
+    if (from > 0 && this.parent[from] === to) return false; // a child route hands back to its parent anywhere
+    if (this.parent[to]! > 0) return from !== this.parent[to]; // a route off a route is entered from its parent only
+    if (from !== 0) return true; // two routes meet only through the main loop
+    return s > this.reach[to]!; // from the main loop: by the mouth only
+  }
+}
 
 function catmull(p0: number, p1: number, p2: number, p3: number, t: number): number {
   const t2 = t * t;
@@ -54,12 +141,21 @@ export class TrackSpline {
   private readonly infos: BranchInfo[] = [];
   private readonly controlS: number[][] = [];
   private readonly grid = new Map<number, number[]>();
+  private readonly doorways: DoorwayInfo[] = [];
+  /** True on a course with hidden routes: project() then also scores the cursor's own branch near the cursor. */
+  readonly cursorAssist: boolean;
+  /** Where a cursor may move onto a hidden route (see RouteGuard). */
+  readonly routeGuard: RouteGuard;
 
   constructor(branches: readonly BranchDef[]) {
     if (branches.length === 0 || !branches[0]!.closed) {
       throw new Error('TrackSpline: branch 0 must exist and be the closed main loop');
     }
+    this.cursorAssist = branches.some((def) => def.secret !== undefined || def.doorway !== undefined);
     branches.forEach((def, i) => this.buildBranch(def, i));
+    branches.forEach((def, i) => {
+      if (def.doorway) this.doorways.push(this.makeDoorway(def, i, def.doorway));
+    });
     const main = this.infos[0]!;
     main.entryMainS = 0;
     main.exitMainS = main.length;
@@ -70,10 +166,13 @@ export class TrackSpline {
       this.infos[b]!.entryMainS = def.entryS ?? this.nearestMainS(first);
       this.infos[b]!.exitMainS = def.exitS ?? this.nearestMainS(last);
     }
+    this.routeGuard = new RouteGuard(branches, (b) => this.infos[b]!.length);
     this.buildGrid();
   }
 
   get branchCount(): number { return this.nodes.length; }
+  /** True when any branch has a doorway. */
+  get hasDoorways(): boolean { return this.doorways.length > 0; }
   get mainLength(): number { return this.infos[0]!.length; }
   length(branch: number): number { return this.infos[branch]!.length; }
   branchInfo(branch: number): Readonly<BranchInfo> { return this.infos[branch]!; }
@@ -160,9 +259,11 @@ export class TrackSpline {
 
   /**
    * Locate a world point on the network. If cursor.branch >= 0 it is used for continuity and
-   * layer disambiguation, and is updated in place. Pass cursor = null for a stateless query.
+   * layer disambiguation, and is updated in place. Pass cursor = null for a stateless query. `rival`: the hull is an AI's
+   * (see RouteGuard); it only matters on a course with hidden routes.
    */
-  project(x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample): TrackSample {
+  project(x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false): TrackSample {
+    const guard = this.routeGuard.active ? this.routeGuard : null;
     const cell = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     let bestScore = Infinity;
     let bestBranch = 0;
@@ -199,6 +300,7 @@ export class TrackSpline {
           const d = Math.abs(info.closed ? wrapDelta(s, cursor.s, info.length) : s - cursor.s);
           score += Math.max(0, d - 20) * 0.6;
         } else {
+          if (guard && guard.refuses(branch, s, cursor.branch, rival)) return;
           const d = Math.abs(wrapDelta(this.mainSAt(branch, s), cursor.mainS, this.mainLength));
           score += Math.max(0, d - 40) * 0.6 + 1.5;
           if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below
@@ -219,6 +321,20 @@ export class TrackSpline {
         consider(ref >>> 20, ref & 0xfffff);
       }
     }
+    // Grid-trap fix. A grid cell lists only nodes within halfWidth + MARGIN of it, so a boat that drifts past that
+    // margin (an open wall lets it) can stand in a cell holding only an unrelated route, which then wins however bad
+    // its score. On courses with hidden routes the cursor's own branch near the cursor is always a candidate too.
+    if (this.cursorAssist && cursor && cursor.branch >= 0 && cursor.branch < this.nodes.length) {
+      const cb = cursor.branch;
+      const n = this.nodes[cb]!.length;
+      const closed = this.infos[cb]!.closed;
+      const i0 = this.nodeIndexAt(cb, cursor.s);
+      for (let k = -CURSOR_SCAN_NODES; k <= CURSOR_SCAN_NODES; k++) {
+        const i = i0 + k;
+        if (closed) consider(cb, wrap(i, n));
+        else if (i >= 0 && i < n) consider(cb, i);
+      }
+    }
     if (bestScore === Infinity) {
       for (let b = 0; b < this.nodes.length; b++) {
         for (let i = 0; i < this.nodes[b]!.length; i++) consider(b, i);
@@ -237,6 +353,86 @@ export class TrackSpline {
       cursor.mainS = out.mainS;
     }
     return out;
+  }
+
+  /** Index of the last node of `branch` at or before distance s (s is wrapped or clamped like sampleAt). */
+  nodeIndexAt(branch: number, s: number): number {
+    const list = this.nodes[branch]!;
+    const ws = this.wrapS(branch, s);
+    let lo = 0;
+    let hi = list.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (list[mid]!.s <= ws) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  /**
+   * Doorway test (BranchDef.doorway). True when a hull at world (x, y, z), standing beyond the wall on `side` of a
+   * channel sample on `branch` at distance `s`, is in a doorway window of that branch and inside the footprint of
+   * the route the window opens into (its half width + DOORWAY_MARGIN in plan, and from DOORWAY_BELOW under to
+   * DOORWAY_ABOVE over its water surface). The wall pass then lets it through; the opposite wall and every other
+   * stretch stay solid. `hidden` (per branch, non-zero = the route does not exist yet, TrackProjector.hidden) keeps
+   * the wall shut in front of a route that a catastrophe has still to open. `rival` (an AI hull) is let through
+   * only by a doorway whose secret says `ai: 'hunter'`: rivals never take a secret by scraping a wall. Allocation
+   * free; false at once on a course without doorways.
+   */
+  doorwayOpen(
+    branch: number, s: number, side: number, x: number, y: number, z: number, hidden?: ArrayLike<number>,
+    rival = false,
+  ): boolean {
+    const ds = this.doorways;
+    for (let k = 0; k < ds.length; k++) {
+      const d = ds[k]!;
+      if (d.parent !== branch || d.side !== side) continue;
+      if (hidden && hidden[d.target] !== 0) continue;
+      if (rival && !d.rivals) continue;
+      const info = this.infos[branch]!;
+      const inWindow = info.closed
+        ? wrap(s - d.s0, info.length) <= wrap(d.s1 - d.s0, info.length)
+        : s >= d.s0 && s <= d.s1;
+      if (inWindow && this.insideFootprint(d.target, x, y, z)) return true;
+    }
+    return false;
+  }
+
+  /** Is (x, y, z) over an open route's channel plus DOORWAY_MARGIN, and within the doorway's height window of it? */
+  private insideFootprint(branch: number, x: number, y: number, z: number): boolean {
+    const list = this.nodes[branch]!;
+    const last = list.length - 1;
+    for (let i = 0; i < last; i++) {
+      const a = list[i]!;
+      const b = list[i + 1]!;
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const len2 = abx * abx + abz * abz;
+      const t = len2 > 1e-9 ? clamp(((x - a.x) * abx + (z - a.z) * abz) / len2, 0, 1) : 0;
+      const dx = x - (a.x + abx * t);
+      const dz = z - (a.z + abz * t);
+      const w = lerp(a.w, b.w, t);
+      const reach = w + DOORWAY_MARGIN;
+      if (dx * dx + dz * dz > reach * reach) continue;
+      const u = dx * lerp(a.rx, b.rx, t) + dz * lerp(a.rz, b.rz, t);
+      const dy = y - (lerp(a.y, b.y, t) + clamp(u, -w, w) * lerp(a.bankTan, b.bankTan, t));
+      if (dy >= -DOORWAY_BELOW && dy <= DOORWAY_ABOVE) return true;
+    }
+    return false;
+  }
+
+  private makeDoorway(def: BranchDef, target: number, door: DoorwayDef): DoorwayInfo {
+    const parent = def.secret?.parent ?? 0;
+    if (!Number.isInteger(parent) || parent < 0 || parent >= this.nodes.length || parent === target) {
+      throw new Error(`TrackSpline: doorway of "${def.name}" has no valid parent branch`);
+    }
+    if (def.closed) throw new Error(`TrackSpline: doorway of "${def.name}": a closed branch has no mouth`);
+    if (door.side !== 1 && door.side !== -1) throw new Error(`TrackSpline: doorway of "${def.name}" needs side -1 or 1`);
+    const open = !this.infos[parent]!.closed;
+    if (!Number.isFinite(door.s0) || !Number.isFinite(door.s1) || (open && door.s1 <= door.s0)) {
+      throw new Error(`TrackSpline: doorway of "${def.name}" needs s0 < s1`);
+    }
+    return { target, parent, s0: door.s0, s1: door.s1, side: door.side, rivals: def.secret?.ai === 'hunter' };
   }
 
   private nearestMainS(p: SplinePoint): number {
@@ -352,6 +548,7 @@ export class TrackSpline {
       index, name: def.name, kind: def.kind, closed: def.closed, length: total,
       entryMainS: 0, exitMainS: 0, risk: def.risk,
       requiresBoost: def.requiresBoost ?? false, targetSpeedKt: def.targetSpeedKt,
+      secret: def.secret !== undefined, swellOptOut: def.secret !== undefined && def.secret.swellOptOut !== false,
     });
   }
 

@@ -34,10 +34,43 @@ export const MOVE = {
   teleportTicks: 240,
   distanceRate: 350, // m/s: a shortcut advances race distance faster than the boat moves
   distanceSlack: 60,
-  /** Over longer windows race distance may not outrun the top speed by more than this (shortcuts gain under 580 m a lap). */
+  /**
+   * Over longer windows race distance may not outrun the top speed by more than this. It is the floor of the course's
+   * own allowance (Allowance.paceSlack, derived from its routes by trackFacts.deriveAllowance), which is higher only
+   * where a chain of routes needs it.
+   */
   sustainedSlack: 400,
   backSlack: 60, // m the reported distance may sit below the highest accepted
 } as const;
+
+/**
+ * What the checks let one course's boats credit beyond what they drive, derived from its routes (the shortcuts that
+ * credit more race distance than they take driving) by trackFacts.deriveAllowance. Where nothing is given the numbers
+ * are the ones every course had before the routes of a course could be derived from, so such a course is judged exactly
+ * as it was.
+ */
+export interface Allowance {
+  /** m: how far race distance may run ahead of TOP_SPEED over any window (MOVE.sustainedSlack or more). */
+  readonly paceSlack: number;
+  /** m/s and m: the fastest race distance may be gained (MOVE.distanceRate, MOVE.distanceSlack). */
+  readonly distanceRate: number;
+  readonly distanceSlack: number;
+  /** m: the most one lap's chain of routes credits above what it drives. 0 where the course has none. */
+  readonly lapSkip: number;
+  /**
+   * m: the most race distance a boat standing at `distance` (race metres) can still be credited above what it drives
+   * before it has finished `laps` laps. 0 where the course has no routes ahead of it.
+   */
+  skipAhead(distance: number, laps: number): number;
+}
+
+export const DEFAULT_ALLOWANCE: Allowance = Object.freeze({
+  paceSlack: MOVE.sustainedSlack,
+  distanceRate: MOVE.distanceRate,
+  distanceSlack: MOVE.distanceSlack,
+  lapSkip: 0,
+  skipAhead: () => 0,
+});
 
 export const CLAIM = {
   radius: 60, // m between the item and the claimant
@@ -89,6 +122,8 @@ export class SlotTracker {
   /** Race seconds and distance of the newest accepted state that did not claim to have finished. */
   unfinishedSeconds = 0;
   unfinishedDistance = 0;
+  /** The course's allowances: the grid position carries them (trackFacts), a grid without them gets the defaults. */
+  readonly allowance: Allowance;
   private grid: GridStart;
   private fresh = true;
   private tick = -1;
@@ -103,6 +138,7 @@ export class SlotTracker {
 
   constructor(grid: GridStart) {
     this.grid = grid;
+    this.allowance = grid.allowance ?? DEFAULT_ALLOWANCE;
     this.highDistance = grid.distance;
     this.unfinishedDistance = grid.distance;
     this.history.start(grid.x, grid.y, grid.z, grid.distance);
@@ -149,10 +185,11 @@ export class SlotTracker {
     // Progress is capped the same way whether or not the boat teleported.
     if (distance < this.highDistance - MOVE.backSlack) return 'distance';
     const advance = Math.max(0, distance - this.highDistance);
-    const distanceExcess = leak(this.distanceExcess, advance, MOVE.distanceRate, seconds);
-    if (distanceExcess > MOVE.distanceSlack) return 'distance';
+    const allowed = this.allowance;
+    const distanceExcess = leak(this.distanceExcess, advance, allowed.distanceRate, seconds);
+    if (distanceExcess > allowed.distanceSlack) return 'distance';
     const paceExcess = leak(this.paceExcess, advance, TOP_SPEED, seconds);
-    if (paceExcess > MOVE.sustainedSlack) return 'pace';
+    if (paceExcess > allowed.paceSlack) return 'pace';
 
     this.fresh = false;
     this.tick = tick;
@@ -319,15 +356,22 @@ export interface FinishClaim {
 export function judgeFinish(tracker: SlotTracker, claim: FinishClaim): FinishFault | null {
   const { time, best, raceNow, deadline, laps, lapLength } = claim;
   const total = laps * lapLength;
+  const allowance = tracker.allowance;
   if (time < FINISH.minSeconds) return 'short';
-  const fastestLap = Math.max(0, (lapLength - MOVE.sustainedSlack) / TOP_SPEED - FINISH.earlySlack);
+  // A lap can credit the course's best chain of routes, or the pace slack if that is more, without being driven.
+  const fastestLap = Math.max(
+    0, (lapLength - Math.max(allowance.paceSlack, allowance.lapSkip)) / TOP_SPEED - FINISH.earlySlack,
+  );
   if (!(best > 0) || best > time || best < fastestLap) return 'lap';
   if (time > raceNow + FINISH.futureSlack) return 'future';
   if (time > RACE_CAP_S || (deadline > 0 && time > deadline)) return 'late';
 
-  /** The earliest a boat that was `at` metres along at `seconds` could reach the line. */
+  /**
+   * The earliest a boat that was `at` metres along at `seconds` could reach the line: it still has to drive all of the
+   * way, except for what the routes ahead of it credit without driving (a route that ends near the line is why).
+   */
   const earliest = (seconds: number, at: number): number =>
-    seconds + Math.max(0, total - at) / TOP_SPEED - FINISH.earlySlack;
+    seconds + Math.max(0, total - at - allowance.skipAhead(at, laps)) / TOP_SPEED - FINISH.earlySlack;
   if (time < earliest(tracker.unfinishedSeconds, tracker.unfinishedDistance)) return 'unreachable';
 
   const finishTick = GO_TICK + time * TICKS_PER_SECOND;

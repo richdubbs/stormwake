@@ -12,7 +12,7 @@ import {
 } from '../core/types';
 import type { TrackSpline } from '../tracks/TrackSpline';
 
-export { junctionWeight, type BeatSwellField } from '../core/beatClock';
+export { junctionWeight, swellCoverage, type BeatSwellField, type SwellCoverage } from '../core/beatClock';
 
 /**
  * The wave set's beat swell. `calmAt` lists further main-line distances to flatten exactly like a junction (a set piece
@@ -20,11 +20,19 @@ export { junctionWeight, type BeatSwellField } from '../core/beatClock';
  */
 export type BeatSwellSpec = NonNullable<WaveSetSpec['beatSwell']> & { calmAt?: readonly number[] };
 
-/** Main-line distance of every side-branch mouth (entry and exit): the beat swell is flat around each of them. */
+/**
+ * Main-line distance of every side-branch mouth (entry and exit): the beat swell is flat around each of them, because a
+ * side route's own water carries no swell and the two surfaces must meet. A hidden route opts out
+ * (BranchInfo.swellOptOut, the default for a secret): its way in is a doorway through a wall, and nine of them would
+ * flatten most of the lap (the ride's swell is held to at least 60 % of the lap at full strength and at most 25 % flat,
+ * beatClock.swellCoverage). The calm spots of WaveSetSpec.beatSwell.calmAt are not mouths of the spline: the
+ * field adds them to these (WaterField). Every course with ordinary side routes keeps both joints of each.
+ */
 export function swellJoints(spline: TrackSpline): number[] {
   const joints: number[] = [];
   for (let b = 1; b < spline.branchCount; b++) {
     const info = spline.branchInfo(b);
+    if (info.swellOptOut) continue;
     joints.push(info.entryMainS, info.exitMainS);
   }
   return joints;

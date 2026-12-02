@@ -10,7 +10,7 @@
  *   5. speed control from the curvature profile, boost and fuel logic
  *   6. stuck / recovery
  */
-import { clamp, createRng, saturate, smoothstep, wrapDelta } from '../core/math';
+import { DEG, clamp, createRng, saturate, smoothstep, wrapDelta } from '../core/math';
 import {
   GRAVITY, KT, MAX_FUEL, createTrackCursor, createTrackSample,
   type BoatClass, type BoatInput, type BoatState, type TrackCursor, type TrackLayout, type TrackSample,
@@ -120,6 +120,18 @@ const HUMAN_FAR_SIDE = 18;
 const HUMAN_HOLD_SIDE = 9;
 const HUMAN_HOLD_AHEAD = 18;
 const INF = 1e9;
+/**
+ * A barred ramp (AIWorld.rampBarred: the feeder ramp of a hidden route) is kept off from this far (m) before it to just
+ * past its lip, with this much clear water (m) beside the hull's own radius. See Racer.keepOffRamps.
+ */
+const RAMP_GUARD_AHEAD = 170;
+const RAMP_CLEAR = 2.5;
+/**
+ * A ground hull more than this far (m) above or below ours is on another deck (a hidden route passing under or over the
+ * channel: the ride's secrets run 18-20 m clear of the main line), so it is no threat, no draft and no company. Only
+ * ever asked on a course with hidden routes (AIWorld.hasSecrets); older courses keep the plan-view tests they always had.
+ */
+const OTHER_DECK = 7;
 
 /** A person's boat: the humans of a network race, otherwise the boat the camera follows. */
 function isHuman(info: AIRaceInfo, id: number): boolean {
@@ -259,6 +271,8 @@ export class Racer {
   private mouthErr = 0;
   private mouthAhead = 0;
   private rampTarget = -1;
+  /** Per ramp: the side of a barred ramp (-1 left, +1 right) this hull has committed to for the pass now under way, or 0. */
+  private readonly rampSide: Int8Array;
 
   // stuck / recovery
   private slowT = 0;
@@ -294,6 +308,7 @@ export class Racer {
     this.decided = new Uint8Array(nb);
     this.take = new Uint8Array(nb);
     this.rampOk = new Uint8Array(ctx.aw.ramps.length);
+    this.rampSide = new Int8Array(ctx.aw.ramps.length);
     this.buildPaths(ctx);
     this.assessRamps(ctx);
     this.shapePaths(ctx);
@@ -342,7 +357,8 @@ export class Racer {
         if (aw.hazBranch[i] === b && aw.hazAlways[i]) items.push({ s: aw.hazS[i]!, u: aw.hazU[i]!, r: 3.2 + extra });
       }
       for (let i = 0; i < aw.ramps.length; i++) {
-        if (aw.rampBranch[i] === b && aw.rampCat[i]! < 0 && !this.rampOk[i]) {
+        // A feeder ramp of a hidden route is kept off from the start, even one that a catastrophe has still to raise.
+        if (aw.rampBranch[i] === b && (aw.rampCat[i]! < 0 || aw.rampBarred[i] === 1) && !this.rampOk[i]) {
           items.push({ s: aw.rampS[i]!, u: aw.rampU[i]!, r: aw.rampR[i]! + 0.5 + extra });
         }
       }
@@ -355,10 +371,17 @@ export class Racer {
     }
   }
 
-  /** Decide which ramps this boat may use: the flight must land well inside the channel. */
+  /**
+   * Decide which ramps this boat may use: the flight must land well inside the channel. The feeder ramp of a hidden
+   * route is never one (AIWorld.rampBarred): a rival that hopped it could land on the ledge behind it.
+   */
   private assessRamps(ctx: DriverCtx): void {
     const aw = ctx.aw;
     for (let i = 0; i < aw.ramps.length; i++) {
+      if (aw.rampBarred[i] === 1) {
+        this.rampOk[i] = 0;
+        continue;
+      }
       const r = aw.ramps[i]!;
       const br = r.def.branch;
       const geo = ctx.paths.geo(br);
@@ -404,6 +427,7 @@ export class Racer {
     this.planState = P_NONE;
     this.planMouth = null;
     this.odOn = false;
+    this.rampSide.fill(0);
   }
 
   // ───────────────────────────── main entry ─────────────────────────────
@@ -766,6 +790,7 @@ export class Racer {
     }
     let u = geo.at(line.u, sT) + this.du;
     u = this.clampU(geo, sT, u);
+    if (ctx.aw.hasBarredRamps) u = this.keepOffRamps(ctx, q, s, geo, line, sT, u);
     // Bound the approach angle to the line (a fast boat cannot turn into a big lateral error without overshooting).
     {
       const v = this.boat.speed;
@@ -781,6 +806,57 @@ export class Racer {
     ctx.spline.sampleAt(q.branch, sT, u, tmp);
     this.lastTargetX = tmp.cx + tmp.rx * u;
     this.lastTargetZ = tmp.cz + tmp.rz * u;
+  }
+
+  /**
+   * Keep the steering target off every barred ramp (the feeder ramp of a hidden route: a hull that hopped it could land on
+   * the ledge behind it). The racing line is already shaped round such a ramp, but it picks its side from the LINE, and a
+   * hull that the pack has pushed to the other side would be dragged across the ramp to reach it. So each hull commits to
+   * the side of the ramp it is on when the ramp comes within RAMP_GUARD_AHEAD (the other side when there is no room on
+   * that one), keeps that side until it is past, and the target is bounded to the clear water beside the ramp while the
+   * target lies in front of it or on it. Only ever called on a course with barred ramps; the target is the point at
+   * distance sT along the branch, u its lateral offset, and the result is the bounded u.
+   */
+  private keepOffRamps(
+    ctx: DriverCtx, q: TrackSample, s: number, geo: import('./PathModel').BranchGeometry, line: LineData, sT: number, u: number,
+  ): number {
+    const aw = ctx.aw;
+    const L = geo.length;
+    for (let i = 0; i < aw.ramps.length; i++) {
+      if (aw.rampBarred[i] !== 1 || aw.rampBranch[i] !== q.branch || !aw.rampActive(i, ctx.sim.world)) continue;
+      const def = aw.ramps[i]!.def;
+      const yaw = (def.yawDeg ?? 0) * DEG;
+      const cy = Math.abs(Math.cos(yaw));
+      const sy = Math.abs(Math.sin(yaw));
+      const alongHalf = cy * def.length * 0.5 + sy * def.width * 0.5;
+      const acrossHalf = cy * def.width * 0.5 + sy * def.length * 0.5 + this.selfR + RAMP_CLEAR;
+      const rs = aw.rampS[i]!;
+      const ru = aw.rampU[i]!;
+      const ds = geo.closed ? wrapDelta(rs, s, L) : rs - s; // from the hull to the ramp centre
+      if (ds > RAMP_GUARD_AHEAD || ds < -(alongHalf + 6)) {
+        this.rampSide[i] = 0; // not yet in range, or past it: forget the side
+        continue;
+      }
+      const hw = geo.at(geo.hw, rs);
+      const lim = Math.max(0.5, Math.min(hw * 0.82, hw - this.hull.radius - 1.2));
+      const edgeL = ru - acrossHalf;
+      const edgeR = ru + acrossHalf;
+      let side = this.rampSide[i]!;
+      if (side === 0) {
+        // Commit: the side the hull is on (the side its line is on when it is dead in the middle), unless that side has no room.
+        const here = q.u - ru;
+        side = Math.abs(here) > 1.5 ? (here > 0 ? 1 : -1) : (geo.at(line.u, rs) >= ru ? 1 : -1);
+        if (side > 0 && edgeR > lim && edgeL >= -lim) side = -1;
+        else if (side < 0 && edgeL < -lim && edgeR <= lim) side = 1;
+        this.rampSide[i] = side;
+      }
+      // The target only matters while it is in front of the ramp or on it (not once it is beyond the lip).
+      const dT = geo.closed ? wrapDelta(rs, sT, L) : rs - sT;
+      if (dT < -(alongHalf + 6)) continue;
+      if (side > 0) u = Math.max(u, Math.min(edgeR, lim));
+      else u = Math.min(u, Math.max(edgeL, -lim));
+    }
+    return u;
   }
 
   private mouthOf(ctx: DriverCtx, branch: number): BranchMouth | null {
@@ -826,6 +902,7 @@ export class Racer {
     for (let i = 0; i < boats.length; i++) {
       const o = boats[i]!;
       if (o === b || o.finished || i === this.ramId || !isHuman(info, i)) continue;
+      if (ctx.aw.hasSecrets && !o.airborne && Math.abs(o.position.y - b.position.y) > OTHER_DECK) continue; // another deck
       const dx = o.position.x - b.position.x;
       const dz = o.position.z - b.position.z;
       const along = dx * this.hfx + dz * this.hfz;
@@ -910,6 +987,7 @@ export class Racer {
       for (let i = 0; i < boats.length; i++) {
         const o = boats[i]!;
         if (o === b || o.finished || o.airborne) continue;
+        if (aw.hasSecrets && Math.abs(o.position.y - b.position.y) > OTHER_DECK) continue; // another deck
         const dx = o.position.x - px;
         const dz = o.position.z - pz;
         const along = dx * this.hfx + dz * this.hfz;
@@ -997,6 +1075,8 @@ export class Racer {
         const vAl = o.velocity.x * this.hfx + o.velocity.z * this.hfz;
         this.consider(ds, os.u, rad, Thr.Rival, i, vAl, v);
       } else {
+        // A person on a hidden route that passes under or over us is on another deck: not in our way.
+        if (aw.hasSecrets && !o.airborne && Math.abs(o.position.y - b.position.y) > OTHER_DECK) continue;
         this.probeWorld(px, pz, o.position.x, o.position.z, rad, Thr.Rival, i, o.velocity.x, o.velocity.z, v);
       }
     }
@@ -1195,6 +1275,8 @@ export class Racer {
     const mainLen = ctx.spline.mainLength;
     for (let k = 0; k < aw.mouths.length; k++) {
       const m = aw.mouths[k]!;
+      // Hidden routes are not a rival's to find, and nothing is planned toward a route off a route (see BranchMouth.aiTakes).
+      if (!m.aiTakes) continue;
       const dm = wrapDelta(m.entryMainS, q.mainS, mainLen);
       // Not built by the time we get there: no dice, no approach.
       if (!aw.mouthOpenAt(m, ctx.sim.world, time + Math.max(dm, 0) / Math.max(v, 40))) continue;
@@ -1229,7 +1311,9 @@ export class Racer {
     const ci = CLS_INDEX[this.cls];
     const raised = this.isRaised(m);
     let p: number;
-    if (raised || m.requiresBoost) {
+    // A hunter secret (SecretDef.ai) costs distance as often as it saves it, so it is rolled like a raised shortcut: the
+    // shortcut hunters go for it, the others mostly do not. (Built, but no course sets it: every secret says 'never'.)
+    if (raised || m.requiresBoost || m.secret) {
       p = (this.archetype === 'shortcutHunter' ? HUNTER_TAKE[ci]! : OTHER_TAKE[ci]!);
       if (this.archetype !== 'shortcutHunter') p *= 1 - 0.3 * m.risk;
     } else {

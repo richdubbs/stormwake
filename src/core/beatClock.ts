@@ -151,6 +151,29 @@ export function junctionWeight(mainS: number, joints: ArrayLike<number>, lapLeng
   return junctionValue;
 }
 
+/** How much of a lap carries the swell: the shares of its length (0..1) at full strength and flat, and the mean weight. */
+export interface SwellCoverage { full: number; flat: number; mean: number }
+
+/**
+ * Walks a lap in `step` m cells (by their middles) and reports where the swell stands: `full` where junctionWeight is 1
+ * (no joint within JUNCTION_OUTER_M), `flat` where it is 0 (a joint within JUNCTION_INNER_M). The rest is on its way
+ * between. A course that wants most of its lap to move with the music, and a few flat places, is held to these shares
+ * (the ride's: at least 0.60 and at most 0.25). Not for the tick loop: it walks the whole lap.
+ */
+export function swellCoverage(joints: ArrayLike<number>, lapLength: number, step = 1): SwellCoverage {
+  const cells = Math.max(1, Math.round(lapLength / step));
+  let full = 0;
+  let flat = 0;
+  let sum = 0;
+  for (let i = 0; i < cells; i++) {
+    evaluateJunction(((i + 0.5) * lapLength) / cells, joints, lapLength);
+    sum += junctionValue;
+    if (junctionValue >= 1) full++;
+    else if (junctionValue <= 0) flat++;
+  }
+  return { full: full / cells, flat: flat / cells, mean: sum / cells };
+}
+
 /** Per-track constants of the swell. Build once; never per tick. */
 export interface BeatSwellField {
   length: number; // main-line lap length, m

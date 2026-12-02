@@ -14,6 +14,18 @@
  * Build first:   npx vite build        npm run build:server
  * Both builds must come from the same src/, or the server will refuse the game's build.
  *
+ * Only 127.0.0.1, and never the ports of a game that is being played. Every server and proxy listens on a free port the
+ * system picks (port 0), and the stage "loopback-only" then proves it: no port is 4173 (the built game, npm run preview) or
+ * 24565 (the host server), each answers on 127.0.0.1, and none answers on this PC's other addresses. The game's fixed host
+ * address, ws://localhost:24565, is rewritten in the page to this run's own server (browser.mjs).
+ *
+ * The ride: `npm run mp:smoke -- --ride` is `--track synesthesia` (one lap unless --laps says more) and first checks that
+ * both builds hold the rebuilt Synesthesia Rapids (nine hidden routes, two catastrophes), not the old course. The browser
+ * stages run the autopilot, which takes no hidden route, so what they show on the ride is the lobby, the load, the start and
+ * the shared results; a boat that takes routes is tests/net.sync.e2e.test.ts. A headless page that draws about 1 frame a
+ * second (two games on a busy GPU) cannot be clicked in time: the run then fails at "ready-and-course" and says so in
+ * "browser-boot"; run it again when the GPU is free.
+ *
  * Examples:
  *   npm run mp:smoke
  *   npm run mp:smoke -- --delay 60 --jitter 25 --track ironvale
@@ -24,8 +36,9 @@
  *            2 the test itself could not run, or ran out of time.
  * Screenshots, page diagnostics and report.json go to a new folder under --out.
  */
-import { writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -45,6 +58,7 @@ Builds under test
   --server <file>        built host server (default dist-server/stormwake-server.mjs)
 Race
   --track <id>           solaris | ironvale | synesthesia (default solaris)
+  --ride                 the rebuilt Synesthesia Rapids: --track synesthesia (laps as given) and a check of the builds
   --laps <1-5>           default 1
 Network (applied by a proxy between each player and the host server)
   --delay <ms>           one-way delay for the guest (default 0)
@@ -79,7 +93,7 @@ function readOptions(argv) {
     args: argv,
     strict: true,
     options: {
-      help: flag, game: string, server: string, track: string, laps: string, delay: string, jitter: string,
+      help: flag, ride: flag, game: string, server: string, track: string, laps: string, delay: string, jitter: string,
       'delay-host': flag, 'drop-seconds': string, 'drop-mode': string, 'no-drop': flag, 'protocol-only': flag,
       solo: flag, 'no-rematch': flag, 'full-rematch': flag, 'sync-tolerance': string, 'allow-missing': flag,
       quality: string, webgl: flag, headed: flag, size: string, timeout: string, 'boot-timeout': string,
@@ -99,13 +113,15 @@ function readOptions(argv) {
   const size = /^(\d{3,4})x(\d{3,4})$/.exec(values.size ?? '1280x720');
   if (!size) throw new Error('--size must look like 1280x720');
   const quality = choice('quality', 'low', ['low', 'medium', 'none']);
+  if (values.ride && values.track !== undefined && values.track !== 'synesthesia') throw new Error('--ride is the Synesthesia course: drop --track');
   const laps = number('laps', 1, 1, 5);
   if (!Number.isInteger(laps)) throw new Error('--laps must be a whole number');
   return {
     help: values.help,
     game: resolve(values.game ?? join(ROOT, 'dist')),
     server: resolve(values.server ?? join(ROOT, 'dist-server', 'stormwake-server.mjs')),
-    track: choice('track', 'solaris', ['solaris', 'ironvale', 'synesthesia']),
+    ride: values.ride,
+    track: values.ride ? 'synesthesia' : choice('track', 'solaris', ['solaris', 'ironvale', 'synesthesia']),
     laps,
     delay: number('delay', 0, 0, 2000),
     jitter: number('jitter', 0, 0, 1000),
@@ -129,6 +145,76 @@ function readOptions(argv) {
     raceTimeoutS: number('race-timeout', 420, 30, 1800),
     out: resolve(values.out ?? process.env.MP_SMOKE_OUT ?? defaultOut()),
   };
+}
+
+/** Ports of a game that someone may be playing right now: nothing in this test may listen on, or connect to, them. */
+const RESERVED_PORTS = new Map([[4173, 'the built game (npm run preview)'], [24565, 'the host server']]);
+
+/** What one connection attempt did: 'open' (something answered), 'refused', 'silent' (no answer in time) or 'error <code>'. */
+function connectResult(host, port, timeoutMs = 1500) {
+  return new Promise((done) => {
+    const socket = net.connect({ host, port });
+    let over = false;
+    const end = (result) => {
+      if (over) return;
+      over = true;
+      socket.destroy();
+      done(result);
+    };
+    socket.setTimeout(timeoutMs, () => end('silent'));
+    socket.once('connect', () => end('open'));
+    socket.once('error', (error) => end(error.code === 'ECONNREFUSED' ? 'refused' : `error ${error.code ?? error.message}`));
+  });
+}
+
+/** The addresses of this PC that are not loopback: a server meant for 127.0.0.1 alone must not answer on them. */
+function otherAddresses() {
+  const found = [];
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) if (!a.internal && a.family === 'IPv4') found.push(a.address);
+  }
+  return found;
+}
+
+/**
+ * The loopback proof. `ports` is {name: port}. Fails on a reserved port, on a listener that does not answer on 127.0.0.1, and on one that
+ * also answers on any other address of this PC. Returns one line for the report.
+ */
+async function checkLoopbackOnly(ports) {
+  const others = otherAddresses();
+  const lines = [];
+  for (const [name, port] of Object.entries(ports)) {
+    if (RESERVED_PORTS.has(port)) throw new Error(`${name} is on port ${port}, which is ${RESERVED_PORTS.get(port)}: this test never touches it`);
+    const here = await connectResult('127.0.0.1', port);
+    if (here !== 'open') throw new Error(`${name} (127.0.0.1:${port}) does not answer on loopback: ${here}`);
+    for (const address of others) {
+      const there = await connectResult(address, port);
+      if (there === 'open') throw new Error(`${name} on port ${port} also answers on ${address}: it must listen on 127.0.0.1 alone`);
+    }
+    lines.push(`${name} :${port}`);
+  }
+  return `${lines.join(', ')}; all on 127.0.0.1, none on 4173 or 24565${others.length ? `, none answering on ${others.length} other address(es)` : ''}`;
+}
+
+/** Both builds must hold the rebuilt ride: the file is searched for names that only the nine hidden routes and their catastrophes have. */
+const RIDE_MARKERS = ['The Rabbit Hole', 'The Heart Chamber', 'The Lotus Crown', 'the-bloom'];
+
+function checkRideBuild(file, label) {
+  const code = readFileSync(file, 'utf8');
+  const absent = RIDE_MARKERS.filter((marker) => !code.includes(marker));
+  if (absent.length > 0) {
+    throw new Error(`${label} (${file}) does not hold the rebuilt Synesthesia Rapids: no ${absent.map((m) => `"${m}"`).join(', ')}. Build it again from this src/.`);
+  }
+}
+
+/** The same search over every script of a built game. */
+function checkRideGame(directory) {
+  const scripts = readdirSync(directory, { recursive: true }).map(String).filter((f) => f.endsWith('.js'));
+  const text = scripts.map((f) => readFileSync(join(directory, f), 'utf8')).join(' ');
+  const absent = RIDE_MARKERS.filter((marker) => !text.includes(marker));
+  if (absent.length > 0) {
+    throw new Error(`the game (${directory}) does not hold the rebuilt Synesthesia Rapids: no ${absent.map((m) => `"${m}"`).join(', ')}. Build it again from this src/.`);
+  }
 }
 
 /** A folder of our own in the temp directory. */
@@ -208,6 +294,14 @@ async function main() {
       return 'the online client is in the game bundle';
     });
 
+    if (options.ride) {
+      await stage('ride-builds', { needs: ['server-build', 'game-build'] }, async () => {
+        checkRideBuild(options.server, 'the host server');
+        checkRideGame(options.game);
+        return `both builds hold the nine hidden routes and the lap-2 catastrophes (${RIDE_MARKERS.map((m) => `"${m}"`).join(', ')})`;
+      });
+    }
+
     // ── the host server, and the scripted lobby ──
     let protocolServer = null;
     await stage('host-server', { needs: ['server-build'], timeoutMs: 60_000 }, async () => {
@@ -235,8 +329,10 @@ async function main() {
     };
 
     let session = null;
+    let protocolProxies = null;
     await stage('protocol-lobby', { needs: ['host-server'], timeoutMs: 90_000 }, async (ctx) => {
       const proxies = await openProxies(protocolServer.port);
+      protocolProxies = proxies;
       session = createProtocolSession({
         server: protocolServer, hostProxy: proxies.host, guestProxy: proxies.guest, options,
         origin: 'http://127.0.0.1:1', build: serverBuild.build, protocol: serverBuild.protocol,
@@ -245,6 +341,10 @@ async function main() {
       return session.lobby(ctx);
     });
     await stage('protocol-race-start', { needs: ['protocol-lobby'], timeoutMs: 120_000 }, (ctx) => session.raceStart(ctx));
+    // Checked while the servers and proxies of this part are still up.
+    await stage('loopback-only', { needs: ['protocol-lobby'], timeoutMs: 60_000 }, () => checkLoopbackOnly({
+      'host server': protocolServer.port, 'host link': protocolProxies.host.port, 'guest link': protocolProxies.guest.port,
+    }));
     session?.close();
     if (protocolServer) {
       writeFileSync(join(outDir, 'server-window-protocol.txt'), protocolServer.log());
@@ -267,6 +367,9 @@ async function main() {
         proxies = await openProxies(server.port);
         return `game ${game.url}, host server :${server.port}, host link :${proxies.host.port}, guest link :${proxies.guest.port}`;
       });
+      await stage('loopback-only-game', { needs: ['game-servers'], timeoutMs: 60_000 }, () => checkLoopbackOnly({
+        'host server': server.port, game: Number(new URL(game.url).port), 'host link': proxies.host.port, 'guest link': proxies.guest.port,
+      }));
       if (runner.passed('game-servers')) {
         const flow = createBrowserFlow({ runner, options, gameUrl: game.url, server, proxies });
         cleanups.push(() => flow.close());

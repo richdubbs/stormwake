@@ -276,8 +276,8 @@ describe('medals and records on every playable course', () => {
     expect(minutes! * 60 + seconds!).toBe(layout.par.race);
   });
 
-  it('pins the Synesthesia medal times (docs/tracks/synesthesia-layout.md)', () => {
-    expect(getTrackLayout('synesthesia').par).toEqual({ race: 170, slalom: [64, 71, 79], gauntlet: [65, 73, 82] });
+  it('pins the Synesthesia medal times (the ride: docs/tracks/synesthesia-ride-design.md, ride/items.ts ridePars)', () => {
+    expect(getTrackLayout('synesthesia').par).toEqual({ race: 195, slalom: [75, 83, 92], gauntlet: [80, 90, 101] });
   });
 
   it('keeps a Synesthesia record across a reload and shows it on the card', () => {

@@ -73,6 +73,12 @@ export interface RibbonData {
   mainShift?: Float32Array;
   /** Music-reactive course only: the vec4 vertex attribute 'aTrip' (TripWaterStyle.buildTripAttribute). */
   trip?: Float32Array;
+  /**
+   * Set on the water of a HIDDEN route (BranchDef.secret) only, so the other courses' data is exactly what it was. Such a
+   * route may be one that a catastrophe has still to open: the water layer asks the simulation whether it exists yet
+   * (WaterSystem.setRouteSource) and draws the ribbon only then. The mesh is built either way.
+   */
+  secret?: true;
 }
 
 /** A stretch of the named branch, s0 <= s < s1 in metres along it, where no water is drawn. */
@@ -615,6 +621,7 @@ export function buildRibbons(spline: TrackSpline, options: RibbonOptions = {}): 
     const ribbon: RibbonData = { branch, columns, rows, position, wave, geo, base, sea, covered, chunks };
     if (owners) ribbon.owners = owners;
     if (mainShift) ribbon.mainShift = mainShift;
+    if (spline.branchInfo(branch).secret) ribbon.secret = true;
     ribbons.push(ribbon);
   }
   return ribbons;
@@ -690,6 +697,8 @@ export class RibbonMesh {
   private readonly packed: Int32Array;
   private packedCount = 0;
   private readonly bounds = new THREE.Box3();
+  /** A hidden route whose catastrophe has not landed: nothing is drawn and the chunk selection is left alone (setHidden). */
+  private routeHidden = false;
   indexCount = 0;
   visibleChunks = 0;
 
@@ -721,6 +730,9 @@ export class RibbonMesh {
    * changes. Pass frustum = null to select everything (shader pre-compile, debugging).
    */
   update(frustum: THREE.Frustum | null, camera: THREE.Vector3, lodDistances: readonly number[]): void {
+    // Nothing is drawn and nothing is selected for a route that does not exist yet. The chunk list keeps what it had: the
+    // first update after setHidden(false) compares it with the camera again and rewrites the index only where it differs.
+    if (this.routeHidden) return;
     const chunks = this.data.chunks;
     let changed = false;
     for (let i = 0; i < chunks.length; i++) {
@@ -766,6 +778,21 @@ export class RibbonMesh {
     this.geometry.setDrawRange(0, Math.max(offset, EMPTY_DRAW));
     if (from >= 0) this.queueUpload(from, Math.max(offset, EMPTY_DRAW));
     if (offset > 0) this.bounds.getBoundingSphere(this.geometry.boundingSphere!);
+  }
+
+  /** True while a hidden route's water is held back (setHidden). */
+  get hidden(): boolean {
+    return this.routeHidden;
+  }
+
+  /**
+   * Hold the whole ribbon back (a hidden route that a catastrophe has still to open) or let it be drawn again. Hiding
+   * costs nothing per frame; showing restores exactly what the last chunk selection drew.
+   */
+  setHidden(hidden: boolean): void {
+    if (hidden === this.routeHidden) return;
+    this.routeHidden = hidden;
+    this.mesh.visible = !hidden && this.indexCount > 0;
   }
 
   /**

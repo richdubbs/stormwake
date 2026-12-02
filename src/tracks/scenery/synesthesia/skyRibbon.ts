@@ -1,22 +1,25 @@
 /**
- * Zone 2, The Mobius Rapids (and every other stretch the terrain leaves open):
- *  - the underside deck of the floating river: upper Ascension to the foot of The Fall, the whole Whale Throat and
- *    the light-waterfall climb;
- *  - the apron down to the sea under the open edges at the foot of The Fall (s2716-2861);
- *  - two neon edge rails that swap sides over s1980-2380, one over the top and one underneath. With the colour
- *    seam that crosses the deck they read as a half twist. Clearance beats the illusion: each rail keeps at least
- *    74 m from the main centre line and bulges further wherever the main line or the Whale Throat needs it.
+ * Zone 2, the Mobius Sky Ribbon and the Skywhale Coaster (and every other stretch the terrain leaves open):
+ *  - the underside deck of the floating river: every stretch of every branch in SYNESTHESIA_OMIT_RANGES (the sky
+ *    ribbon and coaster, and whatever else the layout says floats), however many routes and whichever branch;
+ *  - two neon edge rails that swap sides over the Mobius twist (RIDE_LANDMARKS.mobiusTwist, s 1756-2029), one over the
+ *    top and one underneath. With the colour seam that crosses the deck they read as a half twist. Clearance beats the
+ *    illusion: each rail keeps at least 74 m from the main centre line and bulges further wherever any channel (the
+ *    main loop, the secret that runs under the ribbon) needs it;
+ *  - the cyan light over the whale's jaws (RIDE_LANDMARKS.whaleJaws), which marks the mouth from the end of the coaster.
+ * The ride has no open edges, so the apron that once reached down to the sea under them is gone.
  * The physical water only banks; nothing here is rideable.
  * The deck is DMT geometry: one face a {8,3} hyperbolic world, the other a morphing lattice, the sweeping half
  * twist seam turning one into the other with Truchet currents along it. The rails are braided with a double helix,
  * and a lattice veil hangs outboard of them, so the twist visibly folds the space round the boat.
  */
 import * as THREE from 'three/webgpu';
-import { clamp, lerp, smoothstep } from '../../../core/math';
+import { clamp, smoothstep } from '../../../core/math';
 import { dmtPixelNode, dmtSignalNode } from '../../../rendering/trip/dmt/mapping';
 import { WORLD_SOFTEN, courseColor } from '../../../rendering/trip/courseDmt';
 import { T, type Node } from '../../../rendering/vfx/tsl';
-import { SYNESTHESIA_OMIT_RANGES, SYNESTHESIA_SECTORS } from '../../layouts/synesthesia';
+import { RIDE_LANDMARKS } from '../../layouts/ride/landmarks';
+import { SYNESTHESIA_OMIT_RANGES } from '../../layouts/synesthesia';
 import type { WallKind } from '../../../core/types';
 import type { BuildContext, SceneryModule, TrackFrame } from '../kit/types';
 import {
@@ -25,8 +28,16 @@ import {
 } from './synKit';
 import { createTrackSample } from '../../../core/types';
 
-/** How far past the channel edge the water ribbon reaches (src/water SKIRT): the deck covers it. */
-const RIBBON_REACH: Readonly<Record<WallKind, number>> = { hard: 3.5, soft: 12, open: 18 };
+/**
+ * How far past the channel edge the water ribbon reaches (src/water SKIRT): the deck covers it. On a hard wall the deck
+ * stops 2 m short of the 3.5 m skirt: the lap passes over itself 21 and 23 m above its own half-pipe and tower foot, and a
+ * deck of the channel above is the thin slab (under its water, to 2 m beyond its edge) that the lower channel's 24 m rule
+ * excuses. The last metre and a half of the ribbon's fade over a parapet-less hard wall is not covered.
+ */
+const RIBBON_REACH: Readonly<Record<WallKind, number>> = { hard: 1.6, soft: 12, open: 18 };
+/** Depth of the deck under the water at the edge, and the extra depth in the middle (its thickest, 4.6 m: the rule's 5 m with slack), m. */
+const DECK_EDGE_DEPTH_M = 1.7;
+const DECK_BELLY_M = 2.9;
 const DECK_COLS = [-1, -0.9, -0.55, -0.2, 0.2, 0.55, 0.9, 1] as const;
 const DECK_CHUNK_M = 420;
 
@@ -99,10 +110,13 @@ function veilMaterial(s: SynShared, motion: CourseMotion): THREE.MeshBasicNodeMa
   return m;
 }
 
+/** The half twist runs over the Mobius Sky Ribbon: s 1756-2029 (RIDE_LANDMARKS.mobiusTwist). */
+export const TWIST_S0: number = RIDE_LANDMARKS.mobiusTwist.s;
+export const TWIST_S1: number = RIDE_LANDMARKS.mobiusTwist.s1;
+
 /** Half-twist angle (0..pi) of the deck's colour seam and the rails at main-line distance `s`. */
 export function twistAt(s: number): number {
-  const t = SYNESTHESIA_SECTORS.mobiusTwist;
-  return Math.PI * smoothstep(t.s0, t.s1, s);
+  return Math.PI * smoothstep(TWIST_S0, TWIST_S1, s);
 }
 
 function buildDeck(
@@ -121,7 +135,7 @@ function buildDeck(
       const u = f * (sample.halfWidth + RIBBON_REACH[sample.wall]);
       const water = sample.cy + clamp(u, -sample.halfWidth, sample.halfWidth) * sample.bankTan;
       out[0] = sample.cx + sample.rx * u;
-      out[1] = water - (1.7 + 3.3 * (1 - f * f));
+      out[1] = water - (DECK_EDGE_DEPTH_M + DECK_BELLY_M * (1 - f * f));
       out[2] = sample.cz + sample.rz * u;
       return [f, s, branch === 0 ? twistAt(s) : 0];
     },
@@ -130,38 +144,6 @@ function buildDeck(
   );
   const geometry = grid.build();
   if (geometry) shared.addMesh(ctx, new THREE.Mesh(geometry, material), name);
-}
-
-/** Apron strips under both open edges at the foot of The Fall, sloping into the sea below every channel. */
-function buildApron(ctx: BuildContext, shared: SynShared, material: THREE.Material, step: number): void {
-  const range = SYNESTHESIA_SECTORS.aisleApron;
-  const s0 = range.s0 - 16;
-  const s1 = range.s1 + 17;
-  const stations = span(s0, s1, step);
-  const sample = createTrackSample();
-  const SEA_FOOT = -3.5;
-  const grid = new AttrGrid([['aDeck', 3]]);
-  for (const side of [-1, 1] as const) {
-    const reach: ReadonlyArray<readonly [offset: number, drop: number]> = [[-0.6, 1.6], [8, 1.9], [18.5, 2.2], [24, -1], [33, -2]];
-    grid.grid(stations.length, reach.length, (r, c, out) => {
-      const s = stations[r]!;
-      ctx.spline.sampleAt(0, s, 0, sample);
-      const [offset, drop] = reach[c]!;
-      const u = side * (sample.halfWidth + offset);
-      const water = sample.cy + clamp(u, -sample.halfWidth, sample.halfWidth) * sample.bankTan;
-      out[0] = sample.cx + sample.rx * u;
-      out[2] = sample.cz + sample.rz * u;
-      let y = drop === -2 ? SEA_FOOT : drop === -1 ? lerp(SEA_FOOT, water - 2.4, 0.4) : water - drop;
-      const ends = smoothstep(s0, range.s0, s) * (1 - smoothstep(range.s1, s1, s));
-      if (c > 0) y = lerp(SEA_FOOT, y, ends);
-      const lowest = shared.clear.lowestWater(out[0], out[2], 1);
-      if (Number.isFinite(lowest)) y = Math.min(y, lowest - 1.6);
-      out[1] = y;
-      return [(c / (reach.length - 1)) * 2 - 1, s, 0];
-    });
-  }
-  const geometry = grid.build();
-  if (geometry) shared.addMesh(ctx, new THREE.Mesh(geometry, material), 'syn:deck:apron');
 }
 
 // ───────────────────────────── the twisting rails ─────────────────────────────
@@ -177,8 +159,7 @@ export interface RailPoint {
 
 /** Rail 0 goes from the left edge over the top to the right; rail 1 from the right edge underneath to the left. */
 export function planRail(ctx: BuildContext, clear: Clearance, rail: 0 | 1, step = 4): RailPoint[] {
-  const twist = SYNESTHESIA_SECTORS.mobiusTwist;
-  const stations = span(twist.s0 - RAIL_LEAD_M, twist.s1 + RAIL_LEAD_M, step);
+  const stations = span(TWIST_S0 - RAIL_LEAD_M, TWIST_S1 + RAIL_LEAD_M, step);
   const sample = createTrackSample();
   const at = (s: number, radius: number): RailPoint => {
     ctx.spline.sampleAt(0, s, 0, sample);
@@ -325,8 +306,7 @@ export const buildSynSkyRibbon: SceneryModule = (ctx) => {
       buildDeck(ctx, shared, material, range.branch, a, b, step, `syn:deck:${ri}:${k}`);
     }
   });
-  buildApron(ctx, shared, material, step);
   buildRails(ctx, shared);
-  const mouth = trackPoint(ctx, 2, 40, 0, -8, {} as TrackFrame);
+  const mouth = trackPoint(ctx, 0, RIDE_LANDMARKS.whaleJaws.s, 0, -8, {} as TrackFrame);
   ctx.lights.add({ x: mouth.x, y: mouth.y + 40, z: mouth.z, color: SYN.cyan, intensity: 1600, distance: 110 });
 };

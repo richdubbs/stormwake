@@ -3,7 +3,9 @@
  * Everything here is unit-tested in tests/uiHudA.test.ts (reward banners: tests/uiHudRewards.test.ts) and
  * allocation-free on the per-frame paths.
  */
-import type { GameEvent, GameEventType } from '../../core/EventBus';
+import type { EventBus, GameEvent, GameEventType } from '../../core/EventBus';
+import { SECRET_TOTALS, type SettingsStore } from '../../core/SettingsStore';
+import type { TrackLayout } from '../../core/types';
 import { FADE_FRACTION, SNAP_WINDOW } from '../../game/StartRhythm';
 
 // ───────────────────────────── time formatting ─────────────────────────────
@@ -631,4 +633,132 @@ export class ExtendedSlots {
     this.age[0] = this.age[1] = 0;
     this.last = -1;
   }
+}
+
+// ───────────────────────────── hidden routes ─────────────────────────────
+
+/** Every callout of a find starts with this. The audio router keys on it (audio/eventRouter.ts, tested equal). */
+export const SECRET_FOUND = 'SECRET FOUND';
+/** Gold: a find is a prize. */
+export const SECRET_CALLOUT_STYLE: CalloutStyle = 1;
+
+/** One hidden thing to find, as the layout names it. `id` is what the save keeps; `petal` 0..9 lights the counter. */
+export interface SecretInfo { id: string; name: string; petal: number }
+
+/**
+ * A find that is not a route: a pickup that counts as a discovery (the air-only gold core above the superjump arc).
+ * Read from `TrackLayout.airSecret` when the course has one; `pickup` is an index into `layout.pickups`.
+ */
+export interface AirSecretDef extends SecretInfo { pickup: number }
+
+/** The layout's air-only find, or null. Everything is checked: a layout is data from another file. */
+export function airSecretOf(layout: Readonly<TrackLayout>): AirSecretDef | null {
+  const a = (layout as { airSecret?: Partial<AirSecretDef> }).airSecret;
+  if (!a || typeof a.id !== 'string' || a.id === '' || typeof a.pickup !== 'number' || !(a.pickup >= 0)) return null;
+  return {
+    id: a.id, name: typeof a.name === 'string' ? a.name : '', petal: typeof a.petal === 'number' ? a.petal : 0,
+    pickup: a.pickup | 0,
+  };
+}
+
+/** The hidden route on branch `branch`, or null (the main loop, an ordinary branch, an index out of range). */
+export function secretOfBranch(layout: Readonly<TrackLayout>, branch: number): SecretInfo | null {
+  const def = Number.isInteger(branch) ? layout.branches[branch] : undefined;
+  const s = def?.secret;
+  return s ? { id: s.id, name: s.name, petal: s.petal } : null;
+}
+
+/** Every find a layout has, in petal order: its hidden routes, then the air-only find. */
+export function secretInfos(layout: Readonly<TrackLayout>): SecretInfo[] {
+  const out: SecretInfo[] = [];
+  for (let i = 0; i < layout.branches.length; i++) {
+    const s = secretOfBranch(layout, i);
+    if (s) out.push(s);
+  }
+  const air = airSecretOf(layout);
+  if (air) out.push({ id: air.id, name: air.name, petal: air.petal });
+  return out.sort((a, b) => a.petal - b.petal);
+}
+
+/** How many of the layout's finds are among the saved ids (a stale id from another build counts for nothing). */
+export function foundCount(layout: Readonly<TrackLayout>, found: readonly string[]): number {
+  return litPetals(layout, found).length;
+}
+
+/** The petals to light on the course's counter: those of the finds in `found`, in petal order. */
+export function litPetals(layout: Readonly<TrackLayout>, found: readonly string[]): number[] {
+  return secretInfos(layout).filter((info) => found.includes(info.id)).map((info) => info.petal);
+}
+
+/** How many finds the course has: what its layout says, else what the save tables say, else what it holds. */
+export function secretTotal(layout: Readonly<TrackLayout>): number {
+  if (layout.secretCount !== undefined) return layout.secretCount;
+  const table = SECRET_TOTALS[layout.id];
+  return table !== undefined ? table : secretInfos(layout).length;
+}
+
+/**
+ * "SECRET FOUND 3/10  THE THIRD EYE". Fits MAX_CALLOUT_CHARS: a name that is too long loses its leading "THE", then is
+ * cut. The total never reads smaller than the count.
+ */
+export function secretFoundText(count: number, total: number, name: string, max = MAX_CALLOUT_CHARS): string {
+  const n = Math.max(0, count | 0);
+  const head = `${SECRET_FOUND} ${n}/${Math.max(n, total | 0)}`;
+  const upper = name.trim().toUpperCase();
+  if (upper === '') return head;
+  const full = `${head}  ${upper}`;
+  if (full.length <= max) return full;
+  return ellipsize(`${head}  ${upper.replace(/^THE\s+/, '')}`, max);
+}
+
+/** The slice of SettingsStore that discovery needs (a test stands in for it). */
+export type SecretStore = Pick<SettingsStore, 'discoverSecret' | 'secretsFound' | 'beginRace'>;
+
+/**
+ * Turns the player's finds into callouts and saves them. Only boat 0 counts. A `secret` event names a branch (the
+ * simulation fires it once per excursion); the layout says which route that is; the profile says whether it is new:
+ * the callout appears the first time only, once per route per profile. The air-only find is a `pickup` event for the
+ * layout's `airSecret.pickup`.
+ */
+export class SecretDiscovery {
+  constructor(private readonly store: SecretStore, private readonly layout: () => Readonly<TrackLayout> | null) {}
+
+  /** The callout text when `e` is a find that is new to the profile (already saved); null for anything else. */
+  from(e: Readonly<GameEvent>): string | null {
+    if (e.boat !== 0 || (e.type !== 'secret' && e.type !== 'pickup')) return null;
+    const layout = this.layout();
+    if (!layout) return null;
+    let info: SecretInfo | null = null;
+    if (e.type === 'secret') info = secretOfBranch(layout, e.other);
+    else {
+      const air = airSecretOf(layout);
+      if (air && e.other === air.pickup) info = air;
+    }
+    if (!info) return null;
+    if (!this.store.discoverSecret(layout.id, info.id).isNew) return null;
+    return secretFoundText(foundCount(layout, this.store.secretsFound(layout.id)), secretTotal(layout), info.name);
+  }
+
+  /** GO: nothing is new this race yet. */
+  raceStart(): void {
+    const layout = this.layout();
+    if (layout) this.store.beginRace(layout.id);
+  }
+}
+
+/**
+ * Listens on the game bus and posts a gold `callout` for every find that is new to the profile. `layout` says which
+ * course is being raced (null: none, nothing happens). Returns the unsubscribe function. Not bound: the courses'
+ * `secret` events still chime, but nothing is saved or shown.
+ */
+export function bindSecretDiscovery(
+  bus: EventBus, store: SecretStore, layout: () => Readonly<TrackLayout> | null,
+): () => void {
+  const discovery = new SecretDiscovery(store, layout);
+  const announce = (e: GameEvent): void => {
+    const text = discovery.from(e);
+    if (text !== null) bus.emit('callout', 0, SECRET_CALLOUT_STYLE, null, 0, -1, text);
+  };
+  const off = [bus.on('secret', announce), bus.on('pickup', announce), bus.on('race:start', () => discovery.raceStart())];
+  return () => { for (const fn of off) fn(); };
 }

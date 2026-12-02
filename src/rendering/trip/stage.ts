@@ -9,9 +9,18 @@
  * Pure and allocation free per frame. Every value eases; nothing switches.
  */
 import { clamp, smoothstep, wrap } from '../../core/math';
+import { RIDE_LANDMARKS, RIDE_LAP_M } from '../../tracks/layouts/ride/landmarks';
 
-/** The superjump can only happen between the lip and the end of the splashdown (it may carry over the line). */
-export const JUMP_WINDOW = { s0: 4598, s1: 5200 } as const;
+/**
+ * The superjump can only happen between the lip and the end of the splashdown (it may carry over the line). Both ends
+ * hang on the ride's named landmarks: it opens 14 m before the Ego Lip (real s 4412, as v0.2.0 opened before its lip), and
+ * it closes JUMP_CARRY_M past the line. Flights land 157-412 m past the lip without a vault and up to about 520 m with
+ * one (s 4932, 66 m past the line), so the window is wide enough for every flight but one in the worst vault, which
+ * then splashes a few metres early. It stops short of the petal ramp of the Lotus Crown (s 74, ramp from s 62), so a
+ * short hop off that ramp on the final lap can never be mistaken for the superjump.
+ */
+export const JUMP_CARRY_M = 60;
+export const JUMP_WINDOW = { s0: RIDE_LANDMARKS.lip.s - 14, s1: RIDE_LAP_M + JUMP_CARRY_M } as const;
 /** A flight predicted shorter than this is a hop, not the superjump. */
 export const JUMP_MIN_AIR_S = 1.5;
 /** The sky starts to close again this long before the predicted touchdown. */
@@ -41,7 +50,7 @@ export interface StageInput {
 }
 
 export function createStageInput(): StageInput {
-  return { mainS: 0, lapLength: 5164, airborne: false, airTime: 0, impactIn: Infinity };
+  return { mainS: 0, lapLength: RIDE_LAP_M, airborne: false, airTime: 0, impactIn: Infinity };
 }
 
 const slew = (value: number, target: number, step: number): number => value + clamp(target - value, -step, step);

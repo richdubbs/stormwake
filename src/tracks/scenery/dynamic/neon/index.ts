@@ -3,14 +3,18 @@
  * same layout inputs as its shared counterpart in ../, so wiring the theme is one table lookup: see
  * NEON_GAMEPLAY_BUILDERS. Run them in GAMEPLAY_SLOTS order (the order of the shared buildGameplayVisuals).
  *
- * `gates` is the shared builder: this course has none and the neon theme does not restyle them.
+ * The ride's art set (docs/tracks/synesthesia-ride-design.md, change 9) lives in four of the slots:
+ *   curtains      CurtainDef.style: jaws (the default) | waterfall | veil | mirror
+ *   gates         the iris (every gate of a neon layout is drawn as one; the neon course has no floodgates)
+ *   destructibles skins chosen from the layout (destructibleSkin): lattice | panel | petal | mirror | membrane
+ *   ramps         a ramp that stands up after a catastrophe is a petal ('the-bloom') or a fallen organ pipe ('the-drop')
  */
 import type { SceneryModule } from '../../kit/types';
-import { buildGates } from '../gates';
 import { buildNeonBoosters } from './boosters';
 import { buildNeonCheckpoints } from './checkpoints';
 import { buildNeonCurtains } from './curtains';
 import { buildNeonDestructibles } from './destructibles';
+import { buildNeonGates } from './gates';
 import { buildNeonHazards } from './hazards';
 import { buildNeonObstacles } from './obstacles';
 import { buildNeonPickups } from './pickups';
@@ -33,7 +37,7 @@ export const NEON_GAMEPLAY_BUILDERS: Readonly<Record<GameplaySlot, SceneryModule
   ramps: buildNeonRamps,
   obstacles: buildNeonObstacles,
   destructibles: buildNeonDestructibles,
-  gates: buildGates,
+  gates: buildNeonGates,
   curtains: buildNeonCurtains,
   boosters: buildNeonBoosters,
 });
@@ -43,6 +47,6 @@ export const buildNeonGameplayVisuals: SceneryModule = (ctx) => {
 };
 
 export {
-  buildNeonBoosters, buildNeonCheckpoints, buildNeonCurtains, buildNeonDestructibles, buildNeonHazards,
+  buildNeonBoosters, buildNeonCheckpoints, buildNeonCurtains, buildNeonDestructibles, buildNeonGates, buildNeonHazards,
   buildNeonObstacles, buildNeonPickups, buildNeonRamps, buildNeonRings, buildNeonStartGantry,
 };

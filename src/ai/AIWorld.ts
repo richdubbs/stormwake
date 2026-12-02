@@ -5,6 +5,7 @@
 import { clamp } from '../core/math';
 import { createTrackSample, GRAVITY, type TrackLayout, type TrackSample } from '../core/types';
 import type { WorldState } from '../core/contracts';
+import { gateIsOpenAt } from '../physics/world/gates';
 import { createRampPose, type RampPose } from '../tracks/ramps';
 import type { TrackSpline } from '../tracks/TrackSpline';
 
@@ -45,6 +46,29 @@ export interface BranchMouth {
   rampApex: number;
   /** Index of the catastrophe that opens the route, or -1. */
   cat: number;
+  /** A hidden route (BranchDef.secret). False on every route of every older course. */
+  secret: boolean;
+  /**
+   * May a rival plan this route (roll the dice at its mouth, run up to it)? True for every ordinary route and for a
+   * secret that says `ai: 'hunter'` and leaves the main loop itself. False for a secret that says `ai: 'never'` (the
+   * default) and for ANY route off a route (`secret.parent` not the main loop): rivals plan from the main loop only.
+   */
+  aiTakes: boolean;
+}
+
+/**
+ * The AI's policy for hidden routes, one answer per branch (see SecretDef in core/types.ts). Pure: it reads the layout
+ * only, so tests and tools can ask it without building a whole AIWorld.
+ *  - `secret`:  the branch carries a SecretDef;
+ *  - `aiTakes`: rivals may plan it (see BranchMouth.aiTakes);
+ *  - `hunter`:  it says `ai: 'hunter'` (rivals use its doorway too: TrackSpline.doorwayOpen(rival)).
+ */
+export function secretPolicy(layout: TrackLayout, branch: number): { secret: boolean; aiTakes: boolean; hunter: boolean } {
+  const sec = layout.branches[branch]?.secret;
+  if (!sec) return { secret: false, aiTakes: true, hunter: false };
+  const hunter = sec.ai === 'hunter';
+  const offMain = (sec.parent ?? 0) !== 0;
+  return { secret: true, aiTakes: hunter && !offMain, hunter };
 }
 
 export class AIWorld {
@@ -87,6 +111,17 @@ export class AIWorld {
   readonly ramps: RampPose[];
   readonly rampR: Float64Array; // circle that encloses the wedge
   readonly rampCat: Int16Array;
+  /**
+   * Per ramp: 1 when it is the feeder ramp of a hidden route that rivals must never take (SecretDef.feederRamps of a
+   * secret whose `ai` is not 'hunter'). The Racer treats such a ramp as an unusable block: its line goes round it, it
+   * never aims at it and never launches off it, so no rival is thrown onto the ledge behind it. All zero on a course
+   * without secrets.
+   */
+  readonly rampBarred: Uint8Array;
+  /** At least one ramp is barred (rampBarred): the Racer keeps its steering target off it (Racer.keepOffRamps). */
+  readonly hasBarredRamps: boolean;
+  /** The course has at least one hidden route. Everything secret-specific in the AI is behind this. */
+  readonly hasSecrets: boolean;
   readonly mouths: BranchMouth[] = [];
   readonly catX: Float64Array;
   readonly catZ: Float64Array;
@@ -204,6 +239,20 @@ export class AIWorld {
       this.rampU[i] = r.def.u;
     });
 
+    // Hidden routes: which ramps the rivals must keep off (a 'hunter' route may use its own feeder).
+    this.rampBarred = new Uint8Array(this.ramps.length);
+    let secrets = false;
+    layout.branches.forEach((def, b) => {
+      if (!def.secret) return;
+      secrets = true;
+      if (secretPolicy(layout, b).hunter) return;
+      for (const i of def.secret.feederRamps ?? []) {
+        if (Number.isInteger(i) && i >= 0 && i < this.rampBarred.length) this.rampBarred[i] = 1;
+      }
+    });
+    this.hasSecrets = secrets;
+    this.hasBarredRamps = this.rampBarred.some((v) => v === 1);
+
     const cs = layout.catastrophes;
     this.catX = new Float64Array(cs.length);
     this.catZ = new Float64Array(cs.length);
@@ -250,16 +299,18 @@ export class AIWorld {
     this.layout.gates.forEach((g, i) => {
       if (g.branch === b && g.s < Math.max(60, info.length * 0.25) && gate < 0) gate = i;
     });
+    const policy = secretPolicy(this.layout, b);
     const mouth: BranchMouth = {
       branch: b, entryMainS: info.entryMainS, exitMainS: info.exitMainS, kind: info.kind,
       requiresBoost: info.requiresBoost, risk: info.risk, length: info.length,
       ex, ey, ez, etx, etz, erx, erz, rise, exitU, gain: span - info.length, gate, ramp: -1, rampApex: 0,
       cat: this.catIndex(this.layout.branches[b]!.catastrophe),
+      secret: policy.secret, aiTakes: policy.aiTakes,
     };
     // A ramp whose forward axis leads to the entry within a short distance.
     let best = Infinity;
     this.ramps.forEach((r, i) => {
-      if (r.def.catastrophe) return;
+      if (r.def.catastrophe || this.rampBarred[i]) return;
       const lipx = r.x + r.fx * r.def.length * 0.5;
       const lipz = r.z + r.fz * r.def.length * 0.5;
       const dx = ex - lipx;
@@ -282,9 +333,13 @@ export class AIWorld {
     return mouth;
   }
 
-  /** Is the timed gate open at time t? Same phase rule as the world system. */
+  /**
+   * Is the timed gate open at time t? Same phase rule as the world system: a song-locked gate (GateDef.phaseBeats) is
+   * answered by the world's own gateIsOpenAt, every other gate by the index phase this file has always used.
+   */
   gateOpenAt(i: number, t: number): boolean {
     const g = this.layout.gates[i]!;
+    if (g.phaseBeats !== undefined) return gateIsOpenAt(g.period, g.openFraction, i, t, g.phaseBeats);
     const phase = (((t + i * g.period * 0.37) % g.period) + g.period) % g.period;
     return phase < g.openFraction * g.period;
   }

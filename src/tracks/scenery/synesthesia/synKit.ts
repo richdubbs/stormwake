@@ -79,6 +79,44 @@ export const SYN_PATTERNS = {
   lightRise: registerPattern({ name: 'syn:lightRise', periodM: 70, scrollMps: 24, contrast: 0.85, area: 0.25 }),
   /** Fin pairs of the launch structure: still, 60 m apart. */
   launchFins: registerPattern({ name: 'syn:launchFins', periodM: 60, scrollMps: 0, contrast: 0.9, area: 0.15 }),
+
+  // ───── the ride's rooms and set pieces (interiors/*, ride/*). Every pattern they repeat is registered here: still ones
+  // at 64 m or more (1.95 Hz at 125 m/s), or faint, or tiny thin emitters. Builders take period, scroll and contrast from
+  // these objects, never their own numbers. ─────
+  /** Fine tile paint of an interior shell: faint, so a room never flickers however fast the boat runs through it. */
+  roomShell: registerPattern({ name: 'syn:roomShell', periodM: 24, scrollMps: 0, contrast: 0.09, area: 0.6 }),
+  /** Neon rib rings of a shell, one every 64 m (the slowest full-contrast rhythm the rule allows). */
+  roomRibs: registerPattern({ name: 'syn:roomRibs', periodM: 64, scrollMps: 0, contrast: 0.9, area: 0.12 }),
+  /** The lit rims along both water edges of a room: a lamp every 12 m, tiny steady emitters. */
+  roomRims: registerPattern({ name: 'syn:roomRims', periodM: 12, scrollMps: 0, contrast: 0.8, area: 0.01 }),
+  /** The Heart Chamber's lamp row (beats 5 to 8 of the phrase): a lamp every 16 m. */
+  lampRow: registerPattern({ name: 'syn:lampRow', periodM: 16, scrollMps: 0, contrast: 0.95, area: 0.008 }),
+  /** Stray notes drifting toward a mouth: small emitters, 12 m apart. */
+  notes: registerPattern({ name: 'syn:notes', periodM: 12, scrollMps: 0, contrast: 0.95, area: 0.004 }),
+  /** The heart chamber's contracting walls (their geometry rides the beat swell; the paint is slow). */
+  heartWall: registerPattern({ name: 'syn:heartWall', periodM: 64, scrollMps: 0, contrast: 0.85, area: 0.35 }),
+  /** The petals of the Third Eye's iris. */
+  irisPetals: registerPattern({ name: 'syn:irisPetals', periodM: 64, scrollMps: 0, contrast: 0.85, area: 0.1 }),
+  /** The Lotus Crown's petals and the ten petals of the counter lotus. */
+  crownPetals: registerPattern({ name: 'syn:crownPetals', periodM: 64, scrollMps: 0, contrast: 0.85, area: 0.15 }),
+  /** Mirror panels of the Mirror World. */
+  mirrorPanels: registerPattern({ name: 'syn:mirrorPanels', periodM: 64, scrollMps: 0, contrast: 0.8, area: 0.2 }),
+  /** Bands of an organ pipe. */
+  pipeBands: registerPattern({ name: 'syn:pipeBands', periodM: 64, scrollMps: 0, contrast: 0.85, area: 0.2 }),
+  /** Slow blobs of the Lava Lamp Grotto (80 m: 1.6 Hz). */
+  lavaBlobs: registerPattern({ name: 'syn:lavaBlobs', periodM: 80, scrollMps: 0, contrast: 0.9, area: 0.2 }),
+  /** Floating clock faces of the Rabbit Hole. */
+  clockFaces: registerPattern({ name: 'syn:clockFaces', periodM: 64, scrollMps: 0, contrast: 0.9, area: 0.05 }),
+  /** Pearly lustre of the oyster hall. */
+  pearlLustre: registerPattern({ name: 'syn:pearlLustre', periodM: 64, scrollMps: 0, contrast: 0.7, area: 0.3 }),
+  /** Panes of the Bell Tower's stained glass. */
+  glassPanes: registerPattern({ name: 'syn:glassPanes', periodM: 64, scrollMps: 0, contrast: 0.85, area: 0.2 }),
+  /** Tombs and columns of the Sunken Crypt. */
+  tombs: registerPattern({ name: 'syn:tombs', periodM: 64, scrollMps: 0, contrast: 0.8, area: 0.1 }),
+  /** The skirts that curl over the Half-Pipe above 24 m. */
+  halfPipeSkirt: registerPattern({ name: 'syn:halfPipeSkirt', periodM: 80, scrollMps: 0, contrast: 0.85, area: 0.4 }),
+  /** Tentacle veils of the corkscrew jellyfish. */
+  tentacles: registerPattern({ name: 'syn:tentacles', periodM: 72, scrollMps: 0, contrast: 0.85, area: 0.3 }),
 } as const;
 
 /** Spoke passages per second of the rotating mandala patterns (the layout allows 2). */
@@ -303,12 +341,19 @@ const cellKey = (ix: number, iz: number): number => (ix + 4096) * 8192 + (iz + 4
 export class Clearance {
   private readonly cells = new Map<number, SplineNode[]>();
   private readonly all: SplineNode[] = [];
+  /** Which branch each node belongs to, and that branch's length and whether it closes (blockedByOthers). */
+  private readonly owner = new Map<SplineNode, number>();
+  private readonly lengths: number[] = [];
+  private readonly closes: boolean[] = [];
 
   constructor(spline: TrackSpline) {
     for (let b = 0; b < spline.branchCount; b++) {
+      this.lengths.push(spline.length(b));
+      this.closes.push(spline.branchInfo(b).closed);
       for (const node of spline.samples(b)) {
         const n = node as SplineNode;
         this.all.push(n);
+        this.owner.set(n, b);
         const reach = n.w + MAX_MARGIN + NODE_REACH;
         for (let ix = Math.floor((n.x - reach) / CELL); ix <= Math.floor((n.x + reach) / CELL); ix++) {
           for (let iz = Math.floor((n.z - reach) / CELL); iz <= Math.floor((n.z + reach) / CELL); iz++) {
@@ -323,7 +368,7 @@ export class Clearance {
   }
 
   /** Water height of every channel cross-section whose footprint (widened by `margin`) covers (x, z). */
-  private visit(x: number, z: number, margin: number, found: (waterY: number) => boolean): boolean {
+  private visit(x: number, z: number, margin: number, found: (waterY: number, node: SplineNode) => boolean): boolean {
     const list = this.cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!list) return false;
     const m = Math.min(margin, MAX_MARGIN);
@@ -338,7 +383,7 @@ export class Clearance {
       if (Math.abs(along) > NODE_REACH) continue;
       const u = dx * n.rx + dz * n.rz;
       if (Math.abs(u) > n.w + m) continue;
-      if (found(n.y + clamp(u, -n.w, n.w) * n.bankTan + (along * n.ty) / h)) return true;
+      if (found(n.y + clamp(u, -n.w, n.w) * n.bankTan + (along * n.ty) / h, n)) return true;
     }
     return false;
   }
@@ -346,6 +391,24 @@ export class Clearance {
   /** True when the point lies in a channel's clear volume: over its water footprint, below water + 24 m. */
   blocked(x: number, y: number, z: number, margin = 0, below = BELOW_WATER_OK): boolean {
     return this.visit(x, z, margin, (w) => y > w - below && y < w + CLEAR_H);
+  }
+
+  /**
+   * blocked() for geometry that belongs to branch `own` at distance `s` along it (a room's shell, its rims and ribs):
+   * the stretch of that branch within `reach` m of `s` is not counted, because the geometry is built clear of it, and a
+   * margin may then be as wide as it must be (MAX_MARGIN) to keep a long triangle that straddles another channel's edge
+   * out of that channel. Every other branch counts, and so does a far part of the same one (the lap passing over itself).
+   */
+  blockedByOthers(
+    x: number, y: number, z: number, margin: number, own: number, s: number, reach = 160, below = BELOW_WATER_OK,
+  ): boolean {
+    return this.visit(x, z, margin, (w, n) => {
+      if (!(y > w - below && y < w + CLEAR_H)) return false;
+      if (this.owner.get(n) !== own) return true;
+      const d = Math.abs(n.s - s);
+      const apart = this.closes[own] ? Math.min(d, this.lengths[own]! - d) : d;
+      return apart >= reach;
+    });
   }
 
   /** True when anything standing at (x, z) from y0 up to y1 would reach into a clear volume. */

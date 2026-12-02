@@ -86,7 +86,7 @@ for the last rendered frame. With `shadows=1` the shadow pass draws are included
 
 | param | default | meaning |
 | :-- | :-- | :-- |
-| `track` | `solaris` | `solaris|ironvale` |
+| `track` | `solaris` | `solaris|ironvale|synesthesia` |
 | `quality` | `high` | `ultra|high|medium|low`, passed to `buildTrackRuntime` |
 | `materials` | `flat` | `flat` (FlatMaterialLibrary) or `forge` (`createForgeMaterialLibrary` once `src/rendering/ProceduralPBRForge.ts` exists) |
 | `shadows` | `0` | sun shadow map (2048, follows the view target, +-220 m) |

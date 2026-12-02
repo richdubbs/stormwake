@@ -113,6 +113,26 @@ export interface SplinePoint {
   wall?: WallKind; // 'hard' cliff/concrete, 'soft' buoy line, 'open' sea
 }
 
+/**
+ * A one-sided doorway: a window in the HARD or SOFT wall of the parent branch (`secret.parent`, the main loop when
+ * absent) that lets a hull out of the channel, on `side` only, into the footprint of the branch that carries the
+ * doorway (its half width + 2 m). Everywhere else the wall stays solid, and so does the opposite wall. An `open` wall
+ * needs no doorway. `s0`..`s1` is the range of the PARENT branch's own distance `s` (the main-loop `s` for the main).
+ * Written once, by the engine core (TrackSpline.doorwayOpen). Only the human's boat gets the hole: a rival (AI) hull
+ * meets an ordinary wall, unless the route's secret says `ai: 'hunter'` (built, off). Nor does a route that a
+ * catastrophe has still to open let anyone out.
+ */
+export interface DoorwayDef { s0: number; s1: number; side: -1 | 1 }
+
+/** A hidden route. Its presence on a BranchDef is what makes the engine treat that branch as a secret. */
+export interface SecretDef {
+  id: string; name: string; petal: number; // stable id for saves; petal 0..9
+  ai?: 'never' | 'hunter'; // default 'never'
+  parent?: number; // branch index of the parent for a route off a route (default: the main loop, 0)
+  feederRamps?: number[]; // indices into layout.ramps the AI must not plan on
+  swellOptOut?: boolean; // default true for secrets: the route does not flatten the beat swell on the main loop
+}
+
 export interface BranchDef {
   name: string;
   kind: 'main' | 'alt' | 'shortcut';
@@ -124,6 +144,10 @@ export interface BranchDef {
   risk: number; // 0..1, used by AI
   targetSpeedKt: number; // suggested AI speed
   catastrophe?: string; // the route opens only once this catastrophe has landed; until then physics and AI ignore it
+  /** Present on a hidden route (off the minimap until found, never taken by the AI). */
+  secret?: SecretDef;
+  /** The one-sided window in the parent's wall through which this route is entered. */
+  doorway?: DoorwayDef;
 }
 
 /** Which branch an entity is on and how far along it. Mutated by TrackSpline.project. */
@@ -224,9 +248,22 @@ export interface GateDef extends TrackPos {
   height: number;
   period: number; // s
   openFraction: number; // 0..1 of the period during which it is passable
+  /**
+   * Lock the cycle to the song: the gate opens when the song beat (core/beatClock.songBeatAt) passes `phaseBeats`
+   * (modulo the period expressed in beats) and stays open for `openFraction` of the period. Absent: the phase is
+   * derived from the gate's list index, as on every older course.
+   */
+  phaseBeats?: number;
+  /** Art only (never read by the simulation). Absent: `floodgate`. */
+  style?: 'floodgate' | 'iris' | 'jaws';
 }
 /** Waterfall curtain the boat can pass through (lens drench + reveal). */
-export interface CurtainDef extends TrackPos { width: number; height: number }
+export interface CurtainDef extends TrackPos {
+  width: number;
+  height: number;
+  /** Art only. Absent: the course's theme default. */
+  style?: 'jaws' | 'waterfall' | 'veil' | 'mirror';
+}
 export interface TunnelDef {
   branch: number;
   s0: number;
@@ -270,7 +307,16 @@ export interface WaveSetSpec {
   choppiness: number; // lambda
   seed: number;
   /** Small kick-drum swell that travels along the main line, driven by sim time only (core/beatClock.beatSwell). */
-  beatSwell?: { gain: number; wavelength: number };
+  beatSwell?: {
+    gain: number;
+    wavelength: number;
+    /**
+     * Main-line distances (m) held calm exactly like a junction: no swell within 80 m, full strength again by 150 m. The
+     * ride lists the three places that keep its superjump honest. Absent: none. Read where the swell's joints are
+     * made (water/AnalyticalWaves.swellJoints).
+     */
+    calmAt?: readonly number[];
+  };
 }
 
 export interface TrackLayout {
@@ -296,6 +342,19 @@ export interface TrackLayout {
   trip?: TripSpec;
   /** Soft-landing stretches with their own clean-skim limits. */
   landingZones?: LandingZone[];
+  /**
+   * Version of this course's geometry, for the record key (`<track>@<n>:<mode>`). Absent: the key stays
+   * `<track>:<mode>`, so older courses keep their saved records.
+   */
+  recordVersion?: number;
+  /** How many hidden finds the course has (the petals on its counter): its hidden routes plus `airSecret`. Absent: none. */
+  secretCount?: number;
+  /**
+   * A find that is not a route: a pickup that counts as a discovery (the air-only gold core above the superjump arc).
+   * `id` is the stable id the save keeps, `petal` 0..9 lights the counter, `pickup` is the index into `pickups` of the
+   * gold core. Absent: every find of the course is a hidden route.
+   */
+  airSecret?: { id: string; name: string; petal: number; pickup: number };
 }
 
 export interface WaterOptics {
@@ -372,6 +431,12 @@ export interface BoatState {
   liveryIndex: number;
   pilot: string;
   isPlayer: boolean;
+  /**
+   * An AI flies this boat although it is the player's slot (the title-screen backdrop, the test rigs): hidden routes
+   * treat it as a rival, so it gets no doorway and its cursor never moves onto a secret. Absent or false: the
+   * boat is whatever isPlayer says.
+   */
+  aiDriven?: boolean;
 
   position: THREE.Vector3; // hull reference point at the design waterline, amidships
   quaternion: THREE.Quaternion;

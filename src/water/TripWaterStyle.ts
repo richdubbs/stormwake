@@ -35,6 +35,7 @@ import type { TrackSample } from '../core/types';
 import {
   DREAM_HZ, WORLD_SOFTEN, band, dreamAdvance, worldCeilingNode, worldCeilingUniformNode, worldLevelNode,
 } from '../rendering/trip/courseDmt';
+import { RIDE_LANDMARKS } from '../tracks/layouts/ride/landmarks';
 import { hexCell } from '../rendering/trip/dmt/core';
 import { dmtSignalNode } from '../rendering/trip/dmt/mapping';
 import { dmtColorNode, dmtJewelNode } from '../rendering/trip/dmt/palette';
@@ -191,9 +192,20 @@ export const WATER_BODY: readonly (readonly [number, number, number])[] = [
 
 /** The mercury disks of the Mobius Rapids: metres between centres, and radius. */
 export const HYPER_DISK = { spacingM: 90, radiusM: 24 } as const;
-/** Where the funnel of the Ego climb converges, and the splashdown mandala. */
-export const EGO_LIP_S = 4612;
-export const SPLASH_MANDALA = { s: 4955, radiusM: 34 } as const;
+/**
+ * Where the funnel of the Ego climb converges, and the splashdown mandala. Everything hangs on the ride's named Ego Lip
+ * (tracks/layouts/ride/landmarks.ts: real s 4412, 230 m of light waterfall up to it) by OFFSETS, so moving the lip moves
+ * the funnel and the mandala with it. tests pin the landmark to the geometry.
+ */
+export const EGO_LIP_S: number = RIDE_LANDMARKS.lip.s;
+/**
+ * The funnel's fade, as offsets from the lip, m. It fades in a few metres after the climb starts (the Kaleidoscope Vortex
+ * has just let go of the boat at lip - 224), over 68 m, and out as the boat reaches the lip.
+ */
+export const EGO_FUNNEL_FADE = { inFrom: -222, inTo: -154, outFrom: -4, outTo: 20 } as const;
+/** Centre of the splashdown mandala, m past the lip: the median flight with no vault lands about 325 m past it. */
+export const SPLASH_PAST_LIP_M = 330;
+export const SPLASH_MANDALA = { s: EGO_LIP_S + SPLASH_PAST_LIP_M, radiusM: 34 } as const;
 
 /** Jewel families per zone, ZONE_KEYS order: [centre, span] in turns of the jewel wheel. */
 export const ZONE_PALETTES: readonly (readonly [number, number])[] = [
@@ -252,6 +264,8 @@ export interface TripWinner { branch: number; s: number; u: number }
 /** How far a skirt vertex must stand over another channel's water to be tucked, and where it is put, m. */
 export const SKIRT_TUCK = { over: 0.35, under: 0.3, most: 6, margin: 1.5 } as const;
 const TUCK_CELL = 24;
+/** How far past a segment's ends (as a share of its length) a skirt vertex still counts as over it. */
+const TUCK_END_PAD = 0.15;
 
 /**
  * A channel's skirt (outside its half width) is only scenery water, but the mesh builder merges two sheets only when
@@ -271,9 +285,11 @@ export function tuckSkirtsUnderRoutes(spline: TripSplineSource, ribbon: TripRibb
     for (let i = 0; i + 1 < nodes.length; i++) {
       const segment = { a: nodes[i]!, b: nodes[i + 1]! };
       const reach = Math.max(segment.a.w, segment.b.w) + SKIRT_TUCK.margin + 3;
-      const { a } = segment;
-      for (let ix = Math.floor((a.x - reach) / TUCK_CELL); ix <= Math.floor((a.x + reach) / TUCK_CELL); ix++) {
-        for (let iz = Math.floor((a.z - reach) / TUCK_CELL); iz <= Math.floor((a.z + reach) / TUCK_CELL); iz++) {
+      const { a, b } = segment;
+      // every cell the segment's box (grown by the reach) touches, not just the ones round its first node: a route's nodes
+      // are 16 m apart, and a skirt vertex beside the far end of a segment would otherwise find nothing to tuck under
+      for (let ix = Math.floor((Math.min(a.x, b.x) - reach) / TUCK_CELL); ix <= Math.floor((Math.max(a.x, b.x) + reach) / TUCK_CELL); ix++) {
+        for (let iz = Math.floor((Math.min(a.z, b.z) - reach) / TUCK_CELL); iz <= Math.floor((Math.max(a.z, b.z) + reach) / TUCK_CELL); iz++) {
           const key = ix + "," + iz;
           const list = grid.get(key);
           if (list) list.push(segment);
@@ -299,12 +315,15 @@ export function tuckSkirtsUnderRoutes(spline: TripSplineSource, ribbon: TripRibb
         const len2 = abx * abx + abz * abz;
         if (len2 < 1e-9) continue;
         const t = ((x - a.x) * abx + (z - a.z) * abz) / len2;
-        if (t < 0 || t > 1) continue;
-        const u = (x - a.x - abx * t) * (a.rx + (b.rx - a.rx) * t) + (z - a.z - abz * t) * (a.rz + (b.rz - a.rz) * t);
-        const half = a.w + (b.w - a.w) * t;
+        // A little past either end still counts: on the outside of a bend two neighbouring segments leave a wedge that no
+        // perpendicular reaches (0.8 m wide at 8 m out on a 110 m turn), and a skirt vertex in it was never tucked.
+        if (t < -TUCK_END_PAD || t > 1 + TUCK_END_PAD) continue;
+        const k = clamp(t, 0, 1);
+        const u = (x - a.x - abx * t) * (a.rx + (b.rx - a.rx) * k) + (z - a.z - abz * t) * (a.rz + (b.rz - a.rz) * k);
+        const half = a.w + (b.w - a.w) * k;
         if (Math.abs(u) > half + SKIRT_TUCK.margin) continue;
-        const surface = a.y + (b.y - a.y) * t
-          + clamp(u, -half, half) * (a.bankTan + (b.bankTan - a.bankTan) * t);
+        const surface = a.y + (b.y - a.y) * k
+          + clamp(u, -half, half) * (a.bankTan + (b.bankTan - a.bankTan) * k);
         const over = y - surface;
         if (over > SKIRT_TUCK.over && over < SKIRT_TUCK.most) target = Math.min(target, surface - SKIRT_TUCK.under);
       }
@@ -859,7 +878,9 @@ export function tripSurfaceNode(w: TripWaterUniforms, i: TripSurfaceInputs): Tri
 
   // ── ego: a funnel converging on the lip, then the splashdown chrysanthemum ──
   If(weights.w.greaterThan(0.001), () => {
-    const climb = smooth(4372, 4440, mainS).mul(float(1).sub(smooth(EGO_LIP_S - 4, EGO_LIP_S + 20, mainS))).toVar();
+    const fade = EGO_FUNNEL_FADE;
+    const climb = smooth(EGO_LIP_S + fade.inFrom, EGO_LIP_S + fade.inTo, mainS)
+      .mul(float(1).sub(smooth(EGO_LIP_S + fade.outFrom, EGO_LIP_S + fade.outTo, mainS))).toVar();
     If(climb.greaterThan(0.001), () => {
       const q = vec2(i.across, float(EGO_LIP_S + 9).sub(mainS)).div(30).toVar();
       const signal = dmtSignalNode('tunnel', q, soften.div(30), u, detail).toVar();
