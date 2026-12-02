@@ -115,3 +115,23 @@ Do not edit it. The one exception is a clear compile error in someone else's stu
 - Final report (your last message, under 60 lines): what you built (files), what passes (command and result), what fails, what was
   not checked, NEEDS SHARED CHANGE items, and the measured numbers of the bar.
 - Say plainly what was not checked. Do not claim visuals.
+
+## 7. Contract added by stage 0 (read `STAGE-0.md` for the whole of it)
+
+The shared files are done; where this brief says "stage 0 will", it has. What is true now:
+
+- `getTrackLayout('frostmaw' | 'kowloon' | 'caldera')` works: each is a PLACEHOLDER (a Solaris layout under the course id, with
+  `PLACEHOLDER_LAYOUT` exported). Replace your files wholesale and delete that export. Keep the export names listed in STAGE-0.md section 2.
+- The courses stay `playable: false` until the integrator flips them. To run the shared parametrised tests on your course meanwhile:
+  `STORMWAKE_READY=<id> npx vitest run tests/tracks-layout.test.ts -t <id>` (a comma list works; an unknown id throws).
+- `layouts/<id>/meta.ts` (main agent) holds `SECRET_COUNT` and `COURSE_PACE_ENTRY`; `layouts/<id>/secrets.ts` (secrets agent) holds
+  `SECRET_FACTS` (type in `layouts/secretFacts.ts`). The layout's `secretCount`, `SECRET_COUNT`, the number of hidden routes and
+  `SECRET_FACTS.length` must agree.
+- The bar is measured by `tests/support/rideBar.ts` (`measureBar`, `expectRideBar`, `expectSecretBar`, `barSummary`) and the 12-boat race by
+  `tests/support/aiRace.ts` (`runAiRace`, `expectCleanRace`); definitions are in the file headers and in STAGE-0.md section 4.
+  A near-straight is measured on the driven spline, which bends about 40 m before an arc: an authored 600 m straight reads about 515 m.
+- The waves of a course live in its catalog entry (`trackCatalog.ts`), not in the layout. The catalog `parTime` of a locked course is '-'; the
+  integrator sets it from `layout.par.race` when opening the course.
+- The tour (championship) stays on Solaris and Ironvale until ALL THREE courses are playable, then widens to the five spec courses by itself.
+- Online: the three ids are on the wire (`TRACK_IDS`, appended at the end), but a host cannot pick a locked course.
+- The budget test holds the three to product ceilings (`NEW_COURSE_LIMITS`: median draws 65, medium p95 triangles 350k); do not raise them.
