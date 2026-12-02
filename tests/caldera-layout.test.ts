@@ -12,6 +12,7 @@ import {
 } from '../src/tracks/layouts/caldera/landmarks';
 import { buildCalderaMain, buildCalderaPath, calderaEnvelopeKeys } from '../src/tracks/layouts/caldera/main';
 import { SECRET_COUNT } from '../src/tracks/layouts/caldera/meta';
+import { OBSIDIAN_SLAB } from '../src/tracks/layouts/caldera/routes';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { barSummary, expectRideBar, measureBar, SET_PIECE_STRAIGHT_MAX_M } from './support/rideBar';
 
@@ -164,7 +165,8 @@ describe('caldera landmarks', () => {
     expect(CATASTROPHE.splash.s).toBeGreaterThan(SECTORS.whirlpoolSlingshot.s0);
     expect(CATASTROPHE.splash.s).toBeLessThan(SECTORS.whirlpoolSlingshot.s1);
     // the splash point lies on the water of the whirlpool rim
-    const at = spline.project(c.x, c.y, c.z, null, createTrackSample());
+    // (asked from the main loop: the rig's hidden route leaves from this very rim, so a cursor-less nearest-branch search may answer with it)
+    const at = spline.project(c.x, c.y, c.z, { branch: 0, s: CATASTROPHE.splash.s, mainS: CATASTROPHE.splash.s }, createTrackSample());
     expect(at.branch).toBe(0);
     expect(Math.abs(at.s - CATASTROPHE.splash.s)).toBeLessThan(40);
     expect(Math.abs(at.u)).toBeLessThan(at.halfWidth);
@@ -235,7 +237,8 @@ describe('caldera hidden-route sites', () => {
       return (o.width / 2) * Math.cos(yaw) + (o.length / 2) * Math.sin(yaw);
     }) as never);
     check('obstacle', layout.obstacles.filter((o) => !o.catastrophe), ((o: { radius: number }) => o.radius) as never);
-    check('destructible', layout.destructibles, ((o: { width: number }) => o.width / 2) as never);
+    // the Obsidian Vault's own panel stands across its mouth by design (it is the hiding), so it is the one object allowed in a site
+    check('destructible', layout.destructibles.filter((d) => !(d.kind === OBSIDIAN_SLAB.kind && d.depth === OBSIDIAN_SLAB.depth)), ((o: { width: number }) => o.width / 2) as never);
     check('hazard', layout.hazards, (() => 1.5) as never);
     expect(bad).toEqual([]);
   });
