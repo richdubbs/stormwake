@@ -77,7 +77,7 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
   },
   {
     id: 'frostmaw', index: 3, name: 'FROSTMAW FJORD', subtitle: 'Sub-Zero Glacial Trench & Aurora Ice Cavern',
-    tier: 'Tier 2/3 — Arctic Technical', stars: 3, lengthM: 4900, laps: 3, parTime: '—', playable: false,
+    tier: 'Tier 2/3 — Arctic Technical', stars: 3, lengthM: 4900, laps: 3, parTime: '3:13', playable: true,
     weather: 'Polar twilight · aurora borealis', biome: '160 m blue glacier fjord',
     opticsSummary: 'Black-cobalt meltwater · icy cyan scatter',
     hazards: 'Calving-glacier avalanche on Lap 2; brash ice; a cutting nuclear icebreaker',
@@ -99,7 +99,7 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
   },
   {
     id: 'kowloon', index: 4, name: 'KOWLOON DELUGE', subtitle: 'Submerged Neon Megacity & Typhoon Canal Network',
-    tier: 'Tier 3 — Urban Storm Chaos', stars: 3, lengthM: 5150, laps: 3, parTime: '—', playable: false,
+    tier: 'Tier 3 — Urban Storm Chaos', stars: 3, lengthM: 5150, laps: 3, parTime: '3:29', playable: true,
     weather: 'Midnight Category-5 super-typhoon', biome: 'Flooded neon megacity',
     opticsSummary: 'Liquid-obsidian mirror soaked in neon',
     hazards: 'Lap 3 monorail collapse; scaffold canals; searchlights through the rain',
@@ -121,7 +121,7 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
   },
   {
     id: 'caldera', index: 5, name: 'CALDERA ABYSS', subtitle: 'Erupting Volcanic Archipelago & Obsidian Sea-Basin',
-    tier: 'Tier 4 — Expert Endgame Finale', stars: 4, lengthM: 5450, laps: 3, parTime: '—', playable: false,
+    tier: 'Tier 4 — Expert Endgame Finale', stars: 4, lengthM: 5450, laps: 3, parTime: '3:15', playable: true,
     weather: 'Ember-choked volcanic twilight', biome: 'Basalt arches and magma falls',
     opticsSummary: 'Boiling emerald-obsidian · magma underlight',
     hazards: 'Erupting geysers; Lap 2 rig collapse and maelstrom; the Magma Falls Leap',
