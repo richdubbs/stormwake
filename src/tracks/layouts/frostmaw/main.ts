@@ -230,8 +230,8 @@ function wKeys(): Keys {
   const at = frostAt;
   return [
     [0, 38], [80, 36], [at('harbor', 0.5), 34], [at('harbor', 1), 32], [at('shelf', 0.5), 30],
-    [at('gorge', 0.1), 26], [at('gorge', 0.5), 22], [at('gorge', 0.9), 24], [at('glacier', 0.5), 28],
-    [at('terraces', 0.2), 26], [at('terraces', 0.8), 27], [at('strait', 0.1), 32], [at('strait', 0.5), 36], [at('strait', 0.9), 32],
+    [at('gorge', 0.1), 26], [at('gorge', 0.5), 22], [at('gorge', 0.9), 25], [at('glacier', 0.15), 28], [at('glacier', 0.5), 32],
+    [at('terraces', 0.2), 29], [at('terraces', 0.8), 30], [at('strait', 0.1), 32], [at('strait', 0.5), 36], [at('strait', 0.9), 32],
     [at('caveMouth', 1), 26], [at('spiral', 0.1), 24], [at('spiral', 0.9), 24], [at('caveExit', 1), 28],
     [at('bendBay', 0.5), 32], [at('bay', 0.5), 38], [at('bay', 1), 34], [at('cascade', 0.05), 27], [at('cascade', 0.5), 26],
     [at('cascade', 0.95), 27], [at('glideA', 0.5), 32], [at('glideTurn', 0.5), 36], [lapPlanar, 38],
