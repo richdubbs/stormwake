@@ -57,7 +57,7 @@ export const KOWLOON_RIDES: readonly KowloonRide[] = [
   { id: 'metroTorrent', name: 'Metro Torrent', s0: 1043, s1: 1346, from: 'torrent', to: 'torrent',
     feel: 'the street falls 28 m down a stairwell of white water through a right-left S, current at your back' },
   { id: 'floodedConcourse', name: 'Flooded Metro Concourse', s0: 1346, s1: 1723, from: 'station', to: 'station',
-    feel: 'a roofed station hall, wide and flat and dim, a derailed train on the left, platform pillars on both walls; quiet after the fall' },
+    feel: 'a roofed station hall, wide and flat and dim, a derailed train on the right, platform pillars on both walls; quiet after the fall' },
   { id: 'escalatorRise', name: 'Escalator Rise', s0: 1723, s1: 1914, from: 'stairs', to: 'stairs',
     feel: 'the water climbs 26 m up the dead escalators on jets, out of the hall into the sky' },
   { id: 'marketViaduct', name: 'Market Viaduct', s0: 1914, s1: 2015, from: 'viaduct', to: 'viaduct',
@@ -107,7 +107,7 @@ export const SET_PIECES: readonly KowloonSetPiece[] = [
   { name: 'Neon Boulevard', s: 5089, s1: 360, wrapsLap: true,
     what: 'the ONE deliberate near-straight of the lap (410 m of eight-lane road across the start line, measured on the driven spline): gantries every 95 m with a ring under each, the start grid, a roaring crowd; everything else on the lap bends' },
   { name: 'Flooded Metro Concourse', s: 1346, s1: 1813,
-    what: 'a 445 m roofed station hall at the foot of the Metro Torrent: 27 m half width and dead flat, a derailed train lying along the left wall, platform pillars, a sunken train car to hop, a rain curtain over a secret culvert; the quiet room in the middle of the ride' },
+    what: 'a 445 m roofed station hall at the foot of the Metro Torrent: 27 m half width and dead flat, a derailed train lying along the right wall, platform pillars, a sunken train car to hop, a rain curtain over a secret culvert; the quiet room in the middle of the ride' },
   { name: 'Freighter Deck Jump', s: 3577, s1: 3836,
     what: 'a 260 m run over the capsized freighter on jets, a 5.5 m barge ramp at the lip, and a 12 m fall of open water: the whole lap\'s big air, landing in a soft 200 m basin' },
   { name: 'Metro Torrent', s: 1043, s1: 1346,
@@ -143,7 +143,7 @@ export const SECRET_SPOTS: readonly KowloonSecretSpot[] = [
     hosts: 'a doorway in either wall of the 100 m straight of the west canal (36 m wide here, widened from 30); a narrow stall-lined alley that rejoins in the east dogleg' },
   { id: 'rainCulvert', name: 'Rain-curtain culvert', s0: 1536, s1: 1622, halfWidth: [27, 27], y: [2, 2.6],
     hosts: 'a culvert mouth behind a rain curtain in either wall of the station hall; 86 m of flat straight, 54 m wide, under the hall roof (the concourse tunnel covers it)' },
-  { id: 'garageShutter', name: 'Garage shutter', s0: 3395, s1: 3447, halfWidth: [31.4, 36.2], y: [10.5, 13.6],
+  { id: 'garageShutter', name: 'Garage shutter', s0: 3395, s1: 3447, halfWidth: [28, 30], y: [10.5, 13.6],
     hosts: 'a roll-up shutter in either wall of the container-yard straight; the water climbs gently (about 3.4 degrees, 3 m over the spot) along it' },
   { id: 'monorailGap', name: 'Monorail-collapse gap', s0: 4690, s1: 4745, halfWidth: [26.5, 28], y: [7.9, 11],
     hosts: 'a route that exists only after the lap-3 collapse (BranchDef.catastrophe = "monorailCollapse"); leave the LEFT bank (the wreckage stands right of the centre line from s 4752)' },
@@ -196,7 +196,7 @@ export const RAMP_SPOTS: readonly RampSpot[] = [
     note: 'a sunken metro car in the station hall: hop it or go round' },
   { id: 'containerLid', s: 3365, u: 8, width: 10, length: 18, height: 1.8, kind: 'wood',
     note: 'a floating container lid in the yard, right of centre' },
-  { id: 'freighterDeck', s: 3678, u: 0, width: 22, length: 36, height: 5.5, kind: 'barge',
+  { id: 'freighterDeck', s: 3678, u: 14, width: 18, length: 36, height: 5.5, kind: 'barge',
     note: 'THE FREIGHTER DECK RAMP: lip at s 3696, the water falls 12 m from s 3727; the barge ramps of 5 m or more are exempt from the small-ramp catapult test' },
   { id: 'monorailSpan', s: 4772, u: 8, width: 14, length: 30, height: 1.8, kind: 'railcar', yawDeg: -8, catastrophe: CATASTROPHE.id,
     note: 'the fallen monorail car in the canal; stands only after the collapse' },
@@ -206,7 +206,7 @@ export interface BoosterSpot { readonly id: string; readonly s0: number; readonl
 export const BOOSTER_SPOTS: readonly BoosterSpot[] = [
   { id: 'torrentRun', s0: 1075, s1: 1190, accel: 6, maxKt: 150, kind: 'penstock' },
   { id: 'escalatorJets', s0: 1795, s1: 1900, accel: 7, maxKt: 135, kind: 'jet' },
-  { id: 'freighterJets', s0: 3595, s1: 3672, accel: 8, maxKt: 160, kind: 'jet' },
+  { id: 'freighterJets', s0: 3595, s1: 3672, accel: 6, maxKt: 145, kind: 'jet' },
 ];
 
 export interface CurtainSpot { readonly id: string; readonly s: number; readonly width: number; readonly height: number; readonly style: 'jaws' | 'waterfall' | 'veil' | 'mirror' }

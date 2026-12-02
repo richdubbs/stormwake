@@ -5,6 +5,7 @@
  * tip. At 100% the hull launches off the bar and the plate flashes (the finishing flourish).
  */
 import { LOADING_TIPS, ProgressEaser, TipRotator } from '../art/titleLogic';
+import { loadingTip } from '../touch/help';
 import { Disposer, StyleCell, TextCell, el, retrigger, svg } from '../kit/dom';
 import type { LoadingScreen, UIContext } from '../types';
 
@@ -132,7 +133,7 @@ export function createLoadingScreen(ctx: UIContext): LoadingScreen {
     const ev = tips.update(dt);
     if (ev === 'out') tip.classList.add('is-out');
     else if (ev === 'swap') {
-      tipText.set(LOADING_TIPS[tips.index]!);
+      tipText.set(loadingTip(LOADING_TIPS, tips.index, ctx.touch?.active === true));
       window.clearTimeout(swapTimer);
       swapTimer = window.setTimeout(() => tip.classList.remove('is-out'), 30);
     }
@@ -149,7 +150,7 @@ export function createLoadingScreen(ctx: UIContext): LoadingScreen {
       sessions++;
       tips.restart();
       tips.index = (sessions * 3) % LOADING_TIPS.length;
-      tipText.set(LOADING_TIPS[tips.index]!);
+      tipText.set(loadingTip(LOADING_TIPS, tips.index, ctx.touch?.active === true));
       tip.classList.remove('is-out');
       labelText.set(text.toUpperCase());
       retrigger(root, 'is-in');

@@ -23,6 +23,8 @@ import {
 } from '../kit/controls';
 import { Disposer, TextCell, el, retrigger } from '../kit/dom';
 import { navHandlers, navigable } from '../kit/nav';
+import { TOUCH_HELP } from '../touch/help';
+import { createTouchSettingsRows } from '../touch/settingsRows';
 import { createTripSettingsRows } from '../trip/settingsControls';
 import type { SettingsDrawer, UIContext } from '../types';
 
@@ -169,12 +171,14 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   // ── GAMEPLAY ──────────────────────────────────────────────────────────────────
   const timer = makeToggle('Checkpoint timer', 'ON\u00a0=\u00a0arcade clock, OFF\u00a0=\u00a0classic unlimited time.', s0.checkpointTimer,
     (v) => settings.update({ checkpointTimer: v }));
-  const rumble = makeToggle('Controller rumble', 'Gamepad vibration on impacts, landings and Overdrive.', s0.rumble,
+  const rumble = makeToggle('Rumble / vibration', 'Gamepad rumble and phone vibration on impacts, landings and Overdrive.', s0.rumble,
     (v) => settings.update({ rumble: v }));
   const camera = segmentedRow<CameraKey>('Camera', CAMERA_OPTIONS, cameraModeToKey(s0.cameraMode),
     (v) => settings.update({ cameraMode: cameraKeyToMode(v) }), sound);
   camera.el.classList.add('sw-set__row--stack');
-  addSub(camera.el, 'Starting view. Press C or LB in a race to cycle it.');
+  camera.el.querySelector('.sw-row__name')?.appendChild(el('span', { class: 'sw-row__sub' },
+    el('span', { class: 'sw-no-touch' }, 'Starting view. Press C or LB in a race to cycle it.'),
+    el('span', { class: 'sw-touch-only' }, 'Starting view. Tap CAMERA in a race to cycle it.')));
   cycleOnConfirm(camera, CAMERA_OPTIONS.map((o) => o.value), (v) => settings.update({ cameraMode: cameraKeyToMode(v) }));
 
   const resetLabel = el('span', {}, 'Reset to defaults');
@@ -221,14 +225,15 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   };
   navigable(resetBtn, { ...navHandlers(resetBtn), blur: () => disarm() });
 
+  const touchRows = createTouchSettingsRows(ctx); // shown only while the player is on touch
   const gameplayPage = el('section', { class: 'sw-set__page', role: 'tabpanel', data: { page: 'gameplay' } },
-    group('Race'), timer.el, rumble.el, group('View'), camera.el, group('Defaults'), resetBtn,
+    group('Race'), timer.el, rumble.el, group('View'), camera.el, ...touchRows.nodes, group('Defaults'), resetBtn,
     el('p', { class: 'sw-set__resetnote' }, 'Restores every option in this drawer. Records and unlocks are kept.'));
 
   // ── CONTROLS (read-only binding viewer) ───────────────────────────────────────
   const feelText = new TextCell('');
   const list = el('div', { class: 'sw-set__list' });
-  const listWrap = el('div', { class: 'sw-set__listwrap', data: { up: 'false', down: 'false' } }, list);
+  const listWrap = el('div', { class: 'sw-set__listwrap sw-no-touch', data: { up: 'false', down: 'false' } }, list);
   const bindRows: HTMLElement[] = [];
 
   const updateFades = (): void => {
@@ -267,11 +272,16 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
   dis.listen(list, 'scroll', updateFades, { passive: true });
   dis.add(ctx.onResize(updateFades));
 
+  // On touch the key and pad tables mean nothing: the page lists the on-screen controls instead.
+  const touchList = el('div', { class: 'sw-set__touchlist sw-touch-only' },
+    ...TOUCH_HELP.map(([act, how]) => el('div', { class: 'sw-row sw-set__touchrow' },
+      el('span', { class: 'sw-set__act' }, act), el('span', { class: 'sw-row__sub' }, how))));
   const controlsPage = el('section', { class: 'sw-set__page', role: 'tabpanel', data: { page: 'controls' } },
-    el('div', { class: 'sw-set__bindhead' }, el('span', {}, 'Action'), el('span', {}, 'Keyboard'), el('span', {}, 'Gamepad')),
+    el('div', { class: 'sw-set__bindhead sw-no-touch' }, el('span', {}, 'Action'), el('span', {}, 'Keyboard'), el('span', {}, 'Gamepad')),
     listWrap,
-    el('div', { class: 'sw-set__feel' }, el('span', { class: 'sw-set__feellabel' }, 'Feel'),
-      el('p', { class: 'sw-set__feeltext' }, feelText.node)));
+    el('div', { class: 'sw-set__feel sw-no-touch' }, el('span', { class: 'sw-set__feellabel' }, 'Feel'),
+      el('p', { class: 'sw-set__feeltext' }, feelText.node)),
+    touchList);
 
   const pages: Page[] = [
     { el: gfxPage, first: quality.el },
@@ -376,6 +386,7 @@ export function createSettingsDrawer(ctx: UIContext): SettingsDrawer {
     camera.set(cameraModeToKey(s.cameraMode));
     trip.intensity.sync();
     trip.reduce.sync();
+    touchRows.sync();
   };
   dis.add(settings.onChange(sync));
   sync();
