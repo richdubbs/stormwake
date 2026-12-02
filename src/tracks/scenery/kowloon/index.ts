@@ -1,14 +1,15 @@
 /**
- * PLACEHOLDER: replaced by the kowloon agent.
+ * KOWLOON DELUGE scenery modules in build order, and the course's terrain style.
  *
- * Kowloon scenery modules in build order: the course's own modules (`mainModules`, owned by the scenery agent) and then
- * the modules of its hidden routes (./secrets, owned by the secrets agent). Gameplay-object visuals come from the shared
- * set in ../dynamic (theme 'industrial'); the terrain style is ./terrainStyle.
+ * The course's own modules (`mainModules`) come first, the hidden routes' modules (./secrets, owned by the secrets agent) last.
+ * Gameplay-object visuals (gantry, checkpoints, ramps, boosters, pickups, obstacles) are the shared set in ../dynamic; the
+ * terrain style is ./terrainStyle; the shared sky, water and weather are the app's.
  */
 import type { SceneryModule } from '../kit/types';
+import { buildKowloonEdges } from './edges';
 import { kowloonSecretModules } from './secrets';
 
-const mainModules: SceneryModule[] = [];
+const mainModules: SceneryModule[] = [buildKowloonEdges];
 
 export const kowloonModules: SceneryModule[] = [...mainModules, ...kowloonSecretModules];
 
