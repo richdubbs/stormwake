@@ -1,190 +1,249 @@
-# SYNESTHESIA RAPIDS: layout reference (track 6)
+# SYNESTHESIA RAPIDS: layout reference (track 6, the theme-park ride)
 
-Authoring file: `src/tracks/layouts/synesthesia.ts` (`createSynesthesiaLayout()`). Tests:
-`tests/synesthesia-layout.test.ts` (course rules, headless flights and AI races on the real beat physics; about 3
-minutes), plus the course's entry in `tests/tracks-layout.test.ts`, `tracks-water` and `tracks-playable`.
-`tests/synesthesia-sim.test.ts` covers the beat physics itself. Distances are real main-spline arc length `s` in metres,
-`u` is + right of travel, heading 0 is north (-Z) and + turns left. The lap is 5160.0 m (the catalog shows 5160),
-3 laps.
+Rewritten for the ride rebuild (branch `synesthesia-ride`, from v0.2.0). The v0.2.0 course, a 5160 m loop of long straights, is
+gone: the owner called it "just a bunch of straight aways" with "basically no" secret shortcuts. This course is a theme-park ride with
+nine hidden routes. The full design and its reasoning are `docs/tracks/synesthesia-ride-design.md`; the plan, acceptance criteria and
+risks are `docs/tracks/ride-handoff/ride-design.json` (key `final`); what the engine can express is
+`docs/tracks/ride-handoff/ENGINE.md`; the shared-file changes are `docs/contract-changes/synesthesia-ride.md`; the cloud acceptance
+run is `docs/tracks/ride-handoff/CLOUD-REPORT.md`.
 
-The simulation side is wired in (section 7). Rendering, audio, UI and app integration belong to other packages.
+Authoring files: `src/tracks/layouts/synesthesia.ts` (`createSynesthesiaLayout()`, the assembly) and `src/tracks/layouts/ride/`
+(`main.ts` the loop, `routes.ts` and `routeBuild.ts` the nine routes, `items.ts` pickups, rings, ramps and the rest, `landmarks.ts`
+the named places everything else is anchored to). Distances are real main-spline arc length `s` in metres, `u` is + right of travel,
+heading 0 is north (-Z) and + turns left. The lap is **4865.6 m** (the catalogue shows 4866), 3 laps.
 
-## 1. Plan view
+Tests: `tests/ride-main.test.ts` (AC-01 to AC-06), `ride-items.test.ts`, `ride-routes.test.ts` (nine routes, AC-14 to AC-17),
+`ride-engine-core.test.ts` (projector, doorway, gate phase, AC-17, AC-23, AC-24), `ride-discovery.test.ts` (AC-18, AC-27),
+`ride-sweeps.test.ts` (AC-11 to AC-13), `ride-ai-race.test.ts` and `ride-ai-secrets.test.ts` (AC-07 to AC-10),
+`ride-net-allowances.test.ts`, `net.room.honest.test.ts`, `net.sync.e2e.test.ts` (AC-19, AC-26), one file per interior
+(`ride-interior-*.test.ts`) and per set piece (`ride-setpieces-*.test.ts`), `synesthesia-layout.test.ts`, `synesthesia-flash.test.ts`
+and `synesthesia-scenery.test.ts` (AC-21), `synesthesia-post.test.ts` (AC-22), `tracks-budget.test.ts` (AC-28).
 
-From the origin: north up the start basin, left through the Tie-Dye Bend, west down the spillway steps and the First
-Drop straight, left up the Ascension into a sky S ribbon heading south, down The Fall, left into the cathedral heading
-east, along the nave, left through the Kaleidoscope Vortex, then north up the light waterfall and off the Ego Lip back
-into the start basin. The loop closes exactly: the length of the last straight is computed.
+## 1. The ride
 
-Authoring keys use planar turtle distance. Real `s` of the marks: lotusIn 130, ne0 301, ne1 654, hold1 734,
-spill1 867, nw0 1338, nw1 1696, p1 1776, s1 1976, s2 2375, s3 2575, sw0 2932, sw1 3286, se0 3966, se1 4319,
-superjump crest 4630 (y 52).
+Fourteen rides, one after the other; each starts where the last ends and the last ends at the lap length
+(`RIDE_RIDES` in `landmarks.ts`). Almost no plain straight is left: the one long run is the superjump chain (822 m, s 4188 on to the
+line and across it) and the next two are the Melt Drop (86 m) and the tomb corridor (140 m).
 
-## 2. Main line profile
+| # | ride | s | what happens |
+| --: | :-- | :-- | :-- |
+| 1 | Splashdown Lagoon | 0-150 | release. Lotus arch over the grid, the sky river 51 m overhead, the ten-petal counter lotus on the left |
+| 2 | Lotus Lift | 150-569 | anticipation: L90 R145 then L90 R120, climbing 0 to 36 m on vortex jets (s 207-540), petals closing overhead |
+| 3 | Melt Drop | 569-661 | a 19 deg plunge, 33 m to 14 m, into a running tie-dye flume; soft landing zone |
+| 4 | Tie-Dye Half-Pipe | 661-1000 | flow: R30 L60 R60 L30, banked to 22 deg, skirts curling over above 24 m |
+| 5 | Jellyfish Corkscrew | 1000-1756 | the long build: L540 at R80 around a giant jellyfish, 12 m up to 54 m, updraft jets (s 1061-1529); passes over the half-pipe and over itself |
+| 6 | Mobius Sky Ribbon | 1756-2029 | the vista: an S at R140 over the whole park, y 54-58 |
+| 7 | Skywhale Coaster | 2029-2601 | sky hills: two 90 deg turns at R130 and an S; whales fly by and turn to face the boat |
+| 8 | Swallowed | 2601-2841 | the jaws, a ribbed gullet, then a 76 m wide belly with a beating heart ramp; y 52 down to 38 |
+| 9 | Blowhole and Rose Window | 2841-2877 | out of the blowhole and through a 72 m rose window |
+| 10 | Organ Nave | 2877-3038 | live-spectrum monoliths, the organ ramp, The Drop speakers |
+| 11 | Bell Tower Helix | 3038-3529 | vertigo: L360 at R78, 30 m down to 5 m, ending 22.6 m under its own entry |
+| 12 | Sunken Crypt and Tomb Corridor | 3529-3789 | quiet: an S at R90, then a 140 m column corridor |
+| 13 | Kaleidoscope Vortex | 3789-4188 | R180 at R127 inside the tube shell (radius 40, axis +8 m), rising 4 m to 15 m |
+| 14 | Ego-Death Superjump | 4188-4866 | the light-waterfall climb to the Ego Lip (s 4412), the flight through the mandala hoops, the splash |
 
-| stretch | s | y | half width | bank deg | waves x | walls in order |
-| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| Start basin | 0-301 | 0..10.4 | 28-42 | 0..15 | 0.30-0.35 | soft, open (Lotus mouth), soft, hard |
-| Tie-Dye Bend (R 225) | 301-654 | 10.4..15.5 | 28 | 15..28 | 0.30-0.40 | hard |
-| Straight and three 5 m steps | 654-867 | 15.5..0 | 26-28 | 0..26 | 0.40-0.45 | hard |
-| First Drop straight | 867-1338 | 0..11 | 26 | 0..12 | 0.30-0.45 | hard, open (basin), hard |
-| Ascension (jets s1285-1560) | 1338-1696 | 11..50 | 26-56 | 0..28 | 0.30 | hard, soft |
-| Sky lagoon | 1696-1976 | 50 | 50-57 | -4..0 | 0.30 | soft |
-| S ribbon (min radius 180) | 1976-2575 | 50..46.7 (peak 53) | 36-64 | -2..8 | 0.25-0.29 | soft |
-| The Fall and apron | 2575-2932 | 46.7..9.5 (low 2) | 27-55 | 0..7 | 0.20-0.25 | soft, open (Aisle mouth), hard |
-| Rose Window corner | 2932-3286 | 9.5..15 | 27 | 7..28 | 0.21-0.34 | hard |
-| Nave | 3286-3966 | 15 | 26-28 | -4..26 | 0.14-0.35 | hard |
-| Vortex corner | 3966-4319 | 15 | 26 | -2..24 | 0.10-0.14 | hard |
-| Light waterfall | 4319-4630 | 15..52 | 24-26 | 0..21 | 0.05-0.10 | hard |
-| Superjump and splashdown | 4630-5160 | 52..0 | 24-42 | 0 | 0.05-0.35 | hard, soft from s4719 |
+Main line measured from the built spline every 2 m (the layout tests hold these; the minimum radius is the tracks-layout formula's):
 
-The Fall starts to roll over about 40 m before s3 and reaches y 2 near s2750. Steepest climb 17.5 deg (s 1390),
-steepest face 35.5 deg (s 4727, flown over). Sea level 0. The lowest banked edge stays above it (tested, more than
-0.2 m). No node higher than sea + 6 m has an open wall (tested).
+| ride | y at start / end (min-max) | half width | bank max | walls |
+| :-- | :-- | :-- | --: | :-- |
+| Splashdown Lagoon | 0 / 0 | 30-40 | 0 | soft |
+| Lotus Lift | 0 / 33 (0-36) | 26-30 | 12 | soft, hard |
+| Melt Drop | 33 / 14 | 25-26 | 0 | hard |
+| Tie-Dye Half-Pipe | 14 / 12 | 24-25 | 22 | hard |
+| Jellyfish Corkscrew | 12 / 54 | 24-26 | 22 | hard |
+| Mobius Sky Ribbon | 54 / 55 (54-58) | 26-29 | 10 | hard, soft |
+| Skywhale Coaster | 55 / 52 (50-56) | 26-30 | 18 | soft |
+| Swallowed | 52 / 38 | 24-38 | 8 | soft, hard |
+| Blowhole and Rose Window | 38 / 33 | 27-28 | 0 | hard |
+| Organ Nave | 32 / 30 | 24-28 | 8 | hard |
+| Bell Tower Helix | 30 / 5 | 24-25 | 14 | hard |
+| Sunken Crypt and Tomb Corridor | 5 / 4 | 22-24 | 0 | hard |
+| Kaleidoscope Vortex | 4 / 15 | 24 | 14 | hard |
+| Ego-Death Superjump | 15 / 0 (-0.1-52) | 24-40 | 0 | hard, soft |
 
-## 3. Branches
+Rules the loop is held to (AC-01 to AC-06, `tests/ride-main.test.ts`): lap 4866 m within 1 %; turning at least 1850 deg
+(design 1931); radius over 400 m on at most 28 % of the lap (design 24.7 %); minimum radius 70 m (design 73.1) and under R150 for
+at least 55 % (design 62.9 %); bank at most 22 deg, lowest banked edge at least 0.3 m over the sea, climb at most 13 deg and fall at
+most 20 deg except the superjump face (steepest measured: climb 12.1 deg, the Melt Drop 18.9 deg, the face 35 deg, flown over);
+a new event at most every 450 m (v0.2.0: 624 m), median at most 120 m, at least 4 in the corkscrew and 3 in the Bell Tower.
 
-| # | name | kind | length | main s | saves | notes |
-| :-: | :-- | :-- | --: | :-- | --: | :-- |
-| 1 | Lotus Slipstream | alt, 135 kt | 740 | 105 to 922 | 78 | water level, inside the bend, 24-30 m wide |
-| 2 | Whale Throat | shortcut, needs boost, 165 kt | 522 | 1793 to 2458 | 143 | y 57.5 to 61, hard walls, Breach ramp at s1732 u-44 |
-| 3 | Mirror Aisle | alt, 135 kt | 729 | 2754 to 3558 | 75 | y 2 to 15, inside the Rose Window corner, 24-28 m wide |
+### Over and under
 
-Both alternate lines leave the open left edge at an angle. A driver lines up on the backward extension of a route's
-first tangent; when that tangent ran parallel to the edge, the AI (and a player) rode the left wall into the mouth.
-The mouth itself has to stay on the edge: the track projector only hands a hull to a side route that is just outside
-the main channel there.
+Three places the lap passes over or under itself (`RIDE_STACKS`); no other main-over-main pair is under 18 m water to water:
 
-## 4. Items
+| id | upper | lower | gap |
+| :-- | :-- | :-- | --: |
+| skyOverLagoon | s 2177-2292 | s 95-208 | 50.9 m |
+| corkscrewOverHalfPipe | s 1384-1838 | s 879-1333 | 21.1 m |
+| naveOverTowerFoot | s 2941-3110 | s 3445-3603 | 22.6 m |
 
-- 47 pickups (34 blue, 10 crimson, 3 gold), 33 rings (4 aerial, all on the main line), 21 hazards (7 of each kind,
-  none `always`), 14 obstacles, 5 destructibles, no gates, one curtain (the whale jaws, branch 2 s14).
-- Ramps in order: First Drop s958 u3 (30 x 30, peak 3.6, `beat {rest 1.2, offsetBeats 0}`), Breach s1732 u-44
-  (22 wide x 26 x 3.4, static), Organ s3590 u2 (same schedule as First Drop), Ego Lip s4612 (40 wide x 32 x 2.4,
-  static).
-- Cathedral door columns at s2915 u+-22 (past the Aisle split), nave columns s3420 u+-23. Alternate-line obstacles:
-  Aisle column s260 u10, Lotus rock s330 u-10.
-- Booster s1285-1560 (7 m/s², 150 kt). Vortex tunnel s3940-4325 (shell radius 40, axis 8 m above centre water).
-- Checkpoints 0, 720, 1460, 2220, 2960, 3720, 4420; 28 s on the clock at GO.
-- Pars: race 170 s, slalom 64/71/79, gauntlet 65/73/82.
-- The Drop: lap 2, armed at s2960, splash 2 s later (then rounded up to a bar line) at (-720.7, 15, 1088.5), which is
-  s3470 u+40. Two ring waves.
-- Zones from s 0, 1300, 2720, 4330 with an 80 m blend. Four visual portals. Two soft landing zones: s4700-5164
-  (heavy fall 38, +8 deg) and s0-260 (40, +8 deg).
+Sea level 0. Only the sky river's 50.9 m gap is ever a surprise; the other two are the ride's own over/under pairs, so the old "no
+solid geometry under 24 m" rule exempts another channel's own thin deck there (`SYNESTHESIA_MIN_CLEAR_HEIGHT`, `RIDE_STACKS`).
 
-## 5. Anchors
+## 2. The nine hidden routes (branches 1 to 9) and the air-only find
 
-| landmark | br | s | u | main s | x | water y | z |
-| :-- | :-: | --: | --: | --: | --: | --: | --: |
-| startGantry | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| lotusArchA | 0 | 290 | 0 | 290 | 0 | 8.9 | -290 |
-| tieDyeCanyon | 0 | 480 | 0 | 480 | -68 | 15.5 | -461 |
-| lotusTunnel | 1 | 370 | 0 | 514 | -132 | 0 | -446 |
-| lotusArchB | 0 | 690 | 0 | 690 | -261 | 15.5 | -525 |
-| spillwaySteps | 0 | 735 | 0 | 735 | -306 | 15.5 | -525 |
-| firstDropRamp | 0 | 958 | 3 | 958 | -526 | 0 | -528 |
-| ascensionFoot | 0 | 1285 | 0 | 1285 | -853 | 2.5 | -525 |
-| breachRamp | 0 | 1732 | -44 | 1732 | -1086 | 50 | -264 |
-| whaleJaws | 2 | 14 | 0 | 1811 | -1083 | 57.6 | -184 |
-| skyLagoonArch | 0 | 2050 | 0 | 2050 | -1264 | 50 | 8 |
-| mobiusTwist | 0 | 2180 | 0 | 2180 | -1299 | 53 | 131 |
-| theFall | 0 | 2640 | 0 | 2640 | -1130 | 28.2 | 535 |
-| aisleApron | 0 | 2790 | 0 | 2790 | -1130 | 2 | 682 |
-| roseWindow | 0 | 3110 | 60 | 3110 | -1106 | 29.4 | 1026 |
-| dropSpeakers | 0 | 3470 | 40 | 3470 | -721 | 15 | 1088 |
-| organRamp | 0 | 3590 | 2 | 3590 | -601 | 15 | 1050 |
-| vortexMouth | 0 | 3940 | 0 | 3940 | -251 | 15 | 1048 |
-| egoLip | 0 | 4612 | 0 | 4612 | 0 | 51.4 | 534 |
-| splashdown | 0 | 5040 | 0 | 5040 | 0 | 0 | 120 |
+Every route is a branch with a `secret` (`SecretDef`) and a `doorway` (`DoorwayDef`): the wall of its parent has a one-sided window
+that lets the human's hull out, and nobody else's. Rivals meet an ordinary wall there, never plan on a route's feeder ramp, and never
+have their cursor moved onto a route. Lengths are measured from the built branches; "skips" is the main-loop distance between where a
+route leaves and where it rejoins, so a positive "saves" is a real shortcut and a negative one costs distance (these routes pay in
+pickups and callouts, not only time).
 
-Scenery exports: `SYNESTHESIA_LANDMARKS`, `_SECTORS`, `_ARCHES`, `_MANDALAS` (radius 31, inner clear 26, spoke
-passage at most 2 Hz), `_TUBE`, `_MONOLITHS`, `_OMIT_RANGES` (no terrain floor or walls: main s1500-2750, all of the
-Throat, main s4362-4700), `_MIN_CLEAR_HEIGHT` (24 m: no other solid-looking geometry lower than this inside any
-channel), `_ZONES`, `_PORTALS`, `_WAVES`, `_MARKS_S`, `_LAP_M`. `_SECTORS.aisleApron` is now s2716-2881.
-Scenery still hard-codes the cathedral door arch at s2820 (`COLUMN_ARCHES` in `scenery/synesthesia/cathedral.ts`);
-its two columns now stand at s2915 u+-22.
+| # | route | petal | hiding | enters | doorway (parent s, side) | length | skips | rejoins at |
+| --: | :-- | --: | :-- | :-- | :-- | --: | --: | :-- |
+| 1 | A The Rabbit Hole | 0 | false wall: a cracked parapet panel with a pocket watch | level | main 455-540, right | 472.9 m | 420 m | main s 866 |
+| 2 | B The Lava Lamp Grotto | 1 | false waterfall: falls that run down everywhere except one strip that runs up | level | main 660-745, left | 321.4 m | 320 m | main s 972 |
+| 3 | C The Third Eye | 2 | timed: an iris gate, 6.4 s period, open half the time, locked to the bar line (`phaseBeats`) | level | main 2270-2385, right | 404.5 m | 475 m | main s 2730 |
+| 4 | D The Mobius Underside | 3 | edge drop: the sky ribbon's right rail twists under behind the veil | level | main 1826-1922, right | 480.2 m | 400 m | main s 2190 |
+| 5 | E The Heart Chamber | 4 | beat lock: the heart ramp (s 2707, u +24, rest 1.2 m, peak 3.6 m) must be up | jump | main 2742-2832, right | 254.0 m | 233 m | main s 2978 |
+| 6 | F The Pearl | 5 | nested: a pearly membrane inside E, break it at about 70 kt | child | E 48-118, right | 266.2 m | (child of E) | E, near its end |
+| 7 | G The Mirror World | 6 | mirror: a tall mirror outside the Bell Tower's first bend | level | main 3000-3065, right | 643.4 m | 764 m | main s 3760 |
+| 8 | H The Organ Pipes | 7 | event, lap 2 on: The Drop shatters the organ (`the-drop`) | jump | main 2950-3000, left | 357.9 m | 806 m | main s 3760 |
+| 9 | I The Lotus Crown | 8 | event, lap 3 only: `the-bloom` opens a petal ramp | jump | main 90-140, left | 330.2 m | 520 m | main s 624 |
+| - | J Ego's Third Eye | 9 | air only: a gold core above the superjump arc (pickup 42), reached only by a Surge Vault at the lip | air | - | - | - | - |
 
-## 6. Measured headlessly (real beat physics)
+Counter: the ten petals of the lotus beside the start (`secretCount` 10, `airSecret`), lit in the world, never on a screen overlay.
+A find is saved under `secrets.synesthesia` in the profile and announced once per profile ("SECRET FOUND n/10"); the old Synesthesia
+best times are not shown (record key `synesthesia@2:<mode>`). Solaris and Ironvale save nothing and keep their keys byte for byte.
 
-Measured on 2026-11-30 against the physics and AI in the working tree at about 23:30 (both still being changed by
-other teams; rerun after they land).
+Entering each route, from the main loop (AC-13 to AC-17):
 
-- **Walls**, 18 seeded 12-boat arcade races, two per craft, same physics and AI for both layouts. Original layout to
-  this one, means per race: wall events 548 to 232 (range 429-661 to 149-292), separate contacts 233 to 114, hard
-  contacts 131 to 54, boat-seconds against a wall 123 to 53, the player boat's events 63 to 26, resets 1 to 0 over the
-  18 races. All boats finished in all 36 races; lowest clock left to the player 11.7 s (was 10.1). For scale, nine
-  races each on the shipped courses gave 283 (Solaris) and 484 (Ironvale) events. Most of what is left is at the foot
-  of The Fall (s2600-2800, about 41 a race, was 91).
-- **Superjump**, 360 runs, nine craft, keyboard-style inputs: 110-220 kt with and without Overdrive and a heading
-  error up to 8 deg all flew (4.6-4.9 s, 54-62 m clearance) and landed inside the channel; no tumbles or resets. With
-  hands off, throttle lifted or brake held they grade clean (a few heavy); holding the nose down is a nose-dive. Lanes
-  8 m off centre launch 36 of 36 times, 16 m off 25 of 36 (a miss still flies off the crest). A vault at the lip flies
-  5.8-7 s, up to 89 m up, and lands inside the channel.
-- **Bass ramps**, both ramps, nine craft, 100-210 kt at four points of the music (360 runs): all flew and landed
-  inside the channel, no tumble, reset or airborne wall hit. Only a held-down nose makes nose-dives. A vault off the
-  Organ ramp touched a wall in the air in 13 of 36 runs (about the same as before).
-- **Whale Throat**, 324 scripted approaches (nine craft, four speeds, lane and heading errors, Overdrive lit after
-  the Ascension crest): 227 got in (original layout 107). By craft: Ironclad 94 %, Valkyrie 92 %, Sunrunner 86 %,
-  Trident 81 %, Barracuda 67 %, Corsair 67 %, Phantom 53 %, Spectre 50 %, Kraken 42 %. Most misses never reach the
-  ramp. A miss costs wall contact along the left side of the lagoon, with no reset. Overdrive held all the way up
-  the Ascension throws a hull off the crest and past the ramp.
-- **AI solo**, nine craft: every run finished with no resets (tested). Gauntlet 71.6-78.5 s. Slalom raw time
-  72.9-80.6 s; the AI does not chase rings.
-- **Arcade clock** with scripted players at three levels plus the AI (36 races): all finished; the least time left at a
-  gate was 9.3 s (Solaris 2.0 s, Ironvale 4.0 s for the same drivers), so the clock is unchanged and generous.
+- A, B, D, G: drive at the wall inside the window. The scripted driver reaches each from the main with three hulls at 70 and 95 kt.
+- C: closed arrivals wait (at most 3.2 s) for the iris, then pass.
+- E: hit the heart ramp while it is up for a ramp-only entry (design 64 % up, 8 % down) or vault it for 90 %; E is the one entry that
+  needs the music.
+- F: from E, brake to about 70 kt and break the membrane.
+- H and I do not exist before their catastrophe (`routeOpen(i)` is false until it lands: the water is hidden and the doorway shut).
+  Both catastrophes are armed on lap 2: H opens during lap 2 (so it can be ridden on laps 2 and 3), I opens as the leader starts
+  lap 3 (so it can be ridden on lap 3 only, and by the AI never).
 
-Not checked: anything on screen and how the course feels to a person.
+Every route can be left without a reset (AC-16): scripted exit of all nine, progress never decreasing, laps counted correctly, no dead
+end, every route radius at least 45 m, at least 4.5 m between a route and the stretch it bypasses outside the mouth and merge run-out.
 
-### Pars
+## 3. Items
 
-Race stays 170 s (arcade medals come from finishing position; 170 over the field median is about the same share as on
-Solaris and Ironvale). Solo pars were reset against two kinds of headless driver run on all three courses on the main
-line only: the game's AI, and scripted keyboard-style players with a reaction delay at three skill levels.
+73 pickups, 35 rings, 21 hazards, 15 obstacles, 10 destructibles (three caches of two crimson pods each, near s 250, 2300 and 2860,
+plus the doorway panels), 5 ramps, 2 boosters, 1 gate (the iris), 8 curtains, 1 tunnel, 4 landing zones, 7 checkpoints, 2 catastrophes.
 
-- **Gauntlet 65/73/82** (was 64/71/80). Giving each driver's Synesthesia median the same share of the par that the
-  shipped pars are of that driver's median on Solaris and Ironvale gives about 65/73/83 (the average of the AI, three
-  scripted players and two steering models). The AI makes bronze with all nine craft (tested; worst 78.5 s).
-- **Slalom 64/71/79** (was 66/73/81). Ring chasing is where scripted drivers are weakest, so this was set from clean
-  runs (every ring counted as passed: its fuel granted and no penalty). Matching Solaris and Ironvale would give
-  about 60/67/75; slalom is left 4 s easier.
-- These are estimates. No person has raced the course; check the solo pars in a playtest.
+- Ramps: Ego Lip s 4412 (40 wide x 32 x 2.4); the organ ramp s 2897 u +2 (26 x 30, rest 1.2 m, peak 3.6 m on a bass schedule) and the
+  heart ramp s 2707 u +24 (24 x 22, the same schedule, the feeder of E); then the two a catastrophe stands up, the fallen pipe
+  (feeder of H) and the petal (feeder of I). The indices 2, 3 and 4 are the feeders `SecretDef.feederRamps` names, so the order matters.
+- Boosters: the lift jets s 207-540 (accel 6, 118 kt) and the corkscrew jets s 1061-1529 (accel 6, 125 kt).
+- Curtains: jellyfish veils s 1250 and 1500, whale jaws s 2605, the Grotto's painted falls s 680, the Mirror World mirror s 3030, the
+  Bell Tower veils s 3200 and 3380.
+- Tunnel: the vortex shell s 3789-4188.
+- Soft landing zones: s 4500-4866, 0-160, 589-751 (the foot of the Melt Drop) and 2808-2910 (whale to nave).
+- Checkpoints s 0, 700, 1450, 2250, 2900, 3640, 4190 with bonuses of 13-14 s; 28 s on the clock at GO.
+- Pars: race 195 s (3:15, the shipped ratio to the field's pace), slalom 75/83/92, gauntlet 80/90/101. No person has raced the course:
+  check the solo pars in a playtest.
+- The Drop: armed when the leader is on lap 2 and passes main s 2650; it lands 4 s later, rounded up to the next bar line, in the nave.
+  The Bloom: also armed on lap 2, at main s 4566 (300 m before the line); it lands 4 s later on a bar line, as the leader starts lap 3.
+  (`triggerLap` counts from 1, as `RaceSession` does.)
+- Zones from s 0, 1000, 2860 and 4030 (melt, mobius, cathedral, ego) with an 80 m blend; calm swell spots at s 4112, 4242 and 4412.
+- The beat swell is full over at least 60 % of the lap and flat over at most 25 % (AC-25): routes opt out of flattening it.
 
-## 7. Simulation wiring (done)
+## 4. Anchors
 
-- Beat swell: `WaterField.beatSwellField` (joints = side-branch mouths plus `BEAT_SWELL_CALM_S`), in
-  `WaterField.sample` and in the undamped base channel of `HullWater`. The water mesh must use that same object.
-- Calm spots at s4250, 4380 and 4612 flatten the swell from the vortex exit over the Ego Lip. Without them only 89
-  of 144 superjumps flew: the lip's deck starts 1.3 m above the water, the long flight comes from the hull meeting that
-  step from below, and a swell under it let the hull slide up the deck and hop.
-- Bass ramps: each simulation writes `RampPose.height = beatRampHeight(def, time)` before the hulls step. No
-  deck-velocity term; AI still plans on the peak.
-- The Drop: `impactAt = nextBarTime(time + 2)`. Soft landing zones: heavy-fall limit and clean-skim tolerance only.
-- Pickups: on this course the grab test floats with `WaterField.floatOffset`.
-- Depends on physics: this course gets no player "big air" (`BoatPhysics.bigAirLimit` skips beat courses); the
-  superjump and bass ramps are tuned under the launch ceiling. Giving beat courses big air would need the sweeps
-  rerun. A hands-off superjump from a crawl (about 90 kt, only after a crash) grades as a nose-dive; the soft zones do
-  not change the nose-dive rule.
+Every set piece is anchored to a named landmark in `ride/landmarks.ts` (`RIDE_LANDMARKS`, also exported as
+`SYNESTHESIA_LANDMARKS`), not to a hard-coded distance. Some of them:
 
-## Changes from the planned layout
+| landmark | main s | note |
+| :-- | --: | :-- |
+| startLine, startGantry | 0 | calm neon gantry over the lagoon |
+| startGrid | 100 | front row; 50 m of straight before the first bend |
+| lagoonLotus | 120 (u -48) | the giant counter lotus; secret I's petal ramp and ledge are at its foot |
+| lotusArchA / B / C | 60 / 300 / 660 | glowing arches, legs are the pylon obstacles |
+| mouthRabbit | 440-505 | secret A |
+| liftCrest | 560 | the water is 36 m up |
+| mouthGrotto, fallsGrotto | 648-712, 680 | secret B, behind the painted falls |
+| mobiusTwist, mouthUnderside | 1756, 1824 | secret D |
+| mouthThirdEye | 2250 | secret C |
+| whaleJaws, bellyOpens | 2605, 2690 | the jaws curtain, the belly hall |
+| heartRamp, mouthHeart, heartLedge | 2707 (u +24), 2735, 2745 | secret E; the ledge is 38 m past the ramp and 8 m up |
+| blowhole, roseWindow | 2841, 2860 | |
+| organRamp, monoliths | 2897, 2877-3200 | |
+| mouthOrgan, dropSpeakers | 2950, 2960 | secret H; the speakers are east of the nave |
+| mouthMirror | 2996 | secret G |
+| towerFoot, corridorStart | 3445, 3639 | |
+| tubeEntry, tubeExit | 3789, 4188 | the vortex |
+| lip, crest | 4412, 4430 | the Ego Lip |
+| egoThirdEye | 4568 (u +2.5, h 82) | the air-only gold eye, see section 5 |
+| splashdown | 4600 | mandala at 4566 + |
 
-- Sky-lagoon arch legs moved from u +-30 to +-33. At 30 the 4 m gap to the wall slowed a Valkyrie to under 8 kt for
-  1.9 s; 33 leaves a 1 m gap like the other arches.
-- `beatSwell.calmAt` added to the wave set (above).
-- Race-quality retune (wall contacts). Banked roll-ins and crest eases on 50-130 m wide water were throwing the
-  field into the air and into the walls:
-  - Longer lifts and bank roll-ins at the Tie-Dye Bend and Rose Window; longer rounded ends on the Ascension; The
-    Fall rolls over gently and its narrowing is spread out.
-  - The sky S is only lightly tilted (-4/+8, was -18/+20), and the vortex no longer rolls -22, +28, +6, +28: it eases
-    in to 19 deg and is 26 m half width.
-  - The side routes leave at an angle, are 4-6 m wider, and their two mid-channel obstacles moved to the side.
-  - Cathedral door columns moved from s2820 to s2915: in the Aisle mouth they trapped boats (5 resets at s2805 in
-    18 races).
-  - Breach ramp 16 to 22 m wide, Ego Lip 30 to 40 m wide.
+Scenery lists exported by the layout: `SYNESTHESIA_LANDMARKS`, `_SECTORS`, `_ARCHES`, `_MANDALAS` (radius 31, inner clear 26, spoke
+passage at most 2 Hz), `_TUBE`, `_MONOLITHS`, `_OMIT_RANGES` (no terrain floor or walls where the course floats more than about 16 m
+over the sea: main s 335-640, 1120-3330, 4182-4530 and most of the routes), `_MIN_CLEAR_HEIGHT` (24 m: no solid-looking geometry
+lower than this inside any channel except the layout's own obstacles and another channel's thin deck), `_ZONES`, `_PORTALS`, `_WAVES`,
+`_LAP_M`.
 
-## 8. Authoring constraints
+## 5. Measured headlessly (real physics and AI)
 
-The list at the top of the layout file is the one to keep: sorted envelope keys, unbanked sky lagoon and third sky
-arc, a Throat that keeps climbing about 1 %, open alt mouths (Lotus s94-214, Aisle s2730-2881) that the routes leave
-at an angle, no other raised open edge, no obstacles in the landing zones, no extra sky-straight ramp, the 2.4 m Ego
-Lip, no bank above 28 deg, bank roll-ins of 150 m or more, and eased-run ends no longer than rise / gradient
-(`easedRun` throws).
+Two runs are recorded. Stage 4 ran on the owner's PC (Windows) on 2026-12-01; stage 5 ran in a cloud container (Linux, Node 22, 4
+cores) on 2026-12-02. The numbers below are from stage 4 unless marked; `CLOUD-REPORT.md` has the stage 5 pass or fail of every
+criterion. Every simulation here is chaotic: a different platform's floating point gives a different race, so a number of one race
+is an example, and the rules are bounds.
+
+- **Races** (AC-07 to AC-10; 12 boats, 3 laps, 3 seeds, full items): 12/12 finish, 0 resets, nobody under 10 kt for over 3 s after
+  the first 5 s. AI 3-lap median at most 270 s and best at most 250 s (main-only measurements: median 253 and 258 s; stage 4: seed 3
+  best/median 242/265 s; seed 1 best 249 s, one second under the limit). Wall events per race at most 520 (measured 323 and 426
+  main-only; the shipped courses 198-264 and 484-537). The AI takes no secret and is never launched onto a ledge by a feeder ramp.
+- **Superjump** (AC-11; 216 flights, 9 hulls x 95/110/125 kt x offsets 0, +-8, +16 x Overdrive off/on, plus 48 vaulted): all fly, 0
+  tumbles, all land in the channel, median airtime 4.2-5.0 s, 67 flights touch a wall in the air (limit 80). **The 430 m / 520 m landing
+  limits hold for the design (wobble) pilot only**: landings 154/328/416 m un-vaulted and 313/446/494 m vaulted. A pilot that steers
+  straight lands up to 504 m un-vaulted and 595 m vaulted, against the first bend at 604 m, and the test holds that envelope instead.
+  With Overdrive on and a never-empty tank at 125 kt entry, vaulted flights land 422/620/726 m past the lip (not in a test): 726 m is
+  about 120 m into the first bend, past the soft-wall start, a wall scrape with no tumble.
+- **Ego's Third Eye** (AC-12): the gold eye is fitted at **u +2.5, h 82** (s 4568; the first guess was s 4540, u 0, h 70). **Its 70 %
+  holds for the steady pilot: 46 of 48 vaulted flights touch it and 0 of 432 un-vaulted flights do. It does not hold for the design
+  pilot (9 of 48)**, which steers at full lock for 100 m at a time and swings 25 m either side of the line, which no 3.8 m pickup can
+  catch. The un-vaulted 0 holds for both.
+- **Bass ramps** (AC-13): both pass the 360-run sweep. Heart lock: ramp-only entry 23/36 with the ramp up and 3/36 with it down, 70/72
+  with a timed vault (design 64 % and 8 %, 90 %).
+- **Vortex hairpin**: a no-braking pilot touches a wall before the lip in 157 of 216 flights (the shipped corner: 48). The AI takes it
+  with 0 resets. Widen the tube if a playtest finds it rough.
+- **Online** (AC-19, AC-26): an honest scripted run taking every route chain a lap allows passes the net checks (per lap credited /
+  driven 4825/4602, 4866/4741, 4866/4096 in one run); a +300 m jump is refused; the two-client e2e race agrees on branch, laps, the
+  catastrophes and broken props.
+
+Not checked anywhere: anything on screen, how the course feels to a person, frame rate (no benchmark was run).
+
+## 6. Simulation wiring
+
+- Beat swell: `WaterField.beatSwellField` (joints = the mouths of every route that does not opt out, plus `calmAt` 4112, 4242, 4412).
+  Secret routes opt out of flattening the swell on the main loop (`SecretDef.swellOptOut`).
+- Bass ramps: each simulation writes `RampPose.height = beatRampHeight(def, time)` before the hulls step; the AI still plans on the peak.
+- Catastrophes: `impactAt = nextBarTime(time + impactDelay)` (4 s) for the `drop` kind, so both land on a bar line. Two catastrophes on one
+  course (the-drop, the-bloom), both with `triggerLap` 2 and different `triggerS` (2650 and 4566).
+- Doorways: `TrackSpline.doorwayOpen`, read by `CollisionSystem` for the human's hull and by the chase camera's wall clamp. A route
+  that a catastrophe has not opened keeps its wall shut.
+- Cursor: `TrackSpline.project` mirrors into `TrackProjector.project`; they must change together. A cursor moves onto a hidden route only
+  by its mouth (`RouteGuard`), and the opt-in grid-trap fix (`cursorAssist`) scores the cursor's own branch near the cursor.
+- Net: `Allowance` is derived from the routes (`trackFacts.deriveAllowance`: skip <= 400 + 0.45 x drive, claim / drive <= 2.9, and the
+  chain rule); Solaris and Ironvale get the old numbers.
+- Pickups float with `WaterField.floatOffset` as before; there is no player big air on a beat course.
+
+## Changes from the plan and from v0.2.0
+
+- v0.2.0 had three side routes (Lotus Slipstream, Whale Throat, Mirror Aisle) and a 5160 m lap; both are gone. Nothing of the old
+  layout survives but the effects, the zone names, the lip, the tube shell and the mandala hoops.
+- The Third Eye (C) moved off the corkscrew coil (too tight: min radius 110 m) onto the coaster's interior; D, G and H were measured
+  after the build at 480, 643 and 358 m (design 452, 615, 390).
+- The Melt Drop and the other drops are gentle on purpose (19, 11 and 10 deg): steeper drafts threw boats 36 m into the walls.
+- The Eye (AC-12) moved from s 4540 / h 70 to s 4568 / u +2.5 / h 82 by a sweep.
+- Foam: the cathedral-zone foam tint is `#ff4fd8` (was amber `#ffb000`), which read as mud at the foot of the Organ Pipes' drop.
+- `tests/sim.golden.test.ts` and its snapshot are untouched (AC-23). It compares a recording made on Windows; on Linux it fails on
+  v0.2.0 as well (see `CLOUD-REPORT.md`), so a pass there is a platform fact, not a regression test of this branch.
+
+## 7. Authoring constraints
+
+- Routes are anchored to the main loop's own distance or world points; nothing may renumber a branch silently (the omit ranges and
+  the net facts key on branch index: A 1, B 2, C 3, D 4, E 5, F 6, G 7, H 8, I 9).
+- A route's doorway sits on the OUTSIDE of a bend or behind a breakable; the opposite wall stays solid, and so does every other wall.
+- Every route bend at least 45 m radius; a route is at least 4.5 m clear of the road it bypasses outside its mouth and merge.
+- Any retune of the heart ramp (s 2707, u +24, peak 3.6 m), ledge E (+38 m, 8 m up), the Pearl doorway or the Mirror World mouth
+  needs `tests/ride-routes.test.ts` and `tests/net.sync.e2e.test.ts` rerun.
+- Any change to items or physics needs `tests/ride-ai-race.test.ts` rerun: the AI time slack is thin (one seed's best was 249 s
+  against the 250 s limit).
+- Nothing on this course may be a screen overlay or filter: the psychedelia lives in world surfaces. Pulsing is allowed, strobing is
+  not: every pattern that repeats is registered in `core/flashSafety` (`SYN_PATTERNS`, `rideArt:*`), slow (at most 2 Hz at 125 m/s),
+  faint (contrast at most 0.095) or tiny (at most 2 % of the screen).
+- Solaris Cove and Ironvale Spillway layout and scenery files stay byte-identical to v0.2.0.

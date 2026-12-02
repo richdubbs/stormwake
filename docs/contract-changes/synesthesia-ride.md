@@ -80,7 +80,7 @@ and `gates.ts`): still ones at 64 m or more (1.95 Hz at 125 m/s), faint ones, or
 
 ## Tests that changed their rules (not engine limits)
 
-Side-route cap 5 to 9 for a course with secrets; two catastrophes with different `triggerLap`; secret routes exempt from "shorter
+Side-route cap 5 to 9 for a course with secrets; two catastrophes on one course (both armed on lap 2; the layout rule now accepts `triggerLap` 2 or 3 for a course with secrets); secret routes exempt from "shorter
 than the bypass", the mouth-device rule, the gold rule and the raised-mouth rule; a wider junction excuse (80 m parallel run-outs are
 intended); child routes exempt from "ballistic exit lands on the main"; another channel's own thin deck exempt from the 24 m clearance
 rule (the two over/under gaps are 21.1 and 22.6 m); tests pinned to the old course retired or rewritten
