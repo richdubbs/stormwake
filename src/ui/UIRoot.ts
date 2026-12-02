@@ -27,7 +27,7 @@ import { PERF_HOTKEY } from './kit/perfSwitch';
 import { UI_CSS } from './kit/theme';
 import { PHONE_CSS } from './touch/phoneCss';
 import { installCarousels } from './touch/carousel';
-import { stageProfile, ZERO_INSETS, type LayoutKind } from './touch/layout';
+import { holdForKeyboard, stageProfile, ZERO_INSETS, type LayoutKind } from './touch/layout';
 import { createBoatSelectScreen } from './screens/BoatSelectScreen';
 import { createLoadingScreen } from './screens/LoadingScreen';
 import { createLobbyScreen, type LobbyScreen } from './screens/LobbyScreen';
@@ -122,18 +122,25 @@ export function createUI(opts: UIOptions): UI {
   let k = 1;
   let stageW = REF_W;
   let stageH = REF_H;
+  const stageOrigin = { x: 0, y: 0 }; // the stage's corner in the host (safe-area insets), CSS px; one object, read per frame
   let layoutKind: LayoutKind = 'standard';
   const resizeFns: (() => void)[] = [];
+  let fitted: { w: number; h: number } | null = null;
   const layout = (): void => {
     const r = host.getBoundingClientRect();
     const w = r.width || win.innerWidth || REF_W;
     const h = r.height || win.innerHeight || REF_H;
+    // On a phone the on-screen keyboard shrinks the viewport while a field is being typed in: keep the stage as it was.
+    if (touch?.active && holdForKeyboard(fitted, { w, h }, isTextEntry(doc.activeElement))) return;
+    fitted = { w, h };
     // Desktop sizes: the 1280x720 fit it always was. A phone (short side < 560 CSS px) gets the compact stage, placed
     // inside the safe-area insets so nothing sits under a notch or the home bar.
     const p = stageProfile(w, h, touch ? touch.insets() : ZERO_INSETS);
     k = p.k;
     stageW = p.stageW;
     stageH = p.stageH;
+    stageOrigin.x = p.left;
+    stageOrigin.y = p.top;
     layoutKind = p.kind;
     stage.style.left = `${p.left}px`;
     stage.style.top = `${p.top}px`;
@@ -456,7 +463,7 @@ export function createUI(opts: UIOptions): UI {
     updateNetOverlay(m: NetOverlayModel | null) {
       if (!netOverlay) {
         if (m === null) return;
-        netOverlay = createNetOverlay(ctx, () => k);
+        netOverlay = createNetOverlay(ctx, () => k, () => stageOrigin);
         netLayer.appendChild(netOverlay.el);
       }
       netOverlay.update(m);

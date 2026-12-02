@@ -64,6 +64,19 @@ export function stageProfile(vw: number, vh: number, insets: Insets = ZERO_INSET
   };
 }
 
+/** A height loss below this many CSS px is a window or browser-bar change, not an on-screen keyboard. */
+export const KEYBOARD_MIN_SHRINK = 100;
+
+/**
+ * True when a resize looks like the on-screen keyboard opening: a text field has focus, the width is the same and the
+ * height fell by a keyboard's worth. The stage then keeps its last fit instead of rescaling to the sliver left over
+ * (the browser pans the field into view by itself). A taller or wider box, or a changed width (a turn), always lays out.
+ */
+export function holdForKeyboard(prev: { w: number; h: number } | null, next: { w: number; h: number }, textFocused: boolean): boolean {
+  if (!textFocused || prev === null) return false;
+  return Math.abs(next.w - prev.w) <= 1 && prev.h - next.h >= KEYBOARD_MIN_SHRINK;
+}
+
 // ───────────────────────────── the driving controls ─────────────────────────────
 
 export interface TouchLayout {

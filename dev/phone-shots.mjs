@@ -8,6 +8,7 @@
  *
  * Flags: --size WxH (default 844x390)  --screens a,b,c (UI harness names, see dev/ui.ts)  --out <dir>
  *        --query "&x=1" extra query string  --dpr 2  --wait <ms>  --desktop (no touch emulation, for comparison)
+ *        --page ui|ui-net  which harness (ui-net: the online screens)
  *        --audit  also list tap targets under 44 CSS px, and, on the hud-* screens, HUD parts that overlap a touch widget
  * Prints, for each screen, the page overflow (scroll size against client size) and the number of console errors.
  * A headless software renderer says nothing about real GPU frame rate or the real feel on a phone.
@@ -29,6 +30,8 @@ const query = flag('query', '');
 const dpr = Number(flag('dpr', '2'));
 const touch = !argv.includes('--desktop');
 const audit = argv.includes('--audit');
+/** dev/ui.html (default) or dev/ui-net.html (--page ui-net: join, lobby-guest, netmenu, overlay, results-guest ...) */
+const page_ = flag('page', 'ui');
 
 /** Runs in the page: small tap targets and HUD / touch-widget overlaps, in CSS px. */
 const AUDIT = () => {
@@ -94,7 +97,7 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   for (const s of screens) {
-    await page.goto(`${base}/dev/ui.html?screen=${s}&still=1${query}`, { waitUntil: 'load' });
+    await page.goto(`${base}/dev/${page_}.html?screen=${s}&still=1${query}`, { waitUntil: 'load' });
     await page.waitForFunction('window.__ready === true');
     await page.waitForTimeout(Number(flag('wait', '900')));
     const file = `${out}/${s}-${w}x${h}.png`;

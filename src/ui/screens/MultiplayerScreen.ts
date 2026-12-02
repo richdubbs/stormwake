@@ -92,7 +92,7 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
       class: 'mp-input',
       attrs: {
         type: 'text', maxlength: spec.maxLength, placeholder: spec.placeholder, autocomplete: 'off', autocapitalize: 'off',
-        spellcheck: 'false', 'data-field': key,
+        spellcheck: 'false', autocorrect: 'off', 'data-field': key,
       },
       aria: { label: spec.label },
     });
@@ -215,6 +215,12 @@ export function createMultiplayerScreen(ctx: UIContext): MultiplayerScreen {
     joinBody.hidden = mode !== 'join';
     hostBody.hidden = mode !== 'host';
     for (const f of Object.values(fields)) f.row.classList.remove('is-bad');
+    // the touch keyboard's Enter key: NEXT down the form, GO on the last field (which connects)
+    const order = FIELD_ORDER[mode];
+    for (const f of Object.values(fields)) {
+      const at = order.indexOf(f.key);
+      if (at >= 0) f.input.setAttribute('enterkeyhint', at === order.length - 1 ? 'go' : 'next');
+    }
   }
 
   function setMode(next: ConnectMode): void {

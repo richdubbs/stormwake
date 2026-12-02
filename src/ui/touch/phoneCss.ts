@@ -11,6 +11,7 @@
 import { PHONE_MENUS_CSS } from './phoneMenus';
 import { PHONE_SCREENS_CSS } from './phoneScreens';
 import { PHONE_HUD_CSS } from './phoneHud';
+import { PHONE_NET_CSS } from './phoneNet';
 import { C } from './phoneSel';
 
 
@@ -43,4 +44,4 @@ ${C} .ts-hints, ${C} .bs-bottom__l, ${C} .sw-pause__hints { display: none; }
 ${C} .sw-scroll, ${C} [data-scroll] { touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 `;
 
-export const PHONE_CSS = BASE_CSS + PHONE_MENUS_CSS + PHONE_SCREENS_CSS + PHONE_HUD_CSS;
+export const PHONE_CSS = BASE_CSS + PHONE_MENUS_CSS + PHONE_SCREENS_CSS + PHONE_NET_CSS + PHONE_HUD_CSS;
