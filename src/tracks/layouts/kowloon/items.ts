@@ -179,7 +179,7 @@ export function buildObstacles(): ObstacleDef[] {
   }
   // the wreckage: right of the centre line, past the railcar ramp, from the impact on (the left half of the canal stays open)
   out.push(
-    { branch: MAIN, s: 4760, u: 21.4, radius: 4, height: 9, kind: 'wreck', catastrophe: CATASTROPHE.id },
+    { branch: MAIN, s: 4776, u: 21.4, radius: 4, height: 9, kind: 'wreck', catastrophe: CATASTROPHE.id },
     { branch: MAIN, s: 4800, u: 20.9, radius: 4.5, height: 7, kind: 'wreck', catastrophe: CATASTROPHE.id },
   );
   return out;
