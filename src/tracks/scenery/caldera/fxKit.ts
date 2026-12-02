@@ -299,7 +299,9 @@ export function createHaloMaterial(fx: CalderaFx, spec: SwellSpec, colorA: strin
   const a = new THREE.Color(colorA);
   const b = new THREE.Color(colorB);
   m.colorNode = mix(vec3(a.r, a.g, a.b).mul(gainA), vec3(b.r, b.g, b.b).mul(gainB), step(0.5, info.z));
-  m.opacityNode = pow(rev(1.0, 0.0, d), 2.2).mul(sw);
+  // a halo thins out within 90 m of the camera (a glow is a thing in the distance, never a veil over the lens)
+  const near = smoothstep(30.0, 90.0, length(org.sub(cameraPosition)));
+  m.opacityNode = pow(rev(1.0, 0.0, d), 2.2).mul(sw).mul(near);
   return m;
 }
 

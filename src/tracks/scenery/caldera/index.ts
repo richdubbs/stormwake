@@ -7,10 +7,16 @@ import type { SceneryModule } from '../kit/types';
 import { markersModule } from './markers';
 import { cavernModule } from './cavern';
 import { geyserBayModule } from './geyserBay';
+import { gauntletModule } from './gauntlet';
+import { leapModule } from './leap';
+import { startBasinModule } from './startBasin';
+import { whirlpoolModule } from './whirlpool';
 import { worldModule } from './world';
 import { calderaSecretModules } from './secrets';
 
-const mainModules: SceneryModule[] = [worldModule, markersModule, geyserBayModule, cavernModule];
+const mainModules: SceneryModule[] = [
+  worldModule, markersModule, startBasinModule, geyserBayModule, cavernModule, whirlpoolModule, gauntletModule, leapModule,
+];
 
 export const calderaModules: SceneryModule[] = [...mainModules, ...calderaSecretModules];
 

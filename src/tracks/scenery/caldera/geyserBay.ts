@@ -37,7 +37,7 @@ export const ARCH_MIN_CLEARANCE = 34;
 const wp = { x: 0, z: 0 };
 
 /** |u| at which the terrain on `side` reaches `h` metres over the centreline water at s (hw + 40 when it never does). */
-function wallAt(ctx: BuildContext, s: number, side: -1 | 1, h: number): number {
+export function wallAt(ctx: BuildContext, s: number, side: -1 | 1, h: number): number {
   const f = site(ctx, s, 0, 0);
   const base = f.cy;
   const at = (u: number): number => {
@@ -55,13 +55,13 @@ function wallAt(ctx: BuildContext, s: number, side: -1 | 1, h: number): number {
 export interface ArchInfo { s: number; crown: number; clearance: number; span: number }
 
 /** One natural bridge across the channel at s: a rough rock ring lofted along a half ellipse, with stalactites and a glowing seam. */
-function buildArch(ctx: BuildContext, s: number, seed: number): ArchInfo {
+export function buildArch(ctx: BuildContext, s: number, seed: number, base?: number): ArchInfo {
   const f = site(ctx, s, 0, 0);
   const aL = Math.min(wallAt(ctx, s, -1, 20), f.halfWidth + 14);
   const aR = Math.min(wallAt(ctx, s, 1, 20), f.halfWidth + 14);
   const a = (aL + aR) / 2;
   const c = (aR - aL) / 2;
-  const ys = f.cy + 20;
+  const ys = (base ?? f.cy) + 20;
   const b = 16;
   const t = 7.5;
   const depth = 15;
@@ -120,18 +120,17 @@ function buildArch(ctx: BuildContext, s: number, seed: number): ArchInfo {
       column(rock, p.x, p.cy - 1, p.z, 1.5, 1.25, 22 + rnd() * 6, 6, p.yaw);
     }
   }
-  return { s, crown: ys + b - f.cy, clearance: ys + b - f.cy, span: aL + aR };
+  return { s, crown: ys + b - (base ?? f.cy), clearance: ys + b - (base ?? f.cy), span: aL + aR };
 }
 
 // ───────────────────────────── cliffs ─────────────────────────────
 
 /** Basalt organ pipes along the foot of the cliffs (every 9 m, the registry's basaltColumns) and spires on the crest. */
-function buildCliffs(ctx: BuildContext, skip: readonly number[]): { columns: number; spires: number } {
-  const bay = SECTORS.geyserBay;
-  const rnd = ctx.rng('bay:cliffs');
+export function buildCliffs(ctx: BuildContext, s0: number, s1: number, skip: readonly number[], tag = 'bay:cliffs'): { columns: number; spires: number } {
+  const rnd = ctx.rng(tag);
   let columns = 0;
   let spires = 0;
-  for (let s = bay.s0 + 8; s < bay.s1; s += 9) {
+  for (let s = s0 + 8; s < s1; s += 9) {
     if (skip.some((a) => Math.abs(a - s) < 14)) continue;
     for (const side of [-1, 1] as const) {
       if (rnd() < 0.18) continue;
@@ -144,7 +143,7 @@ function buildCliffs(ctx: BuildContext, skip: readonly number[]): { columns: num
       columns++;
     }
   }
-  for (let s = bay.s0 + 20; s < bay.s1; s += 52) {
+  for (let s = s0 + 20; s < s1; s += 52) {
     if (skip.some((a) => Math.abs(a - s) < 30)) continue;
     for (const side of [-1, 1] as const) {
       const u = wallAt(ctx, s + (side > 0 ? 17 : 0), side, 30);
@@ -272,7 +271,7 @@ export const geyserBayInfo = (): GeyserBayInfo | null => lastInfo;
 export const geyserBayModule: SceneryModule = (ctx) => {
   const fx = calderaFx(ctx);
   const arches = archSites().map((s, i) => buildArch(ctx, s, i + 1));
-  const { columns, spires } = buildCliffs(ctx, arches.map((a) => a.s));
+  const { columns, spires } = buildCliffs(ctx, SECTORS.geyserBay.s0, SECTORS.geyserBay.s1, arches.map((a) => a.s));
   buildShelf(ctx, fx);
   const geysers = buildGeysers(ctx, fx);
   lastInfo = { arches, columns, spires, geysers };
