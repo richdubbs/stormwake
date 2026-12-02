@@ -74,6 +74,9 @@ export const LUMINANCE_FLOOR = 0.025;
 export const LAMP_PULSE_HZ = 0.45;
 /** The aurora's breathing and drift never go faster than one cycle per this many seconds. */
 export const AURORA_MIN_PERIOD_S = 8;
+/** The two slow waves of the aurora's brightness (periods in seconds, both at or above AURORA_MIN_PERIOD_S). */
+export const AURORA_WAVE_PERIOD_S = 11;
+export const AURORA_BREATH_PERIOD_S = 14;
 
 /** The repeating patterns of the course. Builders MUST take period, scroll and contrast from these objects. */
 export const PATTERNS = {
@@ -180,10 +183,10 @@ export function auroraMaterial(ctx: BuildContext, gain = 1): THREE.MeshBasicNode
   const x = a.x.add(t.mul(ray.scrollMps)); // rays slide along the curtain
   const k = (Math.PI * 2) / ray.periodM;
   const wave1 = T.sin(x.mul(k).add(a.z.mul(2.1))).mul(0.5).add(0.5);
-  const wave2 = T.sin(x.mul(k * 2.3).add(t.mul(TAU / 11)).add(a.z.mul(5.3))).mul(0.5).add(0.5);
+  const wave2 = T.sin(x.mul(k * 2.3).add(t.mul(TAU / AURORA_WAVE_PERIOD_S)).add(a.z.mul(5.3))).mul(0.5).add(0.5);
   const rays = T.mix(1 - ray.contrast, 1, wave1.mul(0.65).add(wave2.mul(0.35)));
-  // the whole curtain breathes: one slow wave, period 14 s, never darker than 60 percent
-  const breath = T.sin(t.mul(TAU / 14).add(a.z.mul(1.7))).mul(0.2).add(0.8);
+  // the whole curtain breathes: one slow wave (AURORA_BREATH_PERIOD_S), never darker than 60 percent
+  const breath = T.sin(t.mul(TAU / AURORA_BREATH_PERIOD_S).add(a.z.mul(1.7))).mul(0.2).add(0.8);
   const h = a.y;
   const foot = T.smoothstep(0, 0.05, h);
   const body = T.pow(T.max(T.float(1).sub(h), 0), 1.7);

@@ -99,7 +99,8 @@ export function buildSplash(
         ring.scale.set(rr, 1, rr);
         spraySince.value = t;
         sprayGate.value = 1;
-        mistA.density = 0.95 * smooth01(t / 0.7) * (1 - smooth01((t - 4) / 4.5)) + 0.2;
+        const rise01 = smooth01(t / 0.7); // 0.7 s: the mist comes up, it never steps
+        mistA.density = (0.95 * (1 - smooth01((t - 4) / 4.5)) + 0.2) * rise01;
         mistB.density = mistA.density * 0.8;
         glow.value = smooth01(t / 0.8) * (1 - smooth01((t - 2.5) / 6));
       } else {

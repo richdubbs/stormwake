@@ -20,6 +20,8 @@ import { lamp, wallPoint } from './props';
 
 export const STREAM_RANGES: ReadonlyArray<readonly [number, number]> = [[1495, 2008], [3765, 4342]];
 export const BAY_RANGE: readonly [number, number] = [3115, 3760];
+/** Least clear water (m) between a skerry's footprint and the edge of the channel. */
+export const SKERRY_CLEAR = 2.5;
 
 const vault = FROST_SECRET_SPOTS.find((x) => x.id === 'vault')!;
 const inVault = (s: number, side: 1 | -1): boolean =>
@@ -51,18 +53,23 @@ function streams(ctx: BuildContext, rnd: () => number, owned: Owned): number {
   return n;
 }
 
-function skerries(ctx: BuildContext, rnd: () => number): number {
+/** A skerry: its main-line s, its side, the offset from the line (m, signed to its side), the islet's footprint radius (m) and the channel's half width there. */
+export interface SkerrySite { s: number; side: 1 | -1; u: number; x: number; z: number; radius: number; halfWidth: number }
+
+function skerries(ctx: BuildContext, rnd: () => number): SkerrySite[] {
   const mats = shared(ctx);
-  let n = 0;
+  const sites: SkerrySite[] = [];
   const step = 52 / ctx.q.density;
   for (let s = BAY_RANGE[0]; s < BAY_RANGE[1]; s += step * (0.7 + rnd() * 0.6)) {
     const side = rnd() < 0.5 ? -1 : 1;
     if (inVault(s, side)) continue;
     const f0 = mainFrame(ctx, s, 0, 0);
-    const f = mainFrame(ctx, s, side * (f0.halfWidth + 4 + rnd() * 20), 0);
+    const rx = 4 + rnd() * 7; const rz = rx * (0.7 + rnd() * 0.6); const hy = 3 + rnd() * 4;
+    // the whole footprint stays outside the channel: at least SKERRY_CLEAR metres between the islet and the water's edge
+    const u = side * (f0.halfWidth + SKERRY_CLEAR + Math.max(rx, rz) + rnd() * 14);
+    const f = mainFrame(ctx, s, u, 0);
     const g = ctx.ground.heightAt(f.x, f.z);
     if (g > f0.cy + 1.5) continue; // land already: no islet needed
-    const rx = 4 + rnd() * 7; const rz = rx * (0.7 + rnd() * 0.6); const hy = 3 + rnd() * 4;
     const rock = ctx.kit.custom(mats.paint('rock'), f.x, f.z, true);
     rock.sphereAt(f.x, f0.cy - 3.2, f.z, rx, hy + 3.2, rz, 9, 6);
     ctx.kit.custom(mats.paint('snow'), f.x, f.z, true).sphereAt(f.x, f0.cy + hy * 0.62, f.z, rx * 0.8, hy * 0.5, rz * 0.8, 9, 5);
@@ -71,9 +78,9 @@ function skerries(ctx: BuildContext, rnd: () => number): number {
     ctx.kit.emissive(PAL.lantern, 3.4, f.x, f.z).sphereAt(f.x, f0.cy + hy + 1.6, f.z, 0.5, 0.6, 0.5, 6, 4);
     ctx.kit.custom(mats.paint('steel'), f.x, f.z, false).cylAt(f.x, f0.cy + hy * 0.8, f.z, 0.12, 0.1, 1.9, 5);
     lamp(ctx, f.x, f0.cy + hy + 1.6, f.z, PAL.lantern, 300, 46, rnd, { volumetric: 0.4 });
-    n++;
+    sites.push({ s, side, u, x: f.x, z: f.z, radius: Math.max(rx, rz), halfWidth: f0.halfWidth });
   }
-  return n;
+  return sites;
 }
 
 function rampLips(ctx: BuildContext, rnd: () => number): number {
@@ -95,8 +102,8 @@ function rampLips(ctx: BuildContext, rnd: () => number): number {
   return n;
 }
 
-export interface CascadeStats { streams: number; skerries: number; lips: number }
-let last: CascadeStats = { streams: 0, skerries: 0, lips: 0 };
+export interface CascadeStats { streams: number; skerries: number; lips: number; skerrySites: SkerrySite[] }
+let last: CascadeStats = { streams: 0, skerries: 0, lips: 0, skerrySites: [] };
 export const cascadeStats = (): CascadeStats => last;
 
 export const buildFrostmawCascade: SceneryModule = (ctx) => {
@@ -105,6 +112,6 @@ export const buildFrostmawCascade: SceneryModule = (ctx) => {
   const st = streams(ctx, rnd, owned);
   const sk = skerries(ctx, rnd);
   const li = rampLips(ctx, rnd);
-  last = { streams: st, skerries: sk, lips: li };
+  last = { streams: st, skerries: sk.length, lips: li, skerrySites: sk };
   ctx.addDynamic({ update() { /* static */ }, dispose() { owned.dispose(); } });
 };

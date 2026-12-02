@@ -30,6 +30,11 @@ const SHELF = { length: 90, height: 36, depth: 24, over: 50, face: 14 } as const
 /** Slide of the shelf toward the water while it falls (m) and its topple angle at impact (rad). */
 const FALL = { slide: 20, pitch: 0.72 } as const;
 
+/** Fastest the cracks' glow and the shelf lamp change (per second): the tell and the collapse are ramps, never steps. */
+export const GLOW_SLEW_PER_S = 1.0;
+export const LAMP_SLEW_PER_S = 0.6;
+const slew = (cur: number, target: number, max: number): number => cur + Math.max(-max, Math.min(max, target - cur));
+
 export interface GlacierStats { shelfLength: number; bergs: number; crackSegments: number }
 let last: GlacierStats = { shelfLength: SHELF.length, bergs: 0, crackSegments: 0 };
 export const glacierStats = (): GlacierStats => last;
@@ -157,7 +162,7 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
   }
 
   // a cyan work-light of the shelf (the tell lights the corner), steady apart from the slow breath
-  const lampState = { k: 1 };
+  const lampState = { k: 0.42 };
   if (anchor) {
     const lx = anchor.x + toward.x * (SHELF.face + 6); const lz = anchor.z + toward.z * (SHELF.face + 6);
     lamp(ctx, lx, anchor.y + SHELF.height * 0.5, lz, PAL.iceGlow, 1500, 120, rnd, {
@@ -248,8 +253,12 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
         if (world.leaderLap >= 3) tell = 0;
       } else if (mode !== 0) tell = 0;
       const breath = 0.5 + 0.5 * Math.sin((time * TAU) / 14);
-      gain.value = mode === 0 ? 0.25 + 0.55 * tell * (0.65 + 0.35 * breath) : mode === 1 ? 0.8 + 0.9 * smooth01(tau / 0.5) : 0.4 * (1 - smooth01(tImp / 3));
-      lampState.k = mode === 0 ? 0.35 + 0.5 * tell * (0.7 + 0.3 * breath) : mode === 1 ? 0.9 : 0.3;
+      // glow targets, slew-limited: a change of mode (the lap, the trigger, the impact) is a ramp of about a second, never a step
+      const gainTarget = mode === 0 ? 0.25 + 0.55 * tell * (0.65 + 0.35 * breath) : mode === 1 ? 0.8 + 0.9 * smooth01(tau / 0.5) : 0.4 * (1 - smooth01(tImp / 3));
+      const lampTarget = mode === 0 ? 0.35 + 0.5 * tell * (0.7 + 0.3 * breath) : mode === 1 ? 0.9 : 0.3;
+      const step = Math.min(dt, 0.1);
+      gain.value = slew(gain.value, gainTarget, step * GLOW_SLEW_PER_S);
+      lampState.k = slew(lampState.k, lampTarget, step * LAMP_SLEW_PER_S);
 
       // the shelf
       if (anchor) {
