@@ -88,7 +88,7 @@ export const SECTORS = {
   },
   basaltArchGauntlet: {
     name: 'Basalt Arch Gauntlet', s0: S('gauntA', 0), s1: PLATEAU_S,
-    feel: 'Climbing, twisting channel between basalt arches: four terraces up out of the caldera, lane changes and wiggles.',
+    feel: 'Climbing, twisting channel between basalt arches: two long climbs of 29 m with a flat terrace between them, lane changes and wiggles.',
   },
   lavaFallsApproach: {
     name: 'Lava Falls Approach', s0: PLATEAU_S, s1: r1(LIP_S - 20),
@@ -110,15 +110,15 @@ export const STRETCHES = {
   greatGeyserStraight: { s0: S('geyser', 0), s1: S('geyser', 1) },
   /** The climb onto the lava shelf across the second S-bend. */
   shelfClimb: { s0: S('bayB', 0), s1: S('bayB', 1) },
-  /** The cavern: the first step down, the winding middle, the deep drop. */
-  cavernMouthDrop: { s0: S('cavern', 0.04), s1: S('cavern', 0.24) },
-  cavernWinding: { s0: S('cavern', 0.24), s1: S('cavern', 0.52) },
-  cavernDeepDrop: { s0: S('cavern', 0.52), s1: S('cavern', 0.78) },
+  /** The cavern: the first drop (10 to -4 m), the level step between the drops, the deep drop (-4 to -19 m). The six turns run through all three. */
+  cavernMouthDrop: { s0: S('cavern', 0.02), s1: S('cavern', 0.33) },
+  cavernWinding: { s0: S('cavern', 0.33), s1: S('cavern', 0.42) },
+  cavernDeepDrop: { s0: S('cavern', 0.42), s1: S('cavern', 0.8) },
   /** The slingshot: the entry, the 270 degree turn proper and the right turn out of it. */
   whirlEntry: { s0: S('approach', 0), s1: S('whirl', 0.1) },
   whirlTurn: { s0: S('whirl', 0), s1: S('whirl', 1) },
   whirlRim: { s0: S('rim', 0), s1: S('rim', 1) },
-  /** The four terraces and the three climbs between them (real s, flat parts first). */
+  /** The two long climbs out of the caldera and the flat terrace between them (real s, from the first lane change to the plateau). */
   terraces: { s0: S('gauntA', 0), s1: PLATEAU_S },
   /** The flat run-up on the plateau, the lip, the fall face and the foot where the water is level again. */
   leapRunUp: { s0: PLATEAU_S, s1: LIP_S },
@@ -149,11 +149,11 @@ export interface CalderaSetPiece {
 export const SET_PIECES: readonly CalderaSetPiece[] = [
   {
     id: 'geyserBay', name: 'Geyser Bay', s: S('geyser', 0.15), s0: SECTORS.geyserBay.s0, s1: SECTORS.geyserBay.s1,
-    what: 'Five S-bends between basalt arches; steep geyser mounds with jet boosters on the two straights, and an aerial chain of Crimson Overdrive Cores above the Great Geyser.',
+    what: 'Five S-bends between basalt arches; a small hop on the first straight, the Great Geyser hop with its jet booster on the second, and an aerial chain of Crimson Overdrive Cores above the Great Geyser.',
   },
   {
     id: 'magmaTubeCavern', name: 'Magma Tube Cavern', s: S('cavern', 0.5), s0: SECTORS.magmaTubeCavern.s0, s1: SECTORS.magmaTubeCavern.s1,
-    what: 'An enclosed `cave` tunnel (a drawn shell round a flat channel): six tight turns at R 90 to 105 m in water 40 m wide, magma curtains from the roof and two drops of 14 m and 18 m.',
+    what: 'An enclosed `cave` tunnel (a drawn shell round a flat channel): six turns at R 125 m in water 46 to 52 m wide with 25 m between them, magma curtains from the roof and two drops of 14 m and 15 m, each eased over 250 m or more.',
   },
   {
     id: 'whirlpoolSlingshot', name: 'Whirlpool Slingshot', s: S('whirl', 0.5), s0: SECTORS.whirlpoolSlingshot.s0, s1: SECTORS.whirlpoolSlingshot.s1,
@@ -161,7 +161,7 @@ export const SET_PIECES: readonly CalderaSetPiece[] = [
   },
   {
     id: 'magmaFallsLeap', name: 'Magma Falls Leap', s: LIP_S, s0: SECTORS.lavaFallsApproach.s0, s1: CALDERA_LAP_M,
-    what: 'The one deliberate near-straight of the lap (the plateau and the finish straight, about 650 m): a huge ramp at the lip, a 36 m leap over the river of fire and a landing zone that runs through the finish gate.',
+    what: 'The one deliberate near-straight of the lap (the plateau and the finish straight, about 660 m): a huge ramp at the lip, a 36 m leap over the river of fire and a landing zone that runs through the finish gate.',
   },
 ];
 
@@ -239,8 +239,8 @@ export const SECRET_SPOTS: readonly SecretSpot[] = [
     id: 'obsidianWall', kind: 'panel', name: 'Obsidian wall under a basalt arch',
     mouth: { s0: S('gauntB', 0.02), s1: S('gauntB', 0.4), side: 1 },
     rejoin: { s0: S('gauntC', 0.1), s1: S('gauntC', 0.7), side: 1 },
-    hosts: 'The second terrace of the Basalt Arch Gauntlet (flat, +11 m) and the third (+25 m). A breakable obsidian slab can stand in the right wall under one of the arches ' +
-      '(the slab is the route\'s own, never a main-line destructible). The spur runs in the rock beside the channel and comes out on the third terrace.',
+    hosts: 'The mouth lies on the flat terrace between the two climbs of the Basalt Arch Gauntlet (+7 m) and the foot of the second climb; the rejoin on the top third of that climb (+27 to +36 m, at most 6.5 degrees of grade). A breakable obsidian slab can stand in the right wall under one of the arches ' +
+      '(the slab is the route\'s own, never a main-line destructible). The spur runs in the rock beside the channel and comes out on the second climb.',
   },
   {
     id: 'toppledRigSpur', kind: 'event', name: 'Toppled-rig spur into the caldera',

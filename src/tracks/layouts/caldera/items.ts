@@ -5,12 +5,12 @@
  *
  * THE LAP IN ITEMS (course order; docs/tracks/caldera-layout.md has the table with the distances)
  *   Cape Sweep         inner-line blue chain, three rings, an obsidian slab on the inner lane, drums on the outside
- *   Geyser Bay         arches (pylon pairs) over the S-bends; the first mound (a small hop, a jet) and the Great Geyser (a hop, a
+ *   Geyser Bay         arches (pylon pairs) over the S-bends; the first mound (a small hop) and the Great Geyser (a hop, a
  *                      jet and the aerial chain of crimson cores and rings); mines and debris in the bends
  *   Magma Tube Cavern  `cave` tunnel; four magma curtains; rock stalagmites, a slab, drums, a gold core between two curtains
  *   Whirlpool          a vortex booster the whole way; the outer-rim gold and blue chain; mines on the inner lane; after the lap-2
  *                      rig collapse: the wreck, the fallen derrick and a plank ramp stand on the inner third of the rim
- *   Arch Gauntlet      four arch pairs, three arches' worth of rings, an arch hop on the first terrace, a slab, mines
+ *   Arch Gauntlet      four arch pairs, three arches' worth of rings, an arch hop on the first climb, a slab, mines
  *   Lava Falls Plateau two crimson cores to fill the tank, the huge stone ramp at the lip, two aerial rings and a gold core in the air
  *
  * NEVER in the sites of SECRET_SPOTS (landmarks.ts): no ramp, obstacle, hazard or destructible of the main line stands on the side
@@ -154,7 +154,7 @@ export function buildCalderaRamps(): RampDef[] {
   list[RAMP_INDEX.moundI] = ramp(S('mound', 0.05), 0.55, 20, 22, 1.0, 'reef');
   // the Great Geyser: a wider mound at the start of the long straight, right of centre (the steam-vent merge is on the left)
   list[RAMP_INDEX.greatGeyser] = ramp(S('geyser', 0.05), 0.65, 24, 26, 2.4, 'reef');
-  // an arch hop on the first terrace of the gauntlet, in the right half of the lane
+  // an arch hop on the first climb of the gauntlet, in the right half of the lane
   list[RAMP_INDEX.archHop] = ramp(S('gauntA', 0.55), -0.4, 18, 20, 1.8, 'stone');
   // the leap: the whole middle of the channel, its lip exactly the lip of the fall
   list[RAMP_INDEX.leap] = {
