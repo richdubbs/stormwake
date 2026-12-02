@@ -71,7 +71,7 @@ const POD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: PodKind, h?
   [3830, 0.4, 'C', 1.2], [3990, -0.3, 'B'], [4090, 0.3, 'B'], [4190, -0.3, 'B'], [4270, 0.3, 'B'],
   [4380, -0.2, 'B'], [4470, 0.4, 'B'], [4560, -0.35, 'B'], [4630, 0.2, 'B'],
   // the floe jump: gold at its apex (ramp ends 4708)
-  [4732, 0, 'G', 4],
+  [4732, 0, 'G', 3.4],
   [4800, -0.35, 'B'], [4835, 0.3, 'B'],
 ];
 
@@ -123,7 +123,7 @@ export function buildFrostRings(): RingDef[] {
  */
 const HAZARD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: HazardDef['kind']]> = [
   [300, 0.5, 'mine'], [360, -0.45, 'drum'], [480, 0.3, 'debris'], [610, -0.3, 'drum'], [790, 0.45, 'debris'],
-  [860, -0.4, 'mine'], [1040, 0.4, 'mine'], [1110, -0.35, 'debris'], [1300, 0.3, 'drum'], [1480, -0.3, 'mine'],
+  [860, -0.4, 'mine'], [1040, 0.4, 'mine'], [1110, -0.35, 'debris'], [1300, 0.3, 'drum'], [1530, -0.3, 'mine'],
   [1570, 0.4, 'debris'], [1790, -0.4, 'mine'], [1830, 0.35, 'drum'], [2060, -0.3, 'debris'], [3420, 0.4, 'drum'],
   [3480, -0.4, 'mine'], [3830, 0.3, 'mine'], [4120, -0.3, 'debris'],
   [4260, 0.3, 'drum'], [4440, 0.4, 'mine'], [4570, -0.3, 'debris'], [4000, 0.35, 'debris'], [4500, -0.35, 'drum'],
@@ -145,17 +145,21 @@ const HULL = { lane: -0.8, radius: 6, height: 10 } as const;
  * walls and leave the middle open.
  */
 const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: number, height: number, kind: ObstacleDef['kind']]> = [
+  // the gorge's ice pillars, then the terraces' and the cascade's (the left wall of the cascade: the veil route is on the right)
   [830, 0.9, 2.2, 5, 'rock'], [905, -0.9, 2.2, 5, 'rock'], [985, 0.9, 2.2, 5, 'rock'], [1085, -0.9, 2.2, 5, 'rock'],
   [1160, 0.9, 2.2, 5, 'rock'],
-  [330, 0.75, 3.5, 4, 'rock'], [470, 0.75, 3.5, 4, 'rock'],
-  [3450, 0.75, 5, 5, 'rock'], [3500, -0.75, 5, 5, 'rock'],
+  [1540, -0.92, 2.2, 5, 'rock'], [1700, 0.92, 2.2, 5, 'rock'], [1850, -0.92, 2.2, 5, 'rock'],
+  [3890, -0.92, 2.2, 5, 'rock'], [4180, -0.92, 2.2, 5, 'rock'],
+  // harbor floes (the right wall: the drydock route is on the left) and the skerries of the bay
+  [330, 0.92, 3.5, 4, 'rock'], [470, 0.92, 3.5, 4, 'rock'],
+  [3450, 0.92, 5, 5, 'rock'], [3500, -0.92, 5, 5, 'rock'],
 ];
 
 /**
  * The five icebergs that stand after the calving: [s, lane]. They alternate between the inside and the middle of the corner, a
  * chicane the line has to read, and leave the outside lanes (u over +9) free for the calving flank channel and the slab.
  */
-const BERG_TABLE: ReadonlyArray<readonly [s: number, f: number]> = [[1295, -0.55], [1340, 0.2], [1425, -0.6], [1455, 0.2], [1480, -0.5]];
+const BERG_TABLE: ReadonlyArray<readonly [s: number, f: number]> = [[1295, -0.55], [1335, 0.2], [1385, -0.6], [1430, 0.2], [1450, -0.55]];
 const BERG = { radius: 4.5, height: 9 } as const;
 
 export function buildFrostObstacles(): ObstacleDef[] {
@@ -252,9 +256,13 @@ export function buildFrostCatastrophes(): CatastropheDef[] {
 }
 
 /**
- * Race pars (s): the 3-lap race and the one-lap slalom and gauntlet medals [gold, silver, bronze]. PROVISIONAL until Phase C
- * sets them from scripted driver runs (see docs/tracks/frostmaw-layout.md).
+ * Race pars (s): the 3-lap race (3:13 in the catalogue) and the one-lap slalom and gauntlet medals [gold, silver, bronze].
+ * Set by the rule the shipped courses use. The race par is 0.77 of the field's three-lap median (four 12-boat AI races, bare
+ * loop and three full seeds, had medians of 245, 250, 253 and 246 s: about 250 s, so 193 s). The solo medals are 0.88 gold, 0.99 silver and 1.11 bronze of the game AI's
+ * one-lap time on the main line: the AI drives all nine craft round one lap in 79.6-89.8 s (median 84.5) of gauntlet and
+ * 79.1-88.3 s (median 82.4) of slalom with its ring penalties left out, which gives 74/84/94 and 73/82/91. No person has
+ * raced this lap: check the solo pars in a playtest (docs/tracks/frostmaw-layout.md).
  */
 export function frostPars(): TrackLayout['par'] {
-  return { race: 300, slalom: [80, 88, 98], gauntlet: [84, 93, 104] };
+  return { race: 193, slalom: [73, 82, 91], gauntlet: [74, 84, 94] };
 }
