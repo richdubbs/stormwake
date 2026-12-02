@@ -143,7 +143,7 @@ export const SECRET_SPOTS: readonly KowloonSecretSpot[] = [
     hosts: 'a doorway in either wall of the 100 m straight of the west canal (36 m wide here, widened from 30); a narrow stall-lined alley that rejoins in the east dogleg' },
   { id: 'rainCulvert', name: 'Rain-curtain culvert', s0: 1536, s1: 1622, halfWidth: [27, 27], y: [2, 2.6],
     hosts: 'a culvert mouth behind a rain curtain in either wall of the station hall; 86 m of flat straight, 54 m wide, under the hall roof (the concourse tunnel covers it)' },
-  { id: 'garageShutter', name: 'Garage shutter', s0: 3395, s1: 3447, halfWidth: [31.4, 36.2], y: [10.5, 13.6],
+  { id: 'garageShutter', name: 'Garage shutter', s0: 3395, s1: 3447, halfWidth: [28, 30], y: [10.5, 13.6],
     hosts: 'a roll-up shutter in either wall of the container-yard straight; the water climbs gently (about 3.4 degrees, 3 m over the spot) along it' },
   { id: 'monorailGap', name: 'Monorail-collapse gap', s0: 4690, s1: 4745, halfWidth: [26.5, 28], y: [7.9, 11],
     hosts: 'a route that exists only after the lap-3 collapse (BranchDef.catastrophe = "monorailCollapse"); leave the LEFT bank (the wreckage stands right of the centre line from s 4752)' },

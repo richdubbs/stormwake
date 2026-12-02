@@ -146,7 +146,7 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: numb
   // metro torrent
   [1100, 0.9, 1.8, 12, 'column'], [1180, -0.9, 1.8, 12, 'column'],
   // flooded concourse: the derailed train on the right wall, then the platform pillars
-  [1380, 0.85, 4, 5, 'wreck'], [1405, 0.85, 4, 5, 'wreck'], [1430, 0.85, 4, 5, 'wreck'],
+  [1380, 1, 4, 5, 'wreck'], [1405, 1, 4, 5, 'wreck'], [1430, 1, 4, 5, 'wreck'],
   [1500, -0.92, 1.7, 22, 'column'], [1520, 0.92, 1.7, 22, 'column'],
   [1640, 0.92, 1.7, 22, 'column'], [1665, -0.92, 1.7, 22, 'column'], [1690, 0.92, 1.7, 22, 'column'], [1715, -0.92, 1.7, 22, 'column'],
   // viaduct piers over the way out of the knot
