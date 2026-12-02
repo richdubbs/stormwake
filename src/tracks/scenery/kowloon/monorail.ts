@@ -372,11 +372,11 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
   // lights: the arc at the transformer, the flash at the break, red pier beacons
   const st = { tell: 1, burst: 0 };
   ctx.lights.add({
-    x: wx(arcPoint.x, arcPoint.z), y: OY + arcPoint.y, z: wz(arcPoint.x, arcPoint.z), color: '#b4dcff', intensity: 1100, distance: 62, volumetric: 0.5,
+    x: wx(arcPoint.x, arcPoint.z), y: OY + arcPoint.y, z: wz(arcPoint.x, arcPoint.z), color: '#b4dcff', intensity: 900, distance: 60, volumetric: 0.3,
     pulse: (t) => st.tell * (0.08 + 0.92 * arcEnvelope(t, 0, 1.6)),
   });
   ctx.lights.add({
-    x: wx(0, 0), y: OY + deckY, z: wz(0, 0), color: '#c8e4ff', intensity: 2000, distance: 95, volumetric: 0.4,
+    x: wx(0, 0), y: OY + deckY, z: wz(0, 0), color: '#c8e4ff', intensity: 1200, distance: 80, volumetric: 0.3,
     pulse: () => st.burst,
   });
   for (const [i, pi] of piersLocal.entries()) {
