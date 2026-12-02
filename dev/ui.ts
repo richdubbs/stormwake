@@ -23,10 +23,12 @@ import {
   type HudScenarioName,
 } from '../src/ui/fixtures';
 import { createUI, type UI } from '../src/ui/UIRoot';
+import { createTouchSystem } from '../src/ui/touch';
 import { BOAT_BY_ID } from '../src/boats/boatCatalog';
 import { createBackdrop } from './uiBackdrop';
 
 const params = new URLSearchParams(location.search);
+const w0 = window as unknown as Record<string, unknown>;
 const still = params.get('still') === '1';
 const first = params.get('screen') ?? 'title';
 
@@ -188,7 +190,11 @@ const actions: UIActions = {
   toggleMusicMute() { log('toggleMusicMute'); (tripStatus as { muted: boolean }).muted = !tripStatus.muted; },
 };
 
-ui = createUI({ root: document.getElementById('ui')!, bus, actions, settings, trip: tripSource });
+// The phone layer (detects touch by itself; `?touch=1` / `?touch=0` force it). It also draws the driving controls
+// while a HUD is on screen, so the harness can show how they sit over the HUD.
+const touchSystem = createTouchSystem({ win: window, doc: document, host: document.getElementById('ui')!, settings, bus });
+ui = createUI({ root: document.getElementById('ui')!, bus, actions, settings, trip: tripSource, touch: touchSystem.ui });
+w0.__touch = touchSystem;
 const w = window as unknown as Record<string, unknown>;
 w.__ui = ui;
 w.__actions = actionLog;
@@ -205,6 +211,7 @@ if (params.get('input') !== '0') {
   import(/* @vite-ignore */ path).then((m: { createInputManager: (b: EventBus, t: Window) => IInputManager }) => {
     input = m.createInputManager(bus, window);
     input.setContext('menu');
+    (input as { setTouchSource?: (s: unknown) => void }).setTouchSource?.(touchSystem.source);
   }).catch(() => { /* InputManager not built yet */ });
 }
 
@@ -214,6 +221,7 @@ const loop = (now: number): void => {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   const want = ui.screen === 'hud' ? 'drive' : ui.screen === 'photo' ? 'photo' : 'menu';
+  touchSystem.setRacing(ui.screen === 'hud');
   if (input && ctxName !== want) { ctxName = want; input.setContext(want); }
   if (input) {
     const le = (input as { setLookEnabled?: (on: boolean) => void }).setLookEnabled;
