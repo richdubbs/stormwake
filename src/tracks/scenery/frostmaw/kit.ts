@@ -201,9 +201,12 @@ export function auroraMaterial(ctx: BuildContext, gain = 1): THREE.MeshBasicNode
  * facets (tone per cell) and veins (where the two nearest cells meet) that glow a little cyan, plus a fresnel rim so the shard
  * reads as lit from inside. Static in time (a 20 s breath of the veins at most), so it has no flicker to register beyond iceVeins.
  */
-export function iceMaterial(scale = 0.11): THREE.MeshStandardNodeMaterial {
+export function iceMaterial(
+  scale = 0.11, deepHex: string = PAL.iceDeep, paleHex: string = PAL.iceBlue, name = 'frostmaw:ice',
+): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial();
-  m.name = 'frostmaw:ice';
+  m.name = name;
+  m.side = THREE.DoubleSide;
   m.roughness = 0.14;
   m.metalness = 0.0;
   const p: Node = T.positionWorld.mul(scale).sub(0.5);
@@ -229,8 +232,8 @@ export function iceMaterial(scale = 0.11): THREE.MeshStandardNodeMaterial {
   }
   const edge = d2.sub(d1);
   const vein = T.float(1).sub(T.smoothstep(0.0, 0.13, edge)).mul(PATTERNS.iceVeins.contrast / 0.085);
-  const deep = new THREE.Color(PAL.iceDeep);
-  const pale = new THREE.Color(PAL.iceBlue);
+  const deep = new THREE.Color(deepHex);
+  const pale = new THREE.Color(paleHex);
   const base = T.mix(T.vec3(deep.r, deep.g, deep.b), T.vec3(pale.r, pale.g, pale.b), tone.mul(0.7).add(0.15));
   const view = T.normalize(T.cameraPosition.sub(T.positionWorld));
   const rim = T.pow(T.float(1).sub(T.saturate(T.dot(T.normalWorld, view))), 3);
@@ -260,4 +263,60 @@ export function nearest(list: readonly number[], s: number): number {
   let best = Infinity;
   for (const v of list) best = Math.min(best, Math.abs(v - s));
   return best;
+}
+
+// ───────────────────────────── shared materials ─────────────────────────────
+
+/** Painted surfaces of the course's own props (relative luminance of every colour is at or above LUMINANCE_FLOOR). */
+export const PAINTS = {
+  hullOrange: { color: PAL.hullOrange, rough: 0.5, metal: 0.2 },
+  hullBlack: { color: PAL.hullBlack, rough: 0.55, metal: 0.3 },
+  hullWhite: { color: PAL.hullWhite, rough: 0.45, metal: 0.1 },
+  craneYellow: { color: PAL.craneYellow, rough: 0.6, metal: 0.2 },
+  hutRed: { color: PAL.hutRed, rough: 0.8, metal: 0.0 },
+  hutGrey: { color: PAL.hutGrey, rough: 0.75, metal: 0.1 },
+  tank: { color: PAL.tank, rough: 0.5, metal: 0.3 },
+  snow: { color: PAL.snow, rough: 0.9, metal: 0.0 },
+  rock: { color: PAL.rock, rough: 0.9, metal: 0.0 },
+  steel: { color: PAL.steel, rough: 0.5, metal: 0.5 },
+} as const;
+export type PaintName = keyof typeof PAINTS;
+
+export interface FrostShared {
+  paint(name: PaintName): THREE.Material;
+  /** Translucent blue fractured ice (shards, hanging ice, icebergs, floes). */
+  readonly ice: THREE.Material;
+  /** The deeper sapphire of the glacier shelf. */
+  readonly sapphire: THREE.Material;
+  /** Pale wake ice and snow-white fractured ice (the wake swells, brash). */
+  readonly pale: THREE.Material;
+}
+
+const sharedByKit = new WeakMap<object, FrostShared>();
+
+/** The course's shared materials: built once per runtime, disposed with it. The first caller registers the disposal. */
+export function shared(ctx: BuildContext): FrostShared {
+  const have = sharedByKit.get(ctx.kit);
+  if (have) return have;
+  const owned = new Owned();
+  const cache = new Map<PaintName, THREE.Material>();
+  const made: FrostShared = {
+    ice: owned.own(iceMaterial()),
+    sapphire: owned.own(iceMaterial(0.07, '#1b4fb8', '#5aa8ff', 'frostmaw:sapphire')),
+    pale: owned.own(iceMaterial(0.16, '#6fb6f2', '#eaf8ff', 'frostmaw:paleIce')),
+    paint(name) {
+      let m = cache.get(name);
+      if (!m) {
+        const p = PAINTS[name];
+        m = owned.own(new THREE.MeshStandardNodeMaterial({ color: p.color, roughness: p.rough, metalness: p.metal }));
+        m.name = `frostmaw:${name}`;
+        m.side = THREE.DoubleSide; // grids (hulls, decks) are lit from either side whatever their winding
+        cache.set(name, m);
+      }
+      return m;
+    },
+  };
+  sharedByKit.set(ctx.kit, made);
+  ctx.addDynamic({ update() { /* static */ }, dispose() { owned.dispose(); sharedByKit.delete(ctx.kit); } });
+  return made;
 }
