@@ -1179,7 +1179,7 @@ export const buildRamps: SceneryModule = (ctx) => {
       const gate = def.catastrophe ? shown : { value: true };
       ctx.lights.add({
         x: f.x, y: f.y, z: f.z, color: '#ff7a1a', intensity: 220, distance: 34,
-        pulse: (t) => (gate.value ? 0.72 + 0.28 * Math.sin(t * 11 + ph) * Math.sin(t * 6.3 + ph * 0.7) : 0),
+        pulse: (t) => (gate.value ? 0.72 + 0.28 * Math.sin(t * 7 + ph) * Math.sin(t * 4.3 + ph * 0.7) : 0),
       });
     });
   });

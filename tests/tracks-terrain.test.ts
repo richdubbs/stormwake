@@ -252,10 +252,15 @@ describe.each(IDS)('%s terrain', (id) => {
       for (let s = 2; s < len - 2; s += step) {
         if (styleFor(id).omitRow?.(br, s)) continue; // not built (catastrophe-gated Leap stretch over the harbour)
         b.spline.sampleAt(br, s, 0, sm);
-        const tun = b.layout.tunnels.find((t) => t.branch === br && s >= t.s0 - 14 && s <= t.s1 + 14);
+        const own = b.layout.tunnels.find((t) => t.branch === br && s >= t.s0 - 14 && s <= t.s1 + 14);
+        // a hidden route whose doorway opens inside a main-line hall (Kowloon's culvert and alley) starts under that shell
+        const mainS = br > 0 ? b.spline.mainSAt(br, s) : -1;
+        const host = br > 0 ? b.layout.tunnels.find((t) => t.branch === 0 && mainS >= t.s0 - 40 && mainS <= t.s1 + 40) : undefined;
+        const tun = own ?? host;
         // inside a tunnel the shell is the only ceiling that matters (buried surfaces of overlapping ribbons are hidden
         // behind it and face away); roof clearance is asserted separately below
-        if (tun && s >= tun.s0 && s <= tun.s1) continue;
+        if (own && s >= own.s0 && s <= own.s1) continue;
+        if (host && mainS >= host.s0 - 40 && mainS <= host.s1 + 40) continue; // the route runs beside the hall for its first 80 m
         for (const f of [-0.85, -0.45, 0, 0.45, 0.85]) {
           const u = f * sm.halfWidth;
           const x = sm.cx + sm.rx * u;

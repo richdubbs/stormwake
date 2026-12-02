@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTrackSample } from '../src/core/types';
 import { createFrostmawLayout, FROSTMAW_RAMP_BASE, SET_PIECES } from '../src/tracks/layouts/frostmaw';
+import { buildFrostDestructibles, buildFrostHazards, buildFrostObstacles } from '../src/tracks/layouts/frostmaw/items';
 import {
   FROST_BOOSTERS, FROST_CATASTROPHE, FROST_CHECKPOINT_S, FROST_CURTAINS, FROST_DESTRUCTIBLES, FROST_LANDING_ZONES, FROST_LAP_M,
   FROST_RAMPS, FROST_SECRET_SPOTS, FROST_SECTORS, FROST_START_S, FROST_TUNNELS, frostSplashPoint, frostWorld,
@@ -252,7 +253,7 @@ describe('frostmaw item tables keep the rules of the ride', () => {
     expect(rings.filter((r) => (r.h ?? 0) >= 6).length).toBeGreaterThanOrEqual(4);
     for (const r of rings) { expect(r.radius).toBeGreaterThanOrEqual(3.5); expect(r.radius).toBeLessThanOrEqual(8); }
     // course order
-    for (let i = 1; i < layout.rings.length; i++) expect(layout.rings[i]!.s).toBeGreaterThanOrEqual(layout.rings[i - 1]!.s);
+    for (let i = 1; i < rings.length; i++) expect(rings[i]!.s).toBeGreaterThanOrEqual(rings[i - 1]!.s);
     expect(layout.pickups.length).toBeGreaterThanOrEqual(40);
     expect(layout.pickups.filter((p) => p.kind === 'blue').length).toBeGreaterThanOrEqual(18);
     expect(layout.pickups.filter((p) => p.kind === 'crimson').length).toBeGreaterThanOrEqual(6);
@@ -321,10 +322,10 @@ describe('frostmaw item tables keep the rules of the ride', () => {
     // every solid of the main loop with its footprint along (s) and across (u) the water; the ones that stand only after the
     // calving count too (the flank channel opens after it)
     const solids = [
-      ...layout.ramps.map((r) => ({ s0: r.s - r.length / 2, s1: r.s + r.length / 2, u0: r.u - r.width / 2, u1: r.u + r.width / 2, what: 'ramp' })),
-      ...layout.obstacles.map((o) => ({ s0: o.s - o.radius, s1: o.s + o.radius, u0: o.u - o.radius, u1: o.u + o.radius, what: 'obstacle' })),
-      ...layout.hazards.map((h) => ({ s0: h.s - 2, s1: h.s + 2, u0: h.u - 1.5, u1: h.u + 1.5, what: 'hazard' })),
-      ...layout.destructibles.map((d) => ({ s0: d.s - d.depth / 2, s1: d.s + d.depth / 2, u0: d.u - d.width / 2, u1: d.u + d.width / 2, what: 'destructible' })),
+      ...layout.ramps.slice(0, FROSTMAW_RAMP_BASE).map((r) => ({ s0: r.s - r.length / 2, s1: r.s + r.length / 2, u0: r.u - r.width / 2, u1: r.u + r.width / 2, what: 'ramp' })),
+      ...layout.obstacles.slice(0, buildFrostObstacles().length).map((o) => ({ s0: o.s - o.radius, s1: o.s + o.radius, u0: o.u - o.radius, u1: o.u + o.radius, what: 'obstacle' })),
+      ...layout.hazards.slice(0, buildFrostHazards().length).map((h) => ({ s0: h.s - 2, s1: h.s + 2, u0: h.u - 1.5, u1: h.u + 1.5, what: 'hazard' })),
+      ...layout.destructibles.slice(0, buildFrostDestructibles().length).map((d) => ({ s0: d.s - d.depth / 2, s1: d.s + d.depth / 2, u0: d.u - d.width / 2, u1: d.u + d.width / 2, what: 'destructible' })),
     ];
     // a doorway is cut in the wall on the spot's side: the outer 16 m of the channel there is the part that has to be free
     const intrudes = (x: { u0: number; u1: number }, side: number, s: number): boolean => {

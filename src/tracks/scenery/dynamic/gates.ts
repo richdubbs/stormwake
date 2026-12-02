@@ -21,6 +21,8 @@ import {
 
 const CRIMSON = '#FF1A2B';
 const AMBER = '#FFAA22';
+/** The amber gate strobes flash at 2.5 Hz, under the flash-safety limit (src/core/flashSafety.ts STROBE_MAX_HZ 2.78); each flash is 40 ms. */
+const STROBE_HZ = 2.5;
 
 interface GateRig {
   def: GateDef;
@@ -271,7 +273,7 @@ export const buildGates: SceneryModule = (ctx) => {
       const ph = (gi * 3 + k) * 0.37;
       ctx.lights.add({
         x: p.x, y: p.y, z: p.z, color: AMBER, intensity: 380, distance: 32,
-        pulse: (t) => amber.v * (((t * 4 + ph) % 1) < 0.16 ? 1 : 0),
+        pulse: (t) => amber.v * (((t * STROBE_HZ + ph) % 1) < 0.1 ? 1 : 0),
       });
     });
     // steam cue: the VFX mist volume only (fx.mist shells next to the penstock curtain stack up into grey bowls)
@@ -318,7 +320,7 @@ export const buildGates: SceneryModule = (ctx) => {
       }
       // shared materials: lens pulse and strobe flash (computed here, no TSL time needed)
       uRed.value = 0.25 + 0.75 * alarmAny * (0.55 + 0.45 * Math.sin(time * 4.2));
-      uAmber.value = alarmAny * (((time * 4) % 1) < 0.16 ? 1 : 0.12) + 0.1;
+      uAmber.value = alarmAny * (((time * STROBE_HZ) % 1) < 0.1 ? 1 : 0.12) + 0.1;
     },
     dispose() { owned.dispose(); },
   };

@@ -277,6 +277,15 @@ function wallKeys(): Array<readonly [number, WallKind]> {
   ];
 }
 
+/**
+ * The seabed. 14 m everywhere except over the cavern's entry pass: the spiral crosses UNDER its own entry with an 18 m gap, and
+ * the lower pass's roof (tunnel height plus skin) would otherwise stand inside the water of the upper channel. The upper pass
+ * is shallow there (4 m, eased over 40 m each way), so the lower roof stays below the upper seabed.
+ */
+function depthKeys(): Keys {
+  return [[0, 14], [2430, 14], [2470, 4], [2575, 4], [2620, 14]];
+}
+
 /** Every envelope of the main loop, exported so a test can check that the keys stay strictly sorted. */
 export function frostEnvelopeKeys(): Record<'y' | 'w' | 'bank' | 'waves' | 'wall', ReadonlyArray<readonly [number, unknown]>> {
   return { y: yKeys(), w: wKeys(), bank: bankKeys(), waves: wavesKeys(), wall: wallKeys() };
@@ -289,7 +298,7 @@ export function buildFrostmawMain(): BranchDef {
   const { stations } = buildFrostPath();
   const points = toPoints(
     stations,
-    { w: wKeys(), waves: wavesKeys(), wall: wallKeys(), depth: [[0, 14]] },
+    { w: wKeys(), waves: wavesKeys(), wall: wallKeys(), depth: depthKeys() },
     { closed: true },
   );
   const y = yKeys();

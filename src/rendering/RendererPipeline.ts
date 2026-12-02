@@ -397,6 +397,7 @@ export class RendererPipeline implements IRendererPipeline {
       new THREE.Color(environment.storm ? '#b9a48c' : '#ffd9a0'));
 
     // lightning would bypass the flash governor, so the music-reactive sky never has it
+    this.lightning.setSafe(environment.lightningSafe === true);
     this.lightning.setEnabled(environment.lightning && !nebula);
     this.beams.configure(environment);
     this.lens.clear();
