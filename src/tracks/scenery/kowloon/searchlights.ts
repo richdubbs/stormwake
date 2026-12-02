@@ -1,8 +1,8 @@
 /**
  * HELICOPTER SEARCHLIGHTS through the rain: five helicopters hang over the channel (the boulevard, the market, the harbor, the
  * freighter basin, the crane yard), each with two white cones sweeping slowly round it (one revolution every 48 to 60 s: two spokes at
- * 0.04 Hz, a hundred times under the 2.5 Hz rotation limit of core/flashSafety.ts), a hull dark against the sky, steady navigation
- * lights and a slow orbit. The cones are the fx library's soft additive shafts (no shader term faster than the library's 5 percent
+ * 0.04 Hz, a hundred times under the 2.5 Hz rotation limit of core/flashSafety.ts), a hull dark against the sky, a steady white lamp
+ * set (lens and navigation lights) and a slow orbit. The cones are the fx library's soft additive shafts (no shader term faster than the library's 5 percent
  * dust shimmer; flicker is set to 0 here), named `kowloon:searchlightCone` so the budget pass keeps them with the other beams.
  *
  * No pool lights are registered here on purpose: a spot's aim is fixed at build time, and the pool ranks sources by raw
@@ -13,7 +13,7 @@
 import * as THREE from 'three/webgpu';
 import { GeoBuilder } from '../kit/GeoBuilder';
 import type { DynamicPart, SceneryModule } from '../kit/types';
-import { PAL, TAU, pointAt } from './kit';
+import { TAU, pointAt } from './kit';
 import { KOW_RATES } from './patterns';
 
 export interface SearchlightRig {
@@ -67,17 +67,13 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
   const lampB = new GeoBuilder();
   lampB.sphereAt(0, -1.3, -2.6, 0.38, 0.38, 0.38, 8, 5);
   lampB.sphereAt(-1.5, 0.2, -0.5, 0.2, 0.2, 0.2, 6, 4);
+  lampB.sphereAt(1.5, 0.2, -0.5, 0.2, 0.2, 0.2, 6, 4);
   lampB.sphereAt(0, 2.2, 6.9, 0.18, 0.18, 0.18, 6, 4);
   const lampGeo = lampB.build(false);
   lampB.clear();
-  const greenB = new GeoBuilder();
-  greenB.sphereAt(1.5, 0.2, -0.5, 0.2, 0.2, 0.2, 6, 4);
-  const greenGeo = greenB.build(false);
-  greenB.clear();
-  owned.push(hullGeo, lampGeo, greenGeo);
+  owned.push(hullGeo, lampGeo);
   const hullMat = ctx.materials.surface('paintedSteel');
   const lampMat = ctx.materials.emissive('#fff3e0', 4.0);
-  const greenMat = ctx.materials.emissive(PAL.green, 3.4);
 
   SEARCHLIGHT_RIGS.forEach((rig, ri) => {
     const o = pointAt(spline, rig.s, 0, rig.h);
@@ -87,7 +83,7 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
 
     // hull: its own group (it yaws along the orbit) holding three meshes
     const hull = new THREE.Group();
-    for (const [geo, mat, n] of [[hullGeo, hullMat, 'hull'], [lampGeo, lampMat, 'lamps'], [greenGeo, greenMat, 'green']] as const) {
+    for (const [geo, mat, n] of [[hullGeo, hullMat, 'hull'], [lampGeo, lampMat, 'lamps']] as const) {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = `kowloon:searchlights:${rig.id}:${n}`;
       mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
@@ -128,7 +124,7 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
         group.removeFromParent();
         if (ri === SEARCHLIGHT_RIGS.length - 1) { for (const g of owned) g.dispose(); owned.length = 0; }
       },
-      bounds: { x: o.x, y: o.y - 55, z: o.z, radius: 175, cullDist: 900, objects: [group] },
+      bounds: { x: o.x, y: o.y - 55, z: o.z, radius: 175, cullDist: 600, objects: [group] },
     };
     // initial pose (time 0)
     hull.position.set(Math.cos(ri * 1.7) * ORBIT_R, 0, Math.sin(ri * 1.7) * ORBIT_R);
