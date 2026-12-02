@@ -181,6 +181,7 @@ export function createTouchSystem(o: TouchSystemOptions): TouchSystem {
       onChange: (fn) => mode.onChange(fn),
       requestTilt,
       tiltSupported: () => tiltSupported(win),
+      insets: () => probe.read(),
       fullscreen: {
         available: () => fullscreenAvailable(doc),
         active: () => isFullscreen(doc),

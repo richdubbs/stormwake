@@ -25,6 +25,9 @@ import { Disposer, TextCell, el } from './kit/dom';
 import { NavScope } from './kit/nav';
 import { PERF_HOTKEY } from './kit/perfSwitch';
 import { UI_CSS } from './kit/theme';
+import { PHONE_CSS } from './touch/phoneCss';
+import { installCarousels } from './touch/carousel';
+import { stageProfile, ZERO_INSETS, type LayoutKind } from './touch/layout';
 import { createBoatSelectScreen } from './screens/BoatSelectScreen';
 import { createLoadingScreen } from './screens/LoadingScreen';
 import { createLobbyScreen, type LobbyScreen } from './screens/LobbyScreen';
@@ -91,8 +94,9 @@ export function createUI(opts: UIOptions): UI {
   const tripLayer = el('div', { class: 'sw-layer' }); // the clickable trip strip: outside the aria-hidden, click-through HUD
   const chrome = el('div', { class: 'sw-layer' });
   const drawerLayer = el('div', { class: 'sw-layer' });
-  stage.append(scrim, hudLayer, netLayer, tripLayer, screenLayer, chrome, drawerLayer);
-  root.appendChild(stage);
+  stage.append(hudLayer, netLayer, tripLayer, screenLayer, chrome, drawerLayer);
+  // The scrim sits outside the stage: with safe-area insets the stage is smaller than the screen, the scrim is not.
+  root.append(scrim, stage);
   host.appendChild(root);
   hudLayer.hidden = true;
   netLayer.hidden = true;
@@ -109,22 +113,35 @@ export function createUI(opts: UIOptions): UI {
     dispose.add(() => s.remove());
   };
   addStyle('kit', UI_CSS);
+  addStyle('phone', PHONE_CSS);
+  const touch = opts.touch ?? null;
 
   // ── stage scaling ─────────────────────────────────────────────────────────────
   let k = 1;
   let stageW = REF_W;
   let stageH = REF_H;
+  let layoutKind: LayoutKind = 'standard';
   const resizeFns: (() => void)[] = [];
   const layout = (): void => {
     const r = host.getBoundingClientRect();
     const w = r.width || win.innerWidth || REF_W;
     const h = r.height || win.innerHeight || REF_H;
-    k = Math.max(0.4, Math.min(w / REF_W, h / REF_H));
-    stageW = w / k;
-    stageH = h / k;
+    // Desktop sizes: the 1280x720 fit it always was. A phone (short side < 560 CSS px) gets the compact stage, placed
+    // inside the safe-area insets so nothing sits under a notch or the home bar.
+    const p = stageProfile(w, h, touch ? touch.insets() : ZERO_INSETS);
+    k = p.k;
+    stageW = p.stageW;
+    stageH = p.stageH;
+    layoutKind = p.kind;
+    stage.style.left = `${p.left}px`;
+    stage.style.top = `${p.top}px`;
     stage.style.width = `${stageW}px`;
     stage.style.height = `${stageH}px`;
     stage.style.transform = `scale(${k})`;
+    root.dataset.layout = p.kind;
+    root.dataset.orient = p.orientation;
+    // One minimum tap target (44 CSS px) in reference px: the compact CSS uses it for every control.
+    root.style.setProperty('--sw-tap', `${(44 / k).toFixed(2)}px`);
     for (const fn of resizeFns.slice()) fn();
   };
   if (typeof ResizeObserver !== 'undefined') {
@@ -181,6 +198,8 @@ export function createUI(opts: UIOptions): UI {
     frame: onFrame,
     addStyle,
     stageSize: () => ({ width: stageW, height: stageH }),
+    touch,
+    layoutKind: () => layoutKind,
   };
 
   // ── screens (built lazily on first show) ─────────────────────────────────────
@@ -257,6 +276,12 @@ export function createUI(opts: UIOptions): UI {
     return s ? [s.el, chrome] : [chrome];
   }, sound);
 
+  // The course and craft strips scroll sideways on a phone: they follow the selection, and a swipe selects.
+  dispose.add(installCarousels({
+    layer: screenLayer, win, focus: (node) => scope.focus(node, false),
+    rules: [{ selector: '.ts-carousel', choose: 'focus' }, { selector: '.bs-car', choose: 'click' }],
+  }));
+
   // Hover moves the focus only on REAL pointer movement, and never right after a keyboard/pad nav: browsers
   // synthesise pointer events when content scrolls or moves under a resting pointer, which would steal focus.
   let lastNavAt = -1e9;
@@ -294,9 +319,13 @@ export function createUI(opts: UIOptions): UI {
   }) as EventListener, true);
 
   // Input-glyph mode (keyboard vs gamepad hints). Last device used wins.
-  const setInput = (m: 'kb' | 'pad'): void => { if (root.dataset.input !== m) root.dataset.input = m; };
+  // A third mode, 'touch', shows no key or pad glyphs at all (and the .sw-touch-only hints).
+  const setInput = (m: 'kb' | 'pad' | 'touch'): void => { if (root.dataset.input !== m) root.dataset.input = m; };
+  const restInput = (): 'kb' | 'touch' => (touch?.active ? 'touch' : 'kb');
+  if (touch?.active) setInput('touch');
+  if (touch) dispose.add(touch.onChange(() => { if (root.dataset.input !== 'pad') setInput(restInput()); }));
   dispose.listen(win, 'gamepadconnected', () => setInput('pad'));
-  dispose.listen(win, 'gamepaddisconnected', () => setInput('kb'));
+  dispose.listen(win, 'gamepaddisconnected', () => setInput(restInput()));
   dispose.listen(doc, 'keydown', ((e: KeyboardEvent) => {
     if (!e.isTrusted) return; // screens never fake keys, but a synthetic event must not flip glyph mode or toggle settings
     setInput('kb');
@@ -310,7 +339,9 @@ export function createUI(opts: UIOptions): UI {
       actions.toggleMusicMute?.();
     }
   }) as EventListener);
-  dispose.listen(doc, 'pointerdown', ((e: PointerEvent) => { if (e.isTrusted) setInput('kb'); }) as EventListener);
+  dispose.listen(doc, 'pointerdown', ((e: PointerEvent) => {
+    if (e.isTrusted) setInput(e.pointerType === 'touch' ? 'touch' : 'kb');
+  }) as EventListener);
 
   // ── screen switching ──────────────────────────────────────────────────────────
   function closeDrawer(): void {

@@ -6,7 +6,7 @@
  * Enter, pad A, pad Start or a click drops in; Escape / B goes back to craft select.
  */
 import { ActivationGate } from '../art/titleLogic';
-import { button, hintBar } from '../kit/controls';
+import { button, hintBar, icon } from '../kit/controls';
 import { ClassCell, Disposer, el, retrigger } from '../kit/dom';
 import type { BaseScreen, UIContext } from '../types';
 import { createMiniSpectrum } from './MiniSpectrum';
@@ -14,6 +14,8 @@ import { TRIP_COPY } from './logic';
 import { attachAudioDrop, createAudioChip, createMusicControls, type MusicControls } from './musicControls';
 import { bindTripSettings, createIntensityControl, createReduceControl } from './settingsControls';
 import { tripActions, type TripHudSource } from './types';
+
+const ICON_BACK = 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z';
 
 /** One smooth swell per beat of the 150 BPM track. */
 export const DROP_PULSE_S = 0.4;
@@ -53,6 +55,7 @@ export const TRIP_DROP_CSS = /* css */ `
 
 .tr-drop__keys { position: absolute; left: 32px; right: 32px; bottom: 58px; text-align: center; font-style: normal; font-weight: 600; font-size: 13px; letter-spacing: .02em; color: var(--sw-ink); font-stretch: normal; font-variation-settings: normal; text-shadow: 0 1px 3px #000, 0 0 10px #000; }
 .tr-drop__hints { position: absolute; left: 0; right: 0; bottom: 22px; display: flex; justify-content: center; text-shadow: 0 1px 3px #000; }
+.tr-drop__back { position: absolute; left: 14px; top: 10px; z-index: 2; }
 `;
 
 export interface DropInScreen extends BaseScreen {
@@ -77,8 +80,12 @@ export function createDropInScreen(ctx: UIContext, source: TripHudSource | undef
   const chip = createAudioChip(ctx, source);
   const spectrum = createMiniSpectrum(ctx, source, { width: 246, height: 46 });
 
+  // Escape / pad B go back; on a touch screen this button does (hidden unless the player is on touch)
+  const back = button(icon(ICON_BACK, 22), { size: 'icon', variant: 'ghost', label: 'Back', onClick: () => { ctx.sound('back'); ctx.actions.back(); } }, () => undefined);
+  back.classList.add('tr-drop__back', 'sw-touch-only');
+
   const root = el('div', { class: 'sw-screen tr-drop' },
-    el('div', { class: 'tr-drop__shade' }),
+    el('div', { class: 'tr-drop__shade' }), back,
     el('header', { class: 'tr-drop__head sw-in-left' },
       el('div', { class: 'tr-drop__kicker' }, TRIP_COPY.tier),
       el('h1', { class: 'tr-drop__title' }, TRIP_COPY.title),

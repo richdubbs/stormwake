@@ -85,9 +85,9 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   const chevL = chev();
   chevL.style.transform = 'scaleX(-1)';
   const prompt = el('div', { class: 'sw-title__prompt', role: 'button' },
-    el('div', { class: 'sw-title__press' }, chevL, 'PRESS START', chev()),
+    el('div', { class: 'sw-title__press' }, chevL, el('span', { class: 'sw-no-touch' }, 'PRESS START'), el('span', { class: 'sw-touch-only' }, 'TAP TO START'), chev()),
     el('div', { class: 'sw-title__rule' }),
-    el('div', { class: 'sw-title__sub' }, hint('ENTER', 'A', 'or click to race')));
+    el('div', { class: 'sw-title__sub' }, el('span', { class: 'sw-no-touch' }, hint('ENTER', 'A', 'or click to race')), el('span', { class: 'sw-touch-only' }, 'tap anywhere to race')));
   prompt.setAttribute('aria-label', 'Press start');
 
   const foot = el('div', { class: 'sw-title__foot' },

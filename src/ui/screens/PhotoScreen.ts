@@ -84,6 +84,7 @@ export const PHOTO_CSS = /* css */ `
 @keyframes sw-photo-breathe { from { filter: drop-shadow(0 0 3px rgba(25,227,255,.25)); } to { filter: drop-shadow(0 0 13px rgba(25,227,255,.8)); } }
 
 .sw-photo__hints { position: absolute; left: 84px; bottom: 34px; max-width: 1100px; padding: 10px 18px; } /* clear of the viewfinder's corner bracket */
+.sw-root[data-input="touch"] .sw-photo__hints .sw-hints:not(.sw-touch-only) { display: none !important; }
 .sw-photo__hints .sw-hints { flex-wrap: wrap; gap: 8px 16px; font-size: 14px; letter-spacing: .07em; color: #c4dcec; }
 .sw-photo.is-in .sw-photo__hints { animation: sw-in-up .45s var(--sw-ease-out) .15s both; }
 
@@ -169,7 +170,9 @@ export function createPhotoScreen(ctx: UIContext): PhotoScreen {
 
   const flash = el('div', { class: 'sw-photo__flash' });
   const toast = el('div', { class: 'sw-photo__toast' }, icon(ICON_CHECK, 24), el('span', {}, 'Captured'));
-  const msg = el('div', { class: 'sw-photo__msg' }, 'UI hidden · press H or move to the right edge to bring it back');
+  const msg = el('div', { class: 'sw-photo__msg' },
+    el('span', { class: 'sw-no-touch' }, 'UI hidden · press H or move to the right edge to bring it back'),
+    el('span', { class: 'sw-touch-only' }, 'UI hidden · tap the right edge to bring it back'));
 
   const capture = (): void => {
     if (!shutterGate.tryFire(performance.now())) return;
@@ -212,7 +215,9 @@ export function createPhotoScreen(ctx: UIContext): PhotoScreen {
   ]);
   panelHints.appendChild(hint('T / ESC', 'X / B', 'Back to camera'));
   panelHints.hidden = true;
-  const hints = el('div', { class: 'sw-photo__hints sw-plate' }, camHints, panelHints);
+  // on touch the drag and the pinch are the camera; the key prompts above are hidden there (see the CSS)
+  const touchHints = el('div', { class: 'sw-hints sw-touch-only' }, el('span', {}, 'Drag to orbit'), el('span', {}, 'Pinch to zoom'));
+  const hints = el('div', { class: 'sw-photo__hints sw-plate' }, camHints, panelHints, touchHints);
 
   const title = el('div', { class: 'sw-photo__id' },
     el('div', { class: 'sw-photo__title' }, icon(ICON_CAMERA, 24), 'Photo mode'), chip);

@@ -472,6 +472,8 @@ export interface TouchUiOptions {
   requestTilt(): Promise<'granted' | 'denied' | 'unsupported'>;
   tiltSupported(): boolean;
   fullscreen: { available(): boolean; active(): boolean; toggle(): Promise<void> };
+  /** Safe-area insets (notch, home bar) in CSS px. All zero on a screen without them. */
+  insets(): { top: number; right: number; bottom: number; left: number };
 }
 
 export interface UIOptions {

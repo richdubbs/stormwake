@@ -57,7 +57,8 @@ export function stageProfile(vw: number, vh: number, insets: Insets = ZERO_INSET
   const height = Math.max(1, vh - top - Math.max(0, insets.bottom));
   const kind = layoutKindOf(vw, vh);
   const ref = kind === 'standard' ? REF_STANDARD : kind === 'compact-landscape' ? REF_COMPACT_LANDSCAPE : REF_COMPACT_PORTRAIT;
-  const k = Math.max(0.25, Math.min(width / ref.w, height / ref.h));
+  // the standard stage keeps the lower bound it always had; the compact ones can go lower
+  const k = Math.max(kind === 'standard' ? 0.4 : 0.25, Math.min(width / ref.w, height / ref.h));
   return {
     kind, orientation: orientationOf(vw, vh), k, stageW: width / k, stageH: height / k, left, top, width, height,
   };
