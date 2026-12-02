@@ -10,7 +10,7 @@
 import type { ClothPlacement } from '../kit/fx';
 import type { SceneryModule } from '../kit/types';
 import { createTrackSample } from '../../../core/types';
-import { PAL, box, clearOf, crestAt, dressable, edgeAt, inRanges, panel, pickTint, pointAt, type EdgePoint } from './kit';
+import { PAL, box, clearOf, crestAt, dressable, edgeAt, inRanges, lean, panel, pickTint, pointAt, type EdgePoint } from './kit';
 
 /** Wall dressing of the canals: the underpass (past the viaduct's piers) and the market. */
 export const CANAL_RANGES: ReadonlyArray<readonly [number, number]> = [[2470, 3266]];
@@ -38,8 +38,8 @@ export const buildKowloonMarket: SceneryModule = (ctx) => {
       if (g < -900 || g > 22) continue;
       if (clear.blocked(x, g + 3, z, 6)) continue;
       const yaw = r() * Math.PI;
-      const col = awnings[Math.floor(r() * awnings.length)]!;
-      box(kit.surface('timber', x, z, false), x, g + 0.6, z, 1.6, 1.2, 2.6, yaw);
+      const col = lean(ctx, awnings[Math.floor(r() * awnings.length)]!);
+      box(kit.surface(lean(ctx, 'timber'), x, z, false), x, g + 0.6, z, 1.6, 1.2, 2.6, yaw);
       box(kit.surface(col, x, z, false), x, g + 2.5, z, 2.6, 0.12, 3.4, yaw, 0.12, 0);
       const lc = lanternCols[Math.floor(r() * lanternCols.length)]!;
       for (let k = 0; k < 3; k++) kit.emissive(lc, 2.6, x, z).sphereAt(x + Math.cos(yaw) * (k - 1) * 0.9, g + 2.2, z - Math.sin(yaw) * (k - 1) * 0.9, 0.3, 0.36, 0.3, 6, 4);
@@ -126,24 +126,24 @@ export const buildKowloonMarket: SceneryModule = (ctx) => {
         if (y + 1.6 > crest - 1) break;
         const roll = r();
         if (roll < 0.5) panel(kit.emissive(pickTint(r() * 0.9), 1.4, e.x, e.z), e.x + tx * (r() - 0.5), y, e.z + tz * (r() - 0.5), tx, tz, 1.3, 1.5, fx, fz);
-        else if (roll < 0.62) box(kit.surface('timber', e.x, e.z, false), e.x + fx * 0.3, y + 0.8, e.z + fz * 0.3, 0.5, 1.6, 1.4, e.yaw);
+        else if (roll < 0.62) box(kit.surface(lean(ctx, 'timber'), e.x, e.z, false), e.x + fx * 0.3, y + 0.8, e.z + fz * 0.3, 0.5, 1.6, 1.4, e.yaw);
       }
       // bamboo scaffolding: runs of a few cells, poles and ledgers on the wall
       if (s > scaffoldUntil && r() < 0.07) scaffoldUntil = s + 10 + r() * 14;
       if (s <= scaffoldUntil) {
         const h = Math.min(13, wallH - 2);
         for (const off of [-1.3, 0, 1.3]) {
-          kit.surface('timber', e.x, e.z, false).cylAt(e.x + tx * off + fx * 0.45, e.water - 0.3, e.z + tz * off + fz * 0.45, 0.05, 0.05, h, 4, 'none');
+          kit.surface(lean(ctx, 'timber'), e.x, e.z, false).cylAt(e.x + tx * off + fx * 0.45, e.water - 0.3, e.z + tz * off + fz * 0.45, 0.05, 0.05, h, 4, 'none');
         }
         for (let k = 1; k <= 3; k++) {
           const yy = e.water + k * h / 3.5;
-          box(kit.surface('timber', e.x, e.z, false), e.x + fx * 0.45, yy, e.z + fz * 0.45, 0.07, 0.07, CANAL_WALL_STEP + 0.2, e.yaw);
+          box(kit.surface(lean(ctx, 'timber'), e.x, e.z, false), e.x + fx * 0.45, yy, e.z + fz * 0.45, 0.07, 0.07, CANAL_WALL_STEP + 0.2, e.yaw);
         }
-        if (r() < 0.4) panel(kit.surface(canvas[Math.floor(r() * canvas.length)]!, e.x, e.z, false), e.x + fx * 0.5, e.water + h * 0.35, e.z + fz * 0.5, tx, tz, CANAL_WALL_STEP, h * 0.4, fx, fz);
+        if (r() < 0.4) panel(kit.surface(lean(ctx, canvas[Math.floor(r() * canvas.length)]!), e.x, e.z, false), e.x + fx * 0.5, e.water + h * 0.35, e.z + fz * 0.5, tx, tz, CANAL_WALL_STEP, h * 0.4, fx, fz);
       } else if (r() < 0.11) {
         // a stall at the waterline: counter, awning, lanterns, a lit sign
-        const kind = canvas[Math.floor(r() * canvas.length)]!;
-        box(kit.surface('timber', e.x, e.z, false), e.x + fx * 0.45, e.water + 0.5, e.z + fz * 0.45, 0.9, 1.5, 3.2, e.yaw);
+        const kind = lean(ctx, canvas[Math.floor(r() * canvas.length)]!);
+        box(kit.surface(lean(ctx, 'timber'), e.x, e.z, false), e.x + fx * 0.45, e.water + 0.5, e.z + fz * 0.45, 0.9, 1.5, 3.2, e.yaw);
         box(kit.surface(kind, e.x, e.z, false), e.x + fx * 0.6, e.water + 3.1, e.z + fz * 0.6, 1.2, 0.1, 3.8, e.yaw, 0, side * 0.35);
         for (let k = 0; k < 2; k++) kit.emissive(PAL.lantern, 2.8, e.x, e.z).sphereAt(e.x + fx * 0.5 + tx * (k - 0.5) * 1.6, e.water + 2.4, e.z + fz * 0.5 + tz * (k - 0.5) * 1.6, 0.26, 0.32, 0.26, 6, 4);
         box(kit.emissive(pickTint(r()), 2.2, e.x, e.z), e.x + fx * 0.52, e.water + 1.4, e.z + fz * 0.52, 0.1, 0.35, 2.2, e.yaw);

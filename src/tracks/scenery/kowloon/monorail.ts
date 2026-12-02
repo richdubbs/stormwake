@@ -218,40 +218,36 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
   group.rotation.y = theta;
   ctx.root.add(group);
 
-  /** One half of the span in its own frame: +X from the pier end toward midspan. */
-  const makeHalf = (name: string, strip: THREE.Material): THREE.Group => {
-    const solid = new GeoBuilder();
-    solid.boxAt(L / 2, 0, 0, L, GH, GW);
-    solid.boxAt(L / 2, GH / 2 + 0.2, 0, L, 0.4, 1.2);
-    // reinforcing bars sticking out of the broken end
-    for (let i = 0; i < 7; i++) {
-      solid.boxAt(L + 0.5 + rng() * 0.5, (rng() - 0.5) * (GH - 0.5), (rng() - 0.5) * (GW - 0.5), 1.1 + rng() * 0.8, 0.07, 0.07, 0, (rng() - 0.5) * 0.5, (rng() - 0.5) * 0.4);
-    }
-    const stripB = new GeoBuilder();
-    stripB.uvScale = 0.012;
-    for (const side of [-1, 1]) stripB.boxAt(L / 2, -0.1, side * (GW / 2 + 0.03), L - 0.8, 0.18, 0.05);
-    const lampB = new GeoBuilder();
-    for (let x = 3; x < L - 1; x += 4.5) lampB.boxAt(x, -GH / 2 - 0.06, 0, 0.32, 0.1, 0.32);
-    const g = new THREE.Group();
-    g.name = name;
-    const mk = (b: GeoBuilder, mat: THREE.Material, n: string): void => {
-      const geo = b.build(false);
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = `${name}:${n}`;
-      mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
-      g.add(mesh);
-      owned.push(geo);
-      b.clear();
-    };
-    mk(solid, ctx.materials.surface('concrete'), 'body');
-    mk(stripB, strip, 'strip');
-    mk(lampB, ctx.materials.emissive(PAL.amber, 2.6), 'lamps');
-    g.matrixAutoUpdate = false;
-    group.add(g);
-    return g;
-  };
-  const halfA = makeHalf('kowloon:monorail:spanA', stripMat);
-  const halfB = makeHalf('kowloon:monorail:spanB', stripMat);
+  /**
+   * The two halves of the span in their own frame (+X from the pier end toward midspan): ONE instanced mesh each for the concrete,
+   * the light strips and the lamps, instance 0 the half at the left pier and instance 1 the half at the right pier (the right one
+   * is turned half a revolution by its rest pose). The two halves share their geometry, rebar included.
+   */
+  const solid = new GeoBuilder();
+  solid.boxAt(L / 2, 0, 0, L, GH, GW);
+  solid.boxAt(L / 2, GH / 2 + 0.2, 0, L, 0.4, 1.2);
+  // reinforcing bars sticking out of the broken end
+  for (let i = 0; i < 7; i++) {
+    solid.boxAt(L + 0.5 + rng() * 0.5, (rng() - 0.5) * (GH - 0.5), (rng() - 0.5) * (GW - 0.5), 1.1 + rng() * 0.8, 0.07, 0.07, 0, (rng() - 0.5) * 0.5, (rng() - 0.5) * 0.4);
+  }
+  // (the second half used to draw its own bars: its 21 random numbers are still drawn so everything after them keeps its values)
+  for (let i = 0; i < 21; i++) rng();
+  const stripB = new GeoBuilder();
+  stripB.uvScale = 0.012;
+  for (const side of [-1, 1]) stripB.boxAt(L / 2, -0.1, side * (GW / 2 + 0.03), L - 0.8, 0.18, 0.05);
+  const lampB = new GeoBuilder();
+  for (let x = 3; x < L - 1; x += 4.5) lampB.boxAt(x, -GH / 2 - 0.06, 0, 0.32, 0.1, 0.32);
+  const spanMeshes = ([['body', solid, ctx.materials.surface('concrete')], ['strip', stripB, stripMat], ['lamps', lampB, ctx.materials.emissive(PAL.amber, 2.6)]] as const).map(([n, b, mat]) => {
+    const geo = b.build(false);
+    const mesh = new THREE.InstancedMesh(geo, mat, 2);
+    mesh.name = `kowloon:monorail:spans:${n}`;
+    mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    group.add(mesh);
+    owned.push(geo, mesh);
+    b.clear();
+    return mesh;
+  });
 
   const halfBody = (px: number, pz: number, rest: number, imp: Pose, wreck: Pose, seed: number): Body => ({
     rest: pose(px, deckY, pz, rest, 0, 0), hinge: pose(px, deckY, pz, rest, -0.42, 0), imp, wreck,
@@ -291,8 +287,7 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
 
   const bodies = [bodyA, bodyB, ...debris];
   const writeBodies = (): void => {
-    halfA.matrix.copy(bodyA.m); halfA.matrixWorldNeedsUpdate = true;
-    halfB.matrix.copy(bodyB.m); halfB.matrixWorldNeedsUpdate = true;
+    for (const m of spanMeshes) { m.setMatrixAt(0, bodyA.m); m.setMatrixAt(1, bodyB.m); m.instanceMatrix.needsUpdate = true; }
     for (let i = 0; i < debris.length; i++) debrisMesh.setMatrixAt(i, debris[i]!.m);
     debrisMesh.instanceMatrix.needsUpdate = true;
   };

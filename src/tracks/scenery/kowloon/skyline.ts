@@ -53,6 +53,10 @@ export function planSkyline(ctx: Parameters<SceneryModule>[0], count: number): T
   return out;
 }
 
+/** Farthest tower (from the line) that has lit floors on the low and medium presets: the near radius of their chunk plans. */
+export const LIT_MAX_LOW = 250;
+export const LIT_MAX_MEDIUM = 350;
+
 export const buildKowloonSkyline: SceneryModule = (ctx) => {
   const { kit } = ctx;
   const count = Math.round(190 * ctx.q.density);
@@ -66,6 +70,9 @@ export const buildKowloonSkyline: SceneryModule = (ctx) => {
     ctx.fx.pulseStrip(PAL.amber, KOW_RATES.signSwellHz * 0.8, 3.2),
   ];
   const tints = [PAL.sodium, PAL.cyan, PAL.pink, PAL.ice, PAL.sodium, PAL.amber] as const;
+  // lit floors only where the course's own chunks reach: on the lower presets the far field has no emissive chunks of its own (one
+  // per sector of the compass, each a draw and a chunk for a few hundred small quads beyond the emissive cull distance)
+  const litMax = ctx.q.quality === 'low' ? LIT_MAX_LOW : ctx.q.quality === 'medium' ? LIT_MAX_MEDIUM : Infinity;
   for (const t of towers) {
     const cx = t.x; const cz = t.z;
     const h = t.top - t.base;
@@ -82,6 +89,7 @@ export const buildKowloonSkyline: SceneryModule = (ctx) => {
     for (let f = 0; f < 4; f++) {
       const [nx, nz, dx, dz, off, width] = faces[f]!;
       const tint = tints[Math.floor(rng() * tints.length)]!;
+      if (t.dist > litMax) { for (let i = 0; i < floors; i++) { if (rng() <= 0.62) { rng(); rng(); } } continue; }
       const fx = cx + nx * (off + 0.12); const fz = cz + nz * (off + 0.12);
       for (let i = 0; i < floors; i++) {
         if (rng() > 0.62) continue;

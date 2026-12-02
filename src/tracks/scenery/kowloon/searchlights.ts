@@ -5,6 +5,10 @@
  * set (lens and navigation lights) and a slow orbit. The cones are the fx library's soft additive shafts (no shader term faster than the library's 5 percent
  * dust shimmer; flicker is set to 0 here), named `kowloon:searchlightCone` so the budget pass keeps them with the other beams.
  *
+ * The whole fleet is THREE instanced meshes (hull, lamps, and the cones of every rig, whose two beams take their colour from the
+ * instance colour): a rig is one instance of each (two of the cones). The budget pass judges an instanced mesh by its nearest
+ * instance, so a rig far down the channel costs nothing.
+ *
  * No pool lights are registered here on purpose: a spot's aim is fixed at build time, and the pool ranks sources by raw
  * intensity over distance squared, so a searchlight bright enough to light the water from 120 m would outrank the edge floods and
  * take their spot slots (tests/tracks-lights.test.ts catches it). The sweeps are cone meshes only; the street, the channel and
@@ -44,10 +48,16 @@ const ORBIT_R = 16;
 const ORBIT_W = 0.07;
 const CONE_H = 100;
 
+const _up = new THREE.Vector3(0, 1, 0);
+const _pos = new THREE.Vector3();
+const _one = new THREE.Vector3(1, 1, 1);
+const _qa = new THREE.Quaternion();
+const _hullM = new THREE.Matrix4();
+const _spin = new THREE.Matrix4();
+const _coneM = new THREE.Matrix4();
+
 export const buildKowloonSearchlights: SceneryModule = (ctx) => {
   const { spline } = ctx;
-  const up = new THREE.Vector3(0, 1, 0);
-  const owned: Array<{ dispose(): void }> = [];
 
   // the hull and its lights (one geometry each, shared by every rig)
   const hullB = new GeoBuilder();
@@ -71,66 +81,85 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
   lampB.sphereAt(0, 2.2, 6.9, 0.18, 0.18, 0.18, 6, 4);
   const lampGeo = lampB.build(false);
   lampB.clear();
-  owned.push(hullGeo, lampGeo);
-  const hullMat = ctx.materials.surface('paintedSteel');
-  const lampMat = ctx.materials.emissive('#fff3e0', 4.0);
 
-  SEARCHLIGHT_RIGS.forEach((rig, ri) => {
-    const o = pointAt(spline, rig.s, 0, rig.h);
-    const group = new THREE.Group();
-    group.name = `kowloon:searchlights:${rig.id}`;
-    ctx.root.add(group);
+  const make = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material): THREE.InstancedMesh => {
+    const mesh = new THREE.InstancedMesh(geo, mat, SEARCHLIGHT_RIGS.length);
+    mesh.name = name;
+    mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    ctx.root.add(mesh);
+    return mesh;
+  };
+  const hullM = make('kowloon:searchlights:hull', hullGeo, ctx.materials.surface('paintedSteel'));
+  const lampM = make('kowloon:searchlights:lamps', lampGeo, ctx.materials.emissive('#fff3e0', 4.0));
 
-    // hull: its own group (it yaws along the orbit) holding three meshes
-    const hull = new THREE.Group();
-    for (const [geo, mat, n] of [[hullGeo, hullMat, 'hull'], [lampGeo, lampMat, 'lamps']] as const) {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = `kowloon:searchlights:${rig.id}:${n}`;
-      mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
-      hull.add(mesh);
-    }
-    group.add(hull);
-    // the beams' pivot turns about the helicopter's vertical axis; each cone leans outward by the tilt that reaches the circle
-    const pivot = new THREE.Group();
-    group.add(pivot);
-    const tilt = Math.atan2(SEARCHLIGHT_REACH, rig.h);
+  // the beams' pivot turns about the helicopter's vertical axis; each cone leans outward by the tilt that reaches the circle
+  // (it depends on the rig's height), so the local matrix of beam i of rig ri is built once
+  const coneLocal: THREE.Matrix4[][] = SEARCHLIGHT_RIGS.map((rig) => {
+    const t = Math.atan2(SEARCHLIGHT_REACH, rig.h);
     const len = Math.hypot(SEARCHLIGHT_REACH, rig.h);
-    const colours = ['#d6ecff', '#ffeccc'];
+    const list: THREE.Matrix4[] = [];
     for (let i = 0; i < SEARCHLIGHT_BEAMS; i++) {
-      const cone = ctx.fx.beam({ radiusBottom: 0.5, radiusTop: 12, height: CONE_H, color: colours[i % colours.length]!, intensity: 1.5, flicker: 0, nearFade: 20 });
-      cone.name = 'kowloon:searchlightCone';
       const az = (i / SEARCHLIGHT_BEAMS) * TAU;
-      const d = new THREE.Vector3(Math.sin(tilt) * Math.cos(az), -Math.cos(tilt), Math.sin(tilt) * Math.sin(az));
-      cone.quaternion.setFromUnitVectors(up, d);
-      cone.scale.set(1, len / CONE_H, 1);
-      cone.frustumCulled = false;
-      pivot.add(cone);
+      const d = new THREE.Vector3(Math.sin(t) * Math.cos(az), -Math.cos(t), Math.sin(t) * Math.sin(az));
+      list.push(new THREE.Matrix4().compose(new THREE.Vector3(), new THREE.Quaternion().setFromUnitVectors(_up, d), new THREE.Vector3(1, len / CONE_H, 1)));
     }
-    group.position.set(o.x, o.y, o.z);
-
-    const beamAz = (t: number): number => rig.phase + TAU * rig.revPerS * t;
-
-    // slow orbit and sway; the beams turn at their own rate. Nothing here allocates.
-    const part: DynamicPart = {
-      update(_dt, time, camera): void {
-        if (camera.position.distanceToSquared(group.position) > 1100 * 1100) return;
-        const a = ORBIT_W * time + ri * 1.7;
-        hull.position.set(Math.cos(a) * ORBIT_R, Math.sin(time * 0.31 + ri) * 0.8, Math.sin(a) * ORBIT_R);
-        hull.rotation.y = Math.PI - a;
-        pivot.position.copy(hull.position);
-        pivot.rotation.y = -beamAz(time);
-      },
-      dispose(): void {
-        group.removeFromParent();
-        if (ri === SEARCHLIGHT_RIGS.length - 1) { for (const g of owned) g.dispose(); owned.length = 0; }
-      },
-      bounds: { x: o.x, y: o.y - 55, z: o.z, radius: 175, cullDist: 600, objects: [group] },
-    };
-    // initial pose (time 0)
-    hull.position.set(Math.cos(ri * 1.7) * ORBIT_R, 0, Math.sin(ri * 1.7) * ORBIT_R);
-    hull.rotation.y = Math.PI - ri * 1.7;
-    pivot.position.copy(hull.position);
-    pivot.rotation.y = -beamAz(0);
-    ctx.addDynamic(part);
+    return list;
   });
+  // the fx library's soft additive shaft, white, with its (cached, shared) geometry and material, drawn as ONE instanced mesh of every
+  // beam of every rig: instance k = ri * SEARCHLIGHT_BEAMS + i; the beam colours are instance colours (they multiply the shaft's white)
+  const colours = ['#d6ecff', '#ffeccc'];
+  const proto = ctx.fx.beam({ radiusBottom: 0.5, radiusTop: 12, height: CONE_H, color: '#ffffff', intensity: 1.5, flicker: 0, nearFade: 20 });
+  const cones = new THREE.InstancedMesh(proto.geometry, proto.material as THREE.Material, SEARCHLIGHT_RIGS.length * SEARCHLIGHT_BEAMS);
+  cones.name = 'kowloon:searchlightCone';
+  cones.castShadow = false; cones.receiveShadow = false; cones.frustumCulled = false;
+  cones.renderOrder = proto.renderOrder;
+  cones.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const tint = new THREE.Color();
+  for (let k = 0; k < SEARCHLIGHT_RIGS.length * SEARCHLIGHT_BEAMS; k++) cones.setColorAt(k, tint.set(colours[(k % SEARCHLIGHT_BEAMS) % colours.length]!));
+  ctx.root.add(cones);
+
+  const origins = SEARCHLIGHT_RIGS.map((rig) => pointAt(spline, rig.s, 0, rig.h));
+
+  /** Writes the instance of rig `ri` at time t: the hull orbits slowly and yaws along its orbit, the beams turn about the hull. */
+  const write = (ri: number, time: number): void => {
+    const rig = SEARCHLIGHT_RIGS[ri]!;
+    const o = origins[ri]!;
+    const a = ORBIT_W * time + ri * 1.7;
+    _pos.set(o.x + Math.cos(a) * ORBIT_R, o.y + Math.sin(time * 0.31 + ri) * 0.8, o.z + Math.sin(a) * ORBIT_R);
+    _qa.setFromAxisAngle(_up, Math.PI - a);
+    _hullM.compose(_pos, _qa, _one);
+    hullM.setMatrixAt(ri, _hullM);
+    lampM.setMatrixAt(ri, _hullM);
+    _qa.setFromAxisAngle(_up, -(rig.phase + TAU * rig.revPerS * time));
+    _spin.compose(_pos, _qa, _one);
+    for (let i = 0; i < SEARCHLIGHT_BEAMS; i++) cones.setMatrixAt(ri * SEARCHLIGHT_BEAMS + i, _coneM.multiplyMatrices(_spin, coneLocal[ri]![i]!));
+  };
+  const flush = (): void => {
+    hullM.instanceMatrix.needsUpdate = true;
+    lampM.instanceMatrix.needsUpdate = true;
+    cones.instanceMatrix.needsUpdate = true;
+  };
+  SEARCHLIGHT_RIGS.forEach((_rig, ri) => write(ri, 0));
+  flush();
+
+  // slow orbit and sway; the beams turn at their own rate. Nothing here allocates.
+  const part: DynamicPart = {
+    update(_dt, time, camera): void {
+      let any = false;
+      for (let ri = 0; ri < SEARCHLIGHT_RIGS.length; ri++) {
+        const o = origins[ri]!;
+        const dx = camera.position.x - o.x; const dy = camera.position.y - o.y; const dz = camera.position.z - o.z;
+        if (dx * dx + dy * dy + dz * dz > 1100 * 1100) continue;
+        write(ri, time);
+        any = true;
+      }
+      if (any) flush();
+    },
+    dispose(): void {
+      for (const m of [hullM, lampM, cones]) { m.removeFromParent(); m.dispose(); }
+      hullGeo.dispose(); lampGeo.dispose();
+    },
+  };
+  ctx.addDynamic(part);
 };

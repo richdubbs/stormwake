@@ -130,8 +130,11 @@ function design(q: WallQuery): { a: WallSpec; b: WallSpec; mix: number } {
   // the market: low-rise canals, timber and plaster, then the container harbor (steel boxes) on both banks
   const market = window01(m, 2500, 2542, 3230, 3266);
   const harbor = window01(m, 3230, 3290, 4160, 4210);
-  // the elevated stretches: the market viaduct and the spiral knot are raised flumes
-  const raised = window01(m, 1860, 1930, 2400, 2470);
+  // the elevated stretches: the market viaduct and the spiral knot are raised flumes. On the right (south) side the facade hands over
+  // to the viaduct within 20 m instead of 70: the right-hand walls of the viaduct's first rows lie 90 m from the market arcade (main
+  // line 2548-2672), and while the two designs blend, the far land of those rows (a fall-away from the facade crest onto the market
+  // plateau) is a sheet that slopes through the arcade interior; the viaduct's own apron stays under the arcade floor.
+  const raised = window01(m, 1860, left ? 1930 : 1880, 2400, 2470);
   const a = facade(crest, q, left ? { upperMaterial: 'plaster' } : { upperMaterial: 'concrete' });
   if (market > 0.5) {
     a.material = 'plaster'; a.upperMaterial = 'timber'; a.upperFrom = 2; a.ledge = 1.1; a.rough = 0.7; a.uneven = 0.6;

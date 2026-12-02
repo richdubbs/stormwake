@@ -8,6 +8,7 @@ import * as THREE from 'three/webgpu';
 import { createTrackSample, type TrackSample } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import type { GeoBuilder } from '../kit/GeoBuilder';
+import type { MaterialKind } from '../../../core/contracts';
 import type { BuildContext, LightSource } from '../kit/types';
 import { keyed } from '../terrain/styleKit';
 import { KOWLOON_CREST_KEYS, kowloonSecretMouthList, kowloonTerrainStyle } from './terrainStyle';
@@ -28,6 +29,16 @@ export const PAL = {
 } as const;
 
 /** Left edge of the channel is cyan, right edge is hot pink: which side a wall is on can never be mistaken. */
+/**
+ * Surface kinds only this course uses each make chunks of their own (the planner builds a plan per material); on the lower presets
+ * they fold into the kind that reads the same at that distance, so the course adds no chunks beyond the shared set.
+ */
+export function lean<K extends MaterialKind>(ctx: BuildContext, kind: K): K | 'paintedSteel' {
+  const q = ctx.q.quality;
+  if (q === 'low') return kind === 'canvasCyan' || kind === 'timber' || kind === 'terracotta' ? 'paintedSteel' : kind;
+  return q === 'medium' && (kind === 'canvasCyan' || kind === 'timber') ? 'paintedSteel' : kind;
+}
+
 export const sideColor = (side: -1 | 1): string => (side < 0 ? PAL.cyan : PAL.pink);
 
 export const KOWLOON_LAP = 5149;

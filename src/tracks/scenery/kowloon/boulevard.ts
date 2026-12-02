@@ -10,8 +10,8 @@
 import * as THREE from 'three/webgpu';
 import type { SceneryModule } from '../kit/types';
 import { KOW_RATES } from './patterns';
-import { PAL, TAU, box, dressable, edgeAt, hash01, panel, pointAt, wrapLap, type EdgePoint } from './kit';
-import { addSwarm, type SwarmItem } from './swarm';
+import { PAL, TAU, box, dressable, edgeAt, hash01, lean, panel, pointAt, wrapLap, type EdgePoint } from './kit';
+import { addSwarm, createLampMaterial, type SwarmItem } from './swarm';
 
 /** Gantries of the boulevard (main-loop distances), clear of the finish line (0) and the front grid row (100). */
 export const GANTRY_S: readonly number[] = [5094, 40, 145, 240, 335, 806, 830, 854];
@@ -115,7 +115,7 @@ export const buildKowloonBoulevard: SceneryModule = (ctx) => {
     const yaw = e.yaw + tilt;
     const lift = pile && busRng() < 0.5 ? 2.6 : 0;
     const cy = e.water - sink + 2.15 + lift;
-    const kind = busKinds[busCount % busKinds.length]!;
+    const kind = lean(ctx, busKinds[busCount % busKinds.length]!);
     // inward = toward the channel centre
     const fx = -side * Math.cos(e.yaw); const fz = side * Math.sin(e.yaw);
     const cx = e.x + fx * 0.15; const cz = e.z + fz * 0.15;
@@ -158,10 +158,9 @@ export const buildKowloonBoulevard: SceneryModule = (ctx) => {
   if (crowd.length) {
     const body = new THREE.CapsuleGeometry(0.22, 0.9, 2, 5);
     body.translate(0, 0.65, 0);
-    const mid = pointAt(spline, 570, 0, 20);
     addSwarm(ctx, {
       name: 'kowloon:crowd', geometry: body, material: ctx.materials.surface('plaster'), items: crowd,
-      tints: ['#ffb06a', '#6ad7ff', '#ff6aa8', '#c9ff7a', '#e6e0ff'], centre: mid, radius: 240, wake: 320,
+      tints: ['#ffb06a', '#6ad7ff', '#ff6aa8', '#c9ff7a', '#e6e0ff'], wake: 320,
       pose: (it, t, m) => {
         // cheering: a bob of 0.9 Hz at most, leaning over the rail
         const bob = 0.5 + 0.5 * Math.sin(t * TAU * 0.8 + it.phase * TAU);
@@ -172,35 +171,34 @@ export const buildKowloonBoulevard: SceneryModule = (ctx) => {
     });
   }
 
-  // ── drifting paper lanterns down the street (cosmetic: medium and low do not draw them) ──
+  // ── drifting paper lanterns down the street (cosmetic: medium and low do not draw them): ONE instanced mesh for all three
+  // stretches and all three colours (the colour is the instance colour of an unlit lamp material, scaled to the old glow) ──
   const stretches: Array<[number, number]> = [[5100, 5149 + 360], [360, 780], [780, 1050]];
   const lanternColors = [PAL.lantern, PAL.amber, PAL.pink] as const;
+  const lanterns: SwarmItem[] = [];
   for (const [a, b] of stretches) {
     const lr = ctx.rng(`kowloon:lanterns:${a}`);
     const n = Math.round(((b - a) / 5) * ctx.q.density);
-    const byTint: SwarmItem[][] = [[], [], []];
     for (let i = 0; i < n; i++) {
       const s = a + lr() * (b - a);
       const u = (lr() - 0.5) * 1.5 * 24;
       const p = pointAt(spline, s, u, 3 + lr() * 14);
       const tint = Math.floor(lr() * 3);
-      byTint[tint]!.push({ x: p.x, y: p.y, z: p.z, phase: lr(), tint });
+      lanterns.push({ x: p.x, y: p.y, z: p.z, phase: lr(), tint });
     }
-    const c = pointAt(spline, wrapLap((a + b) / 2), 0, 10);
-    byTint.forEach((items, k) => {
-      if (!items.length) return;
-      const geo = new THREE.SphereGeometry(0.5, 6, 4);
-      geo.scale(1, 1.25, 1);
-      addSwarm(ctx, {
-        name: 'kowloon:motes', geometry: geo, material: ctx.materials.emissive(lanternColors[k]!, 2.4), items, tints: null,
-        centre: c, radius: (b - a) / 2 + 40, wake: 260,
-        pose: (it, t, m) => {
-          // a slow rise through 18 m and a sideways sway, looping
-          const kk = (t * 0.05 + it.phase) % 1;
-          m.makeScale(1, 1, 1);
-          m.setPosition(it.x + Math.sin(t * 0.35 + it.phase * 9) * 1.6, it.y + kk * 18, it.z + Math.cos(t * 0.3 + it.phase * 7) * 1.6);
-        },
-      });
+  }
+  if (lanterns.length) {
+    const geo = new THREE.SphereGeometry(0.5, 6, 4);
+    geo.scale(1, 1.25, 1);
+    addSwarm(ctx, {
+      name: 'kowloon:motes', geometry: geo, material: createLampMaterial('kowloon:lantern'), ownsMaterial: true, items: lanterns,
+      tints: lanternColors, tintScale: 2.4, wake: 260,
+      pose: (it, t, m) => {
+        // a slow rise through 18 m and a sideways sway, looping
+        const kk = (t * 0.05 + it.phase) % 1;
+        m.makeScale(1, 1, 1);
+        m.setPosition(it.x + Math.sin(t * 0.35 + it.phase * 9) * 1.6, it.y + kk * 18, it.z + Math.cos(t * 0.3 + it.phase * 7) * 1.6);
+      },
     });
   }
 

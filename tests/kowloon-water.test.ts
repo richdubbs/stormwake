@@ -110,12 +110,17 @@ describe('kowloon: the monorail collapse in the water', () => {
   };
   /** Lateral position (u) of a world point against the channel at the wreck: + is the right bank. */
   const uOf = (p: THREE.Vector3): number => (p.x - fr.cx) * fr.rx + (p.z - fr.cz) * fr.rz;
-  const halves = ['kowloon:monorail:spanA', 'kowloon:monorail:spanB'];
+  // the two halves of the span are instances 0 and 1 of the instanced concrete mesh (and of its strips and lamps)
+  const halves = [0, 1];
+  const spans = (): THREE.InstancedMesh => find('kowloon:monorail:spans:body') as THREE.InstancedMesh;
+  const _half = new THREE.Matrix4();
   /** Origin and far end of a half span (local x 0 and the half length) in the world. */
-  const ends = (name: string): THREE.Vector3[] => {
-    const o = find(name);
+  const ends = (i: number): THREE.Vector3[] => {
+    const o = spans();
     o.updateWorldMatrix(true, false);
-    return [new THREE.Vector3(0, 0, 0), new THREE.Vector3(MONORAIL.half, 0, 0)].map((v) => v.applyMatrix4(o.matrixWorld));
+    o.getMatrixAt(i, _half);
+    _half.premultiply(o.matrixWorld);
+    return [new THREE.Vector3(0, 0, 0), new THREE.Vector3(MONORAIL.half, 0, 0)].map((v) => v.applyMatrix4(_half));
   };
 
   beforeAll(() => {
@@ -137,7 +142,7 @@ describe('kowloon: the monorail collapse in the water', () => {
     expect(tellSeen / frames, 'the arc is a short burst, not a constant glow').toBeLessThan(0.7);
     expect(find('kowloon:monorail:splashColumn').visible).toBe(false);
     expect(find('kowloon:monorail:foamRing').visible).toBe(false);
-    for (const n of halves) for (const p of ends(n)) expect(p.y - cat.y, `${n} deck above the water`).toBeGreaterThan(MONORAIL.girderH);
+    for (const n of halves) for (const p of ends(n)) expect(p.y - cat.y, `span ${n} deck above the water`).toBeGreaterThan(MONORAIL.girderH);
   });
 
   it('the fall is smooth (no end of a half span moves more than 0.8 m in a frame) and ends in the water', () => {
@@ -163,9 +168,9 @@ describe('kowloon: the monorail collapse in the water', () => {
     // the wreck: on the water (not hanging, not under), on the right bank, the left bank left open
     for (const n of halves) {
       for (const p of ends(n)) {
-        expect(p.y - cat.y, `${n} wreck height over the water`).toBeLessThan(6);
-        expect(p.y - cat.y, `${n} wreck is not sunk through the bed`).toBeGreaterThan(-4);
-        expect(uOf(p), `${n} wreck lateral position`).toBeGreaterThan(-2);
+        expect(p.y - cat.y, `span ${n} wreck height over the water`).toBeLessThan(6);
+        expect(p.y - cat.y, `span ${n} wreck is not sunk through the bed`).toBeGreaterThan(-4);
+        expect(uOf(p), `span ${n} wreck lateral position`).toBeGreaterThan(-2);
       }
     }
     const debris = find('kowloon:monorail:debris') as THREE.InstancedMesh;

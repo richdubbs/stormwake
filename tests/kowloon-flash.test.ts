@@ -7,8 +7,9 @@
  *  - the transformer arcs of the monorail are smooth bursts at least 0.36 s apart (designed 0.62 s);
  *  - every searchlight rig passes `rotationIsSafe` (two spokes, one revolution per 48 to 60 s);
  *  - every registered light's pulse function, sampled over 30 s, has fewer than 2.5 onsets per second and none closer than 0.36 s;
- *  - the shared storm lightning (rendering/WeatherLightning.ts) is MEASURED here: it is not this course's code, and it strobes
- *    faster than the rule (strokes 0.07 to 0.19 s apart). That is listed as NEEDS SHARED CHANGE in the report.
+ *  - the storm lightning (rendering/WeatherLightning.ts, switched to its flash-safe form by the catalog flag
+ *    `environment.lightningSafe`) is built like the pipeline builds it and ASSERTED: one or two strokes per discharge, onsets more
+ *    than 0.36 s apart (never more than three in a second), and a smooth swell (no step of the envelope).
  *
  * No screen overlay or filter exists in this course: every light is a thing in the world (see the last test).
  */
@@ -237,7 +238,7 @@ describe('kowloon: registered lights (the whole course built)', () => {
     expect(withSecrets.length).toBeGreaterThanOrEqual(0);
   });
 
-  it('MEASURED, shared code that is not this course\'s: flickering lights of the shared scenery (NEEDS SHARED CHANGE, see the report)', () => {
+  it('MEASURED, shared code that is not this course\'s: flickering lights of the shared scenery and the start gantry strobe', () => {
     const rows: string[] = [];
     for (const s of baseline) {
       if (!s.pulse) continue;
@@ -245,28 +246,34 @@ describe('kowloon: registered lights (the whole course built)', () => {
       const ons = onsets((t) => f(t), 0, 40, 1 / 240);
       if (ons.length / 40 >= LAMP_MAX_HZ) rows.push(`${(ons.length / 40).toFixed(2)} onsets/s at ${s.x.toFixed(0)},${s.z.toFixed(0)}`);
     }
-    // dynamic/startGantry.ts: the finish / lap strobe light is `strobe * (0.45 + 0.55 * |sin(22 t)|)`: |sin| has 22 / pi = 7.0 onsets per second
+    // dynamic/startGantry.ts: the finish / lap strobe light is `strobe * (0.45 + 0.55 * |sin(k t)|)`: |sin| has k / pi onsets per second (k = 7.5: 2.4, under three)
     const gantry = Object.entries(import.meta.glob('../src/tracks/scenery/dynamic/startGantry.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>)[0]![1];
     const m = /Math\.abs\(Math\.sin\(t \* ([\d.]+)\)\)/.exec(gantry);
     const strobeHz = m ? Number(m[1]) / Math.PI : 0;
     console.info(`kowloon-flash: shared lights over the limit: ${rows.length ? rows.join('; ') : 'none in the idle scene'}; start gantry strobe light ${strobeHz.toFixed(1)} onsets/s when it fires`);
     expect(Number.isFinite(strobeHz)).toBe(true);
+    expect(strobeHz, 'start gantry strobe onsets per second').toBeLessThan(3);
   });
 });
 
-describe('kowloon: the shared storm lightning (NOT this course\'s code)', () => {
-  /** Drives the shared director like the pipeline does (`trigger()` through the schedule) and returns the onsets of every discharge. */
-  function measure(strikes: number): { minSpacing: number; maxPerSecond: number; strokes: number } {
+describe('kowloon: the storm lightning is flash safe', () => {
+  const KOW = TRACKS.find((t) => t.id === 'kowloon')!;
+  const STRIKES = 200;
+  /** Drives the director like the pipeline does (setSafe from the catalog flag, then `trigger()`) and returns the onsets of every discharge. */
+  function measure(dt: number): { minSpacing: number; maxPerSecond: number; strokes: number; maxStrokesPerStrike: number; maxRise: number; maxFall: number; maxEnv: number } {
     const d = new LightningDirector(1234);
-    let minSpacing = Infinity; let maxPerSecond = 0; let strokes = 0;
-    for (let k = 0; k < strikes; k++) {
+    d.setSafe(KOW.environment.lightningSafe === true);
+    let minSpacing = Infinity; let maxPerSecond = 0; let strokes = 0; let maxStrokesPerStrike = 0; let maxRise = 0; let maxFall = 0; let maxEnv = 0;
+    for (let k = 0; k < STRIKES; k++) {
       d.trigger();
-      const dt = 1 / 1000;
       const ons: number[] = [];
       let prev = d.envelope; let lastExt = prev; let rising = false;
-      for (let t = dt; t < 2; t += dt) {
+      for (let t = dt; t < 2.5; t += dt) {
         d.update(dt);
         const v = d.envelope;
+        maxRise = Math.max(maxRise, v - prev);
+        maxFall = Math.max(maxFall, prev - v);
+        maxEnv = Math.max(maxEnv, v);
         if (v > prev) { if (!rising) { rising = true; lastExt = prev; } } else if (v < prev && rising) {
           rising = false;
           if (prev - lastExt >= FLASH_MODEL_THRESHOLD) ons.push(t);
@@ -275,26 +282,45 @@ describe('kowloon: the shared storm lightning (NOT this course\'s code)', () => 
         prev = v;
       }
       strokes += ons.length;
+      maxStrokesPerStrike = Math.max(maxStrokesPerStrike, ons.length);
       for (let i = 1; i < ons.length; i++) minSpacing = Math.min(minSpacing, ons[i]! - ons[i - 1]!);
       for (let i = 0; i < ons.length; i++) maxPerSecond = Math.max(maxPerSecond, ons.filter((x) => x >= ons[i]! && x < ons[i]! + 1).length);
     }
-    return { minSpacing, maxPerSecond, strokes };
+    return { minSpacing, maxPerSecond, strokes, maxStrokesPerStrike, maxRise, maxFall, maxEnv };
   }
 
-  it('is the only lightning of the course, and it is driven by the catalog flag (rendering pipeline), not by this course\'s scenery', () => {
-    expect(TRACKS.find((t) => t.id === 'kowloon')!.environment.lightning).toBe(true);
+  it('is the only lightning of the course, driven by the catalog flags (rendering pipeline), not by this course\'s scenery', () => {
+    expect(KOW.environment.lightning).toBe(true);
+    expect(KOW.environment.lightningSafe, 'catalog environment.lightningSafe').toBe(true);
     for (const [name, src] of Object.entries(sources)) {
       expect(/LightningDirector|triggerLightning|bus\.emit\(\s*'lightning'/.test(stripComments(src)), name).toBe(false);
     }
   });
 
-  it('MEASURED: its strokes follow each other faster than the onset budget (NEEDS SHARED CHANGE, see the report)', () => {
-    const m = measure(200);
-    expect(m.strokes, 'strokes found in 200 discharges').toBeGreaterThan(200);
-    // recorded numbers: the director schedules 2 to 4 strokes 0.07 to 0.19 s apart (WeatherLightning.ts trigger()), under the 0.36 s rule
-    console.info(`kowloon-flash: shared storm lightning, ${m.strokes} strokes in 200 discharges, closest onsets ${m.minSpacing.toFixed(3)} s, most in one second ${m.maxPerSecond} (rule: ${FLASH_MIN_ONSET_SPACING_S} s, 3 per second)`);
-    expect(Number.isFinite(m.minSpacing)).toBe(true);
-    expect(m.maxPerSecond).toBeGreaterThanOrEqual(1);
+  it('every discharge has one or two strokes, onsets more than 0.36 s apart (at most three a second), and no step in the envelope', () => {
+    const m = measure(1 / 1000);
+    expect(m.strokes, 'strokes found in the discharges').toBeGreaterThanOrEqual(STRIKES);
+    expect(m.strokes, 'a leader and at most one return stroke each').toBeLessThanOrEqual(STRIKES * 2);
+    expect(m.maxStrokesPerStrike).toBeLessThanOrEqual(2);
+    expect(m.minSpacing, 'closest onsets in s').toBeGreaterThan(FLASH_MIN_ONSET_SPACING_S);
+    expect(m.maxPerSecond, 'most onsets in one second').toBeLessThanOrEqual(3);
+    expect(m.maxEnv).toBeLessThanOrEqual(1);
+    // a smoothstep swell over FLASH_ATTACK_S peaks at 1.5 / FLASH_ATTACK_S per second: no rise of the envelope is steeper than 1.7 times that
+    expect(m.maxRise).toBeLessThan((1.7 / FLASH_ATTACK_S) * (1 / 1000));
+    // the exponential release falls at most 1 / FLASH_RELEASE_S per second, and the discharge ends by cutting a tail of at most about 0.05
+    // (WeatherLightning.update, 1.1 s after the last onset): a fall that is far below the 0.1 of a flash (FLASH_MODEL_THRESHOLD)
+    expect(m.maxFall).toBeLessThan(FLASH_MODEL_THRESHOLD / 2 + 0.01);
+    console.info(`kowloon-flash: storm lightning (flash-safe), ${m.strokes} strokes in ${STRIKES} discharges, closest onsets ${m.minSpacing.toFixed(3)} s, most in one second ${m.maxPerSecond} (rule: ${FLASH_MIN_ONSET_SPACING_S} s, 3 per second), steepest rise ${(m.maxRise * 1000).toFixed(2)} per s, biggest single fall ${m.maxFall.toFixed(4)}`);
+  });
+
+  it('holds at the frame steps of the game too (60 and 120 Hz): no rise of the envelope above the swell rate', () => {
+    for (const dt of [1 / 60, 1 / 120]) {
+      const m = measure(dt);
+      expect(m.maxRise, `dt ${dt.toFixed(4)}`).toBeLessThan((1.7 / FLASH_ATTACK_S) * dt);
+      // the fall per frame of the exponential release (the shortest time constant is 0.9 * FLASH_RELEASE_S), or the end-of-discharge tail cut
+      expect(m.maxFall, `dt ${dt.toFixed(4)}`).toBeLessThan(Math.max(FLASH_MODEL_THRESHOLD / 2 + 0.01, (1.1 * dt) / (0.9 * FLASH_RELEASE_S)));
+      expect(m.minSpacing).toBeGreaterThan(FLASH_MIN_ONSET_SPACING_S);
+    }
   });
 });
 
