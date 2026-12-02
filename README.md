@@ -1,6 +1,6 @@
 # STORMWAKE
 
-Arcade racing in powerboats that change shape. This page describes version 0.2.0.
+Arcade racing in powerboats that change shape. This page describes version 0.3.0.
 
 ## Play in your browser
 
@@ -10,7 +10,7 @@ The web version is single-player. It cannot host or join an online race. Use Chr
 
 ## Play online with friends
 
-Online play needs the **downloaded Windows zip** (`STORMWAKE-v0.2.0-<build>-windows.zip`). You can also play alone
+Online play needs the **downloaded Windows zip** (`STORMWAKE-v0.3.0-<build>-windows.zip`). You can also play alone
 with it.
 
 - Every player needs the same zip.
@@ -21,7 +21,7 @@ with it.
 - To play over the internet, the host usually forwards TCP port 24565 on their router, or both players use a VPN.
 - The steps are in `README.txt` inside the zip. Read its SAFETY part before you host.
 
-### Quick race (in this source, not in the released 0.2.0)
+### Quick race (new in 0.3.0, needs a lobby server)
 
 Quick race puts everyone on the multiplayer screen into a shared room, with no join code. When two or more players in a
 room are all ready, it races on a random course. A room holds 12 players, and computer boats fill the other places.
@@ -36,8 +36,9 @@ tried only with headless browsers and a server on one PC.
 
 - **Solaris Cove:** sunny Greek-island waters with a sunken colonnade.
 - **Ironvale Spillway:** a storm-lashed hydroelectric dam and a flooded canyon.
-- **Synesthesia Rapids** (new): psychedelic rapids that react to the music. You can use the built-in song, your own
-  MP3 or WAV file, or your microphone. It has its own Trip Intensity and Reduce Flashing settings.
+- **Synesthesia Rapids** (rebuilt in 0.3.0): a psychedelic theme-park ride that reacts to the music, with nine hidden
+  routes to find. You can use the built-in song, your own MP3 or WAV file, or your microphone. It has its own Trip
+  Intensity and Reduce Flashing settings.
 
 The course screen also shows Frostmaw Fjord, Kowloon Deluge and Caldera Abyss. They are locked and cannot be played.
 
@@ -101,5 +102,5 @@ A push to `main` builds the web version and publishes it (`.github/workflows/pub
 - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md): how the first build was split into modules, and what each one
   exports.
 - [`docs/MULTIPLAYER.md`](./docs/MULTIPLAYER.md): building the zip, hosting, networking and the two-PC checklist.
-- [`docs/LOBBY.md`](./docs/LOBBY.md): running a Quick race lobby server (not part of the released 0.2.0).
+- [`docs/LOBBY.md`](./docs/LOBBY.md): running a Quick race lobby server.
 - [`docs/tracks/`](./docs/tracks/): course notes.
