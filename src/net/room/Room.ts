@@ -7,6 +7,7 @@
  * sanitised names, and every collection is bounded.
  */
 import type { PlayableTrackId } from '../../core/types';
+import { TRACK_BY_ID } from '../../tracks/trackCatalog';
 import {
   CLOSE, DEFAULT_LAPS, FX_BYTES, FX_MAX, HEADER_BYTES, HOLD_MS, MAX_CLIENT_FRAME, MAX_GUESTS, PROTOCOL, STATE_BYTES,
 } from '../protocol/constants';
@@ -526,6 +527,7 @@ export class Room {
         return;
       case 'setup':
         if (race) return;
+        if (TRACK_BY_ID[message.track].playable !== true) return; // a course the game has not opened yet
         this.track = message.track;
         this.laps = message.laps;
         this.lobbyDirty = true;

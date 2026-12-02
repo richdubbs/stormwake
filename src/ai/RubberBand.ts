@@ -9,6 +9,9 @@
  */
 import { DEG } from '../core/math';
 import { MAX_BOATS, type BoatState, type PlayableTrackId } from '../core/types';
+import { COURSE_PACE_ENTRY as CALDERA_PACE } from '../tracks/layouts/caldera/meta';
+import { COURSE_PACE_ENTRY as FROSTMAW_PACE } from '../tracks/layouts/frostmaw/meta';
+import { COURSE_PACE_ENTRY as KOWLOON_PACE } from '../tracks/layouts/kowloon/meta';
 
 export const RB_K = 0.04; // kt per metre of race distance
 export const RB_CATCH = 10; // kt, maximum catch-up
@@ -58,6 +61,8 @@ export const PLAIN_PACE: CoursePace = { trimKt: 0, catchShare: 1 };
  */
 export const COURSE_PACE: Readonly<Partial<Record<PlayableTrackId, CoursePace>>> = {
   ironvale: { trimKt: -2, catchShare: 0.35 },
+  // the more-tracks courses keep their own entry in layouts/<id>/meta.ts (the course's main agent tunes it)
+  frostmaw: FROSTMAW_PACE, kowloon: KOWLOON_PACE, caldera: CALDERA_PACE,
 };
 
 /** Raw (unsmoothed, unmasked) rubber band in knots. Exposed for tests. */

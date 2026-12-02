@@ -23,6 +23,7 @@ import { TrackSpline } from '../src/tracks/TrackSpline';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { WaterField } from '../src/water/AnalyticalWaves';
+import { activeCourseIds, activeNewCourseIds } from './support/courses';
 
 interface Result { phase: string; time: number; lap: number; minClock: number; finite: boolean; catastrophePhase: number }
 
@@ -55,7 +56,7 @@ function race(track: PlayableTrackId, mode: EventMode, boat: BoatId, livery: num
 }
 
 describe('the real tracks are playable end to end (AI-driven races)', () => {
-  const TRACKS: PlayableTrackId[] = ['solaris', 'ironvale', 'synesthesia'];
+  const TRACKS: PlayableTrackId[] = activeCourseIds();
 
   for (const track of TRACKS) {
     // The Kraken is the widest hull: it is the one that wedges into cracks and loses the most time in traffic.
@@ -194,7 +195,7 @@ function flyRamp(
 const CAPPED: readonly (readonly [Pilot, readonly number[]])[] = [['rival', [100, 135]], ['player', [100, 118]]];
 
 describe('ramps launch, they do not catapult (census over wave phases)', () => {
-  for (const track of ['solaris', 'ironvale'] as const) {
+  for (const track of ['solaris', 'ironvale', ...activeNewCourseIds()] as const) {
     it(`${track}: no wave phase fires a boat off a low ramp much faster than the ramp can explain`, () => {
       const bad: string[] = [];
       getTrackLayout(track).ramps.forEach((r, i) => {
@@ -304,7 +305,7 @@ describe('ramps launch, they do not catapult (census over wave phases)', () => {
 });
 
 describe('no obstacle can stop a boat dead', () => {
-  for (const track of ['solaris', 'ironvale', 'synesthesia'] as const) {
+  for (const track of activeCourseIds()) {
     it(`${track}: hulls drive past every cylinder that leaves no room against a wall, at several offsets and speeds`, () => {
       const layout = getTrackLayout(track);
       const spline = new TrackSpline(layout.branches);
@@ -594,7 +595,7 @@ describe('rivals on the real courses (full 12-boat races)', () => {
   };
   const sum = (list: PackRace[], f: (r: PackRace) => number): number => list.reduce((a, r) => a + f(r), 0);
 
-  for (const track of ['solaris', 'ironvale'] as const) {
+  for (const track of ['solaris', 'ironvale', ...activeNewCourseIds()] as const) {
     it(`${track}: all twelve boats finish`, () => {
       expect(races(track).map((r) => r.finishers)).toEqual([12, 12, 12]);
     }, 180_000);

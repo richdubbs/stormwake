@@ -8,6 +8,7 @@ import type { BoatId, PlayableTrackId } from '../../core/types';
 import { BOAT_IDS, MAX_LAPS, MIN_LAPS, PROTOCOL, SLOTS, TRACK_IDS } from '../protocol/constants';
 import type { BumpData, ClaimKind, ClientMessage, LiveryIndex, SmashData } from '../protocol/messages';
 import { normalizeCode, sanitizeName } from '../protocol/text';
+import { TRACK_BY_ID } from '../../tracks/trackCatalog';
 
 type Message<K extends ClientMessage['t']> = Extract<ClientMessage, { t: K }>;
 
@@ -59,9 +60,9 @@ export function pickMessage(boat: BoatId, livery: LiveryIndex, gold: boolean): M
 }
 
 export function setupMessage(track: PlayableTrackId, laps: number): Message<'setup'> | null {
-  // A course can have a layout before the protocol offers it online.
+  // A course can have a layout before the protocol names it, and a protocol id before the course is playable.
   const online = TRACK_IDS.find((id) => id === track);
-  if (online === undefined || Number.isNaN(laps)) return null;
+  if (online === undefined || TRACK_BY_ID[online].playable !== true || Number.isNaN(laps)) return null;
   return { t: 'setup', track: online, laps: clampInt(laps, MIN_LAPS, MAX_LAPS) };
 }
 
