@@ -55,11 +55,16 @@ export const CALDERA_COUNTDOWN = 30;
 // ───────────────────────────── medals ─────────────────────────────
 
 /**
- * Race par (s) and the one-lap slalom and gauntlet medals [gold, silver, bronze]. PLACEHOLDERS until the scripted drivers have
- * run (docs/tracks/caldera-layout.md says how the final numbers are set).
+ * Race par (s) and the one-lap slalom and gauntlet medals [gold, silver, bronze], set the way the other courses were:
+ *  - race: 0.77 of the AI field's median three-lap time (the shipped courses keep 170 s against 221 s). The 12-boat AI race on
+ *    seeds 1, 2 and 3 gives medians of 252-254 s (bests 230-234 s), so 195 s.
+ *  - solo medals: 0.88 / 0.99 / 1.11 of the median of the game AI's one-lap time with the ring penalties taken out. The AI
+ *    ('apexCarver', solo, arcade physics) drives all nine hulls round one lap in 76.5-88.7 s (median 80.8 s) of slalom and
+ *    80.5-94.7 s (median 89.3 s) of gauntlet, which gives 71 / 80 / 90 and 79 / 88 / 99.
+ * No scripted keyboard player was run on this lap and nobody has raced it: check the solo pars in a playtest.
  */
 export function calderaPars(): TrackLayout['par'] {
-  return { race: 270, slalom: [62, 70, 80], gauntlet: [66, 74, 84] };
+  return { race: 195, slalom: [71, 80, 90], gauntlet: [79, 88, 99] };
 }
 
 // ───────────────────────────── pickups ─────────────────────────────
@@ -145,7 +150,7 @@ export function buildCalderaRamps(): RampDef[] {
     branch: MAIN, s: r1(s), u: lane(s, f, width / 2), width, length, height, kind, ...extra,
   });
   const list: RampDef[] = [];
-  // a small basalt mound on the right of the first Bay straight: a hop with a jet at its crest
+  // a small basalt mound on the right of the first Bay straight: a hop of a metre or two (no jet: the straight is only 185 m)
   list[RAMP_INDEX.moundI] = ramp(S('mound', 0.05), 0.55, 20, 22, 1.0, 'reef');
   // the Great Geyser: a wider mound at the start of the long straight, right of centre (the steam-vent merge is on the left)
   list[RAMP_INDEX.greatGeyser] = ramp(S('geyser', 0.05), 0.65, 24, 26, 2.4, 'reef');
