@@ -19,7 +19,8 @@ import {
 import { MANDALA_HOOP_M } from '../src/tracks/scenery/synesthesia/ego';
 import { hexToLinear } from '../src/core/flashSafety';
 import {
-  PATTERN_MAX_HZ, PATTERN_TRAVEL_MPS, patternHz, patternIsSafe, rotationIsSafe,
+  PATTERN_MAX_CONTRAST, PATTERN_MAX_HZ, PATTERN_SMALL_AREA, PATTERN_TRAVEL_MPS, patternHz, patternIsSafe,
+  registeredPatterns, rotationIsSafe,
 } from '../src/core/flashSafety';
 import { WALL_MAX_HZ, WALL_TILE_M } from '../src/tracks/scenery/synesthesia/canyon';
 import { TUBE_PAINT } from '../src/tracks/scenery/synesthesia/vortex';
@@ -536,6 +537,71 @@ describe('terrain and behaviour', () => {
     expect(WALL_MAX_HZ).toBeLessThanOrEqual(PATTERN_MAX_HZ);
     expect(MANDALA_SPOKE_HZ).toBeLessThanOrEqual(SYNESTHESIA_MANDALA_MAX_SPOKE_HZ);
     for (const spokes of [8, 12, 16]) expect(rotationIsSafe(spokes, MANDALA_SPOKE_HZ / spokes)).toBe(true);
+  });
+
+  // The ride's rooms (interiors/*, ride/*) add the patterns below to the registry (AC-21). Each one is checked here on its
+  // own numbers, by name, so that a retune of one cannot slip past the loop above, which only asks that it be safe.
+  describe('the ride rooms\' registered patterns (AC-21)', () => {
+    const ROOM = [
+      'roomShell', 'roomRibs', 'roomRims', 'lampRow', 'notes', 'heartWall', 'irisPetals', 'crownPetals', 'mirrorPanels',
+      'pipeBands', 'lavaBlobs', 'clockFaces', 'pearlLustre', 'glassPanes', 'tombs', 'halfPipeSkirt', 'tentacles',
+    ] as const;
+
+    it('are all in the registry under their own names, each granted the contrast it asked for', () => {
+      const registered = new Map(registeredPatterns().map((p) => [p.name, p]));
+      for (const key of ROOM) {
+        const spec = SYN_PATTERNS[key];
+        expect(spec.name).toBe(`syn:${key}`);
+        expect(registered.get(spec.name), spec.name).toBe(spec);
+        // the registry clamps a pattern that could flicker down to PATTERN_MAX_CONTRAST: one that was clamped would show here
+        expect(patternIsSafe(spec), spec.name).toBe(true);
+      }
+    });
+
+    it('are bold only where they are slow (2 Hz or slower at 125 m/s) or tiny', () => {
+      for (const key of ROOM) {
+        const spec = SYN_PATTERNS[key];
+        if (spec.contrast <= PATTERN_MAX_CONTRAST) continue; // faint: any rhythm
+        if (spec.area <= PATTERN_SMALL_AREA) continue; // a small thin emitter: any rhythm
+        expect(patternHz(spec), spec.name).toBeLessThanOrEqual(2 + 1e-9);
+      }
+    });
+
+    it('lavaBlobs: 80 m between blobs is 1.56 Hz at full speed, with a still, bold, large pattern', () => {
+      const spec = SYN_PATTERNS.lavaBlobs;
+      expect(spec.periodM).toBe(80);
+      expect(spec.scrollMps).toBe(0);
+      expect(patternHz(spec)).toBeCloseTo(PATTERN_TRAVEL_MPS / 80, 10);
+      expect(patternHz(spec)).toBeLessThanOrEqual(2);
+      expect(spec.contrast).toBeGreaterThan(PATTERN_MAX_CONTRAST);
+      expect(spec.area).toBeGreaterThan(PATTERN_SMALL_AREA);
+    });
+
+    it('roomRibs: one neon rib ring every 64 m is 1.95 Hz, the quickest bold rhythm a room may have', () => {
+      const spec = SYN_PATTERNS.roomRibs;
+      expect(spec.periodM).toBe(64);
+      expect(spec.scrollMps).toBe(0);
+      expect(patternHz(spec)).toBeCloseTo(PATTERN_TRAVEL_MPS / 64, 10);
+      expect(patternHz(spec)).toBeLessThanOrEqual(2);
+      expect(spec.contrast).toBeGreaterThan(PATTERN_MAX_CONTRAST);
+      // no bold room pattern is quicker than this one
+      for (const key of ROOM) {
+        const other = SYN_PATTERNS[key];
+        if (other.contrast > PATTERN_MAX_CONTRAST && other.area > PATTERN_SMALL_AREA) {
+          expect(patternHz(other), other.name).toBeLessThanOrEqual(patternHz(spec) + 1e-9);
+        }
+      }
+    });
+
+    it('notes: stray notes are tiny steady emitters (under 0.5 % of the screen), so their 10 Hz passing rate is not a flash', () => {
+      const spec = SYN_PATTERNS.notes;
+      expect(spec.scrollMps).toBe(0);
+      expect(spec.area).toBeLessThanOrEqual(PATTERN_SMALL_AREA);
+      expect(spec.area).toBeLessThanOrEqual(0.005);
+      expect(patternIsSafe(spec)).toBe(true);
+      expect(patternHz(spec)).toBeGreaterThan(PATTERN_MAX_HZ); // fast on purpose: the exemption is what makes it safe
+      expect(spec.contrast).toBe(0.95); // the registry did not have to clamp it
+    });
   });
 });
 
