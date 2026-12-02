@@ -13,6 +13,7 @@ import { button, hintBar, icon, ICON_GEAR } from '../kit/controls';
 import { createPerfSwitch } from '../kit/perfSwitch';
 import { Disposer, TextCell, el, retrigger } from '../kit/dom';
 import { navigable } from '../kit/nav';
+import { TOUCH_HELP } from '../touch/help';
 import { createTripPausePanel, type TripPausePanel } from '../trip/TripPausePanel';
 import type { TripHudSource } from '../trip/types';
 import type { PauseScreen, UIContext } from '../types';
@@ -79,7 +80,15 @@ export const PAUSE_CSS = /* css */ `
 .sw-pause__card .sw-pad > span + span { padding: 0 6px; }
 .sw-pause__card .sw-pad__disc { width: 18px; height: 18px; }
 .sw-pause__hints { position: absolute; left: 44px; bottom: 28px; text-shadow: 0 1px 0 rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.9); }
+/* the touch card (what each on-screen control does) replaces the key / pad reference while the player is on touch */
+.sw-pause__card--touch { display: none; }
+.sw-root[data-input="touch"] .sw-pause__card--keys { display: none; }
+.sw-root[data-input="touch"] .sw-pause__card--touch { display: flex; }
+.sw-pause__trow { display: grid; grid-template-columns: 112px 1fr; column-gap: 12px; align-items: center; flex: 1; border-top: 1px solid rgba(130,225,255,.13); }
+.sw-pause__tact { font-size: 18px; letter-spacing: .05em; text-transform: uppercase; color: var(--sw-ink); white-space: nowrap; }
+.sw-pause__thow { font-size: 16px; line-height: 1.2; color: var(--sw-dim); }
 `;
+
 
 interface ArmButton { readonly el: HTMLButtonElement; disarm(): void; isArmed(): boolean }
 
@@ -170,11 +179,16 @@ export function createPauseScreen(ctx: UIContext, tripSource?: TripHudSource): P
 
   const rows = DRIVE_BINDINGS.map((b) => el('div', { class: 'sw-pause__row' },
     el('span', { class: 'sw-pause__act' }, SHORT_NAME[b.id] ?? b.action), keycaps(b.keys), padChips(b.pad)));
-  const card = el('div', { class: 'sw-pause__card sw-panel' },
+  const card = el('div', { class: 'sw-pause__card sw-pause__card--keys sw-panel' },
     el('div', { class: 'sw-panel__pad' },
       el('div', { class: 'sw-pause__cardhead' }, el('h3', { class: 'sw-h3 sw-cyan' }, 'Controls')),
       el('div', { class: 'sw-pause__cols' }, el('span', { class: 'sw-label' }, 'Action'), el('span', { class: 'sw-label' }, 'Keyboard'), el('span', { class: 'sw-label' }, 'Gamepad')),
       el('div', { class: 'sw-pause__rows' }, ...rows)));
+  const touchCard = el('div', { class: 'sw-pause__card sw-pause__card--touch sw-panel' },
+    el('div', { class: 'sw-panel__pad' },
+      el('div', { class: 'sw-pause__cardhead' }, el('h3', { class: 'sw-h3 sw-cyan' }, 'Touch controls')),
+      el('div', { class: 'sw-pause__rows' }, ...TOUCH_HELP.map(([act, how]) => el('div', { class: 'sw-pause__trow' },
+        el('span', { class: 'sw-pause__tact' }, act), el('span', { class: 'sw-pause__thow' }, how))))));
 
   const hints = el('div', { class: 'sw-pause__hints' }, hintBar([
     { kb: '↑ ↓', pad: 'D-PAD', label: 'Select' },
@@ -182,7 +196,7 @@ export function createPauseScreen(ctx: UIContext, tripSource?: TripHudSource): P
     { kb: 'ESC \u00B7 P', pad: 'B \u00B7 START', label: 'Resume' },
   ]));
   const root = el('div', { class: 'sw-screen sw-pause' },
-    el('div', { class: 'sw-pause__dim' }), el('div', { class: 'sw-pause__ghost' }, 'Race paused'), menu, card, hints);
+    el('div', { class: 'sw-pause__dim' }), el('div', { class: 'sw-pause__ghost' }, 'Race paused'), menu, card, touchCard, hints);
 
   const disarmAll = (): void => { for (const a of arms) a.disarm(); };
   let lastConfirm = -Infinity;

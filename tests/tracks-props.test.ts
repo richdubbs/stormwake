@@ -13,6 +13,7 @@ import { getTrackLayout } from '../src/tracks/layouts';
 import { createRampPose, rampSurfaceHeight } from '../src/tracks/ramps';
 import { createTestLayout } from '../src/tracks/testTrack';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { activeNewCourseIds } from './support/courses';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
 import type { FxLibrary } from '../src/tracks/scenery/kit/fx';
@@ -228,6 +229,8 @@ const LAYOUTS: Array<[string, () => TrackLayout]> = [
   ['props/ironvale', () => propsLayout('ironvale')],
   ['real/solaris', () => getTrackLayout('solaris')],
   ['real/ironvale', () => getTrackLayout('ironvale')],
+  // frostmaw, kowloon and caldera, once they are playable or listed in STORMWAKE_READY
+  ...activeNewCourseIds().map((id): [string, () => TrackLayout] => [`real/${id}`, () => getTrackLayout(id)]),
 ];
 
 const MODULES: Array<[string, SceneryModule]> = [

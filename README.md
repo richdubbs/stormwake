@@ -1,22 +1,24 @@
 # STORMWAKE
 
-Arcade racing in powerboats that change shape. This page describes version 0.3.0.
+Arcade racing in powerboats that change shape. This page describes version 0.4.0.
 
 ## Play in your browser
 
 **https://stormwake.digidice.net/**
 
-The web version is single-player. It cannot host or join an online race. Use Chrome or Edge on a computer.
+The web version is single-player. It cannot host or join an online race. Use Chrome or Edge on a computer. It now also
+has touch controls for phones; they have been tried only on an emulated phone, never a real one. See
+[`docs/phone.md`](./docs/phone.md).
 
 ## Play online with friends
 
-Online play needs the **downloaded Windows zip** (`STORMWAKE-v0.3.0-<build>-windows.zip`). You can also play alone
+Online play needs the **downloaded Windows zip** (`STORMWAKE-v0.4.0-<build>-windows.zip`). You can also play alone
 with it.
 
 - Every player needs the same zip.
 - Only the host needs Node.js (version 22 or newer). Friends do not need it. If the host uses a VPN such as Tailscale,
   friends need that VPN too.
-- Online play is Arcade Race only, on any of the three courses, 1 to 5 laps. Up to 8 people can race. Computer boats
+- Online play is Arcade Race only, on any of the six courses, 1 to 5 laps. Up to 8 people can race. Computer boats
   fill the other places in a 12-boat field.
 - To play over the internet, the host usually forwards TCP port 24565 on their router, or both players use a VPN.
 - The steps are in `README.txt` inside the zip. Read its SAFETY part before you host.
@@ -32,25 +34,29 @@ tried only with headless browsers and a server on one PC.
 
 ## What is in the game
 
-### Three courses
+### Six courses
 
 - **Solaris Cove:** sunny Greek-island waters with a sunken colonnade.
 - **Ironvale Spillway:** a storm-lashed hydroelectric dam and a flooded canyon.
+- **Frostmaw Fjord** (new in 0.4.0): a glacier fjord under the aurora, with an icebreaker and a calving glacier.
+- **Kowloon Deluge** (new in 0.4.0): a flooded neon city in a night typhoon, with a monorail collapse.
+- **Caldera Abyss** (new in 0.4.0): a volcanic sea basin with geysers, a rig collapse and a leap over magma falls.
 - **Synesthesia Rapids** (rebuilt in 0.3.0): a psychedelic theme-park ride that reacts to the music, with nine hidden
   routes to find. You can use the built-in song, your own MP3 or WAV file, or your microphone. It has its own Trip
   Intensity and Reduce Flashing settings.
 
-The course screen also shows Frostmaw Fjord, Kowloon Deluge and Caldera Abyss. They are locked and cannot be played.
+The three newest courses each have five hidden routes. They have been checked by automated tests and computer drivers,
+with very little hands-on play.
 
 ### Four modes
 
 - **Arcade Race:** you against 11 computer boats over 3 laps, with a checkpoint clock.
 - **Ring Slalom:** a one-lap solo time trial through rings. Each ring you miss adds 2.5 seconds.
 - **Hazard Gauntlet:** a one-lap solo time trial past mines, fuel drums and drifting debris.
-- **Championship:** a fixed tour of 4 to 6 events, depending on your boat class, on Solaris Cove and Ironvale
-  Spillway.
+- **Championship:** a fixed tour of 5, 7 or 9 events, depending on your boat class, on the five courses other than
+  Synesthesia Rapids.
 
-Arcade Race, Ring Slalom and Hazard Gauntlet work on all three courses.
+Arcade Race, Ring Slalom and Hazard Gauntlet work on all six courses.
 
 ### Nine boats
 

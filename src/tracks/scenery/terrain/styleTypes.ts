@@ -112,6 +112,13 @@ export interface TunnelStyle {
   /** The tube hangs over another channel's water (the penstock over the chute): its skin is not culled by that channel's footprint. */
   stacked?: boolean;
   /**
+   * Keep this tunnel's air (its water up to its roof) free of the WALLS of sections that lie BELOW it: a cliff of another stretch
+   * that climbs through the inside of the cave is culled, like a wall standing in another channel's water. For a tunnel that
+   * passes through the face of a lower section (a spiral over its own exit canyon); off by default (a tunnel is otherwise
+   * ignored by the culling and the trenching of terrain around it).
+   */
+  clearAir?: boolean;
+  /**
    * A sector module draws this shell itself (Synesthesia's wide Kaleidoscope Vortex): no generic shell geometry is built.
    * The tunnel still gets its TunnelShellInfo, and the generic walls still stop in its rows.
    */

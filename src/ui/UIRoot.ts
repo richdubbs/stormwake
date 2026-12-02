@@ -25,6 +25,9 @@ import { Disposer, TextCell, el } from './kit/dom';
 import { NavScope } from './kit/nav';
 import { PERF_HOTKEY } from './kit/perfSwitch';
 import { UI_CSS } from './kit/theme';
+import { PHONE_CSS } from './touch/phoneCss';
+import { installCarousels } from './touch/carousel';
+import { holdForKeyboard, stageProfile, ZERO_INSETS, type LayoutKind } from './touch/layout';
 import { createBoatSelectScreen } from './screens/BoatSelectScreen';
 import { createLoadingScreen } from './screens/LoadingScreen';
 import { createLobbyScreen, type LobbyScreen } from './screens/LobbyScreen';
@@ -52,6 +55,8 @@ const NOTICE_SECONDS = 6;
 const SETTINGS_SCREENS: readonly UIScreen[] = [
   'title', 'trackSelect', 'boatSelect', 'pause', 'results', 'dropIn', 'multiplayer', 'lobby', 'netMenu',
 ];
+const ICON_BACK = 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z';
+
 /** The two race menus have their own SETTINGS item (and the minimap lives under that corner): no gear, O still works. */
 const GEAR_SCREENS: readonly UIScreen[] = [
   'title', 'trackSelect', 'boatSelect', 'results', 'dropIn', 'multiplayer', 'lobby',
@@ -91,8 +96,9 @@ export function createUI(opts: UIOptions): UI {
   const tripLayer = el('div', { class: 'sw-layer' }); // the clickable trip strip: outside the aria-hidden, click-through HUD
   const chrome = el('div', { class: 'sw-layer' });
   const drawerLayer = el('div', { class: 'sw-layer' });
-  stage.append(scrim, hudLayer, netLayer, tripLayer, screenLayer, chrome, drawerLayer);
-  root.appendChild(stage);
+  stage.append(hudLayer, netLayer, tripLayer, screenLayer, chrome, drawerLayer);
+  // The scrim sits outside the stage: with safe-area insets the stage is smaller than the screen, the scrim is not.
+  root.append(scrim, stage);
   host.appendChild(root);
   hudLayer.hidden = true;
   netLayer.hidden = true;
@@ -109,22 +115,42 @@ export function createUI(opts: UIOptions): UI {
     dispose.add(() => s.remove());
   };
   addStyle('kit', UI_CSS);
+  addStyle('phone', PHONE_CSS);
+  const touch = opts.touch ?? null;
 
   // ── stage scaling ─────────────────────────────────────────────────────────────
   let k = 1;
   let stageW = REF_W;
   let stageH = REF_H;
+  const stageOrigin = { x: 0, y: 0 }; // the stage's corner in the host (safe-area insets), CSS px; one object, read per frame
+  let layoutKind: LayoutKind = 'standard';
   const resizeFns: (() => void)[] = [];
+  let fitted: { w: number; h: number } | null = null;
   const layout = (): void => {
     const r = host.getBoundingClientRect();
     const w = r.width || win.innerWidth || REF_W;
     const h = r.height || win.innerHeight || REF_H;
-    k = Math.max(0.4, Math.min(w / REF_W, h / REF_H));
-    stageW = w / k;
-    stageH = h / k;
+    // On a phone the on-screen keyboard shrinks the viewport while a field is being typed in: keep the stage as it was.
+    if (touch?.active && holdForKeyboard(fitted, { w, h }, isTextEntry(doc.activeElement))) return;
+    fitted = { w, h };
+    // Desktop sizes: the 1280x720 fit it always was. A phone (short side < 560 CSS px) gets the compact stage, placed
+    // inside the safe-area insets so nothing sits under a notch or the home bar.
+    const p = stageProfile(w, h, touch ? touch.insets() : ZERO_INSETS);
+    k = p.k;
+    stageW = p.stageW;
+    stageH = p.stageH;
+    stageOrigin.x = p.left;
+    stageOrigin.y = p.top;
+    layoutKind = p.kind;
+    stage.style.left = `${p.left}px`;
+    stage.style.top = `${p.top}px`;
     stage.style.width = `${stageW}px`;
     stage.style.height = `${stageH}px`;
     stage.style.transform = `scale(${k})`;
+    root.dataset.layout = p.kind;
+    root.dataset.orient = p.orientation;
+    // One minimum tap target (44 CSS px) in reference px: the compact CSS uses it for every control.
+    root.style.setProperty('--sw-tap', `${(44 / k).toFixed(2)}px`);
     for (const fn of resizeFns.slice()) fn();
   };
   if (typeof ResizeObserver !== 'undefined') {
@@ -181,6 +207,8 @@ export function createUI(opts: UIOptions): UI {
     frame: onFrame,
     addStyle,
     stageSize: () => ({ width: stageW, height: stageH }),
+    touch,
+    layoutKind: () => layoutKind,
   };
 
   // ── screens (built lazily on first show) ─────────────────────────────────────
@@ -226,6 +254,10 @@ export function createUI(opts: UIOptions): UI {
   gear.style.cssText = 'position:absolute;right:28px;top:24px;';
   chrome.appendChild(gear);
   gear.hidden = true;
+  // Touch only: the DROP IN screen goes back on Escape / pad B, which a touch screen does not have.
+  const backBtn = button(icon(ICON_BACK, 22), { size: 'icon', variant: 'ghost', label: 'Back', onClick: () => { sound('back'); routeNav('back'); } }, () => undefined);
+  backBtn.classList.add('sw-backbtn');
+  chrome.appendChild(backBtn);
   const noticeBox = el('div', { class: 'sw-notices', role: 'status', aria: { live: 'polite' } });
   const telemetry = el('div', { class: 'sw-telemetry sw-mono' });
   const telemetryText = new TextCell('');
@@ -248,6 +280,8 @@ export function createUI(opts: UIOptions): UI {
     .sw-telemetry { position: absolute; left: 20px; bottom: 14px; font-size: 12px; color: var(--sw-electric); text-shadow: 0 1px 2px #000, 0 0 6px rgba(0,0,0,.8);
       padding: 3px 8px; background: rgba(2,8,14,.55); }
     .sw-gear { z-index: 6; }
+    .sw-root .sw-backbtn { position: absolute; left: 28px; top: 24px; z-index: 6; display: none; }
+    .sw-root[data-input="touch"][data-screen="dropIn"] .sw-backbtn { display: inline-flex; }
     .sw-hud[data-dim="true"] { filter: brightness(.45) saturate(.7); transition: filter .25s; }
   `);
 
@@ -256,6 +290,12 @@ export function createUI(opts: UIOptions): UI {
     const s = screens[current];
     return s ? [s.el, chrome] : [chrome];
   }, sound);
+
+  // The course and craft strips scroll sideways on a phone: they follow the selection, and a swipe selects.
+  dispose.add(installCarousels({
+    layer: screenLayer, win, focus: (node) => scope.focus(node, false),
+    rules: [{ selector: '.ts-carousel', choose: 'focus' }, { selector: '.bs-car', choose: 'click' }],
+  }));
 
   // Hover moves the focus only on REAL pointer movement, and never right after a keyboard/pad nav: browsers
   // synthesise pointer events when content scrolls or moves under a resting pointer, which would steal focus.
@@ -294,9 +334,13 @@ export function createUI(opts: UIOptions): UI {
   }) as EventListener, true);
 
   // Input-glyph mode (keyboard vs gamepad hints). Last device used wins.
-  const setInput = (m: 'kb' | 'pad'): void => { if (root.dataset.input !== m) root.dataset.input = m; };
+  // A third mode, 'touch', shows no key or pad glyphs at all (and the .sw-touch-only hints).
+  const setInput = (m: 'kb' | 'pad' | 'touch'): void => { if (root.dataset.input !== m) root.dataset.input = m; };
+  const restInput = (): 'kb' | 'touch' => (touch?.active ? 'touch' : 'kb');
+  if (touch?.active) setInput('touch');
+  if (touch) dispose.add(touch.onChange(() => { if (root.dataset.input !== 'pad') setInput(restInput()); }));
   dispose.listen(win, 'gamepadconnected', () => setInput('pad'));
-  dispose.listen(win, 'gamepaddisconnected', () => setInput('kb'));
+  dispose.listen(win, 'gamepaddisconnected', () => setInput(restInput()));
   dispose.listen(doc, 'keydown', ((e: KeyboardEvent) => {
     if (!e.isTrusted) return; // screens never fake keys, but a synthetic event must not flip glyph mode or toggle settings
     setInput('kb');
@@ -310,7 +354,9 @@ export function createUI(opts: UIOptions): UI {
       actions.toggleMusicMute?.();
     }
   }) as EventListener);
-  dispose.listen(doc, 'pointerdown', ((e: PointerEvent) => { if (e.isTrusted) setInput('kb'); }) as EventListener);
+  dispose.listen(doc, 'pointerdown', ((e: PointerEvent) => {
+    if (e.isTrusted) setInput(e.pointerType === 'touch' ? 'touch' : 'kb');
+  }) as EventListener);
 
   // ── screen switching ──────────────────────────────────────────────────────────
   function closeDrawer(): void {
@@ -417,7 +463,7 @@ export function createUI(opts: UIOptions): UI {
     updateNetOverlay(m: NetOverlayModel | null) {
       if (!netOverlay) {
         if (m === null) return;
-        netOverlay = createNetOverlay(ctx, () => k);
+        netOverlay = createNetOverlay(ctx, () => k, () => stageOrigin);
         netLayer.appendChild(netOverlay.el);
       }
       netOverlay.update(m);

@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createRng } from '../src/core/math';
 import { RIVALS } from '../src/game/rivals';
-import { CLOSE, HEADER_BYTES, PROTOCOL, STATE_BYTES } from '../src/net/protocol/constants';
+import { CLOSE, HEADER_BYTES, PROTOCOL, STATE_BYTES, TRACK_IDS } from '../src/net/protocol/constants';
 import { parseServerMessage, type ResultRow } from '../src/net/protocol/messages';
 import { FLAG, REC, writeHeader } from '../src/net/protocol/wire';
 import { PENDING_LINKS_MAX, Room, type RoomOptions } from '../src/net/room/Room';
 import { unavailableAuthority } from '../src/net/room/authority';
 import { MOVE } from '../src/net/room/checks';
 import { buildRaceSetup } from '../src/net/room/raceSetup';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import {
   BUILD, CODE, Driver, FakeAuthority, HOST_KEY, createHarness, fakeFacts, fxKind, fxPacket, lobbyWith, runningRace,
   seconds, startRace, statePacket, tickAt, type Client, type Harness, type HarnessOptions, type Race,
@@ -303,6 +304,21 @@ describe('phase and role gates', () => {
     const setup = host.peer.last('load')!.setup;
     expect(setup.grid.filter((e) => e.pid !== 0).map((e) => e.pid)).toEqual([host.pid, guests[0]!.pid]);
     expect(h.room.stats().phase).toBe('loading');
+  });
+
+  it('takes a setup that names an open course and silently ignores one that names a course the game has not opened', () => {
+    for (const id of TRACK_IDS) {
+      const { h, host, guests } = lobbyWith(1, make());
+      host.send({ t: 'setup', track: id, laps: 2 });
+      host.send({ t: 'start' });
+      h.settle();
+      const open = TRACK_BY_ID[id].playable;
+      const setup = host.peer.last('load')!.setup;
+      expect(setup.track, id).toBe(open ? id : 'solaris'); // a locked course never reaches a race
+      expect(setup.laps, id).toBe(open ? 2 : 3); // the whole setup is dropped, not just the course
+      expect(host.peer.closed, id).toBeNull();
+      expect(guests[0]!.peer.closed, id).toBeNull();
+    }
   });
 
   it('silently ignores race traffic in the lobby', () => {

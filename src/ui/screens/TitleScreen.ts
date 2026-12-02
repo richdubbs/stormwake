@@ -76,7 +76,7 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   emblemBox.setAttribute('aria-label', 'STORMWAKE');
   const tag = el('div', { class: 'sw-title__tag' },
     el('span', { class: 'sw-title__tagbg' }),
-    el('span', { class: 'sw-badge' }, 'PHASE I'),
+    el('span', { class: 'sw-badge' }, 'PHASE II'),
     // every course that can be raced, in catalog order
     ...TRACKS.filter((t) => t.playable).flatMap((t) => [el('span', { class: 'sw-title__dot' }), el('span', {}, t.name)]));
   const top = el('div', { class: 'sw-title__top' }, emblemBox, tag);
@@ -85,13 +85,13 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   const chevL = chev();
   chevL.style.transform = 'scaleX(-1)';
   const prompt = el('div', { class: 'sw-title__prompt', role: 'button' },
-    el('div', { class: 'sw-title__press' }, chevL, 'PRESS START', chev()),
+    el('div', { class: 'sw-title__press' }, chevL, el('span', { class: 'sw-no-touch' }, 'PRESS START'), el('span', { class: 'sw-touch-only' }, 'TAP TO START'), chev()),
     el('div', { class: 'sw-title__rule' }),
-    el('div', { class: 'sw-title__sub' }, hint('ENTER', 'A', 'or click to race')));
+    el('div', { class: 'sw-title__sub' }, el('span', { class: 'sw-no-touch' }, hint('ENTER', 'A', 'or click to race')), el('span', { class: 'sw-touch-only' }, 'tap anywhere to race')));
   prompt.setAttribute('aria-label', 'Press start');
 
   const foot = el('div', { class: 'sw-title__foot' },
-    el('span', { class: 'sw-mono' }, 'v0.3 · PHASE I'),
+    el('span', { class: 'sw-mono' }, 'v0.4 · PHASE II'),
     el('span', { class: 'sw-kb-only' }, el('span', { class: 'sw-key' }, 'O'), 'SETTINGS'));
 
   const hit = el('div', { class: 'sw-title__hit' });

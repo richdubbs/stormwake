@@ -15,10 +15,11 @@ import { MAGNET_S } from '../src/tracks/scenery/dynamic/magnet';
 import { RuntimeLightPool } from '../src/tracks/scenery/runtime/LightPool';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { activeCourseIds } from './support/courses';
 import { swellScale, WaterField } from '../src/water/AnalyticalWaves';
 
 const T = 120_000;
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale', 'synesthesia'];
+const IDS: PlayableTrackId[] = activeCourseIds();
 const materials = createFlatMaterialLibrary();
 afterAll(() => materials.dispose());
 

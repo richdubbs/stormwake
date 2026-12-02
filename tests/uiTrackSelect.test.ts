@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   CHAMP_POINTS, HoverMemory, MODE_TABS, NO_TIME, cardPose, championshipRoundRange, championshipRounds, courseStats,
   eventModeFor, firstClause, fitRatio, fmtBest, fmtLaps, fmtLengthKm, fmtPoints, initialCardIndex, lapsForMode, launchLabel,
-  medalLabel, neighbourShift, parText, splitName, stepIndex, tabIndexOf, wrapIndex,
+  medalLabel, neighbourShift, parText, splitName, stepIndex, tabIndexOf, tourCourses, wrapIndex,
   type RecordSource,
 } from '../src/ui/art/trackCardInfo';
 import { BOATS } from '../src/boats/boatCatalog';
-import { ITINERARIES, startChampionship } from '../src/game/Championship';
+import { ITINERARIES, fullTourOpen, startChampionship } from '../src/game/Championship';
 import { TRACKS, TRACK_BY_ID, isPlayable } from '../src/tracks/trackCatalog';
 import type { EventMode, PlayableTrackId, TrackId } from '../src/core/types';
 import { EventBus } from '../src/core/EventBus';
@@ -88,24 +88,32 @@ describe('formatting', () => {
 });
 
 describe('championship tour numbers', () => {
-  it('promises the length of the real itinerary of each class (4, 5 or 6 rounds), not a made-up number', () => {
+  /** The tour in force: Solaris and Ironvale (4, 5, 6 rounds) while any of the three newer courses is locked, five courses (5, 7, 9) after. */
+  const FIVE = fullTourOpen();
+  it('promises the length of the real itinerary of each class, not a made-up number', () => {
     for (const cls of ['novice', 'pro', 'expert'] as const) {
       expect(championshipRounds(cls), cls).toBe(startChampionship(cls, BOATS.find((b) => b.cls === cls)!.id, 0, false, 1).view().rounds);
     }
-    expect([championshipRounds('novice'), championshipRounds('pro'), championshipRounds('expert')]).toEqual([4, 5, 6]);
+    const rounds = [championshipRounds('novice'), championshipRounds('pro'), championshipRounds('expert')];
+    expect(rounds).toEqual(FIVE ? [5, 7, 9] : [4, 5, 6]);
     // the class is only chosen on the next screen, so the course screen shows the range
-    expect(championshipRoundRange()).toBe('4–6');
+    expect(championshipRoundRange()).toBe(FIVE ? '5–9' : '4–6');
   });
-  it('says on the tab what every itinerary does: Solaris and Ironvale, fixed order, opening at Solaris', () => {
+  it('says on the tab what every itinerary does: its courses, fixed order, opening at Solaris', () => {
+    const courses = FIVE ? ['caldera', 'frostmaw', 'ironvale', 'kowloon', 'solaris'] : ['ironvale', 'solaris'];
     for (const list of Object.values(ITINERARIES)) {
-      expect([...new Set(list.map((r) => r.track))].sort()).toEqual(['ironvale', 'solaris']);
+      expect([...new Set(list.map((r) => r.track))].sort()).toEqual(courses);
       expect(list[0]!.track).toBe('solaris');
     }
     const blurb = MODE_TABS[tabIndexOf('championship')]!.blurb;
-    expect(blurb).toMatch(/fixed tour of solaris and ironvale/i);
-    expect(blurb).not.toMatch(/both courses|every course|all courses/i);
+    if (FIVE) expect(blurb).toMatch(/fixed tour of five courses/i);
+    else expect(blurb).toMatch(/fixed tour of solaris and ironvale/i);
+    expect(blurb).not.toMatch(/both courses|every course|all courses|synesthesia/i);
     expect(blurb).toMatch(/starting at solaris/i);
     expect(blurb).toContain(`${championshipRoundRange()} rounds by class`);
+    expect(tourCourses()).toEqual(FIVE ? ['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera'] : ['solaris', 'ironvale']);
+    // the line has one row and never wraps: no longer than the shipped line for two courses (84 characters)
+    expect(blurb.length).toBeLessThanOrEqual(84);
   });
   it('formats the points table', () => {
     expect(CHAMP_POINTS).toEqual([12, 9, 7, 5]);
@@ -209,12 +217,18 @@ describe('carousel index maths', () => {
   });
   it('opens on the last hovered playable track, else the first playable one', () => {
     expect(ids).toEqual(['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera', 'synesthesia']);
+    // as shipped before the three newer courses opened (the catalog's own flags are checked below)
+    const shipped = (id: TrackId): boolean => id === 'solaris' || id === 'ironvale' || id === 'synesthesia';
+    expect(initialCardIndex(ids, null, shipped)).toBe(0);
+    expect(initialCardIndex(ids, 'ironvale', shipped)).toBe(1);
+    expect(initialCardIndex(ids, 'synesthesia', shipped)).toBe(5); // the last card, past the locked ones
+    expect(initialCardIndex(ids, 'kowloon', shipped)).toBe(0); // locked tracks are never restored
+    expect(initialCardIndex(ids, 'nope' as TrackId, shipped)).toBe(0);
+    expect(initialCardIndex(ids, null, () => false)).toBe(0);
+    // a course that has opened is restored like any other
+    expect(initialCardIndex(ids, 'kowloon', () => true)).toBe(3);
     expect(initialCardIndex(ids, null, isPlayable)).toBe(0);
     expect(initialCardIndex(ids, 'ironvale', isPlayable)).toBe(1);
-    expect(initialCardIndex(ids, 'synesthesia', isPlayable)).toBe(5); // the last card, past the locked ones
-    expect(initialCardIndex(ids, 'kowloon', isPlayable)).toBe(0); // locked tracks are never restored
-    expect(initialCardIndex(ids, 'nope' as TrackId, isPlayable)).toBe(0);
-    expect(initialCardIndex(ids, null, () => false)).toBe(0);
   });
 });
 
@@ -242,9 +256,10 @@ describe('hoverTrack bookkeeping', () => {
 });
 
 describe('track catalog as shown by the screen', () => {
-  it('has six tracks: Solaris, Ironvale and Synesthesia are playable, the other three are locked', () => {
+  it('has six tracks: Solaris, Ironvale and Synesthesia are playable, each of the other three is locked until its flag opens it', () => {
     expect(TRACKS).toHaveLength(6);
-    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', 'synesthesia']);
+    const opened = (['frostmaw', 'kowloon', 'caldera'] as const).filter((id) => TRACK_BY_ID[id].playable);
+    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', ...opened, 'synesthesia']);
     for (const t of TRACKS) {
       expect(t.card.sky).toMatch(/^#[0-9a-f]{6}$/i);
       expect(t.card.horizon).toMatch(/^#[0-9a-f]{6}$/i);
@@ -273,7 +288,7 @@ describe('medals and records on every playable course', () => {
     expect(parsOf('gauntlet')).toEqual(layout.par.gauntlet);
     expect(parsOf('arcade')[0]).toBe(layout.par.race);
     const [minutes, seconds] = TRACK_BY_ID[id].parTime.split(':').map(Number);
-    expect(minutes! * 60 + seconds!).toBe(layout.par.race);
+    expect(minutes! * 60 + seconds!, `${id}: when a course is made playable, set parTime in trackCatalog.ts to the layout's par.race as m:ss (it reads "${TRACK_BY_ID[id].parTime}")`).toBe(layout.par.race);
   });
 
   it('pins the Synesthesia medal times (the ride: docs/tracks/synesthesia-ride-design.md, ride/items.ts ridePars)', () => {

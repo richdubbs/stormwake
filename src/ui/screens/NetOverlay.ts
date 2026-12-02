@@ -49,7 +49,12 @@ export interface NetOverlay {
   dispose(): void;
 }
 
-export function createNetOverlay(ctx: UIContext, stageScale: () => number): NetOverlay {
+export function createNetOverlay(
+  ctx: UIContext,
+  stageScale: () => number,
+  /** Where the stage's corner is in the #ui host, CSS px (safe-area insets on a phone); zero by default. */
+  stageOrigin: () => { x: number; y: number } = () => ({ x: 0, y: 0 }),
+): NetOverlay {
   ctx.addStyle('net-overlay', NET_OVERLAY_CSS);
   const title = new TextCell('');
   const sub = new TextCell('');
@@ -85,6 +90,7 @@ export function createNetOverlay(ctx: UIContext, stageScale: () => number): NetO
       const wantBanner = model.banner !== '';
       if (wantBanner !== bannerShown) { bannerShown = wantBanner; banner.hidden = !wantBanner; }
       const scale = stageScale();
+      const origin = stageOrigin();
       for (let i = 0; i < NET_TAG_COUNT; i++) {
         const node = tags[i]!;
         const tag = model.tags[i];
@@ -97,8 +103,8 @@ export function createNetOverlay(ctx: UIContext, stageScale: () => number): NetO
           node.el.setAttribute('data-state', tag.state);
           node.word.set(STATE_WORD[tag.state] ?? '');
         }
-        const x = stagePos(tag.x, scale);
-        const y = stagePos(tag.y, scale);
+        const x = stagePos(tag.x - origin.x, scale);
+        const y = stagePos(tag.y - origin.y, scale);
         if (x !== node.x || y !== node.y) {
           node.x = x;
           node.y = y;

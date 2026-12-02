@@ -19,6 +19,7 @@ import type {
 } from '../src/net/uiTypes';
 import { applyHudScenario, fakeCourse, fakeResults } from '../src/ui/fixtures';
 import { createUI, type UI } from '../src/ui/UIRoot';
+import { createTouchSystem } from '../src/ui/touch';
 import { createBackdrop } from './uiBackdrop';
 
 const params = new URLSearchParams(location.search);
@@ -97,7 +98,9 @@ const actions = new Proxy({} as Record<string, unknown>, {
   get: (_t, name: string) => (...args: unknown[]) => log(name, ...args),
 }) as unknown as UIActions;
 
-ui = createUI({ root: document.getElementById('ui')!, bus, actions, settings, multiplayer });
+// The phone layer: detects touch by itself; `?touch=1` / `?touch=0` force it.
+const touchSystem = createTouchSystem({ win: window, doc: document, host: document.getElementById('ui')!, settings, bus });
+ui = createUI({ root: document.getElementById('ui')!, bus, actions, settings, multiplayer, touch: touchSystem.ui });
 
 const course = fakeCourse();
 const model = createHudModel();
@@ -157,10 +160,12 @@ function showScreen(name: string): void {
 
 const input = createInputManager(bus, window);
 input.setContext('menu');
+input.setTouchSource(touchSystem.source);
 let last = performance.now();
 const loop = (now: number): void => {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
+  touchSystem.setRacing(ui.screen === 'hud');
   input.setContext(ui.screen === 'hud' ? 'drive' : 'menu');
   input.poll(dt, false);
   for (let i = 0; i < input.actions.nav.length; i++) ui.navigate(input.actions.nav[i]!);

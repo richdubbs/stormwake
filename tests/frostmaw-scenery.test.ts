@@ -1,0 +1,484 @@
+/**
+ * FROSTMAW FJORD scenery: the contract with the secrets agent's terrain hooks, the visibility rules (lit edge markers, blazes,
+ * the luminance floor, light budget, the light of the aurora and the ice as world light), the calving's layout-derived pieces and
+ * determinism. Invariants only: no golden snapshots, nothing here needs a GPU.
+ *
+ * What a headless run cannot say (and nothing here claims): that the lights read well on screen, that the custom materials
+ * compile, that the collapse looks right. Those are checked by dev/frostmaw-gpu-check.mjs on a machine with a GPU.
+ */
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three/webgpu';
+import { EventBus } from '../src/core/EventBus';
+import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
+import { createTrackSample } from '../src/core/types';
+import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { FROST_CATASTROPHE } from '../src/tracks/layouts/frostmaw/landmarks';
+import { cascadeStats } from '../src/tracks/scenery/frostmaw/cascade';
+import { frostmawTerrainStyle } from '../src/tracks/scenery/frostmaw/terrainStyle';
+import { voronoiEdges } from '../src/tracks/scenery/frostmaw/fjord';
+import { glacierStats } from '../src/tracks/scenery/frostmaw/glacier';
+import { LUMINANCE_FLOOR, PAINTS, PAL, relLuma } from '../src/tracks/scenery/frostmaw/kit';
+import { markerStats } from '../src/tracks/scenery/frostmaw/markers';
+import { BLAZE_LEAD, BUOY_SPACING, POST_GAP_MAX, SPACING, maxPostGap, planMarkers } from '../src/tracks/scenery/frostmaw/plan';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import { TrackSpline } from '../src/tracks/TrackSpline';
+import type { LightSource } from '../src/tracks/scenery/kit/types';
+import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
+import { createBuildContext } from '../src/tracks/scenery/runtime/context';
+import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
+import type { DebugPatch } from '../src/tracks/scenery/terrain/emit';
+import type { TerrainStyle } from '../src/tracks/scenery/terrain/styleTypes';
+
+const T = 240_000;
+const layout = getTrackLayout('frostmaw');
+const spline = new TrackSpline(layout.branches);
+const L = spline.mainLength;
+
+// ───────────────────────────── the terrain contract with the secrets agent ─────────────────────────────
+
+const OMIT = '../src/tracks/scenery/frostmaw/secrets/omit';
+const STYLE = '../src/tracks/scenery/frostmaw/terrainStyle';
+
+interface Mouth { key: string; s0: number; s1: number; side: -1 | 0 | 1 }
+type Style = typeof import('../src/tracks/scenery/frostmaw/terrainStyle');
+
+async function styleWith(omitModule: Record<string, unknown> | null): Promise<Style> {
+  vi.resetModules();
+  vi.doUnmock(OMIT);
+  if (omitModule) vi.doMock(OMIT, () => omitModule);
+  return import(STYLE);
+}
+
+describe('frostmaw terrain style: what it consumes from ./secrets/omit', () => {
+  afterEach(() => {
+    vi.doUnmock(OMIT);
+    vi.resetModules();
+  });
+
+  const MOUTHS: Mouth[] = [
+    { key: 'drydock', s0: 150, s1: 300, side: -1 },
+    { key: 'vault', s0: 3235, s1: 3335, side: -1 },
+    { key: 'level', s0: 1900, s1: 1975, side: 1 },
+    { key: 'both', s0: 10, s1: 20, side: 0 },
+  ];
+
+  it('omitRow delegates to frostmawSecretOmit(branch, s) for every row (same answer, same arguments)', async () => {
+    const calls: Array<[number, number]> = [];
+    const answer = (b: number, s: number): boolean => b === 2 && s > 100 && s < 220;
+    const { frostmawTerrainStyle } = await styleWith({
+      frostmawSecretOmit: (b: number, s: number) => { calls.push([b, s]); return answer(b, s); },
+      frostmawSecretMouths: () => MOUTHS,
+    });
+    let asked = 0;
+    for (const b of [0, 1, 2, 3]) {
+      for (let s = 0; s <= 400; s += 20) {
+        expect(frostmawTerrainStyle.omitRow!(b, s), `branch ${b} s ${s}`).toBe(answer(b, s));
+        asked++;
+      }
+    }
+    expect(calls).toHaveLength(asked);
+    expect(calls[0]).toEqual([0, 0]);
+    expect(calls[asked - 1]).toEqual([3, 400]);
+  });
+
+  it('skips() cuts the wall over every mouth of frostmawSecretMouths() (main loop, the mouth side) and only those', async () => {
+    const { frostmawTerrainStyle } = await styleWith({
+      frostmawSecretOmit: () => false,
+      frostmawSecretMouths: () => MOUTHS,
+    });
+    const skips = frostmawTerrainStyle.skips(layout, spline);
+    expect(skips).toEqual(MOUTHS.map((m) => ({ branch: 0, s0: m.s0, s1: m.s1, side: m.side })));
+    // it reads the mouths each time it is asked (the secrets agent's table is the one source)
+    expect(frostmawTerrainStyle.skips(layout, spline)).toEqual(skips);
+  });
+
+  it('builds with a safe default while the export does not exist: no mouths, whole wall, omitRow still delegates', async () => {
+    const { frostmawTerrainStyle, secretMouths } = await styleWith({ frostmawSecretOmit: (b: number) => b === 1 });
+    expect(secretMouths()).toEqual([]);
+    expect(frostmawTerrainStyle.skips(layout, spline)).toEqual([]);
+    expect(frostmawTerrainStyle.omitRow!(1, 50)).toBe(true);
+    expect(frostmawTerrainStyle.omitRow!(0, 50)).toBe(false);
+  });
+
+  it('with the real secrets module: the main branch is never omitted, and the skips are exactly its mouths (if it has any)', async () => {
+    const real = (await import(OMIT)) as Record<string, unknown>;
+    const { frostmawTerrainStyle } = await styleWith(null);
+    const fn = real['frostmawSecretMouths'];
+    const mouths: readonly Mouth[] = typeof fn === 'function' ? (fn as () => readonly Mouth[])() : [];
+    // a hole in the main water channel is never intended: branch 0 is built by the generic terrain everywhere
+    for (let s = 0; s <= L; s += 25) expect(frostmawTerrainStyle.omitRow!(0, s), `main s ${s}`).toBe(false);
+    const skips = frostmawTerrainStyle.skips(layout, spline);
+    expect(skips).toHaveLength(mouths.length);
+    mouths.forEach((m, i) => {
+      expect(skips[i]).toEqual({ branch: 0, s0: m.s0, s1: m.s1, side: m.side });
+      expect(m.s1).toBeGreaterThan(m.s0);
+      expect(m.s0).toBeGreaterThanOrEqual(0);
+      expect(m.s1).toBeLessThanOrEqual(L);
+      expect([-1, 0, 1]).toContain(m.side);
+      expect(typeof m.key).toBe('string');
+    });
+    if (typeof fn !== 'function') {
+      // eslint-disable-next-line no-console
+      console.log('frostmaw terrain: secrets/omit does not export frostmawSecretMouths yet; the style uses the safe default (no mouths)');
+    }
+  });
+});
+
+// ───────────────────────────── the cavern's air: no cliff of the exit canyon inside the cave ─────────────────────────────
+
+/**
+ * The spiral crosses OVER its own exit canyon (24 m up), so the canyon's right cliff climbs through the cave. Built walls of a
+ * LOWER stretch of the main water that stand in the cave's air (its water up to its roof, inside its footprint) are returned as
+ * "main s of the wall row -> main s of the cave row" strings. `clear` is the style's `clearAir` for the cave.
+ */
+function wallsInCaveAir(clear: boolean): string[] {
+  const parts = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'high', bus: new EventBus() });
+  const debug: DebugPatch[] = [];
+  const rowS: number[] = [];
+  const style: TerrainStyle = {
+    ...frostmawTerrainStyle,
+    depthAt: (_l, branch, s, _len, depth) => { if (branch === 0) rowS.push(s); return depth; },
+    tunnel: (def, i) => ({ ...frostmawTerrainStyle.tunnel(def, i), clearAir: clear }),
+  };
+  buildChannelTerrain(parts.ctx, style, debug);
+  const cave = layout.tunnels.find((t) => t.kind === 'cave' && t.branch === 0)!;
+  const sm = createTrackSample();
+  const rows: Array<{ s: number; cx: number; cz: number; cy: number; rx: number; rz: number; tx: number; tz: number; hw: number; bank: number }> = [];
+  for (let s = cave.s0; s <= cave.s1; s += 2) {
+    spline.sampleAt(0, s, 0, sm);
+    rows.push({ s, cx: sm.cx, cz: sm.cz, cy: sm.cy, rx: sm.rx, rz: sm.rz, tx: sm.tx, tz: sm.tz, hw: sm.halfWidth, bank: sm.bankTan });
+  }
+  const inAir = (x: number, y: number, z: number, ownS: number, ownWater: number): number => {
+    for (const r of rows) {
+      const dx = x - r.cx;
+      const dz = z - r.cz;
+      if (Math.abs(dx * r.tx + dz * r.tz) > 1.5) continue;
+      const u = dx * r.rx + dz * r.rz;
+      if (Math.abs(u) > r.hw - 0.6 || Math.abs(r.s - ownS) < 24) continue;
+      const yw = r.cy + u * r.bank;
+      if (ownWater < yw && y > yw - 0.45 && y < yw + cave.height) return r.s;
+    }
+    return -1;
+  };
+  const found = new Set<string>();
+  for (const p of debug) {
+    if (!p.label.startsWith('wall b0')) continue;
+    for (let r = p.r0; r < p.r1; r++) {
+      const ownS = rowS[r]!;
+      spline.sampleAt(0, ownS, 0, sm);
+      const ownWater = sm.cy;
+      for (let c = p.c0; c < p.c1; c++) {
+        if (p.skip && p.skip(r, c)) continue;
+        const a = (r * p.cols + c) * 3;
+        const b = a + 3;
+        const d = ((r + 1) * p.cols + c) * 3;
+        const e = d + 3;
+        for (const [i0, i1, i2] of [[a, b, d], [b, e, d]] as const) {
+          for (let i = 0; i <= 4; i++) {
+            for (let j = 0; j + i <= 4; j++) {
+              const w1 = i / 4;
+              const w2 = j / 4;
+              const w0 = 1 - w1 - w2;
+              const q = p.pts;
+              const hit = inAir(
+                q[i0]! * w0 + q[i1]! * w1 + q[i2]! * w2, q[i0 + 1]! * w0 + q[i1 + 1]! * w1 + q[i2 + 1]! * w2,
+                q[i0 + 2]! * w0 + q[i1 + 2]! * w1 + q[i2 + 2]! * w2, ownS, ownWater,
+              );
+              if (hit >= 0) found.add(`${Math.round(ownS / 10) * 10} -> ${Math.round(hit / 10) * 10}`);
+            }
+          }
+        }
+      }
+    }
+  }
+  expect(rowS.length, 'the style saw every row of the main loop').toBeGreaterThan(600);
+  return [...found].sort();
+}
+
+describe('frostmaw terrain: the cavern keeps its air clear of the cliffs below it', () => {
+  it('asks the generic terrain to keep the cave air clear, for the cave only', () => {
+    layout.tunnels.forEach((t, i) => {
+      expect(frostmawTerrainStyle.tunnel(t, i).clearAir === true, `tunnel ${i} (${t.kind})`).toBe(t.kind === 'cave');
+    });
+  });
+
+  it('no wall of the exit canyon stands inside the cave (without the request the cliff does, so the check is not vacuous)', () => {
+    const stray = wallsInCaveAir(false);
+    expect(stray.length, 'the cliff of the exit canyon crosses the cave when nothing is culled').toBeGreaterThan(0);
+    expect(stray.every((k) => Number(k.split(' -> ')[0]) > 3100), `only exit rows: ${stray.join(', ')}`).toBe(true);
+    expect(wallsInCaveAir(true)).toEqual([]);
+  }, T);
+});
+
+// ───────────────────────────── the marker plan: where the lights go ─────────────────────────────
+
+describe('frostmaw marker plan (the black-cobalt water needs lit edges)', () => {
+  const plan = planMarkers(spline);
+
+  it('is a pure function of the spline: planned twice, identical', () => {
+    expect(planMarkers(spline)).toEqual(plan);
+  });
+
+  it('puts a lantern post on both edges at most POST_GAP_MAX apart, all the way round the lap', () => {
+    for (const side of [-1, 1] as const) {
+      expect(maxPostGap(plan, side, L), `side ${side}`).toBeLessThanOrEqual(POST_GAP_MAX);
+      expect(plan.posts.filter((p) => p.side === side).length).toBeGreaterThan(L / POST_GAP_MAX - 2);
+    }
+    // the two edges alternate: no stretch where one side is lit and the other dark for more than a gap
+    const left = plan.posts.filter((p) => p.side === -1).map((p) => p.s);
+    const right = plan.posts.filter((p) => p.side === 1).map((p) => p.s);
+    for (const s of left) expect(right.some((r) => Math.abs(r - s) <= POST_GAP_MAX)).toBe(true);
+  });
+
+  it('is denser at every squeeze, drop and corner, at their own spacing', () => {
+    const gapNear = (s: number): number => {
+      let worst = 0;
+      for (const side of [-1, 1] as const) {
+        const list = plan.posts.filter((p) => p.side === side).map((p) => p.s);
+        const after = list.filter((x) => x >= s).sort((a, b) => a - b)[0];
+        const before = list.filter((x) => x < s).sort((a, b) => b - a)[0];
+        if (after !== undefined && before !== undefined) worst = Math.max(worst, after - before);
+      }
+      return worst;
+    };
+    expect(plan.squeezes.length).toBeGreaterThan(0);
+    expect(plan.drops.length).toBeGreaterThan(0);
+    expect(plan.corners.length).toBeGreaterThanOrEqual(8);
+    for (const run of plan.squeezes) for (const s of [run.s0 + 10, (run.s0 + run.s1) / 2]) expect(gapNear(s), `squeeze ${run.s0}`).toBeLessThanOrEqual(SPACING.squeeze + 1);
+    for (const run of plan.drops) expect(gapNear((run.s0 + run.s1) / 2), `drop ${run.s0}`).toBeLessThanOrEqual(SPACING.drop + SPACING.open / 2);
+    for (const c of plan.corners) expect(gapNear((c.s0 + c.s1) / 2), `corner ${c.s0}`).toBeLessThanOrEqual(SPACING.corner + 6);
+  });
+
+  it('puts both blaze boards on the outside edge of every corner, 40 to 140 m ahead of it', () => {
+    expect(BLAZE_LEAD[0]).toBeGreaterThan(BLAZE_LEAD[1]);
+    plan.corners.forEach((c, i) => {
+      if (c.s0 - BLAZE_LEAD[0] < 12) return; // the first corner of the lap starts too close to the line
+      const mine = plan.blazes.filter((b) => b.corner === i);
+      expect(mine.length, `corner ${i} at ${c.s0}`).toBe(BLAZE_LEAD.length);
+      for (const b of mine) {
+        expect(c.s0 - b.s).toBeGreaterThanOrEqual(40);
+        expect(c.s0 - b.s).toBeLessThanOrEqual(140);
+        expect(b.dir).toBe(c.dir);
+        expect(b.side).toBe(c.dir === 1 ? -1 : 1); // the outside edge: opposite to the turn
+      }
+    });
+    expect(plan.blazes.length).toBeGreaterThanOrEqual(plan.corners.length);
+  });
+
+  it('lines the open water with buoys on both edges and the hard walls with a lit foot', () => {
+    for (const side of [-1, 1] as const) {
+      const list = plan.buoys.filter((b) => b.side === side);
+      expect(list.length).toBeGreaterThan(40);
+      for (let i = 1; i < list.length; i++) {
+        const gap = list[i]!.s - list[i - 1]!.s;
+        // gaps are the spacing or a hard-wall run with no buoys; the soft stretches themselves have no holes
+        expect(gap === BUOY_SPACING || gap > BUOY_SPACING).toBe(true);
+      }
+    }
+    expect(plan.hardRuns.length).toBeGreaterThan(2);
+    for (const r of plan.hardRuns) expect(r.s1 - r.s0).toBeGreaterThanOrEqual(30);
+  });
+
+  it('keeps the posts a boat-width off the water on soft banks and on the wall on hard ones', () => {
+    for (const p of plan.posts) expect(p.kind).toBe(p.wall === 'hard' ? 'wallLamp' : 'post');
+  });
+});
+
+// ───────────────────────────── the luminance floor ─────────────────────────────
+
+describe('frostmaw luminance floor', () => {
+  const surfaces: Array<[string, string]> = [
+    ...Object.entries(PAINTS).map(([k, p]) => [`paint ${k}`, p.color] as [string, string]),
+    ['snow', PAL.snow], ['iceBlue', PAL.iceBlue], ['iceDeep', PAL.iceDeep], ['sapphire', PAL.sapphire], ['rock', PAL.rock], ['steel', PAL.steel],
+  ];
+
+  it.each(surfaces)('%s is not darker than the floor', (_name, hex) => {
+    expect(relLuma(hex)).toBeGreaterThanOrEqual(LUMINANCE_FLOOR);
+  });
+
+  it('every light colour of the course is at or above the floor too, and the warm blaze is the only warm marker', () => {
+    for (const k of ['lantern', 'lanternCore', 'iceGlow', 'veinGlow', 'blaze', 'blazeHot', 'work', 'window', 'auroraGreen', 'auroraTeal', 'auroraViolet', 'auroraRose'] as const) {
+      expect(relLuma(PAL[k]), k).toBeGreaterThanOrEqual(LUMINANCE_FLOOR);
+    }
+    expect(PAL.blaze.slice(1, 3) > PAL.blaze.slice(5, 7)).toBe(true); // red above blue: warm
+    expect(PAL.lantern.slice(1, 3) < PAL.lantern.slice(5, 7)).toBe(true); // red below blue: cold
+  });
+
+  it('the catalog keeps the fog from starting inside the next 150 m of route', () => {
+    const env = TRACK_BY_ID.frostmaw.environment;
+    expect(env.fogNear).toBeGreaterThanOrEqual(150);
+    expect(env.fogFar).toBeGreaterThan(env.fogNear + 1000);
+    expect(env.sunElevationDeg).toBeLessThanOrEqual(5);
+  });
+});
+
+// ───────────────────────────── Voronoi fracture lines ─────────────────────────────
+
+describe('frostmaw Voronoi fracture lines', () => {
+  it('two seeds give one edge on their bisector, clipped to the box', () => {
+    const e = voronoiEdges([{ x: 2, y: 5 }, { x: 8, y: 5 }], 10, 10);
+    expect(e).toHaveLength(1);
+    const [ax, ay, bx, by] = e[0]!;
+    expect(ax).toBeCloseTo(5, 6);
+    expect(bx).toBeCloseTo(5, 6);
+    expect(Math.min(ay, by)).toBeCloseTo(0, 6);
+    expect(Math.max(ay, by)).toBeCloseTo(10, 6);
+  });
+
+  it('every edge of a scattered set lies inside the box and is equidistant from its two cells', () => {
+    let n = 1;
+    const rnd = (): number => { n = (n * 1664525 + 1013904223) >>> 0; return n / 4294967296; };
+    const seeds = Array.from({ length: 9 }, () => ({ x: rnd() * 40, y: rnd() * 20 }));
+    const edges = voronoiEdges(seeds, 40, 20);
+    expect(edges.length).toBeGreaterThanOrEqual(seeds.length - 1);
+    for (const [ax, ay, bx, by] of edges) {
+      for (const [x, y] of [[ax, ay], [bx, by], [(ax + bx) / 2, (ay + by) / 2]] as const) {
+        expect(x).toBeGreaterThanOrEqual(-1e-6); expect(x).toBeLessThanOrEqual(40 + 1e-6);
+        expect(y).toBeGreaterThanOrEqual(-1e-6); expect(y).toBeLessThanOrEqual(20 + 1e-6);
+        // the nearest seed is no nearer than the second: the edge is where two cells meet
+        const d = seeds.map((s) => Math.hypot(s.x - x, s.y - y)).sort((p, q) => p - q);
+        expect(d[1]! - d[0]!).toBeLessThan(1e-4);
+      }
+    }
+  });
+});
+
+// ───────────────────────────── the built course ─────────────────────────────
+
+interface Built { runtime: TrackRuntime; names: string[]; sources: LightSource[]; triangles: number }
+
+function buildAt(quality: 'high' | 'low'): Built {
+  const materials = createFlatMaterialLibrary();
+  const runtime = buildTrackRuntime({ layout, spline: new TrackSpline(layout.branches), materials, quality, bus: new EventBus() }) as TrackRuntime;
+  const pool = (runtime as unknown as { lights: unknown }).lights;
+  const sources = (pool as { sources: LightSource[] }).sources;
+  const names: string[] = [];
+  let triangles = 0;
+  runtime.group.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    if (o.name) names.push(o.name);
+    const g = m.geometry;
+    triangles += (g.getIndex() ? g.getIndex()!.count : g.getAttribute('position').count) / 3 * ((m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1);
+  });
+  return { runtime, names, sources, triangles };
+}
+
+describe('frostmaw scenery, built', () => {
+  const a = buildAt('high');
+
+  it('has every sector module and the sky', () => {
+    const has = (re: RegExp): boolean => a.names.some((n) => re.test(n));
+    for (let i = 1; i <= 5; i++) expect(has(new RegExp(`^frostmaw:aurora${i}$`)), `aurora${i}`).toBe(true); // world-space ribbons
+    expect(has(/^frostmaw:buoys$/)).toBe(true);
+    expect(has(/^frostmaw:buoyLamps$/)).toBe(true);
+    expect(has(/^frostmaw:searchBeam0$/)).toBe(true);
+    expect(has(/^frostmaw:floes$/)).toBe(true);
+    expect(has(/^frostmaw:brash$/)).toBe(true);
+    expect(has(/^frostmaw:caveAuroraL$/) && has(/^frostmaw:caveAuroraR$/)).toBe(true);
+    expect(has(/^frostmaw:auroraShaft0$/)).toBe(true);
+    expect(has(/^frostmaw:iceFall$/)).toBe(true);
+    expect(has(/^frostmaw:splashColumn$/) && has(/^frostmaw:splashRing$/) && has(/^frostmaw:splashSpray$/)).toBe(true);
+    expect(has(/^frostmaw:motes$/)).toBe(true);
+    expect(has(/^frostmaw:bergBody\d+$/) && has(/^frostmaw:shelfBody$/) && has(/^frostmaw:shelfCracks$/)).toBe(true);
+    // the meltwater sheets are merged into the fx chunks by the budget pass, so they are counted through the ambience emitters
+    expect(cascadeStats().streams).toBeGreaterThan(2);
+    expect(a.runtime.waterfallEmitters.length).toBeGreaterThanOrEqual(cascadeStats().streams);
+  });
+
+  it('has no screen overlay, filter or camera-attached object: everything is a mesh in the world', () => {
+    const bad: string[] = [];
+    a.runtime.group.traverse((o) => {
+      if (!o.name.startsWith('frostmaw:')) return;
+      if ((o as THREE.Camera).isCamera || (o as THREE.Sprite).isSprite) bad.push(o.name);
+      const m = o as THREE.Mesh;
+      if (m.isMesh && (m.userData['screen'] || m.userData['overlay'] || m.userData['hud'])) bad.push(o.name);
+    });
+    expect(bad).toEqual([]);
+  });
+
+  it('registers the course as world light: lamps, an aurora tint and ice glow, spots, and the pool never exceeds 8 real lights', () => {
+    const lights: THREE.Light[] = [];
+    a.runtime.group.traverse((o) => { if ((o as THREE.Light).isLight) lights.push(o as THREE.Light); });
+    expect(lights.length).toBeLessThanOrEqual(8);
+    expect(a.sources.length).toBeGreaterThan(200);
+    expect(a.sources.some((s) => s.spot)).toBe(true);
+    const hex = (c: string | number): string => (typeof c === 'number' ? `#${c.toString(16).padStart(6, '0')}` : c).toLowerCase();
+    const colors = new Set(a.sources.map((s) => hex(s.color)));
+    for (const k of ['lantern', 'blaze', 'iceGlow', 'auroraGreen', 'auroraViolet', 'auroraTeal'] as const) {
+      expect(colors.has(PAL[k].toLowerCase()), `a ${k} light`).toBe(true);
+    }
+    // every source is finite and bounded: no light with a runaway reach or intensity
+    for (const s of a.sources) {
+      expect(Number.isFinite(s.x + s.y + s.z)).toBe(true);
+      expect(s.distance).toBeGreaterThan(0);
+      expect(s.distance).toBeLessThanOrEqual(260);
+      expect(s.intensity).toBeGreaterThan(0);
+    }
+  });
+
+  it('lights the route at least every 42 m on both edges: a lantern source stands near the main line wherever the plan says', () => {
+    const lantern = PAL.lantern.toLowerCase();
+    const near = a.sources.filter((s) => (typeof s.color === 'string' ? s.color.toLowerCase() === lantern : false));
+    const sample = createTrackSample();
+    // every 150 m window of the lap has lantern light sources within 40 m of the line
+    for (let s = 0; s + 150 <= L; s += 150) {
+      let n = 0;
+      for (let k = 0; k <= 150; k += 10) {
+        spline.sampleAt(0, s + k, 0, sample);
+        if (near.some((l) => Math.hypot(l.x - sample.cx, l.z - sample.cz) <= 60)) n++;
+      }
+      expect(n, `window ${s}-${s + 150}`).toBeGreaterThanOrEqual(12);
+    }
+  });
+
+  it('reports what it built (stats of the modules)', () => {
+    const m = markerStats();
+    expect(m.posts).toBe(planMarkers(spline).posts.length);
+    expect(m.blazes).toBe(planMarkers(spline).blazes.length);
+    expect(cascadeStats().streams).toBeGreaterThan(0);
+    expect(cascadeStats().lips).toBeGreaterThan(0);
+  });
+
+  it('derives the icebergs and the splash from the layout, not from numbers of its own', () => {
+    const gated = layout.obstacles.filter((o) => o.catastrophe === FROST_CATASTROPHE.id);
+    expect(gated.length).toBeGreaterThan(0);
+    expect(glacierStats().bergs).toBe(gated.length);
+    expect(layout.catastrophes.some((c) => c.id === FROST_CATASTROPHE.id)).toBe(true);
+    const src = readFileSync(join(__dirname, '..', 'src/tracks/scenery/frostmaw/glacier.ts'), 'utf8');
+    expect(src).toContain('FROST_CATASTROPHE');
+    expect(src).toContain('ctx.layout.obstacles');
+  });
+
+  it('is deterministic: building twice gives the same meshes, triangles and light sources', () => {
+    const b = buildAt('high');
+    expect(b.names).toEqual(a.names);
+    expect(b.triangles).toBe(a.triangles);
+    expect(b.sources.length).toBe(a.sources.length);
+    for (let i = 0; i < a.sources.length; i += 7) {
+      const p = a.sources[i]!; const q = b.sources[i]!;
+      expect([q.x, q.y, q.z, q.intensity, q.distance]).toEqual([p.x, p.y, p.z, p.intensity, p.distance]);
+    }
+    b.runtime.dispose();
+  }, T);
+});
+
+// ───────────────────────────── sources ─────────────────────────────
+
+describe('frostmaw scenery sources', () => {
+  const dir = join(__dirname, '..', 'src/tracks/scenery/frostmaw');
+  const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && f !== 'secrets');
+  const code = (f: string): string => readFileSync(join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+
+  it.each(files)('%s is deterministic (no Math.random, no clock reads) and builds nothing outside the world', (f) => {
+    const src = code(f);
+    expect(src).not.toMatch(/Math\.random/);
+    expect(src).not.toMatch(/Date\.now|performance\.now|new Date/);
+    expect(src).not.toMatch(/\bdocument\./);
+    expect(src).not.toMatch(/\bwindow\./);
+    expect(src).not.toMatch(/scene\.fog|new THREE\.Fog|FogExp2|\.fogNode/); // the course's fog is the catalog's, never ours
+  });
+});

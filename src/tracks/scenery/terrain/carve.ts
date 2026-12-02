@@ -8,7 +8,8 @@
  *     at that distance (the highest crossing, so overhang ledges stay).
  * That is "union of land masses minus channels": a plateau that crosses over a lower channel gets a clean gorge cut
  * instead of covering the water, with no shards because the cap follows a real, finely sampled face.
- * Segments of the vertex's own channel section (same branch within OWN_REACH of s) and tunnel segments are ignored.
+ * Segments of the vertex's own channel section (same branch within OWN_REACH of s) and tunnel segments are ignored, except
+ * that a style may ask for a tunnel's AIR (water to roof) to be kept free of the WALLS of other sections (`air` below).
  */
 import { wrapDelta } from '../../../core/math';
 import type { BranchStations } from './stations';
@@ -53,19 +54,33 @@ export class FaceIndex {
   private readonly footCells = new Map<number, number[]>();
   /** One table per branch, indexed by segment: a cheap, conservative reject that spares footprintHit most of its work. */
   private readonly reach: Float64Array[] = [];
+  /**
+   * Per branch and segment: for a tunnel segment whose style protects its air, the height of that air above the water (m), else
+   * 0. Such a segment answers footprintHit only for `air` queries and only below its roof; it never trenches (no face zone).
+   */
+  private readonly air: Float64Array[] = [];
 
-  constructor(private readonly branches: readonly BranchProfiles[], omit?: (branch: number, s: number) => boolean) {
+  /** `airTop(t)`: height above the water (m) of the air of layout tunnel `t` that other sections' walls must not stand in; 0 or absent = none. */
+  constructor(
+    private readonly branches: readonly BranchProfiles[], omit?: (branch: number, s: number) => boolean,
+    airTop?: (tunnel: number) => number,
+  ) {
     for (let b = 0; b < branches.length; b++) {
       const bp = branches[b]!;
       const rows = bp.stations.rows;
       const K = bp.K;
       const reach = new Float64Array(Math.max(0, rows.length - 1) * REACH_STRIDE);
       this.reach.push(reach);
+      const air = new Float64Array(Math.max(0, rows.length - 1));
+      this.air.push(air);
       for (let i = 0; i + 1 < rows.length; i++) {
         const a = rows[i]!;
         const c = rows[i + 1]!;
-        if (a.tunnel >= 0 && c.tunnel >= 0) continue;
+        const inTunnel = a.tunnel >= 0 && c.tunnel >= 0;
+        const top = inTunnel && airTop && a.tunnel === c.tunnel ? airTop(a.tunnel) : 0;
+        if (inTunnel && !(top > 0)) continue;
         if (omit && (omit(bp.branch, a.s) || omit(bp.branch, c.s))) continue; // rows that are not built have no footprint
+        air[i] = inTunnel ? top : 0;
         let face = 0;
         for (let side = 0; side < 2; side++) {
           const sd = bp.sides[side]!;
@@ -86,7 +101,7 @@ export class FaceIndex {
           }
         };
         const hwMax = Math.max(a.hw, c.hw);
-        reg(this.cells, hwMax + face + 2);
+        if (!inTunnel) reg(this.cells, hwMax + face + 2);
         reg(this.footCells, hwMax + 2);
         // A hit needs |u| <= hw - INSET and an along-track miss of at most 3 m, so the point is within this radius of the
         // segment, and above the lowest water that part of the cross-section can have (1 mm of slack for rounding).
@@ -126,7 +141,7 @@ export class FaceIndex {
    * Cheap pre-test before dense sampling: can footprintHit answer true for ANY point of the xz box at heights up to
    * `yMax`, asked on behalf of section (ownBranch, ownS)? False means every sample would miss, so none need be taken.
    */
-  footprintReaches(x0: number, x1: number, z0: number, z1: number, yMax: number, ownBranch: number, ownS: number): boolean {
+  footprintReaches(x0: number, x1: number, z0: number, z1: number, yMax: number, ownBranch: number, ownS: number, air = false): boolean {
     const ix0 = Math.floor(x0 / CELL);
     const ix1 = Math.floor(x1 / CELL);
     const iz0 = Math.floor(z0 / CELL);
@@ -139,6 +154,7 @@ export class FaceIndex {
           const ref = list[k]!;
           const b = Math.floor(ref / 1048576);
           const i = ref - b * 1048576;
+          if (!air && this.air[b]![i]! > 0) continue;
           const box = this.reach[b]!;
           const o = i * REACH_STRIDE;
           if (x1 < box[o]! || x0 > box[o + 1]! || z1 < box[o + 2]! || z0 > box[o + 3]! || yMax <= box[o + 4]!) continue;
@@ -160,15 +176,18 @@ export class FaceIndex {
 
   /**
    * True when (x, y, z) lies inside the footprint (|u| <= hw) of ANOTHER channel section and above that channel's
-   * water (minus the clearance): terrain there would stand in someone else's water.
+   * water (minus the clearance): terrain there would stand in someone else's water. With `air` the protected air of a tunnel
+   * counts too (its water up to its roof) for the terrain of channels BELOW that water: a cliff that climbs through a cave.
    */
-  footprintHit(x: number, y: number, z: number, ownBranch: number, ownS: number, ownWater: number, layered: boolean): boolean {
+  footprintHit(x: number, y: number, z: number, ownBranch: number, ownS: number, ownWater: number, layered: boolean, air = false): boolean {
     const list = this.footCells.get((Math.floor(x / CELL) + 4096) * 8192 + (Math.floor(z / CELL) + 4096));
     if (!list) return false;
     for (let k = 0; k < list.length; k++) {
       const ref = list[k]!;
       const b = Math.floor(ref / 1048576);
       const i = ref - b * 1048576;
+      const top = this.air[b]![i]!;
+      if (top > 0 && !air) continue;
       const box = this.reach[b]!;
       const o = i * REACH_STRIDE;
       if (x < box[o]! || x > box[o + 1]! || z < box[o + 2]! || z > box[o + 3]! || y <= box[o + 4]!) continue;
@@ -198,6 +217,9 @@ export class FaceIndex {
         if (dd < OWN_FOOT) continue;
       }
       const yw = a.cy + (c.cy - a.cy) * t + u * (a.bankTan + (c.bankTan - a.bankTan) * t);
+      // a tunnel's air is protected from walls climbing out of a LOWER channel (a canyon under the cave): above the roof it is the land
+      // over the cave, and a channel at or above the cave's water is the one the cave passes under, whose bank is left whole
+      if (top > 0 && (y > yw + top || ownWater >= yw)) continue;
       if (layered && ownWater > yw + STACK) continue; // the floor of a channel stacked above that one
       if (y > yw - CLEAR + 0.02) return true;
     }

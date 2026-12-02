@@ -1,6 +1,9 @@
 import { clamp } from './math';
 import { startupQuality } from './quality';
 import type { AudioMix, EventMode, Medal, PlayableTrackId, QualityPreset } from './types';
+import { SECRET_COUNT as CALDERA_SECRETS } from '../tracks/layouts/caldera/meta';
+import { SECRET_COUNT as FROSTMAW_SECRETS } from '../tracks/layouts/frostmaw/meta';
+import { SECRET_COUNT as KOWLOON_SECRETS } from '../tracks/layouts/kowloon/meta';
 
 /** 'auto' follows the system's reduced-motion setting; a boolean is the player's own choice. */
 export type ReduceFlashingPref = 'auto' | boolean;
@@ -15,7 +18,23 @@ export interface Settings {
   cameraMode: number; // 0 chase, 1 close, 2 bow
   tripIntensity: number; // 0..1, how intense the music-reactive course's WORLD is. It touches nothing on the screen
   reduceFlashing: ReduceFlashingPref; // off unless chosen; resolve with resolveReduceFlashing
+  /** On-screen driving controls (src/ui/touch). Size multiplier TOUCH_SIZE_MIN..TOUCH_SIZE_MAX. */
+  touchSize: number;
+  /** Touch: the throttle is held for you (except while braking). Off shows a THROTTLE button. */
+  touchAutoThrottle: boolean;
+  /** Touch: steer by tilting the phone. Off unless chosen; iOS asks permission from the tap that switches it on. */
+  touchTilt: boolean;
+  /** Touch: hide the on-screen driving controls (tilt and a gamepad still work). */
+  touchHidden: boolean;
+  /** Touch: left-handed layout, steering on the right and the buttons on the left. */
+  touchMirror: boolean;
+  /** The phone / tablet performance defaults were applied once on this profile (quality and resolution). */
+  phoneDefaults: boolean;
 }
+
+export const TOUCH_SIZE_MIN = 0.7;
+export const TOUCH_SIZE_MAX = 1.5;
+export const TOUCH_SIZE_DEFAULT = 1;
 
 /** What the multiplayer screen remembers. The join code and host key are never stored. */
 export interface MultiplayerPrefs {
@@ -73,7 +92,11 @@ export const RECORD_VERSIONS: Readonly<Partial<Record<PlayableTrackId, number>>>
  * `TrackLayout.secretCount` (tests/ride-discovery.test.ts holds them equal). It is here so that the results screen and
  * the track card can show "n / total" without building a whole layout.
  */
-export const SECRET_TOTALS: Readonly<Partial<Record<PlayableTrackId, number>>> = { synesthesia: 10 };
+export const SECRET_TOTALS: Readonly<Partial<Record<PlayableTrackId, number>>> = {
+  synesthesia: 10,
+  // the more-tracks courses keep their count in layouts/<id>/meta.ts
+  frostmaw: FROSTMAW_SECRETS, kowloon: KOWLOON_SECRETS, caldera: CALDERA_SECRETS,
+};
 
 /** The key a course's best times are saved under. */
 export function recordKey(track: PlayableTrackId, mode: EventMode): string {
@@ -90,6 +113,8 @@ const defaults = (): SaveData => ({
     quality: 'high', resolutionScale: 1, showTelemetry: false,
     volumes: { master: 0.8, sfx: 0.8, engine: 0.7, music: 0.55, announcer: 0.9 },
     checkpointTimer: true, rumble: true, cameraMode: 0, tripIntensity: DEFAULT_TRIP_INTENSITY, reduceFlashing: false,
+    touchSize: TOUCH_SIZE_DEFAULT, touchAutoThrottle: true, touchTilt: false, touchHidden: false, touchMirror: false,
+    phoneDefaults: false,
   },
   records: {},
   unlocks: { phantom: false, goldLivery: false },
@@ -155,6 +180,13 @@ function readSettings(raw: unknown): Settings {
     cameraMode: cameraMode === 0 || cameraMode === 1 || cameraMode === 2 ? cameraMode : d.cameraMode,
     tripIntensity: tripScale === TRIP_SCALE && isNumber(tripIntensity) ? clamp(tripIntensity, 0, 1) : d.tripIntensity,
     reduceFlashing: typeof reduceFlashing === 'boolean' || reduceFlashing === 'auto' ? reduceFlashing : d.reduceFlashing,
+    // Added with the touch controls: an older save has none of them and reads as the defaults.
+    touchSize: isNumber(kept.touchSize) ? clamp(kept.touchSize, TOUCH_SIZE_MIN, TOUCH_SIZE_MAX) : d.touchSize,
+    touchAutoThrottle: flag(kept.touchAutoThrottle, d.touchAutoThrottle),
+    touchTilt: flag(kept.touchTilt, d.touchTilt),
+    touchHidden: flag(kept.touchHidden, d.touchHidden),
+    touchMirror: flag(kept.touchMirror, d.touchMirror),
+    phoneDefaults: flag(kept.phoneDefaults, d.phoneDefaults),
   };
 }
 

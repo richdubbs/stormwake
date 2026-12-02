@@ -9,6 +9,7 @@ import { SettingsStore } from '../src/core/SettingsStore';
 import type { QualityPreset } from '../src/core/types';
 import { DEFAULT_PORT, TRACK_IDS } from '../src/net/protocol/constants';
 import type { LobbyInfo, PlayerInfo } from '../src/net/protocol/messages';
+import { TRACKS } from '../src/tracks/trackCatalog';
 import type { NetOverlayModel, NetResultsView } from '../src/net/uiTypes';
 import {
   CONNECT_ERRORS, CONNECT_TABS, FIELD_ORDER, HOST_ADDRESS, HTTPS_NEEDS_WSS, LAP_CHOICES, MAX_PLAYERS, NO_LOBBY, aiText,
@@ -208,8 +209,12 @@ describe('lobby wording', () => {
     expect(pingText(Number.NaN)).toBe('—');
   });
   it('offers only the courses the network accepts, with 1 to 5 laps', () => {
-    expect(onlineCourses()).toEqual(TRACK_IDS);
-    expect(onlineCourses().map(courseShortName)).toEqual(['SOLARIS', 'IRONVALE', 'SYNESTHESIA']);
+    // the playable courses the protocol names, in catalog order; a locked course is never offered
+    const playable = TRACKS.filter((t) => t.playable).map((t) => t.id);
+    expect(onlineCourses()).toEqual(playable);
+    for (const id of onlineCourses()) expect(TRACK_IDS as readonly string[]).toContain(id);
+    const names = { solaris: 'SOLARIS', ironvale: 'IRONVALE', frostmaw: 'FROSTMAW', kowloon: 'KOWLOON', caldera: 'CALDERA', synesthesia: 'SYNESTHESIA' };
+    expect(onlineCourses().map(courseShortName)).toEqual(playable.map((id) => names[id as keyof typeof names]));
     expect(LAP_CHOICES).toEqual([1, 2, 3, 4, 5]);
     expect([clampLaps(0), clampLaps(9), clampLaps(Number.NaN), clampLaps(3)]).toEqual([1, 5, 1, 3]);
     expect([aiText(0), aiText(1), aiText(10)]).toEqual(['No AI rivals', '+ 1 AI rival', '+ 10 AI rivals']);

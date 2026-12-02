@@ -17,6 +17,7 @@ import {
   type CoverageMask, type RibbonData,
 } from '../src/water/WaterMeshBuilder';
 import * as THREE from 'three/webgpu';
+import { NEW_COURSE_IDS } from './support/courses';
 
 const layout = createTestLayout();
 const spline = new TrackSpline(layout.branches);
@@ -574,7 +575,8 @@ describe('macro surface packing (CPU side of the GPU mirror)', () => {
 });
 
 describe('ocean spectrum', () => {
-  for (const id of ['solaris', 'ironvale'] as const) {
+  // the waves of every course are catalog data, so the three that are still locked are held to the same limit
+  for (const id of ['solaris', 'ironvale', ...NEW_COURSE_IDS] as const) {
     const spec = TRACK_BY_ID[id].waves;
     it(`keeps the ${id} FFT detail small enough for hulls`, () => {
       let variance = 0;

@@ -1,6 +1,6 @@
 /**
- * Gameplay-object visuals (each file is owned by one agent). Solaris and Ironvale share one set (its builders restyle
- * themselves for the industrial course); Synesthesia Rapids uses the neon set in ./neon.
+ * Gameplay-object visuals (each file is owned by one agent). Solaris, Ironvale and the three more-tracks courses share one set
+ * (its builders restyle themselves for every course that is not Solaris); Synesthesia Rapids uses the neon set in ./neon.
  */
 import type { PlayableTrackId } from '../../../core/types';
 import type { SceneryModule } from '../kit/types';
@@ -19,6 +19,8 @@ import { buildStartGantry } from './startGantry';
 
 export const GAMEPLAY_THEME: Readonly<Record<PlayableTrackId, 'solaris' | 'industrial' | 'neon'>> = {
   solaris: 'solaris', ironvale: 'industrial', synesthesia: 'neon',
+  // the three more-tracks courses dress the shared (industrial) set from their own scenery folders
+  frostmaw: 'industrial', kowloon: 'industrial', caldera: 'industrial',
 };
 
 export const buildGameplayVisuals: SceneryModule = (ctx) => {

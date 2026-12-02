@@ -36,6 +36,14 @@ const CLEAR = 3.5;
 const PROBES = [-6, 0, 6] as const;
 /** Dilate + blur window of the solved bias / lift, in table samples (30 m). */
 const WIN = 10;
+/**
+ * Passing UNDER a surface that is stacked over the path (the floor of a raised channel, a bridge deck): looked for from this far
+ * above the local water (m), and only done when at least UNDER_ROOM metres of air remain under the surface after the CLEAR margin;
+ * the camera never goes lower than UNDER_MIN above the water for it.
+ */
+const UNDER_FROM = 4;
+const UNDER_ROOM = 6;
+const UNDER_MIN = 5;
 
 export class Flyover {
   readonly period: number;
@@ -133,6 +141,20 @@ export class Flyover {
     return pen;
   }
 
+  /**
+   * Metres the base height `y` must come down to pass UNDER the lowest surface stacked over the camera (at its own x, z: the open
+   * water of the channel, where a wall never stands), or 0 when nothing is over the path, when it is above the base height anyway,
+   * or when there is not UNDER_ROOM of air under it. Inside tunnels (tf > 0.5) the path is already low and enclosed.
+   */
+  private underNeed(x: number, y: number, z: number, water: number, tf: number): number {
+    const g = this.ground;
+    if (!g || tf > 0.5) return 0;
+    const roof = g.lowestAbove(x, z, water + UNDER_FROM);
+    if (roof <= -999) return 0;
+    const cap = roof - CLEAR;
+    return cap >= water + UNDER_ROOM && y > cap ? y - cap : 0;
+  }
+
   /** Solve the periodic camera table: lateral bias first, then a smooth height lift for whatever is left. */
   private solve(): void {
     const n = this.n;
@@ -186,6 +208,18 @@ export class Flyover {
       this.ty[i] = this.ty[i]! + smoothLift[i]!;
       if (smoothLift[i]! > this.maxLift) this.maxLift = smoothLift[i]!;
     }
+    // 4. a surface stacked over the path (a raised channel's floor crossing the canal) is passed UNDER: wherever the height would be
+    //    at or over it, it comes down to just below it. Dilated by twice the blur window, so the blur cannot leave the dive shallower
+    //    than the surface demands at its own sample, and the dive ramps in and out smoothly.
+    const under = new Float64Array(n);
+    for (let i = 0; i < n; i++) under[i] = this.underNeed(this.tx[i]!, this.ty[i]!, this.tz[i]!, this.tw[i]!, this.tf[i]!);
+    const smoothUnder = this.blur(this.dilateMax(under, 2 * WIN), 2);
+    for (let i = 0; i < n; i++) {
+      if (smoothUnder[i]! <= 0) continue;
+      // fades out as the path enters a tunnel (its height there is the tunnel's own)
+      const fade = 1 - smoothstep(0.6, 0.95, this.tf[i]!);
+      this.ty[i] = Math.min(this.ty[i]!, Math.max(this.tw[i]! + UNDER_MIN, this.ty[i]! - smoothUnder[i]! * fade));
+    }
   }
 
   private dilateAbs(a: Float64Array): Float64Array {
@@ -202,12 +236,12 @@ export class Flyover {
     return out;
   }
 
-  private dilateMax(a: Float64Array): Float64Array {
+  private dilateMax(a: Float64Array, win = WIN): Float64Array {
     const n = a.length;
     const out = new Float64Array(n);
     for (let i = 0; i < n; i++) {
       let best = 0;
-      for (let k = -WIN; k <= WIN; k++) best = Math.max(best, a[(i + k + n * 4) % n]!);
+      for (let k = -win; k <= win; k++) best = Math.max(best, a[(i + k + n * 4) % n]!);
       out[i] = best;
     }
     return out;

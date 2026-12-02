@@ -25,7 +25,7 @@ export const MAX_BOATS = 12;
 
 export type TrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera' | 'synesthesia';
 /** Courses with a layout and scenery. TrackCatalogEntry.playable says which of them the menus offer. */
-export type PlayableTrackId = 'solaris' | 'ironvale' | 'synesthesia';
+export type PlayableTrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera' | 'synesthesia';
 export type BoatId =
   | 'valkyrie' | 'ironclad' | 'sunrunner' | 'barracuda' | 'trident'
   | 'corsair' | 'spectre' | 'kraken' | 'phantom';
@@ -388,6 +388,8 @@ export interface EnvironmentSpec {
   grade: { saturation: number; contrast: number; tint: string };
   rain: number; // 0..1
   lightning: boolean;
+  /** Flash-safe discharges (src/core/flashSafety.ts): one or two strokes at least FLASH_MIN_ONSET_SPACING_S apart, soft attack. */
+  lightningSafe?: boolean;
   godRays: number; // 0..1
   /** Replaces the sunny / storm dome with the nebula sky. */
   skyStyle?: 'nebula';

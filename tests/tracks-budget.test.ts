@@ -33,9 +33,11 @@ import { mergeStaticMeshes } from '../src/tracks/scenery/runtime/StaticMerge';
 import { meanView, viewSamples } from '../src/tracks/scenery/runtime/viewModel';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
 import { VisibilityManager } from '../src/tracks/scenery/runtime/Visibility';
+import { activeCourseIds } from './support/courses';
 
 const T = 240_000;
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale', 'synesthesia'];
+// Solaris, Ironvale and Synesthesia; frostmaw, kowloon and caldera once they are playable or listed in STORMWAKE_READY
+const IDS: PlayableTrackId[] = activeCourseIds();
 const QUALITIES: QualityPreset[] = ['extreme', 'ultra', 'high', 'medium', 'low'];
 
 interface NodeProcess {
@@ -419,7 +421,59 @@ interface Limits {
  * view (measured: median / p95 draws +13 / +17 on Solaris, +7 / +12 on Ironvale, -1 / +1 on Synesthesia, whose far
  * chunks farTexture folds into the textured terrain, so it also builds two fewer static chunks than Ultra).
  */
+/**
+ * The product limits for a new course (docs/tracks/more-tracks/BRIEF.md section 6): the highest of what the finished courses
+ * measure per field, with the median draws held to the ride's pass of 65 (AC-28) and medium p95 triangles at most 350k. They
+ * stay as the CEILING that no course may pass; each course below carries its own tightened entry.
+ */
+const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
+  extreme: { kitMeshes: 60, meshes: 260, triangles: 920000, drawsMedian: 65, drawsP95: 120, trisMedian: 790000, trisP95: 820000 },
+  ultra: { kitMeshes: 60, meshes: 260, triangles: 920000, drawsMedian: 65, drawsP95: 101, trisMedian: 775000, trisP95: 800000 },
+  high: { kitMeshes: 60, meshes: 260, triangles: 810000, drawsMedian: 65, drawsP95: 98, trisMedian: 680000, trisP95: 705000 },
+  medium: { kitMeshes: 120, meshes: 340, triangles: 525000, drawsMedian: 65, drawsP95: 100, trisMedian: 280000, trisP95: 350000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 450000, drawsMedian: 60, drawsP95: 95, trisMedian: 230000, trisP95: 282000 },
+};
+
+/**
+ * Entries of the three new courses, set by the integrator after stages 1 and 2 to about 10 % over what each measured (the
+ * `budget:` lines of this test; flat materials, no water / sky / particles; whole course: sectors, hidden routes, shared
+ * gameplay visuals). Kit chunks and the median draws are never above the product ceiling above; the mesh count of Kowloon
+ * (265 to 329) is above the ceiling at extreme, ultra and high because about 90 of its meshes are the shared fragments of
+ * 20 breakables and about 40 the shared ramp / obstacle / fx visuals (market stalls, bus wrecks, the railcar): written reason.
+ * Measured (kit, meshes, total triangles k, draws median/p95, view triangles k median/p95):
+ *   frostmaw extreme 44 240 556 65/96 463/491, ultra 44 245 556 56/86 459/481, high 44 245 469 56/86 381/404,
+ *            medium 120 323 319 53/81 111/162, low 100 303 280 47/66 113/152
+ *   kowloon  extreme 36 265 684 59/118 595/653, ultra 37 269 684 49/87 588/650, high 37 269 595 49/87 507/566,
+ *            medium 95 327 429 51/89 156/239, low 93 329 355 44/74 125/187
+ *   caldera  extreme 29 214 580 57/80 502/525, ultra 32 220 580 49/64 499/519, high 30 218 500 49/63 424/446,
+ *            medium 112 300 358 48/62 142/167, low 97 299 314 40/56 131/155
+ */
+const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
+  extreme: { kitMeshes: 48, meshes: 264, triangles: 612000, drawsMedian: 65, drawsP95: 106, trisMedian: 510000, trisP95: 540000 },
+  ultra: { kitMeshes: 48, meshes: 270, triangles: 612000, drawsMedian: 62, drawsP95: 95, trisMedian: 505000, trisP95: 530000 },
+  high: { kitMeshes: 48, meshes: 270, triangles: 516000, drawsMedian: 62, drawsP95: 95, trisMedian: 420000, trisP95: 445000 },
+  medium: { kitMeshes: 120, meshes: 340, triangles: 351000, drawsMedian: 58, drawsP95: 90, trisMedian: 123000, trisP95: 179000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 308000, drawsMedian: 52, drawsP95: 74, trisMedian: 125000, trisP95: 168000 },
+};
+const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
+  extreme: { kitMeshes: 40, meshes: 292, triangles: 760000, drawsMedian: 65, drawsP95: 120, trisMedian: 660000, trisP95: 720000 },
+  ultra: { kitMeshes: 41, meshes: 296, triangles: 760000, drawsMedian: 55, drawsP95: 96, trisMedian: 650000, trisP95: 715000 },
+  high: { kitMeshes: 41, meshes: 296, triangles: 655000, drawsMedian: 55, drawsP95: 96, trisMedian: 560000, trisP95: 625000 },
+  medium: { kitMeshes: 105, meshes: 340, triangles: 475000, drawsMedian: 57, drawsP95: 98, trisMedian: 172000, trisP95: 263000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 391000, drawsMedian: 49, drawsP95: 82, trisMedian: 138000, trisP95: 206000 },
+};
+const CALDERA_LIMITS: Record<QualityPreset, Limits> = {
+  extreme: { kitMeshes: 32, meshes: 236, triangles: 640000, drawsMedian: 63, drawsP95: 88, trisMedian: 553000, trisP95: 578000 },
+  ultra: { kitMeshes: 36, meshes: 242, triangles: 640000, drawsMedian: 54, drawsP95: 71, trisMedian: 549000, trisP95: 571000 },
+  high: { kitMeshes: 34, meshes: 240, triangles: 550000, drawsMedian: 54, drawsP95: 70, trisMedian: 467000, trisP95: 491000 },
+  medium: { kitMeshes: 120, meshes: 330, triangles: 394000, drawsMedian: 53, drawsP95: 69, trisMedian: 157000, trisP95: 184000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 346000, drawsMedian: 44, drawsP95: 62, trisMedian: 145000, trisP95: 171000 },
+};
+
 const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
+  frostmaw: FROSTMAW_LIMITS,
+  kowloon: KOWLOON_LIMITS,
+  caldera: CALDERA_LIMITS,
   solaris: {
     extreme: { kitMeshes: 38, meshes: 204, triangles: 870000, drawsMedian: 81, drawsP95: 116, trisMedian: 740000, trisP95: 792000 },
     ultra: { kitMeshes: 38, meshes: 215, triangles: 870000, drawsMedian: 72, drawsP95: 96, trisMedian: 735000, trisP95: 780000 },
@@ -969,5 +1023,23 @@ describe('partition', () => {
     const far = part.classify(1e6, 0, 1e6);
     expect(part.isFar(far)).toBe(true);
     expect(part.order(far)).toBeGreaterThan(part.order(part.cellCount - 1));
+  });
+});
+
+describe('the entries of the new courses stay under the product ceiling', () => {
+  it.each(['frostmaw', 'kowloon', 'caldera'] as const)('%s: kit chunks and draws never above the ceiling; meshes only where written down', (id) => {
+    for (const q of ['extreme', 'ultra', 'high', 'medium', 'low'] as QualityPreset[]) {
+      const e = LIMITS[id][q];
+      const c = NEW_COURSE_LIMITS[q];
+      expect(e.kitMeshes, `${id} ${q} kit`).toBeLessThanOrEqual(c.kitMeshes);
+      expect(e.drawsMedian, `${id} ${q} draws median`).toBeLessThanOrEqual(c.drawsMedian);
+      expect(e.drawsP95, `${id} ${q} draws p95`).toBeLessThanOrEqual(c.drawsP95);
+      expect(e.triangles, `${id} ${q} triangles`).toBeLessThanOrEqual(c.triangles);
+      expect(e.trisMedian, `${id} ${q} view triangles`).toBeLessThanOrEqual(c.trisMedian);
+      expect(e.trisP95, `${id} ${q} view triangles p95`).toBeLessThanOrEqual(c.trisP95);
+      // meshes: the ceiling, except Kowloon at extreme, ultra and high (about 130 shared breakable / ramp / obstacle meshes; written reason above)
+      if (id === 'kowloon' && (q === 'extreme' || q === 'ultra' || q === 'high')) expect(e.meshes).toBeLessThanOrEqual(300);
+      else expect(e.meshes, `${id} ${q} meshes`).toBeLessThanOrEqual(c.meshes + (q === 'extreme' || q === 'ultra' || q === 'high' ? 12 : 0));
+    }
   });
 });

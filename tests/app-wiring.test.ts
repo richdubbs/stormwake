@@ -22,9 +22,10 @@ import { getTrackLayout } from '../src/tracks/layouts';
 import { TRACK_BY_ID, TRACKS } from '../src/tracks/trackCatalog';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { WaterField } from '../src/water/AnalyticalWaves';
+import { NEW_COURSE_IDS, activeCourseIds } from './support/courses';
 
 describe('the race behind the title screen', () => {
-  it.each(['solaris', 'ironvale', 'synesthesia'] as const)('%s is already racing when it first shows', (id) => {
+  it.each(activeCourseIds())('%s is already racing when it first shows', (id) => {
     const layout = getTrackLayout(id);
     const spline = new TrackSpline(layout.branches);
     const bus = new EventBus();
@@ -77,12 +78,28 @@ describe('the WebGL2 wait behind the loading screen', () => {
 });
 
 describe('NEXT TRACK', () => {
+  /** The catalog with exactly the courses of `open` playable. */
+  const catalogWith = (open: readonly string[]) => TRACKS.map((t) => ({ id: t.id, playable: open.includes(t.id) }));
+
   it('cycles the playable courses in catalog order', () => {
-    expect(nextCourse(TRACKS, 'solaris')).toBe('ironvale');
-    expect(nextCourse(TRACKS, 'ironvale')).toBe('synesthesia'); // past the three locked cards
-    expect(nextCourse(TRACKS, 'synesthesia')).toBe('solaris');
-    const locked = TRACKS.map((t) => ({ id: t.id, playable: t.id !== 'synesthesia' && t.playable }));
-    expect(nextCourse(locked, 'ironvale')).toBe('solaris'); // a locked course is never offered
+    // as shipped before the three new courses opened: past the three locked cards
+    const shipped = catalogWith(['solaris', 'ironvale', 'synesthesia']);
+    expect(nextCourse(shipped, 'solaris')).toBe('ironvale');
+    expect(nextCourse(shipped, 'ironvale')).toBe('synesthesia');
+    expect(nextCourse(shipped, 'synesthesia')).toBe('solaris');
+    expect(nextCourse(catalogWith(['solaris', 'ironvale']), 'ironvale')).toBe('solaris'); // a locked course is never offered
+    // every course open: the walk follows the catalog order and wraps
+    const all = catalogWith(TRACKS.map((t) => t.id));
+    const walk = ['solaris'];
+    for (let i = 0; i < TRACKS.length; i++) walk.push(nextCourse(all, walk[walk.length - 1] as PlayableTrackId));
+    expect(walk).toEqual(['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera', 'synesthesia', 'solaris']);
+    // one of the new courses open: it sits between Ironvale and Synesthesia
+    expect(nextCourse(catalogWith(['solaris', 'ironvale', 'kowloon', 'synesthesia']), 'ironvale')).toBe('kowloon');
+    // whatever the catalog says today, the walk lands only on playable courses, in catalog order, and comes back round
+    let at: PlayableTrackId = 'solaris';
+    const seen: string[] = [];
+    do { at = nextCourse(TRACKS, at); seen.push(at); } while (at !== 'solaris' && seen.length < 8);
+    expect(seen).toEqual([...TRACKS.filter((t) => t.playable && t.id !== 'solaris').map((t) => t.id), 'solaris']);
   });
 });
 
@@ -146,7 +163,7 @@ describe('WorldCache and MaterialPool', () => {
 describe('course water options', () => {
   it('only the trip course gets the trip water, on the one shared set of uniforms', () => {
     const uniforms = new TripUniforms();
-    for (const id of ['solaris', 'ironvale'] as const) {
+    for (const id of ['solaris', 'ironvale', ...NEW_COURSE_IDS] as const) {
       const trip = tripSpecOf(TRACK_BY_ID[id], getTrackLayout(id));
       expect(trip).toBeNull();
       expect(tripWaterOptions(trip, uniforms)).toEqual({});
