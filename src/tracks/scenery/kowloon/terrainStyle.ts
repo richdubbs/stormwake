@@ -23,7 +23,25 @@ import { fbm3, ridged3 } from '../kit/noise';
 import { keyed, window01 } from '../terrain/styleKit';
 import type { FloorQuery, FloorSpec, SkipRange, SkylightSpec, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from '../terrain/styleTypes';
 import { makeSpec } from '../terrain/styleTypes';
+import * as secretOmit from './secrets/omit';
 import { kowloonSecretOmit } from './secrets/omit';
+
+/** One doorway mouth of a level route in the main loop's wall (the shape `kowloonSecretMouths()` of ./secrets/omit exports). */
+export interface SecretMouth { readonly key: string; readonly s0: number; readonly s1: number; readonly side: -1 | 1 }
+
+/**
+ * The secrets agent's doorway mouths, or none while ./secrets/omit does not export `kowloonSecretMouths` yet (the stub only has
+ * `kowloonSecretOmit`). Read through the namespace so a missing export is an empty list, not a build error.
+ */
+export function kowloonSecretMouthList(): readonly SecretMouth[] {
+  const fn = (secretOmit as unknown as { kowloonSecretMouths?: () => readonly SecretMouth[] }).kowloonSecretMouths;
+  return typeof fn === 'function' ? fn() : [];
+}
+
+/** The main-loop wall skips over every doorway mouth: the generic wall is omitted there, so the doorway is not a window in solid rock. */
+export function kowloonMouthSkips(mouths: readonly SecretMouth[] = kowloonSecretMouthList()): SkipRange[] {
+  return mouths.map((m) => ({ branch: 0, s0: m.s0, s1: m.s1, side: m.side }));
+}
 
 /** Crest of the facades along the main loop (absolute y), keyed by main distance. The lap closes: 0 and 5149 agree. */
 export const KOWLOON_CREST_KEYS: ReadonlyArray<readonly [number, number]> = [
@@ -167,7 +185,7 @@ export const kowloonTerrainStyle: TerrainStyle = {
 
   omitRow(branch: number, s: number): boolean { return kowloonSecretOmit(branch, s); },
 
-  skips(): SkipRange[] { return []; },
+  skips(): SkipRange[] { return kowloonMouthSkips(); },
 
   tunnel(def: TunnelDef): TunnelStyle {
     // the station hall: poured concrete vault, tiled floor; the market arcade: plaster arches over the stalls

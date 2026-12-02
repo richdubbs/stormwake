@@ -2,8 +2,8 @@
  * The Metro Torrent, the FLOODED METRO CONCOURSE and the Escalator Rise (main loop s 1043 to 1914).
  *
  * The hall (s 1356-1715, 54 m wide, a vault 24 m high) is a lit station: neon ribs under the vault, fluorescent tubes (some of them
- * dead), a platform lip with its safety line along the right wall, square pillars with tile bands on both walls, station blades, the
- * derailed train lying along the left wall (eight cars, rolled and half sunk, windows still lit), and an escalator running down
+ * dead), a platform lip with its safety line along the left wall, square pillars with tile bands on both walls, station blades, the
+ * derailed train lying along the right wall (eight cars, rolled and half sunk, windows still lit), and an escalator running down
  * into the flood. Everything against a wall is relief of at most 1.2 m: the hall's walls are the generic tunnel shell, which starts
  * exactly at the channel edge.
  *
@@ -14,7 +14,7 @@ import { KOW_RATES } from './patterns';
 import { PAL, TAU, box, dressable, edgeAt, hash01, panel, pointAt, quad, spanBeam, type EdgePoint } from './kit';
 
 export const HALL = { s0: 1356, s1: 1715 } as const;
-/** The train's cars lie along the left wall between these distances. */
+/** The train's cars lie along the right wall between these distances (the layout puts the derailed train on the right). */
 export const TRAIN = { s0: 1368, s1: 1532, cars: 8 } as const;
 
 export const buildKowloonConcourse: SceneryModule = (ctx) => {
@@ -83,28 +83,28 @@ export const buildKowloonConcourse: SceneryModule = (ctx) => {
     }
   }
 
-  // ── the platform lip along the right wall with its safety line ──
+  // ── the platform lip along the left wall (opposite the train) with its safety line ──
   for (let s = HALL.s0 + 30; s < HALL.s1 - 14; s += 12) {
-    edgeAt(spline, s, 1, -0.5, e);
-    if (!dressable(ctx, s, 1, true)) continue;
+    edgeAt(spline, s, -1, -0.5, e);
+    if (!dressable(ctx, s, -1, true)) continue;
     const t = e.water + 1.5;
     box(kit.surface('concrete', e.x, e.z, false), e.x, t - 0.35, e.z, 1.0, 0.7, 12.3, e.yaw);
-    const fx = -Math.cos(e.yaw); const fz = Math.sin(e.yaw);
+    const fx = Math.cos(e.yaw); const fz = -Math.sin(e.yaw);
     kit.emissive(PAL.amber, 2.6, e.x, e.z).boxAt(e.x + fx * 0.28, t + 0.02, e.z + fz * 0.28, 0.14, 0.05, 12.3, e.yaw);
   }
 
-  // ── the derailed train along the left wall ──
+  // ── the derailed train along the right wall ──
   const carLen = (TRAIN.s1 - TRAIN.s0) / TRAIN.cars;
   const trainRng = ctx.rng('kowloon:train');
   for (let c = 0; c < TRAIN.cars; c++) {
     const s = TRAIN.s0 + (c + 0.5) * carLen;
-    edgeAt(spline, s, -1, -0.6, e);
-    if (!dressable(ctx, s, -1, true)) continue;
+    edgeAt(spline, s, 1, -0.6, e);
+    if (!dressable(ctx, s, 1, true)) continue;
     const roll = (trainRng() - 0.5) * 0.5 * (c < 3 ? 1.6 : 0.8);
     const yaw = e.yaw + (trainRng() - 0.5) * 0.1;
     const sink = 0.4 + trainRng() * 1.4 + (c === 0 ? 0.9 : 0);
     const cy = e.water - sink + 2.0;
-    const fx = Math.cos(e.yaw); const fz = -Math.sin(e.yaw); // toward the channel from the left wall
+    const fx = -Math.cos(e.yaw); const fz = Math.sin(e.yaw); // toward the channel from the right wall
     const tx = -Math.sin(e.yaw); const tz = -Math.cos(e.yaw);
     const cx = e.x + fx * 0.1; const cz = e.z + fz * 0.1;
     box(kit.surface('paintedSteel', cx, cz), cx, cy, cz, 1.1, 3.8, carLen - 1.4, yaw, 0, roll);

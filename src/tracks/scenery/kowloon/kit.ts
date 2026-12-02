@@ -10,7 +10,7 @@ import type { TrackSpline } from '../../TrackSpline';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, LightSource } from '../kit/types';
 import { keyed } from '../terrain/styleKit';
-import { KOWLOON_CREST_KEYS, kowloonTerrainStyle } from './terrainStyle';
+import { KOWLOON_CREST_KEYS, kowloonSecretMouthList, kowloonTerrainStyle } from './terrainStyle';
 
 /** The neon of the city. Hex strings: the emissive kit wants them as such. */
 export const PAL = {
@@ -182,6 +182,8 @@ export function mainDoorways(ctx: BuildContext): Doorway[] {
     if ((def.secret?.parent ?? 0) !== 0) return;
     out.push({ s0: def.doorway.s0, s1: def.doorway.s1, side: def.doorway.side });
   });
+  // the level routes' mouths the secrets agent exports (the terrain style cuts its wall skips over the same ranges)
+  for (const m of kowloonSecretMouthList()) out.push({ s0: m.s0, s1: m.s1, side: m.side });
   return out;
 }
 

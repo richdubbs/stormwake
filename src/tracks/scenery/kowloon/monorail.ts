@@ -257,15 +257,15 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
     delay: 0.04 + seed * 0.03, power: 2, tumble: 0.45, bounce: 0.35, seed, appear: 0, scale: new THREE.Vector3(1, 1, 1), m: new THREE.Matrix4(),
   });
   // wreck poses: both halves lie along the RIGHT wall (the left bank stays open), one behind the other
-  const wA = loc(4790, 21.6, -0.55); const wB = loc(4767.5, 22.2, -0.45);
-  const bodyA = halfBody(pl.x, pl.z, 0, pose(-15.5, 1.6, -2.4, 0.3, -0.28, 0.2), pose(wA.x, wA.y, wA.z, yawAlong(4790) + 0.06, 0.04, 0.34), 0);
-  const bodyB = halfBody(pr.x, pr.z, Math.PI, pose(15.5, 1.6, 2.2, Math.PI + 0.2, -0.3, -0.25), pose(wB.x, wB.y, wB.z, yawAlong(4767.5) - 0.05, 0.03, 0.3), 1);
+  const wA = loc(4795, 21.2, -0.55); const wB = loc(4761, 21.8, -0.45);
+  const bodyA = halfBody(pl.x, pl.z, 0, pose(-15.5, 1.6, -2.4, 0.3, -0.28, 0.2), pose(wA.x, wA.y, wA.z, yawAlong(4795) + 0.06, 0.04, 0.34), 0);
+  const bodyB = halfBody(pr.x, pr.z, Math.PI, pose(15.5, 1.6, 2.2, Math.PI + 0.2, -0.3, -0.25), pose(wB.x, wB.y, wB.z, yawAlong(4761) - 0.05, 0.03, 0.3), 1);
 
-  // debris: concrete chunks thrown from the break; they come to rest around the shared wreck obstacles (s 4760 u 18, s 4800 u 14)
+  // debris: concrete chunks thrown from the break; they come to rest around the shared wreck obstacles (s 4760 u 21.4, s 4800 u 20.9)
   const chunks: ReadonlyArray<readonly [number, number, number, number, number]> = [
     // s, u, sx, sy, sz of the piece
-    [4758.5, 19.5, 2.4, 1.1, 1.6], [4763, 16.2, 1.5, 0.9, 2.2], [4761, 21.6, 1.8, 1.4, 1.2], [4797.5, 12.4, 2.1, 1.0, 1.4], [4803, 15.8, 1.3, 0.8, 2.0],
-    [4800.5, 10.8, 1.6, 1.2, 1.1], [4818, 20.2, 2.2, 1.0, 1.5], [4826, 17.6, 1.4, 0.9, 1.9], [4835, 21.0, 1.9, 1.1, 1.3], [4810, 14.2, 1.2, 0.8, 1.2],
+    [4758, 19.2, 2.4, 1.1, 1.6], [4762.5, 18.4, 1.5, 0.9, 2.2], [4761, 23.2, 1.8, 1.4, 1.2], [4796.5, 18.2, 2.1, 1.0, 1.4], [4803.5, 19.4, 1.3, 0.8, 2.0],
+    [4800.5, 23.0, 1.6, 1.2, 1.1], [4818, 21.0, 2.2, 1.0, 1.5], [4826, 18.6, 1.4, 0.9, 1.9], [4835, 21.4, 1.9, 1.1, 1.3], [4780, 17.6, 1.2, 0.8, 1.2],
   ];
   const debris: Body[] = chunks.map(([s, u, sx, sy, sz], i) => {
     const w = loc(s, u, -0.1 + rng() * 0.45);
