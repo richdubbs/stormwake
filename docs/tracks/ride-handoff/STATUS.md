@@ -2,6 +2,8 @@
 
 Written 2026-12-01 about 21:10 local, when the work moved from the owner's PC to a cloud session.
 
+**Update 2026-12-02: the cloud session has run the "To do" list below. Read `CLOUD-REPORT.md` (same folder) first: what passed, what failed, what was not checked, and what must still run on a local GPU.**
+
 ## What the owner wants (their words)
 
 "the synesthesia track is underwhelming, the effects and stuff are good but the track itself is just a bunch of straight aways, i like having all the secret shortcuts and stuff and this has basically none. you made a real race track instead of a "theme park ride" with hidden things to uncover."
