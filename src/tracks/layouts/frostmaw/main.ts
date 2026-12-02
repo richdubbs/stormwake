@@ -283,7 +283,7 @@ function wallKeys(): Array<readonly [number, WallKind]> {
  * is shallow there (4 m, eased over 40 m each way), so the lower roof stays below the upper seabed.
  */
 function depthKeys(): Keys {
-  return [[0, 14], [2430, 14], [2470, 4], [2575, 4], [2620, 14]];
+  return [[0, 14], [2370, 14], [2410, 4], [2575, 4], [2620, 14]];
 }
 
 /** Every envelope of the main loop, exported so a test can check that the keys stay strictly sorted. */
