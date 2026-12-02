@@ -9,7 +9,8 @@ import { createTrackSample, type TrackSample } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, LightSource } from '../kit/types';
-import { kowloonTerrainStyle } from './terrainStyle';
+import { keyed } from '../terrain/styleKit';
+import { KOWLOON_CREST_KEYS, kowloonTerrainStyle } from './terrainStyle';
 
 /** The neon of the city. Hex strings: the emissive kit wants them as such. */
 export const PAL = {
@@ -321,3 +322,31 @@ export function hash01(n: number): number { const x = Math.sin(n * 127.1 + 311.7
 
 /** Anchor cell for kit builders: the kit re-partitions by position, so any point of the prop will do. */
 export const anchor = (v: number): number => Math.round(v / 40) * 40;
+
+// ───────────────────────────── dressing rules ─────────────────────────────
+
+const doorwayMemo = new WeakMap<object, Doorway[]>();
+/** True when a wall mark may hang on `side` of the main loop at s: not over a doorway, an omitted row or inside a tunnel. */
+export function dressable(ctx: BuildContext, s: number, side: -1 | 1, allowTunnel = false): boolean {
+  let dw = doorwayMemo.get(ctx.layout);
+  if (!dw) { dw = mainDoorways(ctx); doorwayMemo.set(ctx.layout, dw); }
+  return !inDoorway(dw, side, s) && !omitted(s) && (allowTunnel || !inTunnel(ctx, s));
+}
+
+/** Absolute crest elevation of the facades at main distance s (terrain style keys). */
+export const crestAt = (s: number): number => keyed(KOWLOON_CREST_KEYS, wrapLap(s));
+
+/** Main distances inside any of the half-open ranges. */
+export function inRanges(s: number, ranges: ReadonlyArray<readonly [number, number]>): boolean {
+  for (const r of ranges) if (s >= r[0] && s < r[1]) return true;
+  return false;
+}
+
+/** Emissive tint choices of a lit window. */
+export const WINDOW_TINTS: ReadonlyArray<readonly [string, number]> = [
+  [PAL.sodium, 0.5], [PAL.cyan, 0.68], [PAL.pink, 0.82], [PAL.ice, 0.94], [PAL.green, 1],
+];
+export function pickTint(r: number): string {
+  for (const [c, edge] of WINDOW_TINTS) if (r < edge) return c;
+  return PAL.sodium;
+}
