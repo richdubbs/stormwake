@@ -148,7 +148,14 @@ describe('RouteGuard', () => {
 });
 
 describe('a person-flagged boat that an AI drives round the lap', () => {
-  it('announces no find and never has its cursor on a hidden route, on a full lap in a field of twelve', () => {
+  // The boat is flagged as a person, so the doorways are open to it (a rival meets an ordinary wall there). An AI line scrapes the
+  // outside wall of a bend now and then, and where that wall has a doorway the hull leaves through it: that is the doorway working,
+  // and whether a given lap does it depends on the exact trajectory (it differs from one platform's floating point to the next:
+  // the Mirror World doorway on seed 11 here, the Rabbit Hole on seeds 1 and 2, neither on the 13 others tried). So the lap does not
+  // assert that no hull ever finds a route. It asserts what the guard is for: no rival ever has its cursor on a hidden route, and
+  // the person-flagged hull's cursor is taken onto a route only through that route's own doorway, never by a tail, a merge or a
+  // flight over the wall, and every find announced is one of those.
+  it('never puts a rival on a hidden route, and puts this boat there only through a doorway, on a full lap in a field of twelve', () => {
     const water = new WaterField(spline, TRACK_BY_ID.synesthesia.waves);
     const bus = new EventBus();
     const base = defaultRaceConfig('synesthesia', 'arcade', 'valkyrie', 0);
@@ -157,22 +164,42 @@ describe('a person-flagged boat that an AI drives round the lap', () => {
     const driver = createAIDirector({ sim: session.sim, layout, spline });
     driver.addRacer(session.player, 'apexCarver', 4242); // isPlayer stays true: this boat meets the projector as a person does
     const inputs: BoatInput[] = Array.from({ length: 12 }, () => createBoatInput());
-    const finds: string[] = [];
-    bus.on('secret', (e) => finds.push(`boat ${e.boat} branch ${e.other}`));
+    const finds: { boat: number; branch: number }[] = [];
+    bus.on('secret', (e) => finds.push({ boat: e.boat, branch: e.other }));
     session.begin();
     const info = { progress: session.progress, playerId: 0, racing: false, lapCount: 1, time: 0 };
-    let onRoute = 0;
+    let rivalTicksOnRoute = 0;
+    const throughDoorway: number[] = [];
+    const elsewhere: string[] = [];
+    const prevBranch = new Array<number>(12).fill(0);
+    const prevMainS = new Array<number>(12).fill(0);
     for (let tick = 0; tick < 200 / FIXED_DT && !session.progress[0]!.finished; tick++) {
       info.racing = session.phase === 'racing';
       info.time = session.sim.time;
       driver.update(inputs, FIXED_DT, info);
       session.fixedStep(inputs[0]!, FIXED_DT);
-      for (const b of session.sim.boats) if (b.cursor.branch > 0) onRoute++;
+      session.sim.boats.forEach((b, i) => {
+        if (i > 0 && b.cursor.branch > 0) rivalTicksOnRoute++;
+        if (i === 0 && prevBranch[0] === 0 && b.cursor.branch > 0) {
+          // taken onto a route from the main loop: through that route's doorway window, or not?
+          const route = b.cursor.branch;
+          const door = layout.branches[route]!.doorway;
+          const from = prevMainS[0]!;
+          if (door && from >= door.s0 - 3 && from <= door.s1 + 3) throughDoorway.push(route);
+          else elsewhere.push(`branch ${route} from main s ${from.toFixed(0)}`);
+        }
+        prevBranch[i] = b.cursor.branch;
+        if (b.cursor.branch === 0) prevMainS[i] = b.cursor.mainS;
+      });
     }
     driver.dispose();
     session.dispose();
     expect(session.progress[0]!.finished, 'the lap was driven').toBe(true);
-    expect(finds, 'a lap of the main line announces no find').toEqual([]);
-    expect(onRoute, 'ticks any boat had its cursor on a hidden route').toBe(0);
+    expect(rivalTicksOnRoute, 'ticks any rival had its cursor on a hidden route').toBe(0);
+    expect(elsewhere, 'a route taken by something other than its doorway').toEqual([]);
+    for (const f of finds) {
+      expect(f.boat, 'only the person-flagged boat can find anything').toBe(0);
+      expect(throughDoorway, `find on branch ${f.branch} came through its doorway`).toContain(f.branch);
+    }
   }, 240_000);
 });
