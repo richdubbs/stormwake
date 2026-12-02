@@ -8,6 +8,9 @@
  * with transform: scale(k) (k = min(w/1280, h/720)), so 1920x1080 is k=1.5 and 4K is k=3 and the
  * layout never changes. The stage is always >= 1280x720 reference px (wider/taller screens get extra
  * room), so anchor HUD to the stage edges and centre menu content with a max-width.
+ * PHONES: a viewport whose short side is under 560 CSS px gets a compact stage instead (>= 960x540 landscape,
+ * >= 540x900 portrait; see ui/touch/layout.ts) and `.sw-root[data-layout="compact-landscape|compact-portrait"]`.
+ * The per-screen overrides for those live in ui/touch/phoneCss.ts. `--sw-tap` is 44 CSS px in reference px.
  *
  * PERFORMANCE RULES: no backdrop-filter in the HUD (it re-blurs the live 3D scene every frame).
  * Menus may use `.sw-panel` (blurred) sparingly. Animate transform/opacity only.
@@ -150,6 +153,10 @@ export const UI_CSS = /* css */ `
 .sw-hints { display: flex; gap: 22px; align-items: center; font-size: 15px; letter-spacing: .12em; text-transform: uppercase; color: var(--sw-dim); }
 .sw-hints > span { display: inline-flex; align-items: center; white-space: nowrap; }
 .sw-root[data-input="kb"] .sw-pad-only, .sw-root[data-input="pad"] .sw-kb-only { display: none !important; }
+/* touch: no key or pad glyphs at all; the touch-only hints show only here */
+.sw-root[data-input="touch"] .sw-kb-only, .sw-root[data-input="touch"] .sw-pad-only, .sw-root:not([data-input="touch"]) .sw-touch-only, .sw-root[data-input="touch"] .sw-no-touch { display: none !important; }
+/* touch: the key / pad prompt strips mean nothing, so the strips and the page-bumper keys go too */
+.sw-root[data-input="touch"] :is(.ts-hints, .bs-bottom__l, .sw-pause__hints, .rs-hints, .tr-drop__hints, .nm__hints, .lb-hints, .mp-hints, .sw-set__foot, .sw-set__bump) { display: none !important; }
 
 /* ── stat bars ─────────────────────────────────────────── */
 .sw-bar { position: relative; height: 12px; background: rgba(120,170,200,.16); clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); overflow: hidden; }

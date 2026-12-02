@@ -9,8 +9,9 @@ import type {
   BoatId, ChampionshipView, EventMode, GameMode, HudModel, PlayableTrackId, RaceResults, TrackLayout,
   UINav, UISound,
 } from '../core/types';
-import type { UIActions } from '../core/contracts';
+import type { TouchUiOptions, UIActions } from '../core/contracts';
 import type { MultiplayerUIActions, NetResultsView } from '../net/uiTypes';
+import type { LayoutKind } from './touch/layout';
 
 /** Everything a screen or HUD part may use. Built once by UIRoot. */
 export interface UIContext {
@@ -39,8 +40,12 @@ export interface UIContext {
   frame(fn: (dt: number, t: number) => void): () => void;
   /** Register a CSS block once (idempotent per `key`). Use the tokens from kit/theme.ts. */
   addStyle(key: string, css: string): void;
-  /** Reference-pixel size of the stage (always >= 1280x720). */
+  /** Reference-pixel size of the stage (at least 1280x720, or the phone references below). */
   stageSize(): { width: number; height: number };
+  /** The touch layer (phone UI), when this build has one. Absent in older harnesses: always use `ctx.touch?.`. */
+  readonly touch?: TouchUiOptions | null;
+  /** Which stage layout is in use (also `data-layout` on `.sw-root`): standard, or a phone in landscape / portrait. */
+  layoutKind?(): LayoutKind;
 }
 
 /** Every full-screen page implements this. UIRoot owns visibility (`hidden` attribute) and focus. */

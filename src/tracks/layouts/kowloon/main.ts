@@ -273,8 +273,9 @@ function wKeys(): Keys {
     [0, 36], [at('boulevard', 0.9), 36], [at('busJam', 0.1), 33], [at('busJam', 0.9), 33], [at('gantry', 0.4), 29],
     [at('overpass', 0.5), 26], [at('torrent', 0.15), 24], [at('torrent', 0.85), 22], [at('station', 0.2), 27], [at('station', 0.85), 27],
     [at('stairs', 0.3), 20], [at('viaduct', 0.2), 17], [at('knot', 0.2), 16], [at('exit', 0.5), 16],
-    [at('marketW', 0.3), 16], [at('marketW', 0.4), 18], [at('marketW', 0.62), 18], [at('marketW', 0.74), 15], [at('marketE', 0.5), 15], [at('marketOut', 1), 16], [at('harbor', 0.15), 24], [at('harbor', 0.6), 36],
-    [at('freighter', 0.2), 38], [at('leap', 0.9), 40], [at('basin', 0.5), 44], [at('craneYard', 0.2), 34], [at('craneYard', 1), 30],
+    [at('marketW', 0.3), 16], [at('marketW', 0.4), 18], [at('marketW', 0.62), 18], [at('marketW', 0.74), 15], [at('marketE', 0.5), 15], [at('marketOut', 1), 16], [at('harbor', 0.15), 24], [at('harbor', 0.6), 30],
+    [at('freighter', 0.2), 32], [at('leap', 0.9), 36], [at('basin', 0.15), 40], [at('basin', 0.5), 42], [at('basin', 0.9), 40],
+    [at('craneYard', 0.1), 29], [at('craneYard', 0.45), 30], [at('craneYard', 0.7), 28], [at('craneYard', 1), 27],
     [at('canal', 0.5), 26], [at('onramp', 0.5), 24], [at('onramp', 1), 26], [lapPlanar - 160, 30], [lapPlanar, 36],
   ]);
 }
@@ -282,11 +283,13 @@ function wKeys(): Keys {
 function wavesKeys(): Keys {
   const at = kowloonAt;
   const { lapPlanar } = buildKowloonPath();
+  // The catalog's storm (swell 1.2 m, chop 0.7 m) is scaled down where the line has to be held: the open basin and the yard
+  // carry the most, the stations and canals the least.
   return strict([
-    [0, 0.5], [at('busJam', 0.5), 0.6], [at('overpass', 0.5), 0.45], [at('torrent', 0.1), 0.3], [at('station', 0.3), 0.15],
-    [at('stairs', 0.5), 0.2], [at('knot', 0.5), 0.3], [at('marketW', 0.5), 0.3], [at('marketOut', 1), 0.35], [at('harbor', 0.4), 0.9],
-    [at('freighter', 0.5), 0.8], [at('leap', 0.5), 0.7], [at('basin', 0.5), 0.95], [at('craneYard', 0.5), 0.8], [at('canal', 0.5), 0.8],
-    [at('onramp', 0.5), 0.55], [lapPlanar, 0.5],
+    [0, 0.4], [at('busJam', 0.5), 0.5], [at('overpass', 0.5), 0.4], [at('torrent', 0.1), 0.3], [at('station', 0.3), 0.15],
+    [at('stairs', 0.5), 0.2], [at('knot', 0.5), 0.3], [at('marketW', 0.5), 0.3], [at('marketOut', 1), 0.35], [at('harbor', 0.4), 0.65],
+    [at('freighter', 0.5), 0.6], [at('leap', 0.5), 0.5], [at('basin', 0.5), 0.6], [at('craneYard', 0.5), 0.55], [at('canal', 0.5), 0.6],
+    [at('onramp', 0.5), 0.45], [lapPlanar, 0.4],
   ]);
 }
 
