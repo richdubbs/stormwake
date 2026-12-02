@@ -13,7 +13,7 @@ import { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import { KOW_RATES } from './patterns';
 import { PAL, TAU, clearOf, edgeAt, type EdgePoint } from './kit';
-import { addSwarm, type SwarmItem } from './swarm';
+import { addSwarm, createLampMaterial, type SwarmItem } from './swarm';
 
 /** Cranes of the yard: [s, side, animated]. The last (animated, hard) one is the tell crane beside the monorail's start. */
 export const CRANES: ReadonlyArray<readonly [number, -1 | 1, boolean]> = [
@@ -43,6 +43,7 @@ const _v = new THREE.Vector3();
 export const buildKowloonCraneYard: SceneryModule = (ctx) => {
   const { kit } = ctx;
   const beacon = ctx.fx.pulseStrip(PAL.red, KOW_RATES.beaconBlinkHz, 3.8);
+  const swingers: SwingCrane[] = [];
 
   CRANES.forEach(([s, side, animated], ci) => {
     const f = craneFrame(ctx, s, side);
@@ -69,7 +70,7 @@ export const buildKowloonCraneYard: SceneryModule = (ctx) => {
       kit.emissive(PAL.sodium, 2.0, f.x, f.z).box(m(1.3, BOOM_Y + 2.6, 5, 0.2, 1.2, 2.4));
       kit.custom(beacon, f.x, f.z).box(m(0, BOOM_Y + 1.6, -BOOM_LEN + 14, 0.7, 0.7, 0.7));
     } else {
-      addSwingCrane(ctx, f, ci, ci === TELL_CRANE, beacon);
+      swingers.push({ f, index: ci, tell: ci === TELL_CRANE, phase: ci * 1.37, sway: 0.05, swing: 0.08 });
     }
     if (ci % 2 === 0) {
       const p = m(0, BOOM_Y + 2, -BOOM_LEN + 14, 1, 1, 1).elements;
@@ -77,23 +78,24 @@ export const buildKowloonCraneYard: SceneryModule = (ctx) => {
     }
   });
 
-  // ── marker lamps along the basin's banks (cosmetic family) ──
+  addSwingCranes(ctx, swingers, beacon);
+
+  // ── marker lamps along the basin's banks (cosmetic family): one instanced mesh, cyan on one bank and pink on the other ──
+  const lamps: SwarmItem[] = [];
   for (const side of [-1, 1] as const) {
-    const items: SwarmItem[] = [];
     const e = {} as EdgePoint;
     for (let s = 3745; s < 4585; s += 14) {
       edgeAt(ctx.spline, s, side, 3.0, e);
       const g = ctx.ground.heightAt(e.x, e.z);
       const y = g > -900 ? g : e.water;
       if (clearOf(ctx).blocked(e.x, y + 1, e.z, 0.5, s)) continue;
-      items.push({ x: e.x, y: y + 1.4, z: e.z, phase: (s * 0.07) % 1, tint: 0 });
+      lamps.push({ x: e.x, y: y + 1.4, z: e.z, phase: (s * 0.07) % 1, tint: side < 0 ? 0 : 1 });
     }
-    if (!items.length) continue;
-    const mid = items[items.length >> 1]!;
-    const geo = new THREE.SphereGeometry(0.5, 7, 5);
+  }
+  if (lamps.length) {
     addSwarm(ctx, {
-      name: 'kowloon:buoys', geometry: geo, material: ctx.materials.emissive(side < 0 ? PAL.cyan : PAL.pink, 3.0), items, tints: null,
-      centre: new THREE.Vector3(mid.x, mid.y, mid.z), radius: 460, wake: 300,
+      name: 'kowloon:buoys', geometry: new THREE.SphereGeometry(0.5, 7, 5), material: createLampMaterial('kowloon:buoyLamp'), ownsMaterial: true,
+      items: lamps, tints: [PAL.cyan, PAL.pink], tintScale: 3.0, wake: 300,
       pose: (it, t, m) => {
         m.makeScale(1, 1, 1);
         m.setPosition(it.x, it.y + 0.12 * Math.sin(t * TAU * 0.3 + it.phase * TAU), it.z);
@@ -102,63 +104,93 @@ export const buildKowloonCraneYard: SceneryModule = (ctx) => {
   }
 };
 
-/** A quay crane whose jib sways and whose load swings under it; `tell` ties the sway to the monorail collapse. */
-function addSwingCrane(ctx: BuildContext, f: CraneFrame, index: number, tell: boolean, beacon: THREE.Material): void {
+interface SwingCrane { f: CraneFrame; index: number; tell: boolean; phase: number; sway: number; swing: number }
+
+const _p = new THREE.Vector3();
+const _one = new THREE.Vector3(1, 1, 1);
+const _q = new THREE.Quaternion();
+const _qh = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _jib = new THREE.Matrix4();
+const _hook = new THREE.Matrix4();
+const _loc = new THREE.Matrix4();
+const _yAxis = new THREE.Vector3(0, 1, 0);
+
+/**
+ * The quay cranes whose jib sways and whose load swings under it (the one nearest the monorail ties its sway to the collapse),
+ * as FOUR instanced meshes for all of them (steel, lit parts, beacon, load): a crane is one instance of each, so the three cranes
+ * cost four draws together instead of four each. Every instance matrix is rewritten while the camera is near.
+ */
+function addSwingCranes(ctx: BuildContext, cranes: SwingCrane[], beacon: THREE.Material): void {
+  if (!cranes.length) return;
   const steelB = new GeoBuilder();
   steelB.boxAt(0, 0, -BOOM_LEN / 2 + 14, 2.4, 2.4, BOOM_LEN);
   steelB.boxAt(0, -1, 14, 6, 5, 6);
   steelB.boxAt(-1.9, 0.6, 7, 3, 3, 3);
   steelB.boxAt(0, 4.2, -2, 1.2, 8, 1.2);
-  const steel = new THREE.Mesh(steelB.build(false), ctx.materials.surface('paintedSteel'));
   const loadB = new GeoBuilder();
   loadB.boxAt(0, -22, 0, 0.12, 22, 0.12);
   loadB.boxAt(0, -33.6, 0, 2.4, 2.6, 12);
-  const load = new THREE.Mesh(loadB.build(false), ctx.materials.surface(index % 2 ? 'terracotta' : 'canvasCyan'));
   const glowB = new GeoBuilder();
   glowB.boxAt(1.3, 0.6, 7, 0.2, 1.2, 2.4);
   glowB.boxAt(0, 0.1, -BOOM_LEN + 14, 0.2, 0.2, 40);
-  const glow = new THREE.Mesh(glowB.build(false), ctx.materials.emissive(PAL.sodium, 2.4));
   const beaconB = new GeoBuilder();
   beaconB.boxAt(0, 1.8, -BOOM_LEN + 14, 0.7, 0.7, 0.7);
-  const bcn = new THREE.Mesh(beaconB.build(false), beacon);
-  for (const mesh of [steel, glow, bcn, load]) { mesh.castShadow = false; mesh.receiveShadow = false; }
-  const jib = new THREE.Group();
-  jib.name = `kowloon:crane${index}`;
-  jib.position.set(f.x, f.y + BOOM_Y, f.z);
-  jib.rotation.y = f.yaw;
-  jib.add(steel, glow, bcn);
-  // the load hangs from the trolley, 22 m out along the boom
-  const hook = new THREE.Group();
-  hook.position.set(0, 0, -22);
-  hook.add(load);
-  jib.add(hook);
-  ctx.root.add(jib);
-  const phase = index * 1.37;
+  const specs: Array<[string, GeoBuilder, THREE.Material]> = [
+    ['steel', steelB, ctx.materials.surface('paintedSteel')],
+    ['glow', glowB, ctx.materials.emissive(PAL.sodium, 2.4)],
+    ['beacon', beaconB, beacon],
+    ['load', loadB, ctx.materials.surface('canvasCyan')],
+  ];
+  const meshes = specs.map(([n, b, mat]) => {
+    const mesh = new THREE.InstancedMesh(b.build(false), mat, cranes.length);
+    mesh.name = `kowloon:crane:${n}`;
+    mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    ctx.root.add(mesh);
+    b.clear();
+    return mesh;
+  });
+  const [steelM, glowM, beaconM, loadM] = meshes as [THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh, THREE.InstancedMesh];
   const catIndex = ctx.layout.catastrophes.findIndex((c) => c.id === 'monorailCollapse');
-  let sway = 0.05;
-  let swing = 0.08;
+
+  const write = (c: SwingCrane, i: number, time: number): void => {
+    // jib: yaws about the crane's vertical axis; the load hangs from the trolley, 22 m out along the boom, and swings on two axes
+    _q.setFromAxisAngle(_yAxis, c.f.yaw + c.sway * Math.sin(time * TAU * 0.14 + c.phase));
+    _jib.compose(_p.set(c.f.x, c.f.y + BOOM_Y, c.f.z), _q, _one);
+    steelM.setMatrixAt(i, _jib); glowM.setMatrixAt(i, _jib); beaconM.setMatrixAt(i, _jib);
+    _e.set(c.swing * 0.5 * Math.sin(time * TAU * 0.23 + c.phase), 0, c.swing * Math.sin(time * TAU * 0.3 + c.phase * 1.7), 'XYZ');
+    _qh.setFromEuler(_e);
+    _hook.multiplyMatrices(_jib, _loc.compose(_p.set(0, 0, -22), _qh, _one));
+    loadM.setMatrixAt(i, _hook);
+  };
+  const flush = (): void => { for (const m of meshes) m.instanceMatrix.needsUpdate = true; };
+  cranes.forEach((c, i) => write(c, i, 0));
+  flush();
+
   const part: DynamicPart = {
-    update(_dt, time, _cam, world: WorldState | null): void {
-      let target = tell ? 0.09 : 0.04;
-      let load = tell ? 0.16 : 0.08;
-      if (tell && world && catIndex >= 0) {
-        const c = world.catastrophes[catIndex];
-        if (c && c.phase === 1) { target = 0.2; load = 0.34; }
-        else if (c && c.phase === 2) { target = 0.02; load = 0.04; }
-      }
-      // slow: sway at about 0.14 Hz, load at 0.3 Hz; the amplitude eases toward its target
-      sway += (target - sway) * 0.02;
-      swing += (load - swing) * 0.02;
-      jib.rotation.y = f.yaw + sway * Math.sin(time * TAU * 0.14 + phase);
-      hook.rotation.z = swing * Math.sin(time * TAU * 0.3 + phase * 1.7);
-      hook.rotation.x = swing * 0.5 * Math.sin(time * TAU * 0.23 + phase);
+    update(_dt, time, camera, world: WorldState | null): void {
+      let near = false;
+      for (const c of cranes) if (Math.hypot(camera.position.x - c.f.x, camera.position.z - c.f.z) < 1500) { near = true; break; }
+      if (!near) return;
+      cranes.forEach((c, i) => {
+        let target = c.tell ? 0.09 : 0.04;
+        let load = c.tell ? 0.16 : 0.08;
+        if (c.tell && world && catIndex >= 0) {
+          const cat = world.catastrophes[catIndex];
+          if (cat && cat.phase === 1) { target = 0.2; load = 0.34; }
+          else if (cat && cat.phase === 2) { target = 0.02; load = 0.04; }
+        }
+        // slow: sway at about 0.14 Hz, load at 0.3 Hz; the amplitude eases toward its target
+        c.sway += (target - c.sway) * 0.02;
+        c.swing += (load - c.swing) * 0.02;
+        write(c, i, time);
+      });
+      flush();
     },
     dispose(): void {
-      jib.removeFromParent();
-      steelB.clear(); loadB.clear(); glowB.clear(); beaconB.clear();
-      for (const mesh of [steel, glow, bcn, load]) mesh.geometry.dispose();
+      for (const m of meshes) { m.removeFromParent(); m.geometry.dispose(); m.dispose(); }
     },
-    bounds: { x: f.x, y: f.y + BOOM_Y, z: f.z, radius: 50, cullDist: 420, objects: [jib] },
   };
   ctx.addDynamic(part);
 }
