@@ -269,7 +269,7 @@ function wavesKeys(): Keys {
   const lip = leapLipD();
   return [
     [0, 0.3], [at('sweep', 0.5), 0.55], [at('bayA', 0.5), 0.95], [at('mound', 0.5), 0.8], [at('geyser', 0.5), 1.1], [at('bayC', 1), 0.8],
-    [at('cavern', 0.1), 0.45], [at('cavern', 0.9), 0.4], [at('whirl', 0.15), 1.05], [at('whirl', 0.85), 1.2], [at('rim', 1), 0.9],
+    [at('cavern', 0.1), 0.45], [at('cavern', 0.9), 0.4], [at('whirl', 0.15), 0.6], [at('whirl', 0.85), 0.6], [at('rim', 1), 0.7],
     [at('gauntB', 0.5), 0.75], [lip - 150, 0.35], [lip - 60, 0.2], [lip + 120, 0.2], [lapPlanar, 0.3],
   ];
 }

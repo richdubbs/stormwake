@@ -156,7 +156,7 @@ export function buildCalderaRamps(): RampDef[] {
     branch: MAIN, s: r1(CALDERA_LIP_S - LEAP_RAMP.length / 2), u: 0, width: LEAP_RAMP.width, length: LEAP_RAMP.length, height: LEAP_RAMP.height, kind: 'stone',
   };
   // after the rig collapse: a fallen plank of the derrick on the inner third of the rim
-  list[RAMP_INDEX.rigPlank] = ramp(S('whirl', 0.56), -0.62, 12, 22, 2.2, 'railcar', { catastrophe: CATASTROPHE_ID, yawDeg: 10 });
+  list[RAMP_INDEX.rigPlank] = ramp(S('whirl', 0.47), -0.3, 12, 26, 1.6, 'railcar', { catastrophe: CATASTROPHE_ID, yawDeg: 10 });
   return list;
 }
 
@@ -180,9 +180,9 @@ export function buildCalderaObstacles(): ObstacleDef[] {
   // Basalt Arch Gauntlet: five arches climbing out of the caldera, never in the obsidian wall's mouth or rejoin ranges
   arch(S('gauntA', 0.3), 3, 28); arch(S('gauntA', 0.75), 3, 28); arch(S('gauntB', 0.6), 3, 28); arch(S('gauntB', 0.88), 3, 28); arch(S('gauntC', 0.88), 3, 28);
   // after the lap-2 rig collapse: the platform, the fallen derrick and a heap, all on the inner third of the rim
-  obs('wreck', S('whirl', 0.14), -0.62, 6.5, 7, CATASTROPHE_ID);
-  obs('crane', S('whirl', 0.47), -0.7, 3.5, 22, CATASTROPHE_ID);
-  obs('wreck', S('whirl', 0.52), -0.5, 4, 4, CATASTROPHE_ID);
+  obs('wreck', S('whirl', 0.43), -0.62, 6.5, 7, CATASTROPHE_ID);
+  obs('crane', S('whirl', 0.5), -0.7, 3.5, 22, CATASTROPHE_ID);
+  obs('wreck', S('whirl', 0.55), -0.5, 4, 4, CATASTROPHE_ID);
   return out;
 }
 
