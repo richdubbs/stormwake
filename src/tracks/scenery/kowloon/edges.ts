@@ -90,15 +90,37 @@ export function planEdges(inp: PlanInput): EdgePlan {
 
   for (const side of [-1, 1] as const) {
     // posts: staggered by half a spacing between the sides
-    for (let s = side < 0 ? 0 : EDGE.postSpacing / 2; s < L;) {
-      const d = dense(s);
+    const make = (s: number, d: boolean): EdgeMarker | null => {
       const e = edgeAt(spline, s, side, 0, edgeScratch);
       const soft = e.wall === 'soft';
-      const out = soft ? QUAY_OUT_M : -RELIEF_M;
-      const p = edgeAt(spline, s, side, out, edgeScratch);
-      if (!skipAt(inp, s, side, p)) plan.posts.push({ s, side, dense: d, soft, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+      const p = edgeAt(spline, s, side, soft ? QUAY_OUT_M : -RELIEF_M, edgeScratch);
+      return skipAt(inp, s, side, p) ? null : { s, side, dense: d, soft, x: p.x, y: p.y, z: p.z, yaw: p.yaw };
+    };
+    const mine: EdgeMarker[] = [];
+    for (let s = side < 0 ? 0 : EDGE.postSpacing / 2; s < L;) {
+      const d = dense(s);
+      const m = make(s, d);
+      if (m) mine.push(m);
       s += d ? EDGE.denseSpacing : EDGE.postSpacing;
     }
+    // the seam of the lap: the walk starts at a different offset on each side and ends wherever the spacing leaves it, so the
+    // gap across the start line can be up to a spacing and a half; evenly spaced posts across it close the gap
+    if (mine.length > 1) {
+      const first = mine[0]!; const last = mine[mine.length - 1]!;
+      const closing = first.s + L - last.s;
+      if (closing > EDGE.postSpacing + 0.01) {
+        const n = Math.ceil(closing / EDGE.postSpacing) - 1;
+        const tail: EdgeMarker[] = []; const head: EdgeMarker[] = [];
+        for (let k = 1; k <= n; k++) {
+          const s = last.s + (closing * k) / (n + 1);
+          const m = make(s >= L ? s - L : s, dense(s >= L ? s - L : s));
+          if (m) (s >= L ? head : tail).push(m);
+        }
+        mine.push(...tail);
+        mine.unshift(...head);
+      }
+    }
+    plan.posts.push(...mine);
     // studs
     const step = inp.studStep ?? EDGE.studSpacing;
     for (let s = step * 0.5 + (side > 0 ? step * 0.5 : 0); s < L; s += step) {

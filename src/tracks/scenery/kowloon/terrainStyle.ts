@@ -34,7 +34,10 @@ export interface SecretMouth { readonly key: string; readonly s0: number; readon
  * `kowloonSecretOmit`). Read through the namespace so a missing export is an empty list, not a build error.
  */
 export function kowloonSecretMouthList(): readonly SecretMouth[] {
-  const fn = (secretOmit as unknown as { kowloonSecretMouths?: () => readonly SecretMouth[] }).kowloonSecretMouths;
+  const ns = secretOmit as unknown as { kowloonSecretMouths?: () => readonly SecretMouth[] };
+  // `in`, not a bare property read: a module that does not have the export (the stub; a test double) must not throw
+  if (!('kowloonSecretMouths' in ns)) return [];
+  const fn = ns.kowloonSecretMouths;
   return typeof fn === 'function' ? fn() : [];
 }
 
