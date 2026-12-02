@@ -16,7 +16,7 @@ export interface SwarmItem {
 }
 
 export interface SwarmOptions {
-  name: 'kowloon:motes' | 'kowloon:crowd';
+  name: 'kowloon:motes' | 'kowloon:crowd' | 'kowloon:buoys';
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   items: readonly SwarmItem[];
