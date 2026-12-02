@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { createRng, DEG, wrapAngle } from '../core/math';
+import { FLASH_ATTACK_S, FLASH_MIN_ONSET_SPACING_S, FLASH_RELEASE_S } from '../core/flashSafety';
 
 const MAX_STROKES = 6;
 
@@ -26,6 +27,8 @@ export class LightningDirector {
 
   private readonly rng: () => number;
   private enabled = false;
+  /** Flash-safe discharges: a soft attack, one or two strokes and every onset at least FLASH_MIN_ONSET_SPACING_S apart. */
+  private safe = false;
   private timer = Infinity;
   private age = -1;
   private value = 0;
@@ -48,6 +51,8 @@ export class LightningDirector {
   get isEnabled(): boolean { return this.enabled; }
   /** Seconds until the next scheduled strike (Infinity when disabled). */
   get timeToNext(): number { return this.timer; }
+
+  setSafe(on: boolean): void { this.safe = on; }
 
   setEnabled(on: boolean): void {
     if (on === this.enabled) return;
@@ -76,11 +81,19 @@ export class LightningDirector {
     this.boltSeed = rng();
     this.boltVisible = this.strength > 0.8 || rng() < 0.45;
 
-    // A real discharge is a leader stroke followed by a few return strokes.
-    this.strokeCount = 2 + Math.floor(rng() * 3);
+    // A real discharge is a leader stroke followed by a few return strokes. The flash-safe form is a leader and at most one
+    // return stroke, the onsets more than the strobe spacing apart, each a soft swell and a slow fall.
+    this.strokeCount = this.safe ? 1 + Math.floor(rng() * 2) : 2 + Math.floor(rng() * 3);
     let t = 0;
     for (let i = 0; i < this.strokeCount; i++) {
       this.strokeAt[i] = t;
+      if (this.safe) {
+        this.strokeAmp[i] = this.strength * (i === 0 ? 1 : 0.55 + rng() * 0.3);
+        this.strokeTau[i] = FLASH_RELEASE_S * (0.9 + rng() * 0.3);
+        this.lastStrokeAt = t;
+        t += FLASH_MIN_ONSET_SPACING_S * 1.2 + rng() * 0.25;
+        continue;
+      }
       this.strokeAmp[i] = this.strength * (i === 1 ? 1 : 0.45 + rng() * 0.5);
       this.strokeTau[i] = 0.035 + rng() * 0.07 + (i === this.strokeCount - 1 ? 0.07 : 0);
       this.lastStrokeAt = t;
@@ -117,12 +130,14 @@ export class LightningDirector {
     for (let i = 0; i < this.strokeCount; i++) {
       const u = age - this.strokeAt[i]!;
       if (u < 0) continue;
-      const rise = 0.012;
-      const s = this.strokeAmp[i]! * (u < rise ? 0.55 + 0.45 * (u / rise) : Math.exp(-(u - rise) / this.strokeTau[i]!));
+      const rise = this.safe ? FLASH_ATTACK_S : 0.012;
+      const x = u < rise ? u / rise : 1;
+      const swell = this.safe ? x * x * (3 - 2 * x) : 0.55 + 0.45 * x;
+      const s = this.strokeAmp[i]! * (u < rise ? swell : Math.exp(-(u - rise) / this.strokeTau[i]!));
       if (s > v) v = s;
     }
-    // faint afterglow in the cloud deck
-    v += this.strength * 0.14 * Math.exp(-age / 0.32);
+    // faint afterglow in the cloud deck (it swells with the stroke in the flash-safe form: no step at the onset)
+    v += this.strength * 0.14 * Math.exp(-age / 0.32) * (this.safe ? Math.min(1, age / FLASH_ATTACK_S) : 1);
     return v > 1 ? 1 : v < 0.004 ? 0 : v;
   }
 }

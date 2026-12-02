@@ -388,6 +388,8 @@ export interface EnvironmentSpec {
   grade: { saturation: number; contrast: number; tint: string };
   rain: number; // 0..1
   lightning: boolean;
+  /** Flash-safe discharges (src/core/flashSafety.ts): one or two strokes at least FLASH_MIN_ONSET_SPACING_S apart, soft attack. */
+  lightningSafe?: boolean;
   godRays: number; // 0..1
   /** Replaces the sunny / storm dome with the nebula sky. */
   skyStyle?: 'nebula';

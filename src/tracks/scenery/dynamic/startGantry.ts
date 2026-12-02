@@ -251,7 +251,7 @@ export const buildStartGantry: SceneryModule = (ctx: BuildContext) => {
   const hp = hoopDefs[0]!;
   ctx.lights.add({
     x: hp.x, y: hp.y + hp.ry * 0.7, z: hp.z, color: solaris ? '#bff6ff' : '#9ff6ff', intensity: 700, distance: 70,
-    pulse: (t) => strobe * (0.45 + 0.55 * Math.abs(Math.sin(t * 22))),
+    pulse: (t) => strobe * (0.45 + 0.55 * Math.abs(Math.sin(t * 7.5))),
   });
 
   // ── start-light arch just ahead of the front grid row ──
