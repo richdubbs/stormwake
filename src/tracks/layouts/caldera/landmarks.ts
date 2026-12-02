@@ -282,14 +282,14 @@ export function buildCalderaLandingZones(): LandingZone[] {
 /** Eight checkpoints and the line (9 in all); the clock is tuned in items.ts and checked by the shared layout test. */
 export const CHECKPOINT_SITES: readonly { readonly s: number; readonly name: string }[] = [
   { s: 0, name: 'Start / Finish' },
-  { s: 700, name: 'Geyser Bay' },
-  { s: 1500, name: 'Great Geyser' },
-  { s: 2200, name: 'Magma Tube Cavern' },
-  { s: 2900, name: 'Whirlpool Slingshot' },
-  { s: 3600, name: 'Maelstrom Rim' },
-  { s: 4300, name: 'Basalt Arch Gauntlet' },
-  { s: 4800, name: 'Lava Falls Climb' },
-  { s: 4985, name: 'Magma Falls Plateau' },
+  { s: calderaS('bayA', 0.1), name: 'Geyser Bay' },
+  { s: calderaS('geyser', 0.1), name: 'Great Geyser' },
+  { s: calderaS('cavern', 0.5), name: 'Magma Tube Cavern' },
+  { s: calderaS('whirl', 0.25), name: 'Whirlpool Slingshot' },
+  { s: calderaS('whirl', 0.82), name: 'Maelstrom Rim' },
+  { s: calderaS('gauntA', 0.8), name: 'Basalt Arch Gauntlet' },
+  { s: calderaS('gauntC', 0.45), name: 'Lava Falls Climb' },
+  { s: calderaS('plateau', 0.15), name: 'Magma Falls Plateau' },
 ];
 
 // ───────────────────────────── heights ─────────────────────────────

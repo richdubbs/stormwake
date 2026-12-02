@@ -57,7 +57,7 @@ export const CALDERA_SEGMENTS: readonly CalderaSegment[] = [
   // Magma Tube Cavern: a winding channel of six tight turns
   {
     name: 'cavern',
-    ops: [['a', 105, 50], ['s', 15], ['a', 95, -80], ['s', 15], ['a', 100, 85], ['s', 15], ['a', 100, -85], ['s', 15], ['a', 95, 80], ['s', 15], ['a', 105, -50], ['s', 15]],
+    ops: [['a', 125, 40], ['s', 25], ['a', 125, -55], ['s', 25], ['a', 125, 55], ['s', 25], ['a', 125, -55], ['s', 25], ['a', 125, 55], ['s', 25], ['a', 125, -40], ['s', 15]],
   },
   { name: 'approach', ops: [['s', 'fz']] },
   // Whirlpool Slingshot: 270 degrees at R 230, then the right turn back onto leg B
@@ -68,7 +68,7 @@ export const CALDERA_SEGMENTS: readonly CalderaSegment[] = [
   { name: 'gauntB', ops: [['a', 140, -50], ['s', 30], ['a', 150, 50], ['s', 40]] },
   { name: 'gauntC', ops: [['a', 130, 35], ['s', 30], ['a', 130, -35], ['s', 20]] },
   // the plateau, the lip and the Magma Falls Leap; the line is the end of this straight
-  { name: 'plateau', ops: [['s', 510]] },
+  { name: 'plateau', ops: [['s', 520]] },
 ];
 
 export interface CalderaMark { readonly d0: number; readonly d1: number }
@@ -118,9 +118,11 @@ function solveClosure(): { fz: number; fx: number } {
     if (Math.abs(det) < 1e-9) break;
     fz += (-e.dx * j11 + e.dz * j01) / det;
     fx += (-e.dz * j00 + e.dx * j10) / det;
-    if (fz < 5 || fx < 5 || fz > 2000 || fx > 2000) break;
+    if (fz < 5 || fx < 5 || fz > 2000 || fx > 2000) {
+      throw new Error(`caldera main: the loop did not close; check the arcs (a solved straight left 5..2000 m: fz ${fz.toFixed(1)}, fx ${fx.toFixed(1)})`);
+    }
   }
-  throw new Error('caldera main: the loop did not close; check the arcs (a solved straight left 5..2000 m)');
+  throw new Error('caldera main: the loop did not close; check the arcs (the solver did not converge)');
 }
 
 let pathMemo: CalderaPath | null = null;
