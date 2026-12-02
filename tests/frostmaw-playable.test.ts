@@ -104,16 +104,16 @@ describe('frostmaw medal pars', () => {
 
   it('are the layout\'s pars, ordered, and in the rule\'s range', () => {
     expect(createFrostmawLayout().par).toEqual(par);
-    expect(par.race).toBe(194);
+    expect(par.race).toBe(193);
     for (const arr of [par.slalom, par.gauntlet]) {
       expect(arr[0]).toBeLessThan(arr[1]);
       expect(arr[1]).toBeLessThan(arr[2]);
       expect(arr[0]).toBeGreaterThan(35);
       expect(arr[2]).toBeLessThan(120);
     }
-    // the shipped ratio to the field's pace: the race par is under the AI field's three-lap median (about 252 s) by 20-30%
-    expect(par.race).toBeGreaterThan(252 * 0.7);
-    expect(par.race).toBeLessThan(252 * 0.85);
+    // the shipped ratio to the field's pace: the race par is under the AI field's three-lap median (about 250 s) by 15-30%
+    expect(par.race).toBeGreaterThan(250 * 0.7);
+    expect(par.race).toBeLessThan(250 * 0.85);
   });
 
   it('are within reach of the headless driver and not given away, for the fastest, a middle and the slowest hulls', () => {
