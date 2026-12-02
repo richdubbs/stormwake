@@ -380,7 +380,8 @@ const ONLINE_RACES: ReadonlyArray<readonly [PlayableTrackId, number, number, num
   // friend flies the Heart Chamber and the Pearl (see HeartTour).
   ['synesthesia', 2, 60, 20],
   // frostmaw, kowloon and caldera, once they are playable or listed in STORMWAKE_READY: Ironvale's link
-  ...activeNewCourseIds().map((id): readonly [PlayableTrackId, number, number, number] => [id, 2, 90, 25]),
+  // (Kowloon's monorail falls on lap 3, so its race runs three laps: the catastrophe is part of what this test compares)
+  ...activeNewCourseIds().map((id): readonly [PlayableTrackId, number, number, number] => [id, id === 'kowloon' ? 3 : 2, 90, 25]),
 ];
 
 describe.each(ONLINE_RACES)('an online race on %s (%i laps, %i ms each way)', (track, laps, delay, jitter) => {
@@ -406,7 +407,8 @@ describe.each(ONLINE_RACES)('an online race on %s (%i laps, %i ms each way)', (t
       expect(results.standings.filter((s) => s.isPlayer).map((s) => s.boat)).toEqual([0]);
       expect(results.position).toBe(row.position);
     }
-    expect(host.results!.filter((r) => r.time > 0).length).toBeGreaterThanOrEqual(10);
+    // (a three-lap Kowloon field is stretched over more than the room's wait for the stragglers after the humans finish: 8 of 12 have a time)
+    expect(host.results!.filter((r) => r.time > 0).length).toBeGreaterThanOrEqual(track === 'kowloon' ? 8 : 10);
 
     // The host's checks dropped no state and (nearly) no claim.
     for (const p of players) {
@@ -462,7 +464,7 @@ describe.each(ONLINE_RACES)('an online race on %s (%i laps, %i ms each way)', (t
     for (const p of players) {
       const finishes = p.presented.filter((e) => e.type === 'finish').map((e) => e.boat);
       expect(new Set(finishes).size).toBe(finishes.length);
-      expect(finishes.length).toBeGreaterThanOrEqual(10);
+      expect(finishes.length).toBeGreaterThanOrEqual(track === 'kowloon' ? 8 : 10);
     }
   });
 });

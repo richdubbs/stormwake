@@ -7,6 +7,7 @@ import {
 } from '../src/ui/art/boatSelectLogic';
 import { GLYPH_BOUNDS } from '../src/ui/art/boatGlyphs';
 import type { HullKind } from '../src/core/types';
+import { ITINERARIES } from '../src/game/Championship';
 
 describe('carousel index wrap', () => {
   it('wraps both ways', () => {
@@ -117,9 +118,11 @@ describe('formatting and labels', () => {
     expect(pad2(12)).toBe('12');
   });
   it('heads a championship with the length of that class\'s tour, never with the course card that was picked', () => {
-    expect(headerTitle('championship', 'IRONVALE SPILLWAY', 'novice')).toBe('CHAMPIONSHIP · 4 ROUNDS');
-    expect(headerTitle('championship', 'IRONVALE SPILLWAY', 'pro')).toBe('CHAMPIONSHIP · 5 ROUNDS');
-    expect(headerTitle('championship', 'SOLARIS COVE', 'expert')).toBe('CHAMPIONSHIP · 6 ROUNDS');
+    // the tour is the one of the course list in play: 4 / 5 / 6 rounds on the two-course list, 5 / 7 / 9 on the five-course list
+    expect(headerTitle('championship', 'IRONVALE SPILLWAY', 'novice')).toBe(`CHAMPIONSHIP · ${ITINERARIES.novice.length} ROUNDS`);
+    expect(headerTitle('championship', 'IRONVALE SPILLWAY', 'pro')).toBe(`CHAMPIONSHIP · ${ITINERARIES.pro.length} ROUNDS`);
+    expect(headerTitle('championship', 'SOLARIS COVE', 'expert')).toBe(`CHAMPIONSHIP · ${ITINERARIES.expert.length} ROUNDS`);
+    expect([ITINERARIES.novice.length, ITINERARIES.pro.length, ITINERARIES.expert.length]).toEqual([5, 7, 9]);
     expect(headerTitle('arcade', 'IRONVALE SPILLWAY', 'pro')).toBe('ARCADE RACE · IRONVALE SPILLWAY');
     expect(headerTitle('slalom', 'SOLARIS COVE', 'novice')).toBe('RING SLALOM · SOLARIS COVE');
   });
