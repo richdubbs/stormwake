@@ -214,7 +214,7 @@ export const ZONE_PALETTES: readonly (readonly [number, number])[] = [
 
 /** Large-area hues (sRGB hex), exported for the palette lint. */
 export const TRIP_WATER_HUES = {
-  foam: ['#b48cff', '#35b8ff', '#ffb000', '#20ff9a'],
+  foam: ['#b48cff', '#35b8ff', '#ff4fd8', '#20ff9a'],
 } as const;
 
 // ───────────────────────────── CPU: vertex data ─────────────────────────────
