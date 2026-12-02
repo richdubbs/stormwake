@@ -59,6 +59,7 @@ const _dummyBlend = (): WallBlend => ({
  */
 function quadCuller(
   faces: FaceIndex, branch: number, rows: readonly Station[], pts: Float32Array, cols: number, R: number, layered: boolean,
+  air = false,
 ): (r: number, c: number) => boolean {
   const state = new Uint8Array(Math.max(1, (R - 1) * (cols - 1)));
   return (r: number, c: number): boolean => {
@@ -80,7 +81,7 @@ function quadCuller(
     const minZ = Math.min(P[a + 2]!, P[b + 2]!, P[cc + 2]!, P[d + 2]!);
     const maxZ = Math.max(P[a + 2]!, P[b + 2]!, P[cc + 2]!, P[d + 2]!);
     const maxY = Math.max(P[a + 1]!, P[b + 1]!, P[cc + 1]!, P[d + 1]!);
-    if (!faces.footprintReaches(minX, maxX, minZ, maxZ, maxY, branch, s)) { state[id] = 1; return false; }
+    if (!faces.footprintReaches(minX, maxX, minZ, maxZ, maxY, branch, s, air)) { state[id] = 1; return false; }
     // sample spacing ~4 m: a narrow channel (24 m) must not slip between samples of a long skinny triangle
     const n = Math.min(26, Math.max(1, Math.ceil(Math.max(ex, ey) / 4)));
     // sample the two TRIANGLES the quad is rendered as (a,b,c) and (b,d,c), not the bilinear patch
@@ -96,7 +97,7 @@ function quadCuller(
           const x = P[p0]! * w0 + P[p1]! * s1 + P[p2]! * t1;
           const y = P[p0 + 1]! * w0 + P[p1 + 1]! * s1 + P[p2 + 1]! * t1;
           const z = P[p0 + 2]! * w0 + P[p1 + 2]! * s1 + P[p2 + 2]! * t1;
-          if (faces.footprintHit(x, y, z, branch, s, cy, layered)) { hit = true; break; }
+          if (faces.footprintHit(x, y, z, branch, s, cy, layered, air)) { hit = true; break; }
         }
       }
     }
@@ -232,7 +233,7 @@ export interface ChannelResult {
 }
 
 export function buildChannels(
-  _ctx: BuildContext, style: TerrainStyle, stations: readonly BranchStations[], dist: DistanceField,
+  ctx: BuildContext, style: TerrainStyle, stations: readonly BranchStations[], dist: DistanceField,
   emitter: Emitter, opts: ChannelOptions, skips: readonly SkipRange[], tunnelStyles: readonly TunnelStyle[],
   skylights: readonly Skylight[] = [],
 ): ChannelResult {
@@ -252,7 +253,11 @@ export function buildChannels(
   const tp0 = performance.now();
   const passes = profilePass(style, stations, opts, dist);
   const tp1 = performance.now();
-  const faces = new FaceIndex(passes.map((p) => p.prof), style.omitRow);
+  const faces = new FaceIndex(
+    passes.map((p) => p.prof), style.omitRow,
+    // a tunnel whose style asks for it keeps its air (a little over the nominal roof: the roof is irregular) free of the walls of lower sections
+    (t) => (tunnelStyles[t]?.clearAir === true ? (ctx.layout.tunnels[t]?.height ?? 0) * 1.1 : 0),
+  );
   const tp2 = performance.now();
   let tCarve = 0;
   let tEmit = 0;
@@ -442,7 +447,7 @@ export function buildChannels(
       const wallKeys = modeFilter(rawKeys, 4);
       const wallKey = (i: number): number => wallKeys[i]!;
 
-      const wallCull = quadCuller(faces, branch, rows, rawPts, K, R, false);
+      const wallCull = quadCuller(faces, branch, rows, rawPts, K, R, false, true);
       const skipQuad = (r: number, col: number): boolean => {
         if (omit[r] === 1 || omit[r + 1] === 1) return true;
         // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues
