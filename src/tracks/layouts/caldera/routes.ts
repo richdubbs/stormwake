@@ -1,14 +1,37 @@
 /**
- * STUB: the secrets agent replaces this file wholesale. The contract below is fixed (docs/tracks/caldera-layout.md).
+ * CALDERA ABYSS: the FIVE HIDDEN ROUTES as data and what lies on them. The contract with the assembler (caldera.ts) is fixed
+ * (docs/tracks/caldera-layout.md): `buildRoutes({ main, rampBase, catastropheIds })` returns `{ branches, items }`; the assembler appends
+ * `branches` to the main loop (branches 1..5 in the order below), numbers a route ramp `rampBase + its index in items.ramps`, merges the
+ * rings of every branch into course order and sets `secretCount` from meta.ts.
  *
- * The hidden routes of Caldera Abyss and everything that lives on them. `caldera.ts` appends `branches` to the main loop,
- * numbers a route ramp `rampBase + its index in items.ramps` (the main loop's ramps come first), merges the rings of all
- * branches into course order, and sets `secretCount` from meta.ts. The sites a route may use are SECRET_SPOTS in landmarks.ts.
+ *   branch  id                 hiding   entry  where (main loop)             what the player sees first
+ *   1       lava-tube          curtain  level  Cape Sweep, left, s 290       a curtain of magma falls over a basalt mouth
+ *   2       steam-vent         timed    level  Bay mound straight, left      a steam vent that breathes on a cycle (a gate)
+ *   3       geyser-ledge       jump     jump   Great Geyser straight, right   a lit ridge ledge above a steam plume (ramp + vault)
+ *   4       toppled-rig        event    level  Whirlpool, inner (left) half   a rig that creaks before it falls (lap 2 and 3)
+ *   5       obsidian-wall      panel    level  Basalt Gauntlet terrace 2      a glassy slab with a hairline of fire under an arch
+ *
+ * Every anchor of a route sits on the main loop's own frame (landmarks.ts: SECRET_SPOTS, calderaWorld), so a retune of the plan moves the
+ * routes with it. A route's water leaves through a ONE-SIDED DOORWAY in the main's hard wall (BranchDef.doorway), starts and ends inside the
+ * main channel for about 80 m (a parallel run-out: ENGINE 5.2), is `kind: 'alt'` with a `secret` record and `ai: 'never'`, and names the
+ * ramps that feed it (`feederRamps`). Nothing here is read by the scenery: scenery/caldera/secrets reads the branches, tunnels, gates and
+ * items from the layout.
+ *
+ * ITEMS (RouteItems): per route a gold core, one ring (so the skipped main rings stay skippable, ENGINE 6), its own breakables / gates /
+ * ramps / hazards; the cave shells of the interiors (`tunnels`, kind 'cave') start after the mouth and stop before the merge so no roof
+ * stands over the main's water. There is NO CurtainDef: the shared curtain module draws a WATER fall and drenches the lens, and the
+ * magma curtain of the tube is the secrets scenery's own geometry (a world surface, never a screen effect).
  */
-import type {
-  BoosterDef, BranchDef, CatastropheDef, CurtainDef, DestructibleDef, GateDef, HazardDef, ObstacleDef, PickupDef, RampDef,
-  RingDef, TunnelDef,
+import {
+  createTrackSample,
+  type BoosterDef, type BranchDef, type CatastropheDef, type CurtainDef, type DestructibleDef, type DoorwayDef, type GateDef,
+  type HazardDef, type ObstacleDef, type PickupDef, type PickupKind, type RampDef, type RingDef, type SecretDef, type TunnelDef,
 } from '../../../core/types';
+import { TrackSpline } from '../../TrackSpline';
+import {
+  buildRoutePoints, createAnchorResolver, createRouteContext, type Anchor, type RideRouteKey, type RouteShape,
+} from '../ride/routeBuild';
+import type { HidingKind, SecretEntry } from '../secretFacts';
 
 export interface RouteItems {
   pickups: PickupDef[];
@@ -24,15 +47,330 @@ export interface RouteItems {
   catastrophes: CatastropheDef[];
 }
 
-export function buildRoutes(_ctx: { main: BranchDef; rampBase: number; catastropheIds: readonly string[] }): {
+// ───────────────────────────── 1. the five routes ─────────────────────────────
+
+export type CalderaRouteKey = 'tube' | 'vent' | 'ledge' | 'rig' | 'obsidian';
+
+export interface CalderaRouteDef {
+  readonly key: CalderaRouteKey;
+  readonly secretId: string;
+  readonly name: string;
+  /** Petal on the counter, 0..4 in lap order. */
+  readonly petal: number;
+  readonly hiding: HidingKind;
+  readonly entry: SecretEntry;
+  /** Side of the main's wall the doorway opens on (+1 right of travel). */
+  readonly side: 1 | -1;
+  /** Catastrophe-gated: opens when `rigCollapse` has landed. */
+  readonly event?: boolean;
+  readonly risk: number;
+  readonly targetSpeedKt: number;
+}
+
+export const CALDERA_ROUTE_DEFS: readonly CalderaRouteDef[] = [
+  { key: 'tube', secretId: 'lava-tube', name: 'The Lava Tube', petal: 0, hiding: 'curtain', entry: 'level', side: -1, risk: 0.5, targetSpeedKt: 110 },
+  { key: 'vent', secretId: 'steam-vent', name: 'The Sulfur Works', petal: 1, hiding: 'timed', entry: 'level', side: -1, risk: 0.5, targetSpeedKt: 110 },
+  { key: 'ledge', secretId: 'geyser-ledge', name: 'The Geyser Ledge', petal: 2, hiding: 'jump', entry: 'jump', side: 1, risk: 0.5, targetSpeedKt: 110 },
+  { key: 'rig', secretId: 'toppled-rig', name: 'The Toppled Rig', petal: 3, hiding: 'event', entry: 'level', side: -1, event: true, risk: 0.5, targetSpeedKt: 110 },
+  { key: 'obsidian', secretId: 'obsidian-wall', name: 'The Obsidian Vault', petal: 4, hiding: 'panel', entry: 'level', side: 1, risk: 0.5, targetSpeedKt: 110 },
+];
+
+/** Branch index of each route in the assembled layout (the main loop is 0). */
+export const CALDERA_ROUTE_BRANCH: Readonly<Record<CalderaRouteKey, number>> = { tube: 1, vent: 2, ledge: 3, rig: 4, obsidian: 5 };
+
+/** Lap on which the event route opens (the catastrophe's `triggerLap`; lap 2 and every lap after). */
+export const RIG_OPENS_LAP = 2;
+
+const rd = (v: number): number => Math.round(v * 10) / 10;
+
+// ───────────────────────────── 2. the shapes ─────────────────────────────
+
+/** Frames of the main loop for placing anchors: a world point at distance s, lateral u (+ right) and dy above the local water. */
+interface Frames {
+  /** A free anchor (world x, z, y) at main distance s, lateral u, `dy` above the main's own water there (no tilt: bank 0). */
+  p(s: number, u: number, dy?: number): Anchor;
+  /** An anchor on the main frame (takes the main's tilt when level: dy absent or 0). */
+  m(s: number, u: number, dy?: number): Anchor;
+}
+
+function framesOf(spline: TrackSpline): Frames {
+  const q = createTrackSample();
+  return {
+    p(s, u, dy = 0) {
+      spline.sampleAt(0, s, u, q);
+      return { p: [rd(q.cx + q.rx * u), rd(q.cz + q.rz * u), rd(q.cy + dy)] };
+    },
+    m(s, u, dy) {
+      return { m: dy === undefined ? [s, u] : [s, u, dy] };
+    },
+  };
+}
+
+const k = (key: CalderaRouteKey): RideRouteKey => key as unknown as RideRouteKey;
+
+type ShapeOf = (f: Frames) => RouteShape;
+
+/**
+ * The anchors. A route runs from the main's own frame (m) out through the doorway into the rock (p: free points placed by the main's
+ * frame) and back. The curve is a centripetal Catmull-Rom relaxed to a minimum radius, then given a run-out parallel to the main.
+ */
+const SHAPES: Readonly<Record<CalderaRouteKey, ShapeOf>> = {
+  tube: (f) => ({
+    w: 13, minR: 60,
+    anchors: [f.m(288, -12), f.m(318, -34), f.p(356, -88), f.p(418, -104), f.p(482, -142), f.p(552, -124), f.p(616, -86), f.m(668, -44), f.m(700, -22)],
+  }),
+  vent: (f) => ({
+    w: 12, minR: 60,
+    anchors: [f.m(1010, -10), f.m(1044, -30), f.p(1100, -74), f.p(1190, -88), f.p(1290, -66), f.p(1380, -60), f.m(1470, -34), f.m(1510, -16)],
+  }),
+  ledge: (f) => ({
+    w: 13, minR: 60,
+    anchors: [f.m(1596, 22, 11), f.m(1628, 38, 11.5), f.p(1668, 60, 11.5), f.p(1736, 68, 11), f.p(1800, 58, 7), f.m(1850, 30, 0), f.m(1890, 18, 0)],
+  }),
+  rig: (f) => ({
+    w: 14, minR: 60,
+    anchors: [f.m(2946, -22), f.m(2984, -42), f.p(3050, -118), f.p(3180, -150), f.p(3300, -130), f.m(3420, -44), f.m(3470, -22)],
+  }),
+  obsidian: (f) => ({
+    w: 12, minR: 60,
+    anchors: [f.m(4440, 14, 0), f.m(4480, 30, 0), f.p(4540, 58, 2), f.p(4640, 70, 8), f.p(4720, 66, 13), f.m(4800, 40, 0), f.m(4850, 16, 0)],
+  }),
+};
+
+// ───────────────────────────── 3. building ─────────────────────────────
+
+/** Where a route stands against the main's wall, in route distance and main distance (all measured on the built spline). */
+export interface RouteGeo {
+  readonly key: CalderaRouteKey;
+  readonly branch: number;
+  readonly length: number;
+  /** Half width of the route's own water. */
+  readonly w: number;
+  /** Route distance at which its centre line crosses the main's wall (the mouth), and the main distance there. */
+  readonly mouthS: number;
+  readonly mouthMainS: number;
+  /** Route distances between which the whole footprint (plus 4 m) lies beyond the main's wall: the span a cave shell may cover. */
+  readonly clearS0: number;
+  readonly clearS1: number;
+}
+
+interface Built {
+  readonly branches: readonly BranchDef[];
+  readonly spline: TrackSpline;
+  readonly geo: Readonly<Record<CalderaRouteKey, RouteGeo>>;
+}
+
+const memo = new WeakMap<BranchDef, Built>();
+
+/** The main node nearest a route node, and the route node's signed lateral distance from the main's centre line (+ right). */
+function against(pn: readonly Readonly<{ s: number; x: number; y: number; z: number; rx: number; rz: number; w: number }>[], n: { x: number; y: number; z: number }) {
+  let best = Infinity;
+  let at = pn[0]!;
+  for (const m of pn) {
+    const d = (m.x - n.x) ** 2 + (m.z - n.z) ** 2 + (m.y - n.y) ** 2 * 4;
+    if (d < best) { best = d; at = m; }
+  }
+  return { at, u: (n.x - at.x) * at.rx + (n.z - at.z) * at.rz };
+}
+
+/** Parent wall window: where the route's own footprint (half width + 2 m) first lies beyond the main's wall, and how long it stays so. */
+function doorwayFor(spline: TrackSpline, route: number, side: 1 | -1): DoorwayDef {
+  const pn = spline.samples(0);
+  let first = NaN;
+  let last = NaN;
+  for (const n of spline.samples(route)) {
+    const { at, u } = against(pn, n);
+    if (u * side + n.w + 2 > at.w + 0.3) {
+      if (Number.isNaN(first)) first = at.s;
+      last = at.s;
+    }
+  }
+  return { s0: Math.max(0, Math.floor(first - 30)), s1: Math.ceil(Math.min(last, first + 60) + 30), side };
+}
+
+function geoOf(spline: TrackSpline, def: CalderaRouteDef, branch: number, w: number): RouteGeo {
+  const pn = spline.samples(0);
+  const nodes = spline.samples(branch);
+  let mouthS = NaN;
+  let mouthMainS = NaN;
+  let clear0 = NaN;
+  let clear1 = NaN;
+  let seenMouth = false;
+  for (const n of nodes) {
+    const { at, u } = against(pn, n);
+    const lateral = u * def.side;
+    if (!seenMouth && lateral >= at.w - 0.5) { seenMouth = true; mouthS = n.s; mouthMainS = at.s; }
+    if (lateral - w >= at.w + 4) {
+      if (Number.isNaN(clear0)) clear0 = n.s;
+      clear1 = n.s;
+    }
+  }
+  return { key: def.key, branch, length: spline.length(branch), w, mouthS, mouthMainS, clearS0: clear0, clearS1: clear1 };
+}
+
+function construct(main: BranchDef): Built {
+  const mainOnly = new TrackSpline([main]);
+  const ctx = createRouteContext(main);
+  const res = createAnchorResolver(ctx);
+  const frames = framesOf(mainOnly);
+  const out: BranchDef[] = [];
+  const widths: number[] = [];
+  for (const def of CALDERA_ROUTE_DEFS) {
+    const shape = SHAPES[def.key](frames);
+    const points = buildRoutePoints(k(def.key), shape, ctx, res);
+    const secret: SecretDef = { id: def.secretId, name: def.name, petal: def.petal, ai: 'never' };
+    const first = shape.anchors[0]!;
+    const last = shape.anchors[shape.anchors.length - 1]!;
+    const b: BranchDef = {
+      name: def.name, kind: 'alt', closed: false, risk: def.risk, targetSpeedKt: def.targetSpeedKt, points, secret,
+    };
+    if (def.event) b.catastrophe = 'rigCollapse';
+    if ('m' in first) b.entryS = first.m[0];
+    if ('m' in last) b.exitS = last.m[0];
+    out.push(b);
+    widths.push(shape.w);
+    const spline = new TrackSpline([main, ...out]);
+    b.doorway = doorwayFor(spline, out.length, def.side);
+  }
+  const spline = new TrackSpline([main, ...out]);
+  const geo = {} as Record<CalderaRouteKey, RouteGeo>;
+  CALDERA_ROUTE_DEFS.forEach((def, i) => { geo[def.key] = geoOf(spline, def, i + 1, widths[i]!); });
+  return { branches: out, spline, geo };
+}
+
+function cloneBranch(b: BranchDef): BranchDef {
+  const copy: BranchDef = { ...b, points: b.points.map((pt) => ({ ...pt })) };
+  if (b.secret) copy.secret = { ...b.secret, ...(b.secret.feederRamps ? { feederRamps: [...b.secret.feederRamps] } : {}) };
+  if (b.doorway) copy.doorway = { ...b.doorway };
+  return copy;
+}
+
+/** The geometry of every route as built from `main` (memoised): lengths, mouths and cave spans. */
+export function calderaRouteGeo(main: BranchDef): Readonly<Record<CalderaRouteKey, RouteGeo>> {
+  let built = memo.get(main);
+  if (!built) memo.set(main, (built = construct(main)));
+  return built.geo;
+}
+
+// ───────────────────────────── 4. what lies on the routes ─────────────────────────────
+
+/** [route, fraction of its length, lateral u, kind]. Every route holds one gold core; none stands within 40 m of an end. */
+const PICKUP_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, PickupKind]> = [
+  ['tube', 0.24, -3, 'crimson'], ['tube', 0.46, 0, 'gold'], ['tube', 0.72, 3, 'blue'],
+  ['vent', 0.30, 3, 'blue'], ['vent', 0.50, 0, 'gold'], ['vent', 0.72, -3, 'crimson'],
+  ['ledge', 0.30, 0, 'gold'], ['ledge', 0.52, -3, 'crimson'], ['ledge', 0.74, 3, 'blue'],
+  ['rig', 0.28, -3, 'crimson'], ['rig', 0.50, 0, 'gold'], ['rig', 0.72, 3, 'blue'],
+  ['obsidian', 0.26, 3, 'blue'], ['obsidian', 0.50, 0, 'gold'], ['obsidian', 0.72, -3, 'crimson'],
+];
+
+/** One ring per route, all at the same height and size as the ride's route rings. */
+const RING_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number]> = [
+  ['tube', 0.58, 0], ['vent', 0.60, 0], ['ledge', 0.42, 0], ['rig', 0.62, 0], ['obsidian', 0.62, 0],
+];
+export const ROUTE_RING_RADIUS = 5;
+export const ROUTE_RING_H = 2.4;
+
+/** [route, fraction, u, radius, height, kind, only after the catastrophe]. The cylinders stand inside the route's water. */
+const OBSTACLE_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, number, number, ObstacleDef['kind'], boolean]> = [
+  ['tube', 0.34, 8, 2.6, 7, 'rock', false], ['tube', 0.66, -8, 2.6, 7, 'rock', false], ['tube', 0.80, 7, 2.6, 7, 'rock', false],
+  ['vent', 0.38, 7, 1.8, 9, 'pylon', false], ['vent', 0.64, -7, 1.8, 9, 'pylon', false],
+  ['ledge', 0.64, -7, 2.4, 6, 'rock', false], ['ledge', 0.82, 7, 2.4, 6, 'rock', false],
+  ['rig', 0.34, 8, 2.8, 6, 'wreck', true], ['rig', 0.66, -8, 2.8, 6, 'wreck', true], ['rig', 0.82, 7, 1.8, 10, 'pylon', true],
+  ['obsidian', 0.34, 7, 2.2, 7, 'column', false], ['obsidian', 0.68, -7, 2.2, 7, 'column', false],
+];
+
+/** [route, fraction, u, kind]: route-only hazards (present in every mode: they belong to the ride of the route). */
+const HAZARD_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, HazardDef['kind']]> = [
+  ['tube', 0.44, -5, 'debris'], ['tube', 0.56, 5, 'debris'],
+  ['vent', 0.46, -4, 'drum'], ['vent', 0.56, 4, 'drum'],
+  ['rig', 0.46, 5, 'debris'],
+  ['obsidian', 0.50, -4, 'debris'],
+];
+
+/** [route, fraction0, fraction1, accel, maxKt]: the steam and glass jets that pay for the detour of a longer route. */
+const BOOSTER_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, number, number]> = [
+  ['vent', 0.40, 0.47, 12, 125],
+  ['ledge', 0.56, 0.64, 12, 125],
+  ['obsidian', 0.42, 0.50, 12, 125],
+];
+
+/** The cave shells of the interiors (tube, sulfur cavern, obsidian vault): metres of roof above the water. */
+const CAVE_HEIGHT: Readonly<Partial<Record<CalderaRouteKey, number>>> = { tube: 26, vent: 24, obsidian: 20 };
+
+/** The steam-vent gate of the Sulfur Works: a gate that breathes open for 55 % of an 8 s cycle. */
+export const VENT_GATE = { id: 'sulfur-vent', period: 8, openFraction: 0.55, height: 9 } as const;
+
+/** The feeder ramp of the Geyser Ledge, on the main loop (branch 0), and the obsidian slab that hides the Obsidian Vault. */
+export const LEDGE_FEEDER = { s: 1540, u: 20, width: 14, length: 24, height: 5.2, kind: 'stone' as const, yawDeg: 0 };
+export const OBSIDIAN_SLAB = { width: 6, depth: 40, height: 5, kind: 'masonry' as const };
+
+function buildItems(built: Built, catastropheId: string): { items: RouteItems; feeder: number } {
+  const geo = built.geo;
+  const at = (key: CalderaRouteKey, f: number): number => rd(geo[key].length * f);
+  const br = (key: CalderaRouteKey): number => CALDERA_ROUTE_BRANCH[key];
+  const items: RouteItems = {
+    pickups: PICKUP_TABLE.map(([key, f, u, kind]): PickupDef => ({ branch: br(key), s: at(key, f), u, kind })),
+    rings: RING_TABLE.map(([key, f, u]): RingDef => ({ branch: br(key), s: at(key, f), u, h: ROUTE_RING_H, radius: ROUTE_RING_RADIUS })),
+    ramps: [],
+    obstacles: OBSTACLE_TABLE.map(([key, f, u, radius, height, kind, after]): ObstacleDef => ({
+      branch: br(key), s: at(key, f), u, radius, height, kind, ...(after ? { catastrophe: catastropheId } : {}),
+    })),
+    destructibles: [],
+    hazards: HAZARD_TABLE.map(([key, f, u, kind]): HazardDef => ({ branch: br(key), s: at(key, f), u, kind, always: true })),
+    boosters: BOOSTER_TABLE.map(([key, f0, f1, accel, maxKt]): BoosterDef => ({
+      branch: br(key), s0: at(key, f0), s1: at(key, f1), accel, maxKt, kind: 'jet',
+    })),
+    gates: [],
+    curtains: [],
+    tunnels: [],
+    catastrophes: [],
+  };
+
+  // the Sulfur Works' gate stands just inside the mouth, across the whole width of the route's water
+  const vent = geo.vent;
+  items.gates.push({
+    id: VENT_GATE.id, branch: br('vent'), s: rd(vent.mouthS + 14), u: 0, width: rd(vent.w * 2 - 1), height: VENT_GATE.height,
+    period: VENT_GATE.period, openFraction: VENT_GATE.openFraction,
+  });
+
+  // the toppled derrick: a ramp that exists only once the rig has fallen
+  items.ramps.push({
+    branch: br('rig'), s: at('rig', 0.46 - 0.02), u: 0, width: 12, length: 22, height: 3, kind: 'railcar', yawDeg: 0, catastrophe: catastropheId,
+  });
+
+  // the feeder ramp of the Geyser Ledge
+  const feeder = items.ramps.length;
+  items.ramps.push({ branch: 0, s: LEDGE_FEEDER.s, u: LEDGE_FEEDER.u, width: LEDGE_FEEDER.width, length: LEDGE_FEEDER.length, height: LEDGE_FEEDER.height, kind: LEDGE_FEEDER.kind, yawDeg: LEDGE_FEEDER.yawDeg });
+
+  // the obsidian slab: flush with the main's right wall across the doorway of the Obsidian Vault
+  const obs = geo.obsidian;
+  const slabS = obs.mouthMainS + 6;
+  const hw = built.spline.samples(0).reduce((best, n) => (Math.abs(n.s - slabS) < Math.abs(best.s - slabS) ? n : best)).w;
+  items.destructibles.push({
+    branch: 0, s: rd(slabS), u: rd(hw - OBSIDIAN_SLAB.width / 2 - 0.6), width: OBSIDIAN_SLAB.width, height: OBSIDIAN_SLAB.height,
+    depth: OBSIDIAN_SLAB.depth, kind: OBSIDIAN_SLAB.kind,
+  });
+
+  // the cave shells: from where the whole footprint has left the main's wall to where it comes back
+  for (const key of ['tube', 'vent', 'obsidian'] as const) {
+    const g = geo[key];
+    items.tunnels.push({ branch: br(key), s0: rd(g.clearS0), s1: rd(g.clearS1), height: CAVE_HEIGHT[key]!, kind: 'cave' });
+  }
+  return { items, feeder };
+}
+
+export function buildRoutes(ctx: { main: BranchDef; rampBase: number; catastropheIds: readonly string[] }): {
   branches: BranchDef[];
   items: RouteItems;
 } {
-  return {
-    branches: [],
-    items: {
-      pickups: [], rings: [], ramps: [], obstacles: [], destructibles: [], hazards: [], boosters: [], gates: [], curtains: [],
-      tunnels: [], catastrophes: [],
-    },
-  };
+  let built = memo.get(ctx.main);
+  if (!built) memo.set(ctx.main, (built = construct(ctx.main)));
+  const branches = built.branches.map(cloneBranch);
+  const catastrophe = ctx.catastropheIds[0] ?? 'rigCollapse';
+  const { items, feeder } = buildItems(built, catastrophe);
+  const ledge = branches[CALDERA_ROUTE_BRANCH.ledge - 1]!;
+  ledge.secret = { ...ledge.secret!, feederRamps: [ctx.rampBase + feeder] };
+  const rig = branches[CALDERA_ROUTE_BRANCH.rig - 1]!;
+  rig.catastrophe = catastrophe;
+  return { branches, items };
 }
