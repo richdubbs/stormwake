@@ -5,8 +5,9 @@
  * set (lens and navigation lights) and a slow orbit. The cones are the fx library's soft additive shafts (no shader term faster than the library's 5 percent
  * dust shimmer; flicker is set to 0 here), named `kowloon:searchlightCone` so the budget pass keeps them with the other beams.
  *
- * The whole fleet is FOUR instanced meshes (hull, lamps, and one mesh per beam, the two beams having their own colour): a rig is
- * one instance of each. The budget pass judges an instanced mesh by its nearest instance, so a rig far down the channel costs nothing.
+ * The whole fleet is THREE instanced meshes (hull, lamps, and the cones of every rig, whose two beams take their colour from the
+ * instance colour): a rig is one instance of each (two of the cones). The budget pass judges an instanced mesh by its nearest
+ * instance, so a rig far down the channel costs nothing.
  *
  * No pool lights are registered here on purpose: a spot's aim is fixed at build time, and the pool ranks sources by raw
  * intensity over distance squared, so a searchlight bright enough to light the water from 120 m would outrank the edge floods and
@@ -105,15 +106,18 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
     }
     return list;
   });
+  // the fx library's soft additive shaft, white, with its (cached, shared) geometry and material, drawn as ONE instanced mesh of every
+  // beam of every rig: instance k = ri * SEARCHLIGHT_BEAMS + i; the beam colours are instance colours (they multiply the shaft's white)
   const colours = ['#d6ecff', '#ffeccc'];
-  const coneMeshes: THREE.InstancedMesh[] = [];
-  for (let i = 0; i < SEARCHLIGHT_BEAMS; i++) {
-    // the fx library's soft additive shaft: its (cached, shared) geometry and material, drawn as an instanced mesh
-    const proto = ctx.fx.beam({ radiusBottom: 0.5, radiusTop: 12, height: CONE_H, color: colours[i % colours.length]!, intensity: 1.5, flicker: 0, nearFade: 20 });
-    const mesh = make('kowloon:searchlightCone', proto.geometry, proto.material as THREE.Material);
-    mesh.renderOrder = proto.renderOrder;
-    coneMeshes.push(mesh);
-  }
+  const proto = ctx.fx.beam({ radiusBottom: 0.5, radiusTop: 12, height: CONE_H, color: '#ffffff', intensity: 1.5, flicker: 0, nearFade: 20 });
+  const cones = new THREE.InstancedMesh(proto.geometry, proto.material as THREE.Material, SEARCHLIGHT_RIGS.length * SEARCHLIGHT_BEAMS);
+  cones.name = 'kowloon:searchlightCone';
+  cones.castShadow = false; cones.receiveShadow = false; cones.frustumCulled = false;
+  cones.renderOrder = proto.renderOrder;
+  cones.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const tint = new THREE.Color();
+  for (let k = 0; k < SEARCHLIGHT_RIGS.length * SEARCHLIGHT_BEAMS; k++) cones.setColorAt(k, tint.set(colours[(k % SEARCHLIGHT_BEAMS) % colours.length]!));
+  ctx.root.add(cones);
 
   const origins = SEARCHLIGHT_RIGS.map((rig) => pointAt(spline, rig.s, 0, rig.h));
 
@@ -129,12 +133,12 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
     lampM.setMatrixAt(ri, _hullM);
     _qa.setFromAxisAngle(_up, -(rig.phase + TAU * rig.revPerS * time));
     _spin.compose(_pos, _qa, _one);
-    for (let i = 0; i < coneMeshes.length; i++) coneMeshes[i]!.setMatrixAt(ri, _coneM.multiplyMatrices(_spin, coneLocal[ri]![i]!));
+    for (let i = 0; i < SEARCHLIGHT_BEAMS; i++) cones.setMatrixAt(ri * SEARCHLIGHT_BEAMS + i, _coneM.multiplyMatrices(_spin, coneLocal[ri]![i]!));
   };
   const flush = (): void => {
     hullM.instanceMatrix.needsUpdate = true;
     lampM.instanceMatrix.needsUpdate = true;
-    for (const c of coneMeshes) c.instanceMatrix.needsUpdate = true;
+    cones.instanceMatrix.needsUpdate = true;
   };
   SEARCHLIGHT_RIGS.forEach((_rig, ri) => write(ri, 0));
   flush();
@@ -153,7 +157,7 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
       if (any) flush();
     },
     dispose(): void {
-      for (const m of [hullM, lampM, ...coneMeshes]) { m.removeFromParent(); m.dispose(); }
+      for (const m of [hullM, lampM, cones]) { m.removeFromParent(); m.dispose(); }
       hullGeo.dispose(); lampGeo.dispose();
     },
   };
