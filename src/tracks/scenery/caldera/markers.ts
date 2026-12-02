@@ -157,7 +157,8 @@ export function planMarkers(ctx: BuildContext): MarkerPlan {
     }
     lastReason = reason;
     k++;
-    s += spacingAt(s, zones, geysers, spacing);
+    // the cave is the darkest stretch (docs/tracks/caldera-layout.md section 9): never more than the corner spacing between two posts
+    s += inCave(ctx, s) ? Math.min(MARKER_SPACING.corner, spacingAt(s, zones, geysers, spacing)) : spacingAt(s, zones, geysers, spacing);
   }
 
   // studs along the waterline of both edges

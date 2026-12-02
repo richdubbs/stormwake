@@ -12,9 +12,9 @@ import { SECTORS, STRETCHES, site } from './common';
 
 export const PROFILE_STEP = 10;
 
-/** True when main-loop distance `s` lies inside a drawn tunnel shell (the cavern). */
+/** True when main-loop distance `s` lies inside a drawn tunnel shell of the main loop (the cavern; the hidden routes' shells are on their own branches). */
 export function inCave(ctx: BuildContext, s: number): boolean {
-  for (const t of ctx.terrain.tunnels) if (s >= t.def.s0 && s <= t.def.s1) return true;
+  for (const t of ctx.terrain.tunnels) if (t.def.branch === 0 && s >= t.def.s0 && s <= t.def.s1) return true;
   return false;
 }
 
