@@ -50,6 +50,7 @@ const AUDIT = () => {
   const small = [];
   for (const e of document.querySelectorAll(interactive)) {
     if (getComputedStyle(e).pointerEvents === 'none') continue;
+    if (e.getAttribute('role') === 'switch' && e.closest('.sw-row')) continue; // a click anywhere on the row flips it
     const r = visible(e);
     if (!r) continue;
     if (Math.min(r.width, r.height) < 43.5) small.push(`${name(e)} ${r.width.toFixed(0)}x${r.height.toFixed(0)} @${r.left.toFixed(0)},${r.top.toFixed(0)}`);
@@ -72,7 +73,9 @@ const AUDIT = () => {
   const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   const overlaps = [];
   for (const [hn, hr] of hud) for (const [tn, tr] of tc) if (hit(hr, tr)) overlaps.push(`${hn} x ${tn}`);
-  for (let i = 0; i < hud.length; i++) for (let j = i + 1; j < hud.length; j++) if (hit(hud[i][1], hud[j][1])) overlaps.push(`${hud[i][0]} x ${hud[j][0]}`);
+  // the Synesthesia MPH face (.tr-mph) is drawn over the standard dial on purpose, on every screen size
+  const same = (a, b) => (a.startsWith('div.hb-sg') && b.startsWith('div.tr-mph')) || (b.startsWith('div.hb-sg') && a.startsWith('div.tr-mph'));
+  for (let i = 0; i < hud.length; i++) for (let j = i + 1; j < hud.length; j++) if (!same(hud[i][0], hud[j][0]) && hit(hud[i][1], hud[j][1])) overlaps.push(`${hud[i][0]} x ${hud[j][0]}`);
   const rects = {};
   for (const [n, r] of [...hud, ...tc]) rects[n] = [r.left, r.top, r.right, r.bottom].map(Math.round).join(',');
   return { small, overlaps, rects };

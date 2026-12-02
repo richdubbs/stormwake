@@ -28,6 +28,7 @@ ${C} .sw-seg__opt { min-height: var(--sw-tap); display: inline-flex; align-items
 ${C} .sw-label { font-size: 15px; }
 ${C} .sw-body { font-size: 17px; }
 ${C} .sw-gear { right: 12px !important; top: 8px !important; }
+${C} .sw-slider { height: var(--sw-tap); }
 
 /* a tapped control keeps the hover look on touch: the focus highlight already says the same thing, so no extra hover pop */
 .sw-root[data-input="touch"] .sw-btn:hover:not(.is-focus) { transform: none; }

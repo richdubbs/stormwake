@@ -24,7 +24,7 @@ ${C} .ts-bump { display: none; }
 ${C} .ts-tab { height: var(--sw-tap); }
 ${C} .ts-tab__face { padding: 0 16px; font-size: 17px; letter-spacing: .06em; }
 ${C} .ts-blurb { font-size: 14px; padding: 3px 24px; }
-${C} .ts-back.sw-btn { top: 8px; }
+${C} .ts-back.sw-btn { top: 8px; min-width: var(--sw-tap); justify-content: center; }
 ${C} .ts-card__facts, ${C} .ts-card__stars { display: none; }
 
 /* the course strip scrolls sideways: swipe, and the selection follows */
@@ -89,7 +89,10 @@ ${C} .bs-name { font-size: 38px; }
 ${C} .bs-od { min-height: var(--sw-tap); font-size: 17px; }
 ${C} .bs-liv { padding: 8px 14px; gap: 4px; }
 ${C} .bs-liv__name { display: none; }
-${C} .bs-chipw { height: 36px; }
+/* the livery chip keeps its look, its box is a full 44 px target (a negative margin keeps the layout where it was) */
+${C} .bs-chipw { height: var(--sw-tap); margin: calc((36px - var(--sw-tap)) / 2) 0; }
+${C} .bs-chip { inset: calc((var(--sw-tap) - 36px) / 2) 0; }
+${C} .bs-chipw.is-sel::after { bottom: calc(-9px + (var(--sw-tap) - 36px) / 2); }
 ${C} .bs-stats { padding: 8px 16px 10px; gap: 4px; }
 ${C} .bs-stat__head { height: 20px; }
 ${C} .bs-speed__big { font-size: 32px; }

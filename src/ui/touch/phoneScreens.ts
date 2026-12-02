@@ -14,7 +14,7 @@ ${C} .sw-pause__head { margin-bottom: 4px; }
 ${C} .sw-pause__kicker { font-size: 12px; }
 ${C} .sw-pause__title { font-size: 44px; }
 ${C} .sw-pause__rule { margin-top: 8px; }
-${C} .sw-pause__stack .sw-btn, ${C} .sw-pause__stack .sw-btn.sw-btn--lg { padding-left: 16px; font-size: 20px; }
+${C} .sw-pause__stack .sw-btn, ${C} .sw-pause__stack .sw-btn.sw-btn--lg { padding-left: 16px; font-size: 20px; min-height: var(--sw-tap); }
 ${C} .sw-pause__go { display: none; }
 ${C} .sw-pause__thow { font-size: 15px; }
 ${C} .sw-pause__trow { grid-template-columns: 96px 1fr; }
@@ -103,10 +103,10 @@ ${C} .rs-champ__round h2 { font-size: 20px; }
 ${C} .rs-crow { height: 22px !important; }
 ${C} .rs-crow__name { font-size: 15px; }
 ${C} .rs-crow__pts { font-size: 14px; }
-${C} .rs-right { top: 60px; right: var(--sw-safe); width: 540px; max-height: calc(100% - 60px - 84px); overflow-y: auto; overflow-x: hidden;
+${C} .rs-right { top: 78px; right: var(--sw-safe); width: 540px; max-height: calc(100% - 78px - 84px); overflow-y: auto; overflow-x: hidden;
   touch-action: pan-y; overscroll-behavior: contain; scrollbar-width: none; }
 ${C} .rs-right::-webkit-scrollbar { display: none; }
-${C} .rs-right:has(.rs-reward) { --rs-row: 18px; top: 54px; max-height: calc(100% - 54px - 76px); gap: 6px; }
+${C} .rs-right:has(.rs-reward) { --rs-row: 16px; top: 76px; max-height: calc(100% - 76px - 76px); gap: 6px; }
 ${C} .rs-right:has(.rs-reward) .rs-c-pilot { font-size: 13px; }
 ${C} .rs-right:has(.rs-reward) .rs-c-lap, ${C} .rs-right:has(.rs-reward) .rs-c-time, ${C} .rs-right:has(.rs-reward) .rs-c-gap, ${C} .rs-right:has(.rs-reward) .rs-c-craft { font-size: 12px; }
 ${C} .rs-right:has(.rs-reward) .rs-c-pos b { font-size: 12px; }
@@ -144,6 +144,7 @@ ${C} .rs-netstatus { bottom: 84px; right: var(--sw-safe); max-width: 540px; font
 
 ${P} .rs-left { left: var(--sw-safe); right: var(--sw-safe); top: 56px; width: auto; }
 ${P} .rs-right { top: 470px; left: var(--sw-safe); right: var(--sw-safe); width: auto; max-height: calc(100% - 470px - 84px); }
+${P} .rs-right:has(.rs-reward) { --rs-row: 24px; top: 470px; max-height: calc(100% - 470px - 84px); }
 ${P} .rs-champ { display: none; }
 ${P} .rs-actions { left: var(--sw-safe); right: var(--sw-safe); max-width: none; }
 
@@ -193,7 +194,7 @@ ${P} .tr-drop__head { left: 20px; top: 70px; }
 ${P} .tr-drop__title { font-size: 34px; white-space: normal; }
 ${P} .tr-drop__go { top: 250px; width: 420px; margin-left: -210px; }
 ${P} .tr-drop__panel { left: 20px; right: 20px; width: auto; margin-left: 0; top: 440px; }
-${P} .tr-drop__sound { left: 20px; right: 20px; width: auto; top: 640px; }
+${P} .tr-drop__sound { left: 20px; right: 20px; width: auto; top: 664px; }
 
 /* ───────────── loading ───────────── */
 ${P} .sw-load__plate { zoom: .66; }
