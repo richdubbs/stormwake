@@ -52,7 +52,8 @@ git diff). Updates `docs/contract-changes/synesthesia.md`, which records the fir
 `Allowance { paceSlack, distanceRate, distanceSlack, lapSkip, skipAhead(distance, laps) }`, derived from the course's own routes
 by `trackFacts.deriveAllowance` (skip <= 400 + 0.45 x drive, claim / drive <= 2.9, and the chain rule). A grid without routes
 gets `DEFAULT_ALLOWANCE`, the numbers every course had before, so Solaris and Ironvale are judged exactly as they were. An honest
-chain of three routes (H + C + I = 640 m) passes; a +300 m jump is refused (AC-19).
+chain of three routes (Organ Pipes + Third Eye + Lotus Crown) passes: 640 m in the design table, 708 m on the built layout
+(448 + 71 + 190); a +300 m jump is refused (AC-19).
 
 ## Rendering, audio, UI, camera
 

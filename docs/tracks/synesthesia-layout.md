@@ -185,7 +185,9 @@ is an example, and the rules are bounds.
 - **Races** (AC-07 to AC-10; 12 boats, 3 laps, 3 seeds, full items): 12/12 finish, 0 resets, nobody under 10 kt for over 3 s after
   the first 5 s. AI 3-lap median at most 270 s and best at most 250 s (main-only measurements: median 253 and 258 s; stage 4: seed 3
   best/median 242/265 s; seed 1 best 249 s, one second under the limit). Wall events per race at most 520 (measured 323 and 426
-  main-only; the shipped courses 198-264 and 484-537). The AI takes no secret and is never launched onto a ledge by a feeder ramp.
+  main-only; the shipped courses 198-264 and 484-537). The AI takes no secret: 0 boat-laps on any secret branch. (That check reads the boat's track cursor, and a rival's cursor is never
+  moved onto a hidden route, so it cannot see a rival that physically sits on a ledge; only the 0 resets and the no-stall rule would.
+  Feeder ramps are kept out of the AI's plan by `rampBarred`, tested on Solaris and a synthetic strip, not on the ride.)
 - **Superjump** (AC-11; 216 flights, 9 hulls x 95/110/125 kt x offsets 0, +-8, +16 x Overdrive off/on, plus 48 vaulted): all fly, 0
   tumbles, all land in the channel, median airtime 4.2-5.0 s, 67 flights touch a wall in the air (limit 80). **The 430 m / 520 m landing
   limits hold for the design (wobble) pilot only**: landings 154/328/416 m un-vaulted and 313/446/494 m vaulted. A pilot that steers
