@@ -2,7 +2,7 @@ STORMWAKE (Windows)
 Build {{BUILD}}
 {{ONLINE_STATUS}}
 WHAT IS IN THIS FOLDER
-  Play STORMWAKE.cmd    play on your own, or join a friend's race
+  Play STORMWAKE.cmd    play on your own, join a friend, or quick race
   Host STORMWAKE.cmd    host a race for friends (needs Node.js on this PC)
   README.txt            this file
   serve.ps1, game, server    files that the two .cmd files use
@@ -24,6 +24,42 @@ The first load can take up to a minute on some computers.
 The game starts on HIGH PERFORMANCE every time. You can switch to
 HIGH QUALITY in the menus or with the G key.
 
+QUICK RACE
+Quick race puts you into a room with whoever else is waiting. There is no
+join code, and you send nobody an address. It needs a LOBBY SERVER that
+somebody runs. STORMWAKE does not come with one on the internet, so you need
+its address, unless your copy already has one filled in.
+1. Double-click "Play STORMWAKE.cmd".
+2. On the course screen, choose "Online race".
+3. On the "Quick race" tab, type the lobby server's address and your name.
+   Press "Find a race". After that, opening this screen joins at once.
+4. In the room, press "Choose craft" to pick a boat, then "Ready up".
+5. When two or more players are in the room and all are ready, the race
+   starts after a short countdown, on a random course, with 3 laps. Computer
+   boats fill the other places. A room holds 12 players and has no host.
+6. If some are ready and others are not, the room waits one minute, then
+   goes on without those who are not ready.
+   A race does not wait either: someone who does not load in time, or whose
+   boat goes nowhere for a minute after the start, is out. A race also has
+   a time limit of about six to eight minutes.
+   Players who share one internet address share one room.
+7. After the race, press "Next race". The room opens again when everyone has,
+   or after 30 seconds.
+The lobby server and every player need the same version of STORMWAKE. A
+lobby has no password: you may race people you do not know. There is no chat.
+
+RUN A LOBBY SERVER (needs Node.js 22 or newer on this PC)
+Do not use "Host STORMWAKE.cmd" for this. Open a command window in this
+folder and type:
+    node server\stormwake-server.mjs --lobby
+That lobby can only be reached from this PC (the address is 127.0.0.1).
+For players on your home network, add:  --listen all
+and give them one of the addresses the window shows. ANYONE who can reach it
+can then join: a lobby has no join code, and the connection is not encrypted.
+The FIREWALL and SAFETY notes below apply to it too. Players on a web page
+that starts with https:// need an encrypted (wss://) lobby, which takes more
+setting up. That is described in docs/LOBBY.md in the game's source code.
+
 JOIN A FRIEND'S RACE
 You do not need to install anything, and you do not need to change your
 firewall or router. The one exception: if the host uses a VPN such as
@@ -36,7 +72,7 @@ Tailscale, you need that VPN too.
 5. In the lobby, press "Choose craft" to pick a boat, then "Ready up".
 6. The host starts the race.
 Join with this downloaded copy. A copy of the game on a web page that starts
-with https:// cannot join.
+with https:// cannot join a friend's race.
 
 HOST A RACE
 Only the host needs Node.js, version 22 or newer. Get the LTS version from
@@ -165,6 +201,18 @@ IF SOMETHING GOES WRONG
 "Port 4173 is already in use"
     Another STORMWAKE window is still open, perhaps from an older copy.
     Close it and try again.
+"Could not reach the lobby server" (Quick race)
+    Is the lobby server running, and is the address right? If you run it,
+    check its firewall, and that you started it with --listen all if the
+    player is on another PC.
+"The lobby server runs build ..."
+    The lobby server and the game are different versions.
+"That is a private host, not a lobby server"
+    That address is somebody's "Host a race". Use "Join a friend".
+"The lobby server has no free place" or "is not taking another player from
+this address"
+    The server is full, or too many players or joins came from your address.
+    Try again in a minute or two.
 There is no "Online race" button
     This copy cannot play online.
 The connection dropped

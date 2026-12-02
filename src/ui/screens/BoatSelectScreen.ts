@@ -766,7 +766,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
   // ── screen interface ─────────────────────────────────────────────────────────
   return {
     el: root,
-    show({ mode, trackId, boat, livery }) {
+    show({ mode, trackId, boat, livery, courseLabel }) {
       reduced = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       endFrame();
       if (previewOn) setPreview(false);
@@ -777,7 +777,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
       const prev = sel;
       sel = idx >= 0 ? idx : 0;
       shownMode = mode;
-      shownCourse = TRACK_BY_ID[trackId]?.name ?? '';
+      shownCourse = courseLabel ?? TRACK_BY_ID[trackId]?.name ?? '';
       // entrance: bars and carousel marker spring in from empty
       root.classList.add('is-reset');
       for (const r of [rowAccel, rowHandling, rowArmor, rowBoost]) r.fill.style.setProperty('--v', '0');

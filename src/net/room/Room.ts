@@ -1,5 +1,7 @@
 /**
- * The one room a host runs: logins, the lobby, the phase and role gates, and the life of its races (RaceRun).
+ * One room: logins, the lobby, the phase and role gates, and the life of its races (RaceRun). A private server runs one,
+ * with a host and a join code. A lobby server runs several matched ones through its Matchmaker: they have neither, and
+ * start their own races. Every difference between the two is behind `matched`.
  *
  * Pure TypeScript with an injected clock, random source, transport (RoomPeer) and race authority: no node: imports.
  * Everything a peer sends is hostile. Every entry point is guarded so that a failure costs only the sender, received
@@ -8,10 +10,11 @@
  */
 import type { PlayableTrackId } from '../../core/types';
 import {
-  CLOSE, DEFAULT_LAPS, FX_BYTES, FX_MAX, HEADER_BYTES, HOLD_MS, MAX_CLIENT_FRAME, MAX_GUESTS, PROTOCOL, STATE_BYTES,
+  CLOSE, DEFAULT_LAPS, FX_BYTES, FX_MAX, HEADER_BYTES, HOLD_MS, MAX_CLIENT_FRAME, MAX_GUESTS, PROTOCOL, SLOTS,
+  STATE_BYTES,
 } from '../protocol/constants';
 import {
-  parseClientMessage, peekHello, type ClientMessage, type HostInfo, type LiveryIndex, type LobbyInfo,
+  parseClientMessage, peekHello, type ClientMessage, type HostInfo, type LiveryIndex, type LobbyInfo, type MatchInfo,
   type RejectReason, type ServerMessage,
 } from '../protocol/messages';
 import { normalizeCode, sanitizeName, uniqueName } from '../protocol/text';
@@ -20,8 +23,9 @@ import { RaceRun, type RaceChannel } from './RaceRun';
 import type { CreateRaceAuthority } from './authority';
 import {
   CONNECTION_RATES, DROP_LIMIT, DROP_WINDOW_MS, FORWARDED_KEY, FailureTable, SlidingWindow, TokenBucket,
-  constantTimeEqual, randomHex, randomUint32, weakCodeReason, weakHostKeyReason, type Rate,
+  constantTimeEqual, randomHex, randomUint32, weakCodeReason, weakHostKeyReason, type Rate, type SharedAllowance,
 } from './limits';
+import { MATCH, ReadyClock, matchedRaceRules } from './matchRules';
 import { buildRaceSetup } from './raceSetup';
 import type { TrackFacts } from './trackFacts';
 
@@ -39,12 +43,23 @@ export interface RoomLink {
   gone(): void;
 }
 
+/** What a room of a public lobby gets from its Matchmaker, in place of a join code and a host. */
+export interface MatchedOptions {
+  /** The courses its races are drawn from. */
+  courses: readonly PlayableTrackId[];
+  /** A new player id, different from every other room's: waiting rooms are merged, and their players with them. */
+  nextPid(): number;
+  /** One allowance of log lines for all rooms, so that making rooms does not buy more of them. */
+  peerLines?: TokenBucket;
+}
+
 export interface RoomOptions {
   build: string;
-  /** Canonical join code (8 characters, no hyphen). Weak codes are refused. */
-  code: string;
-  hostKey: string;
-  hostInfo: HostInfo;
+  /** Canonical join code (8 characters, no hyphen). Weak codes are refused. Required unless the room is matched. */
+  code?: string;
+  hostKey?: string; // required unless the room is matched
+  hostInfo?: HostInfo; // required unless the room is matched
+  matched?: MatchedOptions;
   now(): number; // monotonic ms
   random(out: Uint8Array): void; // must be cryptographically secure
   log?(line: string): void;
@@ -73,7 +88,7 @@ const RTT_INTERVAL_MS = 2000;
 const NORMAL_CLOSE = 1000;
 const MAX_BINARY = HEADER_BYTES + Math.max(STATE_BYTES, FX_MAX * FX_BYTES);
 
-const REJECT_CLOSE: Record<RejectReason, number> = {
+export const REJECT_CLOSE: Record<RejectReason, number> = {
   version: CLOSE.version, code: CLOSE.code, full: CLOSE.full, blocked: CLOSE.blocked, bad: CLOSE.protocol,
 };
 
@@ -86,14 +101,20 @@ interface Connection {
   readonly openedAt: number;
   /** Its own until it logs in, then its player's. */
   allowances: Allowances;
+  /** What its address may send over all its connections together (a lobby's outside addresses), or null. */
+  readonly shared: SharedAllowance | null;
   readonly drops: SlidingWindow;
   player: Player | null;
   open: boolean;
 }
 
-interface Player {
+/** A player's seat, as one matched room hands it to another. Only a Room looks inside. */
+export interface Seat {
   readonly pid: number;
-  readonly name: string;
+}
+
+interface Player extends Seat {
+  name: string; // changes only when a merge brings two of the same name together
   readonly token: string;
   readonly host: boolean;
   boat: LobbyInfo['players'][number]['boat'];
@@ -114,10 +135,16 @@ type HelloLess = Exclude<ClientMessage, { t: 'hello' }>;
 
 export class Room {
   private readonly options: RoomOptions;
-  private readonly hostInfo: HostInfo;
-  private readonly hostKey: string;
+  private readonly matched: MatchedOptions | null;
+  private readonly hostInfo: HostInfo | null; // null: a matched room
+  private readonly hostKey: string; // '' in a matched room, where it is never compared
+  /** Matched rooms only: the countdown, what was last said of it, and since when the results or an empty race. */
+  private readonly clock = new ReadyClock();
+  private sentMatch: MatchInfo = { startsIn: 0, waitLeft: 0 };
+  private resultsSince = 0;
+  private emptySince: number | null = null;
   private readonly connections = new Set<Connection>();
-  private readonly players = new Map<number, Player>(); // in pid order
+  private readonly players = new Map<number, Player>(); // in the order they came: a merge need not keep pid order
   private readonly banned = new Set<string>();
   private readonly failures = new FailureTable();
   private race: RaceRun | null = null;
@@ -135,21 +162,31 @@ export class Room {
 
   constructor(options: RoomOptions) {
     if (!/^[\x20-\x7e]{1,32}$/.test(options.build)) throw new Error('the build id must be 1 to 32 printable characters');
-    if (normalizeCode(options.code) !== options.code) throw new Error('the join code must be in canonical form');
-    const weakCode = weakCodeReason(options.code);
-    if (weakCode !== null) throw new Error(`the join code ${weakCode}`);
-    const weakKey = weakHostKeyReason(options.hostKey);
-    if (weakKey !== null) throw new Error(`the host key ${weakKey}`);
     this.options = options;
-    this.hostKey = options.hostKey.toLowerCase();
-    // Cut to what a client accepts: a PC with many adapters must not produce a welcome its own browser rejects.
-    this.hostInfo = {
-      code: options.code,
-      addresses: options.hostInfo.addresses.filter((a) => a.length <= 64).slice(0, 12),
-      port: options.hostInfo.port,
-    };
+    this.matched = options.matched ?? null;
+    if (this.matched) {
+      if (this.matched.courses.length === 0) throw new Error('a matched room needs at least one course');
+      this.track = this.matched.courses[0]!;
+      this.hostKey = '';
+      this.hostInfo = null;
+    } else {
+      const { code = '', hostKey = '', hostInfo } = options;
+      if (normalizeCode(code) !== code) throw new Error('the join code must be in canonical form');
+      const weakCode = weakCodeReason(code);
+      if (weakCode !== null) throw new Error(`the join code ${weakCode}`);
+      const weakKey = weakHostKeyReason(hostKey);
+      if (weakKey !== null) throw new Error(`the host key ${weakKey}`);
+      if (!hostInfo) throw new Error('a private room needs its host information');
+      this.hostKey = hostKey.toLowerCase();
+      // Cut to what a client accepts: a PC with many adapters must not produce a welcome its own browser rejects.
+      this.hostInfo = {
+        code,
+        addresses: hostInfo.addresses.filter((a) => a.length <= 64).slice(0, 12),
+        port: hostInfo.port,
+      };
+    }
     this.nextRaceId = 1 + (randomUint32((out) => options.random(out)) % 65535);
-    this.peerLines = new TokenBucket(PEER_LOG_RATE, options.now());
+    this.peerLines = this.matched?.peerLines ?? new TokenBucket(PEER_LOG_RATE, options.now());
   }
 
   stats(): { connections: number; pending: number; players: number; phase: LobbyInfo['phase'] } {
@@ -160,12 +197,15 @@ export class Room {
     };
   }
 
-  /** A new transport connection. `addressKey` and `loopback` come from classifyAddress on the real peer address. */
-  connect(peer: RoomPeer, addressKey: string, loopback: boolean): RoomLink {
+  /**
+   * A new transport connection. `addressKey` and `loopback` come from classifyAddress on the real peer address.
+   * `shared` is what this address may send over all its connections together, if that is limited.
+   */
+  connect(peer: RoomPeer, addressKey: string, loopback: boolean, shared: SharedAllowance | null = null): RoomLink {
     const now = this.options.now();
     const meter = (name: keyof typeof CONNECTION_RATES): TokenBucket => new TokenBucket(CONNECTION_RATES[name], now);
     const connection: Connection = {
-      peer, address: addressKey, loopback, openedAt: now, player: null, open: !this.closed,
+      peer, address: addressKey, loopback, openedAt: now, player: null, open: !this.closed, shared,
       allowances: {
         all: meter('all'), bytes: meter('bytes'), state: meter('state'), fx: meter('fx'), claim: meter('claim'),
         contact: meter('contact'), json: meter('json'),
@@ -179,11 +219,7 @@ export class Room {
       if (waiting.length >= PENDING_LINKS_MAX) this.drop(waiting[0]!, CLOSE.hello);
       this.connections.add(connection);
     }
-    return {
-      text: (data) => this.guard(connection, () => this.onText(connection, data)),
-      binary: (data) => this.guard(connection, () => this.onBinary(connection, data)),
-      gone: () => this.guard(connection, () => this.detach(connection)),
-    };
+    return this.linkFor(connection);
   }
 
   /** Call every few milliseconds. */
@@ -193,20 +229,24 @@ export class Room {
     for (const c of [...this.connections]) {
       if (!c.player && now - c.openedAt >= HELLO_TIMEOUT_MS) this.drop(c, CLOSE.hello);
     }
-    // A dropped player's seat is held for a minute.
+    // A dropped player's seat is held for a minute (in a matched room outside a race, for less).
     for (const p of [...this.players.values()]) {
-      if (!p.connection && now - p.lostAt >= HOLD_MS) {
+      if (!p.connection && now - p.lostAt >= this.holdMs(p)) {
         this.logPeer(`${p.name} did not come back`);
         this.remove(p, 'timeout');
       }
     }
+    const race = this.race;
     try {
-      this.race?.tick(now);
+      race?.tick(now);
     } catch (error) {
       // The authority's own failures are caught where it is called; this keeps any other fault from wedging a race.
       this.log(`internal error in the race: ${error instanceof Error ? error.message : 'unknown'}`);
       this.abortRace('internal error');
     }
+    // A private room's host can kick whoever holds a race up. A matched room does it itself.
+    if (race && this.matched) this.dismissStalled(race);
+    if (this.matched) this.tickMatched(now);
     if (this.lobbyDirty && now - this.lobbySentAt >= LOBBY_INTERVAL_MS) this.sendLobby();
   }
 
@@ -221,7 +261,86 @@ export class Room {
     this.players.clear();
   }
 
+  // ───────────────────────── what the Matchmaker asks of a matched room ─────────────────────────
+
+  /** Seats taken, held ones included. */
+  get size(): number { return this.players.size; }
+
+  /** Whether the countdown to a race is running. */
+  get counting(): boolean { return this.clock.counting; }
+
+  /** Since when someone ready has been kept waiting here, or null while nobody is. */
+  get waitingSince(): number | null { return this.clock.waitingSince; }
+
+  /** No race: the room is in its lobby. */
+  waiting(): boolean { return !this.race; }
+
+  /** A newcomer may be put here. */
+  accepting(): boolean {
+    return !this.race && this.admitsFellow();
+  }
+
+  /**
+   * Whether another player from an address that already has a seat here may join. That address has no other room to go
+   * to, so a race does not keep them out: they wait in the room for the next one.
+   */
+  admitsFellow(): boolean {
+    return this.matched !== null && !this.closed && this.players.size < SLOTS && !this.clock.closing(this.options.now());
+  }
+
+  /** The address of the seat that this resume token takes back, or null when no seat here has it. */
+  seatAddress(token: string): string | null {
+    return this.playerWithToken(token)?.address ?? null;
+  }
+
+  seatsAt(addressKey: string): number {
+    let n = 0;
+    for (const p of this.players.values()) if (p.address === addressKey) n++;
+    return n;
+  }
+
+  /**
+   * For a merge: hands over every seat without closing anything. Only a matched room with no race gives them up. Each
+   * must go straight to another room's addSeat.
+   */
+  takeSeats(): Seat[] {
+    if (!this.matched || this.race || this.closed) return [];
+    const seats = [...this.players.values()];
+    this.players.clear();
+    for (const p of seats) if (p.connection) this.connections.delete(p.connection);
+    this.clock.reset();
+    return seats;
+  }
+
+  /**
+   * Takes in a seat that another room gave up. The player keeps their id, token, craft, ready mark, rate allowances and
+   * held time. Returns the link their transport must use from now on, or null for a seat with no connection.
+   */
+  addSeat(seat: Seat): { peer: RoomPeer; link: RoomLink } | null {
+    const player = seat as Player;
+    player.name = uniqueName(player.name, [...this.players.values()].map((p) => p.name));
+    this.players.set(player.pid, player);
+    this.lobbyDirty = true;
+    const old = player.connection;
+    if (!old) return null;
+    // A new object, so that the old room's link, which still holds the old one, can do nothing.
+    const connection: Connection = { ...old, player, open: true };
+    old.open = false;
+    old.player = null;
+    player.connection = connection;
+    this.connections.add(connection);
+    return { peer: connection.peer, link: this.linkFor(connection) };
+  }
+
   // ───────────────────────── connections ─────────────────────────
+
+  private linkFor(connection: Connection): RoomLink {
+    return {
+      text: (data) => this.guard(connection, () => this.onText(connection, data)),
+      binary: (data) => this.guard(connection, () => this.onBinary(connection, data)),
+      gone: () => this.guard(connection, () => this.detach(connection)),
+    };
+  }
 
   private guard(connection: Connection, work: () => void): void {
     try {
@@ -269,6 +388,16 @@ export class Room {
     }
   }
 
+  /**
+   * Takes one message of `bytes` from this connection's allowances, then from its address's. A message the connection's
+   * own limits refuse takes nothing from the address, so one flooding socket cannot use up its neighbours' share.
+   */
+  private mayReceive(connection: Connection, now: number, bytes: number): boolean {
+    const { allowances, shared } = connection;
+    if (!allowances.all.take(now) || !allowances.bytes.take(now, bytes)) return false;
+    return shared === null || (shared.all.take(now) && shared.bytes.take(now, bytes));
+  }
+
   private overLimit(connection: Connection, now: number, dropped = 1): void {
     for (let i = 0; i < dropped; i++) {
       if (connection.drops.hit(now)) {
@@ -285,11 +414,11 @@ export class Room {
       return;
     }
     const now = this.options.now();
-    const { allowances } = connection;
-    if (!allowances.all.take(now) || !allowances.bytes.take(now, data.length)) {
+    if (!this.mayReceive(connection, now, data.length)) {
       this.overLimit(connection, now);
       return;
     }
+    const { allowances } = connection;
     if (!connection.player) {
       this.hello(connection, data, now);
       return;
@@ -315,11 +444,11 @@ export class Room {
       return;
     }
     const now = this.options.now();
-    const { allowances, player } = connection;
-    if (!allowances.all.take(now) || !allowances.bytes.take(now, data.byteLength)) {
+    if (!this.mayReceive(connection, now, data.byteLength)) {
       this.overLimit(connection, now);
       return;
     }
+    const { allowances, player } = connection;
     const view = new DataView(data);
     const type = messageType(view);
     const count = messageCount(view);
@@ -358,6 +487,17 @@ export class Room {
       this.drop(connection, CLOSE.protocol);
       return;
     }
+    if (this.matched) {
+      // No join code, host key or bans: a seat is taken back with its token, and anyone else is a newcomer.
+      const seated = this.playerWithToken(peek.resume);
+      // Someone who typed a code meant to join a friend, and must not be put with strangers without knowing it.
+      if (!seated && peek.code !== '') {
+        this.refuse(connection, 'code');
+        return;
+      }
+      this.admit(connection, text, peek, seated, false, now);
+      return;
+    }
     const { address, loopback } = connection;
     const byHostKey = loopback && constantTimeEqual(peek.hostKey.toLowerCase(), this.hostKey);
     // The real host is never locked out of its own machine, whatever else shares its loopback address.
@@ -379,7 +519,7 @@ export class Room {
           return;
         }
         const typed = normalizeCode(peek.code);
-        if (typed === null || !constantTimeEqual(typed, this.hostInfo.code)) {
+        if (typed === null || !constantTimeEqual(typed, this.hostInfo!.code)) {
           if (this.failures.fail(address, now)) {
             this.logPeer(`blocked ${address} for 10 minutes after repeated bad logins`);
           }
@@ -388,12 +528,21 @@ export class Room {
         }
       }
     }
+    this.admit(connection, text, peek, player, byHostKey, now);
+  }
 
+  /** The rest of a login, once the peer may be here. `seated` is the player whose seat it takes back, if any. */
+  private admit(
+    connection: Connection, text: string, peek: { proto: number; build: string }, seated: Player | undefined,
+    byHostKey: boolean, now: number,
+  ): void {
+    const { address, loopback } = connection;
+    let player = seated;
     if (peek.proto !== PROTOCOL || peek.build !== this.options.build) {
       this.refuse(connection, 'version');
       return;
     }
-    if (!player && !byHostKey && [...this.players.values()].filter((p) => !p.host).length >= MAX_GUESTS) {
+    if (!player && !byHostKey && this.isFull()) {
       this.refuse(connection, 'full');
       return;
     }
@@ -405,7 +554,7 @@ export class Room {
     }
     if (!player) {
       player = {
-        pid: this.nextPid++,
+        pid: this.matched ? this.matched.nextPid() : this.nextPid++,
         name: uniqueName(name, [...this.players.values()].map((p) => p.name)),
         token: randomHex((out) => this.options.random(out), 16),
         host: byHostKey,
@@ -416,6 +565,12 @@ export class Room {
       this.logPeer(`${player.name} joined${player.host ? ' as the host' : ''}`);
     }
     this.welcome(connection, player, message.keepRace);
+  }
+
+  /** No seat for a newcomer: a matched room holds a full grid of players, a private one the host and 7 guests. */
+  private isFull(): boolean {
+    if (this.matched) return this.players.size >= SLOTS;
+    return [...this.players.values()].filter((p) => !p.host).length >= MAX_GUESTS;
   }
 
   private playerWithToken(token: string): Player | undefined {
@@ -571,13 +726,24 @@ export class Room {
       this.lobbyDirty = true; // show the host who is not ready
       return;
     }
+    // A matched room draws its course only now, so that nobody can un-ready to be dealt another.
+    const { matched } = this;
+    const track = matched
+      ? matched.courses[randomUint32((out) => this.options.random(out)) % matched.courses.length]!
+      : this.track;
     let facts: TrackFacts;
     try {
-      facts = this.options.tracks(this.track);
+      facts = this.options.tracks(track);
     } catch (error) {
       this.log(`could not read the course: ${error instanceof Error ? error.message : 'unknown error'}`);
+      if (matched) {
+        this.resetReady(); // or it would try again after every countdown
+        this.lobbyDirty = true;
+      }
       return;
     }
+    this.track = track;
+    if (matched) this.laps = DEFAULT_LAPS;
     this.disposeRace();
     const raceId = this.nextRaceId;
     this.nextRaceId = (raceId % 65535) + 1;
@@ -587,6 +753,7 @@ export class Room {
     this.race = new RaceRun({
       setup, facts, createAuthority: this.options.createAuthority, channel: this.channel,
       clock: () => this.options.now(),
+      rules: matched ? matchedRaceRules(this.laps, facts.mainLength) : undefined,
     });
     this.log(`race ${raceId}: loading ${this.track}, ${this.laps} laps, ${connected.length} player(s)`);
     this.sendLobby();
@@ -621,7 +788,87 @@ export class Room {
   private disposeRace(): void {
     const race = this.race;
     this.race = null;
+    this.emptySince = null;
     race?.dispose();
+  }
+
+  // ───────────────────────── a matched room runs itself ─────────────────────────
+
+  private holdMs(player: Player): number {
+    if (!this.matched) return HOLD_MS;
+    const race = this.race;
+    const racing = race !== null && race.stage !== 'results' && race.isRacing(race.slotOf(player.pid));
+    return racing ? HOLD_MS : MATCH.seatHoldMs;
+  }
+
+  private tickMatched(now: number): void {
+    if (this.race) this.tickMatchedRace(now);
+    if (this.race) {
+      this.clock.reset();
+    } else {
+      const connected = [...this.players.values()].filter((p) => p.connection);
+      const action = this.clock.update(now, connected.length, connected.filter((p) => p.ready).length);
+      if (action === 'launch') this.start();
+      else if (action === 'dropUnready') this.dropUnready();
+    }
+    // The seconds shown count down, so a running clock sends about one lobby message a second.
+    const match = this.matchInfo(now)!;
+    if (match.startsIn !== this.sentMatch.startsIn || match.waitLeft !== this.sentMatch.waitLeft) this.lobbyDirty = true;
+  }
+
+  private tickMatchedRace(now: number): void {
+    const race = this.race!;
+    const connected = [...this.players.values()].filter((p) => p.connection);
+    if (connected.length > 0) {
+      this.emptySince = null;
+    } else {
+      this.emptySince ??= now;
+      // Nobody is there to race or watch: stop simulating.
+      if (now - this.emptySince >= MATCH.emptyRaceMs) {
+        if (race.stage === 'results') this.reopen();
+        else this.abortRace('everyone disconnected');
+        return;
+      }
+    }
+    if (race.stage !== 'results') return;
+    // Only those still in the race see the button that asks for the next one: the others are not waited for.
+    const everyoneReady = connected.length > 0
+      && connected.every((p) => p.ready || !race.isRacing(race.slotOf(p.pid)));
+    if (everyoneReady || now - this.resultsSince >= MATCH.resultsMs) this.reopen();
+  }
+
+  /** From the results back to the room. The ready marks made on the results screen stand. */
+  private reopen(): void {
+    this.disposeRace();
+    this.sendLobby();
+  }
+
+  /** The others have waited long enough: whoever is still not ready makes way. */
+  private dropUnready(): void {
+    for (const p of [...this.players.values()]) {
+      if (p.connection && !p.ready) this.leaveOut(p, 'was not ready in time and was left out');
+    }
+  }
+
+  /** Whoever held the race up without ever taking part makes way too, or they would do it again in the next one. */
+  private dismissStalled(race: RaceRun): void {
+    for (const slot of race.takeStalled()) {
+      const player = this.players.get(race.setup.grid[slot]!.pid);
+      if (player) this.leaveOut(player, 'did not take part in the race and was left out');
+    }
+  }
+
+  /** Removes a player from a matched room and says so. Their token dies with their seat. */
+  private leaveOut(player: Player, why: string): void {
+    const connection = player.connection;
+    if (connection) this.send(connection, { t: 'notice', code: 'idle' });
+    this.logPeer(`${player.name} ${why}`);
+    this.remove(player, 'left');
+    if (connection) this.drop(connection, CLOSE.idle);
+  }
+
+  private matchInfo(now: number): MatchInfo | null {
+    return this.matched ? { startsIn: this.clock.startsInS(now), waitLeft: this.clock.waitLeftS(now) } : null;
   }
 
   private abortRace(why: string): void {
@@ -648,6 +895,7 @@ export class Room {
         pid: p.pid, name: p.name, boat: p.boat, livery: p.livery, gold: p.gold, ready: p.ready, host: p.host,
         connected: p.connection !== null, away: p.away, rttMs: p.rttMs, slot: this.race?.slotOf(p.pid) ?? -1,
       })),
+      match: this.matchInfo(this.options.now()),
     };
   }
 
@@ -655,7 +903,9 @@ export class Room {
     this.revision++;
     this.lobbyDirty = false;
     this.lobbySentAt = this.options.now();
-    const text = JSON.stringify({ t: 'lobby', lobby: this.lobbyInfo() } satisfies ServerMessage);
+    const lobby = this.lobbyInfo();
+    if (lobby.match) this.sentMatch = lobby.match;
+    const text = JSON.stringify({ t: 'lobby', lobby } satisfies ServerMessage);
     for (const c of this.connections) if (c.player) this.sendText(c, text);
   }
 
@@ -694,7 +944,10 @@ export class Room {
       }
     },
     stageChanged: () => {
-      if (this.race?.stage === 'results') this.resetReady();
+      if (this.race?.stage === 'results') {
+        this.resetReady();
+        this.resultsSince = this.options.now();
+      }
       this.sendLobby();
     },
     abort: (why) => this.abortRace(why),

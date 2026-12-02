@@ -114,6 +114,9 @@ export function modeTitle(mode: GameMode): string {
   }
 }
 
+/** Stands for the course in the dry dock's header when none has been drawn yet (a quick race). */
+export const RANDOM_COURSE = 'RANDOM COURSE';
+
 /**
  * The dry-dock header. A championship runs its class's own fixed itinerary whatever course card was picked, so it
  * names the length of the highlighted craft's tour instead of a course.

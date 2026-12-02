@@ -15,7 +15,7 @@ export interface MatchEnv {
 }
 
 export type MatchPhase = 'idle' | 'connecting' | 'lobby' | 'loading' | 'racing' | 'results';
-export type EndReason = 'left' | 'rejected' | 'unreachable' | 'lost' | 'kicked' | 'shutdown' | 'protocol';
+export type EndReason = 'left' | 'rejected' | 'unreachable' | 'lost' | 'kicked' | 'shutdown' | 'protocol' | 'idle';
 
 export interface MatchListener {
   phase(p: MatchPhase): void;
@@ -30,7 +30,13 @@ export interface MatchListener {
   data(): void; // after each handled inbound message; pumps a hidden tab
 }
 
-export interface ConnectParams { url: string; name: string; code: string; hostKey: string }
+export interface ConnectParams {
+  url: string;
+  name: string;
+  code: string;
+  hostKey: string;
+  lobby?: boolean; // a lobby server, not a friend's: endings are worded for it
+}
 
 /*
  * WIRING: the part of PeerRace (src/net/sync/PeerRace.ts, package P3) that MatchSession drives. PeerRace must satisfy

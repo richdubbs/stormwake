@@ -3,15 +3,19 @@
  * (the host picks course and laps) and, for the host, the join code and addresses to send. Bottom: LEAVE, CHOOSE
  * CRAFT, READY and, for the host, START RACE.
  *
+ * A lobby server's room (lobby.match) is the same screen as QUICK RACE: up to 12 players, nobody is the host, the
+ * course is drawn at random and the room starts by itself, so the line beside READY says what it is waiting for.
+ *
  * update() changes the existing nodes in place, so the highlight never jumps while pings and ready marks change.
  * Esc / B arms LEAVE and a second press leaves: one stray key must not drop a player out of the match.
  */
 import type { LobbyView } from '../../net/uiTypes';
 import type { PlayerInfo } from '../../net/protocol/messages';
 import type { PlayableTrackId } from '../../core/types';
+import { DEFAULT_LAPS } from '../../net/protocol/constants';
 import {
-  LAP_CHOICES, MAX_PLAYERS, aiText, clampLaps, courseName, courseShortName, craftName, inviteView, lapsText,
-  liveryColour, lobbyBanner, onlineCourses, pingText, playerStatus,
+  LAP_CHOICES, aiText, clampLaps, courseName, courseShortName, craftName, inviteView, lapsText, liveryColour,
+  lobbyBanner, matchStatus, onlineCourses, pingText, playerStatus, roomCapacity,
 } from '../art/netLogic';
 import { button, hintBar, segmentedRow } from '../kit/controls';
 import { AttrCell, Disposer, StyleCell, TextCell, el } from '../kit/dom';
@@ -26,6 +30,7 @@ export const LOBBY_CSS = /* css */ `
 .lb-banner { position: absolute; left: 252px; right: 120px; top: 34px; min-height: 40px; display: flex; align-items: center; padding: 6px 16px; font-style: normal; font-weight: 600; font-size: 15px; line-height: 1.3;
   font-stretch: normal; font-variation-settings: normal; color: #ffe6b0; background: rgba(46,30,2,.86); border-left: 4px solid var(--sw-amber); }
 .lb-banner:empty { display: none; }
+.lb-wrap.is-matched .lb-banner { left: 300px; } /* QUICK RACE is the longer title */
 
 .lb-players, .lb-side { position: absolute; top: 108px; bottom: 132px; }
 .lb-players { left: 0; width: 776px; }
@@ -51,6 +56,13 @@ export const LOBBY_CSS = /* css */ `
 .lb-kick { display: flex; justify-content: flex-end; }
 .lb-kick .sw-btn { min-height: 30px; font-size: 14px; padding: 0 12px; white-space: nowrap; }
 .lb-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: baseline; padding: 0 8px; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; color: var(--sw-dim); }
+/* more than eight players: twelve rows fit in the same panel */
+.lb-players.is-dense .lb-rows { gap: 2px; }
+.lb-players.is-dense .lb-row { height: 28px; }
+.lb-players.is-dense .lb-chip { height: 19px; }
+.lb-players.is-dense .lb-name { font-size: 16px; }
+.lb-players.is-dense .lb-craft, .lb-players.is-dense .lb-state { font-size: 13px; }
+.lb-players.is-dense .lb-tag { height: 16px; }
 
 .lb-side .lb-pad { gap: 8px; overflow: hidden; }
 .lb-side .sw-row { flex-wrap: wrap; row-gap: 6px; padding: 7px 12px 9px; }
@@ -64,6 +76,7 @@ export const LOBBY_CSS = /* css */ `
 .lb-addr { display: flex; flex-wrap: wrap; gap: 2px 16px; max-height: 46px; overflow: hidden; font-size: 16px; color: #fff; }
 .lb-code, .lb-addr { user-select: text; -webkit-user-select: text; pointer-events: auto; }
 .lb-note { margin: 0; font-size: 13px; line-height: 1.3; }
+.lb-rule { margin: auto 0 0; padding-top: 10px; border-top: 1px solid rgba(130,225,255,.25); font-size: 15px; line-height: 1.45; }
 
 .lb-bar { position: absolute; left: 0; right: 0; bottom: 58px; height: 56px; display: flex; align-items: center; gap: 12px; }
 .lb-bar .sw-btn { white-space: nowrap; }
@@ -78,6 +91,13 @@ export interface LobbyScreen extends BaseScreen {
   show(view: LobbyView): void;
   update(view: LobbyView): void;
 }
+
+/** With more players than this the rows are packed closer. */
+const DENSE_ABOVE = 8;
+
+/** 'A, B or C'. */
+const anyOf = (names: readonly string[]): string =>
+  (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]!}`);
 
 interface Row {
   readonly el: HTMLElement;
@@ -174,7 +194,8 @@ export function createLobbyScreen(ctx: UIContext): LobbyScreen {
       rows.delete(pid);
     }
     if (lostFocus) ctx.focus(ready);
-    countText.set(`${v.lobby.players.length} / ${MAX_PLAYERS} players`);
+    players.classList.toggle('is-dense', v.lobby.players.length > DENSE_ABOVE);
+    countText.set(`${v.lobby.players.length} / ${roomCapacity(v.lobby)} players`);
     aiLine.set(aiText(v.aiCount));
   };
 
@@ -200,9 +221,13 @@ export function createLobbyScreen(ctx: UIContext): LobbyScreen {
     el('span', { class: 'sw-label' }, 'Your address'),
     addresses,
     el('p', { class: 'sw-body lb-note' }, noteText.node));
+  /** What stands where a private room has its join code: how a matched room goes. */
+  const rule = el('p', { class: 'sw-body lb-rule' },
+    `The race starts once two or more players are here and all are ready. Its course is drawn then: ${
+      anyOf(courses.map(courseName))}. Computer boats fill the other places.`);
   const side = el('div', { class: 'sw-panel sw-panel--flat lb-side' },
     el('div', { class: 'lb-pad' },
-      el('h3', { class: 'sw-h3 sw-cyan' }, 'The race'), hostBox, guestBox, invite));
+      el('h3', { class: 'sw-h3 sw-cyan' }, 'The race'), hostBox, guestBox, invite, rule));
 
   // ── bottom bar ────────────────────────────────────────────────────────────────
   const leave = createArmButton(ctx, 'Leave', 'Confirm leave?', () => net()?.leaveMatch(), { variant: 'danger', size: 'md' });
@@ -215,33 +240,40 @@ export function createLobbyScreen(ctx: UIContext): LobbyScreen {
   const waitText = new TextCell('');
   const wait = el('span', { class: 'lb-wait' }, waitText.node);
 
+  const titleText = new TextCell('Lobby');
   const title = el('div', { class: 'lb-head' },
     el('div', { class: 'lb-kicker' }, 'Online · arcade race'),
-    el('h1', { class: 'lb-title' }, 'Lobby'));
+    el('h1', { class: 'lb-title' }, titleText.node));
   const bannerText = new TextCell('');
   const banner = el('div', { class: 'lb-banner', role: 'status', aria: { live: 'polite' } }, bannerText.node);
-  const root = el('div', { class: 'sw-screen lb' },
-    el('div', { class: 'lb-wrap' }, title, banner, players, side,
-      el('div', { class: 'lb-bar' }, leave.el, el('span', { class: 'lb-bar__gap' }), wait, craft, ready, start),
-      el('div', { class: 'lb-hints' }, hintBar([
-        { kb: '← ↑ → ↓', pad: 'D-PAD', label: 'Select' },
-        { kb: 'ENTER', pad: 'A', label: 'Confirm' },
-        { kb: 'ESC ESC', pad: 'B B', label: 'Leave' },
-      ]))));
+  const wrap = el('div', { class: 'lb-wrap' }, title, banner, players, side,
+    el('div', { class: 'lb-bar' }, leave.el, el('span', { class: 'lb-bar__gap' }), wait, craft, ready, start),
+    el('div', { class: 'lb-hints' }, hintBar([
+      { kb: '← ↑ → ↓', pad: 'D-PAD', label: 'Select' },
+      { kb: 'ENTER', pad: 'A', label: 'Confirm' },
+      { kb: 'ESC ESC', pad: 'B B', label: 'Leave' },
+    ])));
+  const root = el('div', { class: 'sw-screen lb' }, wrap);
 
   function paint(v: LobbyView): void {
     view = v;
     bannerText.set(lobbyBanner(v));
     paintPlayers(v);
 
+    const matched = v.lobby.match !== null;
+    wrap.classList.toggle('is-matched', matched);
+    titleText.set(matched ? 'Quick race' : 'Lobby');
     const track = v.lobby.track;
     const hostWasFocused = !v.isHost && [courseRow.el, lapRow.el].some((n) => n.classList.contains('is-focus'));
     hostBox.hidden = !v.isHost;
     guestBox.hidden = v.isHost;
     courseRow.set(track);
     lapRow.set(String(clampLaps(v.lobby.laps)));
-    guestCourse.set(courseName(track));
-    guestLaps.set(`${lapsText(v.lobby.laps)} · the host picks`);
+    // In a matched room `track` is only what stands behind the menu: the course is not drawn until the race starts.
+    guestCourse.set(matched ? 'Random course' : courseName(track));
+    guestLaps.set(matched ? `${lapsText(DEFAULT_LAPS)} · picked at the start`
+      : `${lapsText(v.lobby.laps)} · the host picks`);
+    rule.hidden = !matched;
 
     const info = v.isHost && v.hostInfo ? inviteView(v.hostInfo) : null;
     invite.hidden = info === null;
@@ -261,9 +293,10 @@ export function createLobbyScreen(ctx: UIContext): LobbyScreen {
     const startWasFocused = !v.isHost && start.classList.contains('is-focus');
     start.hidden = !v.isHost;
     if (v.canStart) start.removeAttribute('data-locked'); else start.setAttribute('data-locked', '');
-    waitText.set(v.lobby.phase !== 'lobby' ? ''
-      : v.isHost ? (v.canStart ? '' : 'Start unlocks when every guest is ready.')
-        : mine?.ready ? 'Waiting for the host to start.' : '');
+    waitText.set(matched ? matchStatus(v.lobby, v.myPid)
+      : v.lobby.phase !== 'lobby' ? ''
+        : v.isHost ? (v.canStart ? '' : 'Start unlocks when every guest is ready.')
+          : mine?.ready ? 'Waiting for the host to start.' : '');
     if (hostWasFocused || startWasFocused) ctx.focus(ready);
   }
 

@@ -88,7 +88,7 @@ describe('logging in', () => {
     expect(old.peer.last('reject')).toEqual({ t: 'reject', why: 'version', proto: PROTOCOL, build: BUILD });
     expect(old.peer.closed).toBe(CLOSE.version);
     const newer = h.connect().send({
-      t: 'hello', proto: 2, build: BUILD, code: CODE, hostKey: '', resume: '', somethingNew: true,
+      t: 'hello', proto: PROTOCOL + 1, build: BUILD, code: CODE, hostKey: '', resume: '', somethingNew: true,
     });
     expect(reason(newer)).toBe('version');
   });

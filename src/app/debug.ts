@@ -17,6 +17,10 @@ function installNetDebug(app: App) {
     return '';
   };
   return {
+    quick(name = 'Pilot', address = ''): string {
+      match.openForm('quick');
+      return submit({ mode: 'quick', name, address: '', code: '', hostKey: '', lobby: address });
+    },
     host(name = 'Host', key = ''): string {
       if (key) match.openHostPage(key);
       else match.openForm('host');

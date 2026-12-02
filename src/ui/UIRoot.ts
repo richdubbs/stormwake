@@ -370,7 +370,7 @@ export function createUI(opts: UIOptions): UI {
     get screen() { return current; },
     showTitle() { activate('title', title(), (s) => s.show()); },
     showTrackSelect(mode: GameMode) { activate('trackSelect', trackSelect(), (s) => s.show(mode)); },
-    showBoatSelect(c: { mode: GameMode; trackId: PlayableTrackId; boat: BoatId; livery: number }) {
+    showBoatSelect(c: { mode: GameMode; trackId: PlayableTrackId; boat: BoatId; livery: number; courseLabel?: string }) {
       activate('boatSelect', boatSelect(), (s) => s.show(c));
     },
     showLoading(progress01: number, label: string) {

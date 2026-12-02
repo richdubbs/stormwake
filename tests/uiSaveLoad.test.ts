@@ -83,18 +83,28 @@ describe('a save with bad setting values', () => {
     expect(resolveReduceFlashing('auto')).toBe(false); // no matchMedia in Node
   });
 
-  it('remembers the multiplayer name and address, and nothing else', () => {
+  it('remembers the multiplayer name, addresses and tab, and nothing else', () => {
+    const none = { name: '', address: '', lobby: '', mode: '' };
     const disk = storage(null, 'null');
     const store = new SettingsStore(disk);
-    expect(store.multiplayer).toEqual({ name: '', address: '' });
+    expect(store.multiplayer).toEqual(none);
     store.saveMultiplayer({ name: 'Rich' });
     store.saveMultiplayer({ address: '192.168.1.20:24565', code: 'SECRET12', hostKey: 'k' } as never);
-    expect(store.multiplayer).toEqual({ name: 'Rich', address: '192.168.1.20:24565' });
+    expect(store.multiplayer).toEqual({ ...none, name: 'Rich', address: '192.168.1.20:24565' });
+    store.saveMultiplayer({ lobby: 'wss://lobby.example.com', mode: 'quick' });
+    store.saveMultiplayer({ name: 'Rich' }); // the rest stays
+    expect(store.multiplayer)
+      .toEqual({ name: 'Rich', address: '192.168.1.20:24565', lobby: 'wss://lobby.example.com', mode: 'quick' });
+    store.saveMultiplayer({ lobby: '' }); // cleared: the built-in server again
+    expect(store.multiplayer.lobby).toBe('');
     expect(disk.written).not.toContain('SECRET12');
     expect(new SettingsStore(storage(null, disk.written)).multiplayer).toEqual(store.multiplayer);
-    expect(load({ multiplayer: { name: 7, address: 'a'.repeat(500) } }).multiplayer)
-      .toEqual({ name: '', address: 'a'.repeat(128) });
-    expect(load({ multiplayer: 'x' }).multiplayer).toEqual({ name: '', address: '' });
+    expect(load({ multiplayer: { name: 7, address: 'a'.repeat(500), lobby: 'b'.repeat(500), mode: 'spectate' } })
+      .multiplayer).toEqual({ ...none, address: 'a'.repeat(128), lobby: 'b'.repeat(128) });
+    // a save written by v0.2.0
+    expect(load({ multiplayer: { name: 'Rich', address: 'a' } }).multiplayer)
+      .toEqual({ ...none, name: 'Rich', address: 'a' });
+    expect(load({ multiplayer: 'x' }).multiplayer).toEqual(none);
   });
 
   it('resolution scale: a finite number is clamped to 0.6..1.25, anything else is the default', () => {

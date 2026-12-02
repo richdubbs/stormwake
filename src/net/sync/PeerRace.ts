@@ -555,6 +555,7 @@ export class PeerRace implements PeerSync, RaceNet {
     this.lastSent = tick;
     this.awayDirty = false;
     const count = this.sendIds.length;
+    if (count === 0) return; // the authority of a race whose twelve boats are all players: nothing of its own to send
     writeHeader(this.stateView, MSG.STATE, count, this.raceId);
     for (let k = 0; k < count; k++) {
       const local = this.sendIds[k]!;

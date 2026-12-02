@@ -418,7 +418,10 @@ export interface IUI {
   readonly screen: UIScreen;
   showTitle(): void;
   showTrackSelect(mode: GameMode): void;
-  showBoatSelect(context: { mode: GameMode; trackId: PlayableTrackId; boat: BoatId; livery: number }): void;
+  /** courseLabel: what the header says in place of the name of `trackId`, for a course not yet drawn. */
+  showBoatSelect(context: {
+    mode: GameMode; trackId: PlayableTrackId; boat: BoatId; livery: number; courseLabel?: string;
+  }): void;
   showLoading(progress01: number, label: string): void;
   showHUD(layout: TrackLayout, spline: TrackSpline, mode: EventMode): void;
   /** Call every frame while racing. */

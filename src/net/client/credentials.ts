@@ -10,12 +10,16 @@ const PREFIX = 'stormwake.mp.token ';
 const TOKEN = /^[0-9a-f]{32}$/i;
 const LOCAL_HOSTS: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
 
-/** 'ws://host[:port]/' in the URL parser's canonical form, or null for anything that is not a plain server address. */
+/**
+ * 'ws://host[:port]/' or 'wss://host[:port]/' in the URL parser's canonical form, or null for anything that is not a
+ * plain server address. The secure and the plain URL stay apart: a token goes back only the way it came.
+ */
 export function canonicalServerUrl(url: string): string | null {
   try {
     const u = new URL(url);
-    if (u.protocol !== 'ws:' || u.username || u.password || u.pathname !== '/' || u.search || u.hash) return null;
-    return u.hostname ? `ws://${u.host}/` : null;
+    if (u.protocol !== 'ws:' && u.protocol !== 'wss:') return null;
+    if (u.username || u.password || u.pathname !== '/' || u.search || u.hash) return null;
+    return u.hostname ? `${u.protocol}//${u.host}/` : null;
   } catch {
     return null;
   }

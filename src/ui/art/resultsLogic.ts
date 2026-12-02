@@ -362,7 +362,9 @@ export interface NetButtonPlan {
 }
 
 /** The set and order of buttons depends only on who you are; updates change labels and enabling in place. */
-export function netButtonPlan(v: Pick<NetResultsView, 'isHost' | 'myReady' | 'canStart'>): NetButtonPlan[] {
+export function netButtonPlan(
+  v: Pick<NetResultsView, 'isHost' | 'myReady' | 'canStart' | 'matched'>,
+): NetButtonPlan[] {
   const leave: NetButtonPlan = { action: 'leave', label: 'LEAVE', variant: 'danger', enabled: true };
   if (v.isHost) {
     return [
@@ -371,8 +373,10 @@ export function netButtonPlan(v: Pick<NetResultsView, 'isHost' | 'myReady' | 'ca
       leave,
     ];
   }
+  // In a matched room the next race is on a new random course, so it is no rematch.
+  const again = v.matched ? 'NEXT RACE' : 'REMATCH';
   return [
-    { action: 'rematch', label: v.myReady ? 'READY \u2713' : 'REMATCH', variant: 'primary', enabled: true, pressed: v.myReady },
+    { action: 'rematch', label: v.myReady ? 'READY \u2713' : again, variant: 'primary', enabled: true, pressed: v.myReady },
     leave,
   ];
 }

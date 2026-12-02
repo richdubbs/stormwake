@@ -51,7 +51,24 @@ export interface RaceRunOptions {
   createAuthority: CreateRaceAuthority;
   channel: RaceChannel;
   clock(): number;
+  /** How the race treats players who hold it up (default: as a private race, whose host can remove them). */
+  rules?: RaceRules;
 }
+
+export interface RaceRules {
+  /** The load barrier closes this long after loading began, at the latest... */
+  loadTimeoutMs: number;
+  /** ...and this long after only one player has been left loading (null: only the limit above). */
+  lastLoaderMs: number | null;
+  /** A racer who covers less than `metres` of new race distance in `ms` after GO is retired (null: no such rule). */
+  progress: { ms: number; metres: number } | null;
+  /** The race ends at this race time, whoever is still out. */
+  capS: number;
+}
+
+export const PRIVATE_RACE_RULES: RaceRules = {
+  loadTimeoutMs: LOAD_TIMEOUT_MS, lastLoaderMs: null, progress: null, capS: RACE_CAP_S,
+};
 
 export const RACE = {
   stepsPerCall: 24,
@@ -79,6 +96,9 @@ interface Slot {
   finish: number; // race s, 0 unfinished
   best: number;
   acceptedAt: number; // server ms of the newest accepted state
+  /** For the progress rule: the distance raced at the last mark, and when (server ms) it was made. */
+  markedDistance: number;
+  markedAt: number;
   readonly faults: SlidingWindow;
   readonly claims: ClaimBook;
   /** Smashes waiting for the state that shows this attacker's Aegis. */
@@ -100,6 +120,11 @@ export class RaceRun {
   private disposed = false;
   private starting = false;
   private readonly loadStartedAt: number;
+  private readonly rules: RaceRules;
+  /** Since when one player alone has been left loading, or null. */
+  private lastLoaderSince: number | null = null;
+  /** Slots retired without ever having raced, until takeStalled(). At most one entry a slot. */
+  private stalled: number[] = [];
   private t0 = 0;
   private stepped = 0;
   private nextLedgerAt = Infinity;
@@ -127,6 +152,7 @@ export class RaceRun {
     this.createAuthority = options.createAuthority;
     this.clock = options.clock;
     this.loadStartedAt = options.clock();
+    this.rules = options.rules ?? PRIVATE_RACE_RULES;
     this.slots = this.setup.grid.map((entry): Slot => ({
       slot: entry.slot,
       human: entry.pid !== 0,
@@ -137,6 +163,8 @@ export class RaceRun {
       finish: 0,
       best: 0,
       acceptedAt: 0,
+      markedDistance: 0,
+      markedAt: 0,
       faults: new SlidingWindow(RACE.invalidStates, RACE.invalidWindowMs),
       claims: new ClaimBook(),
       smashes: [],
@@ -156,6 +184,16 @@ export class RaceRun {
   isRacing(slot: number): boolean {
     const s = this.slots[slot];
     return s !== undefined && s.human && s.retired === null;
+  }
+
+  /**
+   * The slots retired since the last call without ever taking part: they did not load, or the clock retired them before
+   * they had covered the progress rule's first distance. It still answers once the race is disposed.
+   */
+  takeStalled(): number[] {
+    const out = this.stalled;
+    this.stalled = [];
+    return out;
   }
 
   // ───────────────────────── from players ─────────────────────────
@@ -178,6 +216,11 @@ export class RaceRun {
       return true;
     }
     s.acceptedAt = now;
+    const rule = this.rules.progress;
+    if (rule && s.tracker.raced - s.markedDistance >= rule.metres) {
+      s.markedDistance = s.tracker.raced;
+      s.markedAt = now;
+    }
     writeHeader(this.stateView, MSG.STATE, 1, this.raceId);
     writeRecord(this.stateView, 0, record);
     this.channel.relay(this.stateBytes, true, slot);
@@ -274,6 +317,10 @@ export class RaceRun {
     const s = this.slots[slot];
     if (this.disposed || this.currentStage === 'results' || !s || !this.isRacing(slot) || s.finish > 0) return;
     s.retired = why;
+    const rule = this.rules.progress;
+    const neverRaced = rule !== null && s.tracker.raced < rule.metres;
+    // Noted before anything is announced: retiring the last player ends the race inside this call.
+    if (why === 'noload' || (neverRaced && (why === 'timeout' || why === 'idle'))) this.stalled.push(slot);
     s.claims.waiting = [];
     s.smashes = [];
     this.channel.announce({ t: 'retire', raceId: this.raceId, slot, why }, 'all');
@@ -306,7 +353,7 @@ export class RaceRun {
   tick(now: number): void {
     if (this.disposed) return;
     if (this.currentStage === 'loading') {
-      if (now - this.loadStartedAt >= LOAD_TIMEOUT_MS) this.begin();
+      if (now - this.loadStartedAt >= this.rules.loadTimeoutMs || this.lastLoaderIsLate(now)) this.begin();
       else this.checkBarrier();
       return;
     }
@@ -326,6 +373,17 @@ export class RaceRun {
         if (this.disposed) return;
       }
     }
+    // States alone are not racing: a boat that sends them and goes nowhere would hold the race to its cap.
+    const rule = this.rules.progress;
+    if (rule) {
+      const goAt = this.t0 - raceSeconds(0) * 1000;
+      for (const s of this.slots) {
+        if (this.isRacing(s.slot) && s.finish === 0 && now - Math.max(s.markedAt, goAt) >= rule.ms) {
+          this.retire(s.slot, 'idle');
+          if (this.disposed) return;
+        }
+      }
+    }
     this.checkEnd(now);
   }
 
@@ -341,6 +399,25 @@ export class RaceRun {
 
   private raceNow(now: number): number {
     return (now - this.t0) / 1000 + raceSeconds(0);
+  }
+
+  /** Whether one player alone has kept the others, who have loaded, waiting as long as the rules allow. */
+  private lastLoaderIsLate(now: number): boolean {
+    const allowed = this.rules.lastLoaderMs;
+    if (allowed === null) return false;
+    let loading = 0;
+    let loaded = 0;
+    for (const s of this.slots) {
+      if (!this.isRacing(s.slot)) continue;
+      if (s.loaded) loaded++;
+      else loading++;
+    }
+    if (loading !== 1 || loaded === 0) {
+      this.lastLoaderSince = null;
+      return false;
+    }
+    this.lastLoaderSince ??= now;
+    return now - this.lastLoaderSince >= allowed;
   }
 
   private checkBarrier(): void {
@@ -397,7 +474,7 @@ export class RaceRun {
   private checkEnd(now: number): void {
     const raceNow = this.raceNow(now);
     if (raceNow < 0) return;
-    if (raceNow >= RACE_CAP_S + RACE.deadlineGraceS) {
+    if (raceNow >= this.rules.capS + RACE.deadlineGraceS) {
       this.end(now);
       return;
     }

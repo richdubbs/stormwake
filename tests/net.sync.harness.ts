@@ -12,7 +12,7 @@ import {
 import type { PeerOutbox } from '../src/net/contracts';
 import type { RaceSetup, ResultRow } from '../src/net/protocol/messages';
 import type { RoomLink, RoomPeer } from '../src/net/room/Room';
-import type { RaceAuthority } from '../src/net/room/authority';
+import type { CreateRaceAuthority, RaceAuthority } from '../src/net/room/authority';
 import { cachedTrackFacts } from '../src/net/room/trackFacts';
 import { AuthorityRace } from '../src/net/sync/AuthorityRace';
 import { PeerRace } from '../src/net/sync/PeerRace';
@@ -49,35 +49,41 @@ export interface NetPlayer {
   statesAtResults: number;
 }
 
+/** What the sockets lead to: a Room, or anything else shaped like one, such as a lobby's Matchmaker. */
+export interface NetServer {
+  connect(peer: RoomPeer, addressKey: string, loopback: boolean): RoomLink;
+  tick(): void;
+}
+
 export interface NetWorldOptions {
   delayMs: number;
   jitterMs?: number;
+  /** A server to use instead of the private room. It runs on the world's clock and logs into h.logs. */
+  server?(env: { now(): number; log(line: string): void; createAuthority: CreateRaceAuthority }): NetServer;
 }
 
 export function createNetWorld(options: NetWorldOptions) {
   const authorities: AuthorityRace[] = [];
   const received = { states: new Map<number, number>(), claims: [] as [number, string, number, number][] };
-  const h = createHarness({
-    room: {
-      tracks: cachedTrackFacts(),
-      createAuthority: ({ setup, outbox }): RaceAuthority => {
-        const real = new AuthorityRace(setup, outbox);
-        authorities.push(real);
-        const receiveState = real.receiveState.bind(real);
-        const receiveClaim = real.receiveClaim.bind(real);
-        real.receiveState = (packet) => {
-          const slot = packet.getUint8(4);
-          received.states.set(slot, (received.states.get(slot) ?? 0) + 1);
-          receiveState(packet);
-        };
-        real.receiveClaim = (slot, kind, index, tick) => {
-          received.claims.push([slot, kind, index, tick]);
-          receiveClaim(slot, kind, index, tick);
-        };
-        return real;
-      },
-    },
-  });
+  const createAuthority: CreateRaceAuthority = ({ setup, outbox }): RaceAuthority => {
+    const real = new AuthorityRace(setup, outbox);
+    authorities.push(real);
+    const receiveState = real.receiveState.bind(real);
+    const receiveClaim = real.receiveClaim.bind(real);
+    real.receiveState = (packet) => {
+      const slot = packet.getUint8(4);
+      received.states.set(slot, (received.states.get(slot) ?? 0) + 1);
+      receiveState(packet);
+    };
+    real.receiveClaim = (slot, kind, index, tick) => {
+      received.claims.push([slot, kind, index, tick]);
+      receiveClaim(slot, kind, index, tick);
+    };
+    return real;
+  };
+  const h = createHarness({ room: { tracks: cachedTrackFacts(), createAuthority } });
+  const server: NetServer = options.server?.({ now: () => h.now(), log: (line) => h.logs.push(line), createAuthority })
+    ?? h.room;
   const timers = new Map<number, { at: number; fn: () => void }>();
   let nextTimer = 1;
   const links: SimLink<() => void>[] = [];
@@ -116,7 +122,7 @@ export function createNetWorld(options: NetWorldOptions) {
         }),
       };
       this.up.send(h.now(), () => {
-        this.room = h.room.connect(peer, address, loopback);
+        this.room = server.connect(peer, address, loopback);
         this.down.send(h.now(), () => {
           this.readyState = 1;
           this.onopen?.();
@@ -244,9 +250,10 @@ export function createNetWorld(options: NetWorldOptions) {
       },
     };
     players.push(p);
+    // Another server is a lobby: no code and no host key, only an address.
     session.connect({
-      url: host ? 'ws://localhost:24565/' : 'ws://192.0.2.4:24565/', name, code: host ? '' : CODE,
-      hostKey: host ? HOST_KEY : '',
+      url: host ? 'ws://localhost:24565/' : 'ws://192.0.2.4:24565/', name, code: host || options.server ? '' : CODE,
+      hostKey: host && !options.server ? HOST_KEY : '',
     });
     return p;
   };
@@ -258,7 +265,7 @@ export function createNetWorld(options: NetWorldOptions) {
     for (let t = 0; t < ms; t += STEP_MS) {
       h.jump(STEP_MS);
       for (const l of links) l.deliver(h.now(), (fn) => fn());
-      h.room.tick();
+      server.tick();
       for (const [id, timer] of [...timers]) {
         if (timer.at <= h.now() && timers.delete(id)) timer.fn();
       }

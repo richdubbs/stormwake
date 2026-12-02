@@ -35,6 +35,17 @@ export const CONNECTION_RATES = {
 export const DROP_LIMIT = 300;
 export const DROP_WINDOW_MS = 3000;
 
+/**
+ * What all of one outside address's connections to a public lobby may send together, besides each one's own limits. It
+ * is sized for the six players an address may seat. Six boats send 30 states a second each (more than four humans race)
+ * and at most 40 effects, so honest play stays under 450 messages a second, where six connections at their own limits
+ * could send 900. The burst is six players' bursts: a network stall delivers everyone's queue at once.
+ */
+export const ADDRESS_RATES = {
+  all: [600, 6 * CONNECTION_RATES.all[1]],
+  bytes: [64 * 1024, 6 * CONNECTION_RATES.bytes[1]],
+} as const satisfies Record<string, Rate>;
+
 export class TokenBucket {
   private tokens: number;
   private at: number;
@@ -298,6 +309,15 @@ export function classifyAddress(address: string): { key: string; loopback: boole
 }
 
 /**
+ * The player behind a reverse proxy, from its X-Forwarded-For header: the LAST entry, which that proxy wrote. Any before
+ * it came with the request, so the player may have written them. Call this only for a proxy that is trusted. Null when
+ * the last entry is not a plain address.
+ */
+export function forwardedClient(header: string | undefined): { key: string; loopback: boolean } | null {
+  return header === undefined ? null : classifyAddress(header.slice(header.lastIndexOf(',') + 1).trim());
+}
+
+/**
  * Whether the HTTP Host header names this machine. The host's own browser connects to localhost. Someone coming
  * through a TCP forwarder or tunnel typed the forwarder's address, and their browser sends that instead. It is not
  * proof (a hand-written client can send anything), so loopback powers still need the host key.
@@ -338,6 +358,21 @@ export const GATE_LIMITS: GateLimits = {
   pendingLoopback: 8,
   socketsOutside: 48,
 };
+
+/**
+ * The gate of a public lobby of `maxRooms` rooms. One outside address may hold more sockets than at a private server
+ * (six seats and two logging in), and there is room for every seat. With a trusted reverse proxy every connection starts
+ * as this PC's, and moves to the player's own address once the upgrade request names it, so this PC's share is larger.
+ */
+export function lobbyGateLimits(maxRooms: number, trustProxy: boolean): GateLimits {
+  return {
+    socketsPerKey: { loopback: trustProxy ? 40 : 12, forwarded: 12, remote: 8 },
+    pendingPerKey: { loopback: trustProxy ? 32 : 8, forwarded: 4, remote: 3 },
+    pendingOutside: 24,
+    pendingLoopback: trustProxy ? 32 : 8,
+    socketsOutside: maxRooms * 12 + 24,
+  };
+}
 
 /** A browser sends its upgrade request as soon as TCP connects: after this long, a bare TCP socket is just idling. */
 export const RAW_GRACE_MS = 1500;
@@ -446,6 +481,35 @@ export class ArrivalLimiter {
     }
     this.buckets.set(key, bucket);
     return bucket.take(now);
+  }
+}
+
+/** The two buckets one address's connections draw on together (ADDRESS_RATES). */
+export interface SharedAllowance {
+  readonly all: TokenBucket;
+  readonly bytes: TokenBucket;
+}
+
+/**
+ * One SharedAllowance per address, in bounded memory. It is kept when the address's connections close, so that
+ * reconnecting buys no new burst. The address that asked longest ago is forgotten first.
+ */
+export class AddressAllowances {
+  private readonly table = new Map<string, SharedAllowance>();
+
+  constructor(private readonly capacity = ARRIVALS_TRACKED) {}
+
+  get size(): number { return this.table.size; }
+
+  for(key: string, now: number): SharedAllowance {
+    let allowance = this.table.get(key);
+    if (allowance) this.table.delete(key);
+    else {
+      if (this.table.size >= this.capacity) this.table.delete(this.table.keys().next().value!);
+      allowance = { all: new TokenBucket(ADDRESS_RATES.all, now), bytes: new TokenBucket(ADDRESS_RATES.bytes, now) };
+    }
+    this.table.set(key, allowance);
+    return allowance;
   }
 }
 

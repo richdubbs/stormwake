@@ -12,8 +12,8 @@ import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { CLOSE, MAX_CLIENT_FRAME, SUBPROTOCOL } from '../src/net/protocol/constants';
 import type { RoomLink, RoomPeer } from '../src/net/room/Room';
 import {
-  ArrivalLimiter, ConnectionGate, ControlMeter, FORWARDED_KEY, TokenBucket, classifyAddress, isLocalHostHeader,
-  type GateEntry, type GateLimits, type Rate,
+  ArrivalLimiter, ConnectionGate, ControlMeter, FORWARDED_KEY, TokenBucket, classifyAddress, forwardedClient,
+  isLocalHostHeader, type GateEntry, type GateLimits, type PeerKind, type Rate,
 } from '../src/net/room/limits';
 
 /** Listen on every interface (IPv4 and IPv6). Only the real host command passes this. */
@@ -94,6 +94,17 @@ export interface WsHostOptions<R extends HostedRoom = HostedRoom> {
   gateLimits?: GateLimits;
   /** New connections per outside address. Tests change it to look at the gate alone. */
   arrivalRate?: Rate;
+  /** Web origins accepted besides this PC's own pages, each compared exactly with the Origin header. */
+  allowedOrigins?: readonly string[];
+  /**
+   * A reverse proxy on THIS machine puts each player's address at the end of X-Forwarded-For, and is believed. The
+   * header is read only on connections from this machine. A connection from this machine WITHOUT it then counts as
+   * forwarded, whatever it says it is: it cannot be told apart from a proxy set up wrongly. Without this option, no
+   * forwarded header is ever read.
+   */
+  trustProxy?: boolean;
+  /** Logged once, when a connection first turns out to have come through a forwarder. */
+  forwardedHint?: string;
   tickMs?: number;
   log?(line: string): void;
 }
@@ -119,15 +130,20 @@ function refuseRequest(_request: IncomingMessage, response: ServerResponse): voi
 }
 
 /** The HTTP status an upgrade is refused with, or 0 when it is acceptable. */
-function upgradeRefusal(request: IncomingMessage): number {
+function upgradeRefusal(request: IncomingMessage, allowedOrigins: readonly string[]): number {
   const headers = request.headers;
   if (request.method !== 'GET' || request.url !== '/') return 400;
   if (headers.upgrade?.toLowerCase() !== 'websocket' || headers['sec-websocket-version'] !== '13') return 400;
   const offered = (headers['sec-websocket-protocol'] ?? '').split(',').map((p) => p.trim());
   if (!offered.includes(SUBPROTOCOL)) return 400;
   // Keeps other web sites' pages out. It is no defence against other programs, which can send any Origin.
-  return typeof headers.origin === 'string' && ORIGIN.test(headers.origin) ? 0 : 403;
+  const { origin } = headers;
+  return typeof origin === 'string' && (ORIGIN.test(origin) || allowedOrigins.includes(origin)) ? 0 : 403;
 }
+
+/** Whether an accepted upgrade says it is a page served by this PC, addressed to this PC. */
+const isThisPcsOwnPage = (headers: IncomingMessage['headers']): boolean =>
+  isLocalHostHeader(headers.host) && ORIGIN.test(headers.origin ?? '');
 
 function refuseUpgrade(socket: Duplex, status: number): void {
   socket.once('finish', () => socket.destroy());
@@ -151,6 +167,8 @@ export async function startWsHost<R extends HostedRoom>(options: WsHostOptions<R
   const limits: ServerLimits = { ...SERVER_LIMITS, ...options.limits };
   const now = (): number => performance.now();
   const log = (line: string): void => options.log?.(line);
+  const allowedOrigins = [...(options.allowedOrigins ?? [])];
+  let forwarderSeen = false;
   const gate = new ConnectionGate(options.gateLimits);
   const arrivals = new ArrivalLimiter(options.arrivalRate);
   const sockets = new Map<GateEntry, Socket>();
@@ -219,6 +237,14 @@ export async function startWsHost<R extends HostedRoom>(options: WsHostOptions<R
     }
   });
 
+  /** Counts a socket under another address from here on. False: there is no room for it there, and it is finished. */
+  const move = (entry: GateEntry, key: string, kind: PeerKind): boolean => {
+    const moved = gate.reclassify(entry, key, kind, now());
+    moved.evicted.forEach(destroy);
+    if (!moved.ok) sockets.delete(entry);
+    return moved.ok;
+  };
+
   server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on('error', () => socket.destroy());
     try {
@@ -227,20 +253,43 @@ export async function startWsHost<R extends HostedRoom>(options: WsHostOptions<R
         socket.destroy();
         return;
       }
-      const status = upgradeRefusal(request);
+      // The player behind a trusted proxy, which must be on this machine: from anyone else the header means nothing.
+      let proxied: { key: string; kind: PeerKind } | null = null;
+      const header = options.trustProxy && entry.kind === 'loopback' ? request.headers['x-forwarded-for'] : undefined;
+      if (header !== undefined) {
+        const client = forwardedClient(Array.isArray(header) ? header.join(',') : header);
+        // "This machine", said by a header, earns none of this machine's privileges.
+        if (client) {
+          proxied = client.loopback
+            ? { key: FORWARDED_KEY, kind: 'forwarded' } : { key: client.key, kind: 'remote' };
+        }
+        // Their arrivals are limited here, as a direct connection's are at accept, refused requests included.
+        if (!proxied || !arrivals.allow(proxied.key, now())) {
+          socket.destroy();
+          return;
+        }
+      }
+      const status = upgradeRefusal(request, allowedOrigins);
       if (status !== 0) {
         refuseUpgrade(socket, status);
         return;
       }
-      // A loopback socket addressed to some other name came through a forwarder: no loopback privileges for it.
-      if (entry.kind === 'loopback' && !isLocalHostHeader(request.headers.host)) {
-        const moved = gate.reclassify(entry, FORWARDED_KEY, 'forwarded', now());
-        moved.evicted.forEach(destroy);
-        if (!moved.ok) {
-          sockets.delete(entry);
+      if (proxied) {
+        if (!move(entry, proxied.key, proxied.kind)) {
           socket.destroy();
           return;
         }
+      } else if (entry.kind === 'loopback' && (options.trustProxy || !isThisPcsOwnPage(request.headers))) {
+        // No loopback privileges for a socket that came, or may have come, through a forwarder: one addressed to some
+        // other name, or from a web site's page. Where a proxy is trusted, nor for any socket it named nobody for: a
+        // proxy that rewrites Host and sends no X-Forwarded-For looks like this PC to a program that names a local
+        // origin. (Without trustProxy such a proxy cannot be told apart from this PC.)
+        if (!move(entry, FORWARDED_KEY, 'forwarded')) {
+          socket.destroy();
+          return;
+        }
+        if (!forwarderSeen && options.forwardedHint) log(options.forwardedHint);
+        forwarderSeen = true;
       }
       // Registered before ws's own listener, so it counts every byte ws is about to parse.
       const bytes = new TokenBucket(limits.rawBytes, now());

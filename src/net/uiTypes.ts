@@ -2,12 +2,20 @@
 import type { PlayableTrackId, RaceResults } from '../core/types';
 import type { HostInfo, LobbyInfo } from './protocol/messages';
 
-export interface ConnectForm { mode: 'join' | 'host'; name: string; address: string; code: string; hostKey: string }
+export interface ConnectForm {
+  mode: 'quick' | 'join' | 'host'; // quick: a lobby server puts the player into a room
+  name: string;
+  address: string;
+  code: string;
+  hostKey: string;
+  lobby?: string; // the lobby server's address, for 'quick'
+}
 
 export interface MultiplayerFormView extends ConnectForm {
   status: 'idle' | 'connecting' | 'error';
   message: string;
-  blocked: string; // non-empty: disable Connect and show it
+  blocked: string; // non-empty: join and host cannot connect from this page; their tabs show it
+  secure?: boolean; // an https page, which can only reach a wss:// lobby server
 }
 
 export interface LobbyView {
@@ -27,6 +35,7 @@ export interface NetResultsView {
   humanCount: number;
   canStart: boolean;
   status: string;
+  matched?: boolean; // a lobby server's room: it has no host, and goes on by itself
 }
 
 export interface NetTag {
@@ -40,7 +49,7 @@ export interface NetTag {
 export interface NetOverlayModel {
   banner: string;
   sub: string;
-  tags: NetTag[]; // 7, reused
+  tags: NetTag[]; // 11 (every other boat on the grid), reused
 }
 
 export interface MultiplayerUIActions {

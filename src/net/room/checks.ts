@@ -144,6 +144,11 @@ export class SlotTracker {
     this.history.start(grid.x, grid.y, grid.z, grid.distance);
   }
 
+  /** The furthest race distance accepted, counted from the grid position. */
+  get raced(): number {
+    return this.highDistance - this.grid.distance;
+  }
+
   /**
    * Applies a human's STATE record (already decoded) if it is possible. Returns null, or why it was refused, in which
    * case nothing has changed.

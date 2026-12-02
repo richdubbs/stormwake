@@ -91,7 +91,7 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
   prompt.setAttribute('aria-label', 'Press start');
 
   const foot = el('div', { class: 'sw-title__foot' },
-    el('span', { class: 'sw-mono' }, 'v0.2 · PHASE I'),
+    el('span', { class: 'sw-mono' }, 'v0.3 · PHASE I'),
     el('span', { class: 'sw-kb-only' }, el('span', { class: 'sw-key' }, 'O'), 'SETTINGS'));
 
   const hit = el('div', { class: 'sw-title__hit' });

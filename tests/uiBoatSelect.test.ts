@@ -3,7 +3,7 @@ import { BOATS, CHAMPION_GOLD } from '../src/boats/boatCatalog';
 import {
   cardName, classTagline, clampSlot, cycleSlot, darken, easeOutCubic, fitScaleX, fmtKt, fmtMass, fmtMetres,
   fmtPercent, fmtScore, headerTitle, hullLabel, isLocked, isRosterBest, lighten, liverySlotCount, LOCK_TEXT, luminance,
-  mixHex, modeTitle, pad2, parseHex, slotReport, speedNorm, speedScale, statTargets, stepWrap, toHex, wrapIndex,
+  mixHex, modeTitle, pad2, parseHex, RANDOM_COURSE, slotReport, speedNorm, speedScale, statTargets, stepWrap, toHex, wrapIndex,
 } from '../src/ui/art/boatSelectLogic';
 import { GLYPH_BOUNDS } from '../src/ui/art/boatGlyphs';
 import type { HullKind } from '../src/core/types';
@@ -122,6 +122,9 @@ describe('formatting and labels', () => {
     expect(headerTitle('championship', 'SOLARIS COVE', 'expert')).toBe('CHAMPIONSHIP · 6 ROUNDS');
     expect(headerTitle('arcade', 'IRONVALE SPILLWAY', 'pro')).toBe('ARCADE RACE · IRONVALE SPILLWAY');
     expect(headerTitle('slalom', 'SOLARIS COVE', 'novice')).toBe('RING SLALOM · SOLARIS COVE');
+  });
+  it('names no course in a quick race, whose course is not drawn yet', () => {
+    expect(headerTitle('arcade', RANDOM_COURSE, 'pro')).toBe('ARCADE RACE · RANDOM COURSE');
   });
   it('titles every mode and labels every hull', () => {
     expect(modeTitle('arcade')).toBe('ARCADE RACE');
