@@ -87,7 +87,7 @@ const rd = (v: number): number => Math.round(v * 10) / 10;
 
 /** Frames of the main loop for placing anchors: a world point at distance s, lateral u (+ right) and dy above the local water. */
 interface Frames {
-  /** A free anchor (world x, z, y) at main distance s, lateral u, `dy` above the main's own water there (no tilt: bank 0). */
+  /** A free anchor (world x, z, y) at main distance s, lateral u, `dy` above the main's own banked water at that u (no tilt: bank 0). */
   p(s: number, u: number, dy?: number): Anchor;
   /** An anchor on the main frame (takes the main's tilt when level: dy absent or 0). */
   m(s: number, u: number, dy?: number): Anchor;
@@ -98,7 +98,7 @@ function framesOf(spline: TrackSpline): Frames {
   return {
     p(s, u, dy = 0) {
       spline.sampleAt(0, s, u, q);
-      return { p: [rd(q.cx + q.rx * u), rd(q.cz + q.rz * u), rd(q.cy + dy)] };
+      return { p: [rd(q.cx + q.rx * u), rd(q.cz + q.rz * u), rd(q.y + dy)] };
     },
     m(s, u, dy) {
       return { m: dy === undefined ? [s, u] : [s, u, dy] };
@@ -116,8 +116,8 @@ type ShapeOf = (f: Frames) => RouteShape;
  */
 const SHAPES: Readonly<Record<CalderaRouteKey, ShapeOf>> = {
   tube: (f) => ({
-    w: 13, minR: 60,
-    anchors: [f.m(288, -12), f.m(318, -34), f.p(356, -88), f.p(418, -104), f.p(482, -142), f.p(552, -124), f.p(616, -86), f.m(668, -44), f.m(700, -22)],
+    w: 13, minR: 60, widths: { 1: 17, 2: 17, 3: 15 },
+    anchors: [f.m(286, -20), f.m(326, -34), f.p(372, -60), f.p(424, -94), f.p(486, -130), f.p(548, -128), f.p(606, -104), f.m(656, -56), f.m(696, -24)],
   }),
   vent: (f) => ({
     w: 12, minR: 60,
@@ -125,15 +125,15 @@ const SHAPES: Readonly<Record<CalderaRouteKey, ShapeOf>> = {
   }),
   ledge: (f) => ({
     w: 13, minR: 60,
-    anchors: [f.m(1596, 22, 11), f.m(1628, 38, 11.5), f.p(1668, 60, 11.5), f.p(1736, 68, 11), f.p(1800, 58, 7), f.m(1850, 30, 0), f.m(1890, 18, 0)],
+    anchors: [f.m(1596, 22, 11), f.m(1628, 38, 11.5), f.p(1668, 54, 11.5), f.p(1736, 60, 11), f.p(1800, 50, 7), f.m(1850, 30, 0), f.m(1890, 18, 0)],
   }),
   rig: (f) => ({
-    w: 14, minR: 60,
-    anchors: [f.m(2946, -22), f.m(2984, -42), f.p(3050, -118), f.p(3180, -150), f.p(3300, -130), f.m(3420, -44), f.m(3470, -22)],
+    w: 14, minR: 60, widths: { 1: 18, 2: 18, 3: 16 },
+    anchors: [f.m(2944, -24), f.m(2988, -38), f.p(3046, -70), f.p(3128, -124), f.p(3220, -148), f.p(3312, -124), f.m(3420, -44), f.m(3470, -22)],
   }),
   obsidian: (f) => ({
     w: 12, minR: 60,
-    anchors: [f.m(4440, 14, 0), f.m(4480, 30, 0), f.p(4540, 58, 2), f.p(4640, 70, 8), f.p(4720, 66, 13), f.m(4800, 40, 0), f.m(4850, 16, 0)],
+    anchors: [f.m(4440, 14, 0), f.m(4480, 30, 0), f.p(4540, 52, 2), f.p(4640, 62, 8), f.p(4720, 58, 13), f.m(4800, 40, 0), f.m(4850, 16, 0)],
   }),
 };
 
