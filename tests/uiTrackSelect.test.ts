@@ -288,7 +288,7 @@ describe('medals and records on every playable course', () => {
     expect(parsOf('gauntlet')).toEqual(layout.par.gauntlet);
     expect(parsOf('arcade')[0]).toBe(layout.par.race);
     const [minutes, seconds] = TRACK_BY_ID[id].parTime.split(':').map(Number);
-    expect(minutes! * 60 + seconds!).toBe(layout.par.race);
+    expect(minutes! * 60 + seconds!, `${id}: when a course is made playable, set parTime in trackCatalog.ts to the layout's par.race as m:ss (it reads "${TRACK_BY_ID[id].parTime}")`).toBe(layout.par.race);
   });
 
   it('pins the Synesthesia medal times (the ride: docs/tracks/synesthesia-ride-design.md, ride/items.ts ridePars)', () => {
