@@ -79,12 +79,13 @@ function evalBody(b: Body, mode: 0 | 1 | 2, tau: number, tImp: number): void {
   } else if (mode === 1) {
     const u1 = smooth01((tau - b.delay) / 0.3);
     const u2 = clamp01((tau - b.delay - 0.2) / Math.max(0.05, 1 - b.delay - 0.2));
-    _p.copy(b.rest.p);
+    // the hinge and the fall overlap (the fall starts 0.2 into the 0.3 hinge): the fall continues from where the hinge has got to
+    _p.lerpVectors(b.rest.p, b.hinge.p, u1);
     _q.slerpQuaternions(b.rest.q, b.hinge.q, u1);
     if (u2 > 0) {
       const e = smooth01(u2);
-      _p.set(lerp(b.hinge.p.x, b.imp.p.x, e), lerp(b.hinge.p.y, b.imp.p.y, Math.pow(u2, b.power)), lerp(b.hinge.p.z, b.imp.p.z, e));
-      _q.slerpQuaternions(b.hinge.q, b.imp.q, Math.pow(u2, 1.25));
+      _p.set(lerp(_p.x, b.imp.p.x, e), lerp(_p.y, b.imp.p.y, Math.pow(u2, b.power)), lerp(_p.z, b.imp.p.z, e));
+      _q.slerp(b.imp.q, Math.pow(u2, 1.25));
       if (b.tumble > 0 && u2 < 1) {
         const w = Math.sin(Math.PI * u2) * b.tumble * Math.sin(u2 * 9 + b.seed * 3);
         _e2.set(w, 0, w * 0.6, 'YXZ');
