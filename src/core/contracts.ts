@@ -458,6 +458,22 @@ export interface TripHudSource {
   requestHudFlash(strength: number): boolean;
 }
 
+/**
+ * The UI's view of the touch layer (src/ui/touch): whether the touch UI is on, and the few things a screen may ask of
+ * it. Absent means a build without touch support: every screen then behaves as it always did.
+ */
+export interface TouchUiOptions {
+  /** The touch UI is on right now (a phone, a tablet, `?touch=1`, or a touch seen on a laptop). */
+  readonly active: boolean;
+  readonly deviceClass: 'desktop' | 'tablet' | 'phone';
+  /** Fires when `active` changes. Returns an unsubscribe. */
+  onChange(fn: (on: boolean) => void): () => void;
+  /** Ask for the motion sensor. Call it from inside the tap that switches tilt steering on (iOS needs that). */
+  requestTilt(): Promise<'granted' | 'denied' | 'unsupported'>;
+  tiltSupported(): boolean;
+  fullscreen: { available(): boolean; active(): boolean; toggle(): Promise<void> };
+}
+
 export interface UIOptions {
   root: HTMLElement;
   bus: EventBus;
@@ -466,4 +482,5 @@ export interface UIOptions {
   trip?: TripHudSource;
   /** Present when online play is available; its absence hides every multiplayer entry point. */
   multiplayer?: MultiplayerUIActions;
+  touch?: TouchUiOptions;
 }

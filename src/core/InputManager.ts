@@ -30,6 +30,9 @@
  *   photo context also fills `look` (yaw/pitch/zoom, -1..1): arrows or WASD, Q Z / E X, pad right stick, LT/RT.
  *     setLookEnabled(false) pins `look` at exactly 0 (nav edges keep flowing) while a UI panel owns those keys;
  *     lookEnabled defaults to true and is restored when the context changes away from 'photo'.
+ *   touch (src/ui/touch): an optional TouchSource (setTouchSource) is merged into the same BoatInput: the larger
+ *     magnitude wins per axis (steer goes through steerCurve and the same 45 ms smoothing as a stick), boost/jump are OR-ed,
+ *     its one-shots become actions.pause / actions.cameraToggle / boat.reset, and its hold is actions.lookBack.
  *
  * WHY IT IS SHAPED THIS WAY
  *  - Keys are latched at the event, not sampled. A 5 ms tap between two polls is shown for the whole next frame.
@@ -269,8 +272,33 @@ export interface InputEdges {
   brakeReleaseAt: number;
   boostPressAt: number;
 }
+/**
+ * What the on-screen touch controls offer the manager (implemented by src/ui/touch/controller.ts). Plain values, no
+ * DOM. `steer` and `pitch` are LINEAR -1..1 (the manager applies steerCurve, like a pad stick); `pitch` > 0 is bow up
+ * and is used only while airborne. A press shorter than one frame must still be reported once: the source latches it.
+ */
+export interface TouchSource {
+  /** Once per rendered frame, before the values are read (long-press timers, latches). */
+  poll(dt: number): void;
+  readonly steer: number;
+  readonly pitch: number;
+  readonly throttle: number;
+  readonly brake: number;
+  readonly boost: boolean;
+  readonly jump: boolean;
+  readonly lookBack: boolean;
+  /** One-shot requests: reading clears them. */
+  takeReset(): boolean;
+  takeCamera(): boolean;
+  takePause(): boolean;
+  /** Let go of everything (focus loss, the race stopped, a menu opened). */
+  releaseAll(): void;
+}
+
 /** IInputManager plus additive members. endFrame's optional argument is compatible with the interface. */
 export interface InputManager extends IInputManager {
+  /** Merge an on-screen touch source into the drive input (null removes it). */
+  setTouchSource(source: TouchSource | null): void;
   /** Latest press/release stamps for throttle, brake and boost. Mutated in place, never replaced. */
   readonly edges: Readonly<InputEdges>;
   /** Photo-mode orbit rates, -1..1 per second. Mutated in place; all zero outside 'photo'. */
@@ -338,6 +366,8 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   let ctx: InputContext = 'menu';
   let lookOn = true;
   let disposed = false;
+  let touch: TouchSource | null = null;
+  let touchThrOn = false, touchBrkOn = false, touchBoostOn = false; // touch press state for the edge stamps
 
   // ── keyboard state, indexed by key slot
   const down = new Uint8Array(NK);
@@ -528,6 +558,8 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     zeroLook();
     clearActions();
     stopHaptics();
+    touch?.releaseAll();
+    touchThrOn = false; touchBrkOn = false; touchBoostOn = false;
   };
   const onBlur = (): void => { if (!disposed) releaseAll(); };
   const onVisibility = (): void => {
@@ -661,6 +693,17 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
       if (rt > TRIGGER_DEADZONE) { const v = throttleCurve(rescaleDeadzone(rt, TRIGGER_DEADZONE)); if (v > thr) thr = v; }
       if (lt > BRAKE_DEADZONE) { const v = brakeCurve(lt); if (v > brk) brk = v; }
     }
+    // Touch: the on-screen throttle / brake merge by magnitude like a trigger; its stamps are taken at poll time.
+    const tc = touch;
+    if (tc !== null) {
+      tc.poll(st.dt);
+      const tt = tc.throttle, tb = tc.brake;
+      if (tt > 0) { const v = throttleCurve(tt); if (v > thr) thr = v; }
+      if (tb > 0 && tb > brk) brk = tb;
+      const on = tt > 0.5, bon = tb > 0.5;
+      if (on !== touchThrOn) { touchThrOn = on; if (on) edges.throttlePressAt = now(); else edges.throttleReleaseAt = now(); }
+      if (bon !== touchBrkOn) { touchBrkOn = bon; if (bon) edges.brakePressAt = now(); else edges.brakeReleaseAt = now(); }
+    }
     boat.throttle = thr;
     boat.brake = brk;
     // Pad press/release stamps (sampled: frame granularity, or Gamepad.timestamp when the browser gives it).
@@ -684,6 +727,10 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
       const dx = (padDown[15] === 1 ? 1 : 0) - (padDown[14] === 1 ? 1 : 0);
       if (dx !== 0) steerT = mergeMaxMagnitude(steerT, dx);
     }
+    if (tc !== null) {
+      const tx = tc.steer;
+      if (tx !== 0) steerT = mergeMaxMagnitude(steerT, steerCurve(tx));
+    }
     if (steerT !== 0 || boat.steer !== 0) boat.steer = smoothAxis(boat.steer, steerT, st.dt);
 
     // Pitch trim: only while airborne; W / ArrowUp / stick up = bow up (AIR_PITCH_UP_SIGN). A throttle or brake key
@@ -700,16 +747,22 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
         const dy = (padDown[12] === 1 ? 1 : 0) - (padDown[13] === 1 ? 1 : 0);
         if (dy !== 0) pitchT = mergeMaxMagnitude(pitchT, dy);
       }
+      if (tc !== null) {
+        const ty = tc.pitch;
+        if (ty !== 0) pitchT = mergeMaxMagnitude(pitchT, pitchCurve(ty));
+      }
       pitchT *= AIR_PITCH_UP_SIGN;
     }
     if (pitchT !== 0 || boat.pitch !== 0) boat.pitch = smoothAxis(boat.pitch, pitchT, st.dt);
 
-    boat.boost = (lv & B_BOOST) !== 0 || padHeld(5) || padHeld(1);
-    boat.jump = (lv & B_JUMP) !== 0 || padHeld(0);
-    if ((shownMask & B_RESET) !== 0 || padRise(3) || padRise(8)) boat.reset = true; // sticky: the sim clears it
-    actions.cameraToggle = (shownMask & B_CAM) !== 0 || padRise(4);
-    actions.pause = (shownMask & B_PAUSE) !== 0 || padRise(9);
-    actions.lookBack = (lv & B_LOOK) !== 0 || padHeld(11);
+    const tBoost = tc !== null && tc.boost;
+    if (tBoost !== touchBoostOn) { touchBoostOn = tBoost; if (tBoost) edges.boostPressAt = now(); }
+    boat.boost = (lv & B_BOOST) !== 0 || padHeld(5) || padHeld(1) || tBoost;
+    boat.jump = (lv & B_JUMP) !== 0 || padHeld(0) || (tc !== null && tc.jump);
+    if ((shownMask & B_RESET) !== 0 || padRise(3) || padRise(8) || (tc !== null && tc.takeReset())) boat.reset = true; // sticky: the sim clears it
+    actions.cameraToggle = (shownMask & B_CAM) !== 0 || padRise(4) || (tc !== null && tc.takeCamera());
+    actions.pause = (shownMask & B_PAUSE) !== 0 || padRise(9) || (tc !== null && tc.takePause());
+    actions.lookBack = (lv & B_LOOK) !== 0 || padHeld(11) || (tc !== null && tc.lookBack);
     zeroLook();
   };
 
@@ -790,6 +843,7 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
   const setContext = (next: InputContext): void => {
     if (next === ctx) return;
     if (ctx === 'photo') lookOn = true; // whoever disabled the orbit axes was a photo-mode panel that is now gone
+    if (ctx === 'drive') { touch?.releaseAll(); touchThrOn = false; touchBrkOn = false; touchBoostOn = false; }
     ctx = next;
     latchMask = 0; shownMask = 0; relMask = 0; gateMask = 0; gateKeep = false;
     navQueueLen = 0; navFresh = 0; keyNav.fill(0); kbNavHeld = 0; st.thrRamp = 0;
@@ -954,6 +1008,11 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
     get gamepadConnected(): boolean { return activePad !== null; },
     get context(): InputContext { return ctx; },
     get lookEnabled(): boolean { return lookOn; },
+    setTouchSource(source: TouchSource | null): void {
+      if (touch !== null && touch !== source) touch.releaseAll();
+      touch = source;
+      touchThrOn = false; touchBrkOn = false; touchBoostOn = false;
+    },
     setLookEnabled(on: boolean): void {
       lookOn = on;
       if (!on) zeroLook();
@@ -969,6 +1028,8 @@ export function createInputManager(bus: EventBus, target: Window, options: Input
       if (disposed) return;
       stopHaptics();
       disposed = true;
+      touch?.releaseAll();
+      touch = null;
       for (const r of registered) r.obj.removeEventListener(r.type, r.fn, true);
       registered.length = 0;
       for (const off of offs) off();
