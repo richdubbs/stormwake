@@ -392,3 +392,69 @@ describe('caldera built scenery', () => {
     second.dispose();
   }, T);
 });
+
+// ───────────────────────────── the GPU check script's stations (it is never run here) ─────────────────────────────
+
+describe('dev/caldera-gpu-check.mjs stations', () => {
+  interface Station { name: string; spec: string; kind: string; note: string }
+  interface Script {
+    stations: () => Station[];
+    LAP_M: number;
+    CAVE: { s0: number; s1: number };
+    ROUTES: Array<{ i: number; key: string; len: number; lap: number }>;
+    DOORWAYS: Array<{ key: string; s: number }>;
+    REVIEW: string[];
+  }
+  // a variable path keeps the type checker out of an untyped .mjs; importing the script runs nothing (only running it does)
+  const path = '../dev/caldera-gpu-check.mjs';
+  const load = async (): Promise<Script> => (await import(/* @vite-ignore */ path)) as Script;
+
+  it('keeps its copy of the layout numbers: the lap, the cave shell, the five routes and the doorways', async () => {
+    const script = await load();
+    expect(script.LAP_M).toBeCloseTo(spline.mainLength, -1);
+    expect(Math.abs(script.CAVE.s0 - 1825)).toBeLessThanOrEqual(1);
+    expect(script.ROUTES).toHaveLength(5);
+    for (const r of script.ROUTES) {
+      expect(r.len, r.key).toBeCloseTo(spline.length(r.i), 0);
+      expect(layout.branches[r.i]!.secret, r.key).toBeDefined();
+    }
+    // every doorway lies inside the cut the secrets agent publishes, or (the ledge) inside the ledge's own mouth range
+    const cuts = calderaSecretMouths();
+    for (const d of script.DOORWAYS) {
+      if (d.key === 'ledge') continue;
+      const cut = cuts.find((c) => c.key === d.key);
+      expect(cut, d.key).toBeDefined();
+      expect(d.s, d.key).toBeGreaterThanOrEqual(cut!.s0);
+      expect(d.s, d.key).toBeLessThanOrEqual(cut!.s1);
+    }
+  });
+
+  it('lists unique stations that all lie on the layout (main s inside the lap, branch s inside its branch, lap 2 only after the rig opens)', async () => {
+    const script = await load();
+    const list = script.stations();
+    expect(list.length).toBeGreaterThan(100);
+    expect(new Set(list.map((s) => s.name)).size).toBe(list.length);
+    for (const st of list) {
+      expect(st.name, st.name).toMatch(/^[a-z0-9-]+$/);
+      expect(st.note.length, st.name).toBeGreaterThan(5);
+      const m = /^(s|b):(\d+)(?::(\d+))?&/.exec(st.spec);
+      expect(m, `${st.name}: ${st.spec}`).not.toBeNull();
+      if (m![1] === 's') {
+        expect(Number(m![2]), st.name).toBeGreaterThanOrEqual(0);
+        expect(Number(m![2]), st.name).toBeLessThan(spline.mainLength);
+      } else {
+        const branch = Number(m![2]);
+        expect(branch, st.name).toBeGreaterThan(0);
+        expect(branch, st.name).toBeLessThan(spline.branchCount);
+        expect(Number(m![3]), st.name).toBeLessThanOrEqual(spline.length(branch));
+        // the rig route is closed until lap 2
+        if (branch === 4) expect(st.spec, st.name).toContain('lap=2');
+      }
+    }
+    // the sets the brief names are all there
+    for (const part of ['main-', 'bay-', 'cave-', 'whirl-', 'gauntlet-', 'leap-', 'far-', 'markers-', 'rig-tell', 'rig-fall', 'rig-wreck', 'rig-maelstrom', 'door-', 'secret-']) {
+      expect(list.some((s) => s.name.startsWith(part)), part).toBe(true);
+    }
+    expect(script.REVIEW.join(' ')).toMatch(/NOTHING is drawn over the screen/);
+  });
+});
