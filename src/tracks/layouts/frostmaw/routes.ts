@@ -28,6 +28,7 @@ import { TrackSpline } from '../../TrackSpline';
 import {
   buildRoutePoints, createAnchorResolver, createRouteContext, type Anchor, type RideRouteKey, type RouteShape,
 } from '../ride/routeBuild';
+import { createTrackSample } from '../../../core/types';
 import type { HidingKind, SecretEntry } from '../secretFacts';
 
 export interface RouteItems {
@@ -59,15 +60,22 @@ export interface FrostRouteDef {
   readonly entry: SecretEntry;
   /** Doorway side in the main's wall (+1 right of travel). */
   readonly side: 1 | -1;
-  readonly shape: RouteShape;
+  readonly shape: Omit<RouteShape, 'anchors'> & { readonly anchors: readonly Spec[] };
   /** The route exists only after this catastrophe (an index into catastropheIds). */
   readonly catastrophe?: number;
   readonly risk: number;
   readonly targetSpeedKt: number;
 }
 
-const m = (s: number, u: number, dy?: number): Anchor => ({ m: dy === undefined ? [s, u] : [s, u, dy] });
-const p = (x: number, z: number, y: number): Anchor => ({ p: [x, z, y] });
+/**
+ * An anchor as authored: a banked main anchor {m}, a world point {p}, or a FLAT one {f:[s, u, dy]}: the main's place at distance s
+ * and lateral u, at the height of the main's CENTRE line plus dy (a banked {m} anchor takes the tilted surface's height there, which
+ * is right at the mouth and puts a bump in a route that runs on beyond the wall).
+ */
+type Spec = Anchor | { readonly f: readonly [s: number, u: number, dy?: number] };
+const m = (s: number, u: number, dy?: number): Spec => ({ m: dy === undefined ? [s, u] : [s, u, dy] });
+const p = (x: number, z: number, y: number): Spec => ({ p: [x, z, y] });
+const f = (s: number, u: number, dy = 0): Spec => ({ f: [s, u, dy] });
 
 /**
  * THE VAULT's ledge stands this far over the main's water. ENGINE.md 5.5 (measured): a ramp 3.4 high and 26 long reaches nothing
@@ -81,34 +89,34 @@ export const FROST_ROUTE_DEFS: readonly FrostRouteDef[] = [
     key: 'lock', name: 'The Lock Cut', secretId: 'lock-cut', petal: 0, hiding: 'timed', entry: 'level', side: 1,
     risk: 0.4, targetSpeedKt: 105,
     shape: {
-      w: 10, minR: 56,
-      anchors: [m(188, 6), m(214, 22), m(240, 38), p(-26, -262, 0), p(-20, -318, 0), p(-14, -372, 0), m(452, 34), m(478, 18), m(506, 8)],
+      w: 10, widths: { 0: 11, 1: 11, 2: 11, 3: 11, 4: 11 }, minR: 56,
+      anchors: [m(176, 6), m(206, 24), f(240, 42), p(-26, -290, 0), p(-17, -350, 0), f(410, 22), f(446, 8), f(480, 2)],
     },
   },
   {
     key: 'flank', name: 'The Calving Flank', secretId: 'calving-flank', petal: 1, hiding: 'event', entry: 'level', side: 1,
     catastrophe: 0, risk: 0.5, targetSpeedKt: 100,
     shape: {
-      w: 11, minR: 60,
-      anchors: [m(1250, 8), m(1284, 30), m(1322, 48), m(1366, 54), m(1410, 54), m(1450, 46), m(1480, 26), m(1506, 10)],
+      w: 11, widths: { 0: 12, 1: 12, 2: 12 }, minR: 60,
+      anchors: [m(1250, 8), m(1284, 30), f(1322, 48), f(1366, 54), f(1410, 54), f(1450, 46), m(1480, 26), m(1506, 10)],
     },
   },
   {
     key: 'crevasse', name: 'The Blue Crevasse', secretId: 'blue-crevasse', petal: 2, hiding: 'panel', entry: 'level', side: 1,
     risk: 0.5, targetSpeedKt: 100,
     shape: {
-      w: 9, minR: 56,
-      anchors: [m(1888, 8), m(1922, 24), m(1952, 46), m(1990, 62), m(2050, 70), m(2110, 60), m(2170, 72), m(2230, 62), m(2272, 40),
-        m(2304, 22), m(2338, 10)],
+      w: 9, widths: { 0: 10, 1: 10, 2: 10 }, minR: 56,
+      anchors: [m(1886, 8), m(1910, 26), f(1930, 46), f(1964, 58), f(2010, 66), f(2060, 72), f(2120, 62), f(2180, 72), f(2240, 60),
+        f(2280, 40), f(2312, 22), f(2344, 10)],
     },
   },
   {
     key: 'vault', name: 'The Ice-Bridge Vault', secretId: 'ice-bridge-vault', petal: 3, hiding: 'jump', entry: 'jump', side: -1,
     risk: 0.6, targetSpeedKt: 105,
     shape: {
-      w: 12, widths: { 3: 14, 4: 16, 5: 16, 6: 16, 7: 14, 8: 13 }, minR: 56,
-      anchors: [m(3324, -18, FROST_VAULT_LEDGE_M), m(3356, -26, FROST_VAULT_LEDGE_M), p(-566, 646, 20), p(-522, 610, 20),
-        p(-478, 572, 20), p(-430, 553, 20), p(-382, 553, 19.5), p(-338, 567, 19), p(-300, 594, 18), p(-270, 626, 17),
+      w: 12, widths: { 0: 13, 1: 13, 2: 13, 3: 13, 5: 15, 6: 16, 7: 16, 8: 16, 9: 14, 10: 13 }, minR: 56,
+      anchors: [m(3322, -18, FROST_VAULT_LEDGE_M), m(3364, -22, FROST_VAULT_LEDGE_M), m(3406, -28, FROST_VAULT_LEDGE_M), p(-522, 628, 20),
+        p(-482, 588, 20), p(-434, 560, 20), p(-384, 553, 19.5), p(-338, 567, 19), p(-300, 594, 18), p(-270, 626, 17),
         m(3724, -26), m(3754, -12), m(3784, -4)],
     },
   },
@@ -116,9 +124,9 @@ export const FROST_ROUTE_DEFS: readonly FrostRouteDef[] = [
     key: 'veil', name: 'The Meltwater Veil', secretId: 'meltwater-veil', petal: 4, hiding: 'curtain', entry: 'level', side: 1,
     risk: 0.5, targetSpeedKt: 110,
     shape: {
-      w: 10, minR: 56,
-      anchors: [m(3816, 8), m(3836, 30), m(3856, 50), p(-60, 620, 13.5), p(-50, 560, 10.5), p(-46, 500, 8), p(-48, 450, 5.5),
-        p(-52, 408, 3), m(4504, 42), m(4532, 26), m(4562, 14), m(4596, 8)],
+      w: 10, widths: { 0: 11, 1: 11, 2: 11, 3: 11 }, minR: 56,
+      anchors: [m(3816, 8), m(3836, 30), m(3856, 50), p(-60, 620, 20), p(-50, 560, 17.2), p(-46, 500, 14.2), p(-48, 450, 11),
+        p(-52, 408, 7.5), m(4496, 44), m(4516, 26), m(4538, 10), m(4562, 0), m(4590, -2)],
     },
   },
 ];
@@ -165,9 +173,19 @@ function doorwayFor(main: BranchDef, route: BranchDef, side: 1 | -1): DoorwayDef
 function construct(main: BranchDef, rampBase: number, catastropheIds: readonly string[]): Build {
   const ctx = createRouteContext(main);
   const res = createAnchorResolver(ctx);
+  const mainSpline = new TrackSpline([main]);
+  const q = createTrackSample();
+  const resolve = (a: Spec): Anchor => {
+    if (!('f' in a)) return a;
+    const [s, u, dy = 0] = a.f;
+    mainSpline.sampleAt(0, s, u, q);
+    const r1 = (v: number): number => Math.round(v * 100) / 100;
+    return { p: [r1(q.cx + q.rx * u), r1(q.cz + q.rz * u), r1(q.cy + dy)] };
+  };
   const out: BranchDef[] = [];
   for (const def of FROST_ROUTE_DEFS) {
-    const points = buildRoutePoints(def.key as RideRouteKey, def.shape, ctx, res);
+    const shape: RouteShape = { ...def.shape, anchors: def.shape.anchors.map(resolve) };
+    const points = buildRoutePoints(def.key as RideRouteKey, shape, ctx, res);
     const secret: SecretDef = { id: def.secretId, name: def.name, petal: def.petal, ai: 'never' };
     if (def.key === 'vault') secret.feederRamps = [rampBase + VAULT_RAMP_INDEX];
     const b: BranchDef = {
@@ -176,7 +194,9 @@ function construct(main: BranchDef, rampBase: number, catastropheIds: readonly s
     const first = def.shape.anchors[0]!;
     const last = def.shape.anchors[def.shape.anchors.length - 1]!;
     if ('m' in first) b.entryS = first.m[0];
+    else if ('f' in first) b.entryS = first.f[0];
     if ('m' in last) b.exitS = last.m[0];
+    else if ('f' in last) b.exitS = last.f[0];
     if (def.catastrophe !== undefined) b.catastrophe = catastropheIds[def.catastrophe]!;
     b.doorway = doorwayFor(main, b, def.side);
     out.push(b);
@@ -224,8 +244,12 @@ const ROUTE_RING_RADIUS = 5;
 /** The lock gate: a 7 s cycle, open 55 % of it (closed at most 3.15 s). Phase by list index: this is gate 0 of the course. */
 export const FROST_LOCK_GATE = { id: 'lock-cut-gate', period: 7, openFraction: 0.55, s: 64, width: 17, height: 11 } as const;
 
-/** Where the breakables stand, in main-loop terms: the false ice wall across the crevasse's doorway. */
-export const FROST_CREVASSE_PANEL = { s: 1934, u: 21.5, width: 9, height: 4.5, depth: 3 } as const;
+/**
+ * The false ice wall across the crevasse's doorway: three contiguous slabs flush with the right wall (a breakable on the MAIN loop,
+ * so it is listed with branch 0). Together they cover every metre of wall that the route's footprint reaches, so a boat cannot slip
+ * in behind a single slab; each slab breaks on its own. (The AI sees each as a circle of radius 7 and keeps off it.)
+ */
+export const FROST_CREVASSE_PANELS = { s: [1893, 1907, 1921], u: 21.5, width: 9, height: 4.5, depth: 14 } as const;
 
 /** The feeder ramp of the vault: on the main's inside lane, 38 m before the ledge starts (heart: ramp centre to ledge 38 m). */
 export const FROST_VAULT_RAMP = { s: 3284, u: -18, width: 22, length: 26, height: 3.4 } as const;
@@ -245,9 +269,11 @@ function constructItems(build: Build, rampBase: number): RouteItems {
     ],
     obstacles: [],
     destructibles: [
-      // the false ice wall across the crevasse's doorway, flush with the right wall of the terrace exit (a breakable on the MAIN loop)
-      { branch: 0, s: FROST_CREVASSE_PANEL.s, u: FROST_CREVASSE_PANEL.u, width: FROST_CREVASSE_PANEL.width,
-        height: FROST_CREVASSE_PANEL.height, depth: FROST_CREVASSE_PANEL.depth, kind: 'masonry' },
+      // the false ice wall across the crevasse's doorway, flush with the right wall of the terrace exit (breakables on the MAIN loop)
+      ...FROST_CREVASSE_PANELS.s.map((s): DestructibleDef => ({
+        branch: 0, s, u: FROST_CREVASSE_PANELS.u, width: FROST_CREVASSE_PANELS.width, height: FROST_CREVASSE_PANELS.height,
+        depth: FROST_CREVASSE_PANELS.depth, kind: 'masonry',
+      })),
     ],
     hazards: [],
     boosters: [],
