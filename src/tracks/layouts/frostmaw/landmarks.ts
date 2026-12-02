@@ -148,7 +148,7 @@ export const FROST_CURTAINS: readonly FrostCurtainSite[] = [
 
 export interface FrostTunnelSite { readonly s0: number; readonly s1: number; readonly height: number; readonly kind: 'intake' | 'cave' | 'penstock' | 'vortex' }
 /** The cavern: from the mouth straight to the end of the exit straight. */
-export const FROST_TUNNELS: readonly FrostTunnelSite[] = [{ s0: 2481, s1: 3107, height: 30, kind: 'cave' }];
+export const FROST_TUNNELS: readonly FrostTunnelSite[] = [{ s0: 2481, s1: 3107, height: 15, kind: 'cave' }];
 
 export interface FrostSmashSite {
   readonly id: string;

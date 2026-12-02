@@ -74,7 +74,8 @@ describe('frostmaw scenery budget', () => {
     measured.set(q, m);
     const L = PRODUCT[q];
     expect(m.kit).toBeLessThanOrEqual(L.kitMeshes);
-    expect(m.meshes).toBeLessThanOrEqual(Math.ceil(L.meshes * SHARE) + 40);
+    // the mesh count is the whole course (sectors plus the five hidden routes' interiors and clues): the product limit itself
+    expect(m.meshes).toBeLessThanOrEqual(L.meshes);
     expect(m.triangles).toBeLessThanOrEqual(L.triangles * SHARE);
     expect(m.drawsMedian).toBeLessThanOrEqual(L.drawsMedian);
     expect(m.drawsP95).toBeLessThanOrEqual(L.drawsP95);

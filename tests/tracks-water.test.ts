@@ -5,7 +5,8 @@
  * Hidden routes (Synesthesia Rapids) enter through a doorway and leave through an 80 m parallel run-out, so two sheets
  * may lie 0.4-4 m apart inside that junction (docs/tracks/synesthesia-ride-design.md, change 13 and risk 1). The excuse
  * is exactly that wide and no wider: the same pair crossing anywhere else along either route still fails. Solaris and
- * Ironvale have no hidden route, so nothing is excused there.
+ * Ironvale have no hidden route, so nothing is excused there; Frostmaw, Kowloon and Caldera have theirs and are judged by the
+ * same junction rule.
  */
 import { describe, expect, it } from 'vitest';
 import { getTrackLayout } from '../src/tracks/layouts';
@@ -62,8 +63,7 @@ describe.each(activeCourseIds())('%s water integration', (id) => {
   });
 
   it('excuses only the junctions of hidden routes', () => {
-    if (id !== 'synesthesia') {
-      expect(layout.branches.some((b) => secretOf(b))).toBe(false);
+    if (!layout.branches.some((b) => secretOf(b))) {
       // nothing is excused on a course without hidden routes: the filter above is the identity
       for (const o of findChannelOverlaps(spline)) expect(inJunction(o)).toBe(false);
       return;
