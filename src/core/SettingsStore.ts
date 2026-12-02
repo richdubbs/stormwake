@@ -1,6 +1,9 @@
 import { clamp } from './math';
 import { startupQuality } from './quality';
 import type { AudioMix, EventMode, Medal, PlayableTrackId, QualityPreset } from './types';
+import { SECRET_COUNT as CALDERA_SECRETS } from '../tracks/layouts/caldera/meta';
+import { SECRET_COUNT as FROSTMAW_SECRETS } from '../tracks/layouts/frostmaw/meta';
+import { SECRET_COUNT as KOWLOON_SECRETS } from '../tracks/layouts/kowloon/meta';
 
 /** 'auto' follows the system's reduced-motion setting; a boolean is the player's own choice. */
 export type ReduceFlashingPref = 'auto' | boolean;
@@ -86,7 +89,11 @@ export const RECORD_VERSIONS: Readonly<Partial<Record<PlayableTrackId, number>>>
  * `TrackLayout.secretCount` (tests/ride-discovery.test.ts holds them equal). It is here so that the results screen and
  * the track card can show "n / total" without building a whole layout.
  */
-export const SECRET_TOTALS: Readonly<Partial<Record<PlayableTrackId, number>>> = { synesthesia: 10 };
+export const SECRET_TOTALS: Readonly<Partial<Record<PlayableTrackId, number>>> = {
+  synesthesia: 10,
+  // the more-tracks courses keep their count in layouts/<id>/meta.ts
+  frostmaw: FROSTMAW_SECRETS, kowloon: KOWLOON_SECRETS, caldera: CALDERA_SECRETS,
+};
 
 /** The key a course's best times are saved under. */
 export function recordKey(track: PlayableTrackId, mode: EventMode): string {

@@ -33,9 +33,11 @@ import { mergeStaticMeshes } from '../src/tracks/scenery/runtime/StaticMerge';
 import { meanView, viewSamples } from '../src/tracks/scenery/runtime/viewModel';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
 import { VisibilityManager } from '../src/tracks/scenery/runtime/Visibility';
+import { activeCourseIds } from './support/courses';
 
 const T = 240_000;
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale', 'synesthesia'];
+// Solaris, Ironvale and Synesthesia; frostmaw, kowloon and caldera once they are playable or listed in STORMWAKE_READY
+const IDS: PlayableTrackId[] = activeCourseIds();
 const QUALITIES: QualityPreset[] = ['extreme', 'ultra', 'high', 'medium', 'low'];
 
 interface NodeProcess {
@@ -419,7 +421,24 @@ interface Limits {
  * view (measured: median / p95 draws +13 / +17 on Solaris, +7 / +12 on Ironvale, -1 / +1 on Synesthesia, whose far
  * chunks farTexture folds into the textured terrain, so it also builds two fewer static chunks than Ultra).
  */
+/**
+ * The ceilings for Frostmaw Fjord, Kowloon Deluge and Caldera Abyss: not achieved numbers (nothing is built yet) but the
+ * product limits, the highest of what the three finished courses measure per field with the median draws held to the ride's
+ * pass of 65 (docs/tracks/more-tracks/BRIEF.md section 6; medium p95 triangles at most 350k). The integrator tightens each
+ * course to about 10 % over what it measures once its scenery has landed: a course may not raise its own entry.
+ */
+const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
+  extreme: { kitMeshes: 60, meshes: 260, triangles: 920000, drawsMedian: 65, drawsP95: 120, trisMedian: 790000, trisP95: 820000 },
+  ultra: { kitMeshes: 60, meshes: 260, triangles: 920000, drawsMedian: 65, drawsP95: 101, trisMedian: 775000, trisP95: 800000 },
+  high: { kitMeshes: 60, meshes: 260, triangles: 810000, drawsMedian: 65, drawsP95: 98, trisMedian: 680000, trisP95: 705000 },
+  medium: { kitMeshes: 120, meshes: 340, triangles: 525000, drawsMedian: 65, drawsP95: 100, trisMedian: 280000, trisP95: 350000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 450000, drawsMedian: 60, drawsP95: 95, trisMedian: 230000, trisP95: 282000 },
+};
+
 const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
+  frostmaw: NEW_COURSE_LIMITS,
+  kowloon: NEW_COURSE_LIMITS,
+  caldera: NEW_COURSE_LIMITS,
   solaris: {
     extreme: { kitMeshes: 38, meshes: 204, triangles: 870000, drawsMedian: 81, drawsP95: 116, trisMedian: 740000, trisP95: 792000 },
     ultra: { kitMeshes: 38, meshes: 215, triangles: 870000, drawsMedian: 72, drawsP95: 96, trisMedian: 735000, trisP95: 780000 },

@@ -8,7 +8,7 @@ import { DEFAULT_PORT, MAX_GUESTS, MAX_LAPS, MIN_LAPS, NAME_MAX, TRACK_IDS } fro
 import type { HostInfo, PlayerInfo } from '../../net/protocol/messages';
 import { formatCode, normalizeCode, parseAddress, sanitizeName } from '../../net/protocol/text';
 import type { ConnectForm, LobbyView } from '../../net/uiTypes';
-import { TRACK_BY_ID } from '../../tracks/trackCatalog';
+import { TRACKS, TRACK_BY_ID } from '../../tracks/trackCatalog';
 
 /** The host plays through its own server on this PC. */
 export const HOST_ADDRESS = `localhost:${DEFAULT_PORT}`;
@@ -80,8 +80,9 @@ export function liveryColour(boat: BoatId, livery: number, gold: boolean): strin
   return spec?.liveries[livery]?.primary ?? spec?.liveries[0].primary ?? '#ffffff';
 }
 
-/** Courses a host can pick: only those the network protocol accepts. */
-export const onlineCourses = (): readonly PlayableTrackId[] => TRACK_IDS;
+/** Courses a host can pick: the playable ones (catalog order) that the network protocol names. */
+export const onlineCourses = (): readonly PlayableTrackId[] =>
+  TRACKS.filter((t) => t.playable && (TRACK_IDS as readonly string[]).includes(t.id)).map((t) => t.id as PlayableTrackId);
 export const courseName = (track: PlayableTrackId): string => TRACK_BY_ID[track]?.name ?? String(track);
 /** One word for a segmented control: "SOLARIS", "IRONVALE". */
 export const courseShortName = (track: PlayableTrackId): string => courseName(track).split(' ')[0]!;

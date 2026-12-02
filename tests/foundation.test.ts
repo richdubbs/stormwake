@@ -138,11 +138,12 @@ describe('data', () => {
     expect(rampSurfaceHeight(pose, pose.x + 40, pose.z)).toBe(-Infinity);
   });
 
-  it('has 9 boats and 6 tracks with 3 playable', () => {
+  it('has 9 boats and 6 tracks; Solaris, Ironvale and Synesthesia are playable, the other three as the catalog opens them', () => {
     expect(BOATS).toHaveLength(9);
     expect(TRACKS).toHaveLength(6);
     expect(TRACKS.map((t) => t.index)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', 'synesthesia']);
+    const opened = (['frostmaw', 'kowloon', 'caldera'] as const).filter((id) => TRACKS.some((t) => t.id === id && t.playable));
+    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', ...opened, 'synesthesia']);
   });
 });
 

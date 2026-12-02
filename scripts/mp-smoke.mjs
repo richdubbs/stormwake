@@ -57,7 +57,8 @@ Builds under test
   --game <dir>           built game (default dist)
   --server <file>        built host server (default dist-server/stormwake-server.mjs)
 Race
-  --track <id>           solaris | ironvale | synesthesia (default solaris)
+  --track <id>           solaris | ironvale | synesthesia | frostmaw | kowloon | caldera (default solaris); a course the
+                         catalog has not made playable yet is refused by the lobby, so the run stops at the course choice
   --ride                 the rebuilt Synesthesia Rapids: --track synesthesia (laps as given) and a check of the builds
   --laps <1-5>           default 1
 Network (applied by a proxy between each player and the host server)
@@ -121,7 +122,7 @@ function readOptions(argv) {
     game: resolve(values.game ?? join(ROOT, 'dist')),
     server: resolve(values.server ?? join(ROOT, 'dist-server', 'stormwake-server.mjs')),
     ride: values.ride,
-    track: values.ride ? 'synesthesia' : choice('track', 'solaris', ['solaris', 'ironvale', 'synesthesia']),
+    track: values.ride ? 'synesthesia' : choice('track', 'solaris', ['solaris', 'ironvale', 'synesthesia', 'frostmaw', 'kowloon', 'caldera']),
     laps,
     delay: number('delay', 0, 0, 2000),
     jitter: number('jitter', 0, 0, 1000),

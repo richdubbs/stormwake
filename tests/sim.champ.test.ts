@@ -3,13 +3,16 @@ import { BOAT_BY_ID, RIVAL_NAMES } from '../src/boats/boatCatalog';
 import type { IChampionship } from '../src/core/contracts';
 import { TRACKS } from '../src/tracks/trackCatalog';
 import type { BoatClass, Medal, PlayableTrackId, RaceConfig, RaceResults, StandingRow } from '../src/core/types';
-import { ITINERARIES, POINTS, loadChampionship, startChampionship } from '../src/game/Championship';
+import {
+  FULL_ITINERARIES, ITINERARIES, LEGACY_ITINERARIES, NEW_TOUR_COURSES, POINTS, fullTourOpen, itineraryKey, loadChampionship, startChampionship,
+} from '../src/game/Championship';
 import { defaultRaceConfig, hashSeed } from '../src/game/config';
 import { RIVALS } from '../src/game/rivals';
 import { getTrackLayout } from '../src/tracks/layouts';
 
 const CLASSES: BoatClass[] = ['novice', 'pro', 'expert'];
-const ROUNDS: Record<BoatClass, number> = { novice: 4, pro: 5, expert: 6 };
+/** The tour in force: the original one while any of Frostmaw, Kowloon and Caldera is locked, the five-course one after. */
+const ROUNDS: Record<BoatClass, number> = { novice: ITINERARIES.novice.length, pro: ITINERARIES.pro.length, expert: ITINERARIES.expert.length };
 
 /** The [gold, silver, bronze] times RaceSession awards the medals of a solo event against. */
 const parOf = (track: PlayableTrackId, mode: 'slalom' | 'gauntlet'): [number, number, number] => getTrackLayout(track).par[mode];
@@ -63,25 +66,74 @@ const pointsOf = (c: IChampionship, pilot: string): number => c.view().table.fin
 // ───────────────────────────── tests ─────────────────────────────
 
 describe('championship itinerary', () => {
-  it('has 4 / 5 / 6 rounds, ends with a Race, and mixes every event kind', () => {
+  it('the original tour: 4 / 5 / 6 rounds on Solaris and Ironvale, ends with a Race, mixes every event kind', () => {
+    const rounds: Record<BoatClass, number> = { novice: 4, pro: 5, expert: 6 };
     for (const cls of CLASSES) {
-      const list = ITINERARIES[cls];
-      expect(list).toHaveLength(ROUNDS[cls]);
+      const list = LEGACY_ITINERARIES[cls];
+      expect(list).toHaveLength(rounds[cls]);
       expect(list[list.length - 1]!.mode).toBe('arcade');
       const kinds = new Set(list.map((r) => `${r.mode}@${r.track}`));
       for (const k of ['arcade@solaris', 'arcade@ironvale', 'slalom@ironvale', 'gauntlet@solaris']) expect(kinds.has(k), `${cls} ${k}`).toBe(true);
-      // only the two playable tracks
+      // only the two courses the tour began with
       expect(list.every((r) => r.track === 'solaris' || r.track === 'ironvale')).toBe(true);
     }
     // the longer tours extend the shorter ones
-    expect(ITINERARIES.pro.slice(0, 3).map((r) => r.mode)).toEqual(['arcade', 'slalom', 'arcade']);
+    expect(LEGACY_ITINERARIES.pro.slice(0, 3).map((r) => r.mode)).toEqual(['arcade', 'slalom', 'arcade']);
+  });
+
+  it('the tour of the five spec courses: every class visits all five and runs all three event kinds, ends with a Race', () => {
+    const FIVE: PlayableTrackId[] = ['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera'];
+    const limit: Record<BoatClass, number> = { novice: 6, pro: 8, expert: 10 };
+    for (const cls of CLASSES) {
+      const list = FULL_ITINERARIES[cls];
+      expect(list.length, `${cls} rounds`).toBeLessThanOrEqual(limit[cls]);
+      expect(list.length, `${cls} rounds`).toBeGreaterThanOrEqual(5);
+      expect([...new Set(list.map((r) => r.track))].sort(), `${cls} courses`).toEqual([...FIVE].sort()); // Synesthesia is a bonus course
+      expect(new Set(list.map((r) => r.mode)), `${cls} modes`).toEqual(new Set(['arcade', 'slalom', 'gauntlet']));
+      expect(list[list.length - 1]!.mode, `${cls} last round`).toBe('arcade');
+      expect(list[0], `${cls} opens`).toEqual({ track: 'solaris', mode: 'arcade' });
+      // sequential: a course is visited in one run of rounds, in track order
+      const order = list.map((r) => r.track).filter((t, i, all) => i === 0 || t !== all[i - 1]);
+      expect(order, `${cls} track order`).toEqual(FIVE);
+    }
+    // longer classes never have fewer rounds
+    expect(FULL_ITINERARIES.novice.length).toBeLessThanOrEqual(FULL_ITINERARIES.pro.length);
+    expect(FULL_ITINERARIES.pro.length).toBeLessThanOrEqual(FULL_ITINERARIES.expert.length);
+  });
+
+  it('the tour in force is the original one while any of the three new courses is locked, the five-course one when all are open', () => {
+    const allOpen = NEW_TOUR_COURSES.every((id) => TRACKS.find((t) => t.id === id)!.playable);
+    expect(fullTourOpen()).toBe(allOpen);
+    expect(ITINERARIES).toBe(allOpen ? FULL_ITINERARIES : LEGACY_ITINERARIES);
+    // every round of the tour in force is on a playable course
+    for (const cls of CLASSES) for (const r of ITINERARIES[cls]) expect(TRACKS.find((t) => t.id === r.track)!.playable, `${cls} ${r.track}`).toBe(true);
+  });
+
+  it('a tour saved with the original list loads while it is the tour in force, and is dropped (not carried over) when it is not', () => {
+    for (const cls of CLASSES) {
+      const c = startChampionship(cls, 'valkyrie', 0, false, 99);
+      c.record(raceResults(c.nextConfig()!, 1));
+      const saved = JSON.parse(c.serialize()) as Record<string, unknown>;
+      expect(saved.it).toBe(itineraryKey(ITINERARIES[cls]));
+      // a save from before the key existed (no `it`) was made with the original list
+      const old = { ...saved };
+      delete old.it;
+      const legacyInForce = ITINERARIES === LEGACY_ITINERARIES;
+      expect(loadChampionship(JSON.stringify(old)) !== null, `${cls} old save`).toBe(legacyInForce);
+      // a save made with the five-course list loads only when that list is in force
+      const fullKey = itineraryKey(FULL_ITINERARIES[cls]);
+      expect(loadChampionship(JSON.stringify({ ...saved, it: fullKey })) !== null, `${cls} full-tour save`).toBe(!legacyInForce);
+      // a save that names some other list never loads
+      expect(loadChampionship(JSON.stringify({ ...saved, it: 'solaris:arcade' }))).toBeNull();
+      expect(loadChampionship(JSON.stringify({ ...saved, it: 7 }))).toBeNull();
+    }
   });
 
   it('view() before the first round: 12 pilots on 0 points, round 1, not complete', () => {
     const c = start('expert');
     const v = c.view();
     expect(v.title).toBe('EXPERT CHAMPIONSHIP');
-    expect(v.rounds).toBe(6);
+    expect(v.rounds).toBe(ITINERARIES.expert.length);
     expect(v.round).toBe(1);
     expect(v.complete).toBe(false);
     expect(v.playerWon).toBe(false);
@@ -116,7 +168,7 @@ describe('championship configs', () => {
       c.record(cfg.mode === 'arcade' ? raceResults(cfg, 3) : soloResults(cfg, 70, 'silver'));
       expect(c.view().round).toBe(i + 1);
     });
-    expect(seeds.size).toBe(5);
+    expect(seeds.size).toBe(ITINERARIES.pro.length);
     expect(c.nextConfig()).toBeNull();
   });
 

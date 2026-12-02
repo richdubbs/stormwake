@@ -22,6 +22,9 @@ import { ironvaleStyle } from './ironvaleStyle';
 import { TerrainModel } from './model';
 import { solarisStyle } from './solarisStyle';
 import { synesthesiaTerrainStyle } from '../synesthesia/terrainStyle';
+import { calderaTerrainStyle } from '../caldera/terrainStyle';
+import { frostmawTerrainStyle } from '../frostmaw/terrainStyle';
+import { kowloonTerrainStyle } from '../kowloon/terrainStyle';
 import { buildStations } from './stations';
 import { createTrackSample, type PlayableTrackId } from '../../../core/types';
 import type { BranchStations } from './stations';
@@ -45,6 +48,7 @@ export function styleFor(id: BuildContext['id']): TerrainStyle {
   // Looked up at call time: the styles sit in modules that import each other's helpers.
   const styles: Readonly<Record<PlayableTrackId, TerrainStyle>> = {
     solaris: solarisStyle, ironvale: ironvaleStyle, synesthesia: synesthesiaTerrainStyle,
+    frostmaw: frostmawTerrainStyle, kowloon: kowloonTerrainStyle, caldera: calderaTerrainStyle,
   };
   return styles[id];
 }

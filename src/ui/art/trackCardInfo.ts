@@ -5,6 +5,7 @@
  */
 import type { BoatClass, EventMode, GameMode, Medal, PlayableTrackId, TrackId } from '../../core/types';
 import { ITINERARIES } from '../../game/Championship';
+import { TRACK_BY_ID } from '../../tracks/trackCatalog';
 import { fmtTime } from '../kit/dom';
 
 // ───────────────────────────── championship tour length ─────────────────────────────
@@ -17,6 +18,30 @@ export function championshipRoundRange(): string {
   const lengths = Object.values(ITINERARIES).map((list) => list.length);
   const min = Math.min(...lengths), max = Math.max(...lengths);
   return min === max ? String(min) : `${min}–${max}`;
+}
+
+/** The courses of the tour in the order it first visits them (every class opens on the same course). */
+export function tourCourses(): PlayableTrackId[] {
+  const seen: PlayableTrackId[] = [];
+  for (const list of Object.values(ITINERARIES)) for (const round of list) if (!seen.includes(round.track)) seen.push(round.track);
+  return seen;
+}
+
+/** "SOLARIS COVE" -> "Solaris Cove". */
+const titleCase = (s: string): string => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+/** "SOLARIS COVE" -> "Solaris". */
+const shortCourseName = (id: TrackId): string => titleCase(TRACK_BY_ID[id].name.split(' ')[0]!);
+
+const COUNT_WORDS: readonly string[] = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'];
+
+/**
+ * What the tour covers, for the championship tab: "Solaris and Ironvale" for two courses (as the tour has always said), and
+ * "five courses" for more, which does not grow with the tour and never claims the bonus course.
+ */
+export function tourCoursesText(): string {
+  const names = tourCourses().map(shortCourseName);
+  if (names.length <= 2) return names.join(' and ');
+  return `${COUNT_WORDS[names.length] ?? String(names.length)} courses`;
 }
 
 // ───────────────────────────── modes ─────────────────────────────
@@ -44,7 +69,7 @@ export const MODE_TABS: readonly ModeTab[] = [
   {
     mode: 'championship', label: 'CHAMPIONSHIP',
     // The course cards do not steer a tour: say so, and name its courses. (The points table has its own tile.)
-    blurb: `Fixed tour of Solaris and Ironvale, starting at Solaris Cove  ·  ${championshipRoundRange()} rounds by class`,
+    blurb: `Fixed tour of ${tourCoursesText()}, starting at ${titleCase(TRACK_BY_ID[tourCourses()[0]!].name)}  ·  ${championshipRoundRange()} rounds by class`,
   },
 ];
 

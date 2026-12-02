@@ -1,6 +1,10 @@
 /**
- * The Stormwake Championship (spec 2.7): a fixed itinerary of mixed Race / Ring Slalom / Hazard Gauntlet events over
- * Solaris Cove and Ironvale Spillway, scored against the 11 persistent rivals. Pure data, no THREE.
+ * The Stormwake Championship (spec 2.7): a fixed itinerary of mixed Race / Ring Slalom / Hazard Gauntlet events over the
+ * playable courses, scored against the 11 persistent rivals. Pure data, no THREE.
+ *
+ * Two itineraries exist. While any of Frostmaw Fjord, Kowloon Deluge and Caldera Abyss is still locked in the catalog the
+ * tour is the original one over Solaris Cove and Ironvale Spillway (LEGACY_ITINERARIES). Once all three are playable it is
+ * the tour of the five spec courses (FULL_ITINERARIES); Synesthesia Rapids is a bonus course and is not part of it.
  *
  * Race rounds take positions from the real standings. Solo rounds (slalom, gauntlet) have no rivals on the water:
  * their times are synthesized deterministically around the course's medal times (`layout.par`, the same ones the race
@@ -14,6 +18,7 @@ import type {
 } from '../core/types';
 import { BOAT_BY_ID } from '../boats/boatCatalog';
 import { getTrackLayout } from '../tracks/layouts';
+import { TRACK_BY_ID } from '../tracks/trackCatalog';
 import { defaultRaceConfig, hashSeed } from './config';
 import { PLAYER_PILOT, RIVALS } from './rivals';
 
@@ -21,8 +26,8 @@ export interface RoundDef { track: PlayableTrackId; mode: EventMode }
 
 const r = (track: PlayableTrackId, mode: EventMode): RoundDef => ({ track, mode });
 
-/** Round lists per class. Every list ends with a Race and mixes all of Race, Slalom and Gauntlet on both tracks. */
-export const ITINERARIES: Readonly<Record<BoatClass, readonly RoundDef[]>> = {
+/** The original tour: Solaris Cove and Ironvale Spillway only. Every list ends with a Race and mixes all three event kinds. */
+export const LEGACY_ITINERARIES: Readonly<Record<BoatClass, readonly RoundDef[]>> = {
   novice: [r('solaris', 'arcade'), r('ironvale', 'slalom'), r('solaris', 'gauntlet'), r('ironvale', 'arcade')],
   pro: [
     r('solaris', 'arcade'), r('ironvale', 'slalom'), r('ironvale', 'arcade'), r('solaris', 'gauntlet'),
@@ -33,6 +38,45 @@ export const ITINERARIES: Readonly<Record<BoatClass, readonly RoundDef[]>> = {
     r('solaris', 'slalom'), r('ironvale', 'arcade'),
   ],
 };
+
+/**
+ * The tour of the five spec courses, in track order (Synesthesia Rapids is a bonus course and stays out). Every class
+ * visits all five courses and runs all three event kinds, and every list ends with a Race on Caldera Abyss.
+ * Rounds: novice 5, pro 7, expert 9.
+ */
+export const FULL_ITINERARIES: Readonly<Record<BoatClass, readonly RoundDef[]>> = {
+  novice: [
+    r('solaris', 'arcade'), r('ironvale', 'slalom'), r('frostmaw', 'gauntlet'), r('kowloon', 'slalom'),
+    r('caldera', 'arcade'),
+  ],
+  pro: [
+    r('solaris', 'arcade'), r('ironvale', 'slalom'), r('frostmaw', 'arcade'), r('kowloon', 'gauntlet'),
+    r('kowloon', 'arcade'), r('caldera', 'slalom'), r('caldera', 'arcade'),
+  ],
+  expert: [
+    r('solaris', 'arcade'), r('ironvale', 'slalom'), r('ironvale', 'arcade'), r('frostmaw', 'gauntlet'),
+    r('frostmaw', 'arcade'), r('kowloon', 'slalom'), r('kowloon', 'arcade'), r('caldera', 'gauntlet'),
+    r('caldera', 'arcade'),
+  ],
+};
+
+/** The courses that must all be playable before the tour widens to FULL_ITINERARIES. */
+export const NEW_TOUR_COURSES: readonly PlayableTrackId[] = ['frostmaw', 'kowloon', 'caldera'];
+
+/** True once every course of NEW_TOUR_COURSES is playable in the catalog. */
+export const fullTourOpen = (): boolean => NEW_TOUR_COURSES.every((id) => TRACK_BY_ID[id].playable);
+
+/**
+ * Round lists per class: the original ones while any of the three newer courses is locked, FULL_ITINERARIES once all
+ * of them are playable. Fixed at load, like the catalog.
+ */
+export const ITINERARIES: Readonly<Record<BoatClass, readonly RoundDef[]>> = fullTourOpen() ? FULL_ITINERARIES : LEGACY_ITINERARIES;
+
+/**
+ * Names an itinerary in a saved tour ("solaris:arcade,ironvale:slalom,..."). A save carries the one it was made with, so a
+ * tour begun on one list is never carried on over another.
+ */
+export const itineraryKey = (list: readonly RoundDef[]): string => list.map((x) => `${x.track}:${x.mode}`).join(',');
 
 /** Points for finishing 1st..8th; 9th and below score nothing. */
 export const POINTS: readonly number[] = [12, 9, 7, 5, 4, 3, 2, 1];
@@ -141,7 +185,7 @@ class Championship implements IChampionship {
   serialize(): string {
     return JSON.stringify({
       v: VERSION, cls: this.cls, boat: this.boat, livery: this.livery, gold: this.gold, seed: this.seed,
-      seeds: this.recordedSeeds, points: this.points,
+      seeds: this.recordedSeeds, points: this.points, it: itineraryKey(this.itinerary),
     });
   }
 
@@ -232,6 +276,10 @@ export function loadChampionship(json: string): IChampionship | null {
   if (!isInt(d.livery, 0, 2) || typeof d.gold !== 'boolean') return null;
   if (!isInt(d.seed, 0, 0xffffffff)) return null;
   const cls = d.cls as BoatClass;
+  // The itinerary the tour was made with. A save from before the key existed was made with the original list. A tour made
+  // with a list other than today's is dropped (null: the screen then starts a fresh one), never carried on over another.
+  const made = d.it === undefined ? itineraryKey(LEGACY_ITINERARIES[cls]) : d.it;
+  if (made !== itineraryKey(ITINERARIES[cls])) return null;
   const rounds = ITINERARIES[cls].length;
   if (!Array.isArray(d.seeds) || d.seeds.length > rounds) return null;
   if (!Array.isArray(d.points) || d.points.length !== PILOTS) return null;
