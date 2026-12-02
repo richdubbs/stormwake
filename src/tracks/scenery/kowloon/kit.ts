@@ -350,3 +350,38 @@ export function pickTint(r: number): string {
   for (const [c, edge] of WINDOW_TINTS) if (r < edge) return c;
   return PAL.sodium;
 }
+
+// ───────────────────────────── span beams ─────────────────────────────
+
+export interface SpanOptions {
+  /** Height of the beam's underside over the higher water of the two walls, m. */
+  height: number;
+  /** Pulse-strip material for a lit strip under the beam (null: none). */
+  strip: THREE.Material | null;
+  /** Emissive colour of the beam's top line. */
+  line: string;
+  /** Legs against both walls (default true). */
+  legs?: boolean;
+}
+
+/** A beam across the whole channel at main distance s, resting on legs against both walls. Returns its middle. */
+export function spanBeam(ctx: BuildContext, s: number, o: SpanOptions): { x: number; y: number; z: number; len: number; yaw: number } {
+  const { kit, spline } = ctx;
+  const l = edgeAt(spline, s, -1, -0.5, {} as EdgePoint);
+  const r = edgeAt(spline, s, 1, -0.5, {} as EdgePoint);
+  const dx = r.x - l.x; const dz = r.z - l.z;
+  const len = Math.hypot(dx, dz);
+  const yaw = Math.atan2(-dz, dx);
+  const y = Math.max(l.water, r.water) + o.height;
+  const mx = (l.x + r.x) / 2; const mz = (l.z + r.z) / 2;
+  const steel = kit.surface('paintedSteel', mx, mz);
+  steel.boxAt(mx, y + 0.35, mz, len, 0.7, 0.9, yaw);
+  if (o.legs !== false) for (const p of [l, r]) steel.boxAt(p.x, (p.water + y) / 2, p.z, 0.8, y - p.water, 0.8, p.yaw);
+  if (o.strip) {
+    const b = kit.custom(o.strip, mx, mz);
+    b.uvScale = 0.012;
+    b.boxAt(mx, y - 0.08, mz, len - 1.2, 0.12, 0.6, yaw);
+  }
+  kit.emissive(o.line, 2.6, mx, mz).boxAt(mx, y + 0.78, mz, len - 0.6, 0.1, 0.1, yaw);
+  return { x: mx, y, z: mz, len, yaw };
+}

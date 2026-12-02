@@ -8,11 +8,13 @@
 import type { SceneryModule } from '../kit/types';
 import { buildKowloonEdges } from './edges';
 import { buildKowloonBoulevard } from './boulevard';
+import { buildKowloonConcourse } from './concourse';
+import { buildKowloonMarket } from './market';
 import { buildKowloonFacade } from './facade';
 import { buildKowloonSkyline } from './skyline';
 import { kowloonSecretModules } from './secrets';
 
-const mainModules: SceneryModule[] = [buildKowloonEdges, buildKowloonFacade, buildKowloonSkyline, buildKowloonBoulevard];
+const mainModules: SceneryModule[] = [buildKowloonEdges, buildKowloonFacade, buildKowloonSkyline, buildKowloonBoulevard, buildKowloonConcourse, buildKowloonMarket];
 
 export const kowloonModules: SceneryModule[] = [...mainModules, ...kowloonSecretModules];
 
