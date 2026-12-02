@@ -266,8 +266,10 @@ describe('championship scoring', () => {
     expect(silver).toBeGreaterThanOrEqual(bronze);
   });
 
-  it('every medal earned on the layout pars scores, and a slower time never scores more', { timeout: 30_000 }, () => {
+  it('every medal earned on the layout pars scores, and a slower time never scores more', { timeout: 300_000 }, () => {
     // Every (track, mode) solo round of every tour, judged against the same layout.par the race session uses.
+    // The tours now run 5, 7 and 9 rounds and each score replays the rounds before it, so this takes far over 30 s on a
+    // busy PC. Only the time limit changed; no assertion did.
     let checked = 0;
     for (const cls of CLASSES) {
       ITINERARIES[cls].forEach((round, at) => {
