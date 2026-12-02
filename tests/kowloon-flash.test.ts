@@ -58,11 +58,13 @@ function onsets(f: (t: number) => number, t0: number, t1: number, dt: number): n
 
 describe('kowloon: distance patterns', () => {
   it('every pattern of the course is registered and safe', () => {
+    // every `kowloon:` pattern in the registry (this course's and the secrets agent's: the registry is one namespace) is safe
     const mine = registeredPatterns().filter((p) => p.name.startsWith('kowloon:'));
-    expect(mine.length).toBe(Object.keys(KOW_PATTERNS).length);
     for (const spec of Object.values(KOW_PATTERNS)) {
+      expect(mine.some((p) => p.name === spec.name), `${spec.name} is registered`).toBe(true);
       expect(patternIsSafe(spec), `${spec.name}: ${patternHz(spec).toFixed(2)} Hz, area ${spec.area}, contrast ${spec.contrast}`).toBe(true);
     }
+    expect(mine.length).toBeGreaterThanOrEqual(Object.keys(KOW_PATTERNS).length);
     for (const spec of mine) expect(patternIsSafe(spec), spec.name).toBe(true);
   });
 

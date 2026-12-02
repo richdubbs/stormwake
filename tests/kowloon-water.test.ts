@@ -17,15 +17,16 @@ import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
-import { EDGE, planEdges } from '../src/tracks/scenery/kowloon/edges';
-import { Clear, edgeAt, sampleMain } from '../src/tracks/scenery/kowloon/kit';
+import { EDGE, RELIEF_M, planEdges } from '../src/tracks/scenery/kowloon/edges';
+import { Clear, edgeAt, inDoorway, mainDoorways, omitted, sampleMain } from '../src/tracks/scenery/kowloon/kit';
 import { MONORAIL } from '../src/tracks/scenery/kowloon/monorail';
 
 const layout = getTrackLayout('kowloon');
 const spline = new TrackSpline(layout.branches);
 const L = spline.mainLength;
 const clear = new Clear(spline);
-const plan = planEdges({ spline, doorways: [], layout, clear });
+const doorways = mainDoorways({ layout } as never);
+const plan = planEdges({ spline, doorways, layout, clear });
 
 describe('kowloon: lit edges against the water', () => {
   it('every post stands at the water level of its edge (a hard wall: on the plane at the waterline; a soft bank: on the quay)', () => {
@@ -38,7 +39,7 @@ describe('kowloon: lit edges against the water', () => {
   });
 
   it('the wet neon band runs along every hard wall (every 6 m station of a hard wall is inside a run), soft banks carry posts instead', () => {
-    let hard = 0; let covered = 0; let soft = 0; let softPosts = 0;
+    let hard = 0; let covered = 0; let soft = 0; let softPosts = 0; let bare = 0;
     for (const side of [-1, 1] as const) {
       const runs = plan.runs.filter((r) => r.side === side);
       for (let s = 3; s < L - 3; s += 6) {
@@ -48,13 +49,17 @@ describe('kowloon: lit edges against the water', () => {
           if (plan.posts.some((p) => p.side === side && p.soft && Math.abs(p.s - s) <= 14)) softPosts++;
           continue;
         }
+        // a wall a doorway, an omitted terrain row or another channel stands at carries no band (it is not there to hang one on)
+        const w = edgeAt(spline, s, side, -RELIEF_M);
+        if (inDoorway(doorways, side, s) || omitted(s) || clear.blocked(w.x, w.y + 1, w.z, 0.1, s)) { bare++; continue; }
         hard++;
         if (runs.some((r) => r.pts.length > 1 && r.pts[0]!.s - 6.5 <= s && r.pts[r.pts.length - 1]!.s + 6.5 >= s)) covered++;
       }
     }
     expect(hard).toBeGreaterThan(1000);
     // what is left uncovered is where a hidden route or another channel stands (the planner leaves those walls bare)
-    expect(covered / hard, 'share of hard-wall stations with a wet neon band').toBeGreaterThan(0.97);
+    expect(covered / hard, 'share of hard-wall stations (where a wall is free) with a wet neon band').toBeGreaterThan(0.99);
+    expect(bare / (hard + bare), 'share of hard-wall stations left bare for a doorway or another channel').toBeLessThan(0.1);
     expect(soft).toBeGreaterThan(20);
     expect(softPosts / soft, 'share of soft-bank stations with a post within 14 m').toBeGreaterThan(0.95);
   });

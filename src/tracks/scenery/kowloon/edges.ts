@@ -21,7 +21,7 @@ import type { TrackLayout } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import { aimSpot, type BuildContext, type SceneryModule } from '../kit/types';
 import {
-  Clear, PAL, clearOf, edgeAt, inDoorway, mainDoorways, mainFeatures, omitted, panel, quad, ribbon, sideColor, type Doorway, type EdgePoint,
+  Clear, PAL, clearOf, edgeAt, inDoorway, mainDoorways, mainFeatures, omitted, panel, post, quad, ribbon, sideColor, type Doorway, type EdgePoint,
   type Feature,
 } from './kit';
 import { KOW_RATES, KOW_PATTERNS } from './patterns';
@@ -30,6 +30,8 @@ import { KOW_RATES, KOW_PATTERNS } from './patterns';
 export const RELIEF_M = 0.3;
 /** Posts stand this far outside the water edge on a soft bank, m. */
 export const QUAY_OUT_M = 1.3;
+/** Lane arrows on a soft bank stand this far outside the water edge, on two legs, m. */
+export const ARROW_QUAY_OUT_M = 1.8;
 
 export const EDGE = {
   postSpacing: KOW_PATTERNS.posts.periodM,
@@ -50,7 +52,7 @@ export const EDGE = {
 } as const;
 
 export interface EdgeMarker { s: number; side: -1 | 1; dense: boolean; soft: boolean; x: number; y: number; z: number; yaw: number }
-export interface EdgeArrow { s: number; side: -1 | 1; chevrons: number; turn: -1 | 1; feature: number; x: number; y: number; z: number; yaw: number }
+export interface EdgeArrow { s: number; side: -1 | 1; chevrons: number; turn: -1 | 1; feature: number; x: number; y: number; z: number; yaw: number; /** Stands on the quay (a soft bank has no wall to hang on). */ soft: boolean }
 export interface EdgeLight { s: number; side: -1 | 1; kind: 'flood' | 'rim' | 'beacon'; x: number; y: number; z: number; tx: number; ty: number; tz: number }
 export interface EdgeRun { side: -1 | 1; pts: Array<{ s: number; x: number; y: number; z: number }> }
 
@@ -152,9 +154,10 @@ export function planEdges(inp: PlanInput): EdgePlan {
     const side: -1 | 1 = f.turn > 0 ? 1 : -1; // a left turn (+1) runs the right wall
     EDGE.arrowStations.forEach((before, i) => {
       const s = f.s0 - before;
-      const p = edgeAt(spline, s, side, -RELIEF_M, edgeScratch);
-      if (p.wall === 'soft' || skipAt(inp, s, side, p)) return;
-      plan.arrows.push({ s, side, chevrons: i + 1, turn: f.turn as -1 | 1, feature: fi, x: p.x, y: p.y + 1.1, z: p.z, yaw: p.yaw });
+      const soft = edgeAt(spline, s, side, 0, edgeScratch).wall === 'soft';
+      const p = edgeAt(spline, s, side, soft ? ARROW_QUAY_OUT_M : -RELIEF_M, edgeScratch);
+      if (skipAt(inp, s, side, p)) return;
+      plan.arrows.push({ s, side, chevrons: i + 1, turn: f.turn as -1 | 1, feature: fi, x: p.x, y: p.y + 1.1, z: p.z, yaw: p.yaw, soft });
     });
     // an amber beacon on the outer wall at the corner's start
     const b = edgeAt(spline, f.s0 + 6, side, -RELIEF_M * 2, edgeScratch);
@@ -241,7 +244,12 @@ export const buildKowloonEdges: SceneryModule = (ctx: BuildContext) => {
     const b = ctx.kit.custom(arrowMat, a.x, a.z);
     b.uvScale = 0.02;
     const plate = kit.surface('paintedSteel', a.x, a.z, false);
-    panel(plate, a.x + fx * 0.04, a.y, a.z + fz * 0.04, tx, tz, 2.7 * a.chevrons + 1.2, 3.4, fx, fz);
+    const width = 2.7 * a.chevrons + 1.2;
+    panel(plate, a.x + fx * 0.04, a.y, a.z + fz * 0.04, tx, tz, width, 3.4, fx, fz);
+    if (a.soft) {
+      // on the quay the board stands on two legs behind its lower edge
+      for (const sg of [-1, 1]) post(plate, a.x + tx * sg * (width / 2 - 0.5) - fx * 0.2, a.y - 1.1, a.z + tz * sg * (width / 2 - 0.5) - fz * 0.2, 0.13, 2.6);
+    }
     for (let c = 0; c < a.chevrons; c++) {
       const along = (c - (a.chevrons - 1) / 2) * 2.7;
       for (const arm of [-1, 1] as const) {

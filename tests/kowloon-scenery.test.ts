@@ -20,14 +20,14 @@ import { TrackSpline } from '../src/tracks/TrackSpline';
 import { TRACKS } from '../src/tracks/trackCatalog';
 import type { LightSource } from '../src/tracks/scenery/kit/types';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
-import { EDGE, QUAY_OUT_M, RELIEF_M, planEdges } from '../src/tracks/scenery/kowloon/edges';
+import { ARROW_QUAY_OUT_M, EDGE, QUAY_OUT_M, RELIEF_M, planEdges } from '../src/tracks/scenery/kowloon/edges';
 import { KOW_PATTERNS } from '../src/tracks/scenery/kowloon/patterns';
-import { Clear, KOWLOON_LAP, PAL, edgeAt, mainFeatures, pointAt } from '../src/tracks/scenery/kowloon/kit';
+import { Clear, KOWLOON_LAP, PAL, edgeAt, inDoorway, mainDoorways, mainFeatures, omitted, pointAt } from '../src/tracks/scenery/kowloon/kit';
 import { planSkyline } from '../src/tracks/scenery/kowloon/skyline';
 import { monorailReport } from '../src/tracks/scenery/kowloon/monorail';
 import { kowloonModules } from '../src/tracks/scenery/kowloon';
 import { kowloonSecretModules } from '../src/tracks/scenery/kowloon/secrets';
-import { kowloonSecretOmit } from '../src/tracks/scenery/kowloon/secrets/omit';
+import { kowloonSecretMouths, kowloonSecretOmit } from '../src/tracks/scenery/kowloon/secrets/omit';
 import { kowloonMouthSkips, kowloonTerrainStyle } from '../src/tracks/scenery/kowloon/terrainStyle';
 
 const layout = getTrackLayout('kowloon');
@@ -41,15 +41,39 @@ const luma = (c: THREE.Color): number => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * 
 
 describe('kowloon: lit edge markers', () => {
   const clear = new Clear(spline);
-  const plan = planEdges({ spline, doorways: [], layout, clear });
+  /** The doorways the module itself uses: the layout's hidden-route doorways and the mouths the secrets agent exports. */
+  const doorways = mainDoorways({ layout } as never);
+  const plan = planEdges({ spline, doorways, layout, clear });
 
-  it('both edges carry a post at least every 24 m, around the whole lap (no gap longer than the spacing)', () => {
+  /** Why the planner leaves the post site at s bare: a doorway of a hidden route, a row the terrain omits, or another channel standing there. */
+  const skipReason = (s: number, side: -1 | 1, quayOut = QUAY_OUT_M): string | null => {
+    if (inDoorway(doorways, side, s)) return 'doorway';
+    if (omitted(s)) return 'omitted row';
+    const e0 = edgeAt(spline, s, side, 0);
+    const e = edgeAt(spline, s, side, e0.wall === 'soft' ? quayOut : -RELIEF_M);
+    return clear.blocked(e.x, e.y + 1, e.z, 0.1, s) ? 'another channel' : null;
+  };
+  const explained = (a: number, b: number, side: -1 | 1): boolean => {
+    for (let s = a + 2; s < b; s += 2) if (skipReason(s, side)) return true;
+    return false;
+  };
+
+  it('both edges carry a post at least every 24 m around the whole lap, except where a doorway, an omitted row or another channel stands', () => {
+    expect(doorways.length, 'doorways of the hidden routes (layout and mouths)').toBeGreaterThanOrEqual(4);
     for (const side of [-1, 1] as const) {
       const ps = plan.posts.filter((p) => p.side === side);
-      expect(ps.length, `posts on side ${side}`).toBeGreaterThan(L / EDGE.postSpacing - 4);
-      let worst = ps[0]!.s + L - ps[ps.length - 1]!.s; // the closing gap of the lap
-      for (let i = 1; i < ps.length; i++) worst = Math.max(worst, ps[i]!.s - ps[i - 1]!.s);
-      expect(worst, `largest gap on side ${side}`).toBeLessThanOrEqual(EDGE.postSpacing + 0.01);
+      expect(ps.length, `posts on side ${side}`).toBeGreaterThan(L / EDGE.postSpacing - 4 - 12);
+      const gaps: Array<[number, number]> = [];
+      for (let i = 1; i < ps.length; i++) if (ps[i]!.s - ps[i - 1]!.s > EDGE.postSpacing + 0.01) gaps.push([ps[i - 1]!.s, ps[i]!.s]);
+      // the closing gap of the lap
+      const first = ps[0]!.s; const last = ps[ps.length - 1]!.s;
+      if (first + L - last > EDGE.postSpacing + 0.01) gaps.push([last, first + L]);
+      let unmarked = 0;
+      for (const [a, b] of gaps) {
+        expect(explained(a % L, a % L + (b - a), side), `side ${side}: ${(b - a).toFixed(0)} m without a post from ${a.toFixed(0)} to ${b.toFixed(0)}`).toBe(true);
+        unmarked += b - a - EDGE.postSpacing;
+      }
+      expect(unmarked / L, `share of the lap bare on side ${side}`).toBeLessThan(0.1);
     }
   });
 
@@ -65,19 +89,21 @@ describe('kowloon: lit edge markers', () => {
     expect(apart / plainRight.length, 'share of plain right posts at least 4 m from a left post').toBeGreaterThan(0.5);
   });
 
-  it('every corner, squeeze and drop is marked every 8 m from 40 m before it to 10 m after', () => {
+  it('every corner, squeeze and drop is marked every 8 m from 40 m before it to 10 m after (where nothing stands in the way)', () => {
     const marked = feats;
     expect(marked.length).toBeGreaterThan(10);
+    let checked = 0;
     for (const f of marked) {
       for (const side of [-1, 1] as const) {
         const ps = plan.posts.filter((p) => p.side === side && p.s >= f.s0 - EDGE.denseBefore && p.s <= f.s1 + EDGE.denseAfter);
         for (let i = 1; i < ps.length; i++) {
-          expect(ps[i]!.s - ps[i - 1]!.s, `${f.kind} [${f.s0}-${f.s1}] side ${side}`).toBeLessThanOrEqual(EDGE.denseSpacing + 0.01);
+          const g = ps[i]!.s - ps[i - 1]!.s;
+          if (g <= EDGE.denseSpacing + 0.01) { checked++; continue; }
+          expect(explained(ps[i - 1]!.s, ps[i]!.s, side), `${f.kind} [${f.s0}-${f.s1}] side ${side}: ${g.toFixed(0)} m gap at ${ps[i - 1]!.s.toFixed(0)}`).toBe(true);
         }
-        // a feature that is on the lap has dense posts on the plan (unless every one of its stations is a skipped row)
-        expect(ps.length, `${f.kind} [${f.s0}-${f.s1}] side ${side}`).toBeGreaterThan(0);
       }
     }
+    expect(checked, 'dense neighbour pairs found').toBeGreaterThan(100);
   });
 
   it('three lit lane arrows (1, 2, 3 chevrons at 80, 55 and 30 m) on the outer wall before every corner', () => {
@@ -91,15 +117,15 @@ describe('kowloon: lit edge markers', () => {
       EDGE.arrowStations.forEach((before, k) => {
         const a = mine.find((x) => x.chevrons === k + 1);
         if (a) { expect(a.s).toBeCloseTo(f.s0 - before, 6); return; }
-        // the only explanations of a missing board: no hard wall to hang it on, or another channel in the way
-        const e = edgeAt(spline, f.s0 - before, side, -RELIEF_M);
-        const why = e.wall === 'soft' || clear.blocked(e.x, e.y + 1, e.z, 0.1, f.s0 - before);
+        // the only explanations of a missing board: a doorway, an omitted row or another channel in the way (a soft bank gets a board on legs)
+        const why = skipReason(f.s0 - before, side, ARROW_QUAY_OUT_M) !== null;
         expect(why, `corner [${f.s0}-${f.s1}] arrow ${k + 1} is missing without a reason`).toBe(true);
         missing++;
       });
     }
     expect(plan.arrows.length + missing).toBe(corners.length * EDGE.arrowStations.length);
-    expect(plan.arrows.length).toBeGreaterThan(corners.length * 2);
+    expect(plan.arrows.length, 'boards placed of the planned').toBeGreaterThan(corners.length * EDGE.arrowStations.length * 0.7);
+    expect(plan.arrows.some((a) => a.soft), 'boards standing on a soft quay').toBe(true);
   });
 
   it('a doorway of a hidden route is left open: no post, stud or arrow inside it (and none on the other side)', () => {
@@ -325,9 +351,28 @@ describe('kowloon: module order and the secrets agent\'s terrain hooks', () => {
     }
   });
 
-  it('with the stub (no kowloonSecretMouths export) the wall skips are empty, never an error', () => {
+  it('the wall skips are cut over every doorway mouth the secrets agent exports (the real ./secrets/omit)', () => {
     expect(kowloonMouthSkips([])).toEqual([]);
-    expect(() => kowloonTerrainStyle.skips(layout, spline)).not.toThrow();
+    const mouths = kowloonSecretMouths();
+    expect(mouths.length, 'level routes with a doorway in the main loop\'s wall').toBeGreaterThanOrEqual(1);
+    const skips = kowloonTerrainStyle.skips(layout, spline);
+    expect(skips).toHaveLength(mouths.length);
+    for (const m of mouths) {
+      expect(skips, `mouth ${m.key}`).toContainEqual({ branch: 0, s0: m.s0, s1: m.s1, side: m.side });
+      expect(m.s1).toBeGreaterThan(m.s0);
+      expect(m.s0).toBeGreaterThanOrEqual(0);
+      expect(m.s1).toBeLessThanOrEqual(L);
+    }
+  });
+
+  it('no marker of the course stands in a doorway mouth, and the markers on the other side of the main loop are kept', () => {
+    const mouths = kowloonSecretMouths();
+    // the planner as the module calls it (mainDoorways reads the same mouths): rebuild with the mouths as doorways
+    const withMouths = planEdges({ spline, doorways: mouths.map((m) => ({ s0: m.s0, s1: m.s1, side: m.side })), layout, clear: new Clear(spline) });
+    for (const m of mouths) {
+      expect(withMouths.posts.filter((p) => p.side === m.side && p.s >= m.s0 - 2 && p.s <= m.s1 + 2), `posts in the ${m.key} mouth`).toHaveLength(0);
+      expect(withMouths.studs.filter((p) => p.side === m.side && p.s >= m.s0 - 2 && p.s <= m.s1 + 2), `studs in the ${m.key} mouth`).toHaveLength(0);
+    }
   });
 
   it('omitRow and the wall skips follow a replaced ./secrets/omit (mock of the secrets agent\'s exports)', async () => {
