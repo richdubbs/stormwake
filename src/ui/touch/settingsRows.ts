@@ -7,6 +7,7 @@
  * browser says no, the switch goes back off and the row says why.
  */
 import { TOUCH_SIZE_MAX, TOUCH_SIZE_MIN } from '../../core/SettingsStore';
+import { formatTouchSize } from './config';
 import { sliderRow, toggleRow, type SliderApi, type ToggleApi } from '../kit/controls';
 import { el } from '../kit/dom';
 import type { UIContext } from '../types';
@@ -17,9 +18,6 @@ export interface TouchSettingsRows {
   /** Re-read every row from the store (the drawer calls it when settings change or it opens). */
   sync(): void;
 }
-
-/** Percent text of a size multiplier (1 -> "100%"). */
-export const formatTouchSize = (v: number): string => `${Math.round(v * 100)}%`;
 
 /** Why the motion sensor could not be switched on, in words for the row. */
 export function tiltRefusal(result: 'granted' | 'denied' | 'unsupported'): string {

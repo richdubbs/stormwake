@@ -15,6 +15,9 @@ ${P} .sw-title__chev { font-size: 20px; }
 ${P} .sw-title__rule { width: 260px; }
 ${P} .sw-title__foot { bottom: 24px; }
 ${L} .sw-title__prompt { bottom: 86px; }
+${C} .sw-title__press { white-space: nowrap; }
+${C} .sw-title__press > span { white-space: nowrap; flex: none; }
+${L} .sw-title__press { font-size: 44px; gap: 16px; }
 ${L} .sw-title .sw-perf { bottom: 30px; }
 ${L} .sw-title__foot { bottom: 8px; }
 

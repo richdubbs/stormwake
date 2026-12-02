@@ -20,6 +20,7 @@ export const LOADING_TIPS_TOUCH: Readonly<Record<number, string>> = {
 
 /** The tip to show at `index`: the touch wording where there is one and the player is on touch. */
 export function loadingTip(tips: readonly string[], index: number, touch: boolean): string {
-  const i = tips.length > 0 ? ((index % tips.length) + tips.length) % tips.length : 0;
+  if (tips.length === 0) return '';
+  const i = ((index % tips.length) + tips.length) % tips.length;
   return (touch ? LOADING_TIPS_TOUCH[i] : undefined) ?? tips[i] ?? '';
 }

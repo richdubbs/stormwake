@@ -35,7 +35,8 @@ ${C} .sw-slider { height: var(--sw-tap); }
 .sw-root[data-input="touch"] .sw-btn:active { transform: scale(.97); }
 
 /* notices sit out of the way of the top row and the gear */
-${C} .sw-notices { top: 8px; max-width: calc(100% - 200px); }
+/* one place for every screen (the per-screen offsets of the desktop layout do not apply here): over the top middle, briefly */
+${C}[data-screen] .sw-notices { top: 8px; bottom: auto; max-width: calc(100% - 200px); }
 ${C} .sw-notice { font-size: 15px; padding: 6px 16px; }
 
 /* hide the keyboard / pad strips on the phone layouts: there is no room, and they mean nothing on a touch screen */
