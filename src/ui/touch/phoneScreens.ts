@@ -183,7 +183,7 @@ ${C} .tr-drop__head { left: 92px; top: 10px; }
 ${C} .tr-drop__title { font-size: 40px; }
 ${C} .tr-drop__sub { font-size: 15px; }
 ${C} .tr-drop__kicker { font-size: 12px; }
-${C} .tr-drop__back { left: 14px; top: 10px; }
+${C} .sw-backbtn { left: 14px; top: 10px; }
 ${L} .tr-drop__go { top: 120px; width: 340px; margin-left: -170px; }
 ${C} .sw-btn.tr-drop__btn { min-height: 84px; font-size: 44px; white-space: nowrap; letter-spacing: .08em; }
 ${L} .tr-drop__panel { left: 24px; top: auto; bottom: 14px; margin-left: 0; width: 440px; }

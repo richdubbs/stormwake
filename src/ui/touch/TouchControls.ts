@@ -67,8 +67,9 @@ export const TOUCH_CSS = /* css */ `
 .sw-touch[data-tilt="true"] .tc-chev { display: none; }
 
 .tc-turn { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 8px 14px; max-width: calc(100% - 24px);
-  font-size: 14px; letter-spacing: .1em; line-height: 1.15; text-align: center; color: var(--tc-ink); pointer-events: none;
-  background: rgba(5, 12, 20, .78); border: 1px solid rgba(130, 225, 255, .5); }
+  font-size: 13px; letter-spacing: .06em; line-height: 1.15; text-align: center; white-space: nowrap; color: var(--tc-ink); pointer-events: none;
+  background: rgba(5, 12, 20, .78); border: 1px solid rgba(130, 225, 255, .5); animation: tc-turn-out .6s ease 8s forwards; }
+@keyframes tc-turn-out { to { opacity: 0; } }
 .tc-turn svg { width: 22px; height: 22px; flex: none; fill: var(--tc-cyan); }
 .sw-touch:not([data-portrait="true"]) .tc-turn { display: none; }
 @media (prefers-reduced-motion: reduce) { .tc-face { transition: none; } }
@@ -182,13 +183,21 @@ export function createTouchControls(o: TouchControlsOptions): TouchControls {
     placeRect(pill, { x: live.steerPill.x - live.steerHit.x, y: live.steerPill.y - live.steerHit.y, w: live.steerPill.w, h: live.steerPill.h });
     const kd = live.steerPill.h * 0.74;
     knob.style.width = `${kd}px`; knob.style.height = `${kd}px`;
-    steerLabel.style.top = `${live.steerPill.y - live.steerHit.y + live.steerPill.h + 3}px`;
+    // inside the bar, along its lower edge: below it there may be no room (the bar sits in the screen margin)
+    steerLabel.style.top = `${live.steerPill.y - live.steerHit.y + live.steerPill.h - 13}px`;
     steerLabel.style.left = `${live.steerPill.x - live.steerHit.x}px`;
     steerLabel.style.width = `${live.steerPill.w}px`;
     steerLabel.style.right = 'auto';
     steerLabel.textContent = p.tilt ? 'TILT' : 'STEER';
     for (const b of buttons) placeCircle(b, b.circle());
-    turn.style.top = `${live.area.y + 8}px`;
+    // in the clear sky band: the HUD takes the top rows and the boat is lower down
+    turn.style.top = `${live.area.y + live.area.h * 0.33}px`;
+    // the HUD (ui/touch/phoneHud.ts) keeps clear of the thumb clusters with these (CSS px from the bottom edge)
+    const host = root.parentElement;
+    if (host) {
+      host.style.setProperty('--tc-lt', String(Math.round(vh - (live.pause.cy - live.pause.r))));
+      host.style.setProperty('--tc-on', p.hidden ? '0' : '1');
+    }
     repaint();
   };
 

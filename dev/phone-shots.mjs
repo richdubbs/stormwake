@@ -8,6 +8,7 @@
  *
  * Flags: --size WxH (default 844x390)  --screens a,b,c (UI harness names, see dev/ui.ts)  --out <dir>
  *        --query "&x=1" extra query string  --dpr 2  --wait <ms>  --desktop (no touch emulation, for comparison)
+ *        --audit  also list tap targets under 44 CSS px, and, on the hud-* screens, HUD parts that overlap a touch widget
  * Prints, for each screen, the page overflow (scroll size against client size) and the number of console errors.
  * A headless software renderer says nothing about real GPU frame rate or the real feel on a phone.
  */
@@ -27,6 +28,52 @@ const out = resolve(flag('out', 'artifacts/phone'));
 const query = flag('query', '');
 const dpr = Number(flag('dpr', '2'));
 const touch = !argv.includes('--desktop');
+const audit = argv.includes('--audit');
+
+/** Runs in the page: small tap targets and HUD / touch-widget overlaps, in CSS px. */
+const AUDIT = () => {
+  const visible = (e) => {
+    const r = e.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || n.hasAttribute('hidden') || Number(cs.opacity) < 0.05) return null;
+    }
+    if (r.right < 0 || r.bottom < 0 || r.left > innerWidth || r.top > innerHeight) return null;
+    return r;
+  };
+  const name = (e) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : ''}`;
+  const interactive = 'button, [role="button"], [role="tab"], [role="option"], [role="switch"], [role="radio"], [role="slider"], input, .sw-btn, .sw-row, .sw-set__tab, .sw-seg__opt';
+  const small = [];
+  for (const e of document.querySelectorAll(interactive)) {
+    if (getComputedStyle(e).pointerEvents === 'none') continue;
+    const r = visible(e);
+    if (!r) continue;
+    if (Math.min(r.width, r.height) < 43.5) small.push(`${name(e)} ${r.width.toFixed(0)}x${r.height.toFixed(0)} @${r.left.toFixed(0)},${r.top.toFixed(0)}`);
+  }
+  const hudSel = '.hA-pos, .hA-cc, .hb-mp, .hb-mm, .hb-sg, .hA-cf, .hA-ss__stack, .hb-sg__chips, .tr-mph, .tr-hud__audio, .tr-zone.is-on';
+  const tcSel = '.tc-pill, .tc-face, .tc-turn';
+  // a full-width container (the clock, the callout feed) counts as the union of what it shows
+  const content = (e) => {
+    const r = visible(e);
+    if (!r || r.width < innerWidth * 0.5) return r;
+    let u = null;
+    for (const c of e.children) {
+      const cr = visible(c);
+      if (cr) u = u ? { left: Math.min(u.left, cr.left), top: Math.min(u.top, cr.top), right: Math.max(u.right, cr.right), bottom: Math.max(u.bottom, cr.bottom) } : cr;
+    }
+    return u;
+  };
+  const hud = [...document.querySelectorAll(hudSel)].map((e) => [name(e), content(e)]).filter(([, r]) => r);
+  const tc = [...document.querySelectorAll(tcSel)].map((e) => [name(e), visible(e)]).filter(([, r]) => r);
+  const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const overlaps = [];
+  for (const [hn, hr] of hud) for (const [tn, tr] of tc) if (hit(hr, tr)) overlaps.push(`${hn} x ${tn}`);
+  for (let i = 0; i < hud.length; i++) for (let j = i + 1; j < hud.length; j++) if (hit(hud[i][1], hud[j][1])) overlaps.push(`${hud[i][0]} x ${hud[j][0]}`);
+  const rects = {};
+  for (const [n, r] of [...hud, ...tc]) rects[n] = [r.left, r.top, r.right, r.bottom].map(Math.round).join(',');
+  return { small, overlaps, rects };
+};
 mkdirSync(out, { recursive: true });
 
 const server = await createServer({
@@ -57,6 +104,15 @@ try {
       scrollH: document.documentElement.scrollHeight, clientH: document.documentElement.clientHeight,
     }));
     console.log(s, JSON.stringify(ov), file);
+    if (audit) {
+      const a = await page.evaluate(AUDIT);
+      console.log(`  tap targets under 44 px: ${a.small.length}`);
+      for (const t of a.small.slice(0, 40)) console.log(`    ${t}`);
+      if (s.startsWith('hud-') || s.startsWith('trip-')) {
+        console.log(`  HUD overlaps: ${a.overlaps.length ? a.overlaps.join('; ') : 'none'}`);
+        console.log(`  rects (l,t,r,b): ${JSON.stringify(a.rects)}`);
+      }
+    }
   }
   console.log('console errors', errors.length, errors.slice(0, 3));
   if (errors.length) code = 1;

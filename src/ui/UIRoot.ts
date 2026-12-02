@@ -55,6 +55,8 @@ const NOTICE_SECONDS = 6;
 const SETTINGS_SCREENS: readonly UIScreen[] = [
   'title', 'trackSelect', 'boatSelect', 'pause', 'results', 'dropIn', 'multiplayer', 'lobby', 'netMenu',
 ];
+const ICON_BACK = 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z';
+
 /** The two race menus have their own SETTINGS item (and the minimap lives under that corner): no gear, O still works. */
 const GEAR_SCREENS: readonly UIScreen[] = [
   'title', 'trackSelect', 'boatSelect', 'results', 'dropIn', 'multiplayer', 'lobby',
@@ -245,6 +247,10 @@ export function createUI(opts: UIOptions): UI {
   gear.style.cssText = 'position:absolute;right:28px;top:24px;';
   chrome.appendChild(gear);
   gear.hidden = true;
+  // Touch only: the DROP IN screen goes back on Escape / pad B, which a touch screen does not have.
+  const backBtn = button(icon(ICON_BACK, 22), { size: 'icon', variant: 'ghost', label: 'Back', onClick: () => { sound('back'); routeNav('back'); } }, () => undefined);
+  backBtn.classList.add('sw-backbtn');
+  chrome.appendChild(backBtn);
   const noticeBox = el('div', { class: 'sw-notices', role: 'status', aria: { live: 'polite' } });
   const telemetry = el('div', { class: 'sw-telemetry sw-mono' });
   const telemetryText = new TextCell('');
@@ -267,6 +273,8 @@ export function createUI(opts: UIOptions): UI {
     .sw-telemetry { position: absolute; left: 20px; bottom: 14px; font-size: 12px; color: var(--sw-electric); text-shadow: 0 1px 2px #000, 0 0 6px rgba(0,0,0,.8);
       padding: 3px 8px; background: rgba(2,8,14,.55); }
     .sw-gear { z-index: 6; }
+    .sw-root .sw-backbtn { position: absolute; left: 28px; top: 24px; z-index: 6; display: none; }
+    .sw-root[data-input="touch"][data-screen="dropIn"] .sw-backbtn { display: inline-flex; }
     .sw-hud[data-dim="true"] { filter: brightness(.45) saturate(.7); transition: filter .25s; }
   `);
 
