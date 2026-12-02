@@ -3,8 +3,13 @@ export const DEFAULT_PORT = 24565, PROTOCOL = 1, SUBPROTOCOL = 'stormwake';
 export const SLOTS = 12, MAX_GUESTS = 7, NAME_MAX = 16, CODE_LENGTH = 8;
 export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 export const BOAT_IDS = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom'] as const;
-/** The courses a host may pick online: every playable one, in catalog order (tests/net.protocol.test.ts). */
-export const TRACK_IDS = ['solaris', 'ironvale', 'synesthesia'] as const;
+/**
+ * Every course the protocol can name, in WIRE order. Append only: the first three keep their places, so a course added
+ * later goes at the END (tests/net.protocol.test.ts pins the order). Which of them a host may pick is the catalog's
+ * `playable` flag, not this list: the lobby offers only playable ones (ui/art/netLogic.ts onlineCourses) and the room
+ * ignores a setup that names a locked one (net/room/Room.ts).
+ */
+export const TRACK_IDS = ['solaris', 'ironvale', 'synesthesia', 'frostmaw', 'kowloon', 'caldera'] as const;
 export const MIN_LAPS = 1, MAX_LAPS = 5, DEFAULT_LAPS = 3;
 export const GO_TICK = 480; // raceSeconds(tick) = (tick - GO_TICK) / 120
 export const START_LEAD_MS = 1500, LOAD_TIMEOUT_MS = 120000, HOLD_MS = 60000, CONNECT_TIMEOUT_MS = 8000;

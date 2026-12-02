@@ -19,9 +19,10 @@ import {
   LIGHT_POOL_BY_QUALITY, MAX_REAL_LIGHTS, RuntimeLightPool, VOLUMETRIC_FLOOR, lightPoolConfig,
 } from '../src/tracks/scenery/runtime/LightPool';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { activeNewCourseIds } from './support/courses';
 
 const QUALITIES: QualityPreset[] = ['ultra', 'high', 'medium', 'low'];
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale'];
+const IDS: PlayableTrackId[] = ['solaris', 'ironvale', ...activeNewCourseIds()];
 const T = 240_000;
 
 interface NodeProcess {

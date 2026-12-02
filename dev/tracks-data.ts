@@ -6,6 +6,9 @@
 import * as solarisMod from '../src/tracks/layouts/solaris';
 import * as ironvaleMod from '../src/tracks/layouts/ironvale';
 import * as synesthesiaMod from '../src/tracks/layouts/synesthesia';
+import * as frostmawMod from '../src/tracks/layouts/frostmaw';
+import * as kowloonMod from '../src/tracks/layouts/kowloon';
+import * as calderaMod from '../src/tracks/layouts/caldera';
 import type { PlayableTrackId } from '../src/core/types';
 
 export interface SectorInfo {
@@ -140,7 +143,11 @@ export interface TrackMeta {
 }
 
 export function loadMeta(id: PlayableTrackId): TrackMeta {
-  const mod = (id === 'solaris' ? solarisMod : id === 'ironvale' ? ironvaleMod : synesthesiaMod) as unknown as Rec;
+  const mods: Readonly<Record<PlayableTrackId, unknown>> = {
+    solaris: solarisMod, ironvale: ironvaleMod, synesthesia: synesthesiaMod,
+    frostmaw: frostmawMod, kowloon: kowloonMod, caldera: calderaMod,
+  };
+  const mod = mods[id] as Rec;
   const secKey = Object.keys(mod).find((k) => /sectors?$/i.test(k)) ?? null;
   const lmKey = Object.keys(mod).find((k) => /landmarks?$/i.test(k)) ?? null;
   const sectors: SectorInfo[] = [];

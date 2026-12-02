@@ -7,7 +7,10 @@
  */
 import type { PlayableTrackId } from '../core/types';
 import { buildGameplayVisuals } from './scenery/dynamic';
+import { calderaModules } from './scenery/caldera';
+import { frostmawModules } from './scenery/frostmaw';
 import { ironvaleModules } from './scenery/ironvale';
+import { kowloonModules } from './scenery/kowloon';
 import { applyBudgetPass } from './scenery/runtime/BudgetPass';
 import { createBuildContext, installBudgetPartition, type SceneryOptions } from './scenery/runtime/context';
 import { TrackRuntime } from './scenery/runtime/TrackRuntime';
@@ -19,6 +22,9 @@ import { buildChannelTerrain } from './scenery/terrain';
 const SECTOR_MODULES: Readonly<Record<PlayableTrackId, readonly SceneryModule[]>> = {
   solaris: solarisModules,
   ironvale: ironvaleModules,
+  frostmaw: frostmawModules,
+  kowloon: kowloonModules,
+  caldera: calderaModules,
   synesthesia: synesthesiaModules,
 };
 

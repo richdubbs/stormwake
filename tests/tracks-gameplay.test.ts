@@ -22,6 +22,7 @@ import { buildRings } from '../src/tracks/scenery/dynamic/rings';
 import { buildHazards } from '../src/tracks/scenery/dynamic/hazards';
 import { buildCheckpoints, checkpointStyle } from '../src/tracks/scenery/dynamic/checkpoints';
 import { buildStartGantry } from '../src/tracks/scenery/dynamic/startGantry';
+import { activeNewCourseIds } from './support/courses';
 
 const STUB_TERRAIN = {} as BuildContext['terrain'];
 
@@ -713,7 +714,7 @@ describe('all five modules together', () => {
 });
 
 describe('real layouts (when the authored data has landed)', () => {
-  it.each(['solaris', 'ironvale'] as const)('%s: every module builds against getTrackLayout without throwing', async (id) => {
+  it.each(['solaris', 'ironvale', ...activeNewCourseIds()] as const)('%s: every module builds against getTrackLayout without throwing', async (id) => {
     let layout: TrackLayout;
     try {
       const mod = await import('../src/tracks/layouts');

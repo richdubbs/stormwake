@@ -25,7 +25,7 @@ export const MAX_BOATS = 12;
 
 export type TrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera' | 'synesthesia';
 /** Courses with a layout and scenery. TrackCatalogEntry.playable says which of them the menus offer. */
-export type PlayableTrackId = 'solaris' | 'ironvale' | 'synesthesia';
+export type PlayableTrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera' | 'synesthesia';
 export type BoatId =
   | 'valkyrie' | 'ironclad' | 'sunrunner' | 'barracuda' | 'trident'
   | 'corsair' | 'spectre' | 'kraken' | 'phantom';

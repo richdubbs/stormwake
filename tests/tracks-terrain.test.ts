@@ -18,8 +18,10 @@ import type { DebugPatch } from '../src/tracks/scenery/terrain/emit';
 import { altMouths } from '../src/tracks/scenery/terrain/styleKit';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { activeNewCourseIds } from './support/courses';
 
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale'];
+// Solaris and Ironvale always; frostmaw, kowloon and caldera once they are playable or listed in STORMWAKE_READY
+const IDS: PlayableTrackId[] = ['solaris', 'ironvale', ...activeNewCourseIds()];
 /** Every heavy test builds the full terrain: generous explicit timeouts (the default 5 s is hit under load). */
 const T = 120_000;
 

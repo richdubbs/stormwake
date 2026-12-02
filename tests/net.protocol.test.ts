@@ -26,6 +26,7 @@ import { createRig } from '../src/physics/testing';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TRACKS } from '../src/tracks/trackCatalog';
+import { activeCourseIds } from './support/courses';
 
 const FUZZ_ITERATIONS = 100_000;
 const FUZZ_TIMEOUT = 120_000;
@@ -268,7 +269,7 @@ describe('JSON messages', () => {
     between(c, CLIENT.ping, 'rtt', 0, 9999),
     between(c, CLIENT.loaded, 'raceId', 1, 65535, true),
     between(c, CLIENT.setup, 'laps', 1, 5, true),
-    [c, CLIENT.setup, 'track', ['solaris', 'ironvale', 'synesthesia'], ['frostmaw', 'caldera', 'constructor', '']],
+    [c, CLIENT.setup, 'track', [...TRACK_IDS], ['constructor', '__proto__', 'Solaris', 'nowhere', '']],
     [c, CLIENT.pick, 'livery', [0, 1, 2], [-1, 3, 1.5]],
     [c, CLIENT.pick, 'boat', [...BOAT_IDS], ['constructor', '__proto__', 'Valkyrie', '']],
     [c, CLIENT.kick, 'pid', [1, 1000], [0, -1, 1.5, 2 ** 31]],
@@ -1404,12 +1405,17 @@ describe('constants', () => {
     }
   });
 
-  it('lists the same craft and playable tracks as the game', () => {
+  it('lists the same craft as the game, and names every course in append-only wire order', () => {
     expect([...BOAT_IDS]).toEqual(BOATS.map((b) => b.id));
-    expect([...TRACK_IDS]).toEqual(TRACKS.filter((t) => t.playable).map((t) => t.id));
+    // the first three keep their places for good; a later course goes at the end
+    expect([...TRACK_IDS]).toEqual(['solaris', 'ironvale', 'synesthesia', 'frostmaw', 'kowloon', 'caldera']);
+    // every course of the catalog has a wire id, and nothing else has one
+    expect([...TRACK_IDS].sort()).toEqual(TRACKS.map((t) => t.id).sort());
+    // so every playable one can be picked online (the lobby offers the playable ones in catalog order)
+    for (const t of TRACKS.filter((x) => x.playable)) expect(TRACK_IDS as readonly string[]).toContain(t.id);
   });
 
-  it.each(TRACK_IDS)('has room on the wire for everything in %s', (id) => {
+  it.each(activeCourseIds())('has room on the wire for everything in %s', (id) => {
     const layout = getTrackLayout(id);
     const spline = new TrackSpline(layout.branches);
     for (const things of [layout.pickups, layout.destructibles, layout.hazards]) expect(things.length).toBeLessThanOrEqual(256);

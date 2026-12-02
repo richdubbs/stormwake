@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/core/EventBus';
 import { FIXED_DT, createBoatInput, type PlayableTrackId } from '../src/core/types';
 import { TRACK_IDS } from '../src/net/protocol/constants';
+import { activeCourseIds } from './support/courses';
 import { createRaceSession, type RaceSession } from '../src/game/RaceSession';
 import { defaultRaceConfig } from '../src/game/config';
 import type { ClaimKind, RaceSetup, ServerMessage } from '../src/net/protocol/messages';
@@ -22,6 +23,8 @@ import { WaterField } from '../src/water/AnalyticalWaves';
 
 const facts = cachedTrackFacts();
 const BOATS = 12;
+/** The online courses that are active (playable, or named in STORMWAKE_READY), in wire order. */
+const ONLINE_ACTIVE = TRACK_IDS.filter((id) => activeCourseIds().includes(id));
 const SECONDS = 150;
 const DROP_EVERY = 22 * 120;
 const DROP_FOR = 8 * 120;
@@ -45,7 +48,7 @@ function realRace(track: PlayableTrackId): { session: RaceSession; bus: EventBus
 }
 
 describe('honest claims replayed after dropped links are all accepted', () => {
-  for (const track of TRACK_IDS) {
+  for (const track of ONLINE_ACTIVE) {
     it(`${track}: 12 boats, each offline for 8 s of every 22 s`, () => {
       const { session, bus } = realRace(track);
       const course = facts(track);

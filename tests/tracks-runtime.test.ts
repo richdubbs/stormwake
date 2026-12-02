@@ -12,8 +12,9 @@ import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { RuntimeLightPool } from '../src/tracks/scenery/runtime/LightPool';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { activeNewCourseIds } from './support/courses';
 
-const IDS: PlayableTrackId[] = ['solaris', 'ironvale'];
+const IDS: PlayableTrackId[] = ['solaris', 'ironvale', ...activeNewCourseIds()];
 /** Every test here builds a whole runtime (terrain + all sector modules): generous explicit timeouts, the 5 s default is hit under load. */
 const T = 120_000;
 

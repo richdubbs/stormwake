@@ -11,6 +11,7 @@ import {
   FIXED_DT, KT, createBoatInput, createTrackSample, type BoatInput, type PlayableTrackId, type RampDef, type TrackLayout,
 } from '../src/core/types';
 import { TRACK_IDS } from '../src/net/protocol/constants';
+import { activeCourseIds } from './support/courses';
 import { createRaceSession, type RaceSession } from '../src/game/RaceSession';
 import { defaultRaceConfig } from '../src/game/config';
 import { REC, boatToRecord, readRecord, writeHeader, writeRecord } from '../src/net/protocol/wire';
@@ -30,6 +31,8 @@ import type { ClaimKind } from '../src/net/protocol/messages';
 
 const facts = cachedTrackFacts();
 const BOATS = 12;
+/** The online courses that are active (playable, or named in STORMWAKE_READY), in wire order. */
+const ONLINE_ACTIVE = TRACK_IDS.filter((id) => activeCourseIds().includes(id));
 
 function realRace(track: PlayableTrackId, seed: number): { session: RaceSession; bus: EventBus } {
   const layout = getTrackLayout(track);
@@ -53,7 +56,7 @@ function gridPositions(track: PlayableTrackId, session: RaceSession): number[] {
 }
 
 describe('the room’s course facts', () => {
-  for (const track of TRACK_IDS) {
+  for (const track of ONLINE_ACTIVE) {
     it(`${track}: the grid matches the simulation, position for position`, () => {
       const { session } = realRace(track, 3);
       const positions = gridPositions(track, session);
@@ -79,7 +82,7 @@ describe('the room’s course facts', () => {
 });
 
 describe('honest play is never refused', () => {
-  for (const track of TRACK_IDS) {
+  for (const track of ONLINE_ACTIVE) {
     it(`${track}: two and a bit laps of 12 boats, with resets, at 60 Hz and 30 Hz`, () => {
       const { session, bus } = realRace(track, 20261130);
       const course = facts(track);

@@ -39,7 +39,7 @@ export type ParamKey = keyof Params;
 /** Changing any of these needs the scenery runtime / renderer state to be rebuilt. */
 export const REBUILD_KEYS: readonly ParamKey[] = ['track', 'quality', 'materials', 'shadows', 'pr', 'sea', 'water', 'waterAlpha', 'amb'];
 
-const TRACKS: readonly string[] = ['solaris', 'ironvale', 'synesthesia'];
+const TRACKS: readonly string[] = ['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera', 'synesthesia'];
 const QUALITIES: readonly string[] = ['ultra', 'high', 'medium', 'low'];
 const MODES: readonly string[] = ['arcade', 'slalom', 'gauntlet'];
 
@@ -80,7 +80,7 @@ export function setParam(p: Params, key: string, raw: unknown): boolean {
     return true;
   }
   const s = String(raw);
-  if (k === 'track' && !TRACKS.includes(s)) { console.warn(`[tracks] track must be solaris|ironvale|synesthesia`); return false; }
+  if (k === 'track' && !TRACKS.includes(s)) { console.warn(`[tracks] track must be solaris|ironvale|frostmaw|kowloon|caldera|synesthesia`); return false; }
   if (k === 'quality' && !QUALITIES.includes(s)) { console.warn(`[tracks] quality must be ultra|high|medium|low`); return false; }
   if (k === 'mode' && !MODES.includes(s)) { console.warn(`[tracks] mode must be arcade|slalom|gauntlet`); return false; }
   target[k] = s;
