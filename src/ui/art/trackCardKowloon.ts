@@ -3,11 +3,18 @@
  * billboards and pseudo-kanji signs, searchlights, an elevated monorail, and a liquid-obsidian canal that mirrors
  * every light (the skyline is painted to an offscreen layer and re-composited as a rippled reflection).
  */
+import { FLASH_ATTACK_S, FLASH_RELEASE_S } from '../../core/flashSafety';
 import { createRng } from '../../core/math';
 import {
-  additive, blob, glow, grain, linear, makeNoise, fbm, mix, poly, rain, rgba, smear, vignette,
+  additive, blob, glow, grain, linear, makeNoise, fbm, mix, poly, rain, rgba, smear,
   type CardPalette, type G, type TrackCardScene,
 } from './trackCardKit';
+
+/**
+ * Every moving light on this card is a slow swell or one smooth flash per several seconds (attack and release from
+ * core/flashSafety.ts): no light switches on and off, nothing flickers, the card has no vignette or other overlay.
+ */
+const smooth = (x: number): number => { const t = x < 0 ? 0 : x > 1 ? 1 : x; return t * t * (3 - 2 * t); };
 
 const NEON = ['#20f6ff', '#ff2ec4', '#ffcf5a', '#ff4f6d', '#8a5cff', '#ffffff'] as const;
 
@@ -218,7 +225,6 @@ function paint(g: G, W: number, H: number, c: CardPalette, scale: number): void 
   });
   // typhoon rain over everything
   rain(g, W, H, 90, 31, '#cfe4ff', 0.16, 15 * u, 0.28, hy);
-  vignette(g, W, H, 0.5, '#04020a');
   grain(g, W, H, 6, 0.04);
 }
 
@@ -260,13 +266,14 @@ function fx(g: G, W: number, H: number, _c: CardPalette, t: number): void {
       g.lineTo(bx + 1.5 * u, hy);
       g.fill();
     }
-    // neon flicker and aircraft beacon
-    const fl = Math.sin(t * 17) * Math.sin(t * 5.3) > 0.55 ? 0.1 : 0.34;
+    // neon sign swell (0.45 Hz) and aircraft beacon (0.5 Hz)
+    const fl = 0.22 + 0.12 * Math.sin(t * 2.83);
     glow(g, W * 0.06, H * 0.34, 12 * u, '#20f6ff', fl);
     glow(g, W * 0.4 + 14 * u, hy - H * 0.5 - 26 * u, 6 * u, '#ff3b3b', 0.55 + 0.45 * Math.sin(t * 3.2));
-    // lightning in the cloud deck
+    // lightning in the cloud deck: one soft flash every 7.3 s (rises over the attack time, falls over the release time)
     const ph = t % 7.3;
-    if (ph < 0.12) glow(g, W * 0.55, H * 0.08, W * 0.6, '#b89cff', 0.35 * (1 - ph / 0.12));
+    const env = ph < FLASH_ATTACK_S ? smooth(ph / FLASH_ATTACK_S) : 1 - smooth((ph - FLASH_ATTACK_S) / (FLASH_RELEASE_S * 1.5));
+    if (env > 0.002) glow(g, W * 0.55, H * 0.08, W * 0.6, '#b89cff', 0.22 * env);
   });
 }
 
