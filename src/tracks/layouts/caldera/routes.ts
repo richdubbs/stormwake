@@ -188,7 +188,9 @@ function doorwayFor(spline: TrackSpline, route: number, side: 1 | -1): DoorwayDe
   return { s0: Math.max(0, Math.floor(first - 30)), s1: Math.ceil(Math.min(last, first + 60) + 30), side };
 }
 
-function geoOf(spline: TrackSpline, def: CalderaRouteDef, branch: number, w: number): RouteGeo {
+/** Where the route `branch` of `spline` (main loop at 0) meets the main's wall; widths are read per node, so a flared mouth counts. */
+export function routeGeometry(spline: TrackSpline, key: CalderaRouteKey, branch: number): RouteGeo {
+  const def = CALDERA_ROUTE_DEFS.find((d) => d.key === key)!;
   const pn = spline.samples(0);
   const nodes = spline.samples(branch);
   let mouthS = NaN;
@@ -196,16 +198,21 @@ function geoOf(spline: TrackSpline, def: CalderaRouteDef, branch: number, w: num
   let clear0 = NaN;
   let clear1 = NaN;
   let seenMouth = false;
+  const widths: number[] = [];
   for (const n of nodes) {
+    widths.push(n.w);
     const { at, u } = against(pn, n);
     const lateral = u * def.side;
     if (!seenMouth && lateral >= at.w - 0.5) { seenMouth = true; mouthS = n.s; mouthMainS = at.s; }
-    if (lateral - w >= at.w + 4) {
+    if (lateral - n.w >= at.w + 4) {
       if (Number.isNaN(clear0)) clear0 = n.s;
       clear1 = n.s;
     }
   }
-  return { key: def.key, branch, length: spline.length(branch), w, mouthS, mouthMainS, clearS0: clear0, clearS1: clear1 };
+  widths.sort((a, b) => a - b);
+  return {
+    key, branch, length: spline.length(branch), w: widths[widths.length >> 1]!, mouthS, mouthMainS, clearS0: clear0, clearS1: clear1,
+  };
 }
 
 function construct(main: BranchDef): Built {
@@ -214,7 +221,6 @@ function construct(main: BranchDef): Built {
   const res = createAnchorResolver(ctx);
   const frames = framesOf(mainOnly);
   const out: BranchDef[] = [];
-  const widths: number[] = [];
   for (const def of CALDERA_ROUTE_DEFS) {
     const shape = SHAPES[def.key](frames);
     const points = buildRoutePoints(k(def.key), shape, ctx, res);
@@ -228,13 +234,12 @@ function construct(main: BranchDef): Built {
     if ('m' in first) b.entryS = first.m[0];
     if ('m' in last) b.exitS = last.m[0];
     out.push(b);
-    widths.push(shape.w);
     const spline = new TrackSpline([main, ...out]);
     b.doorway = doorwayFor(spline, out.length, def.side);
   }
   const spline = new TrackSpline([main, ...out]);
   const geo = {} as Record<CalderaRouteKey, RouteGeo>;
-  CALDERA_ROUTE_DEFS.forEach((def, i) => { geo[def.key] = geoOf(spline, def, i + 1, widths[i]!); });
+  CALDERA_ROUTE_DEFS.forEach((def, i) => { geo[def.key] = routeGeometry(spline, def.key, i + 1); });
   return { branches: out, spline, geo };
 }
 
