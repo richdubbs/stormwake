@@ -103,7 +103,9 @@ try {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction('window.__sw !== undefined', null, { timeout: 240000 });
-  const shot = (n) => page.screenshot({ path: `${out}/${n}.png` });
+  // A software renderer can take minutes per frame: a screenshot waits for one, so give it time and never let a
+  // missing picture end the run.
+  const shot = (n) => page.screenshot({ path: `${out}/${n}.png`, timeout: 300000 }).catch((e) => { log('screenshot skipped', n, String(e.message).split('\n')[0]); });
   const state = () => page.evaluate('window.__sw.state()');
   const screen = () => page.evaluate('window.__sw.app.ui.screen');
   await page.waitForTimeout(1500);
@@ -211,7 +213,15 @@ try {
     const b = window.__sw.app.input.boat;
     return { throttle: b.throttle, brake: b.brake, steer: b.steer, pitch: b.pitch, boost: b.boost, jump: b.jump, reset: b.reset };
   });
-  const settle = async (ms = 900) => { await page.waitForTimeout(ms); return boat(); };
+  // Wait `ms`, and at least `frames` rendered frames (the steering smooths per frame, and a software renderer
+  // here runs a frame every few seconds), then read the input the simulation holds.
+  const settle = async (ms = 900, frames = 8, maxMs = 150000) => {
+    await page.waitForTimeout(ms);
+    const f0 = await page.evaluate(() => window.__fps.frames);
+    const t0 = Date.now();
+    while (Date.now() - t0 < maxMs && (await page.evaluate(() => window.__fps.frames)) - f0 < frames) await page.waitForTimeout(250);
+    return boat();
+  };
   const r3 = (n) => Number(n.toFixed(3));
 
   if (passive) {
@@ -255,7 +265,7 @@ try {
     report.input.push({ step: 'steer left end', ...left });
     check('sliding to the left end flips the steering', Math.abs(left.steer) > 0.6 && Math.sign(left.steer) === -Math.sign(right.steer), `steer ${r3(left.steer)}`);
     await move(1, pill.x + pill.w * 0.5, cy);
-    const mid = await settle(2200); // the steering smooths like a key: give it a moment (a software renderer runs few frames)
+    const mid = await settle(1500);
     check('the middle of the bar is the dead zone', Math.abs(mid.steer) < 0.15, `steer ${r3(mid.steer)}`);
 
     const c = centre(boostR);
