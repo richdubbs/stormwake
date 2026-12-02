@@ -208,31 +208,35 @@ describe('caldera hidden-route sites', () => {
     }
   });
 
-  it('keeps every main-loop object out of every site', () => {
-    const inSpot = (s: number): string | null => {
+  it('keeps every main-loop ramp, obstacle, destructible and hazard off the side of a site that its route uses', () => {
+    // A site holds a mouth or a rejoin on one side of the centreline (side -1 = left, +1 = right). An object whose footprint
+    // reaches onto that side inside the range stands in the way. Boosters, curtains and gates push or drench the whole width
+    // and are the route's own business (a curtain hides the lava tube's mouth), so they are not checked.
+    const hits = (s: number, u: number, ext: number): string | null => {
       for (const spot of SECRET_SPOTS) {
-        for (const r of [spot.mouth, spot.rejoin]) if (s >= r.s0 - 2 && s <= r.s1 + 2) return `${spot.id} (${r.s0.toFixed(0)}-${r.s1.toFixed(0)})`;
+        for (const r of [spot.mouth, spot.rejoin]) {
+          if (s < r.s0 - 2 || s > r.s1 + 2) continue;
+          const intrudes = r.side < 0 ? u - ext < -0.5 : u + ext > 0.5;
+          if (intrudes) return `${spot.id} (${r.s0.toFixed(0)}-${r.s1.toFixed(0)}, side ${r.side})`;
+        }
       }
       return null;
     };
     const bad: string[] = [];
-    const check = (what: string, list: readonly { branch: number; s: number }[]): void => {
+    const check = (what: string, list: readonly { branch: number; s: number; u: number }[], ext: (o: never) => number): void => {
       list.forEach((o, i) => {
         if (o.branch !== 0) return;
-        const hit = inSpot(o.s);
-        if (hit) bad.push(`${what}[${i}] at s ${o.s} stands in ${hit}`);
+        const hit = hits(o.s, o.u, ext(o as never));
+        if (hit) bad.push(`${what}[${i}] at s ${o.s} u ${o.u} stands in ${hit}`);
       });
     };
-    check('ramp', layout.ramps);
-    check('obstacle', layout.obstacles.filter((o) => !o.catastrophe));
-    check('destructible', layout.destructibles);
-    check('gate', layout.gates);
-    check('curtain', layout.curtains);
-    check('hazard', layout.hazards);
-    for (const b of layout.boosters) {
-      if (b.branch !== 0) continue;
-      for (const s of [b.s0, b.s1]) { const hit = inSpot(s); if (hit) bad.push(`booster ${b.s0}-${b.s1} ends in ${hit}`); }
-    }
+    check('ramp', layout.ramps, ((o: { width: number; length: number; yawDeg?: number }) => {
+      const yaw = Math.abs(((o.yawDeg ?? 0) * Math.PI) / 180);
+      return (o.width / 2) * Math.cos(yaw) + (o.length / 2) * Math.sin(yaw);
+    }) as never);
+    check('obstacle', layout.obstacles.filter((o) => !o.catastrophe), ((o: { radius: number }) => o.radius) as never);
+    check('destructible', layout.destructibles, ((o: { width: number }) => o.width / 2) as never);
+    check('hazard', layout.hazards, (() => 1.5) as never);
     expect(bad).toEqual([]);
   });
 });
