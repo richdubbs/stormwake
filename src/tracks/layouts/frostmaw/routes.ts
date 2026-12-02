@@ -315,6 +315,8 @@ export interface FrostRouteMark {
   readonly saving: number;
   /** Route distance at which the centre line first lies beyond the main's wall on its doorway side. */
   readonly mouthS: number;
+  /** Main-loop distance of the point of the main's wall that the centre line crosses at the mouth (the middle of the doorway's cut). */
+  readonly mouthMainS: number;
   readonly doorway: DoorwayDef;
 }
 
@@ -327,6 +329,7 @@ export function frostRouteMarks(main: BranchDef, rampBase = 5, catastropheIds: r
     const info = spline.branchInfo(b);
     const pn = spline.samples(0);
     let mouthS = info.length - 20;
+    let mouthMainS = info.entryMainS;
     for (const n of spline.samples(b)) {
       let best = Infinity;
       let at = pn[0]!;
@@ -334,13 +337,13 @@ export function frostRouteMarks(main: BranchDef, rampBase = 5, catastropheIds: r
         const d = (q.x - n.x) ** 2 + (q.z - n.z) ** 2 + (q.y - n.y) ** 2 * 4;
         if (d < best) { best = d; at = q; }
       }
-      if (((n.x - at.x) * at.rx + (n.z - at.z) * at.rz) * def.side > at.w) { mouthS = n.s; break; }
+      if (((n.x - at.x) * at.rx + (n.z - at.z) * at.rz) * def.side > at.w) { mouthS = n.s; mouthMainS = at.s; break; }
     }
     const claim = (((info.exitMainS - info.entryMainS) % L) + L) % L;
     return {
       key: def.key, branch: b, length: Math.round(info.length * 10) / 10, entryMainS: Math.round(info.entryMainS * 10) / 10,
       exitMainS: Math.round(info.exitMainS * 10) / 10, saving: Math.round((claim - info.length) * 10) / 10,
-      mouthS: Math.round(mouthS * 10) / 10, doorway: { ...branches[i]!.doorway! },
+      mouthS: Math.round(mouthS * 10) / 10, mouthMainS: Math.round(mouthMainS * 10) / 10, doorway: { ...branches[i]!.doorway! },
     };
   });
 }
