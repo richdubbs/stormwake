@@ -89,6 +89,10 @@ export const PATTERNS = {
   blaze: registerPattern({ name: 'frostmaw:blaze', periodM: 90, scrollMps: 0, contrast: 0.9, area: 0.01 }),
   /** Glints on the ice: a few tiny sparks that drift, never a field of flicker. */
   iceGlint: registerPattern({ name: 'frostmaw:iceGlint', periodM: 14, scrollMps: 0, contrast: 0.6, area: 0.008 }),
+  /** Foam of the icebreaker's wake and the ramp crests: soft ribbons over a few percent of the view at most, scrolling slowly. */
+  wakeFoam: registerPattern({ name: 'frostmaw:wakeFoam', periodM: 26, scrollMps: 2, contrast: 0.7, area: 0.015 }),
+  /** Splash of the calving: a one-off burst (a few seconds, once a race), registered with its worst-case size. */
+  splash: registerPattern({ name: 'frostmaw:splash', periodM: 60, scrollMps: 0, contrast: 0.6, area: 0.02 }),
   /** The lit base strip of the ice walls: a continuous steady line, registered so its period (one segment) is on record. */
   wallBase: registerPattern({ name: 'frostmaw:wallBase', periodM: 6, scrollMps: 0, contrast: 0.08, area: 0.05 }),
 } as const satisfies Record<string, PatternSpec>;

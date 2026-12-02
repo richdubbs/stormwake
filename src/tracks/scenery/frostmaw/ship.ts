@@ -37,6 +37,9 @@ export interface ShipInfo {
   /** World position of the funnel top and of the masthead (for pool lights and mist). */
   funnelTop: { x: number; y: number; z: number };
   mast: { x: number; y: number; z: number };
+  /** The two bridge wings (searchlight posts) and the unit horizontal direction of the bow. */
+  wings: Array<{ x: number; y: number; z: number }>;
+  fwd: { x: number; z: number };
   lights: number;
 }
 
@@ -153,9 +156,11 @@ export function buildShip(ctx: BuildContext, spec: ShipSpec): ShipInfo {
 
   // lights: bridge searchlights (spots down and ahead), deck floods and a masthead glow
   let lights = 0;
+  const wings: Array<{ x: number; y: number; z: number }> = [];
   const wing = (sx: number): THREE.Vector3 => F.point(sx * B * 0.36, D + 13 * K + 4.4 * K, zh - 8 * K, new THREE.Vector3());
   for (const sx of [-1, 1]) {
     const a = wing(sx);
+    wings.push({ x: a.x, y: a.y, z: a.z });
     const t = F.point(sx * B * 0.25, 0, -70 * K, new THREE.Vector3());
     lamp(ctx, a.x, a.y, a.z, PAL.work, 900, 120, rnd, { spot: aimSpot(a.x, a.y, a.z, t.x, t.y - 1, t.z, 0.34, 0.5), volumetric: 0.9 });
     lights++;
@@ -170,7 +175,9 @@ export function buildShip(ctx: BuildContext, spec: ShipSpec): ShipInfo {
   const funnel = F.point(0, D + 25.8 * K, zh + 6 * K, new THREE.Vector3());
   const bow = F.point(0, 0, -L / 2, new THREE.Vector3());
   const stern = F.point(0, 0, L / 2, new THREE.Vector3());
+  const fl = Math.hypot(bow.x - stern.x, bow.z - stern.z) || 1;
   return {
+    wings, fwd: { x: (bow.x - stern.x) / fl, z: (bow.z - stern.z) / fl },
     bow: { x: bow.x, y: water, z: bow.z }, stern: { x: stern.x, y: water, z: stern.z }, yaw,
     funnelTop: { x: funnel.x, y: funnel.y, z: funnel.z }, mast: { x: mastTop.x, y: mastTop.y, z: mastTop.z }, lights,
   };

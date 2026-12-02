@@ -57,7 +57,7 @@ export function voronoiEdges(seeds: readonly Seed[], w: number, h: number): Arra
   return out;
 }
 
-function segment(g: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number): void {
+export function segment(g: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, thick: number): void {
   const dx = bx - ax; const dy = by - ay; const dz = bz - az;
   const len = Math.hypot(dx, dy, dz);
   if (len < 0.05) return;
