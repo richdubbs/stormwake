@@ -31,8 +31,8 @@ tested) and are UNCHECKED by eye.
 | online allowances derived from the layout, net race | pass | pass | pass |
 | typecheck, server typecheck, build, `mp:smoke --protocol-only` | clean | clean | clean |
 
-FULL SUITE (final run on the last commit, `CI=1 npx vitest run --exclude '**/.claude/**' --exclude '**/node_modules/**'):
-(pending: the final run was still going when this draft was committed; this line is replaced with its result)
+FULL SUITE (final run on the last source commit; the commits after it are documents only, `CI=1 npx vitest run --exclude '**/.claude/**' --exclude '**/node_modules/**'):
+168 test files, 5383 tests: 167 files and 5377 tests pass, 1 skipped, and 5 fail. The 5 are the `tests/sim.golden.test.ts` cases (test track arcade, slalom, gauntlet; Solaris Cove arcade; Ironvale Spillway arcade) that were already known to fail on Linux; the golden test and its snapshot are unchanged. Nothing else fails. `npm run typecheck`, `npm run typecheck:server` and `npm run build` are clean on the last commit, and `node scripts/mp-smoke.mjs --track <id> --protocol-only` gives 8 PASS, 0 FAIL for each of the three courses. (The smoke runs the protocol and the room, not a browser.)
 
 ## Hard constraints, checked at the end
 
