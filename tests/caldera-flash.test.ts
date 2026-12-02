@@ -11,7 +11,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  FLASH_MIN_ONSET_SPACING_S, FLASH_MODEL_THRESHOLD, LAMP_MAX_HZ, PATTERN_MAX_CONTRAST, PATTERN_MAX_HZ, PATTERN_SMALL_AREA, STROBE_MAX_HZ,
+  FLASH_ATTACK_S, FLASH_MIN_ONSET_SPACING_S, FLASH_MODEL_THRESHOLD, LAMP_MAX_HZ, PATTERN_MAX_CONTRAST, PATTERN_MAX_HZ, PATTERN_SMALL_AREA, STROBE_MAX_HZ,
   patternHz, patternIsSafe, registeredPatterns,
 } from '../src/core/flashSafety';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
@@ -232,14 +232,15 @@ describe('caldera lightning (the catalog flag, the shared director)', () => {
     return out;
   }
 
-  /** Worst flash count in any one-second window of 15 minutes of storm, over several seeds. */
-  function worstPerSecond(): { worst: number; strikes: number; gaps: number[] } {
+  /** Worst flash count in any one-second window of 15 minutes of storm, over six seeds (the catalog's own seed first). */
+  function worstPerSecond(safe: boolean): { worst: number; strikes: number; gaps: number[] } {
     const dt = 1 / 240;
     let worst = 0;
     let strikes = 0;
     const gaps: number[] = [];
     for (const seed of [90210, 1, 2, 3, 4, 5]) {
       const d = new LightningDirector(seed);
+      d.setSafe(safe);
       d.setEnabled(true);
       const n = Math.floor(900 / dt);
       const env = new Float64Array(n);
@@ -257,24 +258,35 @@ describe('caldera lightning (the catalog flag, the shared director)', () => {
     return { worst, strikes, gaps };
   }
 
-  it('is on in the catalog, and a strike comes at most every 8 s', () => {
+  it('is on in the catalog in its flash-safe form, and a strike comes at most every 8 s', () => {
     expect(TRACK_BY_ID.caldera.environment.lightning).toBe(true);
-    const { strikes, gaps } = worstPerSecond();
+    expect(TRACK_BY_ID.caldera.environment.lightningSafe).toBe(true);
+    const { strikes, gaps } = worstPerSecond(true);
     expect(strikes).toBeGreaterThan(50);
     for (const g of gaps) expect(g).toBeGreaterThanOrEqual(8 - 0.05);
     // the discharges are separated far beyond the strobe spacing
     expect(Math.min(...gaps)).toBeGreaterThan(FLASH_MIN_ONSET_SPACING_S * 10);
   });
 
-  it('keeps one discharge to at most 4 flashes in a second (measured on the director as it is)', () => {
-    expect(worstPerSecond().worst).toBeLessThanOrEqual(4);
+  it('keeps one discharge to at most 3 flashes in a second (the strobe rule), over 90 minutes of storm', () => {
+    expect(STROBE_MAX_HZ).toBeLessThan(3);
+    expect(worstPerSecond(true).worst).toBeLessThanOrEqual(3);
   });
 
-  // NEEDS SHARED CHANGE: src/rendering/WeatherLightning.ts draws 2 to 4 return strokes 0.07-0.19 s apart, so one discharge can put 4 flashes
-  // in a second, over the 3 per second the strobe rule allows (STROBE_MAX_HZ). The director is shared by every lightning course and is not
-  // the course's to change; this case stays expected-to-fail until its strokes are spaced to at least FLASH_MIN_ONSET_SPACING_S.
-  it.fails('keeps one discharge to at most 3 flashes in a second (the strobe rule)', () => {
-    expect(STROBE_MAX_HZ).toBeLessThan(3);
-    expect(worstPerSecond().worst).toBeLessThanOrEqual(3);
+  it('swells every flash: no step of the envelope is faster than the registered attack', () => {
+    const dt = 1 / 240;
+    let worstStep = 0;
+    for (const seed of [90210, 11, 12]) {
+      const d = new LightningDirector(seed);
+      d.setSafe(true);
+      d.setEnabled(true);
+      let prev = 0;
+      for (let i = 0; i < 300 / dt; i++) {
+        d.update(dt);
+        worstStep = Math.max(worstStep, Math.abs(d.envelope - prev));
+        prev = d.envelope;
+      }
+    }
+    expect(worstStep).toBeLessThan((1.7 / FLASH_ATTACK_S) * dt);
   });
 });
