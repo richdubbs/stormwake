@@ -5,9 +5,10 @@
  */
 import type { SceneryModule } from '../kit/types';
 import { markersModule } from './markers';
+import { worldModule } from './world';
 import { calderaSecretModules } from './secrets';
 
-const mainModules: SceneryModule[] = [markersModule];
+const mainModules: SceneryModule[] = [worldModule, markersModule];
 
 export const calderaModules: SceneryModule[] = [...mainModules, ...calderaSecretModules];
 

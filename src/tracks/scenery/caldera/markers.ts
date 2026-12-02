@@ -23,7 +23,7 @@ import type { BuildContext, SceneryModule } from '../kit/types';
 import { xf } from '../kit/GeoBuilder';
 import { MARKER_SPACING } from './flash';
 import { PAL, site, siteScratch, column, turnOver } from './common';
-import { geyserSites, spacingAt, zonesOf, type Zone } from './sites';
+import { geyserSites, inCave, spacingAt, zonesOf, type Zone } from './sites';
 
 export type PostReason = 'straight' | 'corner' | 'tight' | 'squeeze' | 'drop' | 'geyser' | 'cave' | 'start';
 
@@ -90,11 +90,6 @@ function wallU(ctx: BuildContext, s: number, side: -1 | 1, h: number): number {
 }
 
 interface EdgePoint { x: number; y: number; z: number; yaw: number; u: number; cave: boolean }
-
-function inCave(ctx: BuildContext, s: number): boolean {
-  for (const t of ctx.terrain.tunnels) if (s >= t.def.s0 && s <= t.def.s1) return true;
-  return false;
-}
 
 /**
  * Where a marker of height `lift` stands on the `side` edge at s: on the wall face (hard walls, and the cave's clear wall), or on

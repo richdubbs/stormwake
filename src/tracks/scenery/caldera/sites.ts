@@ -12,6 +12,12 @@ import { SECTORS, STRETCHES, site } from './common';
 
 export const PROFILE_STEP = 10;
 
+/** True when main-loop distance `s` lies inside a drawn tunnel shell (the cavern). */
+export function inCave(ctx: BuildContext, s: number): boolean {
+  for (const t of ctx.terrain.tunnels) if (s >= t.def.s0 && s <= t.def.s1) return true;
+  return false;
+}
+
 export interface Profile {
   /** Number of samples; sample i is at s = i * PROFILE_STEP. */
   readonly n: number;
