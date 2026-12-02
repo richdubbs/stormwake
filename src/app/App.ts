@@ -32,6 +32,8 @@ import { RoosterTailLens } from '../rendering/vfx/roosterTail';
 import { RIDE_LANDMARKS } from '../tracks/layouts/ride/landmarks';
 import { isPlayable, TRACK_BY_ID, TRACKS } from '../tracks/trackCatalog';
 import { createUI, type UI } from '../ui/UIRoot';
+import { createTouchSystem, type TouchSystem } from '../ui/touch';
+import { phoneDefaultsPatch } from '../ui/touch/defaults';
 import { bindSecretDiscovery } from '../ui/hud/partsALogic';
 import { createAttractFuel, feedAttract, preRollAttract, type AttractFuel } from './attract';
 import { AttractDirector } from './AttractDirector';
@@ -126,6 +128,8 @@ export class App implements UIActions {
   /** The title-screen race runs on its own bus so it never reaches the HUD, announcer or haptics. */
   private readonly attractBus = new EventBus();
   readonly input: InputManager;
+  /** The phone layer: on-screen driving controls, tilt, vibration, wake lock. Inert on a desktop. */
+  readonly touch: TouchSystem;
   readonly audio: AudioSystem;
   readonly ui: UI;
   /** Online play. Idle, and out of the way, until the player opens it. */
@@ -207,17 +211,22 @@ export class App implements UIActions {
   private readonly probe = new THREE.PerspectiveCamera();
 
   private constructor(private readonly options: AppOptions) {
+    // Before the quality is read: a phone's first launch starts lighter (once; the player's own choices are kept).
+    this.touch = createTouchSystem({ win: window, doc: document, host: options.uiRoot, settings: this.settings, bus: this.bus });
+    const phone = phoneDefaultsPatch(this.settings.settings, this.touch.env);
+    if (phone) this.settings.update(phone);
     if (options.safe) this.settings.update({ ...SAFE_SETTINGS });
     this.requestedQuality = this.settings.settings.quality;
     this.graphics = this.requestedQuality;
     this.input = createInputManager(this.bus, window);
+    this.input.setTouchSource(this.touch.source);
     this.audio = createAudioSystem(this.bus, this.settings.settings.volumes);
     this.trip = new TripDirector(this.audio);
     // Passing UIOptions.multiplayer is what shows the multiplayer entry points.
     this.match = new MatchController(this.matchHost());
     this.ui = createUI({
       root: options.uiRoot, bus: this.bus, actions: this, settings: this.settings, trip: this.trip.hudSource,
-      multiplayer: this.match,
+      multiplayer: this.match, touch: this.touch.ui,
     });
   }
 
@@ -347,6 +356,12 @@ export class App implements UIActions {
     };
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
+    // iOS Safari only counts the end of a touch (touchend, click, pointerup) as the gesture that starts audio.
+    window.addEventListener('pointerup', unlock);
+    window.addEventListener('touchend', unlock);
+    window.addEventListener('click', unlock);
+    // A rotation reports the old size at the event on iOS: settle, then let every resize listener measure again.
+    window.addEventListener('orientationchange', () => { window.setTimeout(() => window.dispatchEvent(new Event('resize')), 300); });
     this.settings.onChange(() => this.applySettings());
     this.reducedMotion?.addEventListener?.('change', () => this.applyAccessibility());
     installAudioDropGuard(window);
@@ -481,6 +496,7 @@ export class App implements UIActions {
     const dt = clamp((now - this.lastFrameAt) / 1000, 0, 0.08);
     this.lastFrameAt = now;
     const race = this.race;
+    this.touch.setRacing(this.input.context === 'drive'); // the driving controls show only while the boat can be driven
     this.input.poll(dt, race?.session.player.airborne ?? false);
     this.handleActions();
     this.stepsRun = 0;
