@@ -256,9 +256,13 @@ export function buildFrostCatastrophes(): CatastropheDef[] {
 }
 
 /**
- * Race pars (s): the 3-lap race and the one-lap slalom and gauntlet medals [gold, silver, bronze]. PROVISIONAL until Phase C
- * sets them from scripted driver runs (see docs/tracks/frostmaw-layout.md).
+ * Race pars (s): the 3-lap race (3:14 in the catalogue) and the one-lap slalom and gauntlet medals [gold, silver, bronze].
+ * Set by the rule the shipped courses use. The race par is 0.77 of the field's three-lap median (the AI field runs this fjord
+ * in 245-256 s, median about 252 s, so 194 s). The solo medals are 0.88 gold, 0.99 silver and 1.11 bronze of the game AI's
+ * one-lap time on the main line: the AI drives all nine craft round one lap in 79.6-89.8 s (median 84.5) of gauntlet and
+ * 79.1-88.3 s (median 82.4) of slalom with its ring penalties left out, which gives 74/84/94 and 73/82/91. No person has
+ * raced this lap: check the solo pars in a playtest (docs/tracks/frostmaw-layout.md).
  */
 export function frostPars(): TrackLayout['par'] {
-  return { race: 300, slalom: [80, 88, 98], gauntlet: [84, 93, 104] };
+  return { race: 194, slalom: [73, 82, 91], gauntlet: [74, 84, 94] };
 }
