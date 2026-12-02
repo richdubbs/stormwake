@@ -61,7 +61,7 @@ const POD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: PodKind, h?
   [300, 0.3, 'B'], [420, -0.35, 'B'], [520, 0.4, 'B'], [640, -0.35, 'B'], [740, 0.35, 'B'], [905, 0.3, 'B'],
   [960, -0.88, 'C', 1.2],
   // Metro Torrent
-  [1105, -0.35, 'G', 7], [1130, 0.3, 'B'], [1200, -0.3, 'B'], [1290, 0.2, 'B'],
+  [1062, -0.52, 'G', 4], [1130, 0.3, 'B'], [1200, -0.3, 'B'], [1290, 0.2, 'B'],
   // Flooded Metro Concourse
   [1395, -0.3, 'B'], [1470, -0.35, 'C', 3.5], [1505, 0.3, 'B'], [1660, -0.3, 'B'], [1740, 0.3, 'B'],
   // Escalator Rise, Market Viaduct
@@ -74,7 +74,7 @@ const POD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: PodKind, h?
   // Container Harbor
   [3300, 0.3, 'B'], [3480, -0.3, 'B'], [3545, 0.55, 'C', 1.2],
   // Freighter Deck, Leap and Basin
-  [3625, 0.15, 'B'], [3740, 0, 'C', 5], [3792, 0.15, 'G', 8], [3910, 0, 'B'], [4000, 0.4, 'B'], [4095, -0.4, 'B'],
+  [3625, 0.15, 'B'], [3725, 0.5, 'C', 9], [3792, 0.46, 'G', 18], [3910, 0, 'B'], [4000, 0.4, 'B'], [4095, -0.4, 'B'],
   // Crane Yard
   [4200, -0.3, 'B'], [4290, 0.3, 'B'], [4385, 0, 'B'], [4470, -0.3, 'B'], [4560, 0.3, 'B'], [4425, -0.9, 'C', 1.2],
   // Harbor Canal, On-Ramp
@@ -98,10 +98,10 @@ export function buildPickups(): PickupDef[] {
  */
 const RING_TABLE: ReadonlyArray<readonly [s: number, f: number, h: number, radius: number]> = [
   [190, -0.3, 2.4, 5.5], [330, 0.35, 2.4, 5.5], [480, -0.3, 2.3, 5.5], [640, 0.3, 2.3, 5.5], [880, 0.3, 2.3, 5.5],
-  [1100, -0.3, 7, 6], [1260, 0.3, 2.3, 5.5], [1430, 0.3, 2.3, 5.5], [1650, -0.3, 2.3, 5.5], [1780, 0.3, 2.3, 5.5],
+  [1050, -0.6, 6, 6], [1260, 0.3, 2.3, 5.5], [1430, 0.3, 2.3, 5.5], [1650, -0.3, 2.3, 5.5], [1780, 0.3, 2.3, 5.5],
   [1960, 0, 2.3, 5], [2150, -0.4, 2.3, 5], [2310, -0.4, 2.3, 5], [2610, 0.3, 2.3, 5], [2800, -0.3, 2.3, 5], [3010, 0.3, 2.3, 5],
   [3190, -0.3, 2.3, 5], [3520, -0.3, 2.3, 5.5], [3640, 0, 2.4, 6],
-  [3740, 0, 7, 6.5], [3785, 0.1, 9, 6.5], [3830, 0.1, 8, 6.5],
+  [3740, 0.58, 11, 6.5], [3785, 0.49, 17.5, 6.5], [3830, 0.4, 17.5, 6.5],
   [3980, 0, 2.3, 6], [4240, -0.3, 2.3, 6], [4440, 0.3, 2.3, 6], [4660, 0.2, 2.3, 5.5], [4860, -0.3, 2.3, 5.5], [5010, 0.3, 2.3, 5.5],
   [5120, 0, 2.4, 6],
 ];
@@ -156,7 +156,7 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: numb
   [2990, 0.85, 2.2, 1.6, 'wreck'], [3070, -0.85, 2.2, 1.6, 'wreck'], [3200, 0.85, 2.2, 1.6, 'wreck'],
   // container harbor, freighter hull
   [3300, -0.85, 8, 5, 'barge'], [3500, 0.85, 8, 5, 'barge'],
-  [3645, -0.8, 9, 6, 'barge'], [3645, 0.8, 9, 6, 'barge'],
+  [3645, -0.8, 9, 6, 'barge'], [3645, 1, 3, 6, 'barge'],
   // crane yard
   [4200, 0.93, 3.5, 70, 'crane'], [4330, -0.93, 3.5, 70, 'crane'], [4450, 0.93, 3.5, 70, 'crane'], [4560, -0.93, 3.5, 70, 'crane'],
   // on-ramp
@@ -179,8 +179,8 @@ export function buildObstacles(): ObstacleDef[] {
   }
   // the wreckage: right of the centre line, past the railcar ramp, from the impact on (the left half of the canal stays open)
   out.push(
-    { branch: MAIN, s: 4760, u: 18, radius: 5, height: 9, kind: 'wreck', catastrophe: CATASTROPHE.id },
-    { branch: MAIN, s: 4800, u: 14, radius: 4.5, height: 7, kind: 'wreck', catastrophe: CATASTROPHE.id },
+    { branch: MAIN, s: 4760, u: 21.4, radius: 4, height: 9, kind: 'wreck', catastrophe: CATASTROPHE.id },
+    { branch: MAIN, s: 4800, u: 20.9, radius: 4.5, height: 7, kind: 'wreck', catastrophe: CATASTROPHE.id },
   );
   return out;
 }
@@ -255,9 +255,15 @@ export function buildCatastrophes(): CatastropheDef[] {
 
 // ───────────────────────────── pars ─────────────────────────────
 
-/** Placeholder pars until the scripted driver runs of Phase C set them (see docs/tracks/kowloon-layout.md). */
+/**
+ * Medal times (s), set the way the ride's were (docs/tracks/kowloon-layout.md, "Pars"). Race: 0.77 of the field's 3-lap median
+ * (the shipped ratio; the 12-boat AI race gives 277, 271 and 266 s on seeds 1 to 3, so 209 s; the silver and bronze times are
+ * the session's 1.06 and 1.14 of it). Slalom and gauntlet, [gold, silver, bronze]: 0.88, 0.99 and 1.11 of the game AI's one-lap
+ * median over all nine craft on seed 101, 88.6 s of slalom (ring penalties left out) and 96.8 s of gauntlet. No scripted
+ * keyboard player ran this lap and no person has raced it: check the solo pars in a playtest.
+ */
 export function kowloonPars(): TrackLayout['par'] {
-  return { race: 200, slalom: [75, 83, 92], gauntlet: [80, 90, 101] };
+  return { race: 209, slalom: [78, 88, 98], gauntlet: [85, 96, 107] };
 }
 
 /** Landmark helper re-exported for the scenery. */
