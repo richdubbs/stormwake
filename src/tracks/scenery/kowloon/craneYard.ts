@@ -12,7 +12,7 @@ import type { WorldState } from '../../../core/contracts';
 import { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import { KOW_RATES } from './patterns';
-import { PAL, TAU, clearOf, edgeAt, type EdgePoint } from './kit';
+import { PAL, TAU, clearOf, edgeAt, lean, type EdgePoint } from './kit';
 import { addSwarm, createLampMaterial, type SwarmItem } from './swarm';
 
 /** Cranes of the yard: [s, side, animated]. The last (animated, hard) one is the tell crane beside the monorail's start. */
@@ -66,7 +66,7 @@ export const buildKowloonCraneYard: SceneryModule = (ctx) => {
       // the boom and its counterweight, fixed
       steel.box(m(0, BOOM_Y, -BOOM_LEN / 2 + 14, 2.4, 2.4, BOOM_LEN));
       kit.surface('concrete', f.x, f.z).box(m(0, BOOM_Y - 1, 14, 6, 5, 6));
-      kit.surface('canvasCyan', f.x, f.z).box(m(0, BOOM_Y - 22, -22 - ci * 2, 2.4, 2.6, 12));
+      kit.surface(lean(ctx, 'canvasCyan'), f.x, f.z).box(m(0, BOOM_Y - 22, -22 - ci * 2, 2.4, 2.6, 12));
       kit.emissive(PAL.sodium, 2.0, f.x, f.z).box(m(1.3, BOOM_Y + 2.6, 5, 0.2, 1.2, 2.4));
       kit.custom(beacon, f.x, f.z).box(m(0, BOOM_Y + 1.6, -BOOM_LEN + 14, 0.7, 0.7, 0.7));
     } else {
@@ -140,7 +140,7 @@ function addSwingCranes(ctx: BuildContext, cranes: SwingCrane[], beacon: THREE.M
     ['steel', steelB, ctx.materials.surface('paintedSteel')],
     ['glow', glowB, ctx.materials.emissive(PAL.sodium, 2.4)],
     ['beacon', beaconB, beacon],
-    ['load', loadB, ctx.materials.surface('canvasCyan')],
+    ['load', loadB, ctx.materials.surface(lean(ctx, 'canvasCyan'))],
   ];
   const meshes = specs.map(([n, b, mat]) => {
     const mesh = new THREE.InstancedMesh(b.build(false), mat, cranes.length);

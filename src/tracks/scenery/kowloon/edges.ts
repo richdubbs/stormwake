@@ -197,6 +197,7 @@ const BEACON = { color: PAL.amber, cd: 700, dist: 46, vol: 0.6 } as const;
 export const buildKowloonEdges: SceneryModule = (ctx: BuildContext) => {
   const { kit } = ctx;
   const high = ctx.q.quality === 'high' || ctx.q.quality === 'ultra';
+  const thin = ctx.q.quality === 'low';
   const plan = planEdges({
     spline: ctx.spline, doorways: mainDoorways(ctx), layout: ctx.layout, clear: clearOf(ctx),
     studStep: high ? 6 : ctx.q.quality === 'medium' ? 9 : 12,
@@ -212,7 +213,8 @@ export const buildKowloonEdges: SceneryModule = (ctx: BuildContext) => {
       kit.emissive(PAL.ice, 4.2, m.x, m.z).sphereAt(m.x, base + EDGE.postHeight + 0.15, m.z, 0.3, 0.3, 0.3, 6, 4);
     } else {
       kit.emissive(col, EDGE.postIntensity, m.x, m.z).boxAt(m.x, m.y + 0.6 + EDGE.postHeight / 2, m.z, 0.24, EDGE.postHeight, 0.24, m.yaw);
-      kit.emissive(PAL.ice, 4.2, m.x, m.z).boxAt(m.x, m.y + 0.6 + EDGE.postHeight + 0.2, m.z, 0.5, 0.3, 0.5, m.yaw);
+      // the hot cap is the post's second box: the lower presets draw the bar alone (fewer emissive triangles, fewer emissive chunks)
+      if (!thin) kit.emissive(PAL.ice, 4.2, m.x, m.z).boxAt(m.x, m.y + 0.6 + EDGE.postHeight + 0.2, m.z, 0.5, 0.3, 0.5, m.yaw);
     }
   }
 
@@ -229,7 +231,7 @@ export const buildKowloonEdges: SceneryModule = (ctx: BuildContext) => {
     const mid = run.pts[run.pts.length >> 1]!;
     ribbon(kit.emissive(col, EDGE.glowIntensity, mid.x, mid.z), at(0.5), 1.9, face);
     ribbon(kit.emissive(col, EDGE.lineIntensity, mid.x, mid.z), at(2.7), 0.16, face);
-    ribbon(kit.emissive(col, 1.6, mid.x, mid.z), at(6.6), 0.12, face);
+    if (!thin) ribbon(kit.emissive(col, 1.6, mid.x, mid.z), at(6.6), 0.12, face);
   }
 
   // lane arrows: amber chevrons that pulse (a slow chase, 0.7 Hz) on a dark plate

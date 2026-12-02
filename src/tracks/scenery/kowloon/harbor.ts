@@ -9,7 +9,7 @@
  */
 import type { SceneryModule } from '../kit/types';
 import { KOW_PATTERNS, KOW_RATES } from './patterns';
-import { PAL, box, clearOf, dressable, edgeAt, panel, pointAt, quad, spanBeam, type EdgePoint } from './kit';
+import { PAL, box, clearOf, dressable, edgeAt, lean, panel, pointAt, quad, spanBeam, type EdgePoint } from './kit';
 
 /** Walls of containers: the harbor and the approach to the freighter. */
 export const CONTAINER_RANGE = [3266, 3745] as const;
@@ -36,7 +36,7 @@ export const buildKowloonHarbor: SceneryModule = (ctx) => {
       const tx = -Math.sin(e.yaw); const tz = -Math.cos(e.yaw);
       const h = Math.max(1, Math.floor(height * (0.6 + rng() * 0.5)));
       for (let k = 0; k < h; k++) {
-        const kind = kinds[(Math.floor(s / LEN) + k * 2 + (side > 0 ? 1 : 0)) % kinds.length]!;
+        const kind = lean(ctx, kinds[(Math.floor(s / LEN) + k * 2 + (side > 0 ? 1 : 0)) % kinds.length]!);
         box(kit.surface(kind, e.x, e.z), e.x, e.water + 0.4 + 1.3 + k * 2.64, e.z, 1.0, 2.6, LEN, e.yaw);
         // ribs
         if (k === h - 1 && rng() < 0.5) kit.emissive(PAL.amber, 2.6, e.x, e.z).boxAt(e.x + fx * 0.52 + tx * (LEN / 2 - 0.5), e.water + 1.7 + k * 2.64, e.z + fz * 0.52 + tz * (LEN / 2 - 0.5), 0.1, 0.5, 0.1, e.yaw);

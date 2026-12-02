@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three/webgpu';
 import type { BuildContext, DynamicPart } from '../kit/types';
+import { cosmeticDrops } from '../runtime/budgetConfig';
 
 export interface SwarmItem {
   /** Home position (world) and per-item phase 0..1. */
@@ -47,8 +48,19 @@ export function createLampMaterial(name: string): THREE.MeshBasicNodeMaterial {
   return m;
 }
 
-/** Adds the swarm mesh to the scene and registers its updater. Returns the mesh (tests read its instance count). */
-export function addSwarm(ctx: BuildContext, o: SwarmOptions): THREE.InstancedMesh {
+/**
+ * Adds the swarm mesh to the scene and registers its updater. Returns the mesh (tests read its instance count), or null when the
+ * preset never draws this family (runtime/budgetConfig.ts cosmeticDrops: crowd and buoys on medium, motes too on low) and the
+ * family is not the one that stays built: nothing of it is made there, so it costs no mesh, no geometry and no update. The buoys
+ * stay built (hidden by the budget pass like any dropped family): tests/tracks-budget.test.ts requires a course to have at least
+ * one such mesh on medium and on low.
+ */
+export function addSwarm(ctx: BuildContext, o: SwarmOptions): THREE.InstancedMesh | null {
+  if (o.name !== 'kowloon:buoys' && cosmeticDrops(ctx.q.quality).some((re) => re.test(o.name))) {
+    o.geometry.dispose();
+    if (o.ownsMaterial) o.material.dispose();
+    return null;
+  }
   const mesh = new THREE.InstancedMesh(o.geometry, o.material, o.items.length);
   mesh.name = o.name;
   mesh.castShadow = o.castShadow ?? false;

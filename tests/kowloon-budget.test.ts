@@ -156,28 +156,29 @@ describe('kowloon budget classes', () => {
     expect([...seen.keys()].some((k) => /monorail:spray/.test(k) && seen.get(k) === 'fx'), 'the spray is an fx mesh').toBe(true);
   });
 
-  it('medium hides the crowd, the buoys and the buoy lamps; low also the motes; high hides nothing (they stay built)', () => {
+  it('high builds and shows every cosmetic family; medium and low build only what the preset still draws, plus the buoys hidden (the shared test needs one)', () => {
     const cosmetic = /^kowloon:(crowd|buoys|buoyLamps|motes)$/;
-    const mine: THREE.Object3D[] = [];
-    runtime.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && cosmetic.test(o.name)) mine.push(o); });
-    expect(mine.length, 'cosmetic families the course builds').toBeGreaterThanOrEqual(3);
+    const names = (root: THREE.Object3D): string[] => {
+      const out: string[] = [];
+      root.traverse((o) => { if ((o as THREE.Mesh).isMesh && cosmetic.test(o.name)) out.push(o.name); });
+      return out.sort();
+    };
+    const mine = names(runtime.group);
+    expect(mine, 'cosmetic families the course builds on high: one mesh each').toEqual(['kowloon:buoys', 'kowloon:crowd', 'kowloon:motes']);
     const cam = new THREE.PerspectiveCamera();
-    for (const o of mine) expect(o.layers.test(cam.layers), `${o.name} on high`).toBe(true);
+    runtime.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && cosmetic.test(o.name)) expect(o.layers.test(cam.layers), `${o.name} on high`).toBe(true); });
     for (const q of ['medium', 'low'] as const) {
       const mats = createFlatMaterialLibrary();
       const rt = buildTrackRuntime({ layout, spline, materials: mats, quality: q, bus: new EventBus() });
       const drops = cosmeticDrops(q);
-      const hidden: string[] = []; const shown: string[] = [];
+      const built = names(rt.group);
+      // medium draws the lanterns and hides the buoys; low hides both; the crowd is not built on either (no mesh, no update)
+      expect(built, `cosmetic meshes of the course built on ${q}`).toEqual(q === 'medium' ? ['kowloon:buoys', 'kowloon:motes'] : ['kowloon:buoys']);
       rt.group.traverse((o) => {
         if (!(o as THREE.Mesh).isMesh || !cosmetic.test(o.name)) return;
         const dropped = drops.some((re) => re.test(o.name));
-        (dropped ? hidden : shown).push(o.name);
         expect(o.layers.test(cam.layers), `${o.name} on ${q}`).toBe(!dropped);
       });
-      // what a preset keeps drawn is a decision of budgetConfig.ts (which only the integrator edits): listed, never silent
-      if (q === 'medium') expect(hidden.length, 'cosmetic meshes of the course hidden on medium').toBeGreaterThanOrEqual(2);
-      if (q === 'low') expect(hidden.length, 'cosmetic meshes of the course hidden on low').toBeGreaterThanOrEqual(3);
-      expect(shown, `cosmetic meshes of the course still drawn on ${q}`).toEqual(q === 'medium' ? shown.filter((n) => /motes/.test(n)) : []);
       rt.dispose(); mats.dispose();
     }
   }, T);

@@ -10,7 +10,7 @@
 import * as THREE from 'three/webgpu';
 import type { SceneryModule } from '../kit/types';
 import { KOW_RATES } from './patterns';
-import { PAL, TAU, box, dressable, edgeAt, hash01, panel, pointAt, wrapLap, type EdgePoint } from './kit';
+import { PAL, TAU, box, dressable, edgeAt, hash01, lean, panel, pointAt, wrapLap, type EdgePoint } from './kit';
 import { addSwarm, createLampMaterial, type SwarmItem } from './swarm';
 
 /** Gantries of the boulevard (main-loop distances), clear of the finish line (0) and the front grid row (100). */
@@ -115,7 +115,7 @@ export const buildKowloonBoulevard: SceneryModule = (ctx) => {
     const yaw = e.yaw + tilt;
     const lift = pile && busRng() < 0.5 ? 2.6 : 0;
     const cy = e.water - sink + 2.15 + lift;
-    const kind = busKinds[busCount % busKinds.length]!;
+    const kind = lean(ctx, busKinds[busCount % busKinds.length]!);
     // inward = toward the channel centre
     const fx = -side * Math.cos(e.yaw); const fz = side * Math.sin(e.yaw);
     const cx = e.x + fx * 0.15; const cz = e.z + fz * 0.15;
