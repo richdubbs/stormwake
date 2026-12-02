@@ -17,13 +17,11 @@
  */
 import type { MaterialKind } from '../../../core/contracts';
 import { smoothstep } from '../../../core/math';
-import type { TrackLayout, TunnelDef } from '../../../core/types';
-import type { TrackSpline } from '../../TrackSpline';
+import type { TunnelDef } from '../../../core/types';
 import { fbm3, ridged3 } from '../kit/noise';
-import { mouthSkips } from '../terrain/styleKit';
 import type { FloorQuery, FloorSpec, SkipRange, SkylightSpec, TerrainStyle, TunnelStyle, WallBlend, WallQuery, WallSpec } from '../terrain/styleTypes';
 import { makeSpec } from '../terrain/styleTypes';
-import { calderaSecretOmit } from './secrets/omit';
+import { calderaSecretMouths, calderaSecretOmit } from './secrets/omit';
 import { CAVERN_SHELL, SECTORS, calderaS, calderaWorld } from '../../layouts/caldera/landmarks';
 
 /** The island of the whirlpool: centre and top height (the rig stands on it, whirlpool.ts / rig.ts read these). */
@@ -118,6 +116,9 @@ function crestAbs(m: number, q: WallQuery): number {
   return q.cy + (left ? 24 : 28) + 0.9 * wob;
 }
 
+/** Main-loop distance over which the Geyser Ledge lies along the main's right wall (docs/tracks/caldera-layout.md; measured: mainS 1596-1882). */
+const LEDGE_BAND = { s0: 1590, s1: 1890 } as const;
+
 export const calderaTerrainStyle: TerrainStyle = {
   seaLevel: -26,
   fill: true,
@@ -141,6 +142,15 @@ export const calderaTerrainStyle: TerrainStyle = {
     // the leap's banks stand in front of the lava falls: a steep rise to the plateau rim
     if (m > SECTORS.lavaFallsApproach.s1 - 60) out.b = ashBank(q, { reach: 62, plateau: 18, fall: 150 });
     out.mix = smoothstep(0.1, 0.9, q.soft);
+    // the Geyser Ledge runs along the main's right side, over the wall's own footprint: there the main's right wall is a low ash bank
+    // (the ledge's channel cuts its own cliff into the land), so no 40 m rock face of the main stands inside the ledge's water
+    if (q.branch === 0 && q.side > 0) {
+      const band = smoothstep(LEDGE_BAND.s0 - 50, LEDGE_BAND.s0, m) * (1 - smoothstep(LEDGE_BAND.s1, LEDGE_BAND.s1 + 50, m));
+      if (band > 0) {
+        out.b = ashBank(q);
+        out.mix = Math.max(out.mix, band);
+      }
+    }
   },
 
   floor(q: FloorQuery): FloorSpec {
@@ -152,8 +162,9 @@ export const calderaTerrainStyle: TerrainStyle = {
     return calderaSecretOmit(branch, s);
   },
 
-  skips(layout: TrackLayout, spline: TrackSpline): SkipRange[] {
-    return mouthSkips(layout, spline);
+  /** The main's wall face is cut over each level route's doorway mouth (the secrets agent's `calderaSecretMouths`); ./mouths.ts stands rock there. */
+  skips(): SkipRange[] {
+    return calderaSecretMouths().map((m): SkipRange => ({ branch: 0, s0: m.s0, s1: m.s1, side: m.side }));
   },
 
   tunnel(def: TunnelDef): TunnelStyle {
