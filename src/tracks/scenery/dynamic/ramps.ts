@@ -775,6 +775,11 @@ function paving(r: R, x0: number, x1: number, lift: number, mats: GeoBuilder[], 
   }
 }
 
+/** Widest gap (m) between a stone ramp's edge and the bank that its wing wall still closes (courses other than Solaris / Ironvale). */
+export const WING_MAX_GAP = 4;
+/** How far (m) a wing wall runs past the bank it closes up to (its `x1`), so the test knows the longest drawn wing. */
+export const WING_OVER_BANK = 2.5;
+
 function stoneRamp(r: R): void {
   const { W, L, H, S, sink, rnd, ctx } = r;
   // Solaris: sun-bleached limestone with marble trim and a mosaic inlay. Ironvale: a poured concrete outfall apron
@@ -825,13 +830,18 @@ function stoneRamp(r: R): void {
   }
 
   // wing walls: close the gap between the lane and the channel banks (walls BESIDE the wedge, 0.4 m above the plane,
-  // paved on top, with a coping stone along the outer edge) so no water shows beside the take-off
+  // paved on top, with a coping stone along the outer edge) so no water shows beside the take-off.
+  // Only the physics wedge is solid: a wing wall is a drawn dam that boats pass straight through. Solaris and Ironvale
+  // keep theirs (their ramps close narrow lanes); on the other courses a side is only closed when the gap is too narrow
+  // for a boat, so the take-off is never wider on screen than in the simulation.
   {
     const hwCh = ctx.frame(r.def.branch, r.def.s, r.def.u).halfWidth;
+    const closedLanes = r.solaris || ctx.id === 'ironvale';
     for (const sgn of [-1, 1]) {
       const bank = hwCh - sgn * r.def.u; // lateral distance from the ramp centre to that bank (ignores the small yaw)
+      if (!closedLanes && bank - W / 2 > WING_MAX_GAP) continue;
       const x0 = W / 2 + 1.0;
-      const x1 = bank + 2.5;
+      const x1 = bank + WING_OVER_BANK;
       if (x1 - x0 < 0.8) continue;
       const wd = x1 - x0;
       const xc = sgn * (x0 + wd / 2);
@@ -970,7 +980,13 @@ function railcarRamp(r: R): void {
   };
   const left = carFrame(-(W / 2 + 3.9), -0.9, 2.0, 0.12, 0.05, 0.5);
   const right = carFrame(W / 2 + 4.2, -1.1, -1.5, -0.18, -0.04, -0.42);
-  const rear = carFrame(-1.5, -2.0, -L / 2 - 8.5, 0.5, -0.28, 0.12);
+  // the third car lies beside the take-off line, on the side with more room, never in it: it has no collider, so a car drawn
+  // straight behind the lip is a wall the airborne boat flies through (Ironvale keeps its authored composition)
+  const hwCh = ctx.frame(r.def.branch, r.def.s, r.def.u).halfWidth;
+  const side = hwCh + r.def.u > hwCh - r.def.u ? -1 : 1;
+  const rear = ctx.id === 'ironvale'
+    ? carFrame(-1.5, -2.0, -L / 2 - 8.5, 0.5, -0.28, 0.12)
+    : carFrame(side * Math.min(W / 2 + 5.5, Math.max(W / 2 + 4.0, hwCh - 1.0)), -2.0, -L / 2 - 7.0, side * 0.2, -0.28, side * 0.12);
   railCar(r, left, false);
   railCar(r, right, true);
   railCar(r, rear, false);
