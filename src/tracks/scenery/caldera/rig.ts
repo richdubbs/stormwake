@@ -69,11 +69,29 @@ const _up = new THREE.Vector3(0, 1, 0);
 
 // ───────────────────────────── geometry ─────────────────────────────
 
-/** A square work platform with a toe board and railings. */
-function platform(deck: GeoBuilder, rail: GeoBuilder, y: number, w: number): void {
-  deck.boxAt(0, y, 0, w, 0.35, w);
+/**
+ * A square work platform: an edge beam, open grating with one corner plated over, and railings. Open steel, so that neither
+ * standing nor lying tipped in the sea does it show as a square board.
+ */
+function platform(deck: GeoBuilder, rail: GeoBuilder, y: number, w: number, broken = false): void {
+  for (const s of [-1, 1] as const) {
+    rail.boxAt(0, y, (s * (w - 0.3)) / 2, w, 0.38, 0.3);
+    rail.boxAt((s * (w - 0.3)) / 2, y, 0, 0.3, 0.38, w);
+  }
+  const bars = Math.max(4, Math.round(w / 0.8));
+  // (a broken one has lost the grating of one side: some bars are short, some gone)
+  for (let k = 1; k < bars; k++) {
+    if (broken && k % 4 === 2) continue;
+    const short = broken && k > bars / 2 ? (w * 0.22 * ((k * 5) % 3)) / 2 : 0;
+    rail.boxAt(-w / 2 + (w * k) / bars, y + 0.04, short / 2, 0.14, 0.12, w - 0.4 - short);
+  }
+  for (const t of [-0.17, 0.2] as const) rail.boxAt(0, y - 0.1, w * t, w - 0.4, 0.16, 0.18);
+  deck.boxAt(-w * 0.24, y + 0.13, w * 0.22, w * 0.4, 0.08, w * 0.44, 0.04);
   const h = w / 2 - 0.12;
-  for (const [ax, az, bx, bz] of [[-h, -h, h, -h], [h, -h, h, h], [h, h, -h, h], [-h, h, -h, -h]] as const) {
+  const sides = [[-h, -h, h, -h], [h, -h, h, h], [h, h, -h, h], [-h, h, -h, -h]] as const;
+  // (the corner post its lamp is screwed to stays)
+  if (broken) pipe(rail, -h, y, -h, -h, y + 1.35, -h, 0.09, 4);
+  for (const [ax, az, bx, bz] of broken ? sides.slice(1) : sides) {
     for (let k = 0; k < 5; k++) {
       const x = ax + ((bx - ax) * k) / 5;
       const z = az + ((bz - az) * k) / 5;
@@ -136,9 +154,15 @@ function upperSection(batch: MatBatch, steel: THREE.Material, paint: THREE.Mater
   for (const x of [-0.45, 0.45]) pipe(g, x, H + 1, 0, x, H * 0.7, 0, 0.07, 3);
   batch.of(hazard).boxAt(0, H * 0.68, 0, 1.6, 2.1, 1.2);
   pipe(g, 0, H * 0.64, 0, 0, H * 0.57, 0, 0.18, 6);
-  // crown: a hazard-painted block, a railed top and two sheaves
-  batch.of(hazard).boxAt(0, H + 1.1, 0, w2 + 2.2, 1.5, w2 + 2.2);
-  platform(batch.of(paint), g, H + 2.1, w2 + 3.2);
+  // crown: a ring of hazard-painted girders with the sheave beams across it, a railed top and two sheaves
+  const crownHalf = (w2 + 2.2) / 2;
+  const painted = batch.of(hazard);
+  for (const s of [-1, 1] as const) {
+    painted.boxAt(0, H + 1.1, s * (crownHalf - 0.32), crownHalf * 2, 1.25, 0.64);
+    painted.boxAt(s * (crownHalf - 0.32), H + 1.1, 0, 0.64, 1.25, crownHalf * 2 - 1.28);
+    g.boxAt(0, H + 1.2, s * 0.9, crownHalf * 2 - 0.6, 0.55, 0.34);
+  }
+  platform(batch.of(paint), g, H + 2.1, w2 + 3.2, true);
   for (const z of [-0.9, 0.9]) {
     g.torus(new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, H + 3.9, z), 1.15, 0.24, 16, 6);
     pipe(g, -1.3, H + 2.2, z, 0, H + 3.9, z, 0.22, 5);
@@ -188,8 +212,41 @@ function lampGeometry(upper: boolean): THREE.BufferGeometry {
 }
 
 /**
+ * A torn piece of platform: strips of plate broken off at unlike lengths on a deep edge beam, bars of its grating sticking out
+ * past the tear and one post of its rail bent over.
+ */
+function deckShard(g: GeoBuilder, m: THREE.Matrix4, w: number, l: number, n: number): void {
+  const part = (x: number, y: number, z: number, sx: number, sy: number, sz: number, yaw = 0, pitch = 0, roll = 0): void => {
+    g.box(m.clone().multiply(xf(x, y, z, sx, sy, sz, yaw, pitch, roll)));
+  };
+  const point = (x: number, y: number, z: number): [number, number, number] => {
+    const v = new THREE.Vector3(x, y, z).applyMatrix4(m);
+    return [v.x, v.y, v.z];
+  };
+  const shares = [1, 0.62, 0.84, 0.46];
+  for (let k = 0; k < 3; k++) {
+    const len = l * shares[(k + n) % 4]!;
+    part(((k - 1) * w) / 3, 0.05 * ((k + n) % 2), (len - l) / 2, w / 3 - 0.07, 0.18, len, 0.05 * (k - 1), 0.03 * ((n + k) % 3 - 1), 0.05 * (k - 1));
+  }
+  // the edge beam and a cross beam under it
+  part(-w / 2, -0.2, 0, 0.2, 0.46, l * 1.12);
+  part(0, -0.26, -l * 0.32, w * 1.1, 0.3, 0.18);
+  for (let k = 0; k < 4; k++) {
+    const x = -w / 2 + 0.2 + (k / 3) * (w - 0.4);
+    const from = point(x, -0.02, l * 0.1);
+    const to = point(x + 0.12 * ((k % 3) - 1), -0.02 + 0.3 * ((k + n) % 2), l * (0.56 + 0.13 * ((k * 3 + n) % 3)));
+    pipe(g, from[0], from[1], from[2], to[0], to[1], to[2], 0.055, 4);
+  }
+  const foot = point(-w / 2, 0, -l * 0.3);
+  const head = point(-w / 2 - 0.3, 0.95, -l * 0.36);
+  const end = point(-w / 2 + 0.2, 0.8, l * 0.28);
+  pipe(g, foot[0], foot[1], foot[2], head[0], head[1], head[2], 0.07, 4);
+  pipe(g, head[0], head[1], head[2], end[0], end[1], end[2], 0.06, 4);
+}
+
+/**
  * What lies round the broken top after the collapse, about a point on the water (the builder's origin): legs torn out and bent,
- * pieces of the lattice half under, a deck slab with its rail, hazard blocks, loose pipe and drums. Nothing far from the wreck.
+ * pieces of the lattice half under, torn pieces of platform, snapped banded legs, crumpled pipe and drums. Nothing far from the wreck.
  */
 function wreckage(batch: MatBatch, steel: THREE.Material, paint: THREE.Material, hazard: THREE.Material): void {
   const g = batch.of(steel);
@@ -214,25 +271,26 @@ function wreckage(batch: MatBatch, steel: THREE.Material, paint: THREE.Material,
   for (const [a, b] of [
     [[-6.8, 0.2, 1.5], [-1.2, 1.7, 7.2]], [[1.6, -0.5, -7.6], [7.2, 1.2, -1.8]], [[-3.2, 0.5, -2.2], [-7.4, -0.3, -7.2]], [[2.4, 0.15, 1.2], [8.2, 0.6, -0.6]],
   ] as const) pipe(g, a[0], a[1], a[2], b[0], b[1], b[2], 0.2, 6);
-  // a slab of platform thrown clear, tilted into the sea, its rail still on it
-  const slab = xf(1.9, 0.35, -5.6, 1, 1, 1, 0.55, 0.34, -0.2);
+  // the platform broke up as it landed: thick torn pieces lying low in the sea, none flat, none square
+  const torn: ReadonlyArray<readonly [number, number, number, number, number, number, number, number]> = [
+    // x, y, z, yaw, pitch, roll, width, length
+    [2.6, -0.12, -5.4, 0.62, 0.21, -0.13, 2.7, 2.5], [-0.9, -0.28, -7.6, -0.45, -0.16, 0.24, 1.9, 2.1], [4.8, -0.34, -3.1, 1.9, 0.12, 0.31, 1.6, 1.7],
+    [-4.9, -0.2, 1.2, 2.6, -0.24, -0.18, 2.1, 1.6],
+  ];
+  torn.forEach(([x, y, z, yaw, pitch, roll, w, l], n) => deckShard(g, xf(x, y, z, 1, 1, 1, yaw, pitch, roll).clone(), w, l, n));
   const p = batch.of(paint);
-  p.box(slab.clone().multiply(new THREE.Matrix4().makeScale(5.2, 0.3, 4.1)));
-  const at = new THREE.Vector3();
-  const rail: Array<[number, number, number]> = [];
-  for (let k = 0; k <= 5; k++) {
-    const x = -2.5 + k;
-    at.set(x, 0.15, -1.95).applyMatrix4(slab);
-    const foot: [number, number, number] = [at.x, at.y, at.z];
-    at.set(x + (k === 5 ? 0.5 : 0), k === 5 ? 0.9 : 1.45, -1.95 - (k === 5 ? 0.6 : 0)).applyMatrix4(slab);
-    pipe(g, foot[0], foot[1], foot[2], at.x, at.y, at.z, 0.09, 4);
-    rail.push([at.x, at.y, at.z]);
-  }
-  for (let k = 0; k + 1 < rail.length; k++) pipe(g, rail[k]![0], rail[k]![1], rail[k]![2], rail[k + 1]![0], rail[k + 1]![1], rail[k + 1]![2], 0.11, 4);
   const h = batch.of(hazard);
-  h.box(xf(-3.1, 0.25, 7.1, 1.7, 1.5, 1.7, 0.8, 0.42, 0.3));
-  h.box(xf(4.9, -0.15, 0.4, 1.1, 1.05, 2.4, -0.5, 0.2, -0.42));
-  h.box(xf(-6.1, 0.1, -3.6, 1.3, 0.9, 1.1, 0.3, -0.5, 0.25));
+  // snapped lengths of the banded legs, awash
+  pipe(h, -3.9, -0.2, 6.3, -2.2, 0.75, 7.9, 0.34, 8);
+  pipe(h, 3.9, 0.25, 0.1, 6.1, -0.3, 1.2, 0.36, 8);
+  pipe(h, -6.9, -0.1, -2.9, -5.2, 0.45, -4.6, 0.28, 8);
+  // loose pipe crumpled over the heap
+  for (const [a, b, c] of [
+    [[-1.2, -0.4, -3.6], [0.6, 1.5, -4.6], [2.9, 0.1, -3.9]], [[1.4, -0.5, 5.2], [0.1, 1.1, 4.1], [-2.6, 0.2, 4.9]], [[5.6, -0.4, -7.1], [3.9, 0.9, -8.2], [3.2, -0.3, -6.4]],
+  ] as const) {
+    pipe(g, a[0], a[1], a[2], b[0], b[1], b[2], 0.13, 6);
+    pipe(g, b[0], b[1], b[2], c[0], c[1], c[2], 0.13, 6);
+  }
   // drums riding low in the water
   for (const [x, z, a] of [[-1.7, 8.8, 0.4], [6.8, 6.1, 2.1], [7.4, -5.2, 1.2], [-7.8, 4.4, 2.8], [3.1, -8.9, 0.1]] as const) {
     const dx = Math.cos(a) * 0.72;
@@ -544,10 +602,10 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
   for (let i = 0; i < scaled(46, ctx.q.density, 18); i++) {
     const k = rndF();
     const p = wreckTop.clone().lerp(lying(RIG.sunk / Math.cos(rest2)), k * 0.9);
-    fireSeeds.push({ x: p.x + (rndF() - 0.5) * 4, y: p.y - 1, z: p.z + (rndF() - 0.5) * 4, vx: 0.8 + rndF() * 0.9, vy: 4.5 + rndF() * 5, vz: 0.4 + rndF() * 0.6, size: 2.6 + rndF() * 4.4, life: 1.2 + rndF() * 1.2, phase: rndF(), seed: rndF() });
+    fireSeeds.push({ x: p.x + (rndF() - 0.5) * 6, y: p.y - 1.2, z: p.z + (rndF() - 0.5) * 6, vx: 0.8 + rndF() * 0.9, vy: 2.2 + rndF() * 2.6, vz: 0.4 + rndF() * 0.6, size: 1.2 + rndF() * rndF() * 3.2, life: 0.8 + rndF() * 0.9, phase: rndF(), seed: rndF() });
   }
   for (let i = 0; i < scaled(44, ctx.q.density, 18); i++) {
-    smokeSeeds.push({ x: wreckTop.x + (rndF() - 0.5) * 4, y: wreckTop.y + 4, z: wreckTop.z + (rndF() - 0.5) * 4, vx: 2.2 + rndF() * 1.4, vy: 6 + rndF() * 3.4, vz: 1 + rndF(), size: 5 + rndF() * 5, life: 8 + rndF() * 3, phase: (i + rndF()) / scaled(44, ctx.q.density, 18), seed: rndF() });
+    smokeSeeds.push({ x: wreckTop.x + (rndF() - 0.5) * 5, y: wreckTop.y + 1.6, z: wreckTop.z + (rndF() - 0.5) * 5, vx: 2.2 + rndF() * 1.4, vy: 6 + rndF() * 3.4, vz: 1 + rndF(), size: 5 + rndF() * 5, life: 8 + rndF() * 3, phase: (i + rndF()) / scaled(44, ctx.q.density, 18), seed: rndF() });
   }
   for (let i = 0; i < scaled(22, ctx.q.density, 8); i++) {
     const a = rndF() * Math.PI * 2;
@@ -556,7 +614,7 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
   const fireGeo = buildSprites(fireSeeds, 8);
   const smokeGeo = buildSprites(smokeSeeds, 14);
   const wreckGeo = buildSprites(steamW, 10);
-  const fireMesh = spriteMesh(ctx, 'caldera:wreckFire', fireGeo, shared(fx, 'flame:wreck', () => createFlameMaterial(fx, { base: [4.2, 1.5, 0.22], top: [1.5, 0.26, 0.03], alpha: 0.86 }, 'caldera:wreckFire')), { renderOrder: 8, cullDist: 900 });
+  const fireMesh = spriteMesh(ctx, 'caldera:wreckFire', fireGeo, shared(fx, 'flame:wreck', () => createFlameMaterial(fx, { base: [3.4, 1.1, 0.16], top: [0.9, 0.14, 0.02], alpha: 0.8 }, 'caldera:wreckFire')), { renderOrder: 8, cullDist: 900 });
   const smokeMesh = spriteMesh(ctx, 'caldera:wreckSmoke', smokeGeo, shared(fx, 'steam:black', () => createSteamMaterial(fx, { base: [0.34, 0.12, 0.05], top: [0.03, 0.025, 0.028], alpha: 0.78 }, 'caldera:wreckSmoke')), { renderOrder: 7, cullDist: 900 });
   const wreckMesh = spriteMesh(ctx, 'caldera:wreckSteam', wreckGeo, shared(fx, 'steam:wreck', () => createSteamMaterial(fx, { base: [1.5, 0.85, 0.55], top: [0.7, 0.68, 0.7], alpha: 0.36 }, 'caldera:wreckSteam')), { renderOrder: 7, cullDist: 800 });
   const litter = section('wreckage', (b) => wreckage(b, steel, paint, hazard));
@@ -581,7 +639,7 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
   // the derrick is lit from its deck, so it stands out against the sky
   ctx.lights.add({ x: foot.x, y: foot.y + 9, z: foot.z, color: '#ffb070', intensity: 1500, distance: 70, pulse: swellPulse(SWELLS.vent, 2.4) });
   ctx.lights.add({
-    x: wreckTop.x, y: wreckTop.y + 1.5, z: wreckTop.z, color: '#ff7a24', intensity: 1350, distance: 90, volumetric: 0.5,
+    x: wreckTop.x, y: wreckTop.y + 2.4, z: wreckTop.z, color: '#ff7a24', intensity: 950, distance: 80, volumetric: 0.4,
     pulse: (t) => lit.wreck * swell(SWELLS.vent, t, 1.1),
   });
 
