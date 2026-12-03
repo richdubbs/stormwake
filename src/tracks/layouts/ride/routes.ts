@@ -6,7 +6,7 @@
  *   B The Lava Lamp Grotto  level   waterfall falls painted over the wall; do not turn, drive through
  *   C The Third Eye         level   timed     an iris gate that opens on the beat (period 6.4 s, open half of it)
  *   D The Mobius Underside  level   edge      the right rail twists under; follow it over the edge
- *   E The Heart Chamber     jump    beat      a ledge 38 m past the heart ramp, lit and reachable when the ramp is up
+ *   E The Heart Chamber     jump    beat      a ledge from 39 m past the heart ramp, open on every beat; its lamps keep time
  *   F The Pearl             child   nested    a pearly membrane inside E (a child route with entryS / exitS taken from E)
  *   G The Mirror World      level   mirror    drive straight into your reflection
  *   H The Organ Pipes       jump    event     exists after The Drop (lap 2 and 3)
@@ -159,11 +159,15 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
   },
   {
     key: 'heart', letter: 'E', name: 'The Heart Chamber', secretId: 'heart-chamber', petal: 4, hiding: 'beat', mouth: 'jump',
-    door: [2742, 2832, 1], catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
+    door: [2741, 2841, 1], catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
+    // THE JUMP MOUTH leaves on the line of the heart ramp (turned 13.4 degrees out to the right), 34 to 43 m wide, its floor
+    // 2.5 m over the main water where it opens and climbing to about 8 m over it some 100 m past the lip, then bending back.
+    // A flight is long (60 to 150 m by speed) and cannot turn in the air: a ledge that bent away under it was a wall, and a
+    // narrow one was missed (tests/synesthesia-ramps.test.ts).
     shape: {
-      w: 14, widths: { 2: 15.7, 3: 16, 4: 16, 5: 14, 6: 13, 7: 12, 8: 12 },
-      anchors: [m(2745, 24, 8), m(2775, 36, 9.5), m(2805, 48, 9.5), m(2835, 52, 7.5), m(2865, 48, 4.5), m(2895, 37, 2.5),
-        m(2928, 20, 1), m(2954, 13), m(2978, 12)],
+      w: 16.9, widths: { 1: 21.5, 2: 21.5, 3: 16.5, 4: 16.9, 5: 12.9, 6: 11.7, 7: 12 },
+      anchors: [m(2744.5, 29, 2.5), p(265.6, 149.2, 45.7), p(266.8, 184.7, 47.6), p(258.5, 247.2, 37.6), m(2895, 31.7, 4.1),
+        m(2928, 13, 1.8), m(2954, 18.5), m(2978, 12)],
     },
   },
   {
@@ -171,7 +175,7 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
     door: [48, 118, 1], risk: 0.5, targetSpeedKt: 100,
     shape: {
       w: 9, widths: { 4: 11, 5: 12, 6: 12, 7: 12, 8: 11 }, minR: 48,
-      anchors: bump('heart', 0.04, 0.96, -3, 35, 12),
+      anchors: bump('heart', 0.04, 0.96, -3, 40, 12),
     },
   },
   {
@@ -459,7 +463,7 @@ function constructItems(): RideRouteItems {
       // A: the cracked parapet panel across the doorway, flush with the right wall at s 476
       { branch: 0, s: 476, u: 20.5, width: 9, height: 4, depth: 3, kind: 'barricade' },
       // F: the pearly membrane on the wall of the Heart Chamber, across the line the Pearl takes out of it
-      { branch: pearl, s: 66, u: 9, width: 10, height: 4, depth: 3, kind: 'masonry' },
+      { branch: pearl, s: 55.3, u: 11.8, width: 10, height: 4, depth: 3, kind: 'masonry' },
     ],
   };
 }

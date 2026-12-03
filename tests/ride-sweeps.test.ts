@@ -13,10 +13,11 @@
  * AC-12  THE AIR-ONLY EYE (secret J). At least 70 % of the vaulted flights collect the gold core, and none of the 432
  *        un-vaulted flights of both pilots does. "Touch" is the simulation's own pickup grab (3.8 m sideways, 4.5 m up), read
  *        from the 'pickup' event, not a distance estimate.
- * AC-13  THE BASS RAMPS. The heart ramp (24 x 22 at s 2705.5, u +24) and the organ ramp (26 x 30 at s 2897): 360 runs (2 ramps x
+ * AC-13  THE BASS RAMPS. The heart ramp (24 x 26 at s 2708.5, u +24.5) and the organ ramp (26 x 30 at s 2897): 360 runs (2 ramps x
  *        9 hulls x boost off and on x 10 phases of the 16-beat phrase), every one flies, lands inside the channel, no tumble,
- *        no reset. The beat lock of the Heart Chamber (secret E): ramp-only entry at least 55 % with the ramp up and at most
- *        15 % with it down, at least 85 % with a timed vault.
+ *        no reset. The Heart Chamber (secret E) opens on every beat: ramp-only entry at least 90 % with the ramp up and with it
+ *        down, at least 95 % with a timed vault. (The design locked it to the beat, open with the ramp up only. A player cannot
+ *        choose the beat on which they reach a ramp, and a ledge that was a wall on most beats read as a broken ramp.)
  *
  * TWO PILOTS, and why. The design measured AC-11 with one pure-pursuit pilot ('wobble': steer = 3 x the angle to a point
  * 22 m + 0.28 x speed ahead). On the hulls that turn slowly at 140 kt that pilot swings the boat 20 m either side of the
@@ -361,9 +362,9 @@ describe('AC-13: both bass ramps, 360 runs over the phrase', () => {
   it('finds the two bass ramps where the design puts them, on one schedule', () => {
     const heart = course.ramps[rampIndex(RIDE_LANDMARKS.heartRamp.s)]!;
     const organ = course.ramps[rampIndex(RIDE_LANDMARKS.organRamp.s)]!;
-    expect([heart.u, heart.width, heart.length]).toEqual([24, 24, 22]);
+    expect([heart.u, heart.width, heart.length]).toEqual([24.5, 24, 26]);
     expect([organ.u, organ.width, organ.length]).toEqual([0, 26, 30]);
-    expect(heart.beat).toEqual(organ.beat);
+    expect(heart.beat!.offsetBeats).toBe(organ.beat!.offsetBeats);
   });
 
   it('flies every run, lands inside the channel, never tumbles and never resets', () => {
@@ -464,8 +465,8 @@ function heartUpAbove(): number {
   return ramp.beat!.rest + 0.75 * (ramp.height - ramp.beat!.rest);
 }
 
-describe('AC-13: the beat lock of the Heart Chamber', () => {
-  it('lets the ramp in when it is up, keeps it out when it is down, and lets a timed vault in whenever', () => {
+describe('AC-13: the Heart Chamber opens on every beat', () => {
+  it('lets a boat in off the ramp with it up and with it down, and with a timed vault', () => {
     const phases = Array.from({ length: 8 }, (_, i) => (i * PHRASE_BEATS * BEAT_S) / 8);
     let up = 0;
     let upIn = 0;
@@ -491,14 +492,14 @@ describe('AC-13: the beat lock of the Heart Chamber', () => {
       }
     }
     console.log(
-      `HEART LOCK: ramp only ${upIn + downIn}/${cases} (ramp up ${upIn}/${up}, ramp down ${downIn}/${down}); with a well-timed vault ${vaultIn}/${cases}; resets ${resets}`,
+      `HEART ENTRY: ramp only ${upIn + downIn}/${cases} (ramp up ${upIn}/${up}, ramp down ${downIn}/${down}); with a well-timed vault ${vaultIn}/${cases}; resets ${resets}`,
     );
     expect(cases).toBe(72);
     expect(up, 'arrivals with the ramp up').toBeGreaterThanOrEqual(24);
     expect(down, 'arrivals with the ramp down').toBeGreaterThanOrEqual(24);
-    expect(upIn / up, 'ramp-only entry, ramp up').toBeGreaterThanOrEqual(0.55);
-    expect(downIn / down, 'ramp-only entry, ramp down').toBeLessThanOrEqual(0.15);
-    expect(vaultIn / cases, 'entry with a timed vault').toBeGreaterThanOrEqual(0.85);
+    expect(upIn / up, 'ramp-only entry, ramp up').toBeGreaterThanOrEqual(0.9);
+    expect(downIn / down, 'ramp-only entry, ramp down').toBeGreaterThanOrEqual(0.9);
+    expect(vaultIn / cases, 'entry with a timed vault').toBeGreaterThanOrEqual(0.95);
     expect(resets, 'resets').toBe(0);
   }, 900_000);
 });

@@ -3,7 +3,7 @@
  *
  * Through the jaws (RIDE_LANDMARKS.whaleJaws s 2605, the jaws curtain is neon/curtains.ts), down a ribbed gullet, then the belly
  * opens: 76 m wide (half width 38), a ribcage dome 30 m up, a HEART on the right wall that pumps the bass ramp
- * (RIDE_LANDMARKS.heartRamp s 2705.5, u +24) and, a little farther on, the mouth of the Heart Chamber behind a rib (s 2735-2790,
+ * (RIDE_LANDMARKS.heartRamp s 2708.5, u +24.5) and, a little farther on, the mouth of the Heart Chamber behind a rib (s 2735-2790,
  * secret E: interiors/heart.ts draws the room and the rib). Past the dome the roof opens into the blowhole and the river slides out
  * (RIDE_LANDMARKS.blowhole s 2841; the soft landing zone 2808-2910 and the rose window are not this file's).
  *

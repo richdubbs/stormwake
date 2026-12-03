@@ -443,8 +443,11 @@ describe('synesthesia layout: items, zones and anchors', () => {
     const heart = heartRamp();
     const organ = organRamp();
     const lip = lipRamp();
+    // the heart ramp pumps 1 m only: its ledge has to be reached on whichever beat a player arrives
+    expect(heart.beat!.rest).toBe(3.7);
+    expect(organ.beat!.rest).toBe(2.4);
     for (const r of [heart, organ]) {
-      expect(r.beat, `${r.s}`).toEqual({ rest: 2.4, offsetBeats: 0 });
+      expect(r.beat!.offsetBeats, `${r.s}`).toBe(0);
       expect(r.height).toBeGreaterThan(r.beat!.rest);
       expect(r.height).toBeLessThan(5);
     }

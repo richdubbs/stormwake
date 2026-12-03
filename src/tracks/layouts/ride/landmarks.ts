@@ -158,9 +158,9 @@ export const RIDE_LANDMARKS = {
   // 8 Swallowed
   whaleJaws: { branch: 0, s: 2605, u: 0, event: 'curtain', note: 'Jaws curtain on the main line, then a ribbed gullet. Hard walls from here to 80 m past the lip.' },
   bellyOpens: { branch: 0, s: 2690, s1: 2800, note: 'The belly: 76 m wide (half width 38), ribcage dome 30 m up, a heart on the right wall that pumps the ramp.' },
-  heartRamp: { branch: 0, s: 2705.5, u: 24, h: 0, event: 'ramp', note: 'Bass ramp 24 wide x 22 long, rest 2.4 m, peak 4.7 m, beat offset 0. Needs about 200 m of nearly straight water after it. AI must not plan on it.' },
+  heartRamp: { branch: 0, s: 2708.5, u: 24.5, h: 0, event: 'ramp', note: 'Bass ramp 24 wide x 26 long, rest 3.7 m, peak 4.7 m, beat offset 0, turned 13.4 degrees out toward the heart; its foot is past where a boat off the belly drop comes back to the water. Needs about 200 m of nearly straight water after it. AI must not plan on it.' },
   mouthHeart: { branch: 0, s: 2735, s1: 2790, side: 1, event: 'fork', note: 'Secrets E (Heart Chamber) and F (Pearl, nested inside E): doorway behind a rib.' },
-  heartLedge: { branch: 0, s: 2745, u: 24, h: 8, note: 'Ledge 39.5 m past the ramp centre, 8 m up; lit only on beats 5-8 of the 16-beat phrase.' },
+  heartLedge: { branch: 0, s: 2744.5, u: 29, h: 2.5, note: 'Ledge from 36 m past the ramp centre, on the line of the ramp, 2.5 m up and climbing to about 8 m; open on every beat, its lamps counting beats 5-8 of the 16-beat phrase.' },
 
   // 9 Blowhole and Rose Window
   blowhole: { branch: 0, s: 2841, u: 0, event: 'enclosed', note: 'Out of the whale: slide out of the blowhole.' },

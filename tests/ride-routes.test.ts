@@ -31,6 +31,7 @@ import {
   KT, createTrackSample, type BoatId, type BranchDef, type RampDef, type TrackLayout, type TrackPos, type WaveSetSpec,
 } from '../src/core/types';
 import { createRig, FLAT_WAVES, type Rig } from '../src/physics/testing';
+import { buildRideRamps } from '../src/tracks/layouts/ride/items';
 import { RIDE_BOOSTER_S, RIDE_CALM_S, RIDE_LANDMARKS } from '../src/tracks/layouts/ride/landmarks';
 import { buildRideMain } from '../src/tracks/layouts/ride/main';
 import {
@@ -477,12 +478,19 @@ describe('the nine hidden routes: geometry (AC-16)', () => {
     }
     // the two halls touch no more than a wall's thickness (the child is a hall beside the room, 28 m centre to centre or more)
     expect(worst, 'plan gap between the Pearl and the Heart Chamber in the middle of the hall').toBeGreaterThan(-1);
-    // the membrane stands where the Pearl's centre line crosses the room's wall
+    // the membrane stands across the Pearl's centre line on its way out of the room
     const membrane = RIDE_ROUTE_ITEMS.destructibles.find((d) => d.branch === B.heart)!;
-    const crossing = spline.samples(B.heart).find((e) => e.s >= membrane.s - 2)!;
+    const station = spline.sampleAt(B.heart, membrane.s, 0, createTrackSample());
+    let along = Infinity;
+    let across = 0;
+    for (const f of spline.samples(B.pearl)) {
+      if (f.s > spline.length(B.pearl) / 2) break;
+      const d = Math.abs((f.x - station.cx) * station.tx + (f.z - station.cz) * station.tz);
+      if (d < along) { along = d; across = (f.x - station.cx) * station.rx + (f.z - station.cz) * station.rz; }
+    }
     expect(Math.abs(marks[B.pearl - 1]!.mouthS - 68)).toBeLessThan(25);
-    expect(Math.abs(membrane.s - 66)).toBeLessThan(10);
-    expect(crossing).toBeDefined();
+    expect(along, 'the Pearl passes the station of the membrane').toBeLessThan(8);
+    expect(Math.abs(across - membrane.u), `the Pearl crosses at u ${across.toFixed(1)}`).toBeLessThan(membrane.width / 2);
   });
 
   it('lets a cursor follow each route end to end with no handover, and the main line with a weave with none either', () => {
@@ -635,10 +643,10 @@ describe('the route builder (routeBuild.ts)', () => {
 
 /** The shipped wave spec's rules without its water: flat, with the beat swell present so the beat-course physics apply. */
 const DRIVE_WAVES: WaveSetSpec = { ...FLAT_WAVES, beatSwell: { gain: 1, wavelength: 38.4, calmAt: [...RIDE_CALM_S] } };
-const BASS = { rest: 2.4, offsetBeats: 0 };
-const HEART_RAMP: RampDef = { branch: 0, s: 2705.5, u: 24, width: 24, length: 22, height: 4.7, kind: 'wood', beat: BASS, hugOff: true, launchMaxVy: 17 };
+/** The three main-line ramps as the track builds them: the stand-ins cannot drift from the shipped heart ramp. */
+const [LIP_RAMP, ORGAN_RAMP, HEART_RAMP] = buildRideRamps() as [RampDef, RampDef, RampDef];
 /** The heart ramp counts as up from three quarters of the way between its rest and its peak. */
-const HEART_UP_M = BASS.rest + 0.75 * (HEART_RAMP.height - BASS.rest);
+const HEART_UP_M = HEART_RAMP.beat!.rest + 0.75 * (HEART_RAMP.height - HEART_RAMP.beat!.rest);
 
 /**
  * The main loop, the nine routes and what lies on them, plus the stand-ins the design raced with: the heart, organ and lip ramps
@@ -653,8 +661,8 @@ function standIn(): TrackLayout {
     destructibles: items.destructibles, gates: items.gates, catastrophes: items.catastrophes,
     ramps: [
       { ...HEART_RAMP },
-      { branch: 0, s: 2897, u: 0, width: 26, length: 30, height: 4.2, kind: 'wood', beat: BASS, hugOff: true },
-      { branch: 0, s: 4412, u: 0, width: 40, length: 32, height: 2.4, kind: 'stone' },
+      { ...ORGAN_RAMP },
+      { ...LIP_RAMP },
       ...items.ramps,
     ],
     boosters: RIDE_BOOSTER_S.map(([s0, s1], k) => ({ branch: 0, s0, s1, accel: 6, maxKt: k === 0 ? 118 : 125, kind: 'vortex' as const })),
@@ -724,7 +732,9 @@ describe('scripted drives: the iris of the Third Eye (AC-15)', () => {
 });
 
 describe('scripted drives: the Heart Chamber over its beating ramp, and the Pearl inside it (AC-13 in small, AC-15)', () => {
-  it('locks the way in to the heartbeat: ramp-only entry with the ramp up, with it down, and with a timed vault', () => {
+  // The design locked this way in to the heartbeat (in with the ramp up, hardly ever with it down). A player cannot choose the
+  // beat on which they reach a ramp, and a ledge that was a wall on most beats read as a broken ramp: it opens on every beat.
+  it('lets a boat in on whichever beat it reaches the heart ramp: with the ramp up, with it down, and with a vault', () => {
     const phases = Array.from({ length: 8 }, (_, i) => (i * PHRASE_BEATS * BEAT_S) / 8);
     const up = [0, 0];
     const low = [0, 0];
@@ -758,9 +768,11 @@ describe('scripted drives: the Heart Chamber over its beating ramp, and the Pear
       if (any) vault[0]++;
     }
     const label = `ramp up ${up[0]}/${up[1]}, ramp low ${low[0]}/${low[1]}, timed vault ${vault[0]}/${vault[1]}`;
-    expect(up[0] / up[1], label).toBeGreaterThanOrEqual(0.55);
-    expect(low[0] / low[1], label).toBeLessThanOrEqual(0.15);
-    expect(vault[0] / vault[1], label).toBeGreaterThanOrEqual(0.85);
+    expect(up[1], label).toBeGreaterThanOrEqual(24);
+    expect(low[1], label).toBeGreaterThanOrEqual(24);
+    expect(up[0] / up[1], label).toBeGreaterThanOrEqual(0.9);
+    expect(low[0] / low[1], label).toBeGreaterThanOrEqual(0.9);
+    expect(vault[0] / vault[1], label).toBeGreaterThanOrEqual(0.95);
   }, 300_000);
 
   it('smashes the membrane and turns in: the Pearl from the Heart Chamber, at least five of six at 70 kt', () => {

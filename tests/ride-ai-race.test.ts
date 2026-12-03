@@ -186,7 +186,7 @@ describe('the ride main loop with ramps and boosters only: 12 boats, 3 laps, rea
     const layout = mainLoopLayout();
     expect(layout.branches.length).toBe(1);
     expect(layout.checkpoints.length).toBe(7);
-    expect(layout.ramps.map((r) => r.s)).toEqual([2705.5, 2897, 4412]);
+    expect(layout.ramps.map((r) => r.s)).toEqual([2708.5, 2897, 4412]);
     expect(layout.boosters.length).toBe(2);
     expect(Math.abs(new TrackSpline(layout.branches).mainLength - RIDE_LAP_M)).toBeLessThan(2);
     expect(layout.pickups.length).toBeGreaterThan(35);

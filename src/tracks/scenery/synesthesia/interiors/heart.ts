@@ -1,11 +1,11 @@
 /**
  * SECRET E, THE HEART CHAMBER: the room (part 17).
  *
- * Branch 5 ('heart-chamber'), 254 m, half width 14 to 16, water y 31-50, inside the whale. Beat-locked jump: the feeder is the heart
- * ramp on the belly's right wall (main s 2705.5, u +24, 24 wide x 22 long, rest 2.4 m, peak 4.7 m on the bass), the mouth a
- * ledge 39.5 m past its centre (s 2745) and 8 m up behind a rib, lit only when the heart beats. Inside: the heart room, its walls
- * contracting on the kick, out through the whale's flank into the nave (main s 2928-2978). The Pearl (pearl.ts) is a child
- * route inside this room.
+ * Branch 5 ('heart-chamber'), 239 m, half width 12 to 21.5, water y 32-48, inside the whale. A jump: the feeder is the heart
+ * ramp on the belly's right wall (main s 2708.5, u +24.5, turned 13.4 degrees out, 24 wide x 26 long, rest 3.7 m, peak 4.7 m on
+ * the bass), the mouth a ledge from 36 m past its centre (s 2744.5), 2.5 m up and climbing, behind a rib. The way in is open on
+ * whichever beat a boat arrives; the lamps still keep the heart's time. Inside: the heart room, its walls contracting on the
+ * kick, out through the whale's flank into the nave (main s 2928-2978). The Pearl (pearl.ts) is a child route inside this room.
  *
  * WHAT IS BUILT (route metres, the Chamber's own distance; the belly itself is ride/belly.ts)
  *  - THE RIB AND THE LAMP ROW, the tell at the mouth (s 0-60). One great whale rib grows out of the flank beyond the right
@@ -13,8 +13,8 @@
  *    the LAMP ROW: four lamps on short posts, 16 m apart (SYN_PATTERNS.lampRow), like the lights of a landing strip. They light
  *    one by one on beats 5, 6, 7 and 8 of the 16-beat phrase, exactly as the heart ramp climbs its four steps (core/beatClock
  *    RAMP_STEP_BEATS), stay lit while the ramp stands up, and go out as it falls on beats 0 to 2. A lamp eases over 0.7 of a beat:
- *    a slow pulse of tiny emitters, never a flash. Dark, the row is four faint embers, so the way in is readable at any time and
- *    lit it says "now". (They stand BESIDE the ledge, not over it: nothing may hang in the 24 m of air over a channel.)
+ *    a slow pulse of tiny emitters, never a flash. Dark, the row is four faint embers, so the way in is readable at any time;
+ *    lit, it keeps time with the ramp. (They stand BESIDE the ledge, not over it: nothing may hang in the 24 m of air over a channel.)
  *  - THE HEART ROOM (s 40-176). A ribbed ventricle (crown 50 m over the water) painted in vein tones. Its walls CONTRACT on the
  *    kick: the geometry rides the course's one beat swell (courseBeat) by up to HEART_PUSH_M metres, never brightness, never
  *    nearer than the 24 m ceiling rule or 2 m to the water edge (heartPush). In the middle hangs the HEART, a 13 m lumpy

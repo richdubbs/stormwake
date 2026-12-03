@@ -272,16 +272,18 @@ export function buildRideCachePods(): PickupDef[] {
 export const RIDE_FEEDER_RAMPS = { heart: 2, organ: 3, bloom: 4 } as const;
 
 /**
- * Both bass ramps rest at 2.4 m and climb in four steps on the build kicks to their peak on the sub boom: 4.2 m the organ
- * ramp, 4.7 m the heart ramp. THE REST HEIGHT IS A JUMP TOO. At 1.2 m the wedge, whose base is at the water of its centre on
- * a falling stretch, had its foot more than a metre under water and a deck of 2 to 3 degrees: a boat arriving on the wrong
- * beat got a bump. Now every phase of the phrase throws a boat at 70 kt and up for 0.8 s or more
- * (tests/synesthesia-ramps.test.ts). The heart ramp's peak is what reaches the Heart Chamber, so the way in still keeps time
- * with the music. Both decks are off the surface hug (RampDef.hugOff), which pulled a slow hop straight back down. The
- * taller, steeper heart deck also has a ceiling on the flight it gives (RampDef.launchMaxVy): without it the fastest hull
- * on Overdrive rose about 36 m over the water, under a ribcage dome 30 m up. Ordinary racing speeds stay under the ceiling.
+ * The bass ramps climb in four steps on the build kicks to their peak on the sub boom: the organ ramp from 2.4 m to 4.2 m,
+ * the heart ramp from 3.7 m to 4.7 m. THE REST HEIGHT IS A JUMP TOO. At 1.2 m the wedge, whose base is at the water of its
+ * centre on a falling stretch, had its foot more than a metre under water and a deck of 2 to 3 degrees: a boat arriving on
+ * the wrong beat got a bump. Now every phase of the phrase throws a boat at 70 kt and up for 0.8 s or more
+ * (tests/synesthesia-ramps.test.ts). THE WAY INTO THE HEART DOES NOT KEEP TIME ANY MORE: it was meant to open on the peak of
+ * the beat alone, and a player cannot choose the beat on which they arrive, so the ledge is now reached on every beat and the
+ * heart ramp moves 1 m, not 2.3 m. Both decks are off the surface hug (RampDef.hugOff), which pulled a slow hop straight back
+ * down. The heart deck also has a ceiling on the flight it gives (RampDef.launchMaxVy): it keeps fast hulls under the
+ * ribcage dome 30 m up and brings them down on the ledge instead of past it.
  */
 const BASS = { rest: 2.4, offsetBeats: 0 } as const;
+const HEART_BASS = { rest: 3.7, offsetBeats: 0 } as const;
 
 /**
  * The three main-line ramps, in this order: the Ego Lip, the organ ramp, the heart ramp (feeder of the Heart Chamber). The two
@@ -295,7 +297,7 @@ export function buildRideRamps(): RampDef[] {
     // Ego Lip: 40 m of the channel; the lip, the climb and the fall face are those of v0.2.0
     { branch: MAIN, s: RIDE_LANDMARKS.lip.s, u: RIDE_LANDMARKS.lip.u, width: 40, length: 32, height: 2.4, kind: 'stone' },
     { branch: MAIN, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 26, length: 30, height: 4.2, kind: 'wood', beat: { ...BASS }, hugOff: true },
-    { branch: MAIN, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 22, height: 4.7, kind: 'wood', beat: { ...BASS }, hugOff: true, launchMaxVy: 17 },
+    { branch: MAIN, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 26, height: 4.7, kind: 'wood', yawDeg: 13.4, beat: { ...HEART_BASS }, hugOff: true, launchMaxVy: 11.9 },
   ];
 }
 

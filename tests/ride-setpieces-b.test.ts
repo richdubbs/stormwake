@@ -943,7 +943,7 @@ describe('the three pieces as the registry builds them', () => {
 // ───────────────────────────── 5. the planted-intrusion self check ─────────────────────────────
 
 describe('the independent clearance check', () => {
-  it('catches a plank planted in a channel (so a pass above means something) and lets one 25 m up through', () => {
+  it('catches a plank planted in a channel (so a pass above means something) and lets one 26 m up through', () => {
     const q = createTrackSample();
     spline.sampleAt(0, 2650, 0, q);
     const plank = (height: number): THREE.Mesh => {
@@ -957,7 +957,8 @@ describe('the independent clearance check', () => {
       return mesh;
     };
     expect(intrusions(channels, [plank(6)]).length).toBe(1);
-    expect(intrusions(channels, [plank(25)])).toEqual([]);
+    // (26 m: the plank is level and 6 m long, and the water under its back end climbs a metre and more up the belly drop)
+    expect(intrusions(channels, [plank(26)])).toEqual([]);
     // and the check really looks at a lot: tens of thousands of points over the three pieces
     expect(surfacePointsChecked).toBeGreaterThan(50_000);
   });

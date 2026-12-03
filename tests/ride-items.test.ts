@@ -276,15 +276,16 @@ describe('ride items: destructibles', () => {
 });
 
 describe('ride items: ramps, boosters, curtains, tunnel, checkpoints, zones', () => {
-  it('stands the lip, organ and heart ramps where the landmarks say, the two bass ramps on one beat schedule', () => {
+  it('stands the lip, organ and heart ramps where the landmarks say, the two bass ramps in step on one beat schedule', () => {
     const [lip, organ, heart] = buildRideRamps();
     expect([heart!.s, heart!.u]).toEqual([RIDE_LANDMARKS.heartRamp.s, RIDE_LANDMARKS.heartRamp.u]);
     expect([organ!.s, organ!.u]).toEqual([RIDE_LANDMARKS.organRamp.s, RIDE_LANDMARKS.organRamp.u]);
     expect([lip!.s, lip!.u]).toEqual([RIDE_LANDMARKS.lip.s, RIDE_LANDMARKS.lip.u]);
-    expect([heart!.width, heart!.length, heart!.height]).toEqual([24, 22, 4.7]);
+    expect([heart!.width, heart!.length, heart!.height]).toEqual([24, 26, 4.7]);
     expect([organ!.width, organ!.length, organ!.height]).toEqual([26, 30, 4.2]);
     expect([lip!.width, lip!.length, lip!.height, lip!.kind]).toEqual([40, 32, 2.4, 'stone']);
-    expect(heart!.beat).toEqual({ rest: 2.4, offsetBeats: 0 });
+    // the heart ramp pumps 1 m only: its ledge has to be reached on whichever beat a player arrives
+    expect(heart!.beat).toEqual({ rest: 3.7, offsetBeats: 0 });
     expect(organ!.beat).toEqual({ rest: 2.4, offsetBeats: 0 });
     expect(lip!.beat).toBeUndefined();
     // the lip's far edge is at the crest, 18 m past the foot of the lip
