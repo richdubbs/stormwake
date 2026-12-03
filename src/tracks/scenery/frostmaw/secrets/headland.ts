@@ -486,9 +486,7 @@ function compose(p: V, rnd: () => number, sx: number, sy: number, sz: number, ti
  * A horn of weathered rock from `y0` to `y1`: broad at the foot, drawn in unevenly to a blunt broken head that leans by (lx, lz),
  * its flanks cut into ribs and gullies and stepped by a few ragged shoulders.
  */
-export function horn(g: GeoBuilder, x: number, z: number, y0: number, y1: number, r: number, seed: number, lx: number, lz: number): void {
-  const ROWS = 13;
-  const SIDES = 15;
+export function horn(g: GeoBuilder, x: number, z: number, y0: number, y1: number, r: number, seed: number, lx: number, lz: number, ROWS = 13, SIDES = 15): void {
   const rows: V[][] = [];
   const centre: Array<[number, number, number]> = [];
   for (let i = 0; i < ROWS; i++) {

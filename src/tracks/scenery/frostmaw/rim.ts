@@ -2,7 +2,8 @@
  * The cliff tops of the open reaches (Shelf Climb, Terrace Steps, Meltwater Cascade): what breaks their skyline up. Seen from the
  * water an even band of land over an even crest of ice read as a concrete dam carried round the course, so snow spills over the
  * lip in heavy lobes of no one width or depth, each rooted back on the plateau and its tongue dying into the face, and weathered
- * rock spurs climb out of the ice and stand over the crest. Static kit geometry, merged with the sector's own.
+ * rock spurs climb out of the ice and stand over the crest. The long frozen banks (terrainStyle's BROKEN_BANKS) get their towers
+ * of ice and rock here too. Static kit geometry, merged with the sector's own.
  */
 import * as THREE from 'three/webgpu';
 import { fbm3 } from '../kit/noise';
@@ -11,13 +12,16 @@ import { mainFrame, shared } from './kit';
 import { wallPoint, type WallHit } from './props';
 import { horn } from './secrets/headland';
 import { sharedOf } from './secrets/kit';
-import { crestAt, crestBreak } from './terrainStyle';
+import { BROKEN_BANKS, bankShape, crestAt, crestBreak } from './terrainStyle';
 
 /** The stretches of the loop whose crests are dressed (main-line s). */
 export const RIM_RANGES: ReadonlyArray<readonly [number, number]> = [[468, 680], [1450, 1905], [3785, 4320]];
 
 /** How far under the crest the lip is looked for, m (the face's last metres are already snow ledge). */
 const LIP_UNDER_M = 4.2;
+
+/** [rows, sides] of the rock horns here: seen from well off, they need far fewer faces than those at a hall's mouth. */
+const FAR_HORN: Readonly<Record<'fine' | 'coarse', readonly [number, number]>> = { fine: [10, 11], coarse: [7, 8] };
 
 type P = [number, number, number];
 
@@ -104,25 +108,73 @@ function spur(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1): bo
   if (low.d < r * 1.2 || clear.blockedColumn(a.x, a.z, y0, y1, r * 1.5, 0, s)) return false;
   const g = ctx.kit.customTerrain(shared(ctx).outcrop, a.x, a.z);
   g.waterY = f0.cy;
-  horn(g, a.x, a.z, y0, y1, r, seed, b.x - a.x, b.z - a.z);
+  const fine = ctx.q.quality === 'low' || ctx.q.quality === 'medium' ? FAR_HORN.coarse : FAR_HORN.fine;
+  horn(g, a.x, a.z, y0, y1, r, seed, b.x - a.x, b.z - a.z, ...fine);
   // a lower tooth beside it, so no spur stands as one post
   const along = (rnd() < 0.5 ? -1 : 1) * r * (0.95 + rnd() * 0.4);
   const next = wallPoint(ctx, s + along, side, crest - LIP_UNDER_M - 3);
   if (next) {
     const c = stand(next, r * 0.2);
-    horn(g, c.x, c.z, y0 + (y1 - y0) * 0.4, y1 - over - rnd() * 3, r * 0.62, seed + 7, 0, 0);
+    horn(g, c.x, c.z, y0 + (y1 - y0) * 0.4, y1 - over - rnd() * 3, r * 0.62, seed + 7, 0, 0, ...FAR_HORN.coarse);
   }
   return true;
 }
 
+/** Builds one cluster of seracs at the foot of a wall (./fjord). */
+export type SeracCluster = (ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1, base: number, r: number, h: number, d: number) => boolean;
+
+/**
+ * The towers of the broken banks: where the bank stands as a headland, seracs climb out of the water against it, and between
+ * them dark buttresses of rock stand up past its top. All behind the channel's edge.
+ */
+function banks(ctx: BuildContext, skipped: (s: number, side: 1 | -1, margin: number) => boolean, cluster: SeracCluster): number {
+  const rnd = ctx.rng('fjord:banks');
+  const coarse = ctx.q.quality === 'low' || ctx.q.quality === 'medium';
+  const rows = coarse ? FAR_HORN.coarse : FAR_HORN.fine;
+  let n = 0;
+  for (const [on, a, b] of BROKEN_BANKS) {
+    for (const side of [-1, 1] as const) {
+      if (on !== 0 && on !== side) continue;
+      for (let s = a + 6 + rnd() * 14; s < b - 6; s += (19 + rnd() * 24) * (coarse ? 1.5 : 1)) {
+        const rock = rnd() < 0.36;
+        const r = 2.2 + rnd() * 2.6;
+        const extra = rnd();
+        if (skipped(s, side, r * 2 + 4)) continue;
+        const f0 = mainFrame(ctx, s, 0, 0);
+        const foot = wallPoint(ctx, s, side, 3.5);
+        if (!foot) continue;
+        const shape = bankShape(side, s);
+        const high = 9 + 25 * shape.tall + extra * 9;
+        if (!rock) {
+          if (cluster(ctx, rnd, s, side, f0.cy - 3, r, high + 3, foot.d)) n++;
+          continue;
+        }
+        const back = wallPoint(ctx, s, side, Math.min(high * 0.72, 8 + 28 * shape.tall));
+        const d = Math.max(r * 1.7 + 0.4, foot.d + r * 0.35);
+        const at = mainFrame(ctx, s, side * (f0.halfWidth + d), 0);
+        const y1 = f0.cy + high;
+        if (!back || sharedOf(ctx).clear.blockedColumn(at.x, at.z, f0.cy - 3, y1, r * 1.55, 0, s)) continue;
+        const g = ctx.kit.customTerrain(shared(ctx).outcrop, at.x, at.z);
+        g.waterY = f0.cy;
+        const lx = (back.x - back.nx * r * 0.5 - at.x) * 0.8; const lz = (back.z - back.nz * r * 0.5 - at.z) * 0.8;
+        horn(g, at.x, at.z, f0.cy - 3.5, y1, r, 9100 + Math.floor(s), lx, lz, ...rows);
+        const beside = mainFrame(ctx, s + r * 1.2, side * (mainFrame(ctx, s + r * 1.2, 0, 0).halfWidth + d + r * 0.2), 0);
+        horn(g, beside.x, beside.z, f0.cy - 3.5, f0.cy + high * (0.3 + extra * 0.3), r * 0.7, 9500 + Math.floor(s), lx * 0.3, lz * 0.3, ...FAR_HORN.coarse);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
 /** Build counts of the last build (tests read them). */
-export interface RimStats { lobes: number; spurs: number }
-let last: RimStats = { lobes: 0, spurs: 0 };
+export interface RimStats { lobes: number; spurs: number; towers: number }
+let last: RimStats = { lobes: 0, spurs: 0, towers: 0 };
 export const rimStats = (): RimStats => last;
 
-export function buildRim(ctx: BuildContext, skipped: (s: number, side: 1 | -1, margin: number) => boolean): void {
+export function buildRim(ctx: BuildContext, skipped: (s: number, side: 1 | -1, margin: number) => boolean, cluster: SeracCluster): void {
   const rnd = ctx.rng('fjord:rim');
-  const coarse = ctx.q.quality === 'low';
+  const coarse = ctx.q.quality === 'low' || ctx.q.quality === 'medium';
   let lobes = 0; let spurs = 0;
   for (const [a, b] of RIM_RANGES) {
     for (const side of [-1, 1] as const) {
@@ -139,5 +191,5 @@ export function buildRim(ctx: BuildContext, skipped: (s: number, side: 1 | -1, m
       }
     }
   }
-  last = { lobes, spurs };
+  last = { lobes, spurs, towers: banks(ctx, skipped, cluster) };
 }

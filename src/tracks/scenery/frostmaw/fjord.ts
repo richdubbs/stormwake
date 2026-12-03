@@ -399,6 +399,6 @@ export const buildFrostmawFjord: SceneryModule = (ctx) => {
   }
   headland(ctx);
   buildOutcrops(ctx, reliefSkipped);
-  buildRim(ctx, reliefSkipped);
+  buildRim(ctx, reliefSkipped, cluster);
   last = { seracs: se, ledges: le };
 };

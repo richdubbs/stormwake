@@ -306,6 +306,28 @@ export function crestBreak(side: -1 | 1, s: number): number {
   return swing * (broad + tower - notch) * columnsBeside(side, s);
 }
 
+/**
+ * The frozen banks seen end on down a long straight (the Icebreaker Strait's left, the Home Glide): [side, main s from, to]. At
+ * one height and depth with level treads they read as a ruled wall, so each is broken into headlands of tall ice, deep bays and
+ * low saddles.
+ */
+export const BROKEN_BANKS: ReadonlyArray<readonly [side: -1 | 0 | 1, s0: number, s1: number]> = [[-1, 2004, 2425], [0, 4296, 4445]];
+
+/** How much of the broken bank's shape applies at (side, main s): 0 away from it and at a doorway. */
+export function bankBreak(side: -1 | 1, s: number): number {
+  let k = 0;
+  for (const [on, a, b] of BROKEN_BANKS) if (on === 0 || on === side) k = Math.max(k, smoothstep(a, a + 26, s) * (1 - smoothstep(b - 26, b, s)));
+  return k <= 0 ? 0 : k * columnsBeside(side, s);
+}
+
+/** The broken bank's own shape: how tall (0 a low saddle, 1 a high headland) and how far its foot stands back (0 proud, 1 a bay). */
+export function bankShape(side: -1 | 1, s: number): { tall: number; back: number } {
+  const head = fbm3(s * 0.027 + side * 9.4, 3.1, side * 2.2, 2);
+  const teeth = ridged3(s * 0.071 + side * 3.3, 0.4, 6.6, 2);
+  const tall = smoothstep(0.34, 0.68, head) * 0.72 + Math.max(0, teeth - 0.5) * 0.85 - Math.max(0, 0.36 - teeth) * 0.5;
+  return { tall: Math.max(0, Math.min(1.15, tall)), back: smoothstep(0.38, 0.64, fbm3(s * 0.041 - side * 5.8, 7.7, 1.3, 2)) };
+}
+
 /** The hidden routes' last stretches, past their shells, where their own cliffs stand in the open: [branch, from route distance]. */
 const OPEN_ENDS: Readonly<Record<number, number>> = { 3: 405, 4: 432, 5: 325 };
 let roomClear: Clearance | null = null;
@@ -398,6 +420,20 @@ export const frostmawTerrainStyle: TerrainStyle = {
     // and the land behind a broken crest heaps up and sinks away by turns, so the band of snow over the ice is of no one depth
     if (broke !== 0) for (const w of [out.a, out.b]) w.hill *= 0.15 + 2.1 * smoothstep(0.34, 0.66, fbm3(q.s * 0.033, q.side * 4.7, 8.1, 2));
     out.mix = smoothstep(0.1, 0.9, q.soft);
+    const torn = q.branch === 0 ? bankBreak(q.side, q.s) : 0;
+    if (torn > 0) {
+      const shape = bankShape(q.side, q.s);
+      const up = Math.max(0, q.yEdge - q.cy);
+      for (const w of [out.a, out.b]) {
+        if (w.type !== 'shelf') continue;
+        w.H += (Math.max(up + 4.5, 8 + 31 * shape.tall) - w.H) * torn;
+        w.reach += (9 + 30 * shape.back - w.reach) * torn;
+        w.ledge *= 1 - torn;
+        w.rough += (5.8 - w.rough) * torn;
+        w.uneven += (1 - w.uneven) * torn;
+        w.hill += (4 + 24 * (1 - shape.back) - w.hill) * torn;
+      }
+    }
     // where the two cliffs cross at that corner each is cut against the other's face: both stand smooth and battered there, so
     // the cut is one sloping edge instead of a row of splinters
     const corner = q.branch === 0 && q.side === 1 ? smoothstep(2250, 2285, q.s) * (1 - smoothstep(2345, 2385, q.s))
