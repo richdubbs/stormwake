@@ -5,16 +5,18 @@
  * is left of the viaduct, runs along its broken girders (a railcar to launch off, a gold core, a jet) and drops back to the canal.
  *
  * THE CLUE (named `kowloon-clue-gapbreach:*`, readable from the canal 100 m before the bay, on every lap): a sealed SERVICE BAY
- * in the left wall, a slatted steel roller shutter with a narrow hazard stripe at its foot and head, in a steel frame lit by a row
- * of small AMBER LAMPS along the header (one every 4.4 m: the registered `breachLamps` pattern) with TORN CABLE ENDS hanging from
- * it. The shutter is drawn until the collapse has landed (world.catastrophes[i].phase 2) and gone after it; the frame and its
- * lamps stay, now around an opening with torn concrete at its jambs and lit rubble at its foot.
+ * in the left wall, a flooded loading dock of three roller shutters between concrete piers, tyre fenders along its lip, the middle
+ * shutter bowed out and split with light leaking through, in a steel frame lit by a row of small AMBER LAMPS along the header (one
+ * every 4.4 m: the registered `breachLamps` pattern) with TORN CABLE ENDS hanging from it. The dock is drawn until the collapse
+ * has landed (world.catastrophes[i].phase 2) and gone after it; the frame and its lamps stay, now around an opening with torn
+ * concrete at its jambs and lit rubble at its foot.
  *
  * THE BROKEN VIADUCT: leaning girders reaching in over the route well above a boat, broken deck slabs overhead with bent steel,
  * an amber hazard lamp on each, walls of the old service galleries on both banks, and the route's rails and lamps (rails.ts).
  */
-import type { SceneryModule } from '../../kit/types';
-import { leanAt, L, staticDraw } from '../city/draw';
+import * as THREE from 'three/webgpu';
+import type { BuildContext, SceneryModule } from '../../kit/types';
+import { leanAt, L, staticDraw, type LayerId, type PaintName } from '../city/draw';
 import { FLOOR, PAL, SECRET_PATTERNS } from './patterns';
 import { PropBuilder, bar, edgeFrame, findRoute, frameAt, mainIndexOf, openingOnWall, slab, wallAt } from './kit';
 import { routeFaces } from './walls';
@@ -23,6 +25,209 @@ export const SEAL_HEIGHT_M = 8;
 export const GIRDER_SPACING_M = 30;
 /** The catastrophe that opens the route (main s 4440, lap 3). */
 export const GAP_CATASTROPHE_ID = 'monorailCollapse';
+
+interface DockSite {
+  s0: number; s1: number; side: -1 | 1;
+  /** A point of the bay's wall plane at main distance s, dy over the water, `in_` metres out into the canal. */
+  P(s: number, dy: number, in_?: number): [number, number, number];
+  wallU(s: number): number;
+  front: [number, number, number];
+  lite: number;
+}
+
+/**
+ * THE SEALED DOCK in the bay's mouth: three roller shutters at their own heights between concrete piers, each under its drum, a
+ * dock lip at the waterline hung with tyre fenders, louvres, windows and pipe runs over them, stencilled bay numbers and a dock
+ * sign. The middle shutter is bowed out and split, with light leaking through the split: this one will give. Everything is in the
+ * parts `seal` and `sealGlow`, which go when the collapse has landed.
+ */
+function dockSeal(ctx: BuildContext, clue: PropBuilder, site: DockSite): void {
+  const { s0, s1, side, P, wallU, front, lite } = site;
+  const seal = clue.textured('seal');
+  const glow = clue.lit('sealGlow', '#d2761a', FLOOR.railIntensity);
+  const rnd = ctx.rng('kowloon:secret:dock');
+  const LIP = 0.85;
+  const PIER = 1.4;
+  const bay = (s1 - s0 - PIER * 2) / 3;
+  /** Screen right, seen from the canal, runs this way along s. */
+  const right = side < 0 ? 1 : -1;
+  const quad = (layer: LayerId, paint: PaintName, p: number, q: number, y0: number, y1: number, in_ = 0, parts = 1): void => {
+    for (let i = 0; i < parts; i++) {
+      const a = p + ((q - p) * i) / parts; const b = p + ((q - p) * (i + 1)) / parts;
+      seal.quad(layer, paint, P(a, y0, in_), P(b, y0, in_), P(a, y1, in_), P(b, y1, in_), front, [a, y0, b, y1]);
+    }
+  };
+  const rod = (layer: LayerId, paint: PaintName, s: number, y: number, in_: number, s2: number, y2: number, in2: number, w: number, h: number): void => {
+    const a = P(s, y, in_); const b = P(s2, y2, in2);
+    seal.beam(layer, paint, a[0], a[1], a[2], b[0], b[1], b[2], w, h);
+  };
+  /** An upright block at s: from y0 to y1, its middle `in_` out of the plane, `depth` through and `width` along the wall. */
+  const post = (layer: LayerId, paint: PaintName, s: number, y0: number, y1: number, in_: number, depth: number, width: number): void => {
+    const f = frameAt(ctx, 0, s, wallU(s) - side * in_, 0);
+    seal.box(layer, paint, f.x, f.y + (y0 + y1) / 2, f.z, depth, y1 - y0, width, f.yaw);
+  };
+  /** A round thing on the dock face whose axis points out into the canal. */
+  const disc = (paint: PaintName, s: number, y: number, in_: number, r: number, t: number, seg: number): void => {
+    const at = P(s, y, in_);
+    const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(front[0], 0, front[2]).normalize());
+    seal.at(L.plain, paint, at[0], at[2]).cyl(new THREE.Matrix4().compose(new THREE.Vector3(...at), turn, new THREE.Vector3(1, 1, 1)), r, r * 0.82, t, seg, 'top');
+  };
+
+  // the dock lip along the whole front, its edge striped, and the tyres hung from it
+  const n = Math.max(6, Math.round((s1 - s0) / 4));
+  for (let i = 0; i < n; i++) {
+    const p = s0 + ((s1 - s0) * i) / n; const q = s0 + ((s1 - s0) * (i + 1)) / n;
+    quad(L.plain, 'concrete', p, q, -0.6, LIP, 0.42);
+    seal.quad(L.plain, 'wet', P(p, LIP, 0.42), P(q, LIP, 0.42), P(p, LIP, 0), P(q, LIP, 0), [0, 1, 0], [p, 0, q, 0.42]);
+    quad(L.hazard, 'concrete', p, q, LIP - 0.2, LIP - 0.02, 0.44);
+  }
+  for (let t = s0 + 1.8; t < s1 - 1.4; t += lite === 2 ? 4.2 : 2.9) {
+    const sag = rnd() * 0.14;
+    disc('black', t, 0.2 - sag, 0.46, 0.54, 0.3, lite ? 8 : 14);
+    disc('charcoal', t, 0.2 - sag, 0.75, 0.24, 0.04, lite ? 6 : 10);
+    if (lite < 2) for (const d of [-0.3, 0.3]) rod(L.plain, 'rust', t + d * 1.4, LIP, 0.47, t + d, 0.58 - sag, 0.66, 0.07, 0.07);
+  }
+
+  const HEIGHTS = [5.3, 6.5, 4.4] as const;
+  const PAINTS_: readonly PaintName[] = ['slate', 'steel', 'teal'];
+  const SEGMENTS: Record<number, string> = { 4: 'fgbc', 5: 'afgcd', 6: 'afgedc' };
+  for (let i = 0; i < 3; i++) {
+    const p = s0 + i * (bay + PIER); const q = p + bay; const top = HEIGHTS[i]!; const mid = (p + q) / 2;
+    const paint = PAINTS_[i]!;
+    for (const g of [p + 0.22, q - 0.22]) post(L.plain, 'charcoal', g, LIP, top, 0.1, 0.3, 0.42);
+    // the drum over the shutter and its end plates
+    for (let k = 0; k < 3; k++) rod(L.corrugated, 'charcoal', p + (bay * k) / 3, top + 0.36, 0.22, p + (bay * (k + 1)) / 3, top + 0.36, 0.22, 0.54, 0.7);
+    for (const g of [p + 0.18, q - 0.18]) post(L.plain, 'grey', g, top - 0.05, top + 0.8, 0.24, 0.66, 0.36);
+    // the wall over the drum, with its louvres and a lit watchman's window where there is height for them
+    quad(L.plain, i === 1 ? 'concrete' : 'concreteWarm', p, q, top + 0.7, SEAL_HEIGHT_M + 0.15, -0.04, 3);
+    const room = SEAL_HEIGHT_M - top - 0.7;
+    if (room > 1.6) {
+      const y0 = top + 1.05; const y1 = Math.min(y0 + 1.1, SEAL_HEIGHT_M - 0.7);
+      for (const [at, lit] of [[mid - bay * 0.28, false], [mid + bay * 0.28, i === 2]] as const) {
+        quad(L.plain, 'charcoal', at - 1.3, at + 1.3, y0 - 0.12, y1 + 0.12, 0.0);
+        quad(lit ? L.carWindows : L.shutter, lit ? 'silver' : 'grey', at - 1.15, at + 1.15, y0, y1, 0.04);
+        rod(L.plain, 'concrete', at - 1.4, y0 - 0.18, 0.12, at + 1.4, y0 - 0.18, 0.12, 0.24, 0.14);
+      }
+    }
+    if (i === 1) continue;
+    // the shutter: slats, a bottom bar with its lifting eyes, and the bay's number stencilled on it
+    quad(L.shutter, paint, p + 0.22, q - 0.22, LIP, top, 0.02, 3);
+    for (let k = 0; k < 3; k++) rod(L.plain, 'charcoal', p + 0.22 + ((bay - 0.44) * k) / 3, LIP + 0.14, 0.1, p + 0.22 + ((bay - 0.44) * (k + 1)) / 3, LIP + 0.14, 0.1, 0.18, 0.26);
+    for (const d of [-0.22, 0.22]) disc('silver', mid + bay * d, LIP + 0.4, 0.06, 0.16, 0.1, 8);
+    const cy = LIP + (top - LIP) * 0.54; const H2 = Math.min(1.25, (top - LIP) * 0.3); const W2 = 0.68; const t = 0.26;
+    const bar2 = (x0: number, x1: number, y0: number, y1: number): void => {
+      const a = mid + right * x0; const b = mid + right * x1;
+      quad(L.plain, 'white', Math.min(a, b), Math.max(a, b), cy + y0, cy + y1, 0.08);
+    };
+    for (const seg of SEGMENTS[i === 0 ? 4 : 6]!) {
+      if (seg === 'a') bar2(-W2 + 0.1, W2 - 0.1, H2 - t, H2);
+      if (seg === 'g') bar2(-W2 + 0.1, W2 - 0.1, -t / 2, t / 2);
+      if (seg === 'd') bar2(-W2 + 0.1, W2 - 0.1, -H2, -H2 + t);
+      if (seg === 'f') bar2(-W2, -W2 + t, 0.08, H2);
+      if (seg === 'b') bar2(W2 - t, W2, 0.08, H2);
+      if (seg === 'e') bar2(-W2, -W2 + t, -H2, -0.08);
+      if (seg === 'c') bar2(W2 - t, W2, -H2, -0.08);
+    }
+  }
+
+  // the dock's own sign over the first bay, and a goods hoist's beam standing out over the third
+  {
+    const mid = s0 + bay / 2;
+    quad(L.plain, 'black', mid - 2.6, mid + 2.6, 6.28, 7.38, 0.08);
+    quad(L.signs, 'white', mid - 2.45, mid + 2.45, 6.4, 7.26, 0.11);
+    const hoist = s1 - bay * 0.34;
+    rod(L.hull, 'craneYellow', hoist, 7.05, -0.05, hoist, 7.05, 0.92, 0.24, 0.34);
+    rod(L.plain, 'steel', hoist, 6.9, 0.84, hoist, 5.55, 0.84, 0.07, 0.07);
+    post(L.plain, 'craneYellow', hoist, 5.2, 5.6, 0.82, 0.22, 0.34);
+  }
+
+  // the piers between the bays, each with its striped foot and a drain pipe, and the pipe run carried across them
+  for (let k = 0; k < 2; k++) {
+    const pc = s0 + (k + 1) * bay + k * PIER + PIER / 2;
+    post(L.plain, 'concrete', pc, -0.8, SEAL_HEIGHT_M + 0.15, 0.18, 0.86, PIER);
+    post(L.hazard, 'concrete', pc, LIP, LIP + 0.95, 0.2, 0.9, PIER + 0.06);
+    post(L.plain, 'concreteWarm', pc, 5.75, 6.05, 0.22, 0.98, PIER + 0.14);
+    const at = P(pc + 0.34, -0.4, 0.74);
+    seal.at(L.plain, 'rust', at[0], at[2]).cyl(new THREE.Matrix4().makeTranslation(at[0], at[1], at[2]), 0.14, 0.14, 8, lite ? 5 : 8, 'none');
+    for (const y of [2.5, 4.6, 6.9]) post(L.plain, 'steel', pc + 0.34, y, y + 0.14, 0.7, 0.3, 0.4);
+  }
+  for (let i = 0; i < n; i++) {
+    const p = s0 + 0.7 + ((s1 - s0 - 1.4) * i) / n; const q = s0 + 0.7 + ((s1 - s0 - 1.4) * (i + 1)) / n;
+    rod(L.plain, 'orange', p, 7.62, 0.7, q, 7.62, 0.7, 0.24, 0.24);
+    rod(L.plain, 'steel', p, 7.3, 0.66, q, 7.3, 0.66, 0.12, 0.12);
+  }
+
+  // THE BAY THAT WILL GIVE: the middle shutter bowed out by what is behind it, split from corner to head with light in the split
+  const p = s0 + bay + PIER; const q = p + bay; const top = HEIGHTS[1];
+  const U = lite === 2 ? 4 : 8; const V = lite === 2 ? 4 : 9;
+  const bow = (u: number, v: number): number => 0.58 * Math.sin(Math.PI * Math.pow(u, 0.82)) * Math.sin(Math.PI * Math.pow(v, 0.85));
+  const sOf = (u: number): number => p + 0.22 + u * (q - p - 0.44);
+  const yOf = (v: number): number => LIP + v * (top - LIP);
+  const G = (u: number, v: number): [number, number, number] => P(sOf(u), yOf(v), 0.02 + bow(u, v));
+  for (let i = 0; i < U; i++) for (let j = 0; j < V; j++) {
+    const a = G(i / U, j / V); const b = G((i + 1) / U, j / V); const c = G(i / U, (j + 1) / V); const d = G((i + 1) / U, (j + 1) / V);
+    const norm = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).cross(new THREE.Vector3(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
+    if (norm.x * front[0] + norm.z * front[2] < 0) norm.negate();
+    seal.quad(L.shutter, (i * 3 + j) % 7 === 0 ? 'grey' : 'steel', a, b, c, d, [norm.x, norm.y, norm.z], [sOf(i / U), yOf(j / V), sOf((i + 1) / U), yOf((j + 1) / V)]);
+  }
+  /**
+   * A split torn through the slats along `pts` (u, v and the half width of the opening in metres): ragged, with black torn
+   * edges and the light inside showing only through the opening itself.
+   */
+  const split = (pts: ReadonlyArray<readonly [number, number, number]>): void => {
+    const line: Array<[number, number, number]> = [];
+    const pieces = lite === 2 ? 2 : 5;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [u0, v0, w0] = pts[i]!; const [u1, v1, w1] = pts[i + 1]!;
+      for (let k = 0; k < pieces; k++) {
+        const t = k / pieces; const jag = k === 0 ? 0 : (rnd() - 0.5) * 0.32;
+        line.push([sOf(u0 + (u1 - u0) * t) + jag, yOf(v0 + (v1 - v0) * t) - jag * 0.5, (w0 + (w1 - w0) * t) * (k === 0 ? 1 : 0.45 + rnd() * 1.1)]);
+      }
+    }
+    const end = pts[pts.length - 1]!;
+    line.push([sOf(end[0]), yOf(end[1]), end[2]]);
+    const unit = (x: number): number => Math.min(1, Math.max(0, x));
+    const on = (s: number, y: number, lift: number): [number, number, number] => P(s, y, 0.02 + bow(unit((s - p - 0.22) / (q - p - 0.44)), unit((y - LIP) / (top - LIP))) + lift);
+    for (let i = 0; i < line.length - 1; i++) {
+      const [s, y, w] = line[i]!; const [s2, y2, w2] = line[i + 1]!;
+      const d = Math.hypot(s2 - s, y2 - y) || 1; const ps = -(y2 - y) / d; const py = (s2 - s) / d;
+      const edge = (k: number, lift: number): [number, number, number][] => [
+        on(s - ps * w * k, y - py * w * k, lift), on(s2 - ps * w2 * k, y2 - py * w2 * k, lift),
+        on(s + ps * w * k, y + py * w * k, lift), on(s2 + ps * w2 * k, y2 + py * w2 * k, lift),
+      ];
+      const [a, b, c, e] = edge(1.55, 0.07);
+      seal.quad(L.plain, 'black', a!, b!, c!, e!, front, [0, 0, 1, 1]);
+      const lit = edge(1, 0.1);
+      const col = new THREE.Vector3(...lit[1]!).sub(new THREE.Vector3(...lit[0]!));
+      const row = new THREE.Vector3(...lit[2]!).sub(new THREE.Vector3(...lit[0]!));
+      const faces = col.cross(row);
+      glow.grid(2, 2, lit.flat(), { flip: faces.x * front[0] + faces.z * front[2] < 0 });
+    }
+  };
+  split([[0.33, 0.04, 0.03], [0.42, 0.18, 0.24], [0.43, 0.32, 0.2], [0.54, 0.46, 0.56], [0.55, 0.6, 0.34], [0.64, 0.76, 0.14], [0.68, 0.97, 0.02]]);
+  split([[0.54, 0.46, 0.16], [0.4, 0.55, 0.07], [0.28, 0.53, 0.01]]);
+  // what is left of the slats still crosses the opening, bent outward: the light shows between them
+  for (const [v, u0, u1, out] of [[0.2, 0.3, 0.56, 0.2], [0.37, 0.34, 0.66, 0.3], [0.52, 0.4, 0.7, 0.24], [0.66, 0.5, 0.7, 0.18]] as const) {
+    const um = (u0 + u1) / 2 + (rnd() - 0.5) * 0.08; const dv = (rnd() - 0.5) * 0.05;
+    rod(L.plain, 'steel', sOf(u0), yOf(v), bow(u0, v) + 0.09, sOf(um), yOf(v + dv), bow(um, v + dv) + out, 0.06, 0.15);
+    rod(L.plain, 'grey', sOf(um), yOf(v + dv), bow(um, v + dv) + out, sOf(u1), yOf(v + dv * 2.4), bow(u1, v + dv * 2.4) + 0.09, 0.06, 0.13);
+  }
+  // slats torn loose and hanging out of the split, the cracked wall over the drum and what has fallen on the lip
+  rod(L.plain, 'silver', sOf(0.52), yOf(0.5), 0.62, sOf(0.83), yOf(0.12), 0.86, 0.14, 0.3);
+  rod(L.plain, 'grey', sOf(0.4), yOf(0.34), 0.58, sOf(0.13), yOf(0.04), 0.82, 0.12, 0.26);
+  rod(L.plain, 'steel', sOf(0.63), yOf(0.7), 0.56, sOf(0.9), yOf(0.58), 0.8, 0.1, 0.22);
+  let at: [number, number] = [sOf(0.7), top + 0.74];
+  for (let i = 0; i < 4; i++) {
+    const next: [number, number] = [at[0] + (i % 2 ? -0.7 : 0.95), at[1] + 0.24];
+    rod(L.plain, 'black', at[0], at[1], 0.02, next[0], Math.min(SEAL_HEIGHT_M, next[1]), 0.02, 0.1, 0.12);
+    at = next;
+  }
+  for (let i = 0; i < 9; i++) {
+    const t = sOf(0.12 + rnd() * 0.76); const k = 0.22 + rnd() * 0.42;
+    const f = P(t, LIP + k * 0.35, 0.18 + rnd() * 0.22);
+    seal.box(L.plain, i % 2 ? 'concrete' : 'concreteWarm', f[0], f[1], f[2], k, k * 0.7, k * 1.2, rnd() * 3, rnd() - 0.5, rnd() - 0.5);
+  }
+}
 
 export const buildGap: SceneryModule = (ctx) => {
   const r = findRoute(ctx, 'monorail-gap');
@@ -46,16 +251,9 @@ export const buildGap: SceneryModule = (ctx) => {
     const b = frameAt(ctx, 0, s1, wallU(s1), 0);
     const m = frameAt(ctx, 0, (s0 + s1) / 2, wallU((s0 + s1) / 2), 0);
     const P = (s: number, dy: number, in_ = 0): [number, number, number] => { const f = frameAt(ctx, 0, s, wallU(s) - side * in_, dy); return [f.x, f.y, f.z]; };
-    // the roller shutter, flush with the wall: slats, a guide at each end, hazard stripes at head and foot. It goes with the collapse
-    const seal = clue.textured('seal');
-    const n = Math.max(3, Math.round((s1 - s0) / 4));
+    // the sealed loading dock, flush with the wall (it goes with the collapse)
+    dockSeal(ctx, clue, { s0, s1, side, P, wallU, front: [-side * m.rx, 0, -side * m.rz], lite: draw.lite });
     const [nx, nz] = [-side * m.rx, -side * m.rz];
-    for (let i = 0; i < n; i++) {
-      const p = s0 + ((s1 - s0) * i) / n; const q = s0 + ((s1 - s0) * (i + 1)) / n;
-      seal.quad(L.shutter, 'steel', P(p, -0.4), P(q, -0.4), P(p, SEAL_HEIGHT_M), P(q, SEAL_HEIGHT_M), [nx, 0, nz], [p, 0, q, SEAL_HEIGHT_M + 0.4]);
-      seal.quad(L.hazard, 'concrete', P(p, 0.55, 0.05), P(q, 0.55, 0.05), P(p, 1.15, 0.05), P(q, 1.15, 0.05), [nx, 0, nz], [p, 0, q, 0.6]);
-      seal.quad(L.hazard, 'concrete', P(p, SEAL_HEIGHT_M - 0.5, 0.05), P(q, SEAL_HEIGHT_M - 0.5, 0.05), P(p, SEAL_HEIGHT_M, 0.05), P(q, SEAL_HEIGHT_M, 0.05), [nx, 0, nz], [p, 0, q, 0.5]);
-    }
     // the steel frame: two uprights and a header, a thin amber line inside it and a row of lamps along its top
     const steel = clue.textured('steelframe');
     const frame = clue.lit('frame', PAL.amber, FLOOR.lampIntensity - 0.6);
@@ -64,7 +262,7 @@ export const buildGap: SceneryModule = (ctx) => {
       slab(frame, p.x - Math.sin(p.yaw) * inner * 0.72 - side * p.rx * 0.34, p.y + 0.4, p.z - Math.cos(p.yaw) * inner * 0.72 - side * p.rz * 0.34, 0.12, SEAL_HEIGHT_M - 0.4, 0.12, p.yaw);
     }
     const h0 = P(s0, SEAL_HEIGHT_M + 0.7); const h1 = P(s1, SEAL_HEIGHT_M + 0.7);
-    steel.beam(L.corrugated, 'rust', h0[0], h0[1], h0[2], h1[0], h1[1], h1[2], 1.1, 1.2);
+    steel.beam(L.hull, 'steel', h0[0], h0[1], h0[2], h1[0], h1[1], h1[2], 1.1, 1.2);
     const g0 = P(s0, SEAL_HEIGHT_M + 0.08, 0.5); const g1 = P(s1, SEAL_HEIGHT_M + 0.08, 0.5);
     bar(frame, g0[0], g0[1], g0[2], g1[0], g1[1], g1[2], 0.1, 0.14);
     const lamps = clue.lit('lamps', PAL.amber, FLOOR.lampIntensity + 0.4);
@@ -88,8 +286,10 @@ export const buildGap: SceneryModule = (ctx) => {
       update(_dt, _time, _camera, world): void {
         // before the collapse has landed (or with no race on screen) the bay is sealed
         const landed = ci >= 0 && world !== null && world.catastrophes[ci]?.phase === 2;
-        const seal2 = meshes.get('seal');
-        if (seal2 && seal2.visible === landed) seal2.visible = !landed;
+        for (const label of ['seal', 'sealGlow']) {
+          const mesh = meshes.get(label);
+          if (mesh && mesh.visible === landed) mesh.visible = !landed;
+        }
       },
     });
     // torn concrete round the opening (the shutter hides it until it goes). Every piece is joined to the frame: the jambs are left
@@ -128,7 +328,7 @@ export const buildGap: SceneryModule = (ctx) => {
       if (routeUnder(mid[0], mid[2], mid[1]) || routeUnder(P((p + q) / 2, base, 0)[0], P((p + q) / 2, base, 0)[2], mid[1])) continue;
       const front: [number, number, number] = [nx, 0, nz];
       const top = 6.4 + (i % 3 === 1 ? 1.6 : 0);
-      draw.quad(L.corrugated, 'rust', P(p, base - 0.9, -0.05), P(q, base - 0.9, -0.05), P(p, base + 0.2, -0.05), P(q, base + 0.2, -0.05), front, [p, 0, q, 1.1]);
+      draw.quad(L.corrugated, 'slate', P(p, base - 0.9, -0.05), P(q, base - 0.9, -0.05), P(p, base + 0.2, -0.05), P(q, base + 0.2, -0.05), front, [p, 0, q, 1.1]);
       draw.quad(L.tenementB, i % 2 ? 'teal' : 'rose', P(p, base + 0.2, -0.2), P(q, base + 0.2, -0.2), P(p, base + top, -0.2), P(q, base + top, -0.2), front, [p, 0, q, top - 0.2]);
       for (const y of [base + 0.2, base + 3.4, base + top]) draw.quad(L.plain, 'concrete', P(p, y - 0.18, 0.2), P(q, y - 0.18, 0.2), P(p, y + 0.12, 0.2), P(q, y + 0.12, 0.2), front, [p, 0, q, 0.3]);
       draw.quad(L.plain, 'concrete', P(p, base - 0.9, -0.05), P(q, base - 0.9, -0.05), P(p, base - 0.9, -3), P(q, base - 0.9, -3), [0, -1, 0], [p, 0, q, 3]);
