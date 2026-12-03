@@ -141,6 +141,21 @@ function prepareLandCap(layout: TrackLayout, spline: TrackSpline): void {
   }
 }
 
+/** Over the cavern: points along its axis, each with the height above its water that its air reaches and the reach around it. */
+let caveAir: CapPoint[] = [];
+
+function prepareCaveAir(layout: TrackLayout, spline: TrackSpline): void {
+  const q = createTrackSample();
+  caveAir = [];
+  for (const t of layout.tunnels) {
+    if (t.branch !== 0) continue;
+    for (let s = t.s0 - 12; s <= t.s1 + 12; s += 8) {
+      spline.sampleAt(0, s, 0, q);
+      caveAir.push({ x: q.cx, z: q.cz, y: q.cy + t.height * 1.1 + 1.5, hw: q.halfWidth + 18 });
+    }
+  }
+}
+
 /** The land at (x, z) held down near every lower stretch (see LAND_CAP). */
 export function capLand(x: number, z: number, h: number): number {
   let cap = Infinity;
@@ -245,6 +260,18 @@ export const calderaTerrainStyle: TerrainStyle = {
 
   prepare(layout: TrackLayout, spline: TrackSpline): void {
     prepareLandCap(layout, spline);
+    prepareCaveAir(layout, spline);
+  },
+
+  /**
+   * The low island's ribbons, on the inside of the basin turn, end two hundred metres in from the turn on top of the cave's massif.
+   * The face of rock that closes such an end drops far under any ground and so stood through the cave's bends as a smooth sheet a
+   * hundred and sixty metres tall: over the cave it stops above the roof.
+   */
+  skirtFloor(x: number, z: number): number {
+    let floor = -Infinity;
+    for (const p of caveAir) if (p.y > floor && (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z) < p.hw * p.hw) floor = p.y;
+    return floor;
   },
 
   omitRow(branch: number, s: number): boolean {

@@ -15,6 +15,7 @@
  */
 import type { BuildContext, SceneryModule, TrackFrame } from '../kit/types';
 import type { TunnelShellInfo } from '../terrain/api';
+import { footing } from './art/footing';
 import { boulder, cluster, columnBetween, jointed, spike, talus } from './art/geo';
 import { crack, LavaSet, type LavaRow } from './art/lava';
 import { rock } from './art/materials';
@@ -332,6 +333,9 @@ export const cavernModule: SceneryModule = (ctx) => {
     }
     info.fissures++;
   }
+
+  // broken rock along the foot of both walls: the bends of the cave meet the water in heaps and stumps
+  for (const side of [-1, 1] as const) footing(ctx, 0, s0 + 22, s1 - 18, side, ctx.rng(`cavern:footing:${side}`));
 
   roofVeins(ctx, tun, set, rnd, info);
   massifTop(ctx, set, rnd);

@@ -256,6 +256,7 @@ function buildStud(ctx: BuildContext, st: StudSpec, i: number): void {
   // medium draws every other stud and low every fourth: the rows still read, at a fraction of the cost
   if (ctx.quality === 'medium' && Math.floor(i / 2) % 2 === 1) return;
   if (ctx.quality === 'low' && Math.floor(i / 2) % 4 !== 0) return;
+  if (ctx.quality === 'high' && Math.floor(i / 2) % 5 === 4) return;
   const col = st.side < 0 ? PAL.left : PAL.right;
   // a squat glowing shard, four facets: there are nearly two thousand of them
   ctx.kit.emissive(col, LANTERN_I.stud, st.x, st.z).add(studGeo(), xf(st.x, st.y - 0.14, st.z, 0.4, 0.36, 0.32, st.yaw + 0.4));

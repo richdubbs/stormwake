@@ -84,8 +84,8 @@ function house(ctx: BuildContext, surf: Surf, x: number, y: number, z: number, y
 /** A drift of ash with wind ripples, a heightfield mound. */
 function drift(ctx: BuildContext, x: number, y: number, z: number, rx: number, rz: number, h: number, yaw: number, seed: number): void {
   const full = ctx.quality === 'ultra' || ctx.quality === 'high';
-  const n = full ? 22 : 12;
-  const m = full ? 14 : 8;
+  const n = full ? 18 : 12;
+  const m = full ? 11 : 8;
   const pts = new Float32Array((m + 1) * (n + 1) * 3);
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);

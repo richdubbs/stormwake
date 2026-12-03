@@ -1,13 +1,13 @@
 /**
  * CALDERA ABYSS lantern head: a squat iron cup, a faceted ember glass standing in it, thin iron bars up its corners and a wide
- * hooded cap, so a marker light reads as a lamp in a housing and never as a glowing tile. 36 triangles (28 on the lean presets,
- * which leave the bars off). Build time only.
+ * hooded cap, so a marker light reads as a lamp in a housing and never as a glowing tile. 30 triangles (20 on the lean presets,
+ * which leave the bars and the soffit off). Build time only.
  */
 import * as THREE from 'three/webgpu';
 import { GeoBuilder, xf } from '../../kit/GeoBuilder';
 
 /** Heights and radii of the head at size 1 (m). */
-export const LANTERN_SHAPE = { glassY: 0.36, glassR: 0.24, capR: 0.42, top: 0.92 } as const;
+export const LANTERN_SHAPE = { glassY: 0.36, glassR: 0.28, capR: 0.42, top: 0.92 } as const;
 
 type V = [number, number, number];
 
@@ -23,12 +23,12 @@ const ring = (n: number, k: number, r: number, y: number): V => {
   return [Math.cos(a) * r, y, Math.sin(a) * r];
 };
 
-/** The glass: a six-sided drop, its lower tip down in the cup and its upper one up under the cap. */
+/** The glass: a four-sided drop, its lower tip down in the cup and its upper one up under the cap (there are hundreds). */
 function glassShape(): THREE.BufferGeometry {
   const v: number[] = [];
-  for (let k = 0; k < 6; k++) {
-    const a = ring(6, k, LANTERN_SHAPE.glassR, 0.33);
-    const b = ring(6, k + 1, LANTERN_SHAPE.glassR, 0.33);
+  for (let k = 0; k < 4; k++) {
+    const a = ring(4, k, LANTERN_SHAPE.glassR, 0.33);
+    const b = ring(4, k + 1, LANTERN_SHAPE.glassR, 0.33);
     v.push(...a, ...b, 0, 0.02, 0);
     v.push(...b, ...a, 0, 0.82, 0);
   }
@@ -48,11 +48,10 @@ function housingShape(bars: boolean): THREE.BufferGeometry {
     // the cap: a low four-sided hood
     v.push(...ring(4, k, LANTERN_SHAPE.capR, 0.62), 0, LANTERN_SHAPE.top, 0, ...ring(4, k + 1, LANTERN_SHAPE.capR, 0.62));
   }
-  // the cup's floor and the hood's soffit
-  for (const [r, y] of [[0.17, 0], [LANTERN_SHAPE.capR, 0.62]] as const) {
-    v.push(...ring(4, 0, r, y), ...ring(4, 1, r, y), ...ring(4, 2, r, y), ...ring(4, 0, r, y), ...ring(4, 2, r, y), ...ring(4, 3, r, y));
-  }
   if (bars) {
+    // the hood's soffit (the cup stands on its post: its floor is never seen)
+    const r = LANTERN_SHAPE.capR;
+    v.push(...ring(4, 0, r, 0.62), ...ring(4, 1, r, 0.62), ...ring(4, 2, r, 0.62), ...ring(4, 0, r, 0.62), ...ring(4, 2, r, 0.62), ...ring(4, 3, r, 0.62));
     for (let k = 0; k < 4; k++) {
       const ang = (k / 4) * Math.PI * 2;
       const c = Math.cos(ang);

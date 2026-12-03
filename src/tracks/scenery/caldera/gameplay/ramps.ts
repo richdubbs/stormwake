@@ -114,7 +114,7 @@ const ropeBow = (r: R, x: number, z: number, t: number): number => Math.sin(t * 
 
 /** Where the rows of a flow's deck stand within one rope, measured on from its crease (m): close together where the crease turns. */
 const ropeSteps = (lean: number): readonly number[] =>
-  lean >= 2 ? [0, 0.55] : lean >= 1.5 ? [0, 0.2, 0.95, 2.15] : lean > 1 ? [0, 0.15, 0.6, 1.5, 2.28] : [0, 0.13, 0.42, 1.1, 1.85, 2.31];
+  lean >= 2 ? [0, 0.55] : lean >= 1.5 ? [0, 0.4, 2.05] : lean >= 1.2 ? [0, 0.2, 0.95, 2.15] : lean > 1 ? [0, 0.15, 0.6, 1.5, 2.28] : [0, 0.13, 0.42, 1.1, 1.85, 2.31];
 const ropeDeep = (x: number, z: number): number => 0.1 + 0.12 * Math.max(0, Math.min(1, wob(x * 0.23 + 3.1, z * 0.19) + 0.45));
 
 /** One crease of a flow's deck as the mesh has it: a point and a depth for every column. */

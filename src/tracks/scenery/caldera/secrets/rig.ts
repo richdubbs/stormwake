@@ -13,6 +13,7 @@ import * as THREE from 'three/webgpu';
 import { GroupSink } from '../../dynamic/propGeo';
 import type { BuildContext, TrackFrame } from '../../kit/types';
 import { boulder, cluster, mast, pipe, talus } from '../art/geo';
+import { footing } from '../art/footing';
 import { cagedLantern } from '../art/lamp';
 import { rock } from '../art/materials';
 import { blocksRoute } from '../clear';
@@ -82,6 +83,9 @@ export function buildRig(ctx: BuildContext, site: SecretSite): void {
     cluster(k, stand.x, stand.y - 9, stand.z, 4.4, 10.4, rnd, { col: 1.2, taper: 0.92, jitter: 0.06, skip: keep });
     talus(k, stand.x - stand.rx * 1.5, stand.y - 0.8, stand.z - stand.rz * 1.5, 4.6, 6, 1.1, rnd);
   }
+
+  // broken rock along the foot of the route's walls (rock of the island, there before and after the collapse)
+  for (const side of [-1, 1] as const) footing(ctx, site.branch, 12, g.length - 16, side, ctx.rng(`secret:rig:footing:${side}`), { every: 16, ribs: 0.7, rise: [5, 8] });
 
   // the derrick before and after: one geometry, built twice (upright; lying along the rim, down the course)
   const up = new THREE.Group();

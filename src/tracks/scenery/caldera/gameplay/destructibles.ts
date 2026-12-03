@@ -143,11 +143,11 @@ function slab(ctx: BuildContext, def: DestructibleDef, f: TrackFrame, i: number,
   }
   // an iron torch on each end of the crest
   const iron = batch.of(ctx.materials.surface('rustSteel'));
-  const coals = batch.of(ctx.materials.emissive(PAL.magmaHot, 2.2));
   for (const end of [-1, 1] as const) {
     const top = end < 0 ? joints[0]! : joints[cols]!;
     const p = world(end * (W / 2 - 0.42), top - 0.1, 0);
-    torchBasket(iron, coals, p[0], p[1], p[2], flames, rnd);
+    // (the coals burn in the band's own amber: one draw a barrier saved)
+    torchBasket(iron, amber, p[0], p[1], p[2], flames, rnd);
   }
 }
 

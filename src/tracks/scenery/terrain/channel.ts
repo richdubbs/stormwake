@@ -214,6 +214,12 @@ function profilePass(
           sp.d[i * K + k] = k === 0 ? 0 : compress(dA[k]!, c);
           sp.y[i * K + k] = yEdge + hA[k]!;
         }
+        if (style.skirtFloor && mats[si]![i]!.shortSkirt === true) {
+          // the last node is the foot of the skirt's face: held above what the style keeps clear under it, never above the node it hangs from
+          const o = i * K + K - 1;
+          const floor = style.skirtFloor(env.ex + env.ox * sp.d[o]!, env.ez + env.oz * sp.d[o]!);
+          if (floor > sp.y[o]!) sp.y[o] = Math.min(floor, sp.y[o - 1]!);
+        }
       }
     }
     out.push({ bs, floorSpecs, mats, prof: { branch, stations: bs, K, faceNodes, sides } });

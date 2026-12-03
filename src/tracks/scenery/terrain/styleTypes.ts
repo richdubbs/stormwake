@@ -196,6 +196,11 @@ export interface TerrainStyle {
   prepare?(layout: TrackLayout, spline: TrackSpline): void;
   /** Extra station rows (branch distances) the style wants exactly, so its design hand-overs start on a row. */
   stationBreaks?(branch: number): readonly number[];
+  /**
+   * ADDITIVE, opt-in: the absolute height the face of a short skirt (WallSpec.shortSkirt) may not reach below at world (x, z),
+   * because something that must stay clear lies under it (a cave). Absent, or -Infinity: the face drops its full depth.
+   */
+  skirtFloor?(x: number, z: number): number;
   /** Ranges where a sector module builds its own wall: the generic wall is omitted there. */
   skips(layout: TrackLayout, spline: TrackSpline): SkipRange[];
   tunnel(def: TunnelDef, index: number): TunnelStyle;

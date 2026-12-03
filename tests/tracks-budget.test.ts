@@ -473,10 +473,16 @@ const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
 // jets. Every figure stays under the ceiling above; the five volcanoes are separate meshes on high and up (a few draws more).
 // (Measured after round 2, same columns: extreme 18 229 887 54/75 784/816, ultra 22 233 887 46/65 756/789,
 // high 22 233 792 47/65 673/704, medium 74 278 502 46/67 244/347, low 73 293 420 45/65 184/281.)
+// Round 3 raised only the median view of extreme (785k to 790k) and high (678k to 680k), both to the ceiling above: the ramps are
+// ropey lava with their own relief, the toppled rig lies as a burning wreck, the Geyser Ledge bank, the vault's exit wall and the
+// foot of the cave and rig-route walls are columns and fallen rock where they were smooth sheets. Paid for in part by leaner
+// lantern heads, ash drifts, volcano cones and edge studs.
+// (Measured after round 3: extreme 18 233 892 54/73 786/815, ultra 22 237 892 47/65 760/790, high 22 237 796 47/65 679/705,
+// medium 74 282 505 47/67 243/349, low 73 297 423 46/66 185/281.)
 const CALDERA_LIMITS: Record<QualityPreset, Limits> = {
-  extreme: { kitMeshes: 32, meshes: 236, triangles: 895000, drawsMedian: 63, drawsP95: 88, trisMedian: 785000, trisP95: 816000 },
+  extreme: { kitMeshes: 32, meshes: 236, triangles: 895000, drawsMedian: 63, drawsP95: 88, trisMedian: 790000, trisP95: 816000 },
   ultra: { kitMeshes: 36, meshes: 242, triangles: 895000, drawsMedian: 54, drawsP95: 71, trisMedian: 770000, trisP95: 795000 },
-  high: { kitMeshes: 34, meshes: 240, triangles: 800000, drawsMedian: 54, drawsP95: 70, trisMedian: 678000, trisP95: 705000 },
+  high: { kitMeshes: 34, meshes: 240, triangles: 800000, drawsMedian: 54, drawsP95: 70, trisMedian: 680000, trisP95: 705000 },
   medium: { kitMeshes: 120, meshes: 330, triangles: 515000, drawsMedian: 53, drawsP95: 74, trisMedian: 262000, trisP95: 350000 },
   low: { kitMeshes: 100, meshes: 330, triangles: 450000, drawsMedian: 48, drawsP95: 72, trisMedian: 200000, trisP95: 282000 },
 };
