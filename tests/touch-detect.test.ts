@@ -67,7 +67,7 @@ describe('detection', () => {
 
 describe('TouchMode', () => {
   it('a touch screen on a laptop switches on at the first real touch and off again at the next mouse move or key', () => {
-    const m = new TouchMode(LAPTOP_WITH_TOUCH, null);
+    const m = new TouchMode(LAPTOP_WITH_TOUCH, null, { learnFromTouch: true }); // opt-in: the game does not ask for it
     const seen: boolean[] = [];
     m.onChange((on) => seen.push(on));
     expect(m.active).toBe(false);
@@ -103,7 +103,7 @@ describe('TouchMode', () => {
   });
 
   it('unsubscribes', () => {
-    const m = new TouchMode(LAPTOP_WITH_TOUCH, null);
+    const m = new TouchMode(LAPTOP_WITH_TOUCH, null, { learnFromTouch: true });
     let n = 0;
     const off = m.onChange(() => { n++; });
     m.noteTouch();
