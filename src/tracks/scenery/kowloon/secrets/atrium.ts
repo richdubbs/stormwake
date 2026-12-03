@@ -524,10 +524,50 @@ export const buildAtrium: SceneryModule = (ctx) => {
       draw.box(L.plain, 'yellow', top.x, top.y + 0.9, top.z, w, 1.8, 1.2, top.yaw);
       const f = dirOf(top);
       draw.panel(L.signs, 'neonYellow', top.x - f.x * 0.66, top.y + 0.2, top.z - f.z * 0.66, -f.x, -f.z, 9.6, 1.5, 2, 2, 1 / 1.5);
-      slab(kit.emissive(PAL.pink, FLOOR.lampIntensity, top.x, top.z), top.x, top.y - 0.25, top.z, w, 0.3, 1.26, top.yaw);
+      for (const e of [-1, 1]) slab(kit.emissive(PAL.pink, 1.9, top.x, top.z), top.x - f.x * 0.62 * e, top.y - 0.05, top.z - f.z * 0.62 * e, w - 1.8, 0.09, 0.09, top.yaw);
       slab(kit.emissive(PAL.gold, FLOOR.lampIntensity, top.x, top.z), top.x, top.y + 1.85, top.z, w - 2, 0.26, 1.3, top.yaw);
       // the mall's marquee: an arch sprung from the two piers over the lintel, its fan filled with coloured glass
       marquee(ctx, draw, { x: top.x, y: top.y + 1.95, z: top.z, fx: f.x, fz: f.z, rx: rightOf(f).x, rz: rightOf(f).z, half: w / 2, rise: 5.2, yaw: top.yaw }, rich);
+    }
+  }
+
+  // ───────────── THE DOORS' OWN WALL, at the leaves' plane: hinge jambs outside them, a head and a lit fanlight over each pair, a
+  // high glazed transom across the way through and a canopy back to the marquee's lintel. Nothing of it stands in the opening
+  // below the leaves' tops, so a smashed pair leaves the way clear ─────────────
+  if (leaves.length > 0) {
+    const f = frameAt(ctx, r.branch, foyerS, 0, 0);
+    const d = dirOf(f);
+    const rt = rightOf(d);
+    const inner = Math.min(...leaves.map((l) => Math.abs(l.u) - l.width / 2));
+    const jamb = Math.max(...leaves.map((l) => Math.abs(l.u) + l.width / 2)) + 0.38;
+    const P = (u: number, y: number, ds = 0): [number, number, number] => [f.x + rt.x * u + d.x * ds, f.y + y, f.z + rt.z * u + d.z * ds];
+    const part = (layer: LayerId, paint: PaintName, u: number, y0: number, y1: number, w: number, t: number, ds = 0): void => {
+      const p = P(u, (y0 + y1) / 2, ds);
+      draw.box(layer, paint, p[0], p[1], p[2], w, y1 - y0, t, f.yaw);
+    };
+    const lit = (color: string, intensity: number, u: number, y: number, w: number, h: number, t: number, ds = 0): void => {
+      const p = P(u, y, ds);
+      kit.emissive(color, intensity, p[0], p[2]).boxAt(p[0], p[1], p[2], w, h, t, f.yaw);
+    };
+    if ([-jamb, jamb].every((u) => { const p = P(u, 4); return !main.inside(p[0], p[1], p[2], 1.2); })) {
+      for (const side of [-1, 1]) {
+        part(L.plain, 'red', side * jamb, -1.2, 9, 0.72, 0.86);
+        part(L.plain, 'dragonGold', side * jamb, 8.35, 8.9, 1.05, 1.1);
+        // the head over the pair, the fanlight above it between gilt mullions
+        const mid = (side * (inner + jamb)) / 2; const span = jamb - inner + 0.25;
+        part(L.plain, 'red', mid, 5.12, 5.52, span, 0.6);
+        lit(PAL.amber, 0.85, mid, 6.2, span - 0.4, 1.3, 0.12);
+        for (let k = 0; k <= 4; k++) part(L.plain, 'dragonGold', side * (inner + (k / 4) * (jamb - inner)), 5.52, 6.9, 0.14, 0.34);
+      }
+      part(L.plain, 'red', 0, 6.9, 7.42, jamb * 2, 0.66);
+      lit(PAL.gold, FLOOR.railIntensity, 0, 7.16, jamb * 2 - 0.9, 0.09, 0.72);
+      for (const face of [-1, 1]) {
+        const p = P(0, 7.42, face * 0.12);
+        draw.panel(L.curtain, 'navy', p[0], p[1], p[2], d.x * face, d.z * face, jamb * 2 - 0.5, 1.5, 3, 0.4);
+      }
+      for (let k = 0; k <= 8; k++) part(L.plain, 'dragonGold', -jamb + (k * jamb) / 4, 7.42, 8.92, 0.15, 0.38);
+      part(L.stationTile, 'cream', 0, 8.9, 9.18, jamb * 2 + 0.5, 5.5, -2.5);
+      for (const u of [-9.5, -3.2, 3.2, 9.5]) lit(PAL.amber, 2.4, u, 8.86, 1.0, 0.08, 1.0, -2.5);
     }
   }
 
@@ -544,9 +584,9 @@ export const buildAtrium: SceneryModule = (ctx) => {
       pts.push(new THREE.Vector3(f.x, poolY + DRAGON_MIN_H_M + 4.6 + 2.1 * Math.sin(t * TAU * 2.1) * swing, f.z));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const radius = (t: number): number => (t < 0.12 ? 2.1 + t * 4 : 2.58 - 2.2 * Math.pow(Math.max(0, t - 0.16) / 0.84, 1.2));
+    const radius = (t: number): number => (t < 0.12 ? 2.1 + t * 4 : 2.58 - 1.7 * Math.pow(Math.max(0, t - 0.16) / 0.84, 1.4));
     const SIDES = rich ? 12 : 8;
-    const fin = kit.emissive(PAL.pink, 1.7, pts[0]!.x, pts[0]!.z);
+    const fin = kit.emissive(PAL.pink, 1.3, pts[0]!.x, pts[0]!.z);
     const seam = kit.emissive('#ff3b2a', 0.9, pts[0]!.x, pts[0]!.z);
     const gold = kit.emissive(PAL.gold, 1.5, pts[0]!.x, pts[0]!.z);
     const rows = N + 1;
@@ -591,16 +631,14 @@ export const buildAtrium: SceneryModule = (ctx) => {
       }
       // a lit seam where the flanks meet the belly, so the body's outline carries all along its length
       for (const a of [-FLANK, Math.PI + FLANK]) { const q = P(e, a, 1.03, 0); const w = P(f, a, 1.03, 0); bar(seam, q.x, q.y, q.z, w.x, w.y, w.z, 0.16, 0.16); }
-      // the dorsal crest: a tall flame-shaped blade at every station, gold at the root
+      // the dorsal crest: a tall flame-shaped blade at every station, gold at the root, standing on one gilt ridge along the spine
+      { const q = P(e, Math.PI / 2, 1.02, 0); const w = P(f, Math.PI / 2, 1.02, 0); draw.beam(L.plain, 'dragonGold', q.x, q.y, q.z, w.x, w.y, w.z, 0.24, 0.3); }
       if (i > 1) {
-        const root = P(f, Math.PI / 2, 0.92, -0.5); const tip = P(f, Math.PI / 2, 1.78, 0.9); const mid2 = P(f, Math.PI / 2, 1.3, 0.1);
-        draw.beam(L.plain, 'dragonGold', root.x, root.y, root.z, mid2.x, mid2.y, mid2.z, 0.14, f.r * 0.55);
-        bar(fin, mid2.x, mid2.y, mid2.z, tip.x, tip.y, tip.z, 0.12, f.r * 0.3);
+        const root = P(f, Math.PI / 2, 0.94, -0.6); const tip = P(f, Math.PI / 2, 1.62, 0.8); const mid2 = P(f, Math.PI / 2, 1.28, 0.05);
+        draw.beam(L.plain, 'dragonGold', root.x, root.y, root.z, mid2.x, mid2.y, mid2.z, 0.16, f.r * 0.62);
+        bar(fin, mid2.x, mid2.y, mid2.z, tip.x, tip.y, tip.z, 0.11, f.r * 0.24);
       }
     }
-    // the tail's flame
-    const tail = frames[N]!;
-    for (let k = -3; k <= 3; k++) { const tip = tail.p.clone().addScaledVector(tail.t, 4.6 - Math.abs(k) * 0.7).addScaledVector(tail.u, k * 1.1); bar(k % 2 ? gold : fin, tail.p.x, tail.p.y, tail.p.z, tip.x, tip.y, tip.z, 0.26, 0.5); }
     // four thick legs with splayed claws
     for (const [i, m] of [[Math.round(N * 0.17), 1], [Math.round(N * 0.17), -1], [Math.round(N * 0.62), 1], [Math.round(N * 0.62), -1]] as const) {
       const f = frames[i]!;
@@ -617,17 +655,25 @@ export const buildAtrium: SceneryModule = (ctx) => {
         draw.beam(L.plain, 'panelWhite', mid2.x, mid2.y, mid2.z, claw.x, claw.y, claw.z, 0.18, 0.18);
       }
     }
-    // the cables it hangs from, up to the roof trusses, each with its sling round the body and a lamp at the clamp
-    for (let i = 3; i <= N - 3; i += Math.round(N / 7)) {
+    // the cables it hangs from, up to the roof trusses: each wound with a warm rope light and beaded with lamps, so the eye
+    // follows it from the sling round the body to the steelwork; the last pair carries the tail
+    const rope = kit.emissive('#ffb766', 0.8, pts[0]!.x, pts[0]!.z);
+    const bead = kit.emissive('#ffd9a0', 2.2, pts[0]!.x, pts[0]!.z);
+    const slung: number[] = [];
+    for (let i = 3; i <= N - 5; i += Math.round(N / 7)) slung.push(i);
+    slung.push(N - 2);
+    for (const i of slung) {
       const f = frames[i]!;
       const top = poolY + DRAGON_ROOF_M;
       for (const m of [-1, 1] as const) {
         const a = f.p.clone().addScaledVector(f.s, m * f.r * 1.08);
         const q = new THREE.Vector3(f.p.x + f.s.x * m * f.r * 0.5, top, f.p.z + f.s.z * m * f.r * 0.5);
-        draw.beam(L.plain, 'silver', a.x, a.y, a.z, q.x, q.y, q.z, 0.22);
-        // the clamp on the sling with its lamp, and a white sleeve higher up that picks the cable out of the dark
+        draw.beam(L.plain, 'silver', a.x, a.y, a.z, q.x, q.y, q.z, 0.16);
+        bar(rope, a.x + f.s.x * m * 0.12, a.y, a.z + f.s.z * m * 0.12, q.x + f.s.x * m * 0.12, q.y, q.z + f.s.z * m * 0.12, 0.09, 0.09);
+        // the clamp on the sling with its lamp, the shackle plate on the truss and lamps up the length
         kit.emissive(PAL.sodium, 2.2, f.p.x, f.p.z).sphereAt(a.x, a.y + 0.25, a.z, 0.3, 0.3, 0.3, 6, 4);
-        for (const k of [0.34, 0.68]) { const v = a.clone().lerp(q, k); draw.box(L.plain, 'panelWhite', v.x, v.y, v.z, 0.4, 0.9, 0.4, 0); }
+        draw.box(L.plain, 'steel', q.x, q.y - 0.2, q.z, 0.55, 0.4, 0.55, 0);
+        for (const k of draw.lite ? [0.5] : [0.3, 0.55, 0.8]) { const v = a.clone().lerp(q, k); bead.boxAt(v.x, v.y, v.z, 0.26, 0.34, 0.26, 0.6, 0, 0); }
       }
       // the sling under the belly that carries the weight to both cables
       for (const [a0, a1] of [[-0.1, -0.85], [-0.85, -Math.PI / 2], [-Math.PI / 2, -Math.PI + 0.85], [-Math.PI + 0.85, -Math.PI + 0.1]] as const) {
@@ -649,11 +695,16 @@ export const buildAtrium: SceneryModule = (ctx) => {
     const limb = (paint: 'dragonGold' | 'dragonRed' | 'panelWhite' | 'dragonJade' | 'black', a: THREE.Vector3, b: THREE.Vector3, w: number, t = w): void => draw.beam(L.plain, paint, a.x, a.y, a.z, b.x, b.y, b.z, w * HS, t * HS);
     const sk = (w: number, y0: number, y1: number): Section['pts'] => [[w, y0], [w * 1.05, (y0 + y1) / 2], [w * 0.7, y1], [0, y1 + 0.2], [-w * 0.7, y1], [-w * 1.05, (y0 + y1) / 2], [-w, y0], [0, y0 - 0.1], [w, y0]];
     const skull: Section[] = [{ z: 1.0, pts: sk(1.35, -0.5, 1.2) }, { z: -1.0, pts: sk(1.75, -0.45, 1.55) }, { z: -2.5, pts: sk(1.1, -0.25, 0.9) }, { z: -4.3, pts: sk(1.0, -0.15, 0.75) }, { z: -4.9, pts: sk(0.55, 0.0, 0.55) }];
-    const jaw: Section[] = [{ z: 0.8, pts: sk(1.2, -1.35, -0.65) }, { z: -2.0, pts: sk(0.95, -1.5, -0.95) }, { z: -4.2, pts: sk(0.6, -1.4, -0.98) }];
+    const jw = (w: number, y0: number, y1: number): Section['pts'] => [[w * 0.62, y0 - 0.1], [w, y0 + 0.1], [w * 1.08, (y0 + y1) / 2], [w * 0.7, y1], [0, y1 + 0.2], [-w * 0.7, y1], [-w * 1.08, (y0 + y1) / 2], [-w, y0 + 0.1], [-w * 0.62, y0 - 0.1], [0, y0 - 0.2], [w * 0.62, y0 - 0.1]];
+    const JAW: Array<[number, number, number, number]> = [[0.8, 1.2, -1.35, -0.65], [-0.6, 1.16, -1.5, -0.8], [-2.0, 0.95, -1.5, -0.95], [-3.2, 0.78, -1.46, -0.97], [-4.2, 0.6, -1.4, -0.98], [-4.55, 0.3, -1.22, -1.0]];
+    const jaw: Section[] = JAW.map(([z, w, y0, y1]) => ({ z, pts: jw(w, y0, y1) }));
     loft(draw, hm, L.scales, 'dragonJade', skull);
-    loft(draw, jm, L.plain, 'dragonGold', jaw);
-    // the inside of the mouth: roof, floor and the back of the throat, a deep lit red behind the white teeth
-    const mouth = kit.emissive('#8e0c16', 0.55, h.p.x, h.p.z);
+    loft(draw, jm, L.scales, 'dragonJade', jaw);
+    loft(draw, jm, L.plain, 'dragonBelly', JAW.slice(0, 5).map(([z, w, y0]) => ({ z, pts: [[w * 0.56, y0 - 0.12], [0, y0 - 0.06], [-w * 0.56, y0 - 0.12], [0, y0 - 0.3], [w * 0.56, y0 - 0.12]] as Section['pts'] })));
+    // the inside of the mouth: an arched palate, the floor and the throat, a lit red that sinks into the dark toward the back
+    const mouth = kit.emissive('#8e0c16', 0.5, h.p.x, h.p.z);
+    const gullet = kit.emissive('#4a040c', 0.45, h.p.x, h.p.z);
+    const gum = kit.emissive('#c4343c', 0.45, h.p.x, h.p.z);
     const tipGlow = kit.emissive('#ffdf9a', 1.15, h.p.x, h.p.z);
     const lite = draw.lite;
     /** A round tapered piece from a (radius r0) to b (radius r1): fangs, whiskers, the arches of the brows. */
@@ -677,19 +728,22 @@ export const buildAtrium: SceneryModule = (ctx) => {
       taper('ivory', root, bend, r, r * 0.66, seg);
       taper('ivory', bend, tip, r * 0.66, 0.008, seg);
     };
-    const sheet = (a: THREE.Vector3, b: THREE.Vector3, c2: THREE.Vector3, d: THREE.Vector3): void => {
+    const sheet = (a: THREE.Vector3, b: THREE.Vector3, c2: THREE.Vector3, d: THREE.Vector3, into: GeoBuilder = mouth): void => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute([a, b, c2, d].flatMap((v) => [v.x, v.y, v.z]), 3));
       g.setIndex([0, 1, 2, 2, 1, 3, 0, 2, 1, 2, 3, 1]);
-      mouth.add(g);
+      into.add(g);
       g.dispose();
     };
-    sheet(H(-1.15, -0.62, -0.6), H(1.15, -0.62, -0.6), H(-0.62, -0.3, -4.6), H(0.62, -0.3, -4.6));
+    /** The palate at depth z and a share u (-1..1) of its half width: arched, highest down the middle. */
+    const palate = (u: number, z: number): THREE.Vector3 => { const k = (-0.6 - z) / 4; return H(u * (1.15 - 0.53 * k), -0.62 + 0.32 * k + 0.2 * (1 - u * u) * (1 - 0.5 * k), z); };
+    const bands = [[-0.6, -1.8, gullet], [-1.8, -3.2, mouth], [-3.2, -4.6, gum]] as const;
+    for (const [z0, z1, g] of bands) for (const [u0, u1] of [[-1, -0.45], [-0.45, 0.45], [0.45, 1]] as const) sheet(palate(u0, z0), palate(u1, z0), palate(u0, z1), palate(u1, z1), g);
     sheet(J(-0.85, -0.78, -0.6), J(0.85, -0.78, -0.6), J(-0.42, -0.84, -4.0), J(0.42, -0.84, -4.0));
-    sheet(J(-1.0, -0.76, -0.55), J(1.0, -0.76, -0.55), H(-1.15, -0.55, -0.55), H(1.15, -0.55, -0.55));
-    // the ridges of the palate and the front teeth across both lips
-    for (let k = 0; k < 5; k++) { const z = -1.4 - k * 0.6; const w = 0.86 - k * 0.08; limb('dragonRed', H(-w, -0.58 + k * 0.065, z), H(w, -0.58 + k * 0.065, z), 0.09, 0.07); }
-    for (let k = -2; k <= 2; k++) { fang(H(k * 0.2, -0.08, -4.8), H(k * 0.2, -0.5, -4.88), 0.085); fang(J(k * 0.19, -1.02, -4.12), J(k * 0.19, -0.64, -4.18), 0.08); }
+    sheet(J(-1.0, -0.76, -0.55), J(1.0, -0.76, -0.55), H(-1.15, -0.55, -0.55), H(1.15, -0.55, -0.55), gullet);
+    // the ridges of the palate, bent with its arch
+    for (let k = 0; k < 4; k++) { const z = -1.7 - k * 0.7; const a = palate(-0.86, z); const b = palate(0, z - 0.2); const c2 = palate(0.86, z); for (const [p, q] of [[a, b], [b, c2]] as const) limb('dragonRed', p, q, 0.08, 0.07); }
+    for (let k = -2; k <= 2; k++) { fang(H(k * 0.2, -0.08, -4.8), H(k * 0.2, -0.5, -4.88), 0.072); fang(J(k * 0.19, -1.02, -4.12), J(k * 0.19, -0.64, -4.18), 0.068); }
     // the rounded forms of the muzzle: its blunt end, the full cheeks behind the jaws and the knuckled ridge down the snout
     const round = (layer: LayerId, paint: PaintName, at: THREE.Vector3, rx: number, ry: number, rz: number): void => {
       const ball = new THREE.SphereGeometry(1, lite === 2 ? 6 : lite ? 8 : 11, lite === 2 ? 4 : lite ? 5 : 7);
@@ -700,7 +754,7 @@ export const buildAtrium: SceneryModule = (ctx) => {
     for (const m of [-1, 1]) round(L.scales, 'dragonJade', H(m * 1.22, 0.12, -0.62), 0.74, 0.7, 1.02);
     for (let k = 0; k < 4; k++) round(L.plain, 'dragonGold', H(0, 1.66 - k * 0.2, -1.5 - k * 0.7), 0.3 - k * 0.035, 0.22 - k * 0.025, 0.36 - k * 0.035);
     // the tongue lolls out
-    limb('dragonRed', J(0, -0.72, -1.4), J(0, -0.7, -3.9), 0.62, 0.14); limb('dragonRed', J(0, -0.7, -3.9), J(0, -0.22, -5.0), 0.34, 0.12);
+    loft(draw, jm, L.plain, 'dragonRed', ([[-1.0, 0.34, -0.8], [-2.6, 0.33, -0.7], [-3.9, 0.24, -0.66], [-4.6, 0.16, -0.46], [-5.0, 0.05, -0.18]] as const).map(([z, w, y]) => ({ z, pts: [[w, y], [w * 0.5, y + 0.1], [0, y + 0.05], [-w * 0.5, y + 0.1], [-w, y], [0, y - 0.09], [w, y]] as Section['pts'] })));
     // the lips and the ridge of the snout edged in gold, so the muzzle's shape reads against the dark
     for (const m of [-1, 1] as const) {
       limb('dragonGold', H(m * 1.82, -0.42, -0.9), H(m * 1.12, -0.28, -2.5), 0.2); limb('dragonGold', H(m * 1.12, -0.28, -2.5), H(m * 1.04, -0.2, -4.35), 0.2); limb('dragonGold', H(m * 1.04, -0.2, -4.35), H(m * 0.5, -0.04, -4.95), 0.2);
@@ -738,16 +792,43 @@ export const buildAtrium: SceneryModule = (ctx) => {
       // teeth in both jaws, the fangs long
       for (let k = 0; k < 6; k++) {
         const x = m * (0.98 - k * 0.08); const z = -2.3 - k * 0.5;
-        fang(H(x, -0.14, z), H(x * 0.96, -0.7 - (k === 4 ? 0.66 : 0), z - 0.08), 0.12 + (k === 4 ? 0.07 : 0), k === 4);
-        fang(J(x * 0.88, -1.0, z + 0.1), J(x * 0.86, -0.48 + (k === 5 ? 0.6 : 0), z + 0.04), 0.105 + (k === 5 ? 0.065 : 0), k === 5);
+        const gum = -0.14 + Math.max(0, -4.3 - z) * 0.3;
+        fang(H(x, gum, z), H(x * 0.96, -0.7 - (k === 4 ? 0.66 : 0), z - 0.08), 0.1 + (k === 4 ? 0.065 : 0), k === 4);
+        const low = Math.max(z + 0.1, -4.2 - k * 0.02);
+        fang(J(x * 0.88, -1.02, low), J(x * 0.86, -0.48 + (k === 5 ? 0.5 : 0), low - 0.06), 0.088 + (k === 5 ? 0.05 : 0), k === 5);
       }
-      // the mane: flames raked back behind the cheeks and a beard under the jaw
+      // the mane: curling locks raked back behind the cheeks, lit at the tips, and a beard under the jaw
+      const locks = lite === 2 ? 2 : 3;
       for (let k = 0; k < 6; k++) {
-        const y = 1.35 - k * 0.5;
-        limb(k % 2 ? 'dragonGold' : 'dragonRed', H(m * 1.4, y, 0.55), H(m * (2.35 + (k % 2) * 0.5), y + 0.45, 1.9), 0.12, 0.38);
-        line(k % 2 ? fin : seam, H(m * (2.35 + (k % 2) * 0.5), y + 0.45, 1.9), H(m * (2.6 + (k % 2) * 0.6), y + 1.05, 3.0), 0.07, 0.18);
+        const y = 1.35 - k * 0.5; const far = 2.35 + (k % 2) * 0.5;
+        const end = H(m * far, y + 0.55, 2.05);
+        sweep(k % 2 ? 'dragonGold' : 'dragonRed', [H(m * 1.3, y, 0.35), H(m * (far - 0.15), y - 0.28, 1.05), end], 0.21, 0.025, locks + 1, 4);
+        if (k % 2 === 0) line(seam, H(m * (far - 0.08), y + 0.34, 1.8), H(m * (far + 0.16), y + 1.0, 2.7), 0.05, 0.09);
+        else line(fin, H(m * (far - 0.15), y - 0.12, 1.2), end, 0.05, 0.08);
       }
-      for (let k = 0; k < 3; k++) limb('dragonRed', J(m * (0.35 + k * 0.28), -1.5, -2.2 + k * 0.9), J(m * (0.5 + k * 0.42), -2.5 - k * 0.2, -1.5 + k * 0.9), 0.12, 0.22);
+      for (let k = 0; k < 3; k++) sweep(k % 2 ? 'dragonRed' : 'dragonGold', [J(m * (0.34 + k * 0.28), -1.5, -2.6 + k * 1.0), J(m * (0.44 + k * 0.38), -2.2 - k * 0.16, -2.2 + k * 1.0), J(m * (0.58 + k * 0.46), -2.35 - k * 0.2, -1.2 + k * 1.0)], 0.11, 0.012, locks, 4);
+    }
+    // the ribs across the chin plates
+    for (let k = 0; k < (lite === 2 ? 4 : 7); k++) {
+      const z = 0.3 - k * (lite === 2 ? 1.2 : 0.68); const t = Math.min(1, Math.max(0, (0.8 - z) / 5)); const w = (1.2 - 0.6 * t) * 0.5;
+      const y = z > -2 ? -1.43 - 0.15 * Math.min(1, (0.8 - z) / 1.4) : -1.58 + 0.1 * ((-2 - z) / 2.2);
+      for (const m of [-1, 1]) limb('dragonRed', J(m * (w + 0.05), y - 0.08, z + 0.12), J(0, y - 0.29, z - 0.1), 0.09, 0.08);
+    }
+    // the tail's tuft: a gilt collar, long locks curling off the tip in every direction and short lit streamers between them
+    {
+      const tail = frames[N]!; const before = frames[N - 1]!;
+      const out = (along: number, across: number, lift: number): THREE.Vector3 => tail.p.clone().addScaledVector(tail.t, along).addScaledVector(tail.s, across).addScaledVector(tail.u, lift);
+      taper('dragonGold', before.p.clone().lerp(tail.p, 0.55), out(0.7, 0, 0), (tail.r * 1.35) / HS, (tail.r * 0.9) / HS, 8, 'bottom');
+      const locks = lite === 2 ? 5 : 8;
+      for (let k = 0; k < locks; k++) {
+        const a = (k / locks) * TAU + 0.35; const cx = Math.cos(a); const cy = Math.sin(a);
+        const long = 4.6 + (k % 3) * 1.1;
+        sweep(k % 2 ? 'dragonRed' : 'dragonGold', [out(0.3, cx * 0.45, cy * 0.45), out(long * 0.45, cx * 1.55, cy * 1.35), out(long * 0.8, cx * 1.7, cy * 1.3 + 0.5), out(long, cx * 1.25, cy * 0.9 + 1.5)], 0.2, 0.012, lite === 2 ? 3 : 5, 4);
+        const b = a + Math.PI / locks; const bx = Math.cos(b); const by = Math.sin(b); const short = 2.5 + (k % 2) * 0.9;
+        const m0 = out(0.5, bx * 0.35, by * 0.35); const m1 = out(short * 0.62, bx * 1.0, by * 0.9); const m2 = out(short, bx * 0.95, by * 0.75 + 0.55);
+        const flame = k % 2 ? gold : fin;
+        bar(flame, m0.x, m0.y, m0.z, m1.x, m1.y, m1.z, 0.13, 0.2); bar(flame, m1.x, m1.y, m1.z, m2.x, m2.y, m2.z, 0.08, 0.11);
+      }
     }
     // the pearl it has caught, held up in its right forepaw clear of the face, ringed with little flames
     {
@@ -756,7 +837,7 @@ export const buildAtrium: SceneryModule = (ctx) => {
       kit.emissive('#ffc46a', 1.2, at.x, at.z).sphereAt(at.x, at.y, at.z, 1.15, 1.15, 1.15, 12, 8);
       for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU; bar(fin, at.x + f.s.x * Math.cos(a) * 1.4, at.y + Math.sin(a) * 1.4, at.z + f.s.z * Math.cos(a) * 1.4, at.x + f.s.x * Math.cos(a) * 2.0, at.y + Math.sin(a) * 2.0, at.z + f.s.z * Math.cos(a) * 2.0, 0.14, 0.14); }
     }
-    ctx.lights.add({ x: h.p.x, y: h.p.y - 8, z: h.p.z, color: '#ff6fc1', intensity: 420, distance: 52 });
+    ctx.lights.add({ x: h.p.x, y: h.p.y - 10.5, z: h.p.z, color: '#e7b4e4', intensity: 340, distance: 52 });
     // and a warm one before the face, off to one side and below, so the muzzle, jaws and brows are modelled by it
     const lamp0 = H(2.6, -0.6, -7.0);
     ctx.lights.add({ x: lamp0.x, y: lamp0.y, z: lamp0.z, color: '#ffd9a0', intensity: 420, distance: 34 });

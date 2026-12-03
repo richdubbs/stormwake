@@ -237,9 +237,11 @@ function foyerDoors(k: Kit): void {
     const x = s * half;
     const inner = half - 0.32;
     quads.push(corners(k.m, [[x - inner, 1.05, 0], [x + inner, 1.05, 0], [x - inner, h - 0.3, 0], [x + inner, h - 0.3, 0]]));
-    for (const e of [-1, 1]) part(k.draw, k.m, L.plain, 'red', x + e * (half - 0.17), h / 2 + 0.1, 0, 0.3, h - 0.1, 0.24);
+    for (const e of [-1, 1]) part(k.draw, k.m, L.plain, 'red', x + e * (half - 0.17), h / 2 + 0.1, 0, 0.3, h - 0.1, 0.42);
+    // three brass hinges on the leaf's outer stile, where it hangs on its jamb
+    for (const y of [0.95, h / 2 + 0.1, h - 0.7]) part(k.draw, k.m, L.plain, 'dragonGold', s * (W / 2 - 0.07), y, 0.25, 0.2, 0.46, 0.1);
     part(k.draw, k.m, L.plain, 'red', x, 0.6, 0, half * 2 - 0.34, 0.92, 0.2);
-    part(k.draw, k.m, L.plain, 'red', x, h - 0.15, 0, half * 2 - 0.04, 0.34, 0.26);
+    part(k.draw, k.m, L.plain, 'red', x, h - 0.15, 0, half * 2 - 0.04, 0.34, 0.44);
     // the kick panel: a gilt rail along its head and three studs
     bar(x - inner, 1.02, x + inner, 1.02, 0.09, 0.135);
     for (const i of [-1, 0, 1]) stud(x + i * inner * 0.6, 0.52, 0.13, 0.115);
@@ -252,12 +254,12 @@ function foyerDoors(k: Kit): void {
     bar(x, 1.05, x, cy - flat, 0.07, 0.03); bar(x, cy + flat, x, h - 0.3, 0.07, 0.03);
     // the brass pull on the meeting stile
     const px = s * 0.17;
-    stud(px, 2.0, 0.24, 0.13);
-    face(k.draw, k.m, L.plain, 'black', [px - 0.11, 2.0, 0.14], [px, 1.89, 0.14], [px, 2.11, 0.14], [px + 0.11, 2.0, 0.14], [0, 0, 1], [0, 0, 0.2, 0.2]);
+    stud(px, 2.0, 0.24, 0.225);
+    face(k.draw, k.m, L.plain, 'black', [px - 0.11, 2.0, 0.235], [px, 1.89, 0.235], [px, 2.11, 0.235], [px + 0.11, 2.0, 0.235], [0, 0, 1], [0, 0, 0.2, 0.2]);
     lamp(k.glow, k.m, PAL.amber, 2.6, s * (W / 2 - 0.05), h / 2 + 0.1, 0.1, 0.1, h - 0.1, 0.1);
   }
   k.extra.push(paneMesh(k.d.ctx, quads, 'destructible:kowloon:glass'));
-  lamp(k.glow, k.m, PAL.pink, 3.0, 0, h + 0.14, 0, W, 0.2, 0.3);
+  lamp(k.glow, k.m, PAL.pink, 2.4, 0, h + 0.1, 0, W - 0.3, 0.09, 0.3);
   const shards: number[][] = [];
   for (let i = 0; i < 12; i++) { const x = (rnd() - 0.5) * W; const z = (rnd() - 0.5) * 5; const a = rnd() * TAU; shards.push(corners(k.m, [[x, 0.08, z], [x + Math.cos(a) * 0.5, 0.1, z + Math.sin(a) * 0.5], [x - Math.sin(a) * 0.35, 0.1, z + Math.cos(a) * 0.35], [x - Math.sin(a) * 0.35, 0.1, z + Math.cos(a) * 0.35]])); }
   k.loose.push(paneMesh(k.d.ctx, shards, 'destructible:kowloon:shards'));
