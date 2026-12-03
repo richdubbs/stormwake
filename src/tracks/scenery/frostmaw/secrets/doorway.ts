@@ -17,6 +17,9 @@ import { type Clearance, type Room, mainFrame } from './kit';
 
 const LEVELS = [-4, -0.6, 0.7, 2.1, 3.7, 5.4, 7.3, 9.4, 11.8, 14.4, 17.4, 20.8, 24.8, 29.5, 35, 42, 50, 60, 72, 86, 102, 120, 140, 160] as const;
 
+/** The highest course of a face (index into LEVELS: 29.5 m) that a torn opening is eaten into. */
+const TORN_TOP = 12;
+
 export interface WallAt { x: number; y: number; z: number; /** unit vector into the channel */ nx: number; nz: number }
 
 export interface WallWindow { s0: number; s1: number; side: 1 | -1 }
@@ -93,6 +96,26 @@ export class MouthWall {
       for (let c = 0; c < this.cols - 1; c++) {
         if (clear.blockedQuad(this.pts, this.cols, i, c, 1.4, 0, this.s[i]!)) this.open[i * (this.cols - 1) + c] = 1;
       }
+    }
+  }
+
+  /**
+   * Break the opening's outline: its head eaten upward by a different amount at every step along it and its jambs undercut
+   * above the water, so what the calving leaves is a ragged hole and never a window cut square. Only more of the face is
+   * opened (the plug holds the same quads until it falls), never the cliff's foot, nothing above about 30 m (the ice set back
+   * behind the opening has to cover what shows through) and nothing near the window's two ends.
+   */
+  tear(seed: number): void {
+    const w = this.cols - 1; const R = this.rows - 1;
+    const was = Uint8Array.from(this.open);
+    const head = Array.from({ length: R }, (_, r) => { let top = -1; for (let c = 0; c < w; c++) if (was[r * w + c] === 1) top = c; return top; });
+    const bite = (a: number, b: number): number => fbm3(a * 0.47 + seed, b * 0.63, seed * 0.31, 2);
+    for (let r = 3; r < R - 3; r++) {
+      // (a step beside the opening takes some of its neighbour's head, so the hole widens upward unevenly)
+      const near = Math.max(head[r]!, (head[r - 1] ?? -1) - 2, (head[r + 1] ?? -1) - 2, (head[r - 2] ?? -1) - 4, (head[r + 2] ?? -1) - 4);
+      if (near < 2) continue;
+      const up = Math.max(0, Math.min(4, Math.round((bite(r, 1.7) - 0.36) * 9)));
+      for (let c = Math.max(2, head[r]! + 1); c <= Math.min(w - 3, TORN_TOP, near + up); c++) this.open[r * w + c] = 1;
     }
   }
 

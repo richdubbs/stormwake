@@ -19,7 +19,7 @@ import { GeoBuilder } from '../../kit/GeoBuilder';
 import { fbm3 } from '../../kit/noise';
 import type { BuildContext } from '../../kit/types';
 import { drape } from '../forms';
-import { PAL, shared } from '../kit';
+import { PAL, shared as courseIce } from '../kit';
 import { boulder } from '../shapes';
 import { secretExits } from '../terrainStyle';
 import { buildHallDetail, hangIcicle } from './detail';
@@ -56,6 +56,9 @@ export const buildCalvingFlank: RoomBuilder = (ctx, room, shared) => {
   buildHallDetail(ctx, shared.clear, room, sink, shell);
   buildEdges(ctx, shared.clear, room, sink);
   const gorge = sink.meshes(ctx, 'frost:flank:gorge', own);
+  // its walls are freshly broken ice, celled and deep blue: in the pale streaked ice of the other halls they showed from the loop
+  // as a striped rectangle cut out of the cliff
+  for (const mesh of gorge) if (mesh.name.endsWith(':hall')) mesh.material = courseIce(ctx).soffit;
   gate.watch(gorge);
   addLights(ctx, room, 3, { gate, intensity: 1500 });
 
@@ -63,6 +66,8 @@ export const buildCalvingFlank: RoomBuilder = (ctx, room, shared) => {
   // until the glacier calves
   const door = new MouthWall(ctx, shared.clear, room);
   const faces = [door, ...secretExits().filter((e) => e.key === 'flank-exit').map((e) => new MouthWall(ctx, shared.clear, room, { s0: e.s0, s1: e.s1, side: e.side === -1 ? -1 : 1 }))];
+
+  faces.forEach((face, i) => face.tear(31.7 + i * 12.9));
 
   // the fissure up the face (the clue), carved into the plug before the face is built
   const at = crossingS(room);
@@ -210,39 +215,72 @@ function tornEdges(ctx: BuildContext, clear: Clearance, faces: readonly MouthWal
   const behind = new GeoBuilder();
   behind.waterY = ice.waterY;
   for (const face of faces) {
-    backIce(clear, face, behind);
+    backIce(clear, face, behind, 31);
+    backIce(clear, face, behind, 56);
+    rubble(clear, face, ice, snow, rnd);
     backSkin(face, behind);
   }
   return makeProp('frost:flank:torn', [
-    { builder: behind, material: ctx.kit.terrainMaterial('yachtWhite'), terrain: true },
+    { builder: behind, material: courseIce(ctx).soffit, terrain: true },
     { builder: ice, material: ctx.kit.terrainMaterial('yachtWhite'), terrain: true },
     { builder: snow, material: ctx.kit.terrainMaterial('plaster'), terrain: true },
-    { builder: jambs, material: shared(ctx).drape, terrain: true },
+    { builder: jambs, material: courseIce(ctx).drape, terrain: true },
   ]);
+}
+
+/**
+ * What the fallen face left heaped at the foot of the opening: broken blocks of every size, half under water, snow on some, packed
+ * along the edge of the loop wherever no channel runs.
+ */
+function rubble(clear: Clearance, face: MouthWall, ice: GeoBuilder, snow: GeoBuilder, rnd: () => number): void {
+  const m = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  let k = 0;
+  for (let s = face.s0 + 1.5; s < face.s1 - 1.5; s += 1.6 + rnd() * 2.6, k++) {
+    const at = face.point(s, 0, 0);
+    const water = at.y;
+    const big = 0.9 + rnd() * rnd() * 3.1;
+    const back = big * 0.8 + 0.4 + rnd() * rnd() * 5;
+    const x = at.x - at.nx * back; const z = at.z - at.nz * back;
+    const y = water + big * (0.1 + rnd() * 0.45) - 0.4;
+    const tall = 0.55 + rnd() * 0.65;
+    e.set((rnd() - 0.5) * 1.1, rnd() * 6.3, (rnd() - 0.5) * 1.1);
+    // (it stands wholly behind the loop's edge by its own set back: only the other channels are asked)
+    if (clear.blockedByOthers(x, y, z, big * 1.15, 0, s)) continue;
+    boulder(k % 3 === 1 ? snow : ice, m.compose(new THREE.Vector3(x, y, z), quat.setFromEuler(e), new THREE.Vector3(big * 1.2, big * tall, big)), 600 + k * 3.1, 0.46);
+  }
 }
 
 /**
  * Ice standing well back behind an opening of the face, wherever no channel lies behind it: without it the corner of a hole that
  * the gorge's own walls do not reach shows sky through the glacier.
  */
-function backIce(clear: Clearance, face: MouthWall, out: GeoBuilder): void {
+function backIce(clear: Clearance, face: MouthWall, out: GeoBuilder, depth: number): void {
   const { rows, pts, water } = face;
   const cols = face.cols - 1; // (without the column that lies back over the clifftop)
-  const back = new Float32Array(rows * cols * 3);
-  const wys = new Float32Array(rows * cols);
+  // (one column of rows more past either end: looked at aslant, the back of a curving face stops short of the opening's corner)
+  const wide = rows + 2;
+  const back = new Float32Array(wide * cols * 3);
+  const wys = new Float32Array(wide * cols);
   const n = face.point(face.s[rows >> 1]!, 1, 0);
-  for (let r = 0; r < rows; r++) {
+  for (let w = 0; w < wide; w++) {
+    const r = Math.max(0, Math.min(rows - 1, w - 1));
+    const inner = w === 0 ? 1 : w === wide - 1 ? rows - 2 : r; // (the row whose run an end row carries on)
     for (let c = 0; c < cols; c++) {
       const from = (r * face.cols + c) * 3;
-      const to = (r * cols + c) * 3;
-      const x = pts[from]!; const y = pts[from + 1]!; const z = pts[from + 2]!;
-      const d = 31 + (fbm3(x * 0.11, y * 0.07, z * 0.11, 3) - 0.5) * 11;
+      const to = (w * cols + c) * 3;
+      const next = (inner * face.cols + c) * 3;
+      const ax = pts[from]! - pts[next]!; const az = pts[from + 2]! - pts[next + 2]!;
+      const past = inner === r ? 0 : 16 / Math.max(0.5, Math.hypot(ax, az));
+      const x = pts[from]! + ax * past; const y = pts[from + 1]!; const z = pts[from + 2]! + az * past;
+      const d = depth + (fbm3(x * 0.11, y * 0.07, z * 0.11, 3) - 0.5) * (depth * 0.36);
       back[to] = x - n.nx * d; back[to + 1] = y; back[to + 2] = z - n.nz * d;
-      wys[r * cols + c] = water[r * face.cols + c]!;
+      wys[w * cols + c] = water[r * face.cols + c]!;
     }
   }
   // (well clear of the gorge's own walls too: a single pane of it that came through them hung there as a dark square)
-  gridFacing(out, rows, cols, back, () => [n.nx, 0.1, n.nz], wys, (r, c) => clear.blockedQuad(back, cols, r, c, 7, -1, 0));
+  gridFacing(out, wide, cols, back, () => [n.nx, 0.1, n.nz], wys, (r, c) => clear.blockedQuad(back, cols, r, c, 7, -1, 0));
 }
 
 /**
