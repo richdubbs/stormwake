@@ -51,6 +51,9 @@ export const PAINTS = {
   rubble: ['#c9c2b2', W, 1.5, 0.62, 0, 0.075],
   rubbleGrey: ['#98a2b0', W, 1.5, 0.55, 0.02, 0.06],
   panelWhite: ['#d3dce6', W, 1.7, 0.34, 0.12, 0.075],
+  // the helicopters' steady navigation lamps (they ride on the airframe's own mesh)
+  navRed: ['#ff2c20', W, 1.0, 0.4, 0.1, 2.6],
+  navGreen: ['#22ff7a', W, 1.0, 0.4, 0.1, 2.0],
   // broken-off pieces below a ramp's deck: wet dark concrete and the paler face of a fresh break, never a bright tan block
   wreck: ['#646a74', W, 1.5, 0.3, 0.1, 0.048],
   wreckPale: ['#a3a29c', W, 1.5, 0.5, 0.03, 0.1],

@@ -7,10 +7,11 @@
  * The barge ramp, the jets and the ballast main over the channel are other modules'; nothing here stands inside the channel (the
  * first rank is relief of at most 0.8 m on the wall plane).
  */
+import * as THREE from 'three/webgpu';
 import { aimSpot, type SceneryModule } from '../kit/types';
 import { createTrackSample } from '../../../core/types';
 import { KOW_PATTERNS, KOW_RATES } from './patterns';
-import { Headroom, PAL, box, clearOf, crestAt, dressable, edgeAt, pointAt, quad, spanBeam, type EdgePoint } from './kit';
+import { Headroom, PAL, box, clearOf, crestAt, dressable, edgeAt, pointAt, spanBeam, type EdgePoint } from './kit';
 import { ball, leanAt, L, staticDraw } from './city/draw';
 import { CONTAINER, CONTAINER_PAINTS, car, container, frame, lampMast, railing, truss, type Glow } from './city/models';
 import { NEON_PAINTS } from './blocks';
@@ -162,14 +163,32 @@ export const buildKowloonHarbor: SceneryModule = (ctx) => {
     draw.quad(L.plain, 'black', P(s, 1), P(s + 14.2, 1), P(s, 64), P(s + 14.2, 64), [0, 1, 0], [s, 0, s + 14, 63]);
   }
 
-  // ── the lip: hazard stripes along the walls and the portals over the ramp ──
+  // ── the lip: painted chevron boards on the walls with tyre fenders and bollards, and the portals over the ramp ──
+  // (a run of bare lit parallelograms read as blank glowing panels: the boards are paint on a dark ground, the lamps sit on the posts)
+  const up = new THREE.Vector3(0, 1, 0);
   for (const side of [-1, 1] as const) {
-    for (let s = 3590; s < 3696; s += 6) {
+    for (let s = 3590, k = 0; s < 3696; s += 6, k++) {
       const e = edgeAt(spline, s, side, side < 0 ? -0.36 : -0.7, ep());
       if (!dressable(ctx, s, side, true)) continue;
       const fx = -side * Math.cos(e.yaw); const fz = side * Math.sin(e.yaw);
       const tx = -Math.sin(e.yaw); const tz = -Math.cos(e.yaw);
-      quad(kit.emissive(PAL.amber, 2.4, e.x, e.z), [e.x - tx * 2, e.water + 0.7, e.z - tz * 2], [e.x, e.water + 0.7, e.z], [e.x - tx * 1, e.water + 2.5, e.z - tz * 1], [e.x + tx * 1, e.water + 2.5, e.z + tz * 1], [fx, 0, fz]);
+      /** The point of the board `a` m along the course from its middle, `y` over the water, `out` proud of its plane. */
+      const B = (a: number, y: number, out = 0): [number, number, number] => [e.x + tx * a + fx * out, e.water + y, e.z + tz * a + fz * out];
+      draw.quad(L.plain, 'black', B(-2.7, 0.65), B(2.7, 0.65), B(-2.7, 2.55), B(2.7, 2.55), [fx, 0, fz], [0, 0, 5.4, 1.9]);
+      // two painted arrowheads pointing down the course
+      for (const a of [-2.15, 0.25]) {
+        for (const [y0, y1] of [[0.82, 1.6], [2.38, 1.6]] as const) draw.quad(L.plain, 'shipYellow', B(a, y0, 0.03), B(a + 0.7, y0, 0.03), B(a + 1.05, y1, 0.03), B(a + 1.75, y1, 0.03), [fx, 0, fz], [0, 0, 0.7, 0.9]);
+      }
+      draw.box(L.plain, 'steel', e.x + fx * 0.04, e.water + 2.62, e.z + fz * 0.04, 0.16, 0.14, 5.5, e.yaw);
+      if (k % 2) continue;
+      // a post at the joint with its small lamp, a tyre fender hung on it at the waterline and a bollard on the quay above
+      const j = B(3, 0, 0.12);
+      draw.cyl(L.plain, 'steel', j[0], e.water - 0.6, j[2], 0.15, 0.15, 3.65, 6, 'none');
+      leanAt(glow(PAL.amber, 2.6, j[0], j[2]), j[0], e.water + 3.15, j[2], 0.24, 0.22, 0.24, e.yaw);
+      const hub = new THREE.Matrix4().compose(new THREE.Vector3(j[0] + fx * 0.1, e.water + 0.7, j[2] + fz * 0.1), new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(fx, 0, fz)), new THREE.Vector3(1, 1, 1));
+      draw.at(L.plain, 'black', j[0], j[2]).cyl(hub, 0.62, 0.55, 0.26, draw.lite ? 6 : 8, 'top');
+      if (!draw.lite) draw.at(L.plain, 'steel', j[0], j[2]).cyl(hub, 0.2, 0.18, 0.3, 6, 'top');
+      draw.cyl(L.plain, 'yellow', e.x + tx * 3 - fx * 0.55, e.water + 2.6, e.z + tz * 3 - fz * 0.55, 0.24, 0.32, 0.62, 6, 'top');
     }
   }
   const lipStrip = ctx.fx.pulseStrip(PAL.pink, KOW_RATES.gantryChaseHz, 3.4);

@@ -1,8 +1,8 @@
 /**
  * THE FREIGHTER'S HULL FORM and what makes her plating read as a wrecked ship rather than a painted shape: welded seams and
- * patches, a bold keel and bilge keel with pale edges, draft figures at bow and stern, three torn gashes with her lit decks
- * behind them, rails torn off the sheer, and boxes and broken guard rail fetched up in the dock beside her. Everything lies on
- * her channel side (+x of her frame) and behind the quay line.
+ * patches, a bold keel and bilge keel with pale edges, draft figures at bow and stern, torn gashes with her lit decks behind
+ * them, and boxes and broken guard rail fetched up in the dock beside her. She lies capsized (./freighter), so the side of her
+ * that faces the channel is -x of her own frame; everything stays behind the quay line.
  */
 import * as THREE from 'three/webgpu';
 import type { BuildContext } from '../kit/types';
@@ -41,7 +41,7 @@ function sectionAt(t: Station): ReadonlyArray<readonly [number, number]> {
 
 interface Skin { p: P3; n: P3; roll: number }
 
-/** The point of her plating `arc` metres up the section from the keel at station z, `off` proud of it. */
+/** The point of her channel-side plating (-x) `arc` metres along the section from the keel at station z, `off` proud of it. */
 function skin(z: number, arc: number, off = 0): Skin {
   const t = stationAt(z);
   const rows = sectionAt(t);
@@ -56,7 +56,7 @@ function skin(z: number, arc: number, off = 0): Skin {
   const f = Math.min(1, left / len);
   const tx = (b[0] - a[0]) / len; const ty = (b[1] - a[1]) / len;
   const x = a[0] + (b[0] - a[0]) * f; const y = a[1] + (b[1] - a[1]) * f;
-  return { p: [x + ty * off, y - tx * off, z - t.rake * Math.max(0, y - 1) * 0.62], n: [ty, -tx, 0], roll: Math.atan2(-tx, ty) };
+  return { p: [-(x + ty * off), y - tx * off, z - t.rake * Math.max(0, y - 1) * 0.62], n: [-ty, -tx, 0], roll: -Math.atan2(-tx, ty) };
 }
 
 /** Metres up the section to row `v` (a row number with fraction) at station z. */
@@ -165,10 +165,10 @@ export function dressFreighterHull(ctx: BuildContext, draw: Draw, glow: Glow, m:
       face(draw, m, L.hull, 'shipRed', a, b, tip, tip, centre.n, [0, 0, 2, 2]);
       face(draw, m, L.hull, 'shipDeck', b, a, tip, tip, [-centre.n[0], -centre.n[1], 0], [0, 0, 2, 2]);
     }
-    // rust weeping down from it toward the keel
+    // rust weeping down from it toward the water (her deck edge is down now)
     if (lite < 2) for (let i = 0; i < 4; i++) {
-      const dz = (rnd() - 0.5) * rz * 1.4; const top = arc - rv * 0.8; const drop = Math.min(top - 0.4, 1.6 + rnd() * 3.4);
-      face(draw, m, L.plain, 'rust', pt(dz - 0.22, -rv * 0.8, 0.06), pt(dz + 0.22, -rv * 0.8, 0.06), pt(dz - 0.05, -rv * 0.8 - drop, 0.06), pt(dz + 0.05, -rv * 0.8 - drop, 0.06), centre.n, [0, 0, 1, drop]);
+      const dz = (rnd() - 0.5) * rz * 1.4; const drop = 1.6 + rnd() * 3.4;
+      face(draw, m, L.plain, 'rust', pt(dz - 0.22, rv * 0.8, 0.06), pt(dz + 0.22, rv * 0.8, 0.06), pt(dz - 0.05, rv * 0.8 + drop, 0.06), pt(dz + 0.05, rv * 0.8 + drop, 0.06), centre.n, [0, 0, 1, drop]);
     }
     if (lite === 0) {
       const w = skin(z, arc, 2.8).p; const q = at(m, w[0], w[1], w[2]);
@@ -186,26 +186,9 @@ export function dressFreighterHull(ctx: BuildContext, draw: Draw, glow: Glow, m:
       if (lite) return;
       for (const key of figure) {
         const [x0, y0, x1, y1] = SEG[key]!;
-        bar('shipWhite', skin(z - 0.65 - x0 * 0.8, arc + (y0 - 0.5) * 1.3, 0.12).p, skin(z - 0.65 - x1 * 0.8, arc + (y1 - 0.5) * 1.3, 0.12).p, 0.22, 0.12);
+        bar('shipWhite', skin(z - 1.45 + x0 * 0.8, arc + (y0 - 0.5) * 1.3, 0.12).p, skin(z - 1.45 + x1 * 0.8, arc + (y1 - 0.5) * 1.3, 0.12).p, 0.22, 0.12);
       }
     });
-  }
-
-  // ── rails torn off the sheer and hanging down her side, a parted cable with its block ──
-  if (lite < 2) for (const [z, drop] of [[76, 3.4], [29, 4.8], [-55, 5.2]] as const) {
-    const sheer = arcAt(z, 7);
-    let top: P3 | null = null; let low: P3 | null = null;
-    for (let i = 0; i <= 4; i++) {
-      const k = i / 4;
-      const a = skin(z - k * 7.5, sheer - drop * k * k, 0.35 + k * 1.1).p;
-      const b = skin(z - k * 7.5 + 0.3, sheer - drop * k * k - 1.1, 0.5 + k * 1.2).p;
-      bar('panelWhite', a, b, 0.17);
-      if (top && low) { bar('panelWhite', top, a, 0.17); bar('panelWhite', low, b, 0.13); }
-      top = a; low = b;
-    }
-    const end = skin(z + 2.4, sheer - drop - 3.2, 0.7).p;
-    bar('black', skin(z + 2, sheer, 0.4).p, end, 0.14);
-    lamp(glow, m, PAL.sodium, 1.6, end[0], end[1] - 0.2, end[2], 0.5, 0.6, 0.5);
   }
 
   // ── what has fetched up in the dock against her: boxes piled and on end, and lengths of broken guard rail ──
