@@ -81,8 +81,8 @@ const STYLES: Readonly<Record<RockLook, Style>> = {
   },
   // the crust of a young flow (the ramps): no joints and no one repeating net of cracks, the ropes are cut into the geometry
   flow: {
-    low: [0.017, 0.014, 0.016], mid: [0.05, 0.04, 0.039], high: [0.092, 0.052, 0.038], tile: 23, colW: 3,
-    columns: 0, crack: 0.24, seam: 0.06, dust: [0.082, 0.066, 0.062], dustAmt: 0.45, glow: 0, bounce: 0.5, rough: 0.66, relief: 1.15,
+    low: [0.014, 0.011, 0.013], mid: [0.05, 0.038, 0.037], high: [0.13, 0.056, 0.034], tile: 31, colW: 3,
+    columns: 0, crack: 0.1, seam: 0.06, dust: [0.094, 0.072, 0.064], dustAmt: 0.5, glow: 0, bounce: 0.5, rough: 0.58, relief: 0.62,
   },
   // the far cones: broad beds, no joints at their distance
   volcano: {
