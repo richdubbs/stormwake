@@ -2,8 +2,8 @@
  * FROSTMAW FJORD obstacles. Same cylinders as the layout's (position, radius, height), new bodies, each lit so it reads early
  * against the black water:
  *
- *  - the fjord's pillars (gorge, terraces, cascade): clusters of broken pale ice prisms, with a pale ring and soft foam where the
- *    water laps them and a small amber marker on top;
+ *  - the fjord's pillars (gorge, terraces, cascade): a rock stump carrying a ragged snow-capped mass of glacier ice, with broken ice
+ *    and soft foam where the water laps it and a small amber marker on top;
  *  - the harbor mouth's floes: stacked slabs of pack ice with an upright shard;
  *  - the bay's skerries: dark layered rock under a snow cap, a collar of broken ice at the waterline, an amber beacon on a frame.
  *
@@ -11,13 +11,14 @@
  * left to the shared builder exactly as it was.
  */
 import { buildObstacles } from '../../dynamic/obstacles';
+import type { GeoBuilder } from '../../kit/GeoBuilder';
 import { LFrame } from '../../dynamic/propGeo';
 import type { ObstacleDef } from '../../../../core/types';
 import type { BuildContext, DynamicPart, SceneryModule } from '../../kit/types';
 import { PAL, Owned, slowPulse } from '../kit';
 import { lantern } from '../lantern';
 import { foamPadMaterial } from '../materials';
-import { boulder, floeSlab, shard } from '../shapes';
+import { boulder, floeSlab, icicleAt, shard } from '../shapes';
 import * as THREE from 'three/webgpu';
 import { PadBatch, waterAt } from './curtains';
 import { KitOut, type Out } from './out';
@@ -32,28 +33,71 @@ export function obstacleLook(def: ObstacleDef): FrostObstacleLook {
   return 'pillar';
 }
 
-function marker(ctx: BuildContext, out: Out, x: number, y: number, z: number, r: number, rnd: () => number): void {
+function marker(ctx: BuildContext, out: Out, x: number, y: number, z: number, r: number, rnd: () => number, power = 140): void {
   lantern({ frame: out.paint('steel'), glow: out.glow(PAL.blaze, 3.2) }, x, y, z, r);
-  ctx.lights.add({ x, y: y + 0.3, z, color: PAL.blaze, intensity: 140, distance: 22, pulse: slowPulse(0.12, rnd() * TAU), volumetric: 0.2 });
+  ctx.lights.add({ x, y: y + 0.3, z, color: PAL.blaze, intensity: power, distance: 22, pulse: slowPulse(0.12, rnd() * TAU), volumetric: 0.2 });
 }
 
-function pillar(ctx: BuildContext, out: Out, F: LFrame, R: number, H: number, wy: number, rnd: () => number): void {
+/** Wind-packed snow lying on a ledge: a soft lumpy dome `r` across and `h` high, its rim hanging a little below the ledge. */
+function snowHeap(g: GeoBuilder, m: THREE.Matrix4, r: number, h: number, rnd: () => number): void {
+  const cols = 11;
+  const profile: ReadonlyArray<readonly [out: number, up: number]> = [[0.5, -0.7], [1.04, -0.08], [0.84, 0.55], [0.46, 0.9], [0.02, 1]];
+  const lumps = Array.from({ length: cols - 1 }, () => 0.74 + rnd() * 0.5);
+  const sag = Array.from({ length: cols - 1 }, () => (rnd() - 0.5) * 0.5);
+  const pts: number[] = [];
+  profile.forEach(([out, up], k) => {
+    for (let c = 0; c < cols; c++) {
+      const a = ((c % (cols - 1)) / (cols - 1)) * TAU;
+      const rr = r * out * (k === profile.length - 1 ? 1 : lumps[c % (cols - 1)]!);
+      pts.push(Math.cos(a) * rr, h * (up + (k === 0 ? sag[c % (cols - 1)]! * 1.7 : k === 1 ? sag[c % (cols - 1)]! * 0.5 : 0)), Math.sin(a) * rr);
+    }
+  });
+  g.grid(profile.length, cols, pts, { flip: true, closeCols: true }, m);
+}
+
+/**
+ * A fjord pillar: a stump of dark rock at the waterline carrying a ragged mass of glacier ice that steps and breaks on its way up,
+ * splinters of clear ice leaning off it, snow heaped on its head and on its ledges, icicles under the heaps.
+ */
+function pillar(ctx: BuildContext, out: Out, F: LFrame, R: number, H: number, wy: number, seed: number, rnd: () => number): void {
+  boulder(out.terrain('rock', wy), F.m(0, -0.9, 0, R * 0.93, 2.3, R * 0.93, rnd() * 6), seed, 0.32);
+  const body = out.terrain('yachtWhite', wy);
+  shard(body, F.m(0, -1.2, 0), R * 0.84, R * 0.5, H * 0.7 + 1.2, 11, rnd, 0.27, 6);
+  shard(body, F.m(R * 0.14, H * 0.42, -R * 0.1, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3), R * 0.5, R * 0.2, H * 0.56, 8, rnd, 0.34, 4);
   const ice = out.ice(wy);
-  shard(ice, F.m(0, -2.2, 0), R * 0.98, R * 0.6, H + 1.9, 7, rnd, 0.17, 3);
   const n = 4;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * TAU + rnd();
-    const d = R * (0.46 + rnd() * 0.24);
-    shard(ice, F.m(Math.cos(a) * d, -1.6, Math.sin(a) * d, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.24, (rnd() - 0.5) * 0.24),
-      R * (0.4 + rnd() * 0.17), R * 0.16, H * (0.32 + rnd() * 0.4) + 1.6, 5, rnd, 0.2);
+    const d = R * (0.5 + rnd() * 0.24);
+    shard(ice, F.m(Math.cos(a) * d, -0.4 + rnd() * 1.2, Math.sin(a) * d, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5),
+      R * (0.22 + rnd() * 0.16), R * 0.04, H * (0.24 + rnd() * 0.42) + 0.8, 5, rnd, 0.3, 2);
   }
+  // snow: a heap on the head and drifts caught on the ledges below it, an icicle fringe under each
+  // (plain white paint: the field snow shows rock on anything steeper than a slope, and a heap is steep all round its rim)
+  const snow = out.paint('white');
+  const frost = out.ice(wy);
+  const heaps: ReadonlyArray<readonly [h: number, off: number, r: number]> = [[H * 0.91, 0.1, 0.38], [H * 0.62, 0.32, 0.4], [H * 0.36, 0.46, 0.33]];
+  heaps.forEach(([h, off, r], k) => {
+    const a = (k * 2.4 + rnd()) % TAU;
+    const x = Math.cos(a) * R * off; const z = Math.sin(a) * R * off;
+    snowHeap(snow, F.m(x, h - 0.08, z, 1, 1, 0.86, rnd() * TAU, (rnd() - 0.5) * 0.24), R * r * 1.08, 0.42 + rnd() * 0.22, rnd);
+    for (let i = 0; i < 5; i++) {
+      const t = a + (i - 2) * 0.42 + (rnd() - 0.5) * 0.2;
+      const q = F.point(x + Math.cos(t) * R * r * 0.82, h - 0.12, z + Math.sin(t) * R * r * 0.74, new THREE.Vector3());
+      const len = 0.2 + rnd() * rnd() * 1.1;
+      icicleAt(frost, q.x, q.y, q.z, 0.05 + len * 0.08, len, 4);
+    }
+  });
   // broken ice knocked round the foot
-  for (let i = 0; i < 5; i++) {
-    const a = rnd() * TAU;
-    floeSlab(ice, F.m(Math.cos(a) * R * 1.04, -0.12, Math.sin(a) * R * 1.04, 1, 1, 1, rnd() * TAU), R * (0.2 + rnd() * 0.17), 0.28 + rnd() * 0.2, 6, rnd);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU + rnd() * 0.7;
+    floeSlab(ice, F.m(Math.cos(a) * R * 1.02, -0.12, Math.sin(a) * R * 1.02, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.24, (rnd() - 0.5) * 0.24),
+      R * (0.18 + rnd() * 0.24), 0.14 + rnd() * 0.18, 7, rnd);
   }
-  const top = F.point(0, H + 0.16, 0, new THREE.Vector3());
-  marker(ctx, out, top.x, top.y, top.z, 0.3, rnd);
+  // (the lamp stands well clear of the snow and burns low, or it paints the ice under it the colour of sandstone)
+  const top = F.point(0, H + 0.75, 0, new THREE.Vector3());
+  out.paint('steel').cylAt(top.x, top.y - 1.7, top.z, 0.09, 0.07, 1.7, 4, 'none');
+  marker(ctx, out, top.x, top.y, top.z, 0.3, rnd, 55);
 }
 
 function floe(ctx: BuildContext, out: Out, F: LFrame, R: number, H: number, wy: number, rnd: () => number): void {
@@ -116,7 +160,7 @@ export const buildFrostObstacles: SceneryModule = (ctx) => {
     const F = new LFrame(fr.x, fr.y, fr.z, 0);
     const rnd = ctx.rng(`frost:obstacle:${i}`);
     const look = obstacleLook(def);
-    if (look === 'pillar') pillar(ctx, out, F, def.radius, def.height, fr.y, rnd);
+    if (look === 'pillar') pillar(ctx, out, F, def.radius, def.height, fr.y, i * 2.71, rnd);
     else if (look === 'floe') floe(ctx, out, F, def.radius, def.height, fr.y, rnd);
     else skerry(ctx, out, F, def.radius, def.height, fr.y, i * 3.17, rnd);
     const under = waterAt(ctx, def.branch, def.s);

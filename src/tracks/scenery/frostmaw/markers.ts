@@ -26,6 +26,8 @@ import { openings, secretMouths } from './terrainStyle';
 
 /** Light strengths (candela, the pool applies them as given). */
 export const LANTERN_LIGHT = { intensity: 230, distance: 34 } as const;
+/** How far out over the water a wall lamp's light source stands from its glass (m). */
+const WALL_LIGHT_OUT_M = 1.4;
 export const BLAZE_LIGHT = { intensity: 520, distance: 70 } as const;
 
 const _p = new THREE.Vector3();
@@ -130,8 +132,12 @@ function buildPost(ctx: BuildContext, s: number, side: 1 | -1, wall: boolean, re
     }
     lantern(parts(ctx, x, z), x, y, z, 0.36, f.yaw);
   }
+  // on a wall lamp of the open water the source stands out from the glass, over the lane: at the glass itself it was a hand's
+  // breadth off the ice bank and burnt a white blot into it
+  let at: { x: number; y: number; z: number } = { x, y, z };
+  if (wall && inCave === null) at = mainFrame(ctx, s, side * (hw - 0.55 - WALL_LIGHT_OUT_M), 2.75);
   ctx.lights.add({
-    x, y, z, color: PAL.lantern, intensity: LANTERN_LIGHT.intensity, distance: LANTERN_LIGHT.distance,
+    x: at.x, y: at.y, z: at.z, color: PAL.lantern, intensity: LANTERN_LIGHT.intensity, distance: LANTERN_LIGHT.distance,
     pulse: slowPulse(0.1, lightRnd() * TAU), volumetric: reason === 'regular' ? 0.2 : 0.3,
   });
 }
