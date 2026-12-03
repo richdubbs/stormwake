@@ -158,8 +158,9 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: numb
 /**
  * The five icebergs that stand after the calving: [s, lane]. They alternate between the inside and the middle of the corner, a
  * chicane the line has to read, and leave the outside lanes (u over +9) free for the calving flank channel and the slab.
+ * None stands on the slab's lane (u -3 to +11) in front of its foot or behind its lip: a hull flies off the slab and cannot steer.
  */
-const BERG_TABLE: ReadonlyArray<readonly [s: number, f: number]> = [[1295, -0.55], [1335, 0.2], [1385, -0.6], [1430, 0.2], [1450, -0.55]];
+const BERG_TABLE: ReadonlyArray<readonly [s: number, f: number]> = [[1295, -0.55], [1335, -0.2], [1385, -0.6], [1430, -0.35], [1450, -0.55]];
 const BERG = { radius: 4.5, height: 9 } as const;
 
 export function buildFrostObstacles(): ObstacleDef[] {

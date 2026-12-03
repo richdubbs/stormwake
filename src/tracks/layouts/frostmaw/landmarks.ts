@@ -121,7 +121,7 @@ export interface FrostRampSite {
 
 /** The main-loop ramps in the order of layout.ramps (a route's ramp index is RAMP_COUNT + its index in the route items). */
 export const FROST_RAMPS: readonly FrostRampSite[] = [
-  { id: 'calvingSlab', s: 1395, u: 4, width: 14, length: 30, height: 1.8, kind: 'stone', catastrophe: FROST_CATASTROPHE.id, note: 'The slab that the calving leaves on the outside of the corner. Gentle on purpose: the corner is a R150 arc.' },
+  { id: 'calvingSlab', s: 1395, u: 4, width: 14, length: 30, height: 3, kind: 'stone', catastrophe: FROST_CATASTROPHE.id, note: 'The slab that the calving leaves on the outside of the corner. Gentle (slope 0.1) because the corner is a R150 arc; 1.8 m did not leave the water.' },
   { id: 'bowWave', s: 2205, u: 8, width: 18, length: 48, height: 4, kind: 'reef', note: "The icebreaker's bow wave, a 4 m swell on the open right-centre water." },
   { id: 'sternWake', s: 2380, u: -6, width: 18, length: 48, height: 3, kind: 'reef', note: "The icebreaker's stern wake: a lower swell (3 m) that lands in the soft zone 2415-2475, 30 m before the cave mouth." },
   { id: 'skerryHop', s: 3615, u: 0, width: 16, length: 30, height: 2, kind: 'wood', note: 'A small kicker in the bay between the skerries (a 36 m hop on a R200 arc).' },

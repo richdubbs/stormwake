@@ -15,6 +15,7 @@ import type {
   BranchDef, CatastropheDef, CurtainDef, DestructibleDef, GateDef, HazardDef, ObstacleDef, PickupDef, RampDef, RingDef, TrackLayout,
 } from '../../core/types';
 import { TrackSpline } from '../TrackSpline';
+import { fitRampsToGrade } from '../ramps';
 import {
   buildBoosters, buildCatastrophes, buildCheckpoints, buildCurtains, buildDestructibles, buildHazards, buildLandingZones, buildObstacles,
   buildPickups, buildRamps, buildRings, buildTunnels, kowloonPars,
@@ -53,7 +54,7 @@ function assemble(): Assembled {
     branches,
     pickups: [...buildPickups(), ...it.pickups],
     rings,
-    ramps: [...ramps, ...it.ramps],
+    ramps: fitRampsToGrade([...ramps, ...it.ramps], spline),
     obstacles: [...buildObstacles(), ...it.obstacles],
     destructibles: [...buildDestructibles(), ...it.destructibles],
     hazards: [...buildHazards(), ...it.hazards],

@@ -389,7 +389,7 @@ export class Racer {
       const slope = r.def.height / r.def.length;
       const vy = (v0 * slope) / Math.sqrt(1 + slope * slope);
       const vh = v0 / Math.sqrt(1 + slope * slope);
-      const H = r.def.height + (r.def.h ?? 0);
+      const H = r.def.height - (r.def.grade ?? 0) + (r.def.h ?? 0);
       const tf = (vy + Math.sqrt(vy * vy + 2 * GRAVITY * Math.max(H, 0.1))) / GRAVITY;
       // The whole flight has to stay inside the channel (walls are vertical), not just the landing point.
       let ok = tf < 4.2;

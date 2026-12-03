@@ -1,0 +1,151 @@
+/**
+ * Every ramp of Frostmaw Fjord, Kowloon Deluge and Caldera Abyss must launch a boat.
+ *
+ * The bar (docs/review/RAMP-REVIEW.md): a player at 70 kt or more who drives onto a ramp is clearly airborne (0.8 s for a
+ * hop, more for a set piece), is not slowed like a wall (15 % of the speed at most), lands inside the course and needs no
+ * reset; the same holds for a rival (a boat that is not the player's), and a jump secret's feeder puts the human pilot on the
+ * secret route at a fair rate. The pilot is the one of tests/support/rampRig.ts: a reaction delay, keyboard steering, a small
+ * heading error and a wobble off the line, in the real simulation on the real waves. The grid is small on purpose (the full
+ * audit is tests/ramp-audit.audit.test.ts); it fails the moment any ramp stops launching, whatever the reason: a ramp that
+ * is too low for the slope of the track under it, a step at its foot in a wave trough, a ceiling on the launch speed.
+ *
+ * Solaris Cove, Ironvale Spillway and the test track keep the v0.2.0 launch model (TrackLayout.rampLaunch 'legacy'): this file
+ * pins that too, so a change that moves them is a deliberate one.
+ */
+import { describe, expect, it } from 'vitest';
+import type { PlayableTrackId } from '../src/core/types';
+import { createFlatLayout } from '../src/physics/testing';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { cornerLimitKt, runRampTrial, type RampResult, type RampTrial } from './support/rampRig';
+
+const COURSES: readonly PlayableTrackId[] = ['frostmaw', 'kowloon', 'caldera'];
+
+/** Seconds of air a player at 70 kt must get. Set pieces ask for more. */
+const MIN_AIR: Readonly<Record<string, number>> = {
+  'kowloon:3': 2.0, // the freighter deck
+  'caldera:3': 2.0, // the Leap
+  'frostmaw:5': 0.8,
+};
+const HOP_AIR = 0.8;
+const MAX_LOSS = 0.15;
+
+function describeTrial(t: RampTrial, r: RampResult): string {
+  return `${t.track}:${t.ramp} ${t.pilot ?? 'human'} ${t.speedKt} kt lane ${(t.lane ?? 0).toFixed(1)} head ${t.headingDeg ?? 0} seed ${t.seed ?? 1}: ` +
+    `launched ${r.launched} air ${r.airS.toFixed(2)} s height ${r.heightM.toFixed(1)} m loss ${(100 * r.speedLoss).toFixed(0)} % ` +
+    `landInside ${r.landInside} walls ${r.wallHits} reset ${r.needsReset} onDeck ${r.onDeck}`;
+}
+
+/** A trial's speed, held to what the corner before the ramp lets a hull carry. */
+function capped(track: PlayableTrackId, ramp: number, kt: number): number {
+  return Math.min(kt, Math.max(60, Math.floor(cornerLimitKt(track, ramp))));
+}
+
+/** The branch a jump secret's feeder ramp is meant to put a boat on, or -1 for an ordinary ramp. */
+function secretBranchOf(track: PlayableTrackId, ramp: number): number {
+  const layout = getTrackLayout(track);
+  return layout.branches.findIndex((b) => b.secret?.feederRamps?.includes(ramp));
+}
+
+describe('every ramp launches', () => {
+  for (const track of COURSES) {
+    const layout = getTrackLayout(track);
+    layout.ramps.forEach((def, ramp) => {
+      const key = `${track}:${ramp}`;
+      const secret = secretBranchOf(track, ramp);
+      const minAir = MIN_AIR[key] ?? HOP_AIR;
+      // a jump secret's feeder is a launch pad for a speed window and a vault: it is held to the secret test below
+      const hop = secret < 0;
+
+      it(`${key} (${def.kind} ${def.height.toFixed(1)} x ${def.length}${def.catastrophe ? `, after ${def.catastrophe}` : ''}): a player at 70 kt and up flies at least ${minAir} s, loses little speed and lands on the course`, () => {
+        const speeds = [70, 100, 135].map((kt) => capped(track, ramp, kt));
+        const trials: RampTrial[] = [];
+        for (const kt of [...new Set(speeds)]) {
+          for (const seed of [1, 2]) trials.push({ track, ramp, speedKt: kt, flatOut: kt >= 135, pilot: 'human', seed, headingDeg: seed === 1 ? -4 : 4, lane: 0 });
+        }
+        // off the centre line, a heading error: the ramp is wide enough to be driven onto, not only down the middle
+        trials.push({ track, ramp, speedKt: capped(track, ramp, 90), pilot: 'human', seed: 3, lane: 0.25 * def.width, headingDeg: -6 });
+        trials.push({ track, ramp, speedKt: capped(track, ramp, 90), pilot: 'human', seed: 4, lane: -0.25 * def.width, headingDeg: 6 });
+        const bad: string[] = [];
+        for (const t of trials) {
+          const r = runRampTrial(t);
+          if (!r.onDeck) { bad.push(`missed the ramp: ${describeTrial(t, r)}`); continue; }
+          const ok = r.launched && r.airS >= (hop ? minAir : Math.min(minAir, 0.8)) && r.speedLoss <= MAX_LOSS && !r.needsReset &&
+            (secret >= 0 || r.landInside);
+          if (!ok) bad.push(describeTrial(t, r));
+        }
+        expect(bad, bad.join('\n')).toEqual([]);
+      });
+
+      it(`${key}: a rival (a boat that is not the player's) flies it too`, () => {
+        const bad: string[] = [];
+        for (const kt of [...new Set([70, 100].map((x) => capped(track, ramp, x)))]) {
+          const t: RampTrial = { track, ramp, speedKt: kt, pilot: 'rival', seed: 1 };
+          const r = runRampTrial(t);
+          const ok = r.launched && r.airS >= Math.min(minAir, 0.8) && r.speedLoss <= MAX_LOSS && !r.needsReset;
+          if (!ok) bad.push(describeTrial(t, r));
+        }
+        expect(bad, bad.join('\n')).toEqual([]);
+      });
+
+      if (hop && minAir > HOP_AIR) {
+        it(`${key}: a set piece, so a player at 100 kt gets ${minAir} s or more`, () => {
+          const t: RampTrial = { track, ramp, speedKt: capped(track, ramp, 100), pilot: 'human', seed: 1, lane: 0 };
+          const r = runRampTrial(t);
+          expect(r.airS, describeTrial(t, r)).toBeGreaterThanOrEqual(minAir);
+        });
+      }
+    });
+  }
+});
+
+describe('the ramps are fitted to the track under them', () => {
+  it('every ramp of the three courses stands at the water of its foot and its lip stands its authored height above the water at the lip', () => {
+    for (const track of COURSES) {
+      const layout = getTrackLayout(track);
+      for (const def of layout.ramps) {
+        if (def.beat) continue;
+        expect(def.footDy, `${track} ramp at s ${def.s}: footDy`).toBeTypeOf('number');
+        expect(def.grade, `${track} ramp at s ${def.s}: grade`).toBeTypeOf('number');
+        // never a deck that falls away at its lip: the wedge always rises
+        expect(def.height, `${track} ramp at s ${def.s}: total rise`).toBeGreaterThan(0.5);
+        expect(def.height - (def.grade ?? 0), `${track} ramp at s ${def.s}: height above the water at the lip`).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+
+  it('a jump secret is reached by the human pilot at a fair rate somewhere in the speeds a hull can carry', () => {
+    const reach: string[] = [];
+    for (const [track, ramp, kts] of [['kowloon', 5, [70, 100]], ['caldera', 6, [85, 100]]] as const) {
+      const branch = secretBranchOf(track, ramp);
+      expect(branch, `${track}:${ramp} is the feeder of a secret`).toBeGreaterThan(0);
+      for (const kt of kts) {
+        let ok = 0;
+        const n = 6;
+        for (let i = 0; i < n; i++) {
+          const r = runRampTrial({ track, ramp, speedKt: kt, pilot: 'human', seed: 10 + i, lane: ((i % 3) - 1) * 0.15 * getTrackLayout(track).ramps[ramp]!.width, headingDeg: (i % 2 ? 1 : -1) * 3 });
+          if (r.landed && r.landBranch === branch && !r.needsReset) ok++;
+        }
+        reach.push(`${track}:${ramp} ${kt} kt ${ok}/${n}`);
+        expect(ok, reach.join('; ')).toBeGreaterThanOrEqual(Math.ceil(0.6 * n));
+      }
+    }
+  });
+});
+
+describe('the other courses keep their launch model', () => {
+  it('Solaris Cove, Ironvale Spillway and the test track are on the legacy model, and their ramps carry no grade fit', () => {
+    for (const id of ['solaris', 'ironvale'] as const) {
+      const layout = getTrackLayout(id);
+      expect(layout.rampLaunch ?? 'legacy', id).toBe('legacy');
+      for (const def of layout.ramps) {
+        expect(def.footDy, `${id} ramp at s ${def.s}`).toBeUndefined();
+        expect(def.grade, `${id} ramp at s ${def.s}`).toBeUndefined();
+      }
+    }
+    expect(createFlatLayout().rampLaunch ?? 'legacy').toBe('legacy');
+  });
+
+  it('the three new courses and only they are planar', () => {
+    for (const track of COURSES) expect(getTrackLayout(track).rampLaunch, track).toBe('planar');
+  });
+});

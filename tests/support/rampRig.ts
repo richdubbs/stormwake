@@ -101,6 +101,8 @@ export interface RampResult {
   needsReset: boolean;
   /** Metres from the lip to the landing, along the ramp axis. */
   landAlong: number;
+  /** The hull's centre was on the deck (inside its width) at some point: a hull that missed the ramp is not a ramp failure. */
+  onDeck: boolean;
   /** Speed (kt) 4 s after landing. */
   exitKt: number;
   vaultFired: boolean;
@@ -260,6 +262,7 @@ export function runRampTrial(t: RampTrial): RampResult {
   let landTick = -1;
   let exitKt = -1;
   let everNear = false;
+  let onDeck = false;
   let slowTicks = 0;
   let upsideDown = false;
   const water = createWaterSample();
@@ -360,6 +363,7 @@ export function runRampTrial(t: RampTrial): RampResult {
     if (approachKt < 0 && along2 >= -L / 2 - 25) approachKt = hs2 / KT;
     if (enteredAt < 0 && along2 >= -L / 2) { enteredAt = now; wallsFrom = walls; }
     if (lipAt < 0 && along2 >= L / 2) lipAt = now;
+    if (Math.abs(across2) <= W / 2 - 0.5 && along2 >= -L / 2 + 1 && along2 <= L / 2) onDeck = true;
     if (b.tumble > 0) tumbled = true;
     if (b.roll > 1.8 || b.roll < -1.8) upsideDown = true;
     // vault
@@ -427,6 +431,6 @@ export function runRampTrial(t: RampTrial): RampResult {
     approachKt, leaveKt, speedLoss, launched, airS, heightM, distM, peakVy, landed, landU, landHalfWidth: landHalf,
     landBranch, landInside, landGrade, tumbled, wallHits, preHits, maxSink,
     needsReset: tumbled || upsideDown || offCourse || slowTicks > Math.round(2 / FIXED_DT),
-    landAlong, exitKt, vaultFired, ticks: k, missed: !everNear || enteredAt < 0,
+    landAlong, exitKt, vaultFired, ticks: k, missed: !everNear || enteredAt < 0, onDeck,
   };
 }

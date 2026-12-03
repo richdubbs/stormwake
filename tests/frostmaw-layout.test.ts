@@ -220,8 +220,9 @@ describe('frostmaw landmarks sit on the geometry they name', () => {
       const b = spline.sampleAt(0, r.s + 30, 0, tmp);
       const cross = Math.abs((mx - ax) * (b.cz - az) - (mz - az) * (b.cx - ax));
       const radius = (Math.hypot(mx - ax, mz - az) * Math.hypot(b.cx - mx, b.cz - mz) * Math.hypot(b.cx - ax, b.cz - az)) / (2 * Math.max(cross, 1e-9));
-      // the slab that the calving leaves is 1.8 m on 30 m (a 36 m hop): its drift on a R150 corner is under 3 m
-      if (r.catastrophe) { expect(r.height).toBeLessThanOrEqual(2); expect(radius, `${r.id} at s ${r.s}`).toBeGreaterThan(140); }
+      // the slab that the calving leaves is 3 m on 30 m (slope 0.1; 1.8 m on 30 m never left the water): a boat that flies off it
+      // keeps going straight on a R150 corner and must still come down inside the channel (tests/ramps-launch.test.ts)
+      if (r.catastrophe) { expect(r.height).toBeLessThanOrEqual(3); expect(radius, `${r.id} at s ${r.s}`).toBeGreaterThan(140); }
       else expect(radius, `${r.id} at s ${r.s}`).toBeGreaterThan(190);
     }
   });

@@ -210,6 +210,14 @@ export interface RampDef extends TrackPos {
    * (core/beatClock.beatRampHeight). `height` stays the peak. Never mutate the def: the live value is RampPose.height.
    */
   beat?: { rest: number; offsetBeats: number };
+  /**
+   * Set by `fitRampsToGrade` (tracks/ramps.ts) on the courses whose ramps follow the track's own slope: the foot of the
+   * wedge sits `footDy` m above the water at the ramp's centre (the water at the foot), and `grade` m of `height` is the
+   * rise of the track itself between the foot and the lip, so the lip stands `height - grade` above the water at the lip.
+   * Both are undefined on a ramp that was authored flat (Solaris Cove, Ironvale Spillway, the test track).
+   */
+  footDy?: number;
+  grade?: number;
 }
 /** Solid vertical cylinder. */
 export interface ObstacleDef extends TrackPos {

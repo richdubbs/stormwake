@@ -28,7 +28,7 @@ export function createRampPose(def: RampDef, spline: TrackSpline): RampPose {
   const fx = bx * Math.cos(a) + bz * Math.sin(a);
   const fz = -bx * Math.sin(a) + bz * Math.cos(a);
   return {
-    def, x: q.cx + q.rx * def.u, y: q.y + (def.h ?? 0), z: q.cz + q.rz * def.u,
+    def, x: q.cx + q.rx * def.u, y: q.y + (def.h ?? 0) + (def.footDy ?? 0), z: q.cz + q.rz * def.u,
     fx, fz, rx: -fz, rz: fx,
     height: def.height,
   };
@@ -61,4 +61,27 @@ export function rampSurfaceHeight(pose: RampPose, x: number, z: number, runOn = 
   const { length, width } = pose.def;
   if (along > length / 2 || along < -length / 2 - runOn || Math.abs(across) > width / 2) return -Infinity;
   return pose.y + pose.height * (along / length + 0.5);
+}
+
+/**
+ * Fit every ramp to the slope of the track under it. A wedge authored with `height` H over a track that climbs (or falls)
+ * G metres between its foot and its lip used to have its plane start at the water level of the ramp's CENTRE: on a
+ * climbing stretch the foot stood a step above the water and the lip only H - G above it, so a "2 m" ramp could be a
+ * 0.2 m bump (Frostmaw's Skerry Hop, Kowloon's gantry rail). The fit starts the plane at the water of the foot and adds
+ * the track's own rise to the wedge, so `height` is what the lip stands above the water AT THE LIP. A beat ramp keeps its
+ * authored geometry (its deck moves in steps; the Synesthesia courses fit those from the layout when they are measured).
+ */
+export function fitRampsToGrade(ramps: RampDef[], spline: TrackSpline): RampDef[] {
+  const q = createTrackSample();
+  return ramps.map((def) => {
+    if (def.beat) return def;
+    const yaw = (def.yawDeg ?? 0) * DEG;
+    const dl = (def.length / 2) * Math.cos(yaw);
+    const du = (def.length / 2) * Math.sin(yaw);
+    const yc = spline.sampleAt(def.branch, def.s, def.u, q).y;
+    const yf = spline.sampleAt(def.branch, def.s - dl, def.u - du, q).y;
+    const yl = spline.sampleAt(def.branch, def.s + dl, def.u + du, q).y;
+    const grade = yl - yf;
+    return { ...def, footDy: yf - yc, grade, height: def.height + grade };
+  });
 }

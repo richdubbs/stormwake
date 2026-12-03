@@ -42,7 +42,7 @@ lines.push(`| ramp | kind HxL | vmax kt | n | WORKS% (player, >=70 kt on line) |
 lines.push(`|---|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
 for (const [k, g] of [...groups].sort()) {
   const sample = g[0];
-  const onLine = g.filter((r) => r.group === 'human' && r.kt >= 70 && Math.abs(r.head ?? 0) <= 8 && !r.missed);
+  const onLine = g.filter((r) => r.group === 'human' && r.kt >= 70 && Math.abs(r.head ?? 0) <= 8 && !r.missed && r.onDeck !== false);
   const minAir = Number(process.env.MIN_AIR_OF?.split(',').find((x) => x.startsWith(k + '='))?.split('=')[1] ?? MIN_AIR);
   const ok = onLine.map((r) => works(r, minAir));
   const at = (kt, grp = 'human') => g.filter((r) => r.group === grp && r.kt === kt && !r.missed);
