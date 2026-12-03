@@ -34,7 +34,7 @@ export const VAULT_PRESS_AT: Record<Exclude<VaultTiming, 'none'>, number> = {
 
 export interface RampTrial {
   /** Called each tick with the boat state (debugging). */
-  onTick?: (k: number, info: { along: number; across: number; speedKt: number; y: number; vy: number; air: boolean; u: number; steer: number }) => void;
+  onTick?: (k: number, info: { along: number; across: number; speedKt: number; y: number; vy: number; air: boolean; u: number; steer: number; waterY: number; deckY: number }) => void;
   track: PlayableTrackId;
   ramp: number;
   boat?: BoatId;
@@ -353,7 +353,12 @@ export function runRampTrial(t: RampTrial): RampResult {
     inp.pitch = 0;
 
     rig.run(1);
-    if (t.onTick) t.onTick(k, { along, across, speedKt: hsKt, y: b.position.y, vy: b.velocity.y, air: b.airborne, u: b.sample.u, steer: inp.steer });
+    if (t.onTick) {
+      const wy = rig.water.sample(b.position.x, b.position.y, b.position.z, rig.sim.time, b.cursor, water, 0).height;
+      pose.height = def.beat ? beatRampHeight(def, rig.sim.time) : def.height;
+      const dk = rampSurfaceHeight(pose, b.position.x, b.position.z);
+      t.onTick(k, { along, across, speedKt: hsKt, y: b.position.y, vy: b.velocity.y, air: b.airborne, u: b.sample.u, steer: inp.steer, waterY: wy, deckY: dk });
+    }
 
     // ── measure ──
     const now = rig.sim.time;

@@ -151,7 +151,8 @@ describe('the five hidden routes as data', () => {
     const ramp = layout.ramps[feeder[0]!]!;
     expect(ramp.branch).toBe(0);
     expect(ramp.s).toBe(FROST_VAULT_RAMP.s);
-    expect(ramp.height).toBe(FROST_VAULT_RAMP.height);
+    // `height` is the authored lip height plus the rise of the track under the ramp (fitRampsToGrade)
+    expect(ramp.height - (ramp.grade ?? 0)).toBeCloseTo(FROST_VAULT_RAMP.height, 6);
     expect(FROST_VAULT_LEDGE_M).toBe(18);
     // nothing else on a route: no obstacle, hazard, booster, tunnel
     for (const list of [layout.obstacles, layout.hazards, layout.boosters]) for (const o of list) expect((o as { branch: number }).branch).toBe(0);
