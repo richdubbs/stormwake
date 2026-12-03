@@ -14,6 +14,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { FROST_SECRET_SPOTS } from '../../layouts/frostmaw/landmarks';
+import type { TrackSpline } from '../../TrackSpline';
 import { LFrame } from '../dynamic/propGeo';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext, SceneryModule } from '../kit/types';
@@ -194,6 +195,19 @@ function clearOfOutcrops(s: number, side: 1 | -1): number {
   return s;
 }
 
+/** How far along the wall a stream's fall is jittered from the middle of its drop, either way (m). */
+const STREAM_JITTER_M = 5;
+
+/**
+ * Where the cascade's water streams can come down: for each side, the middle of each drop and either end of its jitter, moved
+ * past any outcrop as the stream itself is.
+ */
+export function streamPlaces(spline: TrackSpline): Array<{ side: 1 | -1; s: number }> {
+  return planMarkers(spline).drops
+    .filter((run) => STREAM_RANGES.some(([a, b]) => run.s0 >= a && run.s1 <= b))
+    .flatMap((run) => ([-1, 1] as const).flatMap((side) => [-1, 0, 1].map((j) => ({ side, s: clearOfOutcrops((run.s0 + run.s1) / 2 + j * STREAM_JITTER_M, side) }))));
+}
+
 function streams(ctx: BuildContext, rnd: () => number, owned: Owned): number {
   const plan = planMarkers(ctx.spline);
   const batch = new StrandBatch();
@@ -203,7 +217,7 @@ function streams(ctx: BuildContext, rnd: () => number, owned: Owned): number {
   for (const run of plan.drops) {
     if (!STREAM_RANGES.some(([a, b]) => run.s0 >= a && run.s1 <= b)) continue;
     for (const side of [-1, 1] as const) {
-      const s = clearOfOutcrops((run.s0 + run.s1) / 2 + (rnd() - 0.5) * 10, side);
+      const s = clearOfOutcrops((run.s0 + run.s1) / 2 + (rnd() - 0.5) * 2 * STREAM_JITTER_M, side);
       const H = Math.max(10, Math.min(22, 10 + (run.s1 - run.s0) * 0.1));
       const w = wallPoint(ctx, s, side, H);
       if (!w) continue;

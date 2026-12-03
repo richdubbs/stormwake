@@ -76,11 +76,11 @@ function pillar(ctx: BuildContext, out: Out, F: LFrame, R: number, H: number, wy
   // (plain white paint: the field snow shows rock on anything steeper than a slope, and a heap is steep all round its rim)
   const snow = out.paint('white');
   const frost = out.ice(wy);
-  const heaps: ReadonlyArray<readonly [h: number, off: number, r: number]> = [[H * 0.91, 0.1, 0.38], [H * 0.62, 0.32, 0.4], [H * 0.36, 0.46, 0.33]];
+  const heaps: ReadonlyArray<readonly [h: number, off: number, r: number]> = [[H * 0.78, 0.1, 0.38], [H * 0.55, 0.24, 0.35], [H * 0.33, 0.33, 0.28]];
   heaps.forEach(([h, off, r], k) => {
     const a = (k * 2.4 + rnd()) % TAU;
     const x = Math.cos(a) * R * off; const z = Math.sin(a) * R * off;
-    snowHeap(snow, F.m(x, h - 0.08, z, 1, 1, 0.86, rnd() * TAU, (rnd() - 0.5) * 0.24), R * r * 1.08, 0.42 + rnd() * 0.22, rnd);
+    snowHeap(snow, F.m(x, h - 0.08, z, 1, 1, 0.78, rnd() * TAU, (rnd() - 0.5) * 0.46), R * r * 1.08, 0.34 + rnd() * 0.24, rnd);
     for (let i = 0; i < 5; i++) {
       const t = a + (i - 2) * 0.42 + (rnd() - 0.5) * 0.2;
       const q = F.point(x + Math.cos(t) * R * r * 0.82, h - 0.12, z + Math.sin(t) * R * r * 0.74, new THREE.Vector3());
@@ -94,9 +94,9 @@ function pillar(ctx: BuildContext, out: Out, F: LFrame, R: number, H: number, wy
     floeSlab(ice, F.m(Math.cos(a) * R * 1.02, -0.12, Math.sin(a) * R * 1.02, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.24, (rnd() - 0.5) * 0.24),
       R * (0.18 + rnd() * 0.24), 0.14 + rnd() * 0.18, 7, rnd);
   }
-  // (the lamp stands well clear of the snow and burns low, or it paints the ice under it the colour of sandstone)
-  const top = F.point(0, H + 0.75, 0, new THREE.Vector3());
-  out.paint('steel').cylAt(top.x, top.y - 1.7, top.z, 0.09, 0.07, 1.7, 4, 'none');
+  // (the lamp stands clear of the snow and burns low, or it paints the ice under it the colour of sandstone)
+  const top = F.point(0, H + 0.14, 0, new THREE.Vector3());
+  out.paint('steel').cylAt(top.x, top.y - 1.5, top.z, 0.09, 0.07, 1.5, 4, 'none');
   marker(ctx, out, top.x, top.y, top.z, 0.3, rnd, 55);
 }
 

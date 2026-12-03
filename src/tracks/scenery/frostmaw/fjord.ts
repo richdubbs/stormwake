@@ -16,6 +16,7 @@ import { fbm3 } from '../kit/noise';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { FROST_CATASTROPHE } from '../../layouts/frostmaw/landmarks';
 import { PAL, mainFrame, shared } from './kit';
+import { streamPlaces } from './cascade';
 import { buildOutcrops } from './outcrops';
 import { lamp, wallPoint } from './props';
 import { gridFacing } from './secrets/exterior';
@@ -255,7 +256,7 @@ function stream(g: GeoBuilder, path: readonly StreamAt[], rnd: () => number): vo
  * the face instead: ribbed streams of ice that follow it from their heads to the water, one pouring over the next, with a fringe of
  * icicles at the head and a swelling foot.
  */
-function frozenFall(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1, h: number, len: number, light: boolean): boolean {
+function frozenFall(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1, h: number, len: number, light: boolean, wet: (at: number) => boolean): boolean {
   const clear = sharedOf(ctx).clear;
   const water = mainFrame(ctx, s + len / 2, 0, 0).cy;
   const count = 2 + Math.floor(rnd() * 3);
@@ -275,7 +276,10 @@ function frozenFall(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -
     };
     const top = spot(head);
     if (!top || clear.blockedColumn(top.x, top.z, water - 1, water + head + 1, r + 0.4, 0, at)) continue;
-    const g = ctx.kit.custom(shared(ctx).ice, top.x, top.z, false);
+    // (a fall must pour all the way down: across a water stream's gully, or where the foot of the face stands out past it, only
+    // loose shards of it showed. There it is made and thrown away, so that every other fall stays as it was)
+    const shown = !wet(at) && spot(1.2) !== null;
+    const g = shown ? ctx.kit.custom(shared(ctx).ice, top.x, top.z, false) : scratch;
     // one stream from a pinched head bedded in the face to a swelling foot under water, swelling and necking on the way down
     const path: StreamAt[] = [{ x: top.x - top.nx * r, y: water + head + 1.6, z: top.z - top.nz * r, r: 0.12 }];
     let last = top;
@@ -290,11 +294,18 @@ function frozenFall(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -
       const il = 0.5 + rnd() * rnd() * 3.2;
       icicleAt(g, top.x + (rnd() - 0.5) * r * 2.6 + top.nx * (0.3 + rnd() * 0.5), water + head + 0.5 - rnd() * 1.4, top.z + (rnd() - 0.5) * r * 2.6 + top.nz * (0.3 + rnd() * 0.5), 0.1 + il * 0.08, il, 4);
     }
-    if (light && !built) lamp(ctx, top.x + top.nx * 0.9, water + Math.max(2.5, head - 2), top.z + top.nz * 0.9, PAL.iceGlow, 120, 24, rnd, { volumetric: 0.15 });
+    scratch.clear();
+    if (light && !built) {
+      if (shown) lamp(ctx, top.x + top.nx * 0.9, water + Math.max(2.5, head - 2), top.z + top.nz * 0.9, PAL.iceGlow, 120, 24, rnd, { volumetric: 0.15 });
+      else rnd(); // (the draw its light would have made)
+    }
     built = true;
   }
   return built;
 }
+
+/** No frozen fall stands this near (m along the wall) to where a water stream can come down. */
+const STREAM_KEEP_M = 12;
 
 function cornices(ctx: BuildContext, rnd: () => number, a: number, b: number): number {
   const mats = shared(ctx);
@@ -302,13 +313,15 @@ function cornices(ctx: BuildContext, rnd: () => number, a: number, b: number): n
   const coarse = ctx.q.quality === 'low' || ctx.q.quality === 'medium';
   let n = 0;
   const step = 58 / Math.max(0.6, ctx.q.density);
+  const streams = streamPlaces(ctx.spline);
   for (const side of [-1, 1] as const) {
+    const wet = (at: number): boolean => streams.some((p) => p.side === side && Math.abs(at - p.s) < STREAM_KEEP_M);
     for (let s = a + rnd() * step; s < b - 14; s += step * (0.75 + rnd() * 0.55)) {
       const len = 8 + rnd() * 10;
       if (reliefSkipped(s, side) || reliefSkipped(s + len, side) || !hardAt(ctx, s)) continue;
       const high = 7 + rnd() * 13;
       if (LONE.some(([sd, a1, b1]) => sd === side && s + len > a1 && s < b1)) continue;
-      if (!coarse) { if (frozenFall(ctx, rnd, s, side, high, len, n % 3 === 0)) n++; continue; }
+      if (!coarse) { if (frozenFall(ctx, rnd, s, side, high, len, n % 3 === 0, wet)) n++; continue; }
       const edge = cornice(ctx, s, side, high, len);
       if (!edge) continue;
       const mid = edge[edge.length >> 1]!;

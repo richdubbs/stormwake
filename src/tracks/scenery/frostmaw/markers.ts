@@ -230,7 +230,7 @@ function buildBlaze(ctx: BuildContext, site: BlazeSite, shellHalf: (s: number) =
   }
   member(steel, f.x - f.rx * 2.5, base + 1.2, f.z - f.rz * 2.5, f.x + f.rx * 2.5, cy - 1.9, f.z + f.rz * 2.5, 0.09);
   paintAt(ctx, 'navy', f.x, f.z).boxAt(f.x, cy, f.z, 6.3, 2.5, 0.22, f.yaw);
-  paintAt(ctx, 'white', f.x, f.z).boxAt(f.x, cy + 1.46, f.z, 6.7, 0.22, 0.62, f.yaw);
+  paintAt(ctx, 'white', f.x, f.z).boxAt(f.x, cy + 1.35, f.z, 6.7, 0.24, 0.62, f.yaw);
   const hot = ctx.kit.emissive(PAL.blaze, 3.6, f.x, f.z);
   for (const off of [-1.95, 0, 1.95]) chevron(hot, f.x, cy, f.z, f, site.dir, off);
   const rim = ctx.kit.emissive(PAL.blazeHot, 2.6, f.x, f.z);
