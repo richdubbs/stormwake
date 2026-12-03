@@ -366,6 +366,19 @@ function stallBarricade(k: Kit): void {
   for (let i = 0; i < 3; i++) { const p = at(k.m, (rnd() - 0.5) * W, -0.14, (rnd() - 0.5) * 3.4); k.wreck.cyl(L.planks, 'bamboo', p[0], p[1], p[2], 0.3, 0.42, 0.36, 7, 'top'); }
 }
 
+/**
+ * A water-filled road drum standing at (x, y, z): a round shell that swells at two moulded ribs, a domed lid with its filler cap
+ * and, where it floats, a dark wet line. Its radius is over the draw's six-sided limit, so it stays round.
+ */
+function roadDrum(draw: Draw, x: number, y: number, z: number, paint: PaintName, h: number, wet: boolean): void {
+  draw.cyl(L.plain, paint, x, y, z, 0.62, 0.61, h, 12, 'none');
+  draw.cyl(L.plain, paint, x, y + h, z, 0.61, 0.4, 0.16, 12, 'top');
+  draw.cyl(L.plain, 'black', x, y + h + 0.16, z, 0.15, 0.12, 0.1, 6, 'top');
+  if (draw.lite) return;
+  for (const f of [0.5, 0.86]) draw.cyl(L.plain, paint, x, y + h * f - 0.06, z, 0.665, 0.665, 0.12, 12, 'both');
+  if (wet) draw.cyl(L.plain, 'black', x, y + 0.2, z, 0.628, 0.628, 0.24, 12, 'none');
+}
+
 /** A police crash barrier: striped boards on lashed drums. */
 function streetBarricade(k: Kit): void {
   const { W, Hh, rnd } = k.d;
@@ -373,7 +386,7 @@ function streetBarricade(k: Kit): void {
   for (let i = 0; i < n; i++) {
     const x = -W / 2 + ((i + 0.5) / n) * W;
     const p = new THREE.Vector3(x, -0.35, 0).applyMatrix4(k.m);
-    k.draw.cyl(L.plain, i % 2 ? 'red' : 'white', p.x, p.y, p.z, 0.58, 0.54, 1.45, 10, 'top');
+    roadDrum(k.draw, p.x, p.y, p.z, i % 2 ? 'red' : 'white', 1.34, true);
     member(k.draw, k.m, L.plain, 'steel', [x, 0.9, 0], [x, Hh - 0.25, 0], 0.14);
     if (i % 2 === 0) lamp(k.glow, k.m, PAL.amber, 3.4, x, Hh - 0.14, 0, 0.34, 0.28, 0.34);
   }
@@ -383,7 +396,7 @@ function streetBarricade(k: Kit): void {
     part(k.draw, k.m, L.plain, 'white', 0, y + h + 0.04, 0, W, 0.08, 0.38);
   }
   for (let i = 0; i < 9; i++) part(k.wreck, k.m, L.hazard, 'concrete', (rnd() - 0.5) * W, 0.05, (rnd() - 0.5) * 4, 0.8 + rnd(), 0.1, 0.36, rnd() * TAU, (rnd() - 0.5) * 0.2);
-  for (let i = 0; i < 3; i++) { const p = new THREE.Vector3((rnd() - 0.5) * W, -0.2, (rnd() - 0.5) * 3).applyMatrix4(k.m); k.wreck.cyl(L.plain, i % 2 ? 'red' : 'white', p.x, p.y, p.z, 0.56, 0.52, 0.7, 10, 'top'); }
+  for (let i = 0; i < 3; i++) { const p = new THREE.Vector3((rnd() - 0.5) * W, -0.3, (rnd() - 0.5) * 3).applyMatrix4(k.m); roadDrum(k.wreck, p.x, p.y, p.z, i % 2 ? 'red' : 'white', 0.62, false); }
 }
 
 function bambooScaffold(k: Kit): void {
