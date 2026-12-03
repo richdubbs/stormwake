@@ -5,19 +5,21 @@
  * airborne for 0.8 s or more, loses at most 15 % of the speed, comes down inside a channel (the main one or the ledge the ramp
  * feeds) and needs no reset, in at least 90 % of such runs on every ramp. A bass ramp is driven at eight moments of its 6.4 s
  * phrase and none of them may be a bad one. The jump secrets behind the ramps stay reachable, and the ramps that have a
- * ceiling on their flight keep the fastest hulls near the headroom the course was built with. The pilot is the one of
- * tests/support/rampRig.ts (a reaction delay, keyboard steering, a heading error and a wobble off the line) in the real
+ * ceiling on their flight keep the fastest hulls near the headroom the course was built with. A ramp a catastrophe stands
+ * up is driven on three states of the sea, and nothing a boat cannot see stands where a flight comes down. The pilot is the
+ * one of tests/support/rampRig.ts (a reaction delay, keyboard steering, a heading error and a wobble off the line) in the real
  * simulation on the real waves. The grid is small on purpose; the full audit is tests/ramp-audit.audit.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { BEAT_S, PHRASE_BEATS } from '../src/core/beatClock';
-import type { BoatId } from '../src/core/types';
+import { FIXED_DT, KT, createTrackSample, type BoatId } from '../src/core/types';
 import { createRig } from '../src/physics/testing';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { drivePilot } from '../src/tracks/layouts/ride/routeBuild';
 import { RIDE_ROUTE_BRANCH } from '../src/tracks/layouts/ride/routes';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
-import { jumpStillFlying } from '../src/tracks/TrackSpline';
+import { TrackSpline, jumpStillFlying } from '../src/tracks/TrackSpline';
+import { RIDE_LANDMARKS } from '../src/tracks/layouts/ride/landmarks';
 import { cornerLimitKt, runRampTrial, type RampResult, type RampTrial } from './support/rampRig';
 
 const TRACK = 'synesthesia';
@@ -38,12 +40,16 @@ function describeRun(r: RampResult): string {
     `air ${r.airS.toFixed(2)} s loss ${(100 * r.speedLoss).toFixed(0)} % branch ${r.landBranch} inside ${r.landInside} reset ${r.needsReset}`;
 }
 
-/** The grid of one ramp: speeds the corner before it allows, three lanes, and for a bass ramp eight moments of the phrase. */
+/**
+ * The grid of one ramp: speeds the corner before it allows, three lanes, and the moments it is driven at: eight of the
+ * phrase for a bass ramp, three states of the sea for a ramp a catastrophe stands up.
+ */
 function grid(ramp: number): RampTrial[] {
   const def = getTrackLayout(TRACK).ramps[ramp]!;
   const vmax = Math.max(60, Math.floor(cornerLimitKt(TRACK, ramp)));
   const speeds = [...new Set((def.beat ? [70, 100, 135] : [70, 85, 100, 120, 135]).map((kt) => Math.min(kt, vmax)))];
-  const moments = def.beat ? Array.from({ length: 8 }, (_, i) => (i * PHRASE_BEATS * BEAT_S) / 8) : [0];
+  const moments = def.beat ? Array.from({ length: 8 }, (_, i) => (i * PHRASE_BEATS * BEAT_S) / 8)
+    : def.catastrophe ? [0, 2.3, 5.2] : [0];
   const headings = def.beat ? [0] : [-6, 6];
   const trials: RampTrial[] = [];
   for (const warmS of moments) {
@@ -62,13 +68,12 @@ function grid(ramp: number): RampTrial[] {
 describe('every Synesthesia ramp launches', () => {
   getTrackLayout(TRACK).ramps.forEach((def, ramp) => {
     it(`${NAMES[ramp]}: at least 90 % of a player's runs at 70 kt and up fly ${MIN_AIR} s and land in a channel` +
-      (def.beat ? ', at every moment of the music' : ''), () => {
+      (def.beat ? ', at every moment of the music' : def.catastrophe ? ', on any sea' : ''), () => {
       const trials = grid(ramp);
       const driven = trials.map((t) => runRampTrial(t)).filter((r) => !r.missed && r.onDeck);
       expect(driven.length, `runs that got onto the ramp (of ${trials.length})`).toBeGreaterThanOrEqual(Math.ceil(0.8 * trials.length));
       const bad = driven.filter((r) => !works(r));
       expect(1 - bad.length / driven.length, bad.map(describeRun).join('\n')).toBeGreaterThanOrEqual(MIN_WORKING);
-      if (!def.beat) return;
       for (const warmS of new Set(trials.map((t) => t.warmS))) {
         const at = driven.filter((r) => r.trial.warmS === warmS);
         const good = at.filter(works).length;
@@ -147,6 +152,86 @@ describe('the ceiling on a deck (RampDef.launchMaxVy)', () => {
     expect(flown).toBeGreaterThanOrEqual(12);
     expect(high, high.join('; ')).toEqual([]);
   }, 240_000);
+});
+
+/**
+ * A cylinder counts by height only, whatever level of the course the boat is on. The Bell Tower turns right over the tomb
+ * corridor: a 24 m column down there reached the upper water in the middle of the channel, where a boat comes down off the
+ * organ ramp, and took it from 97 to 40 kt in one tick against nothing the pilot could see.
+ */
+describe('nothing a boat cannot see stands where a flight comes down', () => {
+  /** The farthest the collision pass reaches from a cylinder: the wedge of one squeezed against a wall, m. */
+  const REACH_M = 18;
+  /** How far under another level's water the top of a cylinder must stay, m. */
+  const UNDER_M = 0.5;
+
+  it('no cylinder of a lower water reaches into the water above it', () => {
+    const layout = getTrackLayout(TRACK);
+    const spline = new TrackSpline(layout.branches);
+    const foot = createTrackSample();
+    const q = createTrackSample();
+    const bad: string[] = [];
+    for (const o of layout.obstacles) {
+      spline.sampleAt(o.branch, o.s, o.u, foot);
+      const x = foot.cx + foot.rx * o.u;
+      const z = foot.cz + foot.rz * o.u;
+      const top = foot.y + o.height;
+      layout.branches.forEach((_, b) => {
+        for (const n of spline.samples(b)) {
+          if (b === o.branch && Math.abs(n.s - o.s) < 100) continue;
+          spline.sampleAt(b, n.s, 0, q);
+          if (q.y < foot.y + 3 || q.y > top + UNDER_M) continue;
+          if (Math.hypot(q.cx - x, q.cz - z) > q.halfWidth + REACH_M) continue;
+          bad.push(`${o.kind} at b${o.branch} s ${o.s}, top ${top.toFixed(1)}, reaches b${b} s ${n.s.toFixed(0)}, water ${q.y.toFixed(1)}`);
+          break;
+        }
+      });
+    }
+    expect(bad, bad.join('\n')).toEqual([]);
+  });
+
+  it('a boat low in the water where it comes down off the organ ramp meets no wall in the middle of the channel', () => {
+    const rig = createRig({ layout: getTrackLayout(TRACK), boats: ['valkyrie'], waves: TRACK_BY_ID.synesthesia.waves });
+    const boat = rig.boats[0]!;
+    const q = createTrackSample();
+    let walls = 0;
+    const off = rig.bus.onAny((e) => { if (e.type === 'collide:wall') walls++; });
+    const hits: string[] = [];
+    let probes = 0;
+    for (let s = 3040; s <= 3120; s += 3) {
+      for (const u of [-9, -4.5, 0, 4.5, 9]) {
+        boat.frozen = false;
+        boat.cursor.branch = 0;
+        boat.cursor.s = s;
+        boat.cursor.mainS = s;
+        rig.sim.resetBoat(boat, 100);
+        rig.spline.sampleAt(0, s, u, q);
+        // 0.7 m deep, as a hull is just after a long flight
+        boat.position.set(q.cx + q.rx * u, q.y - 0.7, q.cz + q.rz * u);
+        boat.prevPosition.copy(boat.position);
+        walls = 0;
+        for (let i = 0; i < Math.round(0.2 / FIXED_DT); i++) rig.sim.step(rig.inputs, FIXED_DT);
+        probes++;
+        if (walls > 0) hits.push(`s ${s} u ${u}: ${(boat.speed / KT).toFixed(0)} kt left of 100`);
+      }
+    }
+    off();
+    expect(probes).toBe(135);
+    expect(hits, hits.join('\n')).toEqual([]);
+  }, 120_000);
+
+  it('the ledge of the Organ Pipes stands at least 20 m past the lip of the fallen pipe', () => {
+    // at 16 m a pilot steering for the ledge met its floor on the way up in one run of ten, and flew under 0.8 s
+    const layout = getTrackLayout(TRACK);
+    const spline = new TrackSpline(layout.branches);
+    const pipe = layout.ramps.find((r) => r.catastrophe === 'the-drop')!;
+    const start = spline.sampleAt(RIDE_ROUTE_BRANCH.organ, 0, 0, createTrackSample());
+    expect(start.mainS - (pipe.s + pipe.length / 2)).toBeGreaterThanOrEqual(20);
+    expect(RIDE_LANDMARKS.rampOrgan.s).toBe(pipe.s);
+    // and the pipe's foot stays clear of the organ ramp's lip
+    const organ = layout.ramps.find((r) => r.s === RIDE_LANDMARKS.organRamp.s)!;
+    expect(pipe.s - pipe.length / 2).toBeGreaterThanOrEqual(organ.s + organ.length / 2);
+  });
 });
 
 describe('what was changed for these ramps is theirs alone', () => {

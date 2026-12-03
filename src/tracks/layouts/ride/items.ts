@@ -192,10 +192,13 @@ export const RIDE_ARCHES: ReadonlyArray<{ id: string; branch: number; s: number;
  */
 const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: number, height: number, kind: ObstacleDef['kind']]> = [
   [3260, 0.92, 1.8, 24, 'column'],
-  [3535, 0.92, 1.8, 24, 'column'], [3565, -0.92, 1.8, 24, 'column'], [3625, -0.92, 1.8, 24, 'column'],
-  // 22 m, not 24: the Mirror World (secret G) flies over the tomb corridor with its water at 28-29 m, and a 24 m column (top 28.6 m) stood
-  // in its hulls' height band, with the wedge it carries for squeezing the wall, 5 m off the route's line: 26-60 kt lost at route s 81-96
-  // against nothing the pilot could see (tests/review-synesthesia-mirror-world.test.ts). The others are 18 m or more from that route.
+  // 22 m, not 24, for these three: the tower's upper turn (main s 3010-3120) and the Mirror World (secret G) have their water 28-30 m up,
+  // right over the tomb corridor, and a cylinder counts by height only. A 24 m column reached 28-29 m: its top stood in the hull's height
+  // band up there, with the wedge it carries for squeezing the wall. The one at s 3565 was a stop in the middle of the channel at main
+  // s 3077, where a boat comes down off the organ ramp (97 kt to 40 in one tick, nothing to see); the one at s 3595 took 26-60 kt off a
+  // boat at Mirror World s 81-96 (tests/review-synesthesia-mirror-world.test.ts). tests/synesthesia-ramps.test.ts holds every cylinder
+  // of the course clear of the water above it.
+  [3535, 0.92, 1.8, 22, 'column'], [3565, -0.92, 1.8, 22, 'column'], [3625, -0.92, 1.8, 24, 'column'],
   [3595, 0.92, 1.8, 22, 'column'],
   [3750, -0.92, 1.8, 24, 'column'],
   [1980, -0.7, 2.2, 3, 'rock'], [2160, 0.7, 2.2, 3, 'rock'], [2420, 0.7, 2.4, 3, 'rock'], [2480, -0.7, 2.4, 3, 'rock'],

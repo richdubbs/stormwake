@@ -126,14 +126,18 @@ plus the doorway panels), 5 ramps, 2 boosters, 1 gate (the iris), 8 curtains, 1 
 
 - Ramps: Ego Lip s 4412 (40 wide x 32 x 2.4); the organ ramp s 2897 u 0 (26 x 30, rest 2.4 m, peak 4.2 m on a bass schedule) and the
   heart ramp s 2705.5 u +24 (24 x 22, rest 2.4 m, peak 4.7 m, the same schedule, the feeder of E); then the two a catastrophe stands up,
-  the fallen pipe (s 2928 u -15, 22 x 20 x 4.95, feeder of H) and the petal (s 74 u -20, 22 x 22 x 4.5, feeder of I). The indices 2, 3
+  the fallen pipe (s 2922 u -15, 22 x 20 x 4.95, feeder of H) and the petal (s 74 u -20, 22 x 22 x 4.5, feeder of I). The indices 2, 3
   and 4 are the feeders `SecretDef.feederRamps` names, so the order matters.
 - What makes those four ramps launch: all four decks are off the surface hug (`RampDef.hugOff`), which pulled a slow hop straight back
   down; the heart ramp and the fallen pipe also have a ceiling of 17 m/s on the upward speed of their flight (`RampDef.launchMaxVy`);
   and the ledges of E, H and I take a climbing hull from above only (`SecretDef.catchFromAbove`), so a boat still rising from the ramp
   is not moved onto the route from underneath and its flight ended there. `tests/synesthesia-ramps.test.ts` holds each ramp to at
   least 90 % of a player's runs at 70 kt and up flying 0.8 s or more, with no bad moment of the music. Keep the fallen pipe under 5 m:
-  from that height a ramp has solid sides.
+  from that height a ramp has solid sides. Keep its lip 20 m or more short of the Organ Pipes' ledge: at 16 m a pilot steering for
+  the ledge met its floor on the way up.
+- A cylinder counts by height only, whatever level the boat is on. The columns at s 3535, 3565 and 3595 are 22 m, not 24: the
+  tower's upper turn and the Mirror World run 28-30 m up over the tomb corridor, and a 24 m top was an unseen stop there (one of them
+  right where a boat comes down off the organ ramp).
 - Boosters: the lift jets s 207-540 (accel 6, 118 kt) and the corkscrew jets s 1061-1529 (accel 6, 125 kt).
 - Curtains: jellyfish veils s 1250 and 1500, whale jaws s 2605, the Grotto's painted falls s 680, the Mirror World mirror s 3030, the
   Bell Tower veils s 3200 and 3380.

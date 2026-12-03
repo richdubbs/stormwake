@@ -238,7 +238,7 @@ describe('the nine hidden routes: data (AC-14)', () => {
     expect(ramps.length).toBe(2);
     expect(ramps[0]!.catastrophe).toBe('the-drop');
     expect(ramps[1]!.catastrophe).toBe('the-bloom');
-    expect(Math.abs(ramps[0]!.s - 2928)).toBeLessThanOrEqual(5);
+    expect(Math.abs(ramps[0]!.s - 2922)).toBeLessThanOrEqual(5);
     expect(ramps[0]!.u).toBeLessThan(-5);
     expect(Math.abs(ramps[1]!.s - 74)).toBeLessThanOrEqual(5);
     expect(ramps[1]!.u).toBeLessThan(-5);
