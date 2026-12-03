@@ -4,8 +4,8 @@
  *  - rafts: broken floes of pack ice riding the swell (the strait module heaps its bursting brash on top of them);
  *  - the supply caches (gorge, glacier, cascade): stores half swallowed by a buttress of clear ice, crates and drums breaking out
  *    of its face, a marker pennant and an amber lamp;
- *  - the three slabs of the Blue Crevasse's false wall: one jagged plug of fractured blue ice, crowded with pointed shards, thin
- *    dim fissures running in its face.
+ *  - the three slabs of the Blue Crevasse's false wall: one jam of fractured blue ice blocks, dark deep inside, splinters standing
+ *    out of it and snow caught on top.
  *
  * Smashed, each leaves broken ice (and a few boards from the caches) on the water. Footprints and behaviour are the shared ones.
  */
@@ -15,6 +15,7 @@ import type { DestructibleDef } from '../../../../core/types';
 import { FloatSet } from '../../dynamic/floating';
 import { LFrame } from '../../dynamic/propGeo';
 import type { DynamicPart, SceneryModule } from '../../kit/types';
+import type { GeoBuilder } from '../../kit/GeoBuilder';
 import { PAL, Owned, shared, slowPulse } from '../kit';
 import { lantern } from '../lantern';
 import { boulder, facets, floeSlab, shard } from '../shapes';
@@ -23,6 +24,8 @@ import { GroupOut } from './out';
 const TAU = Math.PI * 2;
 
 export type FrostBreakable = 'floe' | 'cache' | 'wall';
+
+type V3 = [number, number, number];
 
 export function breakableLook(def: DestructibleDef): FrostBreakable {
   if (def.kind === 'raft') return 'floe';
@@ -120,89 +123,95 @@ function cache(d: D, variant: number, lamps: Array<{ x: number; y: number; z: nu
   lamps.push({ x: p.x, y: p.y + 0.3, z: p.z });
 }
 
-/** The false wall's fractured face: [metres from the box's lane side, height as a share of this station's crest]. */
-const PLUG: ReadonlyArray<readonly [number, number]> = [[0.75, -0.16], [0.5, 0.24], [1.15, 0.55], [1.0, 0.8], [3.6, 1], [6.6, 0.84], [8.2, 0.4], [8.4, -0.16]];
+/**
+ * One broken block of ice: a box with its corners knocked out of true and each face dished or bulged about a point off its
+ * middle, so no two facets lie in one plane. `half` are its half extents; it is turned by `yaw`, `pitch` and `roll` about its
+ * centre `at`, and nothing of it leaves `keep` (the box of the slab it belongs to).
+ */
+function block(
+  g: GeoBuilder, F: LFrame, rnd: () => number, at: V3, half: V3, yaw: number, pitch: number, roll: number, keep: { x: number; y: number; z: number },
+): void {
+  const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
+  const v = new THREE.Vector3();
+  const place = (x: number, y: number, z: number): V3 => {
+    v.set(x * half[0], y * half[1], z * half[2]).applyMatrix4(turn);
+    return [
+      Math.max(-keep.x, Math.min(keep.x, v.x + at[0])),
+      Math.max(-0.75, Math.min(keep.y, v.y + at[1])),
+      Math.max(-keep.z, Math.min(keep.z, v.z + at[2])),
+    ];
+  };
+  const j = (s: number): number => s * (0.55 + rnd() * 0.6);
+  const corners: V3[] = [];
+  for (let c = 0; c < 8; c++) corners.push(place(j(c & 1 ? 1 : -1), j(c & 2 ? 1 : -1), j(c & 4 ? 1 : -1)));
+  // each face: its four corners (wound outward) fanned from a broken point
+  const faces: ReadonlyArray<readonly [number, number, number, number, number, number, number]> = [
+    [1, 3, 7, 5, 1, 0, 0], [0, 4, 6, 2, -1, 0, 0], [2, 6, 7, 3, 0, 1, 0], [0, 1, 5, 4, 0, -1, 0], [4, 5, 7, 6, 0, 0, 1], [0, 2, 3, 1, 0, 0, -1],
+  ];
+  const tris: number[] = [];
+  for (const [p, q, r, s, nx, ny, nz] of faces) {
+    const out = 0.62 + rnd() * 0.62;
+    const hub = place(nx * out + (nx ? 0 : (rnd() - 0.5) * 0.9), ny * out + (ny ? 0 : (rnd() - 0.5) * 0.9), nz * out + (nz ? 0 : (rnd() - 0.5) * 0.9));
+    const ring = [corners[p]!, corners[q]!, corners[r]!, corners[s]!];
+    for (let k = 0; k < 4; k++) tris.push(...hub, ...ring[k]!, ...ring[(k + 1) % 4]!);
+  }
+  facets(g, F.m(0, 0, 0), tris);
+}
 
 /**
- * One slab of the false wall: part of a single jagged plug of ice. A broken core with a saw-toothed crest, crowded on the lane side
- * and through the top with pointed shards of every size leaning into one another; thin dim fissures run deep in its face.
+ * One slab of the false wall: part of one jam of broken glacier ice choking the doorway. A heap of fractured blocks of every size,
+ * dark wet blue deep inside it and paler where it broke last, splinters standing out of the heap, snow caught on the blocks.
+ * Nothing in it is wide or flat. It rises from the lane side (-x) to the wall behind (+x).
  */
 function wall(d: D): void {
   const { F, W, H, Dp, rnd, wy } = d;
   const ice = d.out.ice(wy);
-  const n = 11;
-  const face: Array<Array<[number, number, number]>> = [];
-  for (let i = 0; i < n; i++) {
-    const end = i === 0 || i === n - 1;
-    const z = -Dp / 2 + (i / (n - 1)) * Dp + (end ? 0 : (rnd() - 0.5) * 0.8);
-    const crest = H * (0.52 + (i % 2 === 1 ? 0.24 : 0) + rnd() * 0.22) * (end ? 0.82 : 1);
-    face.push(PLUG.map(([x, y], k) => {
-      const free = k > 0 && k < PLUG.length - 1;
-      return [
-        -W / 2 + Math.min(W - 0.35, (x / 8.9) * W + (free ? (rnd() - 0.5) * 1.15 : 0)),
-        y < 0 ? y * H : Math.min(H + 0.35, y * crest * (free ? 0.86 + rnd() * 0.28 : 1)),
-        z + (free && !end ? (rnd() - 0.5) * 0.75 : 0),
-      ];
-    }));
-  }
-  const tris: number[] = [];
-  const put = (...ps: ReadonlyArray<readonly [number, number, number]>): void => { for (const p of ps) tris.push(p[0], p[1], p[2]); };
-  for (let i = 0; i + 1 < n; i++) {
-    const a = face[i]!; const b = face[i + 1]!;
-    for (let k = 0; k + 1 < PLUG.length; k++) {
-      if ((i + k) % 2 === 0) { put(a[k]!, b[k + 1]!, a[k + 1]!); put(a[k]!, b[k]!, b[k + 1]!); }
-      else { put(a[k]!, b[k]!, a[k + 1]!); put(a[k + 1]!, b[k]!, b[k + 1]!); }
+  const deep = d.out.floe();
+  const snow = d.out.paint('white');
+  const keep = { x: W / 2 - 0.04, y: H + 0.45, z: Dp / 2 - 0.04 };
+  const spin = (k: number): number => (rnd() - 0.5) * k;
+  /** The height the heap reaches at `x`, as a share of the box. */
+  const rise = (x: number): number => 0.3 + 0.62 * Math.min(1, Math.max(0, (x + W / 2) / (W * 0.72)));
+  // the dark heart of the jam: heavy blocks half under water along the whole slab
+  const hearts = 8;
+  for (let i = 0; i < hearts; i++) {
+    const z = -Dp / 2 + ((i + 0.5) / hearts) * Dp + spin(0.7);
+    for (const [x, share] of [[-1.9, 0.22], [0.3, 0.36], [2.5, 0.5]] as const) {
+      const hy = H * share * (0.75 + rnd() * 0.45);
+      block(deep, F, rnd, [x + spin(0.8), hy * 0.42 - 0.25, z + spin(0.6)], [0.9, hy * 0.6, 0.82], spin(3), spin(0.75), spin(0.75), keep);
     }
   }
-  for (const [row, flip] of [[face[0]!, false], [face[n - 1]!, true]] as const) {
-    const hub: [number, number, number] = [0, H * 0.2, row[0]![2] + (flip ? 0.35 : -0.35)];
-    for (let k = 0; k + 1 < row.length; k++) { if (flip) put(hub, row[k + 1]!, row[k]!); else put(hub, row[k]!, row[k + 1]!); }
-  }
-  facets(ice, F.m(0, 0, 0), tris);
-  // shards banked against the lane face, leaning out and along, every one pointed
-  for (let i = 0; i < 12; i++) {
-    const z = -Dp / 2 + 1 + ((i + rnd() * 0.8) / 12) * (Dp - 2);
-    const big = i % 3 === 1;
-    const r = big ? 0.8 + rnd() * 0.35 : 0.36 + rnd() * 0.32;
-    const h = H * (big ? 0.82 + rnd() * 0.3 : 0.28 + rnd() * 0.38);
-    shard(ice, F.m(-W / 2 + r + 0.25 + rnd() * 0.5, -0.55, z, 0.8, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.34, 0.04 + rnd() * 0.2),
-      r, 0.09 + rnd() * 0.1, Math.min(H + 0.55, h + 0.5), 5, rnd, 0.3, 3);
-  }
-  // spires through the crest, and blocks wedged in behind
-  for (let i = 0; i < 6; i++) {
-    const z = -Dp / 2 + 1.2 + ((i + rnd() * 0.7) / 6) * (Dp - 2.4);
-    shard(ice, F.m((rnd() - 0.6) * W * 0.4, H * 0.34, z, 1, 1, 0.75, rnd() * TAU, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.42),
-      0.62 + rnd() * 0.35, 0.1, Math.min(H * 0.66 + 0.4, H * (0.34 + rnd() * 0.32)), 5, rnd, 0.3);
-  }
-  for (const sd of [-1, 1]) shard(ice, F.m(sd * (W / 2 - 1.2), -0.5, (rnd() - 0.5) * Dp * 0.5, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.2), 1.0, 0.24, H * (0.55 + rnd() * 0.2), 6, rnd, 0.26);
-  // fissures: hairline, dim, lying in the face and broken where the light does not reach out
-  const crack = d.out.glow(PAL.veinGlow, 0.85);
-  const on = (zi: number, k: number): [number, number, number] => {
-    const i = Math.max(0, Math.min(n - 1.001, zi));
-    const j = Math.max(0, Math.min(2.999, k));
-    const a = face[Math.floor(i)]!; const b = face[Math.floor(i) + 1]!;
-    const ti = i - Math.floor(i); const tk = j - Math.floor(j); const c = Math.floor(j);
-    const mix = (m: 0 | 1 | 2): number => (a[c]![m] * (1 - tk) + a[c + 1]![m] * tk) * (1 - ti) + (b[c]![m] * (1 - tk) + b[c + 1]![m] * tk) * ti;
-    return [mix(0) - 0.07, mix(1), mix(2)];
-  };
-  for (let c = 0; c < 4; c++) {
-    let zi = 1 + c * 2.3 + rnd(); let k = 0.35 + rnd() * 0.4;
-    for (let step = 0; step < 7 && k < 2.9; step++) {
-      const nz = zi + (rnd() - 0.5) * 0.95; const nk = k + 0.22 + rnd() * 0.3;
-      const p = on(zi, k); const q = on(nz, nk);
-      if (rnd() < 0.78) {
-        const dy = q[1] - p[1]; const dz = q[2] - p[2]; const dx = q[0] - p[0];
-        const len = Math.hypot(dx, dy, dz);
-        const th = 0.055 * (1 - step / 9);
-        crack.box(F.m((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, th, th, len, Math.atan2(dx, dz), -Math.asin(Math.max(-1, Math.min(1, dy / Math.max(0.001, len))))));
-      }
-      zi = nz; k = nk;
+  // broken ice tumbled over it, course upon course, smaller as it goes up
+  const courses: ReadonlyArray<readonly [count: number, level: number, size: number]> = [[24, 0.04, 0.66], [19, 0.34, 0.56], [12, 0.66, 0.45]];
+  courses.forEach(([count, level, size], c) => {
+    for (let i = 0; i < count; i++) {
+      const z = -Dp / 2 + 0.55 + ((i + rnd() * 0.9) / count) * (Dp - 1.1);
+      // the courses step back from the water, the foot course reaching furthest out
+      const x = -W / 2 + 0.75 + c * 1.35 + rnd() * (W - 1.7 - c * 1.9);
+      const y = H * level * rise(x) * 1.25 + spin(0.35);
+      const r = size * (0.62 + rnd() * 0.75);
+      block(rnd() < 0.24 + 0.14 * (2 - c) ? deep : ice, F, rnd, [x, y, z],
+        [r * (0.8 + rnd() * 0.5), r * (0.45 + rnd() * 0.5), r * (0.7 + rnd() * 0.45)], spin(3.2), spin(1.2), spin(1.2), keep);
+      if (c > 0 && rnd() < 0.34) boulder(snow, F.m(x + spin(0.3), Math.min(H - 0.15, y + r * 0.55), z + spin(0.3), r * 0.7, r * 0.26, r * 0.62, rnd() * TAU), 40 + i + c * 31, 0.36);
     }
+  });
+  // splinters standing out of the heap at every angle, the tallest toward the wall behind
+  for (let i = 0; i < 17; i++) {
+    const z = -Dp / 2 + 0.9 + ((i + rnd() * 0.8) / 17) * (Dp - 1.8);
+    const x = -W / 2 + 1.5 + rnd() * (W - 3);
+    const tall = i % 4 === 1;
+    const h = H * rise(x) * (tall ? 1.05 : 0.45 + rnd() * 0.4);
+    shard(ice, F.m(x, -0.35, z, 1, 1, 0.62, rnd() * TAU, spin(0.42), spin(0.42)),
+      0.3 + rnd() * 0.3 + (tall ? 0.18 : 0), 0.07, Math.min(H + 0.25, h + 0.35), 5, rnd, 0.42, 3);
   }
-  const snow = d.out.terrain('plaster', -1000);
-  for (let i = 1; i < n; i += 3) {
-    const p = face[i]![4]!;
-    boulder(snow, F.m(p[0] + 0.3, p[1] - 0.2, p[2], 0.72, 0.26, 0.66, rnd() * TAU), 30 + i, 0.34);
+  // the box's own height and width, held by a last spire at the back and a foot block on the lane side
+  shard(ice, F.m(W / 2 - 1.15, -0.4, (rnd() - 0.5) * Dp * 0.3, 1, 1, 0.8, rnd() * TAU, 0.05, -0.06), 0.8, 0.12, H + 0.62, 5, rnd, 0.3, 3);
+  for (const z of [-Dp * 0.3, Dp * 0.24]) block(ice, F, rnd, [-W / 2 + 0.85, 0.1, z + spin(0.8)], [0.95, 0.55, 0.8], spin(1), spin(0.5), spin(0.5), keep);
+  // a cold light deep among the blocks: short broken glints, never a drawn line
+  const gleam = d.out.glow(PAL.veinGlow, 0.7);
+  for (let i = 0; i < 7; i++) {
+    const z = -Dp / 2 + 1 + ((i + rnd()) / 7) * (Dp - 2);
+    boulder(gleam, F.m(-W / 2 + 1.2 + rnd() * 1.6, 0.16 + rnd() * 0.5, z, 0.09, 0.2, 0.13, rnd() * TAU, spin(1)), 70 + i, 0.5);
   }
 }
 
