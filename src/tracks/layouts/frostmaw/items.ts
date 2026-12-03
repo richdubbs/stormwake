@@ -150,8 +150,10 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: numb
   [1160, 0.9, 2.2, 5, 'rock'],
   [1540, -0.92, 2.2, 5, 'rock'], [1700, 0.92, 2.2, 5, 'rock'], [1850, -0.92, 2.2, 5, 'rock'],
   [3890, -0.92, 2.2, 5, 'rock'], [4180, -0.92, 2.2, 5, 'rock'],
-  // harbor floes (the right wall: the drydock route is on the left) and the skerries of the bay
-  [330, 0.92, 3.5, 4, 'rock'], [470, 0.92, 3.5, 4, 'rock'],
+  // harbor floes on the LEFT wall, between the reserved places (the checks in frostmaw-layout.test.ts keep 30 m off 120-330 and 440-549
+  // there): the Lock Cut runs beside the RIGHT wall from 176 to 480, and a cylinder that squeezes the wall carries a deflector wedge up
+  // to 4 m past it, which stopped boats dead inside the route (tests/review-frostmaw-foreign-props.test.ts). The skerries of the bay follow.
+  [350, -0.92, 3.5, 4, 'rock'], [425, -0.92, 3.5, 4, 'rock'],
   [3450, 0.92, 5, 5, 'rock'], [3500, -0.92, 5, 5, 'rock'],
 ];
 
