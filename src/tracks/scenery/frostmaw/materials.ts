@@ -628,6 +628,46 @@ export function drapeIceMaterial(name = 'frostmaw:drapeIce', glow = 1): THREE.Me
   return m;
 }
 
+// ───────────────────────────── the soffit of the vault's shelf ─────────────────────────────
+
+/**
+ * The underside of a great overhang of glacier ice: broken into cells each of its own blue with pale healed fractures between them,
+ * no streak running any one way over it, light pooled in it where it is clearest, snow on whatever turns up and a dark wet foot.
+ */
+export function soffitIceMaterial(name = 'frostmaw:soffit'): THREE.MeshStandardNodeMaterial {
+  const t = frostTextures();
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.name = name;
+  const n: Node = T.normalWorldGeometry;
+  const w = shore();
+  const cell: Node = tri(t.ice, 23, 23, 0.37);
+  const small: Node = tri(t.ice, 8.5, 8.5, 0.71);
+  const wide: Node = tri(t.ice, 67, 67, 0.15).a;
+  const tone: Node = T.saturate(cell.r.mul(0.42).add(small.r.mul(0.2)).add(wide.mul(0.62)).sub(0.14));
+  let ice: Node = T.mix(col('#12486f'), col('#2b78a8'), T.smoothstep(0.18, 0.45, tone));
+  ice = T.mix(ice, col('#62aed2'), T.smoothstep(0.48, 0.72, tone));
+  ice = T.mix(ice, col('#b8e2f2'), T.smoothstep(0.74, 0.94, tone));
+  // fractures: a web of broad pale ones healed shut, hairs inside the cells
+  ice = T.mix(ice, col('#cdeefa'), T.smoothstep(0.38, 0.78, cell.g).mul(0.62));
+  ice = T.mix(ice, col('#0f3c62'), T.smoothstep(0.42, 0.8, small.g).mul(0.38));
+  const snowMask: Node = T.smoothstep(0.48, 0.62, n.y.add(wide.sub(0.5).mul(0.3)));
+  let albedo: Node = T.mix(ice, col(ICE_PAL.snow), snowMask);
+  const hn: Node = w.h.add(wide.sub(0.5).mul(1.6));
+  const wet: Node = T.float(1).sub(T.smoothstep(0.3, 1.5, hn)).mul(w.has);
+  const rime: Node = T.smoothstep(1.2, 1.5, hn).mul(T.float(1).sub(T.smoothstep(2.2, 2.7, hn))).mul(w.has).mul(T.smoothstep(0.35, 0.65, small.a));
+  albedo = T.mix(albedo, col(ICE_PAL.white), rime.mul(0.7));
+  albedo = albedo.mul(T.mix(1.0, 0.4, wet));
+  m.colorNode = albedo.mul(0.9);
+  m.roughnessNode = T.mix(T.mix(small.r.mul(0.22).add(0.24), T.float(0.86), snowMask), T.float(0.1), wet);
+  m.metalnessNode = T.float(0);
+  // light through the ice, pooled where it is thin and clear, so the underside is never a black ceiling
+  const pool: Node = T.smoothstep(0.5, 0.8, wide).mul(T.smoothstep(0.0, -0.7, n.y));
+  const body: Node = albedo.mul(fresnel(2.6).mul(0.22).add(0.12)).add(col('#1f8cc4').mul(pool.mul(0.2)));
+  m.emissiveNode = T.mix(body, bounce(albedo, 0.085), snowMask).mul(T.mix(1.0, 0.5, wet));
+  m.normalNode = bentNormal(triSlope(t.iceN, 8.5, 8.5, 0.71).mul(0.62).add(triSlope(t.rockN, 23, 23, 0.37).mul(0.5)).add(triSlope(t.snowN, 4, 4, 0.2).mul(0.25)));
+  return m;
+}
+
 // ───────────────────────────── the serac of the calving ─────────────────────────────
 
 /**

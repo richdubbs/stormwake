@@ -12,7 +12,7 @@ import type { PatternSpec } from '../../../core/flashSafety';
 import { T, type Node } from '../../../rendering/vfx/tsl';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, TrackFrame } from '../kit/types';
-import { clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey, floeTopMaterial, rockMaterial } from './materials';
+import { clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey, floeTopMaterial, rockMaterial, soffitIceMaterial } from './materials';
 import { frostTextures } from './textures';
 
 // ───────────────────────────── palette ─────────────────────────────
@@ -327,6 +327,8 @@ export interface FrostShared {
   readonly drape: THREE.Material;
   /** The same ice deep in the cavern, carrying more of its own light. */
   readonly drapeLit: THREE.Material;
+  /** The underside of the vault's great shelf: celled, fractured ice with no streak running over it (through kit.customTerrain). */
+  readonly soffit: THREE.Material;
 }
 
 const sharedByKit = new WeakMap<object, FrostShared>();
@@ -358,6 +360,7 @@ export function shared(ctx: BuildContext): FrostShared {
     fissure: owned.own(fissureMaterial()),
     drape: owned.own(drapeIceMaterial()),
     drapeLit: owned.own(drapeIceMaterial('frostmaw:caveDrape', 2.1)),
+    soffit: owned.own(soffitIceMaterial()),
     atlas: owned.own(paintAtlasMaterial()),
     deck: owned.own(clearIceMaterial('frostmaw:deckIce', false)),
     floe: owned.own(floeTopMaterial()),

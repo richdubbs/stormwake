@@ -4,8 +4,9 @@
  *  girder  two solid stone towers on rock footings, old ice banked against them, stand outside the channel and carry a painted
  *          harbor-steel truss on knee braces, high over the water (clear of the HIGHER side of a banked reach), with lanterns
  *          hanging from it and a row of small lamps beneath it that marks the gate;
- *  towers  where a ramp throws boats (and the camera behind them) across the gate's line: the two towers alone, each with a
- *          beacon on its head, a lantern on a short bracket and a stack of gate lamps down its inner face; nothing crosses the way;
+ *  towers  where a ramp throws boats (and the camera behind them) across the gate's line, or a hidden route runs over it: the two
+ *          towers alone, each with a beacon on its head, a lantern on a short bracket and a stack of gate lamps down its inner
+ *          face; nothing crosses the way (under a route's channel the tower stops short of its water and carries no beacon);
  *  cave    inside the Aurora Cavern: on each wall a column of fused ice grown from the water into the vault, banded in painted
  *          steel, with a lantern on a bracket and the stack of gate lamps; nothing hangs over the water.
  *
@@ -13,7 +14,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { CheckpointDef } from '../../../../core/types';
+import { createTrackSample, type CheckpointDef } from '../../../../core/types';
 import { T, type Node } from '../../../../rendering/vfx/tsl';
 import { LFrame } from '../../dynamic/propGeo';
 import type { BuildContext, DynamicPart, SceneryModule } from '../../kit/types';
@@ -37,7 +38,7 @@ export type GateKind = 'girder' | 'towers' | 'cave';
 export function gateKind(ctx: BuildContext, cp: CheckpointDef): GateKind {
   if (ctx.layout.tunnels.some((t) => t.branch === 0 && t.kind === 'cave' && cp.s > t.s0 && cp.s < t.s1)) return 'cave';
   const thrown = ctx.layout.ramps.some((r) => r.branch === 0 && cp.s > r.s - r.length / 2 - 45 && cp.s < r.s + r.length / 2 + 45);
-  return thrown ? 'towers' : 'girder';
+  return thrown || routeOverhead(ctx, cp) ? 'towers' : 'girder';
 }
 
 interface Gate { x: number; z: number; flash: number; mul: number; line: { value: number } }
@@ -107,10 +108,41 @@ export const buildFrostCheckpoints: SceneryModule = (ctx) => {
   ctx.addDynamic(part);
 };
 
+/**
+ * The height of the lowest water of a hidden route's channel passing within reach of a tower standing at lateral `u` of the main
+ * at `s` (the vault's ledge runs over the bay), or null.
+ */
+function routeWater(ctx: BuildContext, s: number, u: number): number | null {
+  const t = ctx.frame(0, s, u, 0);
+  const q = createTrackSample();
+  let low: number | null = null;
+  for (let b = 1; b < ctx.layout.branches.length; b++) {
+    const length = ctx.spline.branchInfo(b).length;
+    for (let d = 0; d <= length; d += 3) {
+      ctx.spline.sampleAt(b, d, 0, q);
+      if (Math.hypot(q.cx - t.x, q.cz - t.z) < q.halfWidth + 5 && Math.abs(q.cy - t.y) < 30) low = low === null ? q.cy : Math.min(low, q.cy);
+    }
+  }
+  return low;
+}
+
+/** Whether a hidden route's channel runs over the gate's line anywhere between its towers: no girder may be strung there. */
+function routeOverhead(ctx: BuildContext, cp: CheckpointDef): boolean {
+  const hw = ctx.frame(0, cp.s, 0, 0).halfWidth;
+  for (const share of [-1, -0.66, -0.33, 0, 0.33, 0.66, 1]) {
+    const water = routeWater(ctx, cp.s, share * hw);
+    if (water !== null && water > ctx.frame(0, cp.s, share * hw, 0).y + 6) return true;
+  }
+  return false;
+}
+
 /** The open-air gates: the stone towers, and (kind 'girder') the truss they carry. */
 function openGate(ctx: BuildContext, cp: CheckpointDef, gi: number, kind: GateKind, built: Built): void {
   const f = ctx.frame(0, cp.s, 0, 0);
-  const P = Math.min(f.halfWidth, 31) + 0.7;
+  // the towers stand outside the channel however wide it is there (a tower in the water is one a boat drives through), unless a
+  // hidden route runs past on that side: then they keep to the narrower span
+  const wide = f.halfWidth + 0.7;
+  const P = [-1, 1].some((sd) => routeWater(ctx, cp.s, sd * (wide + TOWER_OUT)) !== null) ? Math.min(f.halfWidth, 31) + 0.7 : wide;
   const F = new LFrame(f.x, f.y, f.z, f.yaw);
   const out = new KitOut(ctx, f.x, f.z);
   const rnd = ctx.rng(`frost:gate:${gi}`);
@@ -131,7 +163,10 @@ function openGate(ctx: BuildContext, cp: CheckpointDef, gi: number, kind: GateKi
     stone.cyl(F.m(U, water + 1.3, 0, 1, 1, 1, Math.PI / 8), 2.75, 2.5, 0.5, 8, 'top');
     // the tower: a solid stone pier, square on plan, its batter carrying it up past the girder it holds
     const base = water + 1.8;
-    const top = (kind === 'towers' ? Math.max(GATE_H, water + 12) : H) + 2.75;
+    // under a hidden route's channel the tower stops short of its water
+    const over = routeWater(ctx, cp.s, U);
+    const full = (kind === 'towers' ? Math.max(GATE_H, water + 12) : H) + 2.75;
+    const top = over === null ? full : Math.max(base + 5, Math.min(full, over - f.y - 2.2));
     stone.cyl(F.m(U, base, 0, 1, 1, 1, Math.PI / 4), 2.25, 1.68, top - base, 4, 'top');
     const steel = out.paint('steel');
     const bandAt = (h: number): void => {
@@ -152,9 +187,11 @@ function openGate(ctx: BuildContext, cp: CheckpointDef, gi: number, kind: GateKi
       }
     } else {
       // a beacon on the tower's head and a lantern on a short bracket, both well above anything a boat throws that way
-      const b = at(U, top + 1.55, 0);
-      lantern({ frame: out.paint('steel'), glow: out.glow(PAL.lantern, 3.4) }, b.x, b.y, b.z, 0.78, f.yaw);
-      member(out.paint('steel'), b.x, b.y - 1.6, b.z, b.x, b.y - 0.7, b.z, 0.5);
+      if (over === null) {
+        const b = at(U, top + 1.55, 0);
+        lantern({ frame: out.paint('steel'), glow: out.glow(PAL.lantern, 3.4) }, b.x, b.y, b.z, 0.78, f.yaw);
+        member(out.paint('steel'), b.x, b.y - 1.6, b.z, b.x, b.y - 0.7, b.z, 0.5);
+      }
       const h = top - 2.2;
       const l = at(sd * (P - 1.3), h - 0.9, 0);
       const root = at(sd * (P + 1.0), h, 0); const tip = at(sd * (P - 1.3), h, 0); const knee = at(sd * (P + 0.9), h - 2.1, 0);
@@ -195,7 +232,7 @@ function openGate(ctx: BuildContext, cp: CheckpointDef, gi: number, kind: GateKi
   }
   // the row of lamps under the truss. Short separate lamps, not a continuous strip: a strip that long and bright lay on the
   // water ahead as a patch of dotted glints
-  const count = Math.max(5, Math.round((P * 2 - 2.8) / 4.2));
+  const count = Math.max(5, Math.round((P * 2 - 2.8) / 4.6));
   for (let i = 0; i <= count; i++) {
     const p = at(-(P - 1.4) + ((P - 1.4) * 2 * i) / count, H - 0.36, 0.82);
     built.bulbs.push(new THREE.BoxGeometry(0.62, 0.17, 0.17).rotateY(f.yaw).translate(p.x, p.y, p.z));

@@ -1,28 +1,27 @@
 /**
- * THE VAULT'S HEADLAND: what carries the ice bridge, so the ledge reads as the lip of a broken cliff and not as a deck on a stalk.
+ * THE VAULT'S HEADLAND: what carries the ice bridge, so the ledge reads as one thick shelf of ice and rock grown out of the shore and
+ * never as a deck on a stalk or a heap of shards.
  *
- *  face      a flat-faceted cliff, dark rock below and broken ice above, standing on the bank at the main's edge, stepping out over
- *            the water above nine metres and running in under the ledge to its inner lip;
- *  buttress  stratified ribs standing out of that face, their feet in the water;
- *  belly     ragged masses and icicles hanging under the overhang;
+ *  face      one smooth fluted skin: bedded rock in the water at the main's edge, lit blue ice leaning out above nine metres in a long
+ *            hollow soffit to a rounded nose under the ledge's inner lip;
+ *  piers     three great columns rooted in the shore that flare out into the soffit, the wall standing back between them;
+ *  brim      one continuous rounded cornice of snow along both edges of the ledge, and a thick roll across its front;
+ *  icicles   a few clumps of great spikes under the nose and the front;
  *  bed       a dark floor under the ledge's water (nothing below shows through it), closed underneath;
- *  rim       broken blocks of very different sizes along both edges of the ledge, with gaps, and taller crags on the bank side;
  *  mouth     crags that bed the hall's mouth into the headland.
  *
  * Nothing here stands lower than nine metres over the main's water inside its lane.
  */
 import * as THREE from 'three/webgpu';
-import { smoothstep } from '../../../../core/math';
+import { clamp, smoothstep } from '../../../../core/math';
 import { createTrackSample } from '../../../../core/types';
 import type { GeoBuilder } from '../../kit/GeoBuilder';
 import { fbm3, ridged3 } from '../../kit/noise';
 import type { BuildContext } from '../../kit/types';
 import { CRAG_REACH, cluster, crag, drape, pendant } from '../forms';
 import { shared } from '../kit';
-import { boulder, facets } from '../shapes';
+import { boulder, icicleAt } from '../shapes';
 import { ICE, type Clearance, type Room, type Sink } from './kit';
-
-const IDENTITY = new THREE.Matrix4();
 
 type V = [number, number, number];
 
@@ -70,36 +69,43 @@ function point(c: Cut, d: number, y: number, along = 0): V {
   return [c.cx + c.ox * (d - dc) + c.tx * along, y, c.cz + c.oz * (d - dc) + c.tz * along];
 }
 
-/** How far past the ledge's channel edge its broken lip stands: the water surface reaches 3.5 m past the edge. */
+/** How far past the ledge's channel edge its brim stands: the water surface reaches 3.5 m past the edge. */
 const LIP = 3.6;
 
-/** Pieces each of the face's seven reaches is cut into (the long undersides most), and the reach each column belongs to. */
-const CUTS = [1, 1, 2, 2, 3, 3, 2] as const;
-const ZONE: readonly number[] = CUTS.flatMap((n, k) => Array<number>(n).fill(k));
-/** The first column of the underside. */
-const UNDERSIDE = CUTS[0] + CUTS[1] + CUTS[2] + CUTS[3];
+/** Columns each reach of the face's control line is cut into, from the bank foot to the ledge's inner lip. */
+const FACE_STEPS = [2, 3, 3, 3, 4, 3, 3, 2] as const;
+/** The same for the face on the bank side, from the ledge's outer lip down into the ground. */
+const BACK_STEPS = [3, 3, 3, 2] as const;
+/** The face turns from bedded rock to ice about this column. */
+const ROCK_COLS = 8;
+/** The piers that carry the shelf: route distance along the ledge, radius at the middle of the shaft. */
+const PIERS: ReadonlyArray<readonly [s: number, r: number]> = [[17, 4.3], [51, 5.1], [90, 4.6]];
 
-/** The face that looks at the main, bank foot first, ending under the ledge's inner lip: [distance across, height]. */
-function faceColumns(c: Cut, belly: number, end: number): Array<[number, number]> {
+const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
+
+/**
+ * The face that looks at the main as a control line of [distance across, height]: a foot in the water at the main's edge, a bedded
+ * wall that leans out above nine metres, and one long hollow soffit climbing out to a rounded nose under the ledge's inner lip.
+ * Between the piers the wall stands back (`recess`), so the shelf is carried on arches and not laid on a flat bank.
+ */
+function faceKeys(c: Cut, belly: number, end: number, recess: number): Array<[number, number]> {
   const side = inward(c);
-  const dIn = across(c, side * c.hw);
-  const dLip = across(c, side * (c.hw + LIP - 0.3));
+  const dLip = across(c, side * (c.hw + LIP - 0.4));
   const dOut = across(c, -side * c.hw);
-  // where the face juts out over the water, and how it steps there, wander all along it: no edge of it runs straight
-  const jut = (fbm3(c.s * 0.115, 2.2, 7.7, 2) - 0.5) * 2;
-  const step = (fbm3(c.s * 0.17, 9.1, 1.3, 2) - 0.5) * 2;
-  const over = c.mhw - 2.8 - jut * 4.2;
+  const lip = waterAt(c, side * c.hw);
   const under = c.cy + belly;
+  const jut = (fbm3(c.s * 0.07, 2.2, 7.7, 2) - 0.5) * 2;
+  const spring = Math.max(c.mhw - 2.6 - jut * 1.5 + recess * 0.45, dLip + 1.6);
   const key: Array<[number, number]> = [
-    [Math.max(c.mhw + 8, dOut + 4), c.yw - 3],
-    [c.mhw + 1.4, c.yw + 0.3],
-    [c.mhw - 0.1 + jut * 0.8, c.yw + 3.4 + step * 1.2],
-    [c.mhw + 1.2 - step * 1.8, c.yw + 6.3 + jut * 1.4],
-    [over, c.yw + 9.4 + Math.max(0, step) * 4],
-    [Math.min(over - 0.5, over + (dIn + 0.6 - over) * (0.5 + jut * 0.2)), c.yw + 9.9 + Math.max(0, -step) * 3.4],
-    // the overhang keeps its depth out to the inner lip: a thick brow of a cliff, never a thin plate on a strut
-    [Math.min(over - 1, dIn + 0.6), Math.min(under - 1.5, c.yw + 10.6 + 3.6 * (1 - smoothstep(2, 20, c.s)))],
-    [Math.min(over - 1.5, dLip), waterAt(c, side * c.hw) - 2.8],
+    [Math.max(c.mhw + 9, dOut + 4), c.yw - 3.5],
+    [Math.max(c.mhw + 3 + recess * 0.4, spring + 3.4), c.yw + 0.2],
+    [Math.max(c.mhw + 1.5 + recess, spring + 2.6), c.yw + 3.4 + jut * 0.7],
+    [Math.max(c.mhw + 0.1 + recess, spring + 1.5), c.yw + 6.9 - jut * 0.9],
+    [spring, c.yw + 9.9],
+    [lerp(spring, dLip, 0.4), Math.max(lerp(c.yw + 9.9, under, 0.72), c.yw + 10.1)],
+    [lerp(spring, dLip, 0.8), Math.max(under - 0.2, c.yw + 10.4)],
+    [dLip - 0.75 - jut * 0.4, Math.max(lip - 4.3, c.yw + 10.8)],
+    [dLip, lip - 2.8],
   ];
   // past the hall's mouth the face folds back into the bank
   if (end > 0) {
@@ -108,210 +114,366 @@ function faceColumns(c: Cut, belly: number, end: number): Array<[number, number]
       if (i > 3) key[i]![1] += (c.yw + 5 + (i - 3) * 1.6 - key[i]![1]) * end;
     }
   }
-  const out: Array<[number, number]> = [];
-  CUTS.forEach((n, k) => {
-    const [d0, y0] = key[k]!;
-    const [d1, y1] = key[k + 1]!;
-    for (let i = 0; i < n; i++) out.push([d0 + ((d1 - d0) * i) / n, y0 + ((y1 - y0) * i) / n]);
-  });
-  out.push(key[key.length - 1]!);
-  return out;
+  return key;
 }
 
-/** The face on the bank side, from the ledge's outer lip down into the ground. */
-function backColumns(c: Cut): Array<[number, number]> {
+/** The face on the bank side as a control line, from the ledge's outer lip down into the ground. */
+function backKeys(c: Cut): Array<[number, number]> {
   const side = inward(c);
-  const dOut = across(c, -side * (c.hw + LIP - 0.3));
+  const dOut = across(c, -side * (c.hw + LIP - 0.4));
   const lip = waterAt(c, -side * c.hw);
   return [
-    [dOut, lip - 2.8], [dOut + 1.4, lip - 4.6], [dOut + 3, lip - 9], [dOut + 4, c.yw + 2.4], [dOut + 4.4, c.yw - 3],
+    [dOut, lip - 2.8], [dOut + 2, lip - 3.6], [dOut + 3.9, lip - 8], [dOut + 4.8, c.yw + 2.6], [dOut + 6.2, c.yw - 3.5],
   ];
 }
 
-/** Rows of a faceted loft: every vertex broken by two scales of noise, none lower than nine metres over the lane. */
-function breakRow(c: Cut, cols: ReadonlyArray<readonly [number, number]>, rough: number, fixed: (i: number) => boolean): V[] {
-  return cols.map(([d, y], i) => {
+/** A smooth curve through the control points, `steps[k]` columns to the k-th reach. */
+function curve(key: ReadonlyArray<readonly [number, number]>, steps: ReadonlyArray<number>): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  steps.forEach((n, k) => {
+    const p0 = key[Math.max(0, k - 1)]!; const p1 = key[k]!; const p2 = key[k + 1]!; const p3 = key[Math.min(key.length - 1, k + 2)]!;
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      const at = (j: 0 | 1): number => 0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t
+        + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t * t * t);
+      out.push([at(0), at(1)]);
+    }
+  });
+  const last = key[key.length - 1]!;
+  out.push([last[0], last[1]]);
+  return out;
+}
+
+/** Nothing under nine metres over the main's water stands in its lane. */
+function clearOfLane(c: Cut, d: number, y: number): [number, number] {
+  let dd = d;
+  let yy = y;
+  if (yy < c.yw + 9.2) dd = Math.max(dd, c.mhw - 0.7);
+  if (dd < c.mhw - 1.4) yy = Math.max(yy, c.yw + 9.6);
+  return [dd, yy];
+}
+
+/**
+ * One row of a face: the curve swollen and hollowed along its own normal by two scales of noise and by upright flutes that run down
+ * the soffit, `rough` metres at most; its two ends stay where they are so that it meets its neighbours.
+ */
+function faceRow(c: Cut, line: ReadonlyArray<readonly [number, number]>, rough: number, way: 1 | -1): V[] {
+  const n = line.length;
+  return line.map(([d, y], i) => {
+    const a = line[Math.max(0, i - 1)]!; const b = line[Math.min(n - 1, i + 1)]!;
+    const td = b[0] - a[0]; const ty = b[1] - a[1];
+    const l = Math.hypot(td, ty) || 1;
+    const nd = (-ty / l) * way; const ny = (td / l) * way;
     const at = point(c, d, y);
-    if (fixed(i)) return at;
-    const n1 = ridged3(at[0] * 0.085 + 3.1, y * 0.13, at[2] * 0.085, 3);
-    const n2 = fbm3(at[0] * 0.29, y * 0.35 + 7.3, at[2] * 0.29, 2);
-    const n3 = fbm3(at[0] * 0.17 + 11, y * 0.19, at[2] * 0.17 - 5, 2);
-    let dd = d - ((n1 - 0.45) * 4.4 + (n2 - 0.5) * 2.8) * rough;
-    let yy = y + (n3 - 0.5) * 3 * rough;
-    if (yy < c.yw + 9) dd = Math.max(dd, c.mhw - 1.1);
-    if (dd < c.mhw - 1.4) yy = Math.max(yy, c.yw + 9.6);
-    return point(c, dd, yy, (n2 - 0.5) * 3.4 * rough);
+    const held = smoothstep(0, 3, i) * smoothstep(0, 3.5, n - 1 - i);
+    const swell = (fbm3(at[0] * 0.095 + 3.1, y * 0.13, at[2] * 0.095, 3) - 0.5) * 3.2;
+    const fine = (fbm3(at[0] * 0.31, y * 0.34 + 7.3, at[2] * 0.31, 2) - 0.5) * 1.2;
+    // deep sharp-edged flutes running out under the overhang from the wall to the nose, of no one width
+    const flute = (Math.pow(ridged3(c.s * 0.2 + fbm3(c.s * 0.05, 1.7, 0.4, 2) * 2.2, i * 0.06, 4.1, 2), 2) - 0.34) * (i > ROCK_COLS ? 3.4 : 0.8);
+    const off = (swell + fine + flute) * rough * held;
+    let [dd, yy] = clearOfLane(c, d + nd * off, y + ny * off);
+    // under the ledge's water the soffit stays below the dark bed, or the bed shows through it as black holes
+    if (way === 1 && i > ROCK_COLS) {
+      const u = (dd - across(c, 0)) / ((across(c, 1) - across(c, 0)) || 1);
+      if (Math.abs(u) < c.hw * 1.12) yy = Math.min(yy, waterAt(c, u) - 3.35);
+    }
+    return point(c, dd, yy, fine * held * 0.8);
   });
 }
 
-/** Flat-faceted quads between rows, each handed to the builder `pick` names, all wound to face `want`. */
-function loft(
-  rows: readonly V[][], pick: (r: number, c: number, mid: V) => GeoBuilder, want: (r: number, c: number) => V,
-): void {
-  const a = new THREE.Vector3();
-  const e1 = new THREE.Vector3();
-  const e2 = new THREE.Vector3();
+/**
+ * A smooth skin through `rows` (all of one length), its quads shared out between the builders as `pick` says, its front toward
+ * what `want` answers.
+ */
+function skin(rows: readonly V[][], builders: readonly GeoBuilder[], pick: (r: number, c: number) => number, want: (r: number, c: number) => V): void {
+  if (rows.length < 2) return;
   let vote = 0;
   for (let r = 0; r + 1 < rows.length; r++) {
     for (let c = 0; c + 1 < rows[r]!.length; c++) {
-      a.fromArray(rows[r]![c]!);
-      e1.fromArray(rows[r + 1]![c]!).sub(a);
-      e2.fromArray(rows[r]![c + 1]!).sub(a);
-      e1.cross(e2);
+      const a = rows[r]![c]!; const col = rows[r]![c + 1]!; const row = rows[r + 1]![c]!;
+      const ux = col[0] - a[0]; const uy = col[1] - a[1]; const uz = col[2] - a[2];
+      const vx = row[0] - a[0]; const vy = row[1] - a[1]; const vz = row[2] - a[2];
       const w = want(r, c);
-      vote += Math.sign(e1.x * w[0] + e1.y * w[1] + e1.z * w[2]);
+      vote += Math.sign((uy * vz - uz * vy) * w[0] + (uz * vx - ux * vz) * w[1] + (ux * vy - uy * vx) * w[2]);
     }
   }
-  const flip = vote < 0;
-  const lists = new Map<GeoBuilder, number[]>();
-  for (let r = 0; r + 1 < rows.length; r++) {
-    for (let c = 0; c + 1 < rows[r]!.length; c++) {
-      const p00 = rows[r]![c]!;
-      const p10 = rows[r + 1]![c]!;
-      const p01 = rows[r]![c + 1]!;
-      const p11 = rows[r + 1]![c + 1]!;
-      const mid: V = [(p00[0] + p11[0]) / 2, (p00[1] + p11[1]) / 2, (p00[2] + p11[2]) / 2];
-      const g = pick(r, c, mid);
-      let list = lists.get(g);
-      if (!list) lists.set(g, (list = []));
-      const turn = fbm3(mid[0] * 0.6, mid[1] * 0.6, mid[2] * 0.6, 1) > 0.5;
-      const tris: ReadonlyArray<readonly [V, V, V]> = turn ? [[p00, p10, p01], [p01, p10, p11]] : [[p00, p10, p11], [p00, p11, p01]];
-      for (const [x, y, z] of tris) {
-        if (flip) list.push(...x, ...z, ...y);
-        else list.push(...x, ...y, ...z);
-      }
-    }
-  }
-  for (const [g, list] of lists) facets(g, IDENTITY, list);
+  const points = rows.flat(2);
+  builders.forEach((g, k) => g.grid(rows.length, rows[0]!.length, points, { flip: vote < 0, skipQuad: (i, j) => pick(i, j) !== k }));
 }
 
-/** The cliff under the ledge, its end at the tip, the dark bed under the ledge's water and what hangs and stands off the face. */
+/** How far the wall between the piers stands back at route distance `s`, m. */
+function recessAt(s: number): number {
+  let near = Infinity;
+  for (const [p] of PIERS) near = Math.min(near, Math.abs(s - p));
+  return smoothstep(3, 15, near) * 2.8;
+}
+
+/** The cliff shelf under the ledge, its end at the tip, the dark bed under the ledge's water, its piers and its snowy brim. */
 export function buildHeadland(
   ctx: BuildContext, clear: Clearance, room: Room, sink: Sink, s1: number, belly: (s: number) => number,
 ): number {
   const rnd = ctx.rng('frost:vault:headland');
   const stations: number[] = [];
-  for (let s = 3.5; s < s1 + 15; s += 2.3 + rnd() * 1.5) stations.push(s);
+  for (let s = 3.5; s < s1 + 15; s += 1.25 + rnd() * 0.45) stations.push(s);
   const cuts = stations.map((s) => cutAt(ctx, room, s));
   const mid = cuts[cuts.length >> 1]!;
-  const wet = (g: GeoBuilder, y: number): GeoBuilder => { g.waterY = y; return g; };
-  const rock = wet(ctx.kit.terrain('rock', mid.cx, mid.cz), mid.yw);
-  const ice = sink.massif();
-  const dark = ctx.kit.terrain('marble', mid.cx, mid.cz);
+  const mats = shared(ctx);
+  const rock = ctx.kit.customTerrain(mats.outcrop, mid.cx, mid.cz);
+  const ice = ctx.kit.customTerrain(mats.soffit, mid.cx, mid.cz);
   const snow = ctx.kit.terrain('plaster', mid.cx, mid.cz);
-  const before = rock.triangleCount + ice.triangleCount + dark.triangleCount;
-  const faces = cuts.map((c) => faceColumns(c, belly(c.s), smoothstep(s1, s1 + 14, c.s)));
-  const rows = cuts.map((c, i) => breakRow(c, faces[i]!, 1.25, (k) => k === 0));
-  ice.waterY = mid.yw;
-  dark.waterY = -1000;
-  loft(rows, (_r, c, p) => {
-    const n = fbm3(p[0] * 0.05 + 2, p[1] * 0.085, p[2] * 0.05, 2);
-    const k = ZONE[c]!;
-    if (k < 3) return rock;
-    if (k === 3) return n > 0.5 ? ice : rock;
-    if (k >= 5) return n < 0.5 ? dark : n > 0.62 ? rock : ice;
-    return n > 0.57 ? rock : ice;
-  }, (r, c) => {
+  rock.waterY = ice.waterY = mid.yw;
+  snow.waterY = -1000;
+  const before = rock.triangleCount + ice.triangleCount + snow.triangleCount;
+
+  // the face toward the main: bedded rock at its foot, then ice all the way out to the nose
+  const faces = cuts.map((c) => faceRow(c, curve(faceKeys(c, belly(c.s), smoothstep(s1, s1 + 14, c.s), recessAt(c.s)), FACE_STEPS), 1, 1));
+  const turn = cuts.map((c) => ROCK_COLS + Math.round((fbm3(c.s * 0.09, 3.1, 5.5, 2) - 0.5) * 9));
+  skin(faces, [rock, ice], (r, k) => (k < turn[r]! ? 0 : 1), (r, k) => {
     const q = cuts[r]!;
-    return ZONE[c]! < 4 ? [-q.ox, 0.15, -q.oz] : [-q.ox * 0.35, -1, -q.oz * 0.35];
+    return k < ROCK_COLS + 2 ? [-q.ox, 0.1, -q.oz] : [-q.ox * 0.3, -1, -q.oz * 0.3];
   });
-  const backs = cuts.map((c) => breakRow(c, backColumns(c), 0.75, (k) => k === 0 || k === 4));
-  loft(backs, (_r, c, p) => (fbm3(p[0] * 0.09, p[1] * 0.11 + 4, p[2] * 0.09, 2) > 0.55 || c > 1 ? rock : ice), (r) => [cuts[r]!.ox, 0.1, cuts[r]!.oz]);
+  // the bank side: snow over the shoulder, rock down into the ground
+  const backs = cuts.map((c) => faceRow(c, curve(backKeys(c), BACK_STEPS), 0.7, -1));
+  skin(backs, [snow, rock], (r, k) => (k < 3 + (fbm3(cuts[r]!.s * 0.13, 8.8, 1.2, 2) > 0.5 ? 2 : 0) ? 0 : 1), (r) => [cuts[r]!.ox, 0.35, cuts[r]!.oz]);
 
-  tip(ctx, cuts[0]!, rows[0]!, sink, rock, ice, dark);
-
+  tip(cuts[0]!, faces[0]!, backs[0]!, rock, ice, snow);
   bed(ctx, room, s1 + 4);
-  lips(ctx, room, s1 + 6, ice, rock, snow);
-  hanging(ctx, sink, cuts, faces, s1, dark, ice, rock);
-
-  // buttresses standing out of the face with their feet in the water
-  for (const [s, R] of [[19, 2.7], [34, 3.7], [52, 2.9], [70, 4.1], [92, 3.2], [108, 3.6]] as const) {
-    if (s > s1 + 4) continue;
-    const c = cutAt(ctx, room, s);
-    const d = c.mhw + R * CRAG_REACH - 0.9;
-    const f = point(c, d, 0);
-    const top = Math.min(c.cy - 2.4, c.yw + 9 + rnd() * 8);
-    if (clear.blockedColumn(f[0], f[2], c.yw - 8, c.yw + 8, R * 0.5, room.branch, s, 160, 8)) continue;
-    crag(wet(rock, c.yw), {
-      x: f[0], z: f[2], y0: c.yw - 4, y1: top, rx: R, rz: R * (0.8 + rnd() * 0.5), yaw: Math.atan2(c.ox, c.oz) + rnd() * 0.5,
-      seed: 4100 + Math.round(s), layers: 4, sides: 8, leanX: -c.ox * 2.2, leanZ: -c.oz * 2.2,
-    });
-    // broken floes and fallen blocks about its foot, on the bank side
-    for (let k = 0; k < 4; k++) {
-      const p = point(c, d + R * (0.4 + rnd()), c.yw + 0.1 + rnd() * 0.5, (rnd() - 0.5) * R * 4);
-      const big = 0.6 + rnd() * rnd() * 2;
-      boulder(wet(k % 3 === 0 ? ice : rock, c.yw), compose(p, rnd, big * 1.3, big * 0.6, big), s + k * 3.7, 0.42);
-    }
-  }
-
-  rim(ctx, clear, room, s1, rock, ice, snow);
-  curtains(ctx, room, s1);
-  return rock.triangleCount + ice.triangleCount + dark.triangleCount - before;
+  brim(ctx, room, s1 + 6, ice, snow);
+  piers(ctx, clear, room, s1, rock, ice);
+  icicles(ctx, room, sink, s1);
+  return rock.triangleCount + ice.triangleCount + snow.triangleCount - before;
 }
 
 /**
- * The broken end of the headland, closed under the ledge's front edge; over it a thick uneven rind closes that edge from the water
- * down, hung with icicles.
+ * The front of the shelf, where a boat comes up to it: its whole section closed by a bulging end, and across the ledge's front edge
+ * a thick rounded roll of ice with snow along its top.
  */
-function tip(
-  ctx: BuildContext, c: Cut, ring: V[], sink: Sink, rock: GeoBuilder, ice: GeoBuilder, dark: GeoBuilder,
-): void {
-  const rnd = ctx.rng('frost:vault:tip');
-  // a broken wall from every point of the face's first cut up to just under the water, bulging unevenly forward: its facets
-  // stay short, where a fan drawn to one point would throw long straight edges across the whole headland
-  const levels = 5;
-  const wall: V[][] = Array.from({ length: levels }, (_, l) => ring.map((p, i): V => {
-    const t = l / (levels - 1);
-    const y = p[1] + (c.cy - 2.9 - p[1]) * t;
-    if (l === 0) return p;
-    const n1 = fbm3(p[0] * 0.19 + l * 1.9, y * 0.23, p[2] * 0.19 + i * 0.7, 2) - 0.45;
-    const n2 = fbm3(p[0] * 0.33, y * 0.31 + i * 1.3, p[2] * 0.33 + l, 2) - 0.5;
-    const inner = l < levels - 1;
-    const out = (inner ? 0.9 + n1 * 5.2 : 0.2 + n1 * 1.2) * smoothstep(0, 3, c.cy - 2.9 - p[1]);
-    // never down into the main's lane
-    const yy = inner ? Math.max(Math.min(p[1], c.yw + 9.8), Math.min(c.cy - 2.9, y + n2 * 2.4)) : y;
-    return [p[0] - c.tx * out + c.rx * n2 * 1.8, yy, p[2] - c.tz * out + c.rz * n2 * 1.8];
-  }));
-  loft(wall, (r, k, p) => {
-    const n = fbm3(p[0] * 0.085, p[1] * 0.14, p[2] * 0.085 + r * 0.3, 2);
-    return n > 0.57 ? rock : n < 0.46 || k % 7 === 3 ? dark : ice;
-  }, () => [-c.tx, -0.15, -c.tz]);
-  // the rind across the ledge's front edge
-  const shares = Array.from({ length: 15 }, (_, i) => -1 + i / 7);
-  const deep = shares.map(() => rnd() * rnd() * 2.6);
-  const row = (at: number, drop: (i: number) => number, jag: number): V[] => shares.map((f, i): V => {
-    const u = f * (c.hw + LIP + 0.4);
-    const along = at - c.s + (rnd() - 0.5) * jag;
-    return [c.cx + c.rx * (u + (rnd() - 0.5) * 0.8) + c.tx * along, waterAt(c, u) - drop(i), c.cz + c.rz * (u + (rnd() - 0.5) * 0.8) + c.tz * along];
-  });
-  const bottom = row(0, (i) => 3.2 + deep[i]!, 1.8);
-  loft(
-    [row(0.15, () => 0.03, 0), row(-0.8, (i) => 0.6 + rnd() * 0.9 + deep[i]! * 0.25, 1.8), row(-0.2, (i) => 1.8 + deep[i]! * 0.7, 2), bottom, row(c.s + 0.4, () => 3, 0.6)],
-    (r, k, p) => (fbm3(p[0] * 0.16, p[1] * 0.3, p[2] * 0.16 + r * 3 + k * 0.1, 2) > 0.6 ? rock : r >= 2 ? dark : ice), () => [-c.tx, -0.2, -c.tz],
-  );
-  // broken blocks heaped on the front corners, outside the water: the end of the ledge has no level outline
-  for (const [f, big] of [[-1, 1.2], [1, 1.9]] as const) {
-    const side = (inward(c) * f) as 1 | -1;
-    for (let n = 0; n < 3; n++) {
-      const r = big * (n === 0 ? 1 : 0.4 + rnd() * 0.35);
-      const u = side * (c.hw + 3.2 + (n === 0 ? r * 0.5 : rnd() * 1.4));
-      const along = -1.6 + n * (1.6 + rnd());
-      const y = waterAt(c, side * c.hw) - 0.5 + (n === 1 ? big * 0.7 : 0);
-      boulder(n === 2 ? ice : rock, compose([c.cx + c.rx * u + c.tx * along, y, c.cz + c.rz * u + c.tz * along], rnd, r * 1.1, r * (0.8 + rnd() * 0.6), r * 1.3, 0.9), 4450 + f * 9 + n, 0.6);
+function tip(c: Cut, face: readonly V[], back: readonly V[], rock: GeoBuilder, ice: GeoBuilder, snow: GeoBuilder): void {
+  // the section in [distance across, height]: closed upright strip by strip between what bounds it below and above (a fan about
+  // one point left holes where the soffit climbed past that point)
+  const flat = (p: V): [number, number] => [(p[0] - c.mx) * c.ox + (p[2] - c.mz) * c.oz, p[1]];
+  const under = face.map(flat);
+  const behind = back.map(flat);
+  const crossings = (line: ReadonlyArray<readonly [number, number]>, d: number): number[] => {
+    const ys: number[] = [];
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [d0, y0] = line[i]!; const [d1, y1] = line[i + 1]!;
+      if ((d - d0) * (d - d1) <= 0 && Math.abs(d1 - d0) > 1e-4) ys.push(y0 + ((y1 - y0) * (d - d0)) / (d1 - d0));
+    }
+    return ys;
+  };
+  const from = under[under.length - 1]![0] - 0.5;
+  const to = behind[behind.length - 1]![0];
+  const COLS = 26;
+  const ROWS = 7;
+  const rows: V[][] = Array.from({ length: ROWS }, () => []);
+  for (let k = 0; k <= COLS; k++) {
+    const d = lerp(from, to, k / COLS);
+    const low = crossings(under, Math.max(d, under[under.length - 1]![0]));
+    // the ledge's own lateral at that distance across (distance across runs linearly with it)
+    const u = (d - across(c, 0)) / ((across(c, 1) - across(c, 0)) || 1);
+    const bottom = low.length > 0 ? Math.min(...low) : c.yw - 3.5;
+    // (past the ledge's outer lip the top comes down the bank side)
+    const down = d > behind[0]![0] ? crossings(behind, d) : [];
+    const top = down.length > 0 ? Math.max(...down) : d > behind[0]![0] ? c.yw - 3 : waterAt(c, clamp(u, -c.hw - LIP, c.hw + LIP)) - 2.6;
+    for (let r = 0; r < ROWS; r++) {
+      const t = r / (ROWS - 1);
+      const y = lerp(Math.min(bottom, top - 0.2), top, t);
+      const at = point(c, d, y);
+      const swell = smoothstep(0, 0.12, k / COLS) * smoothstep(0, 0.12, 1 - k / COLS) * Math.sin(Math.PI * t);
+      const bulge = swell * (2.1 * smoothstep(-2, 6, y - c.yw) + (fbm3(at[0] * 0.2, y * 0.23, at[2] * 0.2, 2) - 0.5) * 3.4);
+      const [dd, yy] = clearOfLane(c, d, y);
+      rows[r]!.push(point(c, dd, yy, -bulge));
     }
   }
-  // ragged masses and icicles under the rind
-  for (let i = 1; i < shares.length - 1; i++) {
-    const p = bottom[i]!;
-    if (rnd() < 0.4) {
-      const r = 0.8 + rnd() * 1.3;
-      pendant(rnd() < 0.5 ? dark : ice, { x: p[0] + c.tx * 0.8, z: p[2] + c.tz * 0.8, top: p[1] + 1.2, bottom: Math.max(c.yw + 9.8, p[1] - 1 - rnd() * 3.4), rx: r, rz: r * (0.8 + rnd() * 0.6), yaw: rnd() * 3, seed: 4400 + i, sides: 6 });
+  skin(rows, [rock, ice], (r, k) => (rows[r]![k]![1] < c.yw + 7.5 + (k % 3) ? 0 : 1), () => [-c.tx, 0, -c.tz]);
+  // the roll across the front edge
+  const N = 34;
+  const profile: ReadonlyArray<readonly [along: number, drop: number, hang: number]> = [
+    [0.25, 0.02, 0], [-0.55, 0.14, 0], [-1.05, 0.7, 0.2], [-1.15, 1.6, 0.5], [-0.7, 2.6, 0.85], [0.2, 3.3, 1], [1.4, 3.1, 0.4],
+  ];
+  const edge: V[][] = [];
+  for (let i = 0; i <= N; i++) {
+    const u = (-1 + (2 * i) / N) * (c.hw + LIP + 0.3);
+    // lobes where meltwater built it up: some hang far down and stand forward, others are bitten back, so its edges never run level
+    const sag = Math.max(0, fbm3(u * 0.31, 4.4, 9.1, 3) - 0.4) * 7.5;
+    const fore = (fbm3(u * 0.24, 1.3, 2.2, 3) - 0.5) * 3.4;
+    const wave = (fbm3(u * 0.47, 7.9, 0.6, 2) - 0.5) * 1.1;
+    const end = smoothstep(0, 2.5, Math.min(i, N - i));
+    edge.push(profile.map(([along, drop, hang], k): V => {
+      const a = along + (along < 0 ? fore * end : 0);
+      const y = waterAt(c, u) - drop - sag * hang + (k > 0 && k < 5 ? wave * (k % 2 === 0 ? 1 : -0.4) * end : 0);
+      return [c.cx + c.rx * u + c.tx * a, Math.max(y, c.yw + 9.8), c.cz + c.rz * u + c.tz * a];
+    }));
+  }
+  skin(edge, [snow, ice], (_r, k) => (k < 2 ? 0 : 1), () => [-c.tx, 0.2, -c.tz]);
+}
+
+/** The dark floor under the ledge's water, faced both ways: nothing below shows through the water, no hole shows from beneath. */
+function bed(ctx: BuildContext, room: Room, s1: number): void {
+  const shares = [-1.06, -0.55, 0, 0.55, 1.06];
+  const stations: number[] = [];
+  // (it begins behind the front roll: sticking out under it, its dark edge showed as a black slot across the shelf's front)
+  for (let s = 4.2; s < s1; s += 4.5) stations.push(s);
+  stations.push(s1);
+  const cuts = stations.map((s) => cutAt(ctx, room, s));
+  const mid = cuts[cuts.length >> 1]!;
+  const g = ctx.kit.terrain('rock', mid.cx, mid.cz);
+  g.waterY = mid.cy;
+  const rows = (drop: number): V[][] => cuts.map((c) => shares.map((f): V => {
+    const u = f * c.hw * (0.82 + 0.18 * smoothstep(1, 14, c.s));
+    const h = drop + (fbm3(c.s * 0.21, f * 4.1, 3.7, 2) - 0.5) * 0.7;
+    return [c.cx + c.rx * u, waterAt(c, u) - h, c.cz + c.rz * u];
+  }));
+  skin(rows(2), [g], () => 0, () => [0, 1, 0]);
+  skin(rows(2.7), [g], () => 0, () => [0, -1, 0]);
+}
+
+/** A rounded lopsided drift: a dome `long` along (ax, az), `wide` across it and `high`, swollen unevenly, its foot sunk at `y`. */
+function mound(g: GeoBuilder, x: number, y: number, z: number, ax: number, az: number, long: number, high: number, wide: number, seed: number): void {
+  const ROWS = 6;
+  const SIDES = 12;
+  const rows: V[][] = [];
+  for (let r = 0; r < ROWS; r++) {
+    const t = r / (ROWS - 1);
+    const rad = Math.cos(t * Math.PI * 0.5) * (r === ROWS - 1 ? 0 : 1);
+    const row: V[] = [];
+    for (let k = 0; k <= SIDES; k++) {
+      const a = ((k % SIDES) / SIDES) * Math.PI * 2;
+      const n = 0.72 + fbm3(Math.cos(a) * 1.3 + seed, t * 2.1, Math.sin(a) * 1.3, 2) * 0.62;
+      const l = Math.cos(a) * long * rad * n;
+      const w = Math.sin(a) * wide * rad * n;
+      row.push([x + ax * l - az * w, y + Math.sin(t * Math.PI * 0.5) * high * (0.8 + n * 0.3), z + az * l + ax * w]);
     }
-    if (rnd() < 0.65) {
-      const g = sink.paint(ICE.shell[0][2]);
-      g.waterY = p[1] - 14;
-      cluster(g, p[0], p[1] + 0.2, p[2], c.rx, c.rz, 2 + Math.floor(rnd() * 4), 1.6, 0.7 + rnd() * rnd() * 3.2, c.yw + 9.6, rnd);
+    rows.push(row);
+  }
+  skin(rows, [g], () => 0, (r, k) => {
+    const p = rows[r]![k]!;
+    return [p[0] - x, p[1] - y + 0.3, p[2] - z];
+  });
+}
+
+/**
+ * The brim of the ledge on both sides: one continuous rounded cornice of snow over ice, swelling and sinking, low toward the main so
+ * that the bay stays in view and higher on the bank side.
+ */
+function brim(ctx: BuildContext, room: Room, s1: number, ice: GeoBuilder, snow: GeoBuilder): void {
+  const stations: number[] = [];
+  for (let s = 0.2; s < s1; s += 1.7) stations.push(s);
+  const cuts = stations.map((s) => cutAt(ctx, room, s));
+  // rounded drifts of snow heaped on the brim, no two alike: the front corners carry the biggest
+  for (const [k, [s, bankSide, r]] of ([
+    [3.6, false, 1.7], [4.2, true, 2.6], [21, true, 2.2], [38, false, 1.1], [57, true, 3.1], [74, false, 1.3], [93, true, 2.4],
+  ] as ReadonlyArray<readonly [number, boolean, number]>).entries()) {
+    if (s > s1 - 3) continue;
+    const c = cutAt(ctx, room, s);
+    const side = inward(c) * (bankSide ? -1 : 1);
+    const u = side * (c.hw + 3.1 + r * 0.45);
+    mound(snow, c.cx + c.rx * u, waterAt(c, side * c.hw) - 0.55, c.cz + c.rz * u, c.tx, c.tz, r * 1.7, r * (bankSide ? 1.05 : 0.7), r, 31 + k * 7);
+  }
+  for (const bankSide of [false, true]) {
+    const rows = cuts.map((c): V[] => {
+      const side = inward(c) * (bankSide ? -1 : 1);
+      const n = fbm3(c.s * 0.083, bankSide ? 8.3 : 1.7, 4.4, 2);
+      const small = fbm3(c.s * 0.29, bankSide ? 2.9 : 6.1, 0.4, 2) - 0.5;
+      // it starts low at the tip, where the boat comes in
+      const h = Math.max(0.12, (bankSide ? 0.7 + (n - 0.42) * 5.4 : 0.34 + (n - 0.46) * 2.6) + small * 0.7) * smoothstep(-2, 10, c.s);
+      const sag = Math.max(0, fbm3(c.s * 0.33, 12.4, bankSide ? 3 : 7, 2) - 0.45) * 2.6;
+      const out = (fbm3(c.s * 0.13, 5.2, bankSide ? 1 : 4, 2) - 0.5) * 0.8;
+      const at = (o: number, y: number): V => {
+        const u = side * (c.hw + o);
+        return [c.cx + c.rx * u, waterAt(c, side * c.hw) + y, c.cz + c.rz * u];
+      };
+      return [
+        at(1.7, -0.75), at(2.15, h * 0.45 - 0.05), at(2.75 + out * 0.4, h * 0.9), at(3.45 + out * 0.7, h), at(4.15 + out, h * 0.74 - 0.12),
+        at(4.65 + out, h * 0.2 - 0.62), at(4.55 + out, -1.35 - sag * 0.55), at(4.05 + out * 0.6, -2.15 - sag), at(LIP - 0.4, -2.9),
+      ];
+    });
+    skin(rows, [snow, ice], (_r, k) => (k < 5 ? 0 : 1), (r, k) => {
+      const c = cuts[r]!;
+      const side = inward(c) * (bankSide ? -1 : 1);
+      const out = k >= 4 ? 1 : k >= 2 ? 0.2 : -0.7;
+      return [c.rx * side * out, k >= 6 ? -0.8 : 1, c.rz * side * out];
+    });
+  }
+}
+
+/**
+ * The piers that carry the shelf: three great columns rooted in the shore at the main's edge, bedded rock below and ice above, waisted
+ * in the middle and flaring out into the soffit, with fallen blocks bedded about their feet on the bank side.
+ */
+function piers(ctx: BuildContext, clear: Clearance, room: Room, s1: number, rock: GeoBuilder, ice: GeoBuilder): void {
+  const rnd = ctx.rng('frost:vault:piers');
+  const mats = shared(ctx);
+  for (const [i, [s, R]] of PIERS.entries()) {
+    if (s > s1 + 4) continue;
+    const c = cutAt(ctx, room, s);
+    const base = point(c, c.mhw + R * 1.1, 0);
+    if (clear.blockedColumn(base[0], base[2], c.yw - 8, c.yw + 8, R * 0.5, room.branch, s, 160, 8)) continue;
+    const ROWS = 14;
+    const SIDES = 18;
+    const rows: V[][] = [];
+    for (let r = 0; r < ROWS; r++) {
+      const t = r / (ROWS - 1);
+      const y = lerp(c.yw - 4, c.yw + 13.2, t);
+      const waist = Math.sin(Math.PI * Math.min(1, t * 1.12));
+      const flare = Math.max(0, t - 0.66) * R * 2.4;
+      const rad = R * (1.24 - 0.5 * waist) + flare;
+      const dc = c.mhw + R * 1.12 - 4.6 * t * t;
+      const row: V[] = [];
+      for (let k = 0; k <= SIDES; k++) {
+        const a = ((k % SIDES) / SIDES) * Math.PI * 2;
+        const rib = (ridged3(Math.cos(a) * 1.9 + i * 5.3, y * 0.07, Math.sin(a) * 1.9, 2) - 0.5) * 0.46;
+        const bed = (fbm3(Math.cos(a) * 1.1 + i, y * 0.62, Math.sin(a) * 1.1, 2) - 0.5) * 0.34;
+        const rr = rad * (1 + rib + bed);
+        const [dd, yy] = clearOfLane(c, dc + Math.cos(a) * rr, y + (r > 0 && r < ROWS - 1 ? bed * 1.6 : 0));
+        row.push(point(c, dd, yy, Math.sin(a) * rr * 1.2));
+      }
+      rows.push(row);
     }
+    skin(rows, [rock, ice], (r, k) => (r < 8 + ((k * 7 + i * 3) % 5 > 2 ? 1 : 0) - (k % 4 === 0 ? 2 : 0) ? 0 : 1), (r, k) => {
+      const p = rows[r]![k]!;
+      const m = point(c, c.mhw + R * 1.12 - 4.6 * (r / (ROWS - 1)) ** 2, p[1]);
+      return [p[0] - m[0], 0, p[2] - m[2]];
+    });
+    // fallen blocks about its foot, on the bank side
+    for (let k = 0; k < 5; k++) {
+      const p = point(c, c.mhw + R * (1.5 + rnd() * 0.9), c.yw + 0.2 + rnd() * 0.9, (rnd() - 0.5) * R * 3.8);
+      const big = 0.8 + rnd() * rnd() * 2.2;
+      const g = k % 3 === 0 ? ctx.kit.customTerrain(mats.drape, p[0], p[2]) : ctx.kit.customTerrain(mats.outcrop, p[0], p[2]);
+      g.waterY = c.yw;
+      boulder(g, compose(p, rnd, big * 1.35, big * 0.65, big), s + k * 3.7, 0.34);
+    }
+  }
+}
+
+/** Water from the springs has frozen over the nose and the front edge: a few clumps of great icicles, one long spike leading each. */
+function icicles(ctx: BuildContext, room: Room, sink: Sink, s1: number): void {
+  const rnd = ctx.rng('frost:vault:icicles');
+  const spike = (x: number, y: number, z: number, ax: number, az: number, long: number, floor: number): void => {
+    const g = sink.paint(ICE.shell[0][2]);
+    g.waterY = y - 14;
+    const len = Math.min(long, y - floor);
+    if (len < 0.8) return;
+    icicleAt(g, x, y + 0.5, z, 0.2 + len * 0.13, len + 0.5, 8);
+    for (let k = 0; k < 5; k++) {
+      const t = (k < 3 ? 1 : -1) * (0.35 + rnd() * 1.5);
+      const small = Math.min(len * (0.16 + rnd() * rnd() * 0.5), y - floor);
+      if (small < 0.4) continue;
+      icicleAt(g, x + ax * t - az * (rnd() - 0.5) * 0.6, y + 0.45, z + az * t + ax * (rnd() - 0.5) * 0.6, 0.1 + small * 0.1, small + 0.45, 6, (rnd() - 0.5) * 0.08, rnd() * 6);
+    }
+  };
+  for (const [s, long] of [[9, 4.4], [27, 2.4], [44, 4.8], [66, 3.1], [80, 4.2], [101, 2.6]] as const) {
+    if (s > s1 - 3) continue;
+    const c = cutAt(ctx, room, s + (rnd() - 0.5) * 3);
+    const side = inward(c);
+    const u = side * (c.hw + LIP - 0.7);
+    spike(c.cx + c.rx * u, waterAt(c, side * c.hw) - 3.7, c.cz + c.rz * u, c.tx, c.tz, long, c.yw + 9.6);
+  }
+  const c = cutAt(ctx, room, 3.5);
+  for (const [f, long] of [[-0.78, 4.6], [-0.12, 2.2], [0.64, 3.8]] as const) {
+    const u = f * (c.hw + LIP);
+    spike(c.cx + c.rx * u - c.tx * 0.55, waterAt(c, u) - 2.9, c.cz + c.rz * u - c.tz * 0.55, c.rx, c.rz, long, c.yw + 9.6);
   }
 }
 
@@ -320,161 +482,37 @@ function compose(p: V, rnd: () => number, sx: number, sy: number, sz: number, ti
   return new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(sx, sy, sz));
 }
 
-/** The dark floor under the ledge's water, faced both ways: nothing below shows through the water, no hole shows from beneath. */
-function bed(ctx: BuildContext, room: Room, s1: number): void {
-  const rnd = ctx.rng('frost:vault:bed');
-  const shares = [-1.06, -0.55, 0, 0.55, 1.06];
-  const stations: number[] = [];
-  for (let s = 1; s < s1; s += 4.5) stations.push(s);
-  stations.push(s1);
-  const cuts = stations.map((s) => cutAt(ctx, room, s));
-  const mid = cuts[cuts.length >> 1]!;
-  const g = ctx.kit.terrain('rock', mid.cx, mid.cz);
-  g.waterY = mid.cy;
-  const rows = (drop: number): V[][] => cuts.map((c, i) => shares.map((f): V => {
-    const u = f * c.hw * (0.82 + 0.18 * smoothstep(1, 14, c.s));
-    const along = i === 0 ? -rnd() * 2 : 0;
-    const h = drop + (fbm3(c.s * 0.21, f * 4.1, 3.7, 2) - 0.5) * 0.7;
-    return [c.cx + c.rx * u + c.tx * along, waterAt(c, u) - h, c.cz + c.rz * u + c.tz * along];
-  }));
-  loft(rows(2), () => g, () => [0, 1, 0]);
-  loft(rows(2.7), () => g, () => [0, -1, 0]);
-}
-
-/** Ragged masses and icicles under the overhang. */
-function hanging(
-  ctx: BuildContext, sink: Sink, cuts: readonly Cut[], faces: ReadonlyArray<ReadonlyArray<readonly [number, number]>>, s1: number,
-  dark: GeoBuilder, ice: GeoBuilder, rock: GeoBuilder,
-): void {
-  const rnd = ctx.rng('frost:vault:hanging');
-  for (let i = 1; i + 1 < cuts.length; i++) {
-    const c = cuts[i]!;
-    if (c.s > s1) break;
-    const cols = faces[i]!;
-    // the underside's height at distance d across
-    const underAt = (d: number): number | null => {
-      for (let k = UNDERSIDE; k + 1 < cols.length; k++) {
-        const [d0, y0] = cols[k]!;
-        const [d1, y1] = cols[k + 1]!;
-        if (d <= d0 && d >= d1) return y0 + (y1 - y0) * ((d0 - d) / Math.max(0.01, d0 - d1));
-      }
-      return null;
-    };
-    for (let n = 0; n < 2; n++) {
-      if (rnd() < 0.3) continue;
-      const inner = cols[cols.length - 1]![0];
-      const d = inner + rnd() * Math.max(0, cols[UNDERSIDE]![0] - inner - 1);
-      const y = underAt(d);
-      if (y === null) continue;
-      const long = 2.2 + rnd() * rnd() * 7;
-      const bottom = Math.max(c.yw + 9.7, y - long);
-      if (y - bottom < 0.7) continue;
-      const p = point(c, d, 0, (rnd() - 0.5) * 2.4);
-      const r = 0.9 + rnd() * rnd() * 2.6 + (y - bottom) * 0.14;
-      const g = rnd() < 0.5 ? dark : rnd() < 0.55 ? ice : rock;
-      g.waterY = -1000;
-      pendant(g, { x: p[0], z: p[2], top: y + 1.7, bottom, rx: r, rz: r * (0.7 + rnd() * 0.8), yaw: rnd() * 3, seed: 4300 + i * 7 + n, sides: 6 });
-    }
-    // icicles in crowded clumps of very unequal length along the inner lip
-    if (rnd() < 0.7) {
-      const [d6, y6] = cols[cols.length - 3]!;
-      const p = point(c, d6 - 0.5 + (rnd() - 0.5) * 1.2, y6, (rnd() - 0.5) * 1.5);
-      const g = sink.paint(ICE.shell[0][2]);
-      g.waterY = y6 - 14;
-      cluster(g, p[0], y6 + 0.2, p[2], c.tx, c.tz, 3 + Math.floor(rnd() * 4), 2.2, 0.9 + rnd() * rnd() * 4, c.yw + 9.6, rnd);
-    }
-  }
-}
-
 /**
- * The ledge's broken lip, standing over the edge of its water on both sides: a faceted rind of ice and rock whose crest rises and
- * falls, low toward the main so the bay stays in view, higher toward the bank.
+ * A horn of weathered rock from `y0` to `y1`: broad at the foot, drawn in unevenly to a blunt broken head that leans by (lx, lz),
+ * its flanks cut into ribs and gullies and stepped by a few ragged shoulders.
  */
-function lips(ctx: BuildContext, room: Room, s1: number, ice: GeoBuilder, rock: GeoBuilder, snow: GeoBuilder): void {
-  const rnd = ctx.rng('frost:vault:lips');
-  const stations: number[] = [];
-  for (let s = 0.4; s < s1; s += 1.7 + rnd() * 1.5) stations.push(s);
-  const cuts = stations.map((s) => cutAt(ctx, room, s));
-  for (const bankSide of [false, true]) {
-    const rows = cuts.map((c, i): V[] => {
-      const side = inward(c) * (bankSide ? -1 : 1);
-      const n = fbm3(c.s * 0.155, bankSide ? 8.3 : 1.7, 4.4, 3);
-      // the crest: long low stretches broken by teeth; it starts low at the tip, where the boat comes in
-      const tooth = Math.max(0, n - 0.4) * (bankSide ? 13 : 5.5) + (rnd() < 0.2 ? rnd() * (bankSide ? 2 : 0.9) : 0);
-      const h = 0.12 + Math.min(bankSide ? 4.2 : 1.7, tooth) * smoothstep(0, 9, c.s);
-      const j = (): number => (rnd() - 0.5) * 0.9;
-      const along = i === 0 ? -rnd() : 0;
-      const at = (o: number, y: number): V => {
-        const u = side * (c.hw + o);
-        const t = along + (rnd() - 0.5) * 1.1;
-        return [c.cx + c.rx * u + c.tx * t, waterAt(c, side * c.hw) + y, c.cz + c.rz * u + c.tz * t];
-      };
-      return [at(1.9 + j(), -0.8), at(2.75 + j(), 0.1 + h * 0.55), at(3.6 + j(), h), at(4.45 + j(), h * 0.35 - 0.7), at(LIP - 0.4, -2.9)];
-    });
-    loft(rows, (_r, k, p) => {
-      const n = fbm3(p[0] * 0.21, p[1] * 0.3, p[2] * 0.21 + (bankSide ? 9 : 0), 2);
-      if (k === 1) return n > 0.66 ? snow : n < 0.47 ? rock : ice;
-      if (k === 3) return n > 0.5 ? rock : ice;
-      return n > 0.55 ? rock : ice;
-    }, (r, k) => {
-      const c = cuts[r]!;
-      const side = inward(c) * (bankSide ? -1 : 1);
-      const out = k >= 2 ? 1 : -0.6;
-      return [c.rx * side * out, k === 3 ? -0.4 : 1, c.rz * side * out];
-    });
-  }
-}
-
-/** Blocks broken off and lying along the lip, no two alike, with long gaps; a few heaps stand up on the bank side. */
-function rim(
-  ctx: BuildContext, clear: Clearance, room: Room, s1: number, rock: GeoBuilder, ice: GeoBuilder, snow: GeoBuilder,
-): void {
-  const rnd = ctx.rng('frost:vault:rim');
-  let k = 0;
-  for (const bankSide of [false, true]) {
-    for (let s = 4 + rnd() * 5; s < s1 + 4; s += 4 + rnd() * rnd() * 14) {
-      const c = cutAt(ctx, room, s);
-      const side = (inward(c) * (bankSide ? -1 : 1)) as 1 | -1;
-      const big = bankSide ? 0.9 + rnd() * rnd() * 2.1 : 0.5 + rnd() * rnd() * 0.9;
-      // a heap: one block lying, one or two smaller ones tipped against it
-      const pieces = bankSide ? 3 : 2;
-      for (let n = 0; n < pieces; n++) {
-        const r = big * (n === 0 ? 1 : 0.35 + rnd() * 0.35);
-        const u = side * (c.hw + 3.6 + (n === 0 ? r * 0.5 : rnd() * 1.6 - 0.4));
-        const along = n === 0 ? 0 : (rnd() - 0.5) * big * 3.4;
-        const x = c.cx + c.rx * u + c.tx * along;
-        const z = c.cz + c.rz * u + c.tz * along;
-        const y = waterAt(c, side * c.hw) - 0.4 + (n === 0 ? r * 0.1 : rnd() * big * 0.9);
-        if (clear.blockedByOthers(x, y, z, r * 1.4, room.branch, s)) continue;
-        const g = rnd() < 0.3 ? ice : rock;
-        g.waterY = -1000;
-        boulder(g, compose([x, y, z], rnd, r * (0.8 + rnd() * 0.5), r * (0.55 + rnd() * 0.75), r * (0.9 + rnd() * 0.9), 0.9), 4500 + (k += 1) * 5.9, 0.62);
-        if (n === 0 && big > 1.4 && rnd() < 0.65) {
-          snow.waterY = -1000;
-          boulder(snow, compose([x, y + r * 0.78, z], rnd, r * 0.6, r * 0.22, r * 0.75, 0.3), 4700 + k * 3.1, 0.4);
-        }
-      }
+function horn(g: GeoBuilder, x: number, z: number, y0: number, y1: number, r: number, seed: number, lx: number, lz: number): void {
+  const ROWS = 13;
+  const SIDES = 15;
+  const rows: V[][] = [];
+  const centre: Array<[number, number, number]> = [];
+  for (let i = 0; i < ROWS; i++) {
+    const t = i / (ROWS - 1);
+    const lean = t * t;
+    const cx = x + lx * lean + (fbm3(seed * 0.7, t * 3.1, 0.4, 2) - 0.5) * r * 0.6 * t;
+    const cz = z + lz * lean + (fbm3(0.9, t * 3.1, seed * 0.7, 2) - 0.5) * r * 0.6 * t;
+    const y = y0 + (y1 - y0) * t;
+    centre.push([cx, y, cz]);
+    const shoulder = 1 + (fbm3(seed * 0.31, t * 7.5, 2.2, 2) - 0.5) * 0.55;
+    const rad = r * (1.18 - 0.9 * Math.pow(t, 1.5)) * shoulder * (i === ROWS - 1 ? 0.18 : 1);
+    const row: V[] = [];
+    for (let k = 0; k <= SIDES; k++) {
+      const a = ((k % SIDES) / SIDES) * Math.PI * 2;
+      const rib = (ridged3(Math.cos(a) * 1.7 + seed, t * 1.3, Math.sin(a) * 1.7, 3) - 0.5) * 0.95;
+      const knob = (fbm3(Math.cos(a) * 2.9, y * 0.37, Math.sin(a) * 2.9 + seed, 2) - 0.5) * 0.5;
+      const rr = rad * (1 + rib + knob);
+      row.push([cx + Math.cos(a) * rr, y + (i > 0 ? knob * 3.1 + (i === ROWS - 1 ? 0 : rib * 0.9) : 0), cz + Math.sin(a) * rr]);
     }
+    rows.push(row);
   }
-}
-
-/** Water from the springs has frozen over the inner lip: a few thick drapes of very different length hang toward the main. */
-function curtains(ctx: BuildContext, room: Room, s1: number): void {
-  const rnd = ctx.rng('frost:vault:curtains');
-  [[9, 4.2], [31, 7], [58, 5], [83, 8], [101, 4.5]].forEach(([s, width], i) => {
-    if (s! > s1 - 4) return;
-    const c = cutAt(ctx, room, s!);
-    const side = inward(c);
-    const u = side * (c.hw + 2.9);
-    const x = c.cx + c.rx * u;
-    const z = c.cz + c.rz * u;
-    const water = waterAt(c, side * c.hw);
-    const g = ctx.kit.customTerrain(shared(ctx).drape, x, z);
-    g.waterY = c.yw;
-    drape(g, {
-      x, z, ax: c.tx, az: c.tz, width: width!, top: () => water - 1.2, low: Math.max(c.yw + 9.6, water - 6.5 - rnd() * 3.5),
-      radius: 0.75 + rnd() * 0.35, depth: 1.2, seed: 6100 + i * 17, waterY: c.yw, rows: 7, seg: 6,
-    });
+  skin(rows, [g], () => 0, (i, k) => {
+    const p = rows[i]![k]!; const m = centre[i]!;
+    return [p[0] - m[0], 0.05, p[2] - m[2]];
   });
 }
 
@@ -486,9 +524,11 @@ export function buildMouthCrags(ctx: BuildContext, clear: Clearance, room: Room,
   const rnd = ctx.rng('frost:vault:mouth');
   const at = room.mouthS;
   const mid = cutAt(ctx, room, at);
-  const rock = ctx.kit.terrain('rock', mid.cx, mid.cz);
+  // (bedded stone with rime on it: the near-black basalt read as boxes stacked beside the mouth)
+  const rock = ctx.kit.customTerrain(shared(ctx).outcrop, mid.cx, mid.cz);
   const ice = sink.massif();
-  rock.waterY = ice.waterY = -1000;
+  rock.waterY = mid.yw;
+  ice.waterY = -1000;
   // [route distance past the mouth, bank side?, lateral beyond the half width, radius, foot under the ledge, top over it, ice?]
   const specs: ReadonlyArray<readonly [number, boolean, number, number, number, number, boolean]> = [
     [-8, true, 7.5, 4.4, 13, 12, false], [-1, true, 13.5, 7.2, 17, 25, true], [-9, true, 19, 6.4, 19, 8, false],
@@ -504,10 +544,16 @@ export function buildMouthCrags(ctx: BuildContext, clear: Clearance, room: Room,
     const y0 = c.cy - down;
     const y1 = c.cy + up;
     if (clear.blockedColumn(x, z, Math.max(y0, c.yw + 9.2), y1, R * 0.55, room.branch, c.s, 160, 9)) return;
-    crag(icy ? ice : rock, {
-      x, z, y0, y1, rx: R, rz: R * (1 + rnd() * 0.45), yaw: Math.atan2(-c.tz, c.tx) + rnd() * 0.7 - 0.2, seed: 5300 + i * 11, layers: up > 15 ? 5 : 3, sides: 9,
-      leanX: -c.rx * side * 2.6, leanZ: -c.rz * side * 2.6,
-    });
+    if (icy) {
+      crag(ice, {
+        x, z, y0, y1, rx: R, rz: R * (1 + rnd() * 0.45), yaw: Math.atan2(-c.tz, c.tx) + rnd() * 0.7 - 0.2, seed: 5300 + i * 11, layers: up > 15 ? 5 : 3, sides: 9,
+        leanX: -c.rx * side * 2.6, leanZ: -c.rz * side * 2.6,
+      });
+    } else {
+      // weathered rock horns, broken and ribbed, with snow lying on their shoulders (stacked beds of flat faces read as crates)
+      horn(rock, x, z, y0, y1, R * 1.15, 5300 + i * 11, -c.rx * side * 2.6, -c.rz * side * 2.6);
+      horn(rock, x + c.tx * R * 0.9 + c.rx * side * R * 0.3, z + c.tz * R * 0.9 + c.rz * side * R * 0.3, y0, y0 + (y1 - y0) * (0.55 + rnd() * 0.2), R * 0.72, 5400 + i * 13, 0, 0);
+    }
     // toward the main it has no ground under it: a ragged root closes it from beneath
     if (!bank) pendant(rock, { x, z, top: y0 + 1.6, bottom: Math.max(c.yw + 9.6, y0 - 3.4), rx: R * 1.3, rz: R * 1.3, yaw: rnd() * 3, seed: 5500 + i, sides: 8 });
   });

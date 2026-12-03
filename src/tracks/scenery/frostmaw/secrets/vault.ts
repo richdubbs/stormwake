@@ -2,9 +2,9 @@
  * THE ICE-BRIDGE VAULT (route 4, 'jump' / jump): a hot-spring cavern behind a ledge 18 m over the main's water, reached by the feeder
  * ramp plus a timed Surge Vault (routes.ts FROST_VAULT_RAMP, FROST_VAULT_LEDGE_M). The biggest route and the richest.
  *
- * WHAT YOU SEE. From the main: a rugged headland of dark rock and broken glacier ice reaches out over the left side of the bay,
- * buttressed down into the water, its overhang hung with ragged masses and clumps of icicles, broken blocks along its edges
- * (headland.ts); steam plumes rise from the hot springs on it, and its lit rim glows 18 m up: a place a boat can only reach by flying. Beyond the bank: a vaulted cavern of broken lit
+ * WHAT YOU SEE. From the main: one thick shelf of ice and rock reaches out over the left side of the bay on three great piers
+ * rooted in the shore, its soffit lit blue, a rounded cornice of snow along its brim and a few clumps of great icicles under it
+ * (headland.ts); steam plumes rise from the hot springs on it: a place a boat can only reach by flying. Beyond the bank: a vaulted cavern of broken lit
  * ice with thick arches, columns and snow banks, thin lit rims and an ice lantern every 12 m, steam vents, steady cyan lights.
  * Outside, the cavern is a massif of glacier ice.
  *
@@ -60,10 +60,11 @@ function bankFall(ctx: BuildContext, room: Room, sink: Sink, s1: number): void {
   const q = createTrackSample(); const main = createTrackSample(); const hit = createTrackSample();
   ctx.spline.sampleAt(room.branch, s1 * 0.2, 0, q);
   ctx.spline.project(q.cx, q.cy, q.cz, null, hit);
-  const rock = ctx.kit.terrain('rock', q.cx, q.cz);
+  const rock = ctx.kit.customTerrain(shared(ctx).outcrop, q.cx, q.cz);
   const snow = ctx.kit.terrain('plaster', q.cx, q.cz);
   const ice = sink.massif();
-  rock.waterY = snow.waterY = ice.waterY = -1000;
+  rock.waterY = q.cy - 18;
+  snow.waterY = ice.waterY = -1000;
   const m = new THREE.Matrix4(); const quat = new THREE.Quaternion(); const e = new THREE.Euler();
   for (let k = 0; k < 34; k++) {
     ctx.spline.sampleAt(0, hit.mainS - 22 + rnd() * 52, 0, main);
