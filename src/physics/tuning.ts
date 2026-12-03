@@ -79,6 +79,18 @@ export const AIR_PITCH_MIN = -28 * DEG;
 export const AIR_PITCH_MAX = 32 * DEG;
 export const AIR_PITCH_AUTHORITY = 7; // 1/s pitch controller rate
 export const AIR_PATH_FOLLOW = 0.8; // neutral pitch tracks this share of the flight-path angle
+/**
+ * 'planar' ramps (TrackLayout.rampLaunch) throw a hull far enough to fall more than 30 m (the Magma Falls Leap). On such a fall
+ * the flight path points more than 35 degrees down and a neutral stick followed it to AIR_PITCH_MIN, 2 degrees past the
+ * nose-dive limit (LAND_HEAVY_DEG): a pilot who touched nothing at 70 kt came down bow first. On those courses the neutral stick
+ * follows the path no further down than this. Pushing the bow down still reaches AIR_PITCH_MIN.
+ */
+export const AIR_PLANAR_FOLLOW_MIN = -21 * DEG;
+/** The pitch a neutral stick holds in the air on a flight path of angle `path` (rad, + climbing). */
+export function airFollowPitch(path: number, planar: boolean): number {
+  const p = path * AIR_PATH_FOLLOW;
+  return planar && p < AIR_PLANAR_FOLLOW_MIN ? AIR_PLANAR_FOLLOW_MIN : p;
+}
 
 // ───────────── Landing [2.4] ─────────────
 export const LAND_MIN_AIRTIME = 0.6;

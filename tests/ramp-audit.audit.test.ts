@@ -10,7 +10,7 @@ import { describe, it } from 'vitest';
 import type { BoatId, PlayableTrackId } from '../src/core/types';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { BEAT_S, PHRASE_BEATS } from '../src/core/beatClock';
-import { cornerLimitKt, runRampTrial, type RampTrial } from './support/rampRig';
+import { cornerLimitKt, flightFaults, runRampTrial, type RampTrial } from './support/rampRig';
 
 const ON = process.env.RAMP_AUDIT === '1';
 const OUT = process.env.RAMP_AUDIT_OUT ?? '/tmp/ramp-audit';
@@ -84,6 +84,7 @@ describe.skipIf(!ON)('ramp audit', () => {
           lines.push(JSON.stringify({
             track, ramp: i, group, kt: t.speedKt, lane: t.lane ?? 0, head: t.headingDeg ?? null, boat: t.boat ?? 'valkyrie',
             seed: t.seed, vmax, warm: t.warmS ?? 0, od: !!t.overdrive, vault: t.vault ?? 'none', pilot: t.pilot ?? 'human', ...rest,
+            faults: flightFaults(r),
           }));
         }
         appendFileSync(file, lines.join('\n') + '\n');

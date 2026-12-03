@@ -25,9 +25,14 @@ const pct = (a) => (a.length ? Math.round((100 * a.filter(Boolean).length) / a.l
 const f1 = (x) => (Number.isFinite(x) ? x.toFixed(1) : '-');
 const f2 = (x) => (Number.isFinite(x) ? x.toFixed(2) : '-');
 
-/** The bar. `minAir` is per ramp (set pieces ask for more). */
+/**
+ * The bar. `minAir` is per ramp (set pieces ask for more). The whole jump counts: `faults` (tests/support/rampRig.ts
+ * flightFaults) names whatever went wrong in the flight and the landing. The feeder ramp of a jump secret is held to
+ * where it puts the boat (on the secret, cleanly), not to the length of the flight.
+ */
 export function works(r, minAir) {
-  return r.launched && r.airS >= minAir && r.speedLoss <= MAX_LOSS && r.landInside && !r.needsReset && !r.missed;
+  if (!r.launched || r.speedLoss > MAX_LOSS || r.missed || (r.faults ?? []).length) return false;
+  return r.secretBranch >= 0 ? r.reachedSecret : r.airS >= minAir && r.landInside && !r.needsReset;
 }
 
 const key = (r) => `${r.track}:${r.ramp}`;
@@ -38,8 +43,8 @@ for (const r of rows) {
 }
 
 const lines = [];
-lines.push(`| ramp | kind HxL | vmax kt | n | WORKS% (player, >=70 kt on line) | air@70 | air@100 | air@fast | fast kt | loss% | height@fast | OD air | rival air@100 | worst fail |`);
-lines.push(`|---|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
+lines.push(`| ramp | kind HxL | vmax kt | n | WORKS% (player, >=70 kt on line) | clean% | air@70 | air@100 | air@fast | fast kt | loss% | height@fast | OD air | rival air@100 | worst fails |`);
+lines.push(`|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
 for (const [k, g] of [...groups].sort()) {
   const sample = g[0];
   const onLine = g.filter((r) => r.group === 'human' && r.kt >= 70 && Math.abs(r.head ?? 0) <= 8 && !r.missed && r.onDeck !== false);
@@ -51,10 +56,12 @@ for (const [k, g] of [...groups].sort()) {
   const fails = onLine.filter((r) => !works(r, minAir));
   const why = new Map();
   for (const r of fails) {
-    const w = !r.launched ? 'no launch' : r.airS < minAir ? 'short air' : r.speedLoss > MAX_LOSS ? 'slowed' : !r.landInside ? 'off course' : r.needsReset ? 'reset' : 'other';
+    const w = !r.launched ? 'no launch' : r.secretBranch >= 0 ? (!r.reachedSecret ? 'missed secret' : r.faults?.[0]?.replace(/@.*| from .*/, '') ?? 'other')
+      : r.airS < minAir ? 'short air' : r.speedLoss > MAX_LOSS ? 'slowed on deck' : r.faults?.length ? r.faults[0].replace(/@.*| from .*/, '') : 'other';
     why.set(w, (why.get(w) ?? 0) + 1);
   }
-  const top = [...why].sort((a, b) => b[1] - a[1])[0];
-  lines.push(`| ${k} | ${sample.rampKind} ${sample.rampHeight}x${sample.rampLength} | ${sample.vmax ?? '-'} | ${g.length} | ${pct(ok)} | ${f2(med(at(70).map((r) => r.airS)))} | ${f2(med(at(100).map((r) => r.airS)))} | ${f2(med(at(fastKt).map((r) => r.airS)))} | ${fastKt} | ${f1(100 * med(onLine.map((r) => r.speedLoss)))} | ${f1(med(at(fastKt).map((r) => r.heightM)))} | ${f2(med(g.filter((r) => r.group === 'overdrive').map((r) => r.airS)))} | ${f2(med(at(nearest(100, 'rival'), 'rival').map((r) => r.airS)))} | ${top ? `${top[0]} x${top[1]}` : ''} |`);
+  const top = [...why].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([w, n]) => `${w} x${n}`).join(', ');
+  const clean = pct(onLine.map((r) => !(r.faults ?? []).length));
+  lines.push(`| ${k} | ${sample.rampKind} ${Number(sample.rampHeight).toFixed(2)}x${sample.rampLength} | ${sample.vmax ?? '-'} | ${g.length} | ${pct(ok)} (n ${ok.length}) | ${clean} | ${f2(med(at(70).map((r) => r.airS)))} | ${f2(med(at(100).map((r) => r.airS)))} | ${f2(med(at(fastKt).map((r) => r.airS)))} | ${fastKt} | ${f1(100 * med(onLine.map((r) => r.speedLoss)))} | ${f1(med(at(fastKt).map((r) => r.heightM)))} | ${f2(med(g.filter((r) => r.group === 'overdrive').map((r) => r.airS)))} | ${f2(med(at(nearest(100, 'rival'), 'rival').map((r) => r.airS)))} | ${top} |`);
 }
 console.log(lines.join('\n'));

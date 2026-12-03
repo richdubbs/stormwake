@@ -89,7 +89,7 @@ export function buildCalderaPickups(): PickupDef[] {
     ...chain('blue', S('mound', 0.55), S('mound', 0.95), 3, 0.15),
     ...chain('blue', S('bayB', 0.1), S('bayB', 0.9), 4, 0.4, 0.4, 0.4),
     // the aerial chain above the Great Geyser: crimson Overdrive cores 6 m up, over the line a boat flies after the mound
-    pk('crimson', S('geyser', 0.15), 0.3, 6), pk('crimson', S('geyser', 0.21), 0.3, 7), pk('crimson', S('geyser', 0.27), 0.3, 7), pk('crimson', S('geyser', 0.33), 0.3, 6),
+    pk('crimson', S('geyser', 0.15), -0.06, 6), pk('crimson', S('geyser', 0.21), -0.06, 7), pk('crimson', S('geyser', 0.27), -0.06, 7), pk('crimson', S('geyser', 0.33), -0.06, 6),
     ...chain('blue', S('geyser', 0.58), S('geyser', 0.95), 3, -0.2),
     // Magma Tube Cavern: down the middle between the curtains; the gold core sits at the deep end, between two magma curtains
     ...chain('blue', S('cavern', 0.08), S('cavern', 0.9), 5, 0),
@@ -121,7 +121,7 @@ export function buildCalderaRings(): RingDef[] {
     ring(S('mound', 0.5), 0.15, 6.5),
     ring(S('bayB', 0.3), 0.35, 2.6), ring(S('bayB', 0.75), -0.35, 2.6),
     // above the Great Geyser, the same arc as the crimson chain
-    ring(S('geyser', 0.18), 0.3, 6.5, 6.5), ring(S('geyser', 0.3), 0.3, 7.5, 6.5), ring(S('geyser', 0.62), 0, 2.6),
+    ring(S('geyser', 0.18), -0.06, 6.5, 6.5), ring(S('geyser', 0.3), -0.06, 7.5, 6.5), ring(S('geyser', 0.62), 0, 2.6),
     ring(S('bayC', 0.5), 0, 2.6),
     ring(S('cavern', 0.12), 0, 2.6), ring(S('cavern', 0.3), 0, 2.6), ring(S('cavern', 0.52), 0, 2.6), ring(S('cavern', 0.7), 0, 2.6), ring(S('cavern', 0.9), 0, 2.6),
     ring(S('whirl', 0.15), 0.5, 2.6, 6), ring(S('whirl', 0.4), 0.5, 2.6, 6), ring(S('whirl', 0.65), 0.5, 2.6, 6), ring(S('whirl', 0.88), 0.5, 2.6, 6),
@@ -152,8 +152,10 @@ export function buildCalderaRamps(): RampDef[] {
   const list: RampDef[] = [];
   // a basalt mound on the right of the first Bay straight: a hop (2.2 m over 22 m, slope 0.1: 1 m over 22 m did not leave the water; no jet: the straight is only 185 m)
   list[RAMP_INDEX.moundI] = ramp(S('mound', 0.05), 0.55, 20, 22, 2.2, 'reef');
-  // the Great Geyser: a wider mound at the start of the long straight, right of centre (the steam-vent merge is on the left)
-  list[RAMP_INDEX.greatGeyser] = ramp(S('geyser', 0.05), 0.65, 24, 26, 2.4, 'reef');
+  // the Great Geyser: a wider mound at the start of the long straight, in the middle of the channel and turned a little left: its
+  // flights come down short of and beside the Geyser Ledge's kicker, which stands on the right (farther right or downstream they
+  // landed on it and were thrown again)
+  list[RAMP_INDEX.greatGeyser] = ramp(S('geyser', 0.05) - 8, 0, 22, 26, 2.4, 'reef', { u: -0.5, yawDeg: -4 });
   // an arch hop on the first climb of the gauntlet, in the right half of the lane
   list[RAMP_INDEX.archHop] = ramp(S('gauntA', 0.55), -0.4, 18, 20, 2.4, 'stone');
   // the leap: the whole middle of the channel, its lip exactly the lip of the fall
@@ -161,7 +163,7 @@ export function buildCalderaRamps(): RampDef[] {
     branch: MAIN, s: r1(CALDERA_LIP_S - LEAP_RAMP.length / 2), u: 0, width: LEAP_RAMP.width, length: LEAP_RAMP.length, height: LEAP_RAMP.height, kind: 'stone',
   };
   // after the rig collapse: a fallen plank of the derrick on the inner third of the rim
-  list[RAMP_INDEX.rigPlank] = ramp(S('whirl', 0.47), -0.3, 12, 26, 2.6, 'railcar', { catastrophe: CATASTROPHE_ID, yawDeg: 10 });
+  list[RAMP_INDEX.rigPlank] = ramp(S('whirl', 0.47), -0.3, 12, 26, 2.6, 'railcar', { catastrophe: CATASTROPHE_ID, yawDeg: 5 });
   return list;
 }
 
@@ -179,7 +181,8 @@ export function buildCalderaObstacles(): ObstacleDef[] {
 
   // Geyser Bay: arches over the three S-bends, stacks on the inner corners
   arch(S('bayA', 0.5)); arch(S('bayB', 0.5)); arch(S('mound', 0.97));
-  obs('rock', S('bayA', 0.22), -0.7, 4, 7); obs('rock', S('bayB', 0.2), 0.7, 4, 7); obs('rock', S('bayB', 0.9), -0.7, 4, 7);
+  // the stack of the second S-bend stands close to the wall: farther in, rivals cutting that corner at 150 kt were thrown 20 to 40 m up
+  obs('rock', S('bayA', 0.22), -0.7, 4, 7); obs('rock', S('bayB', 0.2), 0.92, 4, 7); obs('rock', S('bayB', 0.9), -0.7, 4, 7);
   // Magma Tube Cavern: stalagmites hugging the walls on the inside of four turns
   obs('rock', S('cavern', 0.2), -0.8, 3, 6); obs('rock', S('cavern', 0.4), 0.8, 3, 6); obs('rock', S('cavern', 0.62), -0.8, 3, 6); obs('rock', S('cavern', 0.8), 0.8, 3, 6);
   // Basalt Arch Gauntlet: five arches climbing out of the caldera, never in the obsidian wall's mouth or rejoin ranges

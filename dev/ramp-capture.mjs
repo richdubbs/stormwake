@@ -9,13 +9,13 @@
 // Output (RAMP_OUT, default artifacts/ramp-capture): <course>-r<ramp>-<frame>.png for every frame, ramp-capture.json (the
 // hull's position, speed and airborne flag at every frame) and index.html (a contact sheet, one row per ramp).
 //
-// The run: window.__sw.rampRun puts the hull on the ramp's axis 70 m before its foot at RAMP_KT, bow along the ramp, with the
-// autopilot off; the script holds W and steps the simulation 0.15 s at a time (window.__sw.fastForward), taking a screenshot
-// after each step. The hull coasts straight (no steering), so it is a straight run at the ramp, not the line of a player.
+// The run: window.__sw.rampRun starts a solo race, lets its countdown run out, puts the hull on the ramp's axis 70 m before its
+// foot at RAMP_KT, bow along the ramp, and holds the race there; the script then drives it on 0.15 s at a time
+// (window.__sw.rampDrive: full throttle, hands off everything else), taking a screenshot after each step. The race never moves
+// between steps, so the frames are evenly spaced however long a screenshot takes. The hull is not steered: it is a straight
+// run at the ramp, not the line of a player (tests/support/rampRig.ts drives that).
 //
-// WHAT THIS CANNOT SAY. Nothing in this file was ever run on a GPU: the cloud container that wrote it has no GPU (its canvas
-// capture is black), so every picture of every ramp is NOT VERIFIED. The numbers in the JSON come from the simulation and are
-// checked by tests/ramps-launch.test.ts; what only your eyes can check is listed at the end of the run:
+// WHAT THIS CANNOT SAY. The numbers in the JSON come from the simulation; what only your eyes can check is:
 //   - the ramp's deck (the mesh) stands where the hull climbs: the hull's keel meets the surface as it goes up, no gap, no sinking
 //     into a wedge;
 //   - the lip is where the hull leaves the surface (frame of the first airborne=true);
@@ -49,26 +49,22 @@ export default async function ({ page, log }) {
       }
       const res = await page.evaluate(`window.__sw.rampRun('${course}', ${ramp}, ${KT})`);
       if (res !== 'ok') { if (String(res).startsWith('no ramp')) break; log(`${course}:${ramp} ${res}`); continue; }
-      await page.keyboard.down('KeyW');
       const frames = [];
-      let wasAir = false;
       for (let f = 0; f < FRAMES; f++) {
-        await page.evaluate(`window.__sw.fastForward(${STEP_S})`);
+        await page.evaluate(`window.__sw.rampDrive(${STEP_S})`);
         const snap = await page.evaluate('window.__sw.snapshot()');
         const file = `${course}-r${ramp}-${String(f).padStart(2, '0')}.png`;
         await page.screenshot({ path: resolve(OUT, file) });
-        frames.push({ file, t: snap.time, speedKt: snap.speedKt, pos: snap.pos, branch: snap.branch, finite: snap.finite });
+        frames.push({ file, t: snap.time, speedKt: snap.speedKt, pos: snap.pos, branch: snap.branch, airborne: snap.airborne, finite: snap.finite });
         if (!snap.finite) { log(`${course}:${ramp} NON-FINITE state at frame ${f}`); break; }
-        wasAir = wasAir || snap.pos[1] > frames[0].pos[1] + 1;
       }
-      await page.keyboard.up('KeyW');
       report.push({ course, ramp, kt: KT, frames });
-      log(`${course}:${ramp} ${frames.length} frames, peak y ${Math.max(...frames.map((x) => x.pos[1])).toFixed(1)}, start ${frames[0]?.speedKt} kt, end ${frames.at(-1)?.speedKt} kt`);
+      log(`${course}:${ramp} ${frames.length} frames, ${frames.filter((x) => x.airborne).length} airborne, peak y ${Math.max(...frames.map((x) => x.pos[1])).toFixed(1)}, start ${frames[0]?.speedKt} kt, end ${frames.at(-1)?.speedKt} kt`);
     }
   }
   writeFileSync(resolve(OUT, 'ramp-capture.json'), JSON.stringify(report, null, 1));
   const rows = report.map((r) => `<h3>${r.course} ramp ${r.ramp} at ${r.kt} kt</h3><div style="display:flex;flex-wrap:wrap;gap:2px">` +
-    r.frames.map((f) => `<figure style="margin:0;width:240px"><img src="${f.file}" width="240"><figcaption style="font:10px monospace">t ${f.t} ${f.speedKt} kt y ${f.pos[1]}</figcaption></figure>`).join('') + '</div>').join('\n');
+    r.frames.map((f) => `<figure style="margin:0;width:240px"><img src="${f.file}" width="240"><figcaption style="font:10px monospace">t ${f.t} ${f.speedKt} kt y ${f.pos[1]}${f.airborne ? ' AIR' : ''}</figcaption></figure>`).join('') + '</div>').join('\n');
   writeFileSync(resolve(OUT, 'index.html'), `<!doctype html><meta charset="utf-8"><title>ramp capture</title><body style="background:#111;color:#ddd;font:14px sans-serif">${rows}</body>`);
-  log(`wrote ${report.length} ramp runs to ${OUT}. NOT VERIFIED until someone has looked: see the list at the top of dev/ramp-capture.mjs.`);
+  log(`wrote ${report.length} ramp runs to ${OUT}. The pictures say nothing until someone has looked: see the list at the top of dev/ramp-capture.mjs.`);
 }

@@ -12,7 +12,9 @@ import {
 } from '../src/tracks/layouts/caldera/landmarks';
 import { buildCalderaMain, buildCalderaPath, calderaEnvelopeKeys } from '../src/tracks/layouts/caldera/main';
 import { SECRET_COUNT } from '../src/tracks/layouts/caldera/meta';
-import { OBSIDIAN_SLAB } from '../src/tracks/layouts/caldera/routes';
+import { RAMP_INDEX } from '../src/tracks/layouts/caldera/items';
+import { CALDERA_ROUTE_BRANCH, OBSIDIAN_SLAB, type CalderaRouteKey } from '../src/tracks/layouts/caldera/routes';
+import { createRampPose } from '../src/tracks/ramps';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { barSummary, expectRideBar, measureBar, SET_PIECE_STRAIGHT_MAX_M } from './support/rideBar';
 
@@ -224,12 +226,29 @@ describe('caldera hidden-route sites', () => {
       }
       return null;
     };
+    // The one exception: the Great Geyser stands over the middle of its straight, so that its flights miss the Geyser Ledge's
+    // kicker on the right. It reaches past the centreline on the side of the steam-vent rejoin, and in exchange its deck has to
+    // keep at least 6 m clear of the water that route comes in on.
+    const clearOfRoute = (i: number, id: string): boolean => {
+      const key = ({ lavaTubeSkip: 'tube', steamVentGate: 'vent', geyserLedge: 'ledge', toppledRigSpur: 'rig', obsidianWall: 'obsidian' } as const satisfies Record<string, CalderaRouteKey>)[id as 'steamVentGate'];
+      const r = layout.ramps[i]!;
+      const pose = createRampPose(r, spline);
+      const nodes = spline.samples(CALDERA_ROUTE_BRANCH[key]);
+      for (const along of [-0.5, -0.25, 0, 0.25, 0.5]) {
+        for (const across of [-0.5, 0.5]) {
+          const x = pose.x + pose.fx * along * r.length + pose.rx * across * r.width;
+          const z = pose.z + pose.fz * along * r.length + pose.rz * across * r.width;
+          if (nodes.some((n) => Math.hypot(n.x - x, n.z - z) - n.w < 6)) return false;
+        }
+      }
+      return true;
+    };
     const bad: string[] = [];
     const check = (what: string, list: readonly { branch: number; s: number; u: number }[], ext: (o: never) => number): void => {
       list.forEach((o, i) => {
         if (o.branch !== 0) return;
         const hit = hits(o.s, o.u, ext(o as never));
-        if (hit) bad.push(`${what}[${i}] at s ${o.s} u ${o.u} stands in ${hit}`);
+        if (hit && !(what === 'ramp' && i === RAMP_INDEX.greatGeyser && clearOfRoute(i, hit.split(' ')[0]!))) bad.push(`${what}[${i}] at s ${o.s} u ${o.u} stands in ${hit}`);
       });
     };
     check('ramp', layout.ramps, ((o: { width: number; length: number; yawDeg?: number }) => {

@@ -1,5 +1,5 @@
 /** Hooks for automated verification, installed only when the page is opened with ?debug. */
-import { KT, createTrackSample, type BoatId, type EventMode, type PlayableTrackId, type QualityPreset } from '../core/types';
+import { KT, createBoatInput, createTrackSample, type BoatId, type EventMode, type PlayableTrackId, type QualityPreset } from '../core/types';
 import { defaultRaceConfig } from '../game/config';
 import { SLOTS } from '../net/protocol/constants';
 import type { ConnectForm } from '../net/uiTypes';
@@ -105,12 +105,12 @@ export function installDebug(app: App): void {
     },
     fastForward: (seconds: number) => app.fastForward(seconds),
     /**
-     * Put the player's hull on a ramp's axis `runUp` m before its foot, at `speedKt`, bow along the ramp (a catastrophe's ramp is
-     * stood up first). Autopilot off: the caller holds W (throttle) and the hull coasts straight. For dev/ramp-capture.mjs.
+     * Put the player's hull on a ramp's axis `runUp` m before its foot, at `speedKt`, bow along the ramp, in a solo race past its
+     * countdown (a catastrophe's ramp is stood up first), and hold the race there: rampDrive moves it on. For dev/ramp-capture.mjs.
      */
     async rampRun(trackId: PlayableTrackId, ramp: number, speedKt = 100, runUp = 70) {
       app.useAutopilot = false;
-      await app.loadRace(defaultRaceConfig(trackId, 'arcade', 'valkyrie', 0), false);
+      await app.loadRace({ ...defaultRaceConfig(trackId, 'arcade', 'valkyrie', 0), opponents: 0, checkpointTimer: false }, false);
       const race = app.race;
       if (!race) return 'no race';
       const { layout, spline } = race.world;
@@ -118,6 +118,10 @@ export function installDebug(app: App): void {
       if (!def) return `no ramp ${ramp} on ${trackId}`;
       const sim = race.session.sim;
       const b = race.session.player;
+      // the grid holds every hull until GO
+      const idle = createBoatInput();
+      for (let i = 0; i < 60 && race.session.phase !== 'racing'; i++) app.debugDrive(0.25, idle);
+      if (race.session.phase !== 'racing') return `still in ${race.session.phase} after 15 s`;
       const cat = def.catastrophe ?? layout.branches[def.branch]?.catastrophe;
       const ci = cat ? layout.catastrophes.findIndex((c) => c.id === cat) : -1;
       if (ci >= 0) sim.applyCatastrophe(ci, sim.time - 26, sim.time - 25);
@@ -136,6 +140,8 @@ export function installDebug(app: App): void {
       b.velocity.set(-Math.sin(heading) * v, 0, -Math.cos(heading) * v);
       return 'ok';
     },
+    /** Drive the held race on: throttle fully open, hands off everything else (no steering, no pitch). */
+    rampDrive: (seconds: number) => app.debugDrive(seconds, { ...createBoatInput(), throttle: 1 }),
     /** The graphics switch: what the player asked for, as the menus would set it. */
     quality: (preset: QualityPreset) => app.settings.update({ quality: preset }),
     /** What is really being built and drawn, and what the course on screen has wired up. */
@@ -175,7 +181,7 @@ export function installDebug(app: App): void {
       return {
         state: app.state, phase: s.phase, time: Number(s.sim.time.toFixed(2)), finite,
         lap: s.hud.lap, position: s.hud.position, speedKt: Math.round(s.hud.speedKt), clock: s.hud.checkpointTime,
-        mainS: Math.round(p.sample.mainS), branch: p.sample.branch,
+        mainS: Math.round(p.sample.mainS), branch: p.sample.branch, airborne: p.airborne,
         pos: [Math.round(p.position.x), Number(p.position.y.toFixed(1)), Math.round(p.position.z)],
         distances: s.progress.map((r) => Math.round(r.distance)),
       };

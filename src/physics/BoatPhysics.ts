@@ -12,7 +12,7 @@ import type { BoatDyn, SimContext } from './internal';
 import { updateOverdrive } from './OverdriveSystem';
 import { evaluateLanding, updateVault } from './SurgeVaultSystem';
 import {
-  AIR_AFTERBURNER_THRUST, AIR_DRAG, AIR_PATH_FOLLOW, AIR_PITCH_MAX, AIR_PITCH_MIN, AIR_ROLL_MAX, AIR_YAW_RATE,
+  AIR_AFTERBURNER_THRUST, AIR_DRAG, airFollowPitch, AIR_PITCH_MAX, AIR_PITCH_MIN, AIR_ROLL_MAX, AIR_YAW_RATE,
   ACCEL_LOW_SPEED_FLOOR, ANG_DAMP_PITCH, ANG_DAMP_ROLL, ANG_DAMP_YAW, ATTITUDE_KD, ATTITUDE_KP, BANK_SPEED_HI,
   BANK_SPEED_LO, BRAKE_DECEL, CAVITATION_RPM, HEAVE_ZETA, HUG_MAX_G, HUG_RIDE, HUG_SPEED_HI, HUG_SPEED_LO, LIFT_SATURATE_H, LOW_SPEED_DRAG, TRIM_GAIN, LIMIT_SPRING, OVERDRIVE_ACCEL_MUL,
   OVERFLOW_KICK_MUL, OVERSPEED_DECAY_AIR_KT, OVERSPEED_DECAY_CHUTE_KEEP, OVERSPEED_DECAY_WATER_KT,
@@ -438,7 +438,7 @@ export function stepBoat(
       const path = Math.atan2(vy, hs);
       const pin = input.pitch;
       const pitchTarget = clamp(
-        path * AIR_PATH_FOLLOW + (pin >= 0 ? pin * AIR_PITCH_MAX : -pin * AIR_PITCH_MIN),
+        airFollowPitch(path, ctx.layout.rampLaunch === 'planar') + (pin >= 0 ? pin * AIR_PITCH_MAX : -pin * AIR_PITCH_MIN),
         AIR_PITCH_MIN, AIR_PITCH_MAX,
       );
       Tbp += Ip * (36 * (pitchTarget - s.pitch) - 10.8 * wP) * airA;

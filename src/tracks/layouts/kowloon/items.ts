@@ -61,9 +61,9 @@ const POD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: PodKind, h?
   [300, 0.3, 'B'], [420, -0.35, 'B'], [520, 0.4, 'B'], [640, -0.35, 'B'], [740, 0.35, 'B'], [905, 0.3, 'B'],
   [960, -0.88, 'C', 1.2],
   // Metro Torrent
-  [1062, -0.52, 'G', 4], [1130, 0.3, 'B'], [1200, -0.3, 'B'], [1290, 0.2, 'B'],
+  [1002, -0.04, 'G', 4], [1130, 0.3, 'B'], [1200, -0.3, 'B'], [1290, 0.2, 'B'],
   // Flooded Metro Concourse
-  [1395, -0.3, 'B'], [1470, -0.35, 'C', 3.5], [1505, 0.3, 'B'], [1660, -0.3, 'B'], [1740, 0.3, 'B'],
+  [1395, -0.3, 'B'], [1488, -0.19, 'C', 3.5], [1505, 0.3, 'B'], [1660, -0.3, 'B'], [1740, 0.3, 'B'],
   // Escalator Rise, Market Viaduct
   [1850, 0.25, 'B'], [1925, 0, 'B'], [1990, -0.4, 'B'],
   // Spiral Knot (inside = left)
@@ -78,7 +78,7 @@ const POD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: PodKind, h?
   // Crane Yard
   [4200, -0.3, 'B'], [4290, 0.3, 'B'], [4385, 0, 'B'], [4470, -0.3, 'B'], [4560, 0.3, 'B'], [4425, -0.9, 'C', 1.2],
   // Harbor Canal, On-Ramp
-  [4655, 0.2, 'B'], [4780, 0.55, 'G', 4], [4815, -0.4, 'B'], [4860, -0.3, 'B'], [4955, 0.3, 'B'], [5030, -0.3, 'B'], [5115, 0.2, 'B'],
+  [4655, 0.2, 'B'], [4798, 0.08, 'G', 5], [4815, -0.4, 'B'], [4860, -0.3, 'B'], [4955, 0.3, 'B'], [5030, -0.3, 'B'], [5115, 0.2, 'B'],
 ];
 
 export function buildPickups(): PickupDef[] {
@@ -92,13 +92,13 @@ export function buildPickups(): PickupDef[] {
 // ───────────────────────────── rings ─────────────────────────────
 
 /**
- * [s, lane, h, radius]. 29 rings in course order, 25 on the water and 4 aerial (h of 6 or more): one over the torrent crest, three
+ * [s, lane, h, radius]. 29 rings in course order, 25 on the water and 4 aerial (h of 6 or more): one over the flight off the overpass slab, three
  * on the freighter leap. The hidden routes add at most 7 (one on each route that skips rings): 36 is the layout's limit. The
  * boulevard's gantries stand over the first and fourth ring (their legs are pylons at the edges).
  */
 const RING_TABLE: ReadonlyArray<readonly [s: number, f: number, h: number, radius: number]> = [
   [190, -0.3, 2.4, 5.5], [330, 0.35, 2.4, 5.5], [480, -0.3, 2.3, 5.5], [640, 0.3, 2.3, 5.5], [880, 0.3, 2.3, 5.5],
-  [1050, -0.6, 6, 6], [1260, 0.3, 2.3, 5.5], [1430, 0.3, 2.3, 5.5], [1650, -0.3, 2.3, 5.5], [1780, 0.3, 2.3, 5.5],
+  [990, 0, 6, 6], [1260, 0.3, 2.3, 5.5], [1430, 0.3, 2.3, 5.5], [1650, -0.3, 2.3, 5.5], [1780, 0.3, 2.3, 5.5],
   [1960, 0, 2.3, 5], [2150, -0.4, 2.3, 5], [2310, -0.4, 2.3, 5], [2610, 0.3, 2.3, 5], [2800, -0.3, 2.3, 5], [3010, 0.3, 2.3, 5],
   [3190, -0.3, 2.3, 5], [3520, -0.3, 2.3, 5.5], [3640, 0, 2.4, 6],
   [3740, 0.58, 11, 6.5], [3785, 0.49, 17.5, 6.5], [3830, 0.4, 17.5, 6.5],

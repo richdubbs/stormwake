@@ -19,13 +19,13 @@ import type { ISimulation } from '../core/contracts';
 import type { TrackSpline } from '../tracks/TrackSpline';
 import { buildHull, type HullModel } from '../physics/hulls';
 import {
-  AIR_PATH_FOLLOW, AIR_PITCH_MAX, AIR_PITCH_MIN, BRAKE_DECEL, CLASS_FEEL, OVERDRIVE_MIN_FUEL, VAULT_ANTICIPATION,
+  airFollowPitch, AIR_PITCH_MAX, AIR_PITCH_MIN, BRAKE_DECEL, CLASS_FEEL, OVERDRIVE_MIN_FUEL, VAULT_ANTICIPATION,
   VAULT_COST, VAULT_DIVE_APEX_BONUS, VAULT_FULL_HOLD, VAULT_MIN_FUEL, YAW_MIN_SPEED, YAW_RATE_LOW, vaultApexFor,
 } from '../physics/tuning';
 import type { AIArchetype, AIRaceInfo } from './types';
 import { AIWorld, Thr, type BranchMouth } from './AIWorld';
 import {
-  buildProfile, shapeLine, type LineData, type LineItem, type LineStyle, type PathLibrary, type ProfileParams,
+  buildProfile, shapeLine, type BumpEnvelope, type LineData, type LineItem, type LineStyle, type PathLibrary, type ProfileParams,
 } from './PathModel';
 
 // ───────────────────────────── tuning knobs ─────────────────────────────
@@ -273,6 +273,9 @@ export class Racer {
   private rampTarget = -1;
   /** Per ramp: the side of a barred ramp (-1 left, +1 right) this hull has committed to for the pass now under way, or 0. */
   private readonly rampSide: Int8Array;
+  /** Per ramp: the room a ramp we do not use takes on each side of its centre (m), and the shape of the line's bump round it. */
+  private readonly rampClear: Float64Array;
+  private readonly rampEnv: (BumpEnvelope | undefined)[];
 
   // stuck / recovery
   private slowT = 0;
@@ -309,6 +312,20 @@ export class Racer {
     this.take = new Uint8Array(nb);
     this.rampOk = new Uint8Array(ctx.aw.ramps.length);
     this.rampSide = new Int8Array(ctx.aw.ramps.length);
+    // On a planar-launch course the line passes a ramp by its own width, with long run-ins: the enclosing circle of a 30 m
+    // deck threw the line 20 m aside in 50 m and the field braked from 170 kt to 70 for a ramp it was only passing.
+    const planar = ctx.layout.rampLaunch === 'planar';
+    this.rampClear = Float64Array.from(ctx.aw.ramps, (r, i) => {
+      if (!planar) return ctx.aw.rampR[i]!;
+      const yaw = (r.def.yawDeg ?? 0) * DEG;
+      return Math.abs(Math.cos(yaw)) * r.def.width * 0.5 + Math.abs(Math.sin(yaw)) * r.def.length * 0.5;
+    });
+    this.rampEnv = ctx.aw.ramps.map((r) => {
+      if (!planar) return undefined;
+      const yaw = (r.def.yawDeg ?? 0) * DEG;
+      const along = Math.abs(Math.cos(yaw)) * r.def.length * 0.5 + Math.abs(Math.sin(yaw)) * r.def.width * 0.5;
+      return { before: along + 4, lead: 120, after: along + 4, tail: 100 };
+    });
     this.buildPaths(ctx);
     this.assessRamps(ctx);
     this.shapePaths(ctx);
@@ -359,7 +376,7 @@ export class Racer {
       for (let i = 0; i < aw.ramps.length; i++) {
         // A feeder ramp of a hidden route is kept off from the start, even one that a catastrophe has still to raise.
         if (aw.rampBranch[i] === b && (aw.rampCat[i]! < 0 || aw.rampBarred[i] === 1) && !this.rampOk[i]) {
-          items.push({ s: aw.rampS[i]!, u: aw.rampU[i]!, r: aw.rampR[i]! + 0.5 + extra });
+          items.push({ s: aw.rampS[i]!, u: aw.rampU[i]!, r: this.rampClear[i]! + 0.5 + extra, env: this.rampEnv[i] });
         }
       }
       if (items.length === 0) continue;
@@ -1112,7 +1129,7 @@ export class Racer {
     for (let i = 0; i < aw.ramps.length; i++) {
       if (aw.rampBranch[i] !== branch || i === this.rampTarget || !aw.rampActive(i, world)) continue;
       this.consider(
-        closed ? wrapDelta(aw.rampS[i]!, s, L) : aw.rampS[i]! - s, aw.rampU[i]!, aw.rampR[i]! + 0.5, Thr.Ramp, i, 0, v,
+        closed ? wrapDelta(aw.rampS[i]!, s, L) : aw.rampS[i]! - s, aw.rampU[i]!, this.rampClear[i]! + 0.5, Thr.Ramp, i, 0, v,
       );
     }
     // Catastrophe danger zones: stay away from the splashdown point while the set-piece is falling.
@@ -1857,7 +1874,7 @@ export class Racer {
     const vh = Math.max(Math.hypot(b.velocity.x, b.velocity.z), 5);
     const path = Math.atan2(b.velocity.y, vh);
     const want = clamp(Math.atan(this.landSlope), AIR_PITCH_MIN * 0.85, AIR_PITCH_MAX * 0.85);
-    const delta = want - AIR_PATH_FOLLOW * path;
+    const delta = want - airFollowPitch(path, ctx.layout.rampLaunch === 'planar');
     const pin = delta >= 0 ? delta / AIR_PITCH_MAX : delta / -AIR_PITCH_MIN;
     return clamp(pin, -1, 1);
   }

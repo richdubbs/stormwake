@@ -68,7 +68,7 @@ export const FROST_SET_PIECES: readonly FrostSetPiece[] = [
   },
   {
     id: 'calving', name: 'Calving Glacier', s: 1390, s0: 1120, s1: 1491, signature: true,
-    what: 'The glacier face over the corner after the gorge. Lap 1 it only looms. When the lap-2 leader passes s 1120 the face calves: after 3.2 s a slab hits the water at the apex of the corner (s 1390, u +12), two rings of waves run down the fjord, five icebergs stand on the inside and in the middle of the corner from then on (laps 2 and 3) and a 1.8 m slab ramp rises in the middle of it.',
+    what: 'The glacier face over the corner after the gorge. Lap 1 it only looms. When the lap-2 leader passes s 1120 the face calves: after 3.2 s a slab hits the water at the apex of the corner (s 1390, u +12), two rings of waves run down the fjord, five icebergs stand on the inside of the corner from then on (laps 2 and 3) and a 3 m slab ramp rises in the middle of its exit.',
   },
   {
     id: 'cavern', name: 'Aurora Cavern Spiral', s: 2794, s0: 2481, s1: 3107, signature: false,
@@ -114,6 +114,8 @@ export interface FrostRampSite {
   readonly length: number;
   readonly height: number;
   readonly kind: 'wood' | 'reef' | 'barge' | 'stone' | 'railcar' | 'baffle';
+  /** Degrees the ramp points off the line of the course, + toward the right. */
+  readonly yawDeg?: number;
   /** Stands only after this catastrophe. */
   readonly catastrophe?: string;
   readonly note: string;
@@ -121,7 +123,7 @@ export interface FrostRampSite {
 
 /** The main-loop ramps in the order of layout.ramps (a route's ramp index is RAMP_COUNT + its index in the route items). */
 export const FROST_RAMPS: readonly FrostRampSite[] = [
-  { id: 'calvingSlab', s: 1395, u: 4, width: 14, length: 30, height: 3, kind: 'stone', catastrophe: FROST_CATASTROPHE.id, note: 'The slab that the calving leaves on the outside of the corner. Gentle (slope 0.1) because the corner is a R150 arc; 1.8 m did not leave the water.' },
+  { id: 'calvingSlab', s: 1465, u: 0, width: 14, length: 30, height: 3, kind: 'stone', yawDeg: -4, catastrophe: FROST_CATASTROPHE.id, note: 'The slab that the calving leaves in the middle of the exit of the corner, where the bank has run out (at s 1395 the banked water stood its left half out as a step and drowned its right half) and the flight comes down on the straight terrace. Gentle (slope 0.1); 1.8 m did not leave the water.' },
   { id: 'bowWave', s: 2205, u: 8, width: 18, length: 48, height: 4, kind: 'reef', note: "The icebreaker's bow wave, a 4 m swell on the open right-centre water." },
   { id: 'sternWake', s: 2380, u: -6, width: 18, length: 48, height: 3, kind: 'reef', note: "The icebreaker's stern wake: a lower swell (3 m) that lands in the soft zone 2415-2475, 30 m before the cave mouth." },
   { id: 'skerryHop', s: 3615, u: 0, width: 16, length: 30, height: 2, kind: 'wood', note: 'A small kicker in the bay between the skerries (a 36 m hop on a R200 arc).' },
@@ -220,7 +222,7 @@ export const FROST_SECRET_SPOTS: readonly FrostSecretSpot[] = [
   {
     id: 'flank', name: 'Calving Flank Channel', mouth: [1262, 1330], rejoin: [1440, 1491], side: 1,
     hosts: 'Opens only after the calving (BranchDef.catastrophe = FROST_CATASTROPHE.id): a channel through the broken glacier flank around the outside of the corner.',
-    clear: 'The glacier corner hard wall on the outside; the five icebergs and the slab (s 1295-1480) stand on the inside and in the middle of the corner after the calving (u -17 to +11), so the route keeps to u over +12 on the outside.',
+    clear: 'The glacier corner hard wall on the outside; the five icebergs and the slab (s 1295-1480) stand on the inside and in the middle of the corner after the calving (u -23 to +8), so the route keeps to u over +12 on the outside.',
   },
   {
     id: 'harbor', name: 'Drydock Pocket', mouth: [150, 300], rejoin: [470, 519], side: -1,
