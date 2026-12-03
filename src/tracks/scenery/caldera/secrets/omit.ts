@@ -11,7 +11,7 @@
  * channel with no stack, and the generic terrain builds it all.
  */
 import { buildCalderaMain } from '../../../layouts/caldera/main';
-import { CALDERA_ROUTE_BRANCH, CALDERA_ROUTE_DEFS, calderaRouteGeo } from '../../../layouts/caldera/routes';
+import { CALDERA_ROUTE_BRANCH, CALDERA_ROUTE_DEFS, calderaRouteDoorways, calderaRouteGeo } from '../../../layouts/caldera/routes';
 
 let shelfEnd = -1;
 
@@ -32,12 +32,13 @@ export function calderaSecretOmit(branch: number, s: number): boolean {
  */
 export function calderaSecretMouths(): readonly { readonly key: string; readonly s0: number; readonly s1: number; readonly side: -1 | 1 }[] {
   const main = buildCalderaMain();
-  const geo = calderaRouteGeo(main);
+  const doors = calderaRouteDoorways(main);
   const out: { key: string; s0: number; s1: number; side: -1 | 1 }[] = [];
   for (const def of CALDERA_ROUTE_DEFS) {
     if (def.key === 'ledge') continue;
-    const g = geo[def.key];
-    out.push({ key: def.key, s0: Math.floor(g.mouthMainS - 30), s1: Math.ceil(g.mouthMainS + 30), side: def.side });
+    // the route's doorway window IS the cut (layouts/secretMouth.ts): the physics and the drawn gap cannot drift apart
+    const d = doors[def.key];
+    out.push({ key: def.key, s0: d.s0, s1: d.s1, side: def.side });
   }
   return out;
 }

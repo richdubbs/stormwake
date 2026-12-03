@@ -42,6 +42,19 @@ let lastInfo: MouthInfo[] = [];
 /** What the last build made (tests). */
 export const mouthsInfo = (): readonly MouthInfo[] => lastInfo;
 
+/**
+ * Metres of plain rock face kept at each end of the cut, where the arch's rim meets the terrain's own wall. The doorway window is the
+ * cut itself (layouts/secretMouth.ts), so the arch spans the whole window less this seam: a hull is never let through where rock is drawn.
+ */
+export const ARCH_SEAM_M = 1;
+
+/** The part of the main's wall the arch opens, main distance, or null when the mouth has no doorway or is too short for an arch. */
+export function archRange(p: Pick<MouthPlan, 's0' | 's1' | 'door'>): { s0: number; s1: number } | null {
+  if (!p.door || !(p.door.s1 > p.s0 && p.door.s0 < p.s1)) return null;
+  const a = { s0: Math.max(p.s0 + ARCH_SEAM_M, p.door.s0), s1: Math.min(p.s1 - ARCH_SEAM_M, p.door.s1) };
+  return a.s1 - a.s0 > 6 ? a : null;
+}
+
 const LEVELS = 7;
 const STEP = 5;
 /** Lean of the generic basalt face (tan), as terrainStyle's basalt() sets it. */
@@ -127,9 +140,8 @@ export const mouthsModule: SceneryModule = (ctx) => {
     const rock = ctx.kit.surface('rock', f0.cx, f0.cz, false);
     let pieces = 0;
     let studs = 0;
-    const door = p.door && p.door.s1 > p.s0 && p.door.s0 < p.s1
-      ? { s0: Math.max(p.s0 + 4, p.door.s0), s1: Math.min(p.s1 - 4, p.door.s1) } : null;
-    if (door && door.s1 - door.s0 > 6) {
+    const door = archRange(p);
+    if (door) {
       const sc = (door.s0 + door.s1) / 2;
       const half = (door.s1 - door.s0) / 2;
       const arch = (s: number): number => {

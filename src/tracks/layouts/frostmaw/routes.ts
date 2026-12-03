@@ -29,6 +29,7 @@ import {
   buildRoutePoints, createAnchorResolver, createRouteContext, type Anchor, type RideRouteKey, type RouteShape,
 } from '../ride/routeBuild';
 import { createTrackSample } from '../../../core/types';
+import { mouthDoorway } from '../secretMouth';
 import type { HidingKind, SecretEntry } from '../secretFacts';
 
 export interface RouteItems {
@@ -147,13 +148,42 @@ const DOOR_BEFORE_M = 30;
 const DOOR_AFTER_M = 60;
 
 /**
- * The doorway window of a route, in the main loop's own distance: from DOOR_BEFORE_M before the place where the route's footprint
- * (half width + 2 m) first lies beyond the main's wall on its side to DOOR_AFTER_M after it (90 m: ENGINE.md 5.1 measured 24/24
- * with 80 m of open wall). A route that never leaves the channel sideways (a ledge wholly over the water) gets the window over
- * its first nodes.
+ * Where the centre line of route `branch` of `sp` (the main loop at 0) first lies beyond the main's wall on `side`: the route's own
+ * distance there and the main-loop distance of the wall point it crosses (the middle of the mouth). `found` is false for a route that
+ * never leaves the channel sideways (the Vault's ledge hangs over the water).
  */
-function doorwayFor(main: BranchDef, route: BranchDef, side: 1 | -1): DoorwayDef {
+function mouthOf(sp: TrackSpline, branch: number, side: 1 | -1): { mouthS: number; mouthMainS: number; found: boolean } {
+  const pn = sp.samples(0);
+  for (const n of sp.samples(branch)) {
+    let best = Infinity;
+    let at = pn[0]!;
+    for (const q of pn) {
+      const d = (q.x - n.x) ** 2 + (q.z - n.z) ** 2 + (q.y - n.y) ** 2 * 4;
+      if (d < best) { best = d; at = q; }
+    }
+    if (((n.x - at.x) * at.rx + (n.z - at.z) * at.rz) * side > at.w) return { mouthS: n.s, mouthMainS: at.s, found: true };
+  }
+  const info = sp.branchInfo(branch);
+  return { mouthS: info.length - 20, mouthMainS: info.entryMainS, found: false };
+}
+
+/**
+ * The doorway window of a route, in the main loop's own distance.
+ *
+ * A LEVEL route (it leaves through a hole in the wall) gets `mouthDoorway`: 60 m of wall about the place where its centre line crosses
+ * it, the same range the terrain leaves uncut (../secretMouth.ts: one number for the window and the drawn gap).
+ *
+ * A route entered by a jump keeps the older window, from DOOR_BEFORE_M before the place where the route's footprint (half width + 2 m)
+ * first lies beyond the main's wall on its side to DOOR_AFTER_M after it, because a hull only passes it in flight (the footprint test
+ * wants the hull no lower than 2.5 m under the ledge); a route that never leaves the channel sideways (a ledge wholly over the water)
+ * gets the window over its first nodes. There is no gap in the wall to match.
+ */
+function doorwayFor(main: BranchDef, route: BranchDef, side: 1 | -1, entry: SecretEntry): DoorwayDef {
   const sp = new TrackSpline([main, route]);
+  if (entry === 'level') {
+    const m = mouthOf(sp, 1, side);
+    if (m.found) return mouthDoorway(m.mouthMainS, side, sp.mainLength);
+  }
   const mn = sp.samples(0);
   let first = NaN;
   for (const n of sp.samples(1)) {
@@ -198,7 +228,7 @@ function construct(main: BranchDef, rampBase: number, catastropheIds: readonly s
     if ('m' in last) b.exitS = last.m[0];
     else if ('f' in last) b.exitS = last.f[0];
     if (def.catastrophe !== undefined) b.catastrophe = catastropheIds[def.catastrophe]!;
-    b.doorway = doorwayFor(main, b, def.side);
+    b.doorway = doorwayFor(main, b, def.side, def.entry);
     out.push(b);
   }
   return { branches: out, spline: new TrackSpline([main, ...out]), mainLength: new TrackSpline([main]).mainLength };
@@ -327,18 +357,7 @@ export function frostRouteMarks(main: BranchDef, rampBase = 5, catastropheIds: r
   return FROST_ROUTE_DEFS.map((def, i): FrostRouteMark => {
     const b = i + 1;
     const info = spline.branchInfo(b);
-    const pn = spline.samples(0);
-    let mouthS = info.length - 20;
-    let mouthMainS = info.entryMainS;
-    for (const n of spline.samples(b)) {
-      let best = Infinity;
-      let at = pn[0]!;
-      for (const q of pn) {
-        const d = (q.x - n.x) ** 2 + (q.z - n.z) ** 2 + (q.y - n.y) ** 2 * 4;
-        if (d < best) { best = d; at = q; }
-      }
-      if (((n.x - at.x) * at.rx + (n.z - at.z) * at.rz) * def.side > at.w) { mouthS = n.s; mouthMainS = at.s; break; }
-    }
+    const { mouthS, mouthMainS } = mouthOf(spline, b, def.side);
     const claim = (((info.exitMainS - info.entryMainS) % L) + L) % L;
     return {
       key: def.key, branch: b, length: Math.round(info.length * 10) / 10, entryMainS: Math.round(info.entryMainS * 10) / 10,

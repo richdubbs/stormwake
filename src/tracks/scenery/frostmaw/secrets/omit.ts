@@ -41,7 +41,7 @@ export function frostmawSecretOmit(branch: number, s: number): boolean {
  * Doorway mouths the generic terrain must leave open in the main's walls: the main-loop distance range and side of the mouth of
  * every LEVEL route (lock, flank, crevasse, veil: the Ice-Bridge Vault enters by a jump from a ramp, 18 m over the water, and has
  * no doorway to cut). The scenery agent's terrain style cuts its wall skips with these (a doorway is a window in the wall: the rock
- * round it is the terrain's). `s0..s1` is the mouth's main-loop distance minus and plus 30 m. Read from the built routes, so it
+ * round it is the terrain's). `s0..s1` IS the route's doorway window (layouts/secretMouth.ts: the physics window and the drawn gap are one range, 30 m either side of where the route's centre line crosses the wall). Read from the built routes, so it
  * follows a retune. The Calving Flank is listed too: its window exists for the physics whenever the ice has fallen, and the gorge
  * behind it is hidden until then (flank.ts), so a cut there shows nothing but the glacier's own ice before the calving.
  */
@@ -51,7 +51,7 @@ export function frostmawSecretMouths(): readonly { readonly key: string; readonl
     if (def.entry !== 'level') continue;
     const mark = routeMarks().find((m) => m.key === def.key);
     if (!mark) continue;
-    out.push({ key: def.key, s0: Math.floor(mark.mouthMainS - 30), s1: Math.ceil(mark.mouthMainS + 30), side: def.side });
+    out.push({ key: def.key, s0: mark.doorway.s0, s1: mark.doorway.s1, side: def.side });
   }
   return out;
 }
