@@ -496,6 +496,14 @@ export const frostmawTerrainStyle: TerrainStyle = {
     return { material, edge: q.wall === 'hard' ? 0.62 : 0.9, ripple: 0.2 };
   },
 
+  /**
+   * The home glide's far skirt reaches back across the bay and is carved down under the vault's raised ledge, where it stood in the
+   * sky as a long pale sail with a dark slab under it; the ledge's own apron past the hall's mouth hangs the same way.
+   */
+  skirtless(branch: number, side: -1 | 1, s: number): boolean {
+    return side === -1 && ((branch === 0 && s > 4136 && s < 4172) || (branch === 4 && s > 118 && s < 176));
+  },
+
   omitRow(branch: number, s: number): boolean {
     return secretOmit.frostmawSecretOmit(branch, s);
   },

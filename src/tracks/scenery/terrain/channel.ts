@@ -521,6 +521,7 @@ export function buildChannels(
         if (omit[r] === 1 || omit[r + 1] === 1) return true;
         // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues
         if (skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol) return true;
+        if (col === K - 2 && style.skirtless?.(branch, side, rows[r]!.s) === true) return true;
         if (skylights.length > 0) {
           // leave the top of every skylight shaft open: drop ribbon quads that contain the shaft axis or have a corner /
           // their centre inside the funnel mouth (large outer quads are tested with the point-in-triangle rule)
