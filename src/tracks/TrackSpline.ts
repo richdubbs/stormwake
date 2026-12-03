@@ -28,6 +28,8 @@ import type { BranchDef, DoorwayDef, SplinePoint, TrackCursor, TrackSample, Wall
 export const JUMP_CATCH_CLEAR_M = 1.2;
 export const JUMP_LAND_REACH_M = 2.5;
 export const JUMP_LAND_UNDER_M = 0.3;
+/** How far a hull may stand off a stretch of a jump mouth along it and still count as over it (a bend), m. */
+export const JUMP_ALONG_SLACK_M = 1;
 
 /** The velocity of a hull that is in the air; null for one that is not. Only the three components are read. */
 export type AirVelocity = { readonly x: number; readonly y: number; readonly z: number } | null;
@@ -345,7 +347,9 @@ export class TrackSpline {
           if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below
           if (guard && air && guard.jumpMouth(branch, cursor.branch)) {
             const floorRate = len2 > 1e-9 ? ((b.y - a.y) * (air.x * abx + air.z * abz)) / len2 : 0;
-            const catches = jumpCatch(dy, air.y - floorRate, outside);
+            // off the width, or off this stretch of the route: `outside` would count the slant of a bend's cross-lines too
+            const off = Math.max(0, Math.abs(u) - w) + Math.max(0, along - JUMP_ALONG_SLACK_M);
+            const catches = jumpCatch(dy, air.y - floorRate, off);
             if (catches < 0) return;
             if (catches > 0) score -= JUMP_TAKE_BONUS;
           }

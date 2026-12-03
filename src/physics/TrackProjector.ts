@@ -12,7 +12,7 @@
 import { clamp, lerp, wrap, wrapDelta } from '../core/math';
 import type { TrackCursor, TrackSample } from '../core/types';
 import {
-  CURSOR_SCAN_NODES, JUMP_TAKE_BONUS, jumpCatch, type AirVelocity, type RouteGuard, type SplineNode, type TrackSpline,
+  CURSOR_SCAN_NODES, JUMP_ALONG_SLACK_M, JUMP_TAKE_BONUS, jumpCatch, type AirVelocity, type RouteGuard, type SplineNode, type TrackSpline,
 } from '../tracks/TrackSpline';
 
 // Mirrors the private constants of TrackSpline.ts.
@@ -167,7 +167,9 @@ export class TrackProjector {
         const air = this.air;
         if (this.guard && air && this.guard.jumpMouth(branch, cursor.branch)) {
           const floorRate = len2 > 1e-9 ? ((b.y - a.y) * (air.x * abx + air.z * abz)) / len2 : 0;
-          const catches = jumpCatch(dy, air.y - floorRate, outside);
+          // off the width, or off this stretch of the route: `outside` would count the slant of a bend's cross-lines too
+          const off = Math.max(0, Math.abs(u) - w) + Math.max(0, along - JUMP_ALONG_SLACK_M);
+          const catches = jumpCatch(dy, air.y - floorRate, off);
           if (catches < 0) return;
           if (catches > 0) score -= JUMP_TAKE_BONUS;
         }
