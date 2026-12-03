@@ -25,7 +25,7 @@ import { xf } from '../kit/GeoBuilder';
 import { column, COLUMN_VARIANTS } from './art/geo';
 import { cagedLantern } from './art/lamp';
 import { rock } from './art/materials';
-import { blocksRoute, inMouth } from './clear';
+import { blocksRoute, inMouth, underRouteWater } from './clear';
 import { MARKER_SPACING } from './flash';
 import { PAL, lowKind, site, siteScratch, turnOver } from './common';
 import { geyserSites, inCave, spacingAt, zonesOf, type Zone } from './sites';
@@ -252,8 +252,13 @@ function buildPost(ctx: BuildContext, p: PostSpec): void {
   }
 }
 
+/** True when no stud is set at a place of the plan: in a doorway mouth, in a hidden route's water, or drowned under one. */
+export function studBlocked(ctx: BuildContext, st: StudSpec): boolean {
+  return inMouth(st.s, st.side, 0) || blocksRoute(ctx, st.x, st.y, st.z, -1.5) || underRouteWater(ctx, st.x, st.y, st.z);
+}
+
 function buildStud(ctx: BuildContext, st: StudSpec, i: number): void {
-  if (inMouth(st.s, st.side, 0) || blocksRoute(ctx, st.x, st.y, st.z, -1.5)) return;
+  if (studBlocked(ctx, st)) return;
   // medium draws every other stud and low every fourth: the rows still read, at a fraction of the cost
   if (ctx.quality === 'medium' && Math.floor(i / 2) % 2 === 1) return;
   if (ctx.quality === 'low' && Math.floor(i / 2) % 4 !== 0) return;

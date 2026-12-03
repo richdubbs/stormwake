@@ -74,6 +74,15 @@ export function blocksRoute(ctx: BuildContext, x: number, y: number | null, z: n
   return edgeDistance(indexOf(ctx.spline, true), x, y, z, 4, 12, margin) < margin;
 }
 
+/**
+ * True when a hidden route's water stands over (x, y, z), or within `margin` of doing so. Where a route comes in higher than the
+ * main's own edge, a light set at that edge lies under the route's surface and shows through it as a lime-green smear.
+ */
+export function underRouteWater(ctx: BuildContext, x: number, y: number, z: number, margin = 1): boolean {
+  // (the route's water from 0.3 to 4 m above the place)
+  return edgeDistance(indexOf(ctx.spline, true), x, y, z, 4, -0.3, margin) < margin;
+}
+
 /** Signed distance (m) of (x, z) outside the water of any hidden route (+ outside), Infinity when none is near. Plan only. */
 export function routeClearance(spline: TrackSpline, x: number, z: number): number {
   return edgeDistance(indexOf(spline, true), x, null, z, 0, 0, 40);

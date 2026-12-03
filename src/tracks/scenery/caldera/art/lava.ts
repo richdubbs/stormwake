@@ -7,7 +7,8 @@
  * HDR gains are kept low (the tone mapper turns anything brighter into pale peach). Edges are cut ragged by noise, never a straight
  * ribbon outline.
  *
- * Geometry carries `aLava` (vec4): metres across, metres along the flow, closeness to the middle (1 = middle, 0 = edge), heat 0..1.
+ * Geometry carries `aLava` (vec4): metres across, metres along the flow, closeness to the middle (1 = middle, 0 = edge), heat 0..1
+ * (a crack under the water carries it negative).
  * Round pours (`strand` and the `boil` at their feet) also carry `aRad`, the offset of each vertex from the axis of its body.
  * Build time only; the only motion is the shader's flow and the registry's slow swell (../flash.ts SWELLS).
  */
@@ -62,7 +63,10 @@ function createLava(ctx: BuildContext, kind: LavaKind): THREE.MeshBasicNodeMater
     const core = smoothstep(0.55, 0.96, c);
     let col = mix(vec3(0.26, 0.026, 0.004), vec3(1.65, 0.31, 0.01), smoothstep(0.28, 0.68, c)) as unknown as V3;
     col = mix(col, vec3(2.5, 1.0, 0.12), core.mul(smoothstep(0.35, 0.7, s1.g))) as unknown as V3;
-    m.colorNode = col.mul(heat).mul(sw);
+    // a negative heat marks a fissure on the bed, under the water. The water takes the red first: in the colours of the open air
+    // it showed from a boat as a streak of lime weed. It is drawn far redder, and comes up through the surface as ember orange.
+    col = mix(col, col.mul(vec3(1.5, 0.24, 0.16)), step(heat, -0.001)) as unknown as V3;
+    m.colorNode = col.mul(abs(heat)).mul(sw);
     m.opacityNode = step(0.2, c);
     m.alphaTest = 0.5;
     return m;

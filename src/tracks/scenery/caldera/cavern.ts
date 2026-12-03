@@ -323,7 +323,8 @@ export const cavernModule: SceneryModule = (ctx) => {
     const p = site(ctx, s, u, 0);
     const heading = Math.atan2(f.tz, f.tx) + (rnd() - 0.5) * 1.5;
     const y = p.y - 1.5;
-    crack(cracks, p.x, p.z, () => y, rnd, { width: 0.5, length: 9 + rnd() * 9, heading, heat: 0.62, branches: 3 });
+    // (negative heat: under water, art/lava.ts draws it in the colours that survive the way up)
+    crack(cracks, p.x, p.z, () => y, rnd, { width: 0.5, length: 9 + rnd() * 9, heading, heat: -0.62, branches: 3 });
     // a light on every second fissure: the glow lights the walls and the hulls from below
     if (info.fissures % 2 === 0) {
       ctx.lights.add({

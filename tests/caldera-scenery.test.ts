@@ -17,7 +17,7 @@ import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { CALDERA_ROUTE_DEFS } from '../src/tracks/layouts/caldera/routes';
 import { TrackSpline } from '../src/tracks/TrackSpline';
-import { ALBEDO_FLOOR, NEAR_ROUTE_KINDS } from '../src/tracks/scenery/caldera/common';
+import { ALBEDO_FLOOR, CAVERN_SHELL, NEAR_ROUTE_KINDS } from '../src/tracks/scenery/caldera/common';
 import { archipelagoInfo, STREAM_LIFT } from '../src/tracks/scenery/caldera/archipelago';
 import { chevronArms, RAMP_SHOULDER_M } from '../src/tracks/scenery/caldera/gameplay/ramps';
 import { GATE_LINTEL_Y } from '../src/tracks/scenery/caldera/startBasin';
@@ -28,7 +28,7 @@ import { cavernInfo } from '../src/tracks/scenery/caldera/cavern';
 import { GAUNTLET_ARCH_CLEARANCE, gauntletArchSites, gauntletInfo } from '../src/tracks/scenery/caldera/gauntlet';
 import { geyserBayInfo } from '../src/tracks/scenery/caldera/geyserBay';
 import { approachBars, landingDashes, leapInfo, landingPadSites } from '../src/tracks/scenery/caldera/leap';
-import { MARKER_H, planMarkers } from '../src/tracks/scenery/caldera/markers';
+import { MARKER_H, planMarkers, studBlocked, type StudSpec } from '../src/tracks/scenery/caldera/markers';
 import { mouthPlans, mouthsInfo } from '../src/tracks/scenery/caldera/mouths';
 import { calderaSecretMouths, calderaSecretOmit, ledgeShelfEnd } from '../src/tracks/scenery/caldera/secrets/omit';
 import { geyserSites, inCave, zonesOf } from '../src/tracks/scenery/caldera/sites';
@@ -142,6 +142,27 @@ describe('caldera lit route plan', () => {
     for (const p of plan.posts) for (const v of [p.s, p.x, p.y, p.z, p.lx, p.ly, p.lz, p.yaw]) expect(Number.isFinite(v)).toBe(true);
     for (const a of plan.arrows) for (const v of [a.s, a.x, a.y, a.z, a.yaw, a.h]) expect(Number.isFinite(v)).toBe(true);
   });
+
+  it('sets no stud under a hidden route that comes in higher than the main edge (it showed through the water as a lime smear)', () => {
+    // measured afresh: a route's water standing 0.5 to 3.5 m over the stud
+    const drowned = (st: StudSpec): boolean => {
+      for (let b = 1; b < spline.branchCount; b++) {
+        for (let s = 0; s <= spline.length(b); s += 1) {
+          spline.sampleAt(b, s, 0, sm);
+          const dx = st.x - sm.cx;
+          const dz = st.z - sm.cz;
+          if (Math.abs(dx * sm.tx + dz * sm.tz) > 0.7 * Math.hypot(sm.tx, sm.tz) || Math.abs(dx * sm.rx + dz * sm.rz) > sm.halfWidth) continue;
+          if (sm.cy - st.y > 0.5 && sm.cy - st.y < 3.5) return true;
+        }
+      }
+      return false;
+    };
+    const under = plan.studs.filter(drowned);
+    expect(under.length, 'the lap has places where a route lies over the edge row').toBeGreaterThan(0);
+    for (const st of under) expect(studBlocked(parts.ctx, st), `stud s ${st.s.toFixed(0)} side ${st.side}`).toBe(true);
+    // and the rows stay: hardly any studs are given up for it
+    expect(plan.studs.filter((st) => !studBlocked(parts.ctx, st)).length).toBeGreaterThan(plan.studs.length * 0.8);
+  }, T);
 
   it('keeps every surface kind used near the route above the luminance floor', () => {
     const lib = createFlatMaterialLibrary();
@@ -287,6 +308,39 @@ describe('caldera built scenery', () => {
     // the finish gate's lintel stands clear over the channel
     expect(start.lintelY).toBeGreaterThan(spline.sampleAt(0, 0, 0, createTrackSample()).y + 25);
   });
+
+  it('marks every fissure lying under the cave water as sunk: drawn in the colours of the open air it showed as lime weed', () => {
+    const line: Array<{ x: number; y: number; z: number; rx: number; rz: number; bank: number; hw: number }> = [];
+    const q = createTrackSample();
+    for (let s = CAVERN_SHELL.s0; s <= CAVERN_SHELL.s1; s += 1) {
+      spline.sampleAt(0, s, 0, q);
+      line.push({ x: q.cx, y: q.cy, z: q.cz, rx: q.rx, rz: q.rz, bank: q.bankTan, hw: q.halfWidth });
+    }
+    const v = new THREE.Vector3();
+    let sunk = 0;
+    let open = 0;
+    runtime.group.updateMatrixWorld(true);
+    for (const o of named('caldera:lava:crack')) {
+      const mesh = o as THREE.Mesh;
+      const pos = mesh.geometry?.getAttribute('position');
+      const lava = mesh.geometry?.getAttribute('aLava');
+      if (!pos || !lava) continue;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        let best = line[0]!;
+        let d = Infinity;
+        for (const p of line) {
+          const e = (v.x - p.x) ** 2 + (v.z - p.z) ** 2;
+          if (e < d) { d = e; best = p; }
+        }
+        const u = (v.x - best.x) * best.rx + (v.z - best.z) * best.rz;
+        if (Math.sqrt(d) > best.hw * 0.7) continue;
+        if (v.y < best.y + u * best.bank - 0.7) { if (lava.getW(i) < 0) sunk++; else open++; }
+      }
+    }
+    expect(sunk).toBeGreaterThan(200);
+    expect(open, 'fissure vertices under the water drawn in the open-air colours').toBe(0);
+  }, T);
 
   it('leaves the boat 34 m under the bay arches and 28 m under the gauntlet arches', () => {
     for (const a of geyserBayInfo()!.arches) expect(a.clearance, `bay arch ${a.s.toFixed(0)}`).toBeGreaterThanOrEqual(34);
