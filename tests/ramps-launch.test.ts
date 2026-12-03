@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import type { PlayableTrackId } from '../src/core/types';
 import { createFlatLayout } from '../src/physics/testing';
 import { getTrackLayout } from '../src/tracks/layouts';
-import { cornerLimitKt, flightFaults, runRampTrial, type RampResult, type RampTrial } from './support/rampRig';
+import { cornerLimitKt, flightFaults, runRampTrial, VAULT_FEEDERS, type RampResult, type RampTrial } from './support/rampRig';
 
 const COURSES: readonly PlayableTrackId[] = ['frostmaw', 'kowloon', 'caldera'];
 
@@ -29,8 +29,6 @@ const MIN_AIR: Readonly<Record<string, number>> = {
 const SET_PIECE_AIR_100: Readonly<Record<string, number>> = { 'kowloon:3': 2.0, 'caldera:3': 2.0 };
 const HOP_AIR = 0.8;
 const MAX_LOSS = 0.15;
-/** A feeder that needs the Surge Vault: seconds before the lip (negative) at which the pilot presses it. */
-const VAULT_PRESS: Readonly<Record<string, number>> = { 'frostmaw:5': -0.25 };
 /** Share of the runs of the grid below that have to fly and land clean (the audit measures a finer grid). */
 const CLEAN_SHARE = 0.85;
 
@@ -56,7 +54,8 @@ describe('every ramp launches', () => {
     const layout = getTrackLayout(track);
     layout.ramps.forEach((def, ramp) => {
       const key = `${track}:${ramp}`;
-      const secret = secretBranchOf(track, ramp);
+      // (these runs never press the Surge Vault, so a feeder that needs it is an ordinary jump here)
+      const secret = VAULT_FEEDERS[key] !== undefined ? -1 : secretBranchOf(track, ramp);
       const minAir = MIN_AIR[key] ?? HOP_AIR;
 
       it(`${key} (${def.kind} ${def.height.toFixed(1)} x ${def.length}${def.catastrophe ? `, after ${def.catastrophe}` : ''}): a player at 70 kt and up flies at least ${minAir} s, loses little speed and lands on the course`, () => {
@@ -87,7 +86,7 @@ describe('every ramp launches', () => {
           if (!ok) bad.push(describeTrial(t, r));
         }
         expect(driven, `trials that got onto the ramp (of ${trials.length})`).toBeGreaterThanOrEqual(4);
-        expect(notLaunched, `a feeder that did not throw the boat, of ${driven} driven (Frostmaw's vault feeder sits on a swell dip: see RAMP-REVIEW.md)`).toBeLessThanOrEqual(Math.floor(0.3 * driven));
+        expect(notLaunched, `a feeder that did not throw the boat, of ${driven} driven`).toBeLessThanOrEqual(Math.floor(0.1 * driven));
         expect(bad, bad.join('\n')).toEqual([]);
       });
 
@@ -119,11 +118,13 @@ describe('the flight and the landing are clean', () => {
   for (const track of COURSES) {
     getTrackLayout(track).ramps.forEach((def, ramp) => {
       const key = `${track}:${ramp}`;
-      const secret = secretBranchOf(track, ramp);
-      const press = VAULT_PRESS[key];
       const minAir = MIN_AIR[key] ?? HOP_AIR;
+      // a feeder that needs the Surge Vault is held to both: with it, onto the secret; without it, an ordinary clean jump
+      const presses: (number | undefined)[] = VAULT_FEEDERS[key] !== undefined ? [VAULT_FEEDERS[key], undefined] : [undefined];
 
-      it(`${key}: from the lip to the water no wall, obstacle or second ramp, no nose-dive, no lost speed${secret >= 0 ? ', and onto the secret' : ''}`, () => {
+      for (const press of presses) {
+      const secret = VAULT_FEEDERS[key] !== undefined && press === undefined ? -1 : secretBranchOf(track, ramp);
+      it(`${key}${press !== undefined ? ' with the Surge Vault' : ''}: from the lip to the water no wall, obstacle or second ramp, no nose-dive, no lost speed${secret >= 0 ? ', and onto the secret' : ''}`, () => {
         const speeds = [...new Set((press === undefined ? [70, 100, 135] : [70, 100, 120]).map((kt) => capped(track, ramp, kt)))];
         let driven = 0;
         let clean = 0;
@@ -145,6 +146,7 @@ describe('the flight and the landing are clean', () => {
         expect(driven, 'runs that got onto the ramp').toBeGreaterThanOrEqual(8);
         expect(clean / driven, [`${clean} of ${driven} clean`, ...bad].join(' | ')).toBeGreaterThanOrEqual(CLEAN_SHARE);
       });
+      }
     });
   }
 });
@@ -183,7 +185,7 @@ describe('the ramps are fitted to the track under them', () => {
         let ok = 0;
         const n = 6;
         for (let i = 0; i < n; i++) {
-          const r = runRampTrial({ track, ramp, speedKt: kt, pilot: 'human', seed: 10 + i, lane: ((i % 3) - 1) * 0.15 * getTrackLayout(track).ramps[ramp]!.width, headingDeg: (i % 2 ? 1 : -1) * 3, vaultPressS: VAULT_PRESS[`${track}:${ramp}`] });
+          const r = runRampTrial({ track, ramp, speedKt: kt, pilot: 'human', seed: 10 + i, lane: ((i % 3) - 1) * 0.15 * getTrackLayout(track).ramps[ramp]!.width, headingDeg: (i % 2 ? 1 : -1) * 3, vaultPressS: VAULT_FEEDERS[`${track}:${ramp}`] });
           if (r.reachedSecret && !r.needsReset) ok++;
         }
         reach.push(`${track}:${ramp} ${kt} kt ${ok}/${n}`);

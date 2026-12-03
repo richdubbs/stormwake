@@ -72,11 +72,9 @@ const KNOWN_WATER: Readonly<Record<string, { step?: number; sunk?: number; why: 
   // left is the CROSS slope of a banked or sloping channel (the wedge is flat across its width) and the swell.
   'caldera:0': { step: 0.95, why: 'reef: foot 0.84 m over the water on one side (cross slope and swell)' },
   'caldera:1': { step: 0.95, why: 'reef: foot up to 0.83 m over the water' },
-  'caldera:2': { step: 0.6, why: 'stone: foot 0.5 m over the water' },
-  'caldera:4': { step: 0.7, why: 'railcar: foot 0.6 m over the water' },
-  'frostmaw:0': { step: 1.65, sunk: 1.95, why: 'calving ramp on the banked glacier corner: foot from 1.83 m under to 1.51 m over the water across its width (cross slope)' },
+  'kowloon:0': { step: 0.9, why: 'stone slab on the banked overpass corner: foot from 0.87 m under to 0.78 m over the water across its width (the planar deck runs on below the water behind the foot)' },
+  'kowloon:2': { step: 0.65, why: 'wood: foot up to 0.52 m over the water' },
   'frostmaw:3': { step: 0.65, why: 'wood: foot up to 0.51 m over the water' },
-  'frostmaw:5': { step: 1.75, sunk: 1.55, why: 'stone on the swell dip of the Ice-Bridge Vault: foot from 1.43 m under to 1.64 m over the water across its width' },
   'synesthesia:0': { step: 1.35, why: 'stone: foot 1.25 m over the water (sloping channel)' },
   'synesthesia:1': { sunk: 1.45, why: 'beat ramp: foot 1.1-1.34 m under the water of the sloping channel' },
   'synesthesia:2': { sunk: 2.3, why: 'beat ramp: foot 1.9-2.2 m under the water of the sloping channel' },

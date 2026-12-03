@@ -241,7 +241,7 @@ describe('caldera: nothing launches a boat by accident', () => {
       { name: 'first mound', rampS: calderaS('mound', 0.05), endS: calderaS('bayB', 0), f: 0.55, straight: true },
       // (the geyser's place is read from the layout: a boat on its old line, f 0.65, now meets the Geyser Ledge's kicker)
       { name: 'Great Geyser', rampS: course.ramps[RAMP_INDEX.greatGeyser]!.s, endS: calderaS('bayC', 0), f: course.ramps[RAMP_INDEX.greatGeyser]!.u / 22, straight: true },
-      { name: 'arch hop', rampS: calderaS('gauntA', 0.55), endS: calderaS('gauntB', 0), f: -0.4, straight: false },
+      { name: 'arch hop', rampS: course.ramps[RAMP_INDEX.archHop]!.s, endS: calderaS('gauntB', 0), f: -0.4, straight: false },
     ];
     for (const z of zones) {
       for (const hull of ['valkyrie', 'barracuda', 'kraken'] as BoatId[]) {

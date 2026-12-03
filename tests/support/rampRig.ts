@@ -164,6 +164,13 @@ export function secretBranchOf(track: PlayableTrackId, ramp: number, of?: TrackL
   return layout.branches.findIndex((b) => b.secret?.feederRamps?.includes(ramp));
 }
 
+/**
+ * Feeder ramps that reach their secret only with a Surge Vault off the deck (the Ice-Bridge Vault: the ledge stands 18 m
+ * up), with the time a pilot presses the button, s from the lip. A trial of one that never presses it is an ordinary jump:
+ * the pilot does not steer for the ledge, and it is judged on its air and its landing like any other ramp.
+ */
+export const VAULT_FEEDERS: Readonly<Record<string, number>> = { 'frostmaw:5': -0.3 };
+
 /** What is wrong with the flight and the landing of a trial, in words; empty for a clean one. */
 export function flightFaults(r: RampResult): string[] {
   const out: string[] = [];
@@ -259,7 +266,8 @@ export function runRampTrial(t: RampTrial): RampResult {
   const L = def.length;
   const W = def.width;
   const runUp = t.runUp ?? 70;
-  const secretBranch = secretBranchOf(t.track, t.ramp, layout);
+  const pressesVault = t.vaultPressS !== undefined || (t.vault !== undefined && t.vault !== 'none');
+  const secretBranch = VAULT_FEEDERS[`${t.track}:${t.ramp}`] !== undefined && !pressesVault ? -1 : secretBranchOf(t.track, t.ramp, layout);
   // the other ramps a flight off this one could meet (those that stand once this ramp's own catastrophe is open)
   const openIds = new Set([def.catastrophe, layout.branches[def.branch]?.catastrophe].filter((x): x is string => !!x));
   const others: { i: number; pose: RampPose }[] = layout.ramps.flatMap((d, i) => {

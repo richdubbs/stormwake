@@ -35,7 +35,9 @@ export function works(r, minAir) {
   return r.secretBranch >= 0 ? r.reachedSecret : r.airS >= minAir && r.landInside && !r.needsReset;
 }
 
-const key = (r) => `${r.track}:${r.ramp}`;
+// a feeder that needs the Surge Vault gets a second row for the same grid driven without it, judged as an ordinary jump
+for (const r of [...rows]) if (r.group === 'plain') rows.push({ ...r, group: 'human', row: ' no vault' });
+const key = (r) => `${r.track}:${r.ramp}${r.row ?? ''}`;
 const groups = new Map();
 for (const r of rows) {
   if (!groups.has(key(r))) groups.set(key(r), []);

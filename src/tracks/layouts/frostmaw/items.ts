@@ -268,7 +268,8 @@ export function buildFrostCatastrophes(): CatastropheDef[] {
  * one-lap time on the main line: the AI drives all nine craft round one lap in 79.6-89.8 s (median 84.5) of gauntlet and
  * 79.1-88.3 s (median 82.4) of slalom with its ring penalties left out, which gives 74/84/94 and 73/82/91. No person has
  * raced this lap: check the solo pars in a playtest (docs/tracks/frostmaw-layout.md).
+ * After the ramp review the slalom laps run 76.9-91.3 s (median 82.3), so its bronze is 92; the gauntlet pars stand.
  */
 export function frostPars(): TrackLayout['par'] {
-  return { race: 193, slalom: [73, 82, 91], gauntlet: [74, 84, 94] };
+  return { race: 193, slalom: [73, 82, 92], gauntlet: [74, 84, 94] };
 }

@@ -155,7 +155,7 @@ which is mid-pack, so no trim was applied. If a person finds the field too fast 
 
 ## 8. Medal pars (how they were set)
 
-`layout.par` is `{ race: 193, slalom: [73, 82, 91], gauntlet: [74, 84, 94] }` (`frostPars()` in `items.ts`). They follow the rule the
+`layout.par` is `{ race: 193, slalom: [73, 82, 92], gauntlet: [74, 84, 94] }` (`frostPars()` in `items.ts`). They follow the rule the
 shipped courses' pars were set by, from scripted driver runs, not from a person:
 
 - **Race par 193 s (3:13)** = 0.77 of the AI field's three-lap median. The four 12-boat races above had medians of 245, 250, 253
@@ -163,7 +163,8 @@ shipped courses' pars were set by, from scripted driver runs, not from a person:
 - **Slalom and gauntlet [gold, silver, bronze]** = 0.88, 0.99 and 1.11 of the game AI's one-lap time on the main line, driving the
   player's boat solo through `RaceSession` for each of the nine hulls. Gauntlet: 79.6-89.8 s, median 84.5 s, gives 74/84/94. Slalom:
   79.1-88.3 s clean, median 82.4 s, gives 73/82/91. The slalom lap is judged WITHOUT the +2.5 s a missed ring costs, because the
-  headless driver chases no rings. All 18 runs finished with no reset.
+  headless driver chases no rings. All 18 runs finished with no reset. (After the ramp review the slalom laps run 76.9-91.3 s,
+  median 82.3, so the slalom bronze went from 91 to 92; the gauntlet pars were left alone.)
 - `tests/frostmaw-playable.test.ts` pins these: the fastest (Sunrunner), a middle (Barracuda) and the two slowest (Spectre, Kraken)
   hulls all finish a one-lap solo run under the bronze par and over the gold par. NO PERSON HAS RACED THIS LAP: check the solo pars in a
   playtest. A scripted driver that neither boosts nor aims is not a gold medal; a good player with Overdrive and the rings should beat it.

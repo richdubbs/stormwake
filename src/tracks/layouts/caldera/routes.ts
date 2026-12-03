@@ -378,7 +378,7 @@ function buildItems(built: Built, catastropheId: string): { items: RouteItems; f
   // the toppled derrick: a ramp that exists only once the rig has fallen. It stands on the last straight third of the entry, so
   // that a boat comes down before the platform has turned away under it
   items.ramps.push({
-    branch: br('rig'), s: at('rig', 0.33), u: 0, width: 12, length: 22, height: 2.0, kind: 'railcar', yawDeg: 4, catastrophe: catastropheId,
+    branch: br('rig'), s: at('rig', 0.33), u: 0, width: 12, length: 22, height: 2.1, kind: 'railcar', yawDeg: 3, catastrophe: catastropheId,
   });
 
   // the feeder ramp of the Geyser Ledge
