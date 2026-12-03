@@ -79,11 +79,13 @@ export function kowloonCheckpointLook(site: KowloonGateSite): void {
       box(x - side * 0.55, y, 0.82, 0.62, 1.34, 0.16, L.plain, 'black');
       lit(x - side * 0.55, y, 0.93, 0.3, 1.02, 0.1);
     }
-    // head platform and the mast lamp
+    // head platform and the mast lamp: a banded lantern under a cap. A bare glowing ball here filled a patch of the screen as an
+    // unexplained white disc when the camera flew past a mast head off the barge ramp.
     box(x, top + 0.1, 0, 2.0, 0.22, 2.0);
     box(x, top + 0.45, 0, 0.8, 0.5, 0.8, L.plain, 'black');
-    const q = at(x, top + 1.05, 0);
-    ctx.kit.custom(lamp.material, lf.x, lf.z).sphereAt(q[0], q[1], q[2], 0.44, 0.44, 0.44, 8, 5);
+    lit(x, top + 1.0, 0, 0.34, 0.6, 0.34);
+    box(x, top + 1.0, 0, 0.42, 0.09, 0.42, L.plain, 'black');
+    box(x, top + 1.38, 0, 0.72, 0.16, 0.72, L.plain, 'black');
   }
 
   const bridged = ctx.layout.curtains.some((c) => c.branch === 0 && Math.abs(c.s - site.s) < 16);
