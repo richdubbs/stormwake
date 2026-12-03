@@ -222,7 +222,7 @@ export function snowMaterial(name = 'frostmaw:snowfield'): THREE.MeshStandardNod
 
 // ───────────────────────────── dark rock ─────────────────────────────
 
-export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, bare = false): THREE.MeshStandardNodeMaterial {
+export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, step = false): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
@@ -235,14 +235,19 @@ export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, bare = f
   let stone: Node = T.mix(col(ICE_PAL.rockDark), col(ICE_PAL.rockLight), T.saturate(strata.mul(0.6).add(fine.r.mul(0.45)).add(fine.b.sub(0.5).mul(0.5)).sub(0.1)));
   stone = T.mix(stone, col(ICE_PAL.rockWarm), T.smoothstep(0.55, 0.8, wide.a).mul(0.45));
   stone = T.mix(stone, col(ICE_PAL.rockDark), fine.g.mul(0.8));
+  // the water step is wet dark rock with frozen seepage lying in a few broad patches: ruled streaks made a striped grey wall of it
+  if (step) {
+    const seep: Node = T.smoothstep(0.6, 0.82, wide.b.add(fine.b.sub(0.5).mul(0.7)));
+    stone = T.mix(T.mix(stone, col('#5a6c84'), 0.24), col(ICE_PAL.mid), seep.mul(0.42));
+  }
   // (an outcrop stands in the shade of a blue cliff: paler stone, run down with streaks of ice, so it never reads as a black cut-out)
   if (outcrop) {
     const run: Node = T.smoothstep(0.6, 0.7, tri(t.ice, 8.5, 31, 0.71).b.add(wide.a.sub(0.5).mul(0.3)));
     stone = T.mix(T.mix(stone, col('#7b90a8'), 0.42), col(ICE_PAL.mid), run.mul(0.7));
   }
   const up: Node = n.y.add(wide.a.sub(0.5).mul(0.55)).add(fine.r.sub(0.5).mul(0.35));
-  // (a bare face carries snow only on what lies all but level: caught on its slopes it showed as flat white stickers)
-  const snowMask: Node = bare ? T.smoothstep(0.92, 1.04, up) : outcrop ? T.smoothstep(0.42, 0.54, up) : T.smoothstep(0.7, 0.88, up);
+  // (the step carries snow only on what lies all but level: caught on its slopes it showed as flat white stickers)
+  const snowMask: Node = step ? T.smoothstep(0.92, 1.04, up) : outcrop ? T.smoothstep(0.42, 0.54, up) : T.smoothstep(0.7, 0.88, up);
   const hn: Node = w.h.add(wide.a.sub(0.5).mul(1.4)).add(fine.a.sub(0.5).mul(0.7));
   // under water the bed stays dark rock: no snow and no ice below the surface
   const above: Node = T.mix(1.0, T.smoothstep(-0.3, 0.2, w.h), w.has);
@@ -254,7 +259,7 @@ export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, bare = f
   m.colorNode = albedo;
   m.roughnessNode = T.mix(T.float(0.86), T.float(0.2), T.saturate(wet.mul(above).add(rime.mul(0.7))));
   m.metalnessNode = T.float(0);
-  m.emissiveNode = bounce(albedo, outcrop ? 0.17 : 0.077).mul(above);
+  m.emissiveNode = bounce(albedo, outcrop ? 0.17 : step ? 0.14 : 0.077).mul(above);
   m.normalNode = bentNormal(triSlope(t.rockN, 11, 11, 0.19).mul(T.float(1.25).sub(snowMask.mul(0.8))).add(triSlope(t.rockN, 59, 59, 0.67).mul(0.8)));
   return m;
 }
@@ -417,6 +422,7 @@ export const PAINT_ATLAS = {
   /** Weathered jetty planks and piles (no snow of their own: their drifts are modelled), and the blue shadow in an ice crack. */
   jetty: { color: '#8a6a50', rough: 0.86, metal: 0, bare: true },
   jettyPale: { color: '#ab9078', rough: 0.88, metal: 0, bare: true },
+  jettyDark: { color: '#644c3d', rough: 0.9, metal: 0, bare: true },
   crevice: { color: '#5b93b4', rough: 0.3, metal: 0, bare: true },
   /** The deep cracks of a floe ramp's wet top. */
   rift: { color: '#16405f', rough: 0.2, metal: 0, bare: true },

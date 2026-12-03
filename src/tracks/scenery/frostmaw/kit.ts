@@ -363,7 +363,7 @@ export function shared(ctx: BuildContext): FrostShared {
     floe: owned.own(floeTopMaterial()),
     sapphire: owned.own(iceMaterial(0.07, '#1b4fb8', '#5aa8ff', 'frostmaw:sapphire')),
     outcrop: owned.own(rockMaterial('frostmaw:outcrop', true)),
-    stepRock: owned.own(rockMaterial('frostmaw:stepRock', true, true)),
+    stepRock: owned.own(rockMaterial('frostmaw:stepRock', false, true)),
     pale: owned.own(iceMaterial(0.16, '#6fb6f2', '#eaf8ff', 'frostmaw:paleIce')),
     paint(name) {
       let m = cache.get(name);

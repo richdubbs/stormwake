@@ -196,6 +196,7 @@ function waterStep(ctx: BuildContext, room: Room): void {
   const to = mainAt(room.length - 54);
   const m4 = new THREE.Matrix4(); const quat = new THREE.Quaternion(); const e = new THREE.Euler();
   let run: StepRow[] = [];
+  let cap: StepRow[] = [];
   let k = 0;
   for (let s = mainAt(room.length - 236); s < to; s += 1.9 + rnd() * 1.5, k++) {
     ctx.spline.sampleAt(0, s, 0, m);
@@ -209,14 +210,17 @@ function waterStep(ctx: BuildContext, room: Room): void {
     for (const r of route) if ((r.x - px) ** 2 + (r.z - pz) ** 2 < (near.x - px) ** 2 + (near.z - pz) ** 2) near = r;
     const across = (px - near.x) * near.rx + (pz - near.z) * near.rz;
     const high = near.y + clamp(across, -near.hw, near.hw) * near.bank;
-    if (high - low < 0.5) { layStep(ctx, run); run = []; continue; }
+    if (high - low < 0.5) { layStep(ctx, run); layCap(ctx, cap); run = []; cap = []; continue; }
     const under = Math.abs(across) < near.hw + 1.2;
     const top = under ? high - 0.3 : high + 0.2 + fbm3(s * 0.17, 3.1, 0.7, 2) * 1.8;
     const rise = top - low;
+    // buttresses stand out along it with deep gullies between them, so it throws shadows and never reads as one flat wall
+    const gully = 1 - clamp((fbm3(s * 0.21, 8.3, 2.9, 2) - 0.36) * 3.6, 0, 1);
+    const deep = gully * (under ? 1.5 : 2.4);
     const profile: Array<readonly [out: number, y: number]> = [
-      [0.3, low - 3], [0.35 + rnd() * 1.1, low + 0.05 + rnd() * 0.4], [0.4 + rnd() * 1.7, low + rise * (0.32 + rnd() * 0.22)],
-      [0.35 + rnd() * 0.9, low + rise * (0.62 + rnd() * 0.2)], [0.45 + rnd() * 1.3, top],
-      ...(under ? [[2.4 + rnd(), top - 1.3], [3.4, low - 3]] as const : [[2.8 + rnd() * 2.2, top - 0.1 - rnd() * 0.5], [5.4, low - 3]] as const),
+      [0.3, low - 3], [0.3 + rnd() * 0.7 + deep * 0.8, low + 0.05 + rnd() * 0.4], [0.3 + rnd() * 1.1 + deep, low + rise * (0.32 + rnd() * 0.22)],
+      [0.3 + rnd() * 0.6 + deep, low + rise * (0.62 + rnd() * 0.2)], [0.45 + rnd() * 1.3 + (under ? 0 : deep * 0.6), top],
+      ...(under ? [[2.4 + rnd() + deep, top - 1.3], [3.4 + deep, low - 3]] as const : [[2.8 + rnd() * 2.2 + deep, top - 0.1 - rnd() * 0.5], [5.4 + deep, low - 3]] as const),
     ];
     const row: StepRow = {
       ox, oz, tx: m.tx, tz: m.tz, low,
@@ -226,12 +230,27 @@ function waterStep(ctx: BuildContext, room: Room): void {
       }),
     };
     run.push(row);
+    // where the vault's sheet does not lie over it the kerb wears a deep irregular cap of snow
+    if (under) { layCap(ctx, cap); cap = []; } else cap.push(row);
+    // knots of rock stand out of the face at all heights
+    if (k % 3 !== 0) {
+      const big = 0.6 + rnd() * rnd() * (under ? 1.2 : 0.8);
+      const tall = big * (0.6 + rnd() * 0.8);
+      const [at, mid] = profile[2 + (k % 2)]!;
+      const o = Math.max(at + big * 0.35, big * 1.15 + 0.3);
+      const g = ctx.kit.custom(shared(ctx).stepRock, ex, ez, true);
+      g.waterY = low;
+      e.set(rnd() * 0.5 - 0.25, rnd() * Math.PI, rnd() * 0.5 - 0.25);
+      boulder(g, m4.compose(new THREE.Vector3(ex + ox * o, Math.min(mid, high - 0.35 - tall), ez + oz * o), quat.setFromEuler(e), new THREE.Vector3(big, tall, big)), s * 5.1, 0.6);
+    }
     // meltwater frozen where it ran over the lip: bunches of icicles of no one length hang down the face, so no straight edge shows
-    if (under && k % 2 === 0) {
+    // (shorter and fewer under the snow of the kerb)
+    if (under ? k % 2 === 0 : k % 4 === 2) {
       const o = 0.12 + rnd() * 0.3;
       const frost = ctx.kit.customTerrain(shared(ctx).drape, ex, ez);
       frost.waterY = low;
-      cluster(frost, ex + ox * o, high - 0.15, ez + oz * o, m.tx, m.tz, 3 + Math.floor(rnd() * 6), 1.4 + rnd() * 1.4, Math.min(rise + 0.5, 1.2 + rnd() * rnd() * 5), low + 0.05, rnd);
+      const hang = under ? 1.2 + rnd() * rnd() * 5 : 0.6 + rnd() * rnd() * 2.4;
+      cluster(frost, ex + ox * o, (under ? high : top) - 0.15, ez + oz * o, m.tx, m.tz, 3 + Math.floor(rnd() * 6), 1.4 + rnd() * 1.4, Math.min(rise + 0.5, hang), low + 0.05, rnd);
     }
     if (k % 3 === 1) {
       const big = 0.5 + rnd() * rnd() * 1.1;
@@ -243,6 +262,28 @@ function waterStep(ctx: BuildContext, room: Room): void {
     }
   }
   layStep(ctx, run);
+  layCap(ctx, cap);
+}
+
+/** The snow lying on a stretch of the step's kerb: it hangs over the broken lip, swells and thins, and falls away behind. */
+function layCap(ctx: BuildContext, run: readonly StepRow[]): void {
+  if (run.length < 2) return;
+  const mid = run[run.length >> 1]!.at[4]!;
+  const g = ctx.kit.terrain('plaster', mid[0], mid[2]);
+  const points: number[] = [];
+  run.forEach((row, i) => {
+    const lip = row.at[4]!; const back = row.at[5]!;
+    // (both ends of a stretch thin to nothing)
+    const end = i === 0 || i === run.length - 1;
+    const h = end ? 0.02 : 0.1 + clamp(fbm3(lip[0] * 0.23, lip[2] * 0.23, 5.7, 2) * 1.5 - 0.35, 0, 0.75);
+    const mix = (t: number, up: number): void => {
+      points.push(lip[0] + (back[0] - lip[0]) * t, lip[1] + (back[1] - lip[1]) * t + up, lip[2] + (back[2] - lip[2]) * t);
+    };
+    mix(-0.06, -0.12 - h * 0.7); mix(0.04, h * 0.72); mix(0.45, h); mix(0.9, h * 0.45 + 0.02); mix(1.12, -0.3);
+  });
+  const first = run[0]!;
+  g.waterY = first.low;
+  g.grid(run.length, 5, points, { flip: first.oz * first.tx - first.ox * first.tz < 0 });
 }
 
 /** The height of the ledge over the main's water, repeated for the tests. */

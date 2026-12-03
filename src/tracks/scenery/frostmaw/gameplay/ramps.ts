@@ -309,93 +309,159 @@ function floeRamp(r: R, salt: number): void {
   lipLamps(r);
 }
 
-/** The skerry hop: an old timber jetty ramp on piles and steel floats, planked, drifted with snow. */
+/** A continuous bank of wind-packed snow along one side of the jetty, outside its planks: its height wanders and breaks. */
+function snowRidge(r: R, g: GeoBuilder, sd: -1 | 1): void {
+  const { W, L, rnd } = r;
+  const step = lite(r.ctx.quality) ? 1.5 : 0.75;
+  const rows = Math.ceil((L - 0.8) / step) + 1;
+  const points: number[] = [];
+  let heap = 0.3; let slump = 0;
+  for (let i = 0; i < rows; i++) {
+    const z = L / 2 - 0.4 - (i / (rows - 1)) * (L - 0.8);
+    heap += (0.16 + rnd() * 0.36 - heap) * 0.6;
+    slump += (rnd() * 0.16 - slump) * 0.7;
+    // a break now and then, where it has fallen away, and both ends run out to nothing
+    const gone = i === 0 || i === rows - 1 || (i % 11 === 6 && rnd() < 0.75);
+    const h = gone ? 0.02 : heap;
+    const y = topY(r, z) - 0.15;
+    const section: Array<readonly [out: number, y: number]> = [
+      [0.24, y - 0.08], [0.34 + rnd() * 0.05, y + h * 0.75], [0.52 + (rnd() - 0.5) * 0.12, y + h * (1.02 + rnd() * 0.2)],
+      [0.74 + slump * 0.5, y + h * 0.6], [0.8 + slump, y - 0.06 - slump * 0.9], [0.62, y - 0.12],
+    ];
+    // (the columns run toward +x on both sides, so the ridge faces up)
+    const ordered = sd > 0 ? section : [...section].reverse();
+    for (const [o, sy] of ordered) points.push(sd * (W / 2 + o), sy, z + (rnd() - 0.5) * 0.22);
+  }
+  g.grid(rows, 6, points, {}, r.F.base);
+}
+
+/**
+ * The skerry hop: a heavy old timber jetty ramp. Uneven planks on the wedge; a deep fascia and a rubbing strake down each side
+ * with snow ridged along them; boarding, braced piles with capped heads and steel floats under it; a bumper log where it meets
+ * the water and a thick capping beam hung with icicles at the lip.
+ */
 function jettyRamp(r: R): void {
   const { W, L, H, F, rnd, wy } = r;
   const tilt = Math.atan2(H, L);
+  const stretch = 1 / Math.cos(tilt);
+  const low = lite(r.ctx.quality);
   const dark = r.out.paint('rubber');
-  // the shadow under the planks
-  onPlane(r, dark, -W / 2 + 0.5, W / 2 - 0.5, L / 2, -L / 2 + 0.05, -0.046, Math.ceil(L / 4), 2);
-  const planks: Record<'jetty' | 'jettyPale', number[]> = { jetty: [], jettyPale: [] };
-  const board = lite(r.ctx.quality) ? 1.25 : 0.68;
-  for (let z = L / 2; z > -L / 2 + 0.1; z -= board) {
-    const z1 = Math.max(-L / 2, z - board + 0.055);
-    const key = rnd() < 0.62 ? 'jetty' : 'jettyPale';
-    const lift = rnd() * 0.012;
-    const left = -W / 2 + (rnd() - 0.62) * 0.75;
-    const right = W / 2 + (rnd() - 0.38) * 0.75;
-    const cut = rnd() < 0.34 ? (rnd() - 0.5) * W * 0.7 : null;
-    const spans: Array<[number, number]> = cut === null ? [[left, right]] : [[left, cut - 0.03], [cut + 0.03, right]];
+  // the shadow under the planks, shallow enough that the way up is true to the wedge in the gaps between them too
+  onPlane(r, dark, -W / 2 + 0.2, W / 2 - 0.2, L / 2, -L / 2 + 0.05, -0.043, Math.ceil(L / 4), 2);
+  const planks: Record<'jetty' | 'jettyPale' | 'jettyDark', number[]> = { jetty: [], jettyPale: [], jettyDark: [] };
+  for (let z = L / 2, k = 0; z > -L / 2 + 0.1; k++) {
+    // no two boards alike: width, gap, bed and length all wander, a few are split and a few are the old dark wood
+    const board = (low ? 1.25 : 0.7) * (0.72 + rnd() * 0.6);
+    const z1 = Math.max(-L / 2, z - board + 0.05 + rnd() * 0.07);
+    const pick = rnd();
+    const key = k % 7 === 3 ? 'jettyDark' : pick < 0.56 ? 'jetty' : 'jettyPale';
+    const lift = -rnd() * 0.022 + 0.008;
+    const left = -W / 2 - rnd() * 0.3 + (rnd() < 0.12 ? 0.55 : 0);
+    const right = W / 2 + rnd() * 0.3 - (rnd() < 0.12 ? 0.55 : 0);
+    const cut = rnd() < 0.36 ? (rnd() - 0.5) * W * 0.7 : null;
+    const spans: Array<[number, number]> = cut === null ? [[left, right]] : [[left, cut - 0.05], [cut + 0.05, right]];
     for (const [x0, x1] of spans) {
-      const a: P3 = [x0, topY(r, z) + lift, z]; const b: P3 = [x1, topY(r, z) + lift, z + (rnd() - 0.5) * 0.03];
+      const skew = (rnd() - 0.5) * 0.09;
+      const a: P3 = [x0, topY(r, z) + lift, z]; const b: P3 = [x1, topY(r, z + skew) + lift, z + skew];
       const c: P3 = [x1, topY(r, z1) + lift, z1]; const d: P3 = [x0, topY(r, z1) + lift, z1];
       top(planks[key], a, b, c);
       top(planks[key], a, c, d);
+      // the board's front edge
+      const e: P3 = [x0, a[1] - 0.2, z]; const f: P3 = [x1, b[1] - 0.2, b[2]];
+      planks[key].push(...a, ...e, ...f, ...a, ...f, ...b);
     }
     // the sawn ends, seen from the sides
     for (const [x, sd] of [[left, -1], [right, 1]] as const) {
       const a: P3 = [x, topY(r, z) + lift, z]; const b: P3 = [x, topY(r, z1) + lift, z1];
-      const c: P3 = [x, topY(r, z1) - 0.24, z1]; const d: P3 = [x, topY(r, z) - 0.24, z];
+      const c: P3 = [x, topY(r, z1) - 0.28, z1]; const d: P3 = [x, topY(r, z) - 0.28, z];
       if (sd < 0) planks[key].push(...a, ...d, ...b, ...b, ...d, ...c);
       else planks[key].push(...a, ...b, ...d, ...b, ...c, ...d);
     }
+    z -= board;
   }
   facets(r.out.paint('jetty'), F.base, planks.jetty);
   facets(r.out.paint('jettyPale'), F.base, planks.jettyPale);
-  // snow drifted along the edges and caught across the boards
-  const drifts: number[] = [];
-  for (let k = 0; k < 15; k++) {
-    const side = k < 11;
-    const x = side ? (k % 2 === 0 ? -1 : 1) * (W / 2 - 0.45 - rnd() * 1.1) : (rnd() - 0.5) * W * 0.55;
-    const z = L / 2 - 2.5 - ((k * 0.618) % 1) * (L - 4);
-    patch(r, drifts, x, z, side ? 0.45 + rnd() * 0.8 : 0.35 + rnd() * 0.5, side ? 0.9 + rnd() * 1.6 : 0.3 + rnd() * 0.5, 0.019, 0.029, 8);
-  }
-  facets(r.out.terrain('plaster', -1000), F.base, drifts);
-  // heavy stringers under the edges, round piles, cross braces, floats between them
+  facets(r.out.paint('jettyDark'), F.base, planks.jettyDark);
+
+  const snow = r.out.terrain('plaster', -1000);
+  const frost = r.ctx.kit.custom(shared(r.ctx).ice, r.pose.x, r.pose.z, false);
+  const p = new THREE.Vector3();
   for (const sd of [-1, 1] as const) {
     const run = 3.6;
-    for (let z = L / 2 - 1.2; z > -L / 2 + 0.2; z -= run) {
-      const z1 = Math.max(-L / 2 + 0.15, z - run);
+    for (let z = L / 2; z > -L / 2 + 0.2; z -= run) {
+      const z1 = Math.max(-L / 2, z - run);
       const mid = (z + z1) / 2;
-      r.out.paint('jetty').box(F.m(sd * (W / 2 - 0.12), topY(r, mid) - 0.4, mid, 0.4, 0.42, (z - z1) / Math.cos(tilt) + 0.05, 0, tilt));
+      const len = (z - z1) * stretch - 0.05;
+      // the fascia under the plank ends and the strake bolted outside them: together most of a metre of solid timber
+      r.out.paint('jetty').box(F.m(sd * (W / 2 - 0.1), topY(r, mid) - 0.66, mid, 0.5, 0.74, len + 0.1, 0, tilt));
+      r.out.paint(rnd() < 0.5 ? 'jettyDark' : 'jetty').box(F.m(sd * (W / 2 + 0.5), topY(r, mid) - 0.36, mid, 0.42, 0.46, len, 0, tilt));
+      for (const k of [0.25, 0.75]) {
+        const bz = z + (z1 - z) * k;
+        r.out.paint('steel').box(F.m(sd * (W / 2 + 0.73), topY(r, bz) - 0.36, bz, 0.1, 0.62, 0.2, 0, tilt));
+      }
+      // a pile at each bay, its head standing over the deck outside the strake with a cap of snow, and a brace across the bay
       const h = topY(r, z1);
-      r.out.paint(rnd() < 0.5 ? 'jetty' : 'jettyPale').cyl(F.m(sd * (W / 2 + 0.34), -2.4, z1 + 0.2, 1, 1, 1, rnd(), (rnd() - 0.5) * 0.04, sd * 0.025), 0.34, 0.27, h + 2.4 - 0.14 - rnd() * 0.1, 7, 'top');
-      dark.cyl(F.m(sd * (W / 2 + 0.34), Math.max(-0.25, h - 0.72), z1 + 0.2), 0.36, 0.36, 0.16, 7, 'none');
-      const a = F.point(sd * (W / 2 + 0.2), topY(r, z) - 0.62, z, new THREE.Vector3());
-      const b = F.point(sd * (W / 2 + 0.2), -0.35, z1 + 0.35, new THREE.Vector3());
-      member(r.out.paint('jetty'), a.x, a.y, a.z, b.x, b.y, b.z, 0.2);
+      const head = h + 0.3 + rnd() * 0.35;
+      const px = sd * (W / 2 + 1.02); const pz = z1 + 0.45;
+      r.out.paint(rnd() < 0.5 ? 'jetty' : 'jettyDark').cyl(F.m(px, -2.4, pz, 1, 1, 1, rnd(), (rnd() - 0.5) * 0.03, sd * 0.012), 0.42, 0.33, head + 2.4, 7, 'top');
+      dark.cyl(F.m(px, Math.max(-0.25, h - 0.55), pz), 0.43, 0.43, 0.18, 7, 'none');
+      boulder(snow, F.m(px, head + 0.04, pz, 0.34, 0.17 + rnd() * 0.12, 0.34), 71 + sd * 3 + z, 0.3);
+      if (topY(r, z) > 0.9) {
+        const a = F.point(sd * (W / 2 + 0.62), topY(r, z) - 0.95, z - 0.1, new THREE.Vector3());
+        const b = F.point(sd * (W / 2 + 0.62), -0.35, z1 + 0.6, new THREE.Vector3());
+        member(r.out.paint('jettyDark'), a.x, a.y, a.z, b.x, b.y, b.z, 0.26);
+      }
+    }
+    // boarding hung behind the piles, uneven lengths with water seen between: the wedge is a body, not a sheet
+    for (let z = L / 2 - 2; z > -L / 2 + 0.3; ) {
+      const wide = (low ? 1.2 : 0.55) + rnd() * 0.35;
+      const from = topY(r, z - wide / 2) - 0.95;
+      if (from > -0.1 && rnd() > 0.1) {
+        const to = rnd() < 0.2 ? Math.max(-0.4, from * 0.45) : -0.55;
+        r.out.paint(rnd() < 0.5 ? 'jetty' : 'jettyDark').box(F.m(sd * (W / 2 - 0.22), (from + to) / 2, z - wide / 2, 0.14, from - to, wide - 0.06, 0, 0, (rnd() - 0.5) * 0.03));
+      }
+      z -= wide + (rnd() < 0.18 ? 0.5 : 0.08);
+    }
+    // snow banked in a raised ridge along the strake, outside the planks: heaped, slumped over the edge, broken here and there
+    snowRidge(r, snow, sd);
+    for (let z = L / 2 - 1.4; z > -L / 2 + 0.7; z -= 0.9 + rnd() * rnd() * 2.4) {
+      if (topY(r, z) <= 0.8) continue;
+      F.point(sd * (W / 2 + 0.72 + rnd() * 0.08), topY(r, z) - 0.56, z, p);
+      icicleAt(frost, p.x, p.y, p.z, 0.07, 0.25 + rnd() * rnd() * 0.9, 4);
     }
     const float = r.out.paint('orange');
     for (let k = 0; k < 3; k++) {
       const z = L / 2 - 6.5 - k * (L / 3.6);
-      const rad = Math.min(0.78, 0.2 + topY(r, z - 2) * 0.3);
-      float.cyl(F.m(sd * (W / 2 + rad + 0.75), Math.min(-0.05, topY(r, z) - rad - 0.35), z, 1, 1, 1, 0, -Math.PI / 2), rad, rad, 3.4, 9, 'both');
-      const p = F.point(sd * (W / 2 + 1.5), 0.13, z - 1.7, new THREE.Vector3());
+      const rad = Math.min(0.82, 0.24 + topY(r, z - 2) * 0.3);
+      const fx = sd * (W / 2 + rad + 1.05); const fy = Math.min(0.02, topY(r, z) - rad - 0.35);
+      float.cyl(F.m(fx, fy, z, 1, 1, 1, 0, -Math.PI / 2), rad, rad, 3.4, 9, 'both');
+      for (const at of [0.7, 2.7]) dark.cyl(F.m(fx, fy, z - at, 1, 1, 1, 0, -Math.PI / 2), rad + 0.05, rad + 0.05, 0.2, 9, 'none');
+      F.point(sd * (W / 2 + 1.8), 0.13, z - 1.7, p);
       r.pads.add(p.x, p.y + (k % 2) * 0.012, p.z, 2.3, 3.2, r.yaw);
     }
   }
-  // the seaward end: a wall of piles of uneven height under a capping beam
-  for (let x = -W / 2 + 0.45; x < W / 2 - 0.2; x += lite(r.ctx.quality) ? 1.7 : 0.86) {
-    r.out.paint(rnd() < 0.55 ? 'jetty' : 'jettyPale').cyl(F.m(x + (rnd() - 0.5) * 0.12, -2.4, -L / 2 - 0.3 - rnd() * 0.12), 0.34, 0.29, H + 2.4 - 0.34 - rnd() * 0.45, 6, 'top');
+  // where it meets the water: a bumper log bound with iron
+  r.out.paint('jettyDark').cyl(F.m(-W / 2 - 0.9, -0.26, L / 2 + 0.36, 1, 1, 1, 0, 0, -Math.PI / 2), 0.38, 0.36, W + 1.8, 8, 'both');
+  for (let x = -W / 2 + 0.8; x < W / 2; x += 2.9 + rnd()) dark.cyl(F.m(x, -0.26, L / 2 + 0.36, 1, 1, 1, 0, 0, -Math.PI / 2), 0.42, 0.42, 0.22, 8, 'none');
+  // the seaward end: a wall of piles of uneven height under a thick capping beam
+  for (let x = -W / 2 + 0.45; x < W / 2 - 0.2; x += low ? 1.7 : 0.86) {
+    r.out.paint(rnd() < 0.55 ? 'jetty' : 'jettyDark').cyl(F.m(x + (rnd() - 0.5) * 0.12, -2.4, -L / 2 - 0.3 - rnd() * 0.12), 0.36, 0.3, H + 2.4 - 0.62 - rnd() * 0.35, 6, 'top');
   }
-  r.out.paint('jetty').box(F.m(0, H - 0.34, -L / 2 - 0.12, W + 0.4, 0.3, 0.2));
-  const frost = r.ctx.kit.custom(shared(r.ctx).ice, r.pose.x, r.pose.z, false);
-  const p = new THREE.Vector3();
-  for (let x = -W / 2 + 0.3; x < W / 2 - 0.3; x += 0.5 + rnd() * 1.1) {
-    const len = 0.2 + rnd() * rnd() * 0.9;
-    F.point(x, H - 0.52, -L / 2 - 0.66, p);
+  r.out.paint('jetty').box(F.m(0, H - 0.52, -L / 2 - 0.22, W + 1.5, 0.6, 0.52));
+  for (let x = -W / 2 + 1.2; x < W / 2 - 0.5; x += 2.4) r.out.paint('steel').box(F.m(x, H - 0.52, -L / 2 - 0.5, 0.2, 0.68, 0.06));
+  for (let x = -W / 2 + 0.3; x < W / 2 - 0.3; x += 0.4 + rnd() * 0.9) {
+    const len = 0.25 + rnd() * rnd() * 1.2;
+    F.point(x, H - 0.82, -L / 2 - 0.46, p);
     icicleAt(frost, p.x, p.y, p.z, 0.05 + len * 0.08, len, 4);
   }
-  // snow banked against the piles, and the sea breaking round them
-  const snow = r.out.terrain('plaster', wy);
+  // broken ice riding round it, and the sea breaking on the piles
   const ice = r.out.ice(wy);
   for (let i = 0; i < 8; i++) {
     const sd = i % 2 === 0 ? -1 : 1;
     const z = L / 2 - 3 - (i / 8) * (L - 5);
-    boulder(snow, F.m(sd * (W / 2 + 2.7 + rnd()), -0.34, z, 0.8 + rnd() * 0.8, 0.42 + rnd() * 0.3, 1.0 + rnd()), 40 + i, 0.34);
-    floeSlab(ice, F.m(sd * (W / 2 + 1.6 + rnd() * 2.6), -0.25, z - 1.8, 1, 1, 1, rnd() * 6, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.2), 0.45 + rnd() * 0.7, 0.34, 6, rnd);
+    floeSlab(ice, F.m(sd * (W / 2 + 2.4 + rnd() * 2.6), -0.25, z - 1.8, 1, 1, 1, rnd() * 6, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.2), 0.4 + rnd() * 0.65, 0.34, 6, rnd);
   }
-  stakes(r, 0.95, 'jetty');
+  stakes(r, 1.85, 'jetty');
   lipLamps(r);
 }
 
