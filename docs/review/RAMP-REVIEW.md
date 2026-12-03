@@ -91,7 +91,22 @@ The others kept their authored heights; the grade fit alone lifted them (total r
   failures are the known Linux ones (the snapshot was recorded on Windows). The snapshot was not touched, no `-u`.
 - Synesthesia (legacy model, not covered by the golden test): the quick audit grid (964 trials: all 8 beat phases, all five ramps, human, Overdrive,
   Surge Vault, rival, perfect line and the other hulls) was run on `main` (+ harness) and on this branch and **the two JSON-line files are byte-identical**
-  (`diff`: 0 lines).
+  (`diff`: 0 lines). It was re-run after the Part 2a merge (which lowers one Synesthesia column, not a ramp): still 0 lines of difference, and the
+  `sim.golden` failure output on the merged tree is still byte-identical to `main`'s.
+
+## Test status on the final tree
+
+On the merged `ramp-fix` (checked at `22bff55`):
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean |
+| `npm run typecheck:server` | clean |
+| `npm run build` | exit 0 (the usual chunk-size warning) |
+| `CI=1 npx vitest run` (agent worktrees under `.claude/` excluded) | 187 files passed, 1 failed; **6025 tests passed, 5 failed**: the 5 known `sim.golden` Linux cases (test track arcade, slalom, gauntlet; Solaris arcade; Ironvale arcade), the same 5 as on `main`, snapshot untouched, no `-u` |
+| `tests/ramps-launch.test.ts`, `tests/ramp-scenery.test.ts` | pass |
+
+Before the Part 2a merge the same command gave 174 files passed, 1 failed (the same golden file), 6004 passed, 5 failed.
 
 ## Audit method
 
