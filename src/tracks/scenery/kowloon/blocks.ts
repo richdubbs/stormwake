@@ -116,6 +116,8 @@ export function wallSign(ctx: BuildContext, draw: Draw, s: number, side: -1 | 1,
 
 /** How far a block runs back from its wall plane, m. */
 const BACK_M = 7.5;
+/** A floor cornice higher than this over its run's lowest water gets no top face, m. */
+const CORNICE_TOP_M = 11;
 /** A segment is left out when another channel's water is less than this over it; a block stops this far under a crossing one. */
 const LID_MIN_M = 9;
 const LID_CLEAR_M = 4.5;
@@ -246,7 +248,8 @@ export function buildBlocks(ctx: BuildContext, o: BlockOptions): void {
               for (let y = o.flush === undefined ? ground : ground + 9.6; y < roofY - 3; y += spec.floor * (kind === 'shophouse' ? 1 : 2)) {
                 const fa = wallPoint(ctx, g.sa, side, face - 0.24, y); const fb = wallPoint(ctx, g.sb, side, face - 0.24, y);
                 draw.quad(L.plain, 'concrete', [fa[0], y - 0.2, fa[2]], [fb[0], y - 0.2, fb[2]], fa, fb, n3, [g.sa, 0.2, g.sb, 0.4]);
-                draw.quad(L.plain, 'concrete', fa, fb, A(y + 0.02), B(y + 0.02), [0, 1, 0], [g.sa, 0, g.sb, 0.24]);
+                // the lip's top is seen only from above: nothing on the water or in a jump looks down on the high ones
+                if (y - base < CORNICE_TOP_M) draw.quad(L.plain, 'concrete', fa, fb, A(y + 0.02), B(y + 0.02), [0, 1, 0], [g.sa, 0, g.sb, 0.24]);
               }
             }
           }

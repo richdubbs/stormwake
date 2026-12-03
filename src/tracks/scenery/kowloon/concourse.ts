@@ -272,7 +272,7 @@ function escalatorMouth(ctx: BuildContext, draw: Draw, glow: Glow, m: number, si
   const [nx, nz] = inward(e.yaw, side);
   draw.panel(L.stationTile, 'navy', e.x, e.water + 5.2, e.z, nx, nz, 6.4, 5.4);
   const rich = !draw.lite;
-  const steps = rich ? 9 : 6;
+  const steps = rich ? 7 : draw.lite === 2 ? 4 : 5;
   for (const q of [-1.4, 1.4]) {
     for (let i = 0; i < steps; i++) {
       const out = 1.0 - (i / steps) * 0.86;

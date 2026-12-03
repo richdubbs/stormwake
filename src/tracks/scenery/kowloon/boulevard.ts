@@ -126,11 +126,12 @@ function expressways(ctx: BuildContext, draw: Draw, glow: Glow): void {
         const rx = Math.cos(yaw); const rz = -Math.sin(yaw);
         // toward the channel
         const ix = -side * rx; const iz = -side * rz;
-        draw.box(L.deck, 'asphalt', px, cur.y + 0.42, pz, 7, 0.18, len + 0.2, yaw);
+        // (the road surface 15 m up is seen only as an edge: its slab's flanks carry that)
+        draw.top(L.deck, 'asphalt', px, cur.y + 0.51, pz, 7, len + 0.2, yaw);
         draw.box(L.plain, 'concrete', px, cur.y + 0.06, pz, 6.9, 0.56, len + 0.1, yaw);
         // two girders under the deck and a cross rib
         for (const u of [-2.1, 1.9]) draw.box(L.plain, 'concreteWarm', px + ix * u, cur.y - 0.62, pz + iz * u, 0.75, 0.82, len + 0.15, yaw);
-        draw.box(L.plain, 'steel', px, cur.y - 0.45, pz, 6.6, 0.45, 0.35, yaw);
+        if (ctx.q.quality !== 'low') draw.box(L.plain, 'steel', px, cur.y - 0.45, pz, 6.6, 0.45, 0.35, yaw);
         // barriers: the one over the water carries a neon line
         draw.box(L.plain, 'concrete', px + ix * 3.35, cur.y + 0.98, pz + iz * 3.35, 0.34, 0.95, len + 0.2, yaw);
         leanAt(kit.emissive(side < 0 ? PAL.cyan : PAL.pink, 2.6, px, pz), px + ix * 3.55, cur.y + 0.1, pz + iz * 3.55, 0.07, 0.12, len + 0.2, yaw);

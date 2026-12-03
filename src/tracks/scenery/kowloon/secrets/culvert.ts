@@ -157,8 +157,8 @@ export const buildCulvert: SceneryModule = (ctx) => {
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
       const one = new THREE.Vector3(1, 1, 1);
       const g = draw.at(L.corrugated, 'rust', a.x, a.z);
-      g.cyl(new THREE.Matrix4().compose(va, q, one), 0.68, 0.68, len + 0.1, rich ? 10 : 7, 'none');
-      draw.at(L.plain, 'steel', a.x, a.z).cyl(new THREE.Matrix4().compose(va, q, one), 0.84, 0.84, 0.3, rich ? 10 : 7, 'both');
+      g.cyl(new THREE.Matrix4().compose(va, q, one), 0.68, 0.68, len + 0.1, rich ? 8 : 6, 'none');
+      draw.at(L.plain, 'steel', a.x, a.z).cyl(new THREE.Matrix4().compose(va, q, one), 0.84, 0.84, 0.3, rich ? 8 : 6, 'both');
       draw.box(L.plain, 'black', a.x, a.y - 1.1, a.z, 0.7, 0.8, 0.36, a.yaw);
     }
     let n = 0;

@@ -14,7 +14,7 @@
  */
 import type * as THREE from 'three/webgpu';
 import type { MaterialKind } from '../../../core/contracts';
-import type { TrackLayout, TunnelDef, WallKind } from '../../../core/types';
+import type { QualityPreset, TrackLayout, TunnelDef, WallKind } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import type { BuildContext } from '../kit/types';
 
@@ -204,6 +204,12 @@ export interface TerrainStyle {
    * Same geometry, same `aWaterY` attribute. Courses without the hook are unchanged.
    */
   surfaceMaterial?(ctx: BuildContext, kind: MaterialKind): THREE.Material | null;
+  /**
+   * ADDITIVE (opt-in): the cross-section tessellation of this course's terrain on a quality preset: `Ns` wall strata and `Nf`
+   * floor columns (null = the shared values). A course whose walls and seabed are hidden behind its own scenery and dark water
+   * (Kowloon) spends the triangles there instead. Courses without the hook are unchanged.
+   */
+  crossSection?(quality: QualityPreset): { readonly Ns: number; readonly Nf: number } | null;
 }
 
 export function cloneSpec(s: WallSpec): WallSpec { return { ...s }; }

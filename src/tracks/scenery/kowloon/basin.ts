@@ -95,7 +95,7 @@ export const buildKowloonBasin: SceneryModule = (ctx) => {
       leanAt(glow(col, 2.1, i0.x, i0.z), (i0.x + i1.x) / 2, (i0.water + i1.water) / 2 + 0.34, (i0.z + i1.z) / 2, 0.08, 0.12, len, Math.atan2(-(i1.x - i0.x), -(i1.z - i0.z)));
       if (k % 2 === 0) draw.box(L.plain, 'black', i0.x, i0.water + 0.05, i0.z, 0.5, 0.8, 1.1, i0.yaw);
       // rip-rap behind the kerb
-      for (let i = 0; i < (rich ? 3 : 1); i++) {
+      for (let i = 0; i < (rich ? 2 : 1); i++) {
         const p = edgeAt(spline, s + r() * 8, side, KERB_OUT + 1 + r() * 2.8, ep());
         const sz = 0.7 + r() * 1.3;
         draw.box(L.plain, r() < 0.5 ? 'wet' : 'concrete', p.x, p.water - 0.15 + r() * 0.5, p.z, sz * 1.3, sz * 0.7, sz, r() * 3, r() - 0.5, r() - 0.5);

@@ -128,7 +128,7 @@ function steepEscalator(ctx: BuildContext, draw: Draw, glow: Glow, s: number, si
 /** The broad drowned flight along one wall of the rise, with the lit balustrade rising behind it. */
 function bank(ctx: BuildContext, draw: Draw, glow: Glow, side: -1 | 1): void {
   const rich = ctx.q.quality === 'ultra' || ctx.q.quality === 'high';
-  const step = rich ? 0.95 : draw.lite === 2 ? 2.8 : 1.9;
+  const step = rich ? 1.15 : draw.lite === 2 ? 2.8 : 1.9;
   const OUT = -0.74;
   for (let s = RISE.s0 + 2; s < RISE.s1 - 2; s += step) {
     if (!dressable(ctx, s + step / 2, side, true) || wallBlocked(ctx, s + step / 2, side)) continue;

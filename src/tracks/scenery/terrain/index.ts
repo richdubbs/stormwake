@@ -63,8 +63,10 @@ export function buildChannelTerrain(
   const q = ctx.q;
   // sector:budget: medium / low tessellate coarser than before (9.5 / 6 / 9 and 13 / 5 / 7: now 14 / 4 / 6 and 16 / 4 / 5) for the 350k triangle budget on medium
   const step = q.quality === 'ultra' ? 6 : q.quality === 'high' ? 7.5 : q.quality === 'medium' ? 14 : 16;
-  const Ns = q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 4 : 4;
-  const Nf = q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 6 : 5;
+  // a course may tessellate its cross-section its own way (Kowloon hides its walls behind a city and its bed under black water)
+  const own = style.crossSection?.(q.quality);
+  const Ns = own?.Ns ?? (q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 4 : 4);
+  const Nf = own?.Nf ?? (q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 6 : 5);
 
   const t0 = performance.now();
   style.prepare?.(ctx.layout, ctx.spline);
