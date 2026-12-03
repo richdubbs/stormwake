@@ -156,8 +156,9 @@ export function buildCalderaRamps(): RampDef[] {
   // flights come down short of and beside the Geyser Ledge's kicker, which stands on the right (farther right or downstream they
   // landed on it and were thrown again)
   list[RAMP_INDEX.greatGeyser] = ramp(S('geyser', 0.05) - 8, 0, 22, 26, 2.4, 'reef', { u: -0.5, yawDeg: -4 });
-  // an arch hop on the first climb of the gauntlet, in the right half of the lane
-  list[RAMP_INDEX.archHop] = ramp(S('gauntA', 0.55), -0.4, 18, 20, 2.4, 'stone');
+  // an arch hop on the first climb of the gauntlet, in the right half of the lane, turned a little toward the middle: its flights
+  // at 120 kt and more come down before the first S bends away (40 m farther on, a fifth of the flights ran into the right wall)
+  list[RAMP_INDEX.archHop] = ramp(S('gauntA', 0.55) - 40, -0.4, 18, 20, 2.2, 'stone', { yawDeg: -3 });
   // the leap: the whole middle of the channel, its lip exactly the lip of the fall
   list[RAMP_INDEX.leap] = {
     branch: MAIN, s: r1(CALDERA_LIP_S - LEAP_RAMP.length / 2), u: 0, width: LEAP_RAMP.width, length: LEAP_RAMP.length, height: LEAP_RAMP.height, kind: 'stone',

@@ -190,8 +190,8 @@ export const CATASTROPHE = {
 } as const;
 
 export const RAMP_SPOTS: readonly RampSpot[] = [
-  { id: 'slab', s: 964, u: -4.5, width: 14, length: 20, height: 2.4, kind: 'stone', yawDeg: 10,
-    note: 'the fallen flyover slab in the second half of the overpass corner, left of centre, angled off the inside wall: the flight carries toward the torrent crest and comes down before the torrent bends away' },
+  { id: 'slab', s: 964, u: -1, width: 14, length: 20, height: 2.55, kind: 'stone', yawDeg: 10,
+    note: 'the fallen flyover slab in the second half of the overpass corner, in the middle of the channel, angled off the inside wall: the flight carries toward the torrent crest and comes down before the torrent bends away' },
   { id: 'railcarHop', s: 1455, u: -6, width: 14, length: 28, height: 2.8, kind: 'railcar', yawDeg: 2,
     note: 'a sunken metro car in the station hall: hop it or go round' },
   { id: 'containerLid', s: 3365, u: 2, width: 14, length: 18, height: 2.4, kind: 'wood', yawDeg: -4,

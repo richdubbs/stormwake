@@ -354,8 +354,9 @@ export interface TrackLayout {
    * How ramps launch a hull on this course. Absent or 'legacy': the v0.2.0 rule (launch ceiling, the player's big air,
    * the surface hug still pulling a ramp hop back down). 'planar': the deck is one continuous plane that runs on, below
    * the water, behind the foot so that no wave phase puts a step in front of the hull, no ceiling, and no hug during a
-   * ramp flight: the speed and slope alone decide the launch, for the player and for rivals alike. The courses made
-   * for it (Frostmaw, Kowloon, Caldera, Synesthesia) set it; Solaris, Ironvale and the test track keep 'legacy'.
+   * ramp flight: the speed and slope alone decide the launch, for the player and for rivals alike. On such a course a
+   * neutral stick in the air also follows a steep fall no further down than AIR_PLANAR_FOLLOW_MIN. Frostmaw, Kowloon
+   * and Caldera set it; Solaris, Ironvale, Synesthesia and the test track keep 'legacy'.
    */
   rampLaunch?: 'legacy' | 'planar';
   /**
