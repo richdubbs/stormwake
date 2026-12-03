@@ -703,8 +703,10 @@ export const whirlpoolModule: SceneryModule = (ctx) => {
     // (a dim glow only: a bright lamp over the throat lit it up as a disc and took the depth out of it)
     ctx.lights.add({ x: p.x, y: p.y + 2.6, z: p.z, color: PAL.magma, intensity: 170, distance: 40, volumetric: 0.2, pulse: swellPulse(SWELLS.maelstrom, 0.9) });
     const vent = ctx.rng('swirl:vent');
-    for (let i = 0; i < scaled(22, ctx.q.density, 10); i++) {
-      throatSteam.push({ x: p.x + (vent() - 0.5) * 7, y: p.y + 0.2, z: p.z + (vent() - 0.5) * 7, vx: 0.9 + vent() * 1.1, vy: 1.7 + vent() * 2.2, vz: 0.5 + vent() * 0.7, size: 1.1 + vent() * 2.2, life: 3.0 + vent() * 2.4, phase: (i + vent()) / 22, seed: vent() });
+    // a standing column of overlapping puffs, evenly spread in their lives, leaning with the wind: a mark seen from the far end
+    const puffs = scaled(40, ctx.q.density, 18);
+    for (let i = 0; i < puffs; i++) {
+      throatSteam.push({ x: p.x + (vent() - 0.5) * 5, y: p.y + 0.2, z: p.z + (vent() - 0.5) * 5, vx: 1.0 + vent() * 0.7, vy: 2.3 + vent() * 1.3, vz: 0.55 + vent() * 0.45, size: 1.8 + vent() * 2.4, life: 4.4 + vent() * 1.6, phase: (i + vent() * 0.8) / puffs, seed: vent() });
     }
     for (let i = 0; i < scaled(40, ctx.q.density, 16); i++) {
       throatEmbers.push({ x: p.x + (vent() - 0.5) * 6, y: p.y + 0.3, z: p.z + (vent() - 0.5) * 6, vx: (vent() - 0.5) * 3, vy: 2.5 + vent() * 5, vz: (vent() - 0.5) * 3, size: 0.15 + vent() * 0.25, life: 1.4 + vent() * 2, phase: vent(), seed: vent() });
@@ -712,7 +714,7 @@ export const whirlpoolModule: SceneryModule = (ctx) => {
   }
   const throatGeo = buildSprites(throatSteam, 8);
   const sparkGeo = buildSprites(throatEmbers, 8);
-  const throatMesh = spriteMesh(ctx, 'caldera:swirlSteam', throatGeo, shared(fx, 'steam:swirl', () => createSteamMaterial(fx, { base: [1.9, 0.78, 0.28], top: [0.55, 0.55, 0.62], alpha: 0.17 }, 'caldera:swirlSteam')), { renderOrder: 7, cullDist: 700 });
+  const throatMesh = spriteMesh(ctx, 'caldera:swirlSteam', throatGeo, shared(fx, 'steam:swirl', () => createSteamMaterial(fx, { base: [1.25, 0.66, 0.38], top: [0.6, 0.6, 0.66], alpha: 0.15 }, 'caldera:swirlSteam')), { renderOrder: 7, cullDist: 700 });
   const sparkMesh = spriteMesh(ctx, 'caldera:swirlMotes', sparkGeo, shared(fx, 'embers', () => createEmberMaterial(fx)), { renderOrder: 9, cullDist: 500 });
 
   // spray sheared off the outer rim: light on lap 1, a wall of it in the maelstrom
