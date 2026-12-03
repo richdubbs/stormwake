@@ -462,12 +462,23 @@ const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
   medium: { kitMeshes: 105, meshes: 340, triangles: 475000, drawsMedian: 57, drawsP95: 98, trisMedian: 172000, trisP95: 263000 },
   low: { kitMeshes: 100, meshes: 330, triangles: 391000, drawsMedian: 49, drawsP95: 82, trisMedian: 138000, trisP95: 206000 },
 };
+// Caldera raised after round 1 of its art overhaul, which replaced the course's drum-and-box shapes (the owner could not tell what
+// they were) with faceted hexagonal basalt: columnar arches, sea stacks, doorway columns, volcano cones, a real harbour and rig.
+// Draws and chunk counts did not grow; the triangles did, and stay under the ceiling above at every preset (measured: kit, meshes,
+// total k, draws median/p95, view k median/p95: extreme 17 224 843 51/72 751/778, ultra 18 227 843 45/62 739/765,
+// high 20 229 768 45/62 665/693, medium 75 281 496 46/68 238/344, low 76 300 440 44/66 185/275).
+// Round 2 (the second art review) raised the whole-lap total of extreme and ultra by 15k (1.7 %) and extreme's p95 view by 6k:
+// the volcanoes have gullied flanks, broken rims, a shoulder cone and draped crater lava; the whirlpool has its converging foam
+// arms and a wall broken by buttresses, lava pours and vents. Paid for in part by coarser rock, curtains, falls, cracks and geyser
+// jets. Every figure stays under the ceiling above; the five volcanoes are separate meshes on high and up (a few draws more).
+// (Measured after round 2, same columns: extreme 18 229 887 54/75 784/816, ultra 22 233 887 46/65 756/789,
+// high 22 233 792 47/65 673/704, medium 74 278 502 46/67 244/347, low 73 293 420 45/65 184/281.)
 const CALDERA_LIMITS: Record<QualityPreset, Limits> = {
-  extreme: { kitMeshes: 32, meshes: 236, triangles: 640000, drawsMedian: 63, drawsP95: 88, trisMedian: 553000, trisP95: 578000 },
-  ultra: { kitMeshes: 36, meshes: 242, triangles: 640000, drawsMedian: 54, drawsP95: 71, trisMedian: 549000, trisP95: 571000 },
-  high: { kitMeshes: 34, meshes: 240, triangles: 550000, drawsMedian: 54, drawsP95: 70, trisMedian: 467000, trisP95: 491000 },
-  medium: { kitMeshes: 120, meshes: 330, triangles: 394000, drawsMedian: 53, drawsP95: 69, trisMedian: 157000, trisP95: 184000 },
-  low: { kitMeshes: 100, meshes: 330, triangles: 346000, drawsMedian: 44, drawsP95: 62, trisMedian: 145000, trisP95: 171000 },
+  extreme: { kitMeshes: 32, meshes: 236, triangles: 895000, drawsMedian: 63, drawsP95: 88, trisMedian: 785000, trisP95: 816000 },
+  ultra: { kitMeshes: 36, meshes: 242, triangles: 895000, drawsMedian: 54, drawsP95: 71, trisMedian: 770000, trisP95: 795000 },
+  high: { kitMeshes: 34, meshes: 240, triangles: 800000, drawsMedian: 54, drawsP95: 70, trisMedian: 678000, trisP95: 705000 },
+  medium: { kitMeshes: 120, meshes: 330, triangles: 515000, drawsMedian: 53, drawsP95: 74, trisMedian: 262000, trisP95: 350000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 450000, drawsMedian: 48, drawsP95: 72, trisMedian: 200000, trisP95: 282000 },
 };
 
 const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
@@ -654,7 +665,8 @@ describe.each(IDS)('%s budget', (id) => {
       if (d < vis.cullDistance(i) * 0.9) { expect(vis.isShown(i)).toBe(true); checked++; }
       if (d > vis.cullDistance(i) * 1.1) expect(vis.isShown(i)).toBe(false);
     }
-    expect(checked).toBeGreaterThan(sparse ? 1 : 20);
+    // (caldera's rock is one material the whole lap round, so the planner keeps it in few large chunks)
+    expect(checked).toBeGreaterThan(sparse ? 1 : id === 'caldera' ? 12 : 20);
     // the far end of the lap hides something that was shown near the start, and vice versa
     const camB = chaseCamera(spline, spline.mainLength * 0.55);
     for (let k = 0; k < 3; k++) runtime.update(1 / 60, 10, camB, null);

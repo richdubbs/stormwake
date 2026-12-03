@@ -222,7 +222,8 @@ export class SceneKit {
     const full = `${matKey}|${cast ? 1 : 0}|${cx}|${cz}`;
     let b = this.buckets.get(full);
     if (!b) {
-      b = { builder: new GeoBuilder(), material: material(), matKey, label, terrain, cx, cz, castShadow: cast, tint, albedo: kind ? albedoOf(kind) : null, pulse };
+      const look = kind && terrain ? this.terrainLooks.get(kind) : undefined;
+      b = { builder: new GeoBuilder(), material: material(), matKey, label, terrain, cx, cz, castShadow: cast, tint, albedo: look?.albedo ?? (kind ? albedoOf(kind) : null), pulse };
       this.buckets.set(full, b);
     }
     return b.builder;
@@ -239,7 +240,22 @@ export class SceneKit {
    * cascade: far-field fills, backdrop islands, distant ridges.
    */
   terrain(kind: MaterialKind, x: number, z: number, castShadow = true): GeoBuilder {
-    return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => this.materials.terrain(kind), true, castShadow, null, kind);
+    return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => this.terrainLooks.get(kind)?.material ?? this.materials.terrain(kind), true, castShadow, null, kind);
+  }
+
+  /** ADDITIVE (opt-in, a course's own rock): this build draws `kind`'s terrain buckets with `material` instead of the library's. */
+  private readonly terrainLooks = new Map<MaterialKind, { material: THREE.Material; albedo: [number, number, number] }>();
+
+  /**
+   * Replace the terrain material of `kind` for THIS kit only (buckets already filled and later ones), with the mean albedo (hex) of
+   * the replacement for the far-field palette. The material must read the same `aWaterY` attribute; the kit never disposes it.
+   * Call before `flush`. A kit that never calls this is unchanged.
+   */
+  setTerrainMaterial(kind: MaterialKind, material: THREE.Material, albedo: string): void {
+    _albedo.set(albedo);
+    const look = { material, albedo: [_albedo.r, _albedo.g, _albedo.b] as [number, number, number] };
+    this.terrainLooks.set(kind, look);
+    for (const b of this.buckets.values()) if (b.matKey === `t:${kind}`) { b.material = material; b.albedo = look.albedo; }
   }
 
   emissive(color: string, intensity: number, x: number, z: number): GeoBuilder {
@@ -255,9 +271,9 @@ export class SceneKit {
     return this.get(`c:${material.uuid}`, `custom:${material.name || material.type}`, x, z, () => material, false, castShadow, null, null, pulse);
   }
 
-  /** Custom material on terrain-style geometry (adds the aWaterY attribute). */
-  customTerrain(material: THREE.Material, x: number, z: number): GeoBuilder {
-    return this.get(`ct:${material.uuid}`, `customTerrain:${material.name || material.type}`, x, z, () => material, true, true);
+  /** Custom material on terrain-style geometry (adds the aWaterY attribute). `castShadow` false (ADDITIVE) keeps it out of the shadow pass. */
+  customTerrain(material: THREE.Material, x: number, z: number, castShadow = true): GeoBuilder {
+    return this.get(`ct:${material.uuid}`, `customTerrain:${material.name || material.type}`, x, z, () => material, true, castShadow);
   }
 
   /** Build all buckets into meshes added to `parent`. Safe to call once. */

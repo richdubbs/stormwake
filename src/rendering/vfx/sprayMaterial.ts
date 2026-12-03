@@ -7,13 +7,13 @@ import * as THREE from 'three/webgpu';
 import { safeRgbNode } from '../trip/PostTrip';
 import { SprayKind } from './constants';
 import {
-  VFXMaterial, cameraBasis, chaseSeeThrough, createParticleMesh, createSpriteGeometry, fogAmount, slotColor,
+  VFXMaterial, cameraBasis, chaseSeeThrough, courseVeil, createParticleMesh, createSpriteGeometry, fogAmount, slotColor,
   softFade, type VFXLayer,
 } from './materialBase';
 import type { ParticlePool } from './pool';
 import { WaterTile, type SpriteAtlases } from './textures';
 import { T, type Node } from './tsl';
-import { CLOCK_PERIOD, type SharedUniforms } from './uniforms';
+import { CLOCK_PERIOD, SPRAY_CAP, type SharedUniforms } from './uniforms';
 
 /** Per-kind look: [growth over life, motion stretch s, max stretch ratio, opacity]. */
 const LOOK: ReadonlyArray<readonly [number, number, number, number]> = [
@@ -119,11 +119,12 @@ export function createSprayLayer(
       // Water close to the lens is drawn as small crisp pieces rather than large faint ones, which
       // would only haze the view. The clamp stops a stray clump ever blanketing the screen.
       const closeness = mix(0.5, 1, smoothstep(2.5, 13, distance));
-      const grown = c.y.mul(grow).mul(closeness).mul(float(1).sub(stray.mul(0.45)));
-      const size = min(grown, distance.mul(0.13).add(0.05)).toVar();
+      const isFoam = kind.equal(SprayKind.Foam);
+      const veil = select(isFoam, float(1), u.spraySize);
+      const grown = c.y.mul(grow).mul(closeness).mul(float(1).sub(stray.mul(0.45))).mul(veil);
+      const size = min(grown, distance.mul(select(isFoam, float(SPRAY_CAP), u.sprayCap)).add(0.05)).toVar();
 
       const q = positionGeometry.xy;
-      const isFoam = kind.equal(SprayKind.Foam);
       const axisAlong = vec3(0).toVar();
       const axisAcross = vec3(0).toVar();
       const normalAxis = vec3(0).toVar();
@@ -158,7 +159,7 @@ export function createSprayLayer(
         const axis = select(speed.greaterThan(2), vec2(sx, sy).div(max(speed, 0.001)), spin).toVar();
         // Water that has slowed down breaks into droplets instead of smearing into long lines.
         // Also bounded in angular size, so droplets beside the lens never draw bars across the frame.
-        stretch.assign(min(min(speed.mul(props.y), size.mul(props.z)), distance.mul(0.075))
+        stretch.assign(min(min(speed.mul(props.y), size.mul(props.z)), distance.mul(u.sprayStretch))
           .mul(float(1).sub(ageN.mul(0.5))));
         axisAlong.assign(right.mul(axis.x).add(up.mul(axis.y)));
         axisAcross.assign(right.mul(axis.y).sub(up.mul(axis.x)));
@@ -206,7 +207,7 @@ export function createSprayLayer(
         const own = slot.equal(u.playerSlot);
         const strength = select(own, float(0.95), float(0.78));
         const spread = select(own, float(0.22), float(0.72));
-        opacity.mulAssign(chaseSeeThrough(u, center, distance, strength, spread));
+        opacity.mulAssign(chaseSeeThrough(u, center, distance, strength, spread).mul(u.sprayOpacity).mul(courseVeil(u, center, distance)));
       });
       vShade.assign(vec4(ageN, kind, mirror, opacity));
       // Every corner agrees, so a sprite that would show nothing costs no fragments.

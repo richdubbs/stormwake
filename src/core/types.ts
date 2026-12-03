@@ -390,6 +390,21 @@ export interface EnvironmentSpec {
   lightning: boolean;
   /** Flash-safe discharges (src/core/flashSafety.ts): one or two strokes at least FLASH_MIN_ONSET_SPACING_S apart, soft attack. */
   lightningSafe?: boolean;
+  /**
+   * The colours the water's spray and wake particles are lit with, where the course's own sun and ambient would stain white
+   * water (a deep orange sun over a red-lit volcano turns spray to mud). Absent: the sun and ambient colours.
+   */
+  particleLight?: { sun: string; ambient: string };
+  /**
+   * How thick the airborne water of boats and splashes is drawn, as factors on the opacity and the size of the spray and mist
+   * sprites (foam lying on the water is untouched): for a course whose dark sky makes white water blot out the way ahead.
+   * Absent: 1 and 1. The optional parts keep it off the lens and out of the way ahead:
+   *   nearM     metres from the lens within which airborne water fades out (absent: only each kind's own lens fade)
+   *   cap       the widest a spray sprite may be drawn, as a share of its distance from the lens (absent: 0.13)
+   *   stretch   the longest its motion stretch may be, as a share of its distance (absent: 0.075)
+   *   corridor  0..1, how far airborne water over the middle of the screen is thinned ahead of a chasing camera (absent: 0)
+   */
+  sprayVeil?: { opacity: number; size: number; nearM?: number; cap?: number; stretch?: number; corridor?: number };
   godRays: number; // 0..1
   /** Replaces the sunny / storm dome with the nebula sky. */
   skyStyle?: 'nebula';

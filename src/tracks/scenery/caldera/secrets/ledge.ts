@@ -1,74 +1,213 @@
 /**
  * THE GEYSER LEDGE (hidden by a JUMP). Entry: jump, from a stone kicker on the right of the Great Geyser straight onto a ridge ledge.
  *
- * Clue (`geyser-ledge:beacon`): a tall lit pylon pair at the start of the ledge with a white steam plume rising under it (the geyser
- * that throws a boat), 11 m over the right bank, in line with the stone kicker that waits on the water just before it. Pylons and plume
- * are lit from inside (emissive), so the ledge shows from far down the straight and from above the kicker.
+ * Clue (`geyser-ledge:beacon`): two tall stacks of basalt columns with iron fire braziers at the start of the ledge and soft steam
+ * rising from a fumarole under it (the geyser that throws a boat), over the right bank, in line with the stone kicker that waits on the
+ * water just before it. The braziers and their lamp make the ledge show from far down the straight and from above the kicker.
  * The ledge's own rock: where its strip overlaps the main channel (the first `deckEnd` metres) the layout is a shelf over the water, so
- * the secrets scenery builds its underside and two lips itself (omit.ts keeps the generic terrain off those rows); beyond that the
- * generic channel terrain carries the route.
+ * the secrets scenery builds it as a mass of columnar basalt: founded under the sea beside the main loop, broken off short where it
+ * leans over the main channel. A raised lip of broken rock runs along both edges wherever the ledge stands in the open. Nothing lies in
+ * or over its water but the water itself (a slab at the surface would hide it). Beyond the shelf the generic channel terrain carries
+ * the route.
  */
 import * as THREE from 'three/webgpu';
-import { GroupSink } from '../../dynamic/propGeo';
+import { createTrackSample } from '../../../../core/types';
+import { xf } from '../../kit/GeoBuilder';
+import { fbm3 } from '../../kit/noise';
 import type { BuildContext, TrackFrame } from '../../kit/types';
-import { addEdgePosts, addLamps, addPart, nameGroup } from './kit';
+import { boulder, cluster, column, talus } from '../art/geo';
+import { rock } from '../art/materials';
+import { blocksRoute, mainClearance } from '../clear';
+import { PAL } from '../common';
+import { buildSprites, calderaFx, createFlameMaterial, createSteamMaterial, shared, spriteMesh, type SpriteSeed } from '../fxKit';
+import { addEdgePosts, addLamps, addPart, boundsOf, nameGroup } from './kit';
 import { routePoint, type SecretSite } from './plan';
 
 export const LEDGE_CLUE = 'geyser-ledge';
 /** How far below the ledge's water the shelf's lips reach: past the main's own water (the ledge is about 11 m up). */
 export const SHELF_DROP_M = 13.5;
 export const SHELF_STEP_M = 6;
+/** Depth of the shelf's underside under the ledge's own water (m): well under the troughs, so the water is what is seen on it. */
+export const SOFFIT_M = 1.9;
 
 /** Route distance up to which the ledge lies over the main channel and the secrets scenery builds the shelf: the same rows omit.ts leaves out. */
 export function shelfEnd(site: SecretSite): number {
   return Math.max(30, site.geo.clearS0);
 }
 
-export function buildLedge(ctx: BuildContext, site: SecretSite): void {
-  const g = site.geo;
-  const end = shelfEnd(site);
+/** What the shelf's rock stands on (tests): pillars founded under the sea, and hanging stubs over the main channel. */
+export interface ShelfInfo { piers: number; stubs: number; lowestOverMain: number }
+let lastShelf: ShelfInfo | null = null;
+export const ledgeShelfInfo = (): ShelfInfo | null => lastShelf;
 
-  // the shelf: a soffit slab and a lip each side, a short box per step along the route
-  const sink = new GroupSink(ctx.materials, ctx.q.castShadow);
-  const rock = sink.surface('rock');
+/** How far the water ribbon of a hard-walled branch reaches past its channel (src/water SKIRT.hard). */
+const WATER_SKIRT_M = 3.5;
+
+/** The least a boat on the main loop passes under the shelf where the two channels lie over each other (m above the main water). */
+export const SHELF_HEADROOM_M = 6;
+
+/** The main loop's water height nearest a point (the channel the shelf overhangs). */
+function mainWaterUnder(ctx: BuildContext, x: number, z: number): number {
+  let best = Infinity;
+  let y = 0;
+  const q = createTrackSample();
+  for (let s = 1380; s < 1780; s += 4) {
+    ctx.spline.sampleAt(0, s, 0, q);
+    const d = (q.cx - x) ** 2 + (q.cz - z) ** 2;
+    if (d < best) { best = d; y = q.cy; }
+  }
+  return y;
+}
+
+/**
+ * The rock the shelf is made of: not a tray on teeth but a mass. Under its water a deep soffit of broken basalt; beside the main loop
+ * it stands on a forest of columns founded under the sea; where it leans out over the main channel its columns break off short, high
+ * enough for a boat to run beneath. Nothing rises into either water.
+ */
+function buildShelfMass(ctx: BuildContext, site: SecretSite, end: number, rnd: () => number): ShelfInfo {
+  const info: ShelfInfo = { piers: 0, stubs: 0, lowestOverMain: Infinity };
+  // the lower presets build it of fewer, fatter columns
+  const fat = ctx.quality === 'low' ? 1.5 : ctx.quality === 'medium' ? 1.3 : 1;
   const f: TrackFrame = {} as TrackFrame;
-  for (let s = 0; s < end; s += SHELF_STEP_M) {
-    const mid = Math.min(end, s + SHELF_STEP_M / 2);
-    const w = ctx.frame(site.branch, mid, 0, 0, f).halfWidth;
-    const { x, y, z, yaw } = f;
-    rock.boxAt(x, y - 0.7, z, w * 2 + 2.4, 1.4, SHELF_STEP_M + 0.6, yaw);
-    for (const side of [-1, 1]) {
-      ctx.frame(site.branch, mid, side * (w + 0.6), 0, f);
-      rock.boxAt(f.x, f.y - SHELF_DROP_M / 2, f.z, 1.8, SHELF_DROP_M, SHELF_STEP_M + 0.6, yaw);
+  const rows = Math.ceil(end / 2.2) + 1;
+  const cols = 11;
+  const pts = new Float32Array(rows * cols * 3);
+  for (let i = 0; i < rows; i++) {
+    const s = (end * i) / (rows - 1);
+    const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
+    for (let j = 0; j < cols; j++) {
+      const c = (j / (cols - 1)) * 2 - 1;
+      ctx.frame(site.branch, s, c * (w + WATER_SKIRT_M + 0.9), 0, f);
+      const o = (i * cols + j) * 3;
+      pts[o] = f.x;
+      pts[o + 1] = f.y - SOFFIT_M - (1 - Math.pow(Math.abs(c), 4)) * (0.5 + fbm3(s * 0.23, c * 3.1, 5.2, 3) * 1.7);
+      pts[o + 2] = f.z;
     }
   }
-  const shelf = sink.flush(`${LEDGE_CLUE}:shelf`);
-  addPart(ctx, shelf, 420);
+  ctx.frame(site.branch, end / 2, 0, 0, f);
+  rock(ctx, 'basalt', f.x, f.z, f.y).grid(rows, cols, pts, { flip: true });
+  // its front, facing back down the course: columns shoulder to shoulder up to just under the water, so no one looks in under it
+  {
+    const w = ctx.frame(site.branch, 0, 0, 0, f).halfWidth;
+    for (let u = -w - WATER_SKIRT_M - 0.4; u <= w + WATER_SKIRT_M + 0.4; u += 1.35) {
+      for (const back of [0.15, 1.5] as const) {
+        const p = { ...ctx.frame(site.branch, back + rnd() * 0.5, u + (back > 1 ? 0.65 : 0), 0, f) };
+        const radius = 0.92 + rnd() * 0.3;
+        const top = p.y - (back > 1 ? 0.1 : 0.16 + rnd() * 0.3);
+        const sea = mainWaterUnder(ctx, p.x, p.z);
+        const overMain = mainClearance(ctx.spline, p.x, p.z) <= radius + 0.9;
+        const foot = overMain ? Math.max(sea + SHELF_HEADROOM_M + 0.4, p.y - SOFFIT_M - 1.8 - rnd() * 1.6) : Math.min(ctx.ground.heightAt(p.x, p.z), sea - 3) - 2.5;
+        column(rock(ctx, 'basalt', p.x, p.z, p.y), p.x, foot, p.z, radius, top - foot, 0, rnd() * 1.05);
+      }
+    }
+  }
+  // the columns under it, in staggered rows
+  let row = 0;
+  for (let s = 1.1; s < end; s += 1.95 * fat, row++) {
+    const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
+    for (let u = -w - 2.4 + (row % 2) * 1.05 * fat; u <= w + 2.5; u += 2.1 * fat) {
+      const p = { ...ctx.frame(site.branch, s + (rnd() - 0.5) * 0.7, u + (rnd() - 0.5) * 0.5, 0, f) };
+      const radius = (1.02 + rnd() * 0.36) * fat;
+      const top = p.y - SOFFIT_M - 0.35;
+      const sea = mainWaterUnder(ctx, p.x, p.z);
+      if (mainClearance(ctx.spline, p.x, p.z) > radius + 0.9) {
+        // beside the main: down to the ground, and well under the sea where the ground lies deeper still
+        const foot = Math.min(ctx.ground.heightAt(p.x, p.z), sea - 3) - 2.5;
+        column(rock(ctx, 'basalt', p.x, p.z, sea), p.x, foot, p.z, radius, top - foot, 0, rnd() * 1.05);
+        info.piers++;
+      } else {
+        const low = Math.max(sea + SHELF_HEADROOM_M + 0.35, top - 0.9 - rnd() * rnd() * 3.4 - fbm3(p.x * 0.11, p.z * 0.11, 1.7, 2) * 1.6);
+        if (low > top - 0.4) continue;
+        const g = rock(ctx, 'basalt', p.x, p.z, p.y);
+        column(g, p.x, low, p.z, radius, top - low, 0, rnd() * 1.05);
+        // its broken foot: a blunt knob, never a needle
+        if (fat === 1) boulder(g, p.x, low + 0.1, p.z, radius * 0.8, 0.45 + rnd() * 0.35, radius * 0.8, Math.floor(rnd() * 4), rnd() * 6);
+        info.stubs++;
+        info.lowestOverMain = Math.min(info.lowestOverMain, low - 0.7 - sea);
+      }
+    }
+  }
+  return info;
+}
 
-  // the beacon: two lit pylons and the steam plume of the geyser
+/** A raised lip of broken rock along both edges of the ledge wherever it stands in the open, so its water is never a bare ribbon. */
+function buildRim(ctx: BuildContext, site: SecretSite, rnd: () => number): void {
+  const f: TrackFrame = {} as TrackFrame;
+  const length = ctx.spline.length(site.branch);
+  const fat = ctx.quality === 'low' ? 1.7 : ctx.quality === 'medium' ? 1.4 : 1;
+  for (const side of [-1, 1] as const) {
+    let row = 0;
+    for (let s = 1; s < length - 52; s += 1.35 * fat, row++) {
+      const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
+      const radius = (0.78 + rnd() * 0.34) * fat;
+      // out past the water ribbon's own skirt, which otherwise hangs beyond the rock as a flat green strip
+      const p = { ...ctx.frame(site.branch, s, side * (w + WATER_SKIRT_M + radius * 0.35 + (row % 2) * 0.3), 0, f) };
+      const sea = mainWaterUnder(ctx, p.x, p.z);
+      const overMain = mainClearance(ctx.spline, p.x, p.z) < radius + 0.9;
+      // down where the ledge comes back to the main loop it must not stand in the main's water
+      if (overMain && p.y - sea < SHELF_HEADROOM_M + 3.2) continue;
+      // (built even where the land's own faces stand higher: from outside, those faces turn away and the water shows through)
+      const ground = ctx.ground.heightAt(p.x, p.z);
+      if (blocksRoute(ctx, p.x, p.y + 0.5, p.z, radius * 0.8)) continue;
+      const top = p.y + 0.55 + rnd() * rnd() * 1.15;
+      const foot = overMain ? Math.max(sea + SHELF_HEADROOM_M + 0.4, p.y - SOFFIT_M - 1.4 - rnd() * 2.6) : Math.max(p.y - 20, Math.min(ground, sea - 3) - 2.5);
+      const g = rock(ctx, 'basalt', p.x, p.z, p.y);
+      column(g, p.x, foot, p.z, radius, top - foot, Math.floor(rnd() * 4), rnd() * 1.05);
+      if (fat === 1 && row % 5 === 2) boulder(g, p.x, top - 0.25, p.z, radius * 0.9, 0.5 + rnd() * 0.4, radius * 0.9, Math.floor(rnd() * 4), rnd() * 6);
+    }
+  }
+}
+
+export function buildLedge(ctx: BuildContext, site: SecretSite): void {
+  const fx = calderaFx(ctx);
+  const g = site.geo;
+  const end = shelfEnd(site);
+  const rnd = ctx.rng('secret:ledge');
+
+  const mass = buildShelfMass(ctx, site, end, rnd);
+  buildRim(ctx, site, rnd);
+  lastShelf = mass;
+
+  // ───── the beacon: two column stacks with fire braziers, and the breathing fumarole under the lip ─────
   const at = routePoint(ctx.spline, site.branch, 14, 0, 0);
   const w0 = ctx.frame(site.branch, 14, 0, 0).halfWidth;
+  const rx = Math.cos(at.yaw);
+  const rz = -Math.sin(at.yaw);
   const group = new THREE.Group();
   nameGroup(group, LEDGE_CLUE, 'beacon');
-  group.position.set(at.x, at.y, at.z);
-  group.rotation.y = at.yaw;
-  const bs = new GroupSink(ctx.materials, ctx.q.castShadow);
-  const stone = bs.surface('rock');
-  const lit = bs.emissive('#ffcf7a', 2.4);
+  const flames: SpriteSeed[] = [];
   for (const side of [-1, 1]) {
-    const x = side * (w0 + 1.5);
-    stone.boxAt(x, 6, 0, 3.2, 12, 3.2);
-    lit.boxAt(x, 12.6, 0, 2.2, 2.6, 2.2);
-    lit.boxAt(x, 6, side * -1.7, 0.5, 9, 0.2);
+    const x = at.x + rx * side * (w0 + 3.2);
+    const z = at.z + rz * side * (w0 + 3.2);
+    const keep = (px: number, pz: number): boolean => blocksRoute(ctx, px, at.y + 1, pz, 0.4);
+    const foot = side > 0 ? Math.min(at.y - 6, ctx.ground.heightAt(x, z) - 1) : at.y - 7;
+    const kit = rock(ctx, 'basalt', x, z, at.y);
+    cluster(kit, x, Math.max(foot, at.y - 26), z, 2.1, at.y + 10.5 - Math.max(foot, at.y - 26), rnd, { col: 0.75, taper: 0.7, jitter: 0.14, skip: keep, crown: -0.2 });
+    if (mainClearance(ctx.spline, x, z) > 2) talus(kit, x, at.y - 0.4, z, 2.4, 5, 0.8, rnd);
+    const iron = ctx.kit.surface('rustSteel', x, z, false);
+    iron.cylAt(x, at.y + 10, z, 0.8, 1.9, 1.3, 9, 'bottom');
+    iron.cylAt(x, at.y + 11.3, z, 2.0, 2.1, 0.28, 9, 'none');
+    ctx.kit.emissive('#ffcf7a', 3.0, x, z).sphere(xf(x, at.y + 11.35, z, 1.2, 0.95, 1.2), 7, 4);
+    ctx.kit.emissive(PAL.magmaHot, 2.4, x, z).cylAt(x, at.y + 6.4, z, 1.9, 1.9, 0.18, 10, 'none');
+    for (let i = 0; i < 10; i++) flames.push({ x: x + (rnd() - 0.5), y: at.y + 11.6, z: z + (rnd() - 0.5), vx: 0.35, vy: 2.4 + rnd() * 1.8, vz: 0.2, size: 1.3 + rnd() * 1.5, life: 0.9 + rnd() * 0.7, phase: rnd(), seed: rnd() });
   }
-  group.add(bs.flush(`${LEDGE_CLUE}:pylons`));
-  const plume = ctx.fx.mist({ radius: 7, height: 30, density: 0.85, tint: '#f6f3ec', nearFade: 8 });
-  plume.name = `${LEDGE_CLUE}:steam`;
-  plume.position.set(-(w0 + 8), -SHELF_DROP_M + 2, 0);
-  group.add(plume);
+  const flameGeo = buildSprites(flames, 6);
+  group.add(spriteMesh(ctx, `${LEDGE_CLUE}:braziers`, flameGeo, shared(fx, 'flame:torch', () => createFlameMaterial(fx, { base: [4.2, 1.6, 0.25], top: [1.0, 0.2, 0.04], alpha: 0.88 }, 'caldera:torch')), { renderOrder: 8 }));
+  const steam: SpriteSeed[] = [];
+  const vx = at.x - rx * (w0 + 6);
+  const vz = at.z - rz * (w0 + 6);
+  for (let i = 0; i < 26; i++) {
+    steam.push({ x: vx + (rnd() - 0.5) * 3, y: at.y - SHELF_DROP_M + 2.5, z: vz + (rnd() - 0.5) * 3, vx: 0.8 + rnd() * 0.8, vy: 3.6 + rnd() * 2.6, vz: 0.4 + rnd() * 0.4, size: 2.4 + rnd() * 3, life: 5 + rnd() * 3, phase: (i + rnd()) / 26, seed: rnd() });
+  }
+  const steamGeo = buildSprites(steam, 10);
+  group.add(spriteMesh(ctx, `${LEDGE_CLUE}:steam`, steamGeo, shared(fx, 'steam:ledge', () => createSteamMaterial(fx, { base: [1.4, 1.05, 0.85], top: [0.82, 0.82, 0.86], alpha: 0.32 }, 'caldera:ledgeSteam')), { renderOrder: 7 }));
   addPart(ctx, group, 560);
+  ctx.addDynamic({ update() {}, dispose() {}, bounds: boundsOf([], 560) });
 
   addEdgePosts(ctx, site, 8, g.length - 8);
   ctx.lights.add({ x: at.x, y: at.y + 9, z: at.z, color: '#ffb25a', intensity: 700, distance: 90 });
   addLamps(ctx, site, [0.3, 0.55, 0.8], 6);
+  // half way along, the cavern's hill leans out over the ledge: a warm light beneath it shows it as rock overhead, not a black shape
+  const under = routePoint(ctx.spline, site.branch, g.length * 0.47, 0, 0);
+  ctx.lights.add({ x: under.x, y: under.y + 3.5, z: under.z, color: '#ff7a2e', intensity: 620, distance: 38 });
 }

@@ -710,8 +710,8 @@ export class App implements UIActions {
     const player = race.session.player;
     const sample = player.sample;
     const curtains = race.world.layout.curtains;
-    // (the trip course's curtain is a dry portal: no drench and no mist there)
-    if (!race.world.trip && sample.branch === race.prevBranch && sample.s - race.prevS > 0
+    // (the trip course's curtain is a dry portal, and the caldera's are threads of magma: no drench and no mist there)
+    if (!race.world.trip && race.world.id !== 'caldera' && sample.branch === race.prevBranch && sample.s - race.prevS > 0
       && sample.s - race.prevS < 40) {
       for (let i = 0; i < curtains.length; i++) {
         const c = curtains[i]!;

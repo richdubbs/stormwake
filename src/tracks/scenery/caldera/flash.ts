@@ -112,6 +112,8 @@ export const PATTERNS = {
   archRibs: registerPattern({ name: 'caldera:archRibs', periodM: 60, scrollMps: 0, contrast: 0.12, area: 0.2 }),
   basaltColumns: registerPattern({ name: 'caldera:basaltColumns', periodM: 9, scrollMps: 0, contrast: 0.09, area: 0.4 }),
   lavaCurtainBands: registerPattern({ name: 'caldera:lavaCurtainBands', periodM: 14, scrollMps: 0, contrast: 0.2, area: 0.015 }),
+  /** The booster's wake in the whirlpool: a slow wave of brightness running along the foam arcs, forward with the current. */
+  whirlWake: registerPattern({ name: 'caldera:whirlWake', periodM: 60, scrollMps: 22, contrast: 0.2, area: 0.03 }),
 } as const satisfies Record<string, PatternSpec>;
 
 /** Everything a test iterates over: the swells, the geyser numbers and the lamp limit they are held to. */

@@ -101,6 +101,17 @@ describe.each(IDS)('%s runtime', (id) => {
       ultra: { draws: 48, tris: 330_000 }, high: { draws: 44, tris: 240_000 },
       medium: { draws: 40, tris: 150_000 }, low: { draws: 36, tris: 100_000 },
     };
+    // CALDERA ABYSS builds its columnar basalt (arches, sea stacks, doorway columns, quays, the island's cliffs) in the terrain's
+    // own rock chunks, so that rock and cliff share one material, one wet line and the same few draws. The figure taken here from
+    // `aWaterY` therefore counts that scenery as terrain: the terrain pass itself is about 225k triangles on ultra, as before, and the
+    // rest is the course's modelling (round 1 of its art overhaul, from drum-and-box shapes to jointed columns). Its draw bounds
+    // stay the common ones; its whole scenery is held per preset by tests/caldera-budget and tests/tracks-budget.
+    if (id === 'caldera') {
+      terrainBounds.ultra.tris = 600_000;
+      terrainBounds.high.tris = 540_000;
+      terrainBounds.medium.tris = 300_000;
+      terrainBounds.low.tris = 250_000;
+    }
     for (const q of ['ultra', 'high', 'medium', 'low'] as const) {
       const t0 = performance.now();
       const { runtime, spline } = make(id, q);

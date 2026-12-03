@@ -84,7 +84,8 @@ describe.each(QUALITIES)('caldera budget at %s', (q) => {
     expect(m.kitMeshes, 'static kit chunks').toBeLessThanOrEqual(lim.kitMeshes);
     expect(m.meshes, 'meshes').toBeLessThanOrEqual(lim.meshes);
     expect(m.triangles, 'triangles').toBeLessThanOrEqual(lim.triangles);
-    expect(m.kitMeshes).toBeGreaterThan(20);
+    // the course's rock looks stand in the terrain's own three kinds, so the static pieces pack into few chunks
+    expect(m.kitMeshes).toBeGreaterThan(12);
     // eslint-disable-next-line no-console
     console.info(`caldera budget ${q}: kit ${m.kitMeshes}/${lim.kitMeshes} meshes ${m.meshes}/${lim.meshes} tris ${Math.round(m.triangles / 1000)}k/${Math.round(lim.triangles / 1000)}k lights ${m.lights} sources ${m.poolSources}`);
   }, T);

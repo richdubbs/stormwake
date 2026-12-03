@@ -4,6 +4,7 @@
  */
 import type { PlayableTrackId } from '../../../core/types';
 import type { SceneryModule } from '../kit/types';
+import { CALDERA_GAMEPLAY } from '../caldera/gameplay';
 import { buildBoosters } from './boosters';
 import { buildCheckpoints } from './checkpoints';
 import { buildCurtains } from './curtains';
@@ -23,6 +24,12 @@ export const GAMEPLAY_THEME: Readonly<Record<PlayableTrackId, 'solaris' | 'indus
   frostmaw: 'industrial', kowloon: 'industrial', caldera: 'industrial',
 };
 
+/**
+ * Opt-in: a course's own builders for single slots (same layout inputs, same behaviour, its own look). Every slot not listed, and every
+ * course not listed, keeps its theme's set. (Read at call time, like the sets below.)
+ */
+const courseSlots = (id: PlayableTrackId): Readonly<Partial<Record<GameplaySlot, SceneryModule>>> => (id === 'caldera' ? CALDERA_GAMEPLAY : {});
+
 export const buildGameplayVisuals: SceneryModule = (ctx) => {
   // (built at call time: the neon and shared modules import helpers from each other's folders)
   const shared: Readonly<Record<GameplaySlot, SceneryModule>> = {
@@ -31,5 +38,6 @@ export const buildGameplayVisuals: SceneryModule = (ctx) => {
     gates: buildGates, curtains: buildCurtains, boosters: buildBoosters,
   };
   const set = GAMEPLAY_THEME[ctx.id] === 'neon' ? NEON_GAMEPLAY_BUILDERS : shared;
-  for (const slot of GAMEPLAY_SLOTS) set[slot](ctx);
+  const own = courseSlots(ctx.id);
+  for (const slot of GAMEPLAY_SLOTS) (own[slot] ?? set[slot])(ctx);
 };

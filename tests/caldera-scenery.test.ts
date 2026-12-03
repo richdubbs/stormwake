@@ -18,15 +18,25 @@ import { getTrackLayout } from '../src/tracks/layouts';
 import { CALDERA_ROUTE_DEFS } from '../src/tracks/layouts/caldera/routes';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import { ALBEDO_FLOOR, NEAR_ROUTE_KINDS } from '../src/tracks/scenery/caldera/common';
+import { archipelagoInfo, STREAM_LIFT } from '../src/tracks/scenery/caldera/archipelago';
+import { chevronArms, RAMP_SHOULDER_M } from '../src/tracks/scenery/caldera/gameplay/ramps';
+import { GATE_LINTEL_Y } from '../src/tracks/scenery/caldera/startBasin';
+import { CALDERA_LIP_S } from '../src/tracks/layouts/caldera/landmarks';
+import { createRampPose } from '../src/tracks/ramps';
+import { LFrame } from '../src/tracks/scenery/dynamic/propGeo';
 import { cavernInfo } from '../src/tracks/scenery/caldera/cavern';
 import { GAUNTLET_ARCH_CLEARANCE, gauntletArchSites, gauntletInfo } from '../src/tracks/scenery/caldera/gauntlet';
 import { geyserBayInfo } from '../src/tracks/scenery/caldera/geyserBay';
-import { leapInfo, landingPadSites } from '../src/tracks/scenery/caldera/leap';
+import { approachBars, landingDashes, leapInfo, landingPadSites } from '../src/tracks/scenery/caldera/leap';
 import { MARKER_H, planMarkers } from '../src/tracks/scenery/caldera/markers';
 import { mouthPlans, mouthsInfo } from '../src/tracks/scenery/caldera/mouths';
 import { calderaSecretMouths, calderaSecretOmit, ledgeShelfEnd } from '../src/tracks/scenery/caldera/secrets/omit';
 import { geyserSites, inCave, zonesOf } from '../src/tracks/scenery/caldera/sites';
 import { startBasinInfo } from '../src/tracks/scenery/caldera/startBasin';
+import { THREADS, threadCover } from '../src/tracks/scenery/caldera/gameplay/curtains';
+import { coneFlowRows, coneSurface, craterLakeRows, FLOW_LIFT, LAKE_LIFT, volcanoInfo } from '../src/tracks/scenery/caldera/volcanoes';
+import { faceGrid } from '../src/tracks/scenery/caldera/mouths';
+import { GeoBuilder } from '../src/tracks/scenery/kit/GeoBuilder';
 import { calderaTerrainStyle } from '../src/tracks/scenery/caldera/terrainStyle';
 import { whirlpoolInfo } from '../src/tracks/scenery/caldera/whirlpool';
 import { MARKER_SPACING } from '../src/tracks/scenery/caldera/flash';
@@ -256,7 +266,8 @@ describe('caldera built scenery', () => {
     expect(cave.curtains).toBeGreaterThanOrEqual(4); // the four magma curtains the layout names
     expect(cave.fissures).toBeGreaterThan(10);
     const w = whirlpoolInfo()!;
-    expect(w.sprites).toBeGreaterThan(200);
+    expect(w.bands).toBeGreaterThan(80);
+    expect(w.cliffColumns).toBeGreaterThan(200);
     expect(w.pylons).toBeGreaterThanOrEqual(2);
     expect(w.rig).not.toBeNull();
     const g = gauntletInfo()!;
@@ -264,7 +275,7 @@ describe('caldera built scenery', () => {
     expect(g.arches.length).toBeGreaterThanOrEqual(6);
     const leap = leapInfo()!;
     expect(leap.towers).toBe(2);
-    expect(leap.stripes).toBe(1);
+    expect(leap.falls.length).toBeGreaterThanOrEqual(6);
     expect(leap.beacons).toBeGreaterThanOrEqual(8);
     expect(leap.chevrons).toBeGreaterThanOrEqual(16);
     expect(leap.pads).toBe(landingPadSites().length);
@@ -287,7 +298,8 @@ describe('caldera built scenery', () => {
     const info = mouthsInfo();
     expect(info.map((m) => m.key).sort()).toEqual(calderaSecretMouths().map((m) => m.key).sort());
     for (const m of info) {
-      expect(m.pieces).toBe(m.door ? 3 : 1);
+      // (the rig's face ends at the foot of its arch: past it the wall stays breached round the leaning derrick that gives it away)
+      expect(m.pieces).toBe(m.door ? (m.key === 'rig' ? 2 : 3) : 1);
       expect(m.studs).toBeGreaterThan(5); // the lit rim of the arch
       expect(m.plug).toBe(m.key === 'rig');
     }
@@ -393,7 +405,330 @@ describe('caldera built scenery', () => {
   }, T);
 });
 
-// ───────────────────────────── the GPU check script's stations (it is never run here) ─────────────────────────────
+// ───────────────────────────── the shapes (what the first art round found broken, kept from coming back) ─────────────────────────────
+
+describe('caldera art invariants', () => {
+  const materials = createFlatMaterialLibrary();
+  let runtime!: ReturnType<typeof buildTrackRuntime>;
+  const world: WorldState = {
+    time: 100, mode: 'arcade', leaderLap: 1, leaderMainS: 0,
+    pickupReadyAt: new Float64Array(layout.pickups.length), destroyed: new Uint8Array(layout.destructibles.length),
+    hazardReadyAt: new Float64Array(layout.hazards.length), gateOpen: new Float32Array(layout.gates.length),
+    catastrophes: layout.catastrophes.map((c) => ({ id: c.id, phase: 0, triggeredAt: -1, impactAt: -1 })),
+  };
+  const camera = new THREE.PerspectiveCamera();
+  beforeAll(() => {
+    runtime = buildTrackRuntime({ layout, spline, materials, quality: 'high', bus: new EventBus() });
+    runtime.update(1 / 60, world.time, camera, world);
+  }, T);
+  afterAll(() => { runtime.dispose(); materials.dispose(); });
+
+  const all = (test: (name: string) => boolean): THREE.Object3D[] => {
+    const out: THREE.Object3D[] = [];
+    runtime.group.traverse((o) => { if (test(o.name)) out.push(o); });
+    return out;
+  };
+
+  it('turns the rock face of every doorway mouth toward the channel (a face wound away from it is not drawn at all)', () => {
+    const own = createFlatMaterialLibrary();
+    const parts = createBuildContext({ layout, spline, materials: own, quality: 'high', bus: new EventBus() });
+    buildChannelTerrain(parts.ctx);
+    const sm = createTrackSample();
+    for (const m of calderaSecretMouths()) {
+      const g = new GeoBuilder();
+      faceGrid(parts.ctx, g, m.side, m.s0, m.s1, () => 0, 0);
+      const raw = g.raw();
+      let toward = 0;
+      let faces = 0;
+      for (let i = 0; i < raw.indices; i += 3) {
+        const [a, b, c] = [raw.idx[i]!, raw.idx[i + 1]!, raw.idx[i + 2]!];
+        const at = (v: number): THREE.Vector3 => new THREE.Vector3(raw.pos[v * 3], raw.pos[v * 3 + 1], raw.pos[v * 3 + 2]);
+        const pa = at(a);
+        const n = at(b).sub(pa).cross(at(c).sub(pa));
+        if (n.lengthSq() < 1e-8) continue;
+        n.normalize();
+        if (Math.abs(n.y) > 0.8) continue; // the lid behind the crest
+        let best = Infinity;
+        let dot = 0;
+        for (let s = m.s0 - 6; s <= m.s1 + 6; s += 1) {
+          spline.sampleAt(0, s, 0, sm);
+          const d = (sm.cx - pa.x) ** 2 + (sm.cz - pa.z) ** 2;
+          if (d < best) { best = d; dot = -m.side * (n.x * sm.rx + n.z * sm.rz); }
+        }
+        faces++;
+        if (dot > 0) toward++;
+      }
+      expect(faces, m.key).toBeGreaterThan(20);
+      expect(toward / faces, `${m.key} faces into the channel`).toBeGreaterThan(0.95);
+    }
+    parts.kit.dispose();
+    own.dispose();
+  });
+
+  it('keeps the water of the hidden routes clear of static scenery (the rig island once lay over the Toppled Rig route)', () => {
+    interface P { x: number; z: number; y: number; tx: number; tz: number; rx: number; rz: number; hw: number; bank: number; key: string }
+    const CELL = 8;
+    const grid = new Map<string, P[]>();
+    const sm = createTrackSample();
+    for (let b = 1; b < spline.branchCount; b++) {
+      // what the layout itself stands in a route (ramps, obstacles, barriers) is not scenery
+      const own = [
+        ...layout.ramps.filter((r) => r.branch === b).map((r) => [r.s, r.length / 2 + 4] as const),
+        ...layout.obstacles.filter((o) => o.branch === b).map((o) => [o.s, 18] as const),
+        ...layout.destructibles.filter((d) => d.branch === b).map((d) => [d.s, d.depth / 2 + 4] as const),
+      ];
+      // the ends of a route lie in the main loop's doorways, where the main's own edge dressing stands; over the last stretch of
+      // the Geyser Ledge the cavern's own shell (the shared tunnel builder's) leans across
+      const end = layout.branches[b]!.secret?.id.includes('ledge') ? spline.length(b) - 75 : spline.length(b) - 40;
+      for (let s = 40; s < end; s += 2) {
+        if (own.some(([at, reach]) => Math.abs(at - s) < reach)) continue;
+        spline.sampleAt(b, s, 0, sm);
+        const l = Math.hypot(sm.tx, sm.tz) || 1;
+        const p: P = { x: sm.cx, z: sm.cz, y: sm.y, tx: sm.tx / l, tz: sm.tz / l, rx: sm.rx, rz: sm.rz, hw: sm.halfWidth, bank: sm.bankTan, key: `${b}@${s}` };
+        const i = Math.floor(p.x / CELL);
+        const j = Math.floor(p.z / CELL);
+        for (let di = -3; di <= 3; di++) for (let dj = -3; dj <= 3; dj++) {
+          const k = `${i + di},${j + dj}`;
+          let list = grid.get(k);
+          if (!list) grid.set(k, (list = []));
+          list.push(p);
+        }
+      }
+    }
+    // The legs of a doorway's own arch stand on the main loop's edge, where the main's water and the route's lie over each other
+    // for the whole mouth: that rock IS the doorway.
+    const mouths = calderaSecretMouths().map((m) => ({ ...m, line: Array.from({ length: Math.ceil(m.s1 - m.s0) + 9 }, (_, i) => spline.sampleAt(0, m.s0 - 4 + i, 0, createTrackSample())) }));
+    const doorway = (x: number, z: number): boolean => mouths.some((m) => m.line.some((q) => {
+      if (Math.abs((x - q.cx) * q.tx + (z - q.cz) * q.tz) > 1) return false;
+      const out = ((x - q.cx) * q.rx + (z - q.cz) * q.rz) * m.side - q.halfWidth;
+      return out > -0.6 && out < 5;
+    }));
+    const found = new Map<string, string>();
+    runtime.group.updateMatrixWorld(true);
+    runtime.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      // rock and steel only: the lamps lying flat on the water are marks, not things in the way
+      if (!mesh.isMesh || !mesh.name.startsWith('kit:') || mesh.name.startsWith('kit:emissive')) return;
+      const pos = mesh.geometry.getAttribute('position');
+      const idx = mesh.geometry.getIndex();
+      const count = idx ? idx.count : pos.count;
+      const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+      for (let i = 0; i < count; i += 3) {
+        let x = 0; let y = 0; let z = 0;
+        for (let k = 0; k < 3; k++) {
+          v[k]!.fromBufferAttribute(pos, idx ? idx.getX(i + k) : i + k).applyMatrix4(mesh.matrixWorld);
+          x += v[k]!.x / 3; y += v[k]!.y / 3; z += v[k]!.z / 3;
+        }
+        const list = grid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
+        if (!list) continue;
+        for (const p of list) {
+          const along = (x - p.x) * p.tx + (z - p.z) * p.tz;
+          if (Math.abs(along) > 1.1) continue;
+          const u = (x - p.x) * p.rx + (z - p.z) * p.rz;
+          if (Math.abs(u) > p.hw - 2.5) continue;
+          const h = y - (p.y + u * p.bank);
+          if (h > 0.45 && h < 4.5 && !found.has(p.key) && !doorway(x, z)) found.set(p.key, `${p.key} u ${u.toFixed(1)} h ${h.toFixed(1)} ${mesh.name}`);
+        }
+      }
+    });
+    expect([...found.values()].slice(0, 12)).toEqual([]);
+  }, T);
+
+  it('lays the lava flows of the far volcanoes on the very surface that is drawn', () => {
+    const info = volcanoInfo()!;
+    expect(info.cones.length).toBeGreaterThanOrEqual(4);
+    expect(info.flows).toBeGreaterThanOrEqual(12);
+    for (const c of info.cones) {
+      for (let f = 0; f < c.flows.length; f++) {
+        const { rows, samples } = coneFlowRows(c, f);
+        rows.forEach((row, i) => expect(row.y - coneSurface(c, samples[i]!.angle, samples[i]!.d)).toBeCloseTo(FLOW_LIFT, 6));
+      }
+      // nor the lava in the crater, on the notch side either
+      for (const p of craterLakeRows(c).flat()) expect(p.y - coneSurface(c, p.angle, p.d)).toBeLessThanOrEqual(LAKE_LIFT + 1e-6);
+    }
+  });
+
+  it('shows a ramp, an obstacle or a barrier of the collapse only once it has happened, and drops a barrier that is smashed', () => {
+    const groups = all((n) => /^(ramp|obstacle):\d+:[a-z]+$/.test(n)).filter((o) => !(o as THREE.Mesh).isMesh);
+    const late = groups.filter((o) => {
+      const [kind, i] = o.name.split(':') as [string, string];
+      return Boolean((kind === 'ramp' ? layout.ramps : layout.obstacles)[Number(i)]!.catastrophe);
+    });
+    expect(late.length).toBeGreaterThan(0);
+    for (const o of late) expect(o.visible, o.name).toBe(false);
+    const barriers = all((n) => /^destructible:\d+:masonry$/.test(n));
+    expect(barriers).toHaveLength(layout.destructibles.length);
+    for (const o of barriers) expect(o.visible, o.name).toBe(true);
+    const c = world.catastrophes[0]!;
+    c.phase = 2; c.triggeredAt = world.time - 10; c.impactAt = world.time - 7;
+    world.destroyed.fill(1);
+    world.time += 1 / 60;
+    runtime.update(1 / 60, world.time, camera, world);
+    for (const o of late) expect(o.visible, o.name).toBe(true);
+    for (const o of barriers) expect(o.visible, o.name).toBe(false);
+    for (const o of all((n) => /^destructible:\d+:debris$/.test(n))) expect(o.visible, o.name).toBe(true);
+  });
+
+  it('lifts the sulfur gate with the world, and keeps the way through every magma curtain open', () => {
+    const doors = all((n) => n === 'gate-door');
+    expect(doors).toHaveLength(layout.gates.length);
+    world.gateOpen.fill(0);
+    runtime.update(1 / 60, world.time, camera, world);
+    const shut = doors.map((d) => d.position.y);
+    world.gateOpen.fill(1);
+    runtime.update(1 / 60, world.time, camera, world);
+    doors.forEach((d, i) => expect(d.position.y - shut[i]!).toBeGreaterThan(layout.gates[i]!.height * 0.9));
+    // threads of magma, not a sheet: they cover under two thirds of a curtain's width, and the middle is the thinnest part
+    for (const def of layout.curtains) expect(threadCover(def.width), `curtain at ${def.s}`).toBeLessThan(0.66);
+    const middle = THREADS.filter(([off]) => Math.abs(off) < 0.4).reduce((a, [, h]) => a + h, 0) / THREADS.filter(([off]) => Math.abs(off) < 0.4).length;
+    const edges = THREADS.filter(([off]) => Math.abs(off) >= 0.4).reduce((a, [, h]) => a + h, 0) / THREADS.filter(([off]) => Math.abs(off) >= 0.4).length;
+    expect(middle).toBeLessThan(edges * 0.5);
+  });
+
+  it('puts no geyser on the kicker that feeds the Geyser Ledge', () => {
+    const feeders = layout.branches.flatMap((b) => b.secret?.feederRamps ?? []);
+    expect(feeders.length).toBeGreaterThan(0);
+    const bay = geyserBayInfo()!;
+    for (const i of feeders) {
+      const r = layout.ramps[i]!;
+      for (const g of bay.geysers) if (Math.abs(g.u - r.u) < 8) expect(Math.abs(g.s - r.s), `geyser at ${g.s.toFixed(0)}`).toBeGreaterThan(20);
+    }
+  });
+});
+
+// ───────────────────────────── nothing hangs in the air ─────────────────────────────
+
+describe('caldera scenery stands on something', () => {
+  const materials = createFlatMaterialLibrary();
+  let runtime!: ReturnType<typeof buildTrackRuntime>;
+  beforeAll(() => {
+    runtime = buildTrackRuntime({ layout, spline, materials, quality: 'high', bus: new EventBus() });
+    runtime.group.updateMatrixWorld(true);
+  }, T);
+  afterAll(() => { runtime.dispose(); materials.dispose(); });
+
+  const rockMeshes = (): THREE.Object3D[] => {
+    const out: THREE.Object3D[] = [];
+    runtime.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && /^kit:(terrain|customTerrain)/.test(o.name)) out.push(o); });
+    return out;
+  };
+  const at = (s: number, u: number): { x: number; y: number; z: number; rx: number; rz: number } => {
+    const q = spline.sampleAt(0, ((s % spline.mainLength) + spline.mainLength) % spline.mainLength, 0, createTrackSample());
+    return { x: q.cx + q.rx * u, y: q.y + u * q.bankTan, z: q.cz + q.rz * u, rx: q.rx, rz: q.rz };
+  };
+
+  it('pours every lava fall from rock: something drawn lies under each crest', () => {
+    const rock = rockMeshes();
+    const ray = new THREE.Raycaster();
+    const falls = [...leapInfo()!.falls, ...gauntletInfo()!.falls, ...archipelagoInfo()!.falls];
+    expect(falls.length).toBeGreaterThanOrEqual(10);
+    for (const f of falls) {
+      // straight down at the crest and a little round it: the pour starts on a lip of rock, not in the air
+      let best = Infinity;
+      for (const [dx, dz] of [[0, 0], [1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]] as const) {
+        ray.set(new THREE.Vector3(f.lip.x + dx, f.lip.y + 1.5, f.lip.z + dz), new THREE.Vector3(0, -1, 0));
+        const hit = ray.intersectObjects(rock, false)[0];
+        if (hit) best = Math.min(best, hit.distance);
+      }
+      expect(best, `fall at ${f.x.toFixed(0)},${f.z.toFixed(0)} crest ${f.lip.y.toFixed(1)}`).toBeLessThanOrEqual(4.5);
+    }
+  }, T);
+
+  it('carries every great brazier on rock that reaches up into it', () => {
+    const ray = new THREE.Raycaster();
+    const half = (s: number): number => spline.sampleAt(0, s, 0, createTrackSample()).halfWidth;
+    const sites: Array<{ name: string; s: number; u: number; under: number }> = [];
+    for (const side of [-1, 1]) {
+      const hw = half(CALDERA_LIP_S - 3);
+      sites.push({ name: `lip tower ${side}`, s: CALDERA_LIP_S - 3, u: side * (hw + 7), under: at(CALDERA_LIP_S - 3, side * hw).y + 37.6 });
+      sites.push({ name: `harbour gate ${side}`, s: 0, u: side * (half(0) + 6.8), under: at(0, 0).y + GATE_LINTEL_Y + 5.5 - 1.9 });
+    }
+    for (const t of sites) {
+      const p = at(t.s, t.u);
+      const foot = at(t.s, t.u - Math.sign(t.u) * 7).y + 12;
+      for (let y = t.under; y > foot; y -= 2.5) {
+        // looking in from the water side: the column is there at every height under the bowl
+        const from = new THREE.Vector3(p.x - p.rx * Math.sign(t.u) * 11, y, p.z - p.rz * Math.sign(t.u) * 11);
+        ray.set(from, new THREE.Vector3(p.rx * Math.sign(t.u), 0, p.rz * Math.sign(t.u)));
+        const hit = ray.intersectObjects(runtime.group.children, true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.name.startsWith('kit:'));
+        expect(hit?.distance ?? Infinity, `${t.name} at height ${y.toFixed(1)}`).toBeLessThanOrEqual(12.5);
+      }
+    }
+  }, T);
+
+  it('stands every crag of the crest on the lowest ground under it', () => {
+    const crags = [...geyserBayInfo()!.crags, ...gauntletInfo()!.crags];
+    expect(crags.length).toBeGreaterThan(8);
+    const parts = createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() });
+    buildChannelTerrain(parts.ctx);
+    for (const c of crags) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * Math.PI * 2;
+        const r = c.r * (k % 2 ? 1 : 0.55);
+        expect(parts.ctx.ground.heightAt(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r), `crag ${c.x.toFixed(0)},${c.z.toFixed(0)}`).toBeGreaterThanOrEqual(c.base - 1.5);
+      }
+    }
+    parts.kit.dispose();
+  }, T);
+
+  it('runs the lava of the far slopes down the drawn ground, never through the air', () => {
+    const streams = archipelagoInfo()!.streams;
+    expect(streams.length).toBeGreaterThanOrEqual(2);
+    const parts = createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() });
+    buildChannelTerrain(parts.ctx);
+    for (const verts of streams) {
+      const rows = verts.length / 3;
+      expect(rows).toBeGreaterThanOrEqual(7);
+      for (let i = 0; i < rows - 1; i++) {
+        // the middle of every segment of its spine stands within a few metres of the ground under it
+        const a = verts[i * 3 + 1]!;
+        const b = verts[(i + 1) * 3 + 1]!;
+        const ground = parts.ctx.ground.heightAt((a.x + b.x) / 2, (a.z + b.z) / 2);
+        expect((a.y + b.y) / 2 - ground, `stream at ${a.x.toFixed(0)},${a.z.toFixed(0)}`).toBeLessThanOrEqual(STREAM_LIFT + 2.5);
+      }
+      expect(verts[verts.length - 2]!.y, 'runs downhill').toBeLessThan(verts[1]!.y);
+    }
+    parts.kit.dispose();
+  }, T);
+
+  it('draws every standing ramp as a flow: nothing above its wedge, its front and flanks reaching far under the water', () => {
+    const flow: THREE.Mesh[] = [];
+    runtime.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === 'caldera:rock:flow') flow.push(m); });
+    expect(flow.length).toBeGreaterThan(0);
+    const v = new THREE.Vector3();
+    for (const def of layout.ramps) {
+      if (def.catastrophe || def.kind === 'railcar') continue;
+      const pose = createRampPose(def, spline);
+      const inv = new LFrame(pose.x, pose.y, pose.z, Math.atan2(-pose.fx, -pose.fz)).base.clone().invert();
+      const hw = def.width / 2;
+      const hl = def.length / 2;
+      let deck = 0;
+      let above = -Infinity;
+      let front = Infinity;
+      let side = 0;
+      for (const m of flow) {
+        const pos = m.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld).applyMatrix4(inv);
+          if (Math.abs(v.x) > hw + 3 || v.z < -hl - 3 || v.z > hl + 9) continue;
+          if (Math.abs(v.x) < hw - 0.4 && Math.abs(v.z) < hl - 0.1) {
+            above = Math.max(above, v.y - def.height * (0.5 - v.z / def.length));
+            deck++;
+          }
+          if (Math.abs(v.z) < hl) side = Math.max(side, Math.abs(v.x) - hw);
+          if (v.z > hl + 1 && Math.abs(v.x) < hw + 1) front = Math.min(front, v.y);
+        }
+      }
+      const name = `ramp at ${def.s.toFixed(0)}`;
+      expect(deck, name).toBeGreaterThan(200);
+      expect(above, name).toBeLessThanOrEqual(0.02);
+      expect(front, name).toBeLessThanOrEqual(-2.5);
+      expect(side, name).toBeLessThanOrEqual(RAMP_SHOULDER_M + 0.05);
+    }
+  }, T);
+});
+
+// ───────────────────────────── the GPU check script's stations (run on a machine with a WebGPU browser) ─────────────────────────────
 
 describe('dev/caldera-gpu-check.mjs stations', () => {
   interface Station { name: string; spec: string; kind: string; note: string }
@@ -456,5 +791,44 @@ describe('dev/caldera-gpu-check.mjs stations', () => {
       expect(list.some((s) => s.name.startsWith(part)), part).toBe(true);
     }
     expect(script.REVIEW.join(' ')).toMatch(/NOTHING is drawn over the screen/);
+  });
+});
+
+// ───────────────────────────── which way the arrows point ─────────────────────────────
+
+describe('caldera lit arrows', () => {
+  /** The two ends of a bar of length `len` at yaw `yaw`, as (right, back) offsets: local +x is right, local +z is back down the course. */
+  const ends = (yaw: number, len: number): Array<{ right: number; ahead: number }> =>
+    ([1, -1] as const).map((k) => ({ right: k * Math.sin(yaw) * len * 0.5, ahead: -k * Math.cos(yaw) * len * 0.5 }));
+
+  it('points every deck chevron over the lip: the two arms meet at the leading end', () => {
+    for (const x of [-9, 0, 7.5]) {
+      const arms = chevronArms(x, 2, 3.4);
+      expect(arms).toHaveLength(2);
+      for (const a of arms) {
+        const [p, q] = ends(a.yaw, a.len);
+        const lead = p!.ahead > q!.ahead ? p! : q!;
+        const trail = lead === p ? q! : p!;
+        expect(Math.abs(a.x + lead.right - x), 'leading end on the axis').toBeLessThan(Math.abs(a.x + trail.right - x));
+        expect(Math.abs(a.x + lead.right - x)).toBeLessThan(0.15);
+      }
+    }
+  });
+
+  it('leads every V on the run up to the leap and on its landing with the tip', () => {
+    for (const [name, dashes] of [['landing', landingDashes()], ['approach', approachBars()]] as const) {
+      for (const side of [-1, 1] as const) {
+        const arm = dashes.filter((d) => Math.sign(d.du) === side).sort((a, b) => Math.abs(a.du) - Math.abs(b.du));
+        expect(arm.length, name).toBeGreaterThan(0);
+        // further from the middle is further back
+        for (let i = 1; i < arm.length; i++) expect(arm[i]!.ds, `${name} arm ${side}`).toBeLessThan(arm[i - 1]!.ds);
+        for (const d of arm) {
+          // each dash lies along its arm: its leading end swings in toward the middle
+          const [p, q] = ends(d.turn, 2.7);
+          const lead = p!.ahead > q!.ahead ? p! : q!;
+          expect(Math.sign(lead.right), `${name} dash at ${d.du.toFixed(1)}`).toBe(-side);
+        }
+      }
+    }
   });
 });

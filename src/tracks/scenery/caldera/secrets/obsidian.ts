@@ -1,54 +1,136 @@
 /**
- * THE OBSIDIAN VAULT (hidden by a PANEL). Entry: level, through a breakable obsidian slab in the right wall of the second Gauntlet
+ * THE OBSIDIAN VAULT (hidden by a PANEL). Entry: level, through a breakable wall of obsidian in the right wall of the second Gauntlet
  * terrace, under a basalt arch.
  *
- * Clue (`obsidian-slab:wall`): the slab is 40 m long and 5 m tall, glossy black, flush with the right wall, with a thin hairline of fire
- * along its seam (a lit line, 0.12 m tall, brighter than the rock around it) and short cracks running down from it, under a basalt arch
- * of two jambs and a lintel that stands clear of the water. It is the only smooth, black face in a wall of rough rock, and the one thing
- * on that wall that glows. The shared destructible scenery draws the breakable box itself; this is its dressing, hidden with it the
- * moment it is smashed (`world.destroyed`).
- * Interior: the layout's cave shell (a glassy vault) lit by magma lamps, with lit edge posts on both water edges.
+ * Clue (`obsidian-slab:wall`): the wall of glossy black blades (drawn by ../gameplay/destructibles.ts as the breakable box itself) is
+ * 40 m long and 5 m tall, and fire runs through it: forked ember cracks climbing the faces of its blades, under a real arch of fanned
+ * basalt columns that stands in the wall behind. It is the only glassy black face in a wall of rough rock,
+ * and the one thing on that wall that glows. The cracks go the moment the wall is smashed (`world.destroyed`); the arch stays over
+ * the open vault.
+ * Interior: the layout's cave shell as a vault of glass: faceted obsidian blades standing from both walls and hanging from the roof,
+ * violet and orange glints, magma lamps and lit lanterns on both water edges.
  */
 import * as THREE from 'three/webgpu';
-import { GroupSink } from '../../dynamic/propGeo';
 import type { BuildContext, TrackFrame } from '../../kit/types';
+import { bladeScale, cluster, columnBetween, spike, talus } from '../art/geo';
+import { crack, LavaBatch, type LavaRow } from '../art/lava';
+import { rock } from '../art/materials';
+import { blocksRoute } from '../clear';
+import { shellPoint } from '../cavern';
+import { vaultBlades } from '../gameplay/destructibles';
+import { calderaFx } from '../fxKit';
 import { addEdgePosts, addLamps, addPart, nameGroup } from './kit';
 import type { SecretSite } from './plan';
 
 export const OBSIDIAN_CLUE = 'obsidian-slab';
 
 export function buildObsidian(ctx: BuildContext, site: SecretSite): void {
+  calderaFx(ctx);
   const g = site.geo;
+  const rnd = ctx.rng('secret:obsidian');
   const def = site.slab >= 0 ? ctx.layout.destructibles[site.slab] : undefined;
   if (def) {
-    const f: TrackFrame = ctx.frame(def.branch, def.s, def.u, 0);
-    const group = new THREE.Group();
-    nameGroup(group, OBSIDIAN_CLUE, 'wall');
-    group.position.set(f.x, f.y, f.z);
-    group.rotation.y = f.yaw;
-    const sink = new GroupSink(ctx.materials, ctx.q.castShadow);
-    const glass = sink.surface('carbon');
-    const rock = sink.surface('rock');
-    const fire = sink.emissive('#ff7a2e', 3.0);
+    const f: TrackFrame = { ...ctx.frame(def.branch, def.s, def.u, 0) };
+    const rx = f.rx;
+    const rz = f.rz;
+    const tx = f.tx / (Math.hypot(f.tx, f.tz) || 1);
+    const tz = f.tz / (Math.hypot(f.tx, f.tz) || 1);
     const W = def.width;
     const D = def.depth;
     const H = def.height;
-    // the slab (a hair larger than the breakable box it dresses, so the two never z-fight) and its seam
-    glass.boxAt(0, H / 2, 0, W + 0.2, H + 0.15, D + 0.2);
-    fire.boxAt(0, H * 0.5, 0, W + 0.3, 0.12, D + 0.3);
-    for (let k = -3; k <= 3; k++) fire.boxAt(0, H * 0.28, k * (D / 7), W + 0.3, H * 0.44, 0.07);
-    // the basalt arch: two jambs and a lintel standing clear of the water, past each end of the slab
-    // (relief in the wall: nothing of it stands inside the channel, whose edge is local x = W / 2 + 0.6)
-    const wall = W / 2 + 0.6;
-    for (const sgn of [-1, 1]) rock.boxAt(wall + 1.9, (H + 4) / 2, sgn * (D / 2 + 2.2), 3.8, H + 4, 4.4);
-    rock.boxAt(wall + 2.4, H + 2.4, 0, 4.8, 2.6, D + 8.8);
-    group.add(sink.flush(`${OBSIDIAN_CLUE}:slab`));
+    const point = (u: number, y: number, along: number): [number, number, number] => [f.x + rx * u + tx * along, f.y + y, f.z + rz * u + tz * along];
+    // ── the fire in the faces of the blades: a forked crack climbing every one but each fourth ──
+    const batch = new LavaBatch();
+    const p = new THREE.Vector3();
+    const q = new THREE.Vector3();
+    vaultBlades(ctx, def, f).forEach((b, k) => {
+      if (k % 4 === 3) return;
+      const tall = b.h + 0.8;
+      const climb = (from: number, to: number, lane: number, drift: number, wide: number, heat: number): void => {
+        const rows: LavaRow[] = [];
+        let off = lane;
+        for (let i = 0; i <= 7; i++) {
+          const t = from + ((to - from) * i) / 7;
+          off = Math.max(-0.45, Math.min(0.45, off + (rnd() - 0.5) * 0.28 + drift));
+          const sc = bladeScale(t);
+          const w = wide * (1 - (i / 7) * 0.75) * (0.7 + rnd() * 0.6);
+          p.set(-sc - 0.025 / b.sx, t, off * sc).applyMatrix4(b.m);
+          q.set(-sc - 0.025 / b.sx, t, off * sc + w / b.sz).applyMatrix4(b.m);
+          rows.push({ x: p.x, y: p.y, z: p.z, sx: q.x - p.x, sy: q.y - p.y, sz: q.z - p.z, along: t * tall + k * 3, heat: heat * (1 - (i / 7) * 0.35) });
+        }
+        batch.ribbon(rows, 3, 1);
+      };
+      const lane = (rnd() - 0.5) * 0.4;
+      climb(0.1, 0.5 + rnd() * 0.24, lane, (rnd() - 0.5) * 0.04, 0.15, 1.02);
+      if (k % 2 === 0) climb(0.26 + rnd() * 0.1, 0.5 + rnd() * 0.1, lane, k % 4 ? 0.09 : -0.09, 0.09, 0.8);
+    });
+    const group = new THREE.Group();
+    nameGroup(group, OBSIDIAN_CLUE, 'wall');
+    group.add(batch.mesh(ctx, `${OBSIDIAN_CLUE}:cracks`, 'crack')!);
     const idx = site.slab;
     addPart(ctx, group, 460, (_dt, _time, _cam, world) => {
       group.visible = !(world && world.destroyed[idx] === 1);
     });
-    // a warm light on the seam so the hairline lights the water in front of it
-    ctx.lights.add({ x: f.x, y: f.y + H * 0.5, z: f.z, color: '#ff7a2e', intensity: 420, distance: 50 });
+    // ── the arch over it, in the wall behind: fanned columns and a bundle at each jamb (none of it inside the channel) ──
+    const wall = W / 2 + 1.4;
+    const span = D / 2 + 2.5;
+    for (let k = 0; k <= 30; k++) {
+      const th = (Math.PI * k) / 30;
+      const a0 = Math.cos(th) * (span - 1);
+      const y0 = H + 0.6 + Math.sin(th) * 5.2;
+      const a1 = Math.cos(th) * (span + 3.5 + rnd() * 3);
+      const y1 = H + 2.4 + Math.sin(th) * (9 + rnd() * 4.5);
+      const from = point(wall + 0.3 + rnd() * 0.5, y0, a0);
+      const to = point(wall + 1.4 + rnd(), y1, a1);
+      columnBetween(rock(ctx, 'basalt', from[0], from[2], f.y), from[0], from[1], from[2], to[0], to[1], to[2], 1.1 + rnd() * 0.5, k, rnd() * 2);
+      if (k % 5 === 2) {
+        const p = point(wall + 0.5, y0 + 0.2, a0);
+        spike(rock(ctx, 'obsidian', p[0], p[2]), p[0], p[1], p[2], 0.5, 1.2 + rnd() * 1.6, k, rnd() * 6);
+      }
+    }
+    for (const end of [-1, 1]) {
+      const p = point(wall + 2.4, 0, end * (span + 1.6));
+      const keep = (x: number, z: number): boolean => blocksRoute(ctx, x, f.y + 1, z, 0.3);
+      cluster(rock(ctx, 'basalt', p[0], p[2], f.y), p[0], f.y - 6, p[2], 3.1, H + 12, rnd, { col: 1.1, taper: 0.55, skip: keep });
+      talus(rock(ctx, 'obsidian', p[0], p[2], f.y), p[0] - rx * 2.4, f.y - 0.3, p[2] - rz * 2.4, 2, 4, 0.8, rnd);
+    }
+    const lamp = point(-W / 2 - 3, H * 0.6, 0);
+    ctx.lights.add({ x: lamp[0], y: lamp[1], z: lamp[2], color: '#ff7a2e', intensity: 420, distance: 50 });
+  }
+
+  // ───── the vault of glass ─────
+  const tun = ctx.terrain.tunnels.find((t) => t.def.branch === site.branch);
+  if (tun) {
+    const glow = new LavaBatch();
+    for (let s = tun.def.s0 + 6, k = 0; s < tun.def.s1 - 5; s += 7 + rnd() * 5, k++) {
+      const side = k % 2;
+      const t = side ? 0.9 - rnd() * 0.08 : 0.1 + rnd() * 0.08;
+      const root = shellPoint(ctx, tun, s, side ? 0.985 : 0.015, 0);
+      const frame = ctx.frame(site.branch, s, 0, 0);
+      if (blocksRoute(ctx, root[0], frame.y + 1, root[2], 0.2)) continue;
+      // a fan of blades from the foot of the wall
+      for (let b = 0; b < 3; b++) {
+        const tip = shellPoint(ctx, tun, s + (b - 1) * 2.4 + rnd(), t + (side ? -1 : 1) * rnd() * 0.07, 0.9 + rnd() * 1.1);
+        columnBetween(rock(ctx, 'obsidian', root[0], root[2], frame.y), root[0], frame.y - 1.4, root[2], tip[0], tip[1] + (b === 1 ? 2 : 0), tip[2], 0.34 + rnd() * 0.5, 1 + (b % 3), rnd() * 3);
+      }
+      if (k % 2 === 0) {
+        const top = shellPoint(ctx, tun, s + 2, 0.34 + rnd() * 0.32, 0.1);
+        for (let b = 0; b < 3; b++) spike(rock(ctx, 'obsidian', top[0], top[2]), top[0] + (rnd() - 0.5) * 2.6, top[1] + 0.4, top[2] + (rnd() - 0.5) * 2.6, 0.4 + rnd() * 0.5, 2 + rnd() * 4.5, b + k, rnd() * 6, (rnd() - 0.5) * 0.34);
+      }
+      if (k % 3 === 0) {
+        const p = shellPoint(ctx, tun, s + 3, side ? 0.74 : 0.26, 0.5);
+        ctx.kit.emissive(k % 6 === 0 ? '#a45cff' : '#ff8a30', 2.6, p[0], p[2]).sphereAt(p[0], p[1], p[2], 0.3, 0.46, 0.3, 5, 3);
+        const w = shellPoint(ctx, tun, s + 1, side ? 0.995 : 0.005, 0.3);
+        crack(glow, w[0], w[2], () => frame.y + 0.5, rnd, { width: 0.22, length: 5 + rnd() * 5, heading: Math.atan2(frame.tz, frame.tx), heat: 0.8, branches: 2 });
+      }
+    }
+    const mesh = glow.mesh(ctx, 'caldera:obsidianVeins', 'crack');
+    if (mesh) {
+      const holder = new THREE.Group();
+      nameGroup(holder, 'caldera:vault', 'veins');
+      holder.add(mesh);
+      addPart(ctx, holder, 420);
+    }
   }
   addEdgePosts(ctx, site, 8, g.length - 8);
   addLamps(ctx, site, [0.3, 0.55, 0.8]);

@@ -95,7 +95,10 @@ function outer(
   const l4 = landRel(base + fl);
   d[o + 4] = dc + base + fl; h[o + 4] = l4 + (env.fill && useLand ? 0 : hill * 0.6 * nzAt(base + fl));
   d[o + 3] = dc + base + 0.4 * fl; h[o + 3] = hc + (l4 - hc) * 0.55 + hill * nzAt(base + 0.4 * fl);
-  if (env.fill && useLand) {
+  if (spec.shortSkirt) {
+    // the ribbon ends in a face of rock that drops far under any ground: no edge of it is ever seen with sky beneath
+    d[o + 5] = dc + base + fl + 3; h[o + 5] = Math.min(h[o + 4]!, hc) - 72;
+  } else if (env.fill && useLand) {
     d[o + 5] = dc + base + fl + 90; h[o + 5] = landRel(base + fl + 90) - 4;
   } else {
     d[o + 5] = dc + base + fl + 36; h[o + 5] = Math.min(h[o + 4]!, landRel(base + fl + 36)) - 90;
@@ -144,6 +147,7 @@ function fillRise(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, h
     h[WET_NODES + i] = h[4]! + (tmpH[i]! - h[4]!) * scale;
   }
   const crest = crestNode(Ns);
+  if (spec.faults) breakLedges(spec.faults, env, d, h, crest);
   outer(spec, env, d[crest]!, h[crest]!, d, h, true);
   // rock noise on everything above the foot; strongest on faces, damped near the top ledge
   const K = nodeCount(Ns);
@@ -161,6 +165,31 @@ function fillRise(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, h
   // keep node heights monotone on the face so triangles never fold
   for (let i = WET_NODES; i < outerStart(Ns); i++) h[i] = Math.max(h[i]!, h[i - 1]! + 0.05);
   // the very top of the crest must stay at the crest height exactly
+}
+
+/** A fixed value in 0..1 for lattice point (i, k). */
+const lattice = (i: number, k: number, salt: number): number => {
+  const v = Math.sin(i * 127.1 + k * 311.7 + salt * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** WallSpec.faults: shift each stratum block by block along the cliff (pure function of the along-track coordinate). */
+function breakLedges(faults: number, env: ProfileEnv, d: { [i: number]: number }, h: { [i: number]: number }, crest: number): void {
+  for (let k = 0; k < env.Ns; k++) {
+    const at = env.s / 23 + k * 0.37 + lattice(Math.floor(env.s / 61), k, 3) * 0.35;
+    const i = Math.floor(at);
+    // a block holds level for most of its length and steps to the next over the last of it
+    const t = smoothstep(0.7, 1, at - i);
+    const block = (salt: number): number => lattice(i, k, salt) + (lattice(i + 1, k, salt) - lattice(i, k, salt)) * t - 0.5;
+    const lift = block(1) * faults * (k === env.Ns - 1 ? 0.35 : 1);
+    const proud = block(2) * faults * 1.15;
+    for (let j = 0; j < 3; j++) {
+      const n = WET_NODES + 3 * k + j;
+      if (n >= crest) continue;
+      h[n] = clamp(h[n]! + lift, h[4]! + 0.1, h[crest]! - (crest - n) * 0.12);
+      d[n] = Math.max(d[4]!, d[n]! + proud);
+    }
+  }
 }
 
 function fillDrop(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, h: { [i: number]: number }): void {

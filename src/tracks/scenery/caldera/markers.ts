@@ -19,10 +19,14 @@
  * a lit marker (emissive >= 4 HDR) stands within 36 m of every point of the line. So the next 150 m of the route is always
  * delimited by lit points, whatever the fog (which is 2 % at 150 m: linear from 120 m) and the embers (small additive points) do.
  */
+import * as THREE from 'three/webgpu';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { xf } from '../kit/GeoBuilder';
+import { column, COLUMN_VARIANTS } from './art/geo';
+import { rock } from './art/materials';
+import { blocksRoute, inMouth } from './clear';
 import { MARKER_SPACING } from './flash';
-import { PAL, site, siteScratch, column, turnOver } from './common';
+import { PAL, lowKind, site, siteScratch, turnOver } from './common';
 import { geyserSites, inCave, spacingAt, zonesOf, type Zone } from './sites';
 
 export type PostReason = 'straight' | 'corner' | 'tight' | 'squeeze' | 'drop' | 'geyser' | 'cave' | 'start';
@@ -197,52 +201,118 @@ const CHEVRON_B = [
   0.1, 1.3, 1.0, 1.3, 1.9, 0, 1.0, -1.3, 0.1, -1.3, 1.0, 0,
 ];
 
-const LANTERN_I = { post: 5.0, tall: 8.0, stud: 3.2, band: 3.0, arrow: 4.6, seam: 3.6 } as const;
+const LANTERN_I = { post: 4.2, tall: 6.0, stud: 3.0, band: 2.4, arrow: 2.7, buoy: 3.6 } as const;
+
+/** True when a marker standing at (x, y, z) beside main distance s would stand in a doorway mouth or in a hidden route's water. */
+export function markerBlocked(ctx: BuildContext, s: number, side: -1 | 1, x: number, y: number, z: number): boolean {
+  return inMouth(s, side, 1) || blocksRoute(ctx, x, y + 1, z, 2.2);
+}
+
+/** In a doorway the edge is marked by a lamp float flat on the water: nothing stands where a boat may turn in. */
+function buildFloat(ctx: BuildContext, s: number, side: -1 | 1): void {
+  const f = site(ctx, s, 0, 0);
+  const p = site(ctx, s, side * (f.halfWidth - 0.5), 0);
+  // where a hidden route runs through the main's edge, that edge is the route's water: nothing is set down in it
+  if (blocksRoute(ctx, p.x, p.y, p.z, -2)) return;
+  const col = side < 0 ? PAL.left : PAL.right;
+  rock(ctx, 'obsidian', p.x, p.z, p.y, false).cylAt(p.x, p.y - 0.2, p.z, 0.85, 0.6, 0.36, 6, 'top');
+  ctx.kit.emissive(col, LANTERN_I.buoy, p.x, p.z).cylAt(p.x, p.y + 0.16, p.z, 0.4, 0.22, 0.12, 6, 'top');
+}
+
+/** An iron brazier on a stone shaft with the lantern seated in it. */
+function brazier(ctx: BuildContext, x: number, y: number, z: number, size: number, col: string, glow: number, yaw: number): void {
+  const iron = ctx.kit.surface(lowKind(ctx, 'rustSteel'), x, z, false);
+  const full = ctx.quality === 'ultra' || ctx.quality === 'high';
+  iron.cylAt(x, y, z, size * 0.36, size * 0.66, size * 0.42, full ? 5 : 4, 'bottom');
+  // (the rim hoop on the beacons only: three hundred bowls are too many to give each one a rim)
+  if (ctx.quality === 'ultra' && size > 1.5) iron.cylAt(x, y + size * 0.42, z, size * 0.74, size * 0.74, size * 0.1, 6, 'none');
+  const em = ctx.kit.emissive(col, glow, x, z);
+  em.boxAt(x, y + size * 0.6, z, size * 0.66, size * 0.62, size * 0.66, yaw + 0.78, 0.1, 0.12);
+}
 
 function buildPost(ctx: BuildContext, p: PostSpec): void {
-  const rock = ctx.kit.surface('rock', p.x, p.z, false);
-  const col = p.side < 0 ? PAL.left : PAL.right;
+  if (markerBlocked(ctx, p.s, p.side, p.x, p.y, p.z)) { buildFloat(ctx, p.s, p.side); return; }
+  const water = p.y + 0.3;
+  const g = rock(ctx, 'basalt', p.x, p.z, water, false);
   const top = p.ly - p.y;
+  const v = Math.abs(Math.floor(p.s * 0.37)) % COLUMN_VARIANTS;
   if (p.side < 0) {
-    // magma-lit post: a basalt column, a glowing band and a lantern cap
-    column(rock, p.x, p.y, p.z, p.tall ? 0.62 : 0.5, p.tall ? 0.46 : 0.38, top, 6, p.yaw);
-    const em = ctx.kit.emissive(col, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.x, p.z);
-    const sz = p.tall ? 1.7 : 1.05;
-    em.boxAt(p.lx, p.ly + sz * 0.5, p.lz, sz, sz * 0.85, sz, p.yaw);
-    ctx.kit.emissive(col, LANTERN_I.band, p.x, p.z).cylAt(p.x, p.y + top * 0.5, p.z, 0.56, 0.56, 0.3, 6, 'both');
+    // magma post (left): one stout basalt shaft with two short stubs at its foot, an iron brazier on top, a glowing joint low down
+    column(g, p.x, p.y - 0.4, p.z, p.tall ? 0.92 : 0.72, top + 0.4, 0, p.yaw);
+    if (ctx.quality === 'ultra' || ctx.quality === 'high') column(g, p.x + 0.72, p.y - 0.4, p.z + 0.38, 0.48, top * 0.3, v, p.yaw + 0.5);
+    if (ctx.quality === 'ultra' || ctx.quality === 'high') ctx.kit.emissive(PAL.left, LANTERN_I.band, p.x, p.z).cylAt(p.x, p.y + top * 0.56, p.z, p.tall ? 0.9 : 0.7, p.tall ? 0.9 : 0.7, 0.16, 6, 'none');
+    brazier(ctx, p.x, p.y + top - 0.12, p.z, p.tall ? 1.75 : 1.2, PAL.left, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.yaw);
   } else {
-    // glowing basalt cairn: three stacked rock discs with glowing seams and a glowing crown
-    const discs = p.tall ? 5 : 3;
-    const dh = top / discs;
-    for (let i = 0; i < discs; i++) {
-      const r = (p.tall ? 0.9 : 0.78) * (1 - i * 0.14);
-      column(rock, p.x, p.y + i * dh, p.z, r, r * 0.82, dh * 0.82, 6, p.yaw + i * 0.5);
-      ctx.kit.emissive(col, LANTERN_I.seam, p.x, p.z).cylAt(p.x, p.y + i * dh + dh * 0.82, p.z, r * 0.8, r * 0.8, dh * 0.18, 6, 'both');
+    // cairn (right): rough hexagonal blocks stacked and turned, the lantern seated in the top block's crown
+    const blocks = ctx.quality === 'ultra' || ctx.quality === 'high' ? (p.tall ? 4 : 3) : 2;
+    let y = p.y - 0.5;
+    for (let i = 0; i < blocks; i++) {
+      const r = (p.tall ? 1.35 : 1.08) * (1 - i * 0.17);
+      const h = ((top + 0.5) / blocks) * (i === 0 ? 1.08 : 0.97);
+      column(g, p.x + Math.sin(p.s + i * 2.1) * 0.14, y, p.z + Math.cos(p.s + i * 1.7) * 0.14, r, h, (v + i) % COLUMN_VARIANTS, p.yaw + i * 0.62);
+      y += h * 0.97;
     }
-    const cr = p.tall ? 1.1 : 0.7;
-    ctx.kit.emissive(col, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.x, p.z).sphereAt(p.lx, p.ly + cr * 0.55, p.lz, cr, cr * 0.8, cr, 8, 5);
+    if (ctx.quality === 'ultra' || ctx.quality === 'high') ctx.kit.emissive(PAL.right, LANTERN_I.band, p.x, p.z).cylAt(p.x, p.y + top / blocks - 0.2, p.z, (p.tall ? 1.16 : 0.92), (p.tall ? 1.16 : 0.92), 0.14, 6, 'none');
+    brazier(ctx, p.x, p.y + top - 0.18, p.z, p.tall ? 1.7 : 1.15, PAL.right, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.yaw);
   }
 }
 
-function buildStud(ctx: BuildContext, st: StudSpec): void {
+function buildStud(ctx: BuildContext, st: StudSpec, i: number): void {
+  if (inMouth(st.s, st.side, 0) || blocksRoute(ctx, st.x, st.y, st.z, -1.5)) return;
+  // medium draws every other stud and low every fourth: the rows still read, at a fraction of the cost
+  if (ctx.quality === 'medium' && Math.floor(i / 2) % 2 === 1) return;
+  if (ctx.quality === 'low' && Math.floor(i / 2) % 4 !== 0) return;
   const col = st.side < 0 ? PAL.left : PAL.right;
-  ctx.kit.emissive(col, LANTERN_I.stud, st.x, st.z).boxAt(st.x, st.y, st.z, 0.7, 0.34, 0.5, st.yaw);
+  // a squat glowing shard, four facets: there are nearly two thousand of them
+  ctx.kit.emissive(col, LANTERN_I.stud, st.x, st.z).add(studGeo(), xf(st.x, st.y - 0.14, st.z, 0.4, 0.36, 0.32, st.yaw + 0.4));
+}
+
+let stud: THREE.BufferGeometry | null = null;
+/** Unit four-sided pyramid (no base): half widths 1, height 1. */
+function studGeo(): THREE.BufferGeometry {
+  if (stud) return stud;
+  const c: Array<[number, number, number]> = [[1, 0, 0], [0, 0, 1], [-1, 0, 0], [0, 0, -1]];
+  const v: number[] = [];
+  for (let k = 0; k < 4; k++) v.push(0, 1, 0, ...c[(k + 1) % 4]!, ...c[k]!);
+  stud = new THREE.BufferGeometry();
+  stud.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  stud.computeVertexNormals();
+  return stud;
 }
 
 function buildArrow(ctx: BuildContext, a: ArrowSpec): void {
-  const rock = ctx.kit.surface('rock', a.x, a.z, false);
-  column(rock, a.x, a.y, a.z, 0.5, 0.38, a.h - 1.6, 6, a.yaw);
   // the board faces the oncoming boat: local +Z points back along the course at this yaw; right turns point +X, left turns -X
   const flip = a.turn > 0 ? -1 : 1;
+  if (markerBlocked(ctx, a.s, a.side, a.x, a.y, a.z)) {
+    // in a doorway the chevron lies flat on the water just inside the edge
+    const f = site(ctx, a.s, 0, 0);
+    const p = site(ctx, a.s, a.side * (f.halfWidth - 3.2), 0);
+    if (blocksRoute(ctx, p.x, p.y, p.z, -3)) return;
+    // dimmer and smaller than a board's: at the boat's own height a board's brightness bloomed into a pale slab on the water
+    const em = ctx.kit.emissive(PAL.arrow, LANTERN_I.arrow * 0.5, p.x, p.z);
+    for (const prof of [CHEVRON, CHEVRON_B]) {
+      const pts = prof.slice();
+      if (flip < 0) for (let i = 0; i < pts.length; i += 2) pts[i] = -pts[i]!;
+      em.prism(xf(p.x, p.y + 0.14, p.z, 0.6, 0.6, 1, a.yaw, -Math.PI / 2), flip < 0 ? mirrorWinding(pts) : pts, 0.08);
+    }
+    return;
+  }
+  const g = rock(ctx, 'basalt', a.x, a.z, a.y + 0.3, false);
+  const cy = Math.cos(a.yaw);
+  const sy = Math.sin(a.yaw);
+  for (const sg of [-1.5, 1.5]) column(g, a.x + cy * sg, a.y - 0.5, a.z - sy * sg, 0.44, a.h - 0.8, sg > 0 ? 1 : 2, a.yaw);
+  // a dark glass backing slab in a stone frame, so the chevron reads against any glow behind it
+  rock(ctx, 'obsidian', a.x, a.z, -1000, false).boxAt(a.x, a.y + a.h, a.z, 4.6, 3.3, 0.28, a.yaw);
+  const cap = rock(ctx, 'basalt', a.x, a.z, -1000, false);
+  cap.boxAt(a.x, a.y + a.h + 1.86, a.z, 5.1, 0.46, 0.62, a.yaw);
+  cap.boxAt(a.x, a.y + a.h - 1.82, a.z, 4.9, 0.36, 0.56, a.yaw);
   const em = ctx.kit.emissive(PAL.arrow, LANTERN_I.arrow, a.x, a.z);
   for (const prof of [CHEVRON, CHEVRON_B]) {
     const pts = prof.slice();
     if (flip < 0) for (let i = 0; i < pts.length; i += 2) pts[i] = -pts[i]!;
     // 0.2 m in front of the slab (local +Z toward the boat) so the two never fight for the same pixels
-    em.prism(xf(a.x + Math.sin(a.yaw) * 0.2, a.y + a.h, a.z + Math.cos(a.yaw) * 0.2, 1, 1, 1, a.yaw), flip < 0 ? mirrorWinding(pts) : pts, 0.2);
+    em.prism(xf(a.x + sy * 0.2, a.y + a.h, a.z + cy * 0.2, 0.92, 0.92, 1, a.yaw), flip < 0 ? mirrorWinding(pts) : pts, 0.12);
   }
-  // a dark-lit backing slab so the chevron reads against any glow behind it
-  rock.boxAt(a.x, a.y + a.h, a.z, 4.4, 3.2, 0.3, a.yaw);
 }
 
 /** Mirroring flips the winding of a profile; the prism handles either, so this only keeps the vertex order tidy. */
@@ -252,20 +322,29 @@ function mirrorWinding(p: number[]): number[] {
   return out;
 }
 
-/** The light-pool sources of the markers: a point light at every other post pair and at every arrow board (steady, no pulse). */
+/**
+ * The light-pool sources of the markers: a point light at every other post pair and at every arrow board (steady, no pulse). Each
+ * hangs out over the water below its lantern: against the rock it only burns a hot oval into the wall.
+ */
 function addMarkerLights(ctx: BuildContext, plan: MarkerPlan): void {
+  const inward = (s: number, side: -1 | 1, x: number, z: number, d: number): [number, number] => {
+    const f = siteScratch(ctx, s, 0, 0);
+    return [x - f.rx * side * d, z - f.rz * side * d];
+  };
   for (let i = 0; i < plan.posts.length; i += 4) {
     for (let j = 0; j < 2 && i + j < plan.posts.length; j++) {
       const p = plan.posts[i + j]!;
+      const [x, z] = inward(p.s, p.side, p.lx, p.lz, 3.4);
       ctx.lights.add({
-        x: p.lx, y: p.ly + 0.3, z: p.lz, color: p.side < 0 ? PAL.left : PAL.right,
-        intensity: p.tall ? 520 : 360, distance: p.tall ? 54 : 40,
+        x, y: p.y + Math.min(p.ly - p.y, 3.2), z, color: p.side < 0 ? PAL.left : PAL.right,
+        intensity: p.tall ? 360 : 250, distance: p.tall ? 54 : 40,
       });
     }
   }
   for (const a of plan.arrows) {
     if (a.lead === 0 && Math.round(a.s) % 2 === 1) continue;
-    ctx.lights.add({ x: a.x, y: a.y + a.h, z: a.z, color: PAL.arrow, intensity: 380, distance: 44 });
+    const [x, z] = inward(a.s, a.side, a.x, a.z, 3.8);
+    ctx.lights.add({ x, y: a.y + a.h - 1.6, z, color: PAL.arrow, intensity: 240, distance: 44 });
   }
 }
 
@@ -273,7 +352,7 @@ function addMarkerLights(ctx: BuildContext, plan: MarkerPlan): void {
 export function buildMarkers(ctx: BuildContext): MarkerPlan {
   const plan = planMarkers(ctx);
   for (const p of plan.posts) buildPost(ctx, p);
-  for (const st of plan.studs) buildStud(ctx, st);
+  plan.studs.forEach((st, i) => buildStud(ctx, st, i));
   for (const a of plan.arrows) buildArrow(ctx, a);
   addMarkerLights(ctx, plan);
   return plan;

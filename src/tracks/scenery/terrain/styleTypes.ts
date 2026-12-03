@@ -53,6 +53,17 @@ export interface WallSpec {
   upperFrom: number;
   /** Material of the outer land (columns past the crest: plateau, fall-away); absent = the upper material. */
   landMaterial?: MaterialKind;
+  /**
+   * ADDITIVE, opt-in: the ribbon ends in a steep face of rock dropping far under the ground (the last column) instead of settling
+   * onto the land function 90 m further out. For channels that lie beside or above one another: those far heights are squeezed up
+   * against them as blades, and where the far end is cut away over lower water the ribbon's edge hangs with sky beneath it.
+   */
+  shortSkirt?: boolean;
+  /**
+   * ADDITIVE, opt-in (rise walls): the strata are broken into blocks a couple of dozen metres long, each shifted up or down by up to
+   * half of this and standing out or back by as much, so no ledge runs ruler-straight along a cliff. The crest and foot stay put.
+   */
+  faults?: number;
 }
 
 export interface WallBlend {
@@ -215,6 +226,8 @@ export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): Wa
   out.material = src.material;
   out.upperMaterial = src.upperMaterial;
   out.upperFrom = src.upperFrom;
+  if (src.shortSkirt) out.shortSkirt = true;
+  else delete out.shortSkirt;
   return out;
 }
 

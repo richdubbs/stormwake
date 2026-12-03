@@ -10,7 +10,7 @@
  * update() allocates nothing: phases/orientations are precomputed and scratch objects are shared.
  */
 import * as THREE from 'three/webgpu';
-import type { PickupKind } from '../../../core/types';
+import type { PickupKind, PlayableTrackId } from '../../../core/types';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, LightSource, SceneryModule, TrackFrame } from '../kit/types';
 import { FloatSet, pickupRides } from './floating';
@@ -34,6 +34,15 @@ const LOOK: Record<PickupKind, Look> = {
 };
 
 const POP_SECONDS = 0.15;
+/**
+ * The gold canister's beacon shaft. A course may stand a slim faint one of its own (opt-in) where the tall one draws a solid column
+ * across its dark tunnels: `nearFade` thins it away as the camera closes, `underRoofs` stops it short of a tunnel's roof.
+ */
+type GoldShaft = { radiusBottom: number; radiusTop: number; height: number; color: string; intensity: number; flicker: number; nearFade?: number; underRoofs?: boolean };
+const GOLD_SHAFT_DEFAULT: GoldShaft = { radiusBottom: 0.9, radiusTop: 2.2, height: 320, color: '#ffd000', intensity: 2.6, flicker: 0.12 };
+const GOLD_SHAFT: Partial<Record<PlayableTrackId, GoldShaft>> = {
+  caldera: { radiusBottom: 0.26, radiusTop: 0.55, height: 12, color: '#ffd000', intensity: 0.9, flicker: 0.05, nearFade: 26, underRoofs: true },
+};
 const CULL_PICKUP = 520; // m: canisters/rings beyond this are not drawn (gold beams always are)
 
 function buildCapsGeometry(detail = 1): THREE.BufferGeometry {
@@ -139,7 +148,11 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
   for (let i = 0; i < n; i++) {
     const kind = kinds[i]!;
     if (kind === 'gold') {
-      const beam = ctx.fx.beam({ radiusBottom: 0.9, radiusTop: 2.2, height: 320, color: '#ffd000', intensity: 2.6, flicker: 0.12 });
+      const { underRoofs, ...shaft } = GOLD_SHAFT[ctx.layout.id] ?? GOLD_SHAFT_DEFAULT;
+      const p = pickups[i]!;
+      const roof = underRoofs ? ctx.layout.tunnels.find((t) => t.branch === p.branch && p.s >= t.s0 && p.s <= t.s1) : undefined;
+      if (roof) shaft.height = Math.max(3, Math.min(shaft.height, ctx.frame(p.branch, p.s, p.u, 0, f).y + roof.height - 1.5 - (py[i]! - 0.5)));
+      const beam = ctx.fx.beam(shaft);
       beam.position.set(px[i]!, py[i]! - 0.5, pz[i]!);
       beam.frustumCulled = true;
       owner.obj(beam, ctx.root);

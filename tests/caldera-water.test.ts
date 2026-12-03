@@ -96,21 +96,63 @@ describe('caldera built water dressing', () => {
   beforeAll(() => { runtime = buildTrackRuntime({ layout, spline, materials, quality: 'high', bus: new EventBus() }); }, T);
   afterAll(() => { runtime.dispose(); materials.dispose(); });
 
-  it('covers the whole arc with the vortex sprite field and keeps it a world-space, depth-tested field', () => {
-    const info = whirlpoolInfo()!;
+  const named = (name: string): THREE.Mesh | null => {
     let mesh: THREE.Mesh | null = null;
-    runtime.group.traverse((o) => { if (o.name === 'caldera:vortex') mesh = o as THREE.Mesh; });
-    expect(mesh).not.toBeNull();
-    const m = mesh as unknown as THREE.Mesh;
+    runtime.group.traverse((o) => { if (o.name === name) mesh = o as THREE.Mesh; });
+    return mesh;
+  };
+
+  it('covers the whole arc with foam bands lying ON the banked water, world-space and depth-tested', () => {
+    const info = whirlpoolInfo()!;
+    const m = named('caldera:vortex')!;
+    expect(m).not.toBeNull();
     const box = m.geometry.boundingBox!;
-    expect(box).not.toBeNull();
     const reach = info.arc.radius + info.arc.halfWidth;
     expect(box.min.x).toBeLessThanOrEqual(info.arc.cx - reach * 0.5);
     expect(box.max.x).toBeGreaterThanOrEqual(info.arc.cx + reach * 0.5);
     expect(box.max.z - box.min.z).toBeGreaterThan(reach);
     expect((m.material as THREE.Material).depthTest).toBe(true);
-    expect(info.sprites).toBeGreaterThan(200);
+    expect(info.bands).toBeGreaterThan(80);
     expect(info.circleError).toBeLessThan(1.5);
+    // every vertex of every band floats just over the water of its own place on the arc: no domes, nothing buried
+    const sm = createTrackSample();
+    const pos = m.geometry.getAttribute('position');
+    const c = whirlpoolCentre(createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() }).ctx);
+    const span = c.s1 - c.s0;
+    const sweep = info.arc.sweep;
+    for (let i = 0; i < pos.count; i += 7) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      let a = Math.atan2(z - info.arc.cz, x - info.arc.cx) - info.arc.th0;
+      while (a / sweep < -0.17) a += Math.sign(sweep) * Math.PI * 2;
+      while (a / sweep > 1.17) a -= Math.sign(sweep) * Math.PI * 2;
+      const s = c.s0 + (a / sweep) * span;
+      spline.sampleAt(0, s, 0, sm);
+      const u = (x - sm.cx) * sm.rx + (z - sm.cz) * sm.rz;
+      const water = sm.cy + u * sm.bankTan;
+      const lift = pos.getY(i) - water;
+      expect(lift, `band vertex ${i} at s ${s.toFixed(0)} u ${u.toFixed(0)}`).toBeGreaterThan(0.02);
+      expect(lift, `band vertex ${i} at s ${s.toFixed(0)} u ${u.toFixed(0)}`).toBeLessThan(0.75);
+    }
+  });
+
+  it('draws the booster of the whirlpool as water only: no conduit, arches, beams or plumes of the shared set', () => {
+    const info = whirlpoolInfo()!;
+    expect(info.wakeArcs).toBeGreaterThan(20);
+    const banned: string[] = [];
+    runtime.group.traverse((o) => { if (/vortex-line|vortex-spiral|vortex-plumes|pulseStrip/.test(o.name)) banned.push(o.name); });
+    expect(banned).toEqual([]);
+    const wake = named('caldera:boostWake')!;
+    const pos = wake.geometry.getAttribute('position');
+    const sm = createTrackSample();
+    const booster = vortexBoosters(createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() }).ctx)[0]!;
+    let highest = -Infinity;
+    for (let i = 0; i < pos.count; i += 5) {
+      spline.sampleAt(0, (booster.s0 + booster.s1) / 2, 0, sm);
+      highest = Math.max(highest, pos.getY(i) - sm.cy);
+    }
+    // nothing of the booster stands over the water: its highest vertex is within the bank of the surface
+    expect(highest).toBeLessThan(6);
   });
 
   it('lets the lava falls end at the sea or the bank, never in the sea floor', () => {
