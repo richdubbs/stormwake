@@ -68,15 +68,15 @@ const SUBMERGED_MAX = 1.0;
  * the measurement rounded up by 0.1 m, so a ramp that gets worse fails, and one that is fixed leaves a stale-bound warning below.
  */
 const KNOWN_WATER: Readonly<Record<string, { step?: number; sunk?: number; why: string }>> = {
-  'caldera:0': { step: 0.95, why: 'reef at 1 m: foot 0.84 m over the water on one side' },
-  'caldera:1': { step: 1.15, why: 'reef: foot up to 1.04 m over the water' },
-  'caldera:2': { step: 1.5, why: 'stone: foot up to 1.37 m over the water' },
+  // v0.4.0 courses: the ramps are fitted to the grade of the track along their axis (fitRampsToGrade, src/tracks/ramps.ts), so what is
+  // left is the CROSS slope of a banked or sloping channel (the wedge is flat across its width) and the swell.
+  'caldera:0': { step: 0.95, why: 'reef: foot 0.84 m over the water on one side (cross slope and swell)' },
+  'caldera:1': { step: 0.95, why: 'reef: foot up to 0.83 m over the water' },
+  'caldera:2': { step: 0.6, why: 'stone: foot 0.5 m over the water' },
   'caldera:4': { step: 0.7, why: 'railcar: foot 0.6 m over the water' },
-  'frostmaw:0': { step: 1.35, sunk: 2.2, why: 'calving ramp: foot from 2.09 m under to 1.25 m over the water across its width (banked channel)' },
-  'frostmaw:3': { step: 1.5, why: 'wood: foot up to 1.41 m over the water' },
-  'frostmaw:5': { step: 2.7, why: 'stone: foot from 0.52 m under to 2.56 m over the water across its width' },
-  'kowloon:2': { step: 0.9, why: 'wood: foot up to 0.79 m over the water' },
-  'kowloon:4': { step: 0.9, why: 'monorail railcar: foot 0.78 m over the water' },
+  'frostmaw:0': { step: 1.65, sunk: 1.95, why: 'calving ramp on the banked glacier corner: foot from 1.83 m under to 1.51 m over the water across its width (cross slope)' },
+  'frostmaw:3': { step: 0.65, why: 'wood: foot up to 0.51 m over the water' },
+  'frostmaw:5': { step: 1.75, sunk: 1.55, why: 'stone on the swell dip of the Ice-Bridge Vault: foot from 1.43 m under to 1.64 m over the water across its width' },
   'synesthesia:0': { step: 1.35, why: 'stone: foot 1.25 m over the water (sloping channel)' },
   'synesthesia:1': { sunk: 1.45, why: 'beat ramp: foot 1.1-1.34 m under the water of the sloping channel' },
   'synesthesia:2': { sunk: 2.3, why: 'beat ramp: foot 1.9-2.2 m under the water of the sloping channel' },
