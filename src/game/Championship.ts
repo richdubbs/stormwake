@@ -257,6 +257,28 @@ export function startChampionship(
   return new Championship(cls, boat, livery, gold, seed);
 }
 
+/**
+ * True for a saved tour that is intact but was begun on another course list than today's (a tour begun before the five-course
+ * tour opened, say). `loadChampionship` drops it by design; the menu uses this to tell the player so instead of letting
+ * the unfinished tour vanish. A tour with no round played, or anything damaged, is not worth a word.
+ */
+export function isTourFromOlderList(json: string): boolean {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return false;
+  }
+  if (typeof data !== 'object' || data === null) return false;
+  const d = data as Record<string, unknown>;
+  if (d.v !== VERSION || typeof d.cls !== 'string' || !CLASSES.includes(d.cls as BoatClass)) return false;
+  if (!Array.isArray(d.seeds) || d.seeds.length === 0) return false;
+  const cls = d.cls as BoatClass;
+  const made = d.it === undefined ? itineraryKey(LEGACY_ITINERARIES[cls]) : d.it;
+  return typeof made === 'string' && made !== itineraryKey(ITINERARIES[cls])
+    && (made === itineraryKey(LEGACY_ITINERARIES[cls]) || made === itineraryKey(FULL_ITINERARIES[cls]));
+}
+
 const isInt = (v: unknown, lo: number, hi: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 

@@ -77,8 +77,11 @@ their key bindings did not change; a key press switches the hints back to keyboa
 
 ## Touch mode
 
-On when the browser reports a touch screen (a real touch, or a coarse pointer). Force it with `?touch=1`, turn it off
-with `?touch=0`. Menu hints that name keys or pad buttons are replaced by touch wording. Every button is at least
+On when the device is a phone or a tablet: its primary pointer is coarse (a finger), or it has no hover while it has
+touch points, and it is not a desktop operating system (Windows, macOS, desktop Linux, ChromeOS; an iPad that says
+"Macintosh" is told apart by its touch points). A touch on a laptop's or a Windows PC's touch screen never switches it on:
+the phone controls do not appear on a desktop. Force it with `?touch=1` (the way to get it on a machine the game takes for
+a desktop), turn it off with `?touch=0`. Menu hints that name keys or pad buttons are replaced by touch wording. Every button is at least
 44 CSS px; the course and craft lists swipe sideways.
 
 ## Phone performance defaults

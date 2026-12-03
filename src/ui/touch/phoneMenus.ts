@@ -6,7 +6,9 @@ export const PHONE_MENUS_CSS = /* css */ `
 ${C} .sw-perf { display: none; } /* the quality choice lives in Settings on a phone: this switch is too small to hit */
 ${L} .sw-title__top { top: 22px; }
 ${P} .sw-title__top { top: 70px; }
-${P} .sw-title__emblem { transform: scale(.55); transform-origin: 50% 0; margin-bottom: -118px; }
+/* "scale", not "transform": the logo's entrance animation ends on "transform: none" and fill-mode "both" would keep that
+   over a transform set here, leaving the full-size logo clipped at both edges with the course list on top of it */
+${P} .sw-title__emblem { scale: .55; transform-origin: 50% 0; margin-bottom: -118px; }
 ${P} .sw-title__tag { flex-wrap: wrap; justify-content: center; white-space: normal; max-width: 100%; padding: 8px 14px; gap: 8px 12px; letter-spacing: .14em; font-size: 14px; margin-top: 8px; }
 ${P} .sw-title__tag::before, ${P} .sw-title__tag::after { display: none; }
 ${P} .sw-title__prompt { left: 0; margin-left: 0; width: 100%; bottom: 150px; }
