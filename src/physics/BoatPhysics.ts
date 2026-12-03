@@ -13,6 +13,7 @@ import type { BoatDyn, SimContext } from './internal';
 import { updateOverdrive } from './OverdriveSystem';
 import { evaluateLanding, updateVault } from './SurgeVaultSystem';
 import {
+  FLIGHT_GUIDE_TOUCH,
   AIR_AFTERBURNER_THRUST, AIR_DRAG, airFollowPitch, AIR_PITCH_MAX, AIR_PITCH_MIN, AIR_ROLL_MAX, AIR_YAW_RATE,
   ACCEL_LOW_SPEED_FLOOR, ANG_DAMP_PITCH, ANG_DAMP_ROLL, ANG_DAMP_YAW, ATTITUDE_KD, ATTITUDE_KP, BANK_SPEED_HI,
   BANK_SPEED_LO, BRAKE_DECEL, CAVITATION_RPM, HEAVE_ZETA, HUG_MAX_G, HUG_RIDE, HUG_SPEED_HI, HUG_SPEED_LO, LIFT_SATURATE_H, LOW_SPEED_DRAG, TRIM_GAIN, LIMIT_SPRING, OVERDRIVE_ACCEL_MUL,
@@ -250,10 +251,7 @@ export function stepBoat(
   d.wetT += (wetTarget - d.wetT) * (1 - Math.exp(-dt * (wetTarget > d.wetT ? 30 : 1.6)));
   if (d.noHug && !d.inFlight) {
     d.noHugT -= dt;
-    if (d.noHugT <= 0) {
-      d.noHug = false;
-      d.rampFrom = -1;
-    }
+    if (d.noHugT <= 0) d.noHug = false;
   }
   if (wetCount === 0) d.flightTicks++;
   else d.flightTicks = 0;
@@ -272,7 +270,6 @@ export function stepBoat(
   } else if (wetCount > 0) {
     d.inFlight = false;
     d.noHug = false;
-    d.rampFrom = -1;
     evaluateLanding(ctx, d);
     s.airTime = 0;
   } else {
@@ -281,6 +278,11 @@ export function stepBoat(
     if (clear > d.flightMaxClear) d.flightMaxClear = clear;
   }
   if (d.inFlight) d.preImpactVy = vy;
+  // A ramp jump is over once the hull has stayed down for a moment: a touch on the edge of a deck is not the end of it.
+  if (d.rampFrom >= 0) {
+    if (d.inFlight || d.noHug) d.rampWetT = 0;
+    else if ((d.rampWetT += dt) > FLIGHT_GUIDE_TOUCH) d.rampFrom = -1;
+  }
   // Stern-out-of-water hysteresis for the public airborne flag.
   if (sternSum < 0.12) d.sternDry = true;
   else if (sternSum > 0.35) d.sternDry = false;

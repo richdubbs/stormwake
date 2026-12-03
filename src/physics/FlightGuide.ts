@@ -86,8 +86,9 @@ export function flightGuideTurn(ctx: SimContext, d: BoatDyn, vx: number, vy: num
   const g = ctx.guide;
   const s = d.state;
   const ramp = d.rampFrom;
+  // on the way from a feeder ramp to its hidden route (-1: an ordinary flight, or the route reached)
   const target = g.feeds[ramp] ?? -1;
-  if (target >= 0 && s.sample.branch !== target && (g.vaultFeed[ramp] === 0 || d.vaultFlight)) return 0;
+  const bound = target >= 0 && s.sample.branch !== target && (g.vaultFeed[ramp] === 0 || d.vaultFlight) ? target : -1;
   const speed = Math.hypot(vx, vz);
   if (speed < FLIGHT_GUIDE_MIN_SPEED) return 0;
   const p = s.position;
@@ -112,7 +113,7 @@ export function flightGuideTurn(ctx: SimContext, d: BoatDyn, vx: number, vy: num
     const q = ctx.projector.project(x, high, z, cursor, ahead, rival);
     surface = q.y;
     if (down === Infinity && y <= q.y + 0.3) down = t;
-    if (q.wall === 'open') continue;
+    if (q.wall === 'open' || (bound >= 0 && q.branch !== bound)) continue;
     const u = (x - q.cx) * q.rx + (z - q.cz) * q.rz;
     const over = Math.abs(u) - (q.halfWidth - Math.min(FLIGHT_GUIDE_MARGIN, 0.3 * q.halfWidth));
     if (over <= 0) continue;
@@ -127,7 +128,7 @@ export function flightGuideTurn(ctx: SimContext, d: BoatDyn, vx: number, vy: num
 
   // Standing obstacles: the path over the water is a straight line, so each one's closest approach is exact.
   const world = ctx.world;
-  for (let i = 0; i < g.radius.length; i++) {
+  for (let i = 0; i < g.radius.length && bound < 0; i++) {
     const ox = g.x[i]! - p.x;
     const oz = g.z[i]! - p.z;
     const t = (ox * vx + oz * vz) / (speed * speed);

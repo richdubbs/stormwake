@@ -76,6 +76,7 @@ export class BoatDyn {
   noHugT = 0;
   noHug = false; // hull is on a deliberate vault flight: no surface hugging until it lands
   rampFrom = -1; // 'planar' courses: the ramp whose deck the hull is climbing or flying from, -1 none (FlightGuide)
+  rampWetT = 0; // s the hull has stayed down since that jump
   filterReady = false; // wave-damping filter seeded
   ceil = 0; // speed ceiling used by the drive this tick, m/s
   thrApplied = 0; // throttle actually applied this tick

@@ -164,6 +164,8 @@ export const FLIGHT_GUIDE_CLEAR = 3.5;
 export const FLIGHT_GUIDE_ACCEL = 35;
 export const FLIGHT_GUIDE_ACCEL_OVERDRIVE = 55;
 export const FLIGHT_GUIDE_MIN_SPEED = 20;
+/** Seconds a hull has to stay down before its ramp jump is over: a touch on the edge of a roof deck is not the end of it. */
+export const FLIGHT_GUIDE_TOUCH = 0.2;
 export const LAND_CLEAN_KEEP = 0.97;
 export const LAND_HEAVY_KEEP = 0.82;
 export const LAND_NOSE_KEEP = 0.62;
