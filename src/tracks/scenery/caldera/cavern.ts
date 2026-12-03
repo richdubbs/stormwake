@@ -325,10 +325,11 @@ export const cavernModule: SceneryModule = (ctx) => {
     const y = p.y - 1.5;
     // (negative heat: under water, art/lava.ts draws it in the colours that survive the way up)
     crack(cracks, p.x, p.z, () => y, rnd, { width: 0.5, length: 9 + rnd() * 9, heading, heat: -0.62, branches: 3 });
-    // a light on every second fissure: the glow lights the walls and the hulls from below
+    // a light on every second fissure, just over the water: the glow lights the walls and the hulls from below (strong enough
+    // that a boat stands out from the dark water of the cavern)
     if (info.fissures % 2 === 0) {
       ctx.lights.add({
-        x: p.x, y: p.y + 1.4, z: p.z, color: PAL.magma, intensity: 430, distance: 34, volumetric: info.fissures % 4 === 0 ? 0.35 : 0,
+        x: p.x, y: p.y + 2.1, z: p.z, color: PAL.magma, intensity: 590, distance: 36, volumetric: info.fissures % 4 === 0 ? 0.35 : 0,
         pulse: swellPulse(SWELLS.fissure, info.fissures * 1.1),
       });
     }

@@ -149,7 +149,7 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
       particleLight: { sun: '#a8928a', ambient: '#4c556e' },
       // white water against this dark sky blots out the way ahead at the full veil
       // (and it is kept off the lens and thinned up the middle of the screen, where the way ahead is read)
-      sprayVeil: { opacity: 0.48, size: 0.74, nearM: 11, cap: 0.068, stretch: 0.03, corridor: 0.7 },
+      sprayVeil: { opacity: 0.44, size: 0.72, nearM: 11, cap: 0.061, stretch: 0.028, corridor: 0.7 },
     },
     waves: { windDirDeg: 140, windSpeed: 15, swellAmp: 1.1, chopAmp: 0.55, choppiness: 1.3, seed: 5505 },
   },
