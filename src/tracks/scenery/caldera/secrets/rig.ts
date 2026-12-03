@@ -13,6 +13,7 @@ import * as THREE from 'three/webgpu';
 import { GroupSink } from '../../dynamic/propGeo';
 import type { BuildContext, TrackFrame } from '../../kit/types';
 import { boulder, cluster, mast, pipe, talus } from '../art/geo';
+import { cagedLantern } from '../art/lamp';
 import { rock } from '../art/materials';
 import { blocksRoute } from '../clear';
 import { calderaFx } from '../fxKit';
@@ -60,9 +61,10 @@ function derrick(sink: GroupSink): void {
   for (let y = 1.2; y < H; y += 0.8) pipe(steel, -0.4, y, 3.7 - (2.2 * y) / H, 0.4, y, 3.7 - (2.2 * y) / H, 0.05, 3);
   hazard.boxAt(0, H + 0.6, 0, 4.2, 1.1, 4.2);
   steel.boxAt(0, H + 3, 0, 0.7, 4, 0.7);
-  for (const [x, z] of [[1.9, 1.9], [-1.9, 1.9], [1.9, -1.9], [-1.9, -1.9]] as const) lamp.boxAt(x, H + 1.55, z, 0.62, 0.74, 0.62, 0.78);
-  lamp.boxAt(0, H + 5.4, 0, 1.05, 1.3, 1.05, 0.78);
-  for (const y of [H * 0.4, H * 0.78]) lamp.boxAt(2.4, y + 1.5, 2.4, 0.4, 0.5, 0.4, 0.78);
+  // work lamps in iron cages: on the crown block's corners, at the head of the mast and on one rail post of each deck
+  for (const [x, z] of [[1.9, 1.9], [-1.9, 1.9], [1.9, -1.9], [-1.9, -1.9]] as const) cagedLantern(steel, lamp, x, H + 1.15, z, 0.62, 0);
+  cagedLantern(steel, lamp, 0, H + 5, 0, 0.92, 0);
+  for (const [y, w] of [[H * 0.4, 7.2], [H * 0.78, 5.2]] as const) cagedLantern(steel, lamp, w / 2 - 0.1, y + 1.15, w / 2 - 0.1, 0.5, 0);
 }
 
 export function buildRig(ctx: BuildContext, site: SecretSite): void {

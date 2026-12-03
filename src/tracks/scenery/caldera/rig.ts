@@ -10,14 +10,15 @@
  *                    onto the splash point of the layout (CATASTROPHE.splash): everything is a pure function of the sim clock.
  *   phase 2  impact  A column of water fifty metres high bursts from the splash point with a foam ring racing across the basin, torn
  *                    steel and a cloud of spray; two mist volumes surge (the ONLY animated volumes of the course). The wreck stays:
- *                    the lower section hangs down the cliff from its footing, the broken top stands in the water at the splash point
- *                    burning, under a column of black smoke. The maelstrom (./whirlpool.ts) speeds up and thickens.
+ *                    the lower section hangs down the cliff from its footing, the broken top lies half sunk at a steep slant from the
+ *                    splash point, burning, among torn legs, lattice and floating drums, under a column of black smoke. The maelstrom
+ *                    (./whirlpool.ts) speeds up and thickens.
  */
 import * as THREE from 'three/webgpu';
 import { mix, positionWorld, vec3 } from 'three/tsl';
 import type { MistVolume } from '../../../core/types';
 import type { BuildContext, DynamicPart } from '../kit/types';
-import { GeoBuilder } from '../kit/GeoBuilder';
+import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import { MatBatch, mast, pipe } from './art/geo';
 import { CATASTROPHE, PAL, scaled, site } from './common';
 import { RIG_LAMP_HZ, SWELLS, geyserEnvelope, swell, swellPulse } from './flash';
@@ -46,9 +47,9 @@ export const RIG = {
   snapAt: 0.34,
   /** Resting tilt of the lower section from the vertical (it hangs down the cliff) and of the broken top in the water. */
   restLower: 126,
-  restUpper: 27,
-  /** How deep the broken top sinks (m). */
-  sunk: 3,
+  restUpper: 58,
+  /** How deep the foot of the broken top sinks (m): it enters the water at the splash point, its lower lattice drowned. */
+  sunk: 9,
 } as const;
 
 export interface RigInfo {
@@ -108,6 +109,7 @@ function lowerSection(batch: MatBatch, steel: THREE.Material, paint: THREE.Mater
   platform(batch.of(paint), g, H * 0.36, w0 - (w0 - w1) * 0.36 + 2.2);
   platform(batch.of(paint), g, H * 0.97, w1 + 3.4);
   ladder(g, 1, H, w0 / 2 + 0.35, w1 / 2 + 0.35);
+  lampStubs(g, false);
   // drill string down the middle with its collars, and two riser pipes on the inland face
   pipe(g, 0, 0.5, 0, 0, H + 1, 0, 0.55, 10);
   for (let y = 3; y < H; y += 3.6) g.cylAt(0, y, 0, 0.82, 0.82, 0.42, 10, 'both');
@@ -146,6 +148,7 @@ function upperSection(batch: MatBatch, steel: THREE.Material, paint: THREE.Mater
   pipe(g, w2 / 2, H + 2.2, 0, 0, H + 8.2, 0, 0.26, 5);
   pipe(g, 0, H + 3.9, -1.5, 0, H + 8.2, 0, 0.18, 4);
   pipe(g, 0, H + 3.9, 1.5, 0, H + 8.2, 0, 0.18, 4);
+  lampStubs(g, true);
   // red and white obstruction bands up the legs
   for (let k = 0; k < 3; k++) {
     const y = H * (0.18 + k * 0.28);
@@ -154,21 +157,89 @@ function upperSection(batch: MatBatch, steel: THREE.Material, paint: THREE.Mater
   }
 }
 
-/** The lamp cubes of both sections (red, pulsing: the tell). */
+/** Where the warning lamps of a section stand: on the corner posts of its railed platforms, and on the peak of the crown's frame. */
+function lampSpots(upper: boolean): Array<readonly [number, number, number]> {
+  const corners = (width: number, y: number): Array<readonly [number, number, number]> => {
+    const h = width / 2 - 0.12;
+    return [[-h, y, -h], [h, y, -h], [h, y, h], [-h, y, h]];
+  };
+  const rail = 1.35;
+  if (!upper) return corners(RIG.midW + 3.4, RIG.lowerH * 0.97 + rail);
+  return [
+    ...corners(RIG.topW + 3.2, RIG.upperH + 2.1 + rail),
+    ...corners(RIG.midW - (RIG.midW - RIG.topW) * 0.52 + 3, RIG.upperH * 0.52 + rail),
+    [0, RIG.upperH + 8.2, 0],
+  ];
+}
+
+/** The stubs and collars the lamps are screwed to. */
+function lampStubs(g: GeoBuilder, upper: boolean): void {
+  for (const [x, y, z] of lampSpots(upper)) {
+    pipe(g, x, y - 0.05, z, x, y + 0.2, z, 0.07, 4);
+    g.cylAt(x, y + 0.18, z, 0.21, 0.21, 0.08, 8, 'both');
+  }
+}
+
+/** The warning lamps of both sections: small red domes (pulsing: the tell). */
 function lampGeometry(upper: boolean): THREE.BufferGeometry {
   const g = new GeoBuilder();
-  const lamp = (x: number, y: number, z: number, s: number): void => { g.boxAt(x, y, z, s, s * 1.2, s, 0.78); };
-  if (upper) {
-    const w = RIG.topW / 2 + 1.6;
-    for (const [x, z] of [[-w, -w], [w, -w], [w, w], [-w, w]] as const) lamp(x, RIG.upperH + 3.9, z, 0.95);
-    lamp(0, RIG.upperH + 8.9, 0, 1.25);
-    const m = (RIG.midW - (RIG.midW - RIG.topW) * 0.52) / 2 + 1.5;
-    for (const [x, z] of [[-1, -1], [1, 1], [1, -1], [-1, 1]] as const) lamp(x * m, RIG.upperH * 0.52 + 1.9, z * m, 0.72);
-  } else {
-    const w = RIG.midW / 2 + 1.7;
-    for (const [x, z] of [[-w, -w], [w, -w], [w, w], [-w, w]] as const) lamp(x, RIG.lowerH * 0.97 + 1.9, z, 0.85);
-  }
+  for (const [x, y, z] of lampSpots(upper)) g.sphere(xf(x, y + 0.26, z, 0.23, 0.3, 0.23), 8, 3, 0, Math.PI / 2);
   return g.build(false);
+}
+
+/**
+ * What lies round the broken top after the collapse, about a point on the water (the builder's origin): legs torn out and bent,
+ * pieces of the lattice half under, a deck slab with its rail, hazard blocks, loose pipe and drums. Nothing far from the wreck.
+ */
+function wreckage(batch: MatBatch, steel: THREE.Material, paint: THREE.Material, hazard: THREE.Material): void {
+  const g = batch.of(steel);
+  const bent: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>> = [
+    [[-2.8, -3, 4.4], [-4.6, 4.8, 6], [-7.6, 5.4, 5.2]],
+    [[4.2, -3, -3.2], [5.6, 3.6, -5.8], [4.9, 7.1, -7]],
+    [[1.2, -3, 6.2], [3.6, 7.4, 8.4], [6.8, 5.9, 9.6]],
+    [[-5.2, -2.5, -4.4], [-6.8, 3.1, -6.6]],
+    [[6.8, -2.5, 2.4], [8.6, 2.2, 3], [7.9, 2.6, 5.6]],
+  ];
+  for (const leg of bent) {
+    for (let k = 0; k + 1 < leg.length; k++) {
+      const a = leg[k]!;
+      const b = leg[k + 1]!;
+      pipe(g, a[0], a[1], a[2], b[0], b[1], b[2], k === 0 ? 0.42 : 0.32, 7);
+      // the torn flange at each break
+      g.cylAt(b[0], b[1] - 0.14, b[2], 0.52, 0.46, 0.28, 7, 'both');
+    }
+  }
+  mast(g, [-8.2, -1.6, -0.8], [-2.2, 4.2, -8.4], 3.1, 2.3, 3, 0.34);
+  mast(g, [7.6, -1.3, 3.8], [1.4, 2.1, 11.2], 2.6, 2, 3, 0.3);
+  for (const [a, b] of [
+    [[-6.8, 0.2, 1.5], [-1.2, 1.7, 7.2]], [[1.6, -0.5, -7.6], [7.2, 1.2, -1.8]], [[-3.2, 0.5, -2.2], [-7.4, -0.3, -7.2]], [[2.4, 0.15, 1.2], [8.2, 0.6, -0.6]],
+  ] as const) pipe(g, a[0], a[1], a[2], b[0], b[1], b[2], 0.2, 6);
+  // a slab of platform thrown clear, tilted into the sea, its rail still on it
+  const slab = xf(1.9, 0.35, -5.6, 1, 1, 1, 0.55, 0.34, -0.2);
+  const p = batch.of(paint);
+  p.box(slab.clone().multiply(new THREE.Matrix4().makeScale(5.2, 0.3, 4.1)));
+  const at = new THREE.Vector3();
+  const rail: Array<[number, number, number]> = [];
+  for (let k = 0; k <= 5; k++) {
+    const x = -2.5 + k;
+    at.set(x, 0.15, -1.95).applyMatrix4(slab);
+    const foot: [number, number, number] = [at.x, at.y, at.z];
+    at.set(x + (k === 5 ? 0.5 : 0), k === 5 ? 0.9 : 1.45, -1.95 - (k === 5 ? 0.6 : 0)).applyMatrix4(slab);
+    pipe(g, foot[0], foot[1], foot[2], at.x, at.y, at.z, 0.09, 4);
+    rail.push([at.x, at.y, at.z]);
+  }
+  for (let k = 0; k + 1 < rail.length; k++) pipe(g, rail[k]![0], rail[k]![1], rail[k]![2], rail[k + 1]![0], rail[k + 1]![1], rail[k + 1]![2], 0.11, 4);
+  const h = batch.of(hazard);
+  h.box(xf(-3.1, 0.25, 7.1, 1.7, 1.5, 1.7, 0.8, 0.42, 0.3));
+  h.box(xf(4.9, -0.15, 0.4, 1.1, 1.05, 2.4, -0.5, 0.2, -0.42));
+  h.box(xf(-6.1, 0.1, -3.6, 1.3, 0.9, 1.1, 0.3, -0.5, 0.25));
+  // drums riding low in the water
+  for (const [x, z, a] of [[-1.7, 8.8, 0.4], [6.8, 6.1, 2.1], [7.4, -5.2, 1.2], [-7.8, 4.4, 2.8], [3.1, -8.9, 0.1]] as const) {
+    const dx = Math.cos(a) * 0.72;
+    const dz = Math.sin(a) * 0.72;
+    pipe(p, x - dx, 0.12, z - dz, x + dx, 0.24, z + dz, 0.54, 9);
+    for (const s of [-1, 1] as const) pipe(g, x + dx * 0.55 * s - dx * 0.07, 0.18 + 0.03 * s, z + dz * 0.55 * s - dz * 0.07, x + dx * 0.55 * s + dx * 0.07, 0.18 + 0.03 * s, z + dz * 0.55 * s + dz * 0.07, 0.58, 9);
+  }
 }
 
 function lampMaterial(fx: CalderaFx): THREE.MeshBasicNodeMaterial {
@@ -317,7 +388,12 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
   const splashRel = new THREE.Vector3(c.splash.x - hinge.x, c.splash.y - hinge.y - RIG.sunk, c.splash.z - hinge.z);
   const Xw = new THREE.Vector3(dx, 0, dz);
   const Zw = new THREE.Vector3(-dz, 0, dx);
-  const land = { x: splashRel.dot(Xw), y: splashRel.y, z: splashRel.dot(Zw) };
+  const rest2 = RIG.restUpper * DEG;
+  /** Where the slanting top breaks the water, and its drowned foot back along the slant. */
+  const entry = { x: splashRel.dot(Xw), y: splashRel.y + RIG.sunk, z: splashRel.dot(Zw) };
+  const land = { x: entry.x - RIG.sunk * Math.tan(rest2), y: splashRel.y, z: entry.z };
+  /** The point `along` metres up the axis of the landed top. */
+  const lying = (along: number): THREE.Vector3 => local(land.x + along * Math.sin(rest2), land.y + along * Math.cos(rest2), land.z);
 
   const q1 = new THREE.Quaternion();
   const q2 = new THREE.Quaternion();
@@ -460,14 +536,14 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
   ctx.root.add(column, ring, chunks);
 
   // ───── the wreck: fire on the broken top, a column of black smoke, steam where it stands in the water ─────
-  const wreckTop = local(land.x + RIG.upperH * Math.sin(RIG.restUpper * DEG) * 0.55, land.y + RIG.upperH * Math.cos(RIG.restUpper * DEG) * 0.62, land.z);
+  const wreckTop = lying(RIG.upperH * 0.88);
   const rndF = ctx.rng('rig:fire');
   const fireSeeds: SpriteSeed[] = [];
   const smokeSeeds: SpriteSeed[] = [];
   const steamW: SpriteSeed[] = [];
   for (let i = 0; i < scaled(46, ctx.q.density, 18); i++) {
     const k = rndF();
-    const p = wreckTop.clone().lerp(local(land.x, land.y + 5, land.z), k * 0.8);
+    const p = wreckTop.clone().lerp(lying(RIG.sunk / Math.cos(rest2)), k * 0.9);
     fireSeeds.push({ x: p.x + (rndF() - 0.5) * 4, y: p.y - 1, z: p.z + (rndF() - 0.5) * 4, vx: 0.8 + rndF() * 0.9, vy: 4.5 + rndF() * 5, vz: 0.4 + rndF() * 0.6, size: 2.6 + rndF() * 4.4, life: 1.2 + rndF() * 1.2, phase: rndF(), seed: rndF() });
   }
   for (let i = 0; i < scaled(44, ctx.q.density, 18); i++) {
@@ -483,8 +559,11 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
   const fireMesh = spriteMesh(ctx, 'caldera:wreckFire', fireGeo, shared(fx, 'flame:wreck', () => createFlameMaterial(fx, { base: [4.2, 1.5, 0.22], top: [1.5, 0.26, 0.03], alpha: 0.86 }, 'caldera:wreckFire')), { renderOrder: 8, cullDist: 900 });
   const smokeMesh = spriteMesh(ctx, 'caldera:wreckSmoke', smokeGeo, shared(fx, 'steam:black', () => createSteamMaterial(fx, { base: [0.34, 0.12, 0.05], top: [0.03, 0.025, 0.028], alpha: 0.78 }, 'caldera:wreckSmoke')), { renderOrder: 7, cullDist: 900 });
   const wreckMesh = spriteMesh(ctx, 'caldera:wreckSteam', wreckGeo, shared(fx, 'steam:wreck', () => createSteamMaterial(fx, { base: [1.5, 0.85, 0.55], top: [0.7, 0.68, 0.7], alpha: 0.36 }, 'caldera:wreckSteam')), { renderOrder: 7, cullDist: 800 });
+  const litter = section('wreckage', (b) => wreckage(b, steel, paint, hazard));
+  litter.position.set(entry.x, entry.y, entry.z);
+  G.add(litter);
   const wrecked = [fireMesh, smokeMesh, wreckMesh];
-  for (const m of wrecked) m.visible = false;
+  for (const m of [...wrecked, litter]) m.visible = false;
 
   // ───── mist (the only volumes of the course that move) ─────
   const mA: MistVolume = { x: c.splash.x, y: c.splash.y, z: c.splash.z, radius: 44, height: 30, density: 0 };
@@ -502,7 +581,7 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
   // the derrick is lit from its deck, so it stands out against the sky
   ctx.lights.add({ x: foot.x, y: foot.y + 9, z: foot.z, color: '#ffb070', intensity: 1500, distance: 70, pulse: swellPulse(SWELLS.vent, 2.4) });
   ctx.lights.add({
-    x: wreckTop.x, y: wreckTop.y - 2, z: wreckTop.z, color: '#ff7a24', intensity: 2200, distance: 90, volumetric: 0.5,
+    x: wreckTop.x, y: wreckTop.y + 1.5, z: wreckTop.z, color: '#ff7a24', intensity: 1350, distance: 90, volumetric: 0.5,
     pulse: (t) => lit.wreck * swell(SWELLS.vent, t, 1.1),
   });
 
@@ -514,8 +593,9 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
       apply();
       const after = cat.phase === 2;
       const falling = cat.phase === 1;
-      lampMeshes[0]!.visible = !after;
-      lampMeshes[1]!.visible = !after;
+      // the lamps die as the footing gives way: nothing glows on a derrick that is falling
+      lampMeshes[0]!.visible = cat.phase === 0;
+      lampMeshes[1]!.visible = cat.phase === 0;
       lit.crown = cat.phase === 0 ? 1 : falling ? 1 - smooth(cat.fall / 0.4) : 0;
       lit.wreck = after ? smooth(cat.since / 1.5) : 0;
       writeVentEnvelope(steamGeo, 0, steamSeeds.length * 4, after ? 0.15 : Math.max(0.05, geyserEnvelope(fx.sim * 1.55, 5)));
@@ -535,6 +615,7 @@ export function buildRig(ctx: BuildContext, fx: CalderaFx): RigInfo {
         flyChunks(t);
       }
       for (const m of wrecked) m.visible = after;
+      litter.visible = after;
       // the surge: a wall of mist at the impact, a lingering haze after it; before the impact the volumes are zero
       if (after) {
         const t = cat.since;
