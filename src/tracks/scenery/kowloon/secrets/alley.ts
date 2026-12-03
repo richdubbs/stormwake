@@ -107,14 +107,27 @@ export const buildAlley: SceneryModule = (ctx) => {
       const c0 = P(ds, inner + 0.1, TOP_H + 3.1); const c1 = P(ds, outer, TOP_H + 0.15);
       bar(iron, c0[0], c0[1], c0[2], c1[0], c1[1], c1[2], 0.12, 0.12);
     }
-    // the crack in the upper wall: a narrow splintered seam that runs on from the one in the boards below
-    const crack = clue.lit('crack', PAL.amber, FLOOR.lampIntensity - 0.2);
-    const glowing = clue.lit('glow', PAL.sodium, FLOOR.railIntensity - 0.5);
-    const lines: ReadonlyArray<readonly [number, number, number, number]> = [[-12.5, 4.42, -12.28, 5.0], [-12.28, 5.0, -12.66, 5.5], [-12.66, 5.5, -12.4, 6.05], [-12.4, 6.05, -12.52, 6.5], [-12.28, 5.0, -11.9, 5.2], [-12.66, 5.5, -13.05, 5.72]];
-    lines.forEach(([u0, y0, u1, y1], i) => {
-      const p = P(-1.6, u0, y0); const q = P(-1.6, u1, y1);
-      bar(crack, p[0], p[1], p[2], q[0], q[1], q[2], 0.05, i < 4 ? 0.09 : 0.05);
-      if (i < 4) bar(glowing, p[0], p[1], p[2], q[0], q[1], q[2], 0.03, 0.17);
+    // a braced timber frame on both end walls of the storey: a mid rail and diagonals between the studs
+    for (const ds of [-1.58, 1.58]) {
+      for (const [u0, y0, u1, y1] of [[outer, 5.62, inner + 0.2, 5.62], [outer + 0.1, FLOOR_H + 0.1, inner + 7.8, TOP_H - 0.15], [inner + 2.6, FLOOR_H + 0.1, inner + 0.2, TOP_H - 0.15], [inner + 7.8, FLOOR_H + 0.1, inner + 6.4, 5.62]] as const) {
+        const a = P(ds, u0, y0); const c = P(ds, u1, y1); house.beam(L.planks, 'brick', a[0], a[1], a[2], c[0], c[1], c[2], 0.07, 0.14);
+      }
+    }
+    // the crack in the upper wall: a thin ragged seam that runs on from the one in the boards below, forking as it climbs
+    const crack = clue.lit('crack', PAL.amber, FLOOR.railIntensity - 0.3);
+    const glowing = clue.lit('glow', PAL.sodium, 1.0);
+    const seams: ReadonlyArray<readonly [number, ReadonlyArray<readonly [number, number]>]> = [
+      [0.075, [[-12.4, 4.42], [-12.3, 4.7], [-12.42, 4.86], [-12.2, 5.18], [-12.44, 5.46], [-12.4, 5.74], [-12.62, 6.02], [-12.52, 6.34], [-12.7, 6.62]]],
+      [0.042, [[-12.2, 5.18], [-11.86, 5.28], [-11.74, 5.52], [-11.48, 5.6]]],
+      [0.04, [[-12.4, 5.74], [-12.12, 5.96], [-12.1, 6.24]]],
+      [0.036, [[-12.62, 6.02], [-12.98, 6.08], [-13.18, 6.34]]],
+    ];
+    seams.forEach(([w, pts], i) => {
+      for (let k = 0; k < pts.length - 1; k++) {
+        const p = P(-1.63, pts[k]![0], pts[k]![1]); const q = P(-1.63, pts[k + 1]![0], pts[k + 1]![1]);
+        bar(crack, p[0], p[1], p[2], q[0], q[1], q[2], 0.04, w * (1 - (0.5 * k) / pts.length));
+        if (i === 0) bar(glowing, p[0], p[1], p[2], q[0], q[1], q[2], 0.025, w * 1.7);
+      }
     });
     // two short dim lamps under the floor beam on each face (a long bright tube here filled the screen from underneath)
     const warm = clue.lit('bay', PAL.sodium, FLOOR.lampIntensity - 1.55);
@@ -140,9 +153,9 @@ export const buildAlley: SceneryModule = (ctx) => {
     const collapse = storeyCollapse(hinge, new THREE.Vector3(tx, 0, tz));
     storey = [...clue.commit({ cullDist: 380, pad: 2, update: (dt, _time, _camera, world) => collapse(storey, dt, smash >= 0 && world !== null && world.destroyed[smash] === 1) }).values()];
     // warm light out in the lane (not against the wall, which it would blow out)
-    const spill = frameAt(ctx, 0, ALLEY_PANEL.s - 4, -(hw - 8.5), 5.5);
+    const spill = frameAt(ctx, 0, ALLEY_PANEL.s - 9, -(hw - 10.5), 3.4);
     ctx.lights.add({ x: spill.x, y: spill.y, z: spill.z, color: '#ffc874', intensity: FLOOR.lightCandela, distance: 28 });
-    const green = frameAt(ctx, 0, ALLEY_PANEL.s - 8, -(hw - 9), 7.6);
+    const green = frameAt(ctx, 0, ALLEY_PANEL.s - 12, -(hw - 10), 8.8);
     ctx.lights.add({ x: green.x, y: green.y, z: green.z, color: '#6dffb0', intensity: FLOOR.lightCandela, distance: 28 });
   }
 

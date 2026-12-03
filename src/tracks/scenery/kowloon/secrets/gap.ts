@@ -44,7 +44,7 @@ interface DockSite {
 function dockSeal(ctx: BuildContext, clue: PropBuilder, site: DockSite): void {
   const { s0, s1, side, P, wallU, front, lite } = site;
   const seal = clue.textured('seal');
-  const glow = clue.lit('sealGlow', '#d2761a', FLOOR.railIntensity);
+  const glow = clue.lit('sealGlow', '#c26a16', FLOOR.railIntensity - 0.95);
   const rnd = ctx.rng('kowloon:secret:dock');
   const LIP = 0.85;
   const PIER = 1.4;
@@ -181,7 +181,7 @@ function dockSeal(ctx: BuildContext, clue: PropBuilder, site: DockSite): void {
       const [u0, v0, w0] = pts[i]!; const [u1, v1, w1] = pts[i + 1]!;
       for (let k = 0; k < pieces; k++) {
         const t = k / pieces; const jag = k === 0 ? 0 : (rnd() - 0.5) * 0.32;
-        line.push([sOf(u0 + (u1 - u0) * t) + jag, yOf(v0 + (v1 - v0) * t) - jag * 0.5, (w0 + (w1 - w0) * t) * (k === 0 ? 1 : 0.45 + rnd() * 1.1)]);
+        line.push([sOf(u0 + (u1 - u0) * t) + jag, yOf(v0 + (v1 - v0) * t) - jag * 0.5, (w0 + (w1 - w0) * t) * (k === 0 ? 0.66 : 0.28 + rnd() * 0.74)]);
       }
     }
     const end = pts[pts.length - 1]!;
@@ -206,6 +206,7 @@ function dockSeal(ctx: BuildContext, clue: PropBuilder, site: DockSite): void {
   };
   split([[0.33, 0.04, 0.03], [0.42, 0.18, 0.24], [0.43, 0.32, 0.2], [0.54, 0.46, 0.56], [0.55, 0.6, 0.34], [0.64, 0.76, 0.14], [0.68, 0.97, 0.02]]);
   split([[0.54, 0.46, 0.16], [0.4, 0.55, 0.07], [0.28, 0.53, 0.01]]);
+  split([[0.64, 0.76, 0.07], [0.76, 0.84, 0.035], [0.79, 0.95, 0.01]]);
   // what is left of the slats still crosses the opening, bent outward: the light shows between them
   for (const [v, u0, u1, out] of [[0.2, 0.3, 0.56, 0.2], [0.37, 0.34, 0.66, 0.3], [0.52, 0.4, 0.7, 0.24], [0.66, 0.5, 0.7, 0.18]] as const) {
     const um = (u0 + u1) / 2 + (rnd() - 0.5) * 0.08; const dv = (rnd() - 0.5) * 0.05;

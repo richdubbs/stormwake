@@ -14,8 +14,8 @@
  * the route's rails and lamp standards (rails.ts).
  */
 import * as THREE from 'three/webgpu';
-import type { SceneryModule } from '../../kit/types';
-import { leanAt, L, staticDraw } from '../city/draw';
+import type { SceneryModule, TrackFrame } from '../../kit/types';
+import { leanAt, L, staticDraw, type PaintName } from '../city/draw';
 import { pourMaterial } from '../looks/curtains';
 import { FLOOR, PAL } from './patterns';
 import { PropBuilder, edgeFrame, findRoute, frameAt, mainIndexOf, openingOnWall, wallAt, wallNormal, bar } from './kit';
@@ -47,7 +47,7 @@ export const buildCulvert: SceneryModule = (ctx) => {
     const s0 = op.s0 - 2.5; const s1 = op.s1 + 2.5; const mid = (s0 + s1) / 2;
     const body = clue.textured('jambs');
     const strip = clue.lit('strip', PAL.cyan, FLOOR.lampIntensity);
-    const grate = clue.lit('grate', PAL.ice, FLOOR.lampIntensity);
+    const grate = clue.lit('grate', PAL.ice, 1.7);
     for (const s of [s0, s1]) {
       const w = frameAt(ctx, 0, s, side * (frameAt(ctx, 0, s).halfWidth - 0.45), 0);
       body.box(L.plain, 'concreteWarm', w.x, w.y + 6.4, w.z, 1.2, 13.8, 3.2, w.yaw);
@@ -55,17 +55,32 @@ export const buildCulvert: SceneryModule = (ctx) => {
       strip.boxAt(w.x - side * w.rx * 0.64, w.y + 6.6, w.z - side * w.rz * 0.64, 0.12, 11.4, 0.34, w.yaw);
     }
     const P = (s: number, out: number, dy: number): [number, number, number] => { const f = frameAt(ctx, 0, s, side * (frameAt(ctx, 0, s).halfWidth + out), dy); return [f.x, f.y, f.z]; };
-    // the lintel over the whole mouth, with its lit grate slots
+    // the lintel over the whole mouth, with its row of caged bulkhead lamps on one conduit
     const n = 6;
     for (let i = 0; i < n; i++) {
       const a = s0 + ((s1 - s0) * i) / n; const b = s0 + ((s1 - s0) * (i + 1)) / n;
       const p = P(a, -0.5, 13.4); const q = P(b, -0.5, 13.4);
       body.beam(L.plain, 'concrete', p[0], p[1], p[2], q[0], q[1], q[2], 1.2, 2.2);
     }
+    const lampS = (i: number): number => s0 + 2.4 + (i / (GRATE_SLOTS - 1)) * (s1 - s0 - 4.8);
     for (let i = 0; i < GRATE_SLOTS; i++) {
-      const s = s0 + 2.4 + (i / (GRATE_SLOTS - 1)) * (s1 - s0 - 4.8);
-      const f = frameAt(ctx, 0, s, side * (frameAt(ctx, 0, s).halfWidth - 1.15), 13.4);
-      grate.boxAt(f.x, f.y, f.z, 0.1, 1.35, Math.min(1.5, (s1 - s0) / 12), f.yaw);
+      const s = lampS(i);
+      const hw = frameAt(ctx, 0, s).halfWidth;
+      /** A point of one lamp: `out` metres in front of the lintel's face, `dy` over the water, `along` down the track. */
+      const at = (out: number, dy: number, along = 0): TrackFrame => frameAt(ctx, 0, s + along, side * (hw - 1.1 - out), dy);
+      const box = (paint: PaintName, out: number, dy: number, w: number, h: number, d: number, along = 0): void => { const p = at(out, dy, along); body.box(L.plain, paint, p.x, p.y, p.z, w, h, d, p.yaw); };
+      // the back casting, the dark hood tipped out over the glass, and the cage across it
+      box('black', 0.02, 13.28, 0.1, 0.84, 0.92);
+      const glass = at(0.12, 13.2);
+      grate.boxAt(glass.x, glass.y, glass.z, 0.14, 0.34, 0.5, glass.yaw);
+      box('steel', 0.24, 13.5, 0.46, 0.12, 0.82);
+      for (const along of [-0.17, 0.17]) box('black', 0.22, 13.2, 0.05, 0.46, 0.055, along);
+      box('black', 0.22, 12.99, 0.07, 0.06, 0.66);
+      box('steel', 0.04, 13.84, 0.1, 0.44, 0.1);
+    }
+    for (let i = 0; i < GRATE_SLOTS - 1; i++) {
+      const a = P(lampS(i), -1.14, 14.02); const b = P(lampS(i + 1), -1.14, 14.02);
+      body.beam(L.plain, 'steel', a[0], a[1], a[2], b[0], b[1], b[2], 0.13, 0.13);
     }
     // the great lit ring arching over the mouth
     const ring = 18;
