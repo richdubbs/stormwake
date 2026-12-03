@@ -400,6 +400,10 @@ export class Racer {
         continue;
       }
       const r = aw.ramps[i]!;
+      if (r.def.aiTakes) {
+        this.rampOk[i] = 1;
+        continue;
+      }
       const br = r.def.branch;
       const geo = ctx.paths.geo(br);
       const v0 = Math.min(geo.at(this.profs[br]!, r.def.s), this.hull.baseSpeed * 0.97);

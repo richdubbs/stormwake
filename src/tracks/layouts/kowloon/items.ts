@@ -201,6 +201,7 @@ export function buildRamps(): RampDef[] {
     const def: RampDef = { branch: MAIN, s: r.s, u: r.u, width: r.width, length: r.length, height: r.height, kind: r.kind };
     if (r.yawDeg !== undefined) def.yawDeg = r.yawDeg;
     if (r.catastrophe !== undefined) def.catastrophe = r.catastrophe;
+    if (r.aiTakes) def.aiTakes = true;
     return def;
   });
 }

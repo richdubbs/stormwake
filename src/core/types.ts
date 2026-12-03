@@ -218,6 +218,12 @@ export interface RampDef extends TrackPos {
    */
   footDy?: number;
   grade?: number;
+  /**
+   * Rivals take this ramp although their quick flight estimate (ai/Racer.assessRamps) says the flight would leave the channel.
+   * The estimate is a straight line along the deck's axis; set this only where AI races measured that rivals land the ramp and
+   * that bending their line round it costs them more than it saves.
+   */
+  aiTakes?: boolean;
 }
 /** Solid vertical cylinder. */
 export interface ObstacleDef extends TrackPos {

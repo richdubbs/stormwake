@@ -172,6 +172,8 @@ export interface RampSpot extends Pick<RampDef, 's' | 'u' | 'width' | 'length' |
   readonly id: string;
   readonly yawDeg?: number;
   readonly catastrophe?: string;
+  /** RampDef.aiTakes. */
+  readonly aiTakes?: boolean;
   readonly note: string;
 }
 
@@ -192,7 +194,7 @@ export const CATASTROPHE = {
 export const RAMP_SPOTS: readonly RampSpot[] = [
   { id: 'slab', s: 964, u: -1, width: 14, length: 20, height: 2.55, kind: 'stone', yawDeg: 10,
     note: 'the fallen flyover slab in the second half of the overpass corner, in the middle of the channel, angled off the inside wall: the flight carries toward the torrent crest and comes down before the torrent bends away' },
-  { id: 'railcarHop', s: 1455, u: -6, width: 14, length: 28, height: 2.8, kind: 'railcar', yawDeg: 2,
+  { id: 'railcarHop', s: 1455, u: -6, width: 14, length: 28, height: 2.8, kind: 'railcar', yawDeg: 2, aiTakes: true,
     note: 'a sunken metro car in the station hall: hop it or go round' },
   { id: 'containerLid', s: 3365, u: 2, width: 14, length: 18, height: 2.4, kind: 'wood', yawDeg: -4,
     note: 'a floating container lid in the yard, just right of centre' },
@@ -235,7 +237,7 @@ export const SMASH_SPOTS: readonly SmashSpot[] = [
   { id: 'bambooWest', s: 2640, f: 0.5, width: 6, height: 7, depth: 3, kind: 'scaffold' },
   { id: 'bambooEast', s: 3020, f: -0.5, width: 6, height: 7, depth: 3, kind: 'scaffold' },
   { id: 'stallsEast', s: 3125, f: 0.55, width: 6, height: 4, depth: 3, kind: 'barricade' },
-  { id: 'containerRafts', s: 3478, f: -0.4, width: 12, height: 1.4, depth: 4, kind: 'raft' },
+  { id: 'containerRafts', s: 3478, f: -0.75, width: 12, height: 1.4, depth: 4, kind: 'raft' },
   { id: 'craneFooting', s: 4450, f: 0.5, width: 8, height: 4, depth: 3, kind: 'masonry' },
   { id: 'canalBarrier', s: 4640, f: -0.55, width: 7, height: 4, depth: 3, kind: 'barricade' },
 ];
