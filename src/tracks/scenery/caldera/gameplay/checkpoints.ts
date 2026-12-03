@@ -107,20 +107,28 @@ export const buildCalderaCheckpoints: SceneryModule = (ctx) => {
     const gate: Gate = { x: f.x, z: f.z, flash: 0, holo: null, mul: 1 };
     const tops: Array<[number, number, number]> = [];
     for (const side of [-1, 1] as const) {
-      const p = { ...ctx.frame(0, cp.s, side * P, 0) };
       const e = { ...ctx.frame(0, cp.s, side * f.halfWidth, 0) };
-      if (!blocksRoute(ctx, p.x, e.y, p.z, 2)) {
-        const g = rock(ctx, 'basalt', p.x, p.z, e.y, ctx.q.castShadow);
-        cluster(g, p.x, e.y - 7, p.z, 1.75, PILLAR_H + 7, rnd, { col: 0.62, taper: 0.62, jitter: 0.16, crown: 0.1 });
-        talus(g, p.x, e.y - 0.4, p.z, 2, 3, 0.72, rnd);
-      }
+      // where a hidden route runs hard by the edge the post stands out beyond it, and the bow spans both waters: never a post's head
+      // left hanging with no post under it
+      let out = 0;
+      while (out < 34 && blocksRoute(ctx, ctx.frame(0, cp.s, side * (P + out), 0).x, e.y, ctx.frame(0, cp.s, side * (P + out), 0).z, 2)) out += 1;
+      const p = { ...ctx.frame(0, cp.s, side * (P + out), 0) };
+      const shelf = out > 0 ? ctx.ground.heightAt(p.x, p.z) : -1000;
+      const top = Math.max(e.y + PILLAR_H, shelf > -999 ? Math.min(shelf + 4.5, e.y + PILLAR_H + 9) : -1000);
+      const g = rock(ctx, 'basalt', p.x, p.z, e.y, ctx.q.castShadow);
+      cluster(g, p.x, e.y - 7, p.z, 1.75, top - e.y + 7, rnd, { col: 0.62, taper: 0.62, jitter: 0.16, crown: 0.1 });
+      if (out === 0) talus(g, p.x, e.y - 0.4, p.z, 2, 3, 0.72, rnd);
       const iron = ctx.kit.surface('rustSteel', p.x, p.z, false);
-      const top = e.y + PILLAR_H;
       iron.cylAt(p.x, top - 0.2, p.z, 0.5, 1.35, 1.05, 9, 'bottom');
       iron.cylAt(p.x, top + 0.85, p.z, 1.42, 1.5, 0.22, 9, 'none');
       ctx.kit.emissive(PAL.magmaHot, 3.3, p.x, p.z).sphere(xf(p.x, top + 0.9, p.z, 0.85, 0.72, 0.85), 7, 4);
-      iron.cylAt(p.x, e.y + 5.4, p.z, 1.5, 1.5, 0.4, 10, 'none');
-      ctx.kit.emissive(PAL.arrow, 2.6, p.x, p.z).cylAt(p.x, e.y + 5.8, p.z, 1.52, 1.52, 0.14, 10, 'none');
+      iron.cylAt(p.x, top - (PILLAR_H - 5.4), p.z, 1.5, 1.5, 0.4, 10, 'none');
+      // three ember studs on the collar, toward the boat coming and toward the water: a lit band read as a loose bar where rock hid the post
+      for (const a of [-0.75, 0, 0.75]) {
+        const nx = -f.tx * Math.cos(a) - f.rx * side * Math.sin(a);
+        const nz = -f.tz * Math.cos(a) - f.rz * side * Math.sin(a);
+        ctx.kit.emissive(PAL.arrow, 2.8, p.x, p.z).sphereAt(p.x + nx * 1.54, top - (PILLAR_H - 5.62), p.z + nz * 1.54, 0.19, 0.23, 0.19, 6, 4);
+      }
       tops.push([p.x, top + 0.6, p.z]);
       ctx.lights.add({ x: p.x - f.rx * side * 3, y: top + 1, z: p.z - f.rz * side * 3, color: PAL.magmaHot, intensity: 260, distance: 34, pulse: () => gate.mul });
     }

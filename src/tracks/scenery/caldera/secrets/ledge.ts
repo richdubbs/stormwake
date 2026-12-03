@@ -246,7 +246,7 @@ function buildBank(ctx: BuildContext, site: SecretSite, rnd: () => number): void
     }
     if (rows.length > 3) lava.ribbon(rows, 3, 2);
   }
-  addLava(ctx, new Map([['crack', lava]]), 'caldera:magma:ledge', 560);
+  addLava(ctx, new Map([['crack', lava]]), 'caldera:magma:shelf', 560);
 }
 
 export function buildLedge(ctx: BuildContext, site: SecretSite): void {

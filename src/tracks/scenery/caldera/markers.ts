@@ -317,10 +317,25 @@ function mirrorWinding(p: number[]): number[] {
 }
 
 /**
+ * Places where the main channel runs hard by a hidden route behind a thin wall. A pool light casts no shadow, so a marker lamp
+ * standing there lit the underside of the overhang on the far side into a bare yellow beam: within `r` of the spot the lamps'
+ * lights burn lower and reach less far.
+ */
+const THIN_WALLS: ReadonlyArray<{ branch: number; s: number; u: number; r: number }> = [{ branch: 5, s: 413.5, u: -11, r: 20 }];
+
+/**
  * The light-pool sources of the markers: a point light at every other post pair and at every arrow board (steady, no pulse). Each
  * hangs out over the water below its lantern: against the rock it only burns a hot oval into the wall.
  */
 function addMarkerLights(ctx: BuildContext, plan: MarkerPlan): void {
+  const walls = THIN_WALLS.filter((w) => w.branch < ctx.layout.branches.length).map((w) => {
+    const f = ctx.frame(w.branch, w.s, w.u, 0);
+    return { x: f.x, z: f.z, r: w.r };
+  });
+  const lamp = (x: number, y: number, z: number, color: string, intensity: number, distance: number): void => {
+    const thin = walls.some((w) => Math.hypot(x - w.x, z - w.z) < w.r);
+    ctx.lights.add({ x, y, z, color, intensity: thin ? intensity * 0.6 : intensity, distance: thin ? distance * 0.45 : distance });
+  };
   const inward = (s: number, side: -1 | 1, x: number, z: number, d: number): [number, number] => {
     const f = siteScratch(ctx, s, 0, 0);
     return [x - f.rx * side * d, z - f.rz * side * d];
@@ -329,16 +344,13 @@ function addMarkerLights(ctx: BuildContext, plan: MarkerPlan): void {
     for (let j = 0; j < 2 && i + j < plan.posts.length; j++) {
       const p = plan.posts[i + j]!;
       const [x, z] = inward(p.s, p.side, p.lx, p.lz, 3.4);
-      ctx.lights.add({
-        x, y: p.y + Math.min(p.ly - p.y, 3.2), z, color: p.side < 0 ? PAL.left : PAL.right,
-        intensity: p.tall ? 360 : 250, distance: p.tall ? 54 : 40,
-      });
+      lamp(x, p.y + Math.min(p.ly - p.y, 3.2), z, p.side < 0 ? PAL.left : PAL.right, p.tall ? 360 : 250, p.tall ? 54 : 40);
     }
   }
   for (const a of plan.arrows) {
     if (a.lead === 0 && Math.round(a.s) % 2 === 1) continue;
     const [x, z] = inward(a.s, a.side, a.x, a.z, 3.8);
-    ctx.lights.add({ x, y: a.y + a.h - 1.6, z, color: PAL.arrow, intensity: 240, distance: 44 });
+    lamp(x, a.y + a.h - 1.6, z, PAL.arrow, 240, 44);
   }
 }
 

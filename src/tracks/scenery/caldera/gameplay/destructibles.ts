@@ -25,6 +25,9 @@ const _p = new THREE.Vector3();
 
 const baseOf = (f: TrackFrame): THREE.Matrix4 => new THREE.Matrix4().makeRotationY(f.yaw).setPosition(f.x, f.y, f.z);
 
+/** The band across a breakable: a saturated amber, deeper than the marker lamps' pale one. */
+const BAND_AMBER = '#ff9526';
+
 /** How far under the water a blade's foot stands (m). */
 const FOOT_M = 0.8;
 
@@ -83,7 +86,8 @@ function slab(ctx: BuildContext, def: DestructibleDef, f: TrackFrame, i: number,
   glass.prism(at(0, 0, 0), outline, thick);
   const band = H * 0.43;
   const BAND_HALF = 0.2;
-  const amber = batch.of(ctx.materials.emissive(PAL.arrow, 2.3));
+  // (burning at a lamp's strength the band bloomed to a white neon strip: at this it stays saturated amber and still reads far off)
+  const amber = batch.of(ctx.materials.emissive(BAND_AMBER, 1.45));
   const jitter: number[] = [];
   for (let k = 0; k <= cols; k++) jitter.push((k % 2 === 0 ? 1 : -1) * (0.06 + rnd() * 0.12));
   for (const face of [-1, 1] as const) {

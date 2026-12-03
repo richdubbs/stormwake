@@ -12,10 +12,10 @@
  */
 import * as THREE from 'three/webgpu';
 import type { BuildContext, TrackFrame } from '../../kit/types';
-import { bladeScale, cluster, columnBetween, spike, talus } from '../art/geo';
+import { bladeScale, boulder, cluster, column, columnBetween, spike, talus } from '../art/geo';
 import { crack, LavaBatch, type LavaRow } from '../art/lava';
 import { rock } from '../art/materials';
-import { blocksRoute } from '../clear';
+import { blocksRoute, mainClearance } from '../clear';
 import { shellPoint } from '../cavern';
 import { vaultBlades } from '../gameplay/destructibles';
 import { calderaFx } from '../fxKit';
@@ -132,6 +132,41 @@ export function buildObsidian(ctx: BuildContext, site: SecretSite): void {
       addPart(ctx, holder, 420);
     }
   }
+  sealExit(ctx, site, ctx.rng('secret:obsidian:exit'));
   addEdgePosts(ctx, site, 8, g.length - 8);
   addLamps(ctx, site, [0.3, 0.55, 0.8]);
+}
+
+/**
+ * The way out of the vault runs hard by the main loop behind a thin wall that had a slot clean through it, and the main loop's lamps,
+ * which cast no shadow, lit the undersides of its overhang into bare yellow beams. Stacks of basalt columns stand along that wall from
+ * the water up: the slot is shut, the lit slivers are behind rock and the wall is rock in relief.
+ */
+function sealExit(ctx: BuildContext, site: SecretSite, rnd: () => number): void {
+  const fat = ctx.quality === 'low' ? 1.5 : ctx.quality === 'medium' ? 1.25 : 1;
+  const from = site.geo.clearS1 - 19;
+  const to = site.geo.clearS1 + 19;
+  const f: TrackFrame = {} as TrackFrame;
+  let k = 0;
+  for (let s = from; s <= to; s += 2.35 * fat, k++) {
+    const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
+    const swell = Math.min(1, Math.min(s - from, to - s) / 9 + 0.3);
+    for (const back of [0, 1] as const) {
+      const radius = (1.3 + rnd() * 0.7) * fat;
+      const u = -(w + radius * 0.94 + 0.2 + back * 2.3 + rnd() * 0.4);
+      const p = { ...ctx.frame(site.branch, s + back * 1.1 + (rnd() - 0.5) * 0.8, u, 0, f) };
+      if (mainClearance(ctx.spline, p.x, p.z) < radius * 0.35) continue;
+      const rise = ((back ? 9.5 : 5.5) + rnd() * 7.5) * swell;
+      const rockHere = rock(ctx, 'basalt', p.x, p.z, p.y);
+      column(rockHere, p.x, p.y - 6, p.z, radius, rise + 6, k + back, rnd() * 1.05, (rnd() - 0.5) * 0.09, (rnd() - 0.5) * 0.09);
+      if (back === 0 && k % 3 === 1) talus(rockHere, p.x, p.y - 0.35, p.z, 1.7, 3, 0.65, rnd);
+    }
+  }
+  // knobs of broken rock under the lip that leans out over the water just before: its flat underside is lumpy rock, high overhead
+  for (const [back, in_, h, size] of [[5.2, 1.9, 7.4, 1.55], [3.4, 0.5, 7.8, 1.3]] as const) {
+    const s = site.geo.clearS1 - back;
+    const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
+    const p = ctx.frame(site.branch, s, -(w - in_), h, f);
+    boulder(rock(ctx, 'basalt', p.x, p.z, p.y - h), p.x, p.y, p.z, size * 1.25, size * 0.7, size * 1.5, Math.floor(rnd() * 4), rnd() * 6, (rnd() - 0.5) * 0.5);
+  }
 }
