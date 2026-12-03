@@ -65,6 +65,8 @@ export const PAINTS = {
   dragonGold: ['#e2a738', W, 1.7, 0.32, 0.3, 0.24],
   dragonBelly: ['#e9cd8a', W, 1.7, 0.4, 0.14, 0.2],
   dragonRed: ['#c92a26', W, 1.7, 0.4, 0.1, 0.34],
+  // her fangs: warm ivory that keeps its shading
+  ivory: ['#eee2c2', W, 1.5, 0.34, 0.04, 0.2],
   // far city: dimmer windows so the distance reads as layers, not noise
   farCool: ['#47536e', '#dfeaff', 1.25, 0.45, 0.1],
   farWarm: ['#564d49', '#ffe8d0', 1.25, 0.55, 0.05],

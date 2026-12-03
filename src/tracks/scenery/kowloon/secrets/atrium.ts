@@ -20,10 +20,10 @@
  */
 import * as THREE from 'three/webgpu';
 import { createTrackSample } from '../../../../core/types';
-import type { SceneryModule } from '../../kit/types';
+import type { BuildContext, SceneryModule } from '../../kit/types';
 import { xf, type GeoBuilder } from '../../kit/GeoBuilder';
 import { ATRIUM_RAMP_S } from '../../../layouts/kowloon/routes';
-import { leanAt, L, staticDraw, type LayerId, type PaintName } from '../city/draw';
+import { leanAt, L, staticDraw, type Draw, type LayerId, type PaintName } from '../city/draw';
 import { frame, loft, truss, type Section } from '../city/models';
 import { FLOOR, PAL } from './patterns';
 import {
@@ -46,6 +46,79 @@ export const DRAGON_ROOF_M = 31.5;
 /** The mall's lit shop signs: one per wall per FRONTAGE_SPACING_M (the registered `frontage` pattern), each this long. */
 export const FRONTAGE_SPACING_M = 56;
 export const FRONTAGE_LENGTH_M = 14;
+
+interface MarqueeSite { x: number; y: number; z: number; fx: number; fz: number; rx: number; rz: number; half: number; rise: number; yaw: number }
+
+/**
+ * The marquee over the foyer doors: a dark backing under a heavy arch sprung from the two pier heads, a fan of coloured glass in
+ * eight leaves between steel glazing bars, a row of lamps round the arch, the mall's emblem at the hub, and the pier heads and
+ * raking brackets that carry it all. Both faces are finished: it is seen from the mall and from the Metro Torrent.
+ */
+function marquee(ctx: BuildContext, draw: Draw, m: MarqueeSite, rich: boolean): void {
+  const { kit } = ctx;
+  /** A point of the marquee: a round the arch (0 right end, PI left end), k of the way out from the hub, `off` toward the mall. */
+  const at = (a: number, k: number, off = 0): [number, number, number] => [
+    m.x + m.rx * Math.cos(a) * m.half * k - m.fx * off, m.y + Math.sin(a) * m.rise * k, m.z + m.rz * Math.cos(a) * m.half * k - m.fz * off,
+  ];
+  const beam = (paint: PaintName, a: [number, number, number], b: [number, number, number], w: number, h = w): void => draw.beam(L.plain, paint, a[0], a[1], a[2], b[0], b[1], b[2], w, h);
+  const LEAVES = 8;
+  const cut = rich ? 2 : 1;
+  const colours = ['#ff2d95', '#ffb23a'] as const;
+  const glass = colours.map((c) => kit.emissive(c, 0.85, m.x, m.z));
+  const heart = kit.emissive('#37d9e8', 0.9, m.x, m.z);
+  for (const e of [1, -1] as const) {
+    const face: [number, number, number] = [-m.fx * e, 0, -m.fz * e];
+    for (let i = 0; i < LEAVES; i++) {
+      const a0 = (i / LEAVES) * Math.PI; const a1 = ((i + 1) / LEAVES) * Math.PI;
+      for (let j = 0; j < cut; j++) {
+        const b0 = a0 + ((a1 - a0) * j) / cut; const b1 = a0 + ((a1 - a0) * (j + 1)) / cut;
+        draw.quad(L.stationTile, 'navy', at(b0, 0.12, e * 0.12), at(b1, 0.12, e * 0.12), at(b0, 0.98, e * 0.12), at(b1, 0.98, e * 0.12), face, [b0 * 6, 0, b1 * 6, 5]);
+      }
+      // a leaf of coloured glass: an inner field and, outside a dark band, the outer light
+      for (const [g, k0, k1] of [[heart, 0.2, 0.34], [glass[i % 2]!, 0.42, 0.86]] as const) {
+        const cols = cut + 1;
+        const pts: number[] = [];
+        for (const k of [k0, k1]) for (let j = 0; j < cols; j++) pts.push(...at(a0 + 0.045 + ((a1 - a0 - 0.09) * j) / (cols - 1), k, e * 0.19));
+        // the grid's own front runs away from the mall: turned for the mall's face
+        g.grid(2, cols, pts, { flip: e > 0 });
+      }
+    }
+    // the glazing bars between the leaves and the ring that divides them
+    for (let i = 0; i <= LEAVES; i++) beam('silver', at((i / LEAVES) * Math.PI, 0.12, e * 0.27), at((i / LEAVES) * Math.PI, 0.94, e * 0.27), 0.16);
+    for (let i = 0; i < LEAVES * 2; i++) beam('silver', at((i / (LEAVES * 2)) * Math.PI, 0.38, e * 0.27), at(((i + 1) / (LEAVES * 2)) * Math.PI, 0.38, e * 0.27), 0.14);
+  }
+  // the arch itself, the hub's half drum and the sill beam
+  const turns = rich ? 16 : 10;
+  for (let i = 0; i < turns; i++) {
+    const a = (i / turns) * Math.PI; const b = ((i + 1) / turns) * Math.PI;
+    beam('craneYellow', at(a, 1.02), at(b, 1.02), 0.9, 0.55);
+    beam('busRed', at(a, 1.13), at(b, 1.13), 0.7, 0.34);
+    beam('craneYellow', at(a, 0.13), at(b, 0.13), 0.7, 0.34);
+  }
+  beam('concreteWarm', at(Math.PI, 1.08), at(0, 1.08), 1.0, 0.4);
+  // steady lamps round the arch, in both faces
+  const bulbs = kit.emissive('#fff0c8', FLOOR.railIntensity, m.x, m.z);
+  const count = rich ? 17 : 9;
+  for (let i = 0; i < count; i++) for (const e of [1, -1]) {
+    const p = at(((i + 0.5) / count) * Math.PI, 1.02, e * 0.5);
+    bulbs.boxAt(p[0], p[1], p[2], 0.28, 0.28, 0.28, m.yaw, 0, Math.PI / 4);
+  }
+  // the emblem at the hub: a gold ring holding its three balls
+  const emblem = kit.emissive(PAL.gold, FLOOR.railIntensity, m.x, m.z);
+  for (const e of [1, -1]) for (const [du, dh] of [[0, 0.46], [-0.4, 0.14], [0.4, 0.14]] as const) {
+    emblem.sphereAt(m.x + m.rx * du - m.fx * e * 0.36, m.y + dh + 0.06, m.z + m.rz * du - m.fz * e * 0.36, 0.19, 0.19, 0.19, 7, 4);
+  }
+  // what carries it: a head on each pier with its cap and finial, and a raking strut from the head into the arch
+  for (const side of [1, -1] as const) {
+    const a = side > 0 ? 0 : Math.PI;
+    const foot = at(a, 1.07);
+    draw.box(L.stationTile, 'cream', foot[0], m.y - 0.3, foot[2], 1.5, 2.2, 1.5, m.yaw);
+    draw.box(L.plain, 'concreteWarm', foot[0], m.y + 0.95, foot[2], 1.9, 0.34, 1.9, m.yaw);
+    draw.box(L.plain, 'steel', foot[0], m.y + 1.7, foot[2], 0.34, 1.2, 0.34, m.yaw);
+    kit.emissive(PAL.pink, FLOOR.lampIntensity, foot[0], foot[2]).sphereAt(foot[0], m.y + 2.6, foot[2], 0.42, 0.42, 0.42, 8, 5);
+    beam('steel', [foot[0], m.y + 0.9, foot[2]], at(side > 0 ? 0.62 : Math.PI - 0.62, 1.1), 0.42);
+  }
+}
 
 export const buildAtrium: SceneryModule = (ctx) => {
   const r = findRoute(ctx, 'atrium-skylight');
@@ -398,7 +471,8 @@ export const buildAtrium: SceneryModule = (ctx) => {
   const headS = poolS + DRAGON_HEAD_AHEAD_M;
   for (let s = from + 6, k = 0; s < to - 6; s += 17, k++) {
     // over the dragon the roof is carried high on columns, so that it hangs in clear air under it
-    const high = s > headS - 22 && s < headS + DRAGON_REACH_M + 8;
+    const overDragon = (at: number): boolean => at > headS - 22 && at < headS + DRAGON_REACH_M + 8;
+    const high = overDragon(s);
     const lift = high ? poolY + DRAGON_ROOF_M - frameAt(ctx, r.branch, s).y : 15.2;
     const l = wallAt(ctx, r.branch, s, -1, 0.5, lift); const q = wallAt(ctx, r.branch, s, 1, 0.5, lift);
     const mid = frameAt(ctx, r.branch, s, 0, lift);
@@ -407,7 +481,8 @@ export const buildAtrium: SceneryModule = (ctx) => {
     truss(draw, l, q, 1.6, 0.5, rich ? 10 : 6, 'steel', 0.18);
     draw.beam(L.plain, 'steel', l[0], l[1] + 1.6, l[2], mid.x, mid.y + 4.6, mid.z, 0.3);
     draw.beam(L.plain, 'steel', q[0], q[1] + 1.6, q[2], mid.x, mid.y + 4.6, mid.z, 0.3);
-    if (s + 17 < to - 6 && !high) {
+    // (no ridge reaches on into the dragon's own air: it would run through her face)
+    if (s + 17 < to - 6 && !high && !overDragon(s + 17)) {
       const nx2 = frameAt(ctx, r.branch, s + 17, 0, 19.8);
       draw.beam(L.plain, 'silver', mid.x, mid.y + 4.6, mid.z, nx2.x, nx2.y, nx2.z, 0.34, 0.2);
       leanAt(kit.emissive(PAL.ice, 2.4, mid.x, mid.z), (mid.x + nx2.x) / 2, (mid.y + 4.4 + nx2.y - 0.2) / 2, (mid.z + nx2.z) / 2, 0.3, 0.14, 9, mid.yaw);
@@ -451,10 +526,8 @@ export const buildAtrium: SceneryModule = (ctx) => {
       draw.panel(L.signs, 'neonYellow', top.x - f.x * 0.66, top.y + 0.2, top.z - f.z * 0.66, -f.x, -f.z, 9.6, 1.5, 2, 2, 1 / 1.5);
       slab(kit.emissive(PAL.pink, FLOOR.lampIntensity, top.x, top.z), top.x, top.y - 0.25, top.z, w, 0.3, 1.26, top.yaw);
       slab(kit.emissive(PAL.gold, FLOOR.lampIntensity, top.x, top.z), top.x, top.y + 1.85, top.z, w - 2, 0.26, 1.3, top.yaw);
-      // a fanlight of glazing bars above the lintel
-      const fan = kit.emissive(PAL.ice, FLOOR.railIntensity, top.x, top.z);
-      const rt = rightOf(f);
-      for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI; bar(fan, top.x, top.y + 2.1, top.z, top.x + rt.x * Math.cos(a) * w * 0.34, top.y + 2.1 + Math.sin(a) * 4.2, top.z + rt.z * Math.cos(a) * w * 0.34, 0.12, 0.12); }
+      // the mall's marquee: an arch sprung from the two piers over the lintel, its fan filled with coloured glass
+      marquee(ctx, draw, { x: top.x, y: top.y + 1.95, z: top.z, fx: f.x, fz: f.z, rx: rightOf(f).x, rz: rightOf(f).z, half: w / 2, rise: 5.2, yaw: top.yaw }, rich);
     }
   }
 
@@ -581,8 +654,29 @@ export const buildAtrium: SceneryModule = (ctx) => {
     loft(draw, jm, L.plain, 'dragonGold', jaw);
     // the inside of the mouth: roof, floor and the back of the throat, a deep lit red behind the white teeth
     const mouth = kit.emissive('#8e0c16', 0.55, h.p.x, h.p.z);
-    const tooth = kit.emissive('#f2eedc', 0.85, h.p.x, h.p.z);
-    const whisk = kit.emissive('#ffdf9a', 1.15, h.p.x, h.p.z);
+    const tipGlow = kit.emissive('#ffdf9a', 1.15, h.p.x, h.p.z);
+    const lite = draw.lite;
+    /** A round tapered piece from a (radius r0) to b (radius r1): fangs, whiskers, the arches of the brows. */
+    const taper = (paint: PaintName, a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, seg: number, caps: 'bottom' | 'none' = 'bottom'): void => {
+      const along = b.clone().sub(a);
+      const len = along.length();
+      if (len < 1e-4) return;
+      const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.divideScalar(len));
+      draw.at(L.plain, paint, a.x, a.z).cyl(new THREE.Matrix4().compose(a, turn, new THREE.Vector3(1, 1, 1)), r0 * HS, r1 * HS, len, seg, caps);
+    };
+    /** A smooth tapered sweep through `pts`, its radius running from r0 to r1. */
+    const sweep = (paint: PaintName, pts: THREE.Vector3[], r0: number, r1: number, parts: number, seg: number): void => {
+      const path = new THREE.CatmullRomCurve3(pts).getPoints(parts);
+      for (let i = 0; i < parts; i++) taper(paint, path[i]!, path[i + 1]!, r0 + (r1 - r0) * (i / parts), r0 + (r1 - r0) * ((i + 1) / parts), seg, i === 0 ? 'bottom' : 'none');
+    };
+    /** An ivory fang from its root in the gum to its point, the long ones curved back into the mouth. */
+    const fang = (root: THREE.Vector3, tip: THREE.Vector3, r: number, long = false): void => {
+      const seg = lite === 2 ? 4 : lite ? 5 : 6;
+      if (!long) { taper('ivory', root, tip, r, 0.008, seg); return; }
+      const bend = root.clone().lerp(tip, 0.55).addScaledVector(fwd, 0.22 * HS);
+      taper('ivory', root, bend, r, r * 0.66, seg);
+      taper('ivory', bend, tip, r * 0.66, 0.008, seg);
+    };
     const sheet = (a: THREE.Vector3, b: THREE.Vector3, c2: THREE.Vector3, d: THREE.Vector3): void => {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute([a, b, c2, d].flatMap((v) => [v.x, v.y, v.z]), 3));
@@ -595,7 +689,16 @@ export const buildAtrium: SceneryModule = (ctx) => {
     sheet(J(-1.0, -0.76, -0.55), J(1.0, -0.76, -0.55), H(-1.15, -0.55, -0.55), H(1.15, -0.55, -0.55));
     // the ridges of the palate and the front teeth across both lips
     for (let k = 0; k < 5; k++) { const z = -1.4 - k * 0.6; const w = 0.86 - k * 0.08; limb('dragonRed', H(-w, -0.58 + k * 0.065, z), H(w, -0.58 + k * 0.065, z), 0.09, 0.07); }
-    for (let k = -2; k <= 2; k++) { line(tooth, H(k * 0.2, -0.1, -4.8), H(k * 0.2, -0.46, -4.86), 0.12); line(tooth, J(k * 0.19, -1.0, -4.12), J(k * 0.19, -0.68, -4.16), 0.11); }
+    for (let k = -2; k <= 2; k++) { fang(H(k * 0.2, -0.08, -4.8), H(k * 0.2, -0.5, -4.88), 0.085); fang(J(k * 0.19, -1.02, -4.12), J(k * 0.19, -0.64, -4.18), 0.08); }
+    // the rounded forms of the muzzle: its blunt end, the full cheeks behind the jaws and the knuckled ridge down the snout
+    const round = (layer: LayerId, paint: PaintName, at: THREE.Vector3, rx: number, ry: number, rz: number): void => {
+      const ball = new THREE.SphereGeometry(1, lite === 2 ? 6 : lite ? 8 : 11, lite === 2 ? 4 : lite ? 5 : 7);
+      draw.at(layer, paint, at.x, at.z).add(ball, new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeRotationY(yaw)), new THREE.Vector3(rx * HS, ry * HS, rz * HS)));
+      ball.dispose();
+    };
+    round(L.scales, 'dragonJade', H(0, 0.46, -4.45), 0.96, 0.46, 0.62);
+    for (const m of [-1, 1]) round(L.scales, 'dragonJade', H(m * 1.22, 0.12, -0.62), 0.74, 0.7, 1.02);
+    for (let k = 0; k < 4; k++) round(L.plain, 'dragonGold', H(0, 1.66 - k * 0.2, -1.5 - k * 0.7), 0.3 - k * 0.035, 0.22 - k * 0.025, 0.36 - k * 0.035);
     // the tongue lolls out
     limb('dragonRed', J(0, -0.72, -1.4), J(0, -0.7, -3.9), 0.62, 0.14); limb('dragonRed', J(0, -0.7, -3.9), J(0, -0.22, -5.0), 0.34, 0.12);
     // the lips and the ridge of the snout edged in gold, so the muzzle's shape reads against the dark
@@ -611,8 +714,12 @@ export const buildAtrium: SceneryModule = (ctx) => {
       const e = H(m * 1.4, 1.0, -2.2);
       kit.emissive('#ffd531', 1.75, h.p.x, h.p.z).sphereAt(e.x, e.y, e.z, 0.38 * HS, 0.35 * HS, 0.38 * HS, 12, 8);
       limb('black', H(m * 1.47, 0.74, -2.6), H(m * 1.47, 1.26, -2.6), 0.13, 0.08);
-      limb('dragonRed', H(m * 0.34, 1.72, -2.7), H(m * 2.05, 1.7, -1.5), 0.62, 0.5);
-      limb('dragonGold', H(m * 0.34, 2.0, -2.72), H(m * 2.2, 2.05, -1.4), 0.2);
+      // the heavy brow: a rounded arch over the eye, thickest above it, with a gold roll along its crest and a curl at its end
+      const parts = lite === 2 ? 4 : lite ? 6 : 9;
+      const sides = lite === 2 ? 5 : lite ? 6 : 7;
+      sweep('dragonRed', [H(m * 0.3, 1.5, -2.72), H(m * 1.02, 1.86, -2.62), H(m * 1.7, 1.82, -2.06), H(m * 2.16, 1.46, -1.3)], 0.3, 0.2, parts, sides);
+      sweep('dragonGold', [H(m * 0.34, 1.82, -2.72), H(m * 1.08, 2.22, -2.52), H(m * 1.82, 2.12, -1.9), H(m * 2.42, 1.72, -1.02), H(m * 2.5, 2.2, -0.7)], 0.13, 0.025, parts, sides - 2);
+      round(L.plain, 'dragonRed', H(m * 0.32, 1.52, -2.72), 0.3, 0.3, 0.3);
       // nostrils on the snout
       const nz = H(m * 0.55, 0.78, -4.7);
       draw.at(L.plain, 'dragonGold', nz.x, nz.z).sphereAt(nz.x, nz.y, nz.z, 0.3 * HS, 0.24 * HS, 0.3 * HS, 8, 6);
@@ -626,12 +733,13 @@ export const buildAtrium: SceneryModule = (ctx) => {
       for (const [a, b] of [[H(m * 1.75, 4.5, 3.0), H(m * 1.7, 5.0, 3.6)], [H(m * 3.0, 3.8, 1.5), H(m * 3.6, 4.2, 1.65)], [H(m * 2.7, 4.9, 2.5), H(m * 3.1, 5.45, 2.65)]] as const) line(gold, a, b, 0.1);
       // long thin whiskers from the snout, streaming back along the body in a loose wave
       const w = [H(m * 0.95, 0.35, -4.6), H(m * 2.2, 0.95, -4.7), H(m * 3.1, 0.45, -3.2), H(m * 3.9, 0.95, -1.5), H(m * 4.2, 0.35, 0.4), H(m * 5.0, 0.7, 2.2), H(m * 5.3, 0.1, 4.2)];
-      for (let i = 0; i < w.length - 1; i++) line(whisk, w[i]!, w[i + 1]!, 0.07 - i * 0.008);
+      sweep('dragonGold', w, 0.095, 0.014, lite === 2 ? 10 : lite ? 16 : 24, lite === 2 ? 4 : 5);
+      tipGlow.sphereAt(w[6]!.x, w[6]!.y, w[6]!.z, 0.16, 0.16, 0.16, 6, 4);
       // teeth in both jaws, the fangs long
       for (let k = 0; k < 6; k++) {
         const x = m * (0.98 - k * 0.08); const z = -2.3 - k * 0.5;
-        line(tooth, H(x, -0.2, z), H(x * 0.96, -0.68 - (k === 4 ? 0.62 : 0), z - 0.08), 0.17 + (k === 4 ? 0.04 : 0));
-        line(tooth, J(x * 0.88, -0.96, z + 0.1), J(x * 0.86, -0.5 + (k === 5 ? 0.58 : 0), z + 0.04), 0.15 + (k === 5 ? 0.04 : 0));
+        fang(H(x, -0.14, z), H(x * 0.96, -0.7 - (k === 4 ? 0.66 : 0), z - 0.08), 0.12 + (k === 4 ? 0.07 : 0), k === 4);
+        fang(J(x * 0.88, -1.0, z + 0.1), J(x * 0.86, -0.48 + (k === 5 ? 0.6 : 0), z + 0.04), 0.105 + (k === 5 ? 0.065 : 0), k === 5);
       }
       // the mane: flames raked back behind the cheeks and a beard under the jaw
       for (let k = 0; k < 6; k++) {

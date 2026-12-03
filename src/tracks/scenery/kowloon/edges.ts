@@ -25,7 +25,7 @@ import {
   type Feature,
 } from './kit';
 import { ball, leanAt, L, liteOf, pyramidAt, staticDraw } from './city/draw';
-import { barrel } from './city/models';
+import { barrel, gem } from './city/models';
 import { KOW_RATES, KOW_PATTERNS } from './patterns';
 
 /** Posts stand this far inside the water edge on a hard wall (relief on the wall plane), m. */
@@ -214,7 +214,9 @@ export const buildKowloonEdges: SceneryModule = (ctx: BuildContext) => {
       const g = ctx.ground.heightAt(m.x, m.z);
       const base = g > -900 && Math.abs(g - m.y) < 6 ? g : m.y;
       kit.emissive(col, EDGE.postIntensity, m.x, m.z).cylAt(m.x, base - 0.2, m.z, 0.16, 0.16, EDGE.postHeight + 0.2, 6, 'none');
-      barrel(kit.emissive(PAL.ice, 4.2, m.x, m.z), m.x, base + EDGE.postHeight + 0.15, m.z, 0.34, 0.3, thin ? 4 : ctx.q.quality === 'medium' ? 5 : 6);
+      const cap = kit.emissive(PAL.ice, 4.2, m.x, m.z); const top = base + EDGE.postHeight + 0.15;
+      if (thin) gem(cap, m.x, top, m.z, 0.34, 0.3);
+      else barrel(cap, m.x, top, m.z, 0.34, 0.3, ctx.q.quality === 'medium' ? 4 : 6);
     } else {
       leanAt(kit.emissive(col, EDGE.postIntensity, m.x, m.z), m.x, m.y + 0.6 + EDGE.postHeight / 2, m.z, 0.24, EDGE.postHeight, 0.24, m.yaw);
       // the hot cap is the post's second part, a small pyramid: low draws the bar alone (fewer emissive triangles, fewer emissive chunks)

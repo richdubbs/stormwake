@@ -18,10 +18,13 @@ import { PATTERN_TRAVEL_MPS, registerPattern } from '../../../../core/flashSafet
  * Triangle budget of everything this folder builds, at every quality. It was 60 000 (30 percent of the course's first scenery
  * share). Raised to 75 000 by the art overhaul, which the owner asked for ("everything in these courses reviewed and
  * improved"): the inside of every hidden route was rebuilt from plain slabs into modelled places (the atrium's glazed roof
- * with its ribs and trusses, the dragon, shop fronts behind the glass, deck beams in the culvert and under the rails). Today
- * ultra uses about 71 000 and low about 49 000; the rest is headroom of about 5 percent, not room to grow into.
+ * with its ribs and trusses, the dragon, shop fronts behind the glass, deck beams in the culvert and under the rails).
+ * Raised to 80 000 by the art director's second review, which asked for modelled objects where flat shapes still read as
+ * placeholders: the dragon's rounded fangs, brows, whiskers and snout, a real marquee over the mall's doors and a loading dock
+ * (piers, fenders, a torn shutter) for the sealed bay at the monorail gap. Today ultra uses about 77 600 and low about 52 800;
+ * the rest is headroom, not room to grow into. (The whole course stays inside its own budgets: tests/tracks-budget.)
  */
-export const SECRET_TRIANGLE_BUDGET = 75000;
+export const SECRET_TRIANGLE_BUDGET = 80000;
 /** Draw budget: kit meshes (one per material chunk) plus the named props (a few meshes each). */
 export const SECRET_PROP_MESH_BUDGET = 60;
 

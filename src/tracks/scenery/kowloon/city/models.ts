@@ -289,6 +289,13 @@ export function barrel(b: GeoBuilder, x: number, y: number, z: number, r: number
   b.grid(3, seg + 1, pts, { closeCols: true, flip: true });
 }
 
+/** The cheapest lit bulb: an octahedron, eight triangles and closed (a four-sided barrel takes sixteen). */
+const EIGHT = new THREE.OctahedronGeometry(1, 0);
+
+export function gem(b: GeoBuilder, x: number, y: number, z: number, r: number, ry: number): void {
+  b.add(EIGHT, new THREE.Matrix4().makeScale(r * 1.12, ry * 1.12, r * 1.12).setPosition(x, y, z));
+}
+
 /** The profile of a paper lantern: [height, width] as shares of its radius. */
 const PAPER: ReadonlyArray<readonly [number, number]> = [[-0.98, 0.5], [-0.5, 0.94], [0.5, 0.94], [0.98, 0.5]];
 
@@ -300,7 +307,8 @@ export function lantern(glow: Glow, draw: Draw, x: number, y: number, z: number,
   const h = Math.sin(x * 12.9898 + z * 78.233 + y * 3.1) * 43758.5453;
   const R = r * (0.84 + 0.34 * (h - Math.floor(h)));
   if (!caps || draw.lite) {
-    barrel(glow(color, 1.6, x, z), x, y, z, R, R * 1.04, draw.lite === 2 ? 4 : 5);
+    if (draw.lite === 2) gem(glow(color, 1.6, x, z), x, y, z, R, R * 1.04);
+    else barrel(glow(color, 1.6, x, z), x, y, z, R, R * 1.04, draw.lite ? 4 : 5);
     // `band`: a cheap lantern that hangs at a hull's length keeps its dark middle ring (a bare lit barrel reads as a flat hexagon)
     if (band && !draw.lite) draw.cyl(L.plain, 'black', x, y - R * 0.09, z, R * 1.01, R * 1.01, R * 0.18, 6, 'none');
     return;
