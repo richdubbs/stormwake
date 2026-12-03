@@ -376,6 +376,11 @@ export interface WaterOptics {
    * on a channel at or under sea level, as a thin pale shelf along the wall.
    */
   sheetFollowsBank?: boolean;
+  /**
+   * 0..1: a broad cascade falls as separate tongues of heaped white water with ribs of clear green water between them,
+   * instead of one even sheet of fine streaks (which from a low side angle averages to a pale wall). Absent or 0: the plain fall.
+   */
+  fallTongues?: number;
 }
 
 export interface EnvironmentSpec {

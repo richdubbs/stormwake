@@ -136,6 +136,8 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
       shorePatchiness: 0.86,
       boilingPools: true,
       sheetFollowsBank: true,
+      // the leap's cascade falls in tongues with green water between: one even sheet of streaks read as a pale wall
+      fallTongues: 0.85,
     },
     environment: {
       sunElevationDeg: 9, sunAzimuthDeg: 270, sunColor: '#ffa062', sunIntensity: 2.3,

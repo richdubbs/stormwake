@@ -104,6 +104,8 @@ export function createWaterUniforms(optics: WaterOptics, env: EnvironmentSpec) {
     shorePatch: optics.shorePatchiness ?? 0,
     /** A course option, fixed when the shader is built (false leaves the shipped plunge pool). */
     boilingPools: optics.boilingPools === true,
+    /** A course option, fixed when the shader is built (0 leaves the shipped waterfall). */
+    fallTongues: optics.fallTongues ?? 0,
     /** Storm skies are dim; aerated water still has to read as white against the dark sea. */
     foamBrightness: uniform(env.storm ? 1.9 : 1),
     /** 1 on storm tracks: churned water glows jade under the cloud and the gale streaks it white. */
@@ -878,20 +880,42 @@ function createFragment(
     const tumble = streak.mul(0.74).add(clump.sub(0.5).mul(0.5)).add(shred.sub(0.3).mul(0.26))
       .add(aeration.mul(0.2)).add(onset.sub(0.62).mul(0.3)).add(0.1);
     const ribbonsWhite = smoothstep(0.47, 0.72, tumble).mul(onset.mul(0.72).add(0.28)).toVar();
+    // A course option: the cascade parts into broad tongues, wide enough to hold their shape at any distance, with green water
+    // pouring clear between them, and heaps of foam riding down each tongue, lit above and shaded under.
+    let heapLight: Node | null = null;
+    let fallRib: Node | null = null;
+    if (u.fallTongues > 0) {
+      // about nine metres from one tongue to the next, no two alike: the spacing is bent by two broad noises
+      const bendA = texture(res.foam, vec2(fallU.div(29).add(0.13), fallV.sub(time.mul(speed.mul(0.12))).div(83))).z.sub(0.5);
+      const bendB = texture(res.foam, vec2(fallU.div(11.7).add(0.57), fallV.sub(time.mul(speed.mul(0.24))).div(41))).z.sub(0.5);
+      const lane = sin(fallU.mul(0.69).add(bendA.mul(9)).add(sin(fallU.mul(0.27).add(1.9)).mul(1.7))).add(bendB.mul(2.6)).add(shred.sub(0.35).mul(0.7));
+      const tongue = smoothstep(-0.34, 0.3, lane).toVar();
+      fallRib = tongue.oneMinus().mul(u.fallTongues);
+      const heapUv = vec2(fallU.div(7.3).add(0.29), fallV.sub(time.mul(speed.mul(0.66))).div(10.5));
+      const heap = texture(res.foam, heapUv).z.add(shred.sub(0.35).mul(0.3)).toVar();
+      const under = texture(res.foam, heapUv.sub(vec2(0, 0.075))).z;
+      const mound = smoothstep(0.5, 0.74, heap).toVar();
+      ribbonsWhite.mulAssign(mix(float(1 - u.fallTongues * 0.92), float(1), tongue));
+      ribbonsWhite.assign(saturate(ribbonsWhite.add(mound.mul(tongue).mul(onset).mul(u.fallTongues * 0.62))));
+      heapLight = clamp(heap.sub(under).mul(3.2), -0.42, 0.4).add(mound.mul(0.2)).sub(0.1).mul(u.fallTongues);
+    }
     // Lit through from behind, the unbroken water is brighter and clearer than the sea around it.
     const glass = u.shallow.mul(irradiance).mul(0.7).add(jade.mul(0.7))
       .add(u.sssColor.mul(sunLight).mul(0.05));
-    const fallBody = mix(glass, u.shallow.mul(irradiance).mul(0.5).add(scatterColor.mul(0.4)), onset);
+    const plainBody = mix(glass, u.shallow.mul(irradiance).mul(0.5).add(scatterColor.mul(0.4)), onset);
+    // (between the tongues the water stays a clear lit green all the way down)
+    const fallBody = fallRib ? mix(plainBody, glass.mul(shred.mul(0.5).add(0.68)), fallRib) : plainBody;
     // Thick white is lumpy: clumps stand proud and bright, the hollows between them go blue-grey.
-    const lumps = clump.mul(0.62).add(shred.mul(0.25)).add(0.55);
+    const plainLumps = clump.mul(0.62).add(shred.mul(0.25)).add(0.55);
+    const lumps = heapLight ? plainLumps.add(heapLight) : plainLumps;
     const plainWhite = u.foamColor.mul(sunLight.mul(0.27).add(foamSky.mul(0.92)).add(flashLight.mul(0.4)))
       .mul(u.foamBrightness.mul(u.foamBrightness.mul(0.35).add(0.65))).mul(lumps);
     const fallWhite = trip ? plainWhite.mul(trip.foamTint) : plainWhite;
-    const fallColor = mix(fallBody, fallWhite, saturate(ribbonsWhite.mul(0.9).add(sb.mul(onset).mul(0.12))))
+    const fallColor = mix(fallBody, fallWhite, saturate(ribbonsWhite.mul(0.9).add(sb.mul(onset).mul(0.12 * (1 - u.fallTongues)))))
       .add(environment.mul(fresnel).mul(0.4))
       .add(glint.mul(0.3));
     color.assign(mix(color, fallColor, chute.mul(0.94)));
-    const white = saturate(foamMask.add(chute.mul(ribbonsWhite.mul(0.8).add(0.2)))).toVar();
+    const white = saturate(foamMask.add(chute.mul(ribbonsWhite.mul(0.8).add(0.2 * (1 - u.fallTongues))))).toVar();
 
     // Lightning briefly lifts everything, foam most.
     color.addAssign(flashLight.mul(white.mul(0.09).add(0.006)));

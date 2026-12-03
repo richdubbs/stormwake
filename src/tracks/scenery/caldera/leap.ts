@@ -21,7 +21,7 @@ import { LavaSet, type LavaRow } from './art/lava';
 import { rock } from './art/materials';
 import { LEAP_RAMP } from '../../layouts/caldera/items';
 import { blocksRoute } from './clear';
-import { CALDERA_FACE_FOOT_S, CALDERA_LAP_M, CALDERA_LIP_S, PAL, lowKind, site } from './common';
+import { CALDERA_FACE_FOOT_S, CALDERA_LAP_M, CALDERA_LIP_S, PAL, lowKind, scaled, site } from './common';
 import { SWELLS, swellPulse } from './flash';
 import { buildSprites, calderaFx, createHaloMaterial, createSteamMaterial, ownedPart, shared, spriteMesh, type SpriteSeed } from './fxKit';
 import { lavaFall, type FallInfo, type FallSpec } from './lavaFalls';
@@ -152,6 +152,36 @@ function face(ctx: BuildContext, set: LavaSet, rnd: () => number): void {
   }
 }
 
+/**
+ * The plunge line: the spray thrown off where the cascade strikes the sea, in a ragged row right across the channel, high toward
+ * the banks and low up the middle, where the way ahead is read. (The churn itself is the water's own: rings of foam laid on it
+ * showed from close by as pale rosettes.)
+ */
+function plunge(ctx: BuildContext): void {
+  const fx = calderaFx(ctx);
+  const rnd = ctx.rng('leap:plunge');
+  const foot = CALDERA_FACE_FOOT_S;
+  const hw = site(ctx, foot, 0, 0).halfWidth;
+  const spray: SpriteSeed[] = [];
+  for (let u = -hw + 2.5, k = 0; u <= hw - 2.5; u += 4.4 + rnd() * 2.2, k++) {
+    const s = foot - 1 + Math.sin(k * 2.7) * 2.6 + rnd() * 2;
+    const edge = Math.min(1, Math.abs(u) / hw);
+    for (let i = scaled(Math.round(5 + edge * edge * 11), ctx.q.density, 3); i > 0; i--) {
+      const p = site(ctx, s + (rnd() - 0.5) * 3.5, u + (rnd() - 0.5) * 4.5, 0);
+      const l = Math.hypot(p.tx, p.tz) || 1;
+      const on = 0.8 + rnd() * 2.4;
+      spray.push({
+        x: p.x, y: p.y + 0.15, z: p.z, vx: (p.tx / l) * on + (rnd() - 0.5) * 1.6, vy: 1.2 + rnd() * (1.8 + edge * edge * 4.2), vz: (p.tz / l) * on + (rnd() - 0.5) * 1.6,
+        size: 0.8 + rnd() * (0.8 + edge * 1.6), life: 0.8 + rnd() * 0.9, phase: rnd(), seed: rnd(),
+      });
+    }
+  }
+  const g = buildSprites(spray, 7);
+  ownedPart(ctx, [spriteMesh(ctx, 'caldera:leapSpray', g, shared(fx, 'steam:leapSpray', () => createSteamMaterial(fx, {
+    base: [1.25, 1.12, 1.04], top: [0.56, 0.62, 0.66], alpha: 0.34,
+  }, 'caldera:leapSpray')), { renderOrder: 8, cullDist: 520 })], [g]);
+}
+
 export const leapModule: SceneryModule = (ctx) => {
   const fx = calderaFx(ctx);
   const lip = CALDERA_LIP_S;
@@ -208,6 +238,7 @@ export const leapModule: SceneryModule = (ctx) => {
   }
 
   face(ctx, set, rnd);
+  plunge(ctx);
 
   // ───── lava cascades, their steam, mist and glows ─────
   const steam: SpriteSeed[] = [];
