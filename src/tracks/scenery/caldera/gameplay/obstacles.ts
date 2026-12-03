@@ -8,7 +8,8 @@
  *   rock     a jagged crag: three ranks of columns stepping up to a broken spire, the same talus, cracks and chevron
  *   column   a cluster of glossy obsidian blades with violet cracks and a violet glint at the tip
  *   wreck    (after the collapse) a heap of burnt derrick steel and plate, glowing in its heart
- *   crane    (after the collapse) a standing section of the fallen mast with its snapped jib
+ *   crane    (after the collapse) what is left standing of the fallen mast: broken a third of the way up, its upper length folded
+ *            over toward the bank, platform and jib hanging into churned water
  */
 import * as THREE from 'three/webgpu';
 import type { CatastropheRuntime, WorldState } from '../../../../core/contracts';
@@ -17,6 +18,7 @@ import { GeoBuilder, xf } from '../../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../../kit/types';
 import { boulder, column, columnBetween, jointed, mast, MatBatch, pipe, rockCoarseness } from '../art/geo';
 import { LavaSet, type LavaBatch, type LavaRow } from '../art/lava';
+import { boilGeometry, createBoilFoamMaterial } from '../art/laneFoam';
 import { rock, rockMaterial, type RockLook, objectShadows } from '../art/materials';
 import { PAL } from '../common';
 import { buildSprites, calderaFx, createFlameMaterial, shared, spriteMesh, type SpriteSeed } from '../fxKit';
@@ -249,24 +251,119 @@ function wreck(o: O, out: Out): void {
   }
 }
 
+/** A flat steel piece of section w x h from a to b (world). */
+function plank(g: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, h: number, roll = 0): void {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dz = bz - az;
+  const len = Math.hypot(dx, dy, dz);
+  if (len > 1e-3) g.boxAt((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, w, h, len, Math.atan2(dx, dz), -Math.asin(dy / len), roll);
+}
+
+/** Where the top of the broken mast hangs, from its footing: out over the bank, along the course, and up (shares of R, R and H). */
+export const CRANE_BREAK = { out: 0.28, along: 0.1, up: 0.4 } as const;
+
+/**
+ * What is left standing of the fallen mast, broken a third of the way up: a stout lower bay leaning off true, the legs torn open at
+ * the break, the upper length folded over toward the bank on one hinge of steel, its platform hanging, the jib snapped down into
+ * the sea, cables, and a snarl of pipe and plate round the foot in churned water. Never a whole tower standing upright.
+ */
 function crane(o: O, out: Out): void {
   const { f, R, H, rnd } = o;
   const steel = out.surface('rustSteel');
+  const side = o.def.u < 0 ? -1 : 1;
+  // unit vectors away from the channel (toward the bank) and along the course
+  const ox = f.rx * side;
+  const oz = f.rz * side;
+  const ax = Math.sin(f.yaw);
+  const az = Math.cos(f.yaw);
+  const at = (outward: number, along: number, y: number): [number, number, number] => [f.x + ox * outward + ax * along, f.y + y, f.z + oz * outward + az * along];
   const w = R * 1.2;
-  mast(steel, [f.x, f.y - 3, f.z], [f.x + 0.5, f.y + H - 0.8, f.z - 0.3], w * 1.25, w * 0.62, 5, 0.6);
-  pipe(steel, f.x, f.y - 2, f.z, f.x + 0.4, f.y + H * 0.8, f.z - 0.2, 0.5, 8);
-  const rx = f.rx * (o.def.u < 0 ? -1 : 1);
-  const rz = f.rz * (o.def.u < 0 ? -1 : 1);
-  mast(steel, [f.x, f.y + H * 0.62, f.z], [f.x + rx * R * 1.1, f.y + H * 0.34, f.z + rz * R * 1.1], 1.2, 0.8, 2, 0.26);
-  out.surface('hazard').boxAt(f.x + 0.5, f.y + H - 0.7, f.z - 0.3, w * 0.8, 0.9, w * 0.8, f.yaw);
-  out.glow(PAL.rigLamp, 4).boxAt(f.x + 0.5, f.y + H - 0.05, f.z - 0.3, 0.55, 0.55, 0.55, 0.78);
-  const base = out.rock('basalt');
-  base.waterY = f.y;
+  const brk = at(R * CRANE_BREAK.out, R * CRANE_BREAK.along, H * CRANE_BREAK.up);
+  const base = at(-0.15, 0, -3);
+  mast(steel, base, brk, w * 1.2, w * 0.8, 4, 0.62);
+  pipe(steel, base[0], base[1], base[2], brk[0], brk[1] + 0.6, brk[2], 0.55, 8);
+  // the torn legs at the break, each of its own length, splayed
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU + 0.78;
+    const hx = Math.cos(a) * w * 0.4;
+    const hz = Math.sin(a) * w * 0.4;
+    const rise = 0.5 + rnd() * rnd() * 3.4;
+    const x = brk[0] + hx;
+    const z = brk[2] + hz;
+    const tx = x + hx * (0.2 + rnd() * 0.5) + (rnd() - 0.5) * 0.6;
+    const tz = z + hz * (0.2 + rnd() * 0.5) + (rnd() - 0.5) * 0.6;
+    pipe(steel, x, brk[1] - 0.2, z, tx, brk[1] + rise, tz, 0.29, 6, 0.2);
+    if (rnd() < 0.6) pipe(steel, tx, brk[1] + rise, tz, tx + (rnd() - 0.5) * 1.6, brk[1] + rise - 0.4 - rnd(), tz + (rnd() - 0.5) * 1.6, 0.14, 4);
+  }
+  // the upper length, folded over toward the bank: it hangs from one leg and comes down across the gap
+  const knee = at(R * 0.92, R * 0.36, H * 0.74);
+  const tip = at(R * 2.05, R * 0.95, H * 0.88);
+  const hinge = at(R * 0.5, R * 0.18, H * 0.48);
+  mast(steel, hinge, knee, w * 0.66, w * 0.52, 3, 0.46);
+  mast(steel, knee, tip, w * 0.52, w * 0.36, 3, 0.36);
+  pipe(steel, brk[0], brk[1] - 0.4, brk[2], hinge[0], hinge[1] + 0.2, hinge[2], 0.34, 6);
+  // legs snapped off at its head, none alike
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * TAU + 0.4;
+    const x = tip[0] + Math.cos(a) * w * 0.18;
+    const z = tip[2] + Math.sin(a) * w * 0.18;
+    const run = 0.3 + rnd() * 1.9;
+    pipe(steel, x, tip[1] - 0.2, z, x + ox * run * 0.8 + (rnd() - 0.5) * 0.9, tip[1] + run * 0.55 - rnd(), z + oz * run * 0.8 + (rnd() - 0.5) * 0.9, 0.16, 5, 0.1);
+  }
+  // the platform it carried, torn half off at the break and hanging: grating bars, an edge beam, a bent rail
+  const p0 = at(-R * 0.18, R * 0.5, H * CRANE_BREAK.up + 0.2);
+  const p1 = at(-R * 0.52, R * 1.02, H * CRANE_BREAK.up - 2.1);
+  for (let k = 0; k < 7; k++) {
+    const t = (k - 3) * 0.46;
+    const short = k > 4 ? rnd() * 0.5 : 0;
+    plank(steel, p0[0] + ox * t, p0[1], p0[2] + oz * t, p1[0] + ox * t, p1[1] + short, p1[2] + oz * t, 0.13, 0.08);
+  }
+  for (const [q, y] of [[p0, 0], [p1, -0.04]] as const) plank(steel, q[0] - ox * 1.6, q[1] + y, q[2] - oz * 1.6, q[0] + ox * 1.6, q[1] + y - 0.12, q[2] + oz * 1.6, 0.22, 0.26);
+  let rail: [number, number, number] | null = null;
+  for (let k = 0; k <= 3; k++) {
+    const t = k / 3;
+    const x = p0[0] - ox * 1.55 + (p1[0] - p0[0]) * t;
+    const y = p0[1] + (p1[1] - p0[1]) * t;
+    const z = p0[2] - oz * 1.55 + (p1[2] - p0[2]) * t;
+    const top: [number, number, number] = [x - ox * (0.2 + t * t * 0.9), y + 1 - t * 0.35, z - oz * (0.2 + t * t * 0.9)];
+    pipe(steel, x, y, z, top[0], top[1], top[2], 0.07, 4);
+    if (rail) pipe(steel, rail[0], rail[1], rail[2], top[0], top[1], top[2], 0.065, 4);
+    rail = top;
+  }
+  // the jib, snapped off and run down into the sea along the course
+  const elbow = at(R * 0.2, -R * 0.95, H * 0.2);
+  mast(steel, brk, elbow, 1.15, 0.95, 2, 0.28);
+  mast(steel, elbow, at(-R * 0.1, -R * 1.65, -1.6), 0.95, 0.7, 2, 0.24);
+  // cables fallen from the head to the water
+  for (const [from, to] of [[tip, at(R * 1.35, -R * 0.4, -0.6)], [knee, at(R * 0.5, R * 1.5, -0.8)], [tip, at(R * 2.4, R * 1.2, -0.5)]] as const) {
+    const mid: [number, number, number] = [(from[0] + to[0]) / 2, from[1] * 0.38 + to[1] * 0.62, (from[2] + to[2]) / 2];
+    pipe(steel, from[0], from[1], from[2], mid[0], mid[1], mid[2], 0.055, 4);
+    pipe(steel, mid[0], mid[1], mid[2], to[0], to[1], to[2], 0.055, 4);
+  }
+  // round the foot: lengths of pipe stood on end and plates tipped over, all inside the footing's own round
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * TAU + rnd() * 0.6;
+    const d = R * (0.5 + rnd() * 0.36);
+    const x = f.x + Math.cos(a) * d;
+    const z = f.z + Math.sin(a) * d;
+    const lean = rnd() * TAU;
+    const tall = 0.6 + rnd() * rnd() * 2.6;
+    pipe(steel, x, f.y - 1.2, z, x + Math.cos(lean) * tall * 0.45, f.y + tall, z + Math.sin(lean) * tall * 0.45, 0.13 + rnd() * 0.12, 6);
+    if (k % 2 === 0) plank(steel, x - Math.sin(a) * 1.1, f.y - 0.5, z + Math.cos(a) * 1.1, x + Math.sin(a) * 1.1, f.y + 0.2 + rnd() * 0.9, z - Math.cos(a) * 1.1, 1 + rnd(), 0.12, (rnd() - 0.5) * 0.8);
+  }
+  // torn hazard striping on the break, and the one lamp still lit, hanging off the head
+  plank(out.surface('hazard'), brk[0] - ax * 0.2 - ox * 1.5, brk[1] - 0.35, brk[2] - az * 0.2 - oz * 1.5, brk[0] + ax * 0.2 + ox * 0.9, brk[1] - 0.75, brk[2] + az * 0.2 + oz * 0.9, 0.34, 0.5);
+  const lamp = at(R * 1.98, R * 1.12, H * 0.82);
+  pipe(steel, tip[0], tip[1], tip[2], lamp[0], lamp[1] + 0.2, lamp[2], 0.045, 4);
+  out.glow(PAL.rigLamp, 3).sphere(xf(lamp[0], lamp[1], lamp[2], 0.28, 0.36, 0.28), 7, 4);
+  const rubble = out.rock('basalt');
+  rubble.waterY = f.y;
   for (let k = 0; k < 5; k++) {
     const a = (k / 5) * TAU + rnd();
-    boulder(base, f.x + Math.cos(a) * R * 0.66, f.y - 0.2, f.z + Math.sin(a) * R * 0.66, R * 0.38, 0.7 + rnd() * 0.5, R * 0.38, k, rnd() * 6);
+    boulder(rubble, f.x + Math.cos(a) * R * 0.66, f.y - 0.45, f.z + Math.sin(a) * R * 0.66, R * 0.34, 0.6 + rnd() * 0.5, R * 0.34, k, rnd() * 6);
   }
-  foot(o, base, 5);
+  foot(o, rubble, 5);
   warning(o, out, 2.6);
 }
 
@@ -307,6 +404,30 @@ export const buildCalderaObstacles: SceneryModule = (ctx: BuildContext) => {
       cracks: null,
     });
     const group = batch.flush(`obstacle:${i}:${def.kind}`, objectShadows(ctx));
+    // the broken mast stands in white water
+    if (def.kind === 'crane') {
+      const geo = boilGeometry(ctx, def.branch, def.s, def.u, def.radius * 0.55, def.radius * 2.5, 0.8);
+      geos.push(geo);
+      const churn = new THREE.Mesh(geo, shared(fx, 'foam:boil', () => createBoilFoamMaterial(fx)));
+      churn.name = `obstacle:${i}:churn`;
+      churn.renderOrder = 5;
+      churn.userData.noMerge = true;
+      churn.userData.nonSolid = true;
+      group.add(churn);
+      // oil burning in the break, and the glow that picks the steel out of the dark cliff behind it
+      const seeds: SpriteSeed[] = [];
+      for (let k = 0; k < 12; k++) {
+        const out_ = def.radius * CRANE_BREAK.out + (o.rnd() - 0.5) * 2.2;
+        seeds.push({ x: f.x + f.rx * Math.sign(def.u || 1) * out_ + (o.rnd() - 0.5), y: f.y + def.height * CRANE_BREAK.up - 0.4 + o.rnd() * 0.6, z: f.z + f.rz * Math.sign(def.u || 1) * out_ + (o.rnd() - 0.5), vx: 0.5, vy: 1.6 + o.rnd() * 1.8, vz: 0.25, size: 0.9 + o.rnd() * 1.2, life: 0.8 + o.rnd() * 0.7, phase: o.rnd(), seed: o.rnd() });
+      }
+      const geoFire = buildSprites(seeds, 5);
+      geos.push(geoFire);
+      const fire = spriteMesh(ctx, `obstacle:${i}:fire`, geoFire, shared(fx, 'flame:torch', () => createFlameMaterial(fx, { base: [4.2, 1.6, 0.25], top: [1.0, 0.2, 0.04], alpha: 0.88 }, 'caldera:torch')), { renderOrder: 8 });
+      fire.userData.nonSolid = true;
+      group.add(fire);
+      const toward = -Math.sign(def.u || 1) * (def.radius + 2.6);
+      ctx.lights.add({ x: f.x + f.rx * toward, y: f.y + def.height * 0.34, z: f.z + f.rz * toward, color: '#ff9a48', intensity: 520, distance: 34, pulse: () => (group.visible ? 1 : 0) });
+    }
     if (def.kind === 'wreck') {
       const seeds: SpriteSeed[] = [];
       for (let k = 0; k < 18; k++) seeds.push({ x: f.x + (o.rnd() - 0.5) * o.R, y: f.y + 0.4, z: f.z + (o.rnd() - 0.5) * o.R, vx: 0.6, vy: 2 + o.rnd() * 2, vz: 0.3, size: 1.2 + o.rnd() * 1.6, life: 0.9 + o.rnd() * 0.8, phase: o.rnd(), seed: o.rnd() });

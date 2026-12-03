@@ -10,8 +10,9 @@
  *            glows in broken runs of unlike length, an iron lamp at each corner. Under the sea its sides and front turn back in
  *            under themselves, so the surf is drawn as a broken line at the water and not as a sheet round it
  *   reef     the same flow with a sulfur crust down one flank
- *   railcar  (after the collapse) a fallen section of the derrick: deck plates on a twisted truss, its foot bent under the water,
- *            burning at its torn end
+ *   railcar  (after the collapse) a fallen section of the derrick: three girders creased where it struck, open grating, sprung and
+ *            torn-out bays, a bent hand rail down each side, the lattice leg under it, girders snapped off at the lip and bent
+ *            away under the sea at its foot, amber stud lamps in chevrons, burning at its torn end
  *
  * A ramp with a catastrophe is a group shown once that catastrophe has hit; the others are merged into the static chunks.
  */
@@ -62,33 +63,6 @@ const world = (r: R, x: number, y: number, z: number): [number, number, number] 
 
 /** How deep the skirt of a ramp reaches under the still water (m): further than any trough of the course. */
 export const RAMP_SKIRT_M = 3.0;
-
-/** A grid lying on the wedge plane over x0..x1, z0..z1; `drop` pushes vertices under the plane (never above). */
-function plate(r: R, g: GeoBuilder, x0: number, x1: number, z0: number, z1: number, under: number, drop: (x: number, z: number) => number, cell = 1.1, cellZ = cell): void {
-  const cols = Math.max(2, Math.ceil((x1 - x0) / cell) + 1);
-  const xs: number[] = [];
-  for (let j = 0; j < cols; j++) xs.push(x0 + ((x1 - x0) * j) / (cols - 1));
-  deckGrid(r, g, () => xs, z0, z1, under, drop, cellZ);
-}
-
-/** The same with the columns of every row given by `xsAt` (the same count in every row): the edges of a groove can follow it. */
-function deckGrid(r: R, g: GeoBuilder, xsAt: (z: number) => readonly number[], z0: number, z1: number, under: number, drop: (x: number, z: number) => number, cellZ: number): void {
-  const rows = Math.max(2, Math.ceil((z1 - z0) / cellZ) + 1);
-  const cols = xsAt(z0).length;
-  const pts = new Float32Array(rows * cols * 3);
-  for (let i = 0; i < rows; i++) {
-    const z = z0 + ((z1 - z0) * i) / (rows - 1);
-    const xs = xsAt(z);
-    for (let j = 0; j < cols; j++) {
-      const x = xs[j]!;
-      const k = (i * cols + j) * 3;
-      pts[k] = x; pts[k + 1] = r.top(z) - under - Math.max(0, drop(x, z)); pts[k + 2] = z;
-    }
-  }
-  g.waterY = r.pose.y;
-  // rows run toward +z (down the ramp), columns toward +x: the front face is x × z = -y, so the grid is flipped to face up
-  g.grid(rows, cols, pts, { flip: true }, r.F.base);
-}
 
 /** Smooth noise in -1..1 along one direction (for broken outlines). */
 const wob = (a: number, b: number): number => (fbm3(a, b, 0.37, 3) - 0.5) * 2.6;
@@ -625,28 +599,6 @@ function lipFace(r: R, g: GeoBuilder, depth: number): void {
   g.grid(m, P, pts, { flip: false }, r.F.base);
 }
 
-/** The flanks and the lip face that close the wedge under the deck (the steel ramp: a ragged plate wall). */
-function body(r: R, g: GeoBuilder, depth: number): void {
-  const hw = r.W / 2;
-  const hl = r.L / 2;
-  const n = Math.max(3, Math.ceil(r.L / 1.6) + 1);
-  for (const side of [-1, 1] as const) {
-    const pts = new Float32Array(n * 3 * 3);
-    for (let i = 0; i < n; i++) {
-      const z = -hl + (r.L * i) / (n - 1);
-      for (let j = 0; j < 3; j++) {
-        const k = (i * 3 + j) * 3;
-        pts[k] = side * (hw - j * 0.12);
-        pts[k + 1] = j === 0 ? r.top(z) - 0.05 : j === 1 ? r.top(z) - 0.8 - Math.abs(Math.sin(z * 2.3 + side)) * 0.5 : -depth;
-        pts[k + 2] = z;
-      }
-    }
-    g.waterY = r.pose.y;
-    g.grid(n, 3, pts, { flip: side > 0 }, r.F.base);
-  }
-  lipFace(r, g, depth);
-}
-
 /** One arm of a deck chevron in its ramp's frame: centre, turn about the vertical, and length of its long axis (local z). */
 export interface ChevronArm { x: number; z: number; yaw: number; len: number }
 /**
@@ -760,28 +712,6 @@ function lipMarks(r: R, out: Out, lava: LavaBatch): void {
   }
 }
 
-/** A steel deck's own marks: signal chevrons bolted flat on the plates and a few lamps sunk along the lip. */
-function steelMarks(r: R, out: Out): void {
-  const slope = Math.atan2(r.H, r.L);
-  const hl = r.L / 2;
-  const n = Math.max(3, Math.round(r.W / 4.8));
-  const lamps = out.glow(PAL.core, 1.5);
-  for (let i = 0; i < n; i++) {
-    const x = -r.W / 2 + ((i + 0.5) * r.W) / n;
-    const z = -hl + 0.34;
-    lamps.box(r.F.m(x, r.top(z) - 0.012, z, 0.85, 0.05, 0.3, 0, slope, 0));
-  }
-  for (const [z, color, intensity] of [[-r.L * 0.15, PAL.arrow, 1.9], [r.L * 0.22, PAL.magma, 1.6]] as const) {
-    const g = out.glow(color, intensity);
-    for (let i = 0; i < 2; i++) {
-      const pitch = (r.W * 0.86) / 2;
-      for (const a of chevronArms(-r.W * 0.43 + pitch * (i + 0.5), z, Math.min(pitch * 0.62, 4))) {
-        g.box(r.F.m(a.x, r.top(a.z) - 0.012, a.z, 0.34, 0.05, a.len, a.yaw, slope * Math.cos(a.yaw), 0));
-      }
-    }
-  }
-}
-
 /** A tongue of young lava that has set: stone and reef ramps. */
 function flowRamp(r: R, out: Out, lava: LavaBatch, reef: boolean): void {
   const hw = r.W / 2;
@@ -855,65 +785,218 @@ function flowRamp(r: R, out: Out, lava: LavaBatch, reef: boolean): void {
   seams(r, lava, Math.max(2, Math.round(r.W / 9)), 0.55);
 }
 
-/** A fallen section of the derrick: the rail car's footprint as deck plates on a twisted truss. */
-function trussRamp(r: R, out: Out, lava: LavaBatch): void {
+/** A steel member of section w x h from a to b (ramp frame). */
+function beam(r: R, g: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, h: number): void {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dz = bz - az;
+  const len = Math.hypot(dx, dy, dz);
+  if (len > 1e-3) g.box(r.F.m((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, w, h, len, Math.atan2(dx, dz), -Math.asin(dy / len), 0));
+}
+
+/** A round member from a to b (ramp frame). */
+function tube(r: R, g: GeoBuilder, a: readonly [number, number, number], b: readonly [number, number, number], radius: number, seg = 5): void {
+  const p = world(r, a[0], a[1], a[2]);
+  const q = world(r, b[0], b[1], b[2]);
+  pipe(g, p[0], p[1], p[2], q[0], q[1], q[2], radius, seg);
+}
+
+/** Where the fallen section's deck is creased (a share of its length from the middle, toward the entry). */
+const CREASE = 0.1;
+/** How far the creased deck hangs under the wedge at (x, z): never over it, deepest along the crease, more down one side. */
+function buckle(r: R, x: number, z: number): number {
+  const hl = r.L / 2;
+  const zk = r.L * CREASE;
+  const along = z > zk ? (hl - z) / (hl - zk) : (z + hl) / (zk + hl);
+  return 0.02 + unit(along) * 0.34 * (1 + (x / (r.W / 2)) * 0.45);
+}
+
+/**
+ * A fallen section of the derrick, lying on the rail car's footprint: three plate girders creased where it struck, cross beams, bays
+ * of open grating, rusted plates that have sprung and bays torn right out with their bars hanging; a bent hand rail down each side,
+ * the lattice leg it was under the deck, the girders snapped off at the lip and bent away under the sea at its foot, rows of amber
+ * stud lamps in chevrons. Open steel everywhere: never a flat board.
+ */
+function trussRamp(r: R, out: Out): void {
   const hw = r.W / 2;
   const hl = r.L / 2;
+  const zk = r.L * CREASE;
   const steel = out.surface('rustSteel');
-  const paint = out.surface('paintedSteel');
-  const slope = Math.atan2(r.H, r.L);
-  // the plates, staggered, on a continuous sub-plate
-  plate(r, steel, -hw, hw, -hl, hl, 0.035, () => 0, 3);
-  const S = Math.hypot(r.L, r.H);
-  const rows = Math.ceil(S / 2.4);
-  for (let i = 0; i < rows; i++) {
-    const z = hl - ((i + 0.5) / rows) * r.L;
-    for (const half of [-1, 1] as const) {
-      const skew = (r.rnd() - 0.5) * 0.02;
-      (i % 3 === 1 ? paint : steel).box(r.F.m(half * (hw / 2), r.top(z) - 0.035, z, hw - 0.12, 0.07, r.L / rows / Math.cos(slope) - 0.12, skew * 0.4, slope, 0));
+  const hazard = out.surface('hazard');
+  const deckY = (x: number, z: number): number => r.top(z) - buckle(r, x, z);
+  const girders = [-hw + 0.42, -0.55, hw - 0.42];
+  // the girders: a top flange at the deck, a deep web and a bottom flange, creased at one place
+  for (const x of girders) {
+    for (const [z0, z1] of [[hl, zk], [zk, -hl]] as const) {
+      const y0 = deckY(x, z0);
+      const y1 = deckY(x, z1);
+      beam(r, steel, x, y0 - 0.08, z0, x, y1 - 0.08, z1, 0.56, 0.13);
+      beam(r, steel, x, y0 - 0.46, z0, x, y1 - 0.46, z1, 0.13, 0.66);
+      beam(r, steel, x, y0 - 0.84, z0, x, y1 - 0.84, z1, 0.44, 0.12);
+      // web stiffeners
+      for (let k = 1; k < 4; k++) {
+        const z = z0 + ((z1 - z0) * k) / 4;
+        steel.box(r.F.m(x, deckY(x, z) - 0.46, z, 0.34, 0.64, 0.09));
+      }
     }
   }
-  const hazard = out.surface('hazard');
+  // cross beams, and the bays between them
+  const count = Math.max(4, Math.round(r.L / 2.7));
+  const cross: number[] = [];
+  for (let i = 0; i <= count; i++) cross.push(hl - 0.15 - ((r.L - 0.3) * i) / count);
+  for (const z of cross) {
+    for (let k = 0; k + 1 < girders.length; k++) beam(r, steel, girders[k]!, deckY(girders[k]!, z) - 0.27, z, girders[k + 1]!, deckY(girders[k + 1]!, z) - 0.27, z, 0.24, 0.34);
+  }
+  for (let i = 0; i < count; i++) {
+    const z0 = cross[i]!;
+    const z1 = cross[i + 1]!;
+    for (let k = 0; k + 1 < girders.length; k++) {
+      const x0 = girders[k]! + 0.3;
+      const x1 = girders[k + 1]! - 0.3;
+      const roll = r.rnd();
+      // a fixed rhythm with chance in it: no two bays alike side by side, and a torn one every few
+      const kind = (i * 2 + k) % 7 === 3 ? 2 : roll < 0.36 ? 1 : roll < 0.86 ? 0 : 2;
+      if (kind === 1) {
+        // a sprung plate: sitting low and askew in its bay
+        const x = (x0 + x1) / 2;
+        const sink = 0.07 + r.rnd() * 0.17;
+        const tilt = (r.rnd() - 0.5) * 0.045;
+        const pitch = Math.atan2(deckY(x, z1) - deckY(x, z0), z0 - z1) + (r.rnd() - 0.5) * 0.06;
+        steel.box(r.F.m(x + (r.rnd() - 0.5) * 0.25, (deckY(x, z0) + deckY(x, z1)) / 2 - sink - Math.abs(tilt) * (x1 - x0) * 0.5, (z0 + z1) / 2, (x1 - x0) * (0.76 + r.rnd() * 0.22), 0.07, (z0 - z1) * (0.66 + r.rnd() * 0.28), (r.rnd() - 0.5) * 0.09, pitch, tilt));
+        // two flats welded across it
+        for (const f of [0.3, 0.72] as const) {
+          const z = z0 + (z1 - z0) * f;
+          beam(r, steel, x0 + 0.15, deckY(x0, z) - sink * 0.55, z, x1 - 0.2 - r.rnd(), deckY(x1, z) - sink * 0.55, z + (r.rnd() - 0.5) * 0.2, 0.13, 0.07);
+        }
+      } else if (kind === 0) {
+        // open grating: bars along it on two flats, a bar gone here and there, one sprung down
+        const n = Math.max(3, Math.floor((x1 - x0) / (0.46 * (r.ctx.quality === 'low' ? 1.9 : r.ctx.quality === 'medium' ? 1.5 : 1))));
+        for (let j = 0; j <= n; j++) {
+          const x = x0 + ((x1 - x0) * j) / n;
+          const state = r.rnd();
+          if (state < 0.07) continue;
+          const droop = state < 0.16 ? 0.35 + r.rnd() * 0.5 : 0;
+          beam(r, steel, x, deckY(x, z0) - 0.07, z0, x + (droop ? (r.rnd() - 0.5) * 0.3 : 0), deckY(x, z1) - 0.07 - droop, z1 + droop * 0.4, 0.085, 0.085);
+        }
+        for (const f of [0.33, 0.68] as const) {
+          const z = z0 + (z1 - z0) * f;
+          beam(r, steel, x0 - 0.05, deckY(x0, z) - 0.14, z, x1 + 0.05, deckY(x1, z) - 0.14, z, 0.09, 0.06);
+        }
+      } else {
+        // torn out: what is left of its bars hangs into the hole
+        for (let j = 0; j < 4; j++) {
+          const x = x0 + (x1 - x0) * (0.08 + r.rnd() * 0.84);
+          const from = r.rnd() < 0.5 ? z0 : z1;
+          const into = from === z0 ? -1 : 1;
+          const reach = 0.5 + r.rnd() * 1.3;
+          const y = deckY(x, from) - 0.09;
+          const mid: [number, number, number] = [x + (r.rnd() - 0.5) * 0.4, y - 0.18 - r.rnd() * 0.25, from + into * reach * 0.62];
+          tube(r, steel, [x, y, from], mid, 0.05, 4);
+          tube(r, steel, mid, [mid[0] + (r.rnd() - 0.5) * 0.5, mid[1] - 0.35 - r.rnd() * 0.5, mid[2] + into * reach * 0.3], 0.045, 4);
+        }
+      }
+      // the braces under the bay
+      tube(r, steel, [x0, deckY(x0, z0) - 0.84, z0], [x1, deckY(x1, z1) - 0.84, z1], 0.075, 4);
+    }
+  }
   for (const side of [-1, 1] as const) {
-    for (let i = 0; i < rows; i += 2) {
-      const z = hl - ((i + 0.5) / rows) * r.L;
-      hazard.box(r.F.m(side * (hw - 0.28), r.top(z) - 0.018, z, 0.42, 0.04, r.L / rows - 0.15, 0, slope, 0));
+    // the hand rail: posts leaning every which way, two rails between those that still stand, one length of it hanging in the sea
+    let last: { top: [number, number, number]; mid: [number, number, number] } | null = null;
+    const hung = 2 + Math.floor(r.rnd() * 3) + (side > 0 ? 2 : 0);
+    for (let i = 0; i < cross.length; i++) {
+      const z = cross[i]!;
+      const x = side * (hw + 0.14);
+      const y = deckY(side * hw, z) - 0.1;
+      beam(r, steel, side * (hw - 0.4), y - 0.04, z, x + side * 0.05, y - 0.04, z, 0.12, 0.12);
+      if (r.rnd() < 0.17) { last = null; continue; }
+      const lean = side * (0.04 + r.rnd() * r.rnd() * 0.62);
+      const h = 0.86 + r.rnd() * 0.2;
+      const top: [number, number, number] = [x + lean, y + h * (1 - Math.abs(lean) * 0.4), z + (r.rnd() - 0.5) * 0.35];
+      const mid: [number, number, number] = [x + lean * 0.5, (y + top[1]) / 2, (z + top[2]) / 2];
+      tube(r, steel, [x, y - 0.3, z], top, 0.065, 5);
+      if (last) {
+        tube(r, steel, last.top, top, 0.06, 4);
+        tube(r, steel, last.mid, mid, 0.045, 4);
+      }
+      if (i === hung) {
+        const a: [number, number, number] = [x + side * 0.9, y - 0.2, z - 1.5];
+        tube(r, steel, top, a, 0.06, 4);
+        tube(r, steel, a, [x + side * 1.5, y - 1.7, z - 2.7], 0.06, 4);
+        last = null;
+        continue;
+      }
+      last = { top, mid };
     }
     // chords and braces of the lattice leg it was, below and beside the deck
-    const a = world(r, side * (hw + 0.35), -0.45, hl + 0.8);
-    const b = world(r, side * (hw + 0.5), r.H - 0.4, -hl - 1.4);
-    pipe(steel, a[0], a[1], a[2], b[0], b[1], b[2], 0.34, 7);
-    const c = world(r, side * (hw + 0.4), -1.7, hl * 0.4);
-    const d = world(r, side * (hw + 0.9), -1.4, -hl);
-    pipe(steel, c[0], c[1], c[2], d[0], d[1], d[2], 0.28, 6);
+    tube(r, steel, [side * (hw + 0.35), -0.45, hl + 0.8], [side * (hw + 0.5), r.H - 0.5, -hl - 1.4], 0.34, 7);
+    tube(r, steel, [side * (hw + 0.4), -1.7, hl * 0.4], [side * (hw + 0.9), -1.4, -hl], 0.28, 6);
     for (let k = 0; k <= 7; k++) {
       const z = hl - (k / 7) * r.L;
-      const t = world(r, side * (hw + 0.42), r.top(z) - 0.5, z);
-      const u = world(r, side * (hw + 0.6), -1.6, z - (k % 2 ? 1.6 : -1.6));
-      pipe(steel, t[0], t[1], t[2], u[0], u[1], u[2], 0.16, 5);
+      tube(r, steel, [side * (hw + 0.42), r.top(z) - 0.6, z], [side * (hw + 0.6), -1.6, z - (k % 2 ? 1.6 : -1.6)], 0.16);
+      tube(r, steel, [side * (hw - 0.4), deckY(side * hw, z) - 0.84, z], [side * (hw + 0.45), r.top(z) - 0.62, z], 0.13, 4);
     }
     // torn members thrown out of the lip end
-    const t0 = world(r, side * hw * 0.8, r.H - 0.7, -hl - 0.2);
-    const t1 = world(r, side * (hw + 1.8), r.H + 1.2 + r.rnd(), -hl - 2.6);
-    pipe(steel, t0[0], t0[1], t0[2], t1[0], t1[1], t1[2], 0.22, 5);
+    tube(r, steel, [side * hw * 0.8, r.H - 0.9, -hl - 0.2], [side * (hw + 1.8), r.H + 0.8 + r.rnd(), -hl - 2.6], 0.22);
   }
-  const k0 = world(r, -hw - 0.2, -1.2, -hl - 1);
-  const k1 = world(r, hw + 0.2, -1.2, -hl - 1);
-  mast(steel, k0, k1, 1.8, 1.8, 4, 0.3);
-  // the girder walls under the deck reach far down, and the foot of the section lies bent under the water in torn strips
-  body(r, steel, RAMP_SKIRT_M);
-  const strips = Math.max(3, Math.round(r.W / 2.2));
-  for (let i = 0; i < strips; i++) {
-    const x0 = -hw + (i * r.W) / strips + 0.06;
-    const x1 = -hw + ((i + 1) * r.W) / strips - 0.06;
-    const reach = 3.6 + r.rnd() * 2.2;
-    plate({ ...r, top: (z: number) => -(z - hl) * 0.62 } as R, i % 3 === 1 ? paint : steel, x0, x1, hl, hl + reach, 0.04, () => 0, 3, reach / 2);
-    const a = world(r, x0, -0.2, hl + 0.2);
-    const b = world(r, x0 + (r.rnd() - 0.5) * 0.7, -0.2 - reach * 0.62, hl + reach + 0.3);
-    pipe(steel, a[0], a[1], a[2], b[0], b[1], b[2], 0.18, 5);
+  // the snapped end at the lip: each girder torn off at its own length and bent its own way, a plate hanging, cables
+  girders.forEach((x, k) => {
+    const y = deckY(x, -hl);
+    const reach = 0.7 + r.rnd() * 1.9;
+    const drop = k === 1 ? 1.1 + r.rnd() * 0.5 : 0.1 + r.rnd() * 0.55;
+    const bend = (r.rnd() - 0.5) * 0.9;
+    beam(r, steel, x, y - 0.1, -hl, x + bend, y - 0.1 - drop, -hl - reach, 0.52, 0.12);
+    beam(r, steel, x, y - 0.46, -hl, x + bend * 0.9, y - 0.5 - drop, -hl - reach * 0.72, 0.13, 0.62);
+    beam(r, steel, x, y - 0.84, -hl, x - bend * 0.5, y - 1.5 - r.rnd() * 0.5, -hl - 0.5 - r.rnd(), 0.42, 0.11);
+    beam(r, hazard, x + bend * 0.62, y - 0.1 - drop * 0.62 + 0.02, -hl - reach * 0.62, x + bend * 0.96, y - 0.08 - drop * 0.96, -hl - reach * 0.96, 0.54, 0.14);
+    const c: [number, number, number] = [x + bend + (r.rnd() - 0.5), y - 1.2 - drop - r.rnd(), -hl - reach - 0.4];
+    tube(r, steel, [x + bend * 0.4, y - 0.55, -hl - reach * 0.4], c, 0.045, 4);
+    tube(r, steel, c, [c[0] + (r.rnd() - 0.5) * 1.4, -1.9, c[2] + 0.5], 0.045, 4);
+  });
+  beam(r, steel, girders[0]! + 0.5, r.H - 1.15, -hl - 0.55, girders[1]! - 0.9, r.H - 2.1, -hl - 0.9, 2.3, 0.09);
+  mast(steel, world(r, -hw - 0.2, -1.2, -hl - 1), world(r, hw + 0.2, -1.2, -hl - 1), 1.8, 1.8, 4, 0.3);
+  // the foot: the girders bent away under the sea, torn plates lying on them, the lattice's diagonals still crossing between
+  const ends = girders.map((x) => {
+    const y = deckY(x, hl) - 0.1;
+    const reach = 2.6 + r.rnd() * 2.6;
+    const mid: [number, number, number] = [x + (r.rnd() - 0.5) * 0.5, y - reach * 0.24, hl + reach * 0.52];
+    const end: [number, number, number] = [mid[0] + (r.rnd() - 0.5) * 1.3, y - reach * 0.74, hl + reach];
+    beam(r, steel, x, y, hl, mid[0], mid[1], mid[2], 0.5, 0.13);
+    beam(r, steel, mid[0], mid[1], mid[2], end[0], end[1], end[2], 0.46, 0.12);
+    beam(r, steel, x, y - 0.4, hl, mid[0], mid[1] - 0.42, mid[2], 0.12, 0.6);
+    beam(r, steel, mid[0], mid[1] - 0.42, mid[2], end[0], end[1] - 0.42, end[2], 0.12, 0.54);
+    return { mid, end };
+  });
+  for (let k = 0; k + 1 < ends.length; k++) {
+    const a = ends[k]!;
+    const b = ends[k + 1]!;
+    tube(r, steel, a.mid, b.end, 0.1, 4);
+    tube(r, steel, b.mid, a.end, 0.1, 4);
+    const x = (girders[k]! + girders[k + 1]!) / 2 + (r.rnd() - 0.5) * 1.2;
+    const y = deckY(x, hl) - 0.24 - r.rnd() * 0.3;
+    const reach = 1.1 + r.rnd() * 1.9;
+    beam(r, steel, x, y, hl - 0.2, x + (r.rnd() - 0.5), y - reach * 0.42, hl + reach, 1.6 + r.rnd() * 1.8, 0.08);
   }
-  steelMarks(r, out);
-  seams(r, lava, 3);
+  // the pier it landed across: the two outer girder walls reach far down under its middle
+  for (const x of [girders[0]!, girders[2]!]) mast(steel, world(r, x, -RAMP_SKIRT_M, hl * 0.4), world(r, x, deckY(x, -hl * 0.5) - 0.9, -hl * 0.5), 0.9, 0.9, 3, 0.2);
+  studMarks(r, out, deckY);
+}
+
+/** The fallen section's own marks: amber stud lamps set in two chevrons along the girders' way, and a few lamps at the torn lip. */
+function studMarks(r: R, out: Out, deckY: (x: number, z: number) => number): void {
+  const hl = r.L / 2;
+  const studs = out.glow(PAL.arrow, 2.1);
+  for (const z of [-r.L * 0.2, r.L * 0.22]) {
+    for (const a of chevronArms(0, z, Math.min(r.W * 0.3, 3.6))) {
+      for (let k = 0; k < 4; k++) {
+        const s = (k / 3 - 0.5) * a.len;
+        const x = a.x + Math.sin(a.yaw) * s;
+        const zz = a.z + Math.cos(a.yaw) * s;
+        studs.box(r.F.m(x, deckY(x, zz) - 0.015, zz, 0.2, 0.06, 0.26, a.yaw));
+      }
+    }
+  }
+  const lamps = out.glow(PAL.core, 1.5);
+  for (const x of [-r.W * 0.36, -r.W * 0.08, r.W * 0.31]) lamps.box(r.F.m(x + (r.rnd() - 0.5), deckY(x, -hl + 0.3) - 0.02, -hl + 0.3, 0.3, 0.07, 0.22));
 }
 
 interface Hidden { group: THREE.Group; catastrophe: string }
@@ -945,7 +1028,7 @@ export const buildCalderaRamps: SceneryModule = (ctx) => {
         glow: (color, intensity) => batch.of(ctx.materials.emissive(color, intensity)),
       };
       const lava = new LavaBatch();
-      if (def.kind === 'railcar') trussRamp(r, out, lava); else flowRamp(r, out, lava, def.kind === 'reef');
+      if (def.kind === 'railcar') trussRamp(r, out); else flowRamp(r, out, lava, def.kind === 'reef');
       for (const side of [-1, 1] as const) lamps.push(lipLamp(r, out, side, side < 0 ? PAL.left : PAL.right));
       const group = batch.flush(`ramp:${i}:${def.kind}`, objectShadows(ctx));
       const mesh = lava.mesh(ctx, `ramp:${i}:seams`, 'crack');
@@ -972,7 +1055,7 @@ export const buildCalderaRamps: SceneryModule = (ctx) => {
         surface: (kind) => ctx.kit.surface(kind, pose.x, pose.z),
         glow: (color, intensity) => ctx.kit.emissive(color, intensity, pose.x, pose.z),
       };
-      if (def.kind === 'railcar') trussRamp(r, out, staticLava); else flowRamp(r, out, staticLava, def.kind === 'reef');
+      if (def.kind === 'railcar') trussRamp(r, out); else flowRamp(r, out, staticLava, def.kind === 'reef');
       for (const side of [-1, 1] as const) lamps.push(lipLamp(r, out, side, side < 0 ? PAL.left : PAL.right));
     }
     // a warm lamp over each lip corner: the ramp lights its own deck (dark while its ramp is not there)
