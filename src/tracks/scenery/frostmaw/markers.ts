@@ -137,7 +137,7 @@ function buildPost(ctx: BuildContext, s: number, side: 1 | -1, wall: boolean, re
   let at: { x: number; y: number; z: number } = { x, y, z };
   if (wall && inCave === null) at = mainFrame(ctx, s, side * (hw - 0.55 - WALL_LIGHT_OUT_M), 2.75);
   ctx.lights.add({
-    x: at.x, y: at.y, z: at.z, color: PAL.lantern, intensity: LANTERN_LIGHT.intensity, distance: LANTERN_LIGHT.distance,
+    x: at.x, y: at.y, z: at.z, color: PAL.lantern, intensity: LANTERN_LIGHT.intensity * (wall && inCave === null ? 0.75 : 1), distance: LANTERN_LIGHT.distance,
     pulse: slowPulse(0.1, lightRnd() * TAU), volumetric: reason === 'regular' ? 0.2 : 0.3,
   });
 }

@@ -150,8 +150,16 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
   const rime: Node = T.smoothstep(1.05, 1.2, hn).mul(T.float(1).sub(T.smoothstep(1.75, 1.95, hn))).mul(w.has).mul(T.smoothstep(0.42, 0.52, near.a));
   albedo = T.mix(albedo, col(ICE_PAL.white), rime.mul(0.7));
   albedo = albedo.mul(T.mix(1.0, 0.4, wet));
+  // close to (a boat grinding along the foot of a cliff, the camera at its shoulder): finer grain in the ice, short streaks,
+  // pale healed cracks and frost caught in them, all gone again a few boat lengths off
+  const close: Node = T.smoothstep(34.0, 9.0, T.length(T.cameraPosition.sub(p)));
+  const grain: Node = tri(t.ice, 3.3, 5.4, 0.63);
+  const fleck: Node = grain.b.sub(0.5).mul(0.62).add(grain.r.sub(0.5).mul(0.4)).add(grain.a.sub(0.5).mul(0.2));
+  const seam: Node = T.smoothstep(0.34, 0.72, grain.g).mul(T.float(1).sub(snowMask));
+  albedo = T.mix(albedo, albedo.mul(fleck.add(1.0)), close.mul(snowMask.oneMinus()));
+  albedo = T.mix(albedo, col(ICE_PAL.pale), seam.mul(close).mul(0.52));
   m.colorNode = albedo;
-  m.roughnessNode = T.mix(T.mix(facet.mul(0.2).add(0.18), T.float(0.86), snowMask), T.float(0.1), wet);
+  m.roughnessNode = T.mix(T.mix(facet.mul(0.2).add(0.18).add(seam.mul(close).mul(0.3)), T.float(0.86), snowMask), T.float(0.1), wet);
   m.metalnessNode = T.float(0);
   const clear: Node = T.float(1).sub(snowMask).mul(T.float(1).sub(wet.mul(0.7)));
   // translucency: the ice carries a share of its own colour as light, more at grazing angles, and glows deep in its crevices
@@ -162,7 +170,8 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
   const face: Node = T.vec3(T.cos(turn), 0, T.sin(turn)).mul(0.42).mul(snowMask.oneMinus());
   const fine: Node = triSlope(t.iceN, 19, 19, 0.13).mul(0.34).add(triSlope(t.rockN, 13, 46, 0.35).mul(0.35));
   const snowN: Node = triSlope(t.snowN, 21, 21, 0.2).mul(0.55);
-  m.normalNode = bentNormal(T.mix(fine, snowN, snowMask).add(face));
+  const closeN: Node = triSlope(t.iceN, 3.3, 5.4, 0.63).mul(close).mul(0.42).mul(snowMask.oneMinus());
+  m.normalNode = bentNormal(T.mix(fine, snowN, snowMask).add(face).add(closeN));
   return m;
 }
 

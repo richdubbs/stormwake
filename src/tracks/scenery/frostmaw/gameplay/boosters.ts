@@ -14,7 +14,7 @@ import type { BuildContext, DynamicPart, SceneryModule } from '../../kit/types';
 import { PAL, PATTERNS, Owned, slowPulse } from '../kit';
 import { lantern } from '../lantern';
 import { currentMaterial } from '../materials';
-import { shard } from '../shapes';
+import { floeSlab, shard } from '../shapes';
 import { KitOut } from './out';
 import { lite } from './truss';
 
@@ -134,9 +134,12 @@ function banks(ctx: BuildContext, def: BoosterDef, i: number): void {
       const out = new KitOut(ctx, at.x, at.z);
       const F = new LFrame(at.x, at.y, at.z, at.yaw);
       const h = stakes ? 2.6 : 2.1 + rnd() * 0.8;
-      // a fin of ice leaning down the current
-      shard(out.ice(at.y), F.m(0, -0.7, 0, 0.42, 1, 1.35, sd * 0.16, -0.46), 0.85, 0.24, h + 0.8, 5, rnd, 0.2);
-      shard(out.ice(at.y), F.m(sd * 0.3, -0.7, 1.4, 0.4, 1, 1.1, sd * 0.1, -0.34), 0.62, 0.2, h * 0.55 + 0.7, 5, rnd, 0.22);
+      // a fin of the glacier's own blue ice leaning down the current (clear ice here read as a sheet of broken glass), a lower
+      // splinter beside it and a crust of floe where the stream piles against it
+      // (no water line on them: the cliffs' soaked foot is as tall as these are, and turned them black)
+      shard(out.terrain('yachtWhite', -1000), F.m(0, -0.7, 0, 0.5, 1, 1.35, sd * 0.16, -0.46), 0.85, 0.2, h + 0.8, 7, rnd, 0.24, 4);
+      shard(out.terrain('yachtWhite', -1000), F.m(sd * 0.3, -0.7, 1.4, 0.46, 1, 1.1, sd * 0.1, -0.34), 0.6, 0.12, h * 0.55 + 0.7, 6, rnd, 0.26, 3);
+      floeSlab(out.ice(at.y), F.m(-sd * 0.1, -0.1, 0.5, 0.7, 1, 1.5, rnd() * 0.4), 0.85, 0.2, 7, rnd);
       const tip = F.point(-sd * 0.25, h * 0.86, -h * 0.34, new THREE.Vector3());
       if (stakes) out.paint('steel').cylAt(tip.x, at.y - 0.6, tip.z, 0.1, 0.07, tip.y - at.y + 0.5, 5, 'none');
       lantern({ frame: out.paint('steel'), glow: out.glow(PAL.lantern, 3.2), lite: lite(ctx.quality) }, tip.x, tip.y + 0.12, tip.z, stakes ? 0.28 : 0.22, at.yaw);
