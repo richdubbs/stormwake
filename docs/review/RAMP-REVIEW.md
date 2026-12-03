@@ -94,9 +94,22 @@ local replay of the online race with the host's inputs delayed 40 / 90 / 140 ms,
     mound, arch hop (about s 4180, 2.15, yaw -4), rig plank (yaw 5), derrick ramp (`rig` 0.33, 2.1, yaw 3), geyser ledge feeder
     (s 1540, u 15.5, 6 high, yaw 10) and the wider ledge and rig routes.
 
-### Test status
+### Test status (this Windows PC)
 
-ROUND2_TESTS
+- `npm run typecheck` and `npm run typecheck:server`: clean.
+- Full suite once (`CI=1 npx vitest run --maxWorkers=4`, without `.claude`, `node_modules` and the ignored `artifacts` folder):
+  186 files passed, 3 skipped, 2 failed; **6053 tests passed, 43 skipped, 2 failed** (1710 s). In it the golden traces passed with
+  the snapshot unchanged, and every online race in `tests/net.sync.e2e.test.ts` passed at its default time limit, Kowloon included.
+- The two failures: (a) `tracks-runtime`, Kowloon had 330 meshes at `low` and the test asked for fewer than 330. The wider ramp
+  decks split one more hazard-stripe chunk; Kowloon's own budget (`tracks-budget`) allows 330 and passed. The runtime test now
+  holds Kowloon to 330 inclusive. (b) `server/test/wsHost.attack.test.ts`, one 300 ms wait; the server is untouched in this round and
+  the file passed 3 of 3 alone.
+- After (a) the `tracks-runtime` file was run again: 21 passed, and the allocation test failed once on Caldera (24 MB). It measures
+  without a garbage collection and had passed in the full run; measured with a forced collection, the three new courses grow by 5 to
+  64 KiB per 2000 frames.
+- Found by the first partial run and fixed: the terrain left up to 4 m (6 m at `low`) with nothing under the water between the end
+  of the vault's ice-bridge deck and the start of the generic floor. The vault branch now gets a station where the omission ends
+  (`BranchDef.sealOmitted`); `ramp-scenery` holds it.
 
 This file is the one record of what was measured, what was wrong, what was changed, what is still wrong and what nobody has looked at.
 Everything here was done in a cloud container with **no GPU**: every number comes from the real simulation run headless, nothing was seen
