@@ -8,7 +8,8 @@
  * the secrets scenery builds it as a mass of columnar basalt: founded under the sea beside the main loop, broken off short where it
  * leans over the main channel. A raised lip of broken rock runs along both edges wherever the ledge stands in the open. Nothing lies in
  * or over its water but the water itself (a slab at the surface would hide it). Beyond the shelf the generic channel terrain carries
- * the route.
+ * the route. The open lava shelf on the ledge's right is broken up with leaning column groups, scree and glowing splits, and a
+ * buttress of columns closes the end of the cliff that overhangs it.
  */
 import * as THREE from 'three/webgpu';
 import { createTrackSample } from '../../../../core/types';
@@ -16,11 +17,12 @@ import { xf } from '../../kit/GeoBuilder';
 import { fbm3 } from '../../kit/noise';
 import type { BuildContext, TrackFrame } from '../../kit/types';
 import { boulder, cluster, column, talus } from '../art/geo';
+import { LavaBatch, type LavaRow } from '../art/lava';
 import { rock } from '../art/materials';
 import { blocksRoute, mainClearance } from '../clear';
 import { PAL } from '../common';
 import { buildSprites, calderaFx, createFlameMaterial, createSteamMaterial, shared, spriteMesh, type SpriteSeed } from '../fxKit';
-import { addEdgePosts, addLamps, addPart, boundsOf, nameGroup } from './kit';
+import { addEdgePosts, addLamps, addLava, addPart, boundsOf, nameGroup } from './kit';
 import { routePoint, type SecretSite } from './plan';
 
 export const LEDGE_CLUE = 'geyser-ledge';
@@ -103,11 +105,11 @@ function buildShelfMass(ctx: BuildContext, site: SecretSite, end: number, rnd: (
   }
   // the columns under it, in staggered rows
   let row = 0;
-  for (let s = 1.1; s < end; s += 1.95 * fat, row++) {
+  for (let s = 1.1; s < end; s += 2.2 * fat, row++) {
     const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
-    for (let u = -w - 2.4 + (row % 2) * 1.05 * fat; u <= w + 2.5; u += 2.1 * fat) {
+    for (let u = -w - 2.4 + (row % 2) * 1.2 * fat; u <= w + 2.5; u += 2.4 * fat) {
       const p = { ...ctx.frame(site.branch, s + (rnd() - 0.5) * 0.7, u + (rnd() - 0.5) * 0.5, 0, f) };
-      const radius = (1.02 + rnd() * 0.36) * fat;
+      const radius = (1.16 + rnd() * 0.42) * fat;
       const top = p.y - SOFFIT_M - 0.35;
       const sea = mainWaterUnder(ctx, p.x, p.z);
       if (mainClearance(ctx.spline, p.x, p.z) > radius + 0.9) {
@@ -137,9 +139,9 @@ function buildRim(ctx: BuildContext, site: SecretSite, rnd: () => number): void 
   const fat = ctx.quality === 'low' ? 1.7 : ctx.quality === 'medium' ? 1.4 : 1;
   for (const side of [-1, 1] as const) {
     let row = 0;
-    for (let s = 1; s < length - 52; s += 1.35 * fat, row++) {
+    for (let s = 1; s < length - 52; s += 1.62 * fat, row++) {
       const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
-      const radius = (0.78 + rnd() * 0.34) * fat;
+      const radius = (0.84 + rnd() * rnd() * 0.72) * fat;
       // out past the water ribbon's own skirt, which otherwise hangs beyond the rock as a flat green strip
       const p = { ...ctx.frame(site.branch, s, side * (w + WATER_SKIRT_M + radius * 0.35 + (row % 2) * 0.3), 0, f) };
       const sea = mainWaterUnder(ctx, p.x, p.z);
@@ -158,6 +160,95 @@ function buildRim(ctx: BuildContext, site: SecretSite, rnd: () => number): void 
   }
 }
 
+/** Route distances of the open shelf on the ledge's right, and of the cliff end that overhangs past it. */
+export const BANK_S0 = 12;
+export const BANK_S1 = 112;
+/** How far over the ledge's water a surface still counts as the ground a stack stands on (higher than that is the cliff overhead). */
+const BANK_ROOF_M = 9;
+/** [route distance, metres past the ledge's edge, top over the ledge's water]: stacks that carry the overhanging end of the cliff. */
+const BUTTRESS: ReadonlyArray<readonly [number, number, number]> = [[91, 6.5, 12], [86, 11, 19], [82, 15.5, 27], [78, 20.5, 32], [94, 13, 22]];
+
+/**
+ * The open lava shelf right of the ledge was one flat cracked plain with a ruled step across it. Stood on it: groups of leaning basalt
+ * columns, taller away from the water, scree about their feet and split ground that glows between them. Where the cliff beyond ended
+ * in a sheer cut hanging over the water, stacks of columns now climb up under it.
+ */
+function buildBank(ctx: BuildContext, site: SecretSite, rnd: () => number): void {
+  const fat = ctx.quality === 'low' ? 1.7 : ctx.quality === 'medium' ? 1.4 : 1;
+  const f: TrackFrame = {} as TrackFrame;
+  /** The shelf under a point, never the cliff that overhangs it; `deck` is the ledge's water there. */
+  const floor = (x: number, z: number, deck: number): number => {
+    // (the terrain's own sampler can ask for a surface under a height; a plain one can only give the highest)
+    const sampler = ctx.ground as typeof ctx.ground & { heightBelow?(x: number, z: number, yMax: number): number };
+    const h = sampler.heightBelow ? sampler.heightBelow(x, z, deck + BANK_ROOF_M) : sampler.heightAt(x, z);
+    return h > -999 && h <= deck + BANK_ROOF_M ? h : deck - 8;
+  };
+  /** A group of columns about a point: a leader topping out at `crest` and its companions, each rooted in the shelf where it stands. */
+  const group = (x: number, z: number, deck: number, crest: number, girth: number, count: number): void => {
+    const g = rock(ctx, 'basalt', x, z);
+    const turn = rnd() * 6.28;
+    for (let i = 0; i < count; i++) {
+      const radius = girth * (i === 0 ? 1 : 0.55 + rnd() * 0.35);
+      const a = turn + i * 2.4;
+      const d = i === 0 ? 0 : girth * (1.15 + rnd() * 0.8);
+      const px = x + Math.cos(a) * d;
+      const pz = z + Math.sin(a) * d;
+      const y = floor(px, pz, deck) - 1.3;
+      const tall = Math.max(1.4, crest - y) * (i === 0 ? 1 : 0.4 + rnd() * 0.5);
+      column(g, px, y, pz, radius, tall, Math.floor(rnd() * 4), rnd() * 1.05, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.2);
+    }
+  };
+  // [metres past the edge, spread, least crest over the ledge's water, extra crest]
+  const lanes = [[5.5, 3.5, -1.2, 4.2], [15, 8, 0.4, 7.5], [31, 14, 1.2, 11], [56, 30, 3, 13]] as const;
+  let k = 0;
+  for (let s = BANK_S0; s < BANK_S1; s += 7 * fat, k++) {
+    const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
+    lanes.forEach(([off, spread, lo, extra], j) => {
+      if ((j === 2 && k % 2 === 1) || (j === 3 && (k % 3 !== 1 || fat > 1)) || rnd() < 0.14) return;
+      const p = { ...ctx.frame(site.branch, s + (rnd() - 0.5) * 5.5, w + off + rnd() * spread, 0, f) };
+      const ground = floor(p.x, p.z, p.y);
+      if (blocksRoute(ctx, p.x, ground + 1, p.z, 3.8)) return;
+      group(p.x, p.z, p.y, p.y + lo + rnd() * rnd() * extra, (1.25 + j * 0.32 + rnd() * 0.5) * (fat > 1 ? 1.2 : 1), fat > 1.5 ? 2 : 3 + Math.floor(rnd() * 2.2));
+      if (j < 2) talus(rock(ctx, 'basalt', p.x, p.z), p.x, ground - 0.25, p.z, 4.2, fat > 1 ? 3 : 4, 0.95, rnd);
+    });
+  }
+  for (const [s, off, top] of BUTTRESS) {
+    const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
+    const p = { ...ctx.frame(site.branch, s, w + off, 0, f) };
+    if (blocksRoute(ctx, p.x, p.y + 1, p.z, 3)) continue;
+    group(p.x, p.z, p.y, p.y + top, (2.2 + rnd() * 0.6) * (fat > 1 ? 1.15 : 1), fat > 1.5 ? 3 : 5);
+    talus(rock(ctx, 'basalt', p.x, p.z), p.x, floor(p.x, p.z, p.y) - 0.3, p.z, 5, 4, 1.35, rnd);
+  }
+  // the split ground between them: jagged open cracks wandering over the shelf
+  const lava = new LavaBatch();
+  const cracks = fat > 1.5 ? 7 : 13;
+  for (let c = 0; c < cracks; c++) {
+    const s0 = BANK_S0 + ((c + rnd() * 0.8) / cracks) * (BANK_S1 - BANK_S0);
+    const w = ctx.frame(site.branch, s0, 0, 0, f).halfWidth;
+    const start = ctx.frame(site.branch, s0, w + 8 + rnd() * 30, 0, f);
+    let x = start.x;
+    let z = start.z;
+    let heading = rnd() * 6.28;
+    const steps = fat > 1 ? 7 : 11;
+    const rows: LavaRow[] = [];
+    const girth = 0.32 + rnd() * 0.45;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const y = floor(x, z, start.y) + 0.16;
+      if (blocksRoute(ctx, x, y, z, 1)) break;
+      const width = girth * Math.sin(Math.PI * (0.08 + t * 0.86)) * (0.65 + rnd() * 0.7);
+      const sx = -Math.sin(heading) * width;
+      const sz = Math.cos(heading) * width;
+      rows.push({ x, y, z, sx, sy: floor(x + sx, z + sz, start.y) + 0.16 - y, sz, along: i * 1.9 + c * 7, heat: 0.95 - Math.abs(t - 0.5) * 0.5 });
+      heading += (rnd() - 0.5) * 1.5;
+      x += Math.cos(heading) * 1.9 * fat;
+      z += Math.sin(heading) * 1.9 * fat;
+    }
+    if (rows.length > 3) lava.ribbon(rows, 3, 2);
+  }
+  addLava(ctx, new Map([['crack', lava]]), 'caldera:magma:ledge', 560);
+}
+
 export function buildLedge(ctx: BuildContext, site: SecretSite): void {
   const fx = calderaFx(ctx);
   const g = site.geo;
@@ -166,6 +257,7 @@ export function buildLedge(ctx: BuildContext, site: SecretSite): void {
 
   const mass = buildShelfMass(ctx, site, end, rnd);
   buildRim(ctx, site, rnd);
+  buildBank(ctx, site, ctx.rng('secret:ledge:bank'));
   lastShelf = mass;
 
   // ───── the beacon: two column stacks with fire braziers, and the breathing fumarole under the lip ─────
