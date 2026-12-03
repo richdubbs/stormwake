@@ -9,11 +9,12 @@
 // Output (RAMP_OUT, default artifacts/ramp-capture): <course>-r<ramp>-<frame>.png for every frame, ramp-capture.json (the
 // hull's position, speed and airborne flag at every frame) and index.html (a contact sheet, one row per ramp).
 //
-// The run: window.__sw.rampRun starts a solo race, lets its countdown run out, puts the hull on the ramp's axis 70 m before its
-// foot at RAMP_KT, bow along the ramp, and holds the race there; the script then drives it on 0.15 s at a time
-// (window.__sw.rampDrive: full throttle, hands off everything else), taking a screenshot after each step. The race never moves
-// between steps, so the frames are evenly spaced however long a screenshot takes. The hull is not steered: it is a straight
-// run at the ramp, not the line of a player (tests/support/rampRig.ts drives that).
+// The run: window.__sw.rampRun starts a solo race, lets its countdown run out, puts the hull on the ramp's axis up to 70 m
+// before its foot (less where the channel bends away from the axis) at RAMP_KT, bow along the ramp, and holds the race there;
+// the script then drives it on 0.15 s at a time (window.__sw.rampDrive: holds RAMP_KT, steers down the axis to the lip and
+// along the middle of the channel after it), taking a screenshot after each step. The race never moves between steps, so the
+// frames are evenly spaced however long a screenshot takes. It is a plain run at the ramp, not the line of a player
+// (tests/support/rampRig.ts drives that), and it presses no Surge Vault.
 //
 // WHAT THIS CANNOT SAY. The numbers in the JSON come from the simulation; what only your eyes can check is:
 //   - the ramp's deck (the mesh) stands where the hull climbs: the hull's keel meets the surface as it goes up, no gap, no sinking
