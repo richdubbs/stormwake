@@ -130,6 +130,7 @@ export interface SecretDef {
   ai?: 'never' | 'hunter'; // default 'never'
   parent?: number; // branch index of the parent for a route off a route (default: the main loop, 0)
   feederRamps?: number[]; // indices into layout.ramps the AI must not plan on
+  feederNeedsVault?: boolean; // only a Surge Vault off a feeder reaches the route (physics/FlightGuide.ts)
   swellOptOut?: boolean; // default true for secrets: the route does not flatten the beat swell on the main loop
 }
 
@@ -367,7 +368,8 @@ export interface TrackLayout {
    * the surface hug still pulling a ramp hop back down). 'planar': the deck is one continuous plane that runs on, below
    * the water, behind the foot so that no wave phase puts a step in front of the hull, no ceiling, and no hug during a
    * ramp flight: the speed and slope alone decide the launch, for the player and for rivals alike. On such a course a
-   * neutral stick in the air also follows a steep fall no further down than AIR_PLANAR_FOLLOW_MIN. Frostmaw, Kowloon
+   * neutral stick in the air also follows a steep fall no further down than AIR_PLANAR_FOLLOW_MIN. A ramp flight whose
+   * path would meet a wall or a standing obstacle is turned away from it (physics/FlightGuide.ts). Frostmaw, Kowloon
    * and Caldera set it; Solaris, Ironvale, Synesthesia and the test track keep 'legacy'.
    */
   rampLaunch?: 'legacy' | 'planar';

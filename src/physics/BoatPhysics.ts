@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { clamp, saturate, smoothstep } from '../core/math';
 import { GRAVITY, createTrackSample, type BoatInput, type TrackSample } from '../core/types';
+import { flightGuideTurn } from './FlightGuide';
 import type { HullWater } from './HullWater';
 import { PROBE_COUNT, Role } from './hulls';
 import type { BoatDyn, SimContext } from './internal';
@@ -249,7 +250,10 @@ export function stepBoat(
   d.wetT += (wetTarget - d.wetT) * (1 - Math.exp(-dt * (wetTarget > d.wetT ? 30 : 1.6)));
   if (d.noHug && !d.inFlight) {
     d.noHugT -= dt;
-    if (d.noHugT <= 0) d.noHug = false;
+    if (d.noHugT <= 0) {
+      d.noHug = false;
+      d.rampFrom = -1;
+    }
   }
   if (wetCount === 0) d.flightTicks++;
   else d.flightTicks = 0;
@@ -268,6 +272,7 @@ export function stepBoat(
   } else if (wetCount > 0) {
     d.inFlight = false;
     d.noHug = false;
+    d.rampFrom = -1;
     evaluateLanding(ctx, d);
     s.airTime = 0;
   } else {
@@ -516,6 +521,7 @@ export function stepBoat(
       if (rampRise > RAMP_HUG_OFF_RISE) {
         d.noHug = true;
         d.noHugT = RAMP_HUG_OFF_HOLD;
+        d.rampFrom = rampIndex;
       }
       // What is left is the anti-penetration spring of a fast hull that dug into a steep face: held to the face's own rise.
       const planarLimit = Math.max(RAMP_PLANAR_MARGIN * rampRise + RAMP_PLANAR_SLACK, vel.y);
@@ -538,6 +544,18 @@ export function stepBoat(
   if (frozen) {
     nvx = 0;
     nvz = 0;
+  }
+  // The flight guide of a 'planar' course turns a ramp flight that would meet a wall (never a legacy course: rampFrom is
+  // only ever set on a planar one).
+  let turn = 0;
+  if (d.rampFrom >= 0 && d.inFlight && !tumbling && !frozen) {
+    turn = flightGuideTurn(ctx, d, nvx, nvy, nvz, dt);
+    if (turn !== 0) {
+      const c = Math.cos(turn), sn = Math.sin(turn);
+      const tx = nvx * c + nvz * sn;
+      nvz = nvz * c - nvx * sn;
+      nvx = tx;
+    }
   }
   const sp2 = nvx * nvx + nvy * nvy + nvz * nvz;
   if (sp2 > MAX_SPEED * MAX_SPEED) {
@@ -579,7 +597,13 @@ export function stepBoat(
   let ow = qw + hdt * (-nwx * qx - nwy * qy - nwz * qz);
   const ql = 1 / Math.sqrt(ox * ox + oy * oy + oz * oz + ow * ow);
   ox *= ql; oy *= ql; oz *= ql; ow *= ql;
-  qq.set(ox, oy, oz, ow);
+  if (turn !== 0) {
+    // the guide turns the heading with the velocity, about the world's vertical
+    const cy = Math.cos(0.5 * turn), sy = Math.sin(0.5 * turn);
+    qq.set(cy * ox + sy * oz, cy * oy + sy * ow, cy * oz - sy * ox, cy * ow - sy * oy);
+    const c = Math.cos(turn), sn = Math.sin(turn);
+    om.set(nwx * c + nwz * sn, nwy, nwz * c - nwx * sn);
+  } else qq.set(ox, oy, oz, ow);
 
   // Tumble and self-righting timers.
   if (s.tumble > 0) {

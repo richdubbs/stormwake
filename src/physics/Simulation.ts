@@ -17,6 +17,7 @@ import { createRampPose, type RampPose } from '../tracks/ramps';
 import type { TrackSpline } from '../tracks/TrackSpline';
 import type { WaterField } from '../water/AnalyticalWaves';
 import { finalizeBoat, stepBoat } from './BoatPhysics';
+import { createFlightGuide, type FlightGuideData } from './FlightGuide';
 import { buildHull } from './hulls';
 import { HullWater } from './HullWater';
 import { BoatDyn, type SimContext, type SimFeatures } from './internal';
@@ -54,6 +55,7 @@ class Simulation implements NetSimulation, SimContext {
   readonly layout: TrackLayout;
   readonly spline: TrackSpline;
   readonly projector: TrackProjector;
+  readonly guide: FlightGuideData;
   readonly water: WaterField;
   readonly bus: EventBus;
   readonly world: WorldState;
@@ -81,6 +83,7 @@ class Simulation implements NetSimulation, SimContext {
     this.layout = opts.layout;
     this.spline = opts.spline;
     this.projector = new TrackProjector(opts.spline);
+    this.guide = createFlightGuide(opts.layout, opts.spline);
     this.water = opts.water;
     this.bus = opts.bus;
     this.mode = opts.mode;
@@ -397,6 +400,7 @@ class Simulation implements NetSimulation, SimContext {
     this.hullWater.forget(d.id);
     d.sternWet = 1;
     d.noHug = false;
+    d.rampFrom = -1;
     d.refundCap = 0.5;
     d.odLatch = false;
     d.inFlight = false;

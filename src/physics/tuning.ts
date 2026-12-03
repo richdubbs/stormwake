@@ -150,6 +150,20 @@ export const RAMP_HUG_OFF_HOLD = 0.8;
  */
 export const RAMP_PLANAR_MARGIN = 1.2;
 export const RAMP_PLANAR_SLACK = 2.5;
+/**
+ * The flight guide of a 'planar' course (physics/FlightGuide.ts): the path ahead is read at FLIGHT_GUIDE_HORIZONS seconds,
+ * to FLIGHT_GUIDE_RUNOUT after it meets the water; a point closer to a wall than FLIGHT_GUIDE_MARGIN (m), or a path that
+ * passes closer to an obstacle than its radius plus FLIGHT_GUIDE_CLEAR (m), turns the hull away, no harder than
+ * FLIGHT_GUIDE_ACCEL (m/s^2 across the path), or FLIGHT_GUIDE_ACCEL_OVERDRIVE under Overdrive. Below
+ * FLIGHT_GUIDE_MIN_SPEED (m/s) a hull does not fly far enough to need it.
+ */
+export const FLIGHT_GUIDE_HORIZONS: readonly number[] = [0.2, 0.4, 0.65, 0.95, 1.3, 1.75, 2.3, 2.9, 3.6, 4.4];
+export const FLIGHT_GUIDE_RUNOUT = 2.2;
+export const FLIGHT_GUIDE_MARGIN = 7;
+export const FLIGHT_GUIDE_CLEAR = 3.5;
+export const FLIGHT_GUIDE_ACCEL = 35;
+export const FLIGHT_GUIDE_ACCEL_OVERDRIVE = 55;
+export const FLIGHT_GUIDE_MIN_SPEED = 20;
 export const LAND_CLEAN_KEEP = 0.97;
 export const LAND_HEAVY_KEEP = 0.82;
 export const LAND_NOSE_KEEP = 0.62;

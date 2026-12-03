@@ -14,6 +14,7 @@
  */
 import type { EventBus, XYZ } from '../core/EventBus';
 import type { ExternalDriver } from '../net/contracts';
+import type { FlightGuideData } from './FlightGuide';
 import type { TrackSpline } from '../tracks/TrackSpline';
 import type { WaterField } from '../water/AnalyticalWaves';
 import type { WorldState } from '../core/contracts';
@@ -74,6 +75,7 @@ export class BoatDyn {
   righting = 0; // s of rapid self-righting left
   noHugT = 0;
   noHug = false; // hull is on a deliberate vault flight: no surface hugging until it lands
+  rampFrom = -1; // 'planar' courses: the ramp whose deck the hull is climbing or flying from, -1 none (FlightGuide)
   filterReady = false; // wave-damping filter seeded
   ceil = 0; // speed ceiling used by the drive this tick, m/s
   thrApplied = 0; // throttle actually applied this tick
@@ -150,6 +152,8 @@ export interface SimContext {
   readonly spline: TrackSpline;
   /** Allocation-free spline.project() for per-tick use (same results). Prefer it over spline.project in hot paths. */
   readonly projector: TrackProjector;
+  /** What the flight guide of a 'planar' course knows about it (physics/FlightGuide.ts). */
+  readonly guide: FlightGuideData;
   readonly water: WaterField;
   readonly bus: EventBus;
   readonly world: WorldState;

@@ -219,7 +219,10 @@ function construct(main: BranchDef, rampBase: number, catastropheIds: readonly s
     const shape: RouteShape = { ...def.shape, anchors: def.shape.anchors.map(resolve) };
     const points = buildRoutePoints(def.key as RideRouteKey, shape, ctx, res);
     const secret: SecretDef = { id: def.secretId, name: def.name, petal: def.petal, ai: 'never' };
-    if (def.key === 'vault') secret.feederRamps = [rampBase + VAULT_RAMP_INDEX];
+    if (def.key === 'vault') {
+      secret.feederRamps = [rampBase + VAULT_RAMP_INDEX];
+      secret.feederNeedsVault = true; // the ledge stands 18 m up: without the Surge Vault the jump comes down on the loop
+    }
     const b: BranchDef = {
       name: def.name, kind: 'alt', closed: false, risk: def.risk, targetSpeedKt: def.targetSpeedKt, points, secret,
     };
