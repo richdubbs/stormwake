@@ -147,8 +147,9 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
   const sideX = step(an.z, an.x); // 1 where the face looks along x: the joints then run along z
   const along = mix(p.x, p.z, sideX);
   // columns of unlike widths that bend as they climb; they fade out where the rock is massive
-  const q = along.div(S.colW).add(t.r.mul(0.34)).add(macro.mul(2.1)).add(macro2.mul(3.4))
-    .add(sin(p.y.mul(0.115).add(along.mul(0.027)).add(macro.mul(9))).mul(0.85));
+  // (bent harder than this, the joints on the long low walls snaked like veins)
+  const q = along.div(S.colW).add(t.r.mul(0.34)).add(macro.mul(1.15)).add(macro2.mul(1.6))
+    .add(sin(p.y.mul(0.115).add(along.mul(0.027)).add(macro.mul(9))).mul(0.42));
   const ci = floor(q);
   const cf = fract(q);
   const jd = min(cf, cf.oneMinus());
@@ -167,7 +168,9 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
   const fineT = texture(tex.rock, uvD.mul(5.3).add(0.21));
   const pit = fineT.r.sub(0.5).mul(0.7).add(fineT.a.sub(0.5).mul(0.55)).sub(fineT.g.mul(0.32));
   // the cracks come and go over tens of metres, so no wall is covered in one even net of them
-  const crackHere = mix(t.g, big.g, broad).mul(smoothstep(0.34, 0.66, macro2).mul(0.75).add(0.25));
+  // (the close net of cracks shows in broken stretches: drawn whole, its even cells read as hide)
+  const near = t.g.mul(smoothstep(0.3, 0.64, t.a).mul(0.8).add(0.12));
+  const crackHere = mix(near, big.g, broad).mul(smoothstep(0.34, 0.66, macro2).mul(0.75).add(0.25));
   let albedo = beds.mul(t.r.mul(0.72).add(0.64)).mul(colTone)
     .mul(crackHere.mul(S.crack).oneMinus())
     .mul(joint.mul(0.62 * S.columns).oneMinus())
@@ -185,7 +188,9 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
   const enabled = step(-999.0, waterY).toVar('rockEn');
   const h = p.y.sub(waterY).toVar('rockH');
   const wet = smoothstep(0.45, 1.8, h.add(t.r.sub(0.5).mul(1.1))).oneMinus().mul(enabled).toVar('rockWet');
-  const tide = smoothstep(0.02, 0.32, abs(h.sub(1.35).sub(macro2.sub(0.5).mul(0.7)))).oneMinus().mul(enabled).mul(smoothstep(0.4, 0.62, t.r));
+  // (a crust that comes and goes and wanders up and down: an even band at one height ruled a pale line along every wall)
+  const tide = smoothstep(0.02, 0.46, abs(h.sub(1.35).sub(macro2.sub(0.5).mul(1.5)).sub(t.r.sub(0.5).mul(0.7)))).oneMinus().mul(enabled)
+    .mul(smoothstep(0.42, 0.66, t.r)).mul(smoothstep(0.4, 0.6, macro.add(t.r.sub(0.5).mul(0.3))));
   albedo = albedo.mul(wet.mul(0.42).oneMinus()) as unknown as V3;
   if (look !== 'obsidian') albedo = mix(albedo, albedo.mul(1.6).add(vec3(0.014, 0.011, 0.008)), tide.mul(0.38)) as unknown as V3;
   if (look === 'sulfur') {

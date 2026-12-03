@@ -865,9 +865,10 @@ export function createHorizonGeometry(
 
 /**
  * Top-down raster of every sea-level ribbon footprint: signed distance to its edge plus the surface
- * attributes of the nearest part, which the horizon sheet uses to meet the ribbons.
+ * attributes of the nearest part, which the horizon sheet uses to meet the ribbons. `followBank` (a course option) takes the
+ * height down with the low side of a banked bend instead of keeping the centre line's.
  */
-export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 768): CoverageMask {
+export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 768, followBank = false): CoverageMask {
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
@@ -942,7 +943,12 @@ export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 
             data[o] = a.depth + (c.depth - a.depth) * t;
             data[o + 1] = swellScale(a.waves + (c.waves - a.waves) * t, a.slope + (c.slope - a.slope) * t);
             data[o + 2] = Math.max(-MASK_MAX_DISTANCE, value);
-            data[o + 3] = y;
+            if (followBank) {
+              const u = dx * (a.rx + (c.rx - a.rx) * t) + dz * (a.rz + (c.rz - a.rz) * t);
+              const w = a.w + (c.w - a.w) * t;
+              // down with the surface, never up: the sheet may lie under a banked-up side, never over a banked-down one
+              data[o + 3] = y + Math.min(0, Math.max(-w, Math.min(w, u)) * (a.bankTan + (c.bankTan - a.bankTan) * t));
+            } else data[o + 3] = y;
             open[tz * size + tx] =
               (openness[i]! + (openness[j]! - openness[i]!) * t) * seaness(y, seaLevel);
           }

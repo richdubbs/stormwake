@@ -150,7 +150,7 @@ export class WaterSystem implements IWaterSystem {
         data.trip = buildTripAttribute(spline, data, trip.field, scratch, (v) => data.owners!.get(v) ?? null);
       }
     }
-    this.mask = buildCoverageMask(spline, this.seaLevel);
+    this.mask = buildCoverageMask(spline, this.seaLevel, undefined, this.opts.optics.sheetFollowsBank === true);
     this.textures = {
       foam: createFoamTexture(),
       detail: createDetailNormalTexture(),

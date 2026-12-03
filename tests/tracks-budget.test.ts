@@ -479,8 +479,12 @@ const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
 // lantern heads, ash drifts, volcano cones and edge studs.
 // (Measured after round 3: extreme 18 233 892 54/73 786/815, ultra 22 237 892 47/65 760/790, high 22 237 796 47/65 679/705,
 // medium 74 282 505 47/67 243/349, low 73 297 423 46/66 185/281.)
+// The last pass raised only extreme's 95th view (816k to 819k, ceiling 820k): the lava of the whirlpool wall now pours from the
+// rim between levees onto fans of fallen rock. Paid for in part by coarser cones, the stubs of the lesser magma posts on high
+// and fewer fan blocks on low. (Measured: extreme 18 233 894 54/73 788/817, ultra 22 237 894 47/65 762/792,
+// high 22 237 795 47/65 679/704, medium 74 282 506 47/67 244/350, low 73 297 424 46/66 186/282.)
 const CALDERA_LIMITS: Record<QualityPreset, Limits> = {
-  extreme: { kitMeshes: 32, meshes: 236, triangles: 895000, drawsMedian: 63, drawsP95: 88, trisMedian: 790000, trisP95: 816000 },
+  extreme: { kitMeshes: 32, meshes: 236, triangles: 895000, drawsMedian: 63, drawsP95: 88, trisMedian: 790000, trisP95: 819000 },
   ultra: { kitMeshes: 36, meshes: 242, triangles: 895000, drawsMedian: 54, drawsP95: 71, trisMedian: 770000, trisP95: 795000 },
   high: { kitMeshes: 34, meshes: 240, triangles: 800000, drawsMedian: 54, drawsP95: 70, trisMedian: 680000, trisP95: 705000 },
   medium: { kitMeshes: 120, meshes: 330, triangles: 515000, drawsMedian: 53, drawsP95: 74, trisMedian: 262000, trisP95: 350000 },

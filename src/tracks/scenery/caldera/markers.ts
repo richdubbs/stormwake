@@ -235,7 +235,8 @@ function buildPost(ctx: BuildContext, p: PostSpec): void {
   if (p.side < 0) {
     // magma post (left): one stout basalt shaft with a short stub leaning on its foot
     column(g, p.x, p.y - 0.4, p.z, p.tall ? 0.82 : 0.62, top + 0.4, 0, p.yaw);
-    if (ctx.quality === 'ultra' || ctx.quality === 'high') column(g, p.x + 0.66, p.y - 0.4, p.z + 0.36, 0.44, top * (p.tall ? 0.42 : 0.3), v, p.yaw + 0.5, 0.05, -0.08);
+    // (performance keeps the stub for the tall posts only: there are two hundred of the others, in a mesh every view draws)
+    if (ctx.quality === 'ultra' || (ctx.quality === 'high' && p.tall)) column(g, p.x + 0.66, p.y - 0.4, p.z + 0.36, 0.44, top * (p.tall ? 0.42 : 0.3), v, p.yaw + 0.5, 0.05, -0.08);
     lampHead(ctx, p.x, p.y + top - 0.08, p.z, p.tall ? 1.55 : 1.15, PAL.left, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.yaw);
   } else {
     // cairn (right): rough hexagonal blocks stacked and turned, the lantern standing on the top block's crown

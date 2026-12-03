@@ -366,7 +366,7 @@ export const volcanoInfo = (): VolcanoInfo | null => lastInfo;
 export function buildVolcanoes(ctx: BuildContext, fx: CalderaFx): void {
   const rnd = ctx.rng('volcanoes');
   const coarse = ctx.quality === 'low' || ctx.quality === 'medium';
-  const cones = VOLCANOES.map((_v, i) => (ctx.quality === 'low' ? makeCone(i, 32, 11) : coarse ? makeCone(i, 35, 12) : ctx.quality === 'high' ? makeCone(i, 56, 20) : makeCone(i)));
+  const cones = VOLCANOES.map((_v, i) => (ctx.quality === 'low' ? makeCone(i, 32, 10) : coarse ? makeCone(i, 35, 12) : ctx.quality === 'high' ? makeCone(i, 52, 19) : makeCone(i, 54, 20)));
   const bodies: Array<[string, GeoBuilder]> = [];
   const lava = new LavaBatch();
   const lakes = new LavaBatch();

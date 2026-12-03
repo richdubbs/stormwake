@@ -20,7 +20,8 @@ import { leapInfo } from '../src/tracks/scenery/caldera/leap';
 import { calderaTerrainStyle } from '../src/tracks/scenery/caldera/terrainStyle';
 import { vortexBoosters, whirlpoolArc, whirlpoolInfo } from '../src/tracks/scenery/caldera/whirlpool';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
-import { findChannelOverlaps } from '../src/water/WaterMeshBuilder';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import { SEA_BAND, buildCoverageMask, findChannelOverlaps, seaLevelOf } from '../src/water/WaterMeshBuilder';
 
 const T = 120_000;
 const layout = getTrackLayout('caldera');
@@ -48,6 +49,35 @@ describe('caldera channels', () => {
     // the basin floor is -22 m (layout doc section 3): the sea lies below it, so no ocean floods a channel from outside
     expect(calderaTerrainStyle.seaLevel).toBeLessThan(lowest);
     expect(lowest).toBeLessThan(-15);
+  });
+});
+
+describe('caldera sea sheet', () => {
+  /** Main-line points a few metres inside the low side of a bank, where the sheet at `sea` or below must lie under the surface. */
+  const overTheLowSide = (follow: boolean): { checked: number; over: number } => {
+    const sea = seaLevelOf(spline);
+    const mask = buildCoverageMask(spline, sea, 768, follow);
+    let checked = 0;
+    let over = 0;
+    for (const n of spline.samples(0)) {
+      if (n.y > sea + SEA_BAND || Math.abs(n.bankTan) < 0.03) continue;
+      const u = -Math.sign(n.bankTan) * (n.w - 2);
+      const surface = n.y + u * n.bankTan;
+      const i = Math.floor(((n.x + n.rx * u - mask.originX) / mask.extent) * mask.size);
+      const j = Math.floor(((n.z + n.rz * u - mask.originZ) / mask.extent) * mask.size);
+      checked++;
+      if (Math.min(mask.data[(j * mask.size + i) * 4 + 3]!, sea) > surface + 0.6) over++;
+    }
+    return { checked, over };
+  };
+
+  it('goes down with the low side of every banked bend, where at the height of the centre line it showed along the wall', () => {
+    expect(TRACK_BY_ID.caldera.optics.sheetFollowsBank).toBe(true);
+    const plain = overTheLowSide(false);
+    const followed = overTheLowSide(true);
+    expect(plain.checked).toBeGreaterThan(20);
+    expect(plain.over).toBeGreaterThan(10);
+    expect(followed.over).toBeLessThanOrEqual(followed.checked * 0.03);
   });
 });
 

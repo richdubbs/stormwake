@@ -178,7 +178,7 @@ function fan(ctx: BuildContext, F: Section, spec: FallSpec, faceU: (y: number, w
   for (const sg of [-1, 1] as const) {
     for (let row = 0; row < (lean ? 3 : 5); row++) {
       const y = F.edgeY + row * (lean ? 2.4 : 1.55);
-      const n = row < 2 ? 2 : 1;
+      const n = row < 2 && ctx.quality !== 'low' ? 2 : 1;
       for (let k = 0; k < n; k++) {
         const along = sg * (spec.width * 0.7 + 1.2 + k * 2.5 + (lean ? 2 - row : 4 - row) * 0.35 + rnd() * 1.3);
         const r = (lean ? 1.9 : 1.55) - row * 0.16 + rnd() * 0.6;

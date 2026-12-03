@@ -371,6 +371,11 @@ export interface WaterOptics {
   shorePatchiness?: number;
   /** The white water of a plunge pool boils on a plain drift, where the flow-mapped foam would stretch into bars across the channel. */
   boilingPools?: boolean;
+  /**
+   * The horizon sheet goes down with the low side of a banked bend. At the centre line's height it showed above that side,
+   * on a channel at or under sea level, as a thin pale shelf along the wall.
+   */
+  sheetFollowsBank?: boolean;
 }
 
 export interface EnvironmentSpec {

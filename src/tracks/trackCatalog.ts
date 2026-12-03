@@ -135,6 +135,7 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
       // surf along these black shores and ramp flanks comes in patches: an even lace collar round every rock read as a doily
       shorePatchiness: 0.86,
       boilingPools: true,
+      sheetFollowsBank: true,
     },
     environment: {
       sunElevationDeg: 9, sunAzimuthDeg: 270, sunColor: '#ffa062', sunIntensity: 2.3,
