@@ -12,7 +12,7 @@
  *     of CurtainDef, which drenches the lens: Caldera's layout has none).
  *  3. FLASH SAFETY. A lamp pulses smoothly at LAMP_PULSE_HZ (well under LAMP_MAX_HZ), by at most LAMP_PULSE_DEPTH of its level. Patterns
  *     are registered with core/flashSafety (SECRET_PATTERNS). Nothing strobes; nothing alternates faster than 2.5 Hz.
- *  4. BUDGET. Markers are small lanterns (about 90 triangles); the whole of the hidden routes' scenery stays under
+ *  4. BUDGET. Markers are small lanterns (about 52 triangles); the whole of the hidden routes' scenery stays under
  *     SECRET_TRIANGLE_BUDGET, 30 % of the course's scenery budget (tests/caldera-secrets.test.ts counts them).
  */
 import * as THREE from 'three/webgpu';
@@ -21,6 +21,7 @@ import { createTrackSample } from '../../../../core/types';
 import type { GeoBuilder } from '../../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, PartBounds, TrackFrame } from '../../kit/types';
 import { column } from '../art/geo';
+import { cagedLantern } from '../art/lamp';
 import type { LavaBatch, LavaKind } from '../art/lava';
 import { rock } from '../art/materials';
 import type { SecretSite } from './plan';
@@ -92,19 +93,13 @@ export { LAMP_MAX_HZ };
 
 const frameOf = (ctx: BuildContext, branch: number, s: number, u: number, h: number, out: TrackFrame): TrackFrame => ctx.frame(branch, s, u, h, out);
 
-/** Height of a lantern's glass over the water (m). */
-export const LANTERN_CORE_Y = 1.12;
-
 /**
- * One edge lantern: a stub of rock out of the water, an iron collar, a narrow lit glass turned on its corner and a small cap. The glass
- * is the same HDR colour and intensity as ever (the brightness floor); it is only smaller and shaped, so it no longer blooms into a blob.
+ * One edge lantern: a stub of rock out of the water and a small caged iron lantern on it (art/lamp.ts). The glass is the same HDR
+ * colour and intensity as every route lamp (the brightness floor); it is small and housed, so it does not bloom into a blob.
  */
-export function lantern(rockSink: GeoBuilder, iron: GeoBuilder, glass: GeoBuilder, x: number, y: number, z: number, yaw: number, capped = true): void {
+export function lantern(rockSink: GeoBuilder, iron: GeoBuilder, glass: GeoBuilder, x: number, y: number, z: number, yaw: number, full = true): void {
   column(rockSink, x, y - 0.5, z, 0.34, 1.14, 1, yaw);
-  // (the collar sits on the stub and the glass in it: its underside is never seen)
-  iron.cylAt(x, y + 0.62, z, 0.2, 0.36, 0.17, 5, 'top');
-  glass.boxAt(x, y + LANTERN_CORE_Y, z, 0.34, 0.66, 0.34, yaw + 0.785);
-  if (capped) iron.cylAt(x, y + 1.46, z, 0.4, 0.04, 0.28, 4, 'bottom');
+  cagedLantern(iron, glass, x, y + 0.6, z, 0.9, yaw, full);
 }
 
 /** Lit lanterns on both water edges of a route between route distances s0 and s1. Returns how many were set. */

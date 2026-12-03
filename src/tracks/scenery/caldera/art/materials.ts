@@ -125,7 +125,9 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
   // ── the wall is not one net: patches of close colonnade, and patches of massive rock broken by far larger slanting fractures ──
   const patch = texture(tex.rock, vec2(p.x.add(p.z.mul(0.43)).add(p.y.mul(0.37)), p.y.mul(1.6).add(p.z.mul(0.31))).mul(1 / (S.tile * 13)).add(0.19)).r.toVar('rockPatch');
   const broad = smoothstep(0.42, 0.58, patch).toVar('rockBroad');
-  const turn = (uv: V2): V2 => vec2(uv.x.mul(0.866).sub(uv.y.mul(0.5)), uv.x.mul(0.5).add(uv.y.mul(0.866))).mul(0.37).add(0.43) as unknown as V2;
+  // (the big fractures wander with the rock's own tone: followed as drawn they ran dead straight, like laid bars)
+  const wander = vec2(t.r.sub(0.5), t.a.sub(0.5)).mul(0.075);
+  const turn = (uv: V2): V2 => vec2(uv.x.mul(0.866).sub(uv.y.mul(0.5)), uv.x.mul(0.5).add(uv.y.mul(0.866))).mul(0.37).add(0.43).add(wander) as unknown as V2;
   const big = texture(tex.rock, turn(uvX)).mul(w.x).add(texture(tex.rock, turn(uvY)).mul(w.y)).add(texture(tex.rock, turn(uvZ)).mul(w.z)).toVar('rockBig');
 
   // ── strata: colour beds tied to world height, warped by the broad noise and stepped by faults ──
@@ -219,8 +221,10 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
   // the glowing veins follow the great fractures: long connected seams, never a scatter of little strokes
   const lowCrack = smoothstep(0.66, 0.97, big.g).mul(region).mul(lowBand).mul(wall);
   const highCrack = smoothstep(0.88, 0.99, big.g).mul(smoothstep(0.72, 0.8, macro)).mul(wall).mul(0.5);
-  const fissure = max(lowCrack, highCrack).mul(S.glow);
-  let emissive = vec3(2.05, 0.4, 0.018).mul(fissure).add(vec3(1.3, 0.85, 0.14).mul(smoothstep(0.55, 0.95, fissure))).mul(sw) as unknown as V3;
+  // a fissure glows in broken runs that swell and die along it, hot only at their hearts: never one even bright line
+  const broken = smoothstep(0.4, 0.68, t.r.add(fineT.r.sub(0.5).mul(0.32))).mul(0.95).add(0.12);
+  const fissure = max(lowCrack, highCrack).mul(S.glow).mul(broken);
+  let emissive = vec3(2.05, 0.4, 0.018).mul(fissure).add(vec3(1.0, 0.62, 0.09).mul(smoothstep(0.66, 1.05, fissure))).mul(sw) as unknown as V3;
   const foot = smoothstep(0, 11, h).oneMinus().mul(enabled).mul(up.mul(0.55).oneMinus());
   emissive = emissive.add(albedo.mul(vec3(0.62, 0.175, 0.04)).mul(foot).mul(S.bounce)) as unknown as V3;
   // a cool sky light from the north-east: one side of every rock reads blue-grey against the warm lava

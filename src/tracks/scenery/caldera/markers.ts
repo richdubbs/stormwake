@@ -23,6 +23,7 @@ import * as THREE from 'three/webgpu';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { xf } from '../kit/GeoBuilder';
 import { column, COLUMN_VARIANTS } from './art/geo';
+import { cagedLantern } from './art/lamp';
 import { rock } from './art/materials';
 import { blocksRoute, inMouth } from './clear';
 import { MARKER_SPACING } from './flash';
@@ -201,7 +202,7 @@ const CHEVRON_B = [
   0.1, 1.3, 1.0, 1.3, 1.9, 0, 1.0, -1.3, 0.1, -1.3, 1.0, 0,
 ];
 
-const LANTERN_I = { post: 4.2, tall: 6.0, stud: 3.0, band: 2.4, arrow: 2.7, buoy: 3.6 } as const;
+const LANTERN_I = { post: 4.2, tall: 4.6, stud: 3.0, arrow: 2.7, buoy: 3.6 } as const;
 
 /** True when a marker standing at (x, y, z) beside main distance s would stand in a doorway mouth or in a hidden route's water. */
 export function markerBlocked(ctx: BuildContext, s: number, side: -1 | 1, x: number, y: number, z: number): boolean {
@@ -219,15 +220,10 @@ function buildFloat(ctx: BuildContext, s: number, side: -1 | 1): void {
   ctx.kit.emissive(col, LANTERN_I.buoy, p.x, p.z).cylAt(p.x, p.y + 0.16, p.z, 0.4, 0.22, 0.12, 6, 'top');
 }
 
-/** An iron brazier on a stone shaft with the lantern seated in it. */
-function brazier(ctx: BuildContext, x: number, y: number, z: number, size: number, col: string, glow: number, yaw: number): void {
-  const iron = ctx.kit.surface(lowKind(ctx, 'rustSteel'), x, z, false);
-  const full = ctx.quality === 'ultra' || ctx.quality === 'high';
-  iron.cylAt(x, y, z, size * 0.36, size * 0.66, size * 0.42, full ? 5 : 4, 'bottom');
-  // (the rim hoop on the beacons only: three hundred bowls are too many to give each one a rim)
-  if (ctx.quality === 'ultra' && size > 1.5) iron.cylAt(x, y + size * 0.42, z, size * 0.74, size * 0.74, size * 0.1, 6, 'none');
-  const em = ctx.kit.emissive(col, glow, x, z);
-  em.boxAt(x, y + size * 0.6, z, size * 0.66, size * 0.62, size * 0.66, yaw + 0.78, 0.1, 0.12);
+/** A caged iron lantern seated on a stone shaft (art/lamp.ts). */
+function lampHead(ctx: BuildContext, x: number, y: number, z: number, size: number, col: string, glow: number, yaw: number): void {
+  const full = ctx.quality !== 'medium' && ctx.quality !== 'low';
+  cagedLantern(ctx.kit.surface(lowKind(ctx, 'rustSteel'), x, z, false), ctx.kit.emissive(col, glow, x, z), x, y, z, size, yaw, full);
 }
 
 function buildPost(ctx: BuildContext, p: PostSpec): void {
@@ -237,23 +233,21 @@ function buildPost(ctx: BuildContext, p: PostSpec): void {
   const top = p.ly - p.y;
   const v = Math.abs(Math.floor(p.s * 0.37)) % COLUMN_VARIANTS;
   if (p.side < 0) {
-    // magma post (left): one stout basalt shaft with two short stubs at its foot, an iron brazier on top, a glowing joint low down
-    column(g, p.x, p.y - 0.4, p.z, p.tall ? 0.92 : 0.72, top + 0.4, 0, p.yaw);
-    if (ctx.quality === 'ultra' || ctx.quality === 'high') column(g, p.x + 0.72, p.y - 0.4, p.z + 0.38, 0.48, top * 0.3, v, p.yaw + 0.5);
-    if (ctx.quality === 'ultra' || ctx.quality === 'high') ctx.kit.emissive(PAL.left, LANTERN_I.band, p.x, p.z).cylAt(p.x, p.y + top * 0.56, p.z, p.tall ? 0.9 : 0.7, p.tall ? 0.9 : 0.7, 0.16, 6, 'none');
-    brazier(ctx, p.x, p.y + top - 0.12, p.z, p.tall ? 1.75 : 1.2, PAL.left, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.yaw);
+    // magma post (left): one stout basalt shaft with a short stub leaning on its foot
+    column(g, p.x, p.y - 0.4, p.z, p.tall ? 0.82 : 0.62, top + 0.4, 0, p.yaw);
+    if (ctx.quality === 'ultra' || ctx.quality === 'high') column(g, p.x + 0.66, p.y - 0.4, p.z + 0.36, 0.44, top * (p.tall ? 0.42 : 0.3), v, p.yaw + 0.5, 0.05, -0.08);
+    lampHead(ctx, p.x, p.y + top - 0.08, p.z, p.tall ? 1.55 : 1.15, PAL.left, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.yaw);
   } else {
-    // cairn (right): rough hexagonal blocks stacked and turned, the lantern seated in the top block's crown
-    const blocks = ctx.quality === 'ultra' || ctx.quality === 'high' ? (p.tall ? 4 : 3) : 2;
+    // cairn (right): rough hexagonal blocks stacked and turned, the lantern standing on the top block's crown
+    const blocks = ctx.quality === 'medium' || ctx.quality === 'low' ? 2 : 3;
     let y = p.y - 0.5;
     for (let i = 0; i < blocks; i++) {
-      const r = (p.tall ? 1.35 : 1.08) * (1 - i * 0.17);
+      const r = (p.tall ? 1.3 : 1.04) * (1 - i * 0.2);
       const h = ((top + 0.5) / blocks) * (i === 0 ? 1.08 : 0.97);
       column(g, p.x + Math.sin(p.s + i * 2.1) * 0.14, y, p.z + Math.cos(p.s + i * 1.7) * 0.14, r, h, (v + i) % COLUMN_VARIANTS, p.yaw + i * 0.62);
       y += h * 0.97;
     }
-    if (ctx.quality === 'ultra' || ctx.quality === 'high') ctx.kit.emissive(PAL.right, LANTERN_I.band, p.x, p.z).cylAt(p.x, p.y + top / blocks - 0.2, p.z, (p.tall ? 1.16 : 0.92), (p.tall ? 1.16 : 0.92), 0.14, 6, 'none');
-    brazier(ctx, p.x, p.y + top - 0.18, p.z, p.tall ? 1.7 : 1.15, PAL.right, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.yaw);
+    lampHead(ctx, p.x, p.y + top - 0.14, p.z, p.tall ? 1.5 : 1.1, PAL.right, p.tall ? LANTERN_I.tall : LANTERN_I.post, p.yaw);
   }
 }
 
