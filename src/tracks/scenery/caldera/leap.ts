@@ -273,7 +273,7 @@ export const leapModule: SceneryModule = (ctx) => {
   const lane: FoamStroke[] = [];
   for (const s of landingPadSites()) {
     // a V of separate short smears of amber foam, pointing down the course and thinning toward the ends of its arms
-    for (const d of landingDashes()) lane.push(dashStroke(s, 0, d, 2.25, d.wide * 4.6 + 0.2, 1.0));
+    for (const d of landingDashes()) lane.push(dashStroke(s, 0, d, 2.8, d.wide * 4.8 + 0.24, 1.2));
     info.pads++;
   }
   laneFoam(ctx, 'leapLandingFoam', lane, 760);
