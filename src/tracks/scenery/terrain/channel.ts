@@ -33,6 +33,75 @@ const RIBBON_MARGIN = { hard: 3.5, soft: 12, open: 18 } as const;
 export interface ChannelOptions {
   Ns: number;
   Nf: number;
+  /** Draw a style's `relief` faces (the presets that can afford the extra rows). */
+  relief?: boolean;
+}
+
+/** The finer face starts at this column of a wall: below it nothing is displaced, so the plain face stands there. */
+const FINE_FROM = 3;
+
+/** A wall face redrawn finer: `first[r]` is the fine row at coarse row r, `origin[f]` the coarse interval a fine row lies in. */
+interface FineFace { pts: Float32Array; wys: Float32Array; rows: number; first: Int32Array; origin: Int32Array }
+
+/**
+ * TerrainStyle.relief: split the face rows where the style asks and push every face vertex between the wet band and column `top`
+ * away from the channel by the style's offset (eased out toward `top`, so what lies beyond joins without a seam). null where
+ * nothing is asked.
+ */
+function fineFace(
+  style: TerrainStyle, branch: number, side: -1 | 1, rows: readonly Station[], pts: Float32Array, wys: Float32Array, K: number, top: number,
+): FineFace | null {
+  const relief = style.relief;
+  if (!relief) return null;
+  const R = rows.length;
+  const split = new Int32Array(R - 1);
+  let total = 1;
+  let any = false;
+  for (let i = 0; i + 1 < R; i++) {
+    split[i] = rows[i]!.tunnel >= 0 ? 1 : Math.max(1, Math.min(6, Math.round(relief.split(branch, side, (rows[i]!.s + rows[i + 1]!.s) / 2))));
+    if (split[i]! > 1) any = true;
+    total += split[i]!;
+  }
+  if (!any) return null;
+  const out = new Float32Array(total * K * 3);
+  const wo = new Float32Array(total * K);
+  const first = new Int32Array(R);
+  const origin = new Int32Array(total);
+  let f = 0;
+  const row = (i: number, t: number, active: boolean): void => {
+    const a = rows[i]!;
+    const b = rows[Math.min(R - 1, i + 1)]!;
+    origin[f] = Math.min(R - 2, i);
+    const s = a.s + (b.s - a.s) * t;
+    const ox = (a.rx + (b.rx - a.rx) * t) * side;
+    const oz = (a.rz + (b.rz - a.rz) * t) * side;
+    for (let k = 0; k < K; k++) {
+      const p = (i * K + k) * 3;
+      const q = (Math.min(R - 1, i + 1) * K + k) * 3;
+      let x = pts[p]! + (pts[q]! - pts[p]!) * t;
+      const y = pts[p + 1]! + (pts[q + 1]! - pts[p + 1]!) * t;
+      let z = pts[p + 2]! + (pts[q + 2]! - pts[p + 2]!) * t;
+      const w = wys[i * K + k]! + (wys[Math.min(R - 1, i + 1) * K + k]! - wys[i * K + k]!) * t;
+      if (active && k > FINE_FROM && k < top) {
+        const taper = Math.min(1, (top - k) / 3);
+        const d = Math.max(0, relief.offset(branch, side, s, x, y, z, y - w, ox, oz)) * taper;
+        x += ox * d; z += oz * d;
+      }
+      out[(f * K + k) * 3] = x; out[(f * K + k) * 3 + 1] = y; out[(f * K + k) * 3 + 2] = z;
+      wo[f * K + k] = w;
+    }
+    f++;
+  };
+  for (let i = 0; i + 1 < R; i++) {
+    first[i] = f;
+    const n = split[i]!;
+    // a row is displaced when either interval beside it is refined, so refined and plain stretches meet without a step
+    row(i, 0, n > 1 || (i > 0 && split[i - 1]! > 1));
+    for (let m = 1; m < n; m++) row(i, m / n, true);
+  }
+  first[R - 1] = f;
+  row(R - 1, 0, split[R - 2]! > 1);
+  return { pts: out, wys: wo, rows: total, first, origin };
 }
 
 /** Depth of the seabed under the water at the channel edge (shared by floor and wall so they meet exactly). */
@@ -482,6 +551,11 @@ export function buildChannels(
       };
       // the omitted mouth face is still ground for height queries (no void in `ground.heightAt` beside a tunnel mouth)
       const mouthFace = (r: number, col: number): boolean => skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol;
+      // a style's finer face (relief): drawn from its own grid, which also answers height queries; the plain face keeps coverage
+      const refTop = style.relief ? Math.min(crestCol, WET_NODES + 3 * style.relief.strata - 1) : crestCol;
+      const fine = opts.relief ? fineFace(style, branch, side, rows, pts, wys, K, refTop) : null;
+      const fineSkip = fine ? (r: number, col: number): boolean => skipQuad(fine.origin[r]!, col) : skipQuad;
+      const fineMouth = fine ? (r: number, col: number): boolean => mouthFace(fine.origin[r]!, col) : mouthFace;
       for (const [r0, r1] of segmentRows(R, wallKey, (i) => rows[i]!.s, rowChunk)) {
         const mid = rows[(r0 + r1) >> 1]!;
         const m = specOfKey.get(wallKey(r0))!;
@@ -491,14 +565,29 @@ export function buildChannels(
           r0, r1, flip, cx: mid.cx, cz: mid.cz, skip: skipQuad, virtual: mouthFace, label: `wall b${branch} side${side}`,
           cover: style.fill ? K - 2 : K,
         };
+        const face = (c0: number, c1: number, kind: MaterialKind): void => {
+          const lo = Math.min(c1, Math.max(c0, FINE_FROM));
+          const flat = Math.max(lo, Math.min(c1, refTop));
+          if (!fine || flat <= lo) {
+            emitter.add(src, { ...common, c0, c1, kind });
+            return;
+          }
+          if (lo > c0) emitter.add(src, { ...common, c0, c1: lo, kind });
+          emitter.add({ rows: fine.rows, cols: K, pts: fine.pts, wys: fine.wys }, {
+            ...common, r0: fine.first[r0]!, r1: fine.first[r1]!, c0: lo, c1: flat, kind, skip: fineSkip, virtual: fineMouth, cover: false,
+            label: `relief b${branch} side${side}`,
+          });
+          emitter.add(src, { ...common, c0: lo, c1: flat, kind, mesh: false, ground: false, coverOnly: true });
+          if (c1 > flat) emitter.add(src, { ...common, c0: flat, c1, kind });
+        };
         // the face (columns 0..crest) in one or two materials, then the outer land (plateau, fall-away) in its own
         const faceEnd = m.landMaterial ? crestCol : K - 1;
         if (m.upperFrom > Ns || m.upperMaterial === m.material) {
-          emitter.add(src, { ...common, c0: 0, c1: faceEnd, kind: m.material });
+          face(0, faceEnd, m.material);
         } else {
           const split = Math.min(crestCol, WET_NODES + 3 * m.upperFrom - 1);
-          emitter.add(src, { ...common, c0: 0, c1: split, kind: m.material });
-          emitter.add(src, { ...common, c0: split, c1: faceEnd, kind: m.upperMaterial });
+          face(0, split, m.material);
+          face(split, faceEnd, m.upperMaterial);
         }
         if (m.landMaterial) emitter.add(src, { ...common, c0: crestCol, c1: K - 1, kind: m.landMaterial });
       }

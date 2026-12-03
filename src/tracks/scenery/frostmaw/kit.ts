@@ -10,7 +10,10 @@ import * as THREE from 'three/webgpu';
 import { registerPattern } from '../../../core/flashSafety';
 import type { PatternSpec } from '../../../core/flashSafety';
 import { T, type Node } from '../../../rendering/vfx/tsl';
+import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, TrackFrame } from '../kit/types';
+import { clearIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey } from './materials';
+import { frostTextures } from './textures';
 
 // ───────────────────────────── palette ─────────────────────────────
 
@@ -94,6 +97,10 @@ export const PATTERNS = {
   iceGlint: registerPattern({ name: 'frostmaw:iceGlint', periodM: 14, scrollMps: 0, contrast: 0.6, area: 0.008 }),
   /** Foam of the icebreaker's wake and the ramp crests: soft ribbons over a few percent of the view at most, scrolling slowly. */
   wakeFoam: registerPattern({ name: 'frostmaw:wakeFoam', periodM: 26, scrollMps: 2, contrast: 0.7, area: 0.015 }),
+  /** The thin foam streaks of the meltwater currents (boosters): their light slides forward in an 18 m wave. */
+  current: registerPattern({ name: 'frostmaw:current', periodM: 18, scrollMps: 7, contrast: 0.45, area: 0.016 }),
+  /** The faint sheet of meltwater under those streaks, with broad soft arrowheads on the same wave: wide, so kept faint. */
+  currentSheet: registerPattern({ name: 'frostmaw:currentSheet', periodM: 18, scrollMps: 7, contrast: 0.09, area: 0.08 }),
   /** Splash of the calving: a one-off burst (a few seconds, once a race), registered with its worst-case size. */
   splash: registerPattern({ name: 'frostmaw:splash', periodM: 60, scrollMps: 0, contrast: 0.6, area: 0.02 }),
   /** The lit base strip of the ice walls: a continuous steady line, registered so its period (one segment) is on record. */
@@ -187,15 +194,20 @@ export function auroraMaterial(ctx: BuildContext, gain = 1): THREE.MeshBasicNode
   const rays = T.mix(1 - ray.contrast, 1, wave1.mul(0.65).add(wave2.mul(0.35)));
   // the whole curtain breathes: one slow wave (AURORA_BREATH_PERIOD_S), never darker than 60 percent
   const breath = T.sin(t.mul(TAU / AURORA_BREATH_PERIOD_S).add(a.z.mul(1.7))).mul(0.2).add(0.8);
-  const h = a.y;
-  const foot = T.smoothstep(0, 0.05, h);
-  const body = T.pow(T.max(T.float(1).sub(h), 0), 1.7);
+  const end: Node = T.attribute('aEnd', 'float');
+  // finer rays of uneven width riding the same slow drift (noise, so nothing in them repeats), and a ragged soft hem
+  const tex = frostTextures();
+  const fine: Node = T.texture(tex.ice, T.vec2(x.div(610).add(a.z.mul(0.37)), a.z.mul(0.19))).b;
+  const hem: Node = T.texture(tex.ice, T.vec2(x.div(430).add(a.z.mul(0.11)), 0.71)).a;
+  const h: Node = T.max(a.y.sub(hem.mul(0.13)), 0);
+  const foot = T.smoothstep(0, 0.17, h);
+  const body = T.pow(T.max(T.float(1).sub(h), 0), 1.55).mul(fine.mul(0.62).add(0.62)).mul(end);
   const low = new THREE.Color(PAL.auroraGreen);
   const mid = new THREE.Color(PAL.auroraTeal);
   const high = new THREE.Color(PAL.auroraViolet);
   const col = T.mix(
     T.mix(T.vec3(low.r, low.g, low.b), T.vec3(mid.r, mid.g, mid.b), T.smoothstep(0.1, 0.45, h)),
-    T.vec3(high.r, high.g, high.b), T.smoothstep(0.4, 0.95, h),
+    T.vec3(high.r, high.g, high.b), T.smoothstep(0.34, 0.8, h),
   );
   m.colorNode = T.vec4(col.mul(foot.mul(body).mul(rays).mul(breath).mul(gain)), 1);
   return m;
@@ -204,49 +216,47 @@ export function auroraMaterial(ctx: BuildContext, gain = 1): THREE.MeshBasicNode
 // ───────────────────────────── fractured ice material ─────────────────────────────
 
 /**
- * Translucent blue ice with Voronoi-style fractures, as a material trick: a cheap 8-cell worley on the world position gives
- * facets (tone per cell) and veins (where the two nearest cells meet) that glow a little cyan, plus a fresnel rim so the shard
- * reads as lit from inside. Static in time (a 20 s breath of the veins at most), so it has no flicker to register beyond iceVeins.
+ * Translucent blue ice with fractures, for the course's own ice (seracs, icicles, arches, brash): facets and veins from the ice
+ * map (world space), snow lying on top, a fresnel rim so a shard reads as lit from inside. Static in time, so it has no flicker;
+ * the veins stay at the registered iceVeins contrast.
  */
 export function iceMaterial(
   scale = 0.11, deepHex: string = PAL.iceDeep, paleHex: string = PAL.iceBlue, name = 'frostmaw:ice',
 ): THREE.MeshStandardNodeMaterial {
+  const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
   m.side = THREE.DoubleSide;
-  m.roughness = 0.14;
   m.metalness = 0.0;
-  const p: Node = T.positionWorld.mul(scale).sub(0.5);
-  const i = T.floor(p);
-  const f = T.fract(p);
-  const cell = (ox: number, oy: number, oz: number): { d: Node; id: Node } => {
-    const c = i.add(T.vec3(ox, oy, oz));
-    const h1 = T.fract(T.sin(T.dot(c, T.vec3(127.1, 311.7, 74.7))).mul(43758.5453));
-    const h2 = T.fract(T.sin(T.dot(c, T.vec3(269.5, 183.3, 246.1))).mul(43758.5453));
-    const h3 = T.fract(T.sin(T.dot(c, T.vec3(113.5, 271.9, 124.6))).mul(43758.5453));
-    const feature = T.vec3(h1, h2, h3).add(T.vec3(ox, oy, oz));
-    return { d: T.length(feature.sub(f)), id: h1 };
-  };
-  const cells = [cell(0, 0, 0), cell(1, 0, 0), cell(0, 1, 0), cell(1, 1, 0), cell(0, 0, 1), cell(1, 0, 1), cell(0, 1, 1), cell(1, 1, 1)];
-  let d1: Node = cells[0]!.d;
-  for (let k = 1; k < cells.length; k++) d1 = T.min(d1, cells[k]!.d);
-  let d2: Node = cells[0]!.d.add(T.step(cells[0]!.d, d1).mul(9));
-  let tone: Node = T.float(0);
-  for (let k = 0; k < cells.length; k++) {
-    const hit = T.step(cells[k]!.d, d1); // 1 for the nearest cell
-    if (k > 0) d2 = T.min(d2, cells[k]!.d.add(hit.mul(9)));
-    tone = tone.add(hit.mul(cells[k]!.id));
-  }
-  const edge = d2.sub(d1);
-  const vein = T.float(1).sub(T.smoothstep(0.0, 0.13, edge)).mul(PATTERNS.iceVeins.contrast / 0.085);
+  const p: Node = T.positionWorld;
+  const n: Node = T.normalWorldGeometry;
+  const metres = 0.9 / scale;
+  const aw: Node = T.pow(T.abs(n), T.vec3(4));
+  const w: Node = aw.div(aw.x.add(aw.y).add(aw.z).add(1e-5));
+  const tri = (tex: THREE.Texture, su: number, sv: number): Node => T.texture(tex, p.zy.div(T.vec2(su, sv))).mul(w.x)
+    .add(T.texture(tex, p.xz.div(su)).mul(w.y)).add(T.texture(tex, p.xy.div(T.vec2(su, sv))).mul(w.z));
+  const near: Node = tri(t.ice, metres, metres);
+  const flow: Node = tri(t.ice, metres * 1.9, metres * 4.2);
+  const tone: Node = T.saturate(near.r.mul(0.5).add(flow.b.mul(0.55)).add(flow.a.sub(0.5).mul(0.4)));
   const deep = new THREE.Color(deepHex);
   const pale = new THREE.Color(paleHex);
-  const base = T.mix(T.vec3(deep.r, deep.g, deep.b), T.vec3(pale.r, pale.g, pale.b), tone.mul(0.7).add(0.15));
-  const view = T.normalize(T.cameraPosition.sub(T.positionWorld));
-  const rim = T.pow(T.float(1).sub(T.saturate(T.dot(T.normalWorld, view))), 3);
+  let base: Node = T.mix(T.vec3(deep.r, deep.g, deep.b), T.vec3(pale.r, pale.g, pale.b), T.smoothstep(0.2, 0.75, tone));
+  base = T.mix(base, T.vec3(0.82, 0.92, 0.98), T.smoothstep(0.74, 0.9, tone).mul(0.8));
+  const snow: Node = T.smoothstep(0.58, 0.82, n.y.mul(T.faceDirection).add(flow.a.sub(0.5).mul(0.5)));
+  base = T.mix(base, T.vec3(0.8, 0.88, 0.97), snow);
+  const view: Node = T.normalize(T.cameraPosition.sub(p));
+  const rim: Node = T.pow(T.float(1).sub(T.saturate(T.abs(T.dot(n, view)))), 3);
   const glow = new THREE.Color(PAL.veinGlow);
+  const vein: Node = near.g.mul(PATTERNS.iceVeins.contrast / 0.085);
   m.colorNode = base;
-  m.emissiveNode = T.vec3(glow.r, glow.g, glow.b).mul(vein.mul(0.55).add(rim.mul(0.35)));
+  m.roughnessNode = T.mix(T.float(0.16), T.float(0.85), snow);
+  m.emissiveNode = base.mul(0.12).add(T.vec3(glow.r, glow.g, glow.b).mul(vein.mul(0.07).add(rim.mul(0.2))).mul(snow.oneMinus()));
+  const tx: Node = T.texture(t.iceN, p.zy.div(metres)).xy.mul(2).sub(1);
+  const ty: Node = T.texture(t.iceN, p.xz.div(metres)).xy.mul(2).sub(1);
+  const tz: Node = T.texture(t.iceN, p.xy.div(metres)).xy.mul(2).sub(1);
+  const bend: Node = T.vec3(0, tx.y, tx.x).mul(w.x).add(T.vec3(ty.x, 0, ty.y).mul(w.y)).add(T.vec3(tz.x, tz.y, 0).mul(w.z));
+  const bent: Node = T.normalize(n.add(bend.mul(0.9)));
+  m.normalNode = bent.transformNormalByViewMatrix(T.cameraViewMatrix).mul(T.faceDirection);
   return m;
 }
 
@@ -297,9 +307,33 @@ export interface FrostShared {
   readonly sapphire: THREE.Material;
   /** Pale wake ice and snow-white fractured ice (the wake swells, brash). */
   readonly pale: THREE.Material;
+  /** Clear ice standing in the water (bergs, pillars, caches): through kit.customTerrain with the water level in waterY. */
+  readonly clear: THREE.Material;
+  /** The bright ice of the hidden routes' halls (through kit.customTerrain). */
+  readonly hall: THREE.Material;
+  /** The painted-prop atlas (see paintAt). */
+  readonly atlas: THREE.Material;
+  /** The wet translucent top of an ice-floe ramp: clear ice without its snow cap. */
+  readonly deck: THREE.Material;
+  /** The shadowed walls of a fissure in the ice. */
+  readonly fissure: THREE.Material;
 }
 
 const sharedByKit = new WeakMap<object, FrostShared>();
+
+/** A kit builder for painted geometry of `key` near (x, z): every primitive added to it takes that paint (until the next call). */
+export function paintAt(ctx: BuildContext, key: PaintKey, x: number, z: number): GeoBuilder {
+  const b = ctx.kit.customTerrain(shared(ctx).atlas, x, z, key);
+  b.waterY = paintIndex(key);
+  return b;
+}
+
+/** A kit builder for clear ice standing in water at level `waterY`. */
+export function clearIceAt(ctx: BuildContext, x: number, z: number, waterY: number): GeoBuilder {
+  const b = ctx.kit.customTerrain(shared(ctx).clear, x, z);
+  b.waterY = waterY;
+  return b;
+}
 
 /** The course's shared materials: built once per runtime, disposed with it. The first caller registers the disposal. */
 export function shared(ctx: BuildContext): FrostShared {
@@ -309,6 +343,11 @@ export function shared(ctx: BuildContext): FrostShared {
   const cache = new Map<PaintName, THREE.Material>();
   const made: FrostShared = {
     ice: owned.own(iceMaterial()),
+    clear: owned.own(clearIceMaterial()),
+    hall: owned.own(hallIceMaterial()),
+    fissure: owned.own(fissureMaterial()),
+    atlas: owned.own(paintAtlasMaterial()),
+    deck: owned.own(clearIceMaterial('frostmaw:deckIce', false)),
     sapphire: owned.own(iceMaterial(0.07, '#1b4fb8', '#5aa8ff', 'frostmaw:sapphire')),
     pale: owned.own(iceMaterial(0.16, '#6fb6f2', '#eaf8ff', 'frostmaw:paleIce')),
     paint(name) {

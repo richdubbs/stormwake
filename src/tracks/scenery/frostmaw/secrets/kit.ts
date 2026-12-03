@@ -4,17 +4,19 @@
  *
  *  1. ROOMS. frostRooms() reads the five routes OUT OF THE LAYOUT by their secret id (never by branch number), with the doorway the
  *     layout holds and the place where the centre line crosses the main loop's wall (`mouthS`, measured from the spline).
- *  2. BRIGHTNESS RULE (the owner's: THE GAME MUST BE CLEARLY VISIBLE). Every interior is a bright cyan-lit ice place, painted UNLIT
- *     (kit.emissive), so it is as bright in a cave as under the open sky and needs no lamp to be read:
- *       - the dimmest shell tint is ICE_FLOOR_LUMA (0.30) in linear luminance times its intensity, the brightest ICE_CEIL_LUMA (1.10):
- *         never darker than the fjord's own water, never a white-out that would swallow the boat;
- *       - the water edge of every route carries a lit rim and a lamp every 12 m (the lit edge markers), and a few steady cyan lights
- *         shine on the boat (the boat is a lit PBR model, the shell is not: it always reads against the pale ice);
+ *  2. BRIGHTNESS RULE (the owner's: THE GAME MUST BE CLEARLY VISIBLE). Every interior is a lit ice place whose walls carry their
+ *     own light (materials.hallIceMaterial: fractured, flowing ice with an emissive share), so it reads in a cave as well as under
+ *     the open sky and needs no lamp to be read:
+ *       - the tints of ICE keep their stated range (ICE_FLOOR_LUMA .. ICE_CEIL_LUMA): the shell shader takes them by height, brighter
+ *         up the arch, with a darker wet foot so the water's edge and the boat stand out against it;
+ *       - the water edge of every route carries a thin lit rim and an ice lantern every 12 m (the lit edge markers), and a few
+ *         steady cyan lights shine on the boat;
  *       - there is NO screen overlay, NO filter, NO text and NO pulse: every light is steady and every pattern is registered below.
  *  3. THE SHELL. buildShell() sweeps a cross-section along a route: a foot under the water edge, a wall, and an arch that is closed
  *     (a cavern), slit at the crown (a crevasse: the sky shows through) or absent (an open gorge with a floor). The ceiling is at
  *     least CLEAR_H over the local water at every point of the channel, and a quad that would touch the clear volume of ANY other
  *     channel (the main under a mouth, a neighbour) is left out, so a shell opens exactly where another channel passes through it.
+ *     The ice is broken outward (never into the channel) by noise. From outside a shell is a massif (./exterior), never a bare sheet.
  *  4. GATES. A room that a catastrophe opens (the Calving Flank) is built from its own meshes (never the kit, which merges them) and
  *     is hidden until world.catastrophes[i].phase is 2.
  *  5. THE BUDGET. Static parts go through ctx.kit (merged into a few draws); the clue props are single named groups; every room is
@@ -26,12 +28,15 @@
 import * as THREE from 'three/webgpu';
 import type { WorldState } from '../../../../core/contracts';
 import { hexToLinear, linearLuma, registerPattern } from '../../../../core/flashSafety';
-import { clamp } from '../../../../core/math';
+import { clamp, smoothstep } from '../../../../core/math';
 import { createTrackSample, type DoorwayDef, type TrackLayout } from '../../../../core/types';
 import { FROST_ROUTE_DEFS, type FrostRouteDef, type FrostRouteKey } from '../../../layouts/frostmaw/routes';
 import type { SplineNode, TrackSpline } from '../../../TrackSpline';
 import { GeoBuilder, xf } from '../../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, PartBounds, TrackFrame } from '../../kit/types';
+import { fbm3 } from '../../kit/noise';
+import { shared } from '../kit';
+import { namePaintIndex, paintIndex, type PaintKey } from '../materials';
 
 // ───────────────────────────── 1. rooms ─────────────────────────────
 
@@ -95,6 +100,11 @@ export function frostRooms(layout: Pick<TrackLayout, 'branches'>, spline: TrackS
 
 /** The least ceiling over the local water at any point of a channel, m (the rule of the course's interiors). */
 export const CLEAR_H = 24;
+
+/** Height over the water's edge of the low kerb a hall's land stops as: ragged along the route, or it reads as a sawn plank. */
+export function kerbCrest(branch: number, s: number, side: number): number {
+  return 0.85 + 2.1 * smoothstep(0.36, 0.66, fbm3(s * 0.17, side * 5.3, branch * 2.9, 2));
+}
 /** Spare height the section keeps over that rule everywhere (a swell's trough, the camera's eye). */
 export const CEILING_SPARE_M = 1;
 /** Water may be covered by geometry this far below it (feet, decks) without counting as an intrusion, m. */
@@ -128,8 +138,8 @@ export const ICE = {
   rim: { color: '#d9fbff', intensity: 2 } as IceTint,
   rib: { color: '#c8f7ff', intensity: 1.7 } as IceTint,
   lamp: { color: '#f2feff', intensity: 2.4 } as IceTint,
-  /** The cracks of a clue: a blue that glows. */
-  crack: { color: '#7fe6ff', intensity: 1.8 } as IceTint,
+  /** The inner glow of a clue's fissure: faint blue light deep in a crack (thin, broken, between shadowed blue walls). */
+  crack: { color: '#52c4ee', intensity: 1 } as IceTint,
 } as const;
 
 /** Linear luminance times intensity of a tint: the number the brightness rule is stated in. */
@@ -216,6 +226,44 @@ export class Clearance {
     });
   }
 
+  /**
+   * True when an upright body of footprint radius `margin` standing from y0 to y1 at (x, z) reaches into the clear volume of a
+   * channel other than `own` near `s`. For tall things (ice columns, bergs, buttresses): every height of them is judged at once.
+   */
+  blockedColumn(x: number, z: number, y0: number, y1: number, margin: number, own: number, s: number, reach = 160, clearH = CLEAR_H): boolean {
+    return this.visit(x, z, margin, (w, n) => {
+      if (!(y1 > w - BELOW_WATER_OK && y0 < w + clearH)) return false;
+      if (this.owner.get(n) !== own) return true;
+      return Math.abs(n.s - s) >= reach;
+    });
+  }
+
+  /**
+   * True when a triangle comes into another channel's clear volume anywhere across it (corners, edge middles, centre and the
+   * points between), so a large face cannot slip a lane between its corners.
+   */
+  blockedTri(
+    a: readonly [number, number, number], b: readonly [number, number, number], c: readonly [number, number, number],
+    margin: number, own: number, s: number, clearH = CLEAR_H, below = BELOW_WATER_OK,
+  ): boolean {
+    const longest = Math.max(Math.hypot(a[0] - b[0], a[2] - b[2]), Math.hypot(b[0] - c[0], b[2] - c[2]), Math.hypot(c[0] - a[0], c[2] - a[2]));
+    const n = Math.min(8, Math.max(2, Math.ceil(longest / 3.5)));
+    for (let i = 0; i <= n; i++) {
+      for (let j = 0; i + j <= n; j++) {
+        const u = i / n; const v = j / n; const w = 1 - u - v;
+        if (this.blockedByOthers(a[0] * w + b[0] * u + c[0] * v, a[1] * w + b[1] * u + c[1] * v, a[2] * w + b[2] * u + c[2] * v, margin, own, s, clearH, 160, below)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** blockedTri for both triangles of the quad (r, c) of a rows x cols point grid. */
+  blockedQuad(pts: ArrayLike<number>, cols: number, r: number, c: number, margin: number, own: number, s: number, clearH = CLEAR_H, below = BELOW_WATER_OK): boolean {
+    const at = (i: number, j: number): [number, number, number] => { const k = (i * cols + j) * 3; return [pts[k]!, pts[k + 1]!, pts[k + 2]!]; };
+    const a = at(r, c); const b = at(r, c + 1); const d = at(r + 1, c); const e = at(r + 1, c + 1);
+    return this.blockedTri(a, b, d, margin, own, s, clearH, below) || this.blockedTri(b, e, d, margin, own, s, clearH, below);
+  }
+
   /** The lowest water of any channel (other than `own` near `s`) whose footprint covers (x, z); Infinity when there is none. */
   lowestOther(x: number, z: number, own: number, s: number, margin = 0): number {
     let best = Infinity;
@@ -230,37 +278,65 @@ export class Clearance {
 
 // ───────────────────────────── 4. where the paint goes ─────────────────────────────
 
-/** Where a builder's emissive geometry lands: the kit (merged, static) or the room's own meshes (gated by a catastrophe). */
+/** Where a builder's geometry lands: the kit (merged, static) or the room's own meshes (gated by a catastrophe). */
 export interface Sink {
+  /** Lit geometry of `tint`: the shell tints become the fractured hall ice, the thin tints (rim, lamp, crack) stay pure glow. */
   paint(tint: IceTint): GeoBuilder;
+  /** A painted solid (lantern frames, posts). */
+  solid(key: PaintKey): GeoBuilder;
+  /** The outside of a shell, in the course's glacier ice (terrain material: set the grid's waterYs). */
+  massif(): GeoBuilder;
   /** A short name for tests and logs. */
   readonly kind: 'kit' | 'own';
 }
 
-export function kitSink(ctx: BuildContext, x: number, z: number): Sink {
-  return { kind: 'kit', paint: (t) => ctx.kit.emissive(t.color, t.intensity, x, z) };
+const SHELL_COLORS = (): ReadonlySet<string> => new Set([...ICE.shell[0], ...ICE.shell[1], ICE.deck].map((t) => t.color));
+
+/** The materials the hidden routes build with: the course's shared hall ice and paint atlas. */
+export function roomMaterials(ctx: BuildContext): { hall: THREE.Material; paint: THREE.Material; fissure: THREE.Material } {
+  const m = shared(ctx);
+  return { hall: m.hall, paint: m.atlas, fissure: m.fissure };
 }
 
-/** A sink that collects geometry per tint and turns it into plain meshes (named `<name>:<colour>`), hidden until a gate opens. */
+export function kitSink(ctx: BuildContext, x: number, z: number): Sink {
+  const shell = SHELL_COLORS();
+  return {
+    kind: 'kit',
+    paint: (t) => (shell.has(t.color) ? ctx.kit.customTerrain(roomMaterials(ctx).hall, x, z) : ctx.kit.emissive(t.color, t.intensity, x, z)),
+    solid: (key) => { const b = ctx.kit.customTerrain(roomMaterials(ctx).paint, x, z, key); b.waterY = paintIndex(key); return b; },
+    massif: () => ctx.kit.terrain('yachtWhite', x, z),
+  };
+}
+
+/** A sink that collects geometry per material and turns it into plain meshes (named `<name>:<what>`), hidden until a gate opens. */
 export class OwnSink implements Sink {
   readonly kind = 'own' as const;
-  private readonly builders = new Map<string, { tint: IceTint; builder: GeoBuilder }>();
+  private readonly builders = new Map<string, { tint: IceTint | null; builder: GeoBuilder }>();
 
-  paint(t: IceTint): GeoBuilder {
-    const key = `${t.color}:${t.intensity}`;
+  private get(key: string, tint: IceTint | null): GeoBuilder {
     let e = this.builders.get(key);
-    if (!e) this.builders.set(key, (e = { tint: t, builder: new GeoBuilder() }));
+    if (!e) this.builders.set(key, (e = { tint, builder: new GeoBuilder() }));
     return e.builder;
   }
 
-  /** The meshes (one per tint with any triangle), added to ctx.root; geometries are returned to the owner for disposal. */
+  paint(t: IceTint): GeoBuilder {
+    return SHELL_COLORS().has(t.color) ? this.get('hall', null) : this.get(`${t.color}:${t.intensity}`, t);
+  }
+
+  solid(key: PaintKey): GeoBuilder { const b = this.get(`paint:${key}`, null); b.waterY = paintIndex(key); return b; }
+  massif(): GeoBuilder { return this.get('massif', null); }
+
+  /** The meshes (one per material with any triangle), added to ctx.root; geometries are returned to the owner for disposal. */
   meshes(ctx: BuildContext, name: string, own: Owned): THREE.Mesh[] {
     const out: THREE.Mesh[] = [];
-    for (const { tint, builder } of this.builders.values()) {
+    for (const [key, { tint, builder }] of this.builders) {
       if (builder.triangleCount === 0) continue;
-      const geometry = builder.build(false);
-      const mesh = new THREE.Mesh(geometry, ctx.materials.emissive(tint.color, tint.intensity));
-      mesh.name = `${name}:${tint.color}`;
+      const terrain = tint === null;
+      const material = tint ? ctx.materials.emissive(tint.color, tint.intensity)
+        : key === 'hall' ? roomMaterials(ctx).hall : key.startsWith('paint') ? roomMaterials(ctx).paint : ctx.kit.terrainMaterial('yachtWhite');
+      const geometry = namePaintIndex(builder.build(terrain), material);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = `${name}:${tint ? tint.color : key}`;
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       mesh.userData.noMerge = true;
@@ -428,7 +504,7 @@ const qualityStep = (ctx: BuildContext): number => {
   const q = ctx.q.quality;
   return q === 'ultra' ? 6 : q === 'high' ? 8 : 12;
 };
-const archSegs = (ctx: BuildContext): number => Math.max(8, Math.round(16 * ctx.q.detail));
+export const archSegs = (ctx: BuildContext): number => Math.max(8, Math.round(14 * ctx.q.detail));
 
 export function span(a: number, b: number, step: number): number[] {
   const out: number[] = [];
@@ -448,6 +524,8 @@ export interface ShellOptions {
   ribs?: boolean;
   /** How far under another channel's water a quad still counts as inside it, m (a gorge's floor under the main: 8). */
   below?: number;
+  /** How high over another channel's water the outer massif still may not reach across it, m (default CLEAR_H). */
+  massifClearH?: number;
 }
 
 export interface ShellStats {
@@ -460,7 +538,7 @@ export interface ShellStats {
   s1: number;
 }
 
-interface Row {
+export interface Row {
   s: number;
   cx: number; cy: number; cz: number;
   rx: number; rz: number;
@@ -469,7 +547,7 @@ interface Row {
   section: Section;
 }
 
-function rowAt(ctx: BuildContext, branch: number, s: number, profile: ShellOptions['profile'], segs: number): Row {
+export function rowAt(ctx: BuildContext, branch: number, s: number, profile: ShellOptions['profile'], segs: number): Row {
   const q = createTrackSample();
   ctx.spline.sampleAt(branch, s, 0, q);
   const given = typeof profile === 'function' ? profile(s, q.halfWidth) : profile ?? {};
@@ -491,16 +569,11 @@ export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink
   for (const r of rows) stats.minCeilingM = Math.min(stats.minCeilingM, r.section.minCeilingM);
   const cols = rows[0]!.section.verts.length;
   const margin = clamp(step * 0.75 + 1, 2, MAX_MARGIN);
-  const pts = new Float32Array(rows.length * cols * 3);
+  const pts = shellPoints(rows);
+  const wys = new Float32Array(rows.length * cols);
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]!;
-    for (let j = 0; j < cols; j++) {
-      const v = r.section.verts[j]!;
-      const k = (i * cols + j) * 3;
-      pts[k] = r.cx + r.rx * v.u;
-      pts[k + 1] = r.cy + v.h;
-      pts[k + 2] = r.cz + r.rz * v.u;
-    }
+    for (let j = 0; j < cols; j++) wys[i * cols + j] = r.cy + clamp(r.section.verts[j]!.u, -r.hw, r.hw) * r.bank;
   }
   const blockedAt = (i: number, j: number): boolean => {
     const k = (Math.min(i, rows.length - 1) * cols + Math.min(j, cols - 1)) * 3;
@@ -513,7 +586,8 @@ export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink
     const i = r0 + row;
     const j = c0 + col;
     if (j === slit) return true;
-    return blockedAt(i, j) || blockedAt(i + 1, j) || blockedAt(i, j + 1) || blockedAt(i + 1, j + 1);
+    return blockedAt(i, j) || blockedAt(i + 1, j) || blockedAt(i, j + 1) || blockedAt(i + 1, j + 1)
+      || clear.blockedQuad(pts, cols, i, j, 0.3, room.branch, rows[i]!.s, CLEAR_H, opt.below ?? BELOW_WATER_OK);
   };
   // column runs of one paint group (extended by one column so neighbouring runs share their edge)
   const groups = rows[0]!.section.verts.map((v) => v.group);
@@ -538,17 +612,19 @@ export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink
       const nc = c1e - c0 + 1;
       if (nc < 2) continue;
       const sub = new Float32Array(nr * nc * 3);
+      const subW = new Float32Array(nr * nc);
       for (let i = 0; i < nr; i++) {
         for (let j = 0; j < nc; j++) {
           const from = ((r0 + i) * cols + (c0 + j)) * 3;
           const to = (i * nc + j) * 3;
           sub[to] = pts[from]!; sub[to + 1] = pts[from + 1]!; sub[to + 2] = pts[from + 2]!;
+          subW[i * nc + j] = wys[(r0 + i) * cols + (c0 + j)]!;
         }
       }
       const tint = grp === 3 ? ICE.deck : ICE.shell[par]![grp]!;
       const b = sink.paint(tint);
       const before = b.triangleCount;
-      b.grid(nr, nc, sub, { flip: true, skipQuad: skip(r0, c0) });
+      b.grid(nr, nc, sub, { flip: true, skipQuad: skip(r0, c0), waterYs: subW });
       stats.triangles += b.triangleCount - before;
     }
   }
@@ -556,15 +632,56 @@ export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink
   return stats;
 }
 
-/** Neon ribs that hug the shell every RIB_M: a thin band across the section, set 0.4 m in. Returns the triangles added. */
+/** Metres of outward noise of the shell ice. */
+export const SHELL_ROUGH_M = 2.4;
+
+/**
+ * Outward break-up of a section vertex: 0 at the feet and on the floor, up to SHELL_ROUGH_M on the walls and the arch. Outward
+ * only, so the clear volume of the channel is never reduced.
+ */
+export function roughness(x: number, y: number, z: number, group: number, hOver: number): number {
+  if (group === 3) return 0;
+  const n = fbm3(x * 0.085, y * 0.11, z * 0.085, 3) * 0.72 + fbm3(x * 0.26 + 7, y * 0.31, z * 0.26 - 3, 2) * 0.28;
+  return SHELL_ROUGH_M * clamp((n - 0.3) / 0.42, 0, 1) * clamp((hOver + 0.4) / 3.2, 0, 1);
+}
+
+/** The shell's vertices at every row, broken outward from each station's axis. */
+export function shellPoints(rows: readonly Row[]): Float32Array {
+  const cols = rows[0]!.section.verts.length;
+  const pts = new Float32Array(rows.length * cols * 3);
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i]!;
+    let top = 0;
+    for (const v of r.section.verts) top = Math.max(top, v.h);
+    for (let j = 0; j < cols; j++) {
+      const v = r.section.verts[j]!;
+      let du = v.u;
+      let dh = v.h - top * 0.3;
+      const l = Math.hypot(du, dh) || 1;
+      du /= l; dh /= l;
+      const a = roughness(r.cx + r.rx * v.u, r.cy + v.h, r.cz + r.rz * v.u, v.group, v.h - v.u * r.bank);
+      const u = v.u + du * a;
+      const k = (i * cols + j) * 3;
+      pts[k] = r.cx + r.rx * u;
+      pts[k + 1] = r.cy + v.h + dh * a;
+      pts[k + 2] = r.cz + r.rz * u;
+    }
+  }
+  return pts;
+}
+
+/**
+ * Thick rounded ice arches that hug the shell every RIB_M (a swelling of the vault, crown at most CEILING_SPARE_M in): three rows,
+ * the middle one standing proud, painted a shade brighter than the arch around it. Returns the triangles added.
+ */
 function addRibs(
   ctx: BuildContext, clear: Clearance, room: Room, sink: Sink, opt: ShellOptions, margin: number, s0: number, s1: number, segs: number,
 ): number {
-  const b = sink.paint(ICE.rib);
+  const b = sink.paint(ICE.shell[0][2]);
   const before = b.triangleCount;
-  const lift = 0.4;
+  const lift = CEILING_SPARE_M * 0.85;
   for (let s = s0 + RIB_M * 0.5; s < s1 - 4; s += RIB_M) {
-    const pair = [s - 0.9, s + 0.9].map((row) => rowAt(ctx, room.branch, row, opt.profile, segs));
+    const pair = [s - 2.6, s, s + 2.6].map((row) => rowAt(ctx, room.branch, row, opt.profile, segs));
     const cols = pair[0]!.section.verts.length;
     const mid = pair.map((r) => {
       let lo = Infinity;
@@ -577,26 +694,33 @@ function addRibs(
     const last = cols - 3;
     const nc = last - first + 1;
     if (nc < 2) continue;
-    const pts = new Float32Array(2 * nc * 3);
-    for (let i = 0; i < 2; i++) {
+    const pts = new Float32Array(3 * nc * 3);
+    const wy = new Float32Array(3 * nc);
+    for (let i = 0; i < 3; i++) {
       const r = pair[i]!;
       for (let j = 0; j < nc; j++) {
         const v = r.section.verts[first + j]!;
         const dx = -v.u;
         const dy = mid[i]! - v.h;
         const len = Math.hypot(dx, dy) || 1;
-        const u = v.u + (dx / len) * lift;
-        const h = v.h + (dy / len) * lift;
+        // proud in the middle row, and following the ice's own break-up so it never floats off the wall
+        const out = roughness(r.cx + r.rx * v.u, r.cy + v.h, r.cz + r.rz * v.u, v.group, v.h - v.u * r.bank);
+        const swell = i === 1 ? lift * (0.55 + 0.45 * fbm3(v.u * 0.3, v.h * 0.3, s * 0.1, 2)) : 0.12;
+        const u = v.u + (dx / len) * (swell - out);
+        const h = v.h + (dy / len) * (swell - out);
         const k = (i * nc + j) * 3;
         pts[k] = r.cx + r.rx * u; pts[k + 1] = r.cy + h; pts[k + 2] = r.cz + r.rz * u;
+        // a lighter tint: the arch reads as if its water stood lower
+        wy[i * nc + j] = r.cy + v.u * r.bank - (i === 1 ? 9 : 2);
       }
     }
     const slit = pair[0]!.section.slitAfter - first;
-    b.grid(2, nc, pts, {
+    b.grid(3, nc, pts, {
       flip: true,
-      skipQuad: (_row, col) => {
+      waterYs: wy,
+      skipQuad: (row, col) => {
         if (col === slit) return true;
-        for (let c = col; c <= col + 1; c++) for (let i = 0; i < 2; i++) {
+        for (let c = col; c <= col + 1; c++) for (let i = row; i <= row + 1; i++) {
           const k = (i * nc + Math.min(c, nc - 1)) * 3;
           if (clear.blockedByOthers(pts[k]!, pts[k + 1]!, pts[k + 2]!, margin, room.branch, s)) return true;
         }
@@ -614,12 +738,17 @@ export interface EdgeOptions {
   s1?: number;
   /** Metres between the rim's rows (a chord on an R56 bend cuts in 0.07 m at 5 m). */
   step?: number;
+  /** The rim's height band over the edge water at route distance s (default RIM_H). */
+  rimAt?: (s: number) => readonly [number, number];
 }
 
+/** The lit rim stands from RIM_H[0] to RIM_H[1] over the edge water, m. */
+export const RIM_H: readonly [number, number] = [0.46, 0.68];
+
 /**
- * LIT EDGE MARKERS on every route: a glowing rim, a hand high, standing just inside the water edge on both sides (a strip 0.15..1.1 m
- * over the edge water, so it reads against the dark water and the paler bank), and a small lamp every LAMP_M. Quads and lamps in the
- * clear volume of another channel are left out. Returns the number of lamps.
+ * LIT EDGE MARKERS on every route: a thin crisp rim standing just inside the water edge on both sides (so it reads against the
+ * dark water and the darker foot of the ice), and a small caged ice lantern on a stake every LAMP_M. Quads and lanterns in the
+ * clear volume of another channel are left out. Returns the number of lanterns.
  */
 export function buildEdges(ctx: BuildContext, clear: Clearance, room: Room, sink: Sink, opt: EdgeOptions = {}): number {
   const s0 = clamp(opt.s0 ?? 0, 0, room.length);
@@ -628,8 +757,10 @@ export function buildEdges(ctx: BuildContext, clear: Clearance, room: Room, sink
   const q = createTrackSample();
   const rim = sink.paint(ICE.rim);
   const lampBuilder = sink.paint(ICE.lamp);
+  const frames = (): GeoBuilder => sink.solid('steel');
   let lamps = 0;
-  const blocked = (x: number, y: number, z: number, s: number, margin: number): boolean => clear.blockedByOthers(x, y, z, margin, room.branch, s);
+  // (under another channel's banked water too: a lit line below that surface shows through it as a pale seam)
+  const blocked = (x: number, y: number, z: number, s: number, margin: number): boolean => clear.blockedByOthers(x, y, z, margin, room.branch, s, undefined, 160, 12);
   for (const side of [-1, 1] as const) {
     const pts = new Float32Array(stations.length * 2 * 3);
     const sAt: number[] = [];
@@ -640,7 +771,7 @@ export function buildEdges(ctx: BuildContext, clear: Clearance, room: Room, sink
       for (let c = 0; c < 2; c++) {
         const k = (i * 2 + c) * 3;
         pts[k] = q.cx + q.rx * u;
-        pts[k + 1] = q.cy + edge + (c === 0 ? 0.15 : 1.1);
+        pts[k + 1] = q.cy + edge + (opt.rimAt?.(stations[i]!) ?? RIM_H)[c]!;
         pts[k + 2] = q.cz + q.rz * u;
       }
       sAt.push(stations[i]!);
@@ -655,15 +786,19 @@ export function buildEdges(ctx: BuildContext, clear: Clearance, room: Room, sink
         return false;
       },
     });
-    // the lamps: a small bright block on the bank, one every LAMP_M
+    // the lanterns: a faceted ice lamp in a small cage on a stake at the bank, one every LAMP_M
     for (let s = s0 + LAMP_M * 0.5; s < s1; s += LAMP_M) {
       ctx.spline.sampleAt(room.branch, s, 0, q);
       const u = side * (q.halfWidth + 0.35);
       const x = q.cx + q.rx * u;
       const z = q.cz + q.rz * u;
-      const y = q.cy + side * q.halfWidth * q.bankTan + 1.5;
+      const base = q.cy + side * q.halfWidth * q.bankTan;
+      const y = base + 1.5;
       if (blocked(x, y, z, s, 1.5)) continue;
-      lampBuilder.box(xf(x, y, z, 0.5, 0.9, 0.5, Math.atan2(q.tx, q.tz)));
+      frames().cyl(xf(x, base - 0.5, z), 0.09, 0.07, 1.75, 4, 'none');
+      lampBuilder.cyl(xf(x, y - 0.24, z), 0.13, 0.25, 0.26, 5, 'bottom');
+      lampBuilder.cyl(xf(x, y + 0.02, z), 0.25, 0.1, 0.32, 5, 'top');
+      if (ctx.q.quality !== 'low') frames().cyl(xf(x, y + 0.33, z), 0.3, 0.02, 0.22, 4, 'bottom');
       lamps++;
     }
   }
@@ -772,7 +907,7 @@ export function makeProp(
   group.name = name;
   parts.forEach((p, i) => {
     if (p.builder.triangleCount === 0) return;
-    const mesh = new THREE.Mesh(p.builder.build(p.terrain === true), p.material);
+    const mesh = new THREE.Mesh(namePaintIndex(p.builder.build(p.terrain === true), p.material), p.material);
     mesh.name = `${name}:${i}`;
     mesh.castShadow = false;
     mesh.receiveShadow = false;

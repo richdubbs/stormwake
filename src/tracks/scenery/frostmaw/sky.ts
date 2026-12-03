@@ -24,15 +24,22 @@ export const CURTAINS: readonly Curtain[] = [
   { az: 2.95, span: 1.3, radius: 1250, base: 430, height: 460, seed: 3 },
   { az: 4.2, span: 1.1, radius: 1700, base: 560, height: 560, seed: 4 },
   { az: 5.45, span: 1.2, radius: 2100, base: 700, height: 640, seed: 5 },
+  // fainter, nearer and higher veils lapping over the gaps between the five
+  { az: 1.02, span: 0.9, radius: 1650, base: 760, height: 420, seed: 6 },
+  { az: 2.38, span: 0.8, radius: 1400, base: 690, height: 330, seed: 7 },
+  { az: 3.6, span: 0.95, radius: 2000, base: 480, height: 380, seed: 8 },
+  { az: 4.92, span: 0.85, radius: 1380, base: 760, height: 470, seed: 9 },
 ];
 
-/** Segments along a curtain and rows up it. */
-const COLS = 72;
+/** Rows up a curtain. */
 const ROWS = 7;
 
-function curtainGeometry(c: Curtain, cx: number, cz: number, baseY: number): THREE.BufferGeometry {
+function curtainGeometry(c: Curtain, cx: number, cz: number, baseY: number, quality: string): THREE.BufferGeometry {
+  // segments along it: the curtains are in every view, so the fainter veils and the middle presets take fewer
+  const COLS = c.seed > 5 ? 40 : quality === 'ultra' || quality === 'extreme' ? 72 : 60;
   const pos = new Float32Array(COLS * ROWS * 3);
   const rib = new Float32Array(COLS * ROWS * 3);
+  const end = new Float32Array(COLS * ROWS);
   const index: number[] = [];
   let along = 0;
   let px = 0; let pz = 0;
@@ -57,6 +64,9 @@ function curtainGeometry(c: Curtain, cx: number, cz: number, baseY: number): THR
       rib[o] = along;
       rib[o + 1] = v;
       rib[o + 2] = c.seed;
+      // both ends of a curtain thin away to nothing; the lapping veils are fainter all along
+      const edge = Math.min(1, Math.min(t, 1 - t) / 0.24);
+      end[i * ROWS + j] = edge * edge * (3 - 2 * edge) * (c.seed > 5 ? 0.55 : 1);
     }
   }
   for (let i = 0; i + 1 < COLS; i++) {
@@ -71,6 +81,7 @@ function curtainGeometry(c: Curtain, cx: number, cz: number, baseY: number): THR
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('aRib', new THREE.BufferAttribute(rib, 3));
+  g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
   g.setIndex(index);
   g.computeBoundingSphere();
   return g;
@@ -91,7 +102,8 @@ export const buildFrostmawSky: SceneryModule = (ctx: BuildContext) => {
   const mat = owned.own(auroraMaterial(ctx, 1));
   const meshes: THREE.Mesh[] = [];
   for (const c of CURTAINS) {
-    const mesh = new THREE.Mesh(owned.own(curtainGeometry(c, cx, cz, 0)), mat);
+    if (c.seed > 5 && (ctx.quality === 'low' || ctx.quality === 'medium')) continue;
+    const mesh = new THREE.Mesh(owned.own(curtainGeometry(c, cx, cz, 0, ctx.quality)), mat);
     mesh.frustumCulled = false;
     mesh.renderOrder = -2;
     worldMesh(ctx, owned, mesh, `frostmaw:aurora${c.seed}`, { ignoreBudget: true });

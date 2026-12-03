@@ -9,12 +9,14 @@ import * as THREE from 'three/webgpu';
 import type { WorldState } from '../../../core/contracts';
 import type { RampDef } from '../../../core/types';
 import { createRampPose } from '../../ramps';
+import { GeoBuilder } from '../kit/GeoBuilder';
 import { FloatSet } from '../dynamic/floating';
 import { LFrame } from '../dynamic/propGeo';
-import type { GeoBuilder } from '../kit/GeoBuilder';
 import { aimSpot } from '../kit/types';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
-import { PAL, PATTERNS, Owned, TAU, mainFrame, shared, smooth01, worldMesh } from './kit';
+import { PAL, PATTERNS, Owned, TAU, mainFrame, paintAt, shared, smooth01, worldMesh } from './kit';
+import { lantern } from './lantern';
+import { floeSlab, shard } from './shapes';
 import { lamp } from './props';
 import { buildShip } from './ship';
 import { T, type Node } from '../../../rendering/vfx/tsl';
@@ -79,47 +81,40 @@ function swell(ctx: BuildContext, def: RampDef, rnd: () => number): { lipX: numb
   const yaw = Math.atan2(-pose.fx, -pose.fz);
   const F = new LFrame(pose.x, pose.y, pose.z, yaw);
   const W = def.width; const L = def.length; const H = def.height;
-  const step = 1.7;
-  const x0 = -W / 2 - 5; const x1 = W / 2 + 5;
-  const z0 = -L / 2 - 5; const z1 = L / 2 + 8;
-  const nx = Math.ceil((x1 - x0) / step) + 1;
-  const nz = Math.ceil((z1 - z0) / step) + 1;
-  const pts = new Float32Array(nx * nz * 3);
-  const plane = (zc: number): number => H * (0.5 - Math.max(-L / 2, Math.min(L / 2, zc)) / L);
-  for (let i = 0; i < nz; i++) {
-    const z = z0 + (i / (nz - 1)) * (z1 - z0);
-    for (let j = 0; j < nx; j++) {
-      const x = x0 + (j / (nx - 1)) * (x1 - x0);
-      const dx = Math.max(0, Math.abs(x) - W / 2);
-      const dzF = Math.max(0, -L / 2 - z);
-      const dzB = Math.max(0, z - L / 2);
-      let h: number;
-      if (dx === 0 && dzF === 0 && dzB === 0) h = plane(z) + 0.07;
-      else {
-        const base = plane(z) - (H + 2.5) * smooth01(dzF / 3.8) - 2.5 * smooth01(dzB / 5);
-        const shoulder = 1.3 * (1 - smooth01(dx / 3.5)) * (1 - smooth01(dzF / 2.5)) * (1 - smooth01(dzB / 4));
-        h = base + shoulder - 2.6 * smooth01(dx / 4.5) + 0.12 * Math.sin(x * 1.3 + z * 0.9 + def.s) * (1 - smooth01(dx / 3));
-      }
-      const k = (i * nx + j) * 3;
-      pts[k] = x; pts[k + 1] = h; pts[k + 2] = z;
-    }
-  }
-  const g: GeoBuilder = ctx.kit.custom(shared(ctx).pale, pose.x, pose.z, false);
-  g.grid(nz, nx, pts, {}, F.base);
-
-  // lit crest: a steady white-cyan bar along the lip, a post light at each end (the jump reads from far away)
+  // (the heaped water and its foam are the course's reef ramp visuals, gameplay/ramps.ts: here only the posts that mark the lip)
   const lip = F.point(0, H + 0.12, -L / 2, new THREE.Vector3());
-  ctx.kit.emissive(PAL.lanternCore, 2.8, pose.x, pose.z).box(F.m(0, H + 0.14, -L / 2 + 0.3, W, 0.18, 0.7));
   for (const side of [-1, 1]) {
-    const e = F.point(side * (W / 2 + 0.5), H + 1.2, -L / 2 + 0.6, new THREE.Vector3());
-    ctx.kit.custom(shared(ctx).paint('steel'), e.x, e.z, false).cyl(F.m(side * (W / 2 + 0.5), 0, -L / 2 + 0.6), 0.14, 0.1, H + 1.1, 5, 'top');
-    ctx.kit.emissive(PAL.lantern, 3.4, e.x, e.z).sphereAt(e.x, e.y, e.z, 0.4, 0.46, 0.4, 6, 4);
+    const e = F.point(side * (W / 2 + 0.5), H + 0.72, -L / 2 + 0.6, new THREE.Vector3());
+    paintAt(ctx, 'steel', e.x, e.z).cyl(F.m(side * (W / 2 + 0.5), -1, -L / 2 + 0.6), 0.16, 0.1, H + 1.36, 5, 'none');
+    lantern({ frame: paintAt(ctx, 'steel', e.x, e.z), glow: ctx.kit.emissive(PAL.lantern, 3.4, e.x, e.z) }, e.x, e.y, e.z, 0.34);
     lamp(ctx, e.x, e.y, e.z, PAL.lantern, 300, 46, rnd, { volumetric: 0.5 });
   }
   return { lipX: lip.x, lipY: lip.y, lipZ: lip.z };
 }
 
 // ───────────────────────────── floes and brash ─────────────────────────────
+
+/** One broken floe of radius ~1 and thickness ~1 about its middle: a ragged slab with snow heaped on it and pressed-up edges. */
+function floeGeometry(ctx: BuildContext): THREE.BufferGeometry {
+  const rnd = ctx.rng('strait:floe');
+  const g = new GeoBuilder();
+  floeSlab(g, new THREE.Matrix4().makeTranslation(0, -0.46, 0), 0.96, 0.82, 12, rnd);
+  floeSlab(g, new THREE.Matrix4().makeTranslation(0.14, 0.34, -0.1), 0.5, 0.26, 8, rnd);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU + rnd();
+    shard(g, new THREE.Matrix4().compose(new THREE.Vector3(Math.cos(a) * 0.72, 0.18, Math.sin(a) * 0.72), new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.9, rnd() * 6, (rnd() - 0.5) * 0.9)), new THREE.Vector3(1, 1, 1)),
+      0.13, 0.05, 0.3 + rnd() * 0.45, 4, rnd, 0.3, 1);
+  }
+  return g.build(false);
+}
+
+/** A tumbled lump of brash ice, radius ~1. */
+function brashGeometry(ctx: BuildContext): THREE.BufferGeometry {
+  const rnd = ctx.rng('strait:brash');
+  const g = new GeoBuilder();
+  floeSlab(g, new THREE.Matrix4().makeTranslation(0, -0.45, 0), 0.95, 0.8, 6, rnd);
+  return g.build(false);
+}
 
 interface FloeSite { x: number; y: number; z: number; yaw: number; r: number; th: number; s: number; u: number }
 
@@ -205,7 +200,7 @@ export const buildFrostmawStrait: SceneryModule = (ctx) => {
   // cleaved floes at the edges (instanced, bobbing on the swell)
   const floes = floeSites(ctx, rnd, shipFrom, shipTo);
   if (floes.length > 0) {
-    const geo = owned.own(new THREE.CylinderGeometry(1, 0.94, 1, 7, 1));
+    const geo = owned.own(floeGeometry(ctx));
     const mesh = new THREE.InstancedMesh(geo, shared(ctx).pale, floes.length);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
@@ -252,7 +247,7 @@ export const buildFrostmawStrait: SceneryModule = (ctx) => {
   });
   if (rafts.length > 0) {
     const total = rafts.reduce((a, r) => a + r.chunks.length, 0);
-    const geo = owned.own(new THREE.IcosahedronGeometry(1, 0));
+    const geo = owned.own(brashGeometry(ctx));
     const mesh = new THREE.InstancedMesh(geo, shared(ctx).pale, total);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;

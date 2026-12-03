@@ -60,6 +60,11 @@ export function buildChannelTerrain(
   if (!(model instanceof TerrainModel)) throw new Error('buildChannelTerrain: ctx was not made by createBuildContext');
   const style = styleOverride ?? styleFor(ctx.id);
   model.seaLevel = style.seaLevel;
+  const own = style.materials?.();
+  if (own) {
+    ctx.kit.setTerrainMaterials(own);
+    ctx.addDynamic({ update() { /* static */ }, dispose() { for (const m of Object.values(own)) m.dispose(); } });
+  }
   const q = ctx.q;
   // sector:budget: medium / low tessellate coarser than before (9.5 / 6 / 9 and 13 / 5 / 7: now 14 / 4 / 6 and 16 / 4 / 5) for the 350k triangle budget on medium
   const step = q.quality === 'ultra' ? 6 : q.quality === 'high' ? 7.5 : q.quality === 'medium' ? 14 : 16;
@@ -96,7 +101,7 @@ export function buildChannelTerrain(
   const emitter = new Emitter(ctx.kit, model.ground, model.cover);
   if (debug) emitter.debug = debug;
   const dist = new DistanceField(stations, style.fill ? 1800 : 500, 48, style.fillRegion === 'inside');
-  const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles, model.skylights);
+  const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf, relief: q.quality === 'ultra' || q.quality === 'high' }, skips, tunnelStyles, model.skylights);
   const t2 = performance.now();
   buildTunnels(ctx, model, style, stations, emitter, channels.floors, (x, z) => style.land(x, z, dist.at(x, z), dist.inside(x, z)), channels.faces);
   const t3 = performance.now();

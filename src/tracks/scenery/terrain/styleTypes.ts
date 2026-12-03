@@ -12,6 +12,7 @@
  *          (the gap to the other channel), then dives under the other channel's floor (alt-line mouths).
  * Two specs plus a `mix` blend node by node, so profile kinds change smoothly along s with identical topology.
  */
+import type * as THREE from 'three/webgpu';
 import type { MaterialKind } from '../../../core/contracts';
 import type { TrackLayout, TunnelDef, WallKind } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
@@ -101,6 +102,8 @@ export interface FloorQuery { branch: number; s: number; mainS: number; hw: numb
 export interface TunnelStyle {
   material: MaterialKind;
   floorMaterial: MaterialKind;
+  /** Opt-in: the material of the exterior skin and the portal lips when it differs from the interior (default `material`). */
+  skinMaterial?: MaterialKind;
   /** Where the vault starts, as a fraction of the roof height (walls below it are vertical). */
   spring: number;
   /** Roof/wall noise amplitude (m); the roof never drops below 0.9 x the nominal height at the centre-line. */
@@ -160,6 +163,11 @@ export interface TerrainStyle {
    */
   depthAt?(layout: TrackLayout, branch: number, s: number, length: number, depth: number): number;
   readonly seaLevel: number;
+  /**
+   * Opt-in: the course's own materials for some terrain kinds, used for everything built with those kinds in this course's
+   * runtime (the terrain pass disposes them with the runtime). Absent: every kind is the material library's.
+   */
+  materials?(): Partial<Record<MaterialKind, THREE.Material>>;
   /** Absolute y of an open water plane that lies under raised channels (Solaris' sea); absent when there is none (Ironvale). */
   readonly seaSurface?: number;
   /**
@@ -183,6 +191,18 @@ export interface TerrainStyle {
   undersideAt?(branch: number, s: number): boolean;
   /** Called once per terrain build, before anything else: styles that need the layout / spline (alt-line mouths) read it here. */
   prepare?(layout: TrackLayout, spline: TrackSpline): void;
+  /**
+   * Opt-in (high and above): finer relief on some wall faces. Where `split` answers more than 1 for the interval starting at `s`,
+   * the face (water to crest) is drawn with that many rows per interval and each vertex pushed AWAY from the channel by `offset`
+   * metres (never negative: the channel is never narrowed). The ground index follows the finer face; the cover index and the land
+   * past the crest keep the plain one.
+   */
+  relief?: {
+    /** How many strata of the face (from the water) are refined; the face above joins the plain profile. */
+    readonly strata: number;
+    split(branch: number, side: -1 | 1, s: number): number;
+    offset(branch: number, side: -1 | 1, s: number, x: number, y: number, z: number, h: number, ox: number, oz: number): number;
+  };
   /** Extra station rows (branch distances) the style wants exactly, so its design hand-overs start on a row. */
   stationBreaks?(branch: number): readonly number[];
   /** Ranges where a sector module builds its own wall: the generic wall is omitted there. */

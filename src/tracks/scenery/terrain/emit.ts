@@ -44,6 +44,10 @@ export interface PatchWindow {
   virtual?: (row: number, col: number) => boolean;
   /** Register in the ground index (default true). */
   ground?: boolean;
+  /** False: register the quads without drawing them; a finer face drawn separately stands for them (default true). */
+  mesh?: boolean;
+  /** With `ground: false`: still register the quads in the cover index (default false). */
+  coverOnly?: boolean;
   /** Debug label (only recorded when Emitter.debug is set). */
   label?: string;
   /**
@@ -102,16 +106,19 @@ export class Emitter {
       if (c < c0 || c >= c1 || r < r0 || r >= r1) return true;
       return user ? user(r, c) : false;
     };
-    const b = this.kit.terrain(w.kind, 0, 0);
-    const before = b.triangleCount;
     const tb0 = performance.now();
-    b.grid(nr, nc, tp, { flip: w.flip, waterYs: tw, emitRows: [r0 - ra, r1 - ra], skipQuad, ...(w.closed ? { closeCols: true } : {}) });
+    if (w.mesh !== false) {
+      const b = this.kit.terrain(w.kind, 0, 0);
+      const before = b.triangleCount;
+      b.grid(nr, nc, tp, { flip: w.flip, waterYs: tw, emitRows: [r0 - ra, r1 - ra], skipQuad, ...(w.closed ? { closeCols: true } : {}) });
+      this.triangles += b.triangleCount - before;
+      this.patches++;
+    }
     this.msBuild += performance.now() - tb0;
     const ti0 = performance.now();
-    this.triangles += b.triangleCount - before;
-    this.patches++;
     const coverMax = w.cover === false ? -1 : typeof w.cover === 'number' ? w.cover : cols;
-    if (w.ground !== false) {
+    const toGround = w.ground !== false;
+    if (toGround || w.coverOnly) {
       for (let r = r0; r < r1; r++) {
         for (let c = c0; c < c1; c++) {
           const omitted = user !== undefined && user(r, c);
@@ -120,10 +127,12 @@ export class Emitter {
           const bb = a + 3;
           const cc = ((r + 1) * cols + c) * 3;
           const dd = cc + 3;
-          this.ground.addQuad(
-            pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,
-            pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!,
-          );
+          if (toGround) {
+            this.ground.addQuad(
+              pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,
+              pts[cc]!, pts[cc + 1]!, pts[cc + 2]!, pts[dd]!, pts[dd + 1]!, pts[dd + 2]!,
+            );
+          }
           if (!omitted && c < coverMax) {
             this.cover.addQuad(
               pts[a]!, pts[a + 1]!, pts[a + 2]!, pts[bb]!, pts[bb + 1]!, pts[bb + 2]!,

@@ -192,6 +192,7 @@ export class SceneKit {
   private palette: THREE.Material | null = null;
   private far: THREE.Material | null = null;
   private pulseMaterial: THREE.Material | null = null;
+  private terrainOwn: Partial<Record<MaterialKind, THREE.Material>> = {};
 
   constructor(readonly materials: MaterialLibrary, opts: KitOptions = {}) {
     this.chunk = opts.chunk ?? 400;
@@ -215,11 +216,11 @@ export class SceneKit {
   private get(
     matKey: string, label: string, x: number, z: number, material: () => THREE.Material, terrain: boolean, cast: boolean,
     tint: [number, number, number] | null = null, kind: MaterialKind | null = null,
-    pulse: Bucket['pulse'] = null,
+    pulse: Bucket['pulse'] = null, variant = '',
   ): GeoBuilder {
     const cx = Math.floor(x / this.chunk);
     const cz = Math.floor(z / this.chunk);
-    const full = `${matKey}|${cast ? 1 : 0}|${cx}|${cz}`;
+    const full = `${matKey}|${cast ? 1 : 0}|${cx}|${cz}|${variant}`;
     let b = this.buckets.get(full);
     if (!b) {
       b = { builder: new GeoBuilder(), material: material(), matKey, label, terrain, cx, cz, castShadow: cast, tint, albedo: kind ? albedoOf(kind) : null, pulse };
@@ -239,8 +240,16 @@ export class SceneKit {
    * cascade: far-field fills, backdrop islands, distant ridges.
    */
   terrain(kind: MaterialKind, x: number, z: number, castShadow = true): GeoBuilder {
-    return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => this.materials.terrain(kind), true, castShadow, null, kind);
+    const own = this.terrainOwn[kind];
+    // a course's own material keeps its look in the far field too (no flat far-palette colour for it)
+    return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => own ?? this.materials.terrain(kind), true, castShadow, null, own ? null : kind);
   }
+
+  /** ADDITIVE (opt-in, per course): own materials for some terrain kinds (see TerrainStyle.materials). The kit never disposes them. */
+  setTerrainMaterials(materials: Partial<Record<MaterialKind, THREE.Material>>): void { this.terrainOwn = materials; }
+
+  /** ADDITIVE: the material `terrain(kind)` draws with, for a module that builds its own (gated, animated) terrain-like mesh. */
+  terrainMaterial(kind: MaterialKind): THREE.Material { return this.terrainOwn[kind] ?? this.materials.terrain(kind); }
 
   emissive(color: string, intensity: number, x: number, z: number): GeoBuilder {
     _c.set(color);
@@ -255,9 +264,12 @@ export class SceneKit {
     return this.get(`c:${material.uuid}`, `custom:${material.name || material.type}`, x, z, () => material, false, castShadow, null, null, pulse);
   }
 
-  /** Custom material on terrain-style geometry (adds the aWaterY attribute). */
-  customTerrain(material: THREE.Material, x: number, z: number): GeoBuilder {
-    return this.get(`ct:${material.uuid}`, `customTerrain:${material.name || material.type}`, x, z, () => material, true, true);
+  /**
+   * Custom material on terrain-style geometry (adds the aWaterY attribute). ADDITIVE: `variant` gives a builder of its own (its
+   * own `waterY`, e.g. a palette index) that still merges into the material's meshes at flush.
+   */
+  customTerrain(material: THREE.Material, x: number, z: number, variant = ''): GeoBuilder {
+    return this.get(`ct:${material.uuid}`, `customTerrain:${material.name || material.type}`, x, z, () => material, true, true, null, null, null, variant);
   }
 
   /** Build all buckets into meshes added to `parent`. Safe to call once. */
@@ -284,6 +296,9 @@ export class SceneKit {
   }
 
   private addMesh(parent: THREE.Object3D, geo: THREE.BufferGeometry, material: THREE.Material, name: string, cast: boolean): THREE.Mesh {
+    // ADDITIVE (opt-in): a custom terrain-style material that uses the per-builder number as an index names its own attribute
+    const index = material.userData?.['indexAttribute'] as string | undefined;
+    if (index && geo.hasAttribute('aWaterY')) { geo.setAttribute(index, geo.getAttribute('aWaterY')); geo.deleteAttribute('aWaterY'); }
     const mesh = new THREE.Mesh(geo, material);
     mesh.castShadow = cast;
     mesh.receiveShadow = true;
