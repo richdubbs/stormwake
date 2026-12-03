@@ -7,9 +7,11 @@
  * path (more under Overdrive, whose aero morph is out). Speed and height are untouched, and a flight whose path stays clear
  * is not touched at all. Smashable props, mines, gates, other boats and an open doorway are not walls to it.
  *
- * The same for the player and for rivals. The jump off a hidden route's feeder ramp is left alone until the hull is on
- * that route (flying out of the main channel is the point of it); where only a Surge Vault reaches the route
- * (SecretDef.feederNeedsVault), a flight without one is guided like any other.
+ * The same for the player and for rivals. The jump goes on through a brief touch (the edge of a roof deck, a skip on a
+ * crest): only FLIGHT_GUIDE_TOUCH seconds on the water end it. A jump off a hidden route's feeder ramp is bound for that
+ * route (flying out of the channel it starts in is the point of it): until the hull is on the route, only that route's
+ * walls count and no obstacle does. Where only a Surge Vault reaches the route (SecretDef.feederNeedsVault), a flight
+ * without one is guided like any other.
  *
  * Allocation free.
  */
