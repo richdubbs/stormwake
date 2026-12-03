@@ -2,7 +2,7 @@
  * World-space poses of every static course feature, computed once from the layout. Struct-of-arrays so the
  * per-tick broad phases are a handful of subtractions per feature.
  */
-import { createTrackSample, type TrackLayout, type TrackPos } from '../../core/types';
+import { createTrackSample, type RampDef, type TrackLayout, type TrackPos } from '../../core/types';
 import { createRampPose } from '../../tracks/ramps';
 import { swellScale } from '../../water/AnalyticalWaves';
 import type { TrackSpline } from '../../tracks/TrackSpline';
@@ -12,6 +12,17 @@ import { BOAT_REACH } from './common';
 export const GATE_THICKNESS = 1.6; // m along the track
 /** Ramps at least this tall (the barge hulls) have solid sides; lower ones are open wedges. */
 export const SOLID_RAMP_HEIGHT = 5; // m
+/**
+ * On a 'planar' course (TrackLayout.rampLaunch) wedges from this height up have solid sides too: the hull probes ignore a
+ * deck 1.6 m or more above them, so a boat that came in over a taller flank went on underneath the ramp.
+ */
+export const PLANAR_SOLID_RAMP_HEIGHT = 1.6; // m
+
+/** The ramps of a layout whose sides are solid, in layout order. */
+export function solidRampDefs(layout: TrackLayout): RampDef[] {
+  const min = layout.rampLaunch === 'planar' ? PLANAR_SOLID_RAMP_HEIGHT : SOLID_RAMP_HEIGHT;
+  return layout.ramps.filter((r) => r.height >= min);
+}
 
 export interface PointSet {
   n: number;
@@ -44,7 +55,7 @@ export interface ObstacleSet extends PointSet {
   /** Index into layout.catastrophes; -1 = always present; -2 = names an unknown catastrophe (never present). */
   catastrophe: Int16Array;
 }
-/** Tall ramps as solid hulls: x/y/z is the centre of the wedge at its base. */
+/** Ramps with solid sides (solidRampDefs): x/y/z is the centre of the wedge at its base. */
 export interface SolidRampSet extends PointSet {
   fx: Float64Array; fz: Float64Array; // unit horizontal direction up the ramp
   rx: Float64Array; rz: Float64Array; // unit horizontal right
@@ -110,7 +121,7 @@ function boxSet(
 }
 
 function solidRampSet(layout: TrackLayout, spline: TrackSpline): SolidRampSet {
-  const defs = layout.ramps.filter((r) => r.height >= SOLID_RAMP_HEIGHT);
+  const defs = solidRampDefs(layout);
   const n = defs.length;
   const set: SolidRampSet = {
     ...pointSet(n),
