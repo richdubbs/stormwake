@@ -19,8 +19,8 @@ import { SWELLS } from './flash';
 import { buildSprites, createHaloMaterial, ownedPart, shared, spriteMesh, type CalderaFx, type SpriteSeed } from './fxKit';
 import { VOLCANOES, calderaTerrainStyle } from './terrainStyle';
 
-export const CONE_SEG = 72;
-export const CONE_RINGS = 24;
+export const CONE_SEG = 60;
+export const CONE_RINGS = 21;
 /** Metres a flow stands over the rendered flank (far away: this reads as lava lying on it). */
 export const FLOW_LIFT = 1.6;
 /** The cones stand on the drowned floor of the archipelago. */
@@ -39,6 +39,8 @@ export interface Cone {
   /** Grid of heights [ring][segment], ring 0 = crater floor centre. */
   radii: Float64Array;
   heights: Float64Array;
+  /** How far each grid angle reaches, as a share of the radius: no cone is round in plan. */
+  reach: Float64Array;
   flows: number[];
 }
 
@@ -49,11 +51,22 @@ const angDiff = (a: number, b: number): number => Math.atan2(Math.sin(a - b), Ma
 /** The cone of volcano `i` (pure). */
 export function makeCone(i: number, SEG = CONE_SEG, RINGS = CONE_RINGS): Cone {
   const [x, z, r, h] = VOLCANOES[i]!;
-  const rim = r * 0.105;
+  // (some mountains keep a narrow throat, some have blown their heads off wide)
+  const rim = r * [0.15, 0.115, 0.095, 0.175, 0.13][i % 5]!;
   const top = Math.max(60, calderaTerrainStyle.land(x, z, 5000, 0)) + h;
   const notch = Math.atan2(COURSE.z - z, COURSE.x - x);
   const radii = new Float64Array(RINGS + 1);
   const heights = new Float64Array((RINGS + 1) * (SEG + 1));
+  // each mountain is lopsided its own way: drawn out to one side, one lip standing higher than the other, and a whole sector of
+  // one flank fallen away
+  const skew = notch + 1.35 + i * 1.13;
+  const high = notch + Math.PI + (i % 2 === 0 ? 0.75 : -0.9);
+  const slid = notch + (i % 2 === 0 ? -1.9 : 1.65) + (i % 3) * 0.2;
+  const reach = new Float64Array(SEG + 1);
+  for (let j = 0; j <= SEG; j++) {
+    const a = ((j % SEG) / SEG) * TAU;
+    reach[j] = 1 + 0.28 * Math.cos(a - skew) + (fbm3(Math.cos(a) * 2.4 + i * 4.1, 4.4, Math.sin(a) * 2.4, 3) - 0.5) * 0.55;
+  }
   const inner = 4;
   for (let k = 0; k <= RINGS; k++) {
     radii[k] = k <= inner ? (rim * k) / inner : rim + (r - rim) * Math.pow((k - inner) / (RINGS - inner), 1.15);
@@ -62,7 +75,9 @@ export function makeCone(i: number, SEG = CONE_SEG, RINGS = CONE_RINGS): Cone {
   const lipAt = (a: number): number => {
     const cx = Math.cos(a);
     const cz = Math.sin(a);
+    const lean = Math.cos(angDiff(a, high));
     return 1 - 0.17 * smooth(1 - Math.abs(angDiff(a, notch)) / 0.55) - 0.11 * smooth(1 - Math.abs(angDiff(a, notch + 2.5 + i * 0.4)) / 0.34)
+      - 0.2 * (1 - lean) * 0.5 + 0.09 * smooth(1 - Math.abs(angDiff(a, high)) / 0.42) - 0.13 * smooth(1 - Math.abs(angDiff(a, slid)) / 0.6)
       + (fbm3(cx * 3.1 + i * 7, 2.2, cz * 3.1, 3) - 0.5) * 0.12 + (fbm3(cx * 9.3 - i, 7.7, cz * 9.3 + i, 2) - 0.5) * 0.15;
   };
   for (let k = 0; k <= RINGS; k++) {
@@ -80,23 +95,29 @@ export function makeCone(i: number, SEG = CONE_SEG, RINGS = CONE_RINGS): Cone {
         y = rimY - h * 0.17 * (1 - t * t * t);
       } else {
         const t = (d - rim) / (r - rim);
-        // hollow flanks: steep under the crater, sweeping out flat at the foot
-        y = BASE_Y + (rimY - BASE_Y) * Math.pow(1 - t, 2.05);
+        // hollow flanks: steep under the crater, sweeping out flat at the foot; on one side of the mountain far hollower than on
+        // the other, which bellies out in an old shield
+        const bow = 1.85 + 0.72 * Math.cos(angDiff(a, skew + 1.7)) + (fbm3(cx * 1.7 - i, 9.1, cz * 1.7 + i, 2) - 0.5) * 0.7;
+        y = BASE_Y + (rimY - BASE_Y) * Math.pow(1 - t, bow);
         // deep narrow gullies running down the flank between broad ribs, wandering as they fall, strongest high on the flank
-        const warp = (fbm3(cx * 2.3 + i, t * 3.1, cz * 2.3 - i, 2) - 0.5) * 3.4;
+        // (the gullies bunch and spread round the mountain: evenly spaced they striped it)
+        const warp = (fbm3(cx * 2.3 + i, t * 3.1, cz * 2.3 - i, 2) - 0.5) * 4.6 + Math.sin(a * 2 + i * 2.1) * 1.7 + Math.sin(a * 3 - i) * 0.9;
         const great = Math.pow(1 - Math.abs(Math.sin(a * 6 + warp + i * 1.7)), 2.4);
         const small = Math.pow(1 - Math.abs(Math.sin(a * 13 - warp * 1.9 + i * 0.6)), 2);
         const buttress = ridged3(cx * 4.1 + i * 3.3, t * 1.7, cz * 4.1 - i, 3) - 0.55;
         const rough = fbm3(cx * 11 + i, t * 9, cz * 11, 3) - 0.5;
         const env = smooth(t / 0.16) * (1 - smooth((t - 0.5) / 0.46));
-        y += (buttress * h * 0.1 + rough * h * 0.06 - great * h * 0.095 - small * h * 0.032 * smooth((t - 0.12) / 0.2)) * env;
+        y += (buttress * h * 0.14 + rough * h * 0.06 - great * h * 0.095 - small * h * 0.032 * smooth((t - 0.12) / 0.2)) * env;
+        // the fallen sector: a hollow bitten out below the rim, its debris humped up further down
+        const sector = smooth(1 - Math.abs(angDiff(a, slid + (t - 0.3) * 0.5)) / 0.7);
+        y += sector * h * (-0.13 * smooth(t / 0.12) * (1 - smooth((t - 0.2) / 0.3)) + 0.075 * smooth((t - 0.4) / 0.14) * (1 - smooth((t - 0.6) / 0.26)));
       }
       heights[k * (SEG + 1) + j] = y;
     }
   }
   // flows leave the notch and a few other low places of the rim
   const flows = [notch, notch + 0.34, notch - 0.8 - (i % 3) * 0.2, notch + 1.9 + (i % 2) * 0.5].slice(0, 3 + (i % 2));
-  return { seg: SEG, rings: RINGS, index: i, x, z, r, rim, top, notch, radii, heights, flows };
+  return { seg: SEG, rings: RINGS, index: i, x, z, r, rim, top, notch, radii, heights, reach, flows };
 }
 
 /** Height (absolute) of the drawn flank at polar (angle, radius): linear on the very triangles of the mesh. */
@@ -118,8 +139,11 @@ function conePoint(c: Cone, angle: number, d: number, lift: number): [number, nu
   const step = TAU / c.seg;
   const a0 = Math.floor(angle / step) * step;
   const f = (angle - a0) / step;
-  const x = c.x + (Math.cos(a0) * (1 - f) + Math.cos(a0 + step) * f) * d;
-  const z = c.z + (Math.sin(a0) * (1 - f) + Math.sin(a0 + step) * f) * d;
+  const j = ((Math.floor(angle / step) % c.seg) + c.seg) % c.seg;
+  const near = c.reach[j]! * (1 - f);
+  const next = c.reach[j + 1]! * f;
+  const x = c.x + (Math.cos(a0) * near + Math.cos(a0 + step) * next) * d;
+  const z = c.z + (Math.sin(a0) * near + Math.sin(a0 + step) * next) * d;
   return [x, coneSurface(c, angle, d) + lift, z];
 }
 
@@ -130,9 +154,9 @@ function coneMesh(c: Cone, g: GeoBuilder): void {
     for (let j = 0; j <= c.seg; j++) {
       const a = ((j % c.seg) / c.seg) * TAU;
       const o = (k * cols + j) * 3;
-      pts[o] = c.x + Math.cos(a) * c.radii[k]!;
+      pts[o] = c.x + Math.cos(a) * c.radii[k]! * c.reach[j]!;
       pts[o + 1] = c.heights[k * cols + j]!;
-      pts[o + 2] = c.z + Math.sin(a) * c.radii[k]!;
+      pts[o + 2] = c.z + Math.sin(a) * c.radii[k]! * c.reach[j]!;
     }
   }
   g.grid(c.rings + 1, cols, pts, { closeCols: true });
@@ -189,7 +213,9 @@ export interface Shoulder { x: number; y: number; z: number; r: number; h: numbe
  */
 function shoulderCone(c: Cone, g: GeoBuilder, seg: number): Shoulder {
   const at = c.notch + (c.index % 2 === 0 ? 1.12 : -1.68);
-  const far = c.r * 0.43;
+  /** How far the flank reaches toward a world angle, and so the polar radius of a world point on it. */
+  const spread = (a: number): number => c.reach[Math.round(((((a % TAU) + TAU) % TAU) / TAU) * c.seg)]!;
+  const far = c.r * 0.43 * spread(at);
   const r = c.r * 0.185;
   const h = (c.top - BASE_Y) * 0.15;
   const x = c.x + Math.cos(at) * far;
@@ -205,7 +231,8 @@ function shoulderCone(c: Cone, g: GeoBuilder, seg: number): Shoulder {
       const rough = 1 + (fbm3(Math.cos(a) * 4 + c.index, t * 3, Math.sin(a) * 4, 2) - 0.5) * 0.5;
       const px = x + Math.cos(a) * r * t * rough;
       const pz = z + Math.sin(a) * r * t * rough;
-      const ground = coneSurface(c, Math.atan2(pz - c.z, px - c.x), Math.hypot(px - c.x, pz - c.z));
+      const toward = Math.atan2(pz - c.z, px - c.x);
+      const ground = coneSurface(c, toward, Math.hypot(px - c.x, pz - c.z) / spread(toward));
       // a pit, a ragged rim a fifth of the way out, then a hollow flank down into the slope
       const rim = 0.22;
       const swell = t < rim ? h * (0.55 + 0.45 * (t / rim) ** 2) : h * Math.pow(1 - (t - rim) / (1 - rim), 1.9);
@@ -233,9 +260,11 @@ export function coneFlowRows(c: Cone, flow: number): { rows: LavaRow[]; samples:
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     const d = c.rim * 0.9 + (reach - c.rim * 0.9) * t;
-    const wiggle = Math.sin(t * 9 + flow * 2.1 + c.index) * 0.05 * t + (fbm3(t * 6, flow * 3.7, c.index, 2) - 0.5) * 0.22 * t;
+    const wiggle = Math.sin(t * 9 + flow * 2.1 + c.index) * 0.07 * t + (fbm3(t * 6, flow * 3.7, c.index, 2) - 0.5) * 0.46 * t;
     const angle = a0 + wiggle;
-    const width = (flow === 0 ? 17 : 10) * (0.5 + t * 0.95) * (1 - smooth((t - 0.82) / 0.18) * 0.65);
+    // a channel that swells into pools where the slope eases and pinches to a thread where it steepens
+    const swell = Math.max(0.28, 1 + (fbm3(t * 11, flow * 5.3 + 1.7, c.index * 2.9, 2) - 0.5) * 3.1);
+    const width = (flow === 0 ? 17 : 10) * (0.5 + t * 0.95) * (1 - smooth((t - 0.82) / 0.18) * 0.65) * swell;
     const half = width / Math.max(d, 1);
     const [x, y, z] = conePoint(c, angle, d, FLOW_LIFT);
     if (i > 0) along += Math.hypot(x - px, y - py, z - pz);
@@ -337,7 +366,7 @@ export const volcanoInfo = (): VolcanoInfo | null => lastInfo;
 export function buildVolcanoes(ctx: BuildContext, fx: CalderaFx): void {
   const rnd = ctx.rng('volcanoes');
   const coarse = ctx.quality === 'low' || ctx.quality === 'medium';
-  const cones = VOLCANOES.map((_v, i) => (ctx.quality === 'low' ? makeCone(i, 40, 13) : coarse ? makeCone(i, 46, 16) : makeCone(i)));
+  const cones = VOLCANOES.map((_v, i) => (ctx.quality === 'low' ? makeCone(i, 36, 12) : coarse ? makeCone(i, 40, 14) : makeCone(i)));
   const bodies: Array<[string, GeoBuilder]> = [];
   const lava = new LavaBatch();
   const lakes = new LavaBatch();

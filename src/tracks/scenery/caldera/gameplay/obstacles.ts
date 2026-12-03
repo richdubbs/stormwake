@@ -15,7 +15,7 @@ import type { CatastropheRuntime, WorldState } from '../../../../core/contracts'
 import type { ObstacleDef } from '../../../../core/types';
 import { GeoBuilder, xf } from '../../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../../kit/types';
-import { boulder, column, columnBetween, jointed, mast, MatBatch, pipe } from '../art/geo';
+import { boulder, column, columnBetween, jointed, mast, MatBatch, pipe, rockCoarseness } from '../art/geo';
 import { LavaSet, type LavaBatch, type LavaRow } from '../art/lava';
 import { rock, rockMaterial, type RockLook, objectShadows } from '../art/materials';
 import { PAL } from '../common';
@@ -73,8 +73,9 @@ function faceCrack(b: LavaBatch, cx: number, base: number, cz: number, r: number
 /** Broken rock heaped round the foot, in and just out of the water: no two lumps alike, and no ruled line where the stack meets it. */
 function foot(o: O, g: GeoBuilder, count: number): void {
   const { f, R, rnd } = o;
-  for (let k = 0; k < count; k++) {
-    const a = (k / count) * TAU + rnd() * 0.7;
+  const n = Math.min(count, Math.max(3, Math.round((count * 1.35) / rockCoarseness())));
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * TAU + rnd() * 0.7;
     const d = R * (0.62 + rnd() * 0.2);
     const r = R * (0.16 + rnd() * 0.22);
     boulder(g, f.x + Math.cos(a) * d, f.y - 0.35 + rnd() * 0.6, f.z + Math.sin(a) * d, r * 1.15, r * (0.6 + rnd() * 0.7), r, k, rnd() * 6, (rnd() - 0.5) * 0.5);
@@ -147,6 +148,8 @@ function pylon(o: O, out: Out): void {
       const y = f.y + H * (at + (rnd() - 0.5) * 0.07);
       const d = R * 0.52;
       boulder(g, f.x + Math.cos(a) * d, y, f.z + Math.sin(a) * d, R * 0.56 * size, 0.75 + rnd() * 0.5, R * 0.46 * size, Math.floor(rnd() * 4), -a, (rnd() - 0.5) * 0.3);
+      // (the lean presets keep the ledge and drop the snapped stubs on and under it)
+      if (rockCoarseness() > 1.5) continue;
       column(g, f.x + Math.cos(a + 0.2) * d * 1.15, y - 0.2, f.z + Math.sin(a + 0.2) * d * 1.15, R * 0.2 * size, 1.4 + rnd() * 2.2, 2, rnd() * 3, (rnd() - 0.5) * 0.24, (rnd() - 0.5) * 0.24);
       column(g, f.x + Math.cos(a - 0.34) * d, y - 2.6, f.z + Math.sin(a - 0.34) * d, R * 0.24 * size, 2.8 + rnd(), 1, rnd() * 3, Math.sin(a) * 0.2, -Math.cos(a) * 0.2);
     }
