@@ -4,15 +4,16 @@
  *
  *  - The face round it: broken glacier columns of very different width, height and tilt packed against the wall (the course's
  *    stratified glacier ice, snow on every ledge of them), with a few clear blue pinnacles and clusters of hanging fangs.
- *  - The shelf: some forty broken blocks of serac 90 m long, 36 m tall and 24 m deep standing 50 m over the water (the layout's
- *    splash point sets where): an overhang of uneven courses with a ragged foot and a broken crown, snow on its tops, and a long
+ *  - The shelf (shelf.ts): one buttress of serac 90 m long, 36 m tall and 24 m deep standing 50 m over the water (the layout's
+ *    splash point sets where): hanging columns and crevices with a ragged foot and a broken crown, snow on its tops, and a long
  *    blue fracture line where it is parting from the glacier.
  *  - The tell, laps 1 and 2 (world.leaderLap 1 and 2 until the trigger): the fracture glows (a slow 14 s breath, brighter as the
  *    lap-2 leader nears the trigger point), the shelf creaks (a slow sway of a fraction of a degree) and ice falls from the face
  *    into the water at a rate that rises with the tell. No flashing, no sudden change: every gain is a smooth function of progress.
- *  - The collapse: world.catastrophes['calving']. Phase 1 (impactDelay seconds): the shelf slides out and falls, its blocks
- *    parting and turning as it goes; it lands at the splash point exactly at impact (free-fall distance over the layout's
- *    impactDelay). Phase 2: the tidal splash (glacierFx), the blocks plunge and are gone, and five icebergs (the layout's
+ *  - The collapse: world.catastrophes['calving']. Phase 1 (impactDelay seconds): the shelf slides out and falls, breaking into
+ *    great ragged slabs that turn as they go, splinters bursting from the breaks and a plume of snow with them; it lands at the
+ *    splash point exactly at impact (free-fall distance over the layout's
+ *    impactDelay). Phase 2: the tidal splash (glacierFx), the slabs plunge and are gone, and five icebergs (the layout's
  *    catastrophe-gated obstacles) stand in the corner from then on.
  * Nothing here hard-codes the berg or splash positions: the layout's obstacles and catastrophe define them.
  */
@@ -26,17 +27,17 @@ import { GeoBuilder } from '../kit/GeoBuilder';
 import { aimSpot } from '../kit/types';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import { segment } from './fjord';
-import { buildSplash } from './glacierFx';
+import { buildPlume, buildSplash } from './glacierFx';
 import { PAL, Owned, TAU, clamp01, mainFrame, scaled, shared, smooth01, worldMesh } from './kit';
 import { lantern } from './lantern';
 import { foamPadMaterial, namePaintIndex, paintIndex, seracMaterial } from './materials';
 import { PadBatch, waterAt } from './gameplay/curtains';
 import { lamp, wallPoint } from './props';
+import { SHELF, fracture, shelfBody, shelfForm, splinters, type ShelfForm } from './shelf';
 import { floeSlab, icicleAt, shard } from './shapes';
 import { sharedOf } from './secrets/kit';
 import { openings } from './terrainStyle';
 
-const SHELF = { length: 90, height: 36, depth: 24, over: 50, face: 14 } as const;
 /** Slide of the shelf toward the water while it falls (m) and its topple angle at impact (rad). */
 const FALL = { slide: 20, pitch: 0.5 } as const;
 
@@ -48,48 +49,6 @@ const slew = (cur: number, target: number, max: number): number => cur + Math.ma
 export interface GlacierStats { shelfLength: number; bergs: number; crackSegments: number }
 let last: GlacierStats = { shelfLength: SHELF.length, bergs: 0, crackSegments: 0 };
 export const glacierStats = (): GlacierStats => last;
-
-/** One block of the shelf: where it stands in the shelf's frame, how it sits, and how it flies apart. */
-interface Block { x: number; y: number; z: number; w: number; h: number; d: number; /** quarter turns of the one block shape */ turn: number; yaw: number; lean: number; roll: number; delay: number; vx: number; vz: number; vy: number; rx: number; rz: number }
-
-/**
- * The overhang as broken courses of serac of very different sizes, each course standing further out than the one below (so the
- * face hangs), a ragged undercut foot, a heavy mass behind set into the wall and a broken crown.
- */
-function layoutBlocks(rnd: () => number): Block[] {
-  const out: Block[] = [];
-  const L = SHELF.length; const H = SHELF.height; const F = SHELF.face;
-  const block = (x: number, y: number, z: number, w: number, h: number, d: number, tilt = 1): void => {
-    out.push({
-      x, y, z, w, h, d, turn: Math.floor(rnd() * 4), yaw: (rnd() - 0.5) * 0.85 * tilt, lean: (rnd() - 0.5) * 0.2 * tilt, roll: (rnd() - 0.5) * 0.3 * tilt,
-      delay: rnd() * 0.34, vx: (rnd() - 0.5) * 9 + x * 0.07, vz: 2 + rnd() * 11, vy: -rnd() * 9, rx: (rnd() - 0.3) * 1.9, rz: (rnd() - 0.5) * 1.5,
-    });
-  };
-  // the mass behind, set into the face
-  for (let i = 0; i < 7; i++) block(-L / 2 + 7 + i * ((L - 14) / 6), -1 + rnd() * 5, F - 13 - rnd() * 3, 15 + rnd() * 5, H * (0.66 + rnd() * 0.26), 11, 0.3);
-  // the face hangs as broken columns of very unequal width: each stands from its own ragged foot to its own broken head in two or
-  // three lumps of unequal height, the upper ones thrust further out, some columns far proud of their neighbours
-  let x = -L / 2 + rnd() * 3;
-  while (x < L / 2 - 3) {
-    const w = 3.4 + rnd() * rnd() * 11.5;
-    const mid = 1 - Math.abs((x + w / 2) / (L / 2));
-    const foot = -7 + rnd() * 15 - mid * 4.5;
-    const head = H * (0.74 + rnd() * 0.34) + mid * 5;
-    const proud = (rnd() - 0.5) * 5.6;
-    const parts = w > 9 || rnd() < 0.55 ? 3 : 2;
-    let y = foot;
-    for (let k = 0; k < parts; k++) {
-      const h = k === parts - 1 ? head - y : (head - y) * ((0.7 + rnd() * 0.7) / (parts - k));
-      const out0 = F - 9.2 + (k / Math.max(1, parts - 1)) * 4.4 + proud * (0.5 + rnd() * 0.7) - (k === parts - 1 && rnd() < 0.4 ? 4 : 0);
-      block(x + w / 2 + (rnd() - 0.5) * 2.2, y, out0, w * (1.04 + rnd() * 0.3), h * 1.14, 6 + rnd() * 5 + w * 0.2, k === 0 ? 1.1 : 0.8);
-      y += h;
-    }
-    // a lump perched on the broken head
-    if (rnd() < 0.4) block(x + w / 2 + (rnd() - 0.5) * 3, head - 2, F - 10 + rnd() * 3, 2.4 + rnd() * 4, 4 + rnd() * 8, 3 + rnd() * 4, 1.4);
-    x += w * (0.76 + rnd() * 0.3);
-  }
-  return out;
-}
 
 /**
  * A broken block of serac filling roughly x, z in -0.5..0.5 and y in 0..1: its edges knocked off, its faces uneven and flat,
@@ -141,36 +100,26 @@ function seracGeometry(rnd: () => number): THREE.BufferGeometry {
 }
 
 /** The fracture line along which the shelf is parting from the glacier: one long slanting break and the two torn ends. */
-function crackGeometry(blocks: readonly Block[], rnd: () => number): { geo: THREE.BufferGeometry; segments: number } {
+function crackGeometry(form: ShelfForm, rnd: () => number): { geo: THREE.BufferGeometry; segments: number } {
   const g = new GeoBuilder();
   let n = 0;
-  const L = SHELF.length; const H = SHELF.height; const F = SHELF.face;
-  /** The foremost block face at (x, y), or NaN where there is none. */
-  const surface = (x: number, y: number): number => {
-    let z = Number.NaN;
-    for (const b of blocks) {
-      if (b.z < F - 11 || Math.abs(x - b.x) > b.w * 0.45 || y < b.y + 0.3 || y > b.y + b.h - 0.3) continue;
-      const front = b.z + b.d * 0.5 * Math.cos(b.yaw) - Math.sin(b.yaw) * (x - b.x);
-      if (!(front <= z)) z = front;
-    }
-    return z + 0.3;
-  };
+  const L = SHELF.length; const H = SHELF.height;
   const run = (pts: ReadonlyArray<readonly [number, number]>, r: number): void => {
     let prev: [number, number, number] | null = null;
     for (const [x, y] of pts) {
-      const z = surface(x, y);
-      if (Number.isNaN(z)) { prev = null; continue; }
+      if (y < form.foot(x) + 0.5 || y > form.head(x) - 0.5) { prev = null; continue; }
+      const z = form.depth(x, y) + 0.3;
       if (prev && Math.abs(prev[2] - z) < 4.5) { segment(g, prev[0], prev[1], prev[2], x, y, z, r * (0.45 + rnd() * 0.8)); n++; }
       prev = [x, y, z];
     }
   };
   const main: Array<[number, number]> = [];
-  for (let x = -L / 2 + 4; x < L / 2 - 4; x += 1.5 + rnd() * 1.6) main.push([x, H * 0.47 + (x / L) * 11 + Math.sin(x * 0.19) * 2.4 + (rnd() - 0.5) * 2.6]);
+  for (let x = -L / 2 + 4; x < L / 2 - 4; x += 1.2 + rnd() * 1.3) main.push([x, fracture(x) + (rnd() - 0.5) * 0.7]);
   run(main, 0.27);
-  for (const sd of [-1, 1] as const) {
+  for (const k of [1, form.cuts.length - 2]) {
     const end: Array<[number, number]> = [];
-    for (let y = 2; y < H * 0.98; y += 1.8 + rnd() * 2) end.push([sd * (L / 2 - 9) + sd * (y / H) * 3 + (rnd() - 0.5) * 3.2, y]);
-    run(end, 0.2);
+    for (let y = 2; y < H * 0.98; y += 1.4 + rnd() * 1.5) end.push([form.cuts[k]!(y) + (rnd() - 0.5) * 0.8, y]);
+    run(end, 0.17);
   }
   for (let i = 3; i + 2 < main.length; i += 4 + Math.floor(rnd() * 4)) {
     const [x, y] = main[i]!;
@@ -178,6 +127,42 @@ function crackGeometry(blocks: readonly Block[], rnd: () => number): { geo: THRE
     run([[x, y], [x + (rnd() - 0.5) * 2.5, y + up * (2 + rnd() * 2)], [x + (rnd() - 0.5) * 5, y + up * (4.5 + rnd() * 3)]], 0.12);
   }
   return { geo: g.build(false), segments: n };
+}
+
+/**
+ * Where the glacier's wall stands behind the shelf, in the shelf's frame (z toward the water, 0 at the anchor): sampled up and
+ * along the wall's own face and read back by (x, y).
+ */
+function glacierWall(
+  ctx: BuildContext, s0: number, side: 1 | -1, anchor: { x: number; y: number; z: number }, yaw: number, water: number,
+): (x: number, y: number) => number {
+  const cs = Math.cos(yaw); const sn = Math.sin(yaw);
+  const levels: Array<{ y: number; run: Array<{ x: number; z: number }> }> = [];
+  for (let h = 22; h <= 102; h += 8) {
+    const run: Array<{ x: number; z: number }> = [];
+    for (let d = -66; d <= 66; d += 6) {
+      const w = wallPoint(ctx, s0 + d, side, h);
+      if (!w) continue;
+      const dx = w.x - anchor.x; const dz = w.z - anchor.z;
+      run.push({ x: dx * cs - dz * sn, z: dx * sn + dz * cs });
+    }
+    run.sort((a, b) => a.x - b.x);
+    if (run.length > 1) levels.push({ y: water + h - anchor.y, run });
+  }
+  const along = (run: ReadonlyArray<{ x: number; z: number }>, x: number): number => {
+    let i = 1;
+    while (i + 1 < run.length && run[i]!.x < x) i++;
+    const a = run[i - 1]!; const b = run[i]!;
+    return a.z + (b.z - a.z) * clamp01((x - a.x) / Math.max(1e-3, b.x - a.x));
+  };
+  return (x, y) => {
+    if (levels.length === 0) return 0;
+    let i = 1;
+    while (i + 1 < levels.length && levels[i]!.y < y) i++;
+    const a = levels[Math.max(0, i - 1)]!; const b = levels[Math.min(levels.length - 1, i)]!;
+    const k = clamp01((y - a.y) / Math.max(1e-3, b.y - a.y));
+    return along(a.run, x) * (1 - k) + along(b.run, x) * k;
+  };
 }
 
 /** A faceted iceberg of several peaks filling an obstacle of radius R and height H, standing on local y = 0. */
@@ -284,62 +269,70 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
 
   face(ctx, rnd, s0, side);
 
-  // ── the shelf (a dynamic group): its blocks and the fissures in their joints
+  // ── the shelf (a dynamic group): its body, the splinters hidden in it and the fissures along its breaks
   const anchor = wallPoint(ctx, s0, side, SHELF.over);
   const water = mainFrame(ctx, s0, 0, 0).cy;
   const shelf = new THREE.Group();
   shelf.name = 'frostmaw:shelf';
   const gain = newUniform(0.3);
-  const blocks = layoutBlocks(rnd);
   let crackSegments = 0;
   let toward = { x: 0, z: 1 };
   let tangent = { x: 1, z: 0 };
   let yaw = 0;
-  let poseBlocks: ((tau: number, after: number) => void) | null = null;
+  let poseShelf: ((apart: number, after: number) => void) | null = null;
+  let plume: ReturnType<typeof buildPlume> | null = null;
   let cracks: THREE.Mesh | null = null;
   if (anchor) {
     toward = { x: anchor.nx, z: anchor.nz };
     yaw = Math.atan2(anchor.nx, anchor.nz);
     tangent = { x: -Math.sin(anchor.yaw), z: -Math.cos(anchor.yaw) };
-    const geo = owned.own(seracGeometry(rnd));
-    const body = new THREE.InstancedMesh(geo, owned.own(seracMaterial()), blocks.length);
+    // the buttress itself, in great slabs that fit until it falls
+    const form = shelfForm(rnd, glacierWall(ctx, s0, side, anchor, yaw, water));
+    const slabs = shelfBody(form, rnd, ctx.q.detail > 0.9 ? 2.5 : 3.5);
+    const body = new THREE.Mesh(owned.own(slabs.geo), owned.own(seracMaterial('frostmaw:serac', true)));
     body.name = 'frostmaw:shelfBody';
     body.userData.noMerge = true;
     body.frustumCulled = false;
     body.castShadow = ctx.q.castShadow;
-    body.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // the splinters that burst from its breaks, hidden inside it until then
+    const bits = splinters(form, ctx.rng('glacier:splinters'), scaled(ctx, 70, 22));
+    const bitMesh = new THREE.InstancedMesh(owned.own(seracGeometry(ctx.rng('glacier:splinter'))), owned.own(seracMaterial('frostmaw:seracSplinter')), bits.length);
+    bitMesh.name = 'frostmaw:shelfSplinters';
+    bitMesh.userData.noMerge = true;
+    bitMesh.frustumCulled = false;
+    bitMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const m4 = new THREE.Matrix4(); const p = new THREE.Vector3(); const q = new THREE.Quaternion(); const e = new THREE.Euler(); const sc = new THREE.Vector3();
-    const yawQ = new THREE.Quaternion(); const tumble = new THREE.Quaternion(); const centre = new THREE.Vector3();
-    poseBlocks = (tau: number, after: number): void => {
-      blocks.forEach((b, i) => {
-        const k = clamp01((tau - b.delay) / (1 - b.delay));
-        const k2 = k * k;
-        const more = after * 0.6;
-        e.set(b.lean + b.rx * (k2 + more), 0, b.roll + b.rz * (k2 + more), 'XYZ');
-        tumble.setFromEuler(e);
-        yawQ.setFromAxisAngle(UP, b.yaw + (b.turn * Math.PI) / 2);
-        q.copy(tumble).multiply(yawQ);
-        // turn each block about its middle, not its foot
-        centre.set(0, b.h / 2, 0);
-        p.set(b.x + b.vx * (k2 + more), b.y + b.h / 2 + b.vy * (k2 + more), b.z + b.vz * (k2 + more));
-        centre.applyQuaternion(tumble);
-        p.sub(centre);
-        if (b.turn % 2 === 0) sc.set(b.w, b.h, b.d); else sc.set(b.d, b.h, b.w);
-        body.setMatrixAt(i, m4.compose(p, q, sc));
-      });
-      body.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < bits.length; i++) {
+      const b = bits[i]!;
+      bitMesh.setMatrixAt(i, m4.compose(p.set(b.x, b.y, b.z - b.size), q.identity(), sc.setScalar(b.size)));
+    }
+    poseShelf = (apart: number, after: number): void => {
+      slabs.pose(apart, after);
+      for (let i = 0; i < bits.length; i++) {
+        const b = bits[i]!;
+        const k = clamp01((apart - b.delay) / (1 - b.delay));
+        const go = k + after * 0.8;
+        e.set(b.spin * go, b.spin * go * 0.6, i);
+        const s = k <= 0 ? 0.001 : b.size * smooth01(k * 5);
+        p.set(b.x + b.vx * go, b.y + b.vy * go * go, b.z + b.vz * go);
+        bitMesh.setMatrixAt(i, m4.compose(p, q.setFromEuler(e), sc.set(s, s * 0.8, s * 1.15)));
+      }
+      bitMesh.instanceMatrix.needsUpdate = true;
     };
-    poseBlocks(0, 0);
-    // each block its own shade of the ice, so the break lines between them read
-    const shade = new THREE.Color();
-    blocks.forEach((_, i) => { const k = 0.74 + ((i * 0.618034) % 1) * 0.42; body.setColorAt(i, shade.setRGB(k * 0.96, k, k * 1.02)); });
-    const cr = crackGeometry(blocks, rnd);
+    const cr = crackGeometry(form, rnd);
     crackSegments = cr.segments;
     cracks = new THREE.Mesh(owned.own(cr.geo), owned.own(crackMaterial(gain)));
     cracks.name = 'frostmaw:shelfCracks';
     cracks.userData.noMerge = true;
     cracks.frustumCulled = false;
-    shelf.add(body, cracks);
+    shelf.add(body, bitMesh, cracks);
+    // the snow thrown off the breaks as it goes, riding with the fall
+    const dust = ctx.rng('glacier:plume');
+    plume = buildPlume(ctx, owned, shelf, Array.from({ length: scaled(ctx, 30, 12) }, () => {
+      const x = (dust() - 0.5) * (SHELF.length - 12);
+      const y = fracture(x) + (dust() - 0.6) * 9;
+      return { x, y, z: form.depth(x, y) + 0.5 };
+    }));
     shelf.position.set(anchor.x, anchor.y, anchor.z);
     shelf.rotation.set(0, yaw, 0, 'YXZ');
     owned.add(ctx.root, shelf);
@@ -350,7 +343,7 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
   if (anchor) {
     // well out from the face: close to, a lamp this strong burns a white spot into the nearest block
     const lx = anchor.x + toward.x * (SHELF.face + 19); const lz = anchor.z + toward.z * (SHELF.face + 19);
-    lamp(ctx, lx, anchor.y + SHELF.height * 0.5, lz, PAL.iceGlow, 1500, 120, rnd, {
+    lamp(ctx, lx, anchor.y + SHELF.height * 0.5, lz, PAL.iceGlow, 1250, 120, rnd, {
       spot: aimSpot(lx, anchor.y + SHELF.height * 0.5, lz, anchor.x, anchor.y + SHELF.height * 0.45, anchor.z, 0.55, 0.5),
       pulse: () => lampState.k, volumetric: 0.12,
     });
@@ -393,16 +386,12 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
     body.name = `frostmaw:bergBody${i}`;
     body.userData.noMerge = true;
     body.frustumCulled = false;
-    // the beacon dropped on it: a small steel frame at the crown with an amber lantern
+    // the beacon fired into it: an amber lantern bedded at the crown, only its head standing out of the ice
     const frame = new GeoBuilder();
-    frame.waterY = paintIndex('yellow');
+    frame.waterY = paintIndex('rubber');
     const glow = new GeoBuilder();
-    const top = o.height + 1.15;
-    lantern({ frame, glow }, 0, top, 0, 0.42);
-    for (let k = 0; k < 3; k++) {
-      const a = (k / 3) * TAU + 0.3;
-      segment(frame, Math.cos(a) * 1.0, o.height - 1.9, Math.sin(a) * 1.0, Math.cos(a) * 0.22, top - 0.5, Math.sin(a) * 0.22, 0.13);
-    }
+    const top = o.height - 0.15;
+    lantern({ frame, glow }, 0, top, 0, 0.38);
     const beaconMat = owned.own(new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(PAL.blazeHot).multiplyScalar(3) }));
     const beacon = new THREE.Mesh(owned.own(glow.build(false)), beaconMat);
     beacon.name = `frostmaw:bergBeacon${i}`;
@@ -442,7 +431,7 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
   let catIndex = cat ? ctx.layout.catastrophes.indexOf(cat) : -1;
   const eu = new THREE.Euler(); const m4 = new THREE.Matrix4(); const p = new THREE.Vector3(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3();
   let acc = 1;
-  let posed = 0;
+  let posed = -1;
   const part: DynamicPart = {
     update(dt, time, _camera, world: WorldState | null) {
       // read the catastrophe
@@ -474,6 +463,7 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
       lampState.k = slew(lampState.k, lampTarget, step * LAMP_SLEW_PER_S);
 
       // the shelf
+      plume?.update(mode === 0 ? 0 : tau, mode === 1 ? 1 : mode === 2 ? 1 - smooth01(tImp / 1.5) : 0);
       if (anchor) {
         let slide = 0; let drop = 0; let pitch = 0; let visible = true; let apart = 0; let after = 0;
         if (mode === 0) {
@@ -488,7 +478,7 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
         shelf.position.set(anchor.x + toward.x * slide, anchor.y - drop, anchor.z + toward.z * slide);
         shelf.rotation.set(pitch, yaw, 0, 'YXZ');
         const key = apart + after;
-        if (poseBlocks && visible && Math.abs(key - posed) > 1e-4) { poseBlocks(apart, after); posed = key; }
+        if (poseShelf && visible && Math.abs(key - posed) > 1e-4) { poseShelf(apart, after); posed = key; }
         if (cracks) cracks.visible = apart < 0.16;
       }
 
@@ -539,4 +529,3 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
   ctx.addDynamic(part);
 };
 
-const UP = new THREE.Vector3(0, 1, 0);

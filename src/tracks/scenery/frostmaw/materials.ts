@@ -601,22 +601,31 @@ export function drapeIceMaterial(name = 'frostmaw:drapeIce', glow = 1): THREE.Me
  * The broken blocks of the calving shelf: opaque ice carrying its own colours and texture (both travel with the block as it
  * tumbles, so nothing slides through it like a pane), snow on its tops. Attributes: color, aSnow.
  */
-export function seracMaterial(name = 'frostmaw:serac'): THREE.MeshStandardNodeMaterial {
+export function seracMaterial(name = 'frostmaw:serac', restAttribute = false): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
-  const g: Node = T.positionGeometry;
+  // (a body whose vertices are moved on the CPU lays its grain by where they stood: aRest)
+  const g: Node = restAttribute ? T.attribute('aRest', 'vec3') : T.positionGeometry;
   const snow: Node = T.attribute('aSnow', 'float');
   const base: Node = T.attribute('color', 'vec3');
-  const streak: Node = T.texture(t.ice, T.vec2(g.x.add(g.z.mul(0.7)).mul(1.9), g.y.mul(0.55))).b;
+  // (the buttress is streaked and frosted in long upright runs on the cliff's own scale, about a metre apart: finer, they crowd
+  // into contour lines on every facet that turns away; the blocks' own broad patches would band across it)
+  const streak: Node = restAttribute
+    ? T.texture(t.ice, T.vec2(g.x.mul(0.29).add(g.z.mul(0.13)), g.y.mul(0.094))).b
+    : T.texture(t.ice, T.vec2(g.x.add(g.z.mul(0.7)).mul(1.9), g.y.mul(0.55))).b;
   const facet: Node = T.texture(t.ice, T.vec2(g.x.add(g.y.mul(0.3)).mul(0.9), g.z.add(g.y).mul(0.8))).r;
-  const frosted: Node = T.smoothstep(0.55, 0.85, T.texture(t.ice, T.vec2(g.z.add(g.x.mul(0.4)).mul(0.9), g.y.mul(0.7).add(g.x.mul(0.2)))).a);
-  const ice: Node = T.mix(base.mul(streak.mul(0.7).add(facet.mul(0.34)).add(0.5)), col('#bfe2f4'), frosted.mul(0.35));
+  const frosted: Node = restAttribute
+    ? T.smoothstep(0.52, 0.86, T.texture(t.ice, T.vec2(g.x.mul(0.21).add(g.z.mul(0.09)).add(0.4), g.y.mul(0.07).add(0.37))).b)
+    : T.smoothstep(0.55, 0.85, T.texture(t.ice, T.vec2(g.z.add(g.x.mul(0.4)).mul(0.9), g.y.mul(0.7).add(g.x.mul(0.2)))).a);
+  const grain: Node = restAttribute ? streak.mul(0.44).add(facet.mul(0.2)).add(0.68) : streak.mul(0.7).add(facet.mul(0.34)).add(0.5);
+  const ice: Node = T.mix(base.mul(grain), col('#bfe2f4'), frosted.mul(0.35));
   const albedo: Node = T.mix(ice, base.mul(facet.mul(0.16).add(0.9)), snow);
   m.colorNode = albedo;
   m.roughnessNode = T.mix(T.float(0.3), T.float(0.88), snow);
   m.metalnessNode = T.float(0);
-  m.emissiveNode = albedo.mul(fresnel(2.5).mul(0.2).add(0.15));
+  // (the standing buttress carries less of its own light than the loose blocks: it belongs to the cliff behind it)
+  m.emissiveNode = albedo.mul(fresnel(2.5).mul(0.2).add(0.15)).mul(restAttribute ? 0.85 : 1);
   return m;
 }
 

@@ -71,8 +71,9 @@ function ringGeometry(segments: number): THREE.BufferGeometry {
   const section = [[0.84, 0, 0], [0.9, 0.34, 0.25], [0.94, 0.86, 0.5], [0.962, 1.0, 0.66], [0.98, 0.7, 0.82], [1.0, 0, 1]] as const;
   for (let j = 0; j <= segments; j++) {
     const a = (j / segments) * Math.PI * 2;
-    const rag = 1 + 0.012 * Math.sin(a * 11) + 0.009 * Math.sin(a * 23 + 1.3);
-    const tall = 0.82 + 0.26 * Math.sin(a * 7 + 0.4) * Math.sin(a * 3 + 2.2);
+    // a wave thrown out unevenly: it runs ahead here and lags there, heaps up in places and all but dies between them
+    const rag = 1 + 0.07 * Math.sin(a * 3 + 0.7) * Math.sin(a * 2 + 4.1) + 0.035 * Math.sin(a * 11) + 0.022 * Math.sin(a * 23 + 1.3);
+    const tall = Math.max(0.08, 0.5 + 0.55 * Math.sin(a * 7 + 0.4) * Math.sin(a * 3 + 2.2) + 0.22 * Math.sin(a * 17 + 0.9));
     for (const [r, h, v] of section) {
       pos.push(Math.cos(a) * r * rag, h * tall, Math.sin(a) * r * rag);
       uv.push(j / segments, v);
@@ -110,9 +111,11 @@ function ringMaterial(since: { value: number }, life: { value: number }): THREE.
   const breaks: Node = T.texture(t.foam, T.vec2(uv.x.mul(6), time.mul(0.03).add(0.3))).b;
   const crest: Node = T.smoothstep(0.3, 0.66, uv.y).mul(T.float(1).sub(T.smoothstep(0.72, 1.0, uv.y)));
   const across: Node = T.smoothstep(0.0, 0.2, uv.y).mul(T.float(1).sub(T.smoothstep(0.86, 1.0, uv.y)));
-  const foam: Node = T.saturate(crest.mul(lace.mul(1.1).add(breaks.mul(0.7)).sub(0.22)));
+  // the foam rides the wave in torn patches with clear water between them, never an unbroken hoop
+  const patches: Node = T.smoothstep(0.38, 0.62, T.texture(t.foam, T.vec2(uv.x.mul(13), uv.y.mul(0.35).add(time.mul(0.02)))).g.mul(0.7).add(breaks.mul(0.3)));
+  const foam: Node = T.saturate(crest.mul(lace.mul(1.5).add(breaks.mul(0.6)).sub(0.45))).mul(patches);
   m.colorNode = T.mix(T.vec3(0.16, 0.42, 0.58), T.vec3(0.88, 0.96, 1.0), foam);
-  m.opacityNode = T.saturate(across.mul(foam.mul(0.72).add(breaks.mul(0.2).add(0.06))).mul(life as unknown as Node));
+  m.opacityNode = T.saturate(across.mul(foam.mul(0.9).add(patches.mul(0.07))).mul(life as unknown as Node));
   return m;
 }
 
@@ -121,6 +124,59 @@ interface Billow { x: number; z: number; vx: number; vz: number; rise: number; r
 interface Drop { x: number; z: number; vx: number; vy: number; vz: number; len: number; delay: number }
 
 interface Chunk { x: number; z: number; vx: number; vy: number; vz: number; size: number; spin: number; delay: number }
+
+export interface Plume {
+  /** `tau` 0..1: how far the fall has gone; `strength` 0..1: how thick the cloud hangs. */
+  update(tau: number, strength: number): void;
+}
+
+/**
+ * Snow and ice dust thrown off the breaks of a falling mass: soft billows (the splash's own) bursting from `spots` in `parent`'s
+ * frame, swelling, drifting out and trailing up behind the fall. Nothing while `strength` is zero.
+ */
+export function buildPlume(ctx: BuildContext, owned: Owned, parent: THREE.Object3D, spots: ReadonlyArray<{ x: number; y: number; z: number }>): Plume {
+  const rnd = ctx.rng('glacier:dust');
+  const since = newUniform(0);
+  const geo = billowGeometry(rnd, ctx.q.detail > 0.9 ? 2 : 1);
+  const fades = new Float32Array(spots.length);
+  const attr = new THREE.InstancedBufferAttribute(fades, 1);
+  attr.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('aFade', attr);
+  const mesh = new THREE.InstancedMesh(owned.own(geo), owned.own(billowMaterial(since)), spots.length);
+  mesh.name = 'frostmaw:splashDust';
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  mesh.renderOrder = 8;
+  mesh.userData.noMerge = true;
+  parent.add(mesh);
+  const puffs = spots.map(() => ({ r0: 1 + rnd() * 1.2, r1: 3.6 + rnd() * 4.4, delay: rnd() * 0.4, vx: (rnd() - 0.5) * 9, vy: 3 + rnd() * 13, vz: 3 + rnd() * 9, yaw: rnd() * 6.28 }));
+  const m4 = new THREE.Matrix4(); const p = new THREE.Vector3(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3(); const Y = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < spots.length; i++) mesh.setMatrixAt(i, m4.compose(p.set(spots[i]!.x, spots[i]!.y, spots[i]!.z), q, sc.setScalar(0.001)));
+  let shown = 0;
+  return {
+    update(tau, strength) {
+      const on = strength > 0.002 && tau > 0.01;
+      mesh.visible = on;
+      const key = on ? tau + strength * 7 : 0;
+      if (!on || Math.abs(key - shown) < 1e-4) return;
+      shown = key;
+      since.value = tau * 3;
+      for (let i = 0; i < spots.length; i++) {
+        const k = puffs[i]!; const at = spots[i]!;
+        const grown = smooth01((tau - k.delay) / 0.45);
+        const t = Math.max(0, tau - k.delay);
+        const r = grown <= 0 ? 0.001 : k.r0 + (k.r1 - k.r0) * Math.sqrt(t);
+        fades[i] = grown * strength * 0.72;
+        // thrown out and then left behind: as the shelf drops away under it the cloud stays higher
+        p.set(at.x + k.vx * t, at.y + k.vy * t * t, at.z + k.vz * t);
+        mesh.setMatrixAt(i, m4.compose(p, q.setFromAxisAngle(Y, k.yaw + t), sc.set(r, r * 0.8, r)));
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      attr.needsUpdate = true;
+    },
+  };
+}
 
 export function buildSplash(
   ctx: BuildContext, owned: Owned, at: { x: number; y: number; z: number }, yaw: number, water: Under, scale = 1,
@@ -297,10 +353,10 @@ export function buildSplash(
       if (splashing) {
         const t = tImp;
         since.value = t;
-        life.value = smooth01(t / 0.6) * (1 - smooth01((t - 2.8) / 4.2));
+        life.value = smooth01(t / 0.6) * (1 - smooth01((t - 1.8) / 2.8));
         const rr = 10 + 17 * t;
         // the wave stands up out of the plunge and lies down as it runs out
-        const tall = 0.12 + 2.5 * smooth01(t / 0.5) * (1 - smooth01((t - 1.1) / 4.2));
+        const tall = 0.12 + 2.3 * smooth01(t / 0.5) * (1 - smooth01((t - 1.0) / 3.4));
         ring.scale.set(rr, tall, rr);
         drape(rr, tall);
         burst(t, 1 - smooth01((t - 4.6) / 3.4));
