@@ -4,7 +4,7 @@
  *   atrium skylight   the mall's glass front: tall bays of dark shop glass in steel frames, mannequins behind: plainly breakable
  *   alley panel       a stall front boarded with planks, amber light through its cracks, a counter, an awning and lanterns
  *   mall foyer        glass doors in a brass frame with push bars, light behind them
- *   market barricade  a stall of crates and handcarts under a striped awning
+ *   market barricade  a vendor's sampan swung across the channel: crates, baskets, an awning and her lantern
  *   street barricade  striped crash barriers lashed to oil drums, with amber lamps
  *   scaffold          bamboo lattice with lamps, hazard tape, planks and netting
  *   raft              pallets, drums and a container lid lashed together
@@ -15,7 +15,7 @@ import type { DestructibleDef } from '../../../../core/types';
 import type { BuildContext } from '../../kit/types';
 import type { GroupSink, LFrame } from '../../dynamic/propGeo';
 import { L, looseDraw, type Draw, type PaintName } from '../city/draw';
-import { at, face, lamp, lantern, member, part, type Glow } from '../city/models';
+import { at, face, frame, gem, lamp, lantern, loft, member, part, plate, type Glow, type Section } from '../city/models';
 import { PAL, TAU } from '../kit';
 
 export interface DestructibleLookSite {
@@ -264,25 +264,81 @@ function foyerDoors(k: Kit): void {
   for (let i = 0; i < 4; i++) part(k.wreck, k.m, L.plain, 'red', (rnd() - 0.5) * W, 0.05, (rnd() - 0.5) * 4, 0.16, 0.12, 1.5 + rnd(), rnd() * TAU);
 }
 
-/** A market stall pushed into the channel. */
+/**
+ * A vendor's sampan swung across the channel with her stall aboard: a hull with a raked bow and a high stern and her strakes,
+ * slatted crates of produce, round baskets heaped with fruit, a striped awning on bamboo posts with a lit name board under it,
+ * the vendor's lantern on a pole, and an amber lamp at stem and stern. All of her stays within the layout's box.
+ */
 function stallBarricade(k: Kit): void {
   const { W, Hh, Dp, rnd } = k.d;
-  const d = Math.min(Dp, 2.4);
-  for (let x = -W / 2 + 0.55; x < W / 2 - 0.4; x += 1.02) {
-    let y = 0;
-    const n = 1 + Math.floor(rnd() * 2.4);
-    for (let i = 0; i < n; i++) {
-      const s = 0.72 + rnd() * 0.26;
-      part(k.draw, k.m, i % 2 && rnd() < 0.5 ? L.corrugated : L.planks, (['timber', 'bamboo', 'rust', 'blue', 'red'] as const)[Math.floor(rnd() * 5)]!, x + (rnd() - 0.5) * 0.14, y + s / 2, (rnd() - 0.5) * d * 0.4, s + 0.2, s, s + rnd() * 0.4, (rnd() - 0.5) * 0.5);
-      y += s;
-    }
-    if (rnd() < 0.4) { const p = new THREE.Vector3(x, y + 0.28, 0).applyMatrix4(k.m); lantern(k.glow, k.draw, p.x, p.y, p.z, PAL.lantern, 0.24); }
+  const bw = Math.min(Dp, 2.4) / 2;
+  const h = W / 2;
+  const rich = !k.draw.lite;
+  const awning: PaintName = rnd() < 0.5 ? 'red' : 'blue';
+  // the hull lies athwart: lofted along its own Z, which is the box's X
+  const turned = new THREE.Matrix4().multiplyMatrices(k.m, new THREE.Matrix4().makeRotationY(Math.PI / 2));
+  /** Stations along her: x, beam factor, lift of the sheer. */
+  const lines: ReadonlyArray<readonly [number, number, number]> = [[-h, 0.1, 0.72], [-h + 0.55, 0.58, 0.36], [-h + 1.35, 0.93, 0.08], [0, 1, 0], [h - 1.35, 0.95, 0.06], [h - 0.55, 0.72, 0.3], [h, 0.48, 0.6]];
+  const sections: Section[] = lines.map(([x, f, lift]) => ({ z: x, pts: [[bw * f, 0.74 + lift], [bw * f * 0.94, 0.24 + lift * 0.5], [bw * f * 0.6, -0.36], [0, -0.52], [-bw * f * 0.6, -0.36], [-bw * f * 0.94, 0.24 + lift * 0.5], [-bw * f, 0.74 + lift]] }));
+  loft(k.draw, turned, L.planks, 'timber', sections);
+  plate(k.draw, turned, L.planks, 'rust', sections[sections.length - 1]!.pts, h - 0.04, 0.12);
+  for (const side of [-1, 1]) for (let i = 0; i < lines.length - 1; i++) {
+    const [x0, f0, l0] = lines[i]!; const [x1, f1, l1] = lines[i + 1]!;
+    member(k.draw, k.m, L.planks, 'bamboo', [x0, 0.77 + l0, side * bw * f0], [x1, 0.77 + l1, side * bw * f1], 0.17, 0.13);
+    if (rich && side > 0) member(k.draw, k.m, L.planks, 'brick', [x0, 0.26 + l0 * 0.5, bw * f0 * 0.95], [x1, 0.26 + l1 * 0.5, bw * f1 * 0.95], 0.11, 0.09);
   }
-  for (const s of [-1, 1]) member(k.draw, k.m, L.planks, 'bamboo', [s * (W / 2 - 0.12), -0.4, d * 0.4], [s * (W / 2 - 0.12), Hh - 0.06, d * 0.4], 0.2);
-  part(k.draw, k.m, L.awning, rnd() < 0.5 ? 'red' : 'blue', 0, Hh - 0.2, d * 0.2, W, 0.1, d, 0, 0.2);
-  part(k.draw, k.m, L.hazard, 'concrete', 0, 0.42, d / 2 + 0.08, W - 0.1, 0.34, 0.1);
-  for (const s of [-1, 1]) lamp(k.glow, k.m, PAL.amber, 3.2, s * (W / 2 - 0.35), Hh - 0.55, d / 2 + 0.12, 0.3, 0.3, 0.12);
-  planksDebris(k, 'timber', 14);
+  part(k.draw, k.m, L.planks, 'bamboo', 0, 0.4, 0, W - 2.3, 0.12, bw * 1.7);
+  // her warning strake toward the boats that come at her
+  face(k.draw, k.m, L.hazard, 'concrete', [-h + 1.4, 0.4, bw + 0.07], [h - 1.4, 0.4, bw + 0.07], [-h + 1.4, 0.66, bw + 0.07], [h - 1.4, 0.66, bw + 0.07], [0, 0, 1], [0, 0, W - 2.8, 0.26]);
+  const produce: readonly PaintName[] = ['orange', 'green', 'yellow', 'red'];
+  /** A fruit in its own brighter paint (as if under the vendor's lamp). */
+  const FRUIT: Partial<Record<PaintName, PaintName>> = { orange: 'fruitOrange', green: 'fruitGreen', yellow: 'fruitOrange', red: 'fruitRed' };
+  const fruit = (p: [number, number, number], paint: PaintName, r: number): void => gem(k.draw.at(L.plain, FRUIT[paint]!, p[0], p[2]), p[0], p[1], p[2], r, r);
+  /** A slatted crate on its base at (x, y, z); `open`: heaped with produce. */
+  const crate = (x: number, y: number, z: number, size: number, yaw: number, open: boolean): void => {
+    const m = new THREE.Matrix4().multiplyMatrices(k.m, frame(x, y, z, yaw));
+    part(k.draw, m, L.planks, 'timber', 0, size * 0.42, 0, size, size * 0.84, size * 0.86);
+    for (const e of [-1, 1]) part(k.draw, m, L.plain, 'rust', e * size * 0.47, size * 0.43, size * 0.43, 0.09, size * 0.88, 0.09);
+    if (rich) for (const f of [0.2, 0.64]) part(k.draw, m, L.planks, 'bamboo', 0, size * f, size * 0.45, size * 1.02, size * 0.17, 0.05);
+    if (!open) { part(k.draw, m, L.planks, 'bamboo', 0, size * 0.87, 0, size * 1.04, 0.07, size * 0.9); return; }
+    const paint = produce[Math.floor(rnd() * produce.length)]!;
+    for (let i = 0; i < (rich ? 4 : 2); i++) fruit(at(m, ((i % 3) - 1) * size * 0.28, size * 0.9 + (i > 2 ? 0.14 : 0), (i % 2 ? 0.14 : -0.1) * size), paint, size * 0.16);
+  };
+  /** A round basket heaped high. */
+  const basket = (x: number, z: number, r: number, paint: PaintName): void => {
+    const p = at(k.m, x, 0.45, z);
+    k.draw.cyl(L.planks, 'bamboo', p[0], p[1], p[2], r * 0.68, r, 0.5, rich ? 9 : 6, 'top');
+    if (rich) k.draw.cyl(L.plain, 'rust', p[0], p[1] + 0.43, p[2], r * 1.06, r * 1.06, 0.09, 9, 'none');
+    k.draw.cyl(L.plain, paint, p[0], p[1] + 0.5, p[2], r * 0.86, r * 0.18, 0.26, rich ? 8 : 5, 'top');
+    if (rich) for (let i = 0; i < 3; i++) fruit(at(k.m, x + Math.cos(i * 2.1) * r * 0.4, i ? 1.1 : 1.22, z + Math.sin(i * 2.1) * r * 0.4), paint, r * 0.27);
+  };
+  // forward: crates stacked; amidships under the awning: the counter of baskets; aft: a last crate and the cooking pot
+  crate(-h + 1.55, 0.45, -0.12, 0.9, 0.16, false);
+  crate(-h + 1.5, 1.24, -0.1, 0.72, -0.24, true);
+  crate(-h + 2.55, 0.45, 0.28, 0.78, -0.12, true);
+  basket(-W * 0.04, 0.46, 0.46, 'orange');
+  basket(W * 0.12, 0.28, 0.42, 'green');
+  crate(h - 1.65, 0.45, -0.2, 0.84, -0.3, true);
+  if (rich) { const p = at(k.m, h - 1.5, 0.45, 0.55); k.draw.cyl(L.plain, 'black', p[0], p[1], p[2], 0.24, 0.34, 0.46, 9, 'top'); lamp(k.glow, k.m, PAL.sodium, 2.0, h - 1.5, 0.5, 0.86, 0.22, 0.12, 0.04); }
+  // the awning on four posts, pitched toward the approach, its valance and the lit name board
+  const ax = -W * 0.04; const aw = W * 0.56; const roof = Hh - 0.52;
+  for (const e of [-1, 1]) for (const z of [-bw * 0.74, bw * 0.7]) member(k.draw, k.m, L.planks, 'bamboo', [ax + e * aw * 0.46, 0.42, z], [ax + e * aw * 0.46, roof + (z < 0 ? 0.22 : -0.16), z], 0.11);
+  part(k.draw, k.m, L.awning, awning, ax, roof + 0.07, 0, aw, 0.09, bw * 1.9, 0, 0.23);
+  face(k.draw, k.m, L.awning, awning, [ax - aw / 2, roof - 0.48, bw * 0.94], [ax + aw / 2, roof - 0.48, bw * 0.94], [ax - aw / 2, roof - 0.18, bw * 0.94], [ax + aw / 2, roof - 0.18, bw * 0.94], [0, 0, 1], [0, 0, aw, 0.3]);
+  face(k.draw, k.m, L.signs, 'neonAmber', [ax - 0.95, roof - 0.98, bw * 0.84], [ax + 0.95, roof - 0.98, bw * 0.84], [ax - 0.95, roof - 0.5, bw * 0.84], [ax + 0.95, roof - 0.5, bw * 0.84], [0, 0, 1], [1, 2, 5, 3]);
+  lamp(k.glow, k.m, PAL.lantern, 1.6, ax, roof - 0.22, bw * 0.8, aw * 0.8, 0.06, 0.08);
+  // the vendor's lantern on its pole, and a lamp on a short staff at stem and stern
+  const px = h - 1.05;
+  member(k.draw, k.m, L.planks, 'bamboo', [px, 0.45, 0.1], [px, Hh - 0.12, 0.1], 0.13);
+  member(k.draw, k.m, L.planks, 'bamboo', [px, Hh - 0.16, 0.1], [px - 0.62, Hh - 0.16, 0.5], 0.08);
+  { const p = at(k.m, px - 0.62, Hh - 0.62, 0.5); lantern(k.glow, k.draw, p[0], p[1], p[2], PAL.lantern, 0.34); }
+  for (const e of [-1, 1]) {
+    const x = e * (h - 0.22);
+    member(k.draw, k.m, L.plain, 'steel', [x, 1.0, 0], [x, 1.9, 0], 0.09);
+    lamp(k.glow, k.m, PAL.amber, 3.2, x, 2.04, 0, 0.3, 0.28, 0.3);
+  }
+  planksDebris(k, 'timber', 10);
+  for (let i = 0; i < 3; i++) { const p = at(k.m, (rnd() - 0.5) * W, -0.14, (rnd() - 0.5) * 3.4); k.wreck.cyl(L.planks, 'bamboo', p[0], p[1], p[2], 0.3, 0.42, 0.36, 7, 'top'); }
 }
 
 /** A police crash barrier: striped boards on lashed drums. */

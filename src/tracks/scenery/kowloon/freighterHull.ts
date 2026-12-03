@@ -109,11 +109,10 @@ export function dressFreighterHull(ctx: BuildContext, draw: Draw, glow: Glow, m:
     strake('rust', 2.5, 108, -108, 0.22, 0.12, 0.05);
     strake('rust', 3.6, 116, -108, 0.18, 0.1, 0.05);
     strake('shipBlack', 5.55, 123, -108, 0.18, 0.1, 0.07);
-    for (let z = -83; z <= 97; z += 10.4) {
+    for (let z = -83; z <= 97; z += 13) {
       if (gashed(z, 0.5)) continue;
       const marks = [0, 3.7, 7.4, arcAt(z, 1), arcAt(z, 2), arcAt(z, 3), arcAt(z, 4)];
       for (let i = 0; i < marks.length - 1; i++) bar('rust', skin(z, marks[i]!, 0.05).p, skin(z, marks[i + 1]!, 0.05).p, 0.13, 0.09);
-      bar('shipBlack', skin(z + 3, arcAt(z, 5), 0.07).p, skin(z + 3, arcAt(z, 6), 0.07).p, 0.13, 0.09);
     }
   }
   if (lite < 2) {
@@ -124,7 +123,7 @@ export function dressFreighterHull(ctx: BuildContext, draw: Draw, glow: Glow, m:
     for (const [z, arc, len, h, paint] of patches) {
       const a = skin(z + len / 2, arc, 0.06); const b = skin(z - len / 2, arc, 0.06); const c = skin(z + len / 2, arc + h, 0.06); const d = skin(z - len / 2, arc + h, 0.06);
       face(draw, m, L.hull, paint, a.p, b.p, c.p, d.p, a.n, [z, 0, z + len, h]);
-      if (lite === 0) for (const [p, q] of [[a, b], [c, d], [a, c], [b, d]] as const) bar('shipBlack', p.p, q.p, 0.12, 0.1);
+      if (lite === 0) for (const [p, q] of [[a, b], [c, d]] as const) bar('shipBlack', p.p, q.p, 0.14, 0.1);
     }
   }
 
@@ -165,7 +164,6 @@ export function dressFreighterHull(ctx: BuildContext, draw: Draw, glow: Glow, m:
       const a = pt(p.dz, p.da, 0.12); const b = pt(q.dz, q.da, 0.12);
       face(draw, m, L.hull, 'shipRed', a, b, tip, tip, centre.n, [0, 0, 2, 2]);
       face(draw, m, L.hull, 'shipDeck', b, a, tip, tip, [-centre.n[0], -centre.n[1], 0], [0, 0, 2, 2]);
-      if (lite === 0) { bar('panelWhite', a, tip, 0.12); }
     }
     // rust weeping down from it toward the keel
     if (lite < 2) for (let i = 0; i < 4; i++) {
@@ -180,10 +178,10 @@ export function dressFreighterHull(ctx: BuildContext, draw: Draw, glow: Glow, m:
 
   // ── draft figures up the plating at bow and stern ──
   const SEG: Record<string, readonly [number, number, number, number]> = { a: [0, 1, 1, 1], b: [1, 1, 1, 0.5], c: [1, 0.5, 1, 0], d: [0, 0, 1, 0], e: [0, 0.5, 0, 0], f: [0, 1, 0, 0.5], g: [0, 0.5, 1, 0.5] };
-  const FIGURES = ['fgbc', 'afgcd', 'afgecd', 'abc', 'abcdefg'];
+  const FIGURES = ['fgbc', 'afgcd', 'afgecd', 'abc'];
   for (const z of [-80, 90]) {
     FIGURES.forEach((figure, k) => {
-      const arc = 8.4 + k * 2.15;
+      const arc = 8.6 + k * 2.5;
       bar('shipWhite', skin(z + 1.4, arc - 0.65, 0.12).p, skin(z - 0.1, arc - 0.65, 0.12).p, 0.3, 0.12);
       if (lite) return;
       for (const key of figure) {
@@ -194,7 +192,7 @@ export function dressFreighterHull(ctx: BuildContext, draw: Draw, glow: Glow, m:
   }
 
   // ── rails torn off the sheer and hanging down her side, a parted cable with its block ──
-  if (lite < 2) for (const [z, drop] of [[76, 3.4], [33, 4.6], [-12, 2.8], [-55, 5.2]] as const) {
+  if (lite < 2) for (const [z, drop] of [[76, 3.4], [29, 4.8], [-55, 5.2]] as const) {
     const sheer = arcAt(z, 7);
     let top: P3 | null = null; let low: P3 | null = null;
     for (let i = 0; i <= 4; i++) {
@@ -226,7 +224,7 @@ export function dressFreighterHull(ctx: BuildContext, draw: Draw, glow: Glow, m:
     // (tumbled boxes show their floors too)
     face(draw, base, L.corrugated, paint, [-w, 0, -len / 2], [w, 0, -len / 2], [-w, 0, len / 2], [w, 0, len / 2], [0, -1, 0], [0, 0, CONTAINER.w, len]);
   });
-  if (lite < 2) for (const s of [3590, 3617, 3649, 3690, 3736, 3779]) {
+  if (lite < 2) for (const s of [3592, 3628, 3652, 3698, 3742]) {
     const p = edgeAt(ctx.spline, s, -1, 3.2 + rnd() * 0.8, {} as EdgePoint);
     const base = frame(p.x, p.water - 0.35, p.z, courseYaw + (rnd() - 0.5) * 0.9, (rnd() - 0.5) * 0.36, (rnd() - 0.5) * 0.8);
     let last: P3 | null = null;
