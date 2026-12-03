@@ -28,6 +28,7 @@ import { markerStats } from '../src/tracks/scenery/frostmaw/markers';
 import { BLAZE_LEAD, BUOY_SPACING, POST_GAP_MAX, SPACING, maxPostGap, planMarkers } from '../src/tracks/scenery/frostmaw/plan';
 import { createRampPose, rampSurfaceHeight } from '../src/tracks/ramps';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import { buildCoverageMask, seaLevelOf } from '../src/water/WaterMeshBuilder';
 import { TrackSpline } from '../src/tracks/TrackSpline';
 import type { BuildContext, LightSource, SceneryModule } from '../src/tracks/scenery/kit/types';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
@@ -606,6 +607,32 @@ describe('frostmaw scenery, built', () => {
     }
     b.runtime.dispose();
   }, T);
+});
+
+// ───────────────────────────── water ─────────────────────────────
+
+describe('frostmaw water', () => {
+  it('takes the horizon sheet under the corners that bank down below sea level, so it never covers their low side', () => {
+    expect(TRACK_BY_ID.frostmaw.optics.sinkBankedSea).toBe(true);
+    const spline = new TrackSpline(getTrackLayout('frostmaw').branches);
+    const sea = seaLevelOf(spline);
+    const mask = buildCoverageMask(spline, sea, 768, true);
+    const texel = mask.extent / mask.size;
+    const q = createTrackSample();
+    let checked = 0;
+    for (let s = 0; s < spline.mainLength; s += 10) {
+      spline.sampleAt(0, s, 0, q);
+      const u = (q.bankTan > 0 ? -1 : 1) * q.halfWidth * 0.7;
+      spline.sampleAt(0, s, u, q);
+      if (q.y > sea - 1.5) continue;
+      const x = Math.floor((q.cx + q.rx * u - mask.originX) / texel);
+      const z = Math.floor((q.cz + q.rz * u - mask.originZ) / texel);
+      // what the sheet is told to get under there is no higher than the water itself (a texel's slack)
+      expect(mask.data[(z * mask.size + x) * 4 + 3], `main s ${s}`).toBeLessThan(q.y + 1);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
 });
 
 // ───────────────────────────── sources ─────────────────────────────

@@ -18,7 +18,8 @@ import { smoothstep } from '../../../../core/math';
 import { GeoBuilder } from '../../kit/GeoBuilder';
 import { fbm3 } from '../../kit/noise';
 import type { BuildContext } from '../../kit/types';
-import { PAL } from '../kit';
+import { drape } from '../forms';
+import { PAL, shared } from '../kit';
 import { boulder } from '../shapes';
 import { secretExits } from '../terrainStyle';
 import { buildHallDetail, hangIcicle } from './detail';
@@ -34,12 +35,12 @@ export const FLANK_CRACK = { top: 19, width: 0.52 } as const;
 const GORGE: ShellOptions = { name: 'flank', profile: { floor: true, crownH: 24, gap: 1.6 }, ribs: false, below: 8 };
 
 /**
- * The gorge of a route `length` m long: toward its way out the floor sinks out of sight. A lit floor 3 m down ends in square
- * steps where it is left out beside the loop, and those steps showed bright against the fjord's black water.
+ * The gorge of a route `length` m long: its floor lies deep, and toward its way out it sinks out of sight. A lit floor 3 m down
+ * ends in square steps where it is left out beside the loop, and those showed as a pale slab against the fjord's black water.
  */
 const gorgeShell = (length: number): ShellOptions => ({
   ...GORGE,
-  profile: (s) => ({ floor: true, crownH: 24, gap: 1.6, floorDepth: 3.2 + 9.3 * smoothstep(length - 150, length - 95, s) }),
+  profile: (s) => ({ floor: true, crownH: 24, gap: 1.6, floorDepth: 7.8 + 4.7 * smoothstep(length - 150, length - 95, s) }),
 });
 
 export const buildCalvingFlank: RoomBuilder = (ctx, room, shared) => {
@@ -144,19 +145,29 @@ function tornEdges(ctx: BuildContext, clear: Clearance, faces: readonly MouthWal
   const quat = new THREE.Quaternion();
   const e = new THREE.Euler();
   let k = 0;
-  for (const face of faces) {
+  const jambs = new GeoBuilder();
+  jambs.waterY = ice.waterY;
+  for (const [fi, face] of faces.entries()) {
     const { rows, cols, pts, open, water } = face;
+    // the upright sides of the opening, gathered into runs: row of the edge -> its foot, head and middle
+    const runs = new Map<number, { y0: number; y1: number; x: number; z: number; n: number; water: number }>();
     const isOpen = (r: number, c: number): boolean => r >= 0 && c >= 0 && r < rows - 1 && c < cols - 1 && open[r * (cols - 1) + c] === 1;
     for (let r = 0; r < rows - 1; r++) {
       for (let c = 0; c < cols - 1; c++) {
         if (!isOpen(r, c)) continue;
         const i00 = r * cols + c; const i01 = i00 + 1; const i10 = i00 + cols; const i11 = i10 + 1;
-        // each side of the hole's quad that borders solid cliff: [corner, corner, is it the head]
-        const sides: Array<[number, number, boolean]> = [];
-        if (!isOpen(r, c + 1) && c + 1 < cols - 1) sides.push([i01, i11, true]);
-        if (!isOpen(r - 1, c)) sides.push([i00, i01, false]);
-        if (!isOpen(r + 1, c)) sides.push([i10, i11, false]);
-        for (const [a, b, head] of sides) {
+        for (const [row, a, b] of [[r, i00, i01], [r + 1, i10, i11]] as const) {
+          if (isOpen(row === r ? r - 1 : r + 1, c)) continue;
+          const run = runs.get(row) ?? { y0: Infinity, y1: -Infinity, x: 0, z: 0, n: 0, water: water[a]! };
+          for (const v of [a, b]) {
+            run.y0 = Math.min(run.y0, pts[v * 3 + 1]!); run.y1 = Math.max(run.y1, pts[v * 3 + 1]!);
+            run.x += pts[v * 3]!; run.z += pts[v * 3 + 2]!; run.n++;
+          }
+          runs.set(row, run);
+        }
+        // the head of the hole's quad where it borders solid cliff
+        if (!isOpen(r, c + 1) && c + 1 < cols - 1) {
+          const a = i01; const b = i11;
           const at = face.point(face.s[r]!, 1, 0);
           const span = Math.hypot(pts[b * 3]! - pts[a * 3]!, pts[b * 3 + 1]! - pts[a * 3 + 1]!, pts[b * 3 + 2]! - pts[a * 3 + 2]!);
           const n = Math.max(1, Math.min(4, Math.round(span / 2.2)));
@@ -169,20 +180,31 @@ function tornEdges(ctx: BuildContext, clear: Clearance, faces: readonly MouthWal
             const big = 0.8 + rnd() * rnd() * 1.9;
             const back = big * (0.15 + rnd() * 0.4);
             const px = x - at.nx * back; const pz = z - at.nz * back;
-            const py = y + (head ? big * 0.25 : (rnd() - 0.5) * big);
+            const py = y + big * 0.25;
             if (clear.blockedByOthers(px, py, pz, big * 0.7, -1, 0)) continue;
             e.set((rnd() - 0.5) * 0.9, rnd() * 6.3, (rnd() - 0.5) * 0.9);
-            const tall = head ? 0.55 + rnd() * 0.6 : 0.8 + rnd() * 1.1;
-            boulder(head && k % 4 === 0 ? snow : ice, m.compose(new THREE.Vector3(px, py, pz), quat.setFromEuler(e), new THREE.Vector3(big, big * tall, big)), k * 2.7, 0.55);
-            if (head) {
-              for (let q = 0; q < 2; q++) {
-                const len = 1 + rnd() * rnd() * 5;
-                hangIcicle(ice, x + (rnd() - 0.5) * 1.6 + at.nx * 0.2, y - 0.1, z + (rnd() - 0.5) * 1.6 + at.nz * 0.2, 0.2 + len * 0.09, len, 5);
-              }
+            const tall = 0.45 + rnd() * 0.4;
+            boulder(k % 4 === 0 ? snow : ice, m.compose(new THREE.Vector3(px, py, pz), quat.setFromEuler(e), new THREE.Vector3(big * 1.15, big * tall, big)), k * 2.7, 0.42);
+            for (let q = 0; q < 2; q++) {
+              const len = 1 + rnd() * rnd() * 5;
+              hangIcicle(ice, x + (rnd() - 0.5) * 1.6 + at.nx * 0.2, y - 0.1, z + (rnd() - 0.5) * 1.6 + at.nz * 0.2, 0.2 + len * 0.09, len, 5);
             }
           }
         }
       }
+    }
+    // down each side the broken ice has run and frozen again: one ragged drape rooted in the cliff, never a stack of blocks
+    for (const [row, run] of runs) {
+      const at = face.point(face.s[row]!, 1, 0);
+      const x = run.x / run.n - at.nx * 0.1; const z = run.z / run.n - at.nz * 0.1;
+      const low = Math.max(run.water - 0.9, run.y0 - 0.8);
+      if (run.y1 - low < 1.5) continue;
+      if ([0.15, 0.5, 0.85].some((t) => clear.blockedByOthers(x, low + (run.y1 - low) * t, z, 1.5, -1, 0))) continue;
+      const lift = rnd();
+      drape(jambs, {
+        x, z, ax: -at.nz, az: at.nx, width: 2.4 + rnd() * 1.8, top: (t) => run.y1 + 0.5 + lift - Math.abs(t) * 0.7, low,
+        foot: run.y0 - run.water < 2, radius: 0.8 + rnd() * 0.35, depth: 0.8, seed: 911 + fi * 97 + row * 13, waterY: run.water, rows: 10, seg: 6,
+      });
     }
   }
   const behind = new GeoBuilder();
@@ -195,6 +217,7 @@ function tornEdges(ctx: BuildContext, clear: Clearance, faces: readonly MouthWal
     { builder: behind, material: ctx.kit.terrainMaterial('yachtWhite'), terrain: true },
     { builder: ice, material: ctx.kit.terrainMaterial('yachtWhite'), terrain: true },
     { builder: snow, material: ctx.kit.terrainMaterial('plaster'), terrain: true },
+    { builder: jambs, material: shared(ctx).drape, terrain: true },
   ]);
 }
 

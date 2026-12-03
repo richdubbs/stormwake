@@ -97,8 +97,8 @@ export const PATTERNS = {
   iceGlint: registerPattern({ name: 'frostmaw:iceGlint', periodM: 14, scrollMps: 0, contrast: 0.6, area: 0.008 }),
   /** Foam of the icebreaker's wake and the ramp crests: soft ribbons over a few percent of the view at most, scrolling slowly. */
   wakeFoam: registerPattern({ name: 'frostmaw:wakeFoam', periodM: 26, scrollMps: 2, contrast: 0.7, area: 0.015 }),
-  /** The thin foam streaks of the meltwater currents (boosters): their light slides forward in an 18 m wave. */
-  current: registerPattern({ name: 'frostmaw:current', periodM: 18, scrollMps: 7, contrast: 0.45, area: 0.016 }),
+  /** The foam ribbons of the meltwater currents (boosters): a faint wave of light slides forward down them, 18 m long. */
+  current: registerPattern({ name: 'frostmaw:current', periodM: 18, scrollMps: 7, contrast: 0.09, area: 0.07 }),
   /** The faint sheet of meltwater under those streaks, with broad soft arrowheads on the same wave: wide, so kept faint. */
   currentSheet: registerPattern({ name: 'frostmaw:currentSheet', periodM: 18, scrollMps: 7, contrast: 0.09, area: 0.08 }),
   /** Splash of the calving: a one-off burst (a few seconds, once a race), registered with its worst-case size. */

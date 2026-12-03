@@ -18,6 +18,8 @@
  */
 import * as THREE from 'three/webgpu';
 import { T, type Node } from '../../../rendering/vfx/tsl';
+import { buildWaveSet } from '../../../water/AnalyticalWaves';
+import { TRACK_BY_ID } from '../../trackCatalog';
 import type { MaterialKind } from '../../../core/contracts';
 import { COLUMN_TILE_M, frostTextures } from './textures';
 
@@ -745,9 +747,32 @@ export function foamPadMaterial(time: { value: number }, name = 'frostmaw:foamPa
 // ───────────────────────────── meltwater currents (boosters) ─────────────────────────────
 
 /**
- * Foaming meltwater lying on the booster stretches: thin broken streaks of foam drawn along the water, their brightness
- * sliding forward. Attributes: uv.x metres along the current, uv.y across the strip 0..1; aKind = 0 lane streak, 1 slanting
- * pull line (a touch stronger), 2 the broad faint arrowhead sheet under them.
+ * Height of the course's Gerstner swell at this vertex, m: the same eight waves the water and the physics ride (the water
+ * shader's fine detail, a few centimetres, is left out). `scale` is the per-vertex swellScale() of the track there.
+ */
+function courseSwell(time: Node, scale: Node): Node {
+  const waves = buildWaveSet(TRACK_BY_ID.frostmaw.waves);
+  // (the water's own clock wraps every hour)
+  const clock: Node = T.mod(time, 3600);
+  const at = (xz: Node): Node => {
+    let sum: Node = T.vec3(0, 0, 0);
+    for (const w of waves) {
+      const theta: Node = xz.x.mul(w.k * w.dirX).add(xz.y.mul(w.k * w.dirZ)).sub(clock.mul(w.omega)).add(w.phase);
+      const drift: Node = T.sin(theta).mul(-w.steepness * w.amplitude);
+      sum = sum.add(T.vec3(drift.mul(w.dirX), T.cos(theta).mul(w.amplitude), drift.mul(w.dirZ)));
+    }
+    return sum.mul(scale);
+  };
+  const here: Node = T.positionLocal.xz;
+  // the particle that is drawn here rested a little way off: one step back toward it is plenty for swells this gentle
+  const first: Node = at(here);
+  return at(here.sub(first.xz)).y;
+}
+
+/**
+ * Foaming meltwater lying on the booster stretches: wide soft ribbons of broken foam drawn out down the current, and a
+ * faint sheet of arrowheads under them, both lifted by the course's swell in the vertex shader. Attributes: uv.x metres
+ * along the current, uv.y across the strip 0..1; aInfo = (kind: 0 foam ribbon, 2 arrowhead sheet; end fade; swell scale).
  */
 export function currentMaterial(
   time: { value: number }, period: number, scrollMps: number, contrast: number, sheetContrast: number, name = 'frostmaw:current',
@@ -762,24 +787,28 @@ export function currentMaterial(
   m.polygonOffset = true;
   m.polygonOffsetFactor = -3;
   const uv: Node = T.uv();
-  const kind: Node = T.attribute('aKind', 'float');
+  const info: Node = T.attribute('aInfo', 'vec3'); // (kind, end fade, swell scale)
   const clock: Node = time as unknown as Node;
+  m.positionNode = T.positionLocal.add(T.vec3(0, courseSwell(clock, info.z), 0));
   const p: Node = T.positionWorld;
   const run: Node = uv.x.sub(clock.mul(scrollMps));
   const side: Node = p.x.add(p.z).mul(0.041);
-  const ragged: Node = T.texture(t.foam, T.vec2(run.div(11), side.mul(2.3))).b.sub(0.5);
-  // lines drawn out along the flow (the foam map's streaks run along its v), bubbles in them, and wide gaps that cut them up
-  const drawn: Node = T.texture(t.foam, T.vec2(uv.y.mul(0.19).add(side), run.div(19))).g;
-  const bubbles: Node = T.texture(t.foam, T.vec2(run.div(5.4), uv.y.mul(0.27).add(side.mul(3.1)))).r;
-  const gaps: Node = T.smoothstep(0.32, 0.64, T.texture(t.foam, T.vec2(run.div(31), side.mul(1.7))).b);
-  const across: Node = uv.y.add(ragged.mul(0.5));
-  const edge: Node = T.smoothstep(0.04, 0.46, across).mul(T.float(1).sub(T.smoothstep(0.54, 0.96, across)))
-    .mul(T.smoothstep(0.0, 0.14, uv.y)).mul(T.float(1).sub(T.smoothstep(0.86, 1.0, uv.y)));
-  const torn: Node = T.smoothstep(0.3, 0.92, drawn.mul(0.45).add(bubbles.mul(0.8)));
   const wave: Node = T.sin(run.mul((Math.PI * 2) / period)).mul(0.5).add(0.5);
-  const body: Node = edge.mul(torn.mul(0.9).add(0.1)).mul(T.mix(1 - contrast, 1, wave));
-  const streak: Node = T.saturate(body.mul(gaps.mul(0.7).add(0.3)).mul(T.mix(0.9, 1.0, T.saturate(kind))));
-  // (aKind 2) the sheet under the streaks: broad soft arrowheads, their points leading downstream, torn by the foam
+  // (aKind 0) a ribbon of foam: soft shoulders torn ragged, clumps of bubbles and long striations drawn out downstream,
+  // and broad holes that break it up; never a hard line anywhere
+  const torn: Node = T.texture(t.foam, T.vec2(run.div(12), side.mul(2.3))).b.sub(0.5);
+  const across: Node = uv.y.add(torn.mul(0.55));
+  const profile: Node = T.smoothstep(0.04, 0.46, across).mul(T.float(1).sub(T.smoothstep(0.54, 0.96, across)))
+    .mul(T.smoothstep(0.0, 0.16, uv.y)).mul(T.float(1).sub(T.smoothstep(0.84, 1.0, uv.y)));
+  const clump: Node = T.texture(t.foam, T.vec2(run.div(12.5), uv.y.mul(0.8).add(side))).r;
+  const fine: Node = T.texture(t.foam, T.vec2(run.div(4.6), uv.y.mul(1.6).add(side.mul(3.1)))).r;
+  const drawn: Node = T.texture(t.foam, T.vec2(uv.y.mul(0.4).add(side.mul(1.3)), run.div(29))).g;
+  const holes: Node = T.smoothstep(0.26, 0.66, T.texture(t.foam, T.vec2(run.div(23), uv.y.mul(0.55).add(side.mul(1.7)))).b);
+  const foamy: Node = T.smoothstep(0.26, 0.92, clump.mul(0.62).add(fine.mul(0.42)).add(drawn.mul(0.26)));
+  const ribbon: Node = T.saturate(
+    profile.mul(info.y).mul(foamy.mul(holes.mul(0.72).add(0.28)).mul(0.95).add(0.18)).mul(T.mix(1 - contrast, 1, wave)),
+  );
+  // (aKind 2) the sheet under the ribbons: broad soft arrowheads, their points leading downstream, torn by the foam
   const off: Node = uv.y.mul(2).sub(1).abs();
   const head: Node = T.smoothstep(0.62, 1.0, T.sin(run.add(off.mul(13)).mul((Math.PI * 2) / period)).mul(0.5).add(0.5));
   const water: Node = T.texture(t.foam, T.vec2(run.div(8), uv.y.mul(1.7).add(side))).b;
@@ -787,15 +816,12 @@ export function currentMaterial(
   // `water` averages one); the steady part under it only lifts the whole stretch
   const tint = [0.3, 0.78, 0.92] as const;
   const luma = 0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2];
-  // (it comes in only some way ahead: close under the camera the swell cuts a flat sheet into hard dark shapes)
-  const ahead: Node = T.smoothstep(14, 34, T.length(T.cameraPosition.sub(p)));
+  const ahead: Node = T.smoothstep(7, 22, T.length(T.cameraPosition.sub(p)));
   const sheet: Node = head.mul(sheetContrast / luma).add(0.07).mul(water.mul(1.5).add(0.25))
-    .mul(T.float(1).sub(T.smoothstep(0.55, 1.0, off))).mul(ahead);
-  const isSheet: Node = T.step(1.5, kind);
-  m.colorNode = T.mix(
-    T.mix(T.vec3(0.34, 0.7, 0.86), T.vec3(0.86, 0.97, 1.0), T.saturate(torn.add(kind.mul(0.25)))), T.vec3(...tint), isSheet,
-  );
-  m.opacityNode = T.mix(streak, T.saturate(sheet), isSheet);
+    .mul(T.float(1).sub(T.smoothstep(0.35, 1.0, off.add(torn.mul(0.5))))).mul(ahead);
+  const isSheet: Node = T.step(1.5, info.x);
+  m.colorNode = T.mix(T.mix(T.vec3(0.24, 0.56, 0.74), T.vec3(0.76, 0.9, 0.97), foamy), T.vec3(...tint), isSheet);
+  m.opacityNode = T.mix(ribbon, T.saturate(sheet), isSheet);
   return m;
 }
 

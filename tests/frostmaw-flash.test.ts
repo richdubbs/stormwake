@@ -32,7 +32,7 @@ const DECLARED: Record<string, PatternSpec> = {
   'frostmaw:blaze': { name: 'frostmaw:blaze', periodM: 90, scrollMps: 0, contrast: 0.9, area: 0.01 },
   'frostmaw:iceGlint': { name: 'frostmaw:iceGlint', periodM: 14, scrollMps: 0, contrast: 0.6, area: 0.008 },
   'frostmaw:wakeFoam': { name: 'frostmaw:wakeFoam', periodM: 26, scrollMps: 2, contrast: 0.7, area: 0.015 },
-  'frostmaw:current': { name: 'frostmaw:current', periodM: 18, scrollMps: 7, contrast: 0.45, area: 0.016 },
+  'frostmaw:current': { name: 'frostmaw:current', periodM: 18, scrollMps: 7, contrast: 0.09, area: 0.07 },
   'frostmaw:currentSheet': { name: 'frostmaw:currentSheet', periodM: 18, scrollMps: 7, contrast: 0.09, area: 0.08 },
   'frostmaw:splash': { name: 'frostmaw:splash', periodM: 60, scrollMps: 0, contrast: 0.6, area: 0.02 },
   'frostmaw:wallBase': { name: 'frostmaw:wallBase', periodM: 6, scrollMps: 0, contrast: 0.08, area: 0.05 },
@@ -57,7 +57,7 @@ describe('frostmaw registered patterns', () => {
         expect(p.contrast <= PATTERN_MAX_CONTRAST || patternHz(p) <= PATTERN_MAX_HZ, p.name).toBe(true);
       }
     }
-    for (const p of [PATTERNS.auroraRays, PATTERNS.caveAurora, PATTERNS.iceVeins, PATTERNS.currentSheet, PATTERNS.wallBase]) {
+    for (const p of [PATTERNS.auroraRays, PATTERNS.caveAurora, PATTERNS.iceVeins, PATTERNS.current, PATTERNS.currentSheet, PATTERNS.wallBase]) {
       expect(p.area, p.name).toBeGreaterThan(0.04);
       expect(p.contrast <= PATTERN_MAX_CONTRAST || patternHz(p) <= PATTERN_MAX_HZ, p.name).toBe(true);
     }
@@ -67,7 +67,7 @@ describe('frostmaw registered patterns', () => {
   });
 
   it('the small bright emitters stay small: well under the exemption area', () => {
-    for (const p of [PATTERNS.lanterns, PATTERNS.buoys, PATTERNS.blaze, PATTERNS.iceGlint, PATTERNS.wakeFoam, PATTERNS.current, PATTERNS.splash]) {
+    for (const p of [PATTERNS.lanterns, PATTERNS.buoys, PATTERNS.blaze, PATTERNS.iceGlint, PATTERNS.wakeFoam, PATTERNS.splash]) {
       expect(p.area, p.name).toBeLessThanOrEqual(PATTERN_SMALL_AREA);
     }
   });

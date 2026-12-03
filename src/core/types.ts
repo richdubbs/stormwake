@@ -367,6 +367,11 @@ export interface WaterOptics {
   foamColor: string;
   causticStrength: number;
   causticDepth: number; // m
+  /**
+   * Opt-in: where a banked channel's low edge dips under sea level, the horizon sheet is taken down under it too. Without
+   * this the sheet stays at sea level and covers the low side of the corner (route edge, buoys and a boat driving there).
+   */
+  sinkBankedSea?: boolean;
 }
 
 export interface EnvironmentSpec {

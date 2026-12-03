@@ -1,11 +1,14 @@
 /**
  * FROSTMAW FJORD boosters: meltwater currents instead of nozzles and pipes. Along each stretch a faint sheet of lighter water
- * carries broad soft arrowheads downstream ('frostmaw:currentSheet'), with thin broken foam streaks drawn out over it and
- * slanting in toward the middle ('frostmaw:current'); leaning ice fins with small lamps line both banks, and the open-air
- * 'penstock' of the cascade is marked by lit ice stakes on its banks, with nothing overhead.
+ * carries broad soft arrowheads downstream ('frostmaw:currentSheet'), and a few wide ribbons of broken foam, drawn out down
+ * the flow and tapering away at both ends, ride on it ('frostmaw:current'); both are tessellated and ride the course's waves
+ * (see currentMaterial), so the swell never cuts them into slivers. Leaning ice fins with small lamps line both banks, and the
+ * open-air 'penstock' of the cascade is marked by lit ice stakes on its banks, with nothing overhead.
  */
 import * as THREE from 'three/webgpu';
 import type { BoosterDef } from '../../../../core/types';
+import { createTrackSample } from '../../../../core/types';
+import { swellScale } from '../../../../water/AnalyticalWaves';
 import { LFrame } from '../../dynamic/propGeo';
 import type { BuildContext, DynamicPart, SceneryModule } from '../../kit/types';
 import { PAL, PATTERNS, Owned, slowPulse } from '../kit';
@@ -15,97 +18,108 @@ import { shard } from '../shapes';
 import { KitOut } from './out';
 import { lite } from './truss';
 
+/** One station of a strip of surface water: its distance down the current, centre and half width (m), and end fade. */
+interface Row { s: number; u: number; half: number; fade: number }
+
+/** Strips of foam and light lying on the water, tessellated finely enough both ways to follow the swell. */
 class Strips {
   private readonly pos: number[] = [];
   private readonly uv: number[] = [];
-  private readonly kind: number[] = [];
+  private readonly info: number[] = [];
   private readonly idx: number[] = [];
-  /** A ribbon through `pts` (world), half width vector `sides` at each point; `us` = metres along the current per point. */
-  add(pts: THREE.Vector3[], sides: THREE.Vector3[], us: number[], kind: number): void {
+  private readonly sample = createTrackSample();
+  constructor(private readonly ctx: BuildContext) {}
+  /** A strip of `cols` panels across, through `rows`, at height `lift` over the still water of `branch`. */
+  add(branch: number, rows: readonly Row[], cols: number, lift: number, kind: number): void {
     const base = this.pos.length / 3;
-    pts.forEach((p, i) => {
-      const s = sides[i]!;
-      this.pos.push(p.x - s.x, p.y - s.y, p.z - s.z, p.x + s.x, p.y + s.y, p.z + s.z);
-      this.uv.push(us[i]!, 0, us[i]!, 1);
-      this.kind.push(kind, kind);
-    });
-    for (let i = 0; i + 1 < pts.length; i++) { const a = base + i * 2; this.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    for (const r of rows) {
+      const q = this.ctx.spline.sampleAt(branch, r.s, r.u, this.sample);
+      const scale = swellScale(q.waves, q.slope);
+      for (let i = 0; i <= cols; i++) {
+        const t = i / cols;
+        const f = this.ctx.frame(branch, r.s, r.u + (t * 2 - 1) * r.half, lift);
+        this.pos.push(f.x, f.y, f.z);
+        this.uv.push(r.s, t);
+        this.info.push(kind, r.fade, scale);
+      }
+    }
+    for (let j = 0; j + 1 < rows.length; j++) {
+      for (let i = 0; i < cols; i++) {
+        const a = base + j * (cols + 1) + i; const c = a + cols + 1;
+        this.idx.push(a, a + 1, c, a + 1, c + 1, c);
+      }
+    }
   }
   get empty(): boolean { return this.idx.length === 0; }
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('aKind', new THREE.Float32BufferAttribute(this.kind, 1));
+    g.setAttribute('aInfo', new THREE.Float32BufferAttribute(this.info, 3));
     g.setIndex(this.idx);
     g.computeBoundingSphere();
+    // (the shader lifts it with the swell: the bounds must allow for that)
+    if (g.boundingSphere) g.boundingSphere.radius += 2;
     return g;
   }
 }
 
+/** Spacing of the strips' vertices along and across, m (coarser on the lighter presets). */
+const grain = (ctx: BuildContext): number => (lite(ctx.quality) ? 3.2 : 2.3);
+
+/** Lanes of the ribbons, as shares of the half width: few and wide, with clear dark water between them. */
+const LANES = [-0.56, -0.19, 0.21, 0.57] as const;
+
 function current(ctx: BuildContext, def: BoosterDef, i: number, strips: Strips): void {
   const rnd = ctx.rng(`frost:current:${i}`);
-  const frame = (s: number, u: number, h: number): THREE.Vector3 => {
-    const f = ctx.frame(def.branch, s, u, h);
-    return new THREE.Vector3(f.x, f.y, f.z);
-  };
-  const across = (s: number, w: number): THREE.Vector3 => {
-    const f = ctx.frame(def.branch, s, 0, 0);
-    return new THREE.Vector3(f.rx * w, 0, f.rz * w);
-  };
-  // thin broken streaks of foam drawn out down the current, each drawing a little toward the middle as it runs
-  const streak = (s0: number, len: number, u0: number, u1: number, w: number, h: number, kind: number, wobble: number): void => {
-    const pts: THREE.Vector3[] = []; const sides: THREE.Vector3[] = []; const us: number[] = [];
-    for (let j = 0; j <= 9; j++) {
-      const t = j / 9;
-      const sj = s0 + len * t;
-      const hw = ctx.frame(def.branch, sj, 0, 0).halfWidth;
-      pts.push(frame(sj, (u0 + (u1 - u0) * t) * hw + Math.sin(sj * 0.47 + wobble) * 0.55 + Math.sin(sj * 1.13 + wobble * 2.3) * 0.22, h));
-      // thin at the tail, fullest two thirds of the way down, closing again at the head, ragged in between
-      sides.push(across(sj, (w / 2) * Math.max(0.05, Math.sin(Math.PI * Math.pow(t, 1.5)) * (0.78 + 0.34 * Math.sin(sj * 1.9 + wobble)))));
-      us.push(sj);
+  const step = grain(ctx);
+  // a ribbon of broken foam drawn out down the current, drawing a little toward the middle as it runs
+  const ribbon = (s0: number, len: number, u0: number, u1: number, width: number, lift: number, wobble: number): void => {
+    const n = Math.max(6, Math.ceil(len / step));
+    const rows: Row[] = [];
+    for (let j = 0; j <= n; j++) {
+      const t = j / n;
+      const s = s0 + len * t;
+      const hw = ctx.frame(def.branch, s, 0, 0).halfWidth;
+      const u = (u0 + (u1 - u0) * t) * hw + Math.sin(s * 0.13 + wobble) * 0.95 + Math.sin(s * 0.34 + wobble * 2.3) * 0.34;
+      // thin at the tail, fullest past the middle, closing again at the head, ragged in between
+      const swell = Math.pow(Math.max(0, Math.sin(Math.PI * Math.pow(t, 0.85))), 0.75);
+      const half = (width / 2) * Math.max(0.12, swell * (0.84 + 0.22 * Math.sin(s * 0.83 + wobble * 1.7)));
+      rows.push({ s, u, half, fade: Math.min(1, t / 0.28, (1 - t) / 0.2) });
     }
-    strips.add(pts, sides, us, kind);
+    strips.add(def.branch, rows, Math.max(2, Math.round(width / step) + 1), lift, 0);
   };
-  const lanes = [-0.72, -0.55, -0.37, -0.21, -0.07, 0.1, 0.26, 0.41, 0.58, 0.75];
-  lanes.forEach((lane, k) => {
-    for (let s = def.s0 + rnd() * 13; s < def.s1 - 9; s += 13 + rnd() * 16) {
-      const len = Math.min(def.s1 - s, 7 + rnd() * 12);
-      const u = lane + (rnd() - 0.5) * 0.09;
-      streak(s, len, u, u * (0.84 + rnd() * 0.1), 0.55 + rnd() * rnd() * 1.15, 0.12 + (k % 4) * 0.011, 0, k + s);
+  LANES.forEach((lane, k) => {
+    for (let s = def.s0 + 3 + rnd() * 19; s < def.s1 - 15;) {
+      const len = Math.min(def.s1 - 3 - s, 18 + rnd() * 17);
+      const u = lane + (rnd() - 0.5) * 0.15;
+      ribbon(s, len, u, u * (0.82 + rnd() * 0.14), 2.7 + rnd() * 2.1, 0.13 + (k % 4) * 0.012, k * 7.3 + s);
+      s += len + 7 + rnd() * 15;
     }
   });
-  // the pull of the current: slim lines slanting in from each side in turn, never meeting in a solid arrow head
-  const p = PATTERNS.current;
-  for (let s = def.s0 + 10, k = 0; s < def.s1 - 12; s += p.periodM / 2, k++) {
-    const sd = k % 2 === 0 ? -1 : 1;
-    const from = sd * (0.56 + rnd() * 0.18);
-    streak(s + rnd() * 3, 9 + rnd() * 4, from, sd * (0.1 + rnd() * 0.12), 0.8 + rnd() * 0.45, 0.17, 1, k * 1.7);
-  }
 }
 
-/** Height of the current's sheet over the still water, m: enough that the small swell rarely stands through it. */
-const SHEET_LIFT = 0.24;
+/** Height of the current's sheet over the water, m. */
+const SHEET_LIFT = 0.1;
 
 /**
- * The body of the current under its streaks: a faint sheet of lighter meltwater over the middle of the channel, closing to
+ * The body of the current under its ribbons: a faint sheet of lighter meltwater over the middle of the channel, closing to
  * points at both ends of the stretch, on which broad soft arrowheads slide downstream (the material draws them), so a booster
  * reads as a booster from a long way off while the water stays visible through it.
  */
 function sheet(ctx: BuildContext, def: BoosterDef, strips: Strips): void {
-  const n = Math.max(6, Math.ceil((def.s1 - def.s0) / 4));
-  const pts: THREE.Vector3[] = []; const sides: THREE.Vector3[] = []; const us: number[] = [];
+  const step = grain(ctx);
+  const n = Math.max(6, Math.ceil((def.s1 - def.s0) / step));
+  const rows: Row[] = [];
+  let widest = 0;
   for (let j = 0; j <= n; j++) {
     const s = def.s0 + ((def.s1 - def.s0) * j) / n;
-    const f = ctx.frame(def.branch, s, 0, SHEET_LIFT);
-    const end = Math.min(1, (s - def.s0) / 16, (def.s1 - s) / 16);
-    const half = f.halfWidth * 0.52 * Math.max(0.03, Math.sqrt(Math.max(0, end)));
-    const at = ctx.frame(def.branch, s, half, SHEET_LIFT); // (the corner's bank lifts one edge over the other)
-    pts.push(new THREE.Vector3(f.x, f.y, f.z));
-    sides.push(new THREE.Vector3(at.x - f.x, at.y - f.y, at.z - f.z));
-    us.push(s);
+    const end = Math.max(0, Math.min(1, (s - def.s0) / 16, (def.s1 - s) / 16));
+    const half = ctx.frame(def.branch, s, 0, 0).halfWidth * 0.52 * Math.max(0.03, Math.sqrt(end));
+    widest = Math.max(widest, half);
+    rows.push({ s, u: 0, half, fade: end });
   }
-  strips.add(pts, sides, us, 2);
+  strips.add(def.branch, rows, Math.max(4, Math.round((widest * 2) / step)), SHEET_LIFT, 2);
 }
 
 function banks(ctx: BuildContext, def: BoosterDef, i: number): void {
@@ -136,7 +150,7 @@ export const buildFrostBoosters: SceneryModule = (ctx) => {
   const defs = ctx.layout.boosters;
   if (defs.length === 0) return;
   const owned = new Owned();
-  const strips = new Strips();
+  const strips = new Strips(ctx);
   defs.forEach((def, i) => {
     if (def.s1 - def.s0 < 8) return;
     sheet(ctx, def, strips);

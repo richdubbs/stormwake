@@ -86,6 +86,8 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
     optics: {
       extinction: [0.5, 0.2, 0.1], inscatter: [0.006, 0.028, 0.068], sssColor: '#3aa9c8', sssIntensity: 0.75,
       shallowColor: '#2a7590', deepColor: '#020a1a', foamColor: '#eafcff', causticStrength: 0.25, causticDepth: 8,
+      // (several corners bank down below sea level: without this the horizon sheet covers their low side)
+      sinkBankedSea: true,
     },
     environment: {
       sunElevationDeg: 4, sunAzimuthDeg: 200, sunColor: '#d6d2f4', sunIntensity: 1.28,
