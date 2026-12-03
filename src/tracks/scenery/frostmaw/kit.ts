@@ -12,7 +12,7 @@ import type { PatternSpec } from '../../../core/flashSafety';
 import { T, type Node } from '../../../rendering/vfx/tsl';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, TrackFrame } from '../kit/types';
-import { clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey } from './materials';
+import { clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey, floeTopMaterial } from './materials';
 import { frostTextures } from './textures';
 
 // ───────────────────────────── palette ─────────────────────────────
@@ -315,6 +315,8 @@ export interface FrostShared {
   readonly atlas: THREE.Material;
   /** The wet translucent top of an ice-floe ramp: clear ice without its snow cap. */
   readonly deck: THREE.Material;
+  /** The dark wet top of a floe ramp. */
+  readonly floe: THREE.Material;
   /** The shadowed walls of a fissure in the ice. */
   readonly fissure: THREE.Material;
   /** Fused ice grown by running water: the veils, columns and frozen falls (through kit.customTerrain with the water level). */
@@ -354,6 +356,7 @@ export function shared(ctx: BuildContext): FrostShared {
     drapeLit: owned.own(drapeIceMaterial('frostmaw:caveDrape', 2.1)),
     atlas: owned.own(paintAtlasMaterial()),
     deck: owned.own(clearIceMaterial('frostmaw:deckIce', false)),
+    floe: owned.own(floeTopMaterial()),
     sapphire: owned.own(iceMaterial(0.07, '#1b4fb8', '#5aa8ff', 'frostmaw:sapphire')),
     pale: owned.own(iceMaterial(0.16, '#6fb6f2', '#eaf8ff', 'frostmaw:paleIce')),
     paint(name) {

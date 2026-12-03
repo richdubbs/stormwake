@@ -410,6 +410,8 @@ export const PAINT_ATLAS = {
   jetty: { color: '#8a6a50', rough: 0.86, metal: 0, bare: true },
   jettyPale: { color: '#ab9078', rough: 0.88, metal: 0, bare: true },
   crevice: { color: '#5b93b4', rough: 0.3, metal: 0, bare: true },
+  /** The deep cracks of a floe ramp's wet top. */
+  rift: { color: '#16405f', rough: 0.2, metal: 0, bare: true },
 } as const satisfies Record<string, Paint>;
 export type PaintKey = keyof typeof PAINT_ATLAS;
 export const PAINT_KEYS = Object.keys(PAINT_ATLAS) as PaintKey[];
@@ -524,6 +526,33 @@ export function clearIceMaterial(name = 'frostmaw:clearIce', snowOnTop = true): 
   const body: Node = albedo.mul(fresnel(2.5).mul(0.34).add(0.15));
   m.emissiveNode = body.add(col('#2fd0ee').mul(below.mul(0.55))).add(col('#bfefff').mul(ring.mul(0.22)));
   m.normalNode = bentNormal(triSlope(t.iceN, 6.5, 6.5, 0.15).mul(1.25).mul(snowMask.oneMinus()).add(triSlope(t.snowN, 5, 5, 0.3).mul(snowMask.mul(0.6))));
+  return m;
+}
+
+// ───────────────────────────── the wet top of a floe ramp ─────────────────────────────
+
+/**
+ * The swept top of a floe a boat runs up: dark wet blue ice with depth in it, a few pale veins of trapped air, and rime blown over
+ * it in soft ragged dustings. Much darker than the snow heaped beside it, so the way up reads as one broad wet slab. Static.
+ */
+export function floeTopMaterial(name = 'frostmaw:floeTop'): THREE.MeshStandardNodeMaterial {
+  const t = frostTextures();
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.name = name;
+  const wide: Node = tri(t.ice, 23, 23, 0.61);
+  const mid: Node = tri(t.ice, 8.5, 8.5, 0.37);
+  const fine: Node = tri(t.ice, 3.1, 3.1, 0.13);
+  const tone: Node = T.saturate(wide.a.mul(0.62).add(mid.r.mul(0.34)).add(fine.b.sub(0.5).mul(0.22)));
+  let ice: Node = T.mix(col('#1b5479'), col('#34779a'), T.smoothstep(0.28, 0.55, tone));
+  ice = T.mix(ice, col('#62a4c4'), T.smoothstep(0.58, 0.82, tone));
+  ice = T.mix(ice, col('#a9cfe1'), mid.g.mul(T.smoothstep(0.52, 0.82, wide.b)).mul(0.4));
+  const rime: Node = T.smoothstep(0.6, 0.84, wide.b.mul(0.55).add(mid.a.mul(0.5)).add(fine.r.sub(0.5).mul(0.3)));
+  const albedo: Node = T.mix(ice, col('#a5bfd4'), rime.mul(0.85));
+  m.colorNode = albedo;
+  m.roughnessNode = T.mix(fine.r.mul(0.14).add(0.16), T.float(0.82), rime);
+  m.metalnessNode = T.float(0);
+  m.emissiveNode = albedo.mul(fresnel(3).mul(0.22).add(0.15)).add(bounce(albedo, 0.05));
+  m.normalNode = bentNormal(triSlope(t.iceN, 8.5, 8.5, 0.37).mul(0.42).add(triSlope(t.snowN, 3.1, 3.1, 0.13).mul(rime.mul(0.4).add(0.08))));
   return m;
 }
 

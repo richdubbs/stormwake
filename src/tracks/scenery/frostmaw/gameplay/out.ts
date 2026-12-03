@@ -15,6 +15,8 @@ export interface Out {
   ice(waterY: number): GeoBuilder;
   /** The same ice swept clear of snow: the wet top of a ramp. */
   deck(waterY: number): GeoBuilder;
+  /** The dark wet top of a floe ramp. */
+  floe(): GeoBuilder;
   /** The course's terrain materials; `waterY` is the local water level (-1000 away from water). */
   terrain(kind: MaterialKind, waterY: number): GeoBuilder;
   /** Painted solids (snow lies on them by itself). */
@@ -26,6 +28,7 @@ export class KitOut implements Out {
   constructor(private readonly ctx: BuildContext, private readonly x: number, private readonly z: number) {}
   ice(waterY: number): GeoBuilder { const b = this.ctx.kit.customTerrain(shared(this.ctx).clear, this.x, this.z); b.waterY = waterY; return b; }
   deck(waterY: number): GeoBuilder { const b = this.ctx.kit.customTerrain(shared(this.ctx).deck, this.x, this.z); b.waterY = waterY; return b; }
+  floe(): GeoBuilder { return this.ctx.kit.custom(shared(this.ctx).floe, this.x, this.z, false); }
   terrain(kind: MaterialKind, waterY: number): GeoBuilder { const b = this.ctx.kit.terrain(kind, this.x, this.z); b.waterY = waterY; return b; }
   paint(key: PaintKey): GeoBuilder { const b = this.ctx.kit.customTerrain(shared(this.ctx).atlas, this.x, this.z, key); b.waterY = paintIndex(key); return b; }
   glow(color: string, intensity: number): GeoBuilder { return this.ctx.kit.emissive(color, intensity, this.x, this.z); }
@@ -54,6 +57,7 @@ export class GroupOut implements Out {
     const b = this.get('ice', () => shared(this.ctx).clear, true, true); b.waterY = waterY; return b;
   }
   deck(waterY: number): GeoBuilder { const b = this.get('deck', () => shared(this.ctx).deck, true, true); b.waterY = waterY; return b; }
+  floe(): GeoBuilder { return this.get('floe', () => shared(this.ctx).floe, false, false); }
   terrain(kind: MaterialKind, waterY: number): GeoBuilder {
     if (this.dry) return this.get('drift', () => shared(this.ctx).pale, true, false);
     const b = this.get(`t:${kind}`, () => this.ctx.kit.terrainMaterial(kind), true, true); b.waterY = waterY; return b;

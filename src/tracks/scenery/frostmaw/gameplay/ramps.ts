@@ -2,8 +2,9 @@
  * FROSTMAW FJORD ramps. The physics wedge of every ramp (src/tracks/ramps.ts) is untouched and every deck's top lies exactly on it
  * (nothing inside the footprint stands more than 3 cm proud); the bodies are the course's own:
  *
- *  'stone'  thick tilted ice floes (the vault feeder, the floe jump, and the slab the calving drops): a ragged floe of cracked wet
- *           plates and packed snow over broken blue flanks, lamp stakes beside it and a few lamps sunk into its lip.
+ *  'stone'  thick tilted ice floes (the vault feeder, the floe jump, and the slab the calving drops): one broad slab of dark wet
+ *           ice with a few wandering cracks, snow drifted and broken plates heaved up along its sides, thick fractured flanks,
+ *           lamp stakes beside it and a few lamps sunk into its lip.
  *  'reef'   the icebreaker's bow wave and stern wake: heaped dark water, rounded down its flanks, with broken foam sliding off it
  *           and a curling crest of foam breaking over the lip, spray, buoys and brash ice riding alongside.
  *  'wood'   the skerry hop: an old timber jetty ramp on piles and steel floats, planked, drifted with snow.
@@ -70,14 +71,17 @@ function patch(r: R, out: number[], x: number, z: number, rx: number, rz: number
   const mid: P3 = [x, topY(r, z) + crown, z];
   const a0 = r.rnd() * 6.28;
   const ring: P3[] = [];
-  for (let k = 0; k < sides; k++) {
-    const a = a0 + (k / sides) * Math.PI * 2;
-    const q = 0.62 + r.rnd() * 0.55;
+  const n = sides + 5;
+  const lobe = r.rnd() * 6.28; const nick = r.rnd() * 6.28;
+  for (let k = 0; k < n; k++) {
+    const a = a0 + (k / n) * Math.PI * 2;
+    // lobed and nicked, so that no drift shows a straight side or reads as a cut-out shape
+    const q = 0.78 + 0.24 * Math.sin(a * 2 + lobe) + 0.14 * Math.sin(a * 5 + nick) + (r.rnd() - 0.5) * 0.34;
     const px = Math.max(-r.W / 2, Math.min(r.W / 2, x + Math.cos(a) * rx * q));
     const pz = Math.max(-r.L / 2 + 0.05, Math.min(r.L / 2, z + Math.sin(a) * rz * q));
     ring.push([px, topY(r, pz) + rim, pz]);
   }
-  for (let k = 0; k < sides; k++) top(out, mid, ring[k]!, ring[(k + 1) % sides]!);
+  for (let k = 0; k < n; k++) top(out, mid, ring[k]!, ring[(k + 1) % n]!);
 }
 
 /** The lip: a few short separate lamps sunk in the deck (never one lit line). */
@@ -144,73 +148,103 @@ function flank(r: R, g: GeoBuilder, edge: (t: number) => P3, n: [number, number]
   facets(g, r.F.base, out);
 }
 
+/** A crack across the wet top: a thin dark ribbon wandering from (x, z) along `heading`, tapering to nothing at both ends. */
+function crack(r: R, out: number[], x: number, z: number, heading: number, length: number, width: number, branch: boolean): void {
+  const steps = Math.max(3, Math.round(length / 0.75));
+  const pts: Array<[number, number]> = [[x, z]];
+  let a = heading;
+  for (let i = 1; i <= steps; i++) {
+    a += (r.rnd() - 0.5) * 1.25 + (heading - a) * 0.35;
+    const [px, pz] = pts[i - 1]!;
+    const step = (length / steps) * (0.6 + r.rnd() * 0.8);
+    const nx = px + Math.cos(a) * step;
+    const nz = pz + Math.sin(a) * step;
+    if (Math.abs(nx) > r.W / 2 - 0.9 || Math.abs(nz) > r.L / 2 - 0.5) break;
+    pts.push([nx, nz]);
+  }
+  if (pts.length < 3) return;
+  const side = (i: number, sd: number): P3 => {
+    const [px, pz] = pts[i]!;
+    const [qx, qz] = pts[Math.min(pts.length - 1, i + 1)]!;
+    const [ox, oz] = pts[Math.max(0, i - 1)]!;
+    const len = Math.hypot(qx - ox, qz - oz) || 1;
+    const half = (width * Math.pow(Math.sin((Math.PI * (i + 0.15)) / (pts.length - 0.7)), 0.7) * (0.7 + 0.6 * ((i * 7) % 3) / 2)) / 2;
+    const wx = px - ((qz - oz) / len) * half * sd;
+    const wz = pz + ((qx - ox) / len) * half * sd;
+    return [wx, topY(r, wz) + 0.016, wz];
+  };
+  for (let i = 0; i + 1 < pts.length; i++) {
+    top(out, side(i, -1), side(i, 1), side(i + 1, 1));
+    top(out, side(i, -1), side(i + 1, 1), side(i + 1, -1));
+  }
+  if (branch) {
+    const k = 1 + Math.floor(r.rnd() * (pts.length - 2));
+    const [bx, bz] = pts[k]!;
+    crack(r, out, bx, bz, heading + (r.rnd() < 0.5 ? -1 : 1) * (0.7 + r.rnd() * 0.6), length * (0.3 + r.rnd() * 0.25), width * 0.6, false);
+  }
+}
+
 /**
- * A tilted floe: its top exactly on the wedge, broken into plates of wet ice and wind-packed snow with shallow blue cracks between
- * them; its outline ragged (never short of the physics footprint by more than a plate edge, and broken ice fills what it leaves);
- * thick fractured flanks with columns of ice under them; lamp stakes beside it and a few lamps sunk into its lip.
+ * A tilted floe, one broad slab: its top exactly on the wedge, swept dark wet ice split by a few wandering cracks; its outline
+ * broken and thick, with fractured flanks, slabs heaved on edge into low pressure ridges beside it, snow drifted along both
+ * sides, lamp stakes off its edges and a few lamps sunk into its lip.
  */
 function floeRamp(r: R, salt: number): void {
   const { W, L, H, F, rnd, wy } = r;
-  const nx = Math.max(3, Math.round(W / 4.6));
-  const nz = Math.max(5, Math.round(L / 4.4));
-  const bite = Math.min(1.5, W * 0.09);
+  const nx = Math.max(6, Math.round(W / 2.3));
+  const nz = Math.max(9, Math.round(L / 2.3));
+  const bite = Math.min(0.85, W * 0.06);
+  /** How far the broken outline stands out (+) or is bitten in (-) at distance `t` round the edge. */
+  const jag = (t: number, k: number): number => {
+    const n = (fbm3(t * 0.31 + k, 1.3, salt, 3) - 0.5) * 3.4 + (rnd() - 0.5) * 0.8;
+    return Math.max(-bite, Math.min(1.1, n));
+  };
   const lattice: Array<Array<[number, number]>> = [];
   for (let j = 0; j <= nz; j++) {
     const row: Array<[number, number]> = [];
     for (let i = 0; i <= nx; i++) {
-      const x = i === 0 || i === nx ? (i === 0 ? -1 : 1) * (W / 2 + (rnd() - 0.6) * bite) : -W / 2 + (i / nx) * W + (rnd() - 0.5) * 0.66 * (W / nx);
-      const z = j === 0 ? L / 2 + (rnd() - 0.7) * 1.4 : j === nz ? -L / 2 + rnd() * 0.35 : L / 2 - (j / nz) * L + (rnd() - 0.5) * 0.66 * (L / nz);
+      const edgeX = i === 0 || i === nx;
+      const edgeZ = j === 0 || j === nz;
+      let x = -W / 2 + (i / nx) * W + (edgeX ? 0 : (rnd() - 0.5) * 0.6 * (W / nx));
+      let z = L / 2 - (j / nz) * L + (edgeZ ? 0 : (rnd() - 0.5) * 0.6 * (L / nz));
+      if (edgeX) { x = (i === 0 ? -1 : 1) * (W / 2 + jag(z, i)); z += (rnd() - 0.5) * 0.9; }
+      if (edgeZ) z = j === 0 ? L / 2 + jag(x, 40) * 0.8 : -L / 2 + Math.max(-0.08, rnd() * 0.5 - 0.15);
       row.push([x, z]);
     }
     lattice.push(row);
   }
-  const at = (i: number, j: number, lift: number): P3 => { const [x, z] = lattice[j]![i]!; return [x, topY(r, z) + lift, z]; };
-  const under: number[] = [];
-  const snowTop: number[] = [];
-  const iceTop: number[] = [];
+  const at = (i: number, j: number): P3 => { const [x, z] = lattice[j]![i]!; return [x, topY(r, z) - 0.004 + (fbm3(x * 0.7, 2, z * 0.7, 2) - 0.5) * 0.022, z]; };
+  const sheet: number[] = [];
   for (let j = 0; j < nz; j++) {
     for (let i = 0; i < nx; i++) {
-      const a = at(i, j, -0.045); const b = at(i + 1, j, -0.045); const c = at(i + 1, j + 1, -0.045); const d = at(i, j + 1, -0.045);
-      top(under, a, b, c);
-      top(under, a, c, d);
-      const quad: Array<[number, number]> = [lattice[j]![i]!, lattice[j]![i + 1]!, lattice[j + 1]![i + 1]!, lattice[j + 1]![i]!];
-      const split = rnd() < 0.24 ? (rnd() < 0.5 ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]]) : [[0, 1, 2, 3]];
-      for (const ids of split) {
-        const poly = ids.map((k) => quad[k]!);
-        const cx = poly.reduce((s, q) => s + q[0], 0) / poly.length;
-        const cz = poly.reduce((s, q) => s + q[1], 0) / poly.length;
-        const gap = 0.018 + rnd() * rnd() * 0.075;
-        const ring: P3[] = [];
-        for (let k = 0; k < poly.length; k++) {
-          const p = poly[k]!; const q = poly[(k + 1) % poly.length]!;
-          const pull = (x: number, z: number, by: number): P3 => {
-            const len = Math.hypot(cx - x, cz - z) || 1;
-            const px = x + ((cx - x) / len) * by; const pz = z + ((cz - z) / len) * by;
-            return [px, topY(r, pz) + (rnd() - 0.4) * 0.014, pz];
-          };
-          ring.push(pull(p[0], p[1], gap * 1.6));
-          // two jogs along each edge, bitten inward by different amounts
-          for (const t of [0.27, 0.52, 0.76]) ring.push(pull(p[0] + (q[0] - p[0]) * (t + (rnd() - 0.5) * 0.1), p[1] + (q[1] - p[1]) * (t + (rnd() - 0.5) * 0.1), gap * 0.4 + rnd() * rnd() * 0.46));
-        }
-        const snowy = fbm3(cx * 0.17 + salt, 3.1, cz * 0.17, 2) + (rnd() - 0.5) * 0.28 > 0.43;
-        const target = snowy ? snowTop : iceTop;
-        const mz = cz + (rnd() - 0.5);
-        const crown: P3 = [cx + (rnd() - 0.5), topY(r, mz) + (snowy ? 0.02 : 0.004), mz];
-        for (let k = 0; k < ring.length; k++) top(target, crown, ring[k]!, ring[(k + 1) % ring.length]!);
-      }
+      const a = at(i, j); const b = at(i + 1, j); const c = at(i + 1, j + 1); const d = at(i, j + 1);
+      if (rnd() < 0.5) { top(sheet, a, b, c); top(sheet, a, c, d); } else { top(sheet, a, b, d); top(sheet, b, c, d); }
     }
   }
-  facets(r.out.paint('crevice'), F.base, under);
-  // wind-blown snow lying across the wet plates and heaped toward the edges
-  for (let k = 0; k < Math.round((W * L) / 40); k++) {
-    const edge = k % 3 === 0;
-    const x = edge ? (rnd() < 0.5 ? -1 : 1) * (W / 2 - 0.5 - rnd() * 1.2) : (rnd() - 0.5) * (W - 3);
-    const z = (rnd() - 0.5) * (L - 3);
-    patch(r, snowTop, x, z, 0.45 + rnd() * 1.1, 0.7 + rnd() * 1.7, 0.012 + rnd() * 0.004, 0.027, 7);
+  facets(r.out.floe(), F.base, sheet);
+  // a few long cracks, no two alike and none of them square to the ramp
+  const cracks: number[] = [];
+  const long = Math.max(4, Math.round((W * L) / 110));
+  for (let k = 0; k < long; k++) {
+    const fromSide = k % 3 !== 2;
+    const sd = k % 2 === 0 ? -1 : 1;
+    const z = L / 2 - 2 - ((k + rnd() * 0.7) / long) * (L - 4);
+    const x = fromSide ? sd * (W / 2 - 1) : (rnd() - 0.5) * W * 0.5;
+    const heading = fromSide ? (sd < 0 ? 0 : Math.PI) + (rnd() - 0.5) * 1.3 : -Math.PI / 2 + (rnd() - 0.5) * 1.1;
+    crack(r, cracks, x, z, heading, 4 + rnd() * rnd() * Math.min(14, W * 0.65), 0.1 + rnd() * rnd() * 0.2, rnd() < 0.7);
   }
-  facets(r.out.deck(wy), F.base, iceTop);
-  // packed snow as bright as the floes': the clear ice's own snow cap (its waterline pushed well under, so none shows here)
-  facets(r.out.ice(wy - 4), F.base, snowTop);
+  facets(r.out.paint('rift'), F.base, cracks);
+  // snow drifted deep along both sides in long uneven tongues (out on the ice the floe material's own rime does the rest)
+  const drifts: number[] = [];
+  for (const sd of [-1, 1] as const) {
+    for (let z = L / 2 - 1.2; z > -L / 2 + 0.8; z -= 1.9 + rnd() * rnd() * 5) {
+      const rx = 0.35 + rnd() * rnd() * Math.min(2.4, W * 0.11);
+      patch(r, drifts, sd * (W / 2 - 0.25 - rx * 0.5), z, rx, 1 + rnd() * 2.4, 0.012, 0.027 + rnd() * 0.002, 9);
+    }
+  }
+  // broken tongues of it along the foot, where the floe comes out of the water: they draw its leading edge from far off
+  for (let x = -W / 2 + 1 + rnd(); x < W / 2 - 1; x += 2.6 + rnd() * 3.2) patch(r, drifts, x, L / 2 - 0.55, 0.8 + rnd() * 1.5, 0.4 + rnd() * 0.6, 0.014, 0.027, 8);
+  facets(r.out.terrain('plaster', -1000), F.base, drifts);
 
   const ice = r.out.ice(wy);
   const along = (pts: ReadonlyArray<[number, number]>) => (t: number): P3 => {
@@ -218,28 +252,36 @@ function floeRamp(r: R, salt: number): void {
     const i = Math.floor(f); const k = f - i;
     const x = pts[i]![0] + (pts[i + 1]![0] - pts[i]![0]) * k;
     const z = pts[i]![1] + (pts[i + 1]![1] - pts[i]![1]) * k;
-    return [x, topY(r, z) - 0.04, z];
+    return [x, topY(r, z) - 0.012, z];
   };
   for (const sd of [-1, 1] as const) {
     const rim = lattice.map((row) => row[sd < 0 ? 0 : nx]!);
-    flank(r, ice, along(rim), [sd, 0], rim.length * 3 - 3, 1.15, salt + sd * 5);
+    flank(r, ice, along(rim), [sd, 0], rim.length * 2 - 2, 1.25, salt + sd * 5);
     // columns of ice shoved up under the edge, none of them reaching the deck
-    for (let z = L / 2 - 4; z > -L / 2 + 1; z -= (lite(r.ctx.quality) ? 5.4 : 2.7) + rnd() * 2) {
+    for (let z = L / 2 - 4; z > -L / 2 + 1; z -= (lite(r.ctx.quality) ? 6.4 : 3.6) + rnd() * 2.4) {
       const h = topY(r, z);
       if (h < 0.55) continue;
-      const rad = 0.45 + rnd() * 0.5;
-      floeSlab(ice, F.m(sd * (W / 2 + 0.5 + rnd() * 0.6), h - 0.62 - rnd() * 0.7, z, 1, 1, 1, rnd() * 6, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5), rad * 1.25, 0.3 + rnd() * 0.3, 5, rnd);
-      shard(ice, F.m(sd * (W / 2 + 0.25 + rnd() * 0.35), -2.2, z + (rnd() - 0.5), 1, 1, 1, rnd() * 6), rad, rad * 0.62, h + 2.2 - 0.2 - rnd() * 0.4, 5, rnd, 0.22, 2);
+      const rad = 0.45 + rnd() * 0.55;
+      shard(ice, F.m(sd * (W / 2 + 0.35 + rnd() * 0.5), -2.2, z + (rnd() - 0.5), 1, 1, 1, rnd() * 6), rad, rad * 0.62, h + 2.2 - 0.25 - rnd() * 0.5, 5, rnd, 0.22, 2);
     }
   }
-  flank(r, ice, along(lattice[nz]!), [0, -1], nx * 4, 1.5, salt + 11);
-  flank(r, r.out.deck(wy - 4), along(lattice[0]!), [0, 1], nx * 3, 0.22, salt + 17);
-  // snow heaped along the broken edges, outside the way up
-  const drift = r.out.ice(wy - 4);
+  flank(r, ice, along(lattice[nz]!), [0, -1], nx * 2, 1.5, salt + 11);
+  flank(r, r.out.floe(), along(lattice[0]!), [0, 1], nx, 0.22, salt + 17);
+  // pressure ridges beside the way up: broken plates heaved on edge in uneven heaps, snow banked against them
+  const snow = r.out.terrain('plaster', -1000);
   for (const sd of [-1, 1] as const) {
-    for (let z = L / 2 - 2.5; z > -L / 2 + 1; z -= (lite(r.ctx.quality) ? 7 : 3.6) + rnd() * 2.4) {
-      const rad = 0.3 + rnd() * 0.36;
-      boulder(drift, F.m(sd * (W / 2 + 0.55 + rad), topY(r, z) - 0.28, z, rad * 1.2, rad * 0.55, rad * 1.9, rnd() * 0.4, Math.atan2(H, L)), salt + z + sd, 0.34);
+    for (let z = L / 2 - 1.5 - rnd() * 2; z > -L / 2 + 0.6; z -= (lite(r.ctx.quality) ? 4.8 : 2.6) + rnd() * rnd() * 5.5) {
+      const h = topY(r, z);
+      const plates = 1 + Math.floor(rnd() * 3);
+      for (let k = 0; k < plates; k++) {
+        const rad = 0.35 + rnd() * rnd() * 0.75;
+        const zz = z + (k - plates / 2) * rad * 0.9 + (rnd() - 0.5) * 0.5;
+        floeSlab(k === 0 ? ice : r.out.ice(wy - 4), F.m(sd * (W / 2 + 0.75 + rad * 0.45 + rnd() * 0.35), topY(r, zz) - 0.2 + rnd() * 0.22, zz, 1, 1, 1, rnd() * 6, (rnd() - 0.5) * 1.2, sd * (0.35 + rnd() * 0.75)), rad, 0.16 + rnd() * 0.16, 5, rnd);
+      }
+      if (rnd() < 0.75) {
+        const rad = 0.35 + rnd() * 0.45;
+        boulder(snow, F.m(sd * (W / 2 + 0.55 + rad * 0.8), h - 0.34, z + (rnd() - 0.5) * 1.6, rad * 1.3, rad * 0.55, rad * 2.1, rnd() * 0.5, Math.atan2(H, L)), salt + z + sd, 0.4);
+      }
     }
   }
   // icicles under the lip and slabs broken off round the foot
@@ -263,7 +305,7 @@ function floeRamp(r: R, salt: number): void {
     F.point(x, 0.17, -L / 2 - 2.2, p);
     r.pads.add(p.x, p.y + rnd() * 0.02, p.z, 2.4, 2.1, r.yaw);
   }
-  stakes(r, 1.55, 'steel');
+  stakes(r, 2.05, 'steel');
   lipLamps(r);
 }
 
