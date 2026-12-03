@@ -8,7 +8,7 @@
 import * as THREE from 'three/webgpu';
 import type { WorldState } from '../../../core/contracts';
 import type { RampDef } from '../../../core/types';
-import { createRampPose } from '../../ramps';
+import { createRampPose, type RampPose } from '../../ramps';
 import { FloatSet } from '../dynamic/floating';
 import { LFrame } from '../dynamic/propGeo';
 import type { GeoBuilder } from '../kit/GeoBuilder';
@@ -74,22 +74,36 @@ function ribbon(points: ReadonlyArray<readonly [number, number, number]>, w0: nu
 
 // ───────────────────────────── the wake swells over the reef ramps ─────────────────────────────
 
+/** Ascending grid lines through every breakpoint, each stretch between two of them cut into equal parts no longer than `step`. */
+function gridLines(breaks: readonly number[], step: number): number[] {
+  const out: number[] = [breaks[0]!];
+  for (let k = 1; k < breaks.length; k++) {
+    const a = breaks[k - 1]!;
+    const b = breaks[k]!;
+    const n = Math.max(1, Math.ceil((b - a) / step));
+    for (let i = 1; i <= n; i++) out.push(i === n ? b : a + ((b - a) * i) / n); // the breakpoint itself, bit for bit
+  }
+  return out;
+}
+
 function swell(ctx: BuildContext, def: RampDef, rnd: () => number): { lipX: number; lipY: number; lipZ: number } {
   const pose = createRampPose(def, ctx.spline);
   const yaw = Math.atan2(-pose.fx, -pose.fz);
   const F = new LFrame(pose.x, pose.y, pose.z, yaw);
   const W = def.width; const L = def.length; const H = def.height;
   const step = 1.7;
-  const x0 = -W / 2 - 5; const x1 = W / 2 + 5;
-  const z0 = -L / 2 - 5; const z1 = L / 2 + 8;
-  const nx = Math.ceil((x1 - x0) / step) + 1;
-  const nz = Math.ceil((z1 - z0) / step) + 1;
+  // Grid lines run through the footprint's edges (-W/2, W/2, -L/2, L/2), so every cell is either wholly inside the lane (flat on the
+  // plane) or wholly outside it: a uniform grid straddles the edges and its interpolation lifts the shoulder ridge over the lane.
+  const xs = gridLines([-W / 2 - 5, -W / 2, W / 2, W / 2 + 5], step);
+  const zs = gridLines([-L / 2 - 5, -L / 2, L / 2, L / 2 + 8], step);
+  const nx = xs.length;
+  const nz = zs.length;
   const pts = new Float32Array(nx * nz * 3);
   const plane = (zc: number): number => H * (0.5 - Math.max(-L / 2, Math.min(L / 2, zc)) / L);
   for (let i = 0; i < nz; i++) {
-    const z = z0 + (i / (nz - 1)) * (z1 - z0);
+    const z = zs[i]!;
     for (let j = 0; j < nx; j++) {
-      const x = x0 + (j / (nx - 1)) * (x1 - x0);
+      const x = xs[j]!;
       const dx = Math.max(0, Math.abs(x) - W / 2);
       const dzF = Math.max(0, -L / 2 - z);
       const dzB = Math.max(0, z - L / 2);
@@ -123,9 +137,19 @@ function swell(ctx: BuildContext, def: RampDef, rnd: () => number): { lipX: numb
 
 interface FloeSite { x: number; y: number; z: number; yaw: number; r: number; th: number; s: number; u: number }
 
+/** True when a floe of radius `r` at (x, z) would overlap the footprint of a layout ramp: a floe drawn over a ramp's deck is a phantom (no collider). */
+function overRamp(poses: readonly RampPose[], x: number, z: number, r: number): boolean {
+  for (const p of poses) {
+    const dx = x - p.x; const dz = z - p.z;
+    if (Math.abs(dx * p.fx + dz * p.fz) < p.def.length / 2 + r + 0.5 && Math.abs(dx * p.rx + dz * p.rz) < p.def.width / 2 + r + 0.5) return true;
+  }
+  return false;
+}
+
 function floeSites(ctx: BuildContext, rnd: () => number, shipFrom: number, shipTo: number): FloeSite[] {
   const out: FloeSite[] = [];
   const density = ctx.q.density;
+  const poses = ctx.layout.ramps.map((def) => createRampPose(def, ctx.spline));
   for (let s = STRAIT_RANGE[0]; s < STRAIT_RANGE[1]; s += 11 / density) {
     for (const side of [-1, 1] as const) {
       if (rnd() < 0.45) continue;
@@ -134,7 +158,8 @@ function floeSites(ctx: BuildContext, rnd: () => number, shipFrom: number, shipT
       if (side === -1 && s > shipFrom - 12 && s < shipTo + 12) continue;
       const u = side * (wide - 5 - rnd() * 11);
       const f = mainFrame(ctx, s + (rnd() - 0.5) * 6, u, 0);
-      out.push({ x: f.x, y: f0.cy, z: f.z, yaw: rnd() * TAU, r: 3 + rnd() * 7.5, th: 0.9 + rnd() * 0.9, s, u });
+      const site: FloeSite = { x: f.x, y: f0.cy, z: f.z, yaw: rnd() * TAU, r: 3 + rnd() * 7.5, th: 0.9 + rnd() * 0.9, s, u };
+      if (!overRamp(poses, site.x, site.z, site.r)) out.push(site); // the random draws above are unchanged, so every other floe stays where it was
     }
   }
   return out;
