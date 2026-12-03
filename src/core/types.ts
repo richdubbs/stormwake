@@ -390,6 +390,8 @@ export interface EnvironmentSpec {
   lightning: boolean;
   /** Flash-safe discharges (src/core/flashSafety.ts): one or two strokes at least FLASH_MIN_ONSET_SPACING_S apart, soft attack. */
   lightningSafe?: boolean;
+  /** Scales how bright a discharge flashes (default 1), for a course whose spray and walls a full stroke turns white. */
+  lightningGain?: number;
   godRays: number; // 0..1
   /** Replaces the sunny / storm dome with the nebula sky. */
   skyStyle?: 'nebula';

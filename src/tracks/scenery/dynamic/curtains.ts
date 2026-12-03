@@ -10,6 +10,7 @@
 import * as THREE from 'three/webgpu';
 import type { CurtainDef } from '../../../core/types';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
+import { kowloonCurtain } from '../kowloon/looks/curtains';
 import {
   createFoamMaterial, LFrame, Owned, RibbonBatch, rockBlob, timeUniform, TAU,
 } from './propGeo';
@@ -115,7 +116,9 @@ export const buildCurtains: SceneryModule = (ctx) => {
   const owned = new Owned();
   const uTime = timeUniform();
   const foam = new RibbonBatch();
-  defs.forEach((def, i) => buildCurtain(ctx, def, i, owned, foam));
+  // a course may bring its own curtains: Kowloon's are separate pours from real sources, never one white sheet
+  const build = ctx.layout.id === 'kowloon' ? kowloonCurtain : buildCurtain;
+  defs.forEach((def, i) => build(ctx, def, i, owned, foam));
 
   const geo = foam.build();
   let foamMat: THREE.MeshBasicNodeMaterial | null = null;

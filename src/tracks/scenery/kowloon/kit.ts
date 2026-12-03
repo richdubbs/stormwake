@@ -12,6 +12,8 @@ import type { MaterialKind } from '../../../core/contracts';
 import type { BuildContext, LightSource } from '../kit/types';
 import { keyed } from '../terrain/styleKit';
 import { KOWLOON_CREST_KEYS, kowloonSecretMouthList, kowloonTerrainStyle } from './terrainStyle';
+import { ball, leanAt, L, staticDraw } from './city/draw';
+import { truss } from './city/models';
 
 /** The neon of the city. Hex strings: the emissive kit wants them as such. */
 export const PAL = {
@@ -320,6 +322,64 @@ export function post(b: GeoBuilder, x: number, y: number, z: number, r: number, 
   b.cylAt(x, y, z, r, r, h, seg, 'top');
 }
 
+interface ChannelNode { x: number; y: number; z: number; w: number; rx: number; rz: number; branch: number }
+
+/** Every channel's footprint with its water level: how high something may stand at (x, z) without reaching a channel there. */
+export class Headroom {
+  private readonly cells = new Map<number, ChannelNode[]>();
+  private static readonly memo = new WeakMap<object, Headroom>();
+
+  /** The course's footprint index, made once per runtime. */
+  static of(ctx: BuildContext): Headroom {
+    let h = Headroom.memo.get(ctx.kit);
+    if (!h) { h = new Headroom(ctx); Headroom.memo.set(ctx.kit, h); }
+    return h;
+  }
+
+  constructor(ctx: BuildContext) {
+    for (let b = 0; b < ctx.spline.branchCount; b++) {
+      for (const n of ctx.spline.samples(b)) {
+        const reach = n.w + 24;
+        const node: ChannelNode = { x: n.x, y: n.y - Math.abs(n.bankTan) * n.w, z: n.z, w: n.w, rx: n.rx, rz: n.rz, branch: b };
+        for (let ix = Math.floor((n.x - reach) / 32); ix <= Math.floor((n.x + reach) / 32); ix++) {
+          for (let iz = Math.floor((n.z - reach) / 32); iz <= Math.floor((n.z + reach) / 32); iz++) {
+            const k = (ix + 4096) * 8192 + (iz + 4096);
+            const l = this.cells.get(k);
+            if (l) l.push(node); else this.cells.set(k, [node]);
+          }
+        }
+      }
+    }
+  }
+
+  private near(x: number, z: number): ChannelNode[] | undefined {
+    return this.cells.get((Math.floor(x / 32) + 4096) * 8192 + (Math.floor(z / 32) + 4096));
+  }
+
+  /** Lowest water of any channel whose footprint, widened by `margin`, covers (x, z) (Infinity: none). */
+  water(x: number, z: number, margin: number): number {
+    let low = Infinity;
+    for (const n of this.near(x, z) ?? []) if ((n.x - x) ** 2 + (n.z - z) ** 2 < (n.w + margin) ** 2) low = Math.min(low, n.y);
+    return low;
+  }
+
+  /**
+   * Lowest water, not far under `floor`, of any channel whose water itself (inside its walls by `inset`) lies over or under the
+   * point (x, z): what something standing on `floor` there must stop short of. `own` leaves a channel out (the one a
+   * prop is built in). Infinity: nothing.
+   */
+  ceiling(x: number, z: number, floor: number, inset = 1, own = -1): number {
+    let low = Infinity;
+    for (const n of this.near(x, z) ?? []) {
+      if (n.branch === own || n.y < floor - 3 || n.y >= low) continue;
+      const dx = x - n.x; const dz = z - n.z;
+      const u = dx * n.rx + dz * n.rz; const along = dz * n.rx - dx * n.rz;
+      if (Math.abs(u) < n.w - inset && Math.abs(along) < 3) low = n.y;
+    }
+    return low;
+  }
+}
+
 // ───────────────────────────── lights ─────────────────────────────
 
 /** Register a light. The pool ranks every source by distance to the camera, so registering many costs nothing at run time. */
@@ -377,24 +437,54 @@ export interface SpanOptions {
   legs?: boolean;
 }
 
-/** A beam across the whole channel at main distance s, resting on legs against both walls. Returns its middle. */
+/**
+ * A lattice portal across the whole channel at main distance s: a box truss on lattice legs against both walls, its underside
+ * `height` over the water, separate pulsing lamp tubes with gaps between them, hanging chevron plates and hazard-painted feet.
+ * Returns its middle.
+ */
 export function spanBeam(ctx: BuildContext, s: number, o: SpanOptions): { x: number; y: number; z: number; len: number; yaw: number } {
   const { kit, spline } = ctx;
+  const draw = staticDraw(ctx);
   const l = edgeAt(spline, s, -1, -0.5, {} as EdgePoint);
   const r = edgeAt(spline, s, 1, -0.5, {} as EdgePoint);
   const dx = r.x - l.x; const dz = r.z - l.z;
   const len = Math.hypot(dx, dz);
+  const ux = dx / len; const uz = dz / len;
   const yaw = Math.atan2(-dz, dx);
   const y = Math.max(l.water, r.water) + o.height;
   const mx = (l.x + r.x) / 2; const mz = (l.z + r.z) / 2;
-  const steel = kit.surface('paintedSteel', mx, mz);
-  steel.boxAt(mx, y + 0.35, mz, len, 0.7, 0.9, yaw);
-  if (o.legs !== false) for (const p of [l, r]) steel.boxAt(p.x, (p.water + y) / 2, p.z, 0.8, y - p.water, 0.8, p.yaw);
-  if (o.strip) {
-    const b = kit.custom(o.strip, mx, mz);
-    b.uvScale = 0.012;
-    b.boxAt(mx, y - 0.08, mz, len - 1.2, 0.12, 0.6, yaw);
+  truss(draw, [l.x, y, l.z], [r.x, y, r.z], 1.7, 1.2, Math.max(6, Math.round(len / 3.2)), 'grey', 0.2);
+  if (o.legs !== false) {
+    const head = Headroom.of(ctx);
+    for (const p of [l, r]) {
+      // a leg that would come down into a hidden route is left off: the beam hangs over its mouth
+      if (head.ceiling(p.x, p.z, p.water - 2, 0.9) < p.water + 8) continue;
+      for (const k of [-0.6, 0.6]) draw.box(L.plain, 'steel', p.x - Math.sin(p.yaw) * k, (p.water - 1 + y + 1.7) / 2, p.z - Math.cos(p.yaw) * k, 0.42, y - p.water + 2.7, 0.3, p.yaw);
+      for (let h = p.water + 1, i = 0; h < y - 1.5; h += 2.2, i++) draw.beam(L.plain, 'steel', p.x - Math.sin(p.yaw) * (i % 2 ? 0.6 : -0.6), h, p.z - Math.cos(p.yaw) * (i % 2 ? 0.6 : -0.6), p.x + Math.sin(p.yaw) * (i % 2 ? 0.6 : -0.6), h + 2.2, p.z + Math.cos(p.yaw) * (i % 2 ? 0.6 : -0.6), 0.16);
+      draw.box(L.hazard, 'concrete', p.x, p.water + 0.6, p.z, 1.0, 2.0, 1.8, p.yaw);
+      ball(kit.emissive(PAL.amber, 3.0, p.x, p.z), draw.lite, p.x, y + 2.15, p.z, 0.32, 0.32, 0.32, 7, 4);
+    }
   }
-  kit.emissive(o.line, 2.6, mx, mz).boxAt(mx, y + 0.78, mz, len - 0.6, 0.1, 0.1, yaw);
+  // lamp tubes, each in its own housing under the truss with a clear gap to the next: never one bar of light across the view
+  const tubes = Math.max(3, Math.floor((len - 3) / 5.2));
+  for (let i = 0; i < tubes; i++) {
+    const k = (i + 0.5) / tubes;
+    const px = l.x + dx * k; const pz = l.z + dz * k;
+    draw.box(L.plain, 'black', px, y - 0.12, pz, 2.5, 0.16, 0.5, yaw);
+    if (o.strip) {
+      const b = kit.custom(o.strip, mx, mz);
+      b.uvScale = 0.012;
+      b.boxAt(px, y - 0.25, pz, 2.1, 0.1, 0.34, yaw);
+    }
+    leanAt(kit.emissive(o.line, 2.4, px, pz), px, y + 1.92, pz, 0.9, 0.12, 0.12, yaw);
+  }
+  // chevron plates hung under the truss, pointing down the course's middle
+  for (let k = -2; k <= 2; k++) {
+    const t = 0.5 + (k * 5.2) / len;
+    const px = l.x + dx * t; const pz = l.z + dz * t;
+    draw.box(L.plain, 'black', px, y + 0.85, pz, 2.2, 1.45, 0.16, yaw);
+    const g = kit.emissive(o.line, 2.4, px, pz);
+    for (const m of [-1, 1]) g.boxAt(px + ux * m * 0.38, y + 0.85, pz + uz * m * 0.38, 0.22, 1.05, 0.24, yaw, 0, -m * 0.72);
+  }
   return { x: mx, y, z: mz, len, yaw };
 }

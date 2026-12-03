@@ -19,6 +19,9 @@ import { GeoBuilder } from '../kit/GeoBuilder';
 import type { DynamicPart, SceneryModule } from '../kit/types';
 import { TAU, pointAt } from './kit';
 import { KOW_RATES } from './patterns';
+import { L } from './city/atlas';
+import { cityCode, cityMaterial, type PaintName } from './city/material';
+import { cityGeometry } from './city/draw';
 
 export interface SearchlightRig {
   readonly id: string;
@@ -59,26 +62,36 @@ const _coneM = new THREE.Matrix4();
 export const buildKowloonSearchlights: SceneryModule = (ctx) => {
   const { spline } = ctx;
 
-  // the hull and its lights (one geometry each, shared by every rig)
+  // the airframe and its lights (one geometry each, shared by every rig): a rounded cabin with its window band, engine housing,
+  // a tapering tail boom with fin, tailplane and tail rotor, skids, the mast and two long blades
   const hullB = new GeoBuilder();
-  hullB.sphereAt(0, 0, -0.5, 1.5, 1.3, 3.2, 10, 6);
-  hullB.boxAt(0, 0.4, 3.6, 0.5, 0.6, 6.0);
-  hullB.boxAt(0, 1.3, 6.4, 0.18, 2.0, 1.1);
-  for (const sx of [-1.2, 1.2]) {
-    hullB.boxAt(sx, -1.7, -0.3, 0.14, 0.14, 4.2);
-    hullB.boxAt(sx * 0.92, -1.1, -1.0, 0.1, 1.2, 0.1);
-    hullB.boxAt(sx * 0.92, -1.1, 0.6, 0.1, 1.2, 0.1);
+  hullB.uvScale = 1;
+  const stamp = (layer: number, paint: PaintName): GeoBuilder => { hullB.waterY = cityCode(layer, paint); return hullB; };
+  stamp(L.hull, 'shipSlate').sphereAt(0, 0, -0.5, 1.55, 1.35, 3.0, 12, 8);
+  stamp(L.corrugated, 'shipBlack').boxAt(0, 1.15, 0.5, 1.7, 0.8, 2.6);
+  stamp(L.hull, 'shipSlate').boxAt(0, 0.35, 3.8, 0.62, 0.72, 3.4);
+  stamp(L.hull, 'shipSlate').boxAt(0, 0.5, 6.6, 0.36, 0.44, 2.8);
+  stamp(L.plain, 'shipRed').boxAt(0, 1.45, 7.9, 0.14, 2.2, 1.0, 0, 0.35);
+  stamp(L.plain, 'shipRed').boxAt(0, 0.55, 6.9, 2.6, 0.1, 0.7);
+  for (const a of [0.4, 1.97]) stamp(L.plain, 'black').boxAt(0.3, 1.4, 8.1, 0.06, 2.0, 0.18, 0, a);
+  for (const sx of [-1.25, 1.25]) {
+    stamp(L.plain, 'steel').boxAt(sx, -1.78, -0.3, 0.16, 0.16, 4.4);
+    stamp(L.plain, 'steel').boxAt(sx * 0.9, -1.2, -1.2, 0.12, 1.25, 0.12, 0, 0, sx * 0.14);
+    stamp(L.plain, 'steel').boxAt(sx * 0.9, -1.2, 0.8, 0.12, 1.25, 0.12, 0, 0, sx * 0.14);
   }
-  hullB.cylAt(0, 1.2, -0.3, 0.2, 0.2, 0.9, 6, 'top');
-  hullB.boxAt(0, 2.2, -0.3, 14, 0.05, 0.5, 0.5);
-  hullB.boxAt(0, 2.2, -0.3, 14, 0.05, 0.5, -1.07);
-  const hullGeo = hullB.build(false);
+  stamp(L.plain, 'steel').cylAt(0, 1.4, -0.3, 0.2, 0.16, 0.95, 7, 'top');
+  stamp(L.plain, 'black').boxAt(0, 2.38, -0.3, 13.6, 0.06, 0.42, 0.5);
+  stamp(L.plain, 'black').boxAt(0, 2.38, -0.3, 13.6, 0.06, 0.42, -1.07);
+  const hullGeo = cityGeometry(hullB);
   hullB.clear();
   const lampB = new GeoBuilder();
   lampB.sphereAt(0, -1.3, -2.6, 0.38, 0.38, 0.38, 8, 5);
   lampB.sphereAt(-1.5, 0.2, -0.5, 0.2, 0.2, 0.2, 6, 4);
   lampB.sphereAt(1.5, 0.2, -0.5, 0.2, 0.2, 0.2, 6, 4);
-  lampB.sphereAt(0, 2.2, 6.9, 0.18, 0.18, 0.18, 6, 4);
+  lampB.sphereAt(0, 2.65, 7.9, 0.18, 0.18, 0.18, 6, 4);
+  // the lit cabin windows
+  for (const sx of [-1, 1]) for (const z of [-1.9, -0.9, 0.1]) lampB.boxAt(sx * (1.5 - Math.abs(z + 0.5) * 0.16), 0.28, z, 0.06, 0.42, 0.66, sx * (z + 0.5) * -0.14);
+  lampB.boxAt(0, 0.32, -3.3, 1.2, 0.44, 0.08);
   const lampGeo = lampB.build(false);
   lampB.clear();
 
@@ -90,8 +103,8 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
     ctx.root.add(mesh);
     return mesh;
   };
-  const hullM = make('kowloon:searchlights:hull', hullGeo, ctx.materials.surface('paintedSteel'));
-  const lampM = make('kowloon:searchlights:lamps', lampGeo, ctx.materials.emissive('#fff3e0', 4.0));
+  const hullM = make('kowloon:searchlights:hull', hullGeo, cityMaterial(ctx));
+  const lampM = make('kowloon:searchlights:lamps', lampGeo, ctx.materials.emissive('#fff3e0', 3.2));
 
   // the beams' pivot turns about the helicopter's vertical axis; each cone leans outward by the tilt that reaches the circle
   // (it depends on the rig's height), so the local matrix of beam i of rig ri is built once
@@ -109,7 +122,7 @@ export const buildKowloonSearchlights: SceneryModule = (ctx) => {
   // the fx library's soft additive shaft, white, with its (cached, shared) geometry and material, drawn as ONE instanced mesh of every
   // beam of every rig: instance k = ri * SEARCHLIGHT_BEAMS + i; the beam colours are instance colours (they multiply the shaft's white)
   const colours = ['#d6ecff', '#ffeccc'];
-  const proto = ctx.fx.beam({ radiusBottom: 0.5, radiusTop: 12, height: CONE_H, color: '#ffffff', intensity: 1.5, flicker: 0, nearFade: 20 });
+  const proto = ctx.fx.beam({ radiusBottom: 0.5, radiusTop: 7.5, height: CONE_H, color: '#ffffff', intensity: 0.72, flicker: 0, nearFade: 45 });
   const cones = new THREE.InstancedMesh(proto.geometry, proto.material as THREE.Material, SEARCHLIGHT_RIGS.length * SEARCHLIGHT_BEAMS);
   cones.name = 'kowloon:searchlightCone';
   cones.castShadow = false; cones.receiveShadow = false; cones.frustumCulled = false;

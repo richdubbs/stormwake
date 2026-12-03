@@ -6,6 +6,7 @@
  * Style follows layout.id (Solaris: marble / limestone / bronze; Ironvale: poured concrete / rusted steel).
  * Obstacles without `catastrophe` are merged into the kit; with one they are Groups shown at phase 2.
  */
+import { kowloonObstacleLook } from '../kowloon/looks/obstacles';
 import * as THREE from 'three/webgpu';
 import type { CatastropheRuntime, WorldState } from '../../../core/contracts';
 import type { ObstacleDef } from '../../../core/types';
@@ -788,7 +789,8 @@ export const buildObstacles: SceneryModule = (ctx) => {
       extras: [],
       fires: [],
     };
-    switch (def.kind) {
+    // a course may bring its own looks (same radius and height): Kowloon's are what its stretches call for
+    if (!(ctx.layout.id === 'kowloon' && kowloonObstacleLook(o))) switch (def.kind) {
       case 'column': (solaris ? columnSolaris : columnIronvale)(o); break;
       case 'pylon': (solaris ? pylonMonument : pylon)(o); break;
       case 'rock': rockSpire(o); break;

@@ -139,7 +139,11 @@ export const buildPickups: SceneryModule = (ctx: BuildContext) => {
   for (let i = 0; i < n; i++) {
     const kind = kinds[i]!;
     if (kind === 'gold') {
-      const beam = ctx.fx.beam({ radiusBottom: 0.9, radiusTop: 2.2, height: 320, color: '#ffd000', intensity: 2.6, flicker: 0.12 });
+      // Kowloon: among towers and under a storm ceiling a 320 m shaft reads as a stray yellow line in the sky; a short one still
+      // marks the canister from a long way off
+      const beam = ctx.fx.beam(ctx.layout.id === 'kowloon'
+        ? { radiusBottom: 0.7, radiusTop: 1.15, height: 24, color: '#ffd000', intensity: 1.5, flicker: 0.12 }
+        : { radiusBottom: 0.9, radiusTop: 2.2, height: 320, color: '#ffd000', intensity: 2.6, flicker: 0.12 });
       beam.position.set(px[i]!, py[i]! - 0.5, pz[i]!);
       beam.frustumCulled = true;
       owner.obj(beam, ctx.root);

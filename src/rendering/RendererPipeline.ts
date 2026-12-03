@@ -398,6 +398,7 @@ export class RendererPipeline implements IRendererPipeline {
 
     // lightning would bypass the flash governor, so the music-reactive sky never has it
     this.lightning.setSafe(environment.lightningSafe === true);
+    this.lightning.setGain(environment.lightningGain ?? 1);
     this.lightning.setEnabled(environment.lightning && !nebula);
     this.beams.configure(environment);
     this.lens.clear();

@@ -9,6 +9,9 @@
  *
  * Local frame: origin on the water at the gate centre, local -Z = direction of travel (boats arrive from
  * +Z), +X = right. The opening spans width x height; the door rises into the gate-house above it.
+ *
+ * Kowloon draws the same gate as the roller shutter of a flooded car park (../kowloon/looks/shutter), its amber
+ * lamps pulsing smoothly instead of strobing; opening, travel, beacons and timing are the shared ones.
  */
 import * as THREE from 'three/webgpu';
 import { color, mix, mx_noise_float, positionLocal, smoothstep, uniform, vec3 } from 'three/tsl';
@@ -18,6 +21,7 @@ import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import {
   chevronProfile, GroupSink, KitSink, LFrame, Owned, type Sink, type TimeUniform,
 } from './propGeo';
+import { kowloonShutterDoor, kowloonShutterStructure } from '../kowloon/looks/shutter';
 
 const CRIMSON = '#FF1A2B';
 const AMBER = '#FFAA22';
@@ -224,6 +228,7 @@ export const buildGates: SceneryModule = (ctx) => {
   const glowRed = glowMaterial(owned, CRIMSON, uRed);
   const glowAmber = glowMaterial(owned, AMBER, uAmber);
   const rigs: GateRig[] = [];
+  const carPark = ctx.layout.id === 'kowloon';
 
   defs.forEach((def, gi) => {
     const fr = ctx.frame(def.branch, def.s, def.u, def.h ?? 0);
@@ -232,10 +237,11 @@ export const buildGates: SceneryModule = (ctx) => {
     const beacons: THREE.Vector3[] = [];
     const strobes: THREE.Vector3[] = [];
     const vents: THREE.Vector3[] = [];
-    buildStructure(ctx, def, F, kit, beacons, strobes, vents);
+    if (carPark) kowloonShutterStructure(ctx, def, F, beacons, strobes, vents);
+    else buildStructure(ctx, def, F, kit, beacons, strobes, vents);
 
     // door
-    const d = buildDoor(ctx, def, owned, crimson);
+    const d = carPark ? kowloonShutterDoor(ctx, def, owned) : buildDoor(ctx, def, owned, crimson);
     d.group.position.set(fr.x, fr.y + d.y0, fr.z);
     d.group.rotation.y = fr.yaw;
 
@@ -273,7 +279,7 @@ export const buildGates: SceneryModule = (ctx) => {
       const ph = (gi * 3 + k) * 0.37;
       ctx.lights.add({
         x: p.x, y: p.y, z: p.z, color: AMBER, intensity: 380, distance: 32,
-        pulse: (t) => amber.v * (((t * STROBE_HZ + ph) % 1) < 0.1 ? 1 : 0),
+        pulse: carPark ? (t) => amber.v * (0.45 + 0.3 * Math.sin(t * 5 + ph)) : (t) => amber.v * (((t * STROBE_HZ + ph) % 1) < 0.1 ? 1 : 0),
       });
     });
     // steam cue: the VFX mist volume only (fx.mist shells next to the penstock curtain stack up into grey bowls)
@@ -320,7 +326,7 @@ export const buildGates: SceneryModule = (ctx) => {
       }
       // shared materials: lens pulse and strobe flash (computed here, no TSL time needed)
       uRed.value = 0.25 + 0.75 * alarmAny * (0.55 + 0.45 * Math.sin(time * 4.2));
-      uAmber.value = alarmAny * (((time * STROBE_HZ) % 1) < 0.1 ? 1 : 0.12) + 0.1;
+      uAmber.value = alarmAny * (carPark ? 0.45 + 0.3 * Math.sin(time * 5) : ((time * STROBE_HZ) % 1) < 0.1 ? 1 : 0.12) + 0.1;
     },
     dispose() { owned.dispose(); },
   };

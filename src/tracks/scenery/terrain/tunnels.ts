@@ -252,7 +252,13 @@ export function buildTunnels(
       }
       loops.push({ k, verts: [...edgeVerts] });
     }
-    const skipHole = omitted.size > 0 ? (r: number, c: number): boolean => omitted.has(r * (cols - 1) + c) : undefined;
+    // ADDITIVE: a doorway through the shell (TerrainStyle.shellOpen): the quads centred in it are left out
+    const doorway = (r: number, c: number, grid: Float32Array, n: number): boolean => {
+      if (!style.shellOpen) return false;
+      const a = (r * n + c) * 3; const d = ((r + 1) * n + c + 1) * 3;
+      return style.shellOpen((grid[a]! + grid[d]!) / 2, (grid[a + 1]! + grid[d + 1]!) / 2, (grid[a + 2]! + grid[d + 2]!) / 2);
+    };
+    const skipHole = omitted.size > 0 || style.shellOpen ? (r: number, c: number): boolean => omitted.has(r * (cols - 1) + c) || doorway(r, c, pts, cols) : undefined;
     for (const [a, b] of segmentRows(R, () => 0, (i) => rows[r0 + i]!.s, chunkOf, 240)) {
       const mid = rows[r0 + ((a + b) >> 1)]!;
       emitter.add({ rows: R, cols, pts, wys }, {
@@ -294,6 +300,7 @@ export function buildTunnels(
       }
       const sw2 = new Float32Array(R * nc).fill(-1000);
       const skinSkip = (r: number, c: number): boolean => {
+        if (doorway(r, c, skinTop!, nc)) return true;
         // never stand in another channel's water (the cave mouth sits on the edge of the lagoon)
         {
           const st = rows[r0 + r]!;

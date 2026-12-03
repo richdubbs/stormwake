@@ -14,7 +14,8 @@
  */
 import type { SceneryModule } from '../../kit/types';
 import { FLOOR, LIGHT_HEIGHT_M, LIGHT_SPACING_M, PAL, POST_HEIGHT_M, POST_SPACING_M, RAIL_HEIGHT_M, sideColor } from './patterns';
-import { allRoutes, bar, edgeFrame, mainIndexOf, post, type SecretRoute } from './kit';
+import { allRoutes, bar, edgeFrame, mainIndexOf, post, type SecretRoute, towardMain } from './kit';
+import { leanAt } from '../city/draw';
 
 /** Length of one rail bar, m. */
 export const RAIL_STEP_M = 8;
@@ -55,24 +56,25 @@ export const buildSecretRails: SceneryModule = (ctx) => {
         if (!free(r, s, side, 0.15)) continue;
         const f = edgeFrame(ctx, r.branch, s, side, 0.15);
         post(kit.surface('paintedSteel', f.x, f.z, false), f.x, f.y - 0.4, f.z, 0.07, POST_HEIGHT_M + 0.4, 5);
-        kit.emissive(color, FLOOR.lampIntensity, f.x, f.z).boxAt(f.x, f.y + POST_HEIGHT_M + 0.12, f.z, 0.26, 0.26, 0.26, f.yaw);
+        leanAt(kit.emissive(color, FLOOR.lampIntensity, f.x, f.z), f.x, f.y + POST_HEIGHT_M + 0.12, f.z, 0.26, 0.26, 0.26, f.yaw);
       }
     }
 
     // ── lamp standards with real lights, alternating sides ──
     let k = 0;
     for (let s = LIGHT_SPACING_M / 2; s < r.length - 4; s += LIGHT_SPACING_M, k++) {
-      const side: -1 | 1 = k % 2 === 0 ? -1 : 1;
+      // the first standard of a route stands on the side the main loop is on: the other wall of a mouth stands close in
+      const side: -1 | 1 = k === 0 ? towardMain(ctx, r, s) : k % 2 === 0 ? -1 : 1;
       if (!free(r, s, side, 0.6)) continue;
       const f = edgeFrame(ctx, r.branch, s, side, 0.6);
       const head = edgeFrame(ctx, r.branch, s, side, -0.5, LIGHT_HEIGHT_M);
       post(kit.surface('paintedSteel', f.x, f.z, false), f.x, f.y - 0.5, f.z, 0.16, LIGHT_HEIGHT_M + 0.5, 6);
       bar(kit.surface('paintedSteel', f.x, f.z, false), f.x, head.y, f.z, head.x, head.y, head.z, 0.14, 0.14);
-      kit.emissive(PAL.ice, FLOOR.lampIntensity, head.x, head.z).boxAt(head.x, head.y - 0.14, head.z, 1.1, 0.22, 1.1, f.yaw);
+      leanAt(kit.emissive(PAL.ice, FLOOR.lampIntensity, head.x, head.z), head.x, head.y - 0.14, head.z, 1.1, 0.22, 1.1, f.yaw);
       // the light hangs a little toward the water so the channel, not the wall, is what it lights
-      const lit = edgeFrame(ctx, r.branch, s, side, -3, LIGHT_HEIGHT_M - 0.6);
+      const lit = edgeFrame(ctx, r.branch, s, side, -Math.min(6, f.halfWidth * 0.6), LIGHT_HEIGHT_M - 0.4);
       ctx.lights.add({
-        x: lit.x, y: lit.y, z: lit.z, color: ROUTE_LIGHT[r.id] ?? '#e8f4ff', intensity: FLOOR.lightCandela + 60, distance: LIGHT_DISTANCE_M,
+        x: lit.x, y: lit.y, z: lit.z, color: ROUTE_LIGHT[r.id] ?? '#e8f4ff', intensity: FLOOR.lightCandela, distance: LIGHT_DISTANCE_M,
       });
     }
   }

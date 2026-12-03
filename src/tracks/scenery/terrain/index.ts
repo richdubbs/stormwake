@@ -93,6 +93,8 @@ export function buildChannelTerrain(
     for (const bs of stations) for (const r of bs.rows) r.depth = style.depthAt(ctx.layout, bs.branch, r.s, bs.length, r.depth);
   }
   const tunnelStyles = ctx.layout.tunnels.map((t, i) => style.tunnel(t, i));
+  // a course may paint its terrain with a material of its own (Kowloon: the city atlas instead of plain concrete)
+  ctx.kit.setTerrainSkin(style.surfaceMaterial ? (kind) => style.surfaceMaterial!(ctx, kind) : null);
   const emitter = new Emitter(ctx.kit, model.ground, model.cover);
   if (debug) emitter.debug = debug;
   const dist = new DistanceField(stations, style.fill ? 1800 : 500, 48, style.fillRegion === 'inside');
@@ -101,6 +103,7 @@ export function buildChannelTerrain(
   buildTunnels(ctx, model, style, stations, emitter, channels.floors, (x, z) => style.land(x, z, dist.at(x, z), dist.inside(x, z)), channels.faces);
   const t3 = performance.now();
   const far = buildFarField(ctx, model, style, dist);
+  ctx.kit.setTerrainSkin(null);
   const t4 = performance.now();
   return {
     faces: channels.faces,

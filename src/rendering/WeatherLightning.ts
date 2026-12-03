@@ -32,6 +32,7 @@ export class LightningDirector {
   private timer = Infinity;
   private age = -1;
   private value = 0;
+  private gain = 1;
   private strokeCount = 0;
   private lastStrokeAt = 0;
   private readonly strokeAt = new Float64Array(MAX_STROKES);
@@ -47,12 +48,15 @@ export class LightningDirector {
   }
 
   /** Current flash intensity, 0..1. */
-  get envelope(): number { return this.value; }
+  get envelope(): number { return this.value * this.gain; }
   get isEnabled(): boolean { return this.enabled; }
   /** Seconds until the next scheduled strike (Infinity when disabled). */
   get timeToNext(): number { return this.timer; }
 
   setSafe(on: boolean): void { this.safe = on; }
+
+  /** How bright the flashes of this course are, 0..1 of a full discharge (1 by default); timing is unchanged. */
+  setGain(gain: number): void { this.gain = Math.min(1, Math.max(0, gain)); }
 
   setEnabled(on: boolean): void {
     if (on === this.enabled) return;

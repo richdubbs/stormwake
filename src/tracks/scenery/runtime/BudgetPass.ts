@@ -175,6 +175,9 @@ export let lastStats: BudgetPassStats | null = null;
  * `pixelFloor` pixels, within [minChunkCull, staticCull]. Big-triangle chunks (terrain, walls) last the whole fog range.
  */
 export function chunkCull(edge: number, label: string, cfg: BudgetConfig): number {
+  // ADDITIVE (budget): a course may say how far a named layer is worth drawing
+  const own = cfg.cullByLabel?.[label];
+  if (own !== undefined) return Math.min(cfg.staticCull, own);
   const d = (edge * cfg.pixelsPerRadian) / cfg.pixelFloor;
   const min = label.startsWith('emissive') ? Math.max(cfg.minChunkCull, cfg.emissiveCull) : cfg.minChunkCull;
   return Math.min(cfg.staticCull, Math.max(min, d));
