@@ -48,9 +48,10 @@ function lace(fx: CalderaFx, flowT: { value: number }): F {
   const tex = fx.tex().lava;
   const t = flowT as unknown as F;
   const w = positionWorld.xz;
-  const a = texture(tex, w.mul(1 / 11).add(vec2(t.mul(0.21), t.mul(-0.13)))).g;
-  const b = texture(tex, vec2(w.y, w.x).mul(1 / 3.7).add(vec2(t.mul(-0.34), t.mul(0.27)))).g;
-  const holes = smoothstep(0.36, 0.66, a.mul(0.55).add(b.mul(0.45))).mul(1.15).add(0.05);
+  const a = texture(tex, w.mul(1 / 17).add(vec2(t.mul(0.14), t.mul(-0.09)))).g;
+  const b = texture(tex, vec2(w.y, w.x).mul(1 / 7.5).add(vec2(t.mul(-0.17), t.mul(0.13)))).g;
+  // (soft and broad: fine hard holes over the whole ring read as a sprinkle of salt)
+  const holes = smoothstep(0.27, 0.72, a.mul(0.62).add(b.mul(0.38))).mul(0.95).add(0.2);
   const near = smoothstep(20, 80, length(positionWorld.sub(cameraPosition))).oneMinus();
   return mix(float(1), holes, near) as unknown as F;
 }
@@ -163,17 +164,20 @@ function createFunnelMaterial(fx: CalderaFx, flowT: { value: number }, mael: { v
     const inPit = smoothstep(MOUTH_AT - 0.035, MOUTH_AT + 0.015, r.add(rip1.sub(0.5).mul(0.05))).oneMinus().mul(pit.w);
 
     // ── broken foam: on the rim's crest, down the ridges, round the lip, flecks out into the open water ──
-    const c1 = texture(tex, vec2(a.div(TAU).mul(5).add(lr.mul(1.3)).add(t.mul(0.27)), r.mul(2.6).sub(t.mul(0.06)))).g;
-    const c2 = texture(tex, vec2(a.div(TAU).mul(13).sub(lr.mul(0.9)).add(t.mul(0.52)), r.mul(6.2).add(t.mul(0.16)))).g;
-    const wide = texture(tex, w.mul(1 / 19).add(vec2(t.mul(0.06), t.mul(0.04)))).g;
     const phase = phaseAt(r, a);
+    // (the noise is laid in the spiral's own coordinates, slow along an arm and quick across it: the foam is drawn out in the
+    // direction it spins. Whole numbers of tiles round the centre, so there is no seam.)
+    const c1 = texture(tex, vec2(a.div(TAU).mul(2).add(lr.mul(0.35)).add(t.mul(0.19)), phase.div(TAU).mul(1))).g;
+    const c2 = texture(tex, vec2(a.div(TAU).mul(3).sub(lr.mul(0.25)).add(t.mul(0.37)), phase.div(TAU).mul(3).add(r.mul(1.4)))).g;
+    const wide = texture(tex, w.mul(1 / 19).add(vec2(t.mul(0.06), t.mul(0.04)))).g;
     const arms = pow(sin(phase.add(0.5)).mul(0.5).add(0.5), float(3)).mul(smoothstep(MOUTH_AT - 0.05, MOUTH_AT + 0.1, r)).mul(smoothstep(0.76, 1.0, r).oneMinus());
     const lip = exp(pow(r.sub(MOUTH_AT).div(0.032), float(2)).negate());
     const where = bumpAt(r).mul(0.5).add(arms.mul(0.62)).add(lip.mul(0.34));
     const torn = c1.mul(0.46).add(c2.mul(0.34)).add(wide.mul(0.3));
-    const body = smoothstep(0.82, 1.06, where.mul(0.72).add(torn));
-    const flecks = smoothstep(0.63, 0.8, c2.mul(0.7).add(rip1.mul(0.3))).mul(smoothstep(0.5, 0.68, r)).mul(0.55);
-    const foam = clamp(max(body, flecks).mul(smoothstep(0.86, 1.04, r.add(wide.sub(0.5).mul(0.24))).oneMinus()).mul(lace(fx, flowT)), 0, 1);
+    const body = smoothstep(0.76, 1.13, where.mul(0.72).add(torn));
+    // thin wisps trailing out into the open water, weaker the farther out they get
+    const wisps = smoothstep(0.52, 0.86, c2.mul(0.66).add(c1.mul(0.34))).mul(smoothstep(0.46, 0.7, r)).mul(smoothstep(0.66, 1.0, r).oneMinus().mul(0.75).add(0.25)).mul(0.55);
+    const foam = clamp(max(body, wisps).mul(smoothstep(0.7, 1.03, r.add(wide.sub(0.5).mul(0.3))).oneMinus()).mul(lace(fx, flowT)), 0, 1);
     const lit = mix(vec3(0.085, 0.115, 0.135), vec3(0.4, 0.47, 0.49), clamp(sun.mul(0.9).add(torn.sub(0.45).mul(1.5)), 0, 1));
     const foamColor = mix(lit, vec3(0.36, 0.16, 0.075), smoothstep(MOUTH_AT - 0.02, MOUTH_AT + 0.13, r).oneMinus().mul(0.75));
 
