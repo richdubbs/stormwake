@@ -305,7 +305,7 @@ export interface FrostShared {
   readonly ice: THREE.Material;
   /** The deeper sapphire of the glacier shelf. */
   readonly sapphire: THREE.Material;
-  /** The rock of the buttresses standing out of the cathedral's walls (through kit.custom, with the water level in waterY). */
+  /** The rock of the buttresses standing out of the cathedral's walls (through kit.customTerrain, with the water level in waterY). */
   readonly outcrop: THREE.Material;
   /** The same stone with ice run down it and next to no snow: the wet rock step under the vault's water. */
   readonly stepRock: THREE.Material;

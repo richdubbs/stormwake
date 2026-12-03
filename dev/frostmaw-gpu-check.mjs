@@ -28,6 +28,8 @@
  *
  * WHAT THE STATION SHEET DOES (dev/tracks-full.html through dev/tracks-full-shots.mjs, the real forge materials, pipeline and water):
  *   - a chase view (12 m behind, 5 m above, looking 60 m ahead: the game's own chase camera) every 120 m of the main line (41)
+ *   - four chase views over the icebreaker's bow-wave ramp (s 2225-2242) and one before it: a problem when one of them is more
+ *     than 1.6 x as bright as the one before, or over 6 percent white (a washed-out screen)
  *   - the sector views: harbor, shelf, gorge, glacier, terraces, strait, cavern, bay, cascade and home glide, and the set pieces
  *     (the icebreaker from the bow and from the beam, the cavern's skylights, the terrace drops, the waterfall, the floe jump)
  *   - the calving in order: the tell on lap 1, the tell at the end of lap 2, the fall at 40 / 80 percent, the splash 2 / 5 / 8 s
@@ -96,6 +98,8 @@ if (!/^\d+x\d+$/.test(size)) {
 }
 
 const CHASE = 'back=12&up=5&look=60';
+/** The bow-wave ramp's luminance check: no frame over the lip may be much brighter than the frame before the ramp. */
+const WAVE_RAMP = { ref: 2160, at: [2225, 2236, 2239, 2242], maxRatio: 1.6, maxWhite: 0.06 };
 /** Lap length of the main loop (m): src/tracks/layouts/frostmaw/landmarks.ts FROST_LAP_M. */
 const MAIN_LEN = 4858;
 
@@ -170,6 +174,10 @@ export function stations() {
   ];
   for (const [name, s] of doors) list.push({ name: `door-${name}`, spec: `s:${s}&back=40&up=10&look=70`, kind: 'door' });
 
+  // over the icebreaker's bow-wave ramp: the chase camera passes within a metre of the lip here, and crest foam, spray or a
+  // lantern put that close washes the whole screen out. The reference station stands before the ramp.
+  for (const s of [WAVE_RAMP.ref, ...WAVE_RAMP.at]) list.push({ name: `waveramp-${s}`, spec: `s:${s}&${CHASE}`, kind: 'waveramp' });
+
   return list.filter((s) => s.name.includes(only));
 }
 
@@ -234,6 +242,14 @@ async function stationSheet() {
     }
     if (r.white > 0.25) problems.push(`${r.name}: ${Math.round(r.white * 100)} % white`);
     if (magenta.has(r.name)) problems.push(`${r.name}: magenta pixels (a material did not compile)`);
+  }
+  // the bow-wave ramp must not wash the screen out
+  const waveRef = rows.find((r) => r.name === `waveramp-${WAVE_RAMP.ref}`);
+  for (const s of WAVE_RAMP.at) {
+    const r = rows.find((x) => x.name === `waveramp-${s}`);
+    if (!r) continue;
+    if (waveRef && r.luma > waveRef.luma * WAVE_RAMP.maxRatio) problems.push(`${r.name}: mean luminance ${r.luma} over ${WAVE_RAMP.maxRatio} x the frame before the ramp (${waveRef.luma}): something close to the camera washes the screen out`);
+    if (r.white > WAVE_RAMP.maxWhite) problems.push(`${r.name}: ${Math.round(r.white * 100)} % white over the bow-wave ramp`);
   }
   // the calving: the splash and the lap-2 tell should not be darker than the lap-1 tell by a lot (a dark frame there is a bug)
   const lumaOf = (n) => rows.find((r) => r.name === n)?.luma;

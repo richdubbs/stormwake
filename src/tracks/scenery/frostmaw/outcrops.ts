@@ -116,7 +116,7 @@ export function buildOutcrops(ctx: BuildContext, skipped: (s: number, side: 1 | 
       }
     }
     const place = mainFrame(ctx, s, side * f.halfWidth, 0);
-    const g = ctx.kit.custom(mats.outcrop, place.x, place.z, true);
+    const g = ctx.kit.customTerrain(mats.outcrop, place.x, place.z);
     g.waterY = f.cy;
     facets(g, new THREE.Matrix4(), tris);
     built++;

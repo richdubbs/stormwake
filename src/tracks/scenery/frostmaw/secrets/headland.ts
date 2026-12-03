@@ -469,7 +469,7 @@ function curtains(ctx: BuildContext, room: Room, s1: number): void {
     const x = c.cx + c.rx * u;
     const z = c.cz + c.rz * u;
     const water = waterAt(c, side * c.hw);
-    const g = ctx.kit.custom(shared(ctx).drape, x, z, false);
+    const g = ctx.kit.customTerrain(shared(ctx).drape, x, z);
     g.waterY = c.yw;
     drape(g, {
       x, z, ax: c.tx, az: c.tz, width: width!, top: () => water - 1.2, low: Math.max(c.yw + 9.6, water - 6.5 - rnd() * 3.5),
@@ -517,7 +517,7 @@ export function buildMouthCrags(ctx: BuildContext, clear: Clearance, room: Room,
     const u = inward(c) * (c.hw + off!);
     const x = c.cx + c.rx * u;
     const z = c.cz + c.rz * u;
-    const g = ctx.kit.custom(shared(ctx).drape, x, z, false);
+    const g = ctx.kit.customTerrain(shared(ctx).drape, x, z);
     g.waterY = c.yw;
     drape(g, {
       x, z, ax: c.rx, az: c.rz, width: width!, top: (t) => c.cy + up! - Math.abs(t) * 1.2, low: Math.max(c.yw + 9.6, c.cy - 7 + rnd() * 3),

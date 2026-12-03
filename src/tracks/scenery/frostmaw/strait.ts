@@ -89,11 +89,13 @@ function swell(ctx: BuildContext, def: RampDef, rnd: () => number): { lipX: numb
   const W = def.width; const L = def.length; const H = def.height;
   // (the heaped water and its foam are the course's reef ramp visuals, gameplay/ramps.ts: here only the posts that mark the lip)
   const lip = F.point(0, H + 0.12, -L / 2, new THREE.Vector3());
+  // (well outside the way up, below the lip and soft: the chase camera passes this lip at their height, and a bright lamp at
+  // arm's length bloomed across the whole view)
   for (const side of [-1, 1]) {
-    const e = F.point(side * (W / 2 + 0.5), H + 0.72, -L / 2 + 0.6, new THREE.Vector3());
-    paintAt(ctx, 'steel', e.x, e.z).cyl(F.m(side * (W / 2 + 0.5), -1, -L / 2 + 0.6), 0.16, 0.1, H + 1.36, 5, 'none');
-    lantern({ frame: paintAt(ctx, 'steel', e.x, e.z), glow: ctx.kit.emissive(PAL.lantern, 3.4, e.x, e.z) }, e.x, e.y, e.z, 0.34);
-    lamp(ctx, e.x, e.y, e.z, PAL.lantern, 300, 46, rnd, { volumetric: 0.5 });
+    const e = F.point(side * (W / 2 + 2.5), H * 0.5 + 0.5, -L / 2 + 0.6, new THREE.Vector3());
+    paintAt(ctx, 'steel', e.x, e.z).cyl(F.m(side * (W / 2 + 2.5), -1, -L / 2 + 0.6), 0.16, 0.1, H * 0.5 + 1.2, 5, 'none');
+    lantern({ frame: paintAt(ctx, 'steel', e.x, e.z), glow: ctx.kit.emissive(PAL.lantern, 1.5, e.x, e.z) }, e.x, e.y, e.z, 0.27);
+    lamp(ctx, e.x, e.y, e.z, PAL.lantern, 70, 28, rnd);
   }
   return { lipX: lip.x, lipY: lip.y, lipZ: lip.z };
 }

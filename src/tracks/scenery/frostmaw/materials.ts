@@ -446,7 +446,7 @@ export const PAINT_ATLAS = {
   jettyDark: { color: '#644c3d', rough: 0.9, metal: 0, bare: true },
   crevice: { color: '#5b93b4', rough: 0.3, metal: 0, bare: true },
   /** The deep cracks of a floe ramp's wet top. */
-  rift: { color: '#16405f', rough: 0.2, metal: 0, bare: true },
+  rift: { color: '#24597c', rough: 0.2, metal: 0, bare: true },
 } as const satisfies Record<string, Paint>;
 export type PaintKey = keyof typeof PAINT_ATLAS;
 export const PAINT_KEYS = Object.keys(PAINT_ATLAS) as PaintKey[];
@@ -709,10 +709,13 @@ export function swellMaterial(time: { value: number }, scrollMps: number, name =
   const thin: Node = T.texture(t.snowN, p.xz.div(24)).b;
   water = T.mix(water, col('#2b7f9b'), T.smoothstep(0.52, 0.76, thin).mul(T.smoothstep(0.08, 0.6, uv.y)).mul(0.46));
   water = T.mix(water, col('#061f39'), T.smoothstep(0.52, 0.76, thin.oneMinus()).mul(0.4));
-  m.colorNode = T.mix(water, col('#d4ecf8'), foam);
-  m.roughnessNode = T.mix(T.float(0.07), T.float(0.68), foam);
+  // (close under the camera the foam thins and loses its own light: a few metres of it filled the whole view with white)
+  const near: Node = T.float(1).sub(T.smoothstep(7.0, 24.0, T.length(T.cameraPosition.sub(p))));
+  const lain: Node = foam.mul(T.float(1).sub(near.mul(0.5)));
+  m.colorNode = T.mix(water, T.mix(col('#d4ecf8'), col('#8fb9d4'), near), lain);
+  m.roughnessNode = T.mix(T.float(0.07), T.float(0.68), lain);
   m.metalnessNode = T.float(0);
-  m.emissiveNode = T.mix(water.mul(0.2).add(col('#1c4a78').mul(fresnel(4).mul(0.45))), col('#9cc6de').mul(0.32), foam);
+  m.emissiveNode = T.mix(water.mul(0.2).add(col('#1c4a78').mul(fresnel(4).mul(0.45))), col('#9cc6de').mul(T.mix(0.3, 0.06, near)), lain);
   const r1: Node = T.texture(t.snowN, T.vec2(p.x.div(8.5), p.z.div(8.5).add(slide.mul(0.35)))).xy.mul(2).sub(1);
   const r2: Node = T.texture(t.snowN, T.vec2(p.x.div(3.1).add(slide.mul(0.5)), p.z.div(3.1))).xy.mul(2).sub(1);
   const r3: Node = T.texture(t.snowN, T.vec2(p.x.div(19).add(0.31), p.z.div(19).add(slide.mul(0.12)))).xy.mul(2).sub(1);
@@ -731,8 +734,10 @@ export function foamCurlMaterial(time: { value: number }, scrollMps: number, nam
   const churn: Node = T.texture(t.foam, T.vec2(uv.x.mul(0.9), uv.y.mul(0.75).sub(clock.mul(scrollMps / 14)))).r;
   const soft: Node = T.texture(t.foam, T.vec2(uv.x.mul(0.37).add(0.4), uv.y.mul(0.4).sub(clock.mul(scrollMps / 23)))).b;
   const white: Node = T.saturate(churn.mul(0.75).add(soft.mul(0.55)).sub(uv.y.mul(0.28)));
-  // torn away toward its outer and under edge, so it never shows as a smooth plate with a ruled rim
-  m.opacityNode = T.step(0.5, churn.mul(0.8).add(soft.mul(0.7)).add(T.float(1).sub(uv.y.mul(1.55))));
+  // torn away toward its outer and under edge, so it never shows as a smooth plate with a ruled rim; and torn right away
+  // close to the camera, which passes over this lip: nothing of it is drawn within 6 m, and it closes up again by 17 m
+  const clear: Node = T.float(1).sub(T.smoothstep(6.0, 17.0, T.length(T.cameraPosition.sub(T.positionWorld))));
+  m.opacityNode = T.step(0.5, churn.mul(0.8).add(soft.mul(0.7)).add(T.float(1).sub(uv.y.mul(1.55))).sub(clear.mul(2.6)));
   m.alphaTest = 0.5;
   const albedo: Node = T.mix(col('#3f89ac'), col('#eef8ff'), T.smoothstep(0.1, 0.72, white));
   m.colorNode = albedo;
@@ -798,8 +803,10 @@ export function foamPadMaterial(time: { value: number }, name = 'frostmaw:foamPa
   const body: Node = T.float(1).sub(T.smoothstep(0.05, 0.98, r.add(churn.sub(0.5).mul(0.9))));
   const froth: Node = T.smoothstep(0.3, 0.8, churn.mul(0.6).add(fizz.sub(0.5).mul(0.9)).add(body.mul(0.38)));
   m.colorNode = T.vec3(0.82, 0.93, 1.0);
-  // (gone inside the quad whatever the noise says, or a pad seen from close up ends in a straight edge)
-  m.opacityNode = T.saturate(body.mul(froth.mul(0.8).add(0.18))).mul(T.float(1).sub(T.smoothstep(0.6, 0.98, r))).mul(0.62);
+  // (gone inside the quad whatever the noise says, or a pad seen from close up ends in a straight edge; thin close under the
+  // camera, where one pad covers a third of the screen)
+  const near: Node = T.mix(0.35, 1.0, T.smoothstep(7.0, 19.0, T.length(T.cameraPosition.sub(p))));
+  m.opacityNode = T.saturate(body.mul(froth.mul(0.8).add(0.18))).mul(T.float(1).sub(T.smoothstep(0.6, 0.98, r))).mul(0.62).mul(near);
   return m;
 }
 

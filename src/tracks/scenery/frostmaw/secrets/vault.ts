@@ -157,7 +157,7 @@ function layStep(ctx: BuildContext, run: readonly StepRow[]): void {
   if (run.length < 2) return;
   const first = run[0]!; const last = run[run.length - 1]!;
   const mid = run[run.length >> 1]!.at[1]!;
-  const g = ctx.kit.custom(shared(ctx).stepRock, mid[0], mid[2], true);
+  const g = ctx.kit.customTerrain(shared(ctx).stepRock, mid[0], mid[2]);
   for (let i = 0; i + 1 < run.length; i++) {
     const a = run[i]!; const b = run[i + 1]!;
     const tris: number[] = [];
@@ -238,7 +238,7 @@ function waterStep(ctx: BuildContext, room: Room): void {
       const tall = big * (0.6 + rnd() * 0.8);
       const [at, mid] = profile[2 + (k % 2)]!;
       const o = Math.max(at + big * 0.35, big * 1.15 + 0.3);
-      const g = ctx.kit.custom(shared(ctx).stepRock, ex, ez, true);
+      const g = ctx.kit.customTerrain(shared(ctx).stepRock, ex, ez);
       g.waterY = low;
       e.set(rnd() * 0.5 - 0.25, rnd() * Math.PI, rnd() * 0.5 - 0.25);
       boulder(g, m4.compose(new THREE.Vector3(ex + ox * o, Math.min(mid, high - 0.35 - tall), ez + oz * o), quat.setFromEuler(e), new THREE.Vector3(big, tall, big)), s * 5.1, 0.6);
