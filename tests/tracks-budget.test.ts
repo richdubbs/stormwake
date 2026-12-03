@@ -461,9 +461,11 @@ const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
  * and bare ground): triangles up by about 30 % in total, up to the product ceiling and never over it. Draws stay where they
  * were. The two city layers are cut into spans on high and up (runtime/budgetConfig COURSE_SPANS) so that the median view stays
  * near the old figure; that is why there are more, smaller static chunks. To fit the ceiling, thin members are three-sided bars
- * and the lower presets carry plainer lamps, lanterns and fittings. Set about 3 % over what was measured, or at the ceiling:
- *   extreme 57 259 897 59/110 630/767, ultra 57 268 897 49/83 625/761, high 60 271 809 48/82 544/669,
- *   medium 99 309 514 49/81 221/332, low 91 301 446 44/69 178/243
+ * and the lower presets carry plainer lamps, lanterns and fittings. Set about 3 % over what was measured, or at the ceiling.
+ * Measured at the end of the overhaul (static kit meshes, meshes, thousand triangles, draws median/p95, view thousands median/p95):
+ *   extreme 52 269 919 56/106 637/778, ultra 52 278 919 48/79 630/773, high 55 281 804 47/78 527/653,
+ *   medium 89 306 524 45/76 228/340, low 86 303 447 42/67 171/240
+ * There is next to no room left: new geometry on this course has to be paid for by trimming other geometry.
  */
 const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
   extreme: { kitMeshes: 59, meshes: 270, triangles: 920000, drawsMedian: 63, drawsP95: 116, trisMedian: 650000, trisP95: 790000 },
