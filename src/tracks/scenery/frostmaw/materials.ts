@@ -645,47 +645,57 @@ export function seracMaterial(name = 'frostmaw:serac', restAttribute = false): T
 
 /**
  * Water heaped into a ramp (the icebreaker's bow wave and stern wake): the fjord's own dark rippled water, greener and thinner
- * toward the crest, with torn lace foam sliding down it, thick at the lip and broken along the flanks. No ruled lines and no
- * cell pattern. The ribbon attribute uv = (metres across / half width, 0 at the foot .. 1 at the lip); the foam slides at the
- * registered wakeFoam rate.
+ * toward the crest, with torn foam running down from the lip in tongues of no one length, clots of it riding up the face and
+ * broken patches down the flanks. No ruled lines, no stripes and no cell pattern. The ribbon attribute uv = (metres across /
+ * half width, 0 at the foot .. 1 at the lip); the foam slides at the registered wakeFoam rate.
  */
 export function swellMaterial(time: { value: number }, scrollMps: number, name = 'frostmaw:swell'): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
+  // (solid, but drawn straight after the water: seen by the water's own pass, its long shallow foot is ringed with a broad
+  // ruled band of shore foam)
+  m.transparent = true;
+  m.depthWrite = true;
   const uv: Node = T.uv();
   const p: Node = T.positionWorld;
   const clock: Node = time as unknown as Node;
   const slide: Node = clock.mul(scrollMps / 11);
   const warp: Node = T.texture(t.foam, p.xz.div(37)).b;
-  // bubbles lie in the water; streaks are drawn down the face of the wave
+  // bubbles lie in the water
   const bubbles: Node = T.texture(t.foam, T.vec2(p.x.div(6.5).add(warp.mul(0.5)), p.z.div(6.5).add(slide.mul(0.3)))).r;
   const fine: Node = T.texture(t.foam, T.vec2(p.x.div(2.6).sub(slide.mul(0.4)), p.z.div(2.6).add(warp))).r;
-  const drawn: Node = T.texture(t.foam, T.vec2(uv.x.mul(0.62).add(warp.mul(0.3)), uv.y.mul(0.55).add(slide.mul(0.5)))).g;
-  const side: Node = T.abs(uv.x);
-  const crest: Node = T.smoothstep(0.78, 1.0, uv.y.add(warp.sub(0.5).mul(0.24)));
-  const flank: Node = T.smoothstep(0.78, 1.08, side.add(warp.sub(0.5).mul(0.34))).mul(T.float(1).sub(T.smoothstep(1.3, 1.85, side)));
   const torn: Node = bubbles.mul(0.8).add(fine.mul(0.55));
-  const lace: Node = T.smoothstep(0.34, 0.86, torn.add(crest.mul(0.55)).sub(0.12)).mul(crest);
-  // the flank foam comes and goes in torn patches
-  const patchy: Node = T.smoothstep(0.34, 0.68, T.texture(t.foam, T.vec2(p.x.div(19), p.z.div(19).add(slide.mul(0.16)))).b);
-  const sides: Node = T.smoothstep(0.42, 0.92, torn.mul(0.75).add(drawn.mul(0.45))).mul(flank).mul(T.smoothstep(0.02, 0.4, uv.y)).mul(patchy.mul(0.78).add(0.12));
-  const streaks: Node = T.smoothstep(0.62, 0.96, drawn.add(fine.mul(0.25))).mul(T.smoothstep(0.25, 0.8, uv.y)).mul(0.42);
-  const foam: Node = T.saturate(lace.add(sides).add(streaks));
+  const side: Node = T.abs(uv.x);
+  // the broken crest: how far down the face it has run differs all the way across, so the lip's foam has no back edge
+  const long: Node = T.texture(t.foam, T.vec2(uv.x.mul(0.93).add(warp.mul(0.3)), 0.31)).b;
+  const short: Node = T.texture(t.foam, T.vec2(uv.x.mul(2.7).add(slide.mul(0.04)), 0.77)).b;
+  const from: Node = T.float(1.02).sub(long.mul(0.27)).sub(short.mul(0.14));
+  const tongue: Node = T.smoothstep(from.sub(0.09), from.add(0.1), uv.y.add(fine.sub(0.4).mul(0.12)));
+  const lace: Node = T.smoothstep(0.26, 0.76, torn.add(tongue.mul(0.4)).add(T.smoothstep(0.93, 1.0, uv.y).mul(0.62)).sub(0.2)).mul(tongue);
+  // clots of foam carried up the face, and torn patches of it down the flanks
+  const clot: Node = T.texture(t.foam, T.vec2(p.x.div(11.3).sub(slide.mul(0.07)), p.z.div(11.3).add(slide.mul(0.2)))).b;
+  const flecks: Node = T.smoothstep(0.82, 1.2, bubbles.mul(0.75).add(clot.mul(0.62))).mul(T.smoothstep(0.18, 0.7, uv.y)).mul(0.68);
+  const zone: Node = T.smoothstep(0.84, 1.12, side.add(warp.sub(0.5).mul(0.55))).mul(T.float(1).sub(T.smoothstep(1.45, 1.84, side)));
+  const sides: Node = T.smoothstep(0.5, 0.98, torn.mul(0.65).add(clot.mul(0.78)).sub(0.1)).mul(zone).mul(T.smoothstep(0.02, 0.4, uv.y));
+  // the water tearing white right at the lip says from far off where the wave breaks
+  const brink: Node = T.smoothstep(0.95, 0.995, uv.y.add(short.sub(0.5).mul(0.03))).mul(T.smoothstep(0.1, 0.5, torn.add(long.mul(0.3))));
+  const foam: Node = T.saturate(lace.add(sides).add(flecks.mul(T.float(1).sub(zone))).add(brink));
   let water: Node = T.mix(col('#082a4a'), col('#0f4f72'), T.smoothstep(0.1, 0.85, uv.y));
   water = T.mix(water, col('#1f8794'), T.smoothstep(0.7, 1.0, uv.y).mul(0.7));
-  // faint lighter strands lying up the face, still, so the approach reads as a rising slope and not a dark slab; held under the
-  // low-contrast limit for a large area
-  const strand: Node = T.texture(t.foam, T.vec2(uv.x.mul(1.35).add(warp.mul(0.6)), uv.y.mul(0.42))).g;
-  const strands: Node = T.smoothstep(0.55, 0.92, strand).mul(T.smoothstep(0.0, 0.1, uv.y)).mul(T.float(1).sub(T.smoothstep(0.9, 1.3, side)));
-  water = T.mix(water, col('#3a86a0'), strands.mul(0.36));
+  // broad soft patches where the heap is thinner and greener or deeper and darker (still, and of low contrast), so the
+  // approach reads as heaving water and neither a slab nor a striped one
+  const thin: Node = T.texture(t.snowN, p.xz.div(24)).b;
+  water = T.mix(water, col('#2b7f9b'), T.smoothstep(0.52, 0.76, thin).mul(T.smoothstep(0.08, 0.6, uv.y)).mul(0.46));
+  water = T.mix(water, col('#061f39'), T.smoothstep(0.52, 0.76, thin.oneMinus()).mul(0.4));
   m.colorNode = T.mix(water, col('#d4ecf8'), foam);
   m.roughnessNode = T.mix(T.float(0.07), T.float(0.68), foam);
   m.metalnessNode = T.float(0);
-  m.emissiveNode = T.mix(water.mul(0.16).add(col('#1c4a78').mul(fresnel(4).mul(0.45))), col('#9cc6de').mul(0.22), foam);
+  m.emissiveNode = T.mix(water.mul(0.2).add(col('#1c4a78').mul(fresnel(4).mul(0.45))), col('#9cc6de').mul(0.32), foam);
   const r1: Node = T.texture(t.snowN, T.vec2(p.x.div(8.5), p.z.div(8.5).add(slide.mul(0.35)))).xy.mul(2).sub(1);
   const r2: Node = T.texture(t.snowN, T.vec2(p.x.div(3.1).add(slide.mul(0.5)), p.z.div(3.1))).xy.mul(2).sub(1);
-  m.normalNode = bentNormal(T.vec3(r1.x.add(r2.x.mul(0.6)), 0, r1.y.add(r2.y.mul(0.6))).mul(0.62));
+  const r3: Node = T.texture(t.snowN, T.vec2(p.x.div(19).add(0.31), p.z.div(19).add(slide.mul(0.12)))).xy.mul(2).sub(1);
+  m.normalNode = bentNormal(T.vec3(r1.x.add(r2.x.mul(0.6)).add(r3.x.mul(1.1)), 0, r1.y.add(r2.y.mul(0.6)).add(r3.y.mul(1.1))).mul(0.62));
   return m;
 }
 
@@ -700,11 +710,14 @@ export function foamCurlMaterial(time: { value: number }, scrollMps: number, nam
   const churn: Node = T.texture(t.foam, T.vec2(uv.x.mul(0.9), uv.y.mul(0.75).sub(clock.mul(scrollMps / 14)))).r;
   const soft: Node = T.texture(t.foam, T.vec2(uv.x.mul(0.37).add(0.4), uv.y.mul(0.4).sub(clock.mul(scrollMps / 23)))).b;
   const white: Node = T.saturate(churn.mul(0.75).add(soft.mul(0.55)).sub(uv.y.mul(0.28)));
+  // torn away toward its outer and under edge, so it never shows as a smooth plate with a ruled rim
+  m.opacityNode = T.step(0.5, churn.mul(0.8).add(soft.mul(0.7)).add(T.float(1).sub(uv.y.mul(1.55))));
+  m.alphaTest = 0.5;
   const albedo: Node = T.mix(col('#3f89ac'), col('#eef8ff'), T.smoothstep(0.1, 0.72, white));
   m.colorNode = albedo;
   m.roughnessNode = T.mix(T.float(0.25), T.float(0.8), white);
   m.metalnessNode = T.float(0);
-  m.emissiveNode = albedo.mul(0.2);
+  m.emissiveNode = albedo.mul(0.3);
   m.normalNode = bentNormal(triSlope(t.snowN, 1.9, 1.9, 0.33).mul(0.85), true);
   return m;
 }

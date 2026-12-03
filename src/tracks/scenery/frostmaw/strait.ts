@@ -36,14 +36,20 @@ function foamMaterial(ctx: BuildContext): THREE.MeshBasicNodeMaterial {
   const uv: Node = T.uv();
   const t: Node = ctx.fx.time as unknown as Node;
   const f = PATTERNS.wakeFoam;
-  // soft streaks that drift along the ribbon (f.scrollMps in uv units of ~80 m), a ragged edge, a fade toward the far end
-  const n1 = T.mx_noise_float(T.vec3(uv.x.mul(9), uv.y.mul(80 / f.periodM).sub(t.mul(f.scrollMps / f.periodM)), 3.0)).mul(0.5).add(0.5);
-  const n2 = T.mx_noise_float(T.vec3(uv.x.mul(23).add(5), uv.y.mul(160 / f.periodM).sub(t.mul(f.scrollMps / f.periodM)), 9.0)).mul(0.5).add(0.5);
-  const n = n1.mul(0.6).add(n2.mul(0.4));
-  const edge = T.smoothstep(0.0, 0.3, uv.x).mul(T.smoothstep(0.0, 0.3, T.float(1).sub(uv.x)));
+  // churned water drifting in the ribbon: clots of foam with fine froth torn across them (never lines drawn along it), edges
+  // that wander, and a fade toward the far end
+  const at = T.positionWorld.xz;
+  const drift = t.mul(f.scrollMps / 4.2);
+  const clots = T.mx_noise_float(T.vec3(at.x.div(4.2).add(drift.mul(0.7)), at.y.div(4.2).sub(drift.mul(0.4)), 3.0)).mul(0.5).add(0.5);
+  const froth = T.mx_noise_float(T.vec3(at.x.div(1.25), at.y.div(1.25).add(drift.mul(1.6)), 9.0)).mul(0.5).add(0.5);
+  const broad = T.mx_noise_float(T.vec3(at.x.div(11.0).add(7.1), at.y.div(11.0), 5.0)).mul(0.5).add(0.5);
+  const n = clots.mul(0.62).add(froth.mul(0.38));
+  const across = uv.x.add(clots.sub(0.5).mul(0.55)).add(broad.sub(0.5).mul(0.5));
+  const edge = T.smoothstep(0.0, 0.42, across).mul(T.smoothstep(0.0, 0.42, T.float(1).sub(across)))
+    .mul(T.smoothstep(0.0, 0.08, uv.x)).mul(T.smoothstep(0.0, 0.08, T.float(1).sub(uv.x)));
   const fade = T.smoothstep(0.0, 0.08, uv.y).mul(T.float(1).sub(T.smoothstep(0.45, 1.0, uv.y)));
   m.colorNode = T.vec3(0.93, 0.98, 1.0);
-  m.opacityNode = T.clamp(T.smoothstep(0.38, 0.72, n).mul(edge).mul(fade).mul(f.contrast), 0, 0.8);
+  m.opacityNode = T.clamp(T.smoothstep(0.42, 0.68, n.add(broad.sub(0.5).mul(0.3))).mul(edge).mul(fade).mul(f.contrast), 0, 0.8);
   return m;
 }
 
@@ -184,10 +190,10 @@ export const buildFrostmawStrait: SceneryModule = (ctx) => {
     };
     // the right arm toward the bow-wave ramp, a short left arm into the wall, and two trailing arms behind the stern
     const rx = bowSide.rx; const rz = bowSide.rz;
-    arm(ship.bow, ship.fwd.x * 0.78 + rx * 0.62, ship.fwd.z * 0.78 + rz * 0.62, 62, 1.5, 6, 'frostmaw:wakeFoam:bow');
-    arm(ship.bow, ship.fwd.x * 0.9 - rx * 0.4, ship.fwd.z * 0.9 - rz * 0.4, 30, 1.5, 4, 'frostmaw:wakeFoam:bowL');
-    arm(ship.stern, -ship.fwd.x * 0.93 + rx * 0.37, -ship.fwd.z * 0.93 + rz * 0.37, 78, 5, 12, 'frostmaw:wakeFoam:stern');
-    arm(ship.stern, -ship.fwd.x * 0.97 + rx * 0.2, -ship.fwd.z * 0.97 + rz * 0.2, 66, 3, 8, 'frostmaw:wakeFoam:stern2');
+    arm(ship.bow, ship.fwd.x * 0.78 + rx * 0.62, ship.fwd.z * 0.78 + rz * 0.62, 62, 3, 11, 'frostmaw:wakeFoam:bow');
+    arm(ship.bow, ship.fwd.x * 0.9 - rx * 0.4, ship.fwd.z * 0.9 - rz * 0.4, 30, 3, 8, 'frostmaw:wakeFoam:bowL');
+    arm(ship.stern, -ship.fwd.x * 0.93 + rx * 0.37, -ship.fwd.z * 0.93 + rz * 0.37, 78, 7, 17, 'frostmaw:wakeFoam:stern');
+    arm(ship.stern, -ship.fwd.x * 0.97 + rx * 0.2, -ship.fwd.z * 0.97 + rz * 0.2, 66, 5, 12, 'frostmaw:wakeFoam:stern2');
     // a stern floodlight over the churn
     lamp(ctx, ship.stern.x, ship.stern.y + 9, ship.stern.z, PAL.work, 600, 70, rnd, {
       spot: aimSpot(ship.stern.x, ship.stern.y + 9, ship.stern.z, ship.stern.x - ship.fwd.x * 30 + rx * 8, ship.stern.y, ship.stern.z - ship.fwd.z * 30 + rz * 8, 0.6, 0.5), volumetric: 0.7,

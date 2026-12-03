@@ -490,8 +490,13 @@ function swellRamp(r: R, material: THREE.Material, curl: THREE.Material, owned: 
     let h = topY(r, Math.max(-L / 2, Math.min(L / 2, z)));
     if (dx === 0 && dzF === 0 && dzB === 0) return h;
     const wave = (fbm3(x * 0.34, 2.2, z * 0.21, 3) - 0.5) * 1.1;
-    const side = smooth(dx / 6.2);
-    h = h * (1 - side) ** 1.5 - 1.6 * side + wave * smooth(dx / 1.6) * (1 - side * 0.6);
+    // the flanks swell out and draw in along the wave, and are heaped in lumps, so its outline is never a block's
+    const reach = 4.6 + fbm3(z * 0.19, x > 0 ? 3.1 : 8.4, 0.6, 2) * 3.8;
+    const side = smooth(dx / reach);
+    const heap = (fbm3(x * 0.71 + 4.2, 6.5, z * 0.52, 2) - 0.5) * 1.15;
+    // (calmer toward the foot, where a lump standing clear of the sea would show as a flat fin)
+    const stirred = 0.2 + 0.8 * smooth(h / 1.4);
+    h = h * (1 - side) ** 1.5 - 1.6 * side + (wave * smooth(dx / 1.6) * (1 - side * 0.6) + heap * smooth(dx / 1.5) * (1 - side)) * stirred;
     // behind the lip the heap curls over and falls
     if (dzB > 0) h = (h + 0.35 * smooth(dzB / 0.8) * (1 - smooth(dx / 4))) * (1 - smooth((dzB - 0.5) / (behind - 1.2))) - 1.7 * smooth(dzB / behind);
     if (dzF > 0) h -= 0.2 * dzF + 0.2 * smooth(dzF);
@@ -526,29 +531,34 @@ function swellRamp(r: R, material: THREE.Material, curl: THREE.Material, owned: 
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = name;
   mesh.receiveShadow = true;
+  mesh.renderOrder = -10;
   owned.add(ctx.root, mesh);
   owned.own(geo);
   // foam where it breaks and where it meets the sea
-  for (let x = -W / 2 - 2; x <= W / 2 + 2; x += 2.4) {
-    F.point(x, 0.16 + rnd() * 0.03, -L / 2 - behind + 1.6 + (rnd() - 0.5) * 1.5, p);
-    r.pads.add(p.x, p.y, p.z, 2.4 + rnd(), 2.6 + rnd(), r.yaw);
+  for (let x = -W / 2 - 2; x <= W / 2 + 2; x += 1.7 + rnd() * 1.8) {
+    F.point(x, 0.16 + rnd() * 0.03, -L / 2 - behind + 1.6 + (rnd() - 0.5) * 3.2, p);
+    r.pads.add(p.x, p.y, p.z, 1.8 + rnd() * 2, 1.8 + rnd() * 2.4, r.yaw + (rnd() - 0.5) * 0.8);
   }
   for (const sd of [-1, 1] as const) {
-    for (let z = L / 2 + 2; z > -L / 2 - 2; z -= 3.4) {
+    // (patches of no one size, near and far, with open water between: never a ruled line of foam)
+    for (let z = L / 2 + 2; z > -L / 2 - 2; z -= 3 + rnd() * rnd() * 10) {
       const reach = W / 2 + 2.2 + 3.4 * Math.max(0, Math.min(1, (L / 2 - z) / L));
-      F.point(sd * (reach + (rnd() - 0.5) * 1.4), 0.15 + rnd() * 0.04, z, p);
-      r.pads.add(p.x, p.y, p.z, 1.5 + rnd(), 2.8 + rnd(), r.yaw + sd * 0.12);
+      F.point(sd * (reach + (rnd() - 0.5) * 4.4), 0.13 + rnd() * 0.07, z, p);
+      r.pads.add(p.x, p.y, p.z, 0.7 + rnd() * 1.8, 1.2 + rnd() * rnd() * 3.2, r.yaw + sd * 0.12 + (rnd() - 0.5) * 1.1);
     }
     const mist = ctx.fx.mist({ radius: 2.6, height: 3.8, density: 0.22, tint: '#e6f6ff', nearFade: 14 });
     F.point(sd * (W / 2 + 1.2), H * 0.45, -L / 2 - 1.8, mist.position);
     mist.name = `${name}:spray`;
     owned.add(ctx.root, mist);
-    // brash ice shouldered aside by the wave
+    // brash ice shouldered aside by the wave, in knots of a few broken pieces
     const ice = r.out.ice(wy);
-    for (let z = L / 2 - 2; z > -L / 2 - 4; z -= 3.2 + rnd() * 3) {
-      F.point(sd * (W / 2 + 6.6 + rnd() * 2.6), -0.25, z, p);
-      const rad = 0.5 + rnd() * rnd() * 1.5;
-      floeSlab(ice, xf(p.x, wy - 0.22, p.z, 1, 1, 1, rnd() * 6, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3), rad, 0.38 + rnd() * 0.3, 6, rnd);
+    for (let z = L / 2 - 2; z > -L / 2 - 4; z -= 3.5 + rnd() * rnd() * 11) {
+      const near = W / 2 + 6.2 + rnd() * 3.4;
+      for (let n = Math.floor(rnd() * rnd() * 4); n >= 0; n--) {
+        F.point(sd * (near + (rnd() - 0.3) * 2.6), -0.25, z + (rnd() - 0.5) * 4, p);
+        const rad = 0.25 + rnd() * rnd() * (n === 0 ? 1.8 : 0.8);
+        floeSlab(ice, xf(p.x, wy - 0.22, p.z, 1, 1, 1, rnd() * 6, (rnd() - 0.5) * 0.4, (rnd() - 0.5) * 0.4), rad, 0.3 + rnd() * 0.36, 5 + Math.floor(rnd() * 3), rnd);
+      }
     }
   }
   crest(r, curl, owned, name, height, xo);
@@ -563,40 +573,77 @@ function swellRamp(r: R, material: THREE.Material, curl: THREE.Material, owned: 
   }
 }
 
-/** The breaking crest: a lumpy roll of foam that leaves the lip, curls over behind it and falls, dying away down the flanks. */
+/**
+ * The breaking water of a swell: a rounded roll of foam that leaves the lip, curls over behind it and falls, heaped and torn
+ * by turns, and lesser rolls breaking off down both shoulders of the wave outside the way up.
+ */
 function crest(r: R, material: THREE.Material, owned: Owned, name: string, height: (x: number, z: number) => number, xo: number): void {
   const { ctx, W, L, F } = r;
-  /** [metres behind the lip, metres over it] */
-  const roll: ReadonlyArray<readonly [number, number]> = [[0.04, -0.03], [0.42, 0.2], [0.95, 0.24], [1.45, 0.02], [1.7, -0.45], [1.45, -0.86], [0.95, -0.9]];
-  const cols = lite(ctx.quality) ? 18 : 34;
-  const half = W / 2 + xo * 0.62;
-  const pos = new Float32Array(cols * roll.length * 3);
-  const uv = new Float32Array(cols * roll.length * 2);
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
   const p = new THREE.Vector3();
-  for (let i = 0; i < cols; i++) {
+  /** One lofted strip of `cols` stations, each `n` points round; `flip` turns its triangles over. */
+  const loft = (cols: number, n: number, at: (i: number, k: number) => readonly [x: number, y: number, z: number, u: number], flip: boolean): void => {
+    const base = pos.length / 3;
+    for (let i = 0; i < cols; i++) {
+      for (let k = 0; k < n; k++) {
+        const [x, y, z, u] = at(i, k);
+        F.point(x, y, z, p);
+        pos.push(p.x, p.y, p.z);
+        uv.push(u, k / (n - 1));
+      }
+    }
+    for (let i = 0; i + 1 < cols; i++) {
+      for (let k = 0; k + 1 < n; k++) {
+        const a = base + i * n + k; const b = a + n; const c = a + 1; const d = b + 1;
+        if (flip) idx.push(a, c, b, b, c, d);
+        else idx.push(a, b, c, b, d, c);
+      }
+    }
+  };
+  /** [metres behind the lip, metres over it] */
+  const roll: ReadonlyArray<readonly [number, number]> = [[0.04, -0.03], [0.3, 0.27], [0.8, 0.46], [1.38, 0.34], [1.88, -0.06], [2.02, -0.55], [1.72, -0.92], [1.1, -0.95]];
+  const cols = lite(ctx.quality) ? 24 : 46;
+  const half = W / 2 + xo * 0.62;
+  loft(cols, roll.length, (i, k) => {
     const x = -half + (i / (cols - 1)) * half * 2;
     const fade = 1 - Math.max(0, Math.min(1, (Math.abs(x) - W / 2 + 0.8) / (half - W / 2 + 0.8)));
-    const big = 0.55 + fbm3(x * 0.42, 5.7, 1.3, 3) * 0.95;
-    const size = Math.pow(fade, 0.7) * big;
-    roll.forEach(([back, up], k) => {
-      const lump = (fbm3(x * 1.35, k * 1.9, 4.4, 2) - 0.5) * 0.46 * (k === 0 ? 0 : 1);
-      const base = height(x, -L / 2);
-      F.point(x + lump * 0.4, base + (k === 0 ? up : (up + lump) * size - (1 - fade) * 0.15), -L / 2 - (k === 0 ? back : (back + lump * 0.7) * Math.max(0.12, size)), p);
-      pos.set([p.x, p.y, p.z], (i * roll.length + k) * 3);
-      uv.set([i / (cols - 1) * 7, k / (roll.length - 1)], (i * roll.length + k) * 2);
-    });
-  }
-  const idx: number[] = [];
-  const n = roll.length;
-  for (let i = 0; i + 1 < cols; i++) {
-    for (let k = 0; k + 1 < n; k++) {
-      const a = i * n + k; const b = a + n; const c = a + 1; const d = b + 1;
-      idx.push(a, b, c, b, d, c);
-    }
+    // heaped high here and burst low there; the middle of the way is kept lower, so the course ahead is seen over it
+    const surge = Math.max(0, Math.min(1.7, (fbm3(x * 0.55, 5.7, 1.3, 3) - 0.28) * 3.1));
+    const mid = 0.62 + 0.38 * Math.min(1, Math.abs(x) / (W * 0.42));
+    const size = Math.pow(fade, 0.7) * (0.28 + surge * mid);
+    const [back, up] = roll[k]!;
+    const lump = (fbm3(x * 1.35, k * 1.9, 4.4, 2) - 0.5) * 0.7 * (k === 0 ? 0 : 1);
+    const base = height(x, -L / 2);
+    const over = k === 0 ? up : (up + lump * 0.7) * size - (1 - fade) * 0.15;
+    const behind = k === 0 ? back : (back + lump * 0.8) * Math.max(0.14, Math.min(1.25, size));
+    return [x + lump * 0.5, base + over, -L / 2 - behind, (i / (cols - 1)) * 7];
+  }, false);
+  /** [metres outside the way up, metres over its surface] */
+  const shoulder: ReadonlyArray<readonly [number, number]> = [[0.06, -0.07], [0.24, 0.2], [0.6, 0.3], [1.04, 0.04], [1.42, -0.55]];
+  const run = L * 0.72;
+  const rows = lite(ctx.quality) ? 14 : 27;
+  for (const sd of [-1, 1] as const) {
+    loft(rows, shoulder.length, (i, k) => {
+      const t = i / (rows - 1);
+      const z = -L / 2 - 0.5 + t * run;
+      // biggest at the lip, running out down the face, bursting and dying by turns on the way
+      const surge = Math.max(0, Math.min(1.5, (fbm3(z * 0.47, sd * 4.1, 9.2, 3) - 0.3) * 3.4));
+      const size = Math.pow(Math.max(0, 1 - t), 0.6) * (0.12 + surge) * (i === rows - 1 ? 0 : 1);
+      const [out, up] = shoulder[k]!;
+      const lump = (fbm3(z * 1.2 + sd * 17, k * 2.3, 2.7, 2) - 0.5) * 0.75;
+      const x = sd * (W / 2 + (k === 0 ? out : out * (0.45 + Math.min(1, size) * 0.65) + lump * 0.3 * size));
+      const surface = topY(r, Math.max(-L / 2, z));
+      const sunk = height(x, z) - 0.22;
+      const heaped = surface + (up + lump * 0.5 * Math.max(0, up + 0.2)) * Math.min(1.4, size);
+      const y = k === 0 ? surface - 0.07 : sunk + (heaped - sunk) * Math.min(1, size * 2.2);
+      return [x, y, z + (k === 0 ? 0 : lump * 0.6), z * 0.19 + (sd > 0 ? 3.4 : 0)];
+    }, sd < 0);
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
