@@ -269,9 +269,12 @@ function buildWallBase(ctx: BuildContext, plan: MarkerPlan, shellHalf: (s: numbe
         ctx.spline.sampleAt(0, s, 0, q);
         const cave = shellHalf(s);
         const wob = fbm3(s * 0.17, side * 2.3, 0.7, 2) - 0.5;
-        const u = side * (cave !== null ? Math.max(q.halfWidth - 0.36, cave - 1.05) : q.halfWidth - 0.24 + wob * 0.18);
-        const lo = 0.32 + wob * 0.16;
-        for (const h of [lo, lo + 0.34 + Math.abs(wob) * 0.16]) {
+        // in the cave the lit line is the water under a broken ice shelf: low, uneven, in lengths with short breaks between
+        const jag = cave !== null ? fbm3(s * 0.57, side * 7.1, 3.9, 2) - 0.5 : 0;
+        if (cave !== null && jag > 0.13) { flush(); continue; }
+        const u = side * (cave !== null ? Math.max(q.halfWidth - 0.36, cave - 1.05) + jag * 1.3 : q.halfWidth - 0.24 + wob * 0.18);
+        const lo = cave !== null ? 0.1 + Math.abs(jag) * 0.5 : 0.32 + wob * 0.16;
+        for (const h of [lo, lo + (cave !== null ? 0.12 + Math.abs(wob) * 0.34 : 0.34 + Math.abs(wob) * 0.16)]) {
           const f = mainFrame(ctx, s, u, h);
           line.push(f.x, f.y, f.z);
         }

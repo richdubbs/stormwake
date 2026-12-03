@@ -312,35 +312,36 @@ export function caveIceMaterial(name = 'frostmaw:caveIce'): THREE.MeshStandardNo
   const h: Node = w.h.add(broad.sub(0.5).mul(3));
   const rockMask: Node = T.smoothstep(0.56, 0.66, rock.a.add(broad.sub(0.5).mul(0.6))).mul(T.float(1).sub(T.smoothstep(2.5, 8.5, h)));
   const lofty: Node = T.smoothstep(3.2, 10.5, h);
+  // broken blocks metres across in the vault, each with its own depth of tone and its own tilt: a roof of fractured ice
+  const block: Node = tri(t.ice, 29, 21, 0.37);
   // overhead the long flow leads and the small cells only break it: led by the cells, the vault read as camouflage
   const tone: Node = T.saturate(T.mix(flow.b.mul(0.56).add(near.r.mul(0.34)), flow.b.mul(0.5).add(near.r.mul(0.32)).add(0.04), lofty).add(flow.a.sub(0.5).mul(0.5)));
   let glow: Node = T.mix(col('#122746'), col('#1d5886'), T.smoothstep(0.2, 0.55, tone));
   glow = T.mix(glow, col('#6fb6de'), T.smoothstep(0.6, 0.88, tone));
-  // the aurora seeping through the ice high on the vault: broad, steady patches of green and violet
-  const high: Node = T.smoothstep(5.5, 11.5, h);
-  const sky: Node = T.mix(col('#25b884'), col('#6a52d8'), T.smoothstep(0.4, 0.68, broad));
-  glow = T.mix(glow, sky, high.mul(T.smoothstep(0.28, 0.82, flow.a)).mul(0.5));
   glow = glow.mul(T.float(1).sub(near.g.mul(0.1)));
+  // bands of dark rock locked into the ice overhead, so the vault has a thickness and a grain of its own
+  const seam: Node = T.smoothstep(0.54, 0.66, tri(t.rock, 33, 21, 0.71).a.add(near.a.sub(0.5).mul(0.35))).mul(lofty);
   glow = glow.mul(T.mix(0.3, 1.0, T.smoothstep(0.2, 5.0, h)));
   const veins: Node = col('#9ff2ff').mul(flow.g.mul(T.smoothstep(0.66, 0.88, broad)).mul(0.07));
   const rim: Node = col('#6fd8ee').mul(fresnel(3).mul(0.1));
-  const snowMask: Node = T.smoothstep(0.45, 0.75, T.abs(n.y)).mul(T.float(1).sub(T.smoothstep(4.0, 6.0, h)));
+  // frost only in patches on the low steps: laid over every one of them it drew a flat grey kerb along the water
+  const snowMask: Node = T.smoothstep(0.55, 0.82, T.abs(n.y)).mul(T.float(1).sub(T.smoothstep(4.0, 6.0, h))).mul(T.smoothstep(0.46, 0.66, near.a.add(broad.sub(0.5).mul(0.5))));
   const emissive: Node = glow.mul(0.4).add(veins).add(rim).mul(T.float(1).sub(rockMask.mul(0.85))).mul(T.float(1).sub(snowMask.mul(0.6)));
   let albedo: Node = T.mix(col('#2a5b74'), col(ICE_PAL.rockDark), rockMask);
-  albedo = T.mix(albedo, col(ICE_PAL.snowShade), snowMask);
+  albedo = T.mix(albedo, col('#8fa7c4'), snowMask);
   const wet: Node = T.float(1).sub(T.smoothstep(0.2, 1.1, w.h)).mul(w.has);
   // the vault goes into shadow overhead, so the lit ice along the water carries the eye; finer broken facets over it all
   const up: Node = lofty;
-  const facet: Node = T.mix(T.smoothstep(0.15, 0.85, tri(t.ice, 5.2, 5.2, 0.63).r).mul(0.55).add(0.7), 0.97, up.mul(0.6));
+  const facet: Node = T.mix(T.smoothstep(0.15, 0.85, tri(t.ice, 5.2, 5.2, 0.63).r).mul(0.55).add(0.7), T.smoothstep(0.1, 0.9, block.r).mul(0.9).add(0.52).sub(block.g.mul(0.3)), up);
   const line: Node = T.smoothstep(0.3, 0.75, w.h).mul(T.float(1).sub(T.smoothstep(0.9, 2.7, w.h.add(near.r.sub(0.5).mul(1.4))))).mul(w.has);
-  m.colorNode = albedo.mul(T.mix(1.0, 0.45, wet)).mul(facet).mul(T.mix(1.0, 0.5, up));
-  m.emissiveNode = emissive.mul(T.mix(1.0, 0.45, wet)).mul(facet).mul(T.mix(1.0, 0.46, up))
+  m.colorNode = T.mix(albedo, col(ICE_PAL.rockDark), seam.mul(0.85)).mul(T.mix(1.0, 0.45, wet)).mul(facet).mul(T.mix(1.0, 0.56, up));
+  m.emissiveNode = emissive.mul(1.55).mul(T.mix(1.0, 0.45, wet)).mul(facet).mul(T.mix(1.0, 0.4, up)).mul(T.float(1).sub(seam.mul(0.72)))
     .add(col('#1f93b8').mul(line.mul(T.smoothstep(0.25, 0.75, flow.r)).mul(rockMask.oneMinus()).mul(0.3)));
-  // glossy along the water, dull overhead (a polished vault smears every lamp into long pale streaks)
-  m.roughnessNode = T.mix(T.mix(T.mix(T.float(0.24), T.float(0.72), up), T.float(0.85), T.max(rockMask, snowMask)), T.float(0.07), wet);
+  // wet along the water, dull above it (a polished vault smears every lamp into long pale streaks and reads as moulded plastic)
+  m.roughnessNode = T.mix(T.mix(T.mix(T.float(0.44), T.float(0.92), up), T.float(0.9), T.max(rockMask, T.max(snowMask, seam))), T.float(0.1), wet);
   m.metalnessNode = T.float(0);
   const drawn: Node = triSlope(t.snowN, 9, 31, 0.21).mul(1.1).add(triSlope(t.iceN, 23, 40, 0.6).mul(0.3));
-  const broken: Node = triSlope(t.iceN, 7.5, 7.5, 0.4).mul(0.95).add(triSlope(t.rockN, 19, 19, 0.15).mul(0.6));
+  const broken: Node = triSlope(t.iceN, 7.5, 7.5, 0.4).mul(0.6).add(triSlope(t.iceN, 29, 21, 0.37).mul(1.5)).add(triSlope(t.rockN, 19, 19, 0.15).mul(0.7));
   m.normalNode = bentNormal(
     T.mix(T.mix(drawn, broken, up), triSlope(t.rockN, 12, 12, 0.35).mul(1.3), rockMask).add(triSlope(t.rockN, 38, 76, 0.5).mul(T.float(1.05).sub(up.mul(0.6)))), true,
   );
@@ -523,6 +524,43 @@ export function clearIceMaterial(name = 'frostmaw:clearIce', snowOnTop = true): 
   const body: Node = albedo.mul(fresnel(2.5).mul(0.34).add(0.15));
   m.emissiveNode = body.add(col('#2fd0ee').mul(below.mul(0.55))).add(col('#bfefff').mul(ring.mul(0.22)));
   m.normalNode = bentNormal(triSlope(t.iceN, 6.5, 6.5, 0.15).mul(1.25).mul(snowMask.oneMinus()).add(triSlope(t.snowN, 5, 5, 0.3).mul(snowMask.mul(0.6))));
+  return m;
+}
+
+// ───────────────────────────── fused drape ice: veils, columns, frozen falls ─────────────────────────────
+
+/**
+ * Thick ice that grew by running water: milky and deep blue in vertical flutes, faint growth rings across, frost where it turns
+ * up, a dark soaked foot where it stands in the water. It carries a share of its own colour as light, most at grazing angles,
+ * so a column reads as ice with depth and not as grey plastic. Static in time. Feed it through kit.customTerrain.
+ */
+export function drapeIceMaterial(name = 'frostmaw:drapeIce', glow = 1): THREE.MeshStandardNodeMaterial {
+  const t = frostTextures();
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.name = name;
+  const n: Node = T.normalWorldGeometry;
+  const w = shore();
+  const flute: Node = tri(t.ice, 12, 52, 0.27).b;
+  const wide: Node = tri(t.ice, 43, 61, 0.4).a;
+  const fine: Node = tri(t.ice, 7.5, 7.5, 0.33);
+  const tone: Node = T.saturate(flute.mul(0.36).add(wide.mul(0.5)).add(fine.r.mul(0.2)).sub(0.03));
+  let ice: Node = T.mix(col('#16537f'), col('#3c82ae'), T.smoothstep(0.2, 0.5, tone));
+  ice = T.mix(ice, col('#7fb8d6'), T.smoothstep(0.52, 0.76, tone));
+  ice = T.mix(ice, col('#cfe8f5'), T.smoothstep(0.72, 0.95, tone));
+  const frost: Node = T.smoothstep(0.5, 0.86, n.y.add(wide.sub(0.5).mul(0.6)).add(fine.r.sub(0.5).mul(0.3)));
+  let albedo: Node = T.mix(ice, col(ICE_PAL.snow), frost);
+  const hn: Node = w.h.add(wide.sub(0.5).mul(1.4));
+  const wet: Node = T.float(1).sub(T.smoothstep(0.25, 1.2, hn)).mul(w.has);
+  const rime: Node = T.smoothstep(0.9, 1.5, hn).mul(T.float(1).sub(T.smoothstep(1.9, 2.9, hn))).mul(w.has).mul(T.smoothstep(0.3, 0.7, fine.a));
+  albedo = T.mix(albedo, col(ICE_PAL.white), rime.mul(0.65));
+  albedo = albedo.mul(T.mix(1.0, 0.42, wet));
+  m.colorNode = albedo.mul(0.86);
+  m.roughnessNode = T.mix(T.mix(fine.r.mul(0.24).add(0.2), T.float(0.86), frost), T.float(0.1), wet);
+  m.metalnessNode = T.float(0);
+  const deep: Node = col('#0a5c9c').mul(T.float(1).sub(tone).mul(0.13));
+  const lit: Node = albedo.mul(fresnel(2.4).mul(0.26).add(0.085)).add(deep).mul(frost.oneMinus());
+  m.emissiveNode = lit.mul(glow).add(bounce(albedo, 0.085).mul(frost));
+  m.normalNode = bentNormal(triSlope(t.iceN, 5.5, 23, 0.27).mul(0.8).add(triSlope(t.snowN, 3.1, 3.1, 0.5).mul(0.4)));
   return m;
 }
 

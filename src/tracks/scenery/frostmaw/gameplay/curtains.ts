@@ -4,8 +4,8 @@
  *  - the meltwater falls (the gorge drip, the cascade fall, the fall over the Meltwater Veil's door): water spilling from a thick
  *    knotted arch of ice that springs out of both walls, in a few separate falls of very different weight with open air between
  *    them, icicles in clumps under the arch, foam and standing spray where they strike, a lamp at each jamb.
- *  - the cavern's two icicle veils: tapered icicles in three depth layers and thin drip strands hanging from a broken ice overhang
- *    that follows the vault, all inside the mouth and never taller than the roof. The tips over the lane stay well above the boats.
+ *  - the cavern's two icicle veils: a few thick fused drapes and columns of ice, no two alike, grown out of a ragged brow of rock
+ *    and ice under the vault; the heaviest stand in the water against the walls, and over the lane they stay well above the boats.
  *
  * The strands thin out near the camera (materials.fallMaterial), so driving through one never hides the route behind a sheet.
  * Foam is one soft mesh; nothing here pulses.
@@ -16,6 +16,7 @@ import { createTrackSample, type CurtainDef } from '../../../../core/types';
 import { LFrame } from '../../dynamic/propGeo';
 import { fbm3 } from '../../kit/noise';
 import type { BuildContext, DynamicPart, SceneryModule } from '../../kit/types';
+import { cluster, drape, lobe, pendant } from '../forms';
 import { PAL, Owned, shared, slowPulse } from '../kit';
 import { lantern } from '../lantern';
 import { fallMaterial, foamPadMaterial } from '../materials';
@@ -284,8 +285,16 @@ function meltFall(ctx: BuildContext, def: CurtainDef, i: number, owned: Owned, m
   ctx.waterfalls.push({ x: fr.x, y: fr.y + H / 2, z: fr.z, radius: Math.min(90, 2.5 * H), kind: 'waterfall' });
 }
 
-/** A cavern mouth veil: everything inside the vault. */
-function icicleVeil(ctx: BuildContext, def: CurtainDef, i: number, owned: Owned, mat: THREE.Material, pads: PadBatch): void {
+/** One drape of a cavern veil: [middle as a share of the half width, width, lowest reach over the water, girth, stagger]. */
+type VeilDrape = readonly [number, number, number, number, number];
+const VEIL_IN: readonly VeilDrape[] = [[-0.64, 9.2, 5.2, 1.5, 2.6], [-0.31, 2.2, 7.3, 1.55, 0.5], [0.11, 11.5, 8.8, 1.15, 3.0], [0.57, 4.2, 6.5, 1.4, 1.2]];
+const VEIL_OUT: readonly VeilDrape[] = [[0.68, 7.4, 5.2, 1.55, 2.2], [0.36, 2.8, 7.2, 1.7, 0.7], [-0.15, 8.6, 8.8, 1.1, 2.6], [-0.52, 3.2, 6.7, 1.65, 1.0], [-0.8, 3.6, 5.0, 1.1, 1.4]];
+
+/**
+ * A cavern mouth veil: a few thick fused drapes and columns of ice, no two alike in width or length, grown out of a ragged brow
+ * of rock and ice that hangs from the vault. The heaviest stand in the water against the walls; over the lane they stay high.
+ */
+function icicleVeil(ctx: BuildContext, def: CurtainDef, i: number): void {
   const fr = ctx.frame(def.branch, def.s, def.u, def.h ?? 0);
   const F = new LFrame(fr.x, fr.y, fr.z, fr.yaw);
   const rnd = ctx.rng(`curtain:${i}`);
@@ -293,63 +302,70 @@ function icicleVeil(ctx: BuildContext, def: CurtainDef, i: number, owned: Owned,
   const tun = ctx.terrain.tunnels.find((t) => t.def.branch === def.branch && def.s >= t.def.s0 && def.s <= t.def.s1);
   const hw = tun ? tun.halfWidthAt(def.s) : fr.halfWidth;
   const roof = (u: number): number => (tun ? tun.roofHeightAt(def.s, Math.max(-hw + 0.6, Math.min(hw - 0.6, u))) : Math.min(def.height, 13));
-  // the broken overhang that follows the vault
-  const n = Math.max(12, Math.ceil((2 * hw - 1) / 1.9));
-  const cols = 6;
-  const body = new Float32Array((n + 1) * cols * 3);
-  const under: number[] = [];
+  const share = (u: number): number => Math.abs(u) / hw;
+  // the lowest the brow itself comes over u
+  const headroom = (u: number): number => (share(u) < 0.7 ? 9.1 : share(u) < 0.86 ? 6.6 : 4.8);
+  const mats = shared(ctx);
+  const ice = ctx.kit.customTerrain(mats.drape, fr.x, fr.z);
+  ice.waterY = fr.y;
+  const entry = !tun || def.s < (tun.def.s0 + tun.def.s1) / 2;
   const p = new THREE.Vector3();
-  for (let k = 0; k <= n; k++) {
-    const u = -hw + 0.5 + ((2 * hw - 1) * k) / n;
-    const r = Math.min(roof(u), def.height);
-    const lump = fbm3(u * 0.23 + i * 5, 2.2, 1.1, 3);
-    const side = Math.abs(u) / hw;
-    const drop = 1.7 + 4.6 * Math.max(0, lump - 0.32) + 2.2 * side ** 4;
-    const low = Math.max(r - drop, side < 0.72 ? 8.2 : 4.2);
-    under.push(low);
-    const section: Array<[number, number]> = [
-      [-2.6, r + 0.5], [-1.9, low + 0.7], [-0.3, low], [1.1, low + 0.45 + lump], [1.9, (low + r) / 2 + 0.6], [2.4, r + 0.5],
-    ];
-    section.forEach(([z, y], c) => { F.point(u, y, z + (lump - 0.5) * 1.3, p); body.set([p.x, p.y, p.z], (k * cols + c) * 3); });
+  // the brow: pendants of rock and ice hanging out of the vault into each other, big toward the walls, never a band
+  for (let u = -hw + 1.2 + rnd(); u < hw - 0.8; u += 2.1 + rnd() * 2.7) {
+    const wall = Math.pow(share(u), 3);
+    const deep = 1.1 + rnd() * rnd() * 2.6 + wall * 2.4;
+    const top = roof(u) + 1.1;
+    const low = Math.max(top - 1.1 - deep, headroom(u) + 0.2);
+    F.point(u, 0, (rnd() - 0.5) * 3.4, p);
+    const stony = rnd() < 0.42;
+    const g = stony ? ctx.kit.terrain('yachtWhite', p.x, p.z) : ice;
+    g.waterY = fr.y;
+    pendant(g, {
+      x: p.x, z: p.z, top: fr.y + top + 1, bottom: fr.y + low, rx: 1.6 + rnd() * 2.1, rz: 1.4 + rnd() * 1.7, yaw: fr.yaw + (rnd() - 0.5) * 0.9,
+      seed: (i * 131 + u * 97) | 0,
+    });
   }
-  out.terrain('yachtWhite', fr.y).grid(n + 1, cols, body, { flip: true });
-  // icicles in three layers, long at the walls, short over the lane: paler than the vault behind them
-  const frost = ctx.kit.custom(shared(ctx).pale, fr.x, fr.z, false);
-  const low = (u: number): number => under[Math.max(0, Math.min(n, Math.round(((u + hw - 0.5) / (2 * hw - 1)) * n)))]!;
-  for (const [z, step] of [[1.35, 1.15], [-0.1, 0.92], [-1.55, 1.45]] as const) {
-    for (let u = -hw + 0.9 + rnd(); u < hw - 0.9; u += step * (0.6 + rnd() * 0.85)) {
-      const side = Math.abs(u) / hw;
-      const floor = side > 0.86 ? 1.0 + rnd() * 2.6 : side > 0.68 ? 4.2 + rnd() * 1.8 : 6.9 + rnd() * 1.2;
-      const top = low(u) + 0.35;
-      const len = Math.min(top - floor, 0.9 + rnd() * rnd() * (side > 0.68 ? 9 : 4.4));
-      if (len < 0.35) continue;
-      F.point(u, top, z + (rnd() - 0.5) * 0.7, p);
-      icicleAt(frost, p.x, p.y, p.z, 0.13 + len * 0.095 + (rnd() < 0.14 ? 0.3 : 0), len, 5, (rnd() - 0.5) * 0.07, rnd() * 6);
-    }
-  }
-  // thin drips falling from the longest of them to the water
-  const strands = new StrandBatch();
-  for (let u = -hw + 2 + rnd() * 2; u < hw - 2; u += 2.6 + rnd() * 3.4) {
-    const middle = Math.abs(u) < hw * 0.45;
-    // over the lane only a few faint ones: a row of even threads reads as strung wire
-    if (middle && rnd() < 0.6) continue;
-    const w = middle ? 0.16 + rnd() * 0.22 : 0.3 + rnd() * 0.75;
-    const z = (rnd() - 0.5) * 2.4;
-    strands.add(F, u, z, low(u) + 0.2, 0.05, w, middle ? 0.34 : 0.72, rnd() * 7, 0.55);
-    F.point(u, 0.13, z + 0.4, p);
-    pads.add(p.x, p.y + rnd() * 0.02, p.z, 0.55 + w + rnd() * 0.4, 0.55 + w + rnd() * 0.4, fr.yaw);
-  }
-  const mesh = new THREE.Mesh(strands.build(), mat);
-  mesh.name = `curtain:${i}`;
-  mesh.renderOrder = 5;
-  mesh.userData.nonSolid = true;
-  owned.add(ctx.root, mesh);
-  owned.own(mesh.geometry);
+  // the drapes
+  (entry ? VEIL_IN : VEIL_OUT).forEach(([at, width, low, girth, depth], k) => {
+    const u0 = at * hw;
+    F.point(u0, 0, (rnd() - 0.5) * 1.6, p);
+    drape(ice, {
+      x: p.x, z: p.z, ax: fr.rx, az: fr.rz, width, low: fr.y + low, radius: girth, depth, seed: i * 977 + k * 53 + 7, waterY: fr.y,
+      top: (t) => fr.y + roof(u0 + t) - 0.35,
+    });
+  });
+  // against the walls the ice has reached the water: a few fused columns, one side much the heavier
   for (const side of [-1, 1] as const) {
-    F.point(side * (hw - 1.1), 2.6, 2.2, p);
-    edgeLamp(ctx, out, p.x, p.y, p.z, rnd);
+    const heavy = (side < 0) === entry;
+    const stack: ReadonlyArray<readonly [number, number, number]> = heavy
+      ? [[-2.8, 1.75, 0.1], [0.5, 1.25, 0], [3.1, 0.8, 0.2], [-6.0, 1.1, 0.3]]
+      : [[-1.1, 1.35, 0.15], [2.0, 0.75, 0]];
+    for (const [z, r, back] of stack) {
+      F.point(side * (hw + 0.15 + r * 0.55 + back), 0, z + (rnd() - 0.5) * 0.7, p);
+      lobe(ice, {
+        x: p.x, z: p.z, top: fr.y + roof(side * (hw - 0.9)) + 1.2, bottom: fr.y - 0.9, r, seed: i * 41 + side * 9 + z * 3.1, waterY: fr.y,
+        rows: 11, seg: 8, foot: true, yaw: fr.yaw, squash: 1.35, leanX: -fr.rx * side * 0.2, leanZ: -fr.rz * side * 0.2,
+      });
+    }
+    F.point(side * (hw - 0.86 * (heavy ? 3.6 : 2.6)), 0, -0.6, p);
+    drape(ice, {
+      x: p.x, z: p.z, ax: fr.rx, az: fr.rz, width: heavy ? 4.6 : 3.0, low: fr.y + 4.6, radius: 1.05, depth: 1.8, seed: i * 389 + side * 17, waterY: fr.y,
+      top: (t) => fr.y + roof(side * (hw - 2.4) + t) - 0.3,
+    });
   }
-  ctx.mist.push({ x: fr.x, y: fr.y, z: fr.z, radius: hw * 0.4, height: 3.5, density: 0.15 });
+  // icicles in uneven bunches between the drapes
+  for (let u = -hw * 0.82 + rnd() * 4; u < hw * 0.82; u += 4.5 + rnd() * 6.5) {
+    F.point(u, Math.min(roof(u) - 0.5, headroom(u) + 2.2 + rnd()), (rnd() - 0.5) * 3, p);
+    cluster(ice, p.x, p.y, p.z, fr.rx, fr.rz, 3 + Math.floor(rnd() * 6), 1.2 + rnd() * 1.8, 0.9 + rnd() * rnd() * 3.4, fr.y + headroom(u) - 1.2, rnd);
+  }
+  for (const side of [-1, 1] as const) {
+    F.point(side * (hw - 2.2), 2.6, 4.8, p);
+    edgeLamp(ctx, out, p.x, p.y, p.z, rnd);
+    // light from behind, so the thick ice glows through
+    F.point(side * hw * 0.55, 6.4, -4.5, p);
+    ctx.lights.add({ x: p.x, y: p.y, z: p.z, color: side < 0 ? PAL.iceGlow : PAL.auroraTeal, intensity: 260, distance: 30, pulse: slowPulse(0.07, rnd() * 6.28), volumetric: 0.1 });
+  }
+  ctx.mist.push({ x: fr.x, y: fr.y, z: fr.z, radius: hw * 0.4, height: 3.5, density: 0.12 });
   ctx.waterfalls.push({ x: fr.x, y: fr.y + 6, z: fr.z, radius: 40, kind: 'waterfall' });
 }
 
@@ -360,7 +376,10 @@ export const buildFrostCurtains: SceneryModule = (ctx) => {
   const water = owned.own(fallMaterial(ctx.fx.time));
   const foam = owned.own(foamPadMaterial(ctx.fx.time));
   const pads = new PadBatch();
-  defs.forEach((def, i) => (def.style === 'veil' && def.branch === 0 ? icicleVeil : meltFall)(ctx, def, i, owned, water, pads));
+  defs.forEach((def, i) => {
+    if (def.style === 'veil' && def.branch === 0) icicleVeil(ctx, def, i);
+    else meltFall(ctx, def, i, owned, water, pads);
+  });
   if (!pads.empty) {
     const mesh = new THREE.Mesh(pads.build(), foam);
     mesh.name = 'curtain-foam';

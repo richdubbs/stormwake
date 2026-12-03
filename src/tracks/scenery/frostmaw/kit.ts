@@ -12,7 +12,7 @@ import type { PatternSpec } from '../../../core/flashSafety';
 import { T, type Node } from '../../../rendering/vfx/tsl';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, TrackFrame } from '../kit/types';
-import { clearIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey } from './materials';
+import { clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey } from './materials';
 import { frostTextures } from './textures';
 
 // ───────────────────────────── palette ─────────────────────────────
@@ -317,6 +317,10 @@ export interface FrostShared {
   readonly deck: THREE.Material;
   /** The shadowed walls of a fissure in the ice. */
   readonly fissure: THREE.Material;
+  /** Fused ice grown by running water: the veils, columns and frozen falls (through kit.customTerrain with the water level). */
+  readonly drape: THREE.Material;
+  /** The same ice deep in the cavern, carrying more of its own light. */
+  readonly drapeLit: THREE.Material;
 }
 
 const sharedByKit = new WeakMap<object, FrostShared>();
@@ -346,6 +350,8 @@ export function shared(ctx: BuildContext): FrostShared {
     clear: owned.own(clearIceMaterial()),
     hall: owned.own(hallIceMaterial()),
     fissure: owned.own(fissureMaterial()),
+    drape: owned.own(drapeIceMaterial()),
+    drapeLit: owned.own(drapeIceMaterial('frostmaw:caveDrape', 2.1)),
     atlas: owned.own(paintAtlasMaterial()),
     deck: owned.own(clearIceMaterial('frostmaw:deckIce', false)),
     sapphire: owned.own(iceMaterial(0.07, '#1b4fb8', '#5aa8ff', 'frostmaw:sapphire')),

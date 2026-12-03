@@ -2,11 +2,14 @@
  * Aurora Cavern (s 2481-3107): the ice tunnel's shell is the terrain pass's (painted with the course's cave ice); this module
  * builds what makes it a cave:
  *
- *  - the two mouths as massive broken rims of glacier ice, snow on top, hung with icicles;
- *  - knotted ribs of ice at uneven intervals, whole or broken off part way, their feet in glowing crystals, a lamp at each;
- *  - flowstone columns, snow benches and falls of broken ice along the feet of the walls, stalactites of very different sizes;
- *  - three wispy curtains of aurora light hanging under the roof (the sky's own material, so the same registered motion);
- *  - the skylight as a ragged hole fringed with icicles, a soft shaft of aurora light falling through it;
+ *  - the two mouths as thick ragged brows of rock and ice, far heavier on one shoulder, with stratified crags on and behind them
+ *    that break the roof's outline into both walls, and fused ice hanging from the lips;
+ *  - buttresses of fused ice at uneven intervals (columns to the water, drapes off the shoulder of the vault), their feet in
+ *    glowing crystals, a lamp by each;
+ *  - the relief of the ceiling (hanging masses of ice and rock), stalactites in bunches, a broken shelf of ice and falls of
+ *    rubble along the feet of the walls;
+ *  - the aurora, seen only where the roof is broken: two ragged patches of night with a curtain crossing each, and the real
+ *    skylight, all rimmed with broken blocks, a soft shaft falling through each;
  *  - the ice and rock body of the spiral's crossing, between the entry channel above and the exit canyon below;
  *  - drifting ice dust (cosmetic family `frostmaw:motes`, dropped on medium and low).
  * Everything is slow: the beams are steady, lights breathe at 0.1 Hz at most, the dust drifts and swells slower than 0.45 Hz.
@@ -17,14 +20,17 @@ import { T, type Node } from '../../../rendering/vfx/tsl';
 import { aimSpot } from '../kit/types';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import { fbm3 } from '../kit/noise';
+import { cluster, crag, drape, lobe, pendant } from './forms';
 import { PAL, Owned, TAU, auroraMaterial, mainFrame, shared, slowPulse, worldMesh } from './kit';
 import { lamp } from './props';
-import { iceColumn } from './secrets/detail';
 import { gridFacing } from './secrets/exterior';
 import { sharedOf } from './secrets/kit';
-import { icicleAt, shard } from './shapes';
+import { boulder, facets, floeSlab, icicleAt, shard } from './shapes';
+import { frostTextures } from './textures';
 
 type Tunnel = NonNullable<BuildContext['terrain']['tunnels'][number]>;
+
+const IDENTITY = new THREE.Matrix4();
 
 function caveS(ctx: BuildContext, tun: Tunnel, x: number, z: number, yRoof: number): number {
   let best = Infinity; let bs = tun.def.s0;
@@ -43,78 +49,95 @@ function outline(tun: Tunnel, s: number, n: number): Float32Array {
   return out;
 }
 
+/** The lowest anything hung from the vault may come at |u| = share of the half width (m over the water). */
+const headroom = (share: number): number => (share < 0.7 ? 8.9 : share < 0.86 ? 6.6 : 4.8);
+
 /**
- * Ribs of broken ice standing out of the vault at uneven intervals: some span it from wall to wall, thick or slender, leaning
- * along the tunnel; others are only a buttress that has broken off part way up one side. Their feet stand in a few glowing
- * crystals at the water, and icicles hang from their undersides. No lines or bars of light.
+ * Buttresses of fused ice at uneven intervals, one side at a time and no two alike: thick columns that have reached the water
+ * against a wall, heavy drapes bulging off the shoulder of the vault, now and then both together. Their feet stand in a few
+ * glowing crystals at the water, a lamp by each.
  */
-function arches(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
+function buttresses(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
   const mats = shared(ctx);
   const { s0, s1 } = tun.def;
-  const colors = [PAL.auroraTeal, PAL.auroraGreen, PAL.auroraViolet, PAL.auroraTeal];
-  const n = ctx.q.quality === 'low' ? 14 : 20;
+  const colors = [PAL.iceGlow, PAL.auroraTeal, PAL.iceGlow, PAL.auroraViolet, PAL.auroraTeal, PAL.auroraGreen];
   let index = 0;
-  for (let s = s0 + 22; s < s1 - 16; s += 19 + rnd() * 25) {
-    const centre = mainFrame(ctx, s, 0, tun.roofHeightAt(s) * 0.4);
-    const bulk = 0.55 + rnd() * rnd() * 1.5;
-    const spread = 0.6 + rnd() * 0.9;
-    const lean = (rnd() - 0.5) * 9;
+  let side: 1 | -1 = 1;
+  for (let s = s0 + 33 + rnd() * 8; s < s1 - 34; s += 27 + rnd() * 33) {
+    side = rnd() < 0.72 ? (side === 1 ? -1 : 1) : side;
+    const hw = tun.halfWidthAt(s);
+    const f = mainFrame(ctx, s, 0, 0);
     const kind = rnd();
-    const side = rnd() < 0.5 ? 0 : 1;
-    const reach = kind < 0.38 ? 0.24 + rnd() * 0.2 : 2;
-    // (never much broader along the tunnel than it is stout: a broad thin one reads as a pale sheet pasted on the ice)
-    const wide = Math.min(spread, (reach < 1 ? 0.3 : 0.5) + bulk * 0.5);
-    const pts = new Float32Array(5 * (n + 1) * 3);
-    const crest: Array<[number, number, number]> = [];
-    const offs: ReadonlyArray<readonly [number, number]> = [[-3.1, -0.3], [-1.7, 0.75], [0, 1.15], [1.7, 0.75], [3.1, -0.3]];
-    offs.forEach(([ds, swell], r) => {
-      for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        // how much of this rib stands here: a buttress breaks off past its reach
-        const from = side === 0 ? t : 1 - t;
-        const stand = Math.max(0, Math.min(1, (reach - from) / 0.1));
-        const stands = from < reach - 0.03;
-        const at = s + ds * wide * (0.7 + 0.6 * fbm3(i * 0.41 + s, r * 1.3, 7.1, 2)) + lean * (t - 0.5);
-        const o = outline(tun, Math.max(s0 + 1, Math.min(s1 - 1, at)), n);
-        let px = o[i * 3]!; let py = o[i * 3 + 1]!; let pz = o[i * 3 + 2]!;
-        const c = mainFrame(ctx, at, 0, tun.roofHeightAt(at) * 0.4);
-        const dx = c.x - px; const dy = c.y - py; const dz = c.z - pz;
-        const l = Math.hypot(dx, dy, dz) || 1;
-        const lump = fbm3(px * 0.23, py * 0.27, pz * 0.23, 3);
-        const knot = Math.abs(fbm3(px * 0.51 + 9, py * 0.58, pz * 0.51, 2) - 0.5);
-        // thicker at the springings, so the rib grows out of the walls; knotted, never a smooth extrusion
-        const foot = 1 + 0.9 * Math.pow(Math.abs(t - 0.5) * 2, 4);
-        // (up on the vault every rib stands well proud of the ceiling's own relief, and one that stops dives steeply back into
-        // it: a skin lying nearly flush with the ceiling showed through it as flat pale panes)
-        const proud = (0.2 + lump * 0.75) * (1 - (t - 0.5) * (t - 0.5) * 4);
-        const k = swell > 0 && stands ? swell * (proud + foot * bulk * (0.15 + lump * 1.1 + knot * 3.2)) : -0.7;
-        px += (dx / l) * k; py += (dy / l) * k; pz += (dz / l) * k;
-        pts.set([px, py, pz], (r * (n + 1) + i) * 3);
-        if (r === 2 && stand > 0.6) crest.push([px, py, pz]);
-      }
-    });
-    gridFacing(ctx.kit.custom(mats.ice, centre.x, centre.z, false), 5, n + 1, pts, (x, y, z) => [centre.x - x, centre.y - y, centre.z - z], new Float32Array(5 * (n + 1)).fill(-1000));
-    // icicles from the underside of the rib, never down into the boats' air
-    const frost = ctx.kit.custom(mats.ice, centre.x, centre.z, false);
-    for (const [x, y, z] of crest) {
-      if (rnd() < 0.45) continue;
-      const len = Math.min(0.5 + rnd() * rnd() * 3.2, y - mainFrame(ctx, s, 0, 0).cy - 8.8);
-      if (len > 0.35) icicleAt(frost, x + (rnd() - 0.5), y + 0.3, z + (rnd() - 0.5), 0.12 + len * 0.09, len + 0.3, 4);
-    }
-    // crystals lit from within where the rib meets the water
-    for (const sd of [-1, 1] as const) {
-      if (reach < 1 && (sd < 0 ? 0 : 1) !== side) continue;
-      const hw = tun.halfWidthAt(s);
-      for (let k = 0; k < 3; k++) {
-        const f = mainFrame(ctx, s + lean * sd * 0.5 + (rnd() - 0.5) * 4, sd * (hw + 0.55 + rnd() * 0.5), 0);
-        const m = new THREE.Matrix4().compose(new THREE.Vector3(f.x, f.cy - 0.4, f.z), new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.7, rnd() * TAU, (rnd() - 0.5) * 0.7)), new THREE.Vector3(1, 1, 1));
-        shard(ctx.kit.emissive(PAL.veinGlow, 1.15, f.x, f.z), m, 0.14 + rnd() * 0.16, 0.05, 0.7 + rnd() * 1.1, 5, rnd, 0.2);
+    const stands = kind < 0.74;
+    const hangs = kind > 0.36;
+    const ice = ctx.kit.customTerrain(mats.drapeLit, f.x, f.z);
+    ice.waterY = f.cy;
+    if (stands) {
+      const count = 2 + Math.floor(rnd() * 3);
+      let z = -(count - 1) * 1.4;
+      const lead = Math.floor(rnd() * count);
+      for (let k = 0; k < count; k++) {
+        const r = k === lead ? 1.3 + rnd() * 0.6 : 0.55 + rnd() * 0.7;
+        const at = s + z + (rnd() - 0.5);
+        z += 2.2 + rnd() * 1.4;
+        const g = mainFrame(ctx, at, side * (tun.halfWidthAt(at) + 0.2 + r * 0.55 + rnd() * 0.3), 0);
+        const roof = tun.roofHeightAt(at, side * (tun.halfWidthAt(at) - 1.1));
+        // (the lesser ones have not all grown down to the water: they hang part way)
+        const reaches = k === lead || rnd() < 0.68;
+        lobe(ice, {
+          x: g.x, z: g.z, top: g.cy + roof + 1.4, bottom: reaches ? g.cy - 0.9 : g.cy + 1.6 + rnd() * 2.6, r, seed: at * 0.71 + k, waterY: g.cy,
+          rows: reaches ? 10 : 8, seg: 7, foot: reaches, yaw: g.yaw, squash: 1.1 + rnd() * 0.5,
+        });
       }
     }
-    const top = crest[Math.floor(crest.length / 2)];
-    const hang = mainFrame(ctx, s, 0, tun.roofHeightAt(s) - 3.4);
-    lamp(ctx, top ? top[0] : hang.x, top ? top[1] - 2.4 : hang.y, top ? top[2] : hang.z, colors[index % colors.length]!, 300, 56, rnd, { pulse: slowPulse(0.16, index * 1.7, 0.1), volumetric: 0.05 });
+    if (hangs) {
+      const share = 0.66 + rnd() * 0.17;
+      const g = mainFrame(ctx, s + (rnd() - 0.5) * 5, side * hw * share, 0);
+      const width = 3 + rnd() * 4.5;
+      drape(ice, {
+        x: g.x, z: g.z, ax: g.rx, az: g.rz, width, low: g.y + 5.2 + rnd() * 1.8, radius: 0.85 + rnd() * 0.6, depth: 2.6, seed: (s * 53) | 0, waterY: g.y,
+        top: (t) => g.y + tun.roofHeightAt(s, side * hw * share + t) - 0.3,
+      });
+      if (rnd() < 0.8) cluster(ice, g.x - g.rx * side * width * 0.7, g.y + tun.roofHeightAt(s, side * hw * (share - 0.2)) - 0.5, g.z - g.rz * side * width * 0.7, g.rx, g.rz, 4 + Math.floor(rnd() * 6), 2.4, 1 + rnd() * 2.8, g.y + 8.2, rnd);
+    }
+    // crystals lit from within where it meets the water
+    for (let k = 0; k < 3; k++) {
+      const g = mainFrame(ctx, s + (rnd() - 0.5) * 7, side * (hw + 0.55 + rnd() * 0.6), 0);
+      const m = new THREE.Matrix4().compose(new THREE.Vector3(g.x, g.cy - 0.4, g.z), new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.7, rnd() * TAU, (rnd() - 0.5) * 0.7)), new THREE.Vector3(1, 1, 1));
+      shard(ctx.kit.emissive(PAL.veinGlow, 1.15, g.x, g.z), m, 0.14 + rnd() * 0.16, 0.05, 0.7 + rnd() * 1.1, 5, rnd, 0.2);
+    }
+    const l = mainFrame(ctx, s + 4.2, side * (hw - 3.4), 4.2);
+    lamp(ctx, l.x, l.y, l.z, colors[index % colors.length]!, 280, 52, rnd, { pulse: slowPulse(0.16, index * 1.7, 0.1), volumetric: 0.05 });
+    // and a quieter one across the way, so neither wall is ever lost in the dark
+    const o = mainFrame(ctx, s + 17, -side * (hw - 2.2), 3.4);
+    lamp(ctx, o.x, o.y, o.z, PAL.iceGlow, 190, 40, rnd, { pulse: slowPulse(0.12, index * 2.3 + 1, 0.09) });
     index++;
+  }
+}
+
+/**
+ * The relief of the ceiling: ragged masses of ice and dark rock hanging out of the vault into one another, deepest toward the
+ * walls, so the roof is a broken thickness overhead and never a smooth tube.
+ */
+function ceiling(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
+  const { s0, s1 } = tun.def;
+  const step = ctx.q.quality === 'low' ? 13 : ctx.q.quality === 'medium' ? 9.5 : 7;
+  let side = 1;
+  for (let s = s0 + 12; s < s1 - 12; s += step * (0.55 + rnd() * 0.9)) {
+    const hw = tun.halfWidthAt(s);
+    side = -side;
+    const share = rnd() < 0.55 ? 0.55 + rnd() * 0.38 : rnd() * 0.55;
+    const u = side * hw * share;
+    // (keep the holes in the roof open)
+    if (skyNear(ctx, tun, s, u, 9)) continue;
+    const f = mainFrame(ctx, s, u, 0);
+    const roof = tun.roofHeightAt(s, u);
+    const low = Math.max(roof - 0.9 - rnd() * rnd() * 2.6 - share * share * 2.2, headroom(share));
+    if (roof - low < 0.8) continue;
+    const g = ctx.kit.terrain('marble', f.x, f.z);
+    g.waterY = f.cy;
+    // rooted well above the vault's nominal line: its own broken surface lies a metre or two either side of that
+    pendant(g, { x: f.x, z: f.z, top: f.y + roof + 2.9, bottom: f.y + low, rx: 1.6 + rnd() * 2.3, rz: 2 + rnd() * 3.2, yaw: f.yaw + (rnd() - 0.5) * 0.8, seed: (s * 89) | 0 });
   }
 }
 
@@ -139,108 +162,219 @@ function rubble(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
   }
 }
 
-/** Stalactite clusters of mixed size from the roof, flowstone columns and snow benches along the walls. */
+/** Stalactites in bunches of very different size, flowstone columns, and a broken shelf of ice along both feet of the walls. */
 function formations(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
   const mats = shared(ctx);
   const { s0, s1 } = tun.def;
-  const q = createTrackSample();
-  const step = 9.5 / ctx.q.density;
-  for (let s = s0 + 7; s < s1 - 6; s += step * (0.7 + rnd() * 0.7)) {
+  const step = 13 / ctx.q.density;
+  for (let s = s0 + 9; s < s1 - 8; s += step * (0.55 + rnd() * 0.95)) {
     const hw = tun.halfWidthAt(s);
-    const u = (rnd() * 2 - 1) * hw * 0.86;
-    const along = rnd() * 4;
-    const big = rnd() < 0.28;
-    const count = 3 + Math.floor(rnd() * 5);
-    for (let k = 0; k < count; k++) {
-      const uu = u + (rnd() - 0.5) * (big ? 3.4 : 2.6);
-      const ss = s + along + (rnd() - 0.5) * 3.4;
-      const roof = tun.roofHeightAt(ss, uu);
-      const f = mainFrame(ctx, ss, uu, 0);
-      const len = Math.max(0.5, Math.min(k === 0 && big ? 4 + rnd() * 4 : 0.6 + rnd() * rnd() * 3.4, roof - 8.2));
-      const g = ctx.kit.custom(mats.ice, f.x, f.z, false);
-      icicleAt(g, f.x, f.y + roof + 0.5, f.z, 0.13 + len * (k === 0 && big ? 0.17 : 0.085), len + 0.5, k === 0 && big ? 6 : 4);
-      if (k === 0 && rnd() < 0.5) ctx.kit.emissive(PAL.iceGlow, 2.2, f.x, f.z).sphereAt(f.x, f.y + roof - len, f.z, 0.11, 0.17, 0.11, 4, 3);
+    const u = (rnd() * 2 - 1) * hw * 0.84;
+    if (skyNear(ctx, tun, s, u, 7)) continue;
+    const roof = tun.roofHeightAt(s, u);
+    const f = mainFrame(ctx, s, u, 0);
+    const ice = ctx.kit.customTerrain(mats.drapeLit, f.x, f.z);
+    ice.waterY = f.cy;
+    const low = headroom(Math.abs(u) / hw) - 0.4;
+    const heavy = rnd() < 0.34 && roof - low > 2.4;
+    if (heavy) {
+      lobe(ice, {
+        x: f.x, z: f.z, top: f.y + roof + 0.7, bottom: f.y + Math.max(low, roof - 2.4 - rnd() * 3.4), r: 0.6 + rnd() * 0.6, seed: s * 1.9, waterY: f.cy,
+        rows: 8, seg: 6, yaw: rnd() * TAU, squash: 0.65 + rnd() * 0.5,
+      });
+      ctx.kit.emissive(PAL.iceGlow, 2.2, f.x, f.z).sphereAt(f.x, f.y + Math.max(low, roof - 3.2) - 0.1, f.z, 0.1, 0.15, 0.1, 4, 3);
     }
+    cluster(ice, f.x + (heavy ? f.rx * 1.3 : 0), f.y + roof + 0.1, f.z + (heavy ? f.rz * 1.3 : 0), rnd() < 0.5 ? f.rx : f.tx, rnd() < 0.5 ? f.rz : f.tz, 3 + Math.floor(rnd() * 6), 1.2 + rnd() * 2.6, 0.7 + rnd() * rnd() * 3.2, f.y + low, rnd);
   }
   // columns where the flowstone has reached the water, hard against the walls
   let side: 1 | -1 = 1;
-  for (let s = s0 + 17; s < s1 - 14; s += (9 + rnd() * 19) / ctx.q.density) {
+  for (let s = s0 + 17; s < s1 - 14; s += (13 + rnd() * 23) / ctx.q.density) {
     side = side === 1 ? -1 : 1;
     const hw = tun.halfWidthAt(s);
-    const f = mainFrame(ctx, s, side * (hw + 0.3), 0);
     const roof = tun.roofHeightAt(s, side * (hw - 0.8));
     const full = rnd() < 0.6;
-    const top = full ? roof + 2.2 : 2.5 + rnd() * 3.5;
-    const thick = 0.55 + rnd() * rnd() * 1.1;
-    const g0 = mainFrame(ctx, s, side * (hw + 0.1 + thick * 0.5), 0);
-    iceColumn(ctx.kit.custom(mats.ice, g0.x, g0.z, false), g0.x, g0.z, f.cy - 2, f.cy + top, thick, s * 0.37, -1000, full ? 7 : 4, 7);
-    if (full && rnd() < 0.45) {
-      const g1 = mainFrame(ctx, s + 1.6 + rnd() * 1.6, side * (hw + 0.7 + rnd() * 0.6), 0);
-      iceColumn(ctx.kit.custom(mats.ice, g1.x, g1.z, false), g1.x, g1.z, g1.cy - 2, g1.cy + top * (0.5 + rnd() * 0.45), thick * 0.55, s * 0.91, -1000, 5, 6);
-    }
-    for (let k = 0; k < 3; k++) {
-      const g = mainFrame(ctx, s + (rnd() - 0.5) * 6, side * (hw + 0.2 + rnd() * 0.5), 0);
-      shard(ctx.kit.custom(mats.ice, g.x, g.z, false), new THREE.Matrix4().makeTranslation(g.x, g.cy - 0.8, g.z), 0.55, 0.2, 1.4 + rnd() * 2.2, 5, rnd, 0.24);
-    }
-  }
-  // snow banked along both feet
-  for (const sd of [-1, 1] as const) {
-    const stations: number[] = [];
-    for (let s = s0 + 2; s <= s1 - 2; s += ctx.q.quality === 'low' ? 12 : 6.5) stations.push(s);
-    const cols = 4;
-    const pts = new Float32Array(stations.length * cols * 3);
-    stations.forEach((s, i) => {
-      ctx.spline.sampleAt(0, s, 0, q);
-      const hw = q.halfWidth;
-      const edge = q.cy + sd * hw * q.bankTan;
-      const n = fbm3(s * 0.13, sd * 4.7, 2.2, 3);
-      ([[hw - 0.12, -0.5], [hw - 0.28, 0.2 + n * 0.25], [hw + 0.15, 0.35 + n * 1.15], [hw + 1.3, 0.5 + n * 2.2]] as const).forEach(([u, h], c) => {
-        pts.set([q.cx + q.rx * u * sd, edge + h, q.cz + q.rz * u * sd], (i * cols + c) * 3);
-      });
+    const thick = 0.45 + rnd() * rnd() * 0.9;
+    const g = mainFrame(ctx, s, side * (hw + 0.25 + thick * 0.6), 0);
+    const ice = ctx.kit.customTerrain(mats.drapeLit, g.x, g.z);
+    ice.waterY = g.cy;
+    lobe(ice, {
+      x: g.x, z: g.z, top: g.cy + (full ? roof + 1.6 : 2.2 + rnd() * 3.2), bottom: g.cy - 0.9, r: thick, seed: s * 0.37, waterY: g.cy,
+      rows: full ? 9 : 5, seg: 6, foot: true, yaw: g.yaw, squash: 1 + rnd() * 0.5,
     });
-    const mid = mainFrame(ctx, (s0 + s1) / 2, 0, 0);
-    gridFacing(ctx.kit.custom(mats.paint('snow'), mid.x, mid.z, false), stations.length, cols, pts, () => [0, 1, 0], new Float32Array(stations.length * cols).fill(-1000));
+  }
+  // the shelf along both feet: broken slabs of different sizes with gaps between, never a band
+  for (const sd of [-1, 1] as const) {
+    for (let s = s0 + 3 + rnd() * 3; s < s1 - 3; ) {
+      const hw = tun.halfWidthAt(s);
+      const r = 0.7 + rnd() * rnd() * 1.5;
+      // standing a little proud of the wall's foot, so the waterline is broken ice and not a ruled edge
+      const f = mainFrame(ctx, s, sd * (hw + 0.1 + r * 0.72), 0);
+      const m = new THREE.Matrix4().compose(
+        new THREE.Vector3(f.x, f.y - 0.22, f.z), new THREE.Quaternion().setFromEuler(new THREE.Euler((rnd() - 0.5) * 0.22, rnd() * TAU, (rnd() - 0.5) * 0.22)),
+        new THREE.Vector3(1, 1, 1),
+      );
+      const g = rnd() < 0.72 ? ctx.kit.custom(mats.pale, f.x, f.z, false) : ctx.kit.custom(mats.ice, f.x, f.z, false);
+      floeSlab(g, m, r, 0.38 + rnd() * rnd() * 0.75, 5, rnd);
+      s += (r * 1.7 + 0.8 + (rnd() < 0.22 ? 2 + rnd() * 4 : rnd() * 1.4)) / (0.4 + 0.6 * ctx.q.density);
+    }
   }
 }
 
-/** A massive broken rim of ice round one mouth of the cavern. */
+/** [lateral m, forward of the mouth m, foot and summit over the water m, half axes, rock (else ice), lean of the summit m]. */
+type Mass = readonly [number, number, number, number, number, number, boolean, number];
+
+/**
+ * One mouth of the cavern: a ragged, thick brow of rock and ice round the opening, far heavier on one shoulder than the other;
+ * stratified crags standing on it and beside it that break the roof's outline and run it into both walls; fused ice hanging from
+ * its lip, the outermost columns standing in the water.
+ */
 function mouth(ctx: BuildContext, tun: Tunnel, s: number, dir: 1 | -1, rnd: () => number): void {
+  const mats = shared(ctx);
   const clear = sharedOf(ctx).clear;
-  const n = 26;
+  const n = 44;
   const o = outline(tun, s, n);
-  const f = mainFrame(ctx, s, 0, tun.roofHeightAt(s) * 0.35);
+  const f = mainFrame(ctx, s, 0, 0);
+  const hw = tun.halfWidthAt(s);
   const tx = f.tx * dir; const tz = f.tz * dir;
-  // the rim: a thick continuous body round the opening, broken by noise
-  const rows = 5;
+  const centre = f.cy + tun.roofHeightAt(s) * 0.35;
+  // the heavy shoulder: the left one at the way in, the right one at the way out
+  const big: 1 | -1 = dir < 0 ? -1 : 1;
+  const heart = big < 0 ? 0.27 : 0.73;
+  const profile: ReadonlyArray<readonly [number, number]> = [[0.15, -0.35], [0.5, 1.2], [1.9, 2.8], [2.5, 1.5], [4.3, 3.0], [6.0, 1.2], [6.2, -1.2], [7.2, -3.8]];
+  const rows = profile.length;
   const ring = new Float32Array(rows * (n + 1) * 3);
-  const profile: ReadonlyArray<readonly [number, number]> = [[0.2, -0.35], [1.6, 2.3], [4.8, 2.6], [7.6, 0.4], [6.2, -3.4]];
   for (let i = 0; i <= n; i++) {
     const px = o[i * 3]!; const py = o[i * 3 + 1]!; const pz = o[i * 3 + 2]!;
-    let dx = px - f.x; let dy = Math.max(py - f.y, -1.5); let dz = pz - f.z;
+    let dx = px - f.cx; let dy = Math.max(py - centre, -1.5); let dz = pz - f.cz;
     const l = Math.hypot(dx, dy, dz) || 1;
     dx /= l; dy /= l; dz /= l;
+    const t = i / n;
+    const thick = 0.42 + 1.35 * Math.max(0, fbm3(i * 0.27 + s, 2.9, 1.3, 2) - 0.22) + 0.95 * Math.exp(-(((t - heart) / 0.17) ** 2));
+    const foot = Math.abs(t - 0.5) > 0.36;
     profile.forEach(([out, fwd], r) => {
-      const k = fbm3(i * 0.31 + r * 1.9 + s, r * 2.3, 4.4, 3) - 0.5;
-      const k2 = fbm3(i * 0.83 + s, r * 1.1, 9.7, 2) - 0.5;
-      const grow = r === 0 ? 0 : k * 4.6 + k2 * 2.2;
-      const x = px + dx * (out + grow) + tx * (fwd + k2 * 2.4); const y = py + dy * (out + grow) + (r === 0 ? 0 : k2); const z = pz + dz * (out + grow) + tz * (fwd + k2 * 2.4);
+      const k = fbm3(i * 0.31 + r * 2.9 + s, r * 3.1, 4.4, 2) - 0.5;
+      const k2 = fbm3(i * 0.66 + s, r * 2.1, 9.7, 2) - 0.5;
+      let grow = r === 0 ? 0 : out * thick + k * 5.4 + k2 * 2.8 - out;
+      if (foot) grow = Math.max(grow, -0.2);
+      const ahead = r === 0 || r === rows - 1 ? fwd : fwd * (0.55 + 0.5 * thick) + k2 * 4.2;
+      const x = px + dx * (out + grow) + tx * ahead;
+      const y = py + dy * (out + grow) + (r === 0 ? 0 : k2 * 1.6);
+      const z = pz + dz * (out + grow) + tz * ahead;
       const blocked = r > 0 && clear.blockedByOthers(x, y, z, 1.4, 0, s, undefined, 160, 1.4);
       ring.set(blocked ? [px, py, pz] : [x, y, z], (r * (n + 1) + i) * 3);
     });
   }
-  const rim = ctx.kit.terrain('yachtWhite', f.x, f.z);
-  rim.waterY = f.cy;
-  gridFacing(rim, rows, n + 1, ring, (x, y, z) => [x - f.x + tx * 6, y - f.y, z - f.z + tz * 6], new Float32Array(rows * (n + 1)).fill(f.cy));
-  // icicles hanging from the lip of the arch
-  const frost = ctx.kit.custom(shared(ctx).ice, f.x, f.z, false);
-  for (let i = 4; i <= n - 4; i++) {
-    const px = o[i * 3]!; const py = o[i * 3 + 1]!; const pz = o[i * 3 + 2]!;
-    for (let k = 0; k < 2; k++) {
-      const jx = (rnd() - 0.5) * 2.2;
-      const x = px + f.rx * jx + tx * (1.1 + rnd() * 1.6); const z = pz + f.rz * jx + tz * (1.1 + rnd() * 1.6);
-      const len = Math.max(0.4, Math.min(0.8 + rnd() * rnd() * 3.6, py - f.cy - 8.6));
-      icicleAt(frost, x, py + 0.35, z, 0.14 + len * 0.085, len, 5);
+  // flat-faced, in runs of rock and runs of ice, so every boundary between them is a crisp one
+  const at = (r: number, i: number): [number, number, number] => { const k = (r * (n + 1) + i) * 3; return [ring[k]!, ring[k + 1]!, ring[k + 2]!]; };
+  let vote = 0;
+  const e1 = new THREE.Vector3(); const e2 = new THREE.Vector3();
+  for (let r = 0; r + 1 < rows; r++) {
+    for (let i = 0; i < n; i++) {
+      const a = at(r, i); const bb = at(r, i + 1); const c = at(r + 1, i);
+      e1.set(bb[0] - a[0], bb[1] - a[1], bb[2] - a[2]);
+      e2.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+      e1.cross(e2);
+      vote += Math.sign(e1.x * (a[0] - f.cx + tx * 6) + e1.y * (a[1] - centre) + e1.z * (a[2] - f.cz + tz * 6));
     }
+  }
+  let rocky = rnd() < 0.5;
+  let left = 0;
+  const parts: [number[], number[]] = [[], []];
+  for (let i = 0; i < n; i++) {
+    if (left <= 0) { rocky = !rocky; left = rocky ? 3 + Math.floor(rnd() * 6) : 4 + Math.floor(rnd() * 9); }
+    left--;
+    const out = parts[rocky ? 1 : 0];
+    for (let r = 0; r + 1 < rows; r++) {
+      const a = at(r, i); const bb = at(r, i + 1); const c = at(r + 1, i); const d = at(r + 1, i + 1);
+      if (vote > 0) out.push(...a, ...bb, ...c, ...bb, ...d, ...c);
+      else out.push(...a, ...c, ...bb, ...bb, ...c, ...d);
+    }
+  }
+  const iceRim = ctx.kit.terrain('yachtWhite', f.cx, f.cz);
+  iceRim.waterY = f.cy;
+  facets(iceRim, IDENTITY, parts[0]);
+  const rockRim = ctx.kit.terrain('rock', f.cx, f.cz);
+  rockRim.waterY = f.cy;
+  facets(rockRim, IDENTITY, parts[1]);
+
+  const world = (u: number, ahead: number): [number, number] => [f.cx + f.rx * u + tx * ahead, f.cz + f.rz * u + tz * ahead];
+  const beside = (side: number, half: number, more = 0): number => side * (hw + half * 1.28 + more);
+  const masses: readonly Mass[] = [
+    [beside(big, 6.4), -0.8, -2, 30, 6.4, 6.0, false, -big * 4.2],
+    [beside(big, 7.0, 7), -8, -2, 40, 7.0, 7.6, true, -big * 2.2],
+    [big * hw * 0.7, -2.4, 10.6, 25.5, 6.4, 4.2, true, -big * 2.2],
+    [big * hw * 0.47, -3.8, 12.4, 21.5, 4.6, 3.6, false, big * 0.8],
+    [-big * hw * 0.17, -3.8, 13.0, 23.5, 4.2, 3.4, false, big * 2.0],
+    [-big * hw * 0.34, -5.0, 12.6, 18.0, 3.6, 3.0, true, -big * 0.6],
+    [big * hw * 0.1, -6.0, 13.2, 17.4, 5.0, 3.4, true, 0],
+    [beside(-big, 4.2), 0.2, -2, 17.5, 4.2, 4.8, false, big * 2.2],
+    [beside(-big, 5.4, 6.5), -4.8, -2, 29, 5.4, 5.8, true, big * 2.8],
+    [-big * hw * 0.72, -3.4, 9.4, 17.4, 4.6, 3.6, true, big * 0.4],
+  ];
+  masses.forEach(([u, ahead, h0, h1, rx, rz, stony, lean], k) => {
+    const [x, z] = world(u, ahead);
+    // never into another channel's air: try it lower before giving it up
+    for (const part of [1, 0.74, 0.55]) {
+      const top = h0 + (h1 - h0) * part;
+      if (clear.blockedColumn(x, z, f.cy + h0, f.cy + top, Math.max(rx, rz), 0, s)) continue;
+      const g = ctx.kit.terrain(stony ? 'rock' : 'yachtWhite', x, z);
+      g.waterY = f.cy;
+      crag(g, {
+        x, z, y0: f.cy + h0, y1: f.cy + top, rx, rz, yaw: f.yaw + (k % 3 - 1) * 0.35, seed: (s * 31 + k * 977) | 0,
+        layers: top - h0 > 20 ? 6 : top - h0 > 9 ? 4 : 3, sides: 9, leanX: f.rx * lean, leanZ: f.rz * lean,
+      });
+      break;
+    }
+  });
+  // ridges of broken rock and ice running back over the roof from the mouth, so it is never a smooth dome
+  for (let k = 0; k < 7; k++) {
+    const back = 7 + rnd() * 20;
+    const at = s - dir * back;
+    const u = (rnd() * 2 - 1) * hw * 0.92;
+    const base = tun.roofHeightAt(at, u) + 1.6;
+    const g0 = mainFrame(ctx, at, u, 0);
+    const high = base + 3.5 + rnd() * rnd() * 8 + (Math.sign(u) === big ? 2 : 0);
+    const rx = 3 + rnd() * 3.4; const rz = 2.6 + rnd() * 3;
+    if (clear.blockedColumn(g0.x, g0.z, g0.y + base, g0.y + high, Math.max(rx, rz), 0, at)) continue;
+    const g = ctx.kit.terrain(rnd() < 0.55 ? 'rock' : 'yachtWhite', g0.x, g0.z);
+    g.waterY = g0.y;
+    crag(g, { x: g0.x, z: g0.z, y0: g0.y + base, y1: g0.y + high, rx, rz, yaw: rnd() * TAU, seed: (at * 19 + k * 311) | 0, layers: 3, sides: 8, leanX: (rnd() - 0.5) * 3, leanZ: (rnd() - 0.5) * 3 });
+  }
+
+  // fused ice hanging from the lip, and columns down to the water at its two feet
+  const ice = ctx.kit.customTerrain(mats.drape, f.cx, f.cz);
+  ice.waterY = f.cy;
+  const roof = (u: number): number => tun.roofHeightAt(s, Math.max(-hw + 0.6, Math.min(hw - 0.6, u)));
+  const lips: ReadonlyArray<readonly [number, number, number, number]> = [
+    [big * 0.41, 9.0, 8.9, 1.3], [-big * 0.52, 2.2, 8.4, 1.55], [-big * 0.07, 4.0, 10.0, 1.1], [big * 0.75, 5.4, 5.2, 1.4],
+  ];
+  lips.forEach(([share, width, low, girth], k) => {
+    const u0 = share * hw;
+    const [x, z] = world(u0, 1.9 + rnd() * 0.9);
+    drape(ice, {
+      x, z, ax: f.rx, az: f.rz, width, low: f.cy + low, radius: girth, depth: 1.5, seed: (s * 13 + k * 211) | 0, waterY: f.cy,
+      top: (t) => f.cy + roof(u0 + t) + 0.7,
+    });
+  });
+  for (const side of [-1, 1] as const) {
+    const stack: ReadonlyArray<readonly [number, number]> = side === big ? [[1.6, 2.1], [4.4, 1.3], [-0.6, 1.25]] : [[2.0, 1.4], [3.8, 0.8]];
+    stack.forEach(([ahead, r], k) => {
+      const [x, z] = world(side * (hw + 0.2 + r * 0.65), ahead);
+      lobe(ice, {
+        x, z, top: f.cy + roof(side * (hw - 1.4)) + 1.6 - k * 1.3, bottom: f.cy - 0.9, r, seed: s * 0.37 + side * 3 + k * 11, waterY: f.cy,
+        rows: 11, seg: 8, foot: true, yaw: f.yaw, squash: 1.2,
+      });
+    });
+  }
+  // lumps of rock and ice breaking the lower edge of the lip, and icicles in bunches of very different sizes
+  for (let u = -hw * 0.78 + rnd() * 5; u < hw * 0.8; u += 4.5 + rnd() * 7) {
+    const sy = 0.8 + rnd() * 0.9;
+    const [x, z] = world(u, 1.2 + rnd() * 1.6);
+    const y = f.cy + Math.max(roof(u) + 0.45, 9.3 + sy * 1.2);
+    const g = ctx.kit.terrain(rnd() < 0.55 ? 'rock' : 'yachtWhite', x, z);
+    g.waterY = f.cy;
+    boulder(g, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() - 0.5, rnd() * TAU, rnd() - 0.5)), new THREE.Vector3(1.2 + rnd() * 1.6, sy, 1.1 + rnd())), s + u * 3.7, 0.5);
+    if (rnd() < 0.8) cluster(ice, x, y - sy * 0.55, z + 0, f.rx, f.rz, 3 + Math.floor(rnd() * 6), 1.4 + rnd() * 2, 0.9 + rnd() * rnd() * 3.6, f.cy + 8.4, rnd);
   }
 }
 
@@ -313,76 +447,163 @@ function crossing(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
   }
 }
 
-/** Three wispy curtains of aurora light hanging under the roof, folding as they go. */
-function curtains(ctx: BuildContext, tun: Tunnel, owned: Owned): void {
+/** A broken-open place in the ceiling: [distance into the cave as a share, lateral share of the half width, half size across and along, m]. */
+const FALSE_SKIES: ReadonlyArray<readonly [string, number, number, number, number]> = [['L', 0.21, -0.2, 5.6, 8.5], ['R', 0.67, 0.24, 4.8, 7.2]];
+
+/** Whether (s, u) lies within `reach` m of one of the holes in the roof. */
+function skyNear(ctx: BuildContext, tun: Tunnel, s: number, u: number, reach: number): boolean {
   const { s0, s1 } = tun.def;
-  const material = owned.own(auroraMaterial(ctx, 0.3));
-  const lanes: ReadonlyArray<readonly [string, number, number, number]> = [['L', -0.52, 0.9, 5.4], ['R', 0.46, 2.6, 4.6], ['C', -0.04, 4.4, 3.2]];
-  for (const [name, lane, phase, drop] of lanes) {
-    const cols = Math.ceil((s1 - s0 - 20) / 5);
-    const rows = 6;
-    const pos = new Float32Array(cols * rows * 3);
-    const rib = new Float32Array(cols * rows * 3);
-    const end = new Float32Array(cols * rows);
-    for (let i = 0; i < cols; i++) {
-      const s = s0 + 10 + (i / (cols - 1)) * (s1 - s0 - 20);
-      const hw = tun.halfWidthAt(s);
-      const u = hw * (lane + 0.2 * Math.sin(s * 0.047 + phase) + 0.07 * Math.sin(s * 0.151 + phase * 2));
-      const roof = tun.roofHeightAt(s, u);
-      const hang = drop * (0.55 + 0.45 * Math.sin(s * 0.083 + phase * 3));
-      const ends = Math.min(1, Math.min(i, cols - 1 - i) / 7);
-      for (let j = 0; j < rows; j++) {
-        const v = j / (rows - 1);
-        // v = 0 is the bright lower hem, 1 the faded top against the roof
-        const sway = Math.sin(s * 0.21 + v * 2.6 + phase) * 0.8 * (1 - v);
-        const f = mainFrame(ctx, s, u + sway, 0);
-        pos.set([f.x, f.y + Math.max(8.4, roof - 0.25 - hang * (1 - v) * ends), f.z], (i * rows + j) * 3);
-        rib.set([s - s0 + phase * 37, 0.1 + v * 0.88, phase], (i * rows + j) * 3);
-        end[i * rows + j] = ends;
-      }
-    }
-    const idx: number[] = [];
-    for (let i = 0; i + 1 < cols; i++) for (let j = 0; j + 1 < rows; j++) {
-      const a = i * rows + j; const b = a + 1; const d = a + rows; const e = d + 1;
-      idx.push(a, d, b, b, d, e);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('aRib', new THREE.BufferAttribute(rib, 3));
-    g.setAttribute('aEnd', new THREE.BufferAttribute(end, 1));
-    g.setIndex(idx);
-    g.computeBoundingSphere();
-    const mesh = new THREE.Mesh(g, material);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 4;
-    worldMesh(ctx, owned, mesh, `frostmaw:caveAurora${name}`, { ignoreBudget: true });
+  for (const [, at, lane, ru, rs] of FALSE_SKIES) {
+    const cs = s0 + (s1 - s0) * at;
+    if (((s - cs) / (rs + reach * 0.5)) ** 2 + ((u - lane * tun.halfWidthAt(cs)) / (ru + reach * 0.5)) ** 2 < 1) return true;
   }
+  return ctx.terrain.skylights.some((sl) => {
+    const f = mainFrame(ctx, s, u, 0);
+    return Math.hypot(f.x - sl.x, f.z - sl.z) < sl.radius + reach;
+  });
 }
 
-/** The aurora through the roof: a ragged hole rimmed with lit ice, a soft beam, a spot on the water. */
+/** The night sky seen through a hole in the ice: deep blue with a few steady stars. Nothing in it moves. */
+function skyHoleMaterial(): THREE.MeshBasicNodeMaterial {
+  const t = frostTextures();
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.name = 'frostmaw:skyHole';
+  m.side = THREE.DoubleSide;
+  m.fog = false;
+  const p: Node = T.positionWorld;
+  const cloud: Node = T.texture(t.ice, p.xz.div(23)).a;
+  const grain: Node = T.texture(t.iceN, p.xz.div(9.5)).a;
+  const night = new THREE.Color('#040a1c');
+  const haze = new THREE.Color('#10264a');
+  const star: Node = T.smoothstep(0.8, 0.9, grain).mul(0.55);
+  m.colorNode = T.mix(T.vec3(night.r, night.g, night.b), T.vec3(haze.r, haze.g, haze.b), T.smoothstep(0.35, 0.8, cloud)).add(T.vec3(star));
+  return m;
+}
+
+/**
+ * Two places where the ice overhead has broken through: a ragged patch of night with a curtain of aurora crossing it, framed by
+ * hanging blocks of the broken roof and icicles, a faint shaft of its light on the water. The aurora is only ever seen through
+ * these and through the real skylight.
+ */
+function falseSkies(ctx: BuildContext, tun: Tunnel, owned: Owned, rnd: () => number): void {
+  const { s0, s1 } = tun.def;
+  const sheet = owned.own(skyHoleMaterial());
+  const glow = owned.own(auroraMaterial(ctx, 0.62));
+  const colors = [PAL.auroraGreen, PAL.auroraViolet];
+  FALSE_SKIES.forEach(([name, at, lane, ru, rs], i) => {
+    const cs = s0 + (s1 - s0) * at;
+    const cu = lane * tun.halfWidthAt(cs);
+    const around = 15;
+    const edge: Array<{ u: number; s: number }> = [];
+    for (let k = 0; k < around; k++) {
+      const a = ((k + (rnd() - 0.5) * 0.7) / around) * TAU;
+      const j = 0.66 + rnd() * 0.62;
+      edge.push({ u: cu + Math.cos(a) * ru * j, s: cs + Math.sin(a) * rs * j });
+    }
+    // the patch of sky: a fan laid just under the vault
+    const point = (u: number, s: number, drop: number): THREE.Vector3 => {
+      const f = mainFrame(ctx, s, u, 0);
+      return new THREE.Vector3(f.x, f.y + tun.roofHeightAt(s, u) - drop, f.z);
+    };
+    const tris: number[] = [];
+    const mid = point(cu, cs, 0.75);
+    const inner = edge.map((e) => point((e.u + cu) / 2, (e.s + cs) / 2, 0.72));
+    const outer = edge.map((e) => point(e.u, e.s, 0.6));
+    for (let k = 0; k < around; k++) {
+      const n = (k + 1) % around;
+      for (const v of [mid, inner[k]!, inner[n]!, inner[k]!, outer[k]!, outer[n]!, inner[k]!, outer[n]!, inner[n]!]) tris.push(v.x, v.y, v.z);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(tris, 3));
+    geo.computeVertexNormals();
+    geo.computeBoundingSphere();
+    worldMesh(ctx, owned, new THREE.Mesh(geo, sheet), `frostmaw:skyHole${i}`, { cull: 360 });
+    // the aurora crossing it: two soft bands lying along the hole
+    const rows = 6; const cols = 14;
+    const pos: number[] = []; const rib: number[] = []; const end: number[] = []; const idx: number[] = [];
+    for (let band = 0; band < 2; band++) {
+      const base = pos.length / 3;
+      for (let c = 0; c < cols; c++) {
+        const along = c / (cols - 1);
+        const s = cs + (along - 0.5) * rs * (band === 0 ? 1.5 : 1.05);
+        const lanes = (band - 0.5) * ru * 0.7 + Math.sin(along * 4.2 + i * 2 + band * 1.7) * ru * 0.2;
+        const open = Math.sin(Math.PI * along);
+        for (let r = 0; r < rows; r++) {
+          const v = r / (rows - 1);
+          const u = cu + lanes + (v - 0.15) * ru * (0.35 + 0.4 * open);
+          const q = point(u, s, 0.9 + band * 0.07 + (1 - v) * 0.35);
+          pos.push(q.x, q.y, q.z);
+          // (many times the true length along the ribbon, so even a short one carries its folds of brighter and darker rays)
+          rib.push((s - s0) * 19 + band * 211, 0.04 + v * 0.9, i * 2.3 + band * 1.9);
+          end.push(Math.min(1, open * 1.8));
+        }
+      }
+      for (let c = 0; c + 1 < cols; c++) for (let r = 0; r + 1 < rows; r++) {
+        const a = base + c * rows + r;
+        idx.push(a, a + rows, a + 1, a + 1, a + rows, a + rows + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('aRib', new THREE.Float32BufferAttribute(rib, 3));
+    g.setAttribute('aEnd', new THREE.Float32BufferAttribute(end, 1));
+    g.setIndex(idx);
+    g.computeBoundingSphere();
+    const mesh = new THREE.Mesh(g, glow);
+    mesh.renderOrder = 4;
+    worldMesh(ctx, owned, mesh, `frostmaw:caveAurora${name}`, { cull: 360, ignoreBudget: true });
+    brokenRim(ctx, tun, edge.map((e) => ({ u: cu + (e.u - cu) * 1.14, s: cs + (e.s - cs) * 1.14 })), rnd);
+    const f = mainFrame(ctx, cs, cu, 0);
+    const high = tun.roofHeightAt(cs, cu) - 1;
+    const beam = ctx.fx.beam({ radiusBottom: ru * 1.35, radiusTop: ru * 0.75, height: high, color: colors[i % 2]!, intensity: 0.17, flicker: 0, nearFade: 18 });
+    beam.position.set(f.x, f.y, f.z);
+    worldMesh(ctx, owned, beam, `frostmaw:auroraShaft${i + 1}`, { cull: 320 });
+    lamp(ctx, f.x, f.y + high - 2.4, f.z, colors[i % 2]!, 520, 62, rnd, {
+      spot: aimSpot(f.x, f.y + high - 2.4, f.z, f.x, f.y, f.z, 0.6, 0.6), pulse: slowPulse(0.13, i * 2.6, 0.08), volumetric: 0.3,
+    });
+  });
+}
+
+/** The broken edge of a hole in the roof: hanging blocks of ice and rock round it, icicles on several. */
+function brokenRim(ctx: BuildContext, tun: Tunnel, edge: ReadonlyArray<{ u: number; s: number }>, rnd: () => number): void {
+  const mats = shared(ctx);
+  edge.forEach((e, k) => {
+    const hw = tun.halfWidthAt(e.s);
+    const u = Math.max(-hw + 1.5, Math.min(hw - 1.5, e.u));
+    const f = mainFrame(ctx, e.s, u, 0);
+    const roof = tun.roofHeightAt(e.s, u);
+    const low = Math.max(roof - 1.1 - rnd() * rnd() * 2.4, headroom(Math.abs(u) / hw));
+    if (roof - low < 0.5) return;
+    const g = ctx.kit.terrain('marble', f.x, f.z);
+    g.waterY = f.cy;
+    pendant(g, { x: f.x, z: f.z, top: f.y + roof + 2.6, bottom: f.y + low, rx: 1.7 + rnd() * 1.5, rz: 1.7 + rnd() * 1.6, yaw: rnd() * TAU, seed: (e.s * 61 + k * 13) | 0 });
+    if (rnd() < 0.55) {
+      const ice = ctx.kit.customTerrain(mats.drapeLit, f.x, f.z);
+      ice.waterY = f.cy;
+      cluster(ice, f.x, f.y + low + 0.5, f.z, f.rx, f.rz, 2 + Math.floor(rnd() * 5), 1.8, 0.6 + rnd() * 2, f.y + headroom(Math.abs(u) / hw) - 0.7, rnd);
+    }
+  });
+}
+
+/** The aurora through the roof: a ragged hole rimmed with broken ice, a soft beam, a spot on the water. */
 function skylights(ctx: BuildContext, tun: Tunnel, owned: Owned, rnd: () => number): void {
   const colors = [PAL.auroraTeal, PAL.auroraGreen, PAL.auroraViolet, PAL.auroraTeal];
   ctx.terrain.skylights.forEach((sl, i) => {
     const s = caveS(ctx, tun, sl.x, sl.z, sl.yRoof);
-    const floor = mainFrame(ctx, s, 0, 0).cy;
+    const at = mainFrame(ctx, s, 0, 0);
+    const floor = at.cy;
     const h = Math.max(6, sl.yRoof - floor);
     const color = colors[i % colors.length]!;
-    const frost = ctx.kit.custom(shared(ctx).ice, sl.x, sl.z, false);
-    const rim = ctx.kit.emissive(color, 1.5, sl.x, sl.z);
-    const around = 17;
-    for (let k = 0; k < around; k++) {
-      const a = (k / around) * TAU + rnd() * 0.2;
-      const r = sl.radius * (1.12 + rnd() * 0.34);
-      const x = sl.x + Math.cos(a) * r; const z = sl.z + Math.sin(a) * r;
-      const y = sl.yRoof - 0.25 - rnd() * 0.5;
-      const len = 0.5 + rnd() * rnd() * 2.4;
-      icicleAt(frost, x, y + 0.5, z, 0.24 + len * 0.12, len + 0.4, 4);
-      // a few grains of the sky's colour caught in the broken rim
-      if (k % 3 === 0) rim.sphereAt(sl.x + Math.cos(a) * r * 0.9, y + 0.2 + rnd() * 0.3, sl.z + Math.sin(a) * r * 0.9, 0.2, 0.14, 0.2, 5, 3);
-    }
-    const beam = ctx.fx.beam({ radiusBottom: sl.radius * 2.0, radiusTop: sl.radius * 0.9, height: h, color, intensity: 0.34, flicker: 0, nearFade: 16 });
+    const u = (sl.x - at.cx) * at.rx + (sl.z - at.cz) * at.rz;
+    const around = 13;
+    brokenRim(ctx, tun, Array.from({ length: around }, (_, k) => {
+      const a = (k / around) * TAU + rnd() * 0.3;
+      const r = sl.radius * (1.45 + rnd() * 0.35);
+      return { u: u + Math.cos(a) * r, s: s + Math.sin(a) * r * 1.15 };
+    }), rnd);
+    const beam = ctx.fx.beam({ radiusBottom: sl.radius * 2.0, radiusTop: sl.radius * 0.9, height: h, color, intensity: 0.3, flicker: 0, nearFade: 16 });
     beam.position.set(sl.x, floor, sl.z);
-    worldMesh(ctx, owned, beam, `frostmaw:auroraShaft${i}`, { cull: 380 });
+    worldMesh(ctx, owned, beam, `frostmaw:auroraShaft${i === 0 ? 0 : i + 2}`, { cull: 380 });
     lamp(ctx, sl.x, sl.yRoof - 3, sl.z, color, 1000, 90, rnd, {
       spot: aimSpot(sl.x, sl.yRoof - 3, sl.z, sl.x, floor, sl.z, 0.5, 0.55), pulse: slowPulse(0.15, i * 2.1, 0.08), volumetric: 0.4,
     });
@@ -437,13 +658,14 @@ export const buildFrostmawCavern: SceneryModule = (ctx) => {
   if (!tun) return;
   const owned = new Owned();
   const rnd = ctx.rng('cavern');
-  arches(ctx, tun, rnd);
+  buttresses(ctx, tun, rnd);
+  ceiling(ctx, tun, ctx.rng('cavern:ceiling'));
   formations(ctx, tun, rnd);
   rubble(ctx, tun, ctx.rng('cavern:rubble'));
   mouth(ctx, tun, tun.def.s0, -1, rnd);
   mouth(ctx, tun, tun.def.s1, 1, rnd);
   crossing(ctx, tun, rnd);
-  curtains(ctx, tun, owned);
+  falseSkies(ctx, tun, owned, ctx.rng('cavern:skies'));
   skylights(ctx, tun, owned, rnd);
   const drift = dust(ctx, tun, owned, rnd);
   ctx.addDynamic({ update: drift, dispose() { owned.dispose(); } });
