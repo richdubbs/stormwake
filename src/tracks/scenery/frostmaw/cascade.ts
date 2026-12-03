@@ -299,12 +299,12 @@ function streams(ctx: BuildContext, rnd: () => number, owned: Owned): number {
 export interface SkerrySite { s: number; side: 1 | -1; u: number; x: number; z: number; radius: number; halfWidth: number }
 
 /** A jagged islet of dark rock filling `rx` x `rz`, `hy` high over the water at `wy`, with a snow cap and an ice skirt. */
-function islet(ctx: BuildContext, rnd: () => number, x: number, wy: number, z: number, rx: number, rz: number, hy: number, seed: number): void {
+function islet(ctx: BuildContext, rnd: () => number, x: number, wy: number, z: number, rx: number, rz: number, hy: number, seed: number, ashore = false): void {
   const m = (ox: number, y: number, oz: number, sx: number, sy: number, sz: number, tilt = 0): THREE.Matrix4 => new THREE.Matrix4().compose(
     new THREE.Vector3(x + ox, y, z + oz), new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, rnd() * 6, tilt * 0.6)), new THREE.Vector3(sx, sy, sz),
   );
   const rock = ctx.kit.terrain('rock', x, z);
-  rock.waterY = wy;
+  rock.waterY = ashore ? -1000 : wy;
   boulder(rock, m(0, wy - 0.7, 0, rx * 0.78, 2.4, rz * 0.78), seed, 0.34);
   boulder(rock, m(-rx * 0.18, wy + hy * 0.3, rz * 0.08, rx * 0.46, hy * 0.46, rz * 0.44, 0.15), seed + 5, 0.4);
   boulder(rock, m(rx * 0.32, wy + hy * 0.12, -rz * 0.24, rx * 0.3, hy * 0.32, rz * 0.3, -0.2), seed + 9, 0.42);
@@ -313,7 +313,8 @@ function islet(ctx: BuildContext, rnd: () => number, x: number, wy: number, z: n
   const n = Math.max(6, Math.round((rx + rz) * 0.75));
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + rnd() * 0.4;
-    floeSlab(ice, m(Math.cos(a) * rx * 0.8, wy - 0.28, Math.sin(a) * rz * 0.8, 1, 1, 1, (rnd() - 0.5) * 0.22),
+    // (an outcrop up on the shore has no floes about it: they go under its foot, where a ring of them hung in the air)
+    floeSlab(ice, m(Math.cos(a) * rx * 0.8, wy - (ashore ? 3.4 : 0.28), Math.sin(a) * rz * 0.8, 1, 1, 1, (rnd() - 0.5) * 0.22),
       Math.min(rx, rz) * (0.16 + rnd() * 0.12), 0.5 + rnd() * 0.5, 6, rnd);
   }
 }
@@ -397,19 +398,30 @@ function farWater(ctx: BuildContext, rnd: () => number, skerrySites: readonly Sk
         if (!free(f.x, f0.cy + 2, f.z, r, s)) continue;
         const g = ctx.ground.heightAt(f.x, f.z);
         if (g > f0.cy + 13) continue; // up inside a hillside
-        const base = Math.max(f0.cy, g > -900 ? g : f0.cy);
+        // it stands on the lowest ground under its footprint: footed at its middle's height it hung over the downhill side
+        let low = g > -900 ? g : f0.cy;
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const h = ctx.ground.heightAt(f.x + Math.cos(a) * r * 1.1, f.z + Math.sin(a) * r * 1.1);
+          low = Math.min(low, h > -900 ? h : f0.cy);
+        }
+        // (ashore it is sunk into the snow, and wears no water line)
+        const ashore = low > f0.cy - 2.5;
+        const base = ashore ? low - 0.9 : f0.cy;
         if (rnd() < 0.55) {
           // a stranded berg: tall broken ice on a slab
           const ice = clearIceAt(ctx, f.x, f.z, base);
-          floeSlab(ice, new THREE.Matrix4().makeTranslation(f.x, base - 0.9, f.z), r * 1.15, 1.7, 11, rnd);
+          floeSlab(ice, new THREE.Matrix4().makeTranslation(f.x, base - (ashore ? 3.6 : 0.9), f.z), r * 1.15, 1.7, 11, rnd);
           shard(ice, new THREE.Matrix4().makeTranslation(f.x, base - 1.5, f.z), r * 0.66, r * 0.3, r * (1.2 + rnd()) + 2, 7, rnd, 0.28, 3);
           for (let i = 0; i < 2; i++) {
             const ang = rnd() * 6;
             shard(ice, new THREE.Matrix4().makeTranslation(f.x + Math.cos(ang) * r * 0.7, base - 1.2, f.z + Math.sin(ang) * r * 0.7), r * 0.34, r * 0.12, r * (0.5 + rnd() * 0.6) + 1.4, 5, rnd, 0.3);
           }
         } else {
-          islet(ctx, rnd, f.x, base, f.z, r, r * (0.7 + rnd() * 0.5), r * (0.7 + rnd() * 0.8), s * 0.21);
-          if (rnd() < 0.4) beacon(ctx, f.x, base + r * 1.6 + 1.8, f.z, rnd);
+          const rz = r * (0.7 + rnd() * 0.5);
+          const hy = r * (0.7 + rnd() * 0.8);
+          islet(ctx, rnd, f.x, base, f.z, r, rz, hy, s * 0.21, ashore);
+          if (rnd() < 0.4) beacon(ctx, f.x - r * 0.14, base + hy * 1.18 + 1.0, f.z + rz * 0.02, rnd);
         }
         n++;
       }

@@ -323,7 +323,7 @@ function compose(p: V, rnd: () => number, sx: number, sy: number, sz: number, ti
 /** The dark floor under the ledge's water, faced both ways: nothing below shows through the water, no hole shows from beneath. */
 function bed(ctx: BuildContext, room: Room, s1: number): void {
   const rnd = ctx.rng('frost:vault:bed');
-  const shares = [-1.25, -0.62, 0, 0.62, 1.25];
+  const shares = [-1.06, -0.55, 0, 0.55, 1.06];
   const stations: number[] = [];
   for (let s = 1; s < s1; s += 4.5) stations.push(s);
   stations.push(s1);
