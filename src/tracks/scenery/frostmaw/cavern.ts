@@ -22,6 +22,7 @@ import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import { fbm3 } from '../kit/noise';
 import { cluster, crag, drape, lobe, pendant } from './forms';
 import { PAL, Owned, TAU, auroraMaterial, mainFrame, shared, slowPulse, worldMesh } from './kit';
+import { caveUnderMaterial } from './materials';
 import { lamp } from './props';
 import { gridFacing } from './secrets/exterior';
 import { sharedOf } from './secrets/kit';
@@ -47,6 +48,17 @@ function outline(tun: Tunnel, s: number, n: number): Float32Array {
   const out = new Float32Array((n + 1) * 3);
   tun.outline(s, n, out);
   return out;
+}
+
+/** How far under another channel's water anything of the cave must stay: nearer than this it is seen through the water from above. */
+const UNDER_WATER_M = 8;
+
+/** `y`, lowered until nothing of a body of radius `r` standing at (x, z) shows through the water of a channel running overhead. */
+function sunk(ctx: BuildContext, s: number, x: number, z: number, y: number, r: number): number {
+  const clear = sharedOf(ctx).clear;
+  let top = y;
+  for (let k = 0; k < 40 && clear.blockedByOthers(x, top, z, r, 0, s, undefined, 160, UNDER_WATER_M); k++) top -= 0.8;
+  return top;
 }
 
 /** The lowest anything hung from the vault may come at |u| = share of the half width (m over the water). */
@@ -137,7 +149,8 @@ function ceiling(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
     const g = ctx.kit.terrain('marble', f.x, f.z);
     g.waterY = f.cy;
     // rooted well above the vault's nominal line: its own broken surface lies a metre or two either side of that
-    pendant(g, { x: f.x, z: f.z, top: f.y + roof + 2.9, bottom: f.y + low, rx: 1.6 + rnd() * 2.3, rz: 2 + rnd() * 3.2, yaw: f.yaw + (rnd() - 0.5) * 0.8, seed: (s * 89) | 0 });
+    const rx = 1.6 + rnd() * 2.3; const rz = 2 + rnd() * 3.2;
+    pendant(g, { x: f.x, z: f.z, top: Math.max(sunk(ctx, s, f.x, f.z, f.y + roof + 2.9, Math.max(rx, rz)), f.y + low + 1), bottom: f.y + low, rx, rz, yaw: f.yaw + (rnd() - 0.5) * 0.8, seed: (s * 89) | 0 });
   }
 }
 
@@ -258,8 +271,9 @@ function mouth(ctx: BuildContext, tun: Tunnel, s: number, dir: 1 | -1, rnd: () =
       if (foot) grow = Math.max(grow, -0.2);
       const ahead = r === 0 || r === rows - 1 ? fwd : fwd * (0.55 + 0.5 * thick) + k2 * 4.2;
       const x = px + dx * (out + grow) + tx * ahead;
-      const y = py + dy * (out + grow) + (r === 0 ? 0 : k2 * 1.6);
       const z = pz + dz * (out + grow) + tz * ahead;
+      const raw = py + dy * (out + grow) + (r === 0 ? 0 : k2 * 1.6);
+      const y = r === 0 ? raw : Math.max(sunk(ctx, s, x, z, raw, 1.4), py);
       const blocked = r > 0 && clear.blockedByOthers(x, y, z, 1.4, 0, s, undefined, 160, 1.4);
       ring.set(blocked ? [px, py, pz] : [x, y, z], (r * (n + 1) + i) * 3);
     });
@@ -315,8 +329,8 @@ function mouth(ctx: BuildContext, tun: Tunnel, s: number, dir: 1 | -1, rnd: () =
     const [x, z] = world(u, ahead);
     // never into another channel's air: try it lower before giving it up
     for (const part of [1, 0.74, 0.55]) {
-      const top = h0 + (h1 - h0) * part;
-      if (clear.blockedColumn(x, z, f.cy + h0, f.cy + top, Math.max(rx, rz), 0, s)) continue;
+      const top = Math.min(h0 + (h1 - h0) * part, sunk(ctx, s, x, z, f.cy + h1, Math.max(rx, rz)) - f.cy);
+      if (top - h0 < 2.5 || clear.blockedColumn(x, z, f.cy + h0, f.cy + top, Math.max(rx, rz), 0, s)) continue;
       const g = ctx.kit.terrain(stony ? 'rock' : 'yachtWhite', x, z);
       g.waterY = f.cy;
       crag(g, {
@@ -333,9 +347,10 @@ function mouth(ctx: BuildContext, tun: Tunnel, s: number, dir: 1 | -1, rnd: () =
     const u = (rnd() * 2 - 1) * hw * 0.92;
     const base = tun.roofHeightAt(at, u) + 1.6;
     const g0 = mainFrame(ctx, at, u, 0);
-    const high = base + 3.5 + rnd() * rnd() * 8 + (Math.sign(u) === big ? 2 : 0);
+    const want = base + 3.5 + rnd() * rnd() * 8 + (Math.sign(u) === big ? 2 : 0);
     const rx = 3 + rnd() * 3.4; const rz = 2.6 + rnd() * 3;
-    if (clear.blockedColumn(g0.x, g0.z, g0.y + base, g0.y + high, Math.max(rx, rz), 0, at)) continue;
+    const high = Math.min(want, sunk(ctx, at, g0.x, g0.z, g0.y + want, Math.max(rx, rz)) - g0.y);
+    if (high - base < 1.5 || clear.blockedColumn(g0.x, g0.z, g0.y + base, g0.y + high, Math.max(rx, rz), 0, at)) continue;
     const g = ctx.kit.terrain(rnd() < 0.55 ? 'rock' : 'yachtWhite', g0.x, g0.z);
     g.waterY = g0.y;
     crag(g, { x: g0.x, z: g0.z, y0: g0.y + base, y1: g0.y + high, rx, rz, yaw: rnd() * TAU, seed: (at * 19 + k * 311) | 0, layers: 3, sides: 8, leanX: (rnd() - 0.5) * 3, leanZ: (rnd() - 0.5) * 3 });
@@ -382,7 +397,7 @@ function mouth(ctx: BuildContext, tun: Tunnel, s: number, dir: 1 | -1, rnd: () =
  * The spiral's crossing: the entry channel runs 24 m over the exit canyon. Between the exit's roof and the entry's bed stands a
  * body of rock and ice, so neither channel is ever seen from underneath.
  */
-function crossing(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
+function crossing(ctx: BuildContext, tun: Tunnel, owned: Owned, rnd: () => number): void {
   const s0 = tun.def.s0;
   const from = s0 + 2;
   const to = s0 + 104;
@@ -422,7 +437,10 @@ function crossing(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
     });
   });
   const mid = mainFrame(ctx, (from + to) / 2, 0, 0);
-  const under = ctx.kit.terrain('marble', mid.x, mid.z);
+  // seen only from the exit canyon below: from the channel above it is not drawn at all, or the clear water showed its end faces
+  // as a straight band and its facets as pale shapes
+  const belly = owned.own(caveUnderMaterial());
+  const under = ctx.kit.customTerrain(belly, mid.x, mid.z);
   gridFacing(under, stations.length, cols, pts, (_x, y) => [0, y > mid.cy - 3 ? 0.2 : -1, 0], wy);
   // its two ends
   for (const i of [0, stations.length - 1]) {
@@ -437,7 +455,7 @@ function crossing(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
       w2[c] = w2[cols + c] = wy[i * cols + c]!;
     }
     const d = i === 0 ? -1 : 1;
-    gridFacing(ctx.kit.terrain('yachtWhite', mid.x, mid.z), 2, cols, face, () => [q.tx * d, 0, q.tz * d], w2);
+    gridFacing(ctx.kit.customTerrain(belly, mid.x, mid.z), 2, cols, face, () => [q.tx * d, 0, q.tz * d], w2);
   }
   const frost = ctx.kit.custom(shared(ctx).ice, mid.x, mid.z, false);
   for (const [x, y, z] of lows) {
@@ -576,7 +594,8 @@ function brokenRim(ctx: BuildContext, tun: Tunnel, edge: ReadonlyArray<{ u: numb
     if (roof - low < 0.5) return;
     const g = ctx.kit.terrain('marble', f.x, f.z);
     g.waterY = f.cy;
-    pendant(g, { x: f.x, z: f.z, top: f.y + roof + 2.6, bottom: f.y + low, rx: 1.7 + rnd() * 1.5, rz: 1.7 + rnd() * 1.6, yaw: rnd() * TAU, seed: (e.s * 61 + k * 13) | 0 });
+    const rx = 1.7 + rnd() * 1.5; const rz = 1.7 + rnd() * 1.6;
+    pendant(g, { x: f.x, z: f.z, top: Math.max(sunk(ctx, e.s, f.x, f.z, f.y + roof + 2.6, Math.max(rx, rz)), f.y + low + 1), bottom: f.y + low, rx, rz, yaw: rnd() * TAU, seed: (e.s * 61 + k * 13) | 0 });
     if (rnd() < 0.55) {
       const ice = ctx.kit.customTerrain(mats.drapeLit, f.x, f.z);
       ice.waterY = f.cy;
@@ -664,7 +683,7 @@ export const buildFrostmawCavern: SceneryModule = (ctx) => {
   rubble(ctx, tun, ctx.rng('cavern:rubble'));
   mouth(ctx, tun, tun.def.s0, -1, rnd);
   mouth(ctx, tun, tun.def.s1, 1, rnd);
-  crossing(ctx, tun, rnd);
+  crossing(ctx, tun, owned, rnd);
   falseSkies(ctx, tun, owned, ctx.rng('cavern:skies'));
   skylights(ctx, tun, owned, rnd);
   const drift = dust(ctx, tun, owned, rnd);

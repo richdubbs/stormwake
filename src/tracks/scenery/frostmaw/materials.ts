@@ -393,6 +393,17 @@ export function caveIceMaterial(name = 'frostmaw:caveIce'): THREE.MeshStandardNo
   return m;
 }
 
+/**
+ * The belly of the spiral's crossing: the cavern's ice, drawn only while it is overhead. A viewer in the channel above looks down
+ * on it through the water, where it must not exist.
+ */
+export function caveUnderMaterial(): THREE.MeshStandardNodeMaterial {
+  const m = caveIceMaterial('frostmaw:caveUnder');
+  m.opacityNode = T.step(T.cameraPosition.y, T.positionWorld.y.add(1.5));
+  m.alphaTest = 0.5;
+  return m;
+}
+
 // ───────────────────────────── the hidden routes' halls ─────────────────────────────
 
 /**
