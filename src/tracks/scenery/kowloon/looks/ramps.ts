@@ -79,24 +79,32 @@ function lights(k: Kit, edge: string, lip: string, w: number, broken = false): v
   for (let i = 0; i < n; i++) lamp(k.glow, k.m, lip, 3.4, ((i + 0.5) / n - 0.5) * w * 2, H - 0.16, -len / 2 - 0.08, (w * 2 / n) * 0.56, 0.2, 0.12);
 }
 
-/** Foam where the ramp cuts the water: down both flanks and across the lip; `half` is the half-width of the foam line. */
+/**
+ * Foam where the ramp cuts the water: down both flanks and across the lip; `half` is the half-width of the foam line. Each line
+ * runs out to a point at both ends and its width and path wander, so it never ends in a square pale patch.
+ */
 function wake(k: Kit, w: number, half = 0.7): void {
   const { L: len } = k.r;
   const e = k.m.elements;
-  const line = (pts: Array<[number, number]>): void => {
-    const P = new Float32Array(pts.length * 3); const S = new Float32Array(pts.length * 3);
+  const STEPS = 10;
+  const line = (a: [number, number], mid: [number, number], b: [number, number], seed: number): void => {
+    const P = new Float32Array((STEPS + 1) * 3); const S = new Float32Array((STEPS + 1) * 3);
     const v = new THREE.Vector3();
-    pts.forEach(([x, z], i) => {
-      v.set(x, 0.06, z).applyMatrix4(k.m);
+    const along = Math.abs(b[0] - a[0]) > Math.abs(b[1] - a[1]);
+    for (let i = 0; i <= STEPS; i++) {
+      const t = i / STEPS;
+      const [p, q, f] = t < 0.5 ? [a, mid, t * 2] : [mid, b, t * 2 - 1];
+      const wander = Math.sin(seed * 7.3 + i * 2.1) * 0.16;
+      v.set(p[0] + (q[0] - p[0]) * f + (along ? 0 : wander), 0.06, p[1] + (q[1] - p[1]) * f + (along ? wander : 0)).applyMatrix4(k.m);
       P.set([v.x, v.y, v.z], i * 3);
-      const along = Math.abs((pts[pts.length - 1]![0] - pts[0]![0])) > Math.abs(pts[pts.length - 1]![1] - pts[0]![1]);
-      const sx = along ? 0 : half; const sz = along ? half : 0;
+      const wide = half * Math.min(1, 0.06 + Math.sin(Math.PI * t) * 1.5) * (0.82 + 0.3 * Math.sin(seed * 3.1 + i * 3.7));
+      const sx = along ? 0 : wide; const sz = along ? wide : 0;
       S.set([e[0]! * sx + e[8]! * sz, 0, e[2]! * sx + e[10]! * sz], i * 3);
-    });
+    }
     k.r.foam.add(P, S, 0.5);
   };
-  for (const s of [-1, 1]) line([[s * (w + 0.4), len / 2], [s * (w + 0.5), 0], [s * (w + 0.4), -len / 2]]);
-  line([[-w - 0.4, -len / 2 - 0.5], [0, -len / 2 - 0.8], [w + 0.4, -len / 2 - 0.5]]);
+  for (const s of [-1, 1]) line([s * (w + 0.4), len / 2 + 0.6], [s * (w + 0.5), 0], [s * (w + 0.4), -len / 2 - 0.4], s + 2);
+  line([-w - 0.7, -len / 2 - 0.45], [0, -len / 2 - 0.85], [w + 0.7, -len / 2 - 0.45], 5);
 }
 
 /** The highway off-ramp tipped into the flood. */
@@ -476,25 +484,73 @@ function spanRamp(k: Kit): void {
 /** Pitch and roll of a thing turned `yaw` off the deck's own line, so that it lies flat in a deck of pitch `slope`. */
 const onDeck = (slope: number, yaw: number): [pitch: number, roll: number] => [Math.atan(Math.tan(slope) * Math.cos(yaw)), Math.asin(Math.sin(slope) * Math.sin(yaw))];
 
-/** A shipping container adrift, tipped: its corrugated lid is the deck. */
+/**
+ * A shipping container adrift, tipped: its corrugated lid is the deck, framed by the roof rails with a corner casting at each end
+ * and in the middle; ribbed sides, the double doors with their locking bars under the lip, oil drums lashed alongside as floats,
+ * a snapped lashing chain trailing from a corner and uniform chevrons painted up the lid.
+ */
 function lidRamp(k: Kit): void {
-  const { W, L: len } = k.r;
+  const { W, L: len, H } = k.r;
   const w = W / 2;
-  deck(k, L.corrugated, 'orange', -w, w, len / 2, -len / 2, 0, 0, 0);
+  const slope = Math.atan2(H, len);
+  const run = Math.hypot(len, H);
+  const foot = len / 2; const tip = -len / 2;
+  const rich = !k.draw.lite;
+  const strip = (layer: LayerId, paint: PaintName, x0: number, x1: number, z0: number, z1: number, lift: number): void => deck(k, layer, paint, x0, x1, z0, z1, lift);
+  deck(k, L.corrugated, 'orange', -w, w, foot, tip, 0, 0, 0);
+  // the lid's own frame, flush: the two roof rails, the end beams and the cross bows between them
+  for (const s of [-1, 1] as const) strip(L.plain, 'rust', Math.min(s * (w - 0.34), s * w), Math.max(s * (w - 0.34), s * w), foot, tip, 0.016);
+  for (const z of [foot - 0.2, tip + 0.2]) strip(L.plain, 'rust', -w + 0.34, w - 0.34, z + 0.2, z - 0.2, 0.018);
+  for (let z = foot - len / 4; z > tip + 1; z -= len / 4) strip(L.plain, 'rust', -w + 0.34, w - 0.34, z + 0.07, z - 0.07, 0.014);
   for (const s of [-1, 1] as const) {
-    flank(k, L.container, 'orange', s * (w + 0.03), s, 0.02, 2.55, len / 2, -len / 2, 0, 2.6);
-    // top rail and corner castings, beside the lid
-    const slope = Math.atan2(k.r.H, len);
-    part(k.draw, k.m, L.plain, 'rust', s * (w + 0.14), k.r.H / 2 - 0.12, 0, 0.26, 0.24, Math.hypot(len, k.r.H), 0, slope);
-    for (const z of [len / 2 - 0.35, -len / 2 + 0.35, 0]) part(k.draw, k.m, L.plain, 'black', s * (w + 0.2), k.y(z) - 0.22, z, 0.44, 0.42, 0.6, 0, slope);
-    // oil drums lashed alongside as floats
-    for (let z = len / 2 - 2; z > -len / 2 + 2; z -= 3.6) {
-      const p = new THREE.Vector3(s * (w + 0.75), -0.15, z).applyMatrix4(k.m);
-      k.draw.at(L.plain, 'blue', p.x, p.z).cyl(new THREE.Matrix4().multiplyMatrices(k.m, new THREE.Matrix4().compose(new THREE.Vector3(s * (w + 0.75), -0.2, z - 0.65), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)), new THREE.Vector3(1, 1, 1))), 0.5, 0.5, 1.3, 9, 'both');
+    flank(k, L.container, 'orange', s * (w + 0.03), s, 0.02, 2.55, foot, tip, 0, 2.6);
+    // the side's pressed ribs and its bottom rail
+    for (let z = foot - 0.75; z > tip + 0.6; z -= rich ? 0.92 : 1.84) part(k.draw, k.m, L.plain, 'orange', s * (w + 0.07), k.y(z) - 1.3, z, 0.09, 2.2, 0.2);
+    part(k.draw, k.m, L.plain, 'rust', s * (w + 0.14), H / 2 - 0.12, 0, 0.26, 0.24, run, 0, slope);
+    part(k.draw, k.m, L.plain, 'rust', s * (w + 0.12), H / 2 - 2.48, 0, 0.22, 0.26, run, 0, slope);
+    // corner castings: a steel block with its slotted eye, flush on top
+    for (const z of [foot - 0.32, 0, tip + 0.32]) {
+      part(k.draw, k.m, L.plain, 'steel', s * (w + 0.19), k.y(z) - 0.22, z, 0.48, 0.44, 0.66, 0, slope);
+      part(k.draw, k.m, L.plain, 'black', s * (w + 0.445), k.y(z) - 0.22, z, 0.04, 0.16, 0.34, 0, slope);
+      strip(L.plain, 'silver', Math.min(s * (w - 0.42), s * (w - 0.02)), Math.max(s * (w - 0.42), s * (w - 0.02)), z + 0.3, z - 0.3, 0.026);
+      strip(L.plain, 'black', Math.min(s * (w - 0.3), s * (w - 0.14)), Math.max(s * (w - 0.3), s * (w - 0.14)), z + 0.16, z - 0.16, 0.032);
+      if (z !== 0) part(k.draw, k.m, L.plain, 'steel', s * (w + 0.19), k.y(z) - 2.4, z, 0.48, 0.4, 0.66, 0, slope);
+    }
+    // oil drums lashed alongside as floats, each in its two steel straps
+    for (let z = foot - 2; z > tip + 2; z -= 3.6) {
+      const drum = (r: number, t: number, dz: number, paint: PaintName, seg: number): void => {
+        const at = new THREE.Vector3(s * (w + 0.75), -0.2, z + dz);
+        const p = at.clone().applyMatrix4(k.m);
+        k.draw.at(L.plain, paint, p.x, p.z).cyl(new THREE.Matrix4().multiplyMatrices(k.m, new THREE.Matrix4().compose(at, new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)), new THREE.Vector3(1, 1, 1))), r, r, t, seg, 'both');
+      };
+      drum(0.5, 1.3, -0.65, 'blue', rich ? 10 : 7);
+      if (rich) for (const dz of [-0.4, 0.34]) drum(0.53, 0.09, dz, 'steel', 10);
+      member(k.draw, k.m, L.plain, 'black', [s * (w + 0.75), 0.34, z], [s * (w + 0.1), Math.max(0.34, k.y(z) - 0.4), z], 0.07);
     }
   }
+  // under the lip: the double doors, their four locking bars with cam keepers and handles, hinges at the posts
   ends(k, L.containerEnd, 'orange', w, 2.5);
-  for (let z = len / 2 - 3; z > -len / 2 + 2; z -= 3.6) for (const m of [-1, 1]) lamp(k.glow, k.m, PAL.ice, 2.0, m * 1.3, k.y(z + 0.3) + 0.012, z + 0.3, 0.3, 0.012, 2.3, m * 0.66, ...onDeck(Math.atan2(k.r.H, len), m * 0.66));
+  const zd = tip - 0.07;
+  part(k.draw, k.m, L.plain, 'black', 0, H - 1.28, zd + 0.04, 0.1, 2.26, 0.04);
+  for (const x of [-w * 0.68, -w * 0.24, w * 0.24, w * 0.68]) {
+    part(k.draw, k.m, L.plain, 'silver', x, H - 1.28, zd - 0.05, 0.1, 2.3, 0.1);
+    for (const y of [H - 0.26, H - 2.3]) part(k.draw, k.m, L.plain, 'steel', x, y, zd - 0.06, 0.34, 0.16, 0.16);
+    part(k.draw, k.m, L.plain, 'steel', x + (x < 0 ? 0.36 : -0.36), H - 1.45, zd - 0.08, 0.68, 0.1, 0.08);
+  }
+  for (const x of [-w + 0.12, w - 0.12]) for (const y of [H - 0.6, H - 1.35, H - 2.1]) part(k.draw, k.m, L.plain, 'steel', x, y, zd - 0.06, 0.22, 0.3, 0.14);
+  for (const y of [H - 0.13, H - 2.48]) part(k.draw, k.m, L.plain, 'rust', 0, y, zd - 0.02, W + 0.2, 0.24, 0.14);
+  // a snapped lashing chain hanging from the lip's corner into the water, its last link opened out
+  for (let i = 0, y = H - 0.5; y > -0.7; i++, y -= 0.3) {
+    part(k.draw, k.m, L.plain, 'silver', w + 0.52 + i * 0.055, y, tip + 0.28 - i * 0.07, i % 2 ? 0.26 : 0.09, 0.36, i % 2 ? 0.09 : 0.26, 0, 0, -0.16);
+  }
+  part(k.draw, k.m, L.plain, 'craneYellow', w + 0.5, H - 0.3, tip + 0.3, 0.2, 0.34, 0.2);
+  // uniform chevrons painted up the lid, pointing the way
+  for (let z = foot - 3.2; z > tip + 2.2; z -= 3.4) {
+    for (const m of [-1, 1]) {
+      const yaw = Math.atan2(m * 1.5, 1.15);
+      lamp(k.glow, k.m, PAL.ice, 1.7, m * 0.75, k.y(z) + 0.03, z, 0.34, 0.012, 1.9, yaw, ...onDeck(slope, yaw));
+    }
+  }
   lights(k, PAL.amber, PAL.amber, w);
   wake(k, w);
 }
