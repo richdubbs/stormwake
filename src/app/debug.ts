@@ -1,5 +1,5 @@
 /** Hooks for automated verification, installed only when the page is opened with ?debug. */
-import type { BoatId, EventMode, PlayableTrackId, QualityPreset } from '../core/types';
+import { KT, createTrackSample, type BoatId, type EventMode, type PlayableTrackId, type QualityPreset } from '../core/types';
 import { defaultRaceConfig } from '../game/config';
 import { SLOTS } from '../net/protocol/constants';
 import type { ConnectForm } from '../net/uiTypes';
@@ -104,6 +104,38 @@ export function installDebug(app: App): void {
       return app.loadRace(defaultRaceConfig(trackId, mode, boat, 0), false);
     },
     fastForward: (seconds: number) => app.fastForward(seconds),
+    /**
+     * Put the player's hull on a ramp's axis `runUp` m before its foot, at `speedKt`, bow along the ramp (a catastrophe's ramp is
+     * stood up first). Autopilot off: the caller holds W (throttle) and the hull coasts straight. For dev/ramp-capture.mjs.
+     */
+    async rampRun(trackId: PlayableTrackId, ramp: number, speedKt = 100, runUp = 70) {
+      app.useAutopilot = false;
+      await app.loadRace(defaultRaceConfig(trackId, 'arcade', 'valkyrie', 0), false);
+      const race = app.race;
+      if (!race) return 'no race';
+      const { layout, spline } = race.world;
+      const def = layout.ramps[ramp];
+      if (!def) return `no ramp ${ramp} on ${trackId}`;
+      const sim = race.session.sim;
+      const b = race.session.player;
+      const cat = def.catastrophe ?? layout.branches[def.branch]?.catastrophe;
+      const ci = cat ? layout.catastrophes.findIndex((c) => c.id === cat) : -1;
+      if (ci >= 0) sim.applyCatastrophe(ci, sim.time - 26, sim.time - 25);
+      const q = spline.sampleAt(def.branch, def.s - def.length / 2 - runUp, def.u, createTrackSample());
+      const th = Math.hypot(q.tx, q.tz) || 1;
+      const heading = Math.atan2(-q.tx / th, -q.tz / th) - ((def.yawDeg ?? 0) * Math.PI) / 180;
+      b.cursor.branch = def.branch;
+      b.cursor.s = def.s - def.length / 2 - runUp;
+      b.cursor.mainS = b.cursor.s;
+      sim.resetBoat(b, speedKt);
+      b.position.set(q.cx + q.rx * def.u, q.y + 0.4, q.cz + q.rz * def.u);
+      b.prevPosition.copy(b.position);
+      b.quaternion.set(0, Math.sin(heading / 2), 0, Math.cos(heading / 2));
+      b.prevQuaternion.copy(b.quaternion);
+      const v = speedKt * KT;
+      b.velocity.set(-Math.sin(heading) * v, 0, -Math.cos(heading) * v);
+      return 'ok';
+    },
     /** The graphics switch: what the player asked for, as the menus would set it. */
     quality: (preset: QualityPreset) => app.settings.update({ quality: preset }),
     /** What is really being built and drawn, and what the course on screen has wired up. */
