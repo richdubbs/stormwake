@@ -111,7 +111,7 @@ function skylightGlass(k: Kit): void {
     for (const [y0, y1] of [[0.45, transom - 0.16], [transom + 0.16, Hh - 0.3]] as const) {
       quads.push(corners(k.m, [[x0, y0, 0], [x1, y0, 0], [x0, y1, 0], [x1, y1, 0]]));
       // two raking glints on each pane, on both faces of the glass
-      for (const [at0, len, wd] of [[0.14, 0.62, 0.16], [0.3, 0.42, 0.06]] as const) {
+      for (const [at0, len, wd] of [[0.14, 0.62, 0.07], [0.3, 0.42, 0.028]] as const) {
         const ax = x0 + (x1 - x0) * at0; const run = Math.min((x1 - x0) * 0.4, (y1 - y0) * 0.5) * len * 1.4;
         for (const z of [-0.03, 0.03]) member(k.draw, k.m, L.plain, 'white', [ax, y0 + (y1 - y0) * 0.14, z], [ax + run, y0 + (y1 - y0) * (0.14 + len), z], wd, 0.012);
       }
@@ -129,7 +129,7 @@ function skylightGlass(k: Kit): void {
   for (const s of [-1, 1]) lamp(k.glow, k.m, PAL.ice, 2.4, s * (W / 2 - 0.34), Hh / 2, 0, 0.08, Hh - 0.7, 0.52);
   for (let i = 0; i < bays; i++) lamp(k.glow, k.m, PAL.cyan, 2.6, -W / 2 + (i + 0.5) * bay, Hh - 0.42, 0, bay - 1.3, 0.1, 0.5);
   // the name band across the doors
-  for (const z of [-0.27, 0.27]) face(k.draw, k.m, L.signs, 'neonIce', [-W * 0.3 * Math.sign(z), transom - 0.55, z], [W * 0.3 * Math.sign(z), transom - 0.55, z], [-W * 0.3 * Math.sign(z), transom + 0.55, z], [W * 0.3 * Math.sign(z), transom + 0.55, z], [0, 0, Math.sign(z)], [2, 3, 14, 4]);
+  for (const z of [-0.27, 0.27]) face(k.draw, k.m, L.signs, 'neonCyan', [-W * 0.22 * Math.sign(z), transom - 0.4, z], [W * 0.22 * Math.sign(z), transom - 0.4, z], [-W * 0.22 * Math.sign(z), transom + 0.4, z], [W * 0.22 * Math.sign(z), transom + 0.4, z], [0, 0, Math.sign(z)], [2, 3, 12, 4]);
   part(k.draw, k.m, L.hazard, 'concrete', 0, 0.06, 0, W, 0.18, 0.62);
   // after: shards floating and the bent frame
   const shards: number[][] = [];
