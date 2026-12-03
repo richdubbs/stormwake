@@ -104,12 +104,15 @@ local replay of the online race with the host's inputs delayed 40 / 90 / 140 ms,
   decks split one more hazard-stripe chunk; Kowloon's own budget (`tracks-budget`) allows 330 and passed. The runtime test now
   holds Kowloon to 330 inclusive. (b) `server/test/wsHost.attack.test.ts`, one 300 ms wait; the server is untouched in this round and
   the file passed 3 of 3 alone.
-- After (a) the `tracks-runtime` file was run again: 21 passed, and the allocation test failed once on Caldera (24 MB). It measures
-  without a garbage collection and had passed in the full run; measured with a forced collection, the three new courses grow by 5 to
-  64 KiB per 2000 frames.
+- Run alone after (a), the `tracks-runtime` file fails its allocation test on one course or another (Caldera 24 MB, Frostmaw 30 MB
+  against 16 MB), and passed it in the full run. An untouched copy of `ramp-fix` fails it the same way (Kowloon 18.6 MB): the test
+  measures without a garbage collection. Measured with a forced collection, the three new courses grow by 5 to 64 KiB per 2000
+  frames.
 - Found by the first partial run and fixed: the terrain left up to 4 m (6 m at `low`) with nothing under the water between the end
   of the vault's ice-bridge deck and the start of the generic floor. The vault branch now gets a station where the omission ends
   (`BranchDef.sealOmitted`); `ramp-scenery` holds it.
+
+## The first round (`ramp-fix`)
 
 This file is the one record of what was measured, what was wrong, what was changed, what is still wrong and what nobody has looked at.
 Everything here was done in a cloud container with **no GPU**: every number comes from the real simulation run headless, nothing was seen
