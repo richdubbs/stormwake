@@ -1,0 +1,79 @@
+/**
+ * Review (part 2b): the menus a player meets, as far as they can be pinned without a browser. (The title and course
+ * screens were also looked at in headless Chrome at 1280x720: see docs/review/part2b-rest.md.)
+ */
+import { describe, expect, it } from 'vitest';
+import { TITLE_CSS } from '../src/ui/screens/TitleScreen';
+import { PHONE_MENUS_CSS } from '../src/ui/touch/phoneMenus';
+import { TRACKS } from '../src/tracks/trackCatalog';
+import { MODE_TABS, championshipRoundRange, parText, tourCourses, tourCoursesText } from '../src/ui/art/trackCardInfo';
+import { TRACK_CARD_SCENES } from '../src/ui/art/trackCards';
+import { SECRET_TOTALS } from '../src/core/SettingsStore';
+import { getTrackLayout } from '../src/tracks/layouts';
+import { onlineCourses } from '../src/ui/art/netLogic';
+import { TRACK_IDS } from '../src/net/protocol/constants';
+import { FULL_ITINERARIES } from '../src/game/Championship';
+
+describe('the title screen', () => {
+  it('lets the list of courses wrap: six names at 17 px and .32em tracking are wider than the 1280 px stage', () => {
+    const tag = TITLE_CSS.match(/(?:^|\n)\.sw-title__tag \{([^}]*)\}/)?.[1] ?? '';
+    expect(tag).toContain('flex-wrap: wrap');
+    expect(tag).toMatch(/max-width:/);
+    // a diamond stays with its course when the row breaks
+    expect(TITLE_CSS).toContain('.sw-title__course');
+    // the widest the one-line list could be, in px, if it did not wrap (a conservative 0.62 em glyph plus tracking)
+    const names = TRACKS.filter((t) => t.playable).map((t) => t.name);
+    const oneLine = (['PHASE II', ...names]).join('').length * (17 * 0.62 + 17 * 0.32);
+    expect(names.length).toBe(6);
+    expect(oneLine).toBeGreaterThan(1280);
+  });
+
+  it('shrinks the logo on a portrait phone with "scale", which an entrance animation ending on "transform: none" cannot undo', () => {
+    // the logo enters with an animation whose last keyframe is `transform: none` and whose fill mode is `both`
+    expect(TITLE_CSS).toMatch(/\.sw-title\.is-in \.sw-title__emblem \{ animation: sw-title-forge[^}]*both/);
+    expect(TITLE_CSS).toMatch(/@keyframes sw-title-forge \{[^@]*100% \{[^}]*transform: none/);
+    // so the phone rule must not use `transform` (the animation would keep the full-size logo, clipped at both edges)
+    const rule = PHONE_MENUS_CSS.match(/\.sw-title__emblem \{([^}]*)\}/)?.[1] ?? '';
+    expect(rule).toMatch(/(?:^|[\s;])scale:\s*\.\d+/);
+    expect(rule.replace(/transform-origin:[^;]*;?/g, '')).not.toMatch(/transform:/);
+  });
+});
+
+describe('every course has what the menus show', () => {
+  it('a card painter, a par time that is the layout\'s, a hidden-route count that is the layout\'s, an online slot', () => {
+    for (const t of TRACKS) {
+      expect(t.playable, t.id).toBe(true);
+      expect(TRACK_CARD_SCENES[t.id], `${t.id} card`).toBeDefined();
+      expect(t.name.trim().length, t.id).toBeGreaterThan(3);
+      expect(t.subtitle.length, t.id).toBeGreaterThan(5);
+      expect(t.hazards.length, t.id).toBeGreaterThan(5);
+      expect(t.highlights.length, `${t.id} highlights`).toBeGreaterThan(0);
+      const layout = getTrackLayout(t.id as never);
+      // "PAR m:ss" on the card is the race par the medals use
+      const [m, s] = t.parTime.split(':').map(Number) as [number, number];
+      expect(m * 60 + s, `${t.id} par`).toBe(layout.par.race);
+      expect(parText('arcade', t.parTime)).toBe(`PAR ${t.parTime}`);
+      expect(parText('slalom', t.parTime)).toBe('TIME TRIAL');
+      expect(layout.laps).toBe(t.laps);
+      // a course with hidden routes counts them on its card and results screen
+      expect(SECRET_TOTALS[t.id as keyof typeof SECRET_TOTALS] ?? 0, `${t.id} secrets`).toBe(layout.secretCount ?? 0);
+      expect(onlineCourses()).toContain(t.id);
+      expect(TRACK_IDS).toContain(t.id);
+    }
+    expect(TRACKS.map((t) => t.index)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(onlineCourses().length).toBe(TRACKS.length);
+  });
+
+  it('the championship tab names a tour whose courses and round counts are the itinerary\'s', () => {
+    expect(MODE_TABS.map((t) => t.mode)).toEqual(['arcade', 'slalom', 'gauntlet', 'championship']);
+    expect(tourCourses()).toEqual(['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera']);
+    expect(tourCoursesText()).toBe('five courses');
+    const lengths = Object.values(FULL_ITINERARIES).map((l) => l.length);
+    expect(championshipRoundRange()).toBe(`${Math.min(...lengths)}–${Math.max(...lengths)}`);
+    const blurb = MODE_TABS[3]!.blurb;
+    expect(blurb).toContain('five courses');
+    expect(blurb).toContain('Solaris Cove');
+    // the bonus course is never claimed by the tour
+    expect(tourCourses()).not.toContain('synesthesia');
+  });
+});
