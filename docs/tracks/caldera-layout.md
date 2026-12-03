@@ -112,9 +112,9 @@ in meta.ts).
 
 | thing | s | notes |
 |---|---|---|
-| ramp 0, first mound | 943, right of centre | 20 wide x 22 long, 1.0 m high: a hop of up to 0.9 s and 3.4 m (no jet: the straight is only 185 m) |
+| ramp 0, first mound | 943, right of centre | 20 wide x 22 long, 2.2 m high (v0.4.0 had 1.0 m, which never left the water): a hop of a second or two (no jet: the straight is only 185 m) |
 | ramp 1, Great Geyser | 1474, right of centre | 24 x 26 m, 2.4 m high: a hop of up to 1.8 s and 6.1 m, lands on its own straight (7 m past it at worst) |
-| ramp 2, arch hop | 4212, right half | 18 x 20 m, 1.8 m high, on the first gauntlet climb: up to 0.6 s and 2.4 m |
+| ramp 2, arch hop | 4212, right half | 18 x 20 m, 2.4 m high above the water at its lip, on the first gauntlet climb |
 | ramp 3, the Leap | 5025-5059, the whole channel | 60 x 34 m, 2.0 m, lip at 5042 |
 | ramp 4, derrick plank | 3186 | only after the rig collapse (`catastrophe: rigCollapse`), 12 x 26 m, inner third of the rim |
 | booster, geyser jet | 1479-1505 | accel 14, to 170 kt |

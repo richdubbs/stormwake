@@ -72,7 +72,7 @@ accel 6, 125 kt) are the run-in.
 **Calving Glacier (s 1120-1491, the glacier corner).** On lap 1 the glacier face only looms and the corner is open. On lap 2, when
 the leader passes s 1120 (the end of the third gorge bend), the face calves: after 3.2 s a slab hits the water at the apex of the
 corner (s 1390, u +12), two rings of waves run down the fjord (amplitude 4.2 m and 2.4 m), and from then on (laps 2 and 3) five
-icebergs stand on the inside and in the middle of the corner and a 1.8 m slab ramp rises in the middle of it. Everything that
+icebergs stand on the inside and in the middle of the corner and a 3 m slab ramp (slope 0.1; 1.8 m never left the water) rises in the middle of it. Everything that
 exists only afterwards carries `catastrophe: 'calving'`. The corner is a R150 arc. The bergs stand on the inside and in the middle
 (lanes -0.6 to +0.2, s 1295-1450) and the slab ramp is 14 m wide at u +4, so the outside 16 m of the corner stays clear for the
 secrets agent's Calving Flank Channel (the layout test checks it). The pack has to thread the bergs at speed, which is where the
@@ -200,3 +200,10 @@ curtains, the cave and the calving READ on screen; whether the walls and bergs l
 speeds; whether the human-feel pars (above) are right; the bright edge markers (above); the scenery agent's world; and the hidden
 routes (not built yet: the stub `routes.ts` has no branches, so the shared "extra branches" rule and the wiring test "hidden finds 0
 vs 5" fail until the secrets agent lands). Physics checks (AI races, solo runs, the Overdrive flight census) pass headlessly.
+
+## Ramp heights are above the water at the lip (since the ramp review)
+
+`RampDef.height` of the three v0.4.0 courses is fitted to the track under the ramp when the layout is assembled (`fitRampsToGrade`,
+`src/tracks/ramps.ts`): the wedge starts flush with the water at its foot and `height - grade` is what the lip stands above the
+water at the lip (`footDy` and `grade` are written on the def). The tables in `landmarks.ts` still hold the authored lip height
+above the water. See `docs/review/RAMP-REVIEW.md`.
