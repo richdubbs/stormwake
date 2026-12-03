@@ -268,8 +268,17 @@ export function buildRideCachePods(): PickupDef[] {
  */
 export const RIDE_FEEDER_RAMPS = { heart: 2, organ: 3, bloom: 4 } as const;
 
-/** Both bass ramps rest at 1.2 m and climb in four steps on the build kicks to 3.6 m on the sub boom. */
-const BASS = { rest: 1.2, offsetBeats: 0 } as const;
+/**
+ * Both bass ramps rest at 2.4 m and climb in four steps on the build kicks to their peak on the sub boom: 4.2 m the organ
+ * ramp, 4.7 m the heart ramp. THE REST HEIGHT IS A JUMP TOO. At 1.2 m the wedge, whose base is at the water of its centre on
+ * a falling stretch, had its foot more than a metre under water and a deck of 2 to 3 degrees: a boat arriving on the wrong
+ * beat got a bump. Now every phase of the phrase throws a boat at 70 kt and up for 0.8 s or more
+ * (tests/synesthesia-ramps.test.ts). The heart ramp's peak is what reaches the Heart Chamber, so the way in still keeps time
+ * with the music. Both decks are off the surface hug (RampDef.hugOff), which pulled a slow hop straight back down. The
+ * taller, steeper heart deck also has a ceiling on the flight it gives (RampDef.launchMaxVy): without it the fastest hull
+ * on Overdrive rose about 36 m over the water, under a ribcage dome 30 m up. Ordinary racing speeds stay under the ceiling.
+ */
+const BASS = { rest: 2.4, offsetBeats: 0 } as const;
 
 /**
  * The three main-line ramps, in this order: the Ego Lip, the organ ramp, the heart ramp (feeder of the Heart Chamber). The two
@@ -282,8 +291,8 @@ export function buildRideRamps(): RampDef[] {
   return [
     // Ego Lip: 40 m of the channel; the lip, the climb and the fall face are those of v0.2.0
     { branch: MAIN, s: RIDE_LANDMARKS.lip.s, u: RIDE_LANDMARKS.lip.u, width: 40, length: 32, height: 2.4, kind: 'stone' },
-    { branch: MAIN, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 26, length: 30, height: 3.6, kind: 'wood', beat: { ...BASS } },
-    { branch: MAIN, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 22, height: 3.6, kind: 'wood', beat: { ...BASS } },
+    { branch: MAIN, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 26, length: 30, height: 4.2, kind: 'wood', beat: { ...BASS }, hugOff: true },
+    { branch: MAIN, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 22, height: 4.7, kind: 'wood', beat: { ...BASS }, hugOff: true, launchMaxVy: 17 },
   ];
 }
 

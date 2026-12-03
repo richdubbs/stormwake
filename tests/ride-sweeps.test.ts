@@ -13,7 +13,7 @@
  * AC-12  THE AIR-ONLY EYE (secret J). At least 70 % of the vaulted flights collect the gold core, and none of the 432
  *        un-vaulted flights of both pilots does. "Touch" is the simulation's own pickup grab (3.8 m sideways, 4.5 m up), read
  *        from the 'pickup' event, not a distance estimate.
- * AC-13  THE BASS RAMPS. The heart ramp (24 x 22 at s 2707, u +24) and the organ ramp (26 x 30 at s 2897): 360 runs (2 ramps x
+ * AC-13  THE BASS RAMPS. The heart ramp (24 x 22 at s 2705.5, u +24) and the organ ramp (26 x 30 at s 2897): 360 runs (2 ramps x
  *        9 hulls x boost off and on x 10 phases of the 16-beat phrase), every one flies, lands inside the channel, no tumble,
  *        no reset. The beat lock of the Heart Chamber (secret E): ramp-only entry at least 55 % with the ramp up and at most
  *        15 % with it down, at least 85 % with a timed vault.
@@ -458,6 +458,12 @@ function arriveAtHeart(hull: BoatId, kt: number, tOffset: number, vaultAt: numbe
   return out;
 }
 
+/** The heart ramp counts as up from three quarters of the way between its rest and its peak. */
+function heartUpAbove(): number {
+  const ramp = course.ramps[rampIndex(RIDE_LANDMARKS.heartRamp.s)]!;
+  return ramp.beat!.rest + 0.75 * (ramp.height - ramp.beat!.rest);
+}
+
 describe('AC-13: the beat lock of the Heart Chamber', () => {
   it('lets the ramp in when it is up, keeps it out when it is down, and lets a timed vault in whenever', () => {
     const phases = Array.from({ length: 8 }, (_, i) => (i * PHRASE_BEATS * BEAT_S) / 8);
@@ -473,7 +479,7 @@ describe('AC-13: the beat lock of the Heart Chamber', () => {
         for (const ph of phases) {
           const plain = arriveAtHeart(hull, kt, 6.4 + ph, null);
           resets += plain.resets;
-          if (plain.heightAtRamp > 3) { up++; if (plain.landed) upIn++; } else { down++; if (plain.landed) downIn++; }
+          if (plain.heightAtRamp > heartUpAbove()) { up++; if (plain.landed) upIn++; } else { down++; if (plain.landed) downIn++; }
           cases++;
           // a player picks the moment: any one of four timings counts
           for (const at of [-20, -8, 2, 10]) {

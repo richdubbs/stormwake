@@ -316,10 +316,20 @@ function race(track: PlayableTrackId, laps: number, delayMs: number, jitterMs: n
   return { net, players, errors, impacts, returns, sample, ride: rideTrack };
 }
 
+/**
+ * Ticks (7 s) without a player's own boat knocking down a prop or a drum before the screens are compared. The boats are
+ * still moving when the results come out, and the room takes no claim after that: the screen that did it holds it broken
+ * until the host's ledgers put it back, which they do once it is 3 s old and the boat is clear of it.
+ */
+const QUIET_TICKS = 840;
+
 /** Let the boats coast to rest so every claim and ledger arrives, then compare each screen's course with the host's. */
 function worldsAgree(net: ReturnType<typeof createNetWorld>, players: NetPlayer[]): string[] {
   for (const p of players) p.driving = false;
   net.run(9000);
+  const knockedLately = (p: NetPlayer): boolean =>
+    p.sent.claims.some(([kind, , tick]) => kind !== 'pickup' && tick > p.peer!.sim.time * 120 - QUIET_TICKS);
+  for (let s = 0; s < 30 && players.some(knockedLately); s++) net.run(1000);
   const authority = net.authorities[0]!.peer.sim;
   const out: string[] = [];
   const spent = (ready: number, time: number): boolean => ready - time >= HAZARD_SPENT / 2;

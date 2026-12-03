@@ -371,7 +371,15 @@ export class RemoteBoat implements ExternalDriver {
     c.branch = branch;
     c.s = s;
     c.mainS = spline.mainSAt(branch, s);
-    this.host.projector.project(x, y, z, c, out);
+    this.host.projector.project(x, y, z, c, out, false, this.reportedFlying());
+  }
+
+  /**
+   * A report that says "airborne" is never carried onto a jump's ledge from underneath (SecretDef.catchFromAbove): the
+   * owner's own simulation decides when the ledge takes the hull, and its next report carries the new branch.
+   */
+  private reportedFlying(): boolean {
+    return (this.snap[REC.FLAGS]! & FLAG.AIRBORNE) !== 0;
   }
 
   private baseOf(q: TrackSample, t: number): number {
@@ -673,7 +681,7 @@ export class RemoteBoat implements ExternalDriver {
     c.s = s;
     c.mainS = spline.mainSAt(branch, s);
     const p = st.position;
-    const q = this.host.projector.project(p.x, p.y, p.z, c, st.sample);
+    const q = this.host.projector.project(p.x, p.y, p.z, c, st.sample, false, st.airborne);
     const base = this.baseOf(q, time);
     b.waterY = base + this.dynOf(p.x, base, p.z, time, q);
     b.refreshBasis();

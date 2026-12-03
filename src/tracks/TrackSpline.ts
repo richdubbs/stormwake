@@ -15,6 +15,16 @@ import type * as THREE from 'three/webgpu';
 import { DEG, clamp, lerp, wrap, wrapDelta } from '../core/math';
 import type { BranchDef, DoorwayDef, SplinePoint, TrackCursor, TrackSample, WallKind } from '../core/types';
 
+/** SecretDef.catchFromAbove: a jump still flying is taken onto the ledge only once it is this far over its floor, m. */
+export const JUMP_CATCH_CLEAR_M = 1.2;
+/** ... and a flight counts as flying while it climbs, and for this long (s of airborne time) in any case. */
+export const JUMP_CATCH_MIN_AIR_S = 0.85;
+
+/** Whether a hull is in the part of a jump during which a `catchFromAbove` ledge does not take it from underneath. */
+export function jumpStillFlying(airborne: boolean, vy: number, airTime: number): boolean {
+  return airborne && (vy > 0 || airTime < JUMP_CATCH_MIN_AIR_S);
+}
+
 export interface SplineNode {
   s: number;
   x: number; y: number; z: number;
@@ -97,6 +107,7 @@ export class RouteGuard {
   private readonly hunter: Uint8Array;
   private readonly parent: Int16Array;
   private readonly reach: Float64Array;
+  private readonly fromAbove: Uint8Array;
 
   constructor(branches: readonly BranchDef[], lengthOf: (branch: number) => number) {
     const n = branches.length;
@@ -104,6 +115,7 @@ export class RouteGuard {
     this.hunter = new Uint8Array(n);
     this.parent = new Int16Array(n);
     this.reach = new Float64Array(n);
+    this.fromAbove = new Uint8Array(n);
     let any = false;
     branches.forEach((def, i) => {
       if (def.secret === undefined || i === 0) return;
@@ -112,17 +124,20 @@ export class RouteGuard {
       this.hunter[i] = def.secret.ai === 'hunter' ? 1 : 0;
       this.parent[i] = def.secret.parent ?? 0;
       this.reach[i] = lengthOf(i) * ROUTE_MOUTH_SHARE;
+      this.fromAbove[i] = def.secret.catchFromAbove ? 1 : 0;
     });
     this.active = any;
   }
 
   /**
    * True when a hull whose cursor is on branch `from` may NOT be moved onto branch `to` at distance `s` along it.
-   * `rival`: an AI hull (the sim's `!isPlayer`, or a human-flagged boat that an AI drives).
+   * `rival`: an AI hull (the sim's `!isPlayer`, or a human-flagged boat that an AI drives). `flying`: the hull is in the
+   * climb or the first moments of a jump (jumpStillFlying), `dy`: its height over the floor of `to` there.
    */
-  refuses(to: number, s: number, from: number, rival: boolean): boolean {
+  refuses(to: number, s: number, from: number, rival: boolean, flying = false, dy = 0): boolean {
     if (this.secret[to] === 0 || from === to) return false;
     if (rival && this.hunter[to] === 0) return true;
+    if (flying && dy < JUMP_CATCH_CLEAR_M && this.fromAbove[to] === 1 && from === this.parent[to]) return true;
     if (from > 0 && this.parent[from] === to) return false; // a child route hands back to its parent anywhere
     if (this.parent[to]! > 0) return from !== this.parent[to]; // a route off a route is entered from its parent only
     if (from !== 0) return true; // two routes meet only through the main loop
@@ -260,9 +275,11 @@ export class TrackSpline {
   /**
    * Locate a world point on the network. If cursor.branch >= 0 it is used for continuity and
    * layer disambiguation, and is updated in place. Pass cursor = null for a stateless query. `rival`: the hull is an AI's
-   * (see RouteGuard); it only matters on a course with hidden routes.
+   * (see RouteGuard); it only matters on a course with hidden routes, as does `flying` (jumpStillFlying).
    */
-  project(x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false): TrackSample {
+  project(
+    x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false, flying = false,
+  ): TrackSample {
     const guard = this.routeGuard.active ? this.routeGuard : null;
     const cell = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     let bestScore = Infinity;
@@ -300,7 +317,7 @@ export class TrackSpline {
           const d = Math.abs(info.closed ? wrapDelta(s, cursor.s, info.length) : s - cursor.s);
           score += Math.max(0, d - 20) * 0.6;
         } else {
-          if (guard && guard.refuses(branch, s, cursor.branch, rival)) return;
+          if (guard && guard.refuses(branch, s, cursor.branch, rival, flying, dy)) return;
           const d = Math.abs(wrapDelta(this.mainSAt(branch, s), cursor.mainS, this.mainLength));
           score += Math.max(0, d - 40) * 0.6 + 1.5;
           if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below

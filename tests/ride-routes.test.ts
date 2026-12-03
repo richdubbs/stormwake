@@ -635,8 +635,10 @@ describe('the route builder (routeBuild.ts)', () => {
 
 /** The shipped wave spec's rules without its water: flat, with the beat swell present so the beat-course physics apply. */
 const DRIVE_WAVES: WaveSetSpec = { ...FLAT_WAVES, beatSwell: { gain: 1, wavelength: 38.4, calmAt: [...RIDE_CALM_S] } };
-const BASS = { rest: 1.2, offsetBeats: 0 };
-const HEART_RAMP: RampDef = { branch: 0, s: 2707, u: 24, width: 24, length: 22, height: 3.6, kind: 'wood', beat: BASS };
+const BASS = { rest: 2.4, offsetBeats: 0 };
+const HEART_RAMP: RampDef = { branch: 0, s: 2705.5, u: 24, width: 24, length: 22, height: 4.7, kind: 'wood', beat: BASS, hugOff: true, launchMaxVy: 17 };
+/** The heart ramp counts as up from three quarters of the way between its rest and its peak. */
+const HEART_UP_M = BASS.rest + 0.75 * (HEART_RAMP.height - BASS.rest);
 
 /**
  * The main loop, the nine routes and what lies on them, plus the stand-ins the design raced with: the heart, organ and lip ramps
@@ -651,7 +653,7 @@ function standIn(): TrackLayout {
     destructibles: items.destructibles, gates: items.gates, catastrophes: items.catastrophes,
     ramps: [
       { ...HEART_RAMP },
-      { branch: 0, s: 2897, u: 0, width: 26, length: 30, height: 3.6, kind: 'wood', beat: BASS },
+      { branch: 0, s: 2897, u: 0, width: 26, length: 30, height: 4.2, kind: 'wood', beat: BASS, hugOff: true },
       { branch: 0, s: 4412, u: 0, width: 40, length: 32, height: 2.4, kind: 'stone' },
       ...items.ramps,
     ],
@@ -747,7 +749,7 @@ describe('scripted drives: the Heart Chamber over its beating ramp, and the Pear
     };
     for (const boat of HULLS) for (const kt of [75, 95, 115]) for (const ph of phases) {
       const plain = attempt(boat, kt, ph, null);
-      const bucket = plain.height > 3 ? up : low;
+      const bucket = plain.height > HEART_UP_M ? up : low;
       bucket[1]++;
       if (plain.got) bucket[0]++;
       let any = plain.got;

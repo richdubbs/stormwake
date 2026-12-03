@@ -131,6 +131,13 @@ export interface SecretDef {
   parent?: number; // branch index of the parent for a route off a route (default: the main loop, 0)
   feederRamps?: number[]; // indices into layout.ramps the AI must not plan on
   swellOptOut?: boolean; // default true for secrets: the route does not flatten the beat swell on the main loop
+  /**
+   * A jump mouth: while a hull flying up from the parent is climbing, or has been airborne only a moment, this route does
+   * not take it unless it is well above the route's floor (tracks/TrackSpline.jumpStillFlying, JUMP_CATCH_CLEAR_M).
+   * Without this a ledge a few metres past its feeder ramp catches the hull from underneath on the way up and the jump is
+   * over as it begins. A hull on the water, and a hull already on the route, is unaffected.
+   */
+  catchFromAbove?: boolean;
 }
 
 export interface BranchDef {
@@ -210,6 +217,18 @@ export interface RampDef extends TrackPos {
    * (core/beatClock.beatRampHeight). `height` stays the peak. Never mutate the def: the live value is RampPose.height.
    */
   beat?: { rest: number; offsetBeats: number };
+  /**
+   * The arcade surface hug is off for a hull climbing this deck, until its next landing, so a hop is not pulled back down
+   * onto the water as it leaves the lip. A 'planar' course (TrackLayout.rampLaunch) does this on every ramp; this
+   * switches it on for single ramps of a course that keeps the legacy launch.
+   */
+  hugOff?: boolean;
+  /**
+   * Ceiling on the upward speed (m/s) of a flight off this deck, from the deck until the landing, Overdrive and the big
+   * air included. For a deck steep enough to throw the fastest hulls out of the headroom the course has there; ordinary
+   * racing speeds stay under it. Upward speed a hull already has is not taken away, and a vault ends the ceiling.
+   */
+  launchMaxVy?: number;
   /**
    * Set by `fitRampsToGrade` (tracks/ramps.ts) on the courses whose ramps follow the track's own slope: the foot of the
    * wedge sits `footDy` m above the water at the ramp's centre (the water at the foot), and `grade` m of `height` is the

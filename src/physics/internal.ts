@@ -74,6 +74,7 @@ export class BoatDyn {
   righting = 0; // s of rapid self-righting left
   noHugT = 0;
   noHug = false; // hull is on a deliberate vault flight: no surface hugging until it lands
+  launchCeil = Infinity; // upward speed ceiling, m/s, of a flight off a deck with RampDef.launchMaxVy, until it lands
   filterReady = false; // wave-damping filter seeded
   ceil = 0; // speed ceiling used by the drive this tick, m/s
   thrApplied = 0; // throttle actually applied this tick

@@ -294,7 +294,12 @@ export function runRampTrial(t: RampTrial): RampResult {
     const toFootNow = -(along + L / 2);
     const look = Math.max(35, 1.1 * hs);
     let aimX: number, aimZ: number;
-    if (lipAt >= 0 && along > L / 2) {
+    if (lipAt >= 0 && b.sample.branch !== def.branch) {
+      // the flight took the hull onto another branch (a jump secret's ledge): follow that branch's middle from there
+      const qa = rig.spline.sampleAt(b.sample.branch, b.sample.s + look, 0, aimSample);
+      aimX = qa.cx;
+      aimZ = qa.cz;
+    } else if (lipAt >= 0 && along > L / 2) {
       const qa = rig.spline.sampleAt(def.branch, b.sample.s + look, 0, aimSample);
       aimX = qa.cx + qa.rx * Math.max(-8, Math.min(8, 0.5 * def.u));
       aimZ = qa.cz + qa.rz * Math.max(-8, Math.min(8, 0.5 * def.u));

@@ -143,6 +143,8 @@ Where a mouth is level the entry is through a one-sided doorway (section 6, chan
 | 24 x 22, ledge +53 m, 7 m up | 9 / 36 | 1 / 36 | 66 / 72 |
 | 18 x 26 (draft), ledge +35 m, 8 m up | 15 / 36 | 3 / 36 | 65 / 72 |
 
+(These are the design's measurements of the ramp as first built. It now stands at s 2705.5, rests at 2.4 m and peaks at 4.7 m: see section 3 of `synesthesia-layout.md`.)
+
 So the music genuinely gates the entry (64 % with the ramp up against 8 % with it down) and a vault opens it with fuel. Inside: the heart room, walls contracting on the kick, out through the whale's flank into the nave (about s 2928-2978). AI must not use this ramp (AI probe: all 12 boats were willing to drive it and a ramp hop can land on the ledge). Hydro's warning applies: boosting into the peak ramp at 160-190 kt throws hulls 114-283 m.
 
 **F. The Pearl (inside E), nested.** A pearly membrane (a destructible) on the far side of the heart room that reads as chamber wall and is only visible from inside E. A child route of E with explicit `entryS`/`exitS` taken from E. Brake to about 70 kt, smash it, turn in. A wide lens through an oyster hall around a 10 m pearl and back into E. Scripted from the parent (designer): 3/6, every 70 kt run made it, every 95 kt run missed the fork. Accept 5 of 6 at 70 kt and a miss that simply continues along E.

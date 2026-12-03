@@ -94,7 +94,7 @@ pickups and callouts, not only time).
 | 2 | B The Lava Lamp Grotto | 1 | false waterfall: falls that run down everywhere except one strip that runs up | level | main 660-745, left | 321.4 m | 320 m | main s 972 |
 | 3 | C The Third Eye | 2 | timed: an iris gate, 6.4 s period, open half the time, locked to the bar line (`phaseBeats`) | level | main 2270-2385, right | 404.5 m | 475 m | main s 2730 |
 | 4 | D The Mobius Underside | 3 | edge drop: the sky ribbon's right rail twists under behind the veil | level | main 1826-1922, right | 480.2 m | 400 m | main s 2190 |
-| 5 | E The Heart Chamber | 4 | beat lock: the heart ramp (s 2707, u +24, rest 1.2 m, peak 3.6 m) must be up | jump | main 2742-2832, right | 254.0 m | 233 m | main s 2978 |
+| 5 | E The Heart Chamber | 4 | beat lock: the heart ramp (s 2705.5, u +24, rest 2.4 m, peak 4.7 m) must be up | jump | main 2742-2832, right | 254.0 m | 233 m | main s 2978 |
 | 6 | F The Pearl | 5 | nested: a pearly membrane inside E, break it at about 70 kt | child | E 48-118, right | 266.2 m | (child of E) | E, near its end |
 | 7 | G The Mirror World | 6 | mirror: a tall mirror outside the Bell Tower's first bend | level | main 3000-3065, right | 643.4 m | 764 m | main s 3760 |
 | 8 | H The Organ Pipes | 7 | event, lap 2 on: The Drop shatters the organ (`the-drop`) | jump | main 2950-3000, left | 357.9 m | 806 m | main s 3760 |
@@ -124,9 +124,16 @@ end, every route radius at least 45 m, at least 4.5 m between a route and the st
 73 pickups, 35 rings, 21 hazards, 15 obstacles, 10 destructibles (three caches of two crimson pods each, near s 250, 2300 and 2860,
 plus the doorway panels), 5 ramps, 2 boosters, 1 gate (the iris), 8 curtains, 1 tunnel, 4 landing zones, 7 checkpoints, 2 catastrophes.
 
-- Ramps: Ego Lip s 4412 (40 wide x 32 x 2.4); the organ ramp s 2897 u +2 (26 x 30, rest 1.2 m, peak 3.6 m on a bass schedule) and the
-  heart ramp s 2707 u +24 (24 x 22, the same schedule, the feeder of E); then the two a catastrophe stands up, the fallen pipe
-  (feeder of H) and the petal (feeder of I). The indices 2, 3 and 4 are the feeders `SecretDef.feederRamps` names, so the order matters.
+- Ramps: Ego Lip s 4412 (40 wide x 32 x 2.4); the organ ramp s 2897 u 0 (26 x 30, rest 2.4 m, peak 4.2 m on a bass schedule) and the
+  heart ramp s 2705.5 u +24 (24 x 22, rest 2.4 m, peak 4.7 m, the same schedule, the feeder of E); then the two a catastrophe stands up,
+  the fallen pipe (s 2928 u -15, 22 x 20 x 4.95, feeder of H) and the petal (s 74 u -20, 22 x 22 x 4.5, feeder of I). The indices 2, 3
+  and 4 are the feeders `SecretDef.feederRamps` names, so the order matters.
+- What makes those four ramps launch: all four decks are off the surface hug (`RampDef.hugOff`), which pulled a slow hop straight back
+  down; the heart ramp and the fallen pipe also have a ceiling of 17 m/s on the upward speed of their flight (`RampDef.launchMaxVy`);
+  and the ledges of E, H and I take a climbing hull from above only (`SecretDef.catchFromAbove`), so a boat still rising from the ramp
+  is not moved onto the route from underneath and its flight ended there. `tests/synesthesia-ramps.test.ts` holds each ramp to at
+  least 90 % of a player's runs at 70 kt and up flying 0.8 s or more, with no bad moment of the music. Keep the fallen pipe under 5 m:
+  from that height a ramp has solid sides.
 - Boosters: the lift jets s 207-540 (accel 6, 118 kt) and the corkscrew jets s 1061-1529 (accel 6, 125 kt).
 - Curtains: jellyfish veils s 1250 and 1500, whale jaws s 2605, the Grotto's painted falls s 680, the Mirror World mirror s 3030, the
   Bell Tower veils s 3200 and 3380.
@@ -158,7 +165,7 @@ Every set piece is anchored to a named landmark in `ride/landmarks.ts` (`RIDE_LA
 | mobiusTwist, mouthUnderside | 1756, 1824 | secret D |
 | mouthThirdEye | 2250 | secret C |
 | whaleJaws, bellyOpens | 2605, 2690 | the jaws curtain, the belly hall |
-| heartRamp, mouthHeart, heartLedge | 2707 (u +24), 2735, 2745 | secret E; the ledge is 38 m past the ramp and 8 m up |
+| heartRamp, mouthHeart, heartLedge | 2705.5 (u +24), 2735, 2745 | secret E; the ledge is 39.5 m past the ramp and 8 m up |
 | blowhole, roseWindow | 2841, 2860 | |
 | organRamp, monoliths | 2897, 2877-3200 | |
 | mouthOrgan, dropSpeakers | 2950, 2960 | secret H; the speakers are east of the nave |
@@ -198,8 +205,9 @@ is an example, and the rules are bounds.
   holds for the steady pilot: 46 of 48 vaulted flights touch it and 0 of 432 un-vaulted flights do. It does not hold for the design
   pilot (9 of 48)**, which steers at full lock for 100 m at a time and swings 25 m either side of the line, which no 3.8 m pickup can
   catch. The un-vaulted 0 holds for both.
-- **Bass ramps** (AC-13): both pass the 360-run sweep. Heart lock: ramp-only entry 23/36 with the ramp up and 3/36 with it down, 70/72
-  with a timed vault (design 64 % and 8 %, 90 %).
+- **Bass ramps** (AC-13): both pass the 360-run sweep. Heart lock, measured on the owner's PC after the ramp rework: ramp-only entry
+  23/36 with the ramp up (three quarters of the way from rest to peak, or higher) and 4/36 with it down, 66/72 with a timed vault
+  (design 64 % and 8 %, 90 %).
 - **Vortex hairpin**: a no-braking pilot touches a wall before the lip in 157 of 216 flights (the shipped corner: 48). The AI takes it
   with 0 resets. Widen the tube if a playtest finds it rough.
 - **Online** (AC-19, AC-26): an honest scripted run taking every route chain a lap allows passes the net checks (per lap credited /
@@ -241,8 +249,9 @@ Not checked anywhere: anything on screen, how the course feels to a person, fram
   the net facts key on branch index: A 1, B 2, C 3, D 4, E 5, F 6, G 7, H 8, I 9).
 - A route's doorway sits on the OUTSIDE of a bend or behind a breakable; the opposite wall stays solid, and so does every other wall.
 - Every route bend at least 45 m radius; a route is at least 4.5 m clear of the road it bypasses outside its mouth and merge.
-- Any retune of the heart ramp (s 2707, u +24, peak 3.6 m), ledge E (+38 m, 8 m up), the Pearl doorway or the Mirror World mouth
-  needs `tests/ride-routes.test.ts` and `tests/net.sync.e2e.test.ts` rerun.
+- Any retune of the heart ramp (s 2705.5, u +24, peak 4.7 m), ledge E (+39.5 m, 8 m up), the Pearl doorway or the Mirror World mouth
+  needs `tests/ride-routes.test.ts`, `tests/ride-sweeps.test.ts`, `tests/synesthesia-ramps.test.ts` and `tests/net.sync.e2e.test.ts`
+  rerun.
 - Any change to items or physics needs `tests/ride-ai-race.test.ts` rerun: the AI time slack is thin (one seed's best was 249 s
   against the 250 s limit).
 - Nothing on this course may be a screen overlay or filter: the psychedelia lives in world surfaces. Pulsing is allowed, strobing is

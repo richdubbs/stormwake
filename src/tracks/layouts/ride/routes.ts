@@ -82,6 +82,8 @@ export interface RideRouteDef {
   readonly shape: RouteShape;
   readonly catastrophe?: 'the-drop' | 'the-bloom';
   readonly parent?: RideRouteKey;
+  /** A jump mouth: the ledge does not take a climbing hull from underneath (SecretDef.catchFromAbove). */
+  readonly catchFromAbove?: boolean;
   readonly risk: number;
   readonly targetSpeedKt: number;
 }
@@ -157,9 +159,9 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
   },
   {
     key: 'heart', letter: 'E', name: 'The Heart Chamber', secretId: 'heart-chamber', petal: 4, hiding: 'beat', mouth: 'jump',
-    door: [2742, 2832, 1], risk: 0.5, targetSpeedKt: 110,
+    door: [2742, 2832, 1], catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
     shape: {
-      w: 14, widths: { 2: 15, 3: 16, 4: 16, 5: 14, 6: 13, 7: 12, 8: 12 },
+      w: 14, widths: { 2: 15.7, 3: 16, 4: 16, 5: 14, 6: 13, 7: 12, 8: 12 },
       anchors: [m(2745, 24, 8), m(2775, 36, 9.5), m(2805, 48, 9.5), m(2835, 52, 7.5), m(2865, 48, 4.5), m(2895, 37, 2.5),
         m(2928, 20, 1), m(2954, 13), m(2978, 12)],
     },
@@ -183,7 +185,7 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
   },
   {
     key: 'organ', letter: 'H', name: 'The Organ Pipes', secretId: 'organ-pipes', petal: 7, hiding: 'event', mouth: 'jump',
-    door: [2950, 3000, -1], catastrophe: 'the-drop', risk: 0.5, targetSpeedKt: 110,
+    door: [2950, 3000, -1], catastrophe: 'the-drop', catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
     shape: {
       w: 10,
       anchors: [m(2954, -17, 8), p(314, 352, 40), p(332, 392, 46), p(344, 420, 49), p(352, 445, 49), p(346.8, 468.2, 47),
@@ -193,7 +195,7 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
   },
   {
     key: 'bloom', letter: 'I', name: 'The Lotus Crown', secretId: 'lotus-crown', petal: 8, hiding: 'event', mouth: 'jump',
-    door: [90, 140, -1], catastrophe: 'the-bloom', risk: 0.5, targetSpeedKt: 110,
+    door: [90, 140, -1], catastrophe: 'the-bloom', catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
     shape: {
       w: 12, widths: { 3: 20, 4: 20 },
       anchors: [m(104, -22, 7), p(-34, -131, 9), p(-66, -158, 13), p(-104, -177, 18), p(-145, -191, 24), p(-190, -208, 30),
@@ -240,6 +242,7 @@ function construct(defs: readonly RideRouteDef[]): RideRouteBuild {
   for (const def of defs) {
     const points = buildRoutePoints(def.key, def.shape, ctx, res);
     const secret: SecretDef = { id: def.secretId, name: def.name, petal: def.petal, ai: 'never' };
+    if (def.catchFromAbove) secret.catchFromAbove = true;
     const b: BranchDef = {
       name: def.name, kind: 'alt', closed: false, risk: def.risk, targetSpeedKt: def.targetSpeedKt, points, secret,
       doorway: { s0: def.door[0], s1: def.door[1], side: def.door[2] } satisfies DoorwayDef,
@@ -445,9 +448,11 @@ function constructItems(): RideRouteItems {
     ],
     ramps: [
       // the fallen organ pipe: s 2928, u -15, a ramp that exists only once The Drop has landed
-      { branch: 0, s: 2928, u: -15, width: 20, length: 22, height: 4.5, kind: 'wood', yawDeg: -8, catastrophe: 'the-drop' },
+      // (short and steep, and off the surface hug: the Organ Pipes' ledge stands 8 m up, 16 m past the lip. Keep it under
+      // 5 m: from that height on the physics gives a ramp solid sides)
+      { branch: 0, s: 2928, u: -15, width: 22, length: 20, height: 4.95, kind: 'wood', yawDeg: -7.8, catastrophe: 'the-drop', hugOff: true, launchMaxVy: 17 },
       // the petal: s 74, u -20, a ramp that exists only once the lotus has bloomed
-      { branch: 0, s: 74, u: -20, width: 22, length: 22, height: 4.5, kind: 'reef', yawDeg: -10, catastrophe: 'the-bloom' },
+      { branch: 0, s: 74, u: -20, width: 22, length: 22, height: 4.5, kind: 'reef', yawDeg: -10, catastrophe: 'the-bloom', hugOff: true },
     ],
     destructibles: [
       // A: the cracked parapet panel across the doorway, flush with the right wall at s 476

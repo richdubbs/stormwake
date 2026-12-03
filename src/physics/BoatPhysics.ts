@@ -6,6 +6,7 @@
 import * as THREE from 'three/webgpu';
 import { clamp, saturate, smoothstep } from '../core/math';
 import { GRAVITY, createTrackSample, type BoatInput, type TrackSample } from '../core/types';
+import { jumpStillFlying } from '../tracks/TrackSpline';
 import type { HullWater } from './HullWater';
 import { PROBE_COUNT, Role } from './hulls';
 import type { BoatDyn, SimContext } from './internal';
@@ -46,7 +47,8 @@ export function stepBoat(
   s.prevPosition.copy(pos);
   s.prevQuaternion.copy(s.quaternion);
   d.refreshBasis();
-  ctx.projector.project(pos.x, pos.y, pos.z, s.cursor, s.sample, !s.isPlayer || s.aiDriven === true);
+  ctx.projector.project(pos.x, pos.y, pos.z, s.cursor, s.sample, !s.isPlayer || s.aiDriven === true,
+    jumpStillFlying(s.airborne, s.velocity.y, s.airTime));
   const q = s.sample;
 
   // ── Inputs → applied controls ──
@@ -523,6 +525,11 @@ export function stepBoat(
     } else {
       // A ramp launches the hull, but the deck spring may not catapult it (see RAMP_VY_MARGIN); the player's fast,
       // straight run at one may still throw it high (see RAMP_BIG_AIR_SPEED_LO).
+      // Single ramps of a legacy course may be let off the surface hug, as every planar deck is (RampDef.hugOff).
+      if (rampRise > RAMP_HUG_OFF_RISE && water.hugOff(rampIndex)) {
+        d.noHug = true;
+        d.noHugT = RAMP_HUG_OFF_HOLD;
+      }
       let limit = Math.max(RAMP_VY_MARGIN * rampRise, RAMP_VY_KICK, vel.y);
       if (nvy > limit) {
         limit = bigAirLimit(ctx, water, d, rampIndex, rampGx, rampGz, rampRise, limit, nvx, nvy, nvz);
@@ -534,6 +541,15 @@ export function stepBoat(
       const held = Math.min(vel.y, rampRise);
       if (nvy < held) nvy = held;
     }
+    d.launchCeil = water.launchMaxVy(rampIndex);
+  } else if (wetCount > 0) {
+    d.launchCeil = Infinity;
+  }
+  // A deck with a ceiling of its own keeps it for the whole flight (a raised nose and the afterburner would climb past
+  // it in the air); upward speed the hull already has is never taken away.
+  if (d.launchCeil !== Infinity) {
+    const ceiling = Math.max(d.launchCeil, vel.y);
+    if (nvy > ceiling) nvy = ceiling;
   }
   if (frozen) {
     nvx = 0;

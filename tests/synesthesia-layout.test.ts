@@ -421,8 +421,8 @@ function rampNear(s: number, u: number, tolS: number, tolU: number): RampDef | u
   return layout.ramps.find((r) => r.branch === 0 && Math.abs(r.s - s) <= tolS && Math.abs(r.u - u) <= tolU);
 }
 function heartRamp(): RampDef {
-  const r = rampNear(2707, 24, 25, 6);
-  if (!r) throw new Error('no heart ramp near s 2707, u +24');
+  const r = rampNear(2705.5, 24, 25, 6);
+  if (!r) throw new Error('no heart ramp near s 2705.5, u +24');
   return r;
 }
 function organRamp(): RampDef {
@@ -444,7 +444,7 @@ describe('synesthesia layout: items, zones and anchors', () => {
     const organ = organRamp();
     const lip = lipRamp();
     for (const r of [heart, organ]) {
-      expect(r.beat, `${r.s}`).toEqual({ rest: 1.2, offsetBeats: 0 });
+      expect(r.beat, `${r.s}`).toEqual({ rest: 2.4, offsetBeats: 0 });
       expect(r.height).toBeGreaterThan(r.beat!.rest);
       expect(r.height).toBeLessThan(5);
     }

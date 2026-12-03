@@ -37,6 +37,7 @@ export class TrackProjector {
   /** TrackSpline's route guard when the course has hidden routes (see RouteGuard), else null. */
   private readonly guard: RouteGuard | null;
   private rival = false;
+  private flying = false;
 
   constructor(private readonly spline: TrackSpline) {
     this.mainLength = spline.mainLength;
@@ -71,9 +72,15 @@ export class TrackProjector {
     for (const [key, cell] of building) this.grid.set(key, Int32Array.from(cell));
   }
 
-  /** `rival`: the hull is an AI's, which never moves onto a hidden route (TrackSpline's RouteGuard). */
-  project(x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false): TrackSample {
+  /**
+   * `rival`: the hull is an AI's, which never moves onto a hidden route; `flying`: it is in the early part of a jump
+   * (tracks/TrackSpline.jumpStillFlying). Both are for TrackSpline's RouteGuard.
+   */
+  project(
+    x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false, flying = false,
+  ): TrackSample {
     this.rival = rival;
+    this.flying = flying;
     const cell = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     this.bestScore = Infinity;
     this.bestBranch = 0;
@@ -151,7 +158,7 @@ export class TrackProjector {
         const d = Math.abs(closed ? wrapDelta(s, cursor.s, len) : s - cursor.s);
         score += Math.max(0, d - 20) * 0.6;
       } else {
-        if (this.guard && this.guard.refuses(branch, s, cursor.branch, this.rival)) return;
+        if (this.guard && this.guard.refuses(branch, s, cursor.branch, this.rival, this.flying, dy)) return;
         const d = Math.abs(wrapDelta(this.spline.mainSAt(branch, s), cursor.mainS, this.mainLength));
         score += Math.max(0, d - 40) * 0.6 + 1.5;
         if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below

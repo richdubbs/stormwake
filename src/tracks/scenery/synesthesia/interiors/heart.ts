@@ -2,8 +2,8 @@
  * SECRET E, THE HEART CHAMBER: the room (part 17).
  *
  * Branch 5 ('heart-chamber'), 254 m, half width 14 to 16, water y 31-50, inside the whale. Beat-locked jump: the feeder is the heart
- * ramp on the belly's right wall (main s 2707, u +24, 24 wide x 22 long, rest 1.2 m, peak 3.6 m on the bass), the mouth a
- * ledge 38 m past its centre (s 2745) and 8 m up behind a rib, lit only when the heart beats. Inside: the heart room, its walls
+ * ramp on the belly's right wall (main s 2705.5, u +24, 24 wide x 22 long, rest 2.4 m, peak 4.7 m on the bass), the mouth a
+ * ledge 39.5 m past its centre (s 2745) and 8 m up behind a rib, lit only when the heart beats. Inside: the heart room, its walls
  * contracting on the kick, out through the whale's flank into the nave (main s 2928-2978). The Pearl (pearl.ts) is a child
  * route inside this room.
  *
