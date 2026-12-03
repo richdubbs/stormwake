@@ -173,8 +173,17 @@ The brief: make jump secrets reachable by the human-like pilot at a fair rate.
 | Secret | Feeder | Pilot reach (landed on the secret branch, no reset) |
 |---|---|---|
 | Kowloon Atrium Skylight | Kowloon 5 | **100 %** at 60 to 123 kt |
-| Caldera Geyser Ledge | Caldera 6 | **15/15 at 85 kt, 14/16 at 100 kt**; not at 60 to 70 kt (too slow to clear the lip) and not at 120 kt or more (overflies the ledge) |
+| Caldera Geyser Ledge | Caldera 6 | **15/15 at 85 kt, 14/16 at 100 kt**; not at 60 to 70 kt (too slow to clear the lip) and not at 120 kt or more in my harness |
 | Frostmaw Ice-Bridge Vault | Frostmaw 5 | **not reached by the ramp alone** in my harness; reached by the repo's own scripted drive with a timed vault press (`frostmaw-secrets`, every hull at 70 and 95 kt) |
+
+The Part 2a pilot measured the same entrances independently (driving the main loop at the feeder with the lane moved a metre at a time,
+`tests/review-jump-secrets.audit.test.ts`, gated by `REVIEW_AUDIT=1`). Where it disagrees with mine I give both: **Vault**: needs a Surge Vault press
+in a 25 to 45 m window around the ramp (about 0.5 s at 95 kt), every lane within 8 m enters at 70 and 95 kt, **no lane and no press enters at 120 or 140 kt**
+(agrees: not reachable at speed). **Atrium**: every lane within 8 m enters at 95 kt and below; at 120 kt only lanes left of about +2 to +3 m, at 140 kt left of
++1 to +2 m. **Ledge**: lanes -7 to +8 m enter at 95 to 140 kt for all three hulls; at 70 kt only barracuda and spectre mostly get on, valkyrie rarely
+(mine stopped working at 120 kt; the two pilots differ in how they hold the line, so read "about 90 kt and up" as the safe band). All three feeders stand 3 to 50 m
+off the line a pilot takes naturally, so entry is a deliberate lane choice; unguided humans got into the Atrium by accident in 5, 11 and 6 of 30 gauntlet laps
+per hull, into the Ledge in 0 to 2.
 
 `tests/ramps-launch.test.ts` pins the first two at 60 % or better; the third is **not pinned and not fixed**, see "Remaining problems".
 Caldera's ledge works in a band of 85 to 100 kt, which a human can hit but is narrow.
@@ -201,11 +210,11 @@ after their catastrophe and that bass ramps follow the beat; `KNOWN_WATER` pins 
 
 ## Everything else found (Part 2)
 
-Four reviews were run in parallel on other worktrees and merged here. Each has its own file with the evidence:
+Three reviews were run in parallel on other worktrees and merged here. Each has its own file with the evidence:
 
 - `docs/review/part1-scenery.md`: are the ramps drawn where they collide (25 ramps).
 - `docs/review/part2b-rest.md`: saves and unlocks, menus, phone controls on a desktop, online protocol, AI, boot.
-- `docs/review/part2a-courses.md`: the three new courses played as a player would (stuck spots, invisible walls, resets, checkpoint clock, rings and pickups, hidden routes). **Not merged yet when this line was written**: see the section "Part 2a status" below.
+- `docs/review/part2a-courses.md`: the three new courses played as a player would (stuck spots, invisible walls, resets, checkpoint clock, catastrophes, rings and pickups, hidden routes, gauntlet and championship), then Synesthesia in part.
 
 | # | Defect | Area | Status |
 |---|---|---|---|
@@ -222,10 +231,27 @@ Four reviews were run in parallel on other worktrees and merged here. Each has i
 | 11 | `THREE.BufferGeometry.toNonIndexed(): BufferGeometry is already non-indexed.` once per page load, on every course | console | **not fixed**, harmless warning, source not found |
 | 12 | `src/main.ts` `?debug&unlock` unlocks Synesthesia, a leftover that now does nothing | debug | **not fixed**, harmless |
 
-### Part 2a status
+The rows below come from `docs/review/part2a-courses.md` (a human-like pilot with a 0.1 to 0.2 s delay and keyboard steering, in the real simulation; no GPU).
 
-The review of the three new courses as a player (stuck spots, invisible walls, resets, checkpoint clock, catastrophes, hidden routes, rings and
-pickups) was still running in its own worktree when this file was last updated; nothing from it is merged into `ramp-fix` or listed above.
+| # | Defect | Area | Status |
+|---|---|---|---|
+| 13 | The hidden-route doorway window (79 to 121 m) was wider than the drawn wall cut (61 m): a boat slipped through rock drawn solid, 4 to 27 m from the visible gap (Caldera Toppled Rig was enterable at s 2940-3046 against a cut of 2967-3028). Frostmaw, Kowloon and Caldera, every level route | secrets | **fixed**: window = cut = 60 to 62 m, one source (`src/tracks/layouts/secretMouth.ts`); `tests/review-*-doorways.test.ts` fail on drift |
+| 14 | Frostmaw Lock Cut: an invisible stop at route s 111-131. The harbor floe at main s 330 carries a deflector wedge that reaches into the route: 60 kt to 0 in about four ticks against nothing drawn, then pinned (before: 1 reset and 5 stuck events in a human-led race) | Frostmaw | **fixed**: floes moved to the left wall (s 350, 425); 6 seeds, 0 resets, 0 stuck; `tests/review-*-foreign-props.test.ts` |
+| 15 | Synesthesia Mirror World: an invisible stop at route s 81-96. A 24 m column's top and deflector wedge stand in the hull band; the route lost 26 to 60 kt; the AI was pinned 5.6 s and reset | Synesthesia | **fixed**: that one column is 22 m (`src/tracks/layouts/ride/items.ts`, one number, outside the three courses); `tests/review-synesthesia-mirror-world.test.ts`. The column is now 2 m lower than its five neighbours: not seen |
+| 16 | The collision passes are blind to branches (cylinder squeeze wedge with about 20 m reach, destructibles, gates, the solid sides of tall ramps): the root cause of 14, 15 and 17 | physics | **not fixed**: the proper fix is a branch check in `CollisionSystem`, which is shared by every course and can move the golden snapshot. The data fixes are guarded by the foreign-prop audit |
+| 17 | Synesthesia Organ Pipes lose 30 kt at route s 341, 17 m before the merge (the wedge of the main column at s 3750) | Synesthesia | **not fixed**, no stuck event seen |
+| 18 | Synesthesia's checkpoint clock is tight: 28 s start, seven +13/14 s checkpoints; a driver 17 to 25 % slower than the AI timed out in 3 of 3 runs, one 8 to 15 % slower finishes with 5 to 7 s to spare. The three new courses are fine (a 14 to 20 % slower driver keeps 11 to 15 s at the tightest point) | balance | **not fixed**, the owner's call |
+| 19 | `FROST_SECRET_SPOTS` says the harbor mouth is on side -1 but the Lock Cut is on +1, so `scenery/frostmaw/harbor.ts` dresses the Lock Cut's bank | data | **not fixed**, looks unverified |
+| 20 | Gauntlet bronze par is the AI's time plus about 11 %: a human 12 to 18 % slower scores nothing in the Kowloon and Caldera gauntlet rounds, and a solo round only scores with a medal | design | **not changed**, owner's call |
+| 21 | Design notes: the Frostmaw Meltwater Veil is entered by accident in about half the gauntlet laps (14, 19, 17 of 30 per hull); Caldera's Magma Falls Plateau pays +14 s for 2 to 3 s of driving; the Lock Cut gate is 24 m after the entry (about 0.3 s of warning at 148 kt); Frostmaw seed 4 dropped from 126 to 18 kt 6.6 s after the calving impact (not traced) | design | **not changed** |
+
+What played clean on the three new courses: arcade, slalom and gauntlet runs (30 gauntlet laps per hull, three hulls, per course) all finished with
+0 manual resets; reset spots are safe on every branch before and after the catastrophe (900 to 1000+ spots per course); the three catastrophes trigger
+at the designed lap and land 65 to 202 m from a human-paced leader; 0 unreachable rings or pickups (one allowed: the Kowloon pickup on the raft at s 3480,
+the reward for smashing the raft). Kowloon's 12 stuck events are the AI planner braking before a breakable (a human drives through).
+
+Not checked in Part 2a: anything visual, a human who chases rings or uses boost deliberately, human aim error at the 60 m doorways, Synesthesia beyond
+the Mirror World and Organ Pipes (its b0 s3080 reset spot is not traced).
 
 ## Synesthesia Rapids
 
@@ -287,6 +313,9 @@ sequence of a drive over each ramp for them.
 8. **Wall-contact clusters** beside ramps in the AI races (item 10 above): no resets, no stalls, but a lot of scraping.
 9. **Solaris and Ironvale not reviewed**, by the scope message above.
 10. Visual correctness of every ramp (see "Not verified").
+11. **The collision passes are blind to branches** (defect 16): two branches that pass within a prop's deflector wedge feel each other's props. Three invisible
+    stops came from it (two fixed by moving data, one, Organ Pipes, not). The real fix is in `CollisionSystem` and can move the golden snapshot, so I did not make it.
+12. **Synesthesia's checkpoint clock and Organ Pipes** (defects 17 and 18), and the gauntlet bronze pars (defect 20): balance calls left to the owner.
 
 ## How to run it
 
