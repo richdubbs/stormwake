@@ -177,7 +177,8 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
 
 // ───────────────────────────── snow and the peaks ─────────────────────────────
 
-export function snowMaterial(name = 'frostmaw:snowfield'): THREE.MeshStandardNodeMaterial {
+/** Snow and the snowed land. `deep`: the heavy lobes spilling over the cliff tops, which no rock breaks through. */
+export function snowMaterial(name = 'frostmaw:snowfield', deep = false): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
@@ -191,7 +192,11 @@ export function snowMaterial(name = 'frostmaw:snowfield'): THREE.MeshStandardNod
   const up: Node = n.y.add(column.a.sub(0.5).mul(0.34)).add(rock.a.sub(0.5).mul(0.22)).add(broad.sub(0.5).mul(0.22));
   const steep: Node = T.float(1).sub(T.smoothstep(0.61, 0.76, up));
   const gully: Node = T.smoothstep(0.58, 0.82, column.b.mul(0.2).add(strata.mul(0.36)).add(rock.a.mul(0.52)));
-  const rockMask: Node = T.saturate(steep.mul(gully.mul(0.75).oneMinus()));
+  // snow spilling down over the steep ground in long ragged tongues and lobes of no one width: bare rock shows between them, never
+  // as one even band along a cliff's top
+  const spill: Node = tri(t.ice, 26, 118, 0.83).a.mul(0.78).add(tri(t.rock, 11, 29, 0.29).a.mul(0.44));
+  const lobe: Node = T.smoothstep(0.6, 0.67, spill.add(n.y.sub(0.35).mul(0.22)));
+  const rockMask: Node = deep ? T.float(0) : T.saturate(steep.mul(gully.mul(0.75).oneMinus())).mul(lobe.mul(0.94).oneMinus());
   const drift: Node = tri(t.snowN, 27, 27, 0.4).b;
   const snow: Node = T.mix(col(ICE_PAL.snowShade), col(ICE_PAL.snow), T.saturate(drift.mul(0.85).add(broad.mul(0.3))));
   let stone: Node = T.mix(col(ICE_PAL.rockDark), col(ICE_PAL.rockLight), T.saturate(strata.mul(0.72).add(rock.r.mul(0.45)).add(0.04)));
@@ -208,6 +213,12 @@ export function snowMaterial(name = 'frostmaw:snowfield'): THREE.MeshStandardNod
   const split: Node = T.texture(t.column, p.xz.div(COLUMN_TILE_M * CLEFT.scale).add(T.vec2(CLEFT.ox / COLUMN_TILE_M, CLEFT.oz / COLUMN_TILE_M))).g;
   stone = T.mix(stone, col('#1c2c40'), T.float(1).sub(T.smoothstep(0.03, 0.17, split)).mul(0.7));
   let albedo: Node = T.mix(snow, stone, rockMask);
+  if (deep) {
+    // packed blue under its roll and down its tongues, with the layers of many falls showing in the turned face
+    const under: Node = T.float(1).sub(T.smoothstep(-0.25, 0.7, n.y.add(broad.sub(0.5).mul(0.4))));
+    const layers: Node = T.smoothstep(0.46, 0.7, T.texture(t.rock, T.vec2(p.x.add(p.z).div(61), p.y.add(column.a.mul(3)).div(7.5))).r);
+    albedo = T.mix(albedo, T.mix(col('#7d9cc4'), col('#4d6f9c'), layers), under.mul(0.88));
+  }
   const hn: Node = w.h.add(column.a.sub(0.5).mul(1.8));
   // (snow far under a route's water level is dry land falling away beneath a raised route, not a wet foot)
   const shorely: Node = T.smoothstep(-4.5, -2.0, hn).mul(w.has);

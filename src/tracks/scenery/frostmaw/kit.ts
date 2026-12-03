@@ -12,7 +12,9 @@ import type { PatternSpec } from '../../../core/flashSafety';
 import { T, type Node } from '../../../rendering/vfx/tsl';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, TrackFrame } from '../kit/types';
-import { clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey, floeTopMaterial, rockMaterial, soffitIceMaterial } from './materials';
+import {
+  clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey, floeTopMaterial, rockMaterial, soffitIceMaterial, snowMaterial,
+} from './materials';
 import { frostTextures } from './textures';
 
 // ───────────────────────────── palette ─────────────────────────────
@@ -311,6 +313,8 @@ export interface FrostShared {
   readonly stepRock: THREE.Material;
   /** Pale wake ice and snow-white fractured ice (the wake swells, brash). */
   readonly pale: THREE.Material;
+  /** The heavy snow spilling over the cliff tops: all snow, blue where it turns under (through kit.customTerrain, water level in waterY). */
+  readonly cap: THREE.Material;
   /** Clear ice standing in the water (bergs, pillars, caches): through kit.customTerrain with the water level in waterY. */
   readonly clear: THREE.Material;
   /** The bright ice of the hidden routes' halls (through kit.customTerrain). */
@@ -356,6 +360,7 @@ export function shared(ctx: BuildContext): FrostShared {
   const made: FrostShared = {
     ice: owned.own(iceMaterial()),
     clear: owned.own(clearIceMaterial()),
+    cap: owned.own(snowMaterial('frostmaw:snowLobe', true)),
     hall: owned.own(hallIceMaterial()),
     fissure: owned.own(fissureMaterial()),
     drape: owned.own(drapeIceMaterial()),

@@ -142,6 +142,12 @@ let routeSpline: TrackSpline | null = null;
  */
 const GLIDE_KNOT = { s: 4372, u: 78, height: 25, inner: 60, outer: 130 } as const;
 let glideKnot = { x: 1e9, z: 1e9 };
+/**
+ * The narrow ground between the cascade and the Meltwater Veil's hall: both walls' aprons stop within metres of their crests there,
+ * and a field filled at the surrounding clifftop height stood out of that gap as a crown of tall flat snow triangles on the wall.
+ */
+const VEIL_RIB = { s: 3892, u: 40, height: 36.5, inner: 20, outer: 46 } as const;
+let veilRib = { x: 1e9, z: 1e9 };
 
 /** The Blue Crevasse's inner wall where its route (branch 3) closes on the strait again, from route distance s0 on. */
 const CREVASSE_JOIN = { branch: 3, side: -1, s0: 292 } as const;
@@ -282,6 +288,24 @@ export const LOCK_FLUSH_M = 68;
 
 /** The stretches of the loop whose ice faces stand in fracture columns (shelf to strait, and the cascade). */
 export const COLUMN_RANGES: ReadonlyArray<readonly [number, number]> = [[525, 2481], [3770, 4345]];
+/**
+ * Stretches of the loop whose cliff tops are broken into spurs, towers and deep notches, with the height each may swing, m: seen
+ * against the sky an even crest under an even band of land read as a concrete dam carried round the course.
+ */
+const BROKEN_CRESTS: ReadonlyArray<readonly [s0: number, s1: number, swing: number]> = [[452, 660, 10], [1430, 1900, 15], [3780, 4335, 11]];
+
+/** How far the crest at main distance s on `side` stands above (or below) the sector's level, m. */
+export function crestBreak(side: -1 | 1, s: number): number {
+  let swing = 0;
+  for (const [a, b, h] of BROKEN_CRESTS) swing = Math.max(swing, h * smoothstep(a, a + 45, s) * (1 - smoothstep(b - 45, b, s)));
+  if (swing <= 0) return 0;
+  const broad = (fbm3(s * 0.019 + side * 17.3, 0.7, side * 3.9, 2) - 0.5) * 2.3;
+  const sharp = ridged3(s * 0.043 + side * 5.1, 2.2, 1.9, 2);
+  const tower = Math.max(0, sharp - 0.66) * 3.6;
+  const notch = Math.max(0, 0.34 - sharp) * 2.6;
+  return swing * (broad + tower - notch) * columnsBeside(side, s);
+}
+
 /** The hidden routes' last stretches, past their shells, where their own cliffs stand in the open: [branch, from route distance]. */
 const OPEN_ENDS: Readonly<Record<number, number>> = { 3: 405, 4: 432, 5: 325 };
 let roomClear: Clearance | null = null;
@@ -335,6 +359,8 @@ export const frostmawTerrainStyle: TerrainStyle = {
     routeSpline = spline;
     spline.sampleAt(0, GLIDE_KNOT.s, 0, s);
     glideKnot = { x: s.cx + s.rx * GLIDE_KNOT.u, z: s.cz + s.rz * GLIDE_KNOT.u };
+    spline.sampleAt(0, VEIL_RIB.s, 0, s);
+    veilRib = { x: s.cx + s.rx * VEIL_RIB.u, z: s.cz + s.rz * VEIL_RIB.u };
     mainRun = [];
     for (let at = 0; at < spline.mainLength; at += 4) {
       spline.sampleAt(0, at, 0, s);
@@ -357,15 +383,20 @@ export const frostmawTerrainStyle: TerrainStyle = {
     const t = smoothstep(0, 220, dist);
     // near the channels the land is the cliff plateau; away from them it sinks to a snow field before the peaks rise
     const field = plateauAround(x, z) * (1 - 0.28 * t) + 14 * rolling;
-    const h = field + mountains(x, z, dist);
+    let h = field + mountains(x, z, dist);
+    const rib = 1 - smoothstep(VEIL_RIB.inner, VEIL_RIB.outer, Math.hypot(x - veilRib.x, z - veilRib.z));
+    h += (Math.min(h, VEIL_RIB.height) - h) * rib;
     const dip = 1 - smoothstep(GLIDE_KNOT.inner, GLIDE_KNOT.outer, Math.hypot(x - glideKnot.x, z - glideKnot.z));
     return h + (Math.min(h, GLIDE_KNOT.height) - h) * dip;
   },
 
   wall(q: WallQuery, out: WallBlend): void {
-    const crest = crestAt(q.mainS);
+    const broke = q.branch === 0 ? crestBreak(q.side, q.s) : 0;
+    const crest = crestAt(q.mainS) + broke;
     out.a = iceFace(q, crest);
     out.b = bank(q, crest);
+    // and the land behind a broken crest heaps up and sinks away by turns, so the band of snow over the ice is of no one depth
+    if (broke !== 0) for (const w of [out.a, out.b]) w.hill *= 0.15 + 2.1 * smoothstep(0.34, 0.66, fbm3(q.s * 0.033, q.side * 4.7, 8.1, 2));
     out.mix = smoothstep(0.1, 0.9, q.soft);
     // where the two cliffs cross at that corner each is cut against the other's face: both stand smooth and battered there, so
     // the cut is one sloping edge instead of a row of splinters

@@ -444,7 +444,8 @@ function farWater(ctx: BuildContext, rnd: () => number, skerrySites: readonly Sk
         const f0 = mainFrame(ctx, s, 0, 0);
         const f = mainFrame(ctx, s, side * (f0.halfWidth + 62 + rnd() * 60), 0);
         const g = ctx.ground.heightAt(f.x, f.z);
-        if (g < f0.cy + 1 || !free(f.x, g + 2, f.z, 4, s)) continue;
+        // (never up on the crest of another reach's cliff, where it stood alone against the sky)
+        if (g < f0.cy + 1 || g > f0.cy + 16 || !free(f.x, g + 2, f.z, 4, s)) continue;
         paintAt(ctx, 'steel', f.x, f.z).cylAt(f.x, g - 0.5, f.z, 0.22, 0.12, 6.4, 4, 'none');
         lantern({ frame: paintAt(ctx, 'steel', f.x, f.z), glow: ctx.kit.emissive(PAL.work, 3.4, f.x, f.z), lite: true }, f.x, g + 6.2, f.z, 0.72);
         n++;

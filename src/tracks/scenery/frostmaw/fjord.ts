@@ -19,6 +19,7 @@ import { PAL, mainFrame, shared } from './kit';
 import { streamPlaces } from './cascade';
 import { buildOutcrops } from './outcrops';
 import { lamp, wallPoint } from './props';
+import { buildRim } from './rim';
 import { gridFacing } from './secrets/exterior';
 import { sharedOf } from './secrets/kit';
 import { facets, icicleAt, shard } from './shapes';
@@ -398,5 +399,6 @@ export const buildFrostmawFjord: SceneryModule = (ctx) => {
   }
   headland(ctx);
   buildOutcrops(ctx, reliefSkipped);
+  buildRim(ctx, reliefSkipped);
   last = { seracs: se, ledges: le };
 };
