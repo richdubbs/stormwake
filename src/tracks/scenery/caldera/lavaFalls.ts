@@ -5,7 +5,8 @@
  *
  *   pour     down a wall of the terrain: the lava leaves a notch between two stacks at the crest and runs down the face itself,
  *            across every ledge and over every step (never standing off the rock like a flame), framed by dark blocks of its own
- *            levees, into a pool at the water's edge (the gauntlet, the trickles of the open stretches).
+ *            levees, into a pool at the water's edge (the gauntlet, the trickles of the open stretches). With `rim` it leaves
+ *            the very top of a tall wall, in levees of the wall's own rock, and ends in a fan of fallen blocks (the whirlpool).
  *   massif   where the banks are low and open (the finale): its own cliff of jointed basalt rising out of the shallows, the lava
  *            welling up behind a notch in its crown and falling down its face in two steps.
  *
@@ -34,6 +35,8 @@ export interface FallSpec {
   phase: number;
   /** 'pour' (default) down a wall of the terrain, 'massif' its own cliff in the shallows. */
   shape?: 'pour' | 'massif';
+  /** Pour: start at the rim of the wall (where its face stops climbing) when that is higher than `crest`. */
+  rim?: boolean;
 }
 
 export interface FallInfo {
@@ -106,10 +109,13 @@ function splash(ctx: BuildContext, set: LavaSet, F: Section, spec: FallSpec, u: 
     x: px - F.rx * 2.5, y: y + 6, z: pz - F.rz * 2.5, color: PAL.magma, intensity: 950, distance: 56, volumetric: 0.45,
     pulse: swellPulse(SWELLS.lavaFall, spec.phase),
   });
-  for (let i = 0; i < scaled(9, ctx.q.density, 3); i++) {
+  // (a low, thick plume of puffs evenly spread in their lives, each overlapping the next: sent high and at random they hung in the
+  // air as a string of separate cotton balls)
+  const puffs = scaled(11, ctx.q.density, 4);
+  for (let i = 0; i < puffs; i++) {
     steam.push({
-      x: px + (rnd() - 0.5) * spec.width * 2, y: y + 0.8, z: pz + (rnd() - 0.5) * spec.width * 2,
-      vx: 1.4 + rnd() * 0.8, vy: 4.5 + rnd() * 3.5, vz: 0.6 + rnd() * 0.5, size: 3.2 + rnd() * 3.6, life: 4.5 + rnd() * 3, phase: rnd(), seed: rnd(),
+      x: px + (rnd() - 0.5) * spec.width * 1.5, y: y + 0.6, z: pz + (rnd() - 0.5) * spec.width * 1.5,
+      vx: 0.8 + rnd() * 0.5, vy: 1.9 + rnd() * 1.3, vz: 0.35 + rnd() * 0.3, size: 3.4 + rnd() * 3.2, life: 3.4 + rnd() * 1.6, phase: (i + rnd() * 0.6) / puffs, seed: rnd(),
     });
   }
   return { x: px, y, z: pz };
@@ -119,7 +125,9 @@ function splash(ctx: BuildContext, set: LavaSet, F: Section, spec: FallSpec, u: 
 function notch(ctx: BuildContext, F: Section, spec: FallSpec, uTop: number, lipY: number, rnd: () => number): void {
   for (const sg of [-1, 1] as const) {
     const [x, z] = at(F, uTop + 1.1, sg * (spec.width * 0.75 + 1.9));
-    const bottom = Math.min(F.edgeY, ctx.ground.heightAt(x, z)) - 4;
+    // (at the rim of a tall wall the stacks are rooted just under it: carried down to the water they stood through the face
+    // below as two chimneys of blocks)
+    const bottom = spec.rim ? lipY - 9 : Math.min(F.edgeY, ctx.ground.heightAt(x, z)) - 4;
     cluster(rock(ctx, 'basalt', x, z, F.edgeY), x, bottom, z, 2.2, lipY + 3.4 + rnd() * 2.6 - bottom, rnd, { col: 0.85, taper: 0.75, skip: (px, pz) => blocksRoute(ctx, px, null, pz, 1) });
     // a dark lip stone leaning in over the stream from each side
     const [lx, lz] = at(F, uTop + 0.2, sg * (spec.width * 0.62 + 0.6));
@@ -147,8 +155,9 @@ function levees(ctx: BuildContext, F: Section, spec: FallSpec, path: readonly Pt
       const w = spec.width * (0.5 + 0.42 * t);
       const lump = rnd();
       // across the bank: buried in the wall, its broken shoulder, its crest, the lip over the stream's edge
+      const slim = spec.rim ? 0.55 : 1;
       const profile: ReadonlyArray<readonly [out: number, along: number]> = [
-        [0.9, w + 2.0 + lump * 0.9], [-0.25 - lump * 0.45, w + 1.25 + rnd() * 0.5], [-0.62 - rnd() * 0.5, w + 0.45 + rnd() * 0.35], [0.1, w * 0.78],
+        [0.9, w + (2.0 + lump * 0.9) * slim], [(-0.25 - lump * 0.45) * slim, w + (1.25 + rnd() * 0.5) * slim], [(-0.62 - rnd() * 0.5) * slim, w + 0.45 + rnd() * 0.35], [0.1, w * 0.78],
       ];
       profile.forEach(([out, along], c) => {
         const [x, z] = at(F, p.u + out, sg * along);
@@ -157,9 +166,27 @@ function levees(ctx: BuildContext, F: Section, spec: FallSpec, path: readonly Pt
       });
     });
     const [x, z] = at(F, path[0]!.u);
-    const g = rock(ctx, 'obsidian', x, z, F.edgeY, false);
+    const g = rock(ctx, spec.rim ? 'basalt' : 'obsidian', x, z, F.edgeY, false);
     // front = across x down: toward the channel on the face, upward on a ledge
     g.grid(idx.length, cols, pts, { flip: (F.rx * F.tz - F.rz * F.tx) * sg < 0 });
+  }
+}
+
+/** The blocks that have come down with the lava: heaped against the face either side of its foot, thinning as they climb. */
+function fan(ctx: BuildContext, F: Section, spec: FallSpec, faceU: (y: number, w: number) => number, rnd: () => number): void {
+  const lean = ctx.quality === 'low' || ctx.quality === 'medium';
+  for (const sg of [-1, 1] as const) {
+    for (let row = 0; row < (lean ? 3 : 5); row++) {
+      const y = F.edgeY + row * (lean ? 2.4 : 1.55);
+      const n = row < 2 ? 2 : 1;
+      for (let k = 0; k < n; k++) {
+        const along = sg * (spec.width * 0.7 + 1.2 + k * 2.5 + (lean ? 2 - row : 4 - row) * 0.35 + rnd() * 1.3);
+        const r = (lean ? 1.9 : 1.55) - row * 0.16 + rnd() * 0.6;
+        const [x, z] = at(F, Math.max(F.hw + r * 0.2, faceU(y + 0.4, spec.width * 0.5) - r * 0.75), along);
+        if (blocksRoute(ctx, x, y + 1, z, r * 0.3)) continue;
+        boulder(rock(ctx, row < 2 && k === 0 ? 'obsidian' : 'basalt', x, z, F.edgeY, false), x, y + rnd() * 0.5, z, r * 1.15, r * (0.7 + rnd() * 0.5), r, Math.floor(rnd() * 4), rnd() * 6, (rnd() - 0.5) * 0.6);
+      }
+    }
   }
 }
 
@@ -168,9 +195,17 @@ function pour(ctx: BuildContext, set: LavaSet, spec: FallSpec, steam: SpriteSeed
   const F = sectionOf(ctx, spec.s, spec.side);
   const hw = F.hw;
   const heightAt = (d: number, along = 0): number => { const [x, z] = at(F, d, along); return ctx.ground.heightAt(x, z); };
+  let crest = spec.crest;
+  if (spec.rim) {
+    // the rim: the first height at which the face stops climbing (no ledge is as wide as the run looked across)
+    for (let d = hw + 1.5; d <= hw + spec.reach; d += 1) {
+      const h = heightAt(d) - F.cy;
+      if (h > crest && heightAt(d + 7) - F.cy - h < 2) { crest = h - 0.6; break; }
+    }
+  }
   let uTop = -1;
   for (let d = hw + 0.5; d <= hw + spec.reach; d += d < hw + 10 ? 0.5 : 1.5) {
-    if (heightAt(d) - F.cy >= spec.crest) { uTop = d; break; }
+    if (heightAt(d) - F.cy >= crest) { uTop = d; break; }
   }
   if (uTop < 0) return null;
   const lipY = heightAt(uTop) + 0.55;
@@ -183,7 +218,7 @@ function pour(ctx: BuildContext, set: LavaSet, spec: FallSpec, steam: SpriteSeed
     return uTop;
   };
   const path: Pt[] = [{ u: uTop + 0.9, y: lipY + 0.1 }, { u: uTop, y: lipY }];
-  const cut = ctx.quality === 'low' ? 1.42 : ctx.quality === 'medium' ? 1.2 : ctx.quality === 'high' ? 0.98 : 0.9;
+  const cut = (ctx.quality === 'low' ? 1.42 : ctx.quality === 'medium' ? 1.2 : ctx.quality === 'high' ? 0.98 : 0.9) * (spec.rim ? 1.4 : 1);
   const n = Math.max(16, Math.ceil((lipY - footY) / cut));
   let u = uTop;
   for (let i = 1; i <= n; i++) {
@@ -197,6 +232,7 @@ function pour(ctx: BuildContext, set: LavaSet, spec: FallSpec, steam: SpriteSeed
 
   notch(ctx, F, spec, uTop, lipY, rnd);
   levees(ctx, F, spec, path, rnd);
+  if (spec.rim) fan(ctx, F, spec, faceU, rnd);
   const pool = splash(ctx, set, F, spec, uFoot - 0.4, F.edgeY, steam, rnd, 0.42);
   const [lx, lz] = at(F, uTop);
   return { s: spec.s, side: spec.side, shape: 'pour', top: lipY - F.cy, foot: pool.y - F.cy, length, uTop, uFoot, ...pool, lip: { x: lx, y: lipY, z: lz } };

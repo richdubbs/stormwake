@@ -134,6 +134,7 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
       shallowColor: '#144a42', deepColor: '#03090b', foamColor: '#9cb0b2', causticStrength: 0.2, causticDepth: 5,
       // surf along these black shores and ramp flanks comes in patches: an even lace collar round every rock read as a doily
       shorePatchiness: 0.86,
+      boilingPools: true,
     },
     environment: {
       sunElevationDeg: 9, sunAzimuthDeg: 270, sunColor: '#ffa062', sunIntensity: 2.3,

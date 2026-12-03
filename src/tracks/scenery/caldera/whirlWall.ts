@@ -193,7 +193,7 @@ export function buildWhirlWall(ctx: BuildContext, set: LavaSet, boosters: Readon
     if (kind === 'buttress') buttress(ctx, s, size, rnd, set);
     else if (kind === 'vent') vent(ctx, s, rnd, set, steam);
     else if (kind === 'spout') spout(ctx, s, size, rnd, set, steam, i * 1.3);
-    else if (!lavaFall(ctx, set, { s, side: 1, crest: 17 + size * 2, reach: 34, width: size, phase: i * 1.7 }, steam, rnd)) return;
+    else if (!lavaFall(ctx, set, { s, side: 1, crest: 17 + size * 2, reach: 40, width: size, phase: i * 1.7, rim: true }, steam, rnd)) return;
     n++;
   });
   if (steam.length > 0) {

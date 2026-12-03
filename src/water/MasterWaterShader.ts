@@ -102,6 +102,8 @@ export function createWaterUniforms(optics: WaterOptics, env: EnvironmentSpec) {
     foamAmount: uniform(1),
     /** A course option, fixed when the shader is built (0 leaves the shipped surf). */
     shorePatch: optics.shorePatchiness ?? 0,
+    /** A course option, fixed when the shader is built (false leaves the shipped plunge pool). */
+    boilingPools: optics.boilingPools === true,
     /** Storm skies are dim; aerated water still has to read as white against the dark sea. */
     foamBrightness: uniform(env.storm ? 1.9 : 1),
     /** 1 on storm tracks: churned water glows jade under the cloud and the gale streaks it white. */
@@ -765,6 +767,15 @@ function createFragment(
     const froth = texture(res.foam, xz.sub(visualFlow.mul(phaseA.mul(period))).mul(0.31))
       .toVar();
     const frothB = texture(res.foam, xz.add(vec2(time.mul(0.11), time.mul(-0.07))).mul(0.74)).toVar();
+    // At the foot of a chute the current dies within a few metres: the flow-mapped lookups stretch there into even bars across
+    // the channel. With `boilingPools` the pool's white water is looked up on a plain slow drift instead, warped so that the
+    // three-metre froth tile does not show itself repeating. (Before anything reads the froth.)
+    const pool = u.boilingPools ? smoothstep(0.02, 0.22, aeration).toVar() : null;
+    const drift = xz.add(vec2(time.mul(0.9), time.mul(-0.7)));
+    const roll = u.boilingPools
+      ? vec2(texture(res.foam, drift.div(21.7)).z.sub(0.5), texture(res.foam, vec2(drift.y, drift.x).div(17.3).add(0.61)).z.sub(0.5)).toVar()
+      : null;
+    if (pool) froth.assign(mix(froth, texture(res.foam, drift.mul(0.31).add(roll!.mul(1.5))), pool));
     const lap = sin(sceneDrop.mul(7.5).sub(time.mul(2.7)).add(froth.z.mul(5))).mul(0.5).add(0.5);
     // At grazing angles a wall far behind also has a small vertical drop, so the ray length to it
     // has to be short as well.
@@ -815,6 +826,7 @@ function createFragment(
     const laceA = texture(res.foam, laceUvA).toVar();
     const laceB = texture(res.foam, laceUvB).toVar();
     const lace = mix(laceB, laceA, weightA).toVar();
+    if (pool) lace.assign(mix(lace, texture(res.foam, drift.div(8.6).add(roll!.mul(0.35))), pool));
     const pattern = lace.x.mul(0.48).add(froth.x.mul(0.32)).add(frothB.y.mul(0.14)).add(lace.z.mul(0.22))
       .toVar();
     const laceFoam = smoothstep(
@@ -839,8 +851,10 @@ function createFragment(
     // Sunlit relief: compare the foam height here with a step toward the sun.
     const sunStep = normalize(vec2(L.x, L.z).add(vec2(1e-4, 0))).mul(0.022);
     const towardSun = texture(res.foam, xz.sub(visualFlow.mul(phaseA.mul(period))).mul(0.31).add(sunStep));
-    const relief = clamp(froth.x.sub(towardSun.x).mul(1.25), -0.4, 0.5)
+    let relief: Node = clamp(froth.x.sub(towardSun.x).mul(1.25), -0.4, 0.5)
       .mul(float(1).sub(smoothstep(25, 110, dist)));
+    // (the step toward the sun is looked up on the current: no relief where the pool's froth is not)
+    if (pool) relief = relief.mul(float(1).sub(pool));
     const bubbleShade = frothB.y.mul(0.2).add(lace.z.mul(0.16)).add(pattern.mul(0.26)).add(0.6)
       .add(relief.mul(0.55)).toVar();
     const foamNormal = normalize(N.add(vec3(0, 1.2, 0)));

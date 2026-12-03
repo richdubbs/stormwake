@@ -369,6 +369,8 @@ export interface WaterOptics {
   causticDepth: number; // m
   /** 0..1: breaks the surf where the water meets rock and shallows into drifting patches with gaps. Absent or 0: the plain surf. */
   shorePatchiness?: number;
+  /** The white water of a plunge pool boils on a plain drift, where the flow-mapped foam would stretch into bars across the channel. */
+  boilingPools?: boolean;
 }
 
 export interface EnvironmentSpec {
