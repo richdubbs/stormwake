@@ -18,10 +18,11 @@ import type { TrackLayout } from '../../../core/types';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { compress, crestNode, fillProfile, nodeCount } from '../terrain/profile';
 import type { WallBlend, WallQuery } from '../terrain/styleTypes';
-import { GeoBuilder, xf } from '../kit/GeoBuilder';
+import { GeoBuilder } from '../kit/GeoBuilder';
 import { boulder, columnBetween, pipe, spike } from './art/geo';
 import { cagedLantern } from './art/lamp';
 import { rock, rockMaterial } from './art/materials';
+import { brokenSlab } from './art/relief';
 import { blocksRoute } from './clear';
 import { PAL, clamp, site } from './common';
 import { calderaFx, ownedPart } from './fxKit';
@@ -476,16 +477,6 @@ function steelPortal(ctx: BuildContext, d: Door): void {
   }
 }
 
-/** A broken bed of the fallen face: an irregular slab `len` along local x, `thick` high and `deep` through, no two faces square. */
-function brokenSlab(g: GeoBuilder, x: number, y: number, z: number, len: number, thick: number, deep: number, yaw: number, pitch: number, roll: number, rnd: () => number): void {
-  const a = (): number => 0.72 + rnd() * 0.56;
-  const h = len / 2;
-  g.prism(xf(x, y, z, 1, 1, 1, yaw, pitch, roll), [
-    -h, -thick * 0.42 * a(), -len * 0.08, -thick * 0.55 * a(), h * 0.95 * a(), -thick * 0.3, h * 0.82, thick * 0.34 * a(),
-    len * (0.02 + rnd() * 0.2), thick * 0.55 * a(), -h * 0.86 * a(), thick * 0.34,
-  ], deep);
-}
-
 /**
  * The rockfall that shuts the rig route: a dark back wall set into the opening and, heaped against it, the broken beds of the
  * face that came down (slabs of unlike size lying roughly as they fell, a few stood on edge), snapped basalt columns lying
@@ -521,7 +512,7 @@ function rockfall(ctx: BuildContext, d: Door, g: GeoBuilder, rnd: () => number):
     return { x: p.x, y: edge + y, z: p.z, edge };
   };
   const wallYaw = (s: number): number => { const f = site(ctx, s, 0, 0); return Math.atan2(-f.tz, f.tx); };
-  for (let s = d.a + 1; s < d.b - 0.6; s += 2.3 * grow) {
+  for (let s = d.a + 1; s < d.b - 0.6; s += 2.5 * grow) {
     const a = archY(d, s);
     // heaped highest here and there, with dark gaps left under the crown
     const heap = a * clamp(0.6 + 0.3 * Math.sin(s * 0.29 + 1.3) + (rnd() - 0.5) * 0.24, 0.3, 0.95);
@@ -548,7 +539,7 @@ function rockfall(ctx: BuildContext, d: Door, g: GeoBuilder, rnd: () => number):
     }
   }
   // snapped columns of the face lying every way across the heap (each built from its middle out, so both ends show a break)
-  const logs = ctx.quality === 'low' ? 7 : 18;
+  const logs = ctx.quality === 'low' ? 7 : 14;
   for (let k = 0; k < logs; k++) {
     const s = d.a + 4 + ((d.b - d.a - 8) * (k + rnd() * 0.8)) / logs;
     const y = rnd() * rnd() * archY(d, s) * 0.62;

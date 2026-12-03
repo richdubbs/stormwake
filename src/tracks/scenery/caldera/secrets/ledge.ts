@@ -19,6 +19,7 @@ import type { BuildContext, TrackFrame } from '../../kit/types';
 import { boulder, cluster, column, talus } from '../art/geo';
 import { LavaBatch, type LavaRow } from '../art/lava';
 import { rock } from '../art/materials';
+import { brokenSlab } from '../art/relief';
 import { blocksRoute, mainClearance } from '../clear';
 import { PAL } from '../common';
 import { buildSprites, calderaFx, createFlameMaterial, createSteamMaterial, shared, spriteMesh, type SpriteSeed } from '../fxKit';
@@ -93,14 +94,29 @@ function buildShelfMass(ctx: BuildContext, site: SecretSite, end: number, rnd: (
     const w = ctx.frame(site.branch, 0, 0, 0, f).halfWidth;
     for (let u = -w - WATER_SKIRT_M - 0.4; u <= w + WATER_SKIRT_M + 0.4; u += 1.35) {
       for (const back of [0.15, 1.5] as const) {
-        const p = { ...ctx.frame(site.branch, back + rnd() * 0.5, u + (back > 1 ? 0.65 : 0), 0, f) };
-        const radius = 0.92 + rnd() * 0.3;
-        const top = p.y - (back > 1 ? 0.1 : 0.16 + rnd() * 0.3);
+        const front = back < 1;
+        // (no two alike: standing out or set back, thick or thin, broken off at their own heights, a gap here and there: packed
+        // flush and cut level they drew one flat slab)
+        const p = { ...ctx.frame(site.branch, back + rnd() * (front ? 1.0 : 0.5), u + (front ? (rnd() - 0.5) * 0.4 : 0.65), 0, f) };
+        const radius = front ? 0.76 + rnd() * rnd() * 0.62 : 1.02 + rnd() * 0.3;
+        // (right up under the water: from below the lip, any slit there showed the water's own underside as a green stripe)
+        const top = p.y - (front ? 0.05 + rnd() * 0.08 : 0.1);
         const sea = mainWaterUnder(ctx, p.x, p.z);
         const overMain = mainClearance(ctx.spline, p.x, p.z) <= radius + 0.9;
-        const foot = overMain ? Math.max(sea + SHELF_HEADROOM_M + 0.4, p.y - SOFFIT_M - 1.8 - rnd() * 1.6) : Math.min(ctx.ground.heightAt(p.x, p.z), sea - 3) - 2.5;
-        column(rock(ctx, 'basalt', p.x, p.z, p.y), p.x, foot, p.z, radius, top - foot, 0, rnd() * 1.05);
+        const foot = overMain ? Math.max(sea + SHELF_HEADROOM_M + 0.4 + rnd() * rnd() * 2.7, p.y - SOFFIT_M - 1.8 - rnd() * 1.6) : Math.min(ctx.ground.heightAt(p.x, p.z), sea - 3) - 2.5;
+        if (front && fat === 1 && overMain) drums(ctx, p.x, p.z, p.y, foot, top, radius, f.tx, f.tz, rnd);
+        else column(rock(ctx, 'basalt', p.x, p.z, p.y), p.x, foot, p.z, radius, top - foot, 0, rnd() * 1.05);
       }
+    }
+  }
+  // broken beds jutting from that face, each its own length and height: the strata the flat column sides lacked
+  if (fat === 1) {
+    const q = { ...ctx.frame(site.branch, 0.3, 0, 0, f) };
+    const l = Math.hypot(q.tx, q.tz) || 1;
+    for (let u = -q.halfWidth - 1.6; u <= q.halfWidth + 1.6; u += 3.4 + rnd() * 2.6) {
+      const p = { ...ctx.frame(site.branch, 0.3, u, 0, f) };
+      const out = 0.75 + rnd() * 0.45;
+      brokenSlab(rock(ctx, rnd() < 0.4 ? 'ash' : 'basalt', p.x, p.z, p.y), p.x - (q.tx / l) * out, p.y - 1.1 - rnd() * 2.3, p.z - (q.tz / l) * out, 1.3 + rnd() * 1.5, 0.5 + rnd() * 0.45, 0.9 + rnd() * 0.5, Math.atan2(-q.rz, q.rx) + (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.24, rnd);
     }
   }
   // the columns under it, in staggered rows
@@ -132,6 +148,22 @@ function buildShelfMass(ctx: BuildContext, site: SecretSite, end: number, rnd: (
   return info;
 }
 
+/**
+ * A column of the shelf's open face in two drums, the lower one slimmer and set off its axis, so a ragged joint with its shadow
+ * crosses the face at a different height on every column; some are weathered pale.
+ */
+function drums(ctx: BuildContext, x: number, z: number, deck: number, foot: number, top: number, radius: number, tx: number, tz: number, rnd: () => number): void {
+  const g = rock(ctx, rnd() < 0.24 ? 'ash' : 'basalt', x, z, deck);
+  const cut = foot + (top - foot) * (0.3 + rnd() * 0.45);
+  const yaw = rnd() * 1.05;
+  const off = (rnd() - 0.5) * 0.5;
+  const l = Math.hypot(tx, tz) || 1;
+  column(g, x, cut - 0.15, z, radius, top - cut + 0.15, 0, yaw);
+  column(g, x + (tx / l) * off, foot, z + (tz / l) * off, radius * (0.74 + rnd() * 0.16), cut - foot, Math.floor(rnd() * 4), yaw + 0.5);
+  // (its lower end: a blunt knob, so no one looks up into an open prism)
+  boulder(g, x + (tx / l) * off, foot + 0.12, z + (tz / l) * off, radius * 0.66, 0.34 + rnd() * 0.3, radius * 0.66, Math.floor(rnd() * 4), rnd() * 6);
+}
+
 /** A raised lip of broken rock along both edges of the ledge wherever it stands in the open, so its water is never a bare ribbon. */
 function buildRim(ctx: BuildContext, site: SecretSite, rnd: () => number): void {
   const f: TrackFrame = {} as TrackFrame;
@@ -143,7 +175,7 @@ function buildRim(ctx: BuildContext, site: SecretSite, rnd: () => number): void 
       const w = ctx.frame(site.branch, s, 0, 0, f).halfWidth;
       const radius = (0.84 + rnd() * rnd() * 0.72) * fat;
       // out past the water ribbon's own skirt, which otherwise hangs beyond the rock as a flat green strip
-      const p = { ...ctx.frame(site.branch, s, side * (w + WATER_SKIRT_M + radius * 0.35 + (row % 2) * 0.3), 0, f) };
+      const p = { ...ctx.frame(site.branch, s, side * (w + WATER_SKIRT_M + radius * 0.35 + (row % 2) * 0.3 + rnd() * rnd() * 0.8), 0, f) };
       const sea = mainWaterUnder(ctx, p.x, p.z);
       const overMain = mainClearance(ctx.spline, p.x, p.z) < radius + 0.9;
       // down where the ledge comes back to the main loop it must not stand in the main's water
@@ -152,10 +184,16 @@ function buildRim(ctx: BuildContext, site: SecretSite, rnd: () => number): void 
       const ground = ctx.ground.heightAt(p.x, p.z);
       if (blocksRoute(ctx, p.x, p.y + 0.5, p.z, radius * 0.8)) continue;
       const top = p.y + 0.55 + rnd() * rnd() * 1.15;
-      const foot = overMain ? Math.max(sea + SHELF_HEADROOM_M + 0.4, p.y - SOFFIT_M - 1.4 - rnd() * 2.6) : Math.max(p.y - 20, Math.min(ground, sea - 3) - 2.5);
+      const foot = overMain ? Math.max(sea + SHELF_HEADROOM_M + 0.4 + rnd() * rnd() * 2.7, p.y - SOFFIT_M - 1.4 - rnd() * 2.6) : Math.max(p.y - 20, Math.min(ground, sea - 3) - 2.5);
       const g = rock(ctx, 'basalt', p.x, p.z, p.y);
-      column(g, p.x, foot, p.z, radius, top - foot, Math.floor(rnd() * 4), rnd() * 1.05);
+      if (fat === 1 && overMain) drums(ctx, p.x, p.z, p.y, foot, top, radius, f.tx, f.tz, rnd);
+      else column(g, p.x, foot, p.z, radius, top - foot, Math.floor(rnd() * 4), rnd() * 1.05);
       if (fat === 1 && row % 5 === 2) boulder(g, p.x, top - 0.25, p.z, radius * 0.9, 0.5 + rnd() * 0.4, radius * 0.9, Math.floor(rnd() * 4), rnd() * 6);
+      // (a broken bed jutting from the hanging face here and there)
+      if (fat === 1 && overMain && row % 3 === 1) {
+        const q = ctx.frame(site.branch, s, side * (w + WATER_SKIRT_M + radius * 0.8 + 0.75), 0, f);
+        if (!blocksRoute(ctx, q.x, q.y + 0.5, q.z, 0.8)) brokenSlab(rock(ctx, rnd() < 0.4 ? 'ash' : 'basalt', q.x, q.z, q.y), q.x, q.y - 1 - rnd() * 2.2, q.z, 1.3 + rnd() * 1.5, 0.5 + rnd() * 0.45, 0.9 + rnd() * 0.5, Math.atan2(-q.tz, q.tx) + (rnd() - 0.5) * 0.25, (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.22, rnd);
+      }
     }
   }
 }

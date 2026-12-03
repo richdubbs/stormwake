@@ -27,8 +27,8 @@ export const splashSteam = (fx: CalderaFx): THREE.SpriteNodeMaterial =>
 
 /** The churn where a pour of half width `r` strikes the sea: a wide ragged apron and a dense glowing heart. */
 export const pourFroth = (ctx: BuildContext, branch: number, s: number, u: number, r: number): THREE.BufferGeometry[] => [
-  boilGeometry(ctx, branch, s, u, r * 0.1, r * 1.7 + 1.8, 1.16, 7, 28),
-  boilGeometry(ctx, branch, s + 0.2, u - 0.15, 0.02, r * 1.25 + 0.7, 1.15, 5, 22),
+  boilGeometry(ctx, branch, s, u, r * 0.1, r * 1.7 + 1.8, 1.16, 5, 20),
+  boilGeometry(ctx, branch, s + 0.2, u - 0.15, 0.02, r * 1.25 + 0.7, 1.15, 3, 16),
 ];
 
 /** [offset from the middle as a share of the half width, half width of the thread (m)]: sparse and thin in the middle. */

@@ -11,9 +11,10 @@
  */
 import * as THREE from 'three/webgpu';
 import type { BuildContext } from '../../kit/types';
-import { cluster, columnBetween, talus } from '../art/geo';
+import type { TunnelShellInfo } from '../../terrain/api';
+import { boulder, cluster, columnBetween, talus } from '../art/geo';
 import { boilFoam, joinFoam } from '../art/laneFoam';
-import { LavaBatch, type LavaKind, type LavaRow, type StrandRow } from '../art/lava';
+import { LavaBatch, type LavaKind, type StrandRow } from '../art/lava';
 import { rock } from '../art/materials';
 import { blocksRoute } from '../clear';
 import { rib, shellPoint } from '../cavern';
@@ -30,6 +31,58 @@ export const CURTAIN_H = 17;
 export const TUBE_POURS: ReadonlyArray<readonly [number, number, number]> = [
   [-0.86, 1.55, 0.44], [-0.54, 0.24, 0.22], [-0.25, 0.92, 0.32], [0.12, 0.15, 0.14], [0.43, 0.46, 0.3], [0.82, 1.78, 0.46],
 ];
+
+/**
+ * A fissure of lava on the tube's shell: a crooked trunk climbing from the foot of the wall on `side` (0 = low t) to the share
+ * `top` of the way round the vault, thinning as it goes, with two or three forks leaving it.
+ */
+function shellFissure(
+  ctx: BuildContext, tun: TunnelShellInfo, set: LavaBatch, s: number, side: 0 | 1, foot: number, top: number, width: number, rnd: () => number,
+): void {
+  const turn = side === 0 ? 1 : -1;
+  const ribbon = (path: ReadonlyArray<{ s: number; t: number }>, w0: number, heat: number): void => {
+    set.ribbon(path.map((p, i) => {
+      const t = side === 0 ? p.t : 1 - p.t;
+      const here = shellPoint(ctx, tun, p.s, t, 0.26);
+      const above = shellPoint(ctx, tun, p.s, t + 0.012 * turn, 0.26);
+      const beyond = shellPoint(ctx, tun, p.s + 1, t, 0.26);
+      const ux = above[0] - here[0], uy = above[1] - here[1], uz = above[2] - here[2];
+      const ul = Math.hypot(ux, uy, uz) || 1;
+      const ax = beyond[0] - here[0], ay = beyond[1] - here[1], az = beyond[2] - here[2];
+      const al = Math.hypot(ax, ay, az) || 1;
+      // across the way it runs at this node
+      const a = path[Math.max(0, i - 1)]!;
+      const b = path[Math.min(path.length - 1, i + 1)]!;
+      const ds = b.s - a.s;
+      const du = ((b.t - a.t) / 0.012) * ul;
+      const d = Math.hypot(ds, du) || 1;
+      const k = i / (path.length - 1);
+      const w = w0 * (1 - k * 0.76) * (0.6 + rnd() * 0.8);
+      return {
+        x: here[0], y: here[1], z: here[2],
+        sx: ((ax / al) * (du / d) - (ux / ul) * (ds / d)) * w, sy: ((ay / al) * (du / d) - (uy / ul) * (ds / d)) * w, sz: ((az / al) * (du / d) - (uz / ul) * (ds / d)) * w,
+        along: p.s + p.t * 40, heat: heat - k * 0.26,
+      };
+    }), 3, 2);
+  };
+  const steps = 8;
+  const trunk: Array<{ s: number; t: number }> = [];
+  let so = s;
+  for (let i = 0; i <= steps; i++) {
+    so += (rnd() - 0.4) * 1.7;
+    trunk.push({ s: so, t: foot + (top - foot) * (i / steps) + (i > 0 && i < steps ? (rnd() - 0.5) * 0.016 : 0) });
+  }
+  ribbon(trunk, width, 0.88);
+  const forks = 2 + (rnd() < 0.4 ? 1 : 0);
+  for (let n = 0; n < forks; n++) {
+    const from = trunk[1 + Math.floor(rnd() * (steps - 3))]!;
+    const way = (n % 2 === 0 ? 1 : -1) * (0.6 + rnd() * 0.9);
+    const path = [from];
+    const m = 3 + Math.floor(rnd() * 3);
+    for (let i = 1; i <= m; i++) path.push({ s: path[i - 1]!.s + way * (0.4 + rnd() * 1.1), t: path[i - 1]!.t + 0.004 + rnd() * 0.022 });
+    ribbon(path, width * 0.52, 0.76);
+  }
+}
 
 export function buildTube(ctx: BuildContext, site: SecretSite): void {
   const fx = calderaFx(ctx);
@@ -195,40 +248,60 @@ export function buildTube(ctx: BuildContext, site: SecretSite): void {
     const seams = new LavaBatch();
     const falls = new LavaBatch();
     for (let s = tun.def.s0 + 10; s < tun.def.s1 - 8; s += ctx.quality === 'ultra' || ctx.quality === 'high' ? 23 : 38) rib(ctx, tun, s, rnd, 0.62);
-    for (const t0 of [0.1, 0.16, 0.84, 0.9]) {
-      for (let s = tun.def.s0 + 6 + rnd() * 20; s < tun.def.s1 - 30; s += 44 + rnd() * 26) {
-        // a thin crack that wanders up and down the wall (a broad level ribbon read as a stripe of fire hung in the air)
-        const len = 9 + rnd() * 13;
-        const rows: LavaRow[] = [];
-        let t = t0;
-        for (let i = 0; i <= 10; i++) {
-          t += (rnd() - 0.5) * 0.075;
-          const so = s + (len * i) / 10;
-          const p = shellPoint(ctx, tun, so, t, 0.28);
-          const q = shellPoint(ctx, tun, so, t + 0.022, 0.28);
-          const k = (0.14 + rnd() * 0.2) * (1 - Math.abs(i - 5) / 7);
-          rows.push({ x: p[0], y: p[1], z: p[2], sx: (q[0] - p[0]) * k, sy: (q[1] - p[1]) * k, sz: (q[2] - p[2]) * k, along: so, heat: 0.74 });
-        }
-        seams.ribbon(rows, 3, 3);
+    // forked fissures climbing the walls from the water, each its own shape (four level wandering lines drew the same zigzag
+    // again and again, like paint)
+    for (const side of [0, 1] as const) {
+      for (let s = tun.def.s0 + 8 + rnd() * 18 + side * 13; s < tun.def.s1 - 18; s += 24 + rnd() * 22) {
+        shellFissure(ctx, tun, seams, s, side, 0.012, 0.15 + rnd() * 0.15, 0.3 + rnd() * 0.24, rnd);
       }
     }
+    // the walls' own relief, bundle after bundle: a tall shaft leaning into the vault, a shorter one standing proud of it, one or
+    // two stubs at the water with their jointed crowns showing (the giant's-causeway step), and a rough shelf higher up
+    const gap = ctx.quality === 'ultra' || ctx.quality === 'high' ? 12.5 : 23;
+    for (const side of [0, 1] as const) {
+      for (let s = tun.def.s0 + 7 + side * 4; ctx.quality !== 'low' && s < tun.def.s1 - 9; s += gap * (0.72 + rnd() * 0.56)) {
+        const up = (t: number): number => (side === 0 ? t : 1 - t);
+        /** A shaft from under the water to `t` round the shell, standing `proud` radii off it at the foot. */
+        const shaft = (so: number, t: number, r: number, proud: number, look: 'basalt' | 'ash'): void => {
+          const a = shellPoint(ctx, tun, so, up(0.004), r * proud);
+          const b = shellPoint(ctx, tun, so + (rnd() - 0.5) * 1.2, up(t), r * proud * 0.7);
+          // (the shell stands at the water's own edge: a shaft may stand about a metre into it, where no hull comes)
+          if (blocksRoute(ctx, a[0], at.y + 1, a[2], -0.9)) return;
+          columnBetween(rock(ctx, look, a[0], a[2], at.y, false), a[0], a[1] - 2.5, a[2], b[0], b[1], b[2], r, Math.floor(rnd() * 4), rnd() * 2);
+        };
+        // (shaft against shaft, no two of a height: a lone one read as a scaffold pole)
+        const r = 0.86 + rnd() * 0.38;
+        shaft(s, 0.1 + rnd() * 0.14, r, 0.72, 'basalt');
+        shaft(s - r * 1.35, 0.052 + rnd() * 0.04, r * 0.9, 0.82, 'basalt');
+        shaft(s + r * 1.3, 0.032 + rnd() * 0.024, r * 0.82, 1.1, rnd() < 0.5 ? 'ash' : 'basalt');
+        shaft(s - r * 0.55, 0.01 + rnd() * 0.012, r * 0.68, 1.5, 'ash');
+        if (rnd() < 0.6) shaft(s + r * 2.4, 0.006 + rnd() * 0.01, r * 0.6, 1.15, 'basalt');
+        // (a swelling of rock higher up, sunk most of its own depth: a flat shelf seen from below read as a red awning)
+        const c = shellPoint(ctx, tun, s + 5 + rnd() * 2, up(0.05 + rnd() * 0.1), 0.15);
+        const q = ctx.frame(site.branch, s + 6, 0, 0);
+        if (rnd() < 0.55 && !blocksRoute(ctx, c[0], c[1], c[2], -1)) boulder(rock(ctx, 'basalt', c[0], c[2], at.y, false), c[0], c[1], c[2], 1.1 + rnd() * 0.8, 0.9 + rnd() * 0.7, 0.7 + rnd() * 0.4, Math.floor(rnd() * 4), Math.atan2(-q.tz, q.tx) + (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.7);
+      }
+    }
+    // drips of melt from the vault: round, necking and beading on the way down, splayed where they strike
+    const drops = new LavaBatch();
     for (let s = tun.def.s0 + 24, k = 0; s < tun.def.s1 - 20; s += 38 + rnd() * 18, k++) {
       const t = k % 2 ? 0.2 : 0.8;
       const top = shellPoint(ctx, tun, s, t, 0.4);
       const f = ctx.frame(site.branch, s, 0, 0);
       const l = Math.hypot(f.tx, f.tz) || 1;
-      const rows: LavaRow[] = [];
-      for (let i = 0; i <= 12; i++) {
-        const d = i / 12;
-        // it swells, necks and sways on the way down, and splashes wide at the foot
-        const w = 0.42 + Math.sin(d * 13 + k) * 0.2 + Math.sin(d * 29 + k * 3) * 0.1 + (d > 0.85 ? (d - 0.85) * 4 : 0);
-        const sway = Math.sin(d * 7 + k) * 0.45 + Math.sin(d * 17 + k) * 0.16;
-        rows.push({ x: top[0] + sway * (f.tx / l), y: top[1] + (f.y - top[1]) * d, z: top[2] + sway * (f.tz / l), sx: (f.tx / l) * w, sy: 0, sz: (f.tz / l) * w, along: d * (top[1] - f.y), heat: 0.66 });
+      const rows: StrandRow[] = [];
+      const girth = 0.24 + rnd() * 0.14;
+      for (let i = 0; i <= 14; i++) {
+        const d = i / 14;
+        const bead = Math.pow(Math.max(0, Math.sin(d * 19 + k * 2.3)), 3) * 0.55;
+        const w = girth * (1.55 - 0.85 * Math.min(1, d / 0.45) + d * 0.2 + bead + (d > 0.86 ? (d - 0.86) * 11 : 0));
+        const sway = Math.sin(d * 7 + k) * 0.4 * d + Math.sin(d * 17 + k) * 0.13;
+        rows.push({ x: top[0] + sway * (f.tx / l), y: top[1] + (f.y - 0.2 - top[1]) * d, z: top[2] + sway * (f.tz / l), r: w, rd: w * 0.72, along: d * (top[1] - f.y) + k * 9.3, heat: 0.64 + Math.max(0, d - 0.8) * 0.9 });
       }
-      falls.ribbon(rows, 3, 1);
+      drops.strand(rows, hi ? 6 : 4, [f.tx / l, 0, f.tz / l], k * 2.7);
       falls.pool(top[0], f.y + 0.14, top[2], 1.5, 0.75, k * 4.1, 1, 0, 10, 2);
     }
-    addLava(ctx, new Map<LavaKind, LavaBatch>([['crack', seams], ['fall', falls]]), 'caldera:tube');
+    addLava(ctx, new Map<LavaKind, LavaBatch>([['crack', seams], ['strand', drops], ['fall', falls]]), 'caldera:tube');
   }
 
   // the interior: lanterns on both edges for the whole route, lamps along it, one more at the curtain

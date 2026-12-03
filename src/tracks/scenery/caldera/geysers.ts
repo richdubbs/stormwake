@@ -337,7 +337,7 @@ export function buildGeysers(ctx: BuildContext, fx: CalderaFx): GeyserArt {
     const rz = g.onLine ? mouth.z : mouth.z - f.rz * side * 3.2;
     // churned water spreading from the foot (round the cone on the line; out from the terraces at a bank)
     const bu = g.onLine ? g.u : g.u - side * 3.2;
-    boilFoam(ctx, `geyserFoam:${vi}`, boilGeometry(ctx, 0, g.s, bu, g.onLine ? 5.2 : 0.8, g.onLine ? 13.5 : 8.5, g.onLine ? 1 : 0.9));
+    boilFoam(ctx, `geyserFoam:${vi}`, boilGeometry(ctx, 0, g.s, bu, g.onLine ? 5.2 : 0.8, g.onLine ? 13.5 : 8.5, g.onLine ? 1 : 0.9, 8, 40));
     meshes.push(jet);
     jets.push({ mesh: jet, index: g.index, height: g.height, radius });
     art.jets.push({ index: g.index, x: mouth.x, y: mouth.y, z: mouth.z, height: g.height });

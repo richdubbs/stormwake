@@ -153,12 +153,20 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
   const along = mix(p.x, p.z, sideX);
   // columns of unlike widths that bend as they climb; they fade out where the rock is massive
   // (bent harder than this, the joints on the long low walls snaked like veins)
-  const q = along.div(S.colW).add(t.r.mul(0.34)).add(macro.mul(1.15)).add(macro2.mul(1.6))
+  // the face is a stack of flows, a few metres to each: every tier has columns of its own width, standing where they please, and
+  // some are massive rock with hardly a joint (the same columns carried from the water to the crest read as one tiled sheet)
+  const tierAt = yw.div(bedK).mul(0.215).add(macro2.mul(1.3)).add(sin(along.mul(0.043).add(macro.mul(5))).mul(0.45));
+  const tier = floor(tierAt);
+  const thash = fract(sin(tier.mul(47.31).add(3.1)).mul(2745.19));
+  const thash2 = fract(sin(tier.mul(23.17).add(8.7)).mul(1593.57));
+  const q = along.div(thash.mul(1.25).add(0.62).mul(S.colW)).add(thash2.mul(11.7)).add(t.r.mul(0.34)).add(macro.mul(1.15)).add(macro2.mul(1.6))
     .add(sin(p.y.mul(0.115).add(along.mul(0.027)).add(macro.mul(9))).mul(0.42));
-  const ci = floor(q);
+  const ci = floor(q).add(tier.mul(17));
   const cf = fract(q);
   const jd = min(cf, cf.oneMinus());
-  const colonnade = broad.oneMinus().mul(0.88).add(0.12);
+  const colonnade = broad.oneMinus().mul(0.88).add(0.12).mul(smoothstep(0.16, 0.42, thash2).mul(0.8).add(0.2));
+  // the parting between two tiers: a shadowed break that runs ragged, here wide and there closed
+  const parting = smoothstep(0.0, 0.07, min(fract(tierAt), fract(tierAt).oneMinus())).oneMinus().mul(smoothstep(0.34, 0.62, t.a));
   const joint = smoothstep(0.015, 0.085, jd).oneMinus().mul(wall).mul(colonnade);
   const chash = fract(sin(ci.mul(91.7)).mul(4375.85));
   const chash2 = fract(sin(ci.mul(53.3).add(1.7)).mul(917.31));
@@ -181,6 +189,7 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
     .mul(joint.mul(0.62 * S.columns).oneMinus())
     .mul(cross.mul(0.42 * S.columns).oneMinus())
     .mul(seam.mul(wall).mul(S.seam).oneMinus())
+    .mul(parting.mul(wall).mul(S.columns * 0.5).mul(farHill.oneMinus()).oneMinus())
     .mul(t.a.mul(0.34).add(0.83))
     .mul(pit.mul(closeK).mul(look === 'obsidian' ? 0.35 : 0.95).add(1)) as unknown as V3;
   const up = smoothstep(0.6, 0.93, n.y).toVar('rockUp');

@@ -430,7 +430,7 @@ export const buildCalderaObstacles: SceneryModule = (ctx: BuildContext) => {
     const group = batch.flush(`obstacle:${i}:${def.kind}`, objectShadows(ctx));
     // the broken mast stands in white water
     if (def.kind === 'crane') {
-      const geo = boilGeometry(ctx, def.branch, def.s, def.u, def.radius * 0.55, def.radius * 2.5, 0.8);
+      const geo = boilGeometry(ctx, def.branch, def.s, def.u, def.radius * 0.55, def.radius * 2.5, 0.8, 8, 36);
       geos.push(geo);
       const churn = new THREE.Mesh(geo, shared(fx, 'foam:boil', () => createBoilFoamMaterial(fx)));
       churn.name = `obstacle:${i}:churn`;

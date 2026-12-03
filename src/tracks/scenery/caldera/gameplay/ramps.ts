@@ -870,13 +870,14 @@ function trussRamp(r: R, out: Out): void {
         }
       } else if (kind === 0) {
         // open grating: bars along it on two flats, a bar gone here and there, one sprung down
-        const n = Math.max(3, Math.floor((x1 - x0) / (0.46 * (r.ctx.quality === 'low' ? 1.9 : r.ctx.quality === 'medium' ? 1.5 : 1))));
+        const n = Math.max(3, Math.floor((x1 - x0) / (0.52 * (r.ctx.quality === 'low' ? 1.9 : r.ctx.quality === 'medium' ? 1.5 : 1))));
         for (let j = 0; j <= n; j++) {
           const x = x0 + ((x1 - x0) * j) / n;
           const state = r.rnd();
           if (state < 0.07) continue;
           const droop = state < 0.16 ? 0.35 + r.rnd() * 0.5 : 0;
-          beam(r, steel, x, deckY(x, z0) - 0.07, z0, x + (droop ? (r.rnd() - 0.5) * 0.3 : 0), deckY(x, z1) - 0.07 - droop, z1 + droop * 0.4, 0.085, 0.085);
+          // (round bar of three sides: half the cost of a box and no different at a boat's distance)
+          tube(r, steel, [x, deckY(x, z0) - 0.07, z0], [x + (droop ? (r.rnd() - 0.5) * 0.3 : 0), deckY(x, z1) - 0.07 - droop, z1 + droop * 0.4], 0.055, 3);
         }
         for (const f of [0.33, 0.68] as const) {
           const z = z0 + (z1 - z0) * f;
