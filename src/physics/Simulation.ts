@@ -102,7 +102,7 @@ class Simulation implements NetSimulation, SimContext {
         this.rampCatastrophe[i] = opts.layout.catastrophes.findIndex((c) => c.id === r.def.catastrophe);
       }
     });
-    this.hullWater = new HullWater(this.water, this.ramps, (i) => this.rampActive(i));
+    this.hullWater = new HullWater(this.water, this.ramps, (i) => this.rampActive(i), opts.layout.rampLaunch === 'planar');
     this.features = createWorldSystem(this);
   }
 

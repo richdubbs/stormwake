@@ -38,14 +38,16 @@ for (const r of rows) {
 }
 
 const lines = [];
-lines.push(`| ramp | kind HxL | n | WORKS% (player, >=70 kt on line) | air@70 | air@100 | air@135 | loss% | height@135 | OD air | rival air@100 | worst fail |`);
-lines.push(`|---|---|---|---|---|---|---|---|---|---|---|---|`);
+lines.push(`| ramp | kind HxL | vmax kt | n | WORKS% (player, >=70 kt on line) | air@70 | air@100 | air@fast | fast kt | loss% | height@fast | OD air | rival air@100 | worst fail |`);
+lines.push(`|---|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
 for (const [k, g] of [...groups].sort()) {
   const sample = g[0];
   const onLine = g.filter((r) => r.group === 'human' && r.kt >= 70 && Math.abs(r.head ?? 0) <= 8 && !r.missed);
   const minAir = Number(process.env.MIN_AIR_OF?.split(',').find((x) => x.startsWith(k + '='))?.split('=')[1] ?? MIN_AIR);
   const ok = onLine.map((r) => works(r, minAir));
   const at = (kt, grp = 'human') => g.filter((r) => r.group === grp && r.kt === kt && !r.missed);
+  const fastKt = Math.max(...g.filter((r) => r.group === 'human').map((r) => r.kt));
+  const nearest = (kt, grp) => { const ks = g.filter((r) => r.group === grp).map((r) => r.kt); if (!ks.length) return kt; return ks.reduce((a, b) => (Math.abs(b - kt) < Math.abs(a - kt) ? b : a)); };
   const fails = onLine.filter((r) => !works(r, minAir));
   const why = new Map();
   for (const r of fails) {
@@ -53,6 +55,6 @@ for (const [k, g] of [...groups].sort()) {
     why.set(w, (why.get(w) ?? 0) + 1);
   }
   const top = [...why].sort((a, b) => b[1] - a[1])[0];
-  lines.push(`| ${k} | ${sample.rampKind} ${sample.rampHeight}x${sample.rampLength} | ${g.length} | ${pct(ok)} | ${f2(med(at(70).map((r) => r.airS)))} | ${f2(med(at(100).map((r) => r.airS)))} | ${f2(med(at(135).map((r) => r.airS)))} | ${f1(100 * med(onLine.map((r) => r.speedLoss)))} | ${f1(med(at(135).map((r) => r.heightM)))} | ${f2(med(g.filter((r) => r.group === 'overdrive').map((r) => r.airS)))} | ${f2(med(at(100, 'rival').map((r) => r.airS)))} | ${top ? `${top[0]} x${top[1]}` : ''} |`);
+  lines.push(`| ${k} | ${sample.rampKind} ${sample.rampHeight}x${sample.rampLength} | ${sample.vmax ?? '-'} | ${g.length} | ${pct(ok)} | ${f2(med(at(70).map((r) => r.airS)))} | ${f2(med(at(100).map((r) => r.airS)))} | ${f2(med(at(fastKt).map((r) => r.airS)))} | ${fastKt} | ${f1(100 * med(onLine.map((r) => r.speedLoss)))} | ${f1(med(at(fastKt).map((r) => r.heightM)))} | ${f2(med(g.filter((r) => r.group === 'overdrive').map((r) => r.airS)))} | ${f2(med(at(nearest(100, 'rival'), 'rival').map((r) => r.airS)))} | ${top ? `${top[0]} x${top[1]}` : ''} |`);
 }
 console.log(lines.join('\n'));

@@ -10,7 +10,7 @@ import { describe, it } from 'vitest';
 import type { BoatId, PlayableTrackId } from '../src/core/types';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { BEAT_S, PHRASE_BEATS } from '../src/core/beatClock';
-import { runRampTrial, type RampTrial } from './support/rampRig';
+import { cornerLimitKt, runRampTrial, type RampTrial } from './support/rampRig';
 
 const ON = process.env.RAMP_AUDIT === '1';
 const OUT = process.env.RAMP_AUDIT_OUT ?? '/tmp/ramp-audit';
@@ -18,16 +18,21 @@ const TRACKS = (process.env.RAMP_AUDIT_TRACKS ?? 'frostmaw,kowloon,caldera,synes
 const TAG = process.env.RAMP_AUDIT_TAG ?? 'run';
 const QUICK = process.env.RAMP_AUDIT_QUICK === '1';
 
-interface Tagged extends RampTrial { group: string }
+interface Tagged extends RampTrial { group: string; vmax: number }
 
 function trialsFor(track: PlayableTrackId, ramp: number): Tagged[] {
   const def = getTrackLayout(track).ramps[ramp]!;
   const W = def.width;
   const out: Tagged[] = [];
   const add = (group: string, t: Omit<RampTrial, 'track' | 'ramp'>): void => {
-    out.push({ ...t, track, ramp, group });
+    out.push({ ...t, track, ramp, group, vmax });
   };
-  const speeds = QUICK ? [70, 100, 135] : [60, 70, 85, 100, 120, 135];
+  // The corner before the ramp caps the honest approach speed (a hull flat out into a corner it cannot take hits the wall).
+  const vmax = Math.floor(cornerLimitKt(track, ramp));
+  const cap = (kt: number): number => Math.min(kt, Math.max(60, vmax));
+  const flat = (kt: number): boolean => kt >= 135 && vmax >= 135;
+  const uniq = (a: number[]): number[] => [...new Set(a)];
+  const speeds = uniq((QUICK ? [70, 100, 135] : [60, 70, 85, 100, 120, 135]).map(cap));
   const lanes = QUICK ? [0] : [-0.3 * W, 0, 0.3 * W];
   const heads = QUICK ? [0] : [-8, 0, 8];
   const seeds = QUICK ? [1] : [1, 2];
@@ -36,25 +41,25 @@ function trialsFor(track: PlayableTrackId, ramp: number): Tagged[] {
   for (const warm of phases) {
     // A. the main sweep: a human at held speeds, lane and heading errors
     for (const kt of speeds) for (const lane of lanes) for (const hd of heads) for (const seed of seeds) {
-      add('human', { speedKt: kt, flatOut: kt >= 135, lane, headingDeg: hd, pilot: 'human', seed, warmS: warm });
+      add('human', { speedKt: kt, flatOut: flat(kt), lane, headingDeg: hd, pilot: 'human', seed, warmS: warm });
     }
     // B. Overdrive
-    for (const kt of [100, 135, 160]) for (const seed of [1, 2, 3]) {
+    for (const kt of uniq([100, 135, 160].map(cap))) for (const seed of [1, 2, 3]) {
       add('overdrive', { speedKt: kt, overdrive: true, pilot: 'human', seed, warmS: warm });
     }
     // C. Surge Vault early, good, late, too late
-    for (const v of ['none', 'early', 'good', 'late', 'tooLate'] as const) for (const kt of [85, 135]) for (const seed of [1, 2]) {
-      add(`vault-${v}`, { speedKt: kt, flatOut: kt >= 135, vault: v, pilot: 'human', seed, warmS: warm });
+    for (const v of ['none', 'early', 'good', 'late', 'tooLate'] as const) for (const kt of uniq([85, 135].map(cap))) for (const seed of [1, 2]) {
+      add(`vault-${v}`, { speedKt: kt, flatOut: flat(kt), vault: v, pilot: 'human', seed, warmS: warm });
     }
     // D. rivals: the same boat and line, not the player's
-    for (const kt of [70, 100, 135]) for (const seed of [1, 2, 3]) {
-      add('rival', { speedKt: kt, flatOut: kt >= 135, pilot: 'rival', seed, warmS: warm });
+    for (const kt of uniq([70, 100, 135].map(cap))) for (const seed of [1, 2, 3]) {
+      add('rival', { speedKt: kt, flatOut: flat(kt), pilot: 'rival', seed, warmS: warm });
     }
     // E. the perfect line
-    for (const kt of speeds) add('perfect', { speedKt: kt, flatOut: kt >= 135, pilot: 'perfect', seed: 1, warmS: warm });
+    for (const kt of speeds) add('perfect', { speedKt: kt, flatOut: flat(kt), pilot: 'perfect', seed: 1, warmS: warm });
     // F. other hulls
-    for (const boat of ['ironclad', 'trident', 'spectre', 'sunrunner'] as BoatId[]) for (const kt of [100, 135]) {
-      add(`boat-${boat}`, { speedKt: kt, flatOut: kt >= 135, boat, pilot: 'human', seed: 1, warmS: warm });
+    for (const boat of ['ironclad', 'trident', 'spectre', 'sunrunner'] as BoatId[]) for (const kt of uniq([100, 135].map(cap))) {
+      add(`boat-${boat}`, { speedKt: kt, flatOut: flat(kt), boat, pilot: 'human', seed: 1, warmS: warm });
     }
   }
   return out;
@@ -72,13 +77,13 @@ describe.skipIf(!ON)('ramp audit', () => {
         if (only && !only.includes(i)) continue;
         const lines: string[] = [];
         for (const t of trialsFor(track, i)) {
-          const { group, ...trial } = t;
+          const { group, vmax, ...trial } = t;
           const r = runRampTrial(trial);
           const { trial: _t, ...rest } = r;
           void _t;
           lines.push(JSON.stringify({
             track, ramp: i, group, kt: t.speedKt, lane: t.lane ?? 0, head: t.headingDeg ?? null, boat: t.boat ?? 'valkyrie',
-            seed: t.seed, warm: t.warmS ?? 0, od: !!t.overdrive, vault: t.vault ?? 'none', pilot: t.pilot ?? 'human', ...rest,
+            seed: t.seed, vmax, warm: t.warmS ?? 0, od: !!t.overdrive, vault: t.vault ?? 'none', pilot: t.pilot ?? 'human', ...rest,
           }));
         }
         appendFileSync(file, lines.join('\n') + '\n');

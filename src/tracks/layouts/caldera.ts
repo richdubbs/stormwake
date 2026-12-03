@@ -72,6 +72,8 @@ export function createCalderaLayout(): TrackLayout {
     destructibles: a.destructibles, rings: a.rings, hazards: a.hazards, boosters: a.boosters, gates: a.gates,
     curtains: a.curtains, tunnels: a.tunnels, catastrophes: a.catastrophes, landingZones: buildCalderaLandingZones(),
     par: calderaPars(),
+    // ramps launch by speed and slope alone, for the player and for rivals (TrackLayout.rampLaunch)
+    rampLaunch: 'planar',
     secretCount: SECRET_COUNT,
   };
 }

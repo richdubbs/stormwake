@@ -8,13 +8,16 @@
  * player-only physics).
  */
 import * as THREE from 'three/webgpu';
+import { BOAT_BY_ID } from '../../src/boats/boatCatalog';
 import { beatRampHeight } from '../../src/core/beatClock';
 import { createRng } from '../../src/core/math';
 import {
   FIXED_DT, KT, MAX_FUEL, createTrackSample, createWaterSample, type BoatId, type PlayableTrackId, type RampDef,
   type TrackLayout,
 } from '../../src/core/types';
+import { aLatFor } from '../../src/physics/tuning';
 import { createRig, type Rig } from '../../src/physics/testing';
+import { TrackSpline } from '../../src/tracks/TrackSpline';
 import { getTrackLayout } from '../../src/tracks/layouts';
 import { createRampPose, rampSurfaceHeight, type RampPose } from '../../src/tracks/ramps';
 import { TRACK_BY_ID } from '../../src/tracks/trackCatalog';
@@ -106,20 +109,50 @@ export interface RampResult {
   missed: boolean;
 }
 
+/**
+ * The fastest a hull can honestly arrive: the tightest corner on the 150 m before the ramp's lip limits the speed (the
+ * hull's lateral grip, aLat, over the corner's radius). A pilot who is flat out into a corner it cannot take is in the
+ * wall, and that is the corner's doing, not the ramp's.
+ */
+export function cornerLimitKt(track: PlayableTrackId, ramp: number, boat: BoatId = 'valkyrie'): number {
+  const layout = getTrackLayout(track);
+  const def = layout.ramps[ramp]!;
+  const spline = new TrackSpline(layout.branches);
+  const a = aLatFor(BOAT_BY_ID[boat].handling, BOAT_BY_ID[boat].baseKt) * 0.9;
+  const q0 = createTrackSample();
+  const q1 = createTrackSample();
+  let rMin = Infinity;
+  const end = def.s + def.length / 2;
+  for (let s = end - 150; s < end - 10; s += 5) {
+    spline.sampleAt(def.branch, s, 0, q0);
+    spline.sampleAt(def.branch, s + 5, 0, q1);
+    let dh = Math.atan2(-q1.tx, -q1.tz) - Math.atan2(-q0.tx, -q0.tz);
+    while (dh > Math.PI) dh -= 2 * Math.PI;
+    while (dh < -Math.PI) dh += 2 * Math.PI;
+    if (Math.abs(dh) > 1e-4) rMin = Math.min(rMin, 5 / Math.abs(dh));
+  }
+  return Math.sqrt(a * rMin) / KT;
+}
+
 export function trackWaves(track: PlayableTrackId) {
   return TRACK_BY_ID[track].waves;
 }
 
 interface Ring { x: Float64Array; z: Float64Array; yaw: Float64Array; n: number; head: number }
 
-/** The ramps that a catastrophe makes: open the catastrophe in the past so that the ramp exists. */
-function openCatastrophe(rig: Rig, def: RampDef, layout: TrackLayout, ago: number): void {
-  if (!def.catastrophe) return;
-  const i = layout.catastrophes.findIndex((c) => c.id === def.catastrophe);
-  if (i < 0) throw new Error(`ramp names unknown catastrophe ${def.catastrophe}`);
+/** The ramps (and routes) that a catastrophe makes: open the catastrophe `ago` seconds in the past so that they exist. */
+function openCatastrophes(rig: Rig, def: RampDef, layout: TrackLayout, ago: number): void {
+  const ids = new Set<string>();
+  if (def.catastrophe) ids.add(def.catastrophe);
+  const route = layout.branches[def.branch]?.catastrophe;
+  if (route) ids.add(route);
   const sim = rig.sim as unknown as { applyCatastrophe(i: number, triggeredAt: number, impactAt: number): void };
-  const now = rig.sim.time;
-  sim.applyCatastrophe(i, now - ago - 1, now - ago);
+  for (const id of ids) {
+    const i = layout.catastrophes.findIndex((c) => c.id === id);
+    if (i < 0) throw new Error(`ramp or route names unknown catastrophe ${id}`);
+    const now = rig.sim.time;
+    sim.applyCatastrophe(i, now - ago - 1, now - ago);
+  }
 }
 
 export function runRampTrial(t: RampTrial): RampResult {
@@ -142,7 +175,7 @@ export function runRampTrial(t: RampTrial): RampResult {
   b.frozen = true;
   for (let k = 0; k < ticksWarm; k++) rig.sim.step(rig.inputs, FIXED_DT);
   b.frozen = false;
-  openCatastrophe(rig, def, layout, 25);
+  openCatastrophes(rig, def, layout, 25);
   if (!rig.sim.time) rig.sim.step(rig.inputs, FIXED_DT);
 
   // ── Place the hull: on the track runUp metres before the ramp's foot, off the line by startLane, heading off ──
@@ -199,7 +232,6 @@ export function runRampTrial(t: RampTrial): RampResult {
   let keyDir = 0; // -1, 0, +1
   let keyHold = 0; // s left before the key may change
   let noise = 0;
-  const targetV = t.speedKt * KT;
   const odLead = 2.6; // s before the ramp foot the boost goes down
   const vaultAt = t.vault && t.vault !== 'none' ? VAULT_PRESS_AT[t.vault] : null;
   let vaultDown = -1;

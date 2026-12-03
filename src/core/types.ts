@@ -343,6 +343,14 @@ export interface TrackLayout {
   /** Soft-landing stretches with their own clean-skim limits. */
   landingZones?: LandingZone[];
   /**
+   * How ramps launch a hull on this course. Absent or 'legacy': the v0.2.0 rule (launch ceiling, the player's big air,
+   * the surface hug still pulling a ramp hop back down). 'planar': the deck is one continuous plane that runs on, below
+   * the water, behind the foot so that no wave phase puts a step in front of the hull, no ceiling, and no hug during a
+   * ramp flight: the speed and slope alone decide the launch, for the player and for rivals alike. The courses made
+   * for it (Frostmaw, Kowloon, Caldera, Synesthesia) set it; Solaris, Ironvale and the test track keep 'legacy'.
+   */
+  rampLaunch?: 'legacy' | 'planar';
+  /**
    * Version of this course's geometry, for the record key (`<track>@<n>:<mode>`). Absent: the key stays
    * `<track>:<mode>`, so older courses keep their saved records.
    */

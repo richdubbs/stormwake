@@ -73,6 +73,8 @@ export function createKowloonLayout(): TrackLayout {
     checkpoints: buildCheckpoints(), pickups: a.pickups, ramps: a.ramps, obstacles: a.obstacles, destructibles: a.destructibles,
     rings: a.rings, hazards: a.hazards, boosters: a.boosters, gates: a.gates, curtains: a.curtains, tunnels: a.tunnels,
     catastrophes: a.catastrophes, landingZones: buildLandingZones(), par: kowloonPars(),
+    // ramps launch by speed and slope alone, for the player and for rivals (TrackLayout.rampLaunch)
+    rampLaunch: 'planar',
     // no recordVersion: a new course keeps the plain `kowloon:<mode>` record key (core/SettingsStore.ts RECORD_VERSIONS has none)
     // five hidden finds (meta.ts SECRET_COUNT is what the settings store and the results screen read without building this)
     secretCount: SECRET_COUNT,

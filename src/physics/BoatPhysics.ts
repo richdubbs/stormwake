@@ -18,7 +18,7 @@ import {
   OVERFLOW_KICK_MUL, OVERSPEED_DECAY_AIR_KT, OVERSPEED_DECAY_CHUTE_KEEP, OVERSPEED_DECAY_WATER_KT,
   PITCH_LIMIT_DOWN, PITCH_LIMIT_UP, PLANE_SPEED_HI, PLANE_SPEED_LO, RAMP_BIG_AIR_ALIGN_COS, RAMP_BIG_AIR_EDGE,
   RAMP_BIG_AIR_RUNOUT, RAMP_BIG_AIR_SEARCH_STEPS, RAMP_BIG_AIR_SPEED_HI, RAMP_BIG_AIR_SPEED_LO, RAMP_BIG_AIR_THROTTLE,
-  RAMP_BIG_AIR_VY_MAX, RAMP_VY_KICK, RAMP_VY_MARGIN, REVERSE_MAX, REVERSE_SWITCH, RIGHTING_TIME,
+  RAMP_BIG_AIR_VY_MAX, RAMP_HUG_OFF_HOLD, RAMP_HUG_OFF_RISE, RAMP_VY_KICK, RAMP_VY_MARGIN, REVERSE_MAX, REVERSE_SWITCH, RIGHTING_TIME,
   ROLL_LIMIT, RPM_IDLE, RPM_MAX, SLAM_EVENT_GAP, SLAM_EVENT_MIN, SLAM_K, SLAM_THRESHOLD, SLIP_DRAG_CUT, SLIP_PULL,
   STEER_RATE, THRUST_DEFLECT, THROTTLE_FALL, THROTTLE_RISE, TRIM_FADE_HI, TRIM_FADE_LO, WAKE_JUMP_COOLDOWN,
   WAKE_JUMP_FUEL, WAKE_JUMP_LIFT, WAKE_JUMP_MAX_DEG, WAKE_JUMP_MIN_DEG, WAVE_FILTER_TAU, YAW_MIN_SPEED, YAW_RATE_LOW,
@@ -508,14 +508,24 @@ export function stepBoat(
   let nvx = vel.x + (Fx * invM + extX) * dt;
   let nvy = vel.y + (Fy * invM - GRAVITY + extY) * dt;
   let nvz = vel.z + (Fz * invM + extZ) * dt;
-  // A ramp launches the hull, but the deck spring may not catapult it (see RAMP_VY_MARGIN); the player's fast, straight
-  // run at one may still throw it high (see RAMP_BIG_AIR_SPEED_LO).
   if (rampContact) {
-    let limit = Math.max(RAMP_VY_MARGIN * rampRise, RAMP_VY_KICK, vel.y);
-    if (nvy > limit) {
-      limit = bigAirLimit(ctx, water, d, rampIndex, rampGx, rampGz, rampRise, limit, nvx, nvy, nvz);
+    if (ctx.layout.rampLaunch === 'planar') {
+      // A 'planar' deck is continuous at the foot (HullWater), so nothing here has to hold the hull down: the speed and
+      // the slope make the launch, for the player and for rivals. The surface hug must not pull a ramp hop back down
+      // either: while the hull climbs a deck it stays off until the next landing.
+      if (rampRise > RAMP_HUG_OFF_RISE) {
+        d.noHug = true;
+        d.noHugT = RAMP_HUG_OFF_HOLD;
+      }
+    } else {
+      // A ramp launches the hull, but the deck spring may not catapult it (see RAMP_VY_MARGIN); the player's fast,
+      // straight run at one may still throw it high (see RAMP_BIG_AIR_SPEED_LO).
+      let limit = Math.max(RAMP_VY_MARGIN * rampRise, RAMP_VY_KICK, vel.y);
+      if (nvy > limit) {
+        limit = bigAirLimit(ctx, water, d, rampIndex, rampGx, rampGz, rampRise, limit, nvx, nvy, nvz);
+      }
+      if (nvy > limit) nvy = limit;
     }
-    if (nvy > limit) nvy = limit;
     // Driving up the face, a climb already under way is not lost again before the lip.
     if (rampRise > 0) {
       const held = Math.min(vel.y, rampRise);
