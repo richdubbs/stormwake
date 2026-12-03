@@ -18,6 +18,7 @@ import { xf, type GeoBuilder } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { boulder, cluster, mast, pipe, talus } from './art/geo';
+import { cagedLantern } from './art/lamp';
 import { rock } from './art/materials';
 import { PAL, lowKind, site } from './common';
 import { SWELLS, swellPulse } from './flash';
@@ -141,9 +142,19 @@ export const startBasinModule: SceneryModule = (ctx) => {
     talus(g, p.x - f0.rx * side * 3.6, gy - 0.4, p.z - f0.rz * side * 3.6, 2.4, 5, 0.9, rnd);
     const iron = surf('rustSteel', p.x, p.z, true);
     for (const h of [8, 20, top - e.y - 5]) iron.cylAt(p.x, e.y + h, p.z, 5.3, 5.2, 0.95, 12, 'none');
-    // a slim warm seam down the inside face
-    const inner = site(ctx, 0, side * (hw + 6.8 - 5.15), 0);
-    ctx.kit.emissive(PAL.gate, 1.7, p.x, p.z).boxAt(inner.x, e.y + 15.5, inner.z, 0.25, 21, 0.42, p.yaw);
+    // lamps up the inside face: three big caged lanterns on braced iron arms, one in each bay between the collars (a single lit
+    // bar up the whole pylon read as a neon tube, not as part of a harbour)
+    const full = ctx.quality !== 'medium' && ctx.quality !== 'low';
+    const lampU = hw + 1.35;
+    for (const h of [3.6, 13.4, 24.8]) {
+      const at = { ...site(ctx, 0, side * lampU, 0) };
+      const mid = { ...site(ctx, 0, side * (lampU + 1.25), 0) };
+      const y = e.y + h;
+      iron.boxAt(mid.x, y - 0.16, mid.z, 2.9, 0.3, 0.44, p.yaw);
+      if (full) iron.boxAt(mid.x, y - 1.05, mid.z, 3.0, 0.2, 0.24, p.yaw, 0, -side * 0.6);
+      cagedLantern(iron, ctx.kit.emissive(PAL.gate, 3.1, at.x, at.z), at.x, y, at.z, 2.25, p.yaw, full);
+      halos.push({ x: at.x, y: y + 0.85, z: at.z, vx: 0, vy: 0, vz: 0, size: 6.4, life: 1, phase: 0, seed: (h * 0.037 + side * 0.17 + 0.4) % 1 });
+    }
     // the crown: an iron fire bowl
     iron.cylAt(p.x, top - 0.7, p.z, 1.8, 4.2, 2.1, 10, 'bottom');
     iron.cylAt(p.x, top + 1.3, p.z, 4.35, 4.6, 0.5, 10, 'none');

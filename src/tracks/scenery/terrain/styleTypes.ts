@@ -146,8 +146,11 @@ export interface SkylightSpec {
   rise: number;
 }
 
-/** Main-line (or branch) distance range on one side (0 = both) where the generic wall is omitted. */
-export interface SkipRange { branch: number; s0: number; s1: number; side: -1 | 0 | 1 }
+/**
+ * Main-line (or branch) distance range on one side (0 = both) where the generic wall is omitted. `whole` (opt-in): the land beyond the
+ * wall's crest and its fall-away go too, not just the face (a side that runs out into another channel's open water).
+ */
+export interface SkipRange { branch: number; s0: number; s1: number; side: -1 | 0 | 1; whole?: boolean }
 
 export interface BackdropSpec {
   kind: 'islands' | 'ring';

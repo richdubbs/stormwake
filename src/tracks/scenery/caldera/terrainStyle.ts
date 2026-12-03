@@ -26,6 +26,9 @@ import { calderaSecretMouths, calderaSecretOmit, ledgeShelfEnd } from './secrets
 import { CALDERA_ROUTE_BRANCH } from '../../layouts/caldera/routes';
 import { CAVERN_SHELL, SECTORS, calderaS, calderaWorld } from '../../layouts/caldera/landmarks';
 
+/** Geyser Ledge distance from which the route's left half lies out in the main channel (measured against the layout's water). */
+const LEDGE_OPEN_FROM_S = 319.5;
+
 /** The island of the whirlpool: centre and top height (the rig stands on it, whirlpool.ts / rig.ts read these). */
 export const ISLAND = (() => {
   const a = calderaWorld(SECTORS.whirlpoolSlingshot.s0 + 4);
@@ -287,9 +290,16 @@ export const calderaTerrainStyle: TerrainStyle = {
     return branch === CALDERA_ROUTE_BRANCH.ledge ? [ledgeShelfEnd() + 0.8] : [];
   },
 
-  /** The main's wall face is cut over each level route's doorway mouth (the secrets agent's `calderaSecretMouths`); ./mouths.ts stands rock there. */
+  /**
+   * The main's wall face is cut over each level route's doorway mouth (the secrets agent's `calderaSecretMouths`); ./mouths.ts stands
+   * rock there. And the Geyser Ledge's inner face is cut where the route has run out into the main channel: from there on it stood in
+   * the cavern's open water as a thin upright panel of rock with nothing to hold it.
+   */
   skips(): SkipRange[] {
-    return calderaSecretMouths().map((m): SkipRange => ({ branch: 0, s0: m.s0, s1: m.s1, side: m.side }));
+    return [
+      ...calderaSecretMouths().map((m): SkipRange => ({ branch: 0, s0: m.s0, s1: m.s1, side: m.side })),
+      { branch: CALDERA_ROUTE_BRANCH.ledge, s0: LEDGE_OPEN_FROM_S, s1: 10_000, side: -1, whole: true },
+    ];
   },
 
   tunnel(def: TunnelDef): TunnelStyle {

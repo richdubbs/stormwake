@@ -20,7 +20,7 @@ import { LAMP_MAX_HZ, registerPattern } from '../../../../core/flashSafety';
 import { createTrackSample } from '../../../../core/types';
 import type { GeoBuilder } from '../../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, PartBounds, TrackFrame } from '../../kit/types';
-import { column } from '../art/geo';
+import { boulder, column } from '../art/geo';
 import { cagedLantern } from '../art/lamp';
 import type { LavaBatch, LavaKind } from '../art/lava';
 import { rock } from '../art/materials';
@@ -94,12 +94,19 @@ export { LAMP_MAX_HZ };
 const frameOf = (ctx: BuildContext, branch: number, s: number, u: number, h: number, out: TrackFrame): TrackFrame => ctx.frame(branch, s, u, h, out);
 
 /**
- * One edge lantern: a stub of rock out of the water and a small caged iron lantern on it (art/lamp.ts). The glass is the same HDR
- * colour and intensity as every route lamp (the brightness floor); it is small and housed, so it does not bloom into a blob.
+ * One edge lantern: a small stack of rock breaking the water and a caged iron lantern on its tallest shaft (art/lamp.ts). The
+ * glass is the same HDR colour and intensity as every route lamp (the brightness floor). The stack is broad enough to read as
+ * rock under the glow: on one thin stem the lamp looked like a bulb floating by itself in open water.
  */
 export function lantern(rockSink: GeoBuilder, iron: GeoBuilder, glass: GeoBuilder, x: number, y: number, z: number, yaw: number, full = true): void {
-  column(rockSink, x, y - 0.5, z, 0.34, 1.14, 1, yaw);
-  cagedLantern(iron, glass, x, y + 0.6, z, 0.9, yaw, full);
+  column(rockSink, x, y - 0.6, z, 0.46, 1.24, 1, yaw);
+  if (full) {
+    const c = Math.cos(yaw + 2.2);
+    const s = Math.sin(yaw + 2.2);
+    column(rockSink, x + c * 0.5, y - 0.6, z + s * 0.5, 0.34, 0.98, 0, yaw + 0.7);
+    boulder(rockSink, x - c * 0.36, y - 0.08, z - s * 0.36, 0.7, 0.34, 0.56, 2, yaw + 1.3);
+  }
+  cagedLantern(iron, glass, x, y + 0.64, z, 0.98, yaw, full);
 }
 
 /** Lit lanterns on both water edges of a route between route distances s0 and s1. Returns how many were set. */

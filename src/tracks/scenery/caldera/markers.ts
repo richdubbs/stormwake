@@ -264,8 +264,49 @@ function buildStud(ctx: BuildContext, st: StudSpec, i: number): void {
   if (ctx.quality === 'low' && Math.floor(i / 2) % 4 !== 0) return;
   if (ctx.quality === 'high' && Math.floor(i / 2) % 5 === 4) return;
   const col = st.side < 0 ? PAL.left : PAL.right;
-  // a squat glowing shard, four facets: there are nearly two thousand of them
-  ctx.kit.emissive(col, LANTERN_I.stud, st.x, st.z).add(studGeo(), xf(st.x, st.y - 0.14, st.z, 0.4, 0.36, 0.32, st.yaw + 0.4));
+  const open = studInOpenWater(ctx, st);
+  // out in open water the shard stands on a stump of rock breaking the surface: bare, it read as a bulb floating by itself
+  if (open) {
+    // (its crown stands half a metre clear of the water, and the swell washes round it)
+    rock(ctx, 'basalt', st.x, st.z, st.y - 0.25, false).add(stumpGeo(), xf(st.x, st.y - 1.05, st.z, 0.74, 1.37, 0.64, st.yaw + st.s));
+  }
+  // a squat glowing shard, four facets: there are nearly two thousand of them (the raised ones burn a little lower, so the shard
+  // and its stump keep their shapes through the bloom)
+  ctx.kit.emissive(col, open ? LANTERN_I.stud * 0.72 : LANTERN_I.stud, st.x, st.z)
+    .add(studGeo(), xf(st.x, st.y + (open ? 0.22 : -0.14), st.z, 0.4, 0.36, 0.32, st.yaw + 0.4));
+}
+
+/** True when a stud has water under it and no bank within a couple of metres behind it (the cave, the open basins). */
+export function studInOpenWater(ctx: BuildContext, st: StudSpec): boolean {
+  if (inCave(ctx, st.s)) return true;
+  const f = site(ctx, st.s, 0, 0);
+  const water = st.y - 0.25;
+  if (ctx.ground.heightAt(st.x, st.z) > water - 0.2) return false;
+  return ctx.ground.heightAt(st.x + f.rx * st.side * 2.4, st.z + f.rz * st.side * 2.4) < water - 0.1;
+}
+
+let stump: THREE.BufferGeometry | null = null;
+/** An uneven five-sided stump (no base): radius about 1 at the foot and 0.6 at its tilted crown, 1 tall. 13 triangles. */
+function stumpGeo(): THREE.BufferGeometry {
+  if (stump) return stump;
+  const foot: Array<[number, number, number]> = [];
+  const crown: Array<[number, number, number]> = [];
+  for (let k = 0; k < 5; k++) {
+    const a = (k / 5) * Math.PI * 2;
+    const r = 1 + 0.28 * Math.sin(k * 2.7 + 0.6);
+    foot.push([Math.cos(a) * r, 0, Math.sin(a) * r]);
+    crown.push([Math.cos(a + 0.25) * r * 0.6, 0.94 + 0.09 * Math.sin(k * 1.9), Math.sin(a + 0.25) * r * 0.6]);
+  }
+  const v: number[] = [];
+  for (let k = 0; k < 5; k++) {
+    const n = (k + 1) % 5;
+    v.push(...foot[k]!, ...crown[n]!, ...foot[n]!, ...foot[k]!, ...crown[k]!, ...crown[n]!);
+  }
+  for (let k = 1; k < 4; k++) v.push(...crown[0]!, ...crown[k + 1]!, ...crown[k]!);
+  stump = new THREE.BufferGeometry();
+  stump.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  stump.computeVertexNormals();
+  return stump;
 }
 
 let stud: THREE.BufferGeometry | null = null;

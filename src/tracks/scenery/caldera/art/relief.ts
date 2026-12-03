@@ -45,7 +45,14 @@ export function wallRelief(ctx: BuildContext, branch: number, s0: number, s1: nu
   /** |u| of the wall's face at height h over the water, or -1 where no face stands there (open water, or far back). */
   const face = (s: number, h: number, hw: number): number => {
     const u = branch === 0 ? wallAt(ctx, s, side, h) : branchFace(ctx, branch, s, side, h, hw);
-    return u < 0 || u > hw + 10 ? -1 : Math.max(hw, u);
+    if (u < 0 || u > hw + 10) return -1;
+    // where a hidden route runs out into the main channel, what the terrain calls its face stands in open water: dressing set
+    // there hung in the air (slabs and a forked thread of lava with nothing behind them)
+    if (branch !== 0) {
+      const p = frame(s, side * Math.max(hw, u));
+      if (mainClearance(ctx.spline, p.x, p.z) < 1.5) return -1;
+    }
+    return Math.max(hw, u);
   };
   const clear = (x: number, y: number, z: number, r: number): boolean =>
     !blocksRoute(ctx, x, y + 1, z, r * 0.4) && (branch === 0 || mainClearance(ctx.spline, x, z) >= r);
@@ -97,6 +104,8 @@ export function wallRelief(ctx: BuildContext, branch: number, s0: number, s1: nu
         const u = Math.max(y < 5 ? hw + rz * 0.72 : hw + 0.2, back + rz * 0.25 - 0.35 * n);
         const p = { ...frame(so, side * u) };
         if (y < 5 && !clear(p.x, p.y, p.z, rz)) continue;
+        if (branch !== 0 && mainClearance(ctx.spline, p.x, p.z) < rz + 0.5) continue;
+        if (branch === 0 && y >= 5 && blocksRoute(ctx, p.x, p.y + y, p.z, rz * 0.4)) continue;
         boulder(rock(ctx, 'basalt', p.x, p.z, p.y, objectShadows(ctx)), p.x, p.y + y + (rnd() - 0.5) * 0.7, p.z, rx, ry, rz, Math.floor(rnd() * 4), yaw + (rnd() - 0.5) * 0.4, (rnd() - 0.5) * 0.24);
       }
     }
@@ -108,8 +117,10 @@ export function wallRelief(ctx: BuildContext, branch: number, s0: number, s1: nu
       if (clear(p.x, p.y, p.z, r)) boulder(rock(ctx, 'basalt', p.x, p.z, p.y, false), p.x, p.y - 0.15 + rnd() * 0.25, p.z, r * 1.25, r * (0.55 + rnd() * 0.5), r, Math.floor(rnd() * 4), rnd() * 6, (rnd() - 0.5) * 0.6);
     }
     // ── a forked fissure sunk beside the buttress ──
-    if (o.lava && rnd() < (o.fissures ?? 0.3) && face(s - girth * 2.4 - 0.6, top * 0.5, hw) >= 0) {
-      fissure(ctx, o.lava, branch, s - girth * 2.4 - 0.6, side, 0.15, top * (0.4 + rnd() * 0.4), 0.34 + rnd() * 0.22, rnd, face);
+    // (the whole span of a fissure, trunk and forks, needs rock behind it)
+    const crack = s - girth * 2.4 - 0.6;
+    if (o.lava && rnd() < (o.fissures ?? 0.3) && [-5, -2.5, 0, 2.5, 5].every((d) => face(crack + d, top * 0.5, hw) >= 0)) {
+      fissure(ctx, o.lava, branch, crack, side, 0.15, top * (0.4 + rnd() * 0.4), 0.34 + rnd() * 0.22, rnd, face);
     }
   }
   return bays;

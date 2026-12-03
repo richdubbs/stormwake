@@ -374,6 +374,8 @@ export function buildChannels(
       }
       return false;
     };
+    // (a side cut `whole` by the style loses its skirt as well)
+    const wholeSkip = (side: -1 | 1, a: number, b: number): boolean => skips.some((sk) => sk.whole === true && sk.branch === branch && (sk.side === 0 || sk.side === side) && a >= sk.s0 - 1e-3 && b <= sk.s1 + 1e-3);
     const floorKeys = modeFilter(rows.map((_, i) => matId(floorMat(i)) * 2 + (rows[i]!.tunnel >= 0 ? 1 : 0)), 4);
     const floorKey = (i: number): number => floorKeys[i]!;
     const floorCull = quadCuller(faces, branch, rows, fpts, Nf, R, true);
@@ -394,7 +396,7 @@ export function buildChannels(
           // front face = (up x along s) = the LEFT of the line: the u = -hw skirt faces outward as is, the other one is flipped
           emitter.add({ rows: R, cols: 2, pts: skirts[si2]!.pts, wys: skirts[si2]!.wys }, {
             r0, r1, c0: 0, c1: 1, flip: si2 === 1, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
-            skip: (r) => underRun[r] !== 1 || underRun[r + 1] !== 1 || omit[r] === 1 || omit[r + 1] === 1 || floorCull(r, si2 === 0 ? 0 : Nf - 2) || skirtHit(skirts[si2]!.pts, r),
+            skip: (r) => underRun[r] !== 1 || underRun[r + 1] !== 1 || omit[r] === 1 || omit[r + 1] === 1 || floorCull(r, si2 === 0 ? 0 : Nf - 2) || skirtHit(skirts[si2]!.pts, r) || wholeSkip(si2 === 0 ? -1 : 1, rows[r]!.s, rows[r + 1]!.s),
             label: `skirt b${branch} ${si2 === 0 ? 'L' : 'R'}`,
             ground: false, cover: false,
           });
@@ -413,7 +415,7 @@ export function buildChannels(
       const skipRow = new Uint8Array(R);
       for (const sk of skips) {
         if (sk.branch !== branch || (sk.side !== 0 && sk.side !== side)) continue;
-        for (let i = 0; i < R; i++) if (rows[i]!.s >= sk.s0 - 1e-3 && rows[i]!.s <= sk.s1 + 1e-3) skipRow[i] = 1;
+        for (let i = 0; i < R; i++) if (rows[i]!.s >= sk.s0 - 1e-3 && rows[i]!.s <= sk.s1 + 1e-3) skipRow[i] = sk.whole ? 2 : Math.max(1, skipRow[i]!);
       }
       const tc0 = performance.now();
       for (let i = 0; i < R; i++) {
@@ -457,7 +459,7 @@ export function buildChannels(
       const skipQuad = (r: number, col: number): boolean => {
         if (omit[r] === 1 || omit[r + 1] === 1) return true;
         // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues
-        if (skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol) return true;
+        if (skipRow[r]! > 0 && skipRow[r + 1]! > 0 && (col < crestCol || (skipRow[r] === 2 && skipRow[r + 1] === 2))) return true;
         if (skylights.length > 0) {
           // leave the top of every skylight shaft open: drop ribbon quads that contain the shaft axis or have a corner /
           // their centre inside the funnel mouth (large outer quads are tested with the point-in-triangle rule)
@@ -487,7 +489,7 @@ export function buildChannels(
         return false;
       };
       // the omitted mouth face is still ground for height queries (no void in `ground.heightAt` beside a tunnel mouth)
-      const mouthFace = (r: number, col: number): boolean => skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol;
+      const mouthFace = (r: number, col: number): boolean => skipRow[r]! > 0 && skipRow[r + 1]! > 0 && (col < crestCol || (skipRow[r] === 2 && skipRow[r + 1] === 2));
       for (const [r0, r1] of segmentRows(R, wallKey, (i) => rows[i]!.s, rowChunk)) {
         const mid = rows[(r0 + r1) >> 1]!;
         const m = specOfKey.get(wallKey(r0))!;
