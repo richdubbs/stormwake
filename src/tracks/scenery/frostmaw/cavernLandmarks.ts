@@ -144,7 +144,8 @@ function chamber(ctx: BuildContext, tun: Tunnel, owned: Owned, rnd: () => number
       if (grown < 0.9) continue;
       const m = new THREE.Matrix4().compose(from, turn, new THREE.Vector3(1, 1, 1));
       // most carry the colour; between them clear ice, so the sheaf has a body
-      if (k % 4 !== 3) shard(ctx.kit.custom((violet ? k % 3 !== 2 : k % 3 === 2) ? amethyst : aqua, root.x, root.z, false), m, wide, wide * 0.55, grown, 6, rnd, 0.08, 1);
+      const hue = ctx.q.detail <= 0.55 || (violet ? k % 3 !== 2 : k % 3 === 2) ? amethyst : aqua;
+      if (k % 4 !== 3) shard(ctx.kit.custom(hue, root.x, root.z, false), m, wide, wide * 0.55, grown, 6, rnd, 0.08, 1);
       else shard(ctx.kit.custom(mats.ice, root.x, root.z, false), m, wide * 1.2, wide * 0.6, grown * 0.8, 6, rnd, 0.14, 1);
     }
     const l = mainFrame(ctx, s + 2.5, side * (hw - 2.4), Math.max(2.4, h));

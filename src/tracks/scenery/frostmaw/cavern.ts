@@ -23,13 +23,14 @@ import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import { fbm3 } from '../kit/noise';
 import { buildCavernLandmarks } from './cavernLandmarks';
 import { rootAt, sunk } from './cavernRoof';
-import { cluster, crag, drape, lobe, pendant } from './forms';
+import { cluster, drape, lobe, pendant } from './forms';
 import { PAL, Owned, TAU, auroraMaterial, mainFrame, shared, slowPulse, worldMesh } from './kit';
 import { caveUnderMaterial } from './materials';
 import { lamp } from './props';
 import { gridFacing } from './secrets/exterior';
+import { horn } from './secrets/headland';
 import { sharedOf } from './secrets/kit';
-import { boulder, facets, floeSlab, icicleAt, shard } from './shapes';
+import { facets, floeSlab, icicleAt, shard } from './shapes';
 import { frostTextures } from './textures';
 
 type Tunnel = NonNullable<BuildContext['terrain']['tunnels'][number]>;
@@ -228,18 +229,24 @@ function formations(ctx: BuildContext, tun: Tunnel, rnd: () => number): void {
   }
 }
 
-/** [lateral m, forward of the mouth m, foot and summit over the water m, half axes, rock (else ice), lean of the summit m]. */
-type Mass = readonly [number, number, number, number, number, number, boolean, number];
+/** [lateral m, forward of the mouth m, foot and summit over the water m, half axes, lean of the summit m]. */
+type Mass = readonly [number, number, number, number, number, number, number];
+
+/** The overhang's cross-section from the vault's edge out over the lip, up its face and back into the hill: [outward m, forward m]. */
+const BROW: ReadonlyArray<readonly [number, number]> = [
+  [0.1, -0.5], [0.3, 1.0], [0.7, 2.5], [1.5, 3.4], [2.6, 3.7], [3.7, 3.2], [4.9, 2.9], [6.1, 2.0], [7.1, 0.6], [7.8, -1.6], [7.6, -4.4], [6.4, -7.6],
+];
 
 /**
- * One mouth of the cavern: a ragged, thick brow of rock and ice round the opening, far heavier on one shoulder than the other;
- * stratified crags standing on it and beside it that break the roof's outline and run it into both walls; fused ice hanging from
- * its lip, the outermost columns standing in the water.
+ * One mouth of the cavern: a single thick overhang of broken glacier ice round the opening, far heavier on one shoulder than the
+ * other, snow lying on whatever of it faces up and a few contorted bands of dark rock caught in its upper face; it runs out into
+ * the cliffs at both feet, with a serac tower and a rock horn beside it. Under the lip hang a few clusters of icicles of very
+ * different size and two heavy drapes; the outermost columns stand in the water.
  */
 function mouth(ctx: BuildContext, tun: Tunnel, s: number, dir: 1 | -1, rnd: () => number): void {
   const mats = shared(ctx);
   const clear = sharedOf(ctx).clear;
-  const n = 44;
+  const n = ctx.q.detail > 0.9 ? 68 : ctx.q.detail > 0.55 ? 52 : 40;
   const o = outline(tun, s, n);
   const f = mainFrame(ctx, s, 0, 0);
   const hw = tun.halfWidthAt(s);
@@ -248,8 +255,10 @@ function mouth(ctx: BuildContext, tun: Tunnel, s: number, dir: 1 | -1, rnd: () =
   // the heavy shoulder: the left one at the way in, the right one at the way out
   const big: 1 | -1 = dir < 0 ? -1 : 1;
   const heart = big < 0 ? 0.27 : 0.73;
-  const profile: ReadonlyArray<readonly [number, number]> = [[0.15, -0.35], [0.5, 1.2], [1.9, 2.8], [2.5, 1.5], [4.3, 3.0], [6.0, 1.2], [6.2, -1.2], [7.2, -3.8]];
-  const rows = profile.length;
+  // the way out lies under the channel that crosses over it: there the lip is slighter, takes no snow and carries nothing on top
+  const above = clear.lowestOther(f.cx, f.cz, 0, s, 12);
+  const covered = above > f.cy + 10 && above < f.cy + 60;
+  const rows = BROW.length;
   const ring = new Float32Array(rows * (n + 1) * 3);
   for (let i = 0; i <= n; i++) {
     const px = o[i * 3]!; const py = o[i * 3 + 1]!; const pz = o[i * 3 + 2]!;
@@ -257,134 +266,158 @@ function mouth(ctx: BuildContext, tun: Tunnel, s: number, dir: 1 | -1, rnd: () =
     const l = Math.hypot(dx, dy, dz) || 1;
     dx /= l; dy /= l; dz /= l;
     const t = i / n;
-    const thick = 0.42 + 1.35 * Math.max(0, fbm3(i * 0.27 + s, 2.9, 1.3, 2) - 0.22) + 0.95 * Math.exp(-(((t - heart) / 0.17) ** 2));
-    const foot = Math.abs(t - 0.5) > 0.36;
-    profile.forEach(([out, fwd], r) => {
-      const k = fbm3(i * 0.31 + r * 2.9 + s, r * 3.1, 4.4, 2) - 0.5;
-      const k2 = fbm3(i * 0.66 + s, r * 2.1, 9.7, 2) - 0.5;
-      let grow = r === 0 ? 0 : out * thick + k * 5.4 + k2 * 2.8 - out;
-      if (foot) grow = Math.max(grow, -0.2);
-      const ahead = r === 0 || r === rows - 1 ? fwd : fwd * (0.55 + 0.5 * thick) + k2 * 4.2;
+    const thick = 0.62 + 0.75 * Math.max(0, fbm3(t * 5.2 + s, 2.9, 1.3, 2) - 0.25) * 2 + 0.7 * Math.exp(-(((t - heart) / 0.2) ** 2));
+    // toward its feet it spreads out sideways into the cliffs on either hand
+    const spread = Math.pow(Math.max(0, (Math.abs(t - 0.5) - 0.24) / 0.26), 1.5);
+    BROW.forEach(([reach, ahead0], r) => {
+      const out = covered ? reach * 0.5 : reach;
+      const fwd = covered ? ahead0 * 0.7 : ahead0;
+      const body = (r < 2 ? 0.3 : 1) * (covered ? 0.55 : 1);
+      const lumps = fbm3(t * 11 + s * 0.1, r * 0.47, 4.4, 3) - 0.5;
+      const knobs = fbm3(t * 29 + 3, r * 1.15 + s, 9.7, 2) - 0.5;
+      // upright ribs and clefts down its face, so it is fluted ice and never courses of masonry
+      const rib = Math.abs(Math.sin(i / n * 61 + fbm3(t * 7, r * 0.18, 5.1, 2) * 9)) - 0.55;
+      let grow = r === 0 ? 0 : out * (thick - 1) + (lumps * 4.4 + knobs * 2.1) * body + spread * out * 0.95;
+      grow = Math.max(grow, -0.2 - Math.max(0, out - 1) * 0.3);
+      const ahead = r === 0 || r === rows - 1 ? fwd : fwd * (0.6 + 0.4 * thick) + (fbm3(t * 8, r * 0.38 + 7, s, 2) - 0.5) * 5.2 * body + rib * 1.25 * body + knobs * 1.2;
       const x = px + dx * (out + grow) + tx * ahead;
       const z = pz + dz * (out + grow) + tz * ahead;
-      const raw = py + dy * (out + grow) + (r === 0 ? 0 : k2 * 1.6);
+      const raw = py + dy * (out + grow) + (r === 0 ? 0 : knobs * 1.5);
       const y = r === 0 ? raw : Math.max(sunk(ctx, s, x, z, raw, 1.4), py);
       const blocked = r > 0 && clear.blockedByOthers(x, y, z, 1.4, 0, s, undefined, 160, 1.4);
       ring.set(blocked ? [px, py, pz] : [x, y, z], (r * (n + 1) + i) * 3);
     });
   }
-  // flat-faced, in runs of rock and runs of ice, so every boundary between them is a crisp one
   const at = (r: number, i: number): [number, number, number] => { const k = (r * (n + 1) + i) * 3; return [ring[k]!, ring[k + 1]!, ring[k + 2]!]; };
-  let vote = 0;
   const e1 = new THREE.Vector3(); const e2 = new THREE.Vector3();
+  const normalOf = (a: readonly number[], b: readonly number[], c: readonly number[]): THREE.Vector3 => {
+    e1.set(b[0]! - a[0]!, b[1]! - a[1]!, b[2]! - a[2]!);
+    e2.set(c[0]! - a[0]!, c[1]! - a[1]!, c[2]! - a[2]!);
+    return e1.cross(e2);
+  };
+  let vote = 0;
   for (let r = 0; r + 1 < rows; r++) {
     for (let i = 0; i < n; i++) {
-      const a = at(r, i); const bb = at(r, i + 1); const c = at(r + 1, i);
-      e1.set(bb[0] - a[0], bb[1] - a[1], bb[2] - a[2]);
-      e2.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
-      e1.cross(e2);
-      vote += Math.sign(e1.x * (a[0] - f.cx + tx * 6) + e1.y * (a[1] - centre) + e1.z * (a[2] - f.cz + tz * 6));
+      const a = at(r, i);
+      const nm = normalOf(a, at(r, i + 1), at(r + 1, i));
+      vote += Math.sign(nm.x * (a[0] - f.cx + tx * 6) + nm.y * (a[1] - centre) + nm.z * (a[2] - f.cz + tz * 6));
     }
   }
-  let rocky = rnd() < 0.5;
-  let left = 0;
-  const parts: [number[], number[]] = [[], []];
+  // 0 clear ice of the lip's underside, 1 glacier ice, 2 snow, 3 rock caught in it
+  const parts: [number[], number[], number[], number[]] = [[], [], [], []];
   for (let i = 0; i < n; i++) {
-    if (left <= 0) { rocky = !rocky; left = rocky ? 3 + Math.floor(rnd() * 6) : 4 + Math.floor(rnd() * 9); }
-    left--;
-    const out = parts[rocky ? 1 : 0];
     for (let r = 0; r + 1 < rows; r++) {
       const a = at(r, i); const bb = at(r, i + 1); const c = at(r + 1, i); const d = at(r + 1, i + 1);
-      if (vote > 0) out.push(...a, ...bb, ...c, ...bb, ...d, ...c);
-      else out.push(...a, ...c, ...bb, ...bb, ...c, ...d);
+      for (const tri of vote > 0 ? [[a, bb, c], [bb, d, c]] : [[a, c, bb], [bb, c, d]]) {
+        const nm = normalOf(tri[0]!, tri[1]!, tri[2]!).normalize();
+        const t = (i + 0.5) / n;
+        // (rock only as a ragged buttress low in the heavy shoulder: laid along the crown it read as a stone deck)
+        const seam = r >= 4 && r <= 8 && Math.abs(t - heart - big * 0.14 - (fbm3(r * 0.8, 1.9, s * 0.1, 2) - 0.5) * 0.1) < 0.075;
+        const kind = r >= 3 && nm.y > 0.5 && !covered ? 2 : r < 3 || covered ? 0 : seam ? 3 : 1;
+        for (const v of tri) parts[kind]!.push(v[0]!, v[1]!, v[2]!);
+      }
     }
   }
-  const iceRim = ctx.kit.terrain('yachtWhite', f.cx, f.cz);
-  iceRim.waterY = f.cy;
-  facets(iceRim, IDENTITY, parts[0]);
-  const rockRim = ctx.kit.terrain('rock', f.cx, f.cz);
-  rockRim.waterY = f.cy;
-  facets(rockRim, IDENTITY, parts[1]);
+  const belly = ctx.kit.customTerrain(mats.drape, f.cx, f.cz);
+  belly.waterY = f.cy;
+  facets(belly, IDENTITY, parts[0]);
+  const face = ctx.kit.terrain('yachtWhite', f.cx, f.cz);
+  face.waterY = f.cy;
+  facets(face, IDENTITY, parts[1]);
+  // (on the lowest setting the glacier's own snow stands in for it: one draw less)
+  const snow = ctx.q.detail > 0.55 ? ctx.kit.customTerrain(mats.cap, f.cx, f.cz) : ctx.kit.terrain('yachtWhite', f.cx, f.cz);
+  snow.waterY = f.cy;
+  facets(snow, IDENTITY, parts[2]);
+  const stone = ctx.kit.terrain('rock', f.cx, f.cz);
+  stone.waterY = f.cy;
+  facets(stone, IDENTITY, parts[3]);
 
   const world = (u: number, ahead: number): [number, number] => [f.cx + f.rx * u + tx * ahead, f.cz + f.rz * u + tz * ahead];
   const beside = (side: number, half: number, more = 0): number => side * (hw + half * 1.28 + more);
+  // serac towers shouldering into it from both sides and one broken crown set back over the heavy shoulder
   const masses: readonly Mass[] = [
-    [beside(big, 6.4), -0.8, -2, 30, 6.4, 6.0, false, -big * 4.2],
-    [beside(big, 7.0, 7), -8, -2, 40, 7.0, 7.6, true, -big * 2.2],
-    [big * hw * 0.7, -2.4, 10.6, 25.5, 6.4, 4.2, true, -big * 2.2],
-    [big * hw * 0.47, -3.8, 12.4, 21.5, 4.6, 3.6, false, big * 0.8],
-    [-big * hw * 0.17, -3.8, 13.0, 23.5, 4.2, 3.4, false, big * 2.0],
-    [-big * hw * 0.34, -5.0, 12.6, 18.0, 3.6, 3.0, true, -big * 0.6],
-    [big * hw * 0.1, -6.0, 13.2, 17.4, 5.0, 3.4, true, 0],
-    [beside(-big, 4.2), 0.2, -2, 17.5, 4.2, 4.8, false, big * 2.2],
-    [beside(-big, 5.4, 6.5), -4.8, -2, 29, 5.4, 5.8, true, big * 2.8],
-    [-big * hw * 0.72, -3.4, 9.4, 17.4, 4.6, 3.6, true, big * 0.4],
+    [beside(big, 6.4), -1.8, -2, 29, 6.4, 6.0, -big * 4.2],
+    [beside(-big, 4.4, 1.5), -1.2, -2, 19, 4.4, 4.8, big * 2.2],
+    [big * hw * 0.62, -8.5, 11, 23.5, 6.2, 4.6, -big * 2.6],
+    [big * hw * 0.34, -9.5, 12, 19.5, 4.4, 3.8, big * 1.2],
+    [-big * hw * 0.42, -10, 11.5, 18, 4.8, 3.6, -big * 1.4],
   ];
-  masses.forEach(([u, ahead, h0, h1, rx, rz, stony, lean], k) => {
+  masses.forEach(([u, ahead, h0, h1, rx, rz, lean], k) => {
+    if (covered && h0 > 0) return;
     const [x, z] = world(u, ahead);
     // never into another channel's air: try it lower before giving it up
     for (const part of [1, 0.74, 0.55]) {
       const top = Math.min(h0 + (h1 - h0) * part, sunk(ctx, s, x, z, f.cy + h1, Math.max(rx, rz)) - f.cy);
       if (top - h0 < 2.5 || clear.blockedColumn(x, z, f.cy + h0, f.cy + top, Math.max(rx, rz), 0, s)) continue;
-      const g = ctx.kit.terrain(stony ? 'rock' : 'yachtWhite', x, z);
-      g.waterY = f.cy;
-      crag(g, {
-        x, z, y0: f.cy + h0, y1: f.cy + top, rx, rz, yaw: f.yaw + (k % 3 - 1) * 0.35, seed: (s * 31 + k * 977) | 0,
-        layers: top - h0 > 20 ? 6 : top - h0 > 9 ? 4 : 3, sides: 9, leanX: f.rx * lean, leanZ: f.rz * lean,
-      });
+      horn(ctx.kit.terrain('yachtWhite', x, z), x, z, f.cy + h0, f.cy + top, Math.max(rx, rz), (s * 31 + k * 977) | 0, f.rx * lean, f.rz * lean, 10, 13);
       break;
     }
   });
-  // ridges of broken rock and ice running back over the roof from the mouth, so it is never a smooth dome
-  for (let k = 0; k < 7; k++) {
-    const back = 7 + rnd() * 20;
-    const at = s - dir * back;
+  // two horns of dark rock standing out of the hill behind
+  for (const [side, more, back, high, r] of [[big, 11, -9, 40, 6.2], [-big, 8, -7, 27, 4.6]] as const) {
+    const [x, z] = world(beside(side, r, more), back);
+    const top = Math.min(high, sunk(ctx, s, x, z, f.cy + high, r) - f.cy);
+    if (top < 12 || clear.blockedColumn(x, z, f.cy - 2, f.cy + top, r, 0, s)) continue;
+    horn(ctx.kit.terrain('rock', x, z), x, z, f.cy - 2, f.cy + top, r, (s * 13 + side * 101) | 0, f.rx * -side * 2.4, f.rz * -side * 2.4, 11, 12);
+  }
+  // ridges of broken ice running back over the roof from the mouth, so it is never a smooth dome
+  for (let k = 0; k < (covered ? 0 : 6); k++) {
+    const back = 12 + rnd() * 18;
+    const at2 = s - dir * back;
     const u = (rnd() * 2 - 1) * hw * 0.92;
-    const base = tun.roofHeightAt(at, u) + 1.6;
-    const g0 = mainFrame(ctx, at, u, 0);
-    const want = base + 3.5 + rnd() * rnd() * 8 + (Math.sign(u) === big ? 2 : 0);
-    const rx = 3 + rnd() * 3.4; const rz = 2.6 + rnd() * 3;
-    const high = Math.min(want, sunk(ctx, at, g0.x, g0.z, g0.y + want, Math.max(rx, rz)) - g0.y);
-    if (high - base < 1.5 || clear.blockedColumn(g0.x, g0.z, g0.y + base, g0.y + high, Math.max(rx, rz), 0, at)) continue;
-    const g = ctx.kit.terrain(rnd() < 0.55 ? 'rock' : 'yachtWhite', g0.x, g0.z);
-    g.waterY = g0.y;
-    crag(g, { x: g0.x, z: g0.z, y0: g0.y + base, y1: g0.y + high, rx, rz, yaw: rnd() * TAU, seed: (at * 19 + k * 311) | 0, layers: 3, sides: 8, leanX: (rnd() - 0.5) * 3, leanZ: (rnd() - 0.5) * 3 });
+    const base = tun.roofHeightAt(at2, u) + 1.6;
+    const g0 = mainFrame(ctx, at2, u, 0);
+    const want = base + 3.5 + rnd() * rnd() * 7 + (Math.sign(u) === big ? 2 : 0);
+    const r = 3.4 + rnd() * 3;
+    const high = Math.min(want, sunk(ctx, at2, g0.x, g0.z, g0.y + want, r) - g0.y);
+    if (high - base < 1.5 || clear.blockedColumn(g0.x, g0.z, g0.y + base, g0.y + high, r, 0, at2)) continue;
+    horn(ctx.kit.terrain('yachtWhite', g0.x, g0.z), g0.x, g0.z, g0.y + base - 1.5, g0.y + high, r, (at2 * 19 + k * 311) | 0, (rnd() - 0.5) * 3, (rnd() - 0.5) * 3, 7, 11);
   }
 
-  // fused ice hanging from the lip, and columns down to the water at its two feet
+  // columns down to the water at its two feet
   const ice = ctx.kit.customTerrain(mats.drape, f.cx, f.cz);
   ice.waterY = f.cy;
   const roof = (u: number): number => tun.roofHeightAt(s, Math.max(-hw + 0.6, Math.min(hw - 0.6, u)));
-  const lips: ReadonlyArray<readonly [number, number, number, number]> = [
-    [big * 0.41, 9.0, 8.9, 1.3], [-big * 0.52, 2.2, 8.4, 1.55], [-big * 0.07, 4.0, 10.0, 1.1], [big * 0.75, 5.4, 5.2, 1.4],
-  ];
-  lips.forEach(([share, width, low, girth], k) => {
-    const u0 = share * hw;
-    const [x, z] = world(u0, 1.9 + rnd() * 0.9);
-    drape(ice, {
-      x, z, ax: f.rx, az: f.rz, width, low: f.cy + low, radius: girth, depth: 1.5, seed: (s * 13 + k * 211) | 0, waterY: f.cy,
-      top: (t) => f.cy + roof(u0 + t) + 0.7,
-    });
-  });
   for (const side of [-1, 1] as const) {
     const stack: ReadonlyArray<readonly [number, number]> = side === big ? [[1.6, 2.1], [4.4, 1.3], [-0.6, 1.25]] : [[2.0, 1.4], [3.8, 0.8]];
     stack.forEach(([ahead, r], k) => {
       const [x, z] = world(side * (hw + 0.2 + r * 0.65), ahead);
       lobe(ice, {
-        x, z, top: f.cy + roof(side * (hw - 1.4)) + 1.6 - k * 1.3, bottom: f.cy - 0.9, r, seed: s * 0.37 + side * 3 + k * 11, waterY: f.cy,
+        x, z, top: f.cy + roof(side * (hw - 1.4)) + 2.4 - k * 1.3, bottom: f.cy - 0.9, r, seed: s * 0.37 + side * 3 + k * 11, waterY: f.cy,
         rows: 11, seg: 8, foot: true, yaw: f.yaw, squash: 1.2,
       });
     });
   }
-  // lumps of rock and ice breaking the lower edge of the lip, and icicles in bunches of very different sizes
-  for (let u = -hw * 0.78 + rnd() * 5; u < hw * 0.8; u += 4.5 + rnd() * 7) {
-    const sy = 0.8 + rnd() * 0.9;
-    const [x, z] = world(u, 1.2 + rnd() * 1.6);
-    const y = f.cy + Math.max(roof(u) + 0.45, 9.3 + sy * 1.2);
-    const g = ctx.kit.terrain(rnd() < 0.55 ? 'rock' : 'yachtWhite', x, z);
-    g.waterY = f.cy;
-    boulder(g, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() - 0.5, rnd() * TAU, rnd() - 0.5)), new THREE.Vector3(1.2 + rnd() * 1.6, sy, 1.1 + rnd())), s + u * 3.7, 0.5);
-    if (rnd() < 0.8) cluster(ice, x, y - sy * 0.55, z + 0, f.rx, f.rz, 3 + Math.floor(rnd() * 6), 1.4 + rnd() * 2, 0.9 + rnd() * rnd() * 3.6, f.cy + 8.4, rnd);
+  /** The lip's underside at lateral u: the column of the overhang that stands there. */
+  const lip = (u: number): [number, number, number] => {
+    let best = Infinity; let found = at(3, n >> 1);
+    for (let i = 0; i <= n; i++) {
+      const p = at(2, i);
+      const off = Math.abs((p[0] - f.cx) * f.rx + (p[2] - f.cz) * f.rz - u);
+      if (p[1] > f.cy + 7 && off < best) { best = off; found = p; }
+    }
+    return found;
+  };
+  // two heavy drapes of fused ice, one broad and one slight, grown out of the lip
+  for (const [k, share, width, low, girth] of [[0, big * 0.5, 8.5, 8.2, 1.5], [1, -big * 0.2, 3.2, 10.2, 0.9]] as const) {
+    const u0 = share * hw;
+    const root = lip(u0);
+    drape(ice, {
+      x: root[0], z: root[2], ax: f.rx, az: f.rz, width, low: f.cy + low, radius: girth, depth: 1.2, seed: (s * 13 + k * 211) | 0, waterY: f.cy,
+      top: (t) => Math.max(lip(u0 + t)[1] + 0.9, f.cy + roof(u0 + t) + 0.4),
+    });
+  }
+  // icicles in a few clusters of very different size, one great one among them, every tip sharp; bare lip between
+  const clusters: ReadonlyArray<readonly [number, number, number, number]> = [
+    [big * 0.66, 18, 6.5, 6.2], [big * 0.2, 5, 1.6, 1.5], [-big * 0.45, 13, 4.6, 3.9], [-big * 0.74, 4, 1.2, 1], [big * 0.01, 3, 0.9, 2.4],
+  ];
+  for (const [share, count, spread, longest] of clusters) {
+    const root = lip(share * hw + (rnd() - 0.5) * 2);
+    for (const [along, ahead, part] of [[0, 0, 1], [spread * 0.55, 0.7, 0.45], [-spread * 0.5, -0.6, 0.6]] as const) {
+      const x = root[0] + f.rx * along + tx * ahead; const z = root[2] + f.rz * along + tz * ahead;
+      const y = Math.max(lip(share * hw + along)[1], f.cy + 9) + 0.35;
+      cluster(ice, x, y, z, f.rx, f.rz, Math.max(2, Math.round(count * part)), spread * (0.5 + part * 0.5), longest * part, f.cy + 7.8, rnd);
+    }
   }
 }
 
