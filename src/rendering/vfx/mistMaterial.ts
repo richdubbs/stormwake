@@ -100,6 +100,7 @@ export function createMistLayer(
         const strength = select(own, float(0.96), float(0.85));
         const spread = select(own, float(0.08), float(0.8));
         opacity.mulAssign(chaseSeeThrough(u, center, distance, strength, spread));
+        opacity.mulAssign(u.cover);
       });
       vShade.assign(vec4(ageN, kind, opacity, c.w));
 

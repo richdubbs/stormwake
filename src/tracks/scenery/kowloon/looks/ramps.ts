@@ -343,42 +343,88 @@ function trainRamp(k: Kit): void {
   wake(k, w + 1.5);
 }
 
-/** The monorail's own fallen track beam: a precast deck on two box girders with both guide rails, snapped at the lip. */
+/**
+ * The monorail's own fallen track beam, so that it cannot be taken for a jetty: a dark track bed with timber ties, two running
+ * rails with their worn heads catching the light, the centre guide beam, a covered conductor rail down each side, the gratings
+ * and the girder's top flange; below the edges the girder's own section (a stepped flange on brackets, a deep stiffened web, a
+ * bottom flange), and at the lip the snapped end with its bent rails, torn beam and two mats of reinforcing bar. Everything on
+ * the deck lies within 4.5 cm of the wedge.
+ */
 function spanRamp(k: Kit): void {
   const { W, L: len, H, rnd } = k.r;
   const w = W / 2;
   const slope = Math.atan2(H, len);
   const run = Math.hypot(len, H);
-  deck(k, L.plain, 'rubbleGrey', -w, w, len / 2, -len / 2);
-  // precast joints, a ribbed walkway down each side and the two running rails on their sleeper plates
-  for (let z = len / 2 - 3; z > -len / 2 + 1; z -= 3.75) deck(k, L.plain, 'black', -w, w, z, z - 0.12, 0.012);
+  const foot = len / 2; const tip = -len / 2;
+  const rich = !k.draw.lite;
+  const strip = (layer: LayerId, paint: PaintName, x0: number, x1: number, lift: number, z0 = foot, z1 = tip): void => deck(k, layer, paint, x0, x1, z0, z1, lift, 0, 0);
+  /** A thin lit line lying along the whole deck, its top `top` above the plane. */
+  const glint = (color: string, intensity: number, x: number, width: number, top: number): void => lamp(k.glow, k.m, color, intensity, x, H / 2 + top - 0.006, 0, width, 0.012, run - 0.3, 0, slope);
+  deck(k, L.plain, 'slate', -w, w, foot, tip);
+  // the centre guide beam: a steel strip between two bright edges, bolted in lengths
+  strip(L.hull, 'steel', -0.55, 0.55, 0.008);
+  for (let z = foot - 2.6; z > tip + 1; z -= 3.4) strip(L.plain, 'black', -0.5, 0.5, 0.016, z, z - 0.14);
   for (const s of [-1, 1] as const) {
-    deck(k, L.shutter, 'steel', s < 0 ? -w + 0.2 : w - 1.9, s < 0 ? -w + 1.9 : w - 0.2, len / 2, -len / 2, 0.01);
-    for (let z = len / 2 - 1.2; z > -len / 2 + 0.6; z -= 1.5) part(k.draw, k.m, L.plain, 'rust', s * 2.35, k.y(z) + 0.012, z, 1.15, 0.05, 0.46, 0, slope);
-    for (const dx of [-0.22, 0.22]) part(k.draw, k.m, L.plain, 'panelWhite', s * 2.35 + dx, k.y(0.15), 0.15, 0.13, 0.09, run - 0.5, 0, slope);
-    // the box girder: deep webs with raking stiffeners and flanges
-    flank(k, L.plain, 'concrete', s * (w + 0.03), s, 0.02, 0.45, len / 2, -len / 2);
-    flank(k, L.hull, 'grey', s * (w - 0.22), s, 0.45, 2.35, len / 2, -len / 2);
-    flank(k, L.plain, 'teal', s * (w - 0.19), s, 1.05, 1.4, len / 2, -len / 2);
-    part(k.draw, k.m, L.plain, 'concreteWarm', s * (w - 0.1), H / 2 - 2.42, 0, 0.5, 0.28, run, 0, slope);
-    for (let z = len / 2 - 1.5, i = 0; z > -len / 2 + 1; z -= 2.2, i++) {
-      member(k.draw, k.m, L.plain, 'steel', [s * (w - 0.1), k.y(z) - (i % 2 ? 0.5 : 2.3), z], [s * (w - 0.1), k.y(z - 2.2) - (i % 2 ? 2.3 : 0.5), z - 2.2], 0.16);
+    const span = (a: number, b: number): [number, number] => [Math.min(s * a, s * b), Math.max(s * a, s * b)];
+    strip(L.plain, 'silver', ...span(0.55, 0.66), 0.022);
+    // the ties under each rail, close-set: this is a track, not a quay
+    for (let z = foot - 0.5; z > tip + 0.5; z -= rich ? 1.12 : 1.9) {
+      strip(L.planks, 'timber', ...span(0.82, 2.72), 0.014, z, z - 0.46);
+      if (rich) for (const x of [1.46, 1.9]) strip(L.plain, 'black', ...span(x, x + 0.14), 0.024, z - 0.1, z - 0.36);
     }
-    // torn rails and cables trailing from the snapped end into the water, all under the deck line
-    member(k.draw, k.m, L.plain, 'silver', [s * 2.35, H - 0.05, -len / 2], [s * (2.9 + rnd()), H - 1.5, -len / 2 - 1.8], 0.14);
-    let px = s * (w - 0.6); let py = H - 0.5; let pz = -len / 2;
+    // the running rail: a broad rusty foot and a bright head
+    strip(L.plain, 'rust', ...span(1.6, 1.9), 0.026);
+    strip(L.plain, 'silver', ...span(1.68, 1.82), 0.036);
+    glint('#a9cfff', 1.2, s * 1.75, 0.1, 0.043);
+    // the conductor rail under its orange cover, on insulators
+    for (let z = foot - 1.1; z > tip + 0.8; z -= 2.1) strip(L.plain, 'black', ...span(2.96, 3.56), 0.02, z, z - 0.3);
+    strip(L.plain, 'orange', ...span(3.12, 3.4), 0.034);
+    // the walkway: grating behind a safety line, and the girder's top flange with its splice plates
+    strip(L.plain, 'craneYellow', ...span(3.78, 3.92), 0.018);
+    strip(L.shutter, 'steel', ...span(3.92, w - 1.35), 0.012);
+    strip(L.plain, 'concreteWarm', ...span(w - 1.35, w), 0.008);
+    for (let z = foot - 1.8; z > tip + 1; z -= 3.75) {
+      strip(L.plain, 'steel', ...span(w - 1.1, w - 0.25), 0.018, z, z - 0.7);
+      strip(L.plain, 'black', ...span(3.92, w), 0.024, z - 1.6, z - 1.72);
+    }
+    // the girder's section, seen from the water: the flange edge, a stepped ledge on brackets, the stiffened web, the bottom flange
+    flank(k, L.plain, 'concreteWarm', s * (w + 0.02), s, 0.02, 0.34, foot, tip);
+    face(k.draw, k.m, L.plain, 'concrete', [s * w, k.y(foot) - 0.34, foot], [s * w, k.y(tip) - 0.34, tip], [s * (w + 0.66), k.y(foot) - 0.34, foot], [s * (w + 0.66), k.y(tip) - 0.34, tip], [0, 1, 0], [0, 0, len, 0.66]);
+    flank(k, L.hazard, 'concrete', s * (w + 0.66), s, 0.34, 0.5, foot, tip);
+    flank(k, L.plain, 'teal', s * (w + 0.66), s, 0.5, 0.72, foot, tip);
+    flank(k, L.hull, 'grey', s * (w + 0.06), s, 0.34, 2.5, foot, tip);
+    part(k.draw, k.m, L.plain, 'concreteWarm', s * (w + 0.22), H / 2 - 2.62, 0, 0.62, 0.3, run, 0, slope);
+    for (let z = foot - 1.2, i = 0; z > tip + 0.6; z -= 2.2, i++) {
+      member(k.draw, k.m, L.plain, 'steel', [s * (w + 0.6), k.y(z) - 0.6, z], [s * (w + 0.12), k.y(z) - 1.25, z], 0.16);
+      member(k.draw, k.m, L.plain, 'steel', [s * (w + 0.13), k.y(z) - 0.62, z], [s * (w + 0.13), k.y(z) - 2.5, z], 0.2);
+      if (rich && i % 2 === 0) member(k.draw, k.m, L.plain, 'charcoal', [s * (w + 0.11), k.y(z) - 2.3, z], [s * (w + 0.11), k.y(z - 2.2) - 0.8, z - 2.2], 0.14);
+    }
+    // a lamp line in the shade of the ledge: it shows how deep the beam is
+    if (rich) lamp(k.glow, k.m, PAL.cyan, 1.5, s * (w + 0.56), H / 2 - 0.8, 0, 0.06, 0.06, run - 1, 0, slope);
+    // the snapped end: the running rail bent down and twisted off, the conductor rail hanging, cables trailing to the water
+    member(k.draw, k.m, L.plain, 'silver', [s * 1.75, H - 0.04, tip], [s * 1.9, H - 0.34, tip - 1.0], 0.16);
+    member(k.draw, k.m, L.plain, 'silver', [s * 1.9, H - 0.34, tip - 1.0], [s * (2.5 + rnd() * 0.5), H - 1.35, tip - 1.75], 0.16);
+    member(k.draw, k.m, L.plain, 'orange', [s * 3.26, H - 0.06, tip], [s * (3.1 + rnd() * 0.4), H - 1.5, tip - 0.75], 0.24, 0.14);
+    member(k.draw, k.m, L.plain, 'steel', [s * 0.45, H - 0.28, tip], [s * (0.7 + rnd() * 0.3), H - 1.2, tip - 1.4], 0.24, 0.34);
+    let px = s * (w - 0.6); let py = H - 0.5; let pz = tip;
     for (let i = 0; i < 4; i++) { const nx = px + s * 0.35; const ny = py - 0.55 - rnd() * 0.3; const nz = pz - 0.5 + rnd() * 0.2; member(k.draw, k.m, L.plain, 'black', [px, py, pz], [nx, ny, nz], 0.11); px = nx; py = ny; pz = nz; }
     lamp(k.glow, k.m, PAL.cyan, 3.0, px, py, pz, 0.22, 0.22, 0.22);
   }
-  ends(k, L.plain, 'concrete', w, 2.4);
-  for (let i = 0; i < 16; i++) {
-    const x = (rnd() - 0.5) * (W - 0.6); const y = H - 0.25 - rnd() * 1.6;
-    member(k.draw, k.m, L.plain, 'rust', [x, y, -len / 2], [x + (rnd() - 0.5) * 0.9, y - rnd() * 0.7, -len / 2 - 0.5 - rnd() * 1.1], 0.08);
-    if (i % 2 === 0) part(k.draw, k.m, L.plain, i % 4 ? 'concrete' : 'concreteWarm', x, y - 0.5, -len / 2 - 0.4 - rnd() * 0.6, 0.5 + rnd() * 0.5, 0.3 + rnd() * 0.4, 0.5, rnd(), rnd() - 0.5, rnd() - 0.5);
+  ends(k, L.plain, 'concrete', w, 2.7);
+  // the box section's open end: two dark cells in the broken face, between their webs
+  for (const s of [-1, 1] as const) face(k.draw, k.m, L.plain, 'black', [s * 5.4, H - 2.3, tip - 0.03], [s * 1.0, H - 2.15, tip - 0.03], [s * 5.1, H - 0.75, tip - 0.03], [s * 1.3, H - 0.9, tip - 0.03], [0, 0, -1], [0, 0, 4, 1.5]);
+  // two mats of bar bent down out of the broken deck, and lumps of its concrete still caught in them
+  const bars = rich ? 30 : 14;
+  for (let i = 0; i < bars; i++) {
+    const x = ((i + 0.5) / bars - 0.5) * (W - 0.5) + (rnd() - 0.5) * 0.3; const y = H - (i % 2 ? 0.46 : 0.18);
+    const mx = x + (rnd() - 0.5) * 0.35; const my = y - 0.1 - rnd() * 0.25; const mz = tip - 0.45 - rnd() * 0.45;
+    member(k.draw, k.m, L.plain, 'rust', [x, y, tip], [mx, my, mz], 0.07);
+    member(k.draw, k.m, L.plain, 'rust', [mx, my, mz], [mx + (rnd() - 0.5) * 0.6, my - 0.35 - rnd() * 0.8, mz - 0.1 - rnd() * 0.4], 0.07);
+    if (i % 3 === 0) part(k.draw, k.m, L.plain, i % 2 ? 'concrete' : 'concreteWarm', mx, my - 0.25, mz - 0.1, 0.35 + rnd() * 0.55, 0.25 + rnd() * 0.45, 0.4, rnd(), rnd() - 0.5, rnd() - 0.5);
   }
-  for (let z = len / 2 - 4; z > -len / 2 + 3; z -= 5) for (const m of [-1, 1]) lamp(k.glow, k.m, PAL.cyan, 2.2, m * 0.8, k.y(z + 0.3) + 0.02, z + 0.3, 0.3, 0.012, 1.9, m * 0.66, ...onDeck(slope, m * 0.66));
+  for (let z = foot - 5.5; z > tip + 4; z -= 7) for (const m of [-1, 1]) lamp(k.glow, k.m, PAL.cyan, 2.2, m * 4.55, k.y(z + 0.3) + 0.03, z + 0.3, 0.26, 0.012, 1.6, m * 0.66, ...onDeck(slope, m * 0.66));
   lights(k, PAL.cyan, PAL.pink, w);
-  wake(k, w);
+  wake(k, w + 0.3);
 }
 
 /** Pitch and roll of a thing turned `yaw` off the deck's own line, so that it lies flat in a deck of pitch `slope`. */

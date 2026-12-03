@@ -365,6 +365,12 @@ export interface WaterOptics {
   shallowColor: string;
   deepColor: string;
   foamColor: string;
+  /** Opt-in: multiplier on how much of the water the foam covers (default 1). */
+  foamAmount?: number;
+  /** Opt-in: how bright the lit foam is (default 1.9 under a storm, else 1). */
+  foamBrightness?: number;
+  /** Opt-in 0..1 (default 0): foam drawn out into streaks along the current instead of lying in round patches. */
+  foamStreaks?: number;
   causticStrength: number;
   causticDepth: number; // m
 }
@@ -395,6 +401,12 @@ export interface EnvironmentSpec {
   godRays: number; // 0..1
   /** Replaces the sunny / storm dome with the nebula sky. */
   skyStyle?: 'nebula';
+  /**
+   * Opt-in, for a dark course whose route a pack's water would hide (all default to the shipped spray): `cover` scales how much
+   * of what is behind it the spray and the hanging mist cover, `light` the sun and sky light they receive, and `clearing` is
+   * the share of the spray removed over the course ahead of the boat in the chase view (shipped 0.62).
+   */
+  spray?: { cover?: number; light?: number; clearing?: number };
 }
 
 export interface MistVolume {

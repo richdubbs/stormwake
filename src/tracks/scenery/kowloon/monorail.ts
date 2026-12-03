@@ -23,7 +23,7 @@ import { buildRingGeometry, buildSpriteGeometry, createFoamRingMaterial, createS
 import { GeoBuilder } from '../kit/GeoBuilder';
 import type { DynamicPart, SceneryModule } from '../kit/types';
 import { createArcGlowMaterial } from './collapseFx';
-import { cityGeometry, leanAt, L, looseDraw, staticDraw } from './city/draw';
+import { cityGeometry, leanAt, L, looseDraw, staticDraw, type LayerId } from './city/draw';
 import { cityCode, cityMaterial, type PaintName } from './city/material';
 import { frame, metroCar, railing, type Glow } from './city/models';
 import { Headroom, PAL, TAU, box, clamp01, clearOf, lerp, smooth01, swell } from './kit';
@@ -385,7 +385,7 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
     const lie = (s: number, u: number, dy: number, turn: number, pitch: number, roll: number): THREE.Matrix4 => { const p = loc(s, u, dy); return frame(p.x, p.y, p.z, yawAlong(s) + Math.PI / 2 + turn, pitch, roll); };
     // they ride high on their own wreckage, window flank up and towards the channel, so the livery reads past the fallen deck
     for (const [m, o] of [
-      [lie(4779, 20.2, 0.55, 0.1, 0.07, 0.5), { len: 14, paint: 'white', stripe: 'teal', lit: true, head: true, crumple: 0.75, seed: 7, empty: true }],
+      [lie(4779.5, 19.8, 1.05, 0.13, 0.05, 0.24), { len: 14, paint: 'panelWhite', stripe: 'teal', lit: true, head: true, crumple: 0.28, seed: 7, empty: true }],
       [lie(4793.5, 19.2, 0.05, -0.42, -0.2, 0.72), { len: 8, paint: 'white', stripe: 'teal', lit: true, head: false, crumple: 1, seed: 3, empty: true }],
     ] as const) {
       metroCar(wd, wreckGlow, m, o);
@@ -397,11 +397,18 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
       const p1 = new THREE.Vector3(1.58, 1.12, -o.len / 2 + 0.5).applyMatrix4(m); const p2 = new THREE.Vector3(1.58, 1.12, o.len * 0.05).applyMatrix4(m);
       const n = 6;
       for (let i = 0; i < n; i++) { const q = p1.clone().lerp(p2, (i + 0.5) / n); wreckLamps.boxAt(q.x, q.y, q.z, 0.34, 0.12, 0.34); }
+      // the emergency strip still burning along the window heads: the row of panes reads as a car from a hundred metres
+      for (let i = 0; i < n; i++) {
+        const a = new THREE.Vector3(1.53, 3.04, -o.len / 2 + 0.55 + (i / n) * (o.len * 0.55)).applyMatrix4(m);
+        const b = new THREE.Vector3(1.53, 3.04, -o.len / 2 + 0.55 + ((i + 0.72) / n) * (o.len * 0.55)).applyMatrix4(m);
+        wd.beam(L.signs, 'neonIce', a.x, a.y, a.z, b.x, b.y, b.z, 0.07, 0.09);
+        wreckLamps.boxAt((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, 0.12, 0.07, 0.12);
+      }
     }
     const W = (s: number, u: number, dy: number): [number, number, number] => { const p = loc(s, u, dy); return [p.x, p.y, p.z]; };
     const r = ctx.rng('kowloon:monorail:wreck');
     // two snapped lengths of box girder standing out of the water, bars bursting from their upper ends
-    for (const [a, b] of [[W(4741, 23.2, -1.8), W(4750, 18.8, 6.2)], [W(4822, 22.6, -1.8), W(4809, 20.2, 4.6)], [W(4768, 24.2, -1), W(4766, 19.6, 3.2)]] as const) {
+    for (const [a, b] of [[W(4741, 23.2, -1.8), W(4750, 18.8, 6.2)], [W(4822, 22.6, -1.8), W(4809, 20.2, 4.6)]] as const) {
       wd.beam(L.plain, 'concreteWarm', a[0], a[1], a[2], b[0], b[1], b[2], 2.6, 1.7);
       wd.beam(L.plain, 'steel', a[0], a[1] + 1.1, a[2], b[0], b[1] + 1.1, b[2], 0.7, 0.45);
       const dir = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
@@ -413,7 +420,8 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
       }
     }
     // the pier's broken stumps: ragged crowns of concrete and bars on a hazard collar
-    for (const [s, u, h] of [[4755, 23.2, 5.4], [4804, 23.6, 3.8]] as const) {
+    // (the pylons at the pier row still stand: the stump is the next one down the line)
+    for (const [s, u, h] of [[4804, 23.6, 3.8]] as const) {
       const p = W(s, u, 0);
       wd.cyl(L.plain, 'concrete', p[0], p[1] - 2, p[2], 1.9, 1.6, h + 2, 9, 'top');
       wd.cyl(L.hazard, 'concrete', p[0], p[1] + 0.5, p[2], 1.94, 1.94, 0.8, 9, 'none');
@@ -422,6 +430,62 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
         wd.box(L.plain, 'concreteWarm', x, p[1] + h + r() * 0.7, z, 0.5 + r() * 0.6, 0.6 + r() * 1.2, 0.5 + r() * 0.6, a, r() - 0.5, r() - 0.5);
         wd.beam(L.plain, 'rust', x, p[1] + h, z, x + Math.cos(a) * r() * 1.1, p[1] + h + 1 + r() * 1.6, z + Math.sin(a) * r() * 1.1, 0.11, 0.11);
       }
+    }
+    // a snapped length of a pylon's shaft, thrown down across the wreck: its hazard bands, its ragged crown, its bars
+    {
+      const a = new THREE.Vector3(...W(4766.5, 18.9, -1.7)); const b = new THREE.Vector3(...W(4758.5, 22.4, 6.8));
+      const axis = b.clone().sub(a); const length = axis.length(); axis.normalize();
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+      const tube = (layer: LayerId, paint: PaintName, from: number, to: number, r0: number, r1: number, caps: 'none' | 'top'): void => {
+        const p = a.clone().addScaledVector(axis, from);
+        wd.at(layer, paint, p.x, p.z).cyl(new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1)), r0, r1, to - from, 10, caps);
+      };
+      tube(L.plain, 'concreteWarm', 0, length, 1.55, 1.3, 'top');
+      for (const f of [0.36, 0.8]) tube(L.hazard, 'concrete', length * f, length * f + 0.75, 1.62 - f * 0.25, 1.6 - f * 0.25, 'none');
+      tube(L.plain, 'steel', length * 0.58, length * 0.58 + 0.2, 1.5, 1.5, 'none');
+      const side = new THREE.Vector3(0, 0, 1).applyQuaternion(q); const up = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+      for (let i = 0; i < 11; i++) {
+        const t = (i / 11) * TAU;
+        const c = b.clone().addScaledVector(side, Math.cos(t) * 1.05).addScaledVector(up, Math.sin(t) * 1.05);
+        const d = c.clone().addScaledVector(axis, 0.7 + r() * 1.5); d.y -= r() * 0.9; d.x += (r() - 0.5) * 0.8; d.z += (r() - 0.5) * 0.8;
+        wd.beam(L.plain, 'rust', c.x, c.y, c.z, d.x, d.y, d.z, 0.11, 0.11);
+        if (i % 2 === 0) wd.box(L.plain, 'concrete', c.x, c.y + 0.1, c.z, 0.45 + r() * 0.4, 0.5 + r() * 0.7, 0.45 + r() * 0.4, t, r() - 0.5, r() - 0.5);
+      }
+    }
+    // the torn stubs left on the two piers, and the power and signal cables that came down with the span: from the right pier
+    // they sag across to the wreck, from the left one they hang down its shaft into the water
+    {
+      const hang = (from: readonly [number, number, number], to: readonly [number, number, number], sag: number, paint: PaintName, t: number): void => {
+        const n = 7;
+        let p = from;
+        for (let i = 1; i <= n; i++) {
+          const f = i / n;
+          const c: [number, number, number] = [lerp(from[0], to[0], f), lerp(from[1], to[1], f) - sag * 4 * f * (1 - f), lerp(from[2], to[2], f)];
+          wd.beam(L.plain, paint, p[0], p[1], p[2], c[0], c[1], c[2], t, t);
+          p = c;
+        }
+      };
+      for (const pi of piersLocal) {
+        const x = pi.x - pi.sg * 2.9; const under = deckY - GH / 2;
+        // the guide beam bent down over the saddle, and the bars of the broken box under it
+        wd.beam(L.plain, 'steel', x + pi.sg * 0.4, deckY + GH / 2 + 0.2, pi.z, x - pi.sg * 2.2, deckY + GH / 2 - 1.5, pi.z + 0.3, 0.55, 0.9);
+        for (let i = 0; i < 14; i++) {
+          const y = under + 0.15 + r() * (GH - 0.4); const z = pi.z + (r() - 0.5) * (GW - 0.4);
+          wd.beam(L.plain, 'rust', x + pi.sg * 0.3, y, z, x - pi.sg * (0.6 + r() * 1.7), y - 0.4 - r() * 1.5, z + (r() - 0.5) * 0.8, 0.12, 0.12);
+        }
+        for (let i = 0; i < 5; i++) wd.box(L.plain, i % 2 ? 'concrete' : 'concreteWarm', x + pi.sg * 0.2, under + 0.4 + r() * 1.7, pi.z + (r() - 0.5) * GW, 0.7 + r() * 0.6, 0.5 + r() * 0.6, 0.6 + r() * 0.5, r(), r() - 0.5, r() - 0.5);
+      }
+      const right = piersLocal[1]!; const left = piersLocal[0]!;
+      const top = deckY - GH / 2 + 0.3;
+      hang([right.x - 2.9, top, right.z - 1.2], W(4767, 19.4, 0.8), 3.4, 'black', 0.16);
+      hang([right.x - 2.9, top + 0.5, right.z + 0.2], W(4763, 18.7, -0.4), 5.2, 'black', 0.2);
+      hang([right.x - 2.9, top + 0.2, right.z + 1.2], W(4748, 21.4, -0.4), 2.2, 'orange', 0.14);
+      for (const [dz, reach, paint] of [[-1.1, 0.35, 'black'], [0.1, 0.9, 'black'], [1.2, 0.5, 'orange']] as const) {
+        const low = W(MONORAIL.s, uL + 2.2, -0.5);
+        hang([left.x + 2.9, top + dz * 0.2, left.z + dz], [low[0] + reach * 0.4, low[1], left.z + dz * 1.4], -reach, paint, 0.15);
+      }
+      // the severed live ends glow where they touch the water, steady
+      for (const [s, u, h] of [[4763, 18.7, 0.25], [4748, 21.4, 0.25]] as const) { const p = W(s, u, h); wreckLamps.boxAt(p[0], p[1], p[2], 0.34, 0.34, 0.34); }
     }
     // torn doors and roof panels afloat round it
     for (let i = 0; i < 14; i++) {

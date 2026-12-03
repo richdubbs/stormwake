@@ -202,6 +202,7 @@ export function createSprayLayer(
       // A stretched sprite spreads the same water over more pixels.
       opacity.mulAssign(mix(1, size.div(size.add(stretch)), 0.32));
       opacity.mulAssign(float(1).sub(stray.mul(0.86)));
+      opacity.mulAssign(u.cover);
       If(isFoam.not(), () => {
         const own = slot.equal(u.playerSlot);
         const strength = select(own, float(0.95), float(0.78));
