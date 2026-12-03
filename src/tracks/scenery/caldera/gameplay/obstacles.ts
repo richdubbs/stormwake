@@ -5,7 +5,8 @@
  *   pylon    a tapering cluster of jointed hexagonal basalt columns with broken tops of unlike heights, ledges of snapped stubs up the
  *            tall ones (the arch legs), talus at its foot, jagged cracks of lava climbing from the water, and a lit chevron in an iron
  *            frame bracketed off the rock toward the boats that come at it
- *   rock     a jagged crag: three ranks of columns stepping up to a broken spire, the same talus, cracks and chevron
+ *   rock     a jagged crag: a bundle of slender columns stepping up to broken splinters, the same talus and cracks, and the chevron
+ *            on a post footed in the rock
  *   column   a cluster of glossy obsidian blades with violet cracks and a violet glint at the tip
  *   wreck    (after the collapse) a heap of burnt derrick steel and plate, glowing in its heart
  *   crane    (after the collapse) what is left standing of the fallen mast: broken a third of the way up, its upper length folded
@@ -88,7 +89,7 @@ function foot(o: O, g: GeoBuilder, count: number): void {
  * A lit double chevron on a dark plate in an iron frame, bracketed off the rock toward the boats that approach (they come from local
  * +Z), pointing away from the stack.
  */
-function warning(o: O, out: Out, y: number): void {
+function warning(o: O, out: Out, y: number, post = false): void {
   const yaw = o.f.yaw;
   const s = Math.sin(yaw);
   const c = Math.cos(yaw);
@@ -100,6 +101,14 @@ function warning(o: O, out: Out, y: number): void {
   const iron = out.surface('rustSteel');
   out.rock('obsidian').boxAt(x - s * 0.08, Y, z - c * 0.08, w * 1.46, 1.58, 0.16, yaw);
   iron.boxAt(x - s * 0.17, Y, z - c * 0.17, w * 1.46 + 0.24, 1.82, 0.1, yaw);
+  if (post) {
+    // a post footed in the rock under it, so the sign stands on something
+    pipe(iron, x - s * 0.34, o.f.y - 1.2, z - c * 0.34, x - s * 0.26, Y - 0.72, z - c * 0.26, 0.19, 7, 0.15);
+    iron.cylAt(x - s * 0.34, o.f.y + 0.28, z - c * 0.34, 0.34, 0.27, 0.3, 8, 'both');
+    const footing = out.rock('basalt');
+    footing.waterY = o.f.y;
+    boulder(footing, x - s * 0.5, o.f.y - 0.15, z - c * 0.5, 0.85, 0.62, 0.8, 1, yaw + 0.4);
+  }
   // two struts down and back into the rock
   for (const side of [-1, 1] as const) {
     const lx = side * w * 0.56;
@@ -165,41 +174,56 @@ function pylon(o: O, out: Out): void {
   warning(o, out, Math.min(2.5, H * 0.42));
 }
 
+/**
+ * A jagged crag: a tight bundle of slender jointed columns, tallest near its middle and stepping down to broken stumps at the rim,
+ * with a few long splinters that reach its full height, two columns come down against its flanks, and talus heaped round its foot.
+ */
 function crag(o: O, out: Out): void {
   const { f, R, H, rnd } = o;
   const g = out.rock('basalt');
   g.waterY = f.y;
   const approach = Math.PI / 2 - f.yaw;
-  const spin = approach + 0.8 + rnd() * 0.3;
-  // the outer rank: low broken stumps that lean out of the water
-  for (let k = 0; k < 6; k++) {
-    const a = spin + (k / 6) * TAU + rnd() * 0.35;
-    const r = R * (0.24 + rnd() * 0.12);
-    const flank = k === 0 || k === 4;
-    const h = H * (flank ? 0.3 + rnd() * 0.14 : 0.1 + rnd() * rnd() * 0.42) + 3.5;
-    const lean = 0.08 + rnd() * 0.16;
+  // the body: columns packed side by side, their heights over the water stepping down from the middle to broken stumps at the rim
+  const thick = R * 0.185 * rockCoarseness();
+  const turn = rnd() * 3;
+  for (let i = -3; i <= 3; i++) {
+    for (let j = -3; j <= 3; j++) {
+      const lx = (j + (i & 1) * 0.5) * thick * 1.68;
+      const lz = i * thick * 1.46;
+      const d = Math.hypot(lx, lz) / (R * 0.8);
+      if (d > 1) continue;
+      const over = H * Math.max(0.1, 0.72 - 0.56 * Math.pow(d, 1.25)) * (0.68 + rnd() * 0.44);
+      column(g, f.x + lx * Math.cos(turn) + lz * Math.sin(turn), f.y - 3, f.z - lx * Math.sin(turn) + lz * Math.cos(turn), thick * (0.88 + rnd() * 0.24), over + 3, Math.floor(rnd() * 4), turn + (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.07, (rnd() - 0.5) * 0.07);
+    }
+  }
+  // the splinters of the summit, each broken off at its own height
+  const summit = rnd() * TAU;
+  [[0.04, 1.0, 0.19], [0.27, 0.84, 0.16], [0.34, 0.71, 0.14]].forEach(([out_, share, thick], k) => {
+    const a = summit + k * 2.3 + rnd() * 0.6;
+    const x = f.x + Math.cos(a) * R * out_!;
+    const z = f.z + Math.sin(a) * R * out_!;
+    const h = H * share! + 3;
+    leaning(g, x, f.y - 3, z, R * thick!, h, 1 + (k % 3), rnd() * 3, a + Math.PI, k === 0 ? 0.025 : 0.055 + rnd() * 0.05);
+  });
+  // two columns proud of the face the boats come at, carrying the lava
+  for (const side of [-1, 1] as const) {
+    const a = approach + side * (0.72 + rnd() * 0.2);
+    const r = R * (0.2 + rnd() * 0.05);
+    const h = H * (0.34 + rnd() * 0.18) + 3;
+    const x = f.x + Math.cos(a) * R * 0.74;
+    const z = f.z + Math.sin(a) * R * 0.74;
     const yaw = rnd() * 3;
-    const x = f.x + Math.cos(a) * R * 0.62;
-    const z = f.z + Math.sin(a) * R * 0.62;
-    leaning(g, x, f.y - 3.5, z, r, h, 1 + (k % 3), yaw, a, lean);
-    if (out.cracks && flank) faceCrack(out.cracks, x, f.y - 3.5, z, r, h, yaw, a, f.y - 0.15, f.y + H * 0.3, rnd, a, lean);
+    const lean = 0.05 + rnd() * 0.07;
+    leaning(g, x, f.y - 3, z, r, h, 1 + (side > 0 ? 1 : 0), yaw, a + Math.PI, lean);
+    if (out.cracks) faceCrack(out.cracks, x, f.y - 3, z, r, h, yaw, a, f.y - 0.15, f.y + H * 0.34, rnd, a + Math.PI, lean);
   }
-  // the middle rank shoulders the spire
-  for (let k = 0; k < 4; k++) {
-    const a = spin + 0.5 + (k / 4) * TAU + rnd() * 0.6;
-    const d = R * (0.3 + rnd() * 0.12);
-    const h = H * (0.36 + k * 0.1 + rnd() * 0.12) + 3;
-    leaning(g, f.x + Math.cos(a) * d, f.y - 3, f.z + Math.sin(a) * d, R * (0.21 + rnd() * 0.08), h, 1 + ((k + 1) % 3), rnd() * 3, a + Math.PI, 0.04);
+  // columns that came down and lie against it
+  for (let k = 0; k < 2; k++) {
+    const a = approach + Math.PI * 0.6 + k * 2.1 + rnd() * 0.7;
+    columnBetween(g, f.x + Math.cos(a) * R * 0.98, f.y - 0.9, f.z + Math.sin(a) * R * 0.98, f.x + Math.cos(a + 0.5) * R * 0.24, f.y + H * (0.34 + rnd() * 0.18), f.z + Math.sin(a + 0.5) * R * 0.24, R * 0.13, 1 + k, rnd() * 3);
   }
-  // the spire: a leaning stem and two splinters of it that broke at other heights
-  const lean = rnd() * TAU;
-  const yaw = rnd() * 3;
-  leaning(g, f.x, f.y - 3, f.z, R * 0.37, H * 0.66 + 3, 1, yaw, lean, 0.03);
-  if (out.cracks) faceCrack(out.cracks, f.x, f.y - 3, f.z, R * 0.37, H * 0.66 + 3, yaw, approach + 0.55, f.y + H * 0.12, f.y + H * 0.62, rnd, lean, 0.03);
-  column(g, f.x + Math.cos(lean) * R * 0.12, f.y + H * 0.5, f.z + Math.sin(lean) * R * 0.12, R * 0.22, H * 0.52, 2, rnd() * 3, Math.sin(lean) * 0.07, -Math.cos(lean) * 0.07);
-  column(g, f.x - Math.cos(lean) * R * 0.22, f.y + H * 0.48, f.z - Math.sin(lean) * R * 0.22, R * 0.15, H * 0.34, 3, rnd() * 3, -Math.sin(lean) * 0.16, Math.cos(lean) * 0.16);
-  foot(o, g, 8);
-  warning(o, out, Math.min(2.1, H * 0.38));
+  foot(o, g, 10);
+  warning(o, out, Math.min(2.1, H * 0.38), true);
 }
 
 function blades(o: O, out: Out): void {
