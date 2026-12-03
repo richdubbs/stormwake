@@ -89,13 +89,13 @@ let ico: THREE.BufferGeometry | null = null;
 let pebble: THREE.BufferGeometry | null = null;
 
 /**
- * A faceted boulder: an icosphere pushed about by noise, radius ~1 (scale it with `m`). A small one (no half axis over 1.9 m)
+ * A faceted boulder: an icosphere pushed about by noise, radius ~1 (scale it with `m`). A small one (no half axis over 2.4 m)
  * has 20 faces, a big one 80.
  */
 export function boulder(g: GeoBuilder, m: THREE.Matrix4, seed: number, amp = 0.4): void {
   const e = m.elements;
   const size = Math.max(Math.hypot(e[0]!, e[1]!, e[2]!), Math.hypot(e[4]!, e[5]!, e[6]!), Math.hypot(e[8]!, e[9]!, e[10]!));
-  const p = (size > 1.9 ? (ico ??= new THREE.IcosahedronGeometry(1, 1)) : (pebble ??= new THREE.IcosahedronGeometry(1, 0))).getAttribute('position');
+  const p = (size > 2.4 ? (ico ??= new THREE.IcosahedronGeometry(1, 1)) : (pebble ??= new THREE.IcosahedronGeometry(1, 0))).getAttribute('position');
   const out: number[] = [];
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i); const y = p.getY(i); const z = p.getZ(i);

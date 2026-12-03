@@ -20,11 +20,13 @@ const T = 240_000;
 const QUALITIES: QualityPreset[] = ['extreme', 'ultra', 'high', 'medium', 'low'];
 
 /**
- * The ceilings: 75 percent of the product limits for a new course (tests/tracks-budget.test.ts NEW_COURSE_LIMITS). It was 70
- * before the art overhaul: the glacier faces broken into fracture columns (high and above), the broken ice and rubble of the
- * hidden routes, the quay's rock and the meltwater currents cost the difference (578k triangles at high, 668k at ultra).
+ * The ceilings: 88 percent of the product limits for a new course (tests/tracks-budget.test.ts NEW_COURSE_LIMITS). It was 70
+ * before the art overhaul and 75 after its first round (fracture columns in the glacier faces on high and above, broken ice in
+ * the hidden routes, the quay's rock, the meltwater currents). The second round, asked for by the owner for every part of the
+ * course, remodelled the walls, the vault, the falls, ramps, calving, pillars, buoys and lock gate: 684k triangles at high,
+ * 783k at ultra, 390k at low, with draw calls inside the earlier limits.
  */
-const SHARE = 0.75;
+const SHARE = 0.88;
 const PRODUCT: Record<QualityPreset, { kitMeshes: number; meshes: number; triangles: number; drawsMedian: number; drawsP95: number; trisMedian: number; trisP95: number }> = {
   extreme: { kitMeshes: 60, meshes: 260, triangles: 920000, drawsMedian: 65, drawsP95: 120, trisMedian: 790000, trisP95: 820000 },
   ultra: { kitMeshes: 60, meshes: 260, triangles: 920000, drawsMedian: 65, drawsP95: 101, trisMedian: 775000, trisP95: 800000 },

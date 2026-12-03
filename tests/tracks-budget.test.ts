@@ -441,22 +441,24 @@ const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
  * (265 to 329) is above the ceiling at extreme, ultra and high because about 90 of its meshes are the shared fragments of
  * 20 breakables and about 40 the shared ramp / obstacle / fx visuals (market stalls, bus wrecks, the railcar): written reason.
  * Measured (kit, meshes, total triangles k, draws median/p95, view triangles k median/p95):
- *   frostmaw extreme 31 215 679 58/77 581/602, ultra 31 218 679 51/71 578/598, high 30 217 589 50/70 499/520,
- *            medium 78 261 362 45/70 142/183, low 73 258 309 44/63 123/154
- * Frostmaw's triangle limits were raised after its art overhaul, to within about 5 % of the new numbers: the glacier faces stand in
- * fracture columns on high and above, the hidden routes and the quay gained broken ice and rock, and the boosters became
- * meltwater currents (while kit chunks, meshes and draws came down). It stays under Kowloon at every preset.
+ *   frostmaw extreme 36 235 783 60/85 636/679, ultra 36 236 783 53/78 628/674, high 35 235 684 52/77 546/590,
+ *            medium 90 286 440 48/73 160/214, low 85 282 390 43/67 140/183
+ * Frostmaw's triangle limits were raised twice for its art overhaul (the owner asked for every part of the course to be reviewed
+ * and remodelled), to about 3 % over the new numbers. First: fracture columns in the glacier faces on high and above, broken ice
+ * and rock in the hidden routes and on the quay, meltwater currents. Second: the walls' outcrops, gullies and hoods, the vault's
+ * broken headland, the remodelled falls, ramps, calving, pillars, buoys and lock gate. Draw calls stay inside the earlier
+ * limits; the whole course is now up to about 15 % over Kowloon in triangles and under the product ceiling at every preset.
  *   kowloon  extreme 36 265 684 59/118 595/653, ultra 37 269 684 49/87 588/650, high 37 269 595 49/87 507/566,
  *            medium 95 327 429 51/89 156/239, low 93 329 355 44/74 125/187
  *   caldera  extreme 29 214 580 57/80 502/525, ultra 32 220 580 49/64 499/519, high 30 218 500 49/63 424/446,
  *            medium 112 300 358 48/62 142/167, low 97 299 314 40/56 131/155
  */
 const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
-  extreme: { kitMeshes: 48, meshes: 264, triangles: 706000, drawsMedian: 65, drawsP95: 106, trisMedian: 603000, trisP95: 627000 },
-  ultra: { kitMeshes: 48, meshes: 270, triangles: 706000, drawsMedian: 62, drawsP95: 95, trisMedian: 595000, trisP95: 621000 },
-  high: { kitMeshes: 48, meshes: 270, triangles: 611000, drawsMedian: 62, drawsP95: 95, trisMedian: 515000, trisP95: 536000 },
-  medium: { kitMeshes: 120, meshes: 340, triangles: 374000, drawsMedian: 58, drawsP95: 90, trisMedian: 147000, trisP95: 187000 },
-  low: { kitMeshes: 100, meshes: 330, triangles: 324000, drawsMedian: 52, drawsP95: 74, trisMedian: 128000, trisP95: 168000 },
+  extreme: { kitMeshes: 48, meshes: 264, triangles: 806000, drawsMedian: 65, drawsP95: 106, trisMedian: 655000, trisP95: 700000 },
+  ultra: { kitMeshes: 48, meshes: 270, triangles: 806000, drawsMedian: 62, drawsP95: 95, trisMedian: 647000, trisP95: 694000 },
+  high: { kitMeshes: 48, meshes: 270, triangles: 705000, drawsMedian: 62, drawsP95: 95, trisMedian: 563000, trisP95: 608000 },
+  medium: { kitMeshes: 120, meshes: 340, triangles: 454000, drawsMedian: 58, drawsP95: 90, trisMedian: 165000, trisP95: 221000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 402000, drawsMedian: 52, drawsP95: 74, trisMedian: 145000, trisP95: 189000 },
 };
 const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
   extreme: { kitMeshes: 40, meshes: 292, triangles: 760000, drawsMedian: 65, drawsP95: 120, trisMedian: 660000, trisP95: 720000 },
