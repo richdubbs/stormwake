@@ -13,12 +13,13 @@ import { leapModule } from './leap';
 import { startBasinModule } from './startBasin';
 import { whirlpoolModule } from './whirlpool';
 import { wallDressingModule } from './wallDressing';
+import { farSlopeModule } from './farSlope';
 import { worldModule } from './world';
 import { calderaSecretModules } from './secrets';
 
 const mainModules: SceneryModule[] = [
   worldModule, markersModule, mouthsModule, startBasinModule, geyserBayModule, cavernModule, whirlpoolModule, gauntletModule, leapModule,
-  wallDressingModule,
+  wallDressingModule, farSlopeModule,
 ];
 
 export const calderaModules: SceneryModule[] = [...mainModules, ...calderaSecretModules];

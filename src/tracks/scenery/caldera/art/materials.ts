@@ -266,7 +266,10 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
     const slope = smoothstep(0.99, 0.82, n.y).mul(0.7).add(0.3);
     // (it fades out down the slope: a rivulet that cools, not a wire laid over the hill)
     const fed = smoothstep(2, 46, p.y).mul(0.8).add(0.2);
-    emissive = emissive.add(vec3(1.9, 0.4, 0.035).mul(thread).mul(patchK).mul(fed).mul(slope).mul(farHill)
+    // (not on the crater's far wall: its rivers are built, each its own course (../farSlope.ts), and threads cut from one level
+    // line beside them read as the same streak stamped three times)
+    const built = smoothstep(150, 215, p.xz.sub(vec2(-330, 1395)).length());
+    emissive = emissive.add(vec3(1.9, 0.4, 0.035).mul(thread).mul(patchK).mul(fed).mul(slope).mul(farHill).mul(built)
       .mul(swellNode(SWELLS.fissure, time, p.x.mul(0.011).add(p.z.mul(0.017))))) as unknown as V3;
   }
   if (look === 'volcano') {
