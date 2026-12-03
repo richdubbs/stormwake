@@ -19,6 +19,7 @@ import { shared as courseShared } from '../kit';
 import { boulder } from '../shapes';
 import { buildHallDetail, hangIcicle } from './detail';
 import { MouthWall } from './doorway';
+import { VEIL_PROFILE, veilSpan } from './halls';
 import { buildMassif } from './exterior';
 import {
   Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, makeProp, roomMaterials, wallFrame, type RoomBuilder, type ShellOptions,
@@ -26,7 +27,7 @@ import {
 
 /** The arch round the fall: its feet stand `extra` m past the fall's edges, its span `over` m above its top (sizes in m). */
 export const VEIL_FRAME = { radius: 1.25, extra: 2.4, over: 3.2, icicles: 13 } as const;
-export const VEIL_PROFILE = { crownH: 30, spring: 0.5, squareness: 2.6, closure: 1, gap: 1.3 } as const;
+export { VEIL_PROFILE };
 
 export const buildMeltwaterVeil: RoomBuilder = (ctx, room, shared) => {
   const own = new Owned();
@@ -34,10 +35,9 @@ export const buildMeltwaterVeil: RoomBuilder = (ctx, room, shared) => {
   const fallS = fall ? fall.s : room.length * 0.1;
   const fallW = fall ? fall.width : 18;
   const fallH = fall ? fall.height : 16;
-  const from = Math.max(0, fallS + 3);
   // the hall ends while both its walls still stand: further on the loop's clear water takes one of them away, and the other was
   // left hanging beside the way out as a lone square pane of ice
-  const to = room.length - 138;
+  const [from, to] = veilSpan(fallS, room.length);
   const mid = ctx.frame(room.branch, room.length * 0.5, 0, 0);
   const sink = kitSink(ctx, mid.x, mid.z);
   const opt: ShellOptions = { name: 'veil', s0: from, s1: to, profile: VEIL_PROFILE };

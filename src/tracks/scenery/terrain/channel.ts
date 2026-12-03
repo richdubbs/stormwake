@@ -39,6 +39,22 @@ export interface ChannelOptions {
 
 /** The finer face starts at this column of a wall: below it nothing is displaced, so the plain face stands there. */
 const FINE_FROM = 3;
+/** First column a style's `hollow` may remove: the wet foot and the lowest ledges below it always stand. */
+const HOLLOW_FROM = WET_NODES + 4;
+
+/** True when any of a 5 x 5 lattice of points over the quad (rows r, r + 1; columns col, col + 1) passes `inside`. */
+function quadThrough(pts: Float32Array, K: number, r: number, col: number, inside: (x: number, y: number, z: number) => boolean): boolean {
+  const a = (r * K + col) * 3;
+  const b = a + 3;
+  const c = ((r + 1) * K + col) * 3;
+  const d = c + 3;
+  const at = (k: number, i: number, j: number): number =>
+    (pts[a + k]! * (1 - i) + pts[b + k]! * i) * (1 - j) + (pts[c + k]! * (1 - i) + pts[d + k]! * i) * j;
+  for (let i = 0; i <= 1; i += 0.25) {
+    for (let j = 0; j <= 1; j += 0.25) if (inside(at(0, i, j), at(1, i, j), at(2, i, j))) return true;
+  }
+  return false;
+}
 
 /** A wall face redrawn finer: `first[r]` is the fine row at coarse row r, `origin[f]` the coarse interval a fine row lies in. */
 interface FineFace { pts: Float32Array; wys: Float32Array; rows: number; first: Int32Array; origin: Int32Array }
@@ -522,6 +538,7 @@ export function buildChannels(
         // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues
         if (skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol) return true;
         if (style.skirtless && col >= K - 1 - style.skirtless(branch, side, rows[r]!.s)) return true;
+        if (style.hollow && col >= HOLLOW_FROM && quadThrough(pts, K, r, col, style.hollow)) return true;
         if (skylights.length > 0) {
           // leave the top of every skylight shaft open: drop ribbon quads that contain the shaft axis or have a corner /
           // their centre inside the funnel mouth (large outer quads are tested with the point-in-triangle rule)

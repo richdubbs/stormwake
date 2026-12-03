@@ -20,7 +20,8 @@ import { cascadeStats } from '../src/tracks/scenery/frostmaw/cascade';
 import { FROSTMAW_GAMEPLAY } from '../src/tracks/scenery/frostmaw/gameplay';
 import { frostmawModules } from '../src/tracks/scenery/frostmaw';
 import { frostmawTerrainStyle } from '../src/tracks/scenery/frostmaw/terrainStyle';
-import { scanLanes } from './frostmaw-lanes';
+import { scanLanes, sightProbe } from './frostmaw-lanes';
+import { frostHalls, hallAir } from '../src/tracks/scenery/frostmaw/secrets/halls';
 import { voronoiEdges } from '../src/tracks/scenery/frostmaw/fjord';
 import { glacierStats } from '../src/tracks/scenery/frostmaw/glacier';
 import { LUMINANCE_FLOOR, PAINTS, PAL, relLuma } from '../src/tracks/scenery/frostmaw/kit';
@@ -251,6 +252,38 @@ describe('frostmaw lanes: nothing solid of the course stands in the water of any
     const stray = scanLanes(spline, built.meshes).filter((h) => !planned.some((p) => Math.hypot(p.x - h.x, p.z - h.z) < p.r));
     const report = stray.slice(0, 12).map((h) => `branch ${h.branch} s ${h.s.toFixed(0)} u ${h.u.toFixed(1)} h ${h.h}: ${h.mesh}`);
     expect(stray.length, report.join(String.fromCharCode(10))).toBe(0);
+    built.dispose();
+  }, T);
+
+  it('looks about from inside every hidden hall and sees no snow of the open country standing in its air', () => {
+    const built = course();
+    const see = sightProbe(built.meshes);
+    const inside = hallAir(layout, spline);
+    const q = createTrackSample();
+    const stray: string[] = [];
+    let looks = 0;
+    for (const hall of frostHalls(layout, spline)) {
+      for (let s = hall.span[0] + 8; s < hall.span[1] - 4; s += 7) {
+        for (const k of [-0.5, 0, 0.5]) {
+          spline.sampleAt(hall.branch, s, 0, q);
+          const u = q.halfWidth * k;
+          spline.sampleAt(hall.branch, s, u, q);
+          const eye = new THREE.Vector3(q.cx + q.rx * u, q.y + 3.5, q.cz + q.rz * u);
+          for (const side of [-1, 1]) {
+            for (const [ahead, up] of [[0, 0.02], [0, 0.35], [0, 0.8], [1, 0.05], [1, 0.3], [2.2, 0.15]] as const) {
+              const dir = new THREE.Vector3(q.rx * side + q.tx * ahead, up, q.rz * side + q.tz * ahead).normalize();
+              const h = see(eye, dir, 90);
+              looks++;
+              if (h && h.mesh.startsWith('kit:terrain:plaster') && inside(h.x, h.y, h.z)) {
+                stray.push(`${hall.key} s ${s.toFixed(0)} u ${u.toFixed(0)} sees ${h.mesh} at ${h.x.toFixed(0)},${h.y.toFixed(0)},${h.z.toFixed(0)}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(looks).toBeGreaterThan(1500);
+    expect(stray.length, stray.slice(0, 12).join(String.fromCharCode(10))).toBe(0);
     built.dispose();
   }, T);
 });

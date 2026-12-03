@@ -18,6 +18,7 @@ import { shared } from '../kit';
 import { boulder } from '../shapes';
 import { buildHallDetail, kerbRubble } from './detail';
 import { buildMassif } from './exterior';
+import { VAULT_PROFILE, vaultSpan } from './halls';
 import { buildHeadland, buildMouthCrags } from './headland';
 import {
   Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, type Clearance, type Room, type Sink, type RoomBuilder, type ShellOptions,
@@ -32,7 +33,7 @@ export const VAULT_VENTS = {
 export const VAULT_DECK = { tip: -3.4, root: -7.4 } as const;
 /** The deck and the omitted terrain rows reach this far (m) past the wall's crossing. */
 export const VAULT_DECK_OVER_M = 8;
-export const VAULT_PROFILE = { crownH: 36, spring: 0.55, squareness: 2.6, closure: 1, gap: 1.4 } as const;
+export { VAULT_PROFILE };
 
 /** Height of the bridge's belly under the route's centre-line water at route distance `s`, m (negative). */
 function bellyAt(s: number, s1: number): number {
@@ -79,8 +80,7 @@ export const buildIceBridgeVault: RoomBuilder = (ctx, room, shared) => {
   const mid = ctx.frame(room.branch, room.length * 0.5, 0, 0);
   const sink = kitSink(ctx, mid.x, mid.z);
   buildDeck(ctx, shared.clear, room, sink, room.mouthS + VAULT_DECK_OVER_M);
-  const from = Math.max(0, room.mouthS - 4);
-  const to = room.length - 70;
+  const [from, to] = vaultSpan(room.mouthS, room.length);
   const opt: ShellOptions = { name: 'vault', s0: from, s1: to, profile: VAULT_PROFILE };
   buildShell(ctx, shared.clear, room, sink, opt);
   buildMassif(ctx, shared.clear, room, sink, opt);

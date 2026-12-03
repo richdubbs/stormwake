@@ -26,6 +26,7 @@ import type {
 } from '../terrain/styleTypes';
 import { makeSpec } from '../terrain/styleTypes';
 import { frostTerrainMaterials } from './materials';
+import { hallAir } from './secrets/halls';
 import * as secretOmit from './secrets/omit';
 import { Clearance, kerbCrest } from './secrets/kit';
 import { faceRelief } from './relief';
@@ -302,13 +303,21 @@ const frostRelief: NonNullable<TerrainStyle['relief']> = {
   },
 };
 
+/** The air of the hidden halls (set by `prepare`). */
+let inHall: (x: number, y: number, z: number) => boolean = () => false;
+
 export const frostmawTerrainStyle: TerrainStyle = {
   seaLevel: -12,
   relief: frostRelief,
   fill: true,
   materials: frostTerrainMaterials,
 
+  hollow(x: number, y: number, z: number): boolean {
+    return inHall(x, y, z);
+  },
+
   prepare(layout: TrackLayout, spline: TrackSpline): void {
+    inHall = hallAir(layout, spline);
     routeExits = measureExits(layout, spline);
     roomClear = new Clearance(spline);
     const s = createTrackSample();

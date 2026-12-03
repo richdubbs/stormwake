@@ -15,12 +15,13 @@ import { GeoBuilder } from '../../kit/GeoBuilder';
 import { buildHallDetail, iceColumn, kerbRubble } from './detail';
 import { MouthWall, fissure, layFissures, type CrackPoint } from './doorway';
 import { buildMassif } from './exterior';
+import { CREVASSE_PROFILE, crevasseSpan } from './halls';
 import {
   CLEAR_H, ICE, Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, makeProp, roomMaterials, wallFrame, type RoomBuilder, type ShellOptions,
 } from './kit';
 
 /** The crevasse's hall: a tall slot, slit at the crown. */
-export const CREVASSE_PROFILE = { crownH: 34, spring: 0.5, squareness: 3, closure: 0.8, gap: 1.2 } as const;
+export { CREVASSE_PROFILE };
 /** The seam: how far past the slabs' first and last the web reaches along the wall, its width, and the height it climbs to, m. */
 export const CREVASSE_SEAM = { reach: 12, width: 0.4, top: 34 } as const;
 /** The ice buttress before the way out: route distance, metres outside the half width, radius, height over the water, m. */
@@ -28,8 +29,7 @@ const BUTTRESS: ReadonlyArray<readonly [s: number, out: number, r: number, h: nu
 
 export const buildBlueCrevasse: RoomBuilder = (ctx, room, shared) => {
   const own = new Owned();
-  const from = Math.max(0, room.mouthS - 6);
-  const to = room.length - 60;
+  const [from, to] = crevasseSpan(room.mouthS, room.length);
   const mid = ctx.frame(room.branch, room.length * 0.5, 0, 0);
   const sink = kitSink(ctx, mid.x, mid.z);
   // over the way in, neither the arch nor the ridge may reach across the loop at any height (from the water that part hung

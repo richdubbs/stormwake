@@ -120,3 +120,67 @@ export function scanLanes(spline: TrackSpline, meshes: readonly THREE.Mesh[], op
   }
   return out;
 }
+
+export interface SightHit { mesh: string; distance: number; x: number; y: number; z: number }
+
+/**
+ * A ray probe over `meshes` for sight lines: the first solid triangle along `dir` (unit) within `far` metres of `from`. The same
+ * 2D grid as the lane probe, filled over every triangle; a ray visits the cells under it, near ones first.
+ */
+export function sightProbe(meshes: readonly THREE.Mesh[]): (from: THREE.Vector3, dir: THREE.Vector3, far: number) => SightHit | null {
+  const grid = new Map<number, Tri[]>();
+  for (const mesh of meshes) {
+    const g = mesh.geometry;
+    const pos = g.getAttribute('position');
+    if (!pos) continue;
+    const idx = g.getIndex();
+    const n = idx ? idx.count : pos.count;
+    mesh.updateWorldMatrix(true, false);
+    for (let i = 0; i + 2 < n; i += 3) {
+      const a = new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+      const b = new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(mesh.matrixWorld);
+      const c = new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(mesh.matrixWorld);
+      const x0 = Math.floor(Math.min(a.x, b.x, c.x) / CELL); const x1 = Math.floor(Math.max(a.x, b.x, c.x) / CELL);
+      const z0 = Math.floor(Math.min(a.z, b.z, c.z) / CELL); const z1 = Math.floor(Math.max(a.z, b.z, c.z) / CELL);
+      // the far field's triangles are wider than any sight line here is long
+      if ((x1 - x0) * (z1 - z0) > 400) continue;
+      const t: Tri = { a, b, c, mesh: mesh.name };
+      for (let ix = x0; ix <= x1; ix++) {
+        for (let iz = z0; iz <= z1; iz++) {
+          const k = key(ix, iz);
+          const list = grid.get(k);
+          if (list) list.push(t); else grid.set(k, [t]);
+        }
+      }
+    }
+  }
+  const ray = new THREE.Ray();
+  const hit = new THREE.Vector3();
+  return (from, dir, far) => {
+    ray.origin.copy(from);
+    ray.direction.copy(dir);
+    const seen = new Set<Tri>();
+    const cells = new Set<number>();
+    let best: SightHit | null = null;
+    for (let d = 0; d <= far + CELL / 4; d += CELL / 4) {
+      // nothing in a farther cell can beat a hit already behind this station
+      if (best && best.distance < d - CELL * 1.5) break;
+      const ix = Math.floor((from.x + dir.x * d) / CELL); const iz = Math.floor((from.z + dir.z * d) / CELL);
+      for (let ax = ix - 1; ax <= ix + 1; ax++) {
+        for (let az = iz - 1; az <= iz + 1; az++) {
+          const k = key(ax, az);
+          if (cells.has(k)) continue;
+          cells.add(k);
+          for (const t of grid.get(k) ?? []) {
+            if (seen.has(t)) continue;
+            seen.add(t);
+            if (!ray.intersectTriangle(t.a, t.b, t.c, false, hit)) continue;
+            const distance = hit.distanceTo(from);
+            if (distance <= far && (!best || distance < best.distance)) best = { mesh: t.mesh, distance, x: hit.x, y: hit.y, z: hit.z };
+          }
+        }
+      }
+    }
+    return best;
+  };
+}

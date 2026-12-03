@@ -195,6 +195,12 @@ export interface TerrainStyle {
    * that channel, or stands up behind its own hill, and shows as a long thin sail or a flat wing in the sky.
    */
   skirtless?(branch: number, side: -1 | 1, s: number): number;
+  /**
+   * Opt-in: true for a point inside a hollow the course builds for itself (the air of a cave hall). A wall quad that passes
+   * through one is not drawn above the foot of the wall, or the land of a bend's inner side folds back into the hall as flat
+   * sheets and beams. Called after `prepare`.
+   */
+  hollow?(x: number, y: number, z: number): boolean;
   /** Called once per terrain build, before anything else: styles that need the layout / spline (alt-line mouths) read it here. */
   prepare?(layout: TrackLayout, spline: TrackSpline): void;
   /**
