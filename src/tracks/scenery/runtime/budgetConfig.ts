@@ -118,6 +118,9 @@ const COURSE_SPANS: Partial<Record<PlayableTrackId, ReadonlyArray<Readonly<Recor
   kowloon: [
     { 'customTerrain:kowloon:city': 400, 'customTerrain:kowloon:cityDetail': 700 },
     { 'customTerrain:kowloon:city': 400, 'customTerrain:kowloon:cityDetail': 400 },
+    // medium: two windows to a chunk. Left to the planner this layer flips to single windows on a few hundred triangles, ten
+    // more meshes for nothing that can be seen
+    { 'customTerrain:kowloon:city': 700 },
   ],
 };
 /**

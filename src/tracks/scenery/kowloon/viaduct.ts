@@ -8,7 +8,7 @@
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { createTrackSample } from '../../../core/types';
 import { ball, leanAt, L, staticDraw, type Draw } from './city/draw';
-import { car, frame, lampMast, lantern, lanternString, railing, truss, type Glow } from './city/models';
+import { car, frame, lamp, lampMast, lantern, lanternString, part, railing, truss, type Glow } from './city/models';
 import { PAL, clearOf, dressable, edgeAt, pointAt, type EdgePoint } from './kit';
 import { Headroom } from './kit';
 import { NEON_PAINTS } from './blocks';
@@ -184,6 +184,53 @@ function pagoda(ctx: BuildContext, draw: Draw, glow: Glow): void {
   }
 }
 
+/** [main s, metres out from the left water edge, width along, depth, height, turn] of the low houses on the underpass quay. */
+const QUAY_HOUSES: ReadonlyArray<readonly [number, number, number, number, number, number]> = [
+  [2408, 9, 9, 7, 7.4, 0.12], [2424, 18, 11, 8, 9.6, -0.2], [2437, 7.5, 8, 6.5, 5.2, 0.05], [2452, 15, 10, 7.5, 11.2, 0.24], [2466, 7, 9, 6, 6.2, -0.08],
+];
+
+/** The quay inside the bend at the way into the underpass: low houses with lit fronts, roof tanks, awnings and lantern lines. */
+function quayYard(ctx: BuildContext, draw: Draw, glow: Glow): void {
+  const clear = clearOf(ctx);
+  const r = ctx.rng('kowloon:quayyard');
+  const tops: Array<[number, number, number]> = [];
+  for (const [s, out, wide, deep, high, turn] of QUAY_HOUSES) {
+    const e = edgeAt(ctx.spline, s, -1, out + deep / 2, ep());
+    const g = ctx.ground.heightAt(e.x, e.z);
+    const base = g > -900 ? g : e.water + 3.6;
+    if (clear.blocked(e.x, base + 3, e.z, Math.max(wide, deep) / 2, s)) continue;
+    // its front looks at the channel
+    const yaw = e.yaw + turn;
+    const m = frame(e.x, base - 0.6, e.z, yaw);
+    const nx = Math.cos(yaw); const nz = -Math.sin(yaw); const tx = -Math.sin(yaw); const tz = -Math.cos(yaw);
+    const wall = (['rose', 'teal', 'cream', 'slate', 'brick'] as const)[Math.floor(r() * 5)]!;
+    const sides: ReadonlyArray<readonly [number, number, number, number, number]> = [
+      [nx, nz, deep / 2, wide, 0], [-nx, -nz, deep / 2, wide, 1], [tx, tz, wide / 2, deep, 2], [-tx, -tz, wide / 2, deep, 3],
+    ];
+    for (const [ax, az, off, w, k] of sides) {
+      draw.panel(L.shopfront, wall, e.x + ax * off, base - 0.6, e.z + az * off, ax, az, w, 3.8, k * 3 + s, 1);
+      draw.panel(k % 2 ? L.tenementB : L.tenement, wall, e.x + ax * off, base + 3.2, e.z + az * off, ax, az, w, high - 3.2, k * 5 + s, 0.4);
+    }
+    const top = base + high;
+    draw.top(L.roof, 'wet', e.x, top, e.z, deep, wide, yaw);
+    if (!draw.lite) {
+      for (const [px, pz, sx, sz] of [[deep / 2, 0, 0.3, wide], [-deep / 2, 0, 0.3, wide], [0, wide / 2, deep, 0.3], [0, -wide / 2, deep, 0.3]] as const) part(draw, m, L.plain, 'concrete', px, high + 0.9, pz, sx, 0.6, sz);
+      const tank = [e.x - nx * deep * 0.16 + tx * wide * 0.22, e.z - nz * deep * 0.16 + tz * wide * 0.22] as const;
+      draw.cyl(L.corrugated, 'rust', tank[0], top + 0.4, tank[1], 1.1, 1.1, 1.7, 8, 'top');
+      part(draw, m, L.plain, 'steel', 0, high + 0.85, -wide * 0.24, deep * 0.4, 0.5, 1.4);
+    }
+    // an awning over the shop fronts, its lit edge, and a name board
+    part(draw, m, L.corrugated, r() < 0.5 ? 'red' : 'blue', deep / 2 + 0.7, 3.75, 0, 1.5, 0.14, wide * 0.86, 0, 0, -0.2);
+    lamp(glow, m, r() < 0.5 ? PAL.amber : PAL.pink, 2.2, deep / 2 + 1.45, 3.5, 0, 0.1, 0.12, wide * 0.82);
+    draw.panel(L.signs, NEON_PAINTS[Math.floor(r() * NEON_PAINTS.length)]!, e.x + nx * (deep / 2 + 0.12), base + 4.3, e.z + nz * (deep / 2 + 0.12), nx, nz, Math.min(6, wide * 0.7), 1.5, r() * 4, r() * 4, 1 / 1.5);
+    tops.push([e.x + nx * (deep / 2 + 0.3), base + Math.min(5.8, high - 0.4), e.z + nz * (deep / 2 + 0.3)]);
+  }
+  for (let i = 1; i < tops.length; i++) {
+    const a = tops[i - 1]!; const b = tops[i]!;
+    if (Math.hypot(a[0] - b[0], a[2] - b[2]) < 30) lanternString(glow, draw, a, b, 0.9, 5, [PAL.lantern, PAL.amber], 0.3, false);
+  }
+}
+
 export const buildKowloonViaduct: SceneryModule = (ctx) => {
   const draw = staticDraw(ctx);
   const glow: Glow = (color, intensity, x, z) => ctx.kit.emissive(color, intensity, x, z);
@@ -191,4 +238,5 @@ export const buildKowloonViaduct: SceneryModule = (ctx) => {
   strings(ctx, draw, glow);
   underpass(ctx, draw, glow);
   pagoda(ctx, draw, glow);
+  quayYard(ctx, draw, glow);
 };

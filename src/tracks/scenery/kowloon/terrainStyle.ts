@@ -134,6 +134,9 @@ function design(q: WallQuery): { a: WallSpec; b: WallSpec; mix: number } {
   let crest = keyed(KOWLOON_CREST_KEYS, m);
   const left = q.side < 0;
   if (!left) { const w = window01(m, COURT.s0, 688, 892, COURT.s1); if (w > 0) crest += (q.cy + 4.5 - crest) * w; }
+  // the way into the underpass on the left: the viaduct hands over to a low quay frontage here. A tall facade blending in over the
+  // same seventy metres came out as one great slanting wedge of roof and windows
+  if (left) { const w = window01(m, 2376, 2398, 2486, 2536); if (w > 0) crest += (q.cy + 4.2 - crest) * w; }
   // the market: low-rise canals, timber and plaster, then the container harbor (steel boxes) on both banks
   const market = window01(m, 2500, 2542, 3230, 3266);
   const harbor = window01(m, 3230, 3290, 4160, 4210);
