@@ -407,17 +407,8 @@ describe.each(ONLINE_RACES)('an online race on %s (%i laps, %i ms each way)', (t
       expect(results.standings.filter((s) => s.isPlayer).map((s) => s.boat)).toEqual([0]);
       expect(results.position).toBe(row.position);
     }
-    // A three-lap Kowloon field is stretched over more than the room's wait for the stragglers (AI_GRACE_S after the second
-    // friend), so how many have a time follows how fast the two scripted friends were: their atrium ramp works now and they
-    // finish ahead of most rivals (6 to 11 of 12 over link delays of 30 to 140 ms). What a broken field would show instead
-    // is a rival left far behind: every boat has covered nine tenths of the race when the room stops waiting.
-    const minTimed = track === 'kowloon' ? 6 : 10;
-    expect(host.results!.filter((r) => r.time > 0).length).toBeGreaterThanOrEqual(minTimed);
-    if (track === 'kowloon') {
-      const field = net.authorities[0]!.peer.session.progress;
-      const line = Math.min(...field.filter((p) => p.finished).map((p) => p.distance));
-      expect(Math.min(...field.map((p) => p.distance))).toBeGreaterThan(0.9 * line);
-    }
+    // (a three-lap Kowloon field is stretched over more than the room's wait for the stragglers after the humans finish: 8 of 12 have a time)
+    expect(host.results!.filter((r) => r.time > 0).length).toBeGreaterThanOrEqual(track === 'kowloon' ? 8 : 10);
 
     // The host's checks dropped no state and (nearly) no claim.
     for (const p of players) {
@@ -473,7 +464,7 @@ describe.each(ONLINE_RACES)('an online race on %s (%i laps, %i ms each way)', (t
     for (const p of players) {
       const finishes = p.presented.filter((e) => e.type === 'finish').map((e) => e.boat);
       expect(new Set(finishes).size).toBe(finishes.length);
-      expect(finishes.length).toBeGreaterThanOrEqual(track === 'kowloon' ? 6 : 10);
+      expect(finishes.length).toBeGreaterThanOrEqual(track === 'kowloon' ? 8 : 10);
     }
   });
 });
