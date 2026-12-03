@@ -371,15 +371,22 @@ export class RemoteBoat implements ExternalDriver {
     c.branch = branch;
     c.s = s;
     c.mainS = spline.mainSAt(branch, s);
-    this.host.projector.project(x, y, z, c, out, false, this.reportedFlying());
+    this.host.projector.project(x, y, z, c, out, false, this.reportedFlight());
   }
 
+  private readonly flightVel = { x: 0, y: 0, z: 0 };
+
   /**
-   * A report that says "airborne" is never carried onto a jump's ledge from underneath (SecretDef.catchFromAbove): the
-   * owner's own simulation decides when the ledge takes the hull, and its next report carries the new branch.
+   * The reported velocity of a boat that says it is airborne, else null. A jump mouth takes it from above only, as it
+   * takes the owner's own hull (SecretDef.catchFromAbove).
    */
-  private reportedFlying(): boolean {
-    return (this.snap[REC.FLAGS]! & FLAG.AIRBORNE) !== 0;
+  private reportedFlight(): { x: number; y: number; z: number } | null {
+    if ((this.snap[REC.FLAGS]! & FLAG.AIRBORNE) === 0) return null;
+    const v = this.flightVel;
+    v.x = this.snap[REC.VX]!;
+    v.y = this.snap[REC.VY]!;
+    v.z = this.snap[REC.VZ]!;
+    return v;
   }
 
   private baseOf(q: TrackSample, t: number): number {
@@ -681,7 +688,7 @@ export class RemoteBoat implements ExternalDriver {
     c.s = s;
     c.mainS = spline.mainSAt(branch, s);
     const p = st.position;
-    const q = this.host.projector.project(p.x, p.y, p.z, c, st.sample, false, st.airborne);
+    const q = this.host.projector.project(p.x, p.y, p.z, c, st.sample, false, st.airborne ? st.velocity : null);
     const base = this.baseOf(q, time);
     b.waterY = base + this.dynOf(p.x, base, p.z, time, q);
     b.refreshBasis();

@@ -15,14 +15,30 @@ import type * as THREE from 'three/webgpu';
 import { DEG, clamp, lerp, wrap, wrapDelta } from '../core/math';
 import type { BranchDef, DoorwayDef, SplinePoint, TrackCursor, TrackSample, WallKind } from '../core/types';
 
-/** SecretDef.catchFromAbove: a jump still flying is taken onto the ledge only once it is this far over its floor, m. */
+/*
+ * JUMP MOUTHS (SecretDef.catchFromAbove). A ledge a few metres past its feeder ramp is a floor in the air, and a hull in
+ * flight comes onto it from above only. "Gaining" below means the hull climbs faster than the floor under it does.
+ *  - Lower than JUMP_CATCH_CLEAR_M over the floor and gaining on it: the ledge does not take the hull. Taken from
+ *    underneath it would stop the jump as it begins.
+ *  - Inside the route's width, between JUMP_LAND_UNDER_M under and JUMP_LAND_REACH_M over the floor and not gaining: the
+ *    ledge takes the hull before anything else, because it is about to land there. Without this the water of the parent,
+ *    a few metres further down, can score better, and the hull sinks through the ledge as the floor comes up to it.
+ * A hull on the water, and a hull already on the route, is not affected.
+ */
 export const JUMP_CATCH_CLEAR_M = 1.2;
-/** ... and a flight counts as flying while it climbs, and for this long (s of airborne time) in any case. */
-export const JUMP_CATCH_MIN_AIR_S = 0.85;
+export const JUMP_LAND_REACH_M = 2.5;
+export const JUMP_LAND_UNDER_M = 0.3;
 
-/** Whether a hull is in the part of a jump during which a `catchFromAbove` ledge does not take it from underneath. */
-export function jumpStillFlying(airborne: boolean, vy: number, airTime: number): boolean {
-  return airborne && (vy > 0 || airTime < JUMP_CATCH_MIN_AIR_S);
+/** The velocity of a hull that is in the air; null for one that is not. Only the three components are read. */
+export type AirVelocity = { readonly x: number; readonly y: number; readonly z: number } | null;
+
+/**
+ * What a jump mouth does with a hull in flight: -1 it does not take it, 1 it takes it before anything else, 0 the usual
+ * scoring. `dy`: the hull over the floor there, m; `gain`: how fast that grows, m/s; `outside`: metres outside the width.
+ */
+export function jumpCatch(dy: number, gain: number, outside: number): -1 | 0 | 1 {
+  if (gain > 0) return dy < JUMP_CATCH_CLEAR_M ? -1 : 0;
+  return outside < 0.01 && dy >= -JUMP_LAND_UNDER_M && dy <= JUMP_LAND_REACH_M ? 1 : 0;
 }
 
 export interface SplineNode {
@@ -61,6 +77,8 @@ export interface BranchInfo {
 }
 
 const NODE_SPACING = 3;
+/** Score taken off a jump mouth that is about to be landed on (jumpCatch): more than any other water under it can score. */
+export const JUMP_TAKE_BONUS = 100;
 const CELL = 32;
 const MARGIN = 18;
 /** A boat may only switch ONTO a different branch if it is no further than this below its surface. */
@@ -129,15 +147,18 @@ export class RouteGuard {
     this.active = any;
   }
 
+  /** Whether branch `to` is a jump mouth for a hull whose cursor is on `from` (see jumpCatch). */
+  jumpMouth(to: number, from: number): boolean {
+    return this.fromAbove[to] === 1 && from === this.parent[to];
+  }
+
   /**
    * True when a hull whose cursor is on branch `from` may NOT be moved onto branch `to` at distance `s` along it.
-   * `rival`: an AI hull (the sim's `!isPlayer`, or a human-flagged boat that an AI drives). `flying`: the hull is in the
-   * climb or the first moments of a jump (jumpStillFlying), `dy`: its height over the floor of `to` there.
+   * `rival`: an AI hull (the sim's `!isPlayer`, or a human-flagged boat that an AI drives).
    */
-  refuses(to: number, s: number, from: number, rival: boolean, flying = false, dy = 0): boolean {
+  refuses(to: number, s: number, from: number, rival: boolean): boolean {
     if (this.secret[to] === 0 || from === to) return false;
     if (rival && this.hunter[to] === 0) return true;
-    if (flying && dy < JUMP_CATCH_CLEAR_M && this.fromAbove[to] === 1 && from === this.parent[to]) return true;
     if (from > 0 && this.parent[from] === to) return false; // a child route hands back to its parent anywhere
     if (this.parent[to]! > 0) return from !== this.parent[to]; // a route off a route is entered from its parent only
     if (from !== 0) return true; // two routes meet only through the main loop
@@ -275,10 +296,11 @@ export class TrackSpline {
   /**
    * Locate a world point on the network. If cursor.branch >= 0 it is used for continuity and
    * layer disambiguation, and is updated in place. Pass cursor = null for a stateless query. `rival`: the hull is an AI's
-   * (see RouteGuard); it only matters on a course with hidden routes, as does `flying` (jumpStillFlying).
+   * (see RouteGuard); it only matters on a course with hidden routes, as does `air`, the velocity of a hull in flight
+   * (jump mouths).
    */
   project(
-    x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false, flying = false,
+    x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false, air: AirVelocity = null,
   ): TrackSample {
     const guard = this.routeGuard.active ? this.routeGuard : null;
     const cell = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
@@ -317,10 +339,16 @@ export class TrackSpline {
           const d = Math.abs(info.closed ? wrapDelta(s, cursor.s, info.length) : s - cursor.s);
           score += Math.max(0, d - 20) * 0.6;
         } else {
-          if (guard && guard.refuses(branch, s, cursor.branch, rival, flying, dy)) return;
+          if (guard && guard.refuses(branch, s, cursor.branch, rival)) return;
           const d = Math.abs(wrapDelta(this.mainSAt(branch, s), cursor.mainS, this.mainLength));
           score += Math.max(0, d - 40) * 0.6 + 1.5;
           if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below
+          if (guard && air && guard.jumpMouth(branch, cursor.branch)) {
+            const floorRate = len2 > 1e-9 ? ((b.y - a.y) * (air.x * abx + air.z * abz)) / len2 : 0;
+            const catches = jumpCatch(dy, air.y - floorRate, outside);
+            if (catches < 0) return;
+            if (catches > 0) score -= JUMP_TAKE_BONUS;
+          }
         }
       }
       if (score < bestScore) {

@@ -6,7 +6,6 @@
 import * as THREE from 'three/webgpu';
 import { clamp, saturate, smoothstep } from '../core/math';
 import { GRAVITY, createTrackSample, type BoatInput, type TrackSample } from '../core/types';
-import { jumpStillFlying } from '../tracks/TrackSpline';
 import type { HullWater } from './HullWater';
 import { PROBE_COUNT, Role } from './hulls';
 import type { BoatDyn, SimContext } from './internal';
@@ -48,7 +47,7 @@ export function stepBoat(
   s.prevQuaternion.copy(s.quaternion);
   d.refreshBasis();
   ctx.projector.project(pos.x, pos.y, pos.z, s.cursor, s.sample, !s.isPlayer || s.aiDriven === true,
-    jumpStillFlying(s.airborne, s.velocity.y, s.airTime));
+    s.airborne ? s.velocity : null);
   const q = s.sample;
 
   // ── Inputs → applied controls ──

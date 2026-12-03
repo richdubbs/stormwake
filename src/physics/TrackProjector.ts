@@ -11,7 +11,9 @@
  */
 import { clamp, lerp, wrap, wrapDelta } from '../core/math';
 import type { TrackCursor, TrackSample } from '../core/types';
-import { CURSOR_SCAN_NODES, type RouteGuard, type SplineNode, type TrackSpline } from '../tracks/TrackSpline';
+import {
+  CURSOR_SCAN_NODES, JUMP_TAKE_BONUS, jumpCatch, type AirVelocity, type RouteGuard, type SplineNode, type TrackSpline,
+} from '../tracks/TrackSpline';
 
 // Mirrors the private constants of TrackSpline.ts.
 const CELL = 32;
@@ -37,7 +39,7 @@ export class TrackProjector {
   /** TrackSpline's route guard when the course has hidden routes (see RouteGuard), else null. */
   private readonly guard: RouteGuard | null;
   private rival = false;
-  private flying = false;
+  private air: AirVelocity = null;
 
   constructor(private readonly spline: TrackSpline) {
     this.mainLength = spline.mainLength;
@@ -73,14 +75,14 @@ export class TrackProjector {
   }
 
   /**
-   * `rival`: the hull is an AI's, which never moves onto a hidden route; `flying`: it is in the early part of a jump
-   * (tracks/TrackSpline.jumpStillFlying). Both are for TrackSpline's RouteGuard.
+   * `rival`: the hull is an AI's, which never moves onto a hidden route; `air`: its velocity while it is in flight
+   * (jump mouths, tracks/TrackSpline.jumpCatch). Both are for TrackSpline's RouteGuard.
    */
   project(
-    x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false, flying = false,
+    x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false, air: AirVelocity = null,
   ): TrackSample {
     this.rival = rival;
-    this.flying = flying;
+    this.air = air;
     const cell = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     this.bestScore = Infinity;
     this.bestBranch = 0;
@@ -158,10 +160,17 @@ export class TrackProjector {
         const d = Math.abs(closed ? wrapDelta(s, cursor.s, len) : s - cursor.s);
         score += Math.max(0, d - 20) * 0.6;
       } else {
-        if (this.guard && this.guard.refuses(branch, s, cursor.branch, this.rival, this.flying, dy)) return;
+        if (this.guard && this.guard.refuses(branch, s, cursor.branch, this.rival)) return;
         const d = Math.abs(wrapDelta(this.spline.mainSAt(branch, s), cursor.mainS, this.mainLength));
         score += Math.max(0, d - 40) * 0.6 + 1.5;
         if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below
+        const air = this.air;
+        if (this.guard && air && this.guard.jumpMouth(branch, cursor.branch)) {
+          const floorRate = len2 > 1e-9 ? ((b.y - a.y) * (air.x * abx + air.z * abz)) / len2 : 0;
+          const catches = jumpCatch(dy, air.y - floorRate, outside);
+          if (catches < 0) return;
+          if (catches > 0) score -= JUMP_TAKE_BONUS;
+        }
       }
     }
     if (score < this.bestScore) {

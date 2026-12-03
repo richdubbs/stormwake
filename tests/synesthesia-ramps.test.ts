@@ -18,8 +18,9 @@ import { getTrackLayout } from '../src/tracks/layouts';
 import { drivePilot } from '../src/tracks/layouts/ride/routeBuild';
 import { RIDE_ROUTE_BRANCH } from '../src/tracks/layouts/ride/routes';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
-import { TrackSpline, jumpStillFlying } from '../src/tracks/TrackSpline';
+import { JUMP_CATCH_CLEAR_M, JUMP_LAND_REACH_M, JUMP_LAND_UNDER_M, TrackSpline, jumpCatch } from '../src/tracks/TrackSpline';
 import { RIDE_LANDMARKS } from '../src/tracks/layouts/ride/landmarks';
+import { createRampPose } from '../src/tracks/ramps';
 import { cornerLimitKt, runRampTrial, type RampResult, type RampTrial } from './support/rampRig';
 
 const TRACK = 'synesthesia';
@@ -30,6 +31,9 @@ const MIN_WORKING = 0.9;
 const MIN_WORKING_PER_MOMENT = 0.75;
 const NAMES = ['the Ego Lip', 'the organ ramp', 'the heart ramp', 'the fallen pipe', 'the petal'] as const;
 const HULLS: readonly BoatId[] = ['barracuda', 'valkyrie', 'spectre'];
+/** How far along a jump mouth its ledge is watched, and how far under its floor a hull that was over it has fallen through, m. */
+const LEDGE_M = 90;
+const THROUGH_M = 2.5;
 
 const works = (r: RampResult): boolean =>
   r.launched && r.airS >= MIN_AIR && r.speedLoss <= MAX_LOSS && r.landInside && !r.needsReset;
@@ -234,14 +238,74 @@ describe('nothing a boat cannot see stands where a flight comes down', () => {
   });
 });
 
-describe('what was changed for these ramps is theirs alone', () => {
-  it('a jump mouth counts a hull as flying while it climbs and for its first moments in the air', () => {
-    expect(jumpStillFlying(false, 8, 0)).toBe(false);
-    expect(jumpStillFlying(true, 8, 3)).toBe(true);
-    expect(jumpStillFlying(true, -2, 0.4)).toBe(true);
-    expect(jumpStillFlying(true, -2, 1.2)).toBe(false);
+describe('a jump mouth takes a flight from above only (SecretDef.catchFromAbove)', () => {
+  it('not from underneath, nor barely over the floor while still gaining on it; first of all when about to land on it', () => {
+    // gaining on the floor: nothing under JUMP_CATCH_CLEAR_M is taken, anything higher is scored as usual
+    for (const dy of [-2, 0, JUMP_CATCH_CLEAR_M - 0.01]) expect(jumpCatch(dy, 3, 0), `dy ${dy}`).toBe(-1);
+    expect(jumpCatch(JUMP_CATCH_CLEAR_M + 0.5, 3, 0)).toBe(0);
+    // coming down onto it, inside the width: the ledge takes the hull
+    for (const dy of [-JUMP_LAND_UNDER_M, 0.5, JUMP_LAND_REACH_M]) expect(jumpCatch(dy, -3, 0), `dy ${dy}`).toBe(1);
+    // beside it, high over it or already well under it: the usual scoring
+    expect(jumpCatch(0.5, -3, 2)).toBe(0);
+    expect(jumpCatch(JUMP_LAND_REACH_M + 1, -3, 0)).toBe(0);
+    expect(jumpCatch(-JUMP_LAND_UNDER_M - 1, -3, 0)).toBe(0);
   });
 
+  const hulls: BoatId[] = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom'];
+  for (const ramp of [2, 3, 4]) {
+    // a floor that rose past a flying hull used to leave it under the ledge, down on the main water and into a wall
+    it(`${NAMES[ramp]}: no slow arrival passes down through the ledge it feeds`, () => {
+      const layout = getTrackLayout(TRACK);
+      const def = layout.ramps[ramp]!;
+      const spline = new TrackSpline(layout.branches);
+      const pose = createRampPose(def, spline);
+      const route = layout.branches.findIndex((b) => b.secret?.feederRamps?.includes(ramp));
+      expect(route).toBeGreaterThan(0);
+      const nodes = spline.samples(route).filter((n) => n.s >= 2 && n.s <= LEDGE_M)
+        .map((n) => spline.sampleAt(route, n.s, 0, createTrackSample()));
+      const floor = createTrackSample();
+      const through: string[] = [];
+      let flights = 0;
+      for (const boat of hulls) {
+        for (const speedKt of [70, 85]) {
+          for (const lane of [-4, 0, 4]) {
+            let above = false;
+            let lipTick = -1;
+            let fell = false;
+            const r = runRampTrial({
+              track: TRACK, ramp, boat, speedKt, lane, headingDeg: 0, pilot: 'human', seed: 1, warmS: 3,
+              onTick: (k, i) => {
+                if (lipTick < 0 && i.along >= def.length / 2) lipTick = k;
+                if (lipTick < 0 || k - lipTick > 3 / FIXED_DT) return;
+                const x = pose.x + pose.fx * i.along + pose.rx * i.across;
+                const z = pose.z + pose.fz * i.along + pose.rz * i.across;
+                let near = nodes[0]!;
+                let best = Infinity;
+                for (const n of nodes) {
+                  const d = Math.hypot(x - n.cx, z - n.cz);
+                  if (d < best) { best = d; near = n; }
+                }
+                const across = (x - near.cx) * near.rx + (z - near.cz) * near.rz;
+                const along = Math.abs((x - near.cx) * near.tx + (z - near.cz) * near.tz);
+                if (Math.abs(across) > near.halfWidth - 1 || along > 3) { above = false; return; }
+                const rel = i.y - spline.sampleAt(route, near.s, across, floor).y;
+                if (rel > 0) above = true;
+                else if (above && rel < -THROUGH_M) fell = true;
+              },
+            });
+            if (r.missed || !r.launched) continue;
+            flights++;
+            if (fell) through.push(`${boat} ${speedKt} kt lane ${lane}`);
+          }
+        }
+      }
+      expect(flights).toBeGreaterThanOrEqual(36);
+      expect(through, through.join('; ')).toEqual([]);
+    }, 240_000);
+  }
+});
+
+describe('what was changed for these ramps is theirs alone', () => {
   it('no other course has a deck off the surface hug, a deck with a ceiling or a jump mouth', () => {
     for (const id of ['solaris', 'ironvale', 'frostmaw', 'kowloon', 'caldera'] as const) {
       const layout = getTrackLayout(id);

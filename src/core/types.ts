@@ -132,10 +132,10 @@ export interface SecretDef {
   feederRamps?: number[]; // indices into layout.ramps the AI must not plan on
   swellOptOut?: boolean; // default true for secrets: the route does not flatten the beat swell on the main loop
   /**
-   * A jump mouth: while a hull flying up from the parent is climbing, or has been airborne only a moment, this route does
-   * not take it unless it is well above the route's floor (tracks/TrackSpline.jumpStillFlying, JUMP_CATCH_CLEAR_M).
-   * Without this a ledge a few metres past its feeder ramp catches the hull from underneath on the way up and the jump is
-   * over as it begins. A hull on the water, and a hull already on the route, is unaffected.
+   * A jump mouth: a hull in flight from the parent comes onto this route from above only. It is not taken while it is
+   * under, or barely over, the floor and climbing faster than the floor does, and it is taken before anything else when it
+   * is coming down onto it (tracks/TrackSpline.jumpCatch). Without this a ledge a few metres past its feeder ramp catches
+   * the hull from underneath and the jump is over as it begins. A hull on the water, or already on the route, is unaffected.
    */
   catchFromAbove?: boolean;
 }
