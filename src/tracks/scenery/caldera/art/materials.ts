@@ -24,7 +24,7 @@ type F = THREE.Node<'float'>;
 type V3 = THREE.Node<'vec3'>;
 type V2 = THREE.Node<'vec2'>;
 
-export type RockLook = 'basalt' | 'ash' | 'beach' | 'obsidian' | 'sulfur' | 'sinter' | 'volcano' | 'flow';
+export type RockLook = 'basalt' | 'ash' | 'beach' | 'obsidian' | 'sulfur' | 'sinter' | 'volcano' | 'flow' | 'rubble';
 
 interface Style {
   /** Strata palette, linear RGB: dark bed, middle bed, light / oxide bed. */
@@ -78,6 +78,11 @@ const STYLES: Readonly<Record<RockLook, Style>> = {
   sinter: {
     low: [0.2, 0.13, 0.085], mid: [0.42, 0.34, 0.25], high: [0.55, 0.5, 0.43], tile: 5, colW: 1.1,
     columns: 0.1, crack: 0.35, seam: 0.75, dust: [0.56, 0.51, 0.44], dustAmt: 0.6, glow: 0.15, bounce: 0.7, rough: 0.42, relief: 0.6,
+  },
+  // fresh-broken rock of a fallen face (the rig route's rockfall): darker than the walls, close-bedded, no colonnade
+  rubble: {
+    low: [0.018, 0.016, 0.019], mid: [0.052, 0.043, 0.043], high: [0.13, 0.062, 0.038], tile: 7, colW: 1.2,
+    columns: 0.12, crack: 0.5, seam: 0.62, dust: [0.088, 0.072, 0.064], dustAmt: 0.6, glow: 0.3, bounce: 0.6, rough: 0.9, relief: 0.95,
   },
   // the crust of a young flow (the ramps): no joints and no one repeating net of cracks, the ropes are cut into the geometry
   flow: {

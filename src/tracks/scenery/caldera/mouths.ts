@@ -18,8 +18,9 @@ import type { TrackLayout } from '../../../core/types';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { compress, crestNode, fillProfile, nodeCount } from '../terrain/profile';
 import type { WallBlend, WallQuery } from '../terrain/styleTypes';
-import { GeoBuilder } from '../kit/GeoBuilder';
+import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import { boulder, columnBetween, pipe, spike } from './art/geo';
+import { cagedLantern } from './art/lamp';
 import { rock, rockMaterial } from './art/materials';
 import { blocksRoute } from './clear';
 import { PAL, clamp, site } from './common';
@@ -285,9 +286,10 @@ function jointed(ctx: BuildContext, points: ReadonlyArray<ArchPoint>, r: number,
 
 /**
  * The door frame: a thick ring of jointed basalt stones round the opening with a keystone at its crown, a rougher fan of columns
- * standing out of the rock behind the ring, and three stepped piers of drums at each foot.
+ * standing out of the rock behind the ring, and three stepped piers of drums at each foot. A `shattered` frame (the rig route,
+ * which the collapse tore open) is made of pairs of thinner stones set unevenly, so no face of it is broad from either side.
  */
-function archStones(ctx: BuildContext, d: Door, rnd: () => number): number {
+function archStones(ctx: BuildContext, d: Door, rnd: () => number, shattered = false): number {
   let n = 0;
   const low = ctx.quality === 'low';
   const count = Math.round(clamp(archLength(d) / (low ? 4.8 : 3.5), 12, 30));
@@ -299,14 +301,26 @@ function archStones(ctx: BuildContext, d: Door, rnd: () => number): number {
     const from = archPoint(ctx, d, (Math.PI * (k + 0.07)) / count, out, back, r, true);
     const to = archPoint(ctx, d, (Math.PI * (k + 0.93)) / count, out + (rnd() - 0.5) * 0.4, back + (rnd() - 0.5) * 0.3, r, true);
     if (inRoute(ctx, from, r) || inRoute(ctx, to, r)) continue;
-    // the ring is of the paler tuff, so the doorway's outline stands out of the dark face
-    columnBetween(rock(ctx, key || k % 4 !== 1 ? 'ash' : 'basalt', from.x, from.z, from.edge), from.x, from.y, from.z, to.x, to.y, to.z, r, Math.floor(rnd() * 4), rnd() * 2);
-    n++;
+    if (shattered) {
+      // two thinner stones where one stood, one riding out of line with the other
+      for (const [dOut, dBack, size] of [[-0.42, -0.1, 0.66], [0.6, 0.45, 0.56]] as const) {
+        const jog = (rnd() - 0.5) * 0.5;
+        const a = archPoint(ctx, d, (Math.PI * (k + 0.07 + jog)) / count, out + dOut * r, back + dBack + (rnd() - 0.5) * 0.5, r * size, true);
+        const b = archPoint(ctx, d, (Math.PI * (k + 0.8 + jog + rnd() * 0.3)) / count, out + dOut * r + (rnd() - 0.5) * 0.7, back + dBack + (rnd() - 0.5) * 0.6, r * size, true);
+        if (inRoute(ctx, a, r * size) || inRoute(ctx, b, r * size)) continue;
+        columnBetween(rock(ctx, dOut < 0 && k % 3 !== 1 ? 'ash' : 'basalt', a.x, a.z, a.edge), a.x, a.y, a.z, b.x, b.y, b.z, r * size, Math.floor(rnd() * 4), rnd() * 2);
+        n++;
+      }
+    } else {
+      // the ring is of the paler tuff, so the doorway's outline stands out of the dark face
+      columnBetween(rock(ctx, key || k % 4 !== 1 ? 'ash' : 'basalt', from.x, from.z, from.edge), from.x, from.y, from.z, to.x, to.y, to.z, r, Math.floor(rnd() * 4), rnd() * 2);
+      n++;
+    }
   }
   // a second, black ring set back inside the opening, and teeth under the crown: the mouth has a throat
   const inner = ctx.quality === 'low' ? 0 : Math.max(8, Math.round(count * 0.75));
   for (let k = 0; k < inner; k++) {
-    const r = 0.75 + rnd() * 0.45;
+    const r = (0.75 + rnd() * 0.45) * (shattered ? 0.68 : 1);
     const from = archPoint(ctx, d, (Math.PI * (k + 0.05)) / inner, 0.15, 3.6 + rnd() * 0.8, r);
     const to = archPoint(ctx, d, (Math.PI * (k + 0.95)) / inner, 0.15 + (rnd() - 0.5) * 0.6, 3.6 + rnd() * 0.8, r);
     if (inRoute(ctx, from, r) || inRoute(ctx, to, r)) continue;
@@ -317,6 +331,25 @@ function archStones(ctx: BuildContext, d: Door, rnd: () => number): number {
     if (th > 0.7 && th < Math.PI - 0.7) {
       const hang = archPoint(ctx, d, th, -0.2, 1.4 + rnd() * 2.4);
       if (hang.y - hang.edge > 9) spike(rock(ctx, 'basalt', hang.x, hang.z, hang.edge), hang.x, hang.y + 0.4, hang.z, 0.45 + rnd() * 0.35, 1.2 + rnd() * 2.2, Math.floor(rnd() * 3), rnd() * 6, (rnd() - 0.5) * 0.2);
+    }
+  }
+  if (shattered) {
+    // each foot of the torn arch stands on a short colonnade bedded under the face, so the rock overhead is visibly carried and
+    // neither foot is a thin flat blade seen from the water behind
+    for (const [end, inward] of [[d.a, 1], [d.b, -1]] as const) {
+      for (let k = 0; k < (low ? 3 : 5); k++) {
+        const s = end + inward * (k * 1.25 - 1.1 + rnd() * 0.5);
+        const r = 0.82 - k * 0.07 + rnd() * 0.16;
+        const h = Math.max(1.6, archY(d, s + inward * 1.2)) + 1.1 + rnd() * 1.3;
+        const f = site(ctx, s, 0, 0);
+        const edge = site(ctx, s, d.side * f.halfWidth, 0).y;
+        const p = site(ctx, s, d.side * (f.halfWidth + Math.max(r - 0.1, faceOut(ctx, d.side, s, h * 0.6, d.ends) + 0.15 + (k % 2) * 0.75)), 0);
+        const mid = edge + h * (0.4 + rnd() * 0.22);
+        const g = rock(ctx, 'basalt', p.x, p.z, edge);
+        columnBetween(g, p.x, edge - 5, p.z, p.x + (rnd() - 0.5) * 0.3, mid, p.z + (rnd() - 0.5) * 0.3, r, Math.floor(rnd() * 4), rnd() * 3);
+        columnBetween(g, p.x + (rnd() - 0.5) * 0.3, mid - 0.15, p.z + (rnd() - 0.5) * 0.3, p.x + (rnd() - 0.5) * 0.5, edge + h, p.z + (rnd() - 0.5) * 0.5, r * 0.86, Math.floor(rnd() * 4), rnd() * 3);
+        n += 2;
+      }
     }
   }
   const fan = Math.round(count * (low ? 0.4 : 0.8));
@@ -344,7 +377,14 @@ function archStones(ctx: BuildContext, d: Door, rnd: () => number): number {
         stack.push({ x: p.x, y: edge + at, z: p.z, edge });
         if (y >= h) break;
       }
-      n += jointed(ctx, stack, r, rnd);
+      if (shattered) {
+        // the pier is split: two thinner shafts, the one behind broken off lower
+        n += jointed(ctx, stack, r * 0.68, rnd);
+        const behind = stack.slice(0, Math.max(2, Math.ceil(stack.length * (0.5 + rnd() * 0.3)))).map((p) => ({ ...p, x: p.x + f.tx * dir * r * 0.95 + f.rx * d.side * r * 0.45, z: p.z + f.tz * dir * r * 0.95 + f.rz * d.side * r * 0.45 }));
+        n += jointed(ctx, behind, r * 0.52, rnd);
+      } else {
+        n += jointed(ctx, stack, r, rnd);
+      }
     }
   }
   return n;
@@ -388,18 +428,15 @@ function buttresses(ctx: BuildContext, side: -1 | 1, ends: Ends, door: Door | nu
   return n;
 }
 
-/** A caged lamp hanging on a short iron arm from `p` down to height `y`. */
+/** A caged lamp hung from the stone at `p` on a stout iron stem, its middle at height `y`. */
 function lantern(ctx: BuildContext, p: ArchPoint, y: number, color: string): void {
   const iron = ctx.kit.surface('rustSteel', p.x, p.z, false);
   const plain = ctx.quality === 'medium' || ctx.quality === 'low';
-  pipe(iron, p.x, p.y, p.z, p.x, y + 0.42, p.z, 0.07, plain ? 3 : 4);
-  iron.cylAt(p.x, y + 0.27, p.z, 0.4, 0.12, 0.2, plain ? 5 : 7);
-  if (!plain) iron.cylAt(p.x, y - 0.37, p.z, 0.16, 0.25, 0.1, 7);
-  for (let k = 0; !plain && k < 3; k++) {
-    const a = (k / 3) * Math.PI * 2;
-    pipe(iron, p.x + Math.cos(a) * 0.28, y - 0.3, p.z + Math.sin(a) * 0.28, p.x + Math.cos(a) * 0.28, y + 0.3, p.z + Math.sin(a) * 0.28, 0.03, 3);
-  }
-  ctx.kit.emissive(color, 3.2, p.x, p.z).cylAt(p.x, y - 0.27, p.z, 0.2, 0.22, 0.54, plain ? 5 : 7);
+  // the anchor plate in the rock, the stem and its collar, then a hooded lantern head (art/lamp.ts): a lamp, never a lit block
+  iron.boxAt(p.x, p.y - 0.06, p.z, 0.62, 0.2, 0.62);
+  pipe(iron, p.x, p.y, p.z, p.x, y + 0.36, p.z, 0.11, plain ? 3 : 5);
+  if (!plain) iron.cylAt(p.x, (p.y + y) / 2 + 0.2, p.z, 0.2, 0.2, 0.14, 6);
+  cagedLantern(iron, ctx.kit.emissive(color, 3.2, p.x, p.z), p.x, y - 0.44, p.z, 0.92, Math.atan2(p.x, p.z), !plain);
 }
 
 /** Lamps along the opening, hung from the ring (the main's edge colour of that side, bright enough to find the door in the haze). */
@@ -439,7 +476,21 @@ function steelPortal(ctx: BuildContext, d: Door): void {
   }
 }
 
-/** The rockfall that shuts the rig route: a dark back wall set into the opening and a heap of blocks and broken columns in it. */
+/** A broken bed of the fallen face: an irregular slab `len` along local x, `thick` high and `deep` through, no two faces square. */
+function brokenSlab(g: GeoBuilder, x: number, y: number, z: number, len: number, thick: number, deep: number, yaw: number, pitch: number, roll: number, rnd: () => number): void {
+  const a = (): number => 0.72 + rnd() * 0.56;
+  const h = len / 2;
+  g.prism(xf(x, y, z, 1, 1, 1, yaw, pitch, roll), [
+    -h, -thick * 0.42 * a(), -len * 0.08, -thick * 0.55 * a(), h * 0.95 * a(), -thick * 0.3, h * 0.82, thick * 0.34 * a(),
+    len * (0.02 + rnd() * 0.2), thick * 0.55 * a(), -h * 0.86 * a(), thick * 0.34,
+  ], deep);
+}
+
+/**
+ * The rockfall that shuts the rig route: a dark back wall set into the opening and, heaped against it, the broken beds of the
+ * face that came down (slabs of unlike size lying roughly as they fell, a few stood on edge), snapped basalt columns lying
+ * across them and small stuff in the joints.
+ */
 function rockfall(ctx: BuildContext, d: Door, g: GeoBuilder, rnd: () => number): void {
   const rows = Math.max(2, Math.ceil((d.b - d.a) / 2.5) + 1);
   const cols = 7;
@@ -469,32 +520,56 @@ function rockfall(ctx: BuildContext, d: Door, g: GeoBuilder, rnd: () => number):
     const p = site(ctx, s, d.side * (f.halfWidth + u), 0);
     return { x: p.x, y: edge + y, z: p.z, edge };
   };
-  for (let s = d.a + 1; s < d.b - 0.6; s += 2.45 * grow) {
+  const wallYaw = (s: number): number => { const f = site(ctx, s, 0, 0); return Math.atan2(-f.tz, f.tx); };
+  for (let s = d.a + 1; s < d.b - 0.6; s += 2.3 * grow) {
     const a = archY(d, s);
     // heaped highest here and there, with dark gaps left under the crown
-    const heap = a * clamp(0.62 + 0.3 * Math.sin(s * 0.29 + 1.3) + (rnd() - 0.5) * 0.2, 0.34, 0.97);
-    for (let y = -0.6; y < heap; ) {
-      const r = (1.05 + rnd() * 0.95) * grow * (y > heap * 0.7 ? 0.75 : 1);
-      const ry = r * (0.62 + rnd() * 0.4);
-      const p = place(s + (rnd() - 0.5) * 1.4, y, 0.7 + (y / Math.max(1, heap)) * 1.3 + rnd() * 0.9, r);
+    const heap = a * clamp(0.6 + 0.3 * Math.sin(s * 0.29 + 1.3) + (rnd() - 0.5) * 0.24, 0.3, 0.95);
+    for (let y = -0.5; y < heap; ) {
+      const high = clamp(y / Math.max(1, heap), 0, 1);
+      // a few great blocks, most of middling size, smaller toward the top of the heap
+      const great = rnd() < 0.14;
+      const len = (great ? 4 + rnd() * 1.8 : 1.4 + rnd() * rnd() * 3) * grow * (1 - high * 0.36);
+      const thick = (great ? 1.5 + rnd() * 0.9 : 0.55 + rnd() * 0.75) * grow * (1 - high * 0.2);
+      const deep = (great ? 2.4 : 1.2) + rnd() * 1.4;
+      const p = place(s + (rnd() - 0.5) * 1.8, y + thick * 0.4, 0.5 + high * 1.6 + rnd() * 0.9, deep * 0.62);
+      const onEdge = rnd() < 0.13;
+      const yaw = wallYaw(s) + (rnd() - 0.5) * 0.9;
+      const roll = onEdge ? (rnd() < 0.5 ? -1 : 1) * (0.8 + rnd() * 0.6) : (rnd() - 0.5) * 0.5;
       g.waterY = p.edge;
-      boulder(g, p.x, p.y, p.z, r, ry, r * (0.8 + rnd() * 0.45), Math.floor(rnd() * 4), rnd() * 6, (rnd() - 0.5) * 0.9);
-      y += ry * 1.2;
+      brokenSlab(g, p.x, p.y, p.z, len, thick, deep, yaw, (rnd() - 0.5) * 0.55, roll, rnd);
+      // small stuff caught in the joint above it
+      if (ctx.quality !== 'low' && rnd() < 0.5) {
+        const r = 0.28 + rnd() * 0.42;
+        const q = place(s + (rnd() - 0.5) * 2.4, y + thick * 0.95, 0.35 + high * 1.5 + rnd() * 0.5, r);
+        boulder(g, q.x, q.y, q.z, r, r * 0.7, r * (0.8 + rnd() * 0.5), Math.floor(rnd() * 4), rnd() * 6, (rnd() - 0.5) * 1.2);
+      }
+      y += thick * (0.74 + rnd() * 0.2);
     }
   }
-  // broken columns lying across the heap
-  const logs = ctx.quality === 'low' ? 5 : 9;
+  // snapped columns of the face lying every way across the heap (each built from its middle out, so both ends show a break)
+  const logs = ctx.quality === 'low' ? 7 : 18;
   for (let k = 0; k < logs; k++) {
-    const s = d.a + 6 + ((d.b - d.a - 12) * (k + rnd() * 0.7)) / logs;
-    const y = rnd() * archY(d, s) * 0.55;
-    const run = (rnd() < 0.5 ? -1 : 1) * (3.5 + rnd() * 5);
-    const s2 = clamp(s + run, d.a + 1.5, d.b - 1.5);
-    const y2 = clamp(y + 1.5 + rnd() * 5, 0, archY(d, s2) - 0.8);
-    const r = 0.55 + rnd() * 0.4;
-    const p = place(s, y - 0.5, 0.5 + rnd() * 0.6, r);
-    const q = place(s2, y2, 1.1 + rnd(), r);
+    const s = d.a + 4 + ((d.b - d.a - 8) * (k + rnd() * 0.8)) / logs;
+    const y = rnd() * rnd() * archY(d, s) * 0.62;
+    const len = 2 + rnd() * rnd() * 5.5;
+    const lean = rnd() * 1.15;
+    const s2 = clamp(s + (rnd() < 0.5 ? -1 : 1) * Math.cos(lean) * len, d.a + 1.2, d.b - 1.2);
+    const y2 = clamp(y + Math.sin(lean) * len, 0, archY(d, s2) - 0.8);
+    const r = 0.42 + rnd() * 0.38;
+    const p = place(s, y - 0.2, 0.2 + rnd() * 0.6, r);
+    const q = place(s2, y2, 0.7 + rnd() * 0.9, r);
+    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2, mz = (p.z + q.z) / 2;
     g.waterY = p.edge;
-    columnBetween(g, p.x, p.y, p.z, q.x, q.y, q.z, r, Math.floor(rnd() * 4), rnd() * 3);
+    columnBetween(g, mx, my, mz, p.x, p.y, p.z, r, Math.floor(rnd() * 4), rnd() * 3);
+    columnBetween(g, mx, my, mz, q.x, q.y, q.z, r * 0.97, Math.floor(rnd() * 4), rnd() * 3);
+  }
+  // a skirt of broken pieces awash along the foot
+  for (let s = d.a + 2; s < d.b - 1.5; s += (ctx.quality === 'low' ? 5.5 : 2.7) + rnd() * 1.6) {
+    const r = 0.45 + rnd() * rnd() * 1.1;
+    const p = place(s, -0.25, 0.1 + rnd() * 0.5, r);
+    g.waterY = p.edge;
+    boulder(g, p.x, p.y, p.z, r, r * 0.55, r * (0.7 + rnd() * 0.6), Math.floor(rnd() * 4), rnd() * 6, (rnd() - 0.5) * 0.8);
   }
 }
 
@@ -525,7 +600,7 @@ export const mouthsModule: SceneryModule = (ctx) => {
       faceGrid(ctx, face(), p.side, a, b, arch, 0, ends);
       reveal(ctx, face(), p.side, a, b, arch, 6, ends);
       pieces = p.s1 - b > 0.5 ? 3 : 2;
-      columns = archStones(ctx, d, rnd) + buttresses(ctx, p.side, ends, d, rnd);
+      columns = archStones(ctx, d, rnd, p.event) + buttresses(ctx, p.side, ends, d, rnd);
       const col = p.side < 0 ? PAL.left : PAL.right;
       if (p.event) {
         steelPortal(ctx, d);
@@ -534,7 +609,7 @@ export const mouthsModule: SceneryModule = (ctx) => {
         const g = new GeoBuilder();
         rockfall(ctx, d, g, rnd);
         const geo = g.build(true);
-        const mesh = new THREE.Mesh(geo, rockMaterial(ctx, 'basalt'));
+        const mesh = new THREE.Mesh(geo, rockMaterial(ctx, 'rubble'));
         mesh.name = 'caldera:mouthPlug';
         mesh.userData.noMerge = true;
         mesh.userData.cullDist = 900;

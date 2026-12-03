@@ -270,7 +270,10 @@ export function boilFoam(ctx: BuildContext, name: string, geo: THREE.BufferGeome
   mesh.userData.cullDist = cullDist;
   mesh.userData.noMerge = true;
   ctx.root.add(mesh);
-  ownedPart(ctx, [mesh], [geo]);
+  geo.computeBoundingSphere();
+  const ball = geo.boundingSphere!;
+  ball.radius += 3;
+  ownedPart(ctx, [mesh], [geo], undefined, { x: ball.center.x, y: ball.center.y, z: ball.center.z, radius: ball.radius, cullDist, objects: [mesh] });
   return mesh;
 }
 
