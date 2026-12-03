@@ -240,14 +240,23 @@ export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, step = f
     const seep: Node = T.smoothstep(0.6, 0.82, wide.b.add(fine.b.sub(0.5).mul(0.7)));
     stone = T.mix(T.mix(stone, col('#5a6c84'), 0.24), col(ICE_PAL.mid), seep.mul(0.42));
   }
-  // (an outcrop stands in the shade of a blue cliff: paler stone, run down with streaks of ice, so it never reads as a black cut-out)
+  // (an outcrop stands in the shade of a blue cliff: paler stone, bedded in light and dark, with rime clotted on it in broken
+  // patches and thin snow lying along its beds, so it reads as rock and never as a black cut-out or a ruled box)
+  let beds: Node = T.float(0);
   if (outcrop) {
-    const run: Node = T.smoothstep(0.6, 0.7, tri(t.ice, 8.5, 31, 0.71).b.add(wide.a.sub(0.5).mul(0.3)));
-    stone = T.mix(T.mix(stone, col('#7b90a8'), 0.42), col(ICE_PAL.mid), run.mul(0.7));
+    const warp: Node = wide.a.mul(5).add(fine.a.mul(2.2)).add(p.x.sub(p.z).mul(0.11));
+    beds = T.texture(t.rock, T.vec2(p.x.add(p.z).div(47), p.y.add(warp).div(8.6))).r;
+    stone = T.mix(stone, col('#7b90a8'), 0.34);
+    stone = stone.mul(T.mix(0.78, 1.17, T.smoothstep(0.28, 0.74, beds.add(fine.b.sub(0.5).mul(0.55)))));
+    const clot: Node = T.smoothstep(0.58, 0.8, tri(t.rock, 7.5, 7.5, 0.91).a.add(fine.b.sub(0.5).mul(0.55)));
+    stone = T.mix(stone, col(ICE_PAL.mid), clot.mul(0.4));
   }
   const up: Node = n.y.add(wide.a.sub(0.5).mul(0.55)).add(fine.r.sub(0.5).mul(0.35));
+  const lain: Node = T.smoothstep(0.72, 0.9, beds.add(fine.r.sub(0.5).mul(0.6))).mul(T.smoothstep(-0.05, 0.22, n.y)).mul(0.7);
   // (the step carries snow only on what lies all but level: caught on its slopes it showed as flat white stickers)
-  const snowMask: Node = step ? T.smoothstep(0.92, 1.04, up) : outcrop ? T.smoothstep(0.42, 0.54, up) : T.smoothstep(0.7, 0.88, up);
+  // (on the outcrops the snow lies broken, the stone showing through it, so no broad facet turns into a flat white plate)
+  const drift: Node = T.smoothstep(0.52, 0.94, up.add(fine.b.sub(0.5).mul(0.85)).add(fine.a.sub(0.5).mul(0.35))).mul(T.mix(0.55, 1.0, T.smoothstep(0.3, 0.62, tri(t.rock, 4.2, 4.2, 0.37).a)));
+  const snowMask: Node = step ? T.smoothstep(0.92, 1.04, up) : outcrop ? T.max(drift, lain) : T.smoothstep(0.7, 0.88, up);
   const hn: Node = w.h.add(wide.a.sub(0.5).mul(1.4)).add(fine.a.sub(0.5).mul(0.7));
   // under water the bed stays dark rock: no snow and no ice below the surface
   const above: Node = T.mix(1.0, T.smoothstep(-0.3, 0.2, w.h), w.has);
@@ -260,7 +269,10 @@ export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, step = f
   m.roughnessNode = T.mix(T.float(0.86), T.float(0.2), T.saturate(wet.mul(above).add(rime.mul(0.7))));
   m.metalnessNode = T.float(0);
   m.emissiveNode = bounce(albedo, outcrop ? 0.17 : step ? 0.14 : 0.077).mul(above);
-  m.normalNode = bentNormal(triSlope(t.rockN, 11, 11, 0.19).mul(T.float(1.25).sub(snowMask.mul(0.8))).add(triSlope(t.rockN, 59, 59, 0.67).mul(0.8)));
+  let slope: Node = triSlope(t.rockN, 11, 11, 0.19).mul(T.float(1.25).sub(snowMask.mul(0.8))).add(triSlope(t.rockN, 59, 59, 0.67).mul(0.8));
+  // the outcrops stand close to the racing line: a finer break of the surface keeps their broad faces from reading flat
+  if (outcrop) slope = slope.add(triSlope(t.rockN, 4.3, 2.9, 0.83).mul(T.float(0.85).sub(snowMask.mul(0.6))));
+  m.normalNode = bentNormal(slope);
   return m;
 }
 
@@ -743,8 +755,12 @@ export function fallMaterial(time: { value: number }, name = 'frostmaw:drip'): T
   const run: Node = uv.y.sub(clock.mul(9.5));
   const s1: Node = T.texture(t.snowN, T.vec2(uv.x.mul(0.45).add(a.y), run.div(13))).b;
   const s2: Node = T.texture(t.ice, T.vec2(uv.x.mul(0.31).add(a.y.mul(3.1)), run.div(23))).b;
-  const edge: Node = T.smoothstep(0.0, 0.34, uv.x).mul(T.float(1).sub(T.smoothstep(0.66, 1.0, uv.x)));
-  const streak: Node = T.smoothstep(0.28, 0.82, s1.mul(0.6).add(s2.mul(0.55)));
+  // clumps of water tumbling down it, which also fray its edges: without them it hangs as ruled strings
+  const clump: Node = T.texture(t.foam, T.vec2(uv.x.mul(0.8).add(a.y.mul(1.7)), run.div(9.5))).b;
+  const frayed: Node = uv.x.add(clump.sub(0.5).mul(0.42));
+  const edge: Node = T.smoothstep(0.0, 0.34, frayed).mul(T.float(1).sub(T.smoothstep(0.66, 1.0, frayed)))
+    .mul(T.smoothstep(0.0, 0.08, uv.x)).mul(T.float(1).sub(T.smoothstep(0.92, 1.0, uv.x)));
+  const streak: Node = T.smoothstep(0.28, 0.86, s1.mul(0.4).add(s2.mul(0.35)).add(clump.mul(0.45)));
   const dist: Node = T.length(T.cameraPosition.sub(T.positionWorld));
   const near: Node = T.mix(0.16, 1.0, T.smoothstep(7.0, 34.0, dist));
   const top: Node = T.smoothstep(0.0, 0.7, uv.y);
@@ -775,6 +791,56 @@ export function foamPadMaterial(time: { value: number }, name = 'frostmaw:foamPa
   m.colorNode = T.vec3(0.82, 0.93, 1.0);
   // (gone inside the quad whatever the noise says, or a pad seen from close up ends in a straight edge)
   m.opacityNode = T.saturate(body.mul(froth.mul(0.8).add(0.18))).mul(T.float(1).sub(T.smoothstep(0.6, 0.98, r))).mul(0.62);
+  return m;
+}
+
+/**
+ * The churned pool where a fall strikes (uv centred: radius = length(uv)): soft boils of white water welling up and drifting
+ * apart, with no grain in it (seen close under a fall, a grainy disc reads as a patch of sand).
+ */
+export function poolFoamMaterial(time: { value: number }, name = 'frostmaw:poolFoam'): THREE.MeshBasicNodeMaterial {
+  const t = frostTextures();
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.name = name;
+  m.transparent = true;
+  m.depthWrite = false;
+  m.side = THREE.DoubleSide;
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = -2;
+  const uv: Node = T.uv();
+  const clock: Node = time as unknown as Node;
+  const p: Node = T.positionWorld;
+  const boil: Node = T.texture(t.foam, T.vec2(p.x.div(8.3).add(clock.mul(0.035)), p.z.div(8.3).sub(clock.mul(0.025)))).b;
+  const burst: Node = T.texture(t.foam, T.vec2(p.x.div(3.4).sub(clock.mul(0.07)), p.z.div(3.4).add(clock.mul(0.06)))).b;
+  const lace: Node = T.texture(t.foam, T.vec2(p.x.div(5.1).add(boil.mul(0.4)), p.z.div(5.1).add(burst.mul(0.4)))).r;
+  const r: Node = T.length(uv);
+  const body: Node = T.float(1).sub(T.smoothstep(0.0, 0.95, r.add(boil.sub(0.5).mul(0.8))));
+  const white: Node = T.saturate(burst.mul(0.55).add(lace.mul(0.45)).add(body.mul(0.55)).sub(0.28));
+  m.colorNode = T.mix(T.vec3(0.55, 0.76, 0.9), T.vec3(0.88, 0.96, 1.0), white);
+  m.opacityNode = T.saturate(body.mul(white.mul(0.9).add(0.12))).mul(T.float(1).sub(T.smoothstep(0.55, 0.98, r))).mul(0.74);
+  return m;
+}
+
+/**
+ * The spray standing at the foot of a fall: rounded puffs, thickest through their middles and gone at their rims, with soft
+ * clots of it rolling slowly upward inside them. Thin close to the camera, so it never veils the way ahead.
+ */
+export function billowMaterial(time: { value: number }, name = 'frostmaw:billow'): THREE.MeshBasicNodeMaterial {
+  const t = frostTextures();
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.name = name;
+  m.transparent = true;
+  m.depthWrite = false;
+  const p: Node = T.positionWorld;
+  const clock: Node = time as unknown as Node;
+  const rolling: Node = T.texture(t.foam, T.vec2(p.x.add(p.z.mul(0.6)).div(7.5), p.y.div(5.4).sub(clock.mul(0.09)))).b;
+  const torn: Node = T.texture(t.foam, T.vec2(p.x.mul(0.6).sub(p.z).div(3.6).add(clock.mul(0.02)), p.y.div(2.8).sub(clock.mul(0.13)))).b;
+  const facing: Node = T.abs(T.dot(T.normalView, T.positionViewDirection));
+  const dist: Node = T.length(T.cameraPosition.sub(p));
+  const near: Node = T.mix(0.05, 1.0, T.smoothstep(9.0, 44.0, dist));
+  m.colorNode = T.mix(col('#a8cde6'), col('#eef8ff'), rolling);
+  const sunk: Node = T.smoothstep(0.05, 0.9, T.attribute('aOver', 'float'));
+  m.opacityNode = T.saturate(T.pow(facing, 2.6).mul(T.smoothstep(0.12, 0.88, rolling.mul(0.7).add(torn.mul(0.45)))).mul(0.92)).mul(near).mul(sunk);
   return m;
 }
 

@@ -18,11 +18,12 @@ import { LFrame } from '../dynamic/propGeo';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { crag } from './forms';
-import { PadBatch, StrandBatch, waterAt } from './gameplay/curtains';
+import { BillowBatch, PadBatch, StrandBatch, waterAt } from './gameplay/curtains';
 import { member } from './gameplay/truss';
-import { PAL, Owned, clearIceAt, mainFrame, paintAt, shared, worldMesh } from './kit';
+import { PAL, Owned, clearIceAt, mainFrame, paintAt, shared, smooth01, worldMesh } from './kit';
 import { lantern } from './lantern';
-import { fallMaterial, foamPadMaterial } from './materials';
+import { billowMaterial, fallMaterial, poolFoamMaterial } from './materials';
+import { OUTCROPS } from './outcrops';
 import { planMarkers } from './plan';
 import { lamp, wallPoint } from './props';
 import { sharedOf } from './secrets/kit';
@@ -43,18 +44,22 @@ function edgeRise(ctx: BuildContext, s: number, side: 1 | -1): number {
   return mainFrame(ctx, s, side * f.halfWidth, 0).y - f.cy;
 }
 
-/** A strip of falling water laid down the cliff's own face: rows follow the wall from the notch at height H to the water. */
+/**
+ * A strip of falling water laid down the cliff's own face: rows follow the wall from the notch at height H to the water, or
+ * over the share `from`..`to` of that way, so that a stream can come down it in broken steps.
+ */
 function runDown(
   ctx: BuildContext, batch: StrandBatch, s: number, side: 1 | -1, H: number, width: number, proud: number, strength: number, seed: number,
+  from = 0, to = 1,
 ): boolean {
   const water = mainFrame(ctx, s, 0, 0).cy;
   const edge = edgeRise(ctx, s, side);
-  const levels = 10;
+  const levels = Math.max(7, Math.round(18 * (to - from)) + 1);
   const line: Array<{ x: number; y: number; z: number; nx: number; nz: number }> = [];
   for (let i = 0; i < levels; i++) {
-    const k = i / (levels - 1);
+    const k = from + (to - from) * (i / (levels - 1));
     const h = edge + (H - edge) * (1 - k) + 0.12;
-    const w = wallPoint(ctx, s + Math.sin(k * 5 + seed) * 0.55 * k, side, Math.max(edge + 0.35, h));
+    const w = wallPoint(ctx, s + Math.sin(k * 5 + seed) * 0.4 * k, side, Math.max(edge + 0.35, h));
     if (!w) return false;
     // the water never climbs back into the rock: each row stands at least as far out as the one above it
     const prev = line[line.length - 1];
@@ -62,54 +67,205 @@ function runDown(
     if (prev && (x - prev.x) * w.nx + (z - prev.z) * w.nz < 0) { x = prev.x + w.nx * 0.06; z = prev.z + w.nz * 0.06; }
     line.push({ x, y: water + h, z, nx: w.nx, nz: w.nz });
   }
+  // the face's lumps are smoothed out of the water's line (never back behind them): it bends, it does not zigzag
+  for (let pass = 0; pass < 2; pass++) {
+    const was = line.map((p) => ({ x: p.x, z: p.z }));
+    for (let i = 1; i + 1 < line.length; i++) {
+      const p = line[i]!;
+      const x = (was[i - 1]!.x + 2 * was[i]!.x + was[i + 1]!.x) / 4; const z = (was[i - 1]!.z + 2 * was[i]!.z + was[i + 1]!.z) / 4;
+      const back = Math.max(0, (was[i]!.x - x) * p.nx + (was[i]!.z - z) * p.nz);
+      p.x = x + p.nx * back; p.z = z + p.nz * back;
+    }
+  }
   batch.path(line.map((p, i) => {
-    const k = i / (levels - 1);
-    const half = (width / 2) * (0.7 + 0.75 * k) * (0.86 + 0.28 * Math.sin(k * 9 + seed * 2));
-    return { x: p.x, y: p.y, z: p.z, sx: -p.nz * half, sz: p.nx * half };
+    const k = from + (to - from) * (i / (levels - 1));
+    const half = (width / 2) * (0.55 + 0.95 * k) * (0.82 + 0.34 * Math.sin(k * 8 + seed * 2));
+    // it writhes between the lumps of its gully
+    const sway = Math.sin(k * 4.7 + seed * 3.1) * width * 0.11;
+    return { x: p.x - p.nz * sway, y: p.y, z: p.z + p.nx * sway, sx: -p.nz * half, sz: p.nx * half };
   }), strength, seed);
   return true;
+}
+
+type P3 = [number, number, number];
+
+/**
+ * A point `proud` metres out from the wall's face (negative: bedded inside it) at distance `s`, height `h` over the water,
+ * never nearer the channel than 0.3 m.
+ */
+function onFace(ctx: BuildContext, s: number, side: 1 | -1, h: number, proud: number): { p: P3; nx: number; nz: number } | null {
+  const edge = edgeRise(ctx, s, side);
+  const w = wallPoint(ctx, s, side, Math.max(edge + 0.35, h));
+  if (!w) return null;
+  const out = Math.min(proud, w.d - 0.3);
+  return { p: [w.x + w.nx * out, mainFrame(ctx, s, 0, 0).cy + h, w.z + w.nz * out], nx: w.nx, nz: w.nz };
+}
+
+/**
+ * A rounded swelling of ice grown out of the face: `rows` x `cols` points of it laid into the glacier's own ice and snow with
+ * smooth normals, so it reads as part of the cliff's fluting. Its outermost rows and columns lie bedded in the face.
+ */
+function faceSwell(
+  ctx: BuildContext, rows: number, cols: number, water: number, point: (r: number, c: number) => ReturnType<typeof onFace>,
+): P3 | null {
+  const pts: P3[] = [];
+  let nx = 0; let nz = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const q = point(r, c);
+      if (!q) return null;
+      pts.push(q.p);
+      if (r === rows >> 1 && c === cols >> 1) { nx = q.nx; nz = q.nz; }
+    }
+  }
+  const at = (r: number, c: number): P3 => pts[r * cols + c]!;
+  const mr = rows >> 1; const mc = cols >> 1;
+  const mid = at(mr, mc);
+  // (turned to look out of the wall whichever way along it the columns run)
+  const u = at(mr, mc + 1).map((v, i) => v - at(mr, mc - 1)[i]!) as P3;
+  const v = at(mr + 1, mc).map((q, i) => q - at(mr - 1, mc)[i]!) as P3;
+  const flip = (u[1] * v[2] - u[2] * v[1]) * nx + (u[2] * v[0] - u[0] * v[2]) * 0.1 + (u[0] * v[1] - u[1] * v[0]) * nz < 0;
+  const g = ctx.kit.terrain('yachtWhite', mid[0], mid[2]);
+  g.waterY = water;
+  g.grid(rows, cols, pts.flat(), { flip });
+  return mid;
+}
+
+/**
+ * One side of a stream's gully: a rounded rib of ice standing out of the face beside the water from the notch to under the
+ * surface, swelling and pinching, so the water lies recessed between two of them. `at(k)` is where the rib's inner edge runs at
+ * share k of the way down, `way` the side of the water it stands on.
+ */
+function gullyRib(ctx: BuildContext, rnd: () => number, side: 1 | -1, H: number, edge: number, way: 1 | -1, at: (k: number) => number): void {
+  const rows = 14; const cols = 6;
+  const ph = [rnd() * 6, rnd() * 6, rnd() * 6, rnd() * 6];
+  const rough = Array.from({ length: rows * cols }, () => [rnd() - 0.5, rnd() - 0.5] as const);
+  const s0 = at(0.5);
+  faceSwell(ctx, rows, cols, mainFrame(ctx, s0, 0, 0).cy, (r, c) => {
+    const k = r / (rows - 1);
+    const u = c / (cols - 1);
+    const h = r === rows - 1 ? edge - 1.4 : edge + (H + 2.2 - edge) * (1 - k);
+    const end = r === 0 ? 0 : r === 1 ? 0.55 : 1;
+    const swell = 0.5 + 0.5 * Math.sin(k * 15 + ph[0]!) * Math.sin(k * 6.4 + ph[1]!);
+    const thick = (1.0 + 1.5 * (0.5 + 0.5 * Math.sin(k * 9.5 + ph[2]!)) + k * 0.7) * (0.35 + 0.65 * end);
+    const out = (0.4 + swell * 1.15 + k * 0.4) * end;
+    const prof = Math.pow(Math.sin(Math.PI * u), 0.62);
+    const j = rough[r * cols + c]!;
+    const inner = c > 0 && c < cols - 1 ? 1 : 0.25;
+    return onFace(ctx, at(k) + way * thick * (u * 1.3 - 0.1) + j[0] * 0.45 * inner + Math.sin(k * 11 + ph[3]!) * 0.25,
+      side, h + j[1] * 0.75 * inner * end, -0.45 + (out + 0.45) * prof * (1 + j[0] * 0.5 * inner));
+  });
+}
+
+/**
+ * A bulge of ice across the gully, grown out of the face: a sloping crown, a rounded lip, and a belly that tapers back into the
+ * cliff `deep` times as far under it. Under a break in the stream the water of the step above bursts on it; over the notch it
+ * is the brow the water comes out from under.
+ */
+function gullyLedge(
+  ctx: BuildContext, rnd: () => number, side: 1 | -1, s: number, h: number, half: number, deep = 1,
+): { x: number; y: number; z: number; nx: number; nz: number } | null {
+  const cols = 8;
+  const profile: ReadonlyArray<readonly [dh: number, out: number]> = [[1.25, -0.45], [0.5, 0.62], [0, 1], [-0.65, 0.84], [-1.5, 0.34], [-2.7, -0.4]];
+  const ph = rnd() * 6;
+  const rough = Array.from({ length: profile.length * cols }, () => [rnd() - 0.5, rnd() - 0.5] as const);
+  const lip = 0.85 + rnd() * 0.75;
+  const mid = faceSwell(ctx, profile.length, cols, mainFrame(ctx, s, 0, 0).cy, (r, c) => {
+    const k = c / (cols - 1);
+    const end = Math.pow(Math.sin(Math.PI * (0.02 + 0.96 * k)), 0.55);
+    const [dh, out] = profile[r]!;
+    const j = rough[r * cols + c]!;
+    const drop = dh < 0 ? deep : 1;
+    return onFace(ctx, s + (k - 0.5) * (half * 2 + 1.8) + j[0] * 0.4, side,
+      h + dh * drop * (0.35 + 0.65 * end) + Math.sin(k * 9 + ph) * 0.28 + j[1] * 0.4,
+      out > 0 ? -0.3 + (out * lip + 0.3) * end * (1 + j[0] * 0.55) : out);
+  });
+  if (!mid) return null;
+  const w = wallPoint(ctx, s, side, Math.max(edgeRise(ctx, s, side) + 0.35, h));
+  return w ? { x: mid[0], y: mainFrame(ctx, s, 0, 0).cy + h, z: mid[2], nx: w.nx, nz: w.nz } : null;
+}
+
+/** A stream does not come down behind a basalt buttress: it is moved along the wall to just past it. */
+function clearOfOutcrops(s: number, side: 1 | -1): number {
+  for (const [at, on, , along] of OUTCROPS) {
+    const keep = along * 1.45 + 7;
+    if (on === side && Math.abs(s - at) < keep) return at + (s < at ? -keep : keep);
+  }
+  return s;
 }
 
 function streams(ctx: BuildContext, rnd: () => number, owned: Owned): number {
   const plan = planMarkers(ctx.spline);
   const batch = new StrandBatch();
   const pads = new PadBatch();
+  const billows = new BillowBatch();
   let n = 0;
   for (const run of plan.drops) {
     if (!STREAM_RANGES.some(([a, b]) => run.s0 >= a && run.s1 <= b)) continue;
     for (const side of [-1, 1] as const) {
-      const s = (run.s0 + run.s1) / 2 + (rnd() - 0.5) * 10;
+      const s = clearOfOutcrops((run.s0 + run.s1) / 2 + (rnd() - 0.5) * 10, side);
       const H = Math.max(10, Math.min(22, 10 + (run.s1 - run.s0) * 0.1));
       const w = wallPoint(ctx, s, side, H);
       if (!w) continue;
-      const width = 3 + rnd() * 3.5;
+      const width = 3.4 + rnd() * 3.4;
       const seed = rnd() * 7;
-      if (!runDown(ctx, batch, s, side, H, width, 0.75, 0.96, seed)) continue;
-      runDown(ctx, batch, s + width * 0.45, side, H - 1.5, width * 0.55, 1.15, 0.7, seed + 2.3);
-      runDown(ctx, batch, s - width * 0.62, side, H - 3, width * 0.3, 0.9, 0.85, seed + 4.1);
-      // the notch the water pours from: lumps of ice either side of it and icicles under its lip
+      // it comes down in two or three broken steps, each starting off to one side of where the one above struck
+      const cuts = [0, 0.28 + rnd() * 0.16, 0.6 + rnd() * 0.16, 1];
+      const ats = [s];
+      for (let j = 1; j + 1 < cuts.length; j++) ats.push(ats[j - 1]! + (rnd() < 0.5 ? -1 : 1) * width * (0.3 + rnd() * 0.4));
+      const edge = edgeRise(ctx, s, side);
+      let ran = false;
+      for (let j = 0; j + 1 < cuts.length; j++) {
+        const at = ats[j]!;
+        const from = Math.max(0, cuts[j]! - 0.03);
+        if (j > 0) {
+          // a ledge of ice takes the step above, and the water bursts on it
+          const ledge = gullyLedge(ctx, rnd, side, (at + ats[j - 1]!) / 2, edge + (H - edge) * (1 - cuts[j]!) - 0.3, width * 0.62);
+          if (ledge) {
+            for (let n = 0; n < 2; n++) {
+              const r = width * (0.12 + rnd() * 0.14);
+              const along = (rnd() - 0.5) * width * 0.9;
+              billows.add(ledge.x + ledge.nx * (0.1 + rnd() * 0.5) - ledge.nz * along, ledge.y + 0.3 + rnd() * 0.7,
+                ledge.z + ledge.nz * (0.1 + rnd() * 0.5) + ledge.nx * along, r * 1.2, r * 0.95, r * 1.1, rnd() * 6);
+            }
+          }
+        }
+        if (!runDown(ctx, batch, at, side, H, width * (0.7 + j * 0.2), 0.42, 0.98 - j * 0.08, seed + j * 1.7, from, cuts[j + 1]!)) continue;
+        runDown(ctx, batch, at + (rnd() - 0.5), side, H, width * (1.25 + j * 0.25), 0.3, 0.34, seed + j * 2.9 + 1, from, cuts[j + 1]!);
+        ran = true;
+      }
+      if (!ran) continue;
+      runDown(ctx, batch, s + width * (0.5 + rnd() * 0.3), side, H - 2 - rnd() * 2, width * 0.34, 0.55, 0.66, seed + 2.3, 0.15 + rnd() * 0.2, 1);
+      // the gully it runs in: a broken rib of ice standing out of the face along each side of it, following its steps
+      const jog = (k: number): number => {
+        let j = 0;
+        while (j + 2 < cuts.length && k > cuts[j + 1]!) j++;
+        const next = j + 2 < cuts.length ? smooth01((k - cuts[j + 1]! + 0.1) / 0.2) : 0;
+        const prev = j > 0 ? 1 - smooth01((k - cuts[j]! + 0.1) / 0.2) : 0;
+        return ats[j]! + ((ats[j + 1] ?? ats[j]!) - ats[j]!) * next + ((ats[j - 1] ?? ats[j]!) - ats[j]!) * prev;
+      };
+      for (const way of [-1, 1] as const) gullyRib(ctx, rnd, side, H, edge, way, (k) => jog(k) + way * width * (0.42 + 0.3 * k) + way * 0.4);
+      // the notch the water pours from: a brow of ice over it, which the water comes out from under, and icicles along its lip
       const tx = -w.nz; const tz = w.nx;
       const water = mainFrame(ctx, s, 0, 0).cy;
-      for (const o of [-1, 1]) {
-        const g = ctx.kit.terrain('yachtWhite', w.x, w.z);
-        g.waterY = water;
-        boulder(g, new THREE.Matrix4().compose(
-          new THREE.Vector3(w.x + tx * o * (width * 0.62 + 0.9) + w.nx * 0.2, w.y + 0.5, w.z + tz * o * (width * 0.62 + 0.9) + w.nz * 0.2),
-          new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd(), rnd() * 6, rnd())), new THREE.Vector3(1.5 + rnd(), 1.2 + rnd(), 1.5 + rnd()),
-        ), s + o * 3, 0.36);
-      }
+      gullyLedge(ctx, rnd, side, s, edge + (H - edge) + 1.35, width * 0.75, 0.55);
       const frost = ctx.kit.custom(shared(ctx).ice, w.x, w.z, false);
       for (let k = -1; k <= 1; k += 0.28) {
-        const len = 0.6 + rnd() * 2.4;
-        icicleAt(frost, w.x + tx * k * width * 0.8 + w.nx * 1.15, w.y + 0.2, w.z + tz * k * width * 0.8 + w.nz * 1.15, 0.12 + len * 0.08, len, 4);
+        const len = 0.5 + rnd() * rnd() * 2.6;
+        icicleAt(frost, w.x + tx * k * width * 0.8 + w.nx * 0.85, w.y + 0.75, w.z + tz * k * width * 0.8 + w.nz * 0.85, 0.12 + len * 0.08, len, 4);
       }
-      const edge = edgeRise(ctx, s, side);
       const base = wallPoint(ctx, s, side, edge + 0.35);
       if (base) {
         const under = waterAt(ctx, 0, s);
-        for (let k = 0; k < 5; k++) {
-          pads.lay(under, 0.13 + k * 0.012, base.x + base.nx * (1.2 + rnd() * 2.6) + tx * (rnd() - 0.5) * width * 1.6,
-            base.z + base.nz * (1.2 + rnd() * 2.6) + tz * (rnd() - 0.5) * width * 1.6, 1.6 + rnd() * 1.8, 1.4 + rnd() * 1.4, rnd() * 6);
+        for (let k = 0; k < 4; k++) {
+          pads.lay(under, 0.13 + k * 0.012, base.x + base.nx * (1.0 + rnd() * 2.2) + tx * (rnd() - 0.5) * width * 1.8,
+            base.z + base.nz * (1.0 + rnd() * 2.2) + tz * (rnd() - 0.5) * width * 1.8, 1.0 + rnd() * 2, 0.9 + rnd() * 1.4, rnd() * 6);
+        }
+        for (let n = 0; n < 4; n++) {
+          const r = 0.7 + rnd() * rnd() * 1.4;
+          const x = base.x + base.nx * (0.8 + rnd() * 1.2) + tx * (rnd() - 0.5) * width * 1.3;
+          const z = base.z + base.nz * (0.8 + rnd() * 1.2) + tz * (rnd() - 0.5) * width * 1.3;
+          billows.add(x, under(x, z) + r * (0.2 + rnd() * 0.5), z, r * 1.4, r * (0.7 + rnd() * 0.5), r * 1.2, rnd() * 6, under(x, z));
         }
       }
       ctx.waterfalls.push({ x: w.x, y: water + edge + 2, z: w.z, radius: 60, kind: 'waterfall' });
@@ -125,10 +281,16 @@ function streams(ctx: BuildContext, rnd: () => number, owned: Owned): number {
     worldMesh(ctx, owned, mesh, 'frostmaw:falls', { cull: 520 });
   }
   if (!pads.empty) {
-    const mesh = new THREE.Mesh(pads.build(), owned.own(foamPadMaterial(ctx.fx.time, 'frostmaw:meltFoam')));
+    const mesh = new THREE.Mesh(pads.build(), owned.own(poolFoamMaterial(ctx.fx.time, 'frostmaw:meltFoam')));
     mesh.renderOrder = 2;
     mesh.userData.nonSolid = true;
     worldMesh(ctx, owned, mesh, 'frostmaw:fallFoam', { cull: 420 });
+  }
+  if (!billows.empty) {
+    const mesh = new THREE.Mesh(billows.build(), owned.own(billowMaterial(ctx.fx.time, 'frostmaw:fallSpray')));
+    mesh.renderOrder = 6;
+    mesh.userData.nonSolid = true;
+    worldMesh(ctx, owned, mesh, 'frostmaw:fallSpray', { cull: 420 });
   }
   return n;
 }
@@ -166,6 +328,8 @@ function beacon(ctx: BuildContext, x: number, y: number, z: number, rnd: () => n
   lantern({ frame: paintAt(ctx, 'steel', x, z), glow: ctx.kit.emissive(PAL.lantern, 3.4, x, z) }, x, y, z, 0.42);
   lamp(ctx, x, y, z, PAL.lantern, 300, 46, rnd, { volumetric: 0.25 });
 }
+
+const SKERRY_DRAWS = 354;
 
 function skerries(ctx: BuildContext, rnd: () => number): SkerrySite[] {
   const sites: SkerrySite[] = [];
@@ -302,8 +466,10 @@ function buttress(ctx: BuildContext): void {
 
 export const buildFrostmawCascade: SceneryModule = (ctx) => {
   const owned = new Owned();
+  const st = streams(ctx, ctx.rng('cascade:streams'), owned);
+  // the islets of the bay start this far into their own draws, which keeps them clear of the shore and of the vault's doorway
   const rnd = ctx.rng('cascade');
-  const st = streams(ctx, rnd, owned);
+  for (let i = 0; i < SKERRY_DRAWS; i++) rnd();
   const sk = skerries(ctx, rnd);
   buttress(ctx);
   farWater(ctx, ctx.rng('cascade:far'), sk);

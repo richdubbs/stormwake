@@ -1,13 +1,15 @@
 /**
- * The dark rock of the cathedral: basalt buttresses standing out of the glacier walls from under the water, each a main mass with
- * a smaller one or two against its flanks. They are the cliff's only rock (the ice material paints none), so where stone meets ice
- * there is a hard broken edge, snow lies on their steps, and they stand proud of the face. Never over the racing water.
+ * The dark rock of the cathedral: basalt buttresses breaking out of the glacier walls from under the water, each a main mass
+ * with a shoulder to either side. They are the cliff's only rock (the ice material paints none), so where stone meets ice there
+ * is a hard broken edge, snow lies on their beds, and they stand proud of the face. Each is laid over the face itself, bedded in
+ * it all round its edge, so it is one mass of the cliff and never loose blocks hung on it. Never over the racing water.
  */
+import * as THREE from 'three/webgpu';
 import type { BuildContext } from '../kit/types';
-import { CRAG_REACH, crag } from './forms';
 import { mainFrame, shared } from './kit';
 import { wallPoint } from './props';
 import { sharedOf } from './secrets/kit';
+import { facets } from './shapes';
 
 /** Main distance, side, summit over the water (m), half length along the wall, half depth into it. */
 export const OUTCROPS: ReadonlyArray<readonly [s: number, side: 1 | -1, high: number, along: number, deep: number]> = [
@@ -16,56 +18,108 @@ export const OUTCROPS: ReadonlyArray<readonly [s: number, side: 1 | -1, high: nu
   [1452, -1, 19, 8, 3.8], [1668, 1, 14, 8, 3.6], [1744, -1, 10, 6.5, 3], [1862, 1, 17, 8.5, 3.8],
 ];
 
-/** How far the foot of an outcrop stays outside the channel's edge at the least (m). */
-export const OUTCROP_CLEAR_M = 0.6;
+/** How far an outcrop stays outside the channel's edge at the least (m). */
+export const OUTCROP_CLEAR_M = 0.12;
+
+/** How far beyond its half length along the wall an outcrop's shoulders reach, as a multiple of it. */
+const SPREAD = 1.4;
+const FOOT = -4;
+
+type P = [number, number, number];
 
 export function buildOutcrops(ctx: BuildContext, skipped: (s: number, side: 1 | -1, margin: number) => boolean): number {
   const clear = sharedOf(ctx).clear;
   const mats = shared(ctx);
   const rnd = ctx.rng('fjord:outcrops');
   const coarse = ctx.q.quality === 'low';
+  const cols = coarse ? 8 : 12;
   let built = 0;
   for (const [s, side, high, along, deep] of OUTCROPS) {
     // (the draws are made whether the outcrop stands or not, so one skipped does not move the others)
-    const seed = Math.floor(rnd() * 1e9);
-    const flank = [0, 1].map(() => ({ at: 0.75 + rnd() * 0.35, high: 0.32 + rnd() * 0.3, size: 0.48 + rnd() * 0.2, seed: Math.floor(rnd() * 1e9) }));
+    const draw = Array.from({ length: 700 }, rnd);
+    let n = 0;
+    const next = (): number => draw[n++ % draw.length]!;
     if (skipped(s, side, along + 4) || skipped(s - along, side, 3) || skipped(s + along, side, 3)) continue;
-    const parts = [{ ds: 0, high, along, deep, seed }];
-    if (!coarse) flank.forEach((f, k) => parts.push({ ds: (k === 0 ? -1 : 1) * along * f.at, high: high * f.high, along: along * f.size, deep: deep * f.size, seed: f.seed }));
-    for (const p of parts) {
-      const at = s + p.ds;
-      const foot = wallPoint(ctx, at, side, 1.5);
-      if (!foot) continue;
-      const f = mainFrame(ctx, at, 0, 0);
-      // set by the nearest the face comes across its width half way up it, its front standing well out of that; whatever of it
-      // would reach over the channel is pressed back, and where that would leave only a tip showing it is not built
-      const half = Math.min(9, p.high * 0.55);
-      const faces = [-0.8, 0, 0.8].map((k) => wallPoint(ctx, at + k * p.along, side, half)?.d).filter((d): d is number => d !== undefined);
-      if (faces.length === 0) continue;
-      const face = Math.min(...faces);
-      const out = Math.max(face - p.deep * 0.2, p.deep * 0.75 + OUTCROP_CLEAR_M);
-      if (out > face + p.deep * 0.5) continue;
-      const c = mainFrame(ctx, at, side * (f.halfWidth + out), 0);
-      const edge = mainFrame(ctx, at, side * f.halfWidth, 0);
-      const fit = (v: [number, number, number]): void => {
-        const beyond = -((v[0] - edge.x) * foot.nx + (v[2] - edge.z) * foot.nz);
-        if (beyond >= OUTCROP_CLEAR_M) return;
-        v[0] -= foot.nx * (OUTCROP_CLEAR_M - beyond); v[2] -= foot.nz * (OUTCROP_CLEAR_M - beyond);
-      };
-      const next = mainFrame(ctx, at + 4, side * (f.halfWidth + out), 0);
-      const along = [-1, 0, 1].map((t) => mainFrame(ctx, at + t * p.along * 0.9, side * (f.halfWidth + out), 0));
-      if (along.some((q) => clear.blockedColumn(q.x, q.z, f.cy - 4, f.cy + p.high, p.deep * CRAG_REACH + 0.5, 0, at))) continue;
-      // the summit leans back with the cliff, so it stays bedded in it as the face recedes
-      const top = wallPoint(ctx, at, side, p.high * 0.7);
-      const back = top ? Math.max(0, Math.min(p.deep * 1.6, top.d - face)) : 0;
-      const g = ctx.kit.custom(mats.outcrop, c.x, c.z, true);
-      g.waterY = f.cy;
-      crag(g, {
-        x: c.x, z: c.z, y0: f.cy - 4, y1: f.cy + p.high, rx: p.along, rz: p.deep, yaw: Math.atan2(-(next.z - c.z), next.x - c.x),
-        seed: p.seed, layers: p.high > 12 ? 5 : 3, sides: 9, leanX: -foot.nx * back, leanZ: -foot.nz * back, fit,
-      });
-      built++;
+    const f = mainFrame(ctx, s, 0, 0);
+    const L = along * SPREAD;
+    if ([-0.7, 0, 0.7].some((t) => {
+      const at = s + t * along;
+      const face = wallPoint(ctx, at, side, high * 0.4);
+      if (!face) return true;
+      const q = mainFrame(ctx, at, side * (mainFrame(ctx, at, 0, 0).halfWidth + Math.max(0.6 + deep, face.d - deep * 0.4)), 0);
+      return clear.blockedColumn(q.x, q.z, f.cy + FOOT, f.cy + high, deep + 0.6, 0, at);
+    })) continue;
+
+    // the outline: a main summit off the middle and a lower shoulder either side, each its own height
+    const summit = 0.42 + next() * 0.16;
+    const left = 0.34 + next() * 0.3;
+    const right = 0.34 + next() * 0.3;
+    const lump = (u: number, at: number, half: number): number => Math.pow(Math.max(0, 1 - ((u - at) / half) ** 2), 0.4);
+    const topAt = (u: number): number => high * Math.max(lump(u, summit, 0.3), left * lump(u, 0.2, 0.2), right * lump(u, 0.8, 0.2));
+    // the beds: each stands out its own distance, with a short sharp step between one and the next
+    const beds = high > 15 ? 6 : 4;
+    const levels: Array<{ h: number; out: number }> = [];
+    const cuts = Array.from({ length: beds + 1 }, (_, k) => k / beds + (k > 0 && k < beds ? (next() - 0.5) * 0.6 / beds : 0));
+    const span = high * 1.04 - FOOT;
+    for (let k = 0; k < beds; k++) {
+      const stands = 0.62 + next() * 0.62 - (k / beds) * 0.18;
+      const lo = FOOT + span * cuts[k]!;
+      const hi = FOOT + span * cuts[k + 1]!;
+      // (a bed leans out over the one below it; only the narrow ledge between two takes the snow)
+      levels.push({ h: lo, out: stands * 0.88 }, { h: hi - Math.min(0.45, (hi - lo) * 0.2), out: stands * 1.1 });
     }
+    const rows = levels.length;
+    const tilt = (next() - 0.5) * 0.22;
+    const columns = Array.from({ length: cols }, (_, c) => {
+      const u = c / (cols - 1);
+      return { u: u + (c > 0 && c < cols - 1 ? (next() - 0.5) * 0.7 / (cols - 1) : 0), rib: 0.6 + next() * 0.75 };
+    });
+    const pts: P[] = [];
+    let missing = false;
+    for (let r = 0; r < rows && !missing; r++) {
+      for (let c = 0; c < cols; c++) {
+        const { u, rib } = columns[c]!;
+        const level = levels[r]!;
+        const top = topAt(u);
+        const h = level.h + (u - 0.5) * L * 2 * tilt + (next() - 0.5) * high * 0.05;
+        const at = s + (u - 0.5) * 2 * L + (next() - 0.5) * 0.5;
+        const edge = mainFrame(ctx, at, side * mainFrame(ctx, at, 0, 0).halfWidth, 0).y - mainFrame(ctx, at, 0, 0).cy;
+        const w = wallPoint(ctx, at, side, Math.max(edge + 0.35, h));
+        if (!w) { missing = true; break; }
+        // full where the mass is well under its outline there, drawn back into the face toward it and at the two ends
+        const body = top > 0 ? Math.pow(Math.min(1, Math.max(0, (top - h) / (high * 0.17))), 0.45) : 0;
+        const ends = c === 0 || c === cols - 1 ? 0 : Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, u))), 0.35);
+        const stand = deep * (0.5 + 0.55 * lump(u, summit, 0.4)) * level.out * rib * (0.82 + next() * 0.4);
+        // (the face found lies up to three quarters of a metre inside the ice's own: what stands at all stands past that)
+        const full = body * ends;
+        const proud = Math.min(-0.9 + (Math.max(stand, 0.8) + 0.9) * full, w.d - OUTCROP_CLEAR_M);
+        pts.push([w.x + w.nx * proud, mainFrame(ctx, at, 0, 0).cy + h, w.z + w.nz * proud]);
+      }
+    }
+    if (missing) continue;
+    const at = (r: number, c: number): P => pts[r * cols + c]!;
+    // one winding for the whole sheet, turned to look out of the wall
+    const mid = wallPoint(ctx, s, side, high * 0.4);
+    if (!mid) continue;
+    const mr = rows >> 1; const mc = cols >> 1;
+    const a = at(mr, mc - 1); const b = at(mr, mc + 1); const d = at(mr - 2, mc); const e = at(mr + 1, mc);
+    const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
+    const vx = e[0] - d[0]; const vy = e[1] - d[1]; const vz = e[2] - d[2];
+    const outward = (uy * vz - uz * vy) * mid.nx + (ux * vy - uy * vx) * mid.nz >= 0;
+    const tris: number[] = [];
+    const tri = (p: P, q: P, t: P): void => { tris.push(...p, ...(outward ? q : t), ...(outward ? t : q)); };
+    for (let r = 0; r + 1 < rows; r++) {
+      for (let c = 0; c + 1 < cols; c++) {
+        // (the diagonal turns about from cell to cell, so the facets do not all lean one way)
+        if ((r + c) % 2 === 0) { tri(at(r, c), at(r, c + 1), at(r + 1, c + 1)); tri(at(r, c), at(r + 1, c + 1), at(r + 1, c)); }
+        else { tri(at(r, c), at(r, c + 1), at(r + 1, c)); tri(at(r, c + 1), at(r + 1, c + 1), at(r + 1, c)); }
+      }
+    }
+    const place = mainFrame(ctx, s, side * f.halfWidth, 0);
+    const g = ctx.kit.custom(mats.outcrop, place.x, place.z, true);
+    g.waterY = f.cy;
+    facets(g, new THREE.Matrix4(), tris);
+    built++;
   }
   return built;
 }

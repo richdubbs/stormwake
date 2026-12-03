@@ -16,11 +16,12 @@ import { createTrackSample, type CurtainDef } from '../../../../core/types';
 import { LFrame } from '../../dynamic/propGeo';
 import { fbm3 } from '../../kit/noise';
 import type { BuildContext, DynamicPart, SceneryModule } from '../../kit/types';
-import { cluster, drape, lobe, pendant } from '../forms';
+import { CRAG_REACH, cluster, crag, drape, lobe, pendant } from '../forms';
 import { PAL, Owned, shared, slowPulse } from '../kit';
 import { lantern } from '../lantern';
-import { fallMaterial, foamPadMaterial } from '../materials';
+import { billowMaterial, fallMaterial, poolFoamMaterial } from '../materials';
 import { wallPoint } from '../props';
+import { sharedOf } from '../secrets/kit';
 import { boulder, icicleAt } from '../shapes';
 import { KitOut, type Out } from './out';
 
@@ -49,9 +50,12 @@ export class StrandBatch {
   private readonly uv: number[] = [];
   private readonly fall: number[] = [];
   private readonly idx: number[] = [];
-  /** `rise` is how far the water under a point lies over the frame's own base: each edge of the strand ends on it. */
-  add(F: LFrame, x: number, z: number, top: number, foot: number, w: number, strength: number, seed: number, flare = 0.35, rise?: Under): void {
-    const rows = 6;
+  /**
+   * `rise` is how far the water under a point lies over the frame's own base: each edge of the strand ends on it. `throwOut` is
+   * how far forward of the lip it lands (it leaves as a spout), `drift` how far sideways it has strayed by then.
+   */
+  add(F: LFrame, x: number, z: number, top: number, foot: number, w: number, strength: number, seed: number, flare = 0.35, rise?: Under, throwOut = 0.55, drift = 0): void {
+    const rows = 9;
     const base = this.pos.length / 3;
     const p = new THREE.Vector3();
     for (let i = 0; i < rows; i++) {
@@ -59,13 +63,14 @@ export class StrandBatch {
       const width = w * (0.72 + flare * t * 1.6) * (0.9 + 0.2 * Math.sin(seed * 9 + t * 7));
       const sway = 0.22 * Math.sin(seed * 5 + t * 4.4) * t;
       for (const c of [0, 1]) {
-        const lx = x + sway + (c - 0.5) * width; const lz = z + 0.55 * t * t;
+        const lx = x + sway + drift * t * t + (c - 0.5) * width; const lz = z + throwOut * Math.sqrt(t);
         F.point(lx, 0, lz, p);
         const y = top + (foot + (rise ? rise(p.x, p.z) : 0) - top) * t;
         F.point(lx, y, lz, p);
         this.pos.push(p.x, p.y, p.z);
         this.uv.push(c, top - y);
-        this.fall.push(strength, seed);
+        // it breaks up into the spray at its foot: a strand that ended full strength showed a ruled edge along the water
+        this.fall.push(i === rows - 1 ? 0 : strength, seed);
       }
     }
     for (let i = 0; i + 1 < rows; i++) {
@@ -126,6 +131,46 @@ export class PadBatch {
   }
 }
 
+/** Soft puffs of spray, many in one mesh (materials.billowMaterial): rounded, smooth-normalled, each squashed to its own shape. */
+export class BillowBatch {
+  private readonly pos: number[] = [];
+  private readonly nor: number[] = [];
+  private readonly over: number[] = [];
+  /** `water` is the height of the surface under the puff (it thins out into it); leave it out for a puff up on a wall. */
+  add(x: number, y: number, z: number, rx: number, ry: number, rz: number, yaw: number, water = -1000): void {
+    const ball = BillowBatch.unit();
+    const c = Math.cos(yaw); const s = Math.sin(yaw);
+    for (let i = 0; i < ball.length; i += 3) {
+      const ux = ball[i]!; const uy = ball[i + 1]!; const uz = ball[i + 2]!;
+      // lumpy, so that a puff by itself never shows as a ball
+      const lump = 0.72 + fbm3(ux * 1.9 + x, uy * 1.9 + y, uz * 1.9 + z, 2) * 0.62;
+      const lx = ux * rx * lump; const lz = uz * rz * lump;
+      this.pos.push(x + c * lx + s * lz, y + uy * ry * lump, z - s * lx + c * lz);
+      this.over.push(Math.min(100, y + uy * ry * lump - water));
+      const nx = ux / rx; const ny = uy / ry; const nz = uz / rz;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      this.nor.push((c * nx + s * nz) / l, ny / l, (-s * nx + c * nz) / l);
+    }
+  }
+  private static cache: Float32Array | null = null;
+  private static unit(): Float32Array {
+    if (BillowBatch.cache) return BillowBatch.cache;
+    const ball = new THREE.IcosahedronGeometry(1, 2);
+    BillowBatch.cache = Float32Array.from(ball.getAttribute('position').array as ArrayLike<number>);
+    ball.dispose();
+    return BillowBatch.cache;
+  }
+  get empty(): boolean { return this.pos.length === 0; }
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute('aOver', new THREE.Float32BufferAttribute(this.over, 1));
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
 function edgeLamp(ctx: BuildContext, out: Out, x: number, y: number, z: number, rnd: () => number): void {
   lantern({ frame: out.paint('steel'), glow: out.glow(PAL.lantern, 3.4) }, x, y, z, 0.34);
   ctx.lights.add({ x, y, z, color: PAL.lantern, intensity: 200, distance: 26, pulse: slowPulse(0.08, rnd() * 6.28), volumetric: 0.2 });
@@ -150,7 +195,7 @@ function archShape(uL: number, uR: number, laneL: number, laneR: number, H: numb
     },
     top(u) {
       const knot = fbm3(u * 0.13 + salt * 2, 8.1, 0.4, 3) - 0.5;
-      return H + 4.2 + (1 - mid(u)) * 3.4 + knot * 5.2 - out(u) * 2.6;
+      return H + 6.2 + (1 - mid(u)) * 4.4 + knot * 6.6 - out(u) * 2.6;
     },
   };
 }
@@ -207,7 +252,44 @@ function iceArch(ctx: BuildContext, out: Out, F: LFrame & { yaw: number }, uL: n
   }
 }
 
-function meltFall(ctx: BuildContext, def: CurtainDef, i: number, owned: Owned, mat: THREE.Material, pads: PadBatch): void {
+/**
+ * What the arch grows out of: on each bank a thick buttress of fractured ice standing out of the water under its leg, a mass of
+ * dark rock behind that rising past its back, and broken seracs along its top near the ends, so it is a rooted, heavy thing and
+ * not a flat bridge. Nothing of it comes over the channel.
+ */
+function archRoots(ctx: BuildContext, def: CurtainDef, F: LFrame & { yaw: number }, uL: number, uR: number, shape: ArchShape, laneL: number, laneR: number, riseAt: (u: number, a: number) => number, waterY: number, rnd: () => number, salt: number): void {
+  const clear = sharedOf(ctx).clear;
+  const p = new THREE.Vector3();
+  for (const [edge, way, end] of [[laneL, -1, uL], [laneR, 1, uR]] as const) {
+    const stand = (kind: 'yachtWhite' | 'rock', rx: number, rz: number, gap: number, high: number, z: number, seed: number): void => {
+      const u = edge + way * (rx * CRAG_REACH + gap);
+      if ((u - end) * way > 3.5) return;
+      F.point(u, 0, z, p);
+      const low = waterY + riseAt(u, z);
+      const top = waterY + high;
+      if (clear.blockedColumn(p.x, p.z, low - 3, top, Math.max(rx, rz) * CRAG_REACH, 0, def.s)) return;
+      const g = ctx.kit.terrain(kind, p.x, p.z);
+      g.waterY = low;
+      crag(g, { x: p.x, z: p.z, y0: low - 3, y1: top, rx, rz, yaw: F.yaw, seed, layers: 4, sides: 9 });
+    };
+    const near = edge + way * 4;
+    stand('yachtWhite', 2.2 + rnd() * 0.9, 3.4 + rnd(), 0.15, shape.under(near) + 3.4 + rnd() * 1.6, -2.1 - rnd(), (salt * 53 + way * 7 + 100) | 0);
+    stand('rock', 2.8 + rnd() * 1.4, 4.2 + rnd(), 4.2, shape.top(edge + way * 8) + 1 + rnd() * 3, -3.4 - rnd(), (salt * 97 + way * 13 + 300) | 0);
+    stand('yachtWhite', 1.2 + rnd() * 0.5, 1.5 + rnd() * 0.6, 0.1, 3 + rnd() * 3.5, 1.8 + rnd(), (salt * 31 + way * 17 + 500) | 0);
+    // seracs heaved up along the top near the ends, of no one height
+    for (let k = 0; k < 4; k++) {
+      const u = edge + way * (-2.5 + k * 2.6 + rnd() * 1.4);
+      if ((u - end) * way > 1) continue;
+      F.point(u, 0, -1.6 - rnd() * 3, p);
+      const g = ctx.kit.terrain(rnd() < 0.25 ? 'rock' : 'yachtWhite', p.x, p.z);
+      g.waterY = waterY;
+      const y0 = waterY + shape.top(u) - 2;
+      crag(g, { x: p.x, z: p.z, y0, y1: y0 + 3 + rnd() * rnd() * 6, rx: 1 + rnd() * 1.3, rz: 1 + rnd() * 1.2, yaw: F.yaw + rnd(), seed: (salt * 11 + k * 29 + way * 41 + 700) | 0, layers: 3, sides: 7 });
+    }
+  }
+}
+
+function meltFall(ctx: BuildContext, def: CurtainDef, i: number, owned: Owned, mat: THREE.Material, pads: PadBatch, billows: BillowBatch): void {
   const fr = ctx.frame(def.branch, def.s, def.u, def.h ?? 0);
   const F = Object.assign(new LFrame(fr.x, fr.y, fr.z, fr.yaw), { yaw: fr.yaw });
   const W = def.width;
@@ -233,36 +315,59 @@ function meltFall(ctx: BuildContext, def: CurtainDef, i: number, owned: Owned, m
   const riseAt = (u: number, a: number): number => { F.point(u, 0, a, probe); return rise(probe.x, probe.z); };
   const shape = archShape(uL, uR, laneL, laneR, H, i * 3.7, (u) => riseAt(u, 0));
   const lipAt = (u: number): number => (arched ? shape.under(u) + 0.55 : H + 2.4);
-  if (arched) iceArch(ctx, out, F, uL, uR, shape, laneL, laneR, fr.y, rnd, i * 3.7);
+  if (arched) {
+    iceArch(ctx, out, F, uL, uR, shape, laneL, laneR, fr.y, rnd, i * 3.7);
+    archRoots(ctx, def, F, uL, uR, shape, laneL, laneR, riseAt, fr.y, ctx.rng(`curtain:${i}:roots`), i * 3.7);
+  }
 
-  // the water comes over in a few separate falls of very different weight, each a broad body with thin runs beside it, and the
-  // open air between them shows the route
+  // the water comes over in two or three falls of very different weight at uneven places, with open air between them that
+  // shows the route; each leaves the lip as a spout, is thrown forward as it drops and tears apart on the way
   const strands = new StrandBatch();
   const p = new THREE.Vector3();
-  const falls = Math.max(2, Math.round(W / 11));
-  for (let k = 0; k < falls; k++) {
-    const u = -W / 2 + ((k + 0.5) / falls) * W + (rnd() - 0.5) * (W / falls) * 0.4;
+  // one great fall to one side, a middling one to the other and (where there is room) a thin one off centre between them
+  const heavy = rnd() < 0.5 ? -1 : 1;
+  const falls: ReadonlyArray<readonly [at: number, wide: number]> = W < 24
+    ? [[0.28 * heavy, 5.4], [-0.31 * heavy, 2.0]]
+    : [[0.31 * heavy, 9.4], [-0.37 * heavy, 4.0], [-0.08 * heavy, 1.4]];
+  falls.forEach(([at, wide], k) => {
+    const u = at * W + (rnd() - 0.5) * W * 0.07;
     const middle = Math.abs(u) < W * 0.2;
-    const core = middle ? 1.1 + rnd() * 1.1 : 2.4 + rnd() * 3.2;
-    const z = -0.2 - rnd() * 0.8;
-    strands.add(F, u, z, lipAt(u) - rnd() * 0.3, -0.12, core, middle ? 0.58 : 0.86, rnd() * 7, 0.45, rise);
-    strands.add(F, u + (rnd() - 0.5) * core * 0.6, z + 0.55, lipAt(u) - 0.3 - rnd(), -0.12, core * 0.5, middle ? 0.46 : 0.72, rnd() * 7, 0.65, rise);
-    const runs = 1 + Math.floor(rnd() * 3);
-    for (let r = 0; r < runs; r++) {
-      const uu = u + (rnd() < 0.5 ? -1 : 1) * (core * 0.42 + 0.15 + rnd() * rnd() * 1.4);
-      strands.add(F, uu, z + (rnd() - 0.5) * 1.2, lipAt(uu) - rnd() * 0.6, -0.12, 0.42 + rnd() * rnd() * 1.0, 0.46 + rnd() * 0.36, rnd() * 7, 0.2 + rnd() * 0.45, rise);
+    const core = Math.min(wide * (0.88 + rnd() * 0.24), middle ? 2.6 : 11);
+    const strength = middle ? 0.62 : 0.9;
+    const z = -0.9 - rnd() * 0.6;
+    const lip = lipAt(u) - rnd() * 0.3;
+    // a great fall is several bodies side by side, each leaving the lip at its own height and thrown its own way
+    const bodies = core > 6 ? 3 : 1;
+    for (let b = 0; b < bodies; b++) {
+      const uu = u + (b - (bodies - 1) / 2) * core * 0.27 + (rnd() - 0.5) * 0.7;
+      strands.add(F, uu, z + (rnd() - 0.5) * 0.6, b === 0 && bodies === 1 ? lip : lipAt(uu) - rnd() * 0.5, -0.12, core * (bodies === 1 ? 0.72 : 0.34),
+        strength, rnd() * 7, 0.5 + rnd() * 0.4, rise, 1.9 + rnd() * 1.4, (rnd() - 0.5) * 1.4);
     }
-    F.point(u, 0, z + 0.8, p);
-    pads.lay(under, 0.14 + (k % 4) * 0.012, p.x, p.z, core * 1.1 + 2.2, 2.6 + rnd() * 2, fr.yaw);
-    F.point(u + (rnd() - 0.5) * 2, 0, z + 1.9, p);
-    pads.lay(under, 0.17 + (k % 3) * 0.013, p.x, p.z, core * 0.6 + 1.2, 1.5 + rnd(), fr.yaw);
-    // spray standing up where it strikes
-    const mist = ctx.fx.mist({ radius: Math.max(2.2, core * 0.9 + 0.8), height: 3.2 + core * 0.5, density: middle ? 0.2 : 0.32, tint: '#e8f8ff', nearFade: 16 });
-    F.point(u, 0, z + 1.0, mist.position);
+    const splits = 2 + Math.floor(rnd() * 2);
+    for (let r = 0; r < splits; r++) {
+      const side = r % 2 === 0 ? -1 : 1;
+      const uu = u + side * core * (0.16 + rnd() * 0.3);
+      strands.add(F, uu, z + (rnd() - 0.5) * 0.8, lipAt(uu) - rnd() * 0.5, -0.12, core * (0.24 + rnd() * 0.3), strength * (0.55 + rnd() * 0.35), rnd() * 7,
+        0.4 + rnd() * 0.7, rise, 1.2 + rnd() * 2, side * (0.4 + rnd() * 1.5));
+    }
+    // a faint wide veil of blown water hanging about it
+    strands.add(F, u, z - 0.15, lip - 0.9, -0.1, core * 1.2 + 1.1, middle ? 0.15 : 0.26, rnd() * 7, 1.1, rise, 1.8);
+    // churned water where it strikes, and soft spray rolling up out of it in puffs of no one size
+    F.point(u, 0, z + 2.7, p);
+    pads.lay(under, 0.14 + (k % 4) * 0.012, p.x, p.z, core * 0.8 + 1.5, 2.1 + rnd() * 1.4, fr.yaw + (rnd() - 0.5) * 0.6);
+    const puffs = 4 + Math.floor(core * 0.5);
+    for (let n = 0; n < puffs; n++) {
+      F.point(u + (rnd() - 0.5) * (core + 2.4), 0, z + 2.0 + (rnd() - 0.35) * 2.6, p);
+      const big = (middle ? 0.65 : 1) * (0.8 + rnd() * rnd() * 1.4 + core * 0.14);
+      const tall = big * (0.36 + rnd() * 0.44);
+      billows.add(p.x, p.y + rise(p.x, p.z) + tall * (0.1 + rnd() * 0.45), p.z, big * (1.2 + rnd() * 0.7), tall, big, rnd() * 6, p.y + rise(p.x, p.z));
+    }
+    const mist = ctx.fx.mist({ radius: Math.max(2.2, core * 0.6 + 0.8), height: 2.4 + core * 0.35, density: middle ? 0.06 : 0.1, tint: '#e8f8ff', nearFade: 22 });
+    F.point(u, 0, z + 2.4, mist.position);
     mist.position.y += rise(mist.position.x, mist.position.z);
     mist.name = `curtain:${i}:mist${k}`;
     owned.add(ctx.root, mist);
-  }
+  });
   const mesh = new THREE.Mesh(strands.build(), mat);
   mesh.name = `curtain:${i}`;
   mesh.renderOrder = 5;
@@ -281,7 +386,7 @@ function meltFall(ctx: BuildContext, def: CurtainDef, i: number, owned: Owned, m
     F.point(lu, -1 + lift, 1.4, p);
     out.paint('steel').cylAt(p.x, p.y, p.z, 0.16, 0.1, 7.4, 5, 'none');
   }
-  ctx.mist.push({ x: fr.x, y: fr.y, z: fr.z, radius: Math.max(6, W * 0.32), height: 4.5, density: 0.2 });
+  ctx.mist.push({ x: fr.x, y: fr.y, z: fr.z, radius: Math.max(6, W * 0.32), height: 4, density: 0.12 });
   ctx.waterfalls.push({ x: fr.x, y: fr.y + H / 2, z: fr.z, radius: Math.min(90, 2.5 * H), kind: 'waterfall' });
 }
 
@@ -374,11 +479,20 @@ export const buildFrostCurtains: SceneryModule = (ctx) => {
   if (defs.length === 0) return;
   const owned = new Owned();
   const water = owned.own(fallMaterial(ctx.fx.time));
-  const foam = owned.own(foamPadMaterial(ctx.fx.time));
+  const foam = owned.own(poolFoamMaterial(ctx.fx.time, 'frostmaw:foamPad'));
+  const spray = owned.own(billowMaterial(ctx.fx.time));
   const pads = new PadBatch();
   defs.forEach((def, i) => {
-    if (def.style === 'veil' && def.branch === 0) icicleVeil(ctx, def, i);
-    else meltFall(ctx, def, i, owned, water, pads);
+    if (def.style === 'veil' && def.branch === 0) { icicleVeil(ctx, def, i); return; }
+    const billows = new BillowBatch();
+    meltFall(ctx, def, i, owned, water, pads, billows);
+    if (billows.empty) return;
+    const mesh = new THREE.Mesh(billows.build(), spray);
+    mesh.name = `curtain:${i}:spray`;
+    mesh.renderOrder = 6;
+    mesh.userData.nonSolid = true;
+    owned.add(ctx.root, mesh);
+    owned.own(mesh.geometry);
   });
   if (!pads.empty) {
     const mesh = new THREE.Mesh(pads.build(), foam);
