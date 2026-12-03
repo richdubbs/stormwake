@@ -14,6 +14,7 @@ import * as THREE from 'three/webgpu';
 import {
   abs, attribute, cameraPosition, cameraViewMatrix, clamp, cross as crossN, dFdx, dFdy, dot, float, floor, fract, fwidth, length, max, min, mix,
   normalWorldGeometry, normalize, positionWorld, pow, sign, sin, smoothstep, step, texture, vec2, vec3,
+  oneMinus,
 } from 'three/tsl';
 import type { BuildContext } from '../../kit/types';
 import type { GeoBuilder } from '../../kit/GeoBuilder';
@@ -253,6 +254,15 @@ function createRock(ctx: BuildContext, look: RockLook): THREE.MeshStandardNodeMa
     // glassy glints: violet and orange sparks on the facet edges
     const glint = smoothstep(0.77, 0.9, t.a).mul(smoothstep(0.52, 0.72, t.r));
     emissive = emissive.add(mix(vec3(0.34, 0.07, 0.75), vec3(0.95, 0.31, 0.04), smoothstep(0.42, 0.58, macro)).mul(glint).mul(0.8)) as unknown as V3;
+    // glass, not tarred timber: every facet takes its own tone from the way it faces, and one turned away from the eye catches
+    // a cold violet or an ember sheen
+    const facet = fract(n.x.mul(5.3).add(n.y.mul(2.9)).add(n.z.mul(4.1)));
+    const graze = pow(oneMinus(abs(dot(n, normalize(toEye)))), float(2.6));
+    const sheen = mix(vec3(0.07, 0.038, 0.19), vec3(0.14, 0.046, 0.018), smoothstep(0.38, 0.62, facet));
+    // (broken by the flow banding in the glass: even across a broad facet it showed as a painted card)
+    const flowAt = p.y.mul(1.35).add(p.x.add(p.z).mul(0.55)).add(facet.mul(19));
+    const bands = sin(flowAt).mul(0.38).add(sin(flowAt.mul(2.7).add(p.x.mul(0.8))).mul(0.22)).add(0.68);
+    emissive = emissive.add(sheen.mul(graze.mul(1.2).add(smoothstep(0.7, 0.95, facet).mul(0.16)).add(0.025)).mul(bands)) as unknown as V3;
   }
   if (look === 'basalt' || look === 'ash') {
     // The far hills are no blank brown slopes: threads of lava lie in their fractures, in patches a few hundred metres across.

@@ -223,6 +223,18 @@ export function columnBetween(g: GeoBuilder, ax: number, ay: number, az: number,
   columnM(g, _m, variant);
 }
 
+/** A fractured blade of glass from point a to its broken point at b: `rx` and `rz` are the half widths of its two ways at the root. */
+export function shardBetween(g: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, rx: number, rz: number, variant = 0, twist = 0): void {
+  _d.set(bx - ax, by - ay, bz - az);
+  const len = _d.length();
+  if (len < 1e-4) return;
+  _q.setFromUnitVectors(_up, _d.multiplyScalar(1 / len));
+  _qy.setFromAxisAngle(_up, twist);
+  _q.multiply(_qy);
+  _m.compose(_p.set(ax, ay, az), _q, _s.set(rx, len, rz));
+  shard(g, _m, variant);
+}
+
 /** A round pipe / strut from a to b (radius r); `capped` closes its ends (struts and pipes that end in something need none). */
 export function pipe(g: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, seg = 6, rTop = r, capped = false): void {
   _d.set(bx - ax, by - ay, bz - az);

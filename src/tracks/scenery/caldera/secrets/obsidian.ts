@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three/webgpu';
 import type { BuildContext, TrackFrame } from '../../kit/types';
-import { bladeScale, boulder, cluster, column, columnBetween, spike, talus } from '../art/geo';
+import { bladeScale, boulder, cluster, column, columnBetween, shardBetween, spike, talus } from '../art/geo';
 import { crack, LavaBatch, type LavaRow } from '../art/lava';
 import { rock } from '../art/materials';
 import { blocksRoute, mainClearance } from '../clear';
@@ -108,10 +108,21 @@ export function buildObsidian(ctx: BuildContext, site: SecretSite): void {
       const root = shellPoint(ctx, tun, s, side ? 0.985 : 0.015, 0);
       const frame = ctx.frame(site.branch, s, 0, 0);
       if (blocksRoute(ctx, root[0], frame.y + 1, root[2], 0.2)) continue;
-      // a fan of blades from the foot of the wall
+      // a fan of blades from the foot of the wall: broad at the root, fractured into facets and run out to a broken point (the
+      // plain prisms stood here as black planks), with short splinters crowded about their feet
       for (let b = 0; b < 3; b++) {
         const tip = shellPoint(ctx, tun, s + (b - 1) * 2.4 + rnd(), t + (side ? -1 : 1) * rnd() * 0.07, 0.9 + rnd() * 1.1);
-        columnBetween(rock(ctx, 'obsidian', root[0], root[2], frame.y), root[0], frame.y - 1.4, root[2], tip[0], tip[1] + (b === 1 ? 2 : 0), tip[2], 0.34 + rnd() * 0.5, 1 + (b % 3), rnd() * 3);
+        const wide = 0.62 + rnd() * 0.58;
+        shardBetween(rock(ctx, 'obsidian', root[0], root[2], frame.y), root[0], frame.y - 1.4, root[2], tip[0], tip[1] + (b === 1 ? 2 : 0), tip[2], wide, wide * (0.5 + rnd() * 0.3), 1 + (b % 3), rnd() * 6);
+      }
+      for (let b = 0; b < 2 && ctx.quality !== 'low'; b++) {
+        const tip = shellPoint(ctx, tun, s + (b ? 1.9 : -1.7) + rnd(), t + (side ? -1 : 1) * rnd() * 0.015, 0.7 + rnd() * 0.8);
+        const reach = 1.6 + rnd() * 2.4;
+        const dx = tip[0] - root[0];
+        const dy = tip[1] - frame.y + 2.5;
+        const dz = tip[2] - root[2];
+        const l = Math.hypot(dx, dy, dz) || 1;
+        shardBetween(rock(ctx, 'obsidian', root[0], root[2], frame.y), root[0] + (b ? 0.5 : -0.5), frame.y - 0.9, root[2], root[0] + (dx / l) * reach, frame.y - 0.9 + (dy / l) * reach, root[2] + (dz / l) * reach, 0.5 + rnd() * 0.4, 0.3 + rnd() * 0.24, b + k, rnd() * 6);
       }
       if (k % 2 === 0) {
         const top = shellPoint(ctx, tun, s + 2, 0.34 + rnd() * 0.32, 0.1);
