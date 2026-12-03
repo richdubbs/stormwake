@@ -12,7 +12,7 @@ import type { PatternSpec } from '../../../core/flashSafety';
 import { T, type Node } from '../../../rendering/vfx/tsl';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, TrackFrame } from '../kit/types';
-import { clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey, floeTopMaterial } from './materials';
+import { clearIceMaterial, drapeIceMaterial, fissureMaterial, hallIceMaterial, paintAtlasMaterial, paintIndex, type PaintKey, floeTopMaterial, rockMaterial } from './materials';
 import { frostTextures } from './textures';
 
 // ───────────────────────────── palette ─────────────────────────────
@@ -305,6 +305,8 @@ export interface FrostShared {
   readonly ice: THREE.Material;
   /** The deeper sapphire of the glacier shelf. */
   readonly sapphire: THREE.Material;
+  /** The rock of the buttresses standing out of the cathedral's walls (through kit.custom, with the water level in waterY). */
+  readonly outcrop: THREE.Material;
   /** Pale wake ice and snow-white fractured ice (the wake swells, brash). */
   readonly pale: THREE.Material;
   /** Clear ice standing in the water (bergs, pillars, caches): through kit.customTerrain with the water level in waterY. */
@@ -358,6 +360,7 @@ export function shared(ctx: BuildContext): FrostShared {
     deck: owned.own(clearIceMaterial('frostmaw:deckIce', false)),
     floe: owned.own(floeTopMaterial()),
     sapphire: owned.own(iceMaterial(0.07, '#1b4fb8', '#5aa8ff', 'frostmaw:sapphire')),
+    outcrop: owned.own(rockMaterial('frostmaw:outcrop', true)),
     pale: owned.own(iceMaterial(0.16, '#6fb6f2', '#eaf8ff', 'frostmaw:paleIce')),
     paint(name) {
       let m = cache.get(name);

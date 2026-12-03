@@ -21,6 +21,7 @@ import { T, type Node } from '../../../rendering/vfx/tsl';
 import { buildWaveSet } from '../../../water/AnalyticalWaves';
 import { TRACK_BY_ID } from '../../trackCatalog';
 import type { MaterialKind } from '../../../core/contracts';
+import { CLEFT } from './relief';
 import { COLUMN_TILE_M, frostTextures } from './textures';
 
 // ───────────────────────────── shared nodes ─────────────────────────────
@@ -112,7 +113,9 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
   const near: Node = tri(t.ice, 19, 19, 0.13);
   const run: Node = tri(t.ice, 31, 96, 0.41);
   const broad: Node = tri(t.ice, 190, 190, 0.07).a;
-  const rock: Node = tri(t.rock, 23, 23, 0.29);
+  // the great clefts the relief cuts every score of metres (the same cells, larger and shifted)
+  const cleft: Node = T.float(1).sub(T.smoothstep(0.04, 0.2, T.texture(t.column, cu.div(CLEFT.scale).add(T.vec2(CLEFT.ox / COLUMN_TILE_M, CLEFT.oz / COLUMN_TILE_M))).g))
+    .mul(T.float(1).sub(T.smoothstep(CLEFT.low, CLEFT.high, h)));
   const facet: Node = near.r;
   const streak: Node = run.b;
   const mid: Node = run.a;
@@ -122,8 +125,9 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
   let ice: Node = T.mix(col(ICE_PAL.deep), col(ICE_PAL.mid), T.smoothstep(0.24, 0.43, tone));
   ice = T.mix(ice, col(ICE_PAL.pale), T.smoothstep(0.5, 0.68, tone));
   ice = T.mix(ice, col(ICE_PAL.white), T.smoothstep(0.73, 0.9, tone));
-  // depth: crevices and the finer splits go down into dark sapphire
+  // depth: crevices and the finer splits go down into dark sapphire, the great clefts darkest of all
   ice = T.mix(ice, col('#123f68'), crevice.mul(0.88));
+  ice = T.mix(ice, col('#0d3258'), cleft.mul(0.8));
   ice = T.mix(ice, col('#2b6c96'), hair.mul(0.55));
   // the fracture web only faintly, in a few places
   ice = T.mix(ice, col(ICE_PAL.white), near.g.mul(T.smoothstep(0.66, 0.84, broad.oneMinus())).mul(0.12));
@@ -133,43 +137,32 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
   const step: Node = T.fract(h.add(T.fract(id.mul(13.7)).mul(tall)).add(near.a.sub(0.5).mul(2.2)).div(tall));
   const under: Node = T.smoothstep(0.84, 0.985, step).mul(T.smoothstep(2.5, 4.0, h)).mul(T.smoothstep(0.35, 0.65, mid));
   ice = ice.mul(T.float(1).sub(under.mul(0.24)));
-  // dark basalt breaking out in a few large masses with broken edges, more of it low down
-  const low: Node = T.float(1).sub(T.smoothstep(4.0, 30.0, h)).mul(w.has);
-  const rockField: Node = broad.add(rock.a.sub(0.5).mul(0.13)).add(facet.sub(0.5).mul(0.07)).add(id.sub(0.5).mul(0.09)).add(low.mul(0.085));
-  const rockMask: Node = T.smoothstep(0.668, 0.694, rockField);
-  let stone: Node = T.mix(col(ICE_PAL.rockDark), col(ICE_PAL.rockLight), T.saturate(rock.r.mul(0.7).add(rock.b.sub(0.5).mul(0.6)).add(id.mul(0.16)).add(0.2)));
-  stone = T.mix(stone, col(ICE_PAL.rockDark), T.max(rock.g.mul(0.26), crevice.mul(0.8)));
-  // a thin glaze of ice over the stone, so a mass of rock never reads as a hole in the cliff
-  stone = T.mix(stone, col('#4b6f8c'), T.smoothstep(0.35, 0.75, near.a).mul(0.45));
-  // snow on everything that turns up, on the ledge steps, and caught in the rock's gullies
-  const up: Node = n.y.add(mid.sub(0.5).mul(0.42)).add(facet.sub(0.5).mul(0.22));
-  const gully: Node = T.smoothstep(0.72, 0.88, streak.mul(0.28).add(near.a.mul(0.5)).add(rock.a.mul(0.34))).mul(rockMask).mul(0.6);
-  const snowMask: Node = T.saturate(T.max(T.smoothstep(0.38, 0.55, up), gully));
+  // snow on everything that turns up, with a crisp lip: no half-white smears over faces that only lean a little (the rock of this
+  // cliff is stood out of it as real outcrops, never painted on)
+  const up: Node = n.y.add(mid.sub(0.5).mul(0.2)).add(facet.sub(0.5).mul(0.12));
+  const snowMask: Node = T.smoothstep(0.52, 0.57, up);
   const drift: Node = tri(t.snowN, 21, 21, 0.2).b;
   const snow: Node = T.mix(col(ICE_PAL.snowShade), col(ICE_PAL.snow), T.saturate(drift.mul(1.2)));
-  let albedo: Node = T.mix(ice, stone, rockMask);
-  albedo = T.mix(albedo, snow, snowMask);
-  // the foot: soaked and dark at the water, a pale ragged rime above it
-  const hn: Node = w.h.add(mid.sub(0.5).mul(1.9)).add(facet.sub(0.5).mul(0.8));
-  const wet: Node = T.float(1).sub(T.smoothstep(0.35, 1.35, hn)).mul(w.has);
-  const rime: Node = T.smoothstep(1.1, 1.7, hn).mul(T.float(1).sub(T.smoothstep(2.1, 3.3, hn))).mul(w.has).mul(T.smoothstep(0.25, 0.7, near.a));
-  albedo = T.mix(albedo, col(ICE_PAL.white), rime.mul(0.78));
+  let albedo: Node = T.mix(ice, snow, snowMask);
+  // the foot: soaked and dark at the water, a thin ragged line of rime above it
+  const hn: Node = w.h.add(mid.sub(0.5).mul(1.3)).add(facet.sub(0.5).mul(1.1));
+  const wet: Node = T.float(1).sub(T.smoothstep(0.35, 1.2, hn)).mul(w.has);
+  const rime: Node = T.smoothstep(1.05, 1.2, hn).mul(T.float(1).sub(T.smoothstep(1.75, 1.95, hn))).mul(w.has).mul(T.smoothstep(0.42, 0.52, near.a));
+  albedo = T.mix(albedo, col(ICE_PAL.white), rime.mul(0.7));
   albedo = albedo.mul(T.mix(1.0, 0.4, wet));
   m.colorNode = albedo;
-  const dull: Node = T.saturate(T.max(rockMask, snowMask));
-  m.roughnessNode = T.mix(T.mix(facet.mul(0.2).add(0.18), T.float(0.86), dull), T.float(0.1), wet);
+  m.roughnessNode = T.mix(T.mix(facet.mul(0.2).add(0.18), T.float(0.86), snowMask), T.float(0.1), wet);
   m.metalnessNode = T.float(0);
-  const clear: Node = T.float(1).sub(dull).mul(T.float(1).sub(wet.mul(0.7)));
+  const clear: Node = T.float(1).sub(snowMask).mul(T.float(1).sub(wet.mul(0.7)));
   // translucency: the ice carries a share of its own colour as light, more at grazing angles, and glows deep in its crevices
-  const body: Node = albedo.mul(fresnel(3).mul(0.2).add(0.1)).add(col('#0b5c9a').mul(crevice.mul(0.12).add(under.mul(0.03))));
-  m.emissiveNode = body.mul(clear).add(bounce(albedo, 0.096).mul(dull)).add(albedo.mul(rockMask.mul(snowMask.oneMinus()).mul(0.07)));
+  const body: Node = albedo.mul(fresnel(3).mul(0.2).add(0.1)).add(col('#0b5c9a').mul(crevice.mul(0.12).add(cleft.mul(0.07)).add(under.mul(0.03))));
+  m.emissiveNode = body.mul(clear).add(bounce(albedo, 0.096).mul(snowMask));
   // each column is its own facet of the cliff; its crevices are grooves
   const turn: Node = cell.b.mul(Math.PI * 2);
   const face: Node = T.vec3(T.cos(turn), 0, T.sin(turn)).mul(0.42).mul(snowMask.oneMinus());
-  const fine: Node = triSlope(t.iceN, 19, 19, 0.13).mul(0.5).add(triSlope(t.rockN, 13, 46, 0.35).mul(0.35));
-  const stoneN: Node = triSlope(t.rockN, 23, 23, 0.29).mul(1.15);
+  const fine: Node = triSlope(t.iceN, 19, 19, 0.13).mul(0.34).add(triSlope(t.rockN, 13, 46, 0.35).mul(0.35));
   const snowN: Node = triSlope(t.snowN, 21, 21, 0.2).mul(0.55);
-  m.normalNode = bentNormal(T.mix(T.mix(fine, stoneN, rockMask), snowN, snowMask).add(face));
+  m.normalNode = bentNormal(T.mix(fine, snowN, snowMask).add(face));
   return m;
 }
 
@@ -195,9 +188,16 @@ export function snowMaterial(name = 'frostmaw:snowfield'): THREE.MeshStandardNod
   let stone: Node = T.mix(col(ICE_PAL.rockDark), col(ICE_PAL.rockLight), T.saturate(strata.mul(0.72).add(rock.r.mul(0.45)).add(0.04)));
   stone = T.mix(stone, col(ICE_PAL.rockDark), rock.g.mul(0.28));
   stone = T.mix(stone, col('#6c8095'), T.smoothstep(0.35, 0.75, column.a).mul(0.35));
-  // snow caught on the ledges of the rock, in broken level bands, so no outcrop reads as a flat black patch
-  const bed: Node = T.texture(t.rock, T.vec2(p.x.add(p.z).div(97), p.y.add(rock.a.mul(5)).div(13))).r;
-  stone = T.mix(stone, col(ICE_PAL.snowShade), T.smoothstep(0.55, 0.74, bed.add(column.b.sub(0.5).mul(0.3))).mul(0.78));
+  // snow caught on the rock so no outcrop reads as a flat black patch: along tilted, broken beds and down the upright chutes
+  // between its buttresses, never in level stripes from one end of the cliff to the other
+  const dip: Node = p.y.add(p.x.mul(0.37)).sub(p.z.mul(0.29)).add(broad.mul(38)).add(rock.a.mul(9));
+  const bed: Node = T.texture(t.rock, T.vec2(p.x.add(p.z).div(97), dip.div(19))).r;
+  const bedded: Node = T.smoothstep(0.6, 0.68, bed.add(column.b.sub(0.5).mul(0.34))).mul(T.smoothstep(0.34, 0.52, column.a));
+  const chute: Node = T.smoothstep(0.66, 0.75, tri(t.ice, 21, 74, 0.63).b.mul(0.62).add(rock.a.mul(0.42)));
+  stone = T.mix(stone, col(ICE_PAL.snowShade), T.max(bedded, chute).mul(0.74));
+  // the ice's great clefts run on up through the rock, so the cliff is split from foot to crest, deep and blue in them
+  const split: Node = T.texture(t.column, p.xz.div(COLUMN_TILE_M * CLEFT.scale).add(T.vec2(CLEFT.ox / COLUMN_TILE_M, CLEFT.oz / COLUMN_TILE_M))).g;
+  stone = T.mix(stone, col('#1c2c40'), T.float(1).sub(T.smoothstep(0.03, 0.17, split)).mul(0.7));
   let albedo: Node = T.mix(snow, stone, rockMask);
   const hn: Node = w.h.add(column.a.sub(0.5).mul(1.8));
   // (snow far under a route's water level is dry land falling away beneath a raised route, not a wet foot)
@@ -222,7 +222,7 @@ export function snowMaterial(name = 'frostmaw:snowfield'): THREE.MeshStandardNod
 
 // ───────────────────────────── dark rock ─────────────────────────────
 
-export function rockMaterial(name = 'frostmaw:basalt'): THREE.MeshStandardNodeMaterial {
+export function rockMaterial(name = 'frostmaw:basalt', outcrop = false): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
@@ -235,8 +235,13 @@ export function rockMaterial(name = 'frostmaw:basalt'): THREE.MeshStandardNodeMa
   let stone: Node = T.mix(col(ICE_PAL.rockDark), col(ICE_PAL.rockLight), T.saturate(strata.mul(0.6).add(fine.r.mul(0.45)).add(fine.b.sub(0.5).mul(0.5)).sub(0.1)));
   stone = T.mix(stone, col(ICE_PAL.rockWarm), T.smoothstep(0.55, 0.8, wide.a).mul(0.45));
   stone = T.mix(stone, col(ICE_PAL.rockDark), fine.g.mul(0.8));
+  // (an outcrop stands in the shade of a blue cliff: paler stone, run down with streaks of ice, so it never reads as a black cut-out)
+  if (outcrop) {
+    const run: Node = T.smoothstep(0.6, 0.7, tri(t.ice, 8.5, 31, 0.71).b.add(wide.a.sub(0.5).mul(0.3)));
+    stone = T.mix(T.mix(stone, col('#7b90a8'), 0.42), col(ICE_PAL.mid), run.mul(0.7));
+  }
   const up: Node = n.y.add(wide.a.sub(0.5).mul(0.55)).add(fine.r.sub(0.5).mul(0.35));
-  const snowMask: Node = T.smoothstep(0.7, 0.88, up);
+  const snowMask: Node = outcrop ? T.smoothstep(0.42, 0.54, up) : T.smoothstep(0.7, 0.88, up);
   const hn: Node = w.h.add(wide.a.sub(0.5).mul(1.4)).add(fine.a.sub(0.5).mul(0.7));
   // under water the bed stays dark rock: no snow and no ice below the surface
   const above: Node = T.mix(1.0, T.smoothstep(-0.3, 0.2, w.h), w.has);
@@ -248,7 +253,7 @@ export function rockMaterial(name = 'frostmaw:basalt'): THREE.MeshStandardNodeMa
   m.colorNode = albedo;
   m.roughnessNode = T.mix(T.float(0.86), T.float(0.2), T.saturate(wet.mul(above).add(rime.mul(0.7))));
   m.metalnessNode = T.float(0);
-  m.emissiveNode = bounce(albedo, 0.077).mul(above);
+  m.emissiveNode = bounce(albedo, outcrop ? 0.17 : 0.077).mul(above);
   m.normalNode = bentNormal(triSlope(t.rockN, 11, 11, 0.19).mul(T.float(1.25).sub(snowMask.mul(0.8))).add(triSlope(t.rockN, 59, 59, 0.67).mul(0.8)));
   return m;
 }

@@ -4,8 +4,9 @@
  *
  *  - Seracs: broken clusters of ice pillars rising out of the water at the foot of the walls, and fewer, larger buttresses
  *    standing out of the upper face with their feet buried in it. Never inside the channel, never hanging in the air.
- *  - Snow cornices: thick wedges rooted deep in the cliff along a stretch of it and tapering into the face at both ends, fringed
- *    with uneven bunches of icicles, many standing over a frozen fall that reaches the water (some tips glow cyan).
+ *  - Frozen falls: ribbed columns of ice pouring down the face from their heads in it, fringed with icicles. On the coarse
+ *    tiers, whose faces carry no columns, snow cornices instead: thick wedges rooted deep in the cliff and tapering into it.
+ *  - Outcrops (./outcrops): the cliff's dark rock, standing proud of the ice.
  * Everything is static kit geometry: no per-frame work, nothing that can flicker.
  */
 import * as THREE from 'three/webgpu';
@@ -15,10 +16,11 @@ import { fbm3 } from '../kit/noise';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { FROST_CATASTROPHE } from '../../layouts/frostmaw/landmarks';
 import { PAL, mainFrame, shared } from './kit';
+import { buildOutcrops } from './outcrops';
 import { lamp, wallPoint } from './props';
 import { gridFacing } from './secrets/exterior';
 import { sharedOf } from './secrets/kit';
-import { icicleAt, shard } from './shapes';
+import { facets, icicleAt, shard } from './shapes';
 import { openings } from './terrainStyle';
 
 /** Stretches of the loop this module dresses (main-line s). */
@@ -76,15 +78,24 @@ export function segment(g: GeoBuilder, ax: number, ay: number, az: number, bx: n
 }
 
 const _sample = createTrackSample();
+const scratch = new GeoBuilder();
 const hardAt = (ctx: BuildContext, s: number): boolean => ctx.spline.sampleAt(0, s, 0, _sample).wall === 'hard';
+
+/** The nearest the face comes to the channel across a pillar's width (the columns of the cliff step back and forth by metres). */
+const frontOf = (ctx: BuildContext, s: number, side: 1 | -1, r: number, d: number): number =>
+  Math.min(d, ...[-0.9, 0, 0.9].map((k) => wallPoint(ctx, s + k * r, side, 2.5)?.d ?? d));
+
+/** Past this share of its radius behind the face only a flat sliver of a pillar would show: it is not built. */
+const SUNK = 0.5;
 
 /** One broken pillar cluster whose footprint stays outside the channel. Returns whether it was built. */
 function cluster(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1, base: number, r: number, h: number, d: number): boolean {
   const hw = mainFrame(ctx, s, 0, 0).halfWidth;
   const clear = sharedOf(ctx).clear;
-  const dc = Math.max(d + r * 0.3, r * 1.32 + 0.25);
+  const face = frontOf(ctx, s, side, r, d);
+  const dc = Math.max(face - r * 0.15, r * 1.32 + 0.25);
   const f = mainFrame(ctx, s, side * (hw + dc), 0);
-  if (clear.blockedColumn(f.x, f.z, base, base + h, r * 1.5 + 1.2, 0, s)) return false;
+  if (dc > face + r * SUNK || clear.blockedColumn(f.x, f.z, base, base + h, r * 1.5 + 1.2, 0, s)) return false;
   const g = ctx.kit.custom(shared(ctx).ice, f.x, f.z, false);
   const nx = -side * f.rx; const nz = -side * f.rz;
   const lean = (rnd() - 0.5) * 0.1;
@@ -96,8 +107,12 @@ function cluster(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1, 
   for (let i = 0; i < n; i++) {
     const rr = r * (0.42 + rnd() * 0.25);
     const along = (i === 0 ? 1 : -1) * (r * 0.9 + rnd() * r * 0.5);
-    const g2 = mainFrame(ctx, s + along, side * (mainFrame(ctx, s + along, 0, 0).halfWidth + Math.max(rr * 1.3 + 0.25, dc + (rnd() - 0.5) * r)), 0);
-    shard(g, m(g2.x, base, g2.z, -0.08 + (rnd() - 0.5) * 0.2), rr, rr * 0.34, h * (0.3 + rnd() * 0.36), 6, rnd, 0.26, 2);
+    // (by the face where it stands itself, not where the main pillar does)
+    const own = frontOf(ctx, s + along, side, rr, wallPoint(ctx, s + along, side, 2.5)?.d ?? dc);
+    const d2 = Math.max(rr * 1.3 + 0.25, own - rr * 0.15 + (rnd() - 0.5) * rr * 0.5);
+    const g2 = mainFrame(ctx, s + along, side * (mainFrame(ctx, s + along, 0, 0).halfWidth + d2), 0);
+    shard(d2 > own + rr * SUNK ? scratch : g, m(g2.x, base, g2.z, -0.08 + (rnd() - 0.5) * 0.2), rr, rr * 0.34, h * (0.3 + rnd() * 0.36), 6, rnd, 0.26, 2);
+    scratch.clear();
   }
   return true;
 }
@@ -154,7 +169,9 @@ const CORNICE_LIP = 3;
 const SET_BACK_COLUMNS_M = 0.8;
 const SET_BACK: ReadonlyArray<readonly [side: 1 | -1, from: number, to: number]> = [[-1, 1270, 1305]];
 const SET_BACK_M = 1.8;
-/** Stretches (side, from, to) with no cornice: behind the Blue Gorge's falls one showed as a lone white ledge hung on the dark wall. */
+/** The most the face may step back or forward under a cornice's middle. */
+const CORNICE_FACE_M = 2.6;
+/** Stretches (side, from, to) with no cornice: where one showed as a lone white ledge hung on the dark wall. */
 const LONE: ReadonlyArray<readonly [side: 1 | -1, from: number, to: number]> = [[-1, 940, 1000]];
 
 /**
@@ -167,6 +184,7 @@ function cornice(ctx: BuildContext, s: number, side: 1 | -1, h: number, len: num
   const pts = new Float32Array(n * cols * 3);
   const edge: Array<[number, number, number, number, number]> = [];
   let nx = 0; let nz = 0;
+  let near = Infinity; let far = -Infinity;
   const columns = ctx.quality !== 'low' && ctx.quality !== 'medium';
   const back = SET_BACK.some(([sd, a, b]) => sd === side && s > a && s < b) ? SET_BACK_M : columns ? SET_BACK_COLUMNS_M : 0;
   for (let i = 0; i < n; i++) {
@@ -175,6 +193,9 @@ function cornice(ctx: BuildContext, s: number, side: 1 | -1, h: number, len: num
     const hi = h + (fbm3(si * 0.19, side * 3.3, h, 2) - 0.5) * 2.4 - Math.abs(t - 0.5) * 1.6;
     const w = wallPoint(ctx, si, side, hi);
     if (!w) return null;
+    if (i > 1 && i < n - 2) { near = Math.min(near, w.d); far = Math.max(far, w.d); }
+    // across a deep cleft only a lump of it would stand clear of the cliff, hung there by itself: none is grown
+    if (far - near > CORNICE_FACE_M) return null;
     const swell = Math.pow(Math.max(0, Math.sin(Math.PI * t)), 0.55);
     const k = 0.2 + fbm3(si * 0.4, h * 0.3, side, 2) * 1.5;
     nx = w.nx; nz = w.nz;
@@ -207,6 +228,74 @@ function cornice(ctx: BuildContext, s: number, side: 1 | -1, h: number, len: num
   return edge;
 }
 
+interface StreamAt { x: number; y: number; z: number; r: number }
+
+/** A frozen stream: a ribbed, flat-faceted column through the points of `path` (top first), each ring of its own girth. */
+function stream(g: GeoBuilder, path: readonly StreamAt[], rnd: () => number): void {
+  const sides = 7;
+  const ribs = Array.from({ length: sides }, () => 0.6 + rnd() * 0.75);
+  const rings = path.map((p) => ribs.map((rib, i): [number, number, number] => {
+    const a = (i / sides) * Math.PI * 2;
+    const m = p.r * rib * (0.82 + rnd() * 0.36);
+    return [p.x + Math.cos(a) * m, p.y + (rnd() - 0.5) * 0.7, p.z + Math.sin(a) * m];
+  }));
+  const out: number[] = [];
+  for (let k = 0; k + 1 < rings.length; k++) {
+    for (let i = 0; i < sides; i++) {
+      const j = (i + 1) % sides;
+      const a = rings[k]![i]!; const b = rings[k]![j]!; const c = rings[k + 1]![j]!; const d = rings[k + 1]![i]!;
+      out.push(...a, ...b, ...c, ...a, ...c, ...d);
+    }
+  }
+  facets(g, new THREE.Matrix4(), out);
+}
+
+/**
+ * Where the faces stand in fracture columns a snow shelf only ever read as a white cap by itself, so there a frozen fall pours down
+ * the face instead: ribbed streams of ice that follow it from their heads to the water, one pouring over the next, with a fringe of
+ * icicles at the head and a swelling foot.
+ */
+function frozenFall(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1, h: number, len: number, light: boolean): boolean {
+  const clear = sharedOf(ctx).clear;
+  const water = mainFrame(ctx, s + len / 2, 0, 0).cy;
+  const count = 2 + Math.floor(rnd() * 3);
+  let built = false;
+  for (let c = 0; c < count; c++) {
+    const at = s + len / 2 + (c - (count - 1) / 2) * (1.2 + rnd() * 1.1);
+    const head = h * (0.7 + rnd() * 0.5);
+    const r = 0.55 + rnd() * rnd() * 1.3;
+    const hw = mainFrame(ctx, at, 0, 0).halfWidth;
+    // where the stream lies at height y: pressed into the face there, never over the channel
+    const spot = (y: number): { x: number; z: number; nx: number; nz: number } | null => {
+      const w = wallPoint(ctx, at, side, Math.max(1.2, y));
+      if (!w) return null;
+      const d = Math.max(w.d - r * 0.45, r * 1.2 + 0.25);
+      const f = mainFrame(ctx, at, side * (hw + d), 0);
+      return d > w.d + r * 0.4 ? null : { x: f.x, z: f.z, nx: w.nx, nz: w.nz };
+    };
+    const top = spot(head);
+    if (!top || clear.blockedColumn(top.x, top.z, water - 1, water + head + 1, r + 0.4, 0, at)) continue;
+    const g = ctx.kit.custom(shared(ctx).ice, top.x, top.z, false);
+    // one stream from a pinched head bedded in the face to a swelling foot under water, swelling and necking on the way down
+    const path: StreamAt[] = [{ x: top.x - top.nx * r, y: water + head + 1.6, z: top.z - top.nz * r, r: 0.12 }];
+    let last = top;
+    const step = 1.9 + rnd() * 0.8;
+    for (let y = head; y > -step; y -= step) {
+      last = spot(y) ?? last;
+      const swell = y < 2.5 ? 1.5 : 0.62 + rnd() * 0.62;
+      path.push({ x: last.x + (rnd() - 0.5) * 0.5, y: water + Math.max(-1.4, y), z: last.z + (rnd() - 0.5) * 0.5, r: r * swell * (y > head - step * 0.5 ? 0.7 : 1) });
+    }
+    stream(g, path, rnd);
+    for (let k = 0; k < 4; k++) {
+      const il = 0.5 + rnd() * rnd() * 3.2;
+      icicleAt(g, top.x + (rnd() - 0.5) * r * 2.6 + top.nx * (0.3 + rnd() * 0.5), water + head + 0.5 - rnd() * 1.4, top.z + (rnd() - 0.5) * r * 2.6 + top.nz * (0.3 + rnd() * 0.5), 0.1 + il * 0.08, il, 4);
+    }
+    if (light && !built) lamp(ctx, top.x + top.nx * 0.9, water + Math.max(2.5, head - 2), top.z + top.nz * 0.9, PAL.iceGlow, 120, 24, rnd, { volumetric: 0.15 });
+    built = true;
+  }
+  return built;
+}
+
 function cornices(ctx: BuildContext, rnd: () => number, a: number, b: number): number {
   const mats = shared(ctx);
   const clear = sharedOf(ctx).clear;
@@ -219,6 +308,7 @@ function cornices(ctx: BuildContext, rnd: () => number, a: number, b: number): n
       if (reliefSkipped(s, side) || reliefSkipped(s + len, side) || !hardAt(ctx, s)) continue;
       const high = 7 + rnd() * 13;
       if (LONE.some(([sd, a1, b1]) => sd === side && s + len > a1 && s < b1)) continue;
+      if (!coarse) { if (frozenFall(ctx, rnd, s, side, high, len, n % 3 === 0)) n++; continue; }
       const edge = cornice(ctx, s, side, high, len);
       if (!edge) continue;
       const mid = edge[edge.length >> 1]!;
@@ -240,8 +330,8 @@ function cornices(ctx: BuildContext, rnd: () => number, a: number, b: number): n
           if (il > 3.2 && rnd() < 0.3) { glow.sphereAt(x, y - il + 0.15, z, 0.12, 0.18, 0.12, 4, 3); tip = [x, y - il, z]; }
         }
       }
-      // under many of them a frozen fall: thick ribbed columns from the lip to the water, carrying the shelf
-      if (rnd() < 0.62) {
+      // under each a frozen fall: thick ribbed columns from the lip to the water, carrying it, so no cornice is a cap by itself
+      {
         const first = 2 + Math.floor(rnd() * 2);
         const count = 2 + Math.floor(rnd() * 3);
         for (let c = 0; c < count; c++) {
@@ -252,11 +342,9 @@ function cornices(ctx: BuildContext, rnd: () => number, a: number, b: number): n
           const foot = water - 1.5;
           if (clear.blockedColumn(x, z, foot, e[1], r + 0.4, 0, s)) continue;
           const drop = e[1] + 0.5 - foot;
-          icicleAt(g, x, e[1] + 0.5, z, r * 1.15, drop * (0.55 + rnd() * 0.45), 6);
-          if (rnd() < 0.75) {
-            shard(g, new THREE.Matrix4().compose(new THREE.Vector3(x, foot, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 6, 0)), new THREE.Vector3(1, 1, 1)),
-              r * 1.35, r * 0.3, drop * (0.4 + rnd() * 0.45), 6, rnd, 0.3, 3);
-          }
+          icicleAt(g, x, e[1] + 0.5, z, r * 1.15, drop * (0.8 + rnd() * 0.2), 6);
+          shard(g, new THREE.Matrix4().compose(new THREE.Vector3(x, foot, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 6, 0)), new THREE.Vector3(1, 1, 1)),
+            r * 1.35, r * 0.3, drop * (0.5 + rnd() * 0.4), 6, rnd, 0.3, 3);
         }
       }
       if (n % 3 === 0) lamp(ctx, tip[0], tip[1] + 0.8, tip[2], PAL.iceGlow, 120, 24, rnd, { volumetric: 0.15 });
@@ -296,5 +384,6 @@ export const buildFrostmawFjord: SceneryModule = (ctx) => {
     le += cornices(ctx, rnd, a, b);
   }
   headland(ctx);
+  buildOutcrops(ctx, reliefSkipped);
   last = { seracs: se, ledges: le };
 };

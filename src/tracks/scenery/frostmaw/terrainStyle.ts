@@ -181,6 +181,9 @@ function rejoined(branch: number, s: number): boolean {
   return [-1, 1].every((side) => insideMain(p.cx + p.rx * side * p.halfWidth, p.cz + p.rz * side * p.halfWidth, p.cy).depth > 0.5);
 }
 
+/** How steeply the glacier's strata step back (metres up per metre back). */
+const ICE_TREAD = 1.9;
+
 /** The glossy ice face of the cathedral, to a crest `crestAbs` (absolute elevation). */
 function iceFace(q: WallQuery, crestAbs: number): WallSpec {
   const f = faceAt(q.mainS);
@@ -188,6 +191,8 @@ function iceFace(q: WallQuery, crestAbs: number): WallSpec {
   return makeSpec({
     type: 'rise', material: 'yachtWhite', upperMaterial: 'plaster', upperFrom: f.upperFrom, landMaterial: 'plaster', H,
     lean: f.lean, ledge: f.ledge, rough: f.rough, uneven: f.uneven, plateau: f.plateau, fall: 150, fallDrop: 0.4 * H, hill: f.hill,
+    // no level shelves running the length of the cliff (the columns carry their own ledges, each at its own height)
+    tread: ICE_TREAD,
   });
 }
 

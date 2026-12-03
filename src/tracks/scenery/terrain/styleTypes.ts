@@ -48,6 +48,8 @@ export interface WallSpec {
   batter: number;
   /** 0..1 variation of stratum thickness. */
   uneven: number;
+  /** rise: how steeply a ledge's run climbs, metres per metre (default 0.12, a flat shelf that catches the light as a level line). */
+  tread?: number;
   material: MaterialKind;
   /** Material from stratum index `upperFrom` upward (and the far land). Equal to `material` for one kind. */
   upperMaterial: MaterialKind;
@@ -243,6 +245,8 @@ export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): Wa
   out.hill = l(a.hill, b.hill);
   out.batter = l(a.batter, b.batter);
   out.uneven = l(a.uneven, b.uneven);
+  if (a.tread !== undefined || b.tread !== undefined) out.tread = l(a.tread ?? 0.12, b.tread ?? 0.12);
+  else delete out.tread;
   const src = t < 0.5 ? a : b;
   out.material = src.material;
   out.upperMaterial = src.upperMaterial;

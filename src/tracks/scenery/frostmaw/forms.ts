@@ -36,6 +36,8 @@ export interface CragSpec {
   /** Drift of the summit from over the foot, world metres. */
   leanX?: number;
   leanZ?: number;
+  /** Moves every vertex before it is built (to keep a mass out of a place it may not stand in). */
+  fit?: (p: [number, number, number]) => void;
 }
 
 /** The ragged multiple of `rx` / `rz` no vertex of a crag reaches beyond. */
@@ -69,7 +71,9 @@ export function crag(g: GeoBuilder, c: CragSpec): void {
       const px = Math.cos(a) * c.rx * m + ox * c.rx;
       const pz = Math.sin(a) * c.rz * m + oz * c.rz;
       const y = c.y0 + h * t + (t > 0 ? Math.cos(a - tiltAt) * tilt + (rnd() - 0.5) * h * 0.025 : 0);
-      return [c.x + cs * px + sn * pz + lx * lean, y, c.z - sn * px + cs * pz + lz * lean];
+      const p: V = [c.x + cs * px + sn * pz + lx * lean, y, c.z - sn * px + cs * pz + lz * lean];
+      c.fit?.(p);
+      return p;
     });
   };
   const rings: V[][] = [];
@@ -96,6 +100,7 @@ export function crag(g: GeoBuilder, c: CragSpec): void {
   }
   const last = rings[rings.length - 1]!;
   const peak: V = [c.x + lx + (rnd() - 0.5) * c.rx * 0.5, c.y1, c.z + lz + (rnd() - 0.5) * c.rz * 0.5];
+  c.fit?.(peak);
   for (let i = 0; i < sides; i++) tri(last[i]!, peak, last[(i + 1) % sides]!);
   facets(g, IDENTITY, out);
 }
