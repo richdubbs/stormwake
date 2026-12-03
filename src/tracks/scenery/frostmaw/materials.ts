@@ -359,11 +359,21 @@ export function caveIceMaterial(name = 'frostmaw:caveIce'): THREE.MeshStandardNo
   const lofty: Node = T.smoothstep(3.2, 10.5, h);
   // broken blocks metres across in the vault, each with its own depth of tone and its own tilt: a roof of fractured ice
   const block: Node = tri(t.ice, 29, 21, 0.37);
-  // overhead the long flow leads and the small cells only break it: led by the cells, the vault read as camouflage
-  const tone: Node = T.saturate(T.mix(flow.b.mul(0.56).add(near.r.mul(0.34)), flow.b.mul(0.5).add(near.r.mul(0.32)).add(0.04), lofty).add(flow.a.sub(0.5).mul(0.5)));
+  // broken planes of ice, large and small; the long drawn flow only tints the walls. Led by the flow, whose streaks run all one
+  // way, 600 m of cave read as one smeared tube
+  const tone: Node = T.saturate(
+    T.mix(flow.b.mul(0.3).add(near.r.mul(0.36)).add(block.r.mul(0.32)), block.r.mul(0.3).add(near.r.mul(0.3)).add(flow.b.mul(0.26)).add(0.07), lofty).add(flow.a.sub(0.5).mul(0.4)),
+  );
   let glow: Node = T.mix(col('#122746'), col('#1d5886'), T.smoothstep(0.2, 0.55, tone));
   glow = T.mix(glow, col('#6fb6de'), T.smoothstep(0.6, 0.88, tone));
   glow = glow.mul(T.float(1).sub(near.g.mul(0.1)));
+  // stretches of the cave in their own colour: toward green here, toward violet there, so one length is never the next
+  const stretch: Node = tri(t.ice, 190, 190, 0.23).a;
+  glow = T.mix(glow, glow.mul(T.vec3(0.62, 1.22, 0.9)), T.smoothstep(0.56, 0.7, stretch));
+  glow = T.mix(glow, glow.mul(T.vec3(1.35, 0.8, 1.22)), T.smoothstep(0.44, 0.3, stretch));
+  // the fractures the ice has broken along: thin bright lines with the lamps' light caught in them
+  const split: Node = tri(t.ice, 19, 17, 0.91).g;
+  const fracture: Node = T.smoothstep(0.42, 0.82, split);
   // bands of dark rock locked into the ice overhead, so the vault has a thickness and a grain of its own
   const seam: Node = T.smoothstep(0.54, 0.66, tri(t.rock, 33, 21, 0.71).a.add(near.a.sub(0.5).mul(0.35))).mul(lofty);
   glow = glow.mul(T.mix(0.3, 1.0, T.smoothstep(0.2, 5.0, h)));
@@ -371,13 +381,13 @@ export function caveIceMaterial(name = 'frostmaw:caveIce'): THREE.MeshStandardNo
   const rim: Node = col('#6fd8ee').mul(fresnel(3).mul(0.1));
   // frost only in patches on the low steps: laid over every one of them it drew a flat grey kerb along the water
   const snowMask: Node = T.smoothstep(0.55, 0.82, T.abs(n.y)).mul(T.float(1).sub(T.smoothstep(4.0, 6.0, h))).mul(T.smoothstep(0.46, 0.66, near.a.add(broad.sub(0.5).mul(0.5))));
-  const emissive: Node = glow.mul(0.4).add(veins).add(rim).mul(T.float(1).sub(rockMask.mul(0.85))).mul(T.float(1).sub(snowMask.mul(0.6)));
+  const emissive: Node = glow.mul(0.4).add(veins).add(rim).add(col('#7fd2ee').mul(fracture.mul(T.mix(0.2, 0.085, lofty)))).mul(T.float(1).sub(rockMask.mul(0.85))).mul(T.float(1).sub(snowMask.mul(0.6)));
   let albedo: Node = T.mix(col('#2a5b74'), col(ICE_PAL.rockDark), rockMask);
   albedo = T.mix(albedo, col('#8fa7c4'), snowMask);
   const wet: Node = T.float(1).sub(T.smoothstep(0.2, 1.1, w.h)).mul(w.has);
   // the vault goes into shadow overhead, so the lit ice along the water carries the eye; finer broken facets over it all
   const up: Node = lofty;
-  const facet: Node = T.mix(T.smoothstep(0.15, 0.85, tri(t.ice, 5.2, 5.2, 0.63).r).mul(0.55).add(0.7), T.smoothstep(0.1, 0.9, block.r).mul(0.9).add(0.52).sub(block.g.mul(0.3)), up);
+  const facet: Node = T.mix(T.smoothstep(0.15, 0.85, tri(t.ice, 5.2, 5.2, 0.63).r).mul(0.55).add(0.7), T.smoothstep(0.1, 0.9, block.r).mul(0.52).add(0.7).sub(block.g.mul(0.22)), up);
   const line: Node = T.smoothstep(0.3, 0.75, w.h).mul(T.float(1).sub(T.smoothstep(0.9, 2.7, w.h.add(near.r.sub(0.5).mul(1.4))))).mul(w.has);
   m.colorNode = T.mix(albedo, col(ICE_PAL.rockDark), seam.mul(0.85)).mul(T.mix(1.0, 0.45, wet)).mul(facet).mul(T.mix(1.0, 0.56, up));
   m.emissiveNode = emissive.mul(1.55).mul(T.mix(1.0, 0.45, wet)).mul(facet).mul(T.mix(1.0, 0.4, up)).mul(T.float(1).sub(seam.mul(0.72)))
@@ -385,10 +395,10 @@ export function caveIceMaterial(name = 'frostmaw:caveIce'): THREE.MeshStandardNo
   // wet along the water, dull above it (a polished vault smears every lamp into long pale streaks and reads as moulded plastic)
   m.roughnessNode = T.mix(T.mix(T.mix(T.float(0.44), T.float(0.92), up), T.float(0.9), T.max(rockMask, T.max(snowMask, seam))), T.float(0.1), wet);
   m.metalnessNode = T.float(0);
-  const drawn: Node = triSlope(t.snowN, 9, 31, 0.21).mul(1.1).add(triSlope(t.iceN, 23, 40, 0.6).mul(0.3));
+  const drawn: Node = triSlope(t.iceN, 8, 9, 0.21).mul(0.75).add(triSlope(t.iceN, 23, 27, 0.6).mul(0.95)).add(triSlope(t.snowN, 9, 31, 0.21).mul(0.35));
   const broken: Node = triSlope(t.iceN, 7.5, 7.5, 0.4).mul(0.6).add(triSlope(t.iceN, 29, 21, 0.37).mul(1.5)).add(triSlope(t.rockN, 19, 19, 0.15).mul(0.7));
   m.normalNode = bentNormal(
-    T.mix(T.mix(drawn, broken, up), triSlope(t.rockN, 12, 12, 0.35).mul(1.3), rockMask).add(triSlope(t.rockN, 38, 76, 0.5).mul(T.float(1.05).sub(up.mul(0.6)))), true,
+    T.mix(T.mix(drawn, broken, up), triSlope(t.rockN, 12, 12, 0.35).mul(1.3), rockMask).add(triSlope(t.rockN, 38, 76, 0.5).mul(T.float(0.6).sub(up.mul(0.45)))), true,
   );
   return m;
 }
@@ -401,6 +411,25 @@ export function caveUnderMaterial(): THREE.MeshStandardNodeMaterial {
   const m = caveIceMaterial('frostmaw:caveUnder');
   m.opacityNode = T.step(T.cameraPosition.y, T.positionWorld.y.add(1.5));
   m.alphaTest = 0.5;
+  return m;
+}
+
+/**
+ * The crystals of the cavern's chamber: each face its own depth of colour (by the way it is turned), a pale glint round its edges
+ * and the glow strongest toward the tip. Flat glow alone read as painted paddles stuck to the wall.
+ */
+export function crystalMaterial(name: string, tint: string): THREE.MeshStandardNodeMaterial {
+  const t = frostTextures();
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.name = name;
+  const n: Node = T.normalWorldGeometry;
+  const face: Node = T.abs(T.sin(n.x.mul(5.1).add(n.y.mul(8.3)).add(n.z.mul(6.7))));
+  const grain: Node = tri(t.ice, 3.4, 5.2, 0.37);
+  const body: Node = col(tint).mul(face.mul(face).mul(0.62).add(0.08)).mul(grain.r.mul(0.5).add(0.72));
+  m.colorNode = col(tint).mul(0.22);
+  m.emissiveNode = body.add(col('#d9f4ff').mul(fresnel(2.6).mul(0.34).add(grain.g.mul(0.1))));
+  m.roughnessNode = T.float(0.12);
+  m.metalnessNode = T.float(0);
   return m;
 }
 
