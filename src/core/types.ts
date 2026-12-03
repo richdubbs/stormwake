@@ -367,6 +367,8 @@ export interface WaterOptics {
   foamColor: string;
   causticStrength: number;
   causticDepth: number; // m
+  /** 0..1: breaks the surf where the water meets rock and shallows into drifting patches with gaps. Absent or 0: the plain surf. */
+  shorePatchiness?: number;
 }
 
 export interface EnvironmentSpec {

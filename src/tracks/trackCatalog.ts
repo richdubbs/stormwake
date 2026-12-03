@@ -132,6 +132,8 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
       extinction: [0.56, 0.23, 0.27], inscatter: [0.008, 0.028, 0.03], sssColor: '#25a890', sssIntensity: 0.72,
       // (foam a shade down: under this storm sky the plunge pool below the leap lay there as one white carpet)
       shallowColor: '#144a42', deepColor: '#03090b', foamColor: '#9cb0b2', causticStrength: 0.2, causticDepth: 5,
+      // surf along these black shores and ramp flanks comes in patches: an even lace collar round every rock read as a doily
+      shorePatchiness: 0.86,
     },
     environment: {
       sunElevationDeg: 9, sunAzimuthDeg: 270, sunColor: '#ffa062', sunIntensity: 2.3,

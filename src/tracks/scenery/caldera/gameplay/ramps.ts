@@ -3,9 +3,9 @@
  * lies on its physics wedge (never above it, never more than a few centimetres under: tests/caldera-scenery samples it) and nothing of
  * a ramp stands more than 2.6 m beside the wedge, so no ramp ever walls off the channel:
  *
- *   stone    a tongue of young lava that has set: bowed ropes cut into the deck, molten channels running down it, levees and broken
- *            flanks, a front that runs on under the water (the water's own surf collars it), short lamps along the lip, an iron lamp
- *            at each corner
+ *   stone    a tongue of young lava that has set: bowed ropes standing between deep creases, heat lying in them, molten channels
+ *            running down it, chevrons of open fissure, rounded blocks shed down ragged flanks into the sea, a front that runs on
+ *            under the water, a lip that glows in broken runs of unlike length, an iron lamp at each corner
  *   reef     the same flow with a sulfur crust down one flank
  *   railcar  (after the collapse) a fallen section of the derrick: deck plates on a twisted truss, its foot bent under the water,
  *            burning at its torn end
@@ -106,14 +106,26 @@ function channelsFor(r: R): Channel[] {
   return out;
 }
 
-const ROPE_PERIOD = 2.05;
+const ROPE_PERIOD = 2.45;
 /** How much coarser the lower presets cut a flow. */
 const leanness = (ctx: BuildContext): number => (ctx.quality === 'low' ? 2.2 : ctx.quality === 'medium' ? 1.6 : ctx.quality === 'high' ? 1.18 : 1);
 /** How far a rope's trough bows down the slope at place t (0..1) across its lane. */
 const ropeBow = (r: R, x: number, z: number, t: number): number => Math.sin(t * Math.PI) * 1.5 + wob(x * 0.42 + r.pose.x, z * 0.2) * 0.45;
 
-/** The deck of a young flow: ropes bowed down the slope between the channels, grooves cut under the plane (never over it). */
-function flowDeck(r: R, g: GeoBuilder, channels: readonly Channel[]): void {
+/** Where the rows of a flow's deck stand within one rope, measured on from its crease (m): close together where the crease turns. */
+const ropeSteps = (lean: number): readonly number[] =>
+  lean >= 2 ? [0, 0.55] : lean >= 1.5 ? [0, 0.2, 0.95, 2.15] : lean > 1 ? [0, 0.15, 0.6, 1.5, 2.28] : [0, 0.13, 0.42, 1.1, 1.85, 2.31];
+const ropeDeep = (x: number, z: number): number => 0.1 + 0.12 * Math.max(0, Math.min(1, wob(x * 0.23 + 3.1, z * 0.19) + 0.45));
+
+/** One crease of a flow's deck as the mesh has it: a point and a depth for every column. */
+interface Crease { n: number; x: number[]; z: number[]; deep: number[] }
+interface Deck { creases: Crease[]; lanes: ReadonlyArray<readonly [number, number]> }
+
+/**
+ * The deck of a young flow: ropes bowed down the slope between the channels, grooves cut under the plane (never over it). The rows of
+ * the mesh bend with the ropes, so every crease is a clean fold in the surface and not a blur between two straight rows.
+ */
+function flowDeck(r: R, g: GeoBuilder, channels: readonly Channel[]): Deck {
   const hw = r.W / 2;
   const hl = r.L / 2;
   const edges = (z: number): number[] => {
@@ -129,30 +141,80 @@ function flowDeck(r: R, g: GeoBuilder, channels: readonly Channel[]): void {
   const base = edges(0);
   const cuts: number[] = [];
   const lean = leanness(r.ctx);
-  for (let k = 0; k < base.length - 1; k++) cuts.push(k % 5 === 0 ? Math.max(2, Math.round((base[k + 1]! - base[k]!) / ((r.W > 40 ? 1.8 : 1.1) * lean))) : 1);
+  for (let k = 0; k < base.length - 1; k++) cuts.push(k % 5 === 0 ? Math.max(2, Math.round((base[k + 1]! - base[k]!) / ((r.W > 40 ? 2.3 : 1.55) * lean))) : 1);
   const xsAt = (z: number): number[] => {
     const m = edges(z);
     const xs = [m[0]!];
     for (let k = 0; k < m.length - 1; k++) for (let n = 1; n <= cuts[k]!; n++) xs.push(m[k]! + ((m[k + 1]! - m[k]!) * n) / cuts[k]!);
     return xs;
   };
-  deckGrid(r, g, xsAt, -hl, hl, 0.002, (x, z) => {
-    // which lane the point lies in, and where across it
-    const m = edges(z);
-    let lo = m[0]!;
-    let hi = m[m.length - 1]!;
-    for (let k = 0; k < m.length - 1; k += 5) if (x <= m[k + 1]! + 1e-6) { lo = m[k]!; hi = m[k + 1]!; break; }
-    const t = Math.max(0, Math.min(1, (x - lo) / Math.max(0.5, hi - lo)));
-    const phase = ((z - ropeBow(r, x, z, t)) / ROPE_PERIOD) * Math.PI * 2;
-    const rope = Math.pow(Math.max(0, Math.cos(phase)), 5) * 0.085;
+  const lanes: Array<readonly [number, number]> = [];
+  for (let k = 0, j = 0; k < cuts.length; j += cuts[k]!, k++) if (k % 5 === 0) lanes.push([j, j + cuts[k]!]);
+  const cols = xsAt(0).length;
+  /** How far across its open lane a column stands (0 for the columns of a channel). */
+  const across = new Array<number>(cols).fill(0);
+  for (const [a, b] of lanes) for (let j = a; j <= b; j++) across[j] = (j - a) / (b - a);
+
+  const drop = (x: number, z: number, rope: number): number => {
     let groove = 0;
     for (const c of channels) {
       const d = Math.abs(x - channelX(c, z)) / CHANNEL_HALF;
       if (d < 1) groove = Math.max(groove, CHANNEL_DEEP * Math.min(1, (1 - d) * 2.2));
     }
-    const crease = Math.max(0, wob(x * 0.7 + r.pose.z * 0.1, z * 0.85) - 0.12) * 0.05;
-    return groove > 0 ? Math.max(groove, rope * 0.5) : rope + crease;
-  }, 0.4 * lean);
+    const crumb = Math.max(0, wob(x * 0.7 + r.pose.z * 0.1, z * 0.85) - 0.12) * 0.05;
+    return groove > 0 ? Math.max(groove, rope * 0.5) : rope + crumb;
+  };
+
+  const rows: number[][] = [];
+  /**
+   * The water line each vertex tells the rock about. The rock's own wetting and tide bands then lie ALONG the ropes: wet and dark
+   * down in the creases, dry and a shade paler on the backs, so the ropes read in the flat dusk light.
+   */
+  const waters: number[][] = [];
+  const waterUnder = (y: number, share: number): number => r.pose.y + y - Math.min(1.92 - 1.8 * Math.pow(share, 0.75), Math.max(0.12, y + 0.95));
+  const creases: Crease[] = [];
+  const row = (zOf: (x: number, j: number) => number, share: number, n: number | null): void => {
+    const pts: number[] = [];
+    const water: number[] = [];
+    const crease: Crease | null = n === null ? null : { n, x: [], z: [], deep: [] };
+    let inside = false;
+    const nominal = xsAt(0);
+    for (let j = 0; j < cols; j++) {
+      const raw = zOf(nominal[j]!, j);
+      const z = Math.max(-hl, Math.min(hl, raw));
+      if (raw > -hl && raw < hl) inside = true;
+      const x = xsAt(z)[j]!;
+      const deep = ropeDeep(x, z);
+      const y = r.top(z) - 0.002 - Math.max(0, drop(x, z, deep * share));
+      pts.push(x, y, z);
+      water.push(waterUnder(y, share));
+      if (crease) { crease.x.push(x); crease.z.push(raw); crease.deep.push(deep); }
+    }
+    if (inside) { rows.push(pts); waters.push(water); }
+    if (crease) creases.push(crease);
+  };
+  const endRow = (z: number): void => {
+    const pts: number[] = [];
+    for (const x of xsAt(z)) pts.push(x, r.top(z) - 0.002 - Math.max(0, drop(x, z, ropeDeep(x, z) * 0.3)), z);
+    rows.push(pts);
+    waters.push(xsAt(z).map((_, j) => waterUnder(pts[j * 3 + 1]!, 0.3)));
+  };
+  endRow(-hl);
+  const steps = ropeSteps(lean);
+  for (let n = Math.floor((-hl - 2.6) / ROPE_PERIOD); n * ROPE_PERIOD < hl + 0.8; n++) {
+    for (const step of steps) {
+      const z0 = n * ROPE_PERIOD + step;
+      const share = 1 - Math.sqrt(Math.abs(Math.sin((step / ROPE_PERIOD) * Math.PI)));
+      row((x, j) => z0 + ropeBow(r, x, z0, across[j]!), share, step === 0 ? n : null);
+    }
+  }
+  endRow(hl);
+  const pts = new Float32Array(rows.length * cols * 3);
+  const waterYs = new Float32Array(rows.length * cols);
+  rows.forEach((v, i) => { pts.set(v, i * cols * 3); waterYs.set(waters[i]!, i * cols); });
+  g.waterY = r.pose.y;
+  g.grid(rows.length, cols, pts, { flip: true, waterYs }, r.F.base);
+  return { creases, lanes };
 }
 
 /** The molten stream in each channel: a ribbon lying in the groove, under the plane, breaking up toward its foot. */
@@ -178,8 +240,8 @@ function channelLava(r: R, lava: LavaBatch, channels: readonly Channel[]): void 
     }
     lava.ribbon(rows, 3, 3);
     // spurs breaking out of the stream and running on down the deck, slantwise
-    for (let j = 0; j < 2; j++) {
-      const from = z0 + (z1 - z0) * (0.08 + 0.4 * j + r.rnd() * 0.3);
+    for (let j = 0; j < 1; j++) {
+      const from = z0 + (z1 - z0) * (0.08 + r.rnd() * 0.7);
       const side = r.rnd() < 0.5 ? -1 : 1;
       const reach = 0.8 + r.rnd() * 1.6;
       const run = 1.1 + r.rnd() * 2.4;
@@ -202,7 +264,9 @@ function channelLava(r: R, lava: LavaBatch, channels: readonly Channel[]): void 
 /** How far the crust of a flow breaks out past the deck's edge on one side at local z: lobes and bites, never a ruled line. */
 function crustReach(r: R, side: -1 | 1, z: number): number {
   const s = r.pose.x * 0.31 + side * 7.7;
-  return 0.12 + Math.min(1.5, Math.max(0, wob(z * 0.46, s + 51) + 0.22) * 1.35 + Math.max(0, wob(z * 1.7, s + 71)) * 0.35);
+  const reach = 0.08 + Math.min(1.75, Math.max(0, wob(z * 0.27, s + 51) + 0.3) * 1.5 + Math.max(0, wob(z * 0.92, s + 71) + 0.05) * 0.62);
+  // down at the entry the crust lies in the wash: it stays tight there, or the surf draws a broad white apron round it
+  return reach * Math.min(1, 0.3 + Math.max(0, r.top(z) - 0.1) * 1.2);
 }
 
 /**
@@ -234,9 +298,12 @@ function flank(r: R, crust: GeoBuilder, g: GeoBuilder, side: -1 | 1): void {
     });
     const clamp = (v: number): number => Math.max(0, Math.min(RAMP_SHOULDER_M - 0.08, v));
     const out2 = clamp(reach - 0.14);
-    const out4 = clamp(Math.max(reach, 1.3) + 0.35 + b * 0.5 + c * 0.3);
+    // spurs of rubble that shoal out into the sea, and bites between them where the flank drops straight into deep water
+    const spur = Math.max(0, Math.min(1, wob(z * 0.6, s + 37) * 1.6 + 0.3));
+    const out4 = clamp(0.62 + (Math.max(reach, 1.3) + 0.35 + b * 0.5 + c * 0.3 - 0.62) * spur);
     const y2 = edgeY - 0.3 - Math.abs(a) * 0.25;
-    const y4 = Math.min(y2 - 0.45, -0.3 + a * 0.38);
+    // a spur's toe lies just awash; in a bite it is far down: the surf comes in patches, never as one band round the ramp
+    const y4 = Math.min(y2 - 0.4, -1.9 + (1.45 + a * 0.3) * spur);
     // the face between: blocks about a metre long standing proud or set back, so a tall flank is broken rock in uprights
     const block = (k: number): number => wob(Math.floor(z * 1.05 + k * 0.37) * 3.71, s + k * 11);
     const mid = (f: number, k: number): readonly [number, number] => [clamp(out2 + (out4 - out2) * f * 0.7 + block(k) * 0.62), y2 + (y4 - y2) * f + block(k + 3) * Math.min(0.45, (y2 - y4) * 0.14)];
@@ -277,49 +344,59 @@ function lipCrust(r: R, g: GeoBuilder): void {
   g.grid(3, m, swapped, { flip: true }, r.F.base);
 }
 
-/** Dim broken heat in the troughs between the ropes: the bows of the flow read from the helm. */
-function ropeHeat(r: R, lava: LavaBatch, channels: readonly Channel[]): void {
+/** Dim broken heat lying in the creases between the ropes: the bows of the flow read from the helm. */
+function ropeHeat(r: R, lava: LavaBatch, deck: Deck): void {
   const hl = r.L / 2;
-  const lanes = [-r.W / 2, ...channels.map((c) => c.x), r.W / 2];
-  const period = ROPE_PERIOD;
-  for (let n = Math.ceil((-hl + 1) / period); n * period < hl - 1; n++) {
-    for (let k = 0; k < lanes.length - 1; k++) {
-      if (r.rnd() > 0.42) continue;
-      const lo = k === 0 ? lanes[k]! : channelX(channels[k - 1]!, n * period) + CHANNEL_HALF;
-      const hi = k === lanes.length - 2 ? lanes[k + 1]! : channelX(channels[k]!, n * period) - CHANNEL_HALF;
-      if (hi - lo < 1.6) continue;
-      const from = 0.04 + r.rnd() * 0.3;
-      const to = 0.66 + r.rnd() * 0.3;
+  for (const crease of deck.creases) {
+    for (const [a, b] of deck.lanes) {
+      if (r.rnd() > 0.62) continue;
+      const from = a + (b - a) * (0.03 + r.rnd() * 0.3);
+      const to = a + (b - a) * (0.68 + r.rnd() * 0.3);
+      const heat = 0.55 + r.rnd() * 0.2;
       const rows: LavaRow[] = [];
+      let along = 0;
       for (let i = 0; i <= 8; i++) {
-        const t = from + ((to - from) * i) / 8;
-        const x = lo + (hi - lo) * t;
-        const z = n * period + ropeBow(r, x, n * period, t);
-        const cz = Math.max(-hl + 0.7, Math.min(hl - 0.5, z));
-        const p = world(r, x, r.top(cz) - 0.052, cz);
-        const q = world(r, x, r.top(cz + 0.13) - 0.052, cz + 0.13);
-        rows.push({ x: p[0], y: p[1], z: p[2], sx: q[0] - p[0], sy: q[1] - p[1], sz: q[2] - p[2], along: (hi - lo) * (t - from) + n * 5, heat: 0.52 + r.rnd() * 0.16 });
+        const u = from + ((to - from) * i) / 8;
+        const j = Math.min(b - 1, Math.floor(u));
+        const t = u - j;
+        const mix = (v: readonly number[]): number => v[j]! + (v[j + 1]! - v[j]!) * t;
+        const x = mix(crease.x);
+        const z = mix(crease.z);
+        if (z < -hl + 0.7 || z > hl - 0.5) {
+          if (rows.length > 2) lava.ribbon(rows.splice(0), 3, 3);
+          rows.length = 0;
+          continue;
+        }
+        const y = r.top(z) - mix(crease.deep) + 0.03;
+        const p = world(r, x, y, z - 0.085);
+        const q = world(r, x, y, z + 0.085);
+        along += 0.7;
+        rows.push({ x: p[0], y: p[1], z: p[2], sx: q[0] - p[0], sy: q[1] - p[1], sz: q[2] - p[2], along: along + crease.n * 5, heat });
       }
-      lava.ribbon(rows, 3, 3);
+      if (rows.length > 2) lava.ribbon(rows, 3, 3);
     }
   }
 }
 
-/** The front of the flow: it runs on under the water in uneven tongues to well below any trough, so no leading edge is ever seen. */
+/**
+ * The front of the flow: it runs on under the water in uneven tongues to well below any trough, so no leading edge is ever seen.
+ * Some tongues lie shallow and some dive at once, so the surf over the front comes in patches and never as one hemmed band.
+ */
 function tongue(r: R, g: GeoBuilder): void {
   const hw = r.W / 2;
   const hl = r.L / 2;
-  const cols = Math.max(6, Math.ceil((r.W + 1.2) / 1.2) + 1);
+  const cols = Math.max(6, Math.ceil((r.W + 1.2) / (1.15 * leanness(r.ctx))) + 1);
   const rows = 8;
   const pts = new Float32Array(rows * cols * 3);
   for (let j = 0; j < cols; j++) {
     const x = -hw - 0.6 + ((r.W + 1.2) * j) / (cols - 1);
-    const reach = 5.2 + wob(x * 0.37, r.pose.z * 0.13) * 1.9;
+    const reach = 3.9 + wob(x * 0.37, r.pose.z * 0.13) * 1.9 + wob(x * 1.15, 2.4) * 0.7;
+    const dive = 0.42 + Math.max(0, Math.min(1, wob(x * 0.5, r.pose.x * 0.17 + 9.1) * 1.15 + 0.45)) * 0.95;
     for (let i = 0; i < rows; i++) {
       const t = i / (rows - 1);
       const k = (i * cols + j) * 3;
-      pts[k] = x + (i > 0 ? wob(x * 1.3, i * 2.7) * 0.25 : 0);
-      pts[k + 1] = i === rows - 1 ? -RAMP_SKIRT_M - 0.4 : -0.004 - Math.pow(t, 1.15) * 2.5 - (i > 0 ? Math.max(0, wob(x * 0.9, t * 6.1)) * 0.16 : 0);
+      pts[k] = x + (i > 0 ? wob(x * 1.3, i * 2.7) * 0.3 : 0);
+      pts[k + 1] = i === rows - 1 ? -RAMP_SKIRT_M - 0.4 : -0.004 - Math.pow(t, dive) * 2.7 - (i > 0 ? Math.max(0, wob(x * 0.9, t * 6.1)) * 0.34 : 0);
       pts[k + 2] = hl + reach * Math.pow(t, 0.9);
     }
   }
@@ -380,20 +457,36 @@ export function chevronArms(x: number, z: number, len: number): ChevronArm[] {
   return ([-1, 1] as const).map((arm) => ({ x: x + arm * len * 0.36, z, yaw: arm * 0.82, len }));
 }
 
-/** Chevrons of fire lying on the deck, pointing up the slope and over the lip (at most 2 cm proud). */
-function chevrons(r: R, g: GeoBuilder, z: number, half: number, count: number): void {
+/**
+ * Chevrons of open fissure lying on the deck, pointing up the slope and over the lip (at most 2 cm proud): each arm a jagged split
+ * with fire in it, wide at its heart and ragged at its ends, never a painted stripe.
+ */
+function chevrons(r: R, lava: LavaBatch, z: number, half: number, count: number, heat: number): void {
   const pitch = (r.W * 0.86) / count;
-  const slope = Math.atan2(r.H, r.L);
   for (let i = 0; i < count; i++) {
     const x = -r.W * 0.43 + pitch * (i + 0.5);
-    for (const a of chevronArms(x, z, Math.min(pitch * 0.62, half * 2.2))) {
-      g.box(r.F.m(a.x, r.top(a.z) - 0.012, a.z, 0.3, 0.05, a.len, a.yaw, slope * Math.cos(a.yaw), 0));
+    for (const a of chevronArms(x, z, Math.min(pitch * 0.47, half * 2.2))) {
+      const dx = Math.sin(a.yaw);
+      const dz = Math.cos(a.yaw);
+      const rows: LavaRow[] = [];
+      const n = 7;
+      for (let k = 0; k <= n; k++) {
+        const s = (k / n - 0.5) * a.len * 1.08;
+        const kink = k === 0 || k === n ? 0 : (r.rnd() - 0.5) * 0.24;
+        const px = a.x + dx * s + dz * kink;
+        const pz = a.z + dz * s - dx * kink;
+        const w = (0.27 + r.rnd() * 0.17) * (1 - Math.abs(k / n - 0.5) * 0.55);
+        const p = world(r, px, r.top(pz) + 0.014, pz);
+        const q = world(r, px + dz * w, r.top(pz - dx * w) + 0.014, pz - dx * w);
+        rows.push({ x: p[0], y: p[1], z: p[2], sx: q[0] - p[0], sy: q[1] - p[1], sz: q[2] - p[2], along: s + i * 4, heat: heat * (0.86 + r.rnd() * 0.28) });
+      }
+      lava.ribbon(rows, 3, 1);
     }
   }
 }
 
 /** Irregular glowing seams running up the deck (1.5 cm proud). */
-function seams(r: R, lava: LavaBatch, count: number): void {
+function seams(r: R, lava: LavaBatch, count: number, heat = 0.78): void {
   for (let k = 0; k < count; k++) {
     const x0 = (r.rnd() - 0.5) * r.W * 0.9;
     const rows: LavaRow[] = [];
@@ -406,7 +499,7 @@ function seams(r: R, lava: LavaBatch, count: number): void {
       const w = 0.17 * (1 - (i / 9) * 0.6) * (0.6 + r.rnd() * 0.8);
       const p = world(r, x, r.top(z) + 0.015, z);
       const q = world(r, x + w, r.top(z) + 0.015, z);
-      rows.push({ x: p[0], y: p[1], z: p[2], sx: q[0] - p[0], sy: q[1] - p[1], sz: q[2] - p[2], along: (len * i) / 9 + k * 7, heat: 0.78 });
+      rows.push({ x: p[0], y: p[1], z: p[2], sx: q[0] - p[0], sy: q[1] - p[1], sz: q[2] - p[2], along: (len * i) / 9 + k * 7, heat });
     }
     lava.ribbon(rows, 3, 2);
   }
@@ -434,15 +527,57 @@ function lipLamp(r: R, out: Out, side: -1 | 1, color: string): { x: number; y: n
   return { x: p[0], y: p[1] + r.H + 3.4, z: p[2] };
 }
 
-/** The lip is marked by short separate lamps flush with its edge: never a bar across the view. */
-function lipMarks(r: R, out: Out): void {
-  const n = Math.max(3, Math.round(r.W / 4.8));
+/**
+ * The lip glows where the flow broke off: runs of open fire of unlike length along its edge, bent and gapped, with a few lit stones
+ * lodged in them. Never a bar across the view, never a ruled row of lamps.
+ */
+function lipMarks(r: R, out: Out, lava: LavaBatch): void {
+  const stones = out.glow(PAL.core, 1.5);
+  const hl = r.L / 2;
+  let x = -r.W / 2 + 0.25 + r.rnd() * 0.6;
+  let k = 0;
+  while (x < r.W / 2 - 1) {
+    const x1 = Math.min(r.W / 2 - 0.25, x + 1 + r.rnd() * 3.6);
+    const n = Math.max(3, Math.ceil((x1 - x) / 0.75));
+    const rows: LavaRow[] = [];
+    for (let i = 0; i <= n; i++) {
+      const xx = x + ((x1 - x) * i) / n;
+      const z = -hl + 0.34 + wob(xx * 1.4, r.pose.x * 0.7) * 0.17 + (r.rnd() - 0.5) * 0.14;
+      const w = 0.11 + r.rnd() * 0.15;
+      const p = world(r, xx, r.top(z) + 0.012, z);
+      const q = world(r, xx, r.top(z + w) + 0.012, z + w);
+      rows.push({ x: p[0], y: p[1], z: p[2], sx: q[0] - p[0], sy: q[1] - p[1], sz: q[2] - p[2], along: xx - x + k * 6, heat: 1.05 });
+    }
+    lava.ribbon(rows, 3, 1);
+    if (k % 2 === 0) {
+      const z = -hl + 0.36 + r.rnd() * 0.25;
+      const q = world(r, x + (x1 - x) * (0.2 + r.rnd() * 0.6), r.top(z) - 0.08, z);
+      boulder(stones, q[0], q[1], q[2], 0.24 + r.rnd() * 0.16, 0.09, 0.17 + r.rnd() * 0.08, k, r.rnd() * 6);
+    }
+    x = x1 + 0.3 + r.rnd() * 1.4;
+    k++;
+  }
+}
+
+/** A steel deck's own marks: signal chevrons bolted flat on the plates and a few lamps sunk along the lip. */
+function steelMarks(r: R, out: Out): void {
   const slope = Math.atan2(r.H, r.L);
-  const g = out.glow(PAL.core, 1.5);
+  const hl = r.L / 2;
+  const n = Math.max(3, Math.round(r.W / 4.8));
+  const lamps = out.glow(PAL.core, 1.5);
   for (let i = 0; i < n; i++) {
     const x = -r.W / 2 + ((i + 0.5) * r.W) / n;
-    const z = -r.L / 2 + 0.34;
-    g.box(r.F.m(x, r.top(z) - 0.012, z, 0.85, 0.05, 0.3, 0, slope, 0));
+    const z = -hl + 0.34;
+    lamps.box(r.F.m(x, r.top(z) - 0.012, z, 0.85, 0.05, 0.3, 0, slope, 0));
+  }
+  for (const [z, color, intensity] of [[-r.L * 0.15, PAL.arrow, 1.9], [r.L * 0.22, PAL.magma, 1.6]] as const) {
+    const g = out.glow(color, intensity);
+    for (let i = 0; i < 2; i++) {
+      const pitch = (r.W * 0.86) / 2;
+      for (const a of chevronArms(-r.W * 0.43 + pitch * (i + 0.5), z, Math.min(pitch * 0.62, 4))) {
+        g.box(r.F.m(a.x, r.top(a.z) - 0.012, a.z, 0.34, 0.05, a.len, a.yaw, slope * Math.cos(a.yaw), 0));
+      }
+    }
   }
 }
 
@@ -452,9 +587,9 @@ function flowRamp(r: R, out: Out, lava: LavaBatch, reef: boolean): void {
   const hl = r.L / 2;
   const wide = r.W > 40;
   const channels = channelsFor(r);
-  flowDeck(r, out.rock('flow'), channels);
+  const deck = flowDeck(r, out.rock('flow'), channels);
   channelLava(r, lava, channels);
-  ropeHeat(r, lava, channels);
+  ropeHeat(r, lava, deck);
   tongue(r, out.rock('flow'));
   lipCrust(r, out.rock('flow'));
   for (const side of [-1, 1] as const) flank(r, out.rock('flow'), out.rock(reef && side > 0 ? 'sulfur' : 'basalt'), side);
@@ -467,23 +602,26 @@ function flowRamp(r: R, out: Out, lava: LavaBatch, reef: boolean): void {
       if (prev && leanness(r.ctx) === 1) { const g = out.rock('flow'); g.waterY = r.pose.y; pipe(g, prev[0], prev[1], prev[2], q[0], q[1], q[2], 0.2 + r.rnd() * 0.1, 6); }
       prev = q;
     }
-    // stumps of broken columns and blocks shed down the flank, in clumps with gaps between
-    for (let z = hl - 1.2; z > -hl + 0.2; z -= 1.9 + r.rnd() * 2.2) {
-      const radius = 0.42 + r.rnd() * 0.36;
-      const x = side * (hw + 0.5 + radius * 0.5 + r.rnd() * 0.25);
+    // rounded blocks of the flow's own crust shed down the flank into the sea, heaped unevenly, a stump of column among them
+    for (let z = hl - 0.9; z > -hl + 0.2; z -= 1.3 + r.rnd() * 1.7) {
+      const size = 0.42 + r.rnd() * r.rnd() * 0.62;
+      const out_ = Math.min(RAMP_SHOULDER_M - size * 1.16, 0.55 + r.rnd() * 1.3);
       const edge = r.top(z);
-      const topY = reef ? edge * (0.6 + r.rnd() * 0.3) - 0.3 : edge * (0.3 + r.rnd() * 0.4) - 0.25;
-      const p = world(r, x, -RAMP_SKIRT_M, z);
-      const g = out.rock(reef && r.rnd() < 0.4 ? 'sulfur' : 'basalt');
+      const look = reef && r.rnd() < 0.4 ? 'sulfur' : 'basalt';
+      const q = world(r, side * (hw + out_), -0.28 + r.rnd() * 0.34, z);
+      const g = out.rock(look);
       g.waterY = r.pose.y;
-      column(g, p[0], p[1], p[2], radius, topY + RAMP_SKIRT_M, 1 + Math.floor(r.rnd() * 3), r.rnd() * 3, (r.rnd() - 0.5) * 0.07, (r.rnd() - 0.5) * 0.07);
-      for (let k = 0; k < 2; k++) {
-        const bz = z - 0.7 + r.rnd() * 1.4;
-        const size = 0.3 + r.rnd() * 0.34;
-        const q = world(r, side * (hw + Math.min(RAMP_SHOULDER_M - size, 1.2 + r.rnd() * 0.9)), -0.12 + r.rnd() * 0.24, bz);
-        const t = out.rock(reef ? 'sulfur' : 'basalt');
-        t.waterY = r.pose.y;
-        boulder(t, q[0], q[1], q[2], size, size * (0.5 + r.rnd() * 0.4), size, Math.floor(r.rnd() * 4), r.rnd() * 6);
+      boulder(g, q[0], q[1], q[2], size, size * (0.55 + r.rnd() * 0.4), size * (0.85 + r.rnd() * 0.6), Math.floor(r.rnd() * 4), r.rnd() * 6, (r.rnd() - 0.5) * 0.5);
+      if (r.rnd() < 0.62 && edge > 0.55) {
+        const upper = size * (0.55 + r.rnd() * 0.25);
+        const p = world(r, side * (hw + Math.min(RAMP_SHOULDER_M - upper * 1.2, out_ * 0.5 + 0.25)), Math.max(0.05, edge * (0.28 + r.rnd() * 0.3)) - upper * 0.35, z - 0.45 + r.rnd() * 0.9);
+        boulder(g, p[0], p[1], p[2], upper * 0.85, upper * 0.7, upper, Math.floor(r.rnd() * 4), r.rnd() * 6, (r.rnd() - 0.5) * 0.7);
+      }
+      if (r.rnd() < 0.3) {
+        const radius = 0.36 + r.rnd() * 0.3;
+        const p = world(r, side * (hw + 0.5 + radius * 0.5 + r.rnd() * 0.2), -RAMP_SKIRT_M, z + 0.7);
+        const topY = reef ? edge * (0.6 + r.rnd() * 0.3) - 0.3 : edge * (0.3 + r.rnd() * 0.4) - 0.25;
+        column(g, p[0], p[1], p[2], radius, topY + RAMP_SKIRT_M, 1 + Math.floor(r.rnd() * 3), r.rnd() * 3, (r.rnd() - 0.5) * 0.12, (r.rnd() - 0.5) * 0.12);
       }
     }
     // broken glints of heat in the cleft under the levee
@@ -491,19 +629,21 @@ function flowRamp(r: R, out: Out, lava: LavaBatch, reef: boolean): void {
       out.glow(PAL.magma, 1.4).box(r.F.m(side * (hw + 0.5 + r.rnd() * 0.15), r.top(z) * 0.82 - 0.42, z, 0.09, 0.09, 0.7 + r.rnd() * 1.1, (r.rnd() - 0.5) * 0.25, Math.atan2(r.H, r.L), 0));
     }
   }
-  // columns under the lip, standing back from the face
-  for (let x = -hw + 0.7; x <= hw - 0.5; x += 1.05 + r.rnd() * 0.35) {
-    const p = world(r, x + (r.rnd() - 0.5) * 0.3, -RAMP_SKIRT_M, -hl - 0.55 - r.rnd() * 0.55);
+  // columns under the lip, standing back from the face: clustered, thick and thin, some broken off low, never a paling fence
+  for (let x = -hw + 0.7; x <= hw - 0.5; x += 0.85 + r.rnd() * r.rnd() * 1.5) {
+    const radius = 0.46 + r.rnd() * r.rnd() * 0.78;
+    const tall = r.rnd();
+    const p = world(r, x + (r.rnd() - 0.5) * 0.35, -RAMP_SKIRT_M, -hl - 0.5 - r.rnd() * 0.75);
     const g = out.rock('basalt');
     g.waterY = r.pose.y;
-    column(g, p[0], p[1], p[2], 0.68 + r.rnd() * 0.34, (r.H - 0.4) * (0.55 + r.rnd() * 0.45) + RAMP_SKIRT_M, Math.floor(r.rnd() * 4), r.rnd() * 3, (r.rnd() - 0.5) * 0.05, (r.rnd() - 0.5) * 0.05);
+    column(g, p[0], p[1], p[2], radius, (r.H - 0.4) * (tall < 0.28 ? 0.1 + tall : 0.5 + tall * 0.5) + RAMP_SKIRT_M, Math.floor(r.rnd() * 4), r.rnd() * 3, (r.rnd() - 0.5) * 0.11, (r.rnd() - 0.5) * 0.11);
   }
-  lipMarks(r, out);
-  // chevrons pointing up it: a few, in the lanes between the channels
+  lipMarks(r, out, lava);
+  // chevrons pointing up it: a few, in the lanes between the channels, the pair nearer the lip the hotter
   const count = wide ? 3 : Math.max(1, Math.round(r.W / 7.5));
-  chevrons(r, out.glow(PAL.arrow, 1.9), -r.L * 0.17, 2.1, count);
-  chevrons(r, out.glow(PAL.magma, 1.6), r.L * 0.2, 2.1, count);
-  seams(r, lava, Math.max(3, Math.round(r.W / 4.5)));
+  chevrons(r, lava, -r.L * 0.17, 2.1, count, 1.5);
+  chevrons(r, lava, r.L * 0.2, 2.1, count, 1.18);
+  seams(r, lava, Math.max(2, Math.round(r.W / 9)), 0.55);
 }
 
 /** A fallen section of the derrick: the rail car's footprint as deck plates on a twisted truss. */
@@ -563,9 +703,7 @@ function trussRamp(r: R, out: Out, lava: LavaBatch): void {
     const b = world(r, x0 + (r.rnd() - 0.5) * 0.7, -0.2 - reach * 0.62, hl + reach + 0.3);
     pipe(steel, a[0], a[1], a[2], b[0], b[1], b[2], 0.18, 5);
   }
-  lipMarks(r, out);
-  chevrons(r, out.glow(PAL.arrow, 1.9), -r.L * 0.15, 1.9, 2);
-  chevrons(r, out.glow(PAL.magma, 1.6), r.L * 0.22, 1.9, 2);
+  steelMarks(r, out);
   seams(r, lava, 3);
 }
 

@@ -100,6 +100,8 @@ export function createWaterUniforms(optics: WaterOptics, env: EnvironmentSpec) {
     emissiveGlint: uniform(0.4),
     ssrWeight: uniform(1),
     foamAmount: uniform(1),
+    /** A course option, fixed when the shader is built (0 leaves the shipped surf). */
+    shorePatch: optics.shorePatchiness ?? 0,
     /** Storm skies are dim; aerated water still has to read as white against the dark sea. */
     foamBrightness: uniform(env.storm ? 1.9 : 1),
     /** 1 on storm tracks: churned water glows jade under the cloud and the gale streaks it white. */
@@ -775,6 +777,11 @@ function createFragment(
       smoothstep(float(1.08).sub(shoreCore.mul(0.78)), float(1.34).sub(shoreCore.mul(0.7)), shorePattern)
         .mul(smoothstep(0.02, 0.3, shoreCore)).add(shoreEdge.mul(froth.x.add(0.35)).mul(0.65)),
     ).toVar();
+    if (u.shorePatch > 0) {
+      // surf that comes and goes along a shore, patch by patch: never one unbroken collar round everything standing in the water
+      const clump = texture(res.foam, xz.div(23).add(vec2(time.mul(0.011), time.mul(-0.008)))).z.add(froth.z.sub(0.5).mul(0.3));
+      shoreFoam.mulAssign(mix(float(1 - u.shorePatch), float(1), smoothstep(0.38, 0.64, clump)));
+    }
     const wallLap = smoothstep(2.6, 0.2, v.medium.w).mul(0.34).mul(froth.z.add(0.35));
 
     // Big slow boils well up through a plunge pool, with fine froth torn across them.
