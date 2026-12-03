@@ -154,6 +154,8 @@ const CORNICE_LIP = 3;
 const SET_BACK_COLUMNS_M = 0.8;
 const SET_BACK: ReadonlyArray<readonly [side: 1 | -1, from: number, to: number]> = [[-1, 1270, 1305]];
 const SET_BACK_M = 1.8;
+/** Stretches (side, from, to) with no cornice: behind the Blue Gorge's falls one showed as a lone white ledge hung on the dark wall. */
+const LONE: ReadonlyArray<readonly [side: 1 | -1, from: number, to: number]> = [[-1, 940, 1000]];
 
 /**
  * A snow cornice grown out of the face along [s, s + len] at height h: a thick wedge whose root runs far back into the cliff and
@@ -216,6 +218,7 @@ function cornices(ctx: BuildContext, rnd: () => number, a: number, b: number): n
       const len = 8 + rnd() * 10;
       if (reliefSkipped(s, side) || reliefSkipped(s + len, side) || !hardAt(ctx, s)) continue;
       const high = 7 + rnd() * 13;
+      if (LONE.some(([sd, a1, b1]) => sd === side && s + len > a1 && s < b1)) continue;
       const edge = cornice(ctx, s, side, high, len);
       if (!edge) continue;
       const mid = edge[edge.length >> 1]!;

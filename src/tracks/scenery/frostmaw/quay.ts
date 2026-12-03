@@ -336,12 +336,22 @@ export function buildOutcrops(ctx: BuildContext, ranges: ReadonlyArray<readonly 
         const f = mainFrame(ctx, s, side * (c.halfWidth + d), 0);
         const y = ctx.ground.heightAt(f.x, f.z);
         if (!(y > c.cy + 1.4) || sharedOf(ctx).clear.blockedByOthers(f.x, y + 1, f.z, 10, -1, s)) continue;
+        // never on a brink: a drift laid across the edge of a high snow slope juts out over the drop as a flat wing
+        if ([[8, 0], [-8, 0], [0, 8], [0, -8]].some(([dx, dz]) => !(ctx.ground.heightAt(f.x + dx!, f.z + dz!) > y - 7))) continue;
         const rock = ctx.kit.terrain('rock', f.x, f.z);
         const snow = ctx.kit.custom(shared(ctx).paint('snow'), f.x, f.z, false);
         rock.waterY = -1000;
         if (rnd() < 0.4) {
-          // a drift: low, long, lying across the wind
-          put(snow, f.x, y - 0.5, f.z, 7 + rnd() * 8, 1 + rnd() * 1.1, 2.4 + rnd() * 2.4, s);
+          // a drift: low, long, lying across the wind. Laid near level, and only where the ground carries it from end to end:
+          // tipped, or run out over a fall in the field, it stands in the sky as a flat wing.
+          const len = 7 + rnd() * 8; const high = 1 + rnd() * 1.1; const wide = 2.4 + rnd() * 2.4;
+          const yaw = rnd() * Math.PI;
+          if ([-0.95, -0.55, 0.55, 0.95].some((k) => {
+            const x = f.x + Math.cos(yaw) * len * k; const z = f.z - Math.sin(yaw) * len * k;
+            return !(ctx.ground.heightAt(x, z) > y - 1.5) || sharedOf(ctx).clear.blockedByOthers(x, y + 1, z, wide + 3, -1, s);
+          })) continue;
+          e.set(rnd() * 0.06 - 0.03, yaw, rnd() * 0.06 - 0.03);
+          boulder(snow, m.compose(new THREE.Vector3(f.x, y - 0.6, f.z), quat.setFromEuler(e), new THREE.Vector3(len, high, wide)), s, 0.5);
           continue;
         }
         const big = 1.8 + rnd() * rnd() * 4.4;

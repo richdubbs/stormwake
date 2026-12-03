@@ -17,6 +17,7 @@ import { FROST_SECRET_SPOTS } from '../../layouts/frostmaw/landmarks';
 import { LFrame } from '../dynamic/propGeo';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext, SceneryModule } from '../kit/types';
+import { crag } from './forms';
 import { PadBatch, StrandBatch, waterAt } from './gameplay/curtains';
 import { member } from './gameplay/truss';
 import { PAL, Owned, clearIceAt, mainFrame, paintAt, shared, worldMesh } from './kit';
@@ -280,11 +281,31 @@ export interface CascadeStats { streams: number; skerries: number; lips: number;
 let last: CascadeStats = { streams: 0, skerries: 0, lips: 0, skerrySites: [] };
 export const cascadeStats = (): CascadeStats => last;
 
+/**
+ * Where the main loop's left wall folds past the hidden loop under the first switchback, its face is one flat pane of ice beside
+ * one of bare rock with a hairline between them. A buttress of broken, bedded rock stands up out of the water against it,
+ * short of the channel's edge and of the loop behind.
+ */
+function buttress(ctx: BuildContext): void {
+  // distance, how far beyond the left edge, half length, half depth, summit over the water
+  const knots = [[3735.5, 6.6, 4, 2.9, 11], [3741.5, 5.8, 5, 3, 20.5], [3748, 6.3, 4.4, 3.2, 15], [3753.8, 5.6, 3.4, 2.7, 8]] as const;
+  for (const [s, out, rx, rz, high] of knots) {
+    const c = mainFrame(ctx, s, 0, 0);
+    const f = mainFrame(ctx, s, -(c.halfWidth + out), 0);
+    const n = mainFrame(ctx, s + 4, -(c.halfWidth + out), 0);
+    const yaw = Math.atan2(-(n.z - f.z), n.x - f.x);
+    const rock = ctx.kit.terrain('rock', f.x, f.z);
+    rock.waterY = c.cy;
+    crag(rock, { x: f.x, z: f.z, y0: c.cy - 3, y1: c.cy + high, rx, rz, yaw, seed: Math.round(s * 7), layers: high > 12 ? 5 : 3 });
+  }
+}
+
 export const buildFrostmawCascade: SceneryModule = (ctx) => {
   const owned = new Owned();
   const rnd = ctx.rng('cascade');
   const st = streams(ctx, rnd, owned);
   const sk = skerries(ctx, rnd);
+  buttress(ctx);
   farWater(ctx, ctx.rng('cascade:far'), sk);
   const li = rampLips(ctx);
   last = { streams: st, skerries: sk.length, lips: li, skerrySites: sk };

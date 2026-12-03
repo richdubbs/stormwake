@@ -498,10 +498,16 @@ export const frostmawTerrainStyle: TerrainStyle = {
 
   /**
    * The home glide's far skirt reaches back across the bay and is carved down under the vault's raised ledge, where it stood in the
-   * sky as a long pale sail with a dark slab under it; the ledge's own apron past the hall's mouth hangs the same way.
+   * sky as a long pale sail with a dark slab under it; the ledge's own apron past the hall's mouth hangs the same way. Further
+   * back along the glide the high snow's falling back slopes stand up behind the cascade's rock and showed from there as flat
+   * wings and a vertical blade.
    */
-  skirtless(branch: number, side: -1 | 1, s: number): boolean {
-    return side === -1 && ((branch === 0 && s > 4136 && s < 4172) || (branch === 4 && s > 118 && s < 176));
+  skirtless(branch: number, side: -1 | 1, s: number): number {
+    if (side !== -1) return 0;
+    // over the Blue Crevasse's mouth one far vertex of the snow climbs alone and stood as a thin grey blade against the sky
+    if (branch === 3 && s > 70 && s < 78) return 5;
+    if ((branch === 0 && s > 4136 && s < 4172) || (branch === 4 && s > 118 && s < 176)) return 1;
+    return branch === 0 && s > 3976 && s < 4022 ? 3 : 0;
   },
 
   omitRow(branch: number, s: number): boolean {

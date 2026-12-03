@@ -190,10 +190,11 @@ export interface TerrainStyle {
   /** False where a channel's floor must not get a mirrored underside / outer skirt although it is over lower ground (alt-line mouths). */
   undersideAt?(branch: number, s: number): boolean;
   /**
-   * Opt-in: true where the far skirt (the last land column, the long apron out to the far field) is not drawn: beside a raised
-   * route it is carved down under that channel and stands out of the hillside as a long thin sail.
+   * Opt-in: how many of the outermost land columns of the wall are not drawn along the interval starting at `s` (0 = all of
+   * them are; 1 = the long apron out to the far field). Beside a raised or neighbouring route such a column is carved down under
+   * that channel, or stands up behind its own hill, and shows as a long thin sail or a flat wing in the sky.
    */
-  skirtless?(branch: number, side: -1 | 1, s: number): boolean;
+  skirtless?(branch: number, side: -1 | 1, s: number): number;
   /** Called once per terrain build, before anything else: styles that need the layout / spline (alt-line mouths) read it here. */
   prepare?(layout: TrackLayout, spline: TrackSpline): void;
   /**

@@ -147,6 +147,17 @@ export class MouthWall {
     return { x: at(0, !first) + n.nx * proud, y, z: at(2, !first) + n.nz * proud, nx: n.nx, nz: n.nz };
   }
 
+  /** Whether there is face at main distance s, `h` over the water: inside the window and not in the doorway itself. */
+  solidAt(s: number, h: number): boolean {
+    if (s < this.s0 + 0.2 || s > this.s1 - 0.2) return false;
+    const i = Math.max(0, Math.min(this.rows - 2, Math.floor(((s - this.s0) / (this.s1 - this.s0)) * (this.rows - 1))));
+    const y = mainFrame(this.ctx, s, 0).y + h;
+    let c = 0;
+    while (c < this.cols - 3 && this.pts[(i * this.cols + c + 1) * 3 + 1]! < y) c++;
+    if (y > this.pts[(i * this.cols + c + 1) * 3 + 1]! + 0.3) return false;
+    return this.open[i * (this.cols - 1) + c] !== 1;
+  }
+
   /** Emit the face: the permanent surround into `wall`, the doorway's own quads into `plug` when one is wanted. */
   build(wall: GeoBuilder, plug: GeoBuilder | null): void {
     const into = (): [number, number, number] => {
@@ -212,9 +223,10 @@ export function fissure(rnd: () => number, s: number, h: number, angle: number, 
 /**
  * Lay fissures into a face as two thin strips each: a shadowed blue seam, and inside it a hair of inner glow that shows only in
  * stretches (deeper here, closed there). Both follow the (carved) surface closely, so they read as light from inside a crack in
- * the ice, never as a drawing on a panel.
+ * the ice, never as a drawing on a panel. `solidOnly`: no plug stands in this face's doorway, so a crack is drawn only where
+ * there is face to carry it (over the open doorway or past the window's edge it would hang in the sky as a black wire).
  */
-export function layFissures(wall: MouthWall, lines: readonly CrackPoint[][], core: GeoBuilder, seam: GeoBuilder): void {
+export function layFissures(wall: MouthWall, lines: readonly CrackPoint[][], core: GeoBuilder, seam: GeoBuilder, solidOnly = false): void {
   for (const raw of lines) {
     if (raw.length < 2) continue;
     // a point every half metre or so, so the strip bends with the face
@@ -246,7 +258,8 @@ export function layFissures(wall: MouthWall, lines: readonly CrackPoint[][], cor
         }
       }
       const n = wall.point(line[0]!.s, line[0]!.h);
-      gridFacing(b, line.length, 2, pts, () => [n.nx, 0, n.nz], new Float32Array(line.length * 2).fill(b.waterY), broken ? (r) => lit(r) : undefined);
+      const bare = (r: number): boolean => solidOnly && [r, Math.min(line.length - 1, r + 1)].some((i) => !wall.solidAt(line[i]!.s, line[i]!.h));
+      gridFacing(b, line.length, 2, pts, () => [n.nx, 0, n.nz], new Float32Array(line.length * 2).fill(b.waterY), (r) => bare(r) || (broken && lit(r)));
     }
   }
 }

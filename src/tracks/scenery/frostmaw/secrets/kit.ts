@@ -524,6 +524,8 @@ export interface ShellOptions {
   ribs?: boolean;
   /** How far under another channel's water a quad still counts as inside it, m (a gorge's floor under the main: 8). */
   below?: number;
+  /** The same for the shell itself, per route distance: a high arch reaching over the open loop would hang there as an awning. */
+  clearH?: (s: number) => number;
   /** How high over another channel's water the outer massif still may not reach across it, m (default CLEAR_H). */
   massifClearH?: number;
 }
@@ -577,8 +579,9 @@ export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink
   }
   const blockedAt = (i: number, j: number): boolean => {
     const k = (Math.min(i, rows.length - 1) * cols + Math.min(j, cols - 1)) * 3;
+    const at = rows[Math.min(i, rows.length - 1)]!.s;
     return clear.blockedByOthers(
-      pts[k]!, pts[k + 1]!, pts[k + 2]!, margin, room.branch, rows[Math.min(i, rows.length - 1)]!.s, CLEAR_H, 160, opt.below ?? BELOW_WATER_OK,
+      pts[k]!, pts[k + 1]!, pts[k + 2]!, margin, room.branch, at, opt.clearH?.(at) ?? CLEAR_H, 160, opt.below ?? BELOW_WATER_OK,
     );
   };
   const slit = rows[0]!.section.slitAfter;
@@ -587,7 +590,7 @@ export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink
     const j = c0 + col;
     if (j === slit) return true;
     return blockedAt(i, j) || blockedAt(i + 1, j) || blockedAt(i, j + 1) || blockedAt(i + 1, j + 1)
-      || clear.blockedQuad(pts, cols, i, j, 0.3, room.branch, rows[i]!.s, CLEAR_H, opt.below ?? BELOW_WATER_OK);
+      || clear.blockedQuad(pts, cols, i, j, 0.3, room.branch, rows[i]!.s, opt.clearH?.(rows[i]!.s) ?? CLEAR_H, opt.below ?? BELOW_WATER_OK);
   };
   // column runs of one paint group (extended by one column so neighbouring runs share their edge)
   const groups = rows[0]!.section.verts.map((v) => v.group);

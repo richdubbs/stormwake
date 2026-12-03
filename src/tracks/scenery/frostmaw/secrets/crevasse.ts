@@ -16,7 +16,7 @@ import { buildHallDetail, iceColumn, kerbRubble } from './detail';
 import { MouthWall, fissure, layFissures, type CrackPoint } from './doorway';
 import { buildMassif } from './exterior';
 import {
-  ICE, Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, makeProp, roomMaterials, wallFrame, type RoomBuilder, type ShellOptions,
+  CLEAR_H, ICE, Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, makeProp, roomMaterials, wallFrame, type RoomBuilder, type ShellOptions,
 } from './kit';
 
 /** The crevasse's hall: a tall slot, slit at the crown. */
@@ -32,7 +32,11 @@ export const buildBlueCrevasse: RoomBuilder = (ctx, room, shared) => {
   const to = room.length - 60;
   const mid = ctx.frame(room.branch, room.length * 0.5, 0, 0);
   const sink = kitSink(ctx, mid.x, mid.z);
-  const opt: ShellOptions = { name: 'crevasse', s0: from, s1: to, profile: CREVASSE_PROFILE };
+  // over the way in, neither the arch nor the ridge may reach across the loop at any height (from the water that part hung
+  // over its right side as a flat-edged awning)
+  const opt: ShellOptions = {
+    name: 'crevasse', s0: from, s1: to, profile: CREVASSE_PROFILE, massifClearH: 90, clearH: (s) => (s < room.mouthS + 70 ? 90 : CLEAR_H),
+  };
   buildShell(ctx, shared.clear, room, sink, opt);
   buildMassif(ctx, shared.clear, room, sink, opt);
   buildHallDetail(ctx, shared.clear, room, sink, opt);
@@ -70,7 +74,7 @@ export const buildBlueCrevasse: RoomBuilder = (ctx, room, shared) => {
   const core = new GeoBuilder();
   const seam = new GeoBuilder();
   seam.waterY = face.water[0]!;
-  layFissures(face, lines, core, seam);
+  layFissures(face, lines, core, seam, true);
   own.group(makeProp('frost:crevasse:seam', [
     { builder: core, material: ctx.materials.emissive(ICE.crack.color, ICE.crack.intensity) },
     { builder: seam, material: roomMaterials(ctx).fissure, terrain: true },
