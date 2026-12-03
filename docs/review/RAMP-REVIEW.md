@@ -1,6 +1,102 @@
-# Ramp review (v0.4.0 -> `ramp-fix`)
+# Ramp review (v0.4.0 -> `ramp-fix` -> `ramp-round2`)
 
 The owner's report: "there are ramps that dont even work, did you give up on this early or something? review all of it".
+
+## Round 2 on Windows (`ramp-round2`), read this first
+
+A check of `ramp-fix` on a Windows PC with a GPU found faults the cloud run had missed (its rig hid mid-air hits and steered along
+the old branch after the lip). This section supersedes the numbers and the "Remaining problems" below for Frostmaw, Kowloon and
+Caldera. Synesthesia, Solaris and Ironvale are untouched in this round.
+
+| | Fault | Now |
+|---|---|---|
+| A | Online race on Kowloon: too few rivals finished inside the 15 s grace | The AI refused the railcar ramp (its straight-line flight estimate said the flight leaves the channel), bent its line and braked, about 0.9 s a lap. `RampDef.aiTakes` on that ramp; the container rafts leave room to pass. Local races below. |
+| B | Frostmaw 5: hull under water and under the deck | The bay bend is no longer banked there; ramp moved and angled into the corner; the first part of the vault ledge widened. Still short of the bar with the vault at speed (below). |
+| C | Frostmaw 0: step at the foot, an iceberg in the lane | Slab moved to the exit of the corner (s 1465), foot step 0.16 m, bergs moved; a test holds the lane. |
+| D, E | Kowloon 6 and 5: into walls on the bend / in the secret channel | Fixed (table). |
+| F | Kowloon 0: lands 2 to 2.5 m off the left wall | Slab moved to s 964, mid channel, angled; smallest wall gap now 4.5 m on the regression grid (pinned at 3.5 m). |
+| G | Caldera 1: lands on ramp 6 and is thrown again | Fixed (ramp 1 turned and moved, ledge kicker moved). |
+| H, I | Caldera 5 and 6: canyon / ledge wall mid-air | Fixed to a few runs in a hundred (table). |
+| J | The rig hid faults | A trial now covers flight and landing (every hit, scrape, second ramp, dive, wall gap) and steers along the branch the hull is on. |
+| K | Capture script did not drive as described; stale comments | `rampRun` / `rampDrive` follow the ramp's own axis; comments corrected. Run on this PC's GPU; frames looked at for Frostmaw 0 and 5 and Kowloon 1. |
+
+### Full audit on the final layouts (human pilot, 70 kt and up, on the deck; the whole flight and landing must be clean)
+
+| Ramp | WORKS% | clean% | air@70 | air@100 | kt tested up to | worst fails |
+|---|---|---|---|---|---|---|
+| Frostmaw 0 calving slab | 100 | 100 | 1.51 | 1.92 | 134 | |
+| Frostmaw 1 bow wave | 100 | 100 | 1.18 | 1.36 | 135 | |
+| Frostmaw 2 stern wake | 98 | 98 | 0.99 | 1.11 | 135 | under the deck 1, no launch 1 |
+| Frostmaw 3 | 100 | 100 | 1.07 | 1.33 | 135 | |
+| Frostmaw 4 | 97 | 97 | 1.07 | 1.24 | 127 | no launch 2, under the deck 1 |
+| Frostmaw 5 without the vault | 96 | 96 | 1.42 | 1.89 | 134 | wall 2, no launch 1 |
+| **Frostmaw 5 with the Surge Vault, onto the ledge** | **72** | 77 | 1.09 | 0.80 | 134 | wall 15, missed 6, scrape 1 |
+| Kowloon 0 | 94 | 96 | 1.14 | 1.21 | 116 | no launch 2, short 1 |
+| Kowloon 1 | 100 | 100 | 1.10 | 1.24 | 135 | |
+| Kowloon 2 | 92 | 92 | 1.17 | - | 99 | wall 3, under the deck 1 |
+| Kowloon 3 freighter | 97 | 97 | 2.19 | 2.84 | 135 | slowed 3 |
+| Kowloon 4 | 100 | 100 | 1.25 | 1.50 | 135 | |
+| Kowloon 5 atrium feeder (onto the secret) | 95 | 95 | 0.41 | 0.43 | 123 | slowed 2, missed 1, wall 1 |
+| Kowloon 6 | 97 | 100 | 1.11 | - | 77 | short 1 |
+| Caldera 0 | 100 | 100 | 1.08 | 1.22 | 129 | |
+| Caldera 1 | 99 | 100 | 1.04 | 1.32 | 131 | short 1 |
+| Caldera 2 | 95 | 97 | 1.12 | 1.39 | 130 | wall 3, short 1 |
+| Caldera 3 the Leap | 100 | 100 | 2.80 | 2.91 | 135 | |
+| Caldera 4 | 99 | 100 | 0.99 | 1.18 | 135 | short 1 |
+| Caldera 5 | 98 | 98 | 1.02 | 1.15 | 109 | no launch 1 |
+| Caldera 6 geyser ledge feeder | 92 | 92 | 1.01 | 2.12 | 127 | wall 3, no launch 2, under the deck 1 |
+
+**Frostmaw 5 with the vault is the one case under 90 %.** By speed: 70 kt 14/18, 85 kt 16/16, 100 kt 13/17, 120 kt 12/15,
+134 kt (flat out) 1/12. Up to 120 kt that is 55 of 66 (83 %) on the widest grid (30 % of the width off line, 8 degrees of heading);
+flat out the boat meets the wall of the ledge's first bend (radius about 100 m). Widening the ledge further, moving its anchors and
+turning the ramp did not cure it. A real fix is a gentler first bend, which means redrawing the vault route.
+
+The audit's air times for the Kowloon 5 feeder are the flight to the roof deck; it is judged on reaching the secret.
+
+### AI races (12 boats, 3 laps, 4 seeds, mean finishing time in seconds; no resets in any)
+
+| Course | `origin/main` | `ramp-round2` | wall contacts main / now |
+|---|---|---|---|
+| Frostmaw | 259.76 | 256.67 | 1684 / 1696 |
+| Kowloon | 272.60 | 272.76 | 780 / 1254 |
+| Caldera | 256.02 | 249.78 | 637 / 699 |
+
+Rivals scrape the walls more on Kowloon (left wall about s 960-1060, 3900-4100, 4800-5000) without losing time overall. In a
+local replay of the online race with the host's inputs delayed 40 / 90 / 140 ms, the number of boats with a time was 11 / 11 / 11 on
+`main` and 9 / 11 / 10 here (the test asks for 8).
+
+### Scenery the art folders still need (found headless: hull points against the drawn triangles, not all looked at)
+
+1. **Frostmaw calving corner.** The five bergs (layout obstacles of kind `rock`, catastrophe `calving`) are drawn as brown rock by
+   `scenery/dynamic/obstacles.ts` under or around the ice bergs of `frostmaw/glacier.ts`; ramp 0 (kind `stone`) is drawn as dark
+   rock by `scenery/dynamic/ramps.ts`. Both should read as ice. Positions come from the layout (slab s 1465, u 0, 14 x 30, yaw -4).
+2. **Kowloon, drawn concrete in open water** (also on `main`). The shell of the intake tunnel of branch 2 (`kit:terrain:concrete`)
+   stands inside the main loop: a face from (main s 1537, u -2) to (s 1573, u -25) and one from (s 1524, u -19) to (s 1536, u -26).
+   Boats on the water pass through it. The railcar ramp's flight at 72 kt, left of centre, crosses its nose 64 to 67 m past the lip
+   (9 of 25 runs; 23 of 25 on `ramp-fix`). Nothing of it should be drawn inside u > -27 between s 1524 and 1576.
+3. **Kowloon, billboard gantry over the atrium roof** (`kowloon/boulevard.ts`, `GANTRY_S` entry 806). Beam at y 43.3-48.3, boards
+   down to about y 42.5, 33 m past the lip of the atrium feeder: the chase camera passes through the boards (9 of 25 runs), the hull
+   in 1 of 25 (123 kt). Drop the 806 entry or raise that one gantry by 4 m or more.
+4. **Kowloon ramps 0 and 2** stand on cross slope: ramp 0's foot is from 0.87 m under to 0.78 m over the water across its width,
+   ramp 2's up to 0.52 m over. Both need a drawn footing or skirt down to the water.
+5. **Frostmaw, bow-wave run-out** (also on `main`): pieces of `kit:terrain:rock` / `darkConcrete` / `mossRock` and pale ice stand
+   about 1.4 m out of the water at main s 2352-2364, u -18..-16 and 4..6, with no collider (hull passes through in most runs).
+6. **Frostmaw, cave mouth** (also on `main`): a `kit:surface:darkConcrete` strip crosses the channel about 1 m above the base water
+   at main s 2514-2524; the stern-wake flight's run-out goes through it.
+7. **Frostmaw vault ledge:** a lit strip (`kit:emissive`, y 13.9-14.7, near main s 3369, u -17.5) is crossed by 6 of 50 vault runs.
+8. **Caldera geyser ledge:** the front lip of the drawn `geyser-ledge:shelf` (y 19.6-21.2) is grazed by 4 of 25 runs at 72 kt.
+9. **Checkpoint gantry on Kowloon** (shared builder, also on `ramp-fix`): the freighter leap at 115 kt, left of centre, goes through
+   its crossbar at main s 3834 (y 16.6-17.8) in 5 of 25 runs.
+10. **Layout moves the art must follow.** Frostmaw: calving slab and bergs, flat bay bend (`main.ts`), vault ramp (s 3270, u -15,
+    26 x 20, height 2.8, yaw -11) and the wider ledge. Kowloon: slab (s 964, u -1, 14 x 20, 2.55, yaw 10), railcar hop (u -6, 14 wide,
+    yaw 2), container lid (u 2, 14 wide, yaw -4), monorail span (u 0, yaw 10), container rafts (lane -0.75), wider atrium roof and a
+    36 m skylight, atrium ramp 4.1, gap-route ramp near its exit (yaw 4) with its pods, ring, drum and barricade. Caldera: great geyser
+    mound, arch hop (about s 4180, 2.15, yaw -4), rig plank (yaw 5), derrick ramp (`rig` 0.33, 2.1, yaw 3), geyser ledge feeder
+    (s 1540, u 15.5, 6 high, yaw 10) and the wider ledge and rig routes.
+
+### Test status
+
+ROUND2_TESTS
 
 This file is the one record of what was measured, what was wrong, what was changed, what is still wrong and what nobody has looked at.
 Everything here was done in a cloud container with **no GPU**: every number comes from the real simulation run headless, nothing was seen
@@ -308,7 +404,8 @@ sequence of a drive over each ramp for them.
   (the protocol was exercised with `scripts/mp-smoke.mjs --protocol-only`, not a real match).
 - **Solaris Cove and Ironvale Spillway ramps** (not in scope).
 
-`dev/ramp-capture.mjs` itself was only run with `--no-webgpu` software rendering (black canvas); it has never run on a GPU.
+(Written for `ramp-fix`: `dev/ramp-capture.mjs` had then only run with software rendering. It has since run on a Windows GPU; see
+"Round 2" at the top.)
 
 ## Remaining problems (honest list)
 

@@ -151,6 +151,28 @@ describe('the flight and the landing are clean', () => {
   }
 });
 
+describe('Kowloon: the flyover slab throws its boat clear of the left wall', () => {
+  // the Windows check of the first review saw a landing 2 to 2.5 m off the left wall, with the chase camera inside it
+  it('from the lip to the water a human on or left of the centre line stays 3.5 m or more off every wall', () => {
+    const def = getTrackLayout('kowloon').ramps[0]!;
+    const close: string[] = [];
+    let driven = 0;
+    for (const kt of [...new Set([90, 100, 135].map((x) => capped('kowloon', 0, x)))]) {
+      for (const lane of [-0.25, 0]) {
+        for (const headingDeg of [-6, 6]) {
+          const t: RampTrial = { track: 'kowloon', ramp: 0, speedKt: kt, pilot: 'human', seed: 1, lane: lane * def.width, headingDeg };
+          const r = runRampTrial(t);
+          if (!r.onDeck || r.missed) continue;
+          driven++;
+          if (r.wallGap < 3.5) close.push(`${describeTrial(t, r)} wall gap ${r.wallGap.toFixed(1)} m`);
+        }
+      }
+    }
+    expect(driven, 'runs that got onto the ramp').toBeGreaterThanOrEqual(8);
+    expect(close, close.join('\n')).toEqual([]);
+  });
+});
+
 describe('Frostmaw: the calving corner leaves the fallen slab its lane', () => {
   it('no iceberg reaches into the lane of the slab ramp from 150 m before its foot to 100 m past its lip', () => {
     const layout = getTrackLayout('frostmaw');
