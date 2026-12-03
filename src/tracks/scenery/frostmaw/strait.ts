@@ -229,10 +229,11 @@ export const buildFrostmawStrait: SceneryModule = (ctx) => {
     const ship = buildShip(ctx, {
       s: (shipFrom + shipTo) / 2, u: uMean, length: shipTo - shipFrom, beam: Math.max(16, 2 * R + 5), deck: 10.5, draft: 8, heading: -1, nuclear: true, salt: 'strait:ship',
       name: 'YMIR', searchTargets: aims,
+      row: barges.map((o) => { const f = mainFrame(ctx, o.s, o.u, 0); return { x: f.x, z: f.z, r: o.radius }; }),
     });
     // searchlight beams: two soft narrow cones from the bridge wings, fading in clear of the ship
     ship.wings.forEach((w, k) => {
-      const beam = ctx.fx.beam({ radiusBottom: 0.9, radiusTop: 4.2, height: 94, color: '#dff4ff', intensity: 0.115, flicker: 0 });
+      const beam = ctx.fx.beam({ radiusBottom: 0.5, radiusTop: 2.1, height: 84, color: '#dff4ff', intensity: 0.12, flicker: 0 });
       const aim = aims[k]!;
       const dir = new THREE.Vector3(aim.x - w.x, aim.y - w.y, aim.z - w.z).normalize();
       beam.position.set(w.x, w.y, w.z).addScaledVector(dir, 13);
@@ -247,6 +248,8 @@ export const buildFrostmawStrait: SceneryModule = (ctx) => {
     const mid = (shipFrom + shipTo) / 2;
     const water = mainFrame(ctx, mid, 0, 0).cy;
     const mat = owned.own(foamMaterial(ctx));
+    // the wash draws its own random numbers: taken from the strait's, they would reshuffle the floes placed further down
+    const wake = ctx.rng('strait:wake');
     const bowSide = mainFrame(ctx, shipFrom, 0, 0);
     const rx = bowSide.rx; const rz = bowSide.rz;
     const f = ship.fwd;
@@ -257,8 +260,8 @@ export const buildFrostmawStrait: SceneryModule = (ctx) => {
       ['churn', arm({ x: ship.bow.x - f.x * 1.5, z: ship.bow.z - f.z * 1.5 }, f.x, f.z, 10, 7.5, 8.5, (k) => 0.98 * (1 - k * k * 0.75))],
       ['stern', arm(ship.stern, -f.x * 0.93 + rx * 0.37, -f.z * 0.93 + rz * 0.37, 60, 5.5, 12.5, (k) => (k < 0.09 ? 1 : 0.7 * (1 - k) ** 1.6 + 0.04))],
       ['stern2', arm(ship.stern, -f.x * 0.98 + rx * 0.14, -f.z * 0.98 + rz * 0.14, 34, 3, 7, (k) => 0.56 * (1 - k) ** 1.2)],
-      ['port', collar(ship.waterline.port, rnd)],
-      ['starboard', collar(ship.waterline.starboard, rnd)],
+      ['port', collar(ship.waterline.port, wake)],
+      ['starboard', collar(ship.waterline.starboard, wake)],
     ];
     const laid = wash.map(([name, rows]) => {
       const r = ribbon(rows, water);

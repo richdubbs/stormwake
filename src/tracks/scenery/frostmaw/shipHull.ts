@@ -65,7 +65,7 @@ export class Hull {
     for (let i = 0; i < 25; i++) deckHalf.push(this.deckHalf((i / 24 - 0.5) * this.L));
     return {
       length: this.L, deck: this.D, bowRise: this.bowRise, sternRise: this.sternRise, beltTop: this.beltTop,
-      portStep: 6.2, portOffset: 1.3, portholes: this.portholes(tier), hawse: this.hawse(), deckHalf,
+      freeing: this.freeing(), portholes: this.portholes(tier), hawse: this.hawse(), deckHalf,
     };
   }
 
@@ -86,7 +86,25 @@ export class Hull {
 
   /** The stretch of ship z the name on the bows covers: nothing else is fitted there. */
   namePlate(): readonly [number, number] {
-    return [-0.385 * this.L, -0.288 * this.L];
+    return [(this.big ? -0.385 : -0.41) * this.L, -0.288 * this.L];
+  }
+
+  /** The middle of the name on the bows. The little ship carries hers further forward, clear of the lantern post on her quay. */
+  nameAt(): number {
+    return (this.big ? -0.335 : -0.363) * this.L;
+  }
+
+  /**
+   * The row of freeing ports under the sheer strake, from the name aft: ship z of the first, their spacing and number. The
+   * geometry cuts them here, and the paint hangs its rust under these and nowhere else.
+   */
+  freeing(): { first: number; step: number; count: number } {
+    const step = 6.2;
+    const w = this.big ? 1.34 : 0.9;
+    const [from, to] = this.namePlate();
+    let first = 1.3 + Math.ceil((-0.3 * this.L - 1.3) / step) * step;
+    while (first > from - w && first < to + w) first += step;
+    return { first, step, count: Math.ceil((0.455 * this.L - first) / step) };
   }
 
   /** Where the anchors hang: ship z and height of the hawses. */
@@ -200,9 +218,14 @@ export class Hull {
 
   // ── the counter ──
 
+  /** The towing notch's mouth at height h as a fraction of the counter: a V, narrow at the water and open at its head. */
+  mouth(h: number): number {
+    return this.big ? 0.2 + 0.28 * clamp((h + 0.9) / (this.towTop() + 0.9), 0, 1) : 0.4;
+  }
+
   /** Half breadth of the towing notch at height h, and how deep it is cut. */
   notch(h: number): { half: number; flat: number; depth: number; top: number } {
-    const half = this.half(1, h) * 0.4;
+    const half = this.half(1, h) * this.mouth(h);
     return { half, flat: half * 0.4, depth: this.big ? 1.55 : 0, top: this.towTop() };
   }
 
@@ -268,7 +291,8 @@ function strake(y: Yard, hull: Hull, layer: Layer, coat: Coat, h: (u: number) =>
 function counterStrake(y: Yard, hull: Hull, layer: Layer, coat: Coat, h: number, proud: number, half: number): void {
   const profile: Array<[number, number]> = [[-half, 0], [-half * 0.5, proud], [half * 0.5, proud], [half, 0]];
   const cut = h < hull.towTop() && hull.big;
-  const spans: Array<[number, number]> = cut ? [[-1, -0.4], [0.4, 1]] : [[-1, 1]];
+  const m = hull.mouth(h);
+  const spans: Array<[number, number]> = cut ? [[-1, -m], [m, 1]] : [[-1, 1]];
   for (const [a, b] of spans) {
     const fs: number[] = [];
     const n = cut ? 4 : 10;
@@ -316,7 +340,7 @@ function plating(y: Yard, hull: Hull): void {
   const rubAt = (u: number): number => hull.deckH(u) - hull.D * 0.28;
   strake(y, hull, 'shell', COAT.black, () => bt - 0.04, 0.2, 0.24);
   strake(y, hull, 'shell', COAT.black, sheerAt, 0.17, 0.17);
-  strake(y, hull, 'fit', COAT.rub, rubAt, 0.16, 0.15, 0.04, 1);
+  strake(y, hull, 'fit', COAT.rub, rubAt, 0.16, 0.15); // right into the stem bar: a strake that starts on the plating ends in a point
   counterStrake(y, hull, 'shell', COAT.black, bt - 0.04, 0.2, 0.24);
   counterStrake(y, hull, 'shell', COAT.black, sheerAt(1), 0.17, 0.17);
   counterStrake(y, hull, 'fit', COAT.rub, rubAt(1), 0.16, 0.15);
@@ -336,28 +360,43 @@ function plating(y: Yard, hull: Hull): void {
   y.strut('shell', COAT.black, [0, head[1], head[2] + 0.02], [0, head[1] + hull.bulwark(-hull.L / 2) + 0.1, head[2] + 0.02], 0.24, 0.2, 6, 'top');
 }
 
-/** The transom, with the towing notch cut into it from below the water to the top of the notch (the big ship only). */
+/**
+ * The transom, with the towing notch cut into it from below the water to the top of the notch (the big ship only). The cheeks
+ * of the cut are plating in shadow and its back and head are black, so it reads as a pocket let into the counter.
+ */
 function transom(y: Yard, hull: Hull, hs: readonly number[]): void {
   const cut = hull.big;
-  const columns = cut ? [-1, -0.72, -0.4, -0.4, -0.16, -0.16, 0, 0.16, 0.16, 0.4, 0.4, 0.72, 1] : [-1, -0.55, 0, 0.55, 1];
+  // the columns follow the notch's lips as it opens upward: the lips and the back of the pocket are hard edges (doubled)
+  const columns = (m: number): number[] => (cut ? [-1, -(1 + m) / 2, -m, -m, -0.4 * m, -0.4 * m, 0, 0.4 * m, 0.4 * m, m, m, (1 + m) / 2, 1] : [-1, -0.55, 0, 0.55, 1]);
   const top = hull.towTop();
-  const row = (h: number, notched: boolean): V[] => columns.map((f): V => {
+  const row = (h: number, notched: boolean): V[] => {
+    const m = hull.mouth(h);
     const n = hull.notch(h);
-    const x = f * hull.half(1, h);
-    const p = hull.counter(x, h);
-    if (!notched || Math.abs(f) > 0.4 + 1e-9) return p;
-    const into = clamp((n.half - Math.abs(x)) / Math.max(0.05, n.half - n.flat), 0, 1);
-    return [p[0], p[1], p[2] - n.depth * into];
-  });
-  const rows: V[][] = [];
+    return columns(m).map((f): V => {
+      const x = f * hull.half(1, h);
+      const p = hull.counter(x, h);
+      if (!notched || Math.abs(f) > m + 1e-9) return p;
+      const into = clamp((n.half - Math.abs(x)) / Math.max(0.05, n.half - n.flat), 0, 1);
+      return [p[0], p[1], p[2] - n.depth * into];
+    });
+  };
   const levels = [...new Set([...hs, top])].sort((a, b) => a - b);
-  for (const h of levels) {
-    if (!cut) rows.push(row(h, false));
-    else if (h < top - 1e-6) rows.push(row(h, true));
-    else if (h > top + 1e-6) rows.push(row(h, false));
-    else rows.push(row(h, true), row(h, false)); // the lintel of the notch
+  if (!cut) {
+    y.sheet('shell', COAT.hull, levels.map((h) => row(h, false)));
+    return;
   }
-  y.sheet('shell', COAT.hull, rows);
+  const lintel = row(top, true);
+  const sill = row(top, false);
+  const below = [...levels.filter((h) => h < top - 1e-6).map((h) => row(h, true)), lintel];
+  const above = [sill, ...levels.filter((h) => h > top + 1e-6).map((h) => row(h, false))];
+  const part = (rows: V[][], from: number, to: number): V[][] => rows.map((r) => r.slice(from, to + 1));
+  y.sheet('shell', COAT.hull, part(below, 0, 2));
+  y.sheet('shell', COAT.notch, part(below, 3, 4));
+  y.sheet('shell', COAT.black, part(below, 5, 7));
+  y.sheet('shell', COAT.notch, part(below, 8, 9));
+  y.sheet('shell', COAT.hull, part(below, 10, 12));
+  y.sheet('shell', COAT.black, part([lintel, sill], 3, 9)); // the head of the pocket
+  y.sheet('shell', COAT.hull, above);
 }
 
 // ───────────────────────────── ports ─────────────────────────────
@@ -405,26 +444,23 @@ function ports(y: Yard, hull: Hull): void {
       }
     });
     freeingPorts(y, hull, side);
-    // icicles along the sheer strake, in clumps
+    // icicles along the sheer strake, in clumps, rooted on its under side all the way round the curve of the plating (they are
+    // still measured along the straight line a little below it, which keeps the random draws and so the rest of her look)
     const L = hull.L;
+    const under = (z: number, drop: number): V => hull.surf(z, hull.sheer(z) - drop, side, 0.1).p;
     for (let z = hull.namePlate()[1]; z < 0.43 * L; z += 7) {
-      const a = hull.surf(z, hull.sheer(z) - 0.38, side, 0.1).p;
-      const b = hull.surf(z + 7, hull.sheer(z + 7) - 0.38, side, 0.1).p;
-      y.icicles(a, b, 0.4, hull.big ? 0.85 : 0.5, 0.8);
+      y.icicles(under(z, 0.38), under(z + 7, 0.38), 0.4, hull.big ? 0.85 : 0.5, 0.8, false, (t) => under(z + 7 * t, 0.31));
     }
   }
 }
 
 /** The freeing ports under the sheer strake: dark openings in a raised frame with guard bars (the paint hangs rust below). */
 function freeingPorts(y: Yard, hull: Hull, side: number): void {
-  const L = hull.L;
-  const { portStep, portOffset } = hull.paint(y.tier);
+  const row = hull.freeing();
   const w = hull.big ? 1.34 : 0.9;
   const h = hull.big ? 0.28 : 0.2;
-  for (let k = Math.ceil((-0.3 * L - portOffset) / portStep); portOffset + k * portStep < 0.455 * L; k++) {
-    const z = portOffset + k * portStep;
-    const [from, to] = hull.namePlate();
-    if (z > from - w && z < to + w) continue;
+  for (let k = 0; k < row.count; k++) {
+    const z = row.first + k * row.step;
     const drop = hull.big ? 0.62 : 0.5;
     const at = (dz: number, dh: number, off: number): V => hull.surf(z + dz, hull.sheer(z + dz) - drop + dh, side, off).p;
     y.quad('fit', COAT.black, at(-w / 2, -h / 2, 0.02), at(w / 2, -h / 2, 0.02), at(w / 2, h / 2, 0.02), at(-w / 2, h / 2, 0.02));
@@ -434,7 +470,8 @@ function freeingPorts(y: Yard, hull: Hull, side: number): void {
     y.bar('fit', COAT.red, at(-w / 2 - 0.14, -h / 2 - 0.06, 0.08), at(w / 2 + 0.14, -h / 2 - 0.06, 0.08), 0.18, 0.12);
     for (const s of [-1, 1]) y.bar('fit', COAT.red, at(s * (w / 2 + 0.05), -h / 2, 0.05), at(s * (w / 2 + 0.05), h / 2, 0.05), 0.11, 0.11);
     if (y.tier === 2) for (const s of [-0.19, 0.19]) y.bar('trim', COAT.grey, at(s * w, -h / 2, 0.065), at(s * w, h / 2, 0.065), 0.05, 0.05);
-    if (y.rnd() < 0.5) y.icicleCluster(at(-w / 2, -h / 2 - 0.12, 0.13), at(w / 2 * (y.rnd() * 1.4 - 0.4), -h / 2 - 0.12, 0.13), hull.big ? 0.65 : 0.4);
+    // no icicles under the sill (a comb on a flat side), but their random draws are still taken: see Yard.icicles
+    if (y.rnd() < 0.5) y.icicleCluster(at(-w / 2, -h / 2 - 0.12, 0.13), at(w / 2 * (y.rnd() * 1.4 - 0.4), -h / 2 - 0.12, 0.13), hull.big ? 0.65 : 0.4, true);
   }
 }
 
@@ -465,24 +502,43 @@ function anchors(y: Yard, hull: Hull): void {
     y.sheet('shell', COAT.black, [oval(A * 0.76, B * 0.76, 0.03), Array.from({ length: seg }, () => eye)], true);
 
     // the shank, out of the pipe and down to the head
-    y.bar('shell', COAT.dark, at(0, 0.02, 0.1), at(0, -0.9, 0.24), 0.3 * k, 0.26 * k);
-    y.bar('shell', COAT.dark, at(0, -0.86, 0.24), at(0, -1.5, 0.2), 0.36 * k, 0.28 * k);
-    // the head: one compact casting, a heavy crown with a broad fluke rising from each end of it
+    y.bar('shell', COAT.iron, at(0, 0.02, 0.1), at(0, -0.9, 0.24), 0.3 * k, 0.26 * k);
+    y.bar('shell', COAT.iron, at(0, -0.86, 0.24), at(0, -1.5, 0.2), 0.36 * k, 0.28 * k);
+    // the head: one compact casting, a heavy bevelled crown with a broad fluke rising from each end of it to a ridge
     const mid = hull.surf(z, h - 1.58 * k, side);
-    const prof = (list: ReadonlyArray<readonly [number, number]>, flip = 1): number[] => list.flatMap(([a, b]) => [a * k * flip, b * k]);
-    y.plate('shell', COAT.dark, mid.p, mid.n, prof([[-0.52, 0.2], [0.52, 0.2], [0.8, 0.07], [0.74, -0.2], [0.36, -0.34], [-0.36, -0.34], [-0.74, -0.2], [-0.8, 0.07]]), -0.06, 0.36 * k);
-    for (const f of [-1, 1]) {
-      y.plate('shell', COAT.dark, mid.p, mid.n, prof([[0.36, 0.12], [0.86, 0.0], [0.86, 0.5], [0.73, 0.82], [0.6, 0.62], [0.44, 0.36]], f), -0.07, 0.22 * k);
-      // the raised spine of the fluke, which catches the floods
-      y.bar('fit', COAT.grey, at(f * 0.62, -1.52, 0.25), at(f * 0.72, -0.84, 0.2), 0.09 * k, 0.07 * k);
+    const { r: across, u: upward } = faceBasis(mid.n);
+    const on = (a: number, b: number, off: number): V => add(add(mid.p, mul(mid.n, off)), add(mul(across, a * k), mul(upward, b * k)));
+    const crown: ReadonlyArray<readonly [number, number]> = [[-0.52, 0.2], [0.52, 0.2], [0.8, 0.07], [0.74, -0.2], [0.36, -0.34], [-0.36, -0.34], [-0.74, -0.2], [-0.8, 0.07]];
+    const base = crown.map(([a, b]) => on(a, b, -0.06));
+    const face = crown.map(([a, b]) => on(a * 0.74, (b + 0.07) * 0.6 - 0.07, 0.36 * k));
+    const head: V[] = [];
+    for (let i = 0; i < crown.length; i++) {
+      const j = (i + 1) % crown.length;
+      head.push(base[i]!, base[j]!, face[j]!, base[i]!, face[j]!, face[i]!);
+      if (i >= 2) head.push(face[0]!, face[i - 1]!, face[i]!);
     }
-    y.bar('fit', COAT.grey, at(-0.66, -1.62, 0.37), at(0.66, -1.62, 0.37), 0.08 * k, 0.1 * k);
-    y.disc('fit', COAT.black, at(0, -1.64, 0.45), mid.n, 0.17 * k, y.seg(10, 6));
-    // snow lodged on the crown and the lip
-    y.bar('fit', COAT.snow, at(-0.46, -1.34, 0.25), at(-0.14, -1.35, 0.27), 0.2 * k, 0.07 * k);
-    y.bar('fit', COAT.snow, at(0.18, -1.35, 0.26), at(0.5, -1.38, 0.25), 0.18 * k, 0.06 * k);
-    y.icicleCluster(at(-0.7, -1.94, 0.24), at(-0.2, -1.97, 0.28), 0.4 * k);
+    for (const f of [-1, 1]) {
+      const rim = ([[0.36, 0.12], [0.86, 0.0], [0.86, 0.5], [0.73, 0.84], [0.6, 0.62], [0.44, 0.36]] as const).map(([a, b]) => on(a * f, b, -0.02));
+      const foot = on(0.62 * f, 0.1, 0.34 * k);
+      const tip = on(0.73 * f, 0.62, 0.24 * k);
+      const [o0, o1, o2, o3, o4, o5] = rim as [V, V, V, V, V, V];
+      head.push(o0, o1, foot, o1, o2, foot, foot, o2, tip, o2, o3, tip, o3, o4, tip, o4, o5, tip, o5, foot, tip, o5, o0, foot);
+    }
+    y.faces('shell', COAT.iron, outward(head, mid.n));
+    y.disc('fit', COAT.black, at(0, -1.65, 0.375), mid.n, 0.15 * k, y.seg(10, 6));
+    // nothing hangs under the crown (a clump there floated clear of it), but the draws are still taken: see Yard.icicles
+    y.icicleCluster(at(-0.7, -1.94, 0.24), at(-0.2, -1.97, 0.28), 0.4 * k, true);
   }
+}
+
+/** Turns every triangle of a casting lying on a surface facing n so that it fronts away from the surface. */
+function outward(corners: V[], n: V): V[] {
+  for (let i = 0; i + 2 < corners.length; i += 3) {
+    const a = corners[i]!; const b = corners[i + 1]!; const c = corners[i + 2]!;
+    const f = cross(sub(b, a), sub(c, a));
+    if (f[0] * n[0] + f[1] * n[1] + f[2] * n[2] < 0) { corners[i + 1] = c; corners[i + 2] = b; }
+  }
+  return corners;
 }
 
 // ───────────────────────────── marks and lettering ─────────────────────────────
@@ -549,7 +605,7 @@ function marks(y: Yard, hull: Hull, name: string): void {
   const L = hull.L;
   const k = clamp(hull.D / 10.5, 0.55, 1);
   for (const side of [-1, 1]) {
-    const zn = -0.335 * L;
+    const zn = hull.nameAt();
     lettering(y, hull, name, zn, hull.sheer(zn) - hull.D * 0.238, side, hull.D * 0.158);
     // the fleet's name in tall letters along the side, as the big atomic icebreakers carry it
     if (hull.big) lettering(y, hull, 'NORDATOM', -0.092 * L, hull.beltTop + 0.78, side, 1.85);
@@ -573,12 +629,22 @@ function marks(y: Yard, hull: Hull, name: string): void {
 
 // ───────────────────────────── the counter ─────────────────────────────
 
-/** A tyre hung against the plating on two chains from the deck edge. */
+/** A tyre's half cross section, out from the plating's side: [radius, along the axle], both as fractions of its size. */
+const TYRE: Readonly<Record<0 | 1 | 2, ReadonlyArray<readonly [number, number]>>> = {
+  2: [[0.66, -0.17], [0.8, -0.36], [1.14, -0.37], [1.34, -0.23], [1.34, 0.23], [1.14, 0.37], [0.8, 0.36], [0.66, 0.17]],
+  1: [[0.66, -0.17], [0.9, -0.37], [1.34, -0.23], [1.34, 0.23], [0.9, 0.37], [0.66, 0.17]],
+  0: [[0.66, -0.3], [1.34, -0.26], [1.34, 0.26], [0.66, 0.3]],
+};
+
+/** A tyre hung against the plating on two chains from the deck edge: a fat casing with bulging walls and squared shoulders. */
 function tyre(y: Yard, c: V, n: V, r: number, chains: readonly [V, V]): void {
-  const seg = y.seg(14, 9);
-  const proud = add(c, mul(n, r * 0.34));
-  y.torus('fit', COAT.rubber, proud, n, r, r * 0.34, seg, y.seg(7, 4));
+  const seg = y.seg(18, 9);
+  const proud = add(c, mul(n, r * 0.37));
   const { r: across, u } = faceBasis(n);
+  y.sheet('fit', COAT.rubber, TYRE[y.tier].map(([radius, axle]) => Array.from({ length: seg }, (_, j): V => {
+    const a = (j / seg) * Math.PI * 2;
+    return add(add(proud, mul(n, axle * r)), add(mul(across, Math.cos(a) * radius * r), mul(u, -Math.sin(a) * radius * r)));
+  })), true, true);
   chains.forEach((head, i) => {
     const eye = add(proud, add(mul(across, (i === 0 ? -1 : 1) * r * 0.55), mul(u, r * 0.98)));
     y.wire(head, eye, 0.04, 0, COAT.dark);
@@ -586,48 +652,30 @@ function tyre(y: Yard, c: V, n: V, r: number, chains: readonly [V, V]): void {
 }
 
 /**
- * The towing notch's padding: a continuous black rubber lining over the whole recess, set with heavy fender rolls that follow
- * the V, and a thick steel-bound rim round its mouth, so the cut reads as a deep padded pocket.
+ * The fenders of the towing notch: fat rubber rolls lying level across both cheeks of the cut, from over the lip in toward the
+ * back. Their ends pad the lips, their slant into the pocket shows how deep it goes, and nothing runs across its head.
  */
 function towingNotch(y: Yard, hull: Hull): void {
   const top = hull.towTop();
-  const levels: number[] = [];
-  for (let h = -0.9; h < top - 0.05; h += 0.7) levels.push(h);
-  levels.push(top - 0.02);
-  // the lining, a hand's breadth proud of the recessed plating
-  const across = (h: number, proud: number): V[] => {
+  // a point on a cheek: `f` across (-1 .. 1 of the mouth), `proud` metres aft of the recessed plating
+  const cheek = (f: number, h: number, proud: number): V => {
     const n = hull.notch(h);
-    return ([[-n.half, 0], [-n.flat, 1], [0, 1], [n.flat, 1], [n.half, 0]] as const).map(([x, deep]): V => {
-      const p = hull.counter(x, h);
-      return [p[0], p[1], p[2] - n.depth * deep + proud];
-    });
+    const x = f * n.half;
+    const into = clamp((n.half - Math.abs(x)) / Math.max(0.05, n.half - n.flat), 0, 1);
+    const p = hull.counter(x, h);
+    return [p[0], p[1], p[2] - n.depth * into + proud];
   };
-  y.sheet('shell', COAT.black, levels.map((h) => across(h, 0.06)));
-  // the fender rolls: round rubber running up and down the two faces and the back of the pocket
-  for (const f of y.tier === 2 ? [-0.74, -0.38, -0.13, 0.13, 0.38, 0.74] : y.tier === 1 ? [-0.56, 0.56] : []) {
-    for (let i = 0; i + 1 < levels.length; i += 2) {
-      const point = (h: number): V => {
-        const n = hull.notch(h);
-        const x = f * n.half;
-        const into = clamp((n.half - Math.abs(x)) / Math.max(0.05, n.half - n.flat), 0, 1);
-        const p = hull.counter(x, h);
-        return [p[0], p[1], p[2] - n.depth * into + 0.19];
-      };
-      const a = levels[i]!; const b = levels[Math.min(levels.length - 1, i + 2)]!;
-      y.strut('fit', COAT.rubber, point(a + 0.07), point(b - 0.07), 0.19, 0.19, y.seg(8, 5), 'both');
-    }
+  const rolls = y.tier === 2 ? 5 : y.tier === 1 ? 4 : 3;
+  const lowest = y.tier === 2 ? 0.3 : y.tier === 1 ? 0.5 : 0.9;
+  const pitch = (top - 0.45 - lowest) / (rolls - 1);
+  const seg = y.tier === 2 ? 8 : y.tier === 1 ? 6 : 5;
+  for (let i = 0; i < rolls; i++) {
+    const h = lowest + i * pitch;
+    for (const side of [-1, 1]) y.strut('shell', COAT.rubber, cheek(side * 1.06, h, 0.1), cheek(side * 0.46, h, 0.16), 0.27, 0.21, seg, 'both');
   }
-  // the rim of the mouth
-  for (const side of [-1, 1]) {
-    for (let h = -0.2; h < top - 1e-6; h += 0.9) {
-      const up = Math.min(top, h + 0.9);
-      y.strut('shell', COAT.grey, hull.counter(side * hull.notch(h).half, h, 0.08), hull.counter(side * hull.notch(up).half, up, 0.08), 0.12, 0.12, 6);
-    }
-  }
-  y.strut('shell', COAT.grey, hull.counter(-hull.notch(top).half - 0.05, top, 0.1), hull.counter(hull.notch(top).half + 0.05, top, 0.1), 0.16, 0.16, 6, 'both');
 }
 
-/** The counter: the name over the home port, the towing notch's fender blocks, tyres on chains and the mooring fairleads. */
+/** The counter: the name over the home port, the towing notch's fenders, tyres on chains and the mooring fairleads. */
 function stern(y: Yard, hull: Hull, name: string): void {
   const big = hull.big;
   const k = big ? 1 : 0.55;
@@ -644,12 +692,12 @@ function stern(y: Yard, hull: Hull, name: string): void {
   if (big) towingNotch(y, hull);
 
   // tyres seated on the quarters either side, hung from the deck edge
-  const spots: Array<[number, number]> = big ? [[0.7, 4.3]] : [[0.58, 2.2]];
+  const spots: Array<[number, number]> = big ? [[0.76, 4.3]] : [[0.58, 2.2]];
   for (const side of [-1, 1]) {
     spots.forEach(([f, h], i) => {
       const x = side * hull.half(1, h) * f;
       const head = (dx: number): V => hull.counter(x + dx, D1 + hull.bulwark(hull.L / 2), 0.1);
-      tyre(y, hull.counter(x, h, 0.02), hull.counterNormal(x, h), (big ? 0.76 : 0.34) + i * 0.04, [head(-0.5 * k), head(0.5 * k)]);
+      tyre(y, hull.counter(x, h, 0.02), hull.counterNormal(x, h), (big ? 0.66 : 0.34) + i * 0.04, [head(-0.5 * k), head(0.5 * k)]);
     });
     // roller fairleads at the corners of the deck
     const cx = side * hull.half(1, D1) * 0.82;
@@ -657,12 +705,13 @@ function stern(y: Yard, hull: Hull, name: string): void {
     y.box('fit', COAT.dark, p[0], p[1], p[2], 0.72 * k, 0.24, 0.5);
     for (const dx of [-0.2, 0.2]) y.cyl('fit', COAT.grey, p[0] + dx * k, p[1] + 0.1, p[2], 0.1, 0.1, 0.34, 6, 'top');
   }
-  // the crust the following sea throws on the counter
+  // no combs on the counter: under its strakes they hung in front of flat plate. Their random draws are still taken (see
+  // Yard.icicles)
   const wl = big ? 1.15 : 0.7;
   for (const side of [-1, 1]) {
-    const n = hull.notch(wl);
-    y.icicles(hull.counter(side * n.half, hull.beltTop - 0.28, 0.2), hull.counter(side * hull.half(1, hull.beltTop - 0.28), hull.beltTop - 0.28, 0.2), 0.2, 0.55 * k, 0.9);
-    y.icicles(hull.counter(0, rubH - 0.17, 0.17), hull.counter(side * hull.half(1, rubH - 0.17) * 0.96, rubH - 0.17, 0.17), 0.34, 0.6 * k, 0.7);
+    const low = hull.beltTop - 0.28;
+    y.icicles(hull.counter(side * hull.half(1, wl) * 0.4, low, 0.2), hull.counter(side * hull.half(1, low), low, 0.2), 0.2, 0.55 * k, 0.9, true);
+    y.icicles(hull.counter(0, rubH - 0.17, 0.17), hull.counter(side * hull.half(1, rubH - 0.17) * 0.96, rubH - 0.17, 0.17), 0.34, 0.6 * k, 0.7, true);
   }
 }
 

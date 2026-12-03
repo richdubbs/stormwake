@@ -21,6 +21,7 @@ import { frostmawTerrainStyle } from '../src/tracks/scenery/frostmaw/terrainStyl
 import { voronoiEdges } from '../src/tracks/scenery/frostmaw/fjord';
 import { glacierStats } from '../src/tracks/scenery/frostmaw/glacier';
 import { LUMINANCE_FLOOR, PAINTS, PAL, relLuma } from '../src/tracks/scenery/frostmaw/kit';
+import { ICE_REACH } from '../src/tracks/scenery/frostmaw/shipIce';
 import { COAT, COATS, SHIP_TONES } from '../src/tracks/scenery/frostmaw/shipPaint';
 import { markerStats } from '../src/tracks/scenery/frostmaw/markers';
 import { BLAZE_LEAD, BUOY_SPACING, POST_GAP_MAX, SPACING, maxPostGap, planMarkers } from '../src/tracks/scenery/frostmaw/plan';
@@ -355,6 +356,17 @@ describe('frostmaw Voronoi fracture lines', () => {
 
 // ───────────────────────────── the built course ─────────────────────────────
 
+/** The strait's floes at high as version 0.4.0 placed them: world x, z and the two horizontal sizes. */
+const FLOES_040: ReadonlyArray<readonly [number, number, number, number]> = [
+  [-727.58, 2.87, 3.83, 2.68], [-727.61, 20.28, 5.24, 4.64], [-763.69, 31.06, 4.79, 2.16], [-723.77, 46.75, 8.79, 7.43],
+  [-771.96, 48.95, 6.92, 5.23], [-724, 64.24, 4.38, 2.11], [-730.26, 78.27, 3.34, 3.13], [-771.51, 90.18, 3.54, 2.14],
+  [-774.38, 104.62, 4.47, 2.64], [-726.03, 122.77, 5.55, 5.22], [-769.22, 138.74, 6.19, 3.03], [-727.79, 182.19, 5.69, 4.22],
+  [-721.45, 197.56, 5.7, 4.88], [-723.53, 206.85, 6.13, 2.76], [-776.71, 225.9, 5.18, 4.54], [-770.08, 238.34, 10.35, 7.39],
+  [-771.62, 251.81, 7.07, 3.57], [-777.13, 281.55, 7.01, 6.63], [-775.49, 328.81, 6.82, 3.87], [-767.34, 343.39, 5.21, 3.29],
+  [-729.74, 358.48, 5.74, 5.31], [-772.87, 385.51, 6.21, 2.92], [-726.87, 399.7, 7.91, 6.19], [-766.52, 400.94, 5.71, 4.69],
+  [-724.75, 416.07, 9.59, 4.37], [-771.53, 416.64, 4.59, 4.14], [-727.26, 441.6, 10.41, 7], [-724.27, 456.45, 5.76, 3.07],
+];
+
 interface Built { runtime: TrackRuntime; names: string[]; sources: LightSource[]; triangles: number }
 
 function buildAt(quality: 'high' | 'low'): Built {
@@ -460,6 +472,22 @@ describe('frostmaw scenery, built', () => {
     expect(src).toContain('ctx.layout.obstacles');
   });
 
+  it('leaves the drifting floes of the strait where version 0.4.0 put them', () => {
+    let floes: THREE.InstancedMesh | null = null;
+    a.runtime.group.traverse((o) => { if (o.name === 'frostmaw:floes') floes = o as THREE.InstancedMesh; });
+    const mesh = floes as THREE.InstancedMesh | null;
+    expect(mesh).not.toBeNull();
+    expect(mesh!.count).toBe(FLOES_040.length);
+    const m = new THREE.Matrix4();
+    const p = new THREE.Vector3(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3();
+    FLOES_040.forEach(([x, z, rx, rz], i) => {
+      mesh!.getMatrixAt(i, m);
+      m.decompose(p, q, sc);
+      expect(Math.hypot(p.x - x, p.z - z), `floe ${i} has moved`).toBeLessThan(0.02);
+      expect(Math.abs(sc.x - rx) + Math.abs(sc.z - rz), `floe ${i} has changed size`).toBeLessThan(0.04);
+    });
+  });
+
   it('is deterministic: building twice gives the same meshes, triangles and light sources', () => {
     const b = buildAt('high');
     expect(b.names).toEqual(a.names);
@@ -475,20 +503,29 @@ describe('frostmaw scenery, built', () => {
 
 // ───────────────────────────── the icebreaker on her barge row ─────────────────────────────
 
+/** The coats of the broken ice under her bow. */
+const FLOE_COATS: readonly number[] = [COAT.floeTop, COAT.floeEdge, COAT.floeWet];
+
 describe('frostmaw icebreaker stands on the layout\'s barge row', () => {
-  const runtime = buildTrackRuntime({ layout, spline: new TrackSpline(layout.branches), materials: createFlatMaterialLibrary(), quality: 'high', bus: new EventBus() }) as TrackRuntime;
   const barges = layout.obstacles.filter((o) => o.kind === 'barge' && !o.catastrophe).sort((a, b) => a.s - b.s);
   const R = Math.max(...barges.map((o) => o.radius));
   const from = barges[0]!.s - R - 6;
   const to = barges[barges.length - 1]!.s + R + 6;
   const uMean = barges.reduce((a, o) => a + o.u, 0) / barges.length;
   const halfBeam = Math.max(16, 2 * R + 5) / 2;
+  const mid = createTrackSample();
+  spline.sampleAt(0, (from + to) / 2, 0, mid);
+  /** World (x, z) as (main s, u) about the middle of the ship: the strait is the lap's near-straight. */
+  const flat = (x: number, z: number): { s: number; u: number } => {
+    const dx = x - mid.cx;
+    const dz = z - mid.cz;
+    return { s: (from + to) / 2 + dx * mid.tx + dz * mid.tz, u: dx * mid.rx + dz * mid.rz };
+  };
 
-  /** The ship and the ice under her bow as (main s, u, height over the water) points. */
-  const points: Array<{ s: number; u: number; h: number; ice: boolean }> = [];
-  {
-    const mid = createTrackSample();
-    spline.sampleAt(0, (from + to) / 2, 0, mid);
+  /** The ship and the ice under her bow as (main s, u, height over the water) points, as a preset builds them. */
+  const shipPoints = (quality: 'high' | 'medium' | 'low'): Array<{ s: number; u: number; h: number; ice: boolean; floe: boolean }> => {
+    const runtime = buildTrackRuntime({ layout, spline: new TrackSpline(layout.branches), materials: createFlatMaterialLibrary(), quality, bus: new EventBus() }) as TrackRuntime;
+    const out: Array<{ s: number; u: number; h: number; ice: boolean; floe: boolean }> = [];
     runtime.group.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
@@ -496,19 +533,48 @@ describe('frostmaw icebreaker stands on the layout\'s barge row', () => {
       const ice = name === 'frostmaw:paleIce';
       if (!ice && !/^frostmaw:ship(Shell|Fit):strait$/.test(name)) return;
       const p = m.geometry.getAttribute('position');
+      const coat = ice ? null : m.geometry.getAttribute('aWaterY');
       m.updateWorldMatrix(true, false);
       const v = new THREE.Vector3();
       for (let i = 0; i < p.count; i++) {
         v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); // the turning radar is built round its own mast
-        const dx = v.x - mid.cx;
-        const dz = v.z - mid.cz;
-        const s = (from + to) / 2 + dx * mid.tx + dz * mid.tz; // the strait is the lap's near-straight
-        const u = dx * mid.rx + dz * mid.rz;
+        const { s, u } = flat(v.x, v.z);
         if (ice && (s < from - 2 || s > to + 2 || u > uMean + halfBeam + 4 || u < uMean - halfBeam - 4)) continue; // the wake swells
-        points.push({ s, u, h: v.y - mid.cy, ice });
+        out.push({ s, u, h: v.y - mid.cy, ice, floe: coat ? FLOE_COATS.includes(Math.round(coat.getX(i))) : false });
       }
     });
-  }
+    runtime.dispose();
+    return out;
+  };
+  const points = shipPoints('high');
+
+  it.each(['high', 'medium', 'low'] as const)('keeps the ice under her bow on the collided line at %s: a boat can sail through none of it', (quality) => {
+    const ice = (quality === 'high' ? points : shipPoints(quality)).filter((p) => p.floe && p.h > -0.5);
+    expect(ice.length).toBeGreaterThan(300);
+    const circles = barges.map((o) => {
+      const at = createTrackSample();
+      spline.sampleAt(0, o.s, 0, at);
+      return { ...flat(at.cx + at.rx * o.u, at.cz + at.rz * o.u), r: o.radius };
+    });
+    const first = circles[0]!;
+    const flank = (s: number): number => {
+      let i = 0;
+      while (i < circles.length - 2 && s > circles[i + 1]!.s) i++;
+      const a = circles[i]!; const b = circles[i + 1]!;
+      const t = Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s)));
+      return a.u + a.r + (b.u + b.r - a.u - a.r) * t;
+    };
+    let ahead = -Infinity; let abreast = -Infinity;
+    for (const p of ice) {
+      // ahead of the first circle's centre only that circle stops a boat; aft of it, the row's flank toward the lane
+      if (p.s < first.s) ahead = Math.max(ahead, Math.hypot(p.s - first.s, p.u - first.u) - first.r);
+      else abreast = Math.max(abreast, p.u - flank(p.s));
+    }
+    expect(ahead, 'metres of ice outside the first barge circle, ahead of its centre').toBeLessThanOrEqual(ICE_REACH + 0.06);
+    expect(abreast, 'metres of ice past the row toward the lane').toBeLessThanOrEqual(ICE_REACH + 0.06);
+    // and there is ice up under the bow, where the circles end: the line was kept by moving it, not by losing it
+    expect(Math.min(...ice.map((p) => p.s))).toBeLessThan(first.s - first.r * 0.75);
+  }, T);
 
   /** The row's lateral offset at s. */
   const rowU = (s: number): number => {

@@ -321,31 +321,42 @@ export class Yard {
   /**
    * Icicles along the edge a-b: tight clusters hanging from a lumpy lip of rime, with long bare stretches between. `spacing`
    * sets how far apart the clusters tend to lie, `longest` the longest icicle, `chance` how many of the places grow one.
+   * `bare` draws nothing but takes the same random draws (a face with no lip to hang from; everything built after it keeps
+   * its look). `on` places a point at fraction t of the real lip where that is not the straight edge a-b (the sheer strake
+   * round the bow); the clumps are still sized, and the draws counted, along a-b.
    */
-  icicles(a: V, b: V, spacing: number, longest: number, chance = 0.75): void {
+  icicles(a: V, b: V, spacing: number, longest: number, chance = 0.75, bare = false, on?: (t: number) => V): void {
     if (this.tier === 0) return;
     const wide = this.tier === 2 ? 1 : 3.2;
     const len = dist(a, b);
+    const at = on ?? ((t: number): V => lerp3(a, b, t));
     for (let d = this.rnd() * spacing * 9; d < len;) {
       const run = Math.min(len - d, 0.28 + this.rnd() * this.rnd() * 1.5);
-      if (this.rnd() <= chance && run > 0.18) this.icicleCluster(lerp3(a, b, d / len), lerp3(a, b, (d + run) / len), longest);
+      if (this.rnd() <= chance && run > 0.18) {
+        const from = d / len; const to = (d + run) / len;
+        this.icicleCluster(at(from), at(to), longest, bare, dist(lerp3(a, b, from), lerp3(a, b, to)));
+      }
       d += run + spacing * (3.5 + this.rnd() * 15) * wide;
     }
   }
 
-  /** One clump: the crust along p-q and the icicles it has grown, longest near the middle. */
-  icicleCluster(p: V, q: V, longest: number): void {
+  /**
+   * One clump: the crust along p-q and the icicles it has grown, longest near the middle. A stub that would grow only an icicle
+   * or two is left off: on its own it reads as something stuck to the plating.
+   */
+  icicleCluster(p: V, q: V, longest: number, bare = false, run = dist(p, q)): void {
     if (this.tier === 0) return;
-    const run = dist(p, q);
     const seg = this.tier === 2 ? 4 : 3;
     const knobs = Math.max(2, Math.round(run / 0.36));
+    const crust: Array<[Coat, V, V, number, number]> = [];
+    const spikes: Array<[V, V, number]> = [];
     let prev = p;
     let thick = 0.025;
     for (let i = 1; i <= knobs; i++) {
       const at = lerp3(p, q, i / knobs);
       const next: V = [at[0] + (this.rnd() - 0.5) * 0.06, at[1] - this.rnd() * 0.13, at[2] + (this.rnd() - 0.5) * 0.06];
       const t = i === knobs ? 0.012 : i % 2 === 0 ? 0.018 + this.rnd() * 0.025 : 0.04 + this.rnd() * 0.05;
-      this.strut('trim', this.rnd() < 0.35 ? COAT.rime : COAT.ice, prev, next, thick, t, seg + 1);
+      crust.push([this.rnd() < 0.35 ? COAT.rime : COAT.ice, prev, next, thick, t]);
       prev = next;
       thick = t;
     }
@@ -356,9 +367,12 @@ export class Yard {
       const l = 0.1 + k * k * longest * 1.3 * middle;
       const top = lerp3(p, q, x);
       const lean = this.rnd() - 0.5;
-      this.strut('trim', COAT.ice, [top[0], top[1] - 0.03, top[2]], [top[0] + lean * l * 0.07, top[1] - 0.03 - l, top[2] + (this.rnd() - 0.5) * l * 0.07],
-        0.022 + l * (0.03 + this.rnd() * 0.07), 0.004, seg);
+      spikes.push([[top[0], top[1] - 0.03, top[2]], [top[0] + lean * l * 0.07, top[1] - 0.03 - l, top[2] + (this.rnd() - 0.5) * l * 0.07],
+        0.022 + l * (0.03 + this.rnd() * 0.07)]);
     }
+    if (bare || spikes.length < (this.tier === 2 ? 4 : 2)) return;
+    for (const [coat, a, b, r0, r1] of crust) this.strut('trim', coat, a, b, r0, r1, seg + 1);
+    for (const [a, b, r] of spikes) this.strut('trim', COAT.ice, a, b, r, 0.004, seg);
   }
 
   /** A short taut lashing or net strand: a crumb. */

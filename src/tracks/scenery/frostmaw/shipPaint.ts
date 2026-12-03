@@ -31,6 +31,10 @@ export const COAT = {
   /** The reactor's removable shield lid. */
   shield: 31,
   rubber: 32, canvas: 33,
+  /** Weathered cast iron: the anchors. */
+  iron: 34,
+  /** The plating in the shadow of the towing notch. */
+  notch: 35,
 } as const;
 export type Coat = (typeof COAT)[keyof typeof COAT];
 
@@ -81,13 +85,15 @@ export const COATS: readonly CoatSpec[] = [
   lit('#46ffb2', 1.9), // helideck pad lights
   { color: '#857050', rough: 0.34, metal: 0.7, vary: 0.2, snow: 0.24, streak: 0.12 }, // bronze (the spare blades)
   { color: '#bd361e', rough: 0.34, metal: 0.24, vary: 0.1, snow: 0.2, streak: 0 }, // rubbing strake
-  { color: '#d3e2ee', rough: 0.96, metal: 0, vary: 0.07, snow: 0, streak: 0 }, // snow on a floe's back
+  { color: '#bdd2e4', rough: 0.9, metal: 0, vary: 0.12, snow: 0, streak: 0 }, // snow on a floe's back
   { color: '#4a8a98', rough: 0.24, metal: 0.04, vary: 0.2, snow: 0, streak: 0 }, // a floe's broken edge
   { color: '#386676', rough: 0.12, metal: 0.06, vary: 0.14, snow: 0, streak: 0 }, // ice awash
   { color: '#9fbbd0', rough: 0.72, metal: 0, vary: 0.22, snow: 0.35, streak: 0 }, // rime crust
   { color: '#6a4540', rough: 0.55, metal: 0.38, vary: 0.2, snow: 0.34, streak: 0.4 }, // reactor shield lid
   { color: '#3b434e', rough: 0.92, metal: 0, vary: 0.14, snow: 0.3, streak: 0 }, // rubber
   { color: '#6e7556', rough: 0.9, metal: 0, vary: 0.2, snow: 0.42, streak: 0.25 }, // olive canvas
+  { color: '#6f7a86', rough: 0.48, metal: 0.42, vary: 0.26, snow: 0.3, streak: 0.5 }, // weathered iron
+  { color: '#7a2e22', rough: 0.8, metal: 0.08, vary: 0.18, snow: 0.2, streak: 0.35 }, // the shadowed plating of the towing notch
 ];
 
 /** Second colours of the procedural layers (the luminance floor holds for them too). */
@@ -123,9 +129,8 @@ export interface PaintHull {
   bowRise: number;
   sternRise: number;
   beltTop: number;
-  /** Freeing ports: spacing along the hull and the offset of the first (m, ship z). */
-  portStep: number;
-  portOffset: number;
+  /** The row of freeing ports as the geometry cuts them: ship z of the first, their spacing and number. */
+  freeing: { first: number; step: number; count: number };
   /** The groups of cabin ports as the geometry places them: rust runs below. */
   portholes: ReadonlyArray<PortCluster>;
   /** The anchor hawses (ship z, height): the heaviest stain on the side. */
@@ -286,7 +291,10 @@ export function shipPaintMaterial(
   // ── rust ──
   const run: Node = noise(lz.mul(3.6), ly.mul(0.28), side.mul(7.3)); // stretched down the side
   const feather: Node = noise(lz.mul(9.2), ly.mul(2.3), side.mul(9.1)); // the ragged edge of a run
-  const portD: Node = T.abs(T.fract(lz.sub(hull.portOffset).div(hull.portStep).add(0.5)).sub(0.5)).mul(hull.portStep);
+  // a run hangs from a freeing port or from nowhere: the nearest of the row there is, none before the first or past the last
+  const row0 = hull.freeing;
+  const portAt: Node = T.clamp(T.floor(lz.sub(row0.first).div(row0.step).add(0.5)), 0, row0.count - 1).mul(row0.step).add(row0.first);
+  const portD: Node = T.abs(lz.sub(portAt));
   const portLen: Node = T.clamp(noise(lz.mul(0.19), 3.1, side.mul(5)).mul(3.2).add(3.4), 1.2, 6.5);
   const weepAt: Node = portD.add(run.mul(0.3)).add(feather.mul(0.13)).add(below.mul(0.035));
   const weepLen: Node = T.smoothstep(0.3, 0.6, below).mul(one.sub(T.smoothstep(portLen.mul(0.25), portLen, below.add(feather.mul(0.5)))));
@@ -396,19 +404,31 @@ export function shipPaintMaterial(
     .mul(T.smoothstep(-0.2, 0.45, noise(along.mul(0.42), ly.mul(0.55), 2.4))).mul(upright);
   col = T.mix(col, rgb(SHIP_TONES.grime), T.clamp(dirt.mul(streakAmt), 0, 0.8));
   const scab: Node = T.smoothstep(0.5, 0.66, noise(run1.mul(1.1), run2.mul(1.3), 2.7).add(feather.mul(0.09)));
-  col = T.mix(col, rust, scab.mul(T.smoothstep(0.05, 0.3, streakAmt)).mul(0.62));
+  // the white paint is kept up: a patch of bare rust in the middle of a clean wall reads as a smudge on the picture
+  col = T.mix(col, rust, scab.mul(T.smoothstep(0.05, 0.3, streakAmt)).mul(0.62).mul(one.sub(is(COAT.white))));
   // canvas folds and the green bloom on the bronze
   const fold: Node = noise(run1.mul(2.5).add(run2.mul(0.8)), run2.mul(1.1), 8.1);
   col = col.mul(one.add(fold.mul(0.3).mul(is(COAT.canvas).add(is(COAT.tarp)))));
   col = T.mix(col, rgb(SHIP_TONES.verdigris), is(COAT.bronze).mul(T.smoothstep(-0.12, 0.45, noise(run1.mul(1.7), run2.mul(2.1), 6.2))).mul(0.78));
 
-  // ── the broken ice: blue-green broken edges, darker toward the water; shaded snow on the backs ──
+  // ── the broken ice: blue-green broken edges, banded as the sheet froze and darker toward the water. On the backs the snow
+  // lies only where a plate is nearly level; tipped up it shows grey-blue ice, and the sea soaks its low edge to slush ──
   const floeAt: Node = ly.add(noise(run1.mul(2.1), run2.mul(3.1), 3.9).mul(0.36));
+  const layers: Node = T.sin(ly.mul(26).add(noise(run1.mul(1.3), run2.mul(0.7), 6.1).mul(6))).mul(near);
   const floeEdge: Node = T.mix(rgb(SHIP_TONES.floeDeep), rgb(SHIP_TONES.floePale), T.smoothstep(-0.12, 0.85, floeAt))
-    .mul(one.add(noise(run1.mul(5.5), run2.mul(8.5), 1.4).mul(0.22).mul(near)));
+    .mul(one.add(noise(run1.mul(5.5), run2.mul(8.5), 1.4).mul(0.22).mul(near)).add(layers.mul(0.1)));
   col = T.mix(col, floeEdge, is(COAT.floeEdge));
-  const hollow: Node = T.smoothstep(0.0, 0.55, noise(lx.mul(0.9), lz.mul(0.85), 4.4).add(fine.mul(0.18)));
-  col = T.mix(col, rgb(SHIP_TONES.floeShade), is(COAT.floeTop).mul(hollow).mul(0.62));
+  const isFloeTop: Node = is(COAT.floeTop);
+  const hollow: Node = T.smoothstep(-0.12, 0.45, noise(lx.mul(0.9), lz.mul(0.85), 4.4).add(fine.mul(0.18)));
+  col = T.mix(col, rgb(SHIP_TONES.floeShade), isFloeTop.mul(hollow).mul(0.8));
+  const shed: Node = one.sub(T.smoothstep(0.6, 0.95, ny.add(noise(lx.mul(1.6), lz.mul(1.5).add(ly.mul(1.2)), 2.8).mul(0.24))));
+  col = T.mix(col, rgb(SHIP_TONES.floePale), isFloeTop.mul(shed).mul(0.72));
+  const slush: Node = one.sub(T.smoothstep(0.1, 0.55, ly.add(noise(lx.mul(2.6), lz.mul(2.9), 7.2).mul(0.22))));
+  col = T.mix(col, rgb(SHIP_TONES.floeDeep), isFloeTop.mul(slush).mul(0.55));
+  const crumb: Node = noise(lx.mul(4.4), lz.mul(4.1), 1.2).mul(0.17).add(noise(lx.mul(11), lz.mul(10), 3.7).mul(0.12).mul(near));
+  col = col.mul(one.add(crumb.mul(isFloeTop.add(is(COAT.floeEdge).mul(0.5)))));
+  // rubber scuffed grey where it has been ground against ice and quays
+  col = T.mix(col, rgb(SHIP_TONES.bareSteel), is(COAT.rubber).mul(T.smoothstep(0.16, 0.6, noise(run1.mul(3.4), run2.mul(3.1), 4.9))).mul(0.22));
 
   // ── decks: plate joints and traffic wear ──
   const dDeckX: Node = T.abs(T.fract(lx.div(2.4).add(0.5)).sub(0.5)).mul(2.4);
@@ -517,7 +537,7 @@ export function shipPaintMaterial(
   glow = glow.add(col.mul(is(COAT.mark).mul(0.14)));
   glow = glow.add(rgb('#8fc4dc').mul(is(COAT.ice).mul(0.022)));
   glow = glow.add(rgb('#2fb4d4').mul(is(COAT.floeEdge).mul(0.03)));
-  glow = glow.add(col.mul(is(COAT.floeTop).mul(0.045).add(is(COAT.rime).mul(0.03))));
+  glow = glow.add(col.mul(is(COAT.floeTop).mul(0.02).add(is(COAT.rime).mul(0.03))));
   // lit panes are not flat cards: the room behind them is brighter in places
   glow = glow.add(shine.mul(T.float(0.92).add(noise(along.mul(1.9), ly.mul(2.3), 5.5).mul(0.3))));
   m.emissiveNode = glow;

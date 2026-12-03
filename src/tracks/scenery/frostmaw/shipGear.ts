@@ -354,7 +354,8 @@ function reactor(y: Yard, hull: Hull, plan: HousePlan): void {
       const t = (k + 0.5) / studs;
       y.cyl('trim', COAT.grey, (a[0] + (b[0] - a[0]) * t) * 0.945, y1 + 0.62, zc + (a[1] + (b[1] - a[1]) * t - zc) * 0.945, 0.17, 0.14, 0.2, 6, 'top');
     }
-    y.icicles([a[0] * 1.015, y1, zc + (a[1] - zc) * 1.015], [b[0] * 1.015, y1, zc + (b[1] - zc) * 1.015], 0.34, 0.7, 0.75);
+    // no icicles off the flange: against the casing's flat white faces they read as combs stuck to the wall (draws still taken)
+    y.icicles([a[0] * 1.015, y1, zc + (a[1] - zc) * 1.015], [b[0] * 1.015, y1, zc + (b[1] - zc) * 1.015], 0.34, 0.7, 0.75, true);
   }
   // the removable lid: a heavy stepped plug of dark oxide-red plate with four bolted access hatches
   const y2 = y1 + 0.62;

@@ -28,7 +28,7 @@ import { lamp } from './props';
 import { buildGear } from './shipGear';
 import { Hull, buildHull } from './shipHull';
 import { buildHouse, housePlan, type HousePlan } from './shipHouse';
-import { bowIce } from './shipIce';
+import { bowIce, type IceCircle } from './shipIce';
 import { buildLife } from './shipLife';
 import { COAT, shipNoiseTexture, shipPaintMaterial, type BakedLight, type PaintHull } from './shipPaint';
 import { buildDrifts, snowPlan } from './shipSnow';
@@ -54,6 +54,8 @@ export interface ShipSpec {
   name: string;
   /** World points the two wing searchlights (port, starboard) are trained on; ahead and outboard when absent. */
   searchTargets?: ReadonlyArray<{ x: number; y: number; z: number }>;
+  /** The collision circles she stands on (world centre and radius): the ice under her bow keeps within them. */
+  row?: ReadonlyArray<{ x: number; z: number; r: number }>;
 }
 
 export interface WaterlinePoint { x: number; z: number; nx: number; nz: number }
@@ -101,6 +103,11 @@ function floodPlan(hull: Hull, plan: HousePlan, big: boolean): BakedLight[] {
     { x: 0, y: D - 0.4, z: L / 2 + 2.2, range: 9.5 * k, color: warm, power: 0.9, down: true }, // the transom
     { x: w * 0.9 + 1.7, y: D + 2.2, z: -0.34 * L, range: 9 * k, color: warm, power: 0.75, down: true, mirror: true }, // the name
   ];
+  // a work lamp under the head of the towing notch: it picks out the upper fenders and falls away into the cut
+  if (big) {
+    const h = hull.towTop() - 0.3;
+    out.push({ x: 0, y: h, z: hull.counter(0, h)[2] - 0.5, range: 4.8, color: amber, power: 1.5, down: true });
+  }
   // washes down the topsides: pools of light on the red plating
   for (const zn of [-0.2, -0.015, 0.17, 0.35]) {
     out.push({ x: w + 1.9 * k, y: D + 0.15, z: zn * L, range: 10.5 * k, color: warm, power: 0.8, down: true, mirror: true });
@@ -142,7 +149,12 @@ export function buildShip(ctx: BuildContext, spec: ShipSpec): ShipInfo {
   buildGear(y, hull, plan, big);
   buildDrifts(y, hull, plan, big);
   buildLife(y, hull, plan, big);
-  if (big) bowIce(y, hull);
+  if (big) {
+    bowIce(y, hull, (spec.row ?? []).map((c): IceCircle => {
+      const p = new THREE.Vector3(c.x, water, c.z).applyMatrix4(toLocal);
+      return { x: p.x, z: p.z, r: c.r };
+    }));
+  }
   // the crumbs of the higher presets: gone from the frame once they are too small to be missed
   const crumbs = y.trim();
   if (crumbs) worldMesh(ctx, owned, new THREE.Mesh(crumbs, fitMat), `frostmaw:shipTrim:${tag}`, { cull: 260 });
