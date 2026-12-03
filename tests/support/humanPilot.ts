@@ -246,6 +246,8 @@ export interface HumanRaceResult {
   wallEvents: number;
   /** Hard hits: a collide:wall event with an impact value over 0.5, by 100 m. */
   hardHits: string[];
+  /** The same hard hits by lap and 100 m, `L<lap>@<bin>:count`, the busiest first (top 12). */
+  hardHitsByLap: string[];
   /** Hidden routes the boat was seen on: `branch:lap:name`. */
   secrets: string[];
   /** Catastrophes: `name:triggered@t/impact@t/lap`. */
@@ -292,6 +294,7 @@ export function runHumanRace(o: HumanRaceOptions): HumanRaceResult {
   const catastrophes: string[] = [];
   const walls = new Map<number, number>();
   const hard = new Map<number, number>();
+  const hardLap = new Map<string, number>();
   let wallEvents = 0;
   let boatHits = 0;
   let breaks = 0;
@@ -312,7 +315,11 @@ export function runHumanRace(o: HumanRaceOptions): HumanRaceResult {
     if (e.boat !== 0) return;
     wallEvents++;
     walls.set(bin(), (walls.get(bin()) ?? 0) + 1);
-    if (e.value > 0.5) hard.set(bin(), (hard.get(bin()) ?? 0) + 1);
+    if (e.value > 0.5) {
+      hard.set(bin(), (hard.get(bin()) ?? 0) + 1);
+      const key = `L${ses.progress[0]!.lap}@${bin()}`;
+      hardLap.set(key, (hardLap.get(key) ?? 0) + 1);
+    }
   });
   bus.on('collide:boat', (e) => { if (e.boat === 0) boatHits++; });
   bus.on('break', (e) => { if (e.boat === 0) breaks++; });
@@ -410,7 +417,8 @@ export function runHumanRace(o: HumanRaceOptions): HumanRaceResult {
     track: o.track, mode, boat, seed: cfg.seed, phase: ses.phase, time: p0.finished ? p0.finishTime : 0,
     lapTimes: p0.lapTimes.slice(), position: p0.position, simS: ses.sim.time, resets, stuck,
     minClock: minClock === 999 ? -1 : minClock, minClockAt, checkpoints, timedOut, timeoutAt,
-    wallHot: hot(walls), wallEvents, hardHits: hot(hard), secrets, catastrophes, lap1At, stuckResets: stuckResets0,
+    wallHot: hot(walls), wallEvents, hardHits: hot(hard),
+    hardHitsByLap: [...hardLap].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => `${k}:${n}`), secrets, catastrophes, lap1At, stuckResets: stuckResets0,
     offMainS: offMain, maxPlayerKt: maxKt, boatHits, breaks, explodes,
   };
   void L;
