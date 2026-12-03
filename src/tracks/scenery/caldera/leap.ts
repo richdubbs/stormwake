@@ -4,11 +4,11 @@
  * drawn by ./gameplay/ramps.ts.
  *
  *   - the lip: two tall towers of bundled basalt columns either side of the water at the edge, iron brazier crowns and glowing joints;
- *     before the lip two rows of lit chevrons point at it (the last 150 m of the run-up); short separate lamps mark the edge itself
+ *     before the lip two rows of foam chevrons point at it (the last 150 m of the run-up); short separate lamps mark the edge itself
  *   - the fall face: buttresses of columns hold the raised channel on both sides, each carrying a stream of magma down beside the water
  *   - lava falls flanking the face and the landing: each pours from a notch in a cliff of jointed basalt of its own that rises out of
  *     the shallows (the banks there are low and open), into a splash pool with a light, steam, a standing mist volume and a glow
- *   - the landing: thin warm foam chevrons lying on the water down the middle and small lamp floats either side mark the lane
+ *   - the landing: Vs of broken amber foam riding the water down the middle and small lamp floats either side mark the lane
  *
  * Nothing here flashes: every glow swells on the registry (./flash.ts); the halos fade out near the camera (fxKit).
  */
@@ -16,6 +16,7 @@ import * as THREE from 'three/webgpu';
 import { xf } from '../kit/GeoBuilder';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { cluster, column, talus } from './art/geo';
+import { laneFoam, type FoamStroke } from './art/laneFoam';
 import { LavaSet, type LavaRow } from './art/lava';
 import { rock } from './art/materials';
 import { LEAP_RAMP } from '../../layouts/caldera/items';
@@ -67,6 +68,13 @@ export function landingDashes(): LaneDash[] {
 /** The two bars of a chevron on the run up to the lip (station `s` is its tip): the same sense as the landing's. */
 export function approachBars(): LaneDash[] {
   return ([-1, 1] as const).map((arm) => ({ ds: -2.1, du: arm * 1.05, turn: arm * 0.55, wide: 0.42 }));
+}
+
+/** A dash of a V as a stroke of foam of length `len`: tail to leading end along the dash's own turn. */
+function dashStroke(s: number, u: number, d: LaneDash, len: number, wide: number, heat: number): FoamStroke {
+  const ahead = Math.cos(d.turn) * len * 0.5;
+  const right = -Math.sin(d.turn) * len * 0.5;
+  return { branch: 0, s0: s + d.ds - ahead, u0: u + d.du - right, s1: s + d.ds + ahead, u1: u + d.du + right, wide, heat };
 }
 
 /** One tower at the lip: bundled columns standing on the sea floor, a second rank, glowing joints and a brazier crown. */
@@ -153,21 +161,18 @@ export const leapModule: SceneryModule = (ctx) => {
 
   for (const side of [-1, 1] as const) { tower(ctx, side, rnd); info.towers++; }
 
-  // ───── lit chevrons before the lip ─────
+  // ───── chevrons of burning foam before the lip ─────
+  const runUp: FoamStroke[] = [];
   for (const side of [-1, 1] as const) {
     for (let s = lip - 150; s < lip - 12; s += 18) {
       const f = site(ctx, s, 0, 0);
       // on the water, just inside the edge: the ground beside the channel lies far below it here
       const u = side * (f.halfWidth - 3.4);
-      const q = site(ctx, s - 1, u, 0);
-      const em = ctx.kit.emissive(PAL.arrow, 2.8, q.x, q.z);
-      for (const b of approachBars()) {
-        const a = site(ctx, s + b.ds, u + b.du, 0);
-        em.boxAt(a.x, a.y + 0.2, a.z, b.wide, 0.24, 4.2, a.yaw + b.turn);
-      }
+      for (const b of approachBars()) runUp.push(dashStroke(s, u, b, 5.2, b.wide * 3.7, 1.2));
       info.chevrons++;
     }
   }
+  laneFoam(ctx, 'leapRunUpFoam', runUp, 760);
 
   // ───── the lip marked out beyond the wedge, and the beacons from the foot of the face to the finish gate ─────
   {
@@ -234,16 +239,13 @@ export const leapModule: SceneryModule = (ctx) => {
   ownedPart(ctx, owned, geos);
 
   // ───── the landing lane ─────
+  const lane: FoamStroke[] = [];
   for (const s of landingPadSites()) {
-    const f = { ...site(ctx, s, 0, 0) };
-    const em = ctx.kit.emissive(PAL.arrow, 1.7, f.cx, f.cz);
-    // a V of thin amber dashes lying on the water, pointing down the course and thinning toward the ends of its arms
-    for (const d of landingDashes()) {
-      const p = site(ctx, s + d.ds, d.du, 0);
-      em.boxAt(p.x, p.y + 0.12, p.z, d.wide, 0.07, 2.7, p.yaw + d.turn);
-    }
+    // a V of separate short smears of amber foam, pointing down the course and thinning toward the ends of its arms
+    for (const d of landingDashes()) lane.push(dashStroke(s, 0, d, 2.25, d.wide * 4.6 + 0.2, 1.0));
     info.pads++;
   }
+  laneFoam(ctx, 'leapLandingFoam', lane, 760);
   for (let s = CALDERA_FACE_FOOT_S + 14; s < CALDERA_LAP_M - 36; s += 16) {
     for (const side of [-1, 1] as const) {
       const f = site(ctx, s, 0, 0);

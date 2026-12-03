@@ -2,7 +2,7 @@
  * CALDERA ABYSS boosters (the course's own look for layout.boosters; same stretches, same push).
  *
  *   jet      steam fumaroles: crooked basalt nozzles at both edges leaning down the course, each with a glowing throat and a soft jet
- *            of steam blown forward over the water, and thin warm foam chevrons lying on the water down the middle
+ *            of steam blown forward over the water, and chevrons of broken amber foam riding on the water down the middle
  *   vortex   nothing here: the whirlpool's booster is the water itself, drawn by ../whirlpool.ts (foam arcs, stacks); no arches,
  *            rings or beams over the basin
  */
@@ -10,6 +10,7 @@ import * as THREE from 'three/webgpu';
 import type { BoosterDef } from '../../../../core/types';
 import type { BuildContext, SceneryModule } from '../../kit/types';
 import { columnBetween, talus } from '../art/geo';
+import { laneFoam, type FoamStroke } from '../art/laneFoam';
 import { rock } from '../art/materials';
 import { blocksRoute } from '../clear';
 import { PAL, scaled } from '../common';
@@ -50,18 +51,16 @@ function jets(ctx: BuildContext, def: BoosterDef, i: number, steam: SpriteSeed[]
       nozzles++;
     }
   }
-  // thin warm chevrons of foam down the middle, pointing the way
+  // chevrons of broken amber foam riding the water down the middle, pointing the way
+  const strokes: FoamStroke[] = [];
   for (let s = def.s0 + 5; s < def.s1 - 3; s += 11) {
     const hw = ctx.frame(def.branch, s, 0, 0).halfWidth;
     const half = Math.min(6, hw * 0.4);
     for (const arm of [-1, 1] as const) {
-      for (let k = 0; k < 5; k++) {
-        const t = k / 4;
-        const p = ctx.frame(def.branch, s + 3.2 * t, arm * half * (1 - t), 0);
-        ctx.kit.emissive(PAL.arrow, 1.5, p.x, p.z).boxAt(p.x, p.y + 0.14, p.z, 0.34, 0.07, half * 0.34, p.yaw + arm * 1.08);
-      }
+      strokes.push({ branch: def.branch, s0: s - 0.5, u0: arm * (half + 0.3), s1: s + 3.5, u1: -arm * 0.35, wide: 1.45, heat: 0.92 });
     }
   }
+  laneFoam(ctx, `jetFoam:${i}`, strokes);
   return nozzles;
 }
 
