@@ -152,7 +152,7 @@ function design(q: WallQuery): { a: WallSpec; b: WallSpec; mix: number } {
   if (harbor > 0.5) { a.material = 'rustSteel'; a.ledge = 0.35; a.rough = 0.15; a.plateau = 60; }
   // the freighter's dock on the left of the Freighter Deck: the quay is a low edge and a face down into the flooded dock, so the
   // capsized ship (./freighter) is seen whole from the channel
-  const dock = left ? window01(m, 3540, 3566, 3736, 3762) : 0;
+  const dock = left ? window01(m, 3540, 3566, 3764, 3770) : 0;
   if (dock > 0.02) return { a, b: viaduct(8), mix: dock };
   const b = raised > 0.5 || m > 1930 && m < 2470 ? viaduct(keyed([[1930, 4], [2400, 3]], m)) : quay();
   return { a, b, mix: raised > 0.02 ? raised : q.soft };

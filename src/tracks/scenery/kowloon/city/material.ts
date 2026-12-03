@@ -80,7 +80,7 @@ export const PAINTS = {
   shipDeck: ['#b0705a', W, 1.7, 0.5, 0.1, 0.13],
   shipYellow: ['#e2b02c', W, 1.7, 0.45, 0.12, 0.24],
   shipBlack: ['#3a4250', W, 1.7, 0.4, 0.14, 0.1],
-  shipBrass: ['#f2bc4e', W, 1.7, 0.34, 0.4, 0.36],
+  shipBrass: ['#dca247', W, 1.7, 0.34, 0.4, 0.2],
 } as const satisfies Record<string, Paint>;
 
 export type PaintName = keyof typeof PAINTS;

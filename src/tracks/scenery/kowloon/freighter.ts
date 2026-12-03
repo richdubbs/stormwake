@@ -12,11 +12,12 @@ import * as THREE from 'three/webgpu';
 import { aimSpot, type BuildContext, type SceneryModule } from '../kit/types';
 import { leanAt, L, staticDraw, type Draw, type P3, type PaintName } from './city/draw';
 import { CONTAINER_PAINTS, at, container, face, frame, lamp, lampMast, member, part, railing, truss, type Glow } from './city/models';
+import { HULL, STATIONS, dressFreighterHull, gashed } from './freighterHull';
 import { PAL, edgeAt, pointAt, type EdgePoint } from './kit';
 import { KOW_RATES } from './patterns';
 
 /** The freighter lies along these distances (the course runs straight there). */
-export const FREIGHTER = { s0: 3566, s1: 3852, length: 232, half: 14.5, depth: 15 } as const;
+export const FREIGHTER = { s0: 3566, s1: 3852, length: 232, half: HULL.half, depth: HULL.depth } as const;
 /** Heel of the deck away from the channel (the keel comes toward it), radians; the lift of the stern; and her size. */
 const HEEL = 0.74;
 const TRIM = -0.03;
@@ -30,17 +31,8 @@ function shapeAt(z: number): { beam: number; rake: number } {
   return { beam: 1, rake: 0 };
 }
 
-interface Station { z: number; beam: number; keel: number; rake: number }
-const STATIONS: readonly Station[] = [
-  // the counter stern, carried out over the rudder
-  { z: 130, beam: 0.28, keel: 11.4, rake: 0 }, { z: 123, beam: 0.43, keel: 10.2, rake: 0 },
-  { z: 116, beam: 0.56, keel: 8.2, rake: 0 }, { z: 110, beam: 0.78, keel: 5.2, rake: 0 }, { z: 100, beam: 0.91, keel: 1.9, rake: 0 }, { z: 86, beam: 0.99, keel: 0.3, rake: 0 },
-  { z: 60, beam: 1, keel: 0, rake: 0 }, { z: 20, beam: 1, keel: 0, rake: 0 }, { z: -30, beam: 1, keel: 0, rake: 0 }, { z: -70, beam: 1, keel: 0, rake: 0 },
-  { z: -88, beam: 0.88, keel: 0, rake: 0.1 }, { z: -100, beam: 0.62, keel: 0.1, rake: 0.3 }, { z: -108, beam: 0.34, keel: 0.5, rake: 0.5 }, { z: -113, beam: 0.04, keel: 1.4, rake: 0.7 },
-];
-
 /** One longitudinal strip of the hull between two profile rows given per station as [x, y]. */
-function strip(draw: Draw, m: THREE.Matrix4, paint: PaintName, rows: ReadonlyArray<(t: Station) => [number, number]>, outward: -1 | 1): void {
+function strip(draw: Draw, m: THREE.Matrix4, paint: PaintName, rows: ReadonlyArray<(t: (typeof STATIONS)[number]) => [number, number]>, outward: -1 | 1): void {
   const n = STATIONS.length; const c = rows.length;
   const pts = new Float32Array(n * c * 3);
   const uvs = new Float32Array(n * c * 2);
@@ -95,11 +87,11 @@ export const buildKowloonFreighter: SceneryModule = (ctx: BuildContext) => {
       member(draw, m, L.plain, 'shipWhite', [s * (B * a.beam + 0.12), D - 2.4, a.z], [s * (B * b.beam + 0.12), D - 2.4, b.z], 0.4);
       member(draw, m, L.plain, 'steel', [s * (B * a.beam + 0.2), D + 1.2, a.z], [s * (B * b.beam + 0.2), D + 1.2, b.z], 0.34);
     }
-    // bilge keel, and the sacrificial anodes and sea-chest gratings that give her bottom its scale
-    part(draw, m, L.plain, 'shipBlack', s * (B * 0.93), 1.0, -4, 0.45, 1.7, 128, 0, 0, s * 0.8);
+    // the far bilge keel (the near one is the dressed fin), and the sacrificial anodes and sea-chest gratings that give her bottom its scale
+    if (s < 0) part(draw, m, L.plain, 'shipBlack', s * (B * 0.93), 1.0, -4, 0.45, 1.7, 128, 0, 0, s * 0.8);
     for (let z = -76; z < 84; z += 14.5) {
-      part(draw, m, L.plain, 'panelWhite', s * B * 0.42, 0.04, z + (s > 0 ? 0 : 6), 0.9, 0.28, 2.4);
-      if (rnd() < 0.5) part(draw, m, L.shutter, 'shipBlack', s * B * 0.62, 0.12, z + 6, 2.2, 0.16, 2.8);
+      if (s < 0 || !gashed(z, 1)) part(draw, m, L.plain, 'panelWhite', s * B * 0.42, 0.04, z + (s > 0 ? 0 : 6), 0.9, 0.28, 2.4);
+      if (rnd() < 0.5 && (s < 0 || !gashed(z + 6, 1))) part(draw, m, L.shutter, 'shipBlack', s * B * 0.62, 0.12, z + 6, 2.2, 0.16, 2.8);
     }
     // portholes in two rows, most of them lit
     for (let z = -82; z < 92; z += 5.4) {
@@ -125,7 +117,7 @@ export const buildKowloonFreighter: SceneryModule = (ctx: BuildContext) => {
   // ── the keel, and rudder and propeller clear of the water at the stern ──
   for (let i = 0; i < STATIONS.length - 1; i++) {
     const p = STATIONS[i]!; const q = STATIONS[i + 1]!;
-    member(draw, m, L.plain, 'rust', [0, p.keel - 0.12, p.z - p.rake * Math.max(0, p.keel - 1) * 0.62], [0, q.keel - 0.12, q.z - q.rake * Math.max(0, q.keel - 1) * 0.62], 0.85, 0.6);
+    member(draw, m, L.plain, 'shipBlack', [0, p.keel - 0.14, p.z - p.rake * Math.max(0, p.keel - 1) * 0.62], [0, q.keel - 0.14, q.z - q.rake * Math.max(0, q.keel - 1) * 0.62], 1.35, 0.95);
   }
   /** A flat plate in the model's frame seen from both sides: corners as two edges a-b and c-d. */
   const plate = (base: THREE.Matrix4, paint: PaintName, a: P3, b: P3, c: P3, d: P3, n: P3): void => {
@@ -159,10 +151,12 @@ export const buildKowloonFreighter: SceneryModule = (ctx: BuildContext) => {
       const [r0, w0] = screw[i]!; const [r1, w1] = screw[i + 1]!;
       // each blade is twisted: its leading edge forward, its trailing edge aft
       plate(turn, 'shipBrass', [r0, -w0, -w0 * 0.38], [r0, w0, w0 * 0.38], [r1, -w1, -w1 * 0.26], [r1, w1, w1 * 0.26], [0, -0.35, 0.94]);
-      // the worn bright edge of the blade, so that the five read apart from one another
-      for (const e of [-1, 1] as const) member(draw, turn, L.plain, 'panelWhite', [r0, e * w0, e * w0 * 0.38], [r1, e * w1, e * w1 * 0.26], 0.2);
+      // the worn bright leading edge and the shadowed trailing one, so that the five read apart from one another
+      for (const e of [-1, 1] as const) member(draw, turn, L.plain, e > 0 ? 'panelWhite' : 'shipBlack', [r0, e * w0, e * w0 * 0.38], [r1, e * w1, e * w1 * 0.26], e > 0 ? 0.22 : 0.34);
     }
     member(draw, turn, L.plain, 'panelWhite', [5.8, -0.55, -0.15], [5.8, 0.55, 0.15], 0.2);
+    // the blade's root, dark in the shadow of the boss
+    member(draw, turn, L.plain, 'shipBlack', [1.15, -0.7, -0.27], [1.15, 0.7, 0.27], 0.42);
   }
 
   // ── hatches, cargo and deck cranes ──
@@ -242,10 +236,6 @@ export const buildKowloonFreighter: SceneryModule = (ctx: BuildContext) => {
   };
   nameBoard(-40, -68, D - 6.1, 3.5, 1);
   nameBoard(66, 52, D - 5.4, 2.2, 5);
-  for (const z of [-84, 92]) {
-    const x = B * shapeAt(z).beam + 0.18;
-    for (let k = 0; k < 7; k++) part(draw, m, L.plain, 'shipWhite', x, 2.4 + k * 0.95 + (z < 0 ? 1 : 2.4), z, 0.16, 0.34, k % 2 ? 1.2 : 2.0);
-  }
   {
     const z = -89; const sh = shapeAt(z); const y = D - 7.6; const k = 1.55;
     const ax = B * sh.beam + 1.0; const az = z - sh.rake * (y - 1) * 0.62;
@@ -285,9 +275,9 @@ export const buildKowloonFreighter: SceneryModule = (ctx: BuildContext) => {
     ctx.lights.add({ x: lx, y: ly, z: lz, color, intensity: 5200, distance: 95, spot: aimSpot(lx, ly, lz, hit[0], hit[1] - 4, hit[2], 0.72, 0.5), volumetric: 0.55 });
   }
   // two low lamps off the quay that pick out the propeller and the name (open lamps, not floods: a flood here aims down)
-  for (const [sAt, target, color] of [[3584, at(m, 0, 3.9, 118), '#ffd9a0'], [3792, at(m, B, D - 4.4, -56), '#e6f0ff']] as const) {
+  for (const [sAt, target, color, power] of [[3584, at(m, 0, 3.9, 118), '#ffd9a0', 950], [3792, at(m, B, D - 4.4, -56), '#e6f0ff', 1900]] as const) {
     const p = edgeAt(spline, sAt, -1, 1.4, {} as EdgePoint);
-    ctx.lights.add({ x: p.x + (target[0] - p.x) * 0.45, y: p.water + 4, z: p.z + (target[2] - p.z) * 0.45, color, intensity: 1900, distance: 62, volumetric: 0 });
+    ctx.lights.add({ x: p.x + (target[0] - p.x) * 0.45, y: p.water + 4, z: p.z + (target[2] - p.z) * 0.45, color, intensity: power, distance: 62, volumetric: 0 });
   }
   // and two big deck floods she still powers, washing her own upper works
   for (const z of [62, -52]) {
@@ -298,6 +288,8 @@ export const buildKowloonFreighter: SceneryModule = (ctx: BuildContext) => {
   // a slow amber warning at the stern, over the propeller
   const wp = at(m, 0, 13, 128);
   ctx.lights.add({ x: wp[0], y: wp[1], z: wp[2], color: PAL.amber, intensity: 900, distance: 50, volumetric: 0.5, pulse: (t) => 0.75 + 0.25 * Math.sin(t * Math.PI * 2 * KOW_RATES.beaconBlinkHz) });
+
+  dressFreighterHull(ctx, draw, glow, m, e.yaw);
 
   // ── containers she has spilled, adrift in the dock beside her ──
   for (let i = 0; i < 16; i++) {

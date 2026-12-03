@@ -118,7 +118,7 @@ export const buildKowloonBasin: SceneryModule = (ctx) => {
       if (roll < 0.38) {
         sampan(draw, glow, frame(p.x, y - 0.05, p.z, p.yaw + (m() - 0.5) * 0.9), 6.5 + m() * 3, m() < 0.5 ? 'timber' : 'rust', k);
         if (rich && m() < 0.6) { const q = edgeAt(spline, s + 3, side, 5.4, ep()); sampan(draw, glow, frame(q.x, q.water - 0.05, q.z, q.yaw + (m() - 0.5) * 0.4), 5 + m() * 2, 'bamboo', k + 3); }
-      } else if (roll < 0.58) {
+      } else if (roll < 0.58 && !(side < 0 && s < 3790)) { // (no tall sails across the freighter's bow)
         junk(draw, glow, p.x, y - 0.1, p.z, p.yaw + (m() - 0.5) * 0.5, 13 + m() * 5, m() < 0.5 ? 'red' : 'orange');
       } else if (roll < 0.76) {
         car(draw, glow, frame(p.x, y - 0.75 - m() * 0.4, p.z, m() * 6.28, (m() - 0.5) * 0.5, (m() - 0.5) * 0.6), m() < 0.5 ? 'yellow' : 'white', m() < 0.4);
