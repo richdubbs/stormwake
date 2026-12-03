@@ -696,7 +696,9 @@ describe('the scenery of the hidden routes', () => {
     const e2 = buildEnv('high');
     const b = sum(e2);
     expect(b).toEqual(a);
-    expect(a.meshes).toBeLessThanOrEqual(60);
+    // (60 until the interiors were told apart: the vault's stacked ice and the veil's water-hollowed ice are materials of their
+    // own, each a mesh more in the chunks they share with the crevasse's; the lightest setting keeps to one ice)
+    expect(a.meshes).toBeLessThanOrEqual(64);
     expect(a.verts).toBeLessThanOrEqual(260_000);
     e2.dispose();
     expect(e2.rt.root.children.filter((c) => c.name.startsWith('frost:'))).toHaveLength(0);

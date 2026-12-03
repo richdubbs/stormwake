@@ -16,6 +16,7 @@ import { buildHallDetail, iceColumn, kerbRubble } from './detail';
 import { MouthWall, fissure, layFissures, type CrackPoint } from './doorway';
 import { buildMassif } from './exterior';
 import { CREVASSE_PROFILE, crevasseSpan } from './halls';
+import { horn } from './headland';
 import {
   CLEAR_H, ICE, Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, makeProp, roomMaterials, wallFrame, type RoomBuilder, type ShellOptions,
 } from './kit';
@@ -26,6 +27,53 @@ export { CREVASSE_PROFILE };
 export const CREVASSE_SEAM = { reach: 12, width: 0.4, top: 34 } as const;
 /** The ice buttress before the way out: route distance, metres outside the half width, radius, height over the water, m. */
 const BUTTRESS: ReadonlyArray<readonly [s: number, out: number, r: number, h: number]> = [[323.4, 1.75, 1.15, 20], [325.6, 1.8, 1.35, 25], [328, 1.95, 1.3, 27], [333.5, 2.35, 1.05, 18]];
+
+/** Where the ridge's face by the way out stands flat through the loop's cliff: [main s, metres outside the half width, height, radius]. */
+const SHOULDER: ReadonlyArray<readonly [s: number, out: number, h: number, r: number]> = [[2233, 3.5, 23, 2.9], [2239.5, 3.1, 14, 2.3], [2246, 3.8, 27, 3.1]];
+
+/** Pinnacles standing against the outside of the slot where the loop's air leaves it unwrapped: route distance from and to, side. */
+const STANDS: ReadonlyArray<readonly [tag: string, from: number, to: number, side: 1 | -1, out: number]> = [
+  ['in', 58, 142, -1, 4.6], ['out', -66, 3, 1, 0],
+];
+
+/**
+ * At both ends the slot cannot be wrapped (its ridge would stand in the loop's air), and from out on the loop its walls showed
+ * as pale cloths hung with a ruled head and hem. Pinnacles of glacier ice of very different height stand up them from under the
+ * water. A negative stretch is counted back from `to`.
+ */
+function standingIce(ctx: Parameters<RoomBuilder>[0], clear: Parameters<RoomBuilder>[2]['clear'], room: Parameters<RoomBuilder>[1], to: number): void {
+  for (const [tag, a, b, side, out] of STANDS) {
+    const rnd = ctx.rng(`frost:crevasse:pinnacles:${tag}`);
+    let k = 0;
+    for (let s = a < 0 ? to + a : a; s < (a < 0 ? to + b : b); s += 3.4 + rnd() * 3.6, k++) {
+      const tall = k % 3 === 0;
+      const r = tall ? 2.2 + rnd() * 1.2 : 0.9 + rnd() * 1.1;
+      const high = tall ? 25 + rnd() * 14 : 5 + rnd() * 13;
+      const at = Math.min(room.length, s);
+      const edge = ctx.frame(room.branch, at, 0, 0);
+      const f = ctx.frame(room.branch, at, side * (edge.halfWidth + out + r * 1.15 + 0.2 + rnd() * 0.9), 0);
+      if (clear.blockedColumn(f.x, f.z, f.y, f.y + high, r * 1.3, room.branch, s)) continue;
+      const g = ctx.kit.terrain('yachtWhite', f.x, f.z);
+      g.waterY = f.y;
+      // (the tall ones lean toward the slot at their heads, over water nothing passes through, and so close on the wall)
+      const lean = tall ? -side * r * 1.5 : 0;
+      horn(g, f.x, f.z, f.y - 2, f.y + high, r, (s * 41) | 0, f.rx * lean + (rnd() - 0.5) * 1.6, f.rz * lean + (rnd() - 0.5) * 1.6, tall ? 10 : 6, 8);
+    }
+  }
+}
+
+/** Pinnacles of the loop's own ice before that flat face. */
+function shoulderIce(ctx: Parameters<RoomBuilder>[0], clear: Parameters<RoomBuilder>[2]['clear']): void {
+  const rnd = ctx.rng('frost:crevasse:shoulder');
+  for (const [s, out, h, r] of SHOULDER) {
+    const mid = ctx.frame(0, s, 0, 0);
+    const f = ctx.frame(0, s, mid.halfWidth + out, 0);
+    if (clear.blockedColumn(f.x, f.z, mid.y, mid.y + h, r * 1.2, 0, s)) continue;
+    const g = ctx.kit.terrain('yachtWhite', f.x, f.z);
+    g.waterY = mid.y;
+    horn(g, f.x, f.z, mid.y - 2, mid.y + h, r, (s * 23) | 0, f.rx * 1.8 + (rnd() - 0.5), f.rz * 1.8 + (rnd() - 0.5), 9, 8);
+  }
+}
 
 export const buildBlueCrevasse: RoomBuilder = (ctx, room, shared) => {
   const own = new Owned();
@@ -48,6 +96,8 @@ export const buildBlueCrevasse: RoomBuilder = (ctx, room, shared) => {
     const f = ctx.frame(room.branch, s, edge.halfWidth + out, 0);
     iceColumn(sink.paint(ICE.shell[0][1]), f.x, f.z, f.y - 1.5, f.y + h, r, s * 0.37, f.y - 3, 9, 7);
   }
+  standingIce(ctx, shared.clear, room, to);
+  shoulderIce(ctx, shared.clear);
   buildEdges(ctx, shared.clear, room, sink);
   addLights(ctx, room, 4, { s0: from, s1: to, intensity: 1600, height: 12 });
 

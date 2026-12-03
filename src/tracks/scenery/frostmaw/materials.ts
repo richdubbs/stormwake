@@ -435,37 +435,84 @@ export function crystalMaterial(name: string, tint: string): THREE.MeshStandardN
 
 // ───────────────────────────── the hidden routes' halls ─────────────────────────────
 
+/** The way a hidden route's ice has formed: cleft glacier (the crevasse), old blocks stacked in courses (the vault under the
+ * bridge), ice that running water has hollowed (behind the veil). */
+export type HallLook = 'cleft' | 'stacked' | 'melt';
+
+/** Each look's tints by height over the water: [deep foot, walls, arch]. */
+const HALL_TINTS: Readonly<Record<HallLook, readonly [string, string, string]>> = {
+  cleft: ['#115a8c', '#2f93c6', '#7fcdea'],
+  stacked: ['#272c80', '#4f62bc', '#8f9ce8'],
+  melt: ['#0b566a', '#2195ac', '#ace8e4'],
+};
+
 /**
  * The bright ice of a hidden route's hall. It lights itself (the routes' brightness rule: never darker than the open fjord),
- * with the height over the local water (aWaterY) choosing the tint: a deeper blue foot, paler walls, a bright arch.
+ * with the height over the local water (aWaterY) choosing the tint: a deeper blue foot, paler walls, a bright arch. Each route
+ * has its own colour and its own grain, so no two interiors are one place.
  */
-export function hallIceMaterial(name = 'frostmaw:hallIce'): THREE.MeshStandardNodeMaterial {
+export function hallIceMaterial(name = 'frostmaw:hallIce', look: HallLook = 'cleft'): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
   const w = shore();
+  const n: Node = T.normalWorldGeometry;
   const near: Node = tri(t.ice, 12, 12, 0.43);
   const flow: Node = tri(t.ice, 27, 52, 0.09);
   const broad: Node = tri(t.ice, 70, 70, 0.81).a;
   const h: Node = w.h.add(flow.a.sub(0.5).mul(5)).add(broad.sub(0.5).mul(4));
-  let tint: Node = T.mix(col('#115a8c'), col('#2f93c6'), T.smoothstep(2.0, 11.0, h));
-  tint = T.mix(tint, col('#7fcdea'), T.smoothstep(12.0, 30.0, h));
-  const tone: Node = T.saturate(flow.b.mul(0.7).add(near.r.mul(0.4)).add(flow.a.sub(0.5).mul(0.55)).sub(0.05));
+  const [deep, mid, high] = HALL_TINTS[look];
+  let tint: Node = T.mix(col(deep), col(mid), T.smoothstep(2.0, 11.0, h));
+  tint = T.mix(tint, col(high), T.smoothstep(12.0, 30.0, h));
+  let tone: Node;
+  let caught: Node;
+  let shade: Node = T.float(1);
+  let slope: Node;
+  if (look === 'cleft') {
+    // long flowed ice on the lower walls; overhead it breaks into planes (streaked all the way over, the arch read as a smear)
+    const block: Node = tri(t.ice, 17, 23, 0.37);
+    const arch: Node = T.max(T.smoothstep(0.2, -0.3, n.y), T.smoothstep(8.0, 17.0, w.h.add(broad.sub(0.5).mul(6))));
+    const streak: Node = flow.b.mul(0.7).add(near.r.mul(0.4)).add(flow.a.sub(0.5).mul(0.55)).sub(0.05);
+    tone = T.saturate(T.mix(streak, block.r.mul(0.44).add(near.r.mul(0.3)).add(flow.b.mul(0.34)).sub(0.04), arch));
+    caught = col('#d4faff').mul(flow.g.mul(T.smoothstep(0.58, 0.82, broad)).mul(0.09))
+      .add(col('#c2f2ff').mul(T.smoothstep(0.42, 0.85, tri(t.ice, 15, 13, 0.91).g).mul(arch).mul(0.2)));
+    shade = T.mix(T.float(1), T.smoothstep(0.1, 0.9, block.r).mul(0.32).add(0.84).sub(block.g.mul(0.14)), arch);
+    slope = triSlope(t.iceN, 12, 12, 0.43).mul(0.6).add(T.mix(triSlope(t.snowN, 8, 26, 0.3).mul(0.8).add(triSlope(t.rockN, 33, 62, 0.9).mul(0.75)), triSlope(t.iceN, 17, 23, 0.37).mul(1.15), arch));
+  } else if (look === 'stacked') {
+    // blocks wider than tall, each its own depth of tone, a dark joint round it with a thread of light in the joint
+    const block: Node = tri(t.ice, 46, 11, 0.37);
+    tone = T.saturate(block.r.mul(0.74).add(near.r.mul(0.28)).add(flow.a.sub(0.5).mul(0.3)).sub(0.02));
+    caught = col('#c9c6ff').mul(T.smoothstep(0.74, 0.96, block.g).mul(0.24));
+    shade = T.float(1).sub(T.smoothstep(0.1, 0.45, block.g).mul(0.42));
+    slope = triSlope(t.iceN, 46, 11, 0.37).mul(1.55).add(triSlope(t.snowN, 7, 7, 0.2).mul(0.45));
+  } else {
+    // water has worked it: soft hollows, and narrow runnels cut down the walls with a wet thread of light on their lips
+    const bowls: Node = tri(t.snowN, 9, 15, 0.2).z;
+    const runnel: Node = tri(t.ice, 8, 44, 0.81).b;
+    tone = T.saturate(T.smoothstep(0.18, 0.82, bowls).mul(0.5).add(runnel.mul(0.44)).add(near.r.mul(0.16)).add(flow.a.sub(0.5).mul(0.24)).sub(0.04));
+    caught = col('#d6fff6').mul(T.smoothstep(0.8, 0.97, runnel).mul(T.smoothstep(0.35, 0.72, broad)).mul(0.17));
+    slope = triSlope(t.snowN, 9, 15, 0.2).mul(1.15).add(triSlope(t.iceN, 8, 44, 0.81).mul(0.55));
+  }
   let glow: Node = tint.mul(T.mix(0.1, 0.92, T.smoothstep(0.2, 0.86, tone)));
-  glow = glow.mul(T.float(1).sub(near.g.mul(0.17)));
-  glow = glow.add(col('#d4faff').mul(flow.g.mul(T.smoothstep(0.5, 0.78, broad)).mul(0.2)));
+  glow = glow.mul(T.float(1).sub(near.g.mul(0.17))).add(caught).mul(shade);
   // snow banks where the ice turns up, a dark wet foot at the water so the lit rim stands out against it
-  const n: Node = T.normalWorldGeometry;
   const bank: Node = T.smoothstep(0.35, 0.7, n.y);
   glow = T.mix(glow, col('#6f9cc0').mul(0.3), bank);
   // faces that look down sit in their own shade: the vault and the bridge's belly read as volume, not as one flat sheet
   glow = glow.mul(T.mix(0.62, 1.0, T.smoothstep(-0.85, 0.25, n.y)));
   glow = glow.mul(T.mix(0.2, 1.0, T.smoothstep(0.15, 4.2, w.h)));
-  m.colorNode = T.mix(col('#1b4a6c'), col(ICE_PAL.snowShade), bank);
+  // high over the heads the ice goes back into shadow, split by dark clefts: it is the walls' tops that stand out over the
+  // cliffs into the open fjord, and lit evenly they showed there as pale hung cloths
+  const aloft: Node = T.smoothstep(13.0, 27.0, w.h.add(broad.sub(0.5).mul(14)).add(near.r.sub(0.5).mul(5)));
+  const cleft: Node = T.smoothstep(0.5, 0.74, tri(t.ice, 21, 44, 0.55).a.add(near.r.sub(0.5).mul(0.35)));
+  glow = glow.mul(T.mix(1.0, 0.4, aloft)).mul(T.float(1).sub(cleft.mul(aloft).mul(0.55)));
+  m.colorNode = T.mix(col(look === 'stacked' ? '#2c3568' : look === 'melt' ? '#1a5458' : '#1b4a6c'), col(ICE_PAL.snowShade), bank);
   m.emissiveNode = glow.add(col('#7fdcff').mul(fresnel(3).mul(0.07)));
-  m.roughnessNode = T.mix(T.float(0.22), T.float(0.85), bank);
+  // (the broken planes overhead are duller: polished, they threw every lamp back as a crumpled foil)
+  const sheen: Node = look === 'cleft' ? T.mix(T.float(0.36), T.float(0.56), T.smoothstep(4.0, 13.0, w.h)) : T.float(look === 'stacked' ? 0.38 : 0.2);
+  m.roughnessNode = T.mix(sheen, T.float(0.85), bank);
   m.metalnessNode = T.float(0);
-  m.normalNode = bentNormal(triSlope(t.iceN, 12, 12, 0.43).mul(0.6).add(triSlope(t.snowN, 8, 26, 0.3).mul(0.8)).add(triSlope(t.rockN, 33, 62, 0.9).mul(0.75)));
+  m.normalNode = bentNormal(slope);
   return m;
 }
 

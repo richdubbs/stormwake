@@ -82,7 +82,7 @@ function bankFall(ctx: BuildContext, room: Room, sink: Sink, s1: number): void {
 export const buildIceBridgeVault: RoomBuilder = (ctx, room, shared) => {
   const own = new Owned();
   const mid = ctx.frame(room.branch, room.length * 0.5, 0, 0);
-  const sink = kitSink(ctx, mid.x, mid.z);
+  const sink = kitSink(ctx, mid.x, mid.z, 'stacked');
   buildDeck(ctx, shared.clear, room, sink, room.mouthS + VAULT_DECK_OVER_M);
   const [from, to] = vaultSpan(room.mouthS, room.length);
   const opt: ShellOptions = { name: 'vault', s0: from, s1: to, profile: VAULT_PROFILE };

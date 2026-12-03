@@ -42,7 +42,7 @@ export const buildMeltwaterVeil: RoomBuilder = (ctx, room, shared) => {
   // left hanging beside the way out as a lone square pane of ice
   const [from, to] = veilSpan(fallS, room.length);
   const mid = ctx.frame(room.branch, room.length * 0.5, 0, 0);
-  const sink = kitSink(ctx, mid.x, mid.z);
+  const sink = kitSink(ctx, mid.x, mid.z, 'melt');
   const opt: ShellOptions = { name: 'veil', s0: from, s1: to, profile: VEIL_PROFILE };
   buildShell(ctx, shared.clear, room, sink, opt);
   buildMassif(ctx, shared.clear, room, sink, opt);
@@ -53,7 +53,9 @@ export const buildMeltwaterVeil: RoomBuilder = (ctx, room, shared) => {
   // the glacier face over the doorway window
   const face = new MouthWall(ctx, shared.clear, room);
   const here = wallFrame(ctx, room, (face.s0 + face.s1) / 2, 0, 0);
-  face.build(ctx.kit.terrain('yachtWhite', here.x, here.z), null);
+  face.build(ctx.kit.terrain('yachtWhite', here.x, here.z), null, {
+    into: ctx.kit.terrain('rock', here.x, here.z), level: (x, z, s) => shared.clear.lowestOther(x, z, 0, s, 2),
+  });
   overDoor(ctx, room, from, fallH + 1.4);
 
   // the broken arch round the fall: a thick noisy tube from a foot on one side, over the fall, down to the other
@@ -104,7 +106,7 @@ export const buildMeltwaterVeil: RoomBuilder = (ctx, room, shared) => {
     }
   }
   own.group(makeProp('frost:veil:frame', [
-    { builder: ice, material: roomMaterials(ctx).hall, terrain: true },
+    { builder: ice, material: roomMaterials(ctx, 'melt').hall, terrain: true },
     { builder: rock, material: ctx.kit.terrainMaterial('rock'), terrain: true },
   ]), ctx.root);
 

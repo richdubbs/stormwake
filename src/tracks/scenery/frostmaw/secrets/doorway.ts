@@ -181,14 +181,35 @@ export class MouthWall {
     return this.open[i * (this.cols - 1) + c] !== 1;
   }
 
-  /** Emit the face: the permanent surround into `wall`, the doorway's own quads into `plug` when one is wanted. */
-  build(wall: GeoBuilder, plug: GeoBuilder | null): void {
+  /**
+   * Emit the face: the permanent surround into `wall`, the doorway's own quads into `plug` when one is wanted. Where another
+   * channel's water lies over the face (`sunk.level` answers it at a point), what is wholly under that water goes into
+   * `sunk.into`: seen down through it, lit glacier ice showed there as pale angular slabs.
+   */
+  build(wall: GeoBuilder, plug: GeoBuilder | null, sunk?: { into: GeoBuilder; level: (x: number, z: number, s: number) => number }): void {
     const into = (): [number, number, number] => {
       const n = this.inward((this.s0 + this.s1) / 2);
       return [n.nx, 0.12, n.nz];
     };
     const n = into();
-    gridFacing(wall, this.rows, this.cols, this.pts, () => n, this.water, (r, c) => this.open[r * (this.cols - 1) + c] === 1);
+    const drowned = new Uint8Array(this.open.length);
+    if (sunk) {
+      for (let r = 0; r + 1 < this.rows; r++) {
+        for (let c = 0; c + 1 < this.cols; c++) {
+          let x = 0; let z = 0; let top = -Infinity;
+          for (const i of [r * this.cols + c, r * this.cols + c + 1, (r + 1) * this.cols + c, (r + 1) * this.cols + c + 1]) {
+            x += this.pts[i * 3]! / 4; z += this.pts[i * 3 + 2]! / 4; top = Math.max(top, this.pts[i * 3 + 1]!);
+          }
+          const level = sunk.level(x, z, this.s[r]!);
+          if (level < Infinity && top < level - 0.25) drowned[r * (this.cols - 1) + c] = 1;
+        }
+      }
+      gridFacing(sunk.into, this.rows, this.cols, this.pts, () => n, this.water, (r, c) => {
+        const q = r * (this.cols - 1) + c;
+        return this.open[q] === 1 || drowned[q] !== 1;
+      });
+    }
+    gridFacing(wall, this.rows, this.cols, this.pts, () => n, this.water, (r, c) => this.open[r * (this.cols - 1) + c] === 1 || drowned[r * (this.cols - 1) + c] === 1);
     if (plug) gridFacing(plug, this.rows, this.cols, this.pts, () => n, this.water, (r, c) => this.open[r * (this.cols - 1) + c] !== 1);
   }
 

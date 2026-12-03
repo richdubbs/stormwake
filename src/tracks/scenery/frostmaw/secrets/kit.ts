@@ -36,7 +36,7 @@ import { GeoBuilder, xf } from '../../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, PartBounds, TrackFrame } from '../../kit/types';
 import { fbm3 } from '../../kit/noise';
 import { shared } from '../kit';
-import { namePaintIndex, paintIndex, type PaintKey } from '../materials';
+import { type HallLook, namePaintIndex, paintIndex, type PaintKey } from '../materials';
 
 // ───────────────────────────── 1. rooms ─────────────────────────────
 
@@ -134,8 +134,8 @@ export const ICE = {
   ] as const,
   /** The floor of a gorge, under the water: a deep blue-white. */
   deck: { color: '#6fd0f3', intensity: 1 } as IceTint,
-  /** Lit rims and neon ribs: the brightest things in a room (tiny, thin, steady). */
-  rim: { color: '#d9fbff', intensity: 2 } as IceTint,
+  /** The waterline and the neon ribs: thin, steady, brighter than any shell; the lanterns are the brightest things in a room. */
+  rim: { color: '#66ccee', intensity: 1 } as IceTint,
   rib: { color: '#c8f7ff', intensity: 1.7 } as IceTint,
   lamp: { color: '#f2feff', intensity: 2.4 } as IceTint,
   /** The inner glow of a clue's fissure: faint blue light deep in a crack (thin, broken, between shadowed blue walls). */
@@ -292,17 +292,19 @@ export interface Sink {
 
 const SHELL_COLORS = (): ReadonlySet<string> => new Set([...ICE.shell[0], ...ICE.shell[1], ICE.deck].map((t) => t.color));
 
-/** The materials the hidden routes build with: the course's shared hall ice and paint atlas. */
-export function roomMaterials(ctx: BuildContext): { hall: THREE.Material; paint: THREE.Material; fissure: THREE.Material } {
+/** The materials the hidden routes build with: the course's shared hall ice (in the route's own look) and paint atlas. */
+export function roomMaterials(ctx: BuildContext, look: HallLook = 'cleft'): { hall: THREE.Material; paint: THREE.Material; fissure: THREE.Material } {
   const m = shared(ctx);
-  return { hall: m.hall, paint: m.atlas, fissure: m.fissure };
+  // (the lightest setting keeps to the one ice: every look is a mesh of its own)
+  const own = ctx.q.detail > 0.55 ? look : 'cleft';
+  return { hall: own === 'stacked' ? m.vaultIce : own === 'melt' ? m.meltIce : m.hall, paint: m.atlas, fissure: m.fissure };
 }
 
-export function kitSink(ctx: BuildContext, x: number, z: number): Sink {
+export function kitSink(ctx: BuildContext, x: number, z: number, look: HallLook = 'cleft'): Sink {
   const shell = SHELL_COLORS();
   return {
     kind: 'kit',
-    paint: (t) => (shell.has(t.color) ? ctx.kit.customTerrain(roomMaterials(ctx).hall, x, z) : ctx.kit.emissive(t.color, t.intensity, x, z)),
+    paint: (t) => (shell.has(t.color) ? ctx.kit.customTerrain(roomMaterials(ctx, look).hall, x, z) : ctx.kit.emissive(t.color, t.intensity, x, z)),
     solid: (key) => { const b = ctx.kit.customTerrain(roomMaterials(ctx).paint, x, z, key); b.waterY = paintIndex(key); return b; },
     massif: () => ctx.kit.terrain('yachtWhite', x, z),
   };
@@ -746,11 +748,12 @@ export interface EdgeOptions {
 }
 
 /** The lit rim stands from RIM_H[0] to RIM_H[1] over the edge water, m. */
-export const RIM_H: readonly [number, number] = [0.46, 0.68];
+export const RIM_H: readonly [number, number] = [0.48, 0.63];
 
 /**
- * LIT EDGE MARKERS on every route: a thin crisp rim standing just inside the water edge on both sides (so it reads against the
- * dark water and the darker foot of the ice), and a small caged ice lantern on a stake every LAMP_M. Quads and lanterns in the
+ * LIT EDGE MARKERS on every route: a slim dim waterline standing just inside the water edge on both sides (so the edge reads
+ * against the dark water and the darker foot of the ice without drawing a strip light there), and over it, far brighter, a
+ * caged ice lantern on a stake every LAMP_M. Quads and lanterns in the
  * clear volume of another channel are left out. Returns the number of lanterns.
  */
 export function buildEdges(ctx: BuildContext, clear: Clearance, room: Room, sink: Sink, opt: EdgeOptions = {}): number {
@@ -799,9 +802,9 @@ export function buildEdges(ctx: BuildContext, clear: Clearance, room: Room, sink
       const y = base + 1.5;
       if (blocked(x, y, z, s, 1.5)) continue;
       frames().cyl(xf(x, base - 0.5, z), 0.09, 0.07, 1.75, 4, 'none');
-      lampBuilder.cyl(xf(x, y - 0.24, z), 0.13, 0.25, 0.26, 5, 'bottom');
-      lampBuilder.cyl(xf(x, y + 0.02, z), 0.25, 0.1, 0.32, 5, 'top');
-      if (ctx.q.quality !== 'low') frames().cyl(xf(x, y + 0.33, z), 0.3, 0.02, 0.22, 4, 'bottom');
+      lampBuilder.cyl(xf(x, y - 0.3, z), 0.16, 0.33, 0.32, 5, 'bottom');
+      lampBuilder.cyl(xf(x, y + 0.02, z), 0.33, 0.12, 0.42, 5, 'top');
+      if (ctx.q.quality !== 'low') frames().cyl(xf(x, y + 0.43, z), 0.38, 0.02, 0.26, 4, 'bottom');
       lamps++;
     }
   }

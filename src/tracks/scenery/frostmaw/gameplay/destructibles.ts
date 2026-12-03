@@ -4,8 +4,8 @@
  *  - rafts: broken floes of pack ice riding the swell (the strait module heaps its bursting brash on top of them);
  *  - the supply caches (gorge, glacier, cascade): stores half swallowed by a buttress of clear ice, crates and drums breaking out
  *    of its face, a marker pennant and an amber lamp;
- *  - the three slabs of the Blue Crevasse's false wall: one jam of fractured blue ice blocks, dark deep inside, splinters standing
- *    out of it and snow caught on top.
+ *  - the three slabs of the Blue Crevasse's false wall: one jam of a few heavy blue ice blocks, dark deep inside, snow lying on
+ *    them and a handful of broken fins standing between.
  *
  * Smashed, each leaves broken ice (and a few boards from the caches) on the water. Footprints and behaviour are the shared ones.
  */
@@ -124,12 +124,13 @@ function cache(d: D, variant: number, lamps: Array<{ x: number; y: number; z: nu
 }
 
 /**
- * One broken block of ice: a box with its corners knocked out of true and each face dished or bulged about a point off its
- * middle, so no two facets lie in one plane. `half` are its half extents; it is turned by `yaw`, `pitch` and `roll` about its
- * centre `at`, and nothing of it leaves `keep` (the box of the slab it belongs to).
+ * One broken block of ice: a box with its corners knocked out of true and each face a little dished or bulged about a point
+ * off its middle. `half` are its half extents; it is turned by `yaw`, `pitch` and `roll` about its centre `at`, and nothing of
+ * it leaves `keep` (the box of the slab it belongs to). With `snow` a drift lies on whichever face ends up turned to the sky.
  */
 function block(
   g: GeoBuilder, F: LFrame, rnd: () => number, at: V3, half: V3, yaw: number, pitch: number, roll: number, keep: { x: number; y: number; z: number },
+  snow?: GeoBuilder,
 ): void {
   const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
   const v = new THREE.Vector3();
@@ -141,7 +142,7 @@ function block(
       Math.max(-keep.z, Math.min(keep.z, v.z + at[2])),
     ];
   };
-  const j = (s: number): number => s * (0.55 + rnd() * 0.6);
+  const j = (s: number): number => s * (0.68 + rnd() * 0.46);
   const corners: V3[] = [];
   for (let c = 0; c < 8; c++) corners.push(place(j(c & 1 ? 1 : -1), j(c & 2 ? 1 : -1), j(c & 4 ? 1 : -1)));
   // each face: its four corners (wound outward) fanned from a broken point
@@ -149,19 +150,33 @@ function block(
     [1, 3, 7, 5, 1, 0, 0], [0, 4, 6, 2, -1, 0, 0], [2, 6, 7, 3, 0, 1, 0], [0, 1, 5, 4, 0, -1, 0], [4, 5, 7, 6, 0, 0, 1], [0, 2, 3, 1, 0, 0, -1],
   ];
   const tris: number[] = [];
+  const drift: number[] = [];
+  const up = new THREE.Vector3();
   for (const [p, q, r, s, nx, ny, nz] of faces) {
-    const out = 0.62 + rnd() * 0.62;
-    const hub = place(nx * out + (nx ? 0 : (rnd() - 0.5) * 0.9), ny * out + (ny ? 0 : (rnd() - 0.5) * 0.9), nz * out + (nz ? 0 : (rnd() - 0.5) * 0.9));
+    const out = 0.84 + rnd() * 0.3;
+    const hub = place(nx * out + (nx ? 0 : (rnd() - 0.5) * 0.7), ny * out + (ny ? 0 : (rnd() - 0.5) * 0.7), nz * out + (nz ? 0 : (rnd() - 0.5) * 0.7));
     const ring = [corners[p]!, corners[q]!, corners[r]!, corners[s]!];
     for (let k = 0; k < 4; k++) tris.push(...hub, ...ring[k]!, ...ring[(k + 1) % 4]!);
+    if (!snow || up.set(nx, ny, nz).applyMatrix4(turn).y < 0.72) continue;
+    // the drift: the face's own shape drawn in from its edges and lifted clear of it, thickest about the middle
+    const lie = (c: V3, share: number, lift: number): V3 => [
+      Math.max(-keep.x, Math.min(keep.x, hub[0] + (c[0] - hub[0]) * share)),
+      Math.min(keep.y, hub[1] + (c[1] - hub[1]) * share + lift),
+      Math.max(-keep.z, Math.min(keep.z, hub[2] + (c[2] - hub[2]) * share)),
+    ];
+    const crest = lie(hub, 0, 0.24);
+    const rim = ring.map((c) => lie(c, 0.7 + rnd() * 0.22, 0.05));
+    for (let k = 0; k < 4; k++) drift.push(...crest, ...rim[k]!, ...rim[(k + 1) % 4]!);
   }
   facets(g, F.m(0, 0, 0), tris);
+  if (snow && drift.length > 0) facets(snow, F.m(0, 0, 0), drift);
 }
 
 /**
- * One slab of the false wall: part of one jam of broken glacier ice choking the doorway. A heap of fractured blocks of every size,
- * dark wet blue deep inside it and paler where it broke last, splinters standing out of the heap, snow caught on the blocks.
- * Nothing in it is wide or flat. It rises from the lane side (-x) to the wall behind (+x).
+ * One slab of the false wall: part of one jam of broken glacier ice choking the doorway. A few heavy blocks calved off the face
+ * and piled on one another, dark wet blue at its heart and paler where it broke last, snow lying on whatever faces the sky, a
+ * handful of broken fins standing up between them. Nothing in it is wide or flat. It rises from the lane side (-x) to the wall
+ * behind (+x).
  */
 function wall(d: D): void {
   const { F, W, H, Dp, rnd, wy } = d;
@@ -172,46 +187,44 @@ function wall(d: D): void {
   const spin = (k: number): number => (rnd() - 0.5) * k;
   /** The height the heap reaches at `x`, as a share of the box. */
   const rise = (x: number): number => 0.3 + 0.62 * Math.min(1, Math.max(0, (x + W / 2) / (W * 0.72)));
-  // the dark heart of the jam: heavy blocks half under water along the whole slab
-  const hearts = 8;
+  // the dark heart of the jam: massive blocks half under water along the whole slab
+  const hearts = 5;
   for (let i = 0; i < hearts; i++) {
     const z = -Dp / 2 + ((i + 0.5) / hearts) * Dp + spin(0.7);
-    for (const [x, share] of [[-1.9, 0.22], [0.3, 0.36], [2.5, 0.5]] as const) {
-      const hy = H * share * (0.75 + rnd() * 0.45);
-      block(deep, F, rnd, [x + spin(0.8), hy * 0.42 - 0.25, z + spin(0.6)], [0.9, hy * 0.6, 0.82], spin(3), spin(0.75), spin(0.75), keep);
+    for (const [x, share] of [[-1.7, 0.27], [1.5, 0.48]] as const) {
+      const hy = H * share * (0.75 + rnd() * 0.5);
+      block(deep, F, rnd, [x + spin(0.8), hy * 0.42 - 0.25, z + spin(0.6)], [1.6, hy * 0.62, 1.25], spin(1.1), spin(0.45), spin(0.45), keep, snow);
     }
   }
-  // broken ice tumbled over it, course upon course, smaller as it goes up
-  const courses: ReadonlyArray<readonly [count: number, level: number, size: number]> = [[24, 0.04, 0.66], [19, 0.34, 0.56], [12, 0.66, 0.45]];
+  // the blocks that came down over it, each course fewer and smaller
+  const courses: ReadonlyArray<readonly [count: number, level: number, size: number]> = [[7, 0.06, 1.18], [5, 0.38, 1.02], [3, 0.68, 0.84]];
   courses.forEach(([count, level, size], c) => {
     for (let i = 0; i < count; i++) {
-      const z = -Dp / 2 + 0.55 + ((i + rnd() * 0.9) / count) * (Dp - 1.1);
+      const z = -Dp / 2 + 0.9 + ((i + 0.15 + rnd() * 0.7) / count) * (Dp - 1.8);
       // the courses step back from the water, the foot course reaching furthest out
-      const x = -W / 2 + 0.75 + c * 1.35 + rnd() * (W - 1.7 - c * 1.9);
+      const x = -W / 2 + 1.15 + c * 1.35 + rnd() * (W - 2.5 - c * 1.9);
       const y = H * level * rise(x) * 1.25 + spin(0.35);
-      const r = size * (0.62 + rnd() * 0.75);
-      block(rnd() < 0.24 + 0.14 * (2 - c) ? deep : ice, F, rnd, [x, y, z],
-        [r * (0.8 + rnd() * 0.5), r * (0.45 + rnd() * 0.5), r * (0.7 + rnd() * 0.45)], spin(3.2), spin(1.2), spin(1.2), keep);
-      if (c > 0 && rnd() < 0.34) boulder(snow, F.m(x + spin(0.3), Math.min(H - 0.15, y + r * 0.55), z + spin(0.3), r * 0.7, r * 0.26, r * 0.62, rnd() * TAU), 40 + i + c * 31, 0.36);
+      const r = size * (0.7 + rnd() * 0.65);
+      block(i % 3 === c % 3 ? deep : ice, F, rnd, [x, y, z],
+        [r * (0.85 + rnd() * 0.45), r * (0.55 + rnd() * 0.4), r * (0.75 + rnd() * 0.4)], spin(3.2), spin(0.75), spin(0.75), keep, snow);
     }
   });
-  // splinters standing out of the heap at every angle, the tallest toward the wall behind
-  for (let i = 0; i < 17; i++) {
-    const z = -Dp / 2 + 0.9 + ((i + rnd() * 0.8) / 17) * (Dp - 1.8);
-    const x = -W / 2 + 1.5 + rnd() * (W - 3);
-    const tall = i % 4 === 1;
-    const h = H * rise(x) * (tall ? 1.05 : 0.45 + rnd() * 0.4);
-    shard(ice, F.m(x, -0.35, z, 1, 1, 0.62, rnd() * TAU, spin(0.42), spin(0.42)),
-      0.3 + rnd() * 0.3 + (tall ? 0.18 : 0), 0.07, Math.min(H + 0.25, h + 0.35), 5, rnd, 0.42, 3);
+  // a few broken fins standing between the blocks, the tallest toward the wall behind
+  for (let i = 0; i < 4; i++) {
+    const z = -Dp / 2 + 1.4 + ((i + rnd() * 0.7) / 4) * (Dp - 2.8);
+    const x = -W / 2 + 2.4 + rnd() * (W - 4.4);
+    const h = H * rise(x) * (i % 2 ? 1.0 : 0.62 + rnd() * 0.2);
+    shard(ice, F.m(x, -0.35, z, 1, 1, 0.55, rnd() * TAU, spin(0.34), spin(0.34)),
+      0.72 + rnd() * 0.3, 0.14, Math.min(H + 0.25, h + 0.35), 5, rnd, 0.3, 3);
   }
   // the box's own height and width, held by a last spire at the back and a foot block on the lane side
-  shard(ice, F.m(W / 2 - 1.15, -0.4, (rnd() - 0.5) * Dp * 0.3, 1, 1, 0.8, rnd() * TAU, 0.05, -0.06), 0.8, 0.12, H + 0.62, 5, rnd, 0.3, 3);
-  for (const z of [-Dp * 0.3, Dp * 0.24]) block(ice, F, rnd, [-W / 2 + 0.85, 0.1, z + spin(0.8)], [0.95, 0.55, 0.8], spin(1), spin(0.5), spin(0.5), keep);
+  shard(ice, F.m(W / 2 - 1.3, -0.4, (rnd() - 0.5) * Dp * 0.3, 1, 1, 0.8, rnd() * TAU, 0.05, -0.06), 1.05, 0.16, H + 0.62, 5, rnd, 0.24, 3);
+  for (const z of [-Dp * 0.3, Dp * 0.24]) block(ice, F, rnd, [-W / 2 + 1.05, 0.1, z + spin(0.8)], [1.15, 0.62, 1.05], spin(1), spin(0.4), spin(0.4), keep, snow);
   // a cold light deep among the blocks: short broken glints, never a drawn line
   const gleam = d.out.glow(PAL.veinGlow, 0.7);
-  for (let i = 0; i < 7; i++) {
-    const z = -Dp / 2 + 1 + ((i + rnd()) / 7) * (Dp - 2);
-    boulder(gleam, F.m(-W / 2 + 1.2 + rnd() * 1.6, 0.16 + rnd() * 0.5, z, 0.09, 0.2, 0.13, rnd() * TAU, spin(1)), 70 + i, 0.5);
+  for (let i = 0; i < 5; i++) {
+    const z = -Dp / 2 + 1 + ((i + rnd()) / 5) * (Dp - 2);
+    boulder(gleam, F.m(-W / 2 + 1.2 + rnd() * 1.6, 0.16 + rnd() * 0.5, z, 0.11, 0.24, 0.16, rnd() * TAU, spin(1)), 70 + i, 0.5);
   }
 }
 

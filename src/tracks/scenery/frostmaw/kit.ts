@@ -319,6 +319,9 @@ export interface FrostShared {
   readonly clear: THREE.Material;
   /** The bright ice of the hidden routes' halls (through kit.customTerrain). */
   readonly hall: THREE.Material;
+  /** The hall ice of the vault under the bridge (blocks in courses) and of the cavern behind the veil (water-hollowed). */
+  readonly vaultIce: THREE.Material;
+  readonly meltIce: THREE.Material;
   /** The painted-prop atlas (see paintAt). */
   readonly atlas: THREE.Material;
   /** The wet translucent top of an ice-floe ramp: clear ice without its snow cap. */
@@ -362,6 +365,8 @@ export function shared(ctx: BuildContext): FrostShared {
     clear: owned.own(clearIceMaterial()),
     cap: owned.own(snowMaterial('frostmaw:snowLobe', true)),
     hall: owned.own(hallIceMaterial()),
+    vaultIce: owned.own(hallIceMaterial('frostmaw:vaultIce', 'stacked')),
+    meltIce: owned.own(hallIceMaterial('frostmaw:meltIce', 'melt')),
     fissure: owned.own(fissureMaterial()),
     drape: owned.own(drapeIceMaterial()),
     drapeLit: owned.own(drapeIceMaterial('frostmaw:caveDrape', 2.1)),
