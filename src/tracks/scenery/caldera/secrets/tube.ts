@@ -1,8 +1,8 @@
 /**
  * THE LAVA TUBE (hidden by a CURTAIN). Entry: level, in the left wall of the Cape Sweep, behind a pour of magma.
  *
- * Clue (`magma-curtain:fall`): a curtain of magma, as wide as the mouth and 17 m tall: separate round pours spilling from notches
- * in a basalt lintel into welling, crust-rimmed boils on the water, steam and drips at their feet, wide gaps the dark of the tube
+ * Clue (`magma-curtain:fall`): a curtain of magma, as wide as the mouth and 17 m tall: ragged sheets and streams spilling from notches
+ * in a basalt lintel into churns of glowing froth and steam, drops falling from their broken runs, wide gaps the dark of the tube
  * shows through, and two fire baskets on the jambs (the course's own molten shader on world meshes: boats pass through it, nothing
  * is drawn on the lens, and every pour draws in to nothing as the camera reaches it). It is the only lit, moving face on that wall,
  * seen from far down the straight before.
@@ -12,20 +12,23 @@
 import * as THREE from 'three/webgpu';
 import type { BuildContext } from '../../kit/types';
 import { cluster, columnBetween, talus } from '../art/geo';
+import { boilFoam, joinFoam } from '../art/laneFoam';
 import { LavaBatch, type LavaKind, type LavaRow, type StrandRow } from '../art/lava';
 import { rock } from '../art/materials';
 import { blocksRoute } from '../clear';
 import { rib, shellPoint } from '../cavern';
-import { buildSprites, calderaFx, createEmberMaterial, createFlameMaterial, createSteamMaterial, shared, spriteMesh, type SpriteSeed } from '../fxKit';
+import { buildSprites, calderaFx, createEmberMaterial, createFlameMaterial, shared, spriteMesh, type SpriteSeed } from '../fxKit';
 import { PAL, scaled } from '../common';
+import { pourFroth, splashSteam } from '../gameplay/curtains';
 import { addEdgePosts, addLamps, addLava, addPart, boundsOf, nameGroup } from './kit';
 import { routePoint, type SecretSite } from './plan';
 
 export const TUBE_CLUE = 'magma-curtain';
 export const CURTAIN_H = 17;
-/** The pours of the curtain: [offset from the middle as a share of the half width, radius (m) on a 22 m mouth]. Gaps between. */
-export const TUBE_POURS: ReadonlyArray<readonly [number, number]> = [
-  [-0.95, 0.84], [-0.76, 0.4], [-0.57, 0.7], [-0.36, 0.3], [-0.15, 0.55], [0.09, 0.26], [0.29, 0.8], [0.51, 0.34], [0.7, 0.62], [0.93, 0.88],
+/** The pours of the curtain: [offset from the middle as a share of the half width, half width and half depth (m) on a 22 m
+ *  mouth]. A few ragged sheets and streams, no two alike, with gaps between them. */
+export const TUBE_POURS: ReadonlyArray<readonly [number, number, number]> = [
+  [-0.86, 1.55, 0.44], [-0.54, 0.24, 0.22], [-0.25, 0.92, 0.32], [0.12, 0.15, 0.14], [0.43, 0.46, 0.3], [0.82, 1.78, 0.46],
 ];
 
 export function buildTube(ctx: BuildContext, site: SecretSite): void {
@@ -45,49 +48,71 @@ export function buildTube(ctx: BuildContext, site: SecretSite): void {
   const group = new THREE.Group();
   nameGroup(group, TUBE_CLUE, 'fall');
   const pours = new LavaBatch();
+  const froth: THREE.BufferGeometry[] = [];
+  const dripFrom: Array<[number, number, number]> = [];
   const hi = ctx.quality === 'ultra' || ctx.quality === 'high';
   const sides = hi ? 7 : 5;
   const fall = hi ? 17 : ctx.quality === 'medium' ? 12 : 9;
   // the lintel follows the arch: lowest at the jambs
   const lip = (c: number): number => CURTAIN_H - 4.4 * Math.pow(Math.min(1, Math.abs(c)), 2.6);
   const feet: Array<{ u: number; d: number; r: number }> = [];
-  TUBE_POURS.forEach(([off, base], k) => {
-    if (ctx.quality === 'low' && base < 0.35) return;
-    const r = base * (width / 22) * (0.9 + rnd() * 0.2);
-    const u0 = off * (width / 2 + 0.2);
-    const top = lip(off);
+  /** One run from the lintel: half width `r`, half depth `deep`, reaching `drop` of the way down (1 = into the sea). */
+  const run = (u0: number, top: number, d0: number, r: number, deep: number, drop: number, heat: number, steps: number, seg: number, k: number): { u: number; y: number; d: number } => {
     const rows: StrandRow[] = [];
     let along = k * 9.3;
     let prev: [number, number, number] | null = null;
-    const push = (u: number, y: number, d: number, radius: number, heat: number): void => {
+    const push = (u: number, y: number, d: number, wide: number, thick: number, hot: number): void => {
       const q = point(u, y, d);
       if (prev) along += Math.hypot(q[0] - prev[0], q[1] - prev[1], q[2] - prev[2]);
       prev = q;
-      rows.push({ x: q[0], y: q[1], z: q[2], r: radius, along, heat });
+      rows.push({ x: q[0], y: q[1], z: q[2], r: wide, rd: thick, along, heat: hot });
     };
-    const hot = r > 0.7 ? 0.44 : 0.62;
     // it wells out of the notch, narrow in its throat, and rolls over the edge in a round elbow
-    push(u0, top + 2.1, 1.2, r * 0.35, hot + 0.2);
-    push(u0, top + 1.75, 0.7, r * 0.58, hot + 0.22);
-    push(u0, top + 1.15, 0.25, r * 0.76, hot + 0.22);
-    push(u0, top + 0.4, -0.1, r * 0.94, hot + 0.18);
-    let u = u0;
-    let d = -0.2;
-    for (let i = 1; i <= fall; i++) {
-      const t = i / fall;
-      u = u0 + Math.sin(t * 5.6 + k * 1.7) * 0.3 * t + Math.sin(t * 13 + k) * 0.1;
-      d = -0.45 - 0.95 * Math.sqrt(t) + Math.sin(t * 4.1 + k) * 0.17;
-      // necking as it stretches, beads where it breaks up, splayed where it strikes
-      const beads = Math.pow(Math.max(0, Math.sin(t * 17 + k * 2.1)), 3) * 0.32;
-      const m = 1.06 - 0.5 * Math.min(1, t / 0.42) + t * 0.14 + beads + Math.max(0, t - 0.85) * 3.2;
-      push(u, top - 0.25 - (top + 0.75) * t, d, r * m, hot + Math.max(0, t - 0.8) * 0.9);
+    push(u0, top + 2.1, d0 + 1.2, r * 0.5, deep * 0.6, heat + 0.2);
+    push(u0, top + 1.75, d0 + 0.7, r * 0.8, deep, heat + 0.22);
+    push(u0, top + 1.15, d0 + 0.25, r * 1.04, deep * 1.3, heat + 0.2);
+    push(u0, top + 0.4, d0 - 0.1, r * 1.18, deep * 1.3, heat + 0.15);
+    const sheet = r > deep * 1.8;
+    const phase = rnd() * 6.28;
+    let end = { u: u0, y: top, d: d0 - 0.2 };
+    for (let i = 1; i <= steps; i++) {
+      const t = (i / steps) * drop;
+      // (a sheet's two edges wander unevenly; a stream only sways)
+      const u = u0 + Math.sin(t * 5.6 + phase) * 0.36 * t + Math.sin(t * 13 + k) * 0.11 + (sheet ? Math.sin(t * 11.3 + phase * 4) * r * 0.12 + (rnd() - 0.5) * r * 0.09 : 0);
+      const d = d0 - 0.45 - 0.95 * Math.sqrt(t) + Math.sin(t * 4.1 + k) * 0.17;
+      // a stream necks to a thread and beads; a sheet stays broad, drawing in a little and tearing at its edges; both splay
+      // where they strike
+      const neck = sheet ? 1.12 - 0.26 * Math.min(1, t / 0.45) + t * 0.05 : 1.14 - 0.52 * Math.min(1, t / 0.4) + t * 0.16;
+      const tear = sheet ? Math.sin(t * 8.1 + phase * 2) * 0.13 + (rnd() - 0.5) * 0.11 : Math.pow(Math.max(0, Math.sin(t * 17 + k * 2.1)), 3) * 0.5;
+      const strike = drop >= 1 ? Math.max(0, t - 0.86) * (sheet ? 1.2 : 2.4) : 0;
+      // (a run that breaks off ends in a heavy drop)
+      const tail = drop < 1 ? (i === steps ? 0.08 : i === steps - 1 ? 1.55 : 1 - 0.35 * (t / drop)) : 1;
+      const m = Math.max(0.26, neck + tear * Math.min(1, t * 3.5) + strike) * tail;
+      const y = top - 0.25 - (top + 0.75) * t;
+      push(u, y, d, r * m, deep * (1 - 0.34 * Math.min(1, t * 2.4) + strike * 2) * Math.max(0.4, tail), heat + Math.max(0, t - 0.8) * 0.9);
+      end = { u, y, d };
     }
-    pours.strand(rows, sides, [rx, 0, rz], k * 2.7);
-    feet.push({ u, d, r });
-    if (r > 0.52) {
-      const q = point(u, 0, d);
-      pours.boil(q[0], at.y + 0.02, q[2], r * 1.9, 0.45 + r * 0.6, 0.5, k * 3.1, hi ? 11 : 8, 3);
+    pours.strand(rows, seg, [rx, 0, rz], k * 2.7);
+    return end;
+  };
+  TUBE_POURS.forEach(([off, base, thin], k) => {
+    if (ctx.quality === 'low' && base < 0.2) return;
+    const scale = (width / 22) * (0.9 + rnd() * 0.2);
+    const r = base * scale;
+    const u0 = off * (width / 2 + 0.2);
+    const top = lip(off);
+    const broad = base > 0.8;
+    const foot = run(u0, top, 0, r, thin * scale, 1, broad ? 0.52 : 0.66, broad ? fall : fall - 3, base > 0.35 ? sides : 4, k);
+    feet.push({ u: foot.u, d: foot.d, r });
+    if (broad) {
+      // thinner runs part from both edges of a sheet, neck, and break off into drops at unlike heights
+      for (const side of hi ? [-1, 1] : [off < 0 ? 1 : -1]) {
+        const broke = run(u0 + side * r * (1.3 + rnd() * 0.4), top - 0.1, -0.15 - rnd() * 0.3, 0.2 + rnd() * 0.12, 0.16, 0.24 + rnd() * 0.5, 0.66, 9, 4, k + 13 + side * 3);
+        dripFrom.push(point(broke.u, broke.y - 0.2, broke.d));
+      }
     }
+    // where it strikes: no foot of its own, only a churn of glowing froth, spatter and steam on the sea
+    if (base > 0.2) froth.push(...pourFroth(ctx, site.branch, g.mouthS + 5 + foot.d, foot.u, r));
     // the notch: a tooth of black rock hanging either side of the pour
     for (const side of [-1, 1]) {
       const a = point(u0 + side * (r * 1.25 + 0.42), top + 2.1, 0.75);
@@ -97,26 +122,31 @@ export function buildTube(ctx: BuildContext, site: SecretSite): void {
   });
   const pourMesh = pours.mesh(ctx, `${TUBE_CLUE}:sheet`, 'strand')!;
   group.add(pourMesh);
+  if (froth.length > 0) boilFoam(ctx, `${TUBE_CLUE}:froth`, joinFoam(froth));
   // drips thrown off the feet, and the steam where the rock-hot pours meet the sea
   const drips: SpriteSeed[] = [];
   const steam: SpriteSeed[] = [];
+  // (the drops falling from where the broken runs end)
+  dripFrom.forEach((p) => {
+    for (let i = 0; i < scaled(6, ctx.q.density, 3); i++) drips.push({ x: p[0], y: p[1], z: p[2], vx: (rnd() - 0.5) * 0.9, vy: -4 - rnd() * 5, vz: (rnd() - 0.5) * 0.9, size: 0.16 + rnd() * 0.3, life: Math.max(0.35, (p[1] - at.y) / 6.5), phase: rnd(), seed: rnd() });
+  });
   for (let i = 0; i < 70; i++) {
     const f = feet[i % feet.length]!;
     const p = point(f.u + (rnd() - 0.5) * f.r * 2.4, 0.35, f.d - rnd() * 0.8);
     drips.push({ x: p[0], y: p[1], z: p[2], vx: -fwdX * (0.6 + rnd() * 2.2) + (rnd() - 0.5) * 3.4, vy: 2 + rnd() * 4, vz: -fwdZ * (0.6 + rnd() * 2.2) + (rnd() - 0.5) * 3.4, size: 0.16 + rnd() * 0.32, life: 0.7 + rnd() * 0.9, phase: rnd(), seed: rnd() });
   }
   for (const f of feet) {
-    if (f.r <= 0.52) continue;
-    for (let i = 0; i < scaled(4, ctx.q.density, 2); i++) {
-      const p = point(f.u + (rnd() - 0.5) * 2, 0.5 + rnd(), f.d + (rnd() - 0.5) * 1.6);
-      steam.push({ x: p[0], y: p[1], z: p[2], vx: 0.4 + rnd() * 0.5, vy: 1.3 + rnd() * 1.5, vz: 0.2, size: 1.2 + rnd() * 1.5, life: 2.4 + rnd() * 1.6, phase: rnd(), seed: rnd() });
+    if (f.r <= 0.4) continue;
+    for (let i = 0; i < scaled(Math.round(5 + f.r * 4), ctx.q.density, 3); i++) {
+      const p = point(f.u + (rnd() - 0.5) * (f.r * 2.6 + 0.8), 0.3 + rnd() * 0.5, f.d + (rnd() - 0.5) * 1.8);
+      steam.push({ x: p[0], y: p[1], z: p[2], vx: 0.4 + rnd() * 0.5, vy: 0.9 + rnd() * 1.4, vz: 0.2, size: 1.8 + rnd() * 2.1, life: 1.5 + rnd() * 1.4, phase: rnd(), seed: rnd() });
     }
   }
   const dripGeo = buildSprites(drips, 5);
   const dripMesh = spriteMesh(ctx, `${TUBE_CLUE}:drips`, dripGeo, shared(fx, 'embers', () => createEmberMaterial(fx)), { renderOrder: 9 });
   group.add(dripMesh);
   const steamGeo = buildSprites(steam, 6);
-  const steamMesh = spriteMesh(ctx, `${TUBE_CLUE}:steam`, steamGeo, shared(fx, 'steam:pourFoot', () => createSteamMaterial(fx, { base: [0.85, 0.4, 0.22], top: [0.3, 0.25, 0.28], alpha: 0.2 }, 'caldera:pourSteam')), { renderOrder: 8 });
+  const steamMesh = spriteMesh(ctx, `${TUBE_CLUE}:steam`, steamGeo, splashSteam(fx), { renderOrder: 8 });
   group.add(steamMesh);
   // fire baskets on the jambs
   const flames: SpriteSeed[] = [];

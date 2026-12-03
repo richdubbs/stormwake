@@ -170,9 +170,7 @@ export function createLaneFoamMaterial(fx: CalderaFx): THREE.MeshBasicNodeMateri
  * A patch of churned water round (s, u): a polar grid in track space riding the swell, its froth thrown outward from the middle and
  * dying away into open water with no edge anywhere (a geyser's foot, a splash pool).
  */
-export function boilGeometry(ctx: BuildContext, branch: number, s: number, u: number, inner: number, outer: number, heat: number): THREE.BufferGeometry {
-  const RINGS = 12;
-  const SEGS = 56;
+export function boilGeometry(ctx: BuildContext, branch: number, s: number, u: number, inner: number, outer: number, heat: number, RINGS = 12, SEGS = 56): THREE.BufferGeometry {
   const pos: number[] = [];
   const uvs: number[] = [];
   const info: number[] = [];
@@ -229,10 +227,38 @@ export function createBoilFoamMaterial(fx: CalderaFx): THREE.MeshBasicNodeMateri
   const reach = smoothstep(0.3, 1.0, r.add(roll.mul(0.34)).add(clump.mul(0.22))).oneMinus();
   const start = smoothstep(0.0, 0.1, r);
   const body = smoothstep(-0.34, 0.55, roll.mul(0.82).add(clump.mul(0.42)).add(lace.mul(0.36)).add(r.oneMinus().mul(0.52)).sub(0.24));
-  const col = mix(vec3(1.02, 0.62, 0.38), vec3(0.5, 0.58, 0.62), smoothstep(0.04, 0.46, r.add(lace.mul(0.14))));
-  m.colorNode = col.mul(lace.mul(0.22).add(0.94)).mul(max(float(0.6), heat));
+  const white = mix(vec3(1.02, 0.62, 0.38), vec3(0.5, 0.58, 0.62), smoothstep(0.04, 0.46, r.add(lace.mul(0.14))));
+  // (a heat over 1 is a splash of melt: the froth glows orange and reddens outward instead of paling)
+  const molten = mix(vec3(1.55, 0.5, 0.055), vec3(0.62, 0.17, 0.05), smoothstep(0.06, 0.62, r.add(lace.mul(0.2))));
+  const col = mix(white, molten, smoothstep(1.02, 1.14, heat));
+  m.colorNode = col.mul(lace.mul(0.22).add(0.94)).mul(clamp(heat, 0.6, 1.05));
   m.opacityNode = clamp(reach.mul(start).mul(body.mul(0.86).add(0.06)), 0, 0.88);
   return m;
+}
+
+/** Several churned patches in one geometry (the feet of a row of pours): one draw for them all. */
+export function joinFoam(parts: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const uvs: number[] = [];
+  const info: number[] = [];
+  const idx: number[] = [];
+  for (const p of parts) {
+    const first = pos.length / 3;
+    pos.push(...(p.getAttribute('position').array as Float32Array));
+    uvs.push(...(p.getAttribute('uv').array as Float32Array));
+    info.push(...(p.getAttribute('aFoam').array as Float32Array));
+    const i = p.getIndex()!;
+    for (let k = 0; k < i.count; k++) idx.push(first + i.getX(k));
+    p.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('aFoam', new THREE.Float32BufferAttribute(info, 3));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  if (g.boundingSphere) g.boundingSphere.radius += 3;
+  return g;
 }
 
 /** A churned patch as a mesh of its own, owned by a part of its own. */

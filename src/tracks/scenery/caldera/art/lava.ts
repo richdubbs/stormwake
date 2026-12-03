@@ -93,9 +93,18 @@ function createLava(ctx: BuildContext, kind: LavaKind): THREE.MeshBasicNodeMater
     // beads travel down the pour (and the boil at its foot heaves): the body is never still
     const bead = sin(v.mul(1.7).sub(t.mul(8.5))).mul(0.1).add(sin(v.mul(0.63).sub(t.mul(4.1))).mul(0.08)).add(1);
     m.positionNode = axis.add(rad.mul(bead).mul(near));
-    // a round body: it crusts over toward its silhouette
+    // Falling melt, not a crusted body: long streaks of brighter and duller melt drawn down the pour, with a few dark rafts
+    // stretched out by the fall (a net of plates and cracks read as black poles with zigzags painted on them)
+    const slow = texture(tex, vec2(u.div(3.3).add(warp.mul(0.07)), v.sub(t.mul(L.speed)).div(21))).toVar('pourSlow');
+    const quick = texture(tex, vec2(u.div(1.35).add(warp.mul(0.13)), v.sub(t.mul(L.speed * 1.4)).div(11)).add(0.37)).toVar('pourQuick');
+    const streak = slow.b.sub(0.5).mul(1.25).add(quick.g.sub(0.5).mul(0.9)).add(heat);
+    let melt = mix(vec3(0.46, 0.052, 0.004), vec3(1.68, 0.32, 0.007), smoothstep(0.2, 0.58, streak)) as unknown as V3;
+    melt = mix(melt, vec3(2.7, 1.08, 0.12), smoothstep(0.66, 0.96, streak)) as unknown as V3;
+    const raft = smoothstep(0.6, 0.74, slow.g.add(quick.b.sub(0.5).mul(0.55)).add(float(0.62).sub(heat).mul(0.34)));
+    melt = mix(melt, vec3(0.05, 0.014, 0.009), raft.mul(0.92)) as unknown as V3;
+    // a round body: it dulls toward its silhouette
     const facing = abs(dot(normalize(rad.add(vec3(0, 0.0001, 0))), normalize(cameraPosition.sub(positionWorld))));
-    m.colorNode = col.mul(L.gain).mul(sw).mul(mix(float(0.34), float(1.12), smoothstep(0.08, 0.85, facing)));
+    m.colorNode = melt.mul(L.gain).mul(sw).mul(mix(float(0.52), float(1.08), smoothstep(0.06, 0.8, facing)));
     m.opacityNode = step(0.1, near);
     m.alphaTest = 0.5;
     return m;
@@ -128,8 +137,9 @@ export function lavaMaterial(ctx: BuildContext, kind: LavaKind): THREE.MeshBasic
 /** One cross-section of a ribbon: centre, half-width vector, distance along the flow (m) and heat. */
 export interface LavaRow { x: number; y: number; z: number; sx: number; sy: number; sz: number; along: number; heat: number }
 
-/** One cross-section of a round pour: centre, radius (m), distance along the flow (m) and heat. */
-export interface StrandRow { x: number; y: number; z: number; r: number; along: number; heat: number }
+/** One cross-section of a round pour: centre, radius (m; `rd` is the half depth of a flattened one), distance along the flow (m)
+ *  and heat. */
+export interface StrandRow { x: number; y: number; z: number; r: number; along: number; heat: number; rd?: number }
 
 /** Accumulates lava geometry of one kind into one buffer. */
 export class LavaBatch {
@@ -201,6 +211,9 @@ export class LavaBatch {
     const pts = new Float32Array(n * cols * 3);
     const co = new Float32Array(n * cols * 4);
     const rad: number[] = [];
+    // the flow map is laid across the body's mean girth: tied to each row's own radius, every swell and neck kinked the streaks
+    // into zigzags
+    const girth = rows.reduce((sum, r) => sum + r.r, 0) / n;
     for (let i = 0; i < n; i++) {
       const r = rows[i]!;
       const a = rows[Math.max(0, i - 1)]!;
@@ -219,18 +232,22 @@ export class LavaBatch {
       const vx = ty * uz - tz * uy;
       const vy = tz * ux - tx * uz;
       const vz = tx * uy - ty * ux;
+      // (the ridges of a flattened sheet run down it; those of a round body wind round it)
+      const sheet = (r.rd ?? r.r) < r.r * 0.7;
       for (let j = 0; j < cols; j++) {
         const th = ((j % sides) / sides) * Math.PI * 2;
-        const lump = 1 + 0.17 * Math.sin(th * 2 + i * 0.83 + seed) + 0.1 * Math.sin(th * 3 - i * 1.37 + seed * 2.1);
+        const lump = sheet
+          ? 1 + 0.13 * Math.sin(th * 2 + i * 0.27 + seed) + 0.09 * Math.sin(th * 3 - i * 0.41 + seed * 2.1)
+          : 1 + 0.17 * Math.sin(th * 2 + i * 0.83 + seed) + 0.1 * Math.sin(th * 3 - i * 1.37 + seed * 2.1);
         const c = Math.cos(th) * r.r * lump;
-        const s = Math.sin(th) * r.r * lump;
+        const s = Math.sin(th) * (r.rd ?? r.r) * lump;
         const ox = ux * c + vx * s;
         const oy = uy * c + vy * s;
         const oz = uz * c + vz * s;
         const k = i * cols + j;
         pts[k * 3] = r.x + ox; pts[k * 3 + 1] = r.y + oy; pts[k * 3 + 2] = r.z + oz;
         // (across: out and back round the body, so the flow map has no seam)
-        co[k * 4] = Math.abs((j / sides) * 2 - 1) * Math.PI * r.r + seed * 3.1;
+        co[k * 4] = Math.abs((j / sides) * 2 - 1) * Math.PI * girth + seed * 3.1;
         co[k * 4 + 1] = r.along;
         co[k * 4 + 2] = 1;
         co[k * 4 + 3] = r.heat;
