@@ -703,13 +703,21 @@ export function seracMaterial(name = 'frostmaw:serac', restAttribute = false): T
     ? T.smoothstep(0.52, 0.86, T.texture(t.ice, T.vec2(g.x.mul(0.21).add(g.z.mul(0.09)).add(0.4), g.y.mul(0.07).add(0.37))).b)
     : T.smoothstep(0.55, 0.85, T.texture(t.ice, T.vec2(g.z.add(g.x.mul(0.4)).mul(0.9), g.y.mul(0.7).add(g.x.mul(0.2)))).a);
   const grain: Node = restAttribute ? streak.mul(0.44).add(facet.mul(0.2)).add(0.68) : streak.mul(0.7).add(facet.mul(0.34)).add(0.5);
-  const ice: Node = T.mix(base.mul(grain), col('#bfe2f4'), frosted.mul(0.35));
+  // the ice's own network of cracks: pale healed seams with deep blue beside them, so a face never reads as a pane of glass
+  const seams: Node = restAttribute ? T.texture(t.ice, T.vec2(g.x.add(g.z.mul(0.6)).mul(0.37), g.y.mul(0.31).add(g.z.mul(0.19)))).g : T.float(0);
+  let ice: Node = T.mix(base.mul(grain), col('#bfe2f4'), frosted.mul(0.35));
+  // (faint: drawn bright, the seams read as a net painted over the block)
+  if (restAttribute) {
+    const bruise: Node = T.smoothstep(0.52, 0.78, T.texture(t.ice, T.vec2(g.x.mul(0.083).add(g.z.mul(0.11)), g.y.mul(0.12).add(0.61))).a);
+    ice = T.mix(T.mix(ice, col('#0d3f6e'), bruise.mul(0.42)), col('#bfe2f6'), T.smoothstep(0.5, 0.82, seams).mul(0.24));
+  }
   const albedo: Node = T.mix(ice, base.mul(facet.mul(0.16).add(0.9)), snow);
   m.colorNode = albedo;
-  m.roughnessNode = T.mix(T.float(0.3), T.float(0.88), snow);
+  m.roughnessNode = T.mix(T.float(0.52), T.float(0.88), snow);
   m.metalnessNode = T.float(0);
   // (the standing buttress carries less of its own light than the loose blocks: it belongs to the cliff behind it)
-  m.emissiveNode = albedo.mul(fresnel(2.5).mul(0.2).add(0.15)).mul(restAttribute ? 0.85 : 1);
+  // (little light along the rim of a facet: with much of it the falling blocks read as hollow glass)
+  m.emissiveNode = albedo.mul(fresnel(2.5).mul(0.07).add(0.16)).mul(restAttribute ? 0.85 : 1);
   return m;
 }
 

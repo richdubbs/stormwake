@@ -115,16 +115,16 @@ function crackGeometry(form: ShelfForm, rnd: () => number): { geo: THREE.BufferG
   };
   const main: Array<[number, number]> = [];
   for (let x = -L / 2 + 4; x < L / 2 - 4; x += 1.2 + rnd() * 1.3) main.push([x, fracture(x) + (rnd() - 0.5) * 0.7]);
-  run(main, 0.27);
+  run(main, 0.42);
   for (const k of [1, form.cuts.length - 2]) {
     const end: Array<[number, number]> = [];
     for (let y = 2; y < H * 0.98; y += 1.4 + rnd() * 1.5) end.push([form.cuts[k]!(y) + (rnd() - 0.5) * 0.8, y]);
-    run(end, 0.17);
+    run(end, 0.25);
   }
   for (let i = 3; i + 2 < main.length; i += 4 + Math.floor(rnd() * 4)) {
     const [x, y] = main[i]!;
     const up = rnd() < 0.5 ? -1 : 1;
-    run([[x, y], [x + (rnd() - 0.5) * 2.5, y + up * (2 + rnd() * 2)], [x + (rnd() - 0.5) * 5, y + up * (4.5 + rnd() * 3)]], 0.12);
+    run([[x, y], [x + (rnd() - 0.5) * 2.5, y + up * (2 + rnd() * 2)], [x + (rnd() - 0.5) * 5, y + up * (4.5 + rnd() * 3)]], 0.17);
   }
   return { geo: g.build(false), segments: n };
 }
@@ -186,6 +186,53 @@ function bergGeometry(R: number, H: number, rnd: () => number, waterY: number): 
   shard(g, new THREE.Matrix4().compose(new THREE.Vector3(0, -0.6, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0)), new THREE.Vector3(1, 1, 1)),
     R * 0.9, R * 0.4, 6, 9, rnd, 0.2, 2);
   return g.build(true);
+}
+
+/**
+ * The light spilling from the fracture: a broad soft band along it that only shows once the tell is well up, so that on the second
+ * lap the break is seen from far down the reach and not only as a thread of light close under it.
+ */
+function haloGeometry(form: ShelfForm): THREE.BufferGeometry {
+  const pos: number[] = []; const across: number[] = []; const idx: number[] = [];
+  const L = SHELF.length; const rows = [[-6.5, 0], [-2.2, 0.55], [0, 1], [2.2, 0.55], [6.5, 0]] as const;
+  const n = 44;
+  for (let i = 0; i <= n; i++) {
+    const u = i / n; const x = -L / 2 + 6 + u * (L - 12);
+    const ends = Math.pow(Math.sin(Math.PI * u), 0.5);
+    for (const [dy, a] of rows) {
+      const y = fracture(x) + dy * (0.7 + 0.3 * Math.sin(x * 0.43));
+      pos.push(x, y, Math.max(form.depth(x, y), form.depth(x, fracture(x)) - 1) + 0.75);
+      across.push(a * ends);
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k + 1 < rows.length; k++) {
+      const a = i * rows.length + k; const b = a + rows.length;
+      idx.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aGlow', new THREE.Float32BufferAttribute(across, 1));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+function haloMaterial(gain: { value: number }): THREE.MeshBasicNodeMaterial {
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.name = 'frostmaw:crackHalo';
+  m.transparent = true;
+  m.depthWrite = false;
+  m.blending = THREE.AdditiveBlending;
+  m.side = THREE.DoubleSide;
+  m.forceSinglePass = true;
+  const c = new THREE.Color(PAL.veinGlow);
+  const up: Node = T.saturate((gain as unknown as Node).sub(0.8).div(2.1));
+  const a: Node = T.attribute('aGlow', 'float');
+  m.colorNode = T.vec3(c.r, c.g, c.b).mul(0.85);
+  m.opacityNode = a.mul(a).mul(up).mul(0.72);
+  return m;
 }
 
 function crackMaterial(gain: { value: number }): THREE.MeshBasicNodeMaterial {
@@ -288,7 +335,7 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
     tangent = { x: -Math.sin(anchor.yaw), z: -Math.cos(anchor.yaw) };
     // the buttress itself, in great slabs that fit until it falls
     const form = shelfForm(rnd, glacierWall(ctx, s0, side, anchor, yaw, water));
-    const slabs = shelfBody(form, rnd, ctx.q.detail > 0.9 ? 2.5 : 3.5);
+    const slabs = shelfBody(form, rnd, ctx.q.detail > 0.9 ? 2.2 : 3.5);
     const body = new THREE.Mesh(owned.own(slabs.geo), owned.own(seracMaterial('frostmaw:serac', true)));
     body.name = 'frostmaw:shelfBody';
     body.userData.noMerge = true;
@@ -325,10 +372,17 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
     cracks.name = 'frostmaw:shelfCracks';
     cracks.userData.noMerge = true;
     cracks.frustumCulled = false;
+    const halo = new THREE.Mesh(owned.own(haloGeometry(form)), owned.own(haloMaterial(gain)));
+    halo.name = 'frostmaw:shelfHalo';
+    halo.userData.noMerge = true;
+    halo.userData.nonSolid = true;
+    halo.frustumCulled = false;
+    halo.renderOrder = 4;
+    cracks.add(halo);
     shelf.add(body, bitMesh, cracks);
     // the snow thrown off the breaks as it goes, riding with the fall
     const dust = ctx.rng('glacier:plume');
-    plume = buildPlume(ctx, owned, shelf, Array.from({ length: scaled(ctx, 30, 12) }, () => {
+    plume = buildPlume(ctx, owned, shelf, Array.from({ length: scaled(ctx, 72, 26) }, () => {
       const x = (dust() - 0.5) * (SHELF.length - 12);
       const y = fracture(x) + (dust() - 0.6) * 9;
       return { x, y, z: form.depth(x, y) + 0.5 };
@@ -368,7 +422,8 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
   // ── the splash and the icebergs
   const splashAt = cat ? { x: cat.x, y: cat.y, z: cat.z } : (() => { const f = mainFrame(ctx, s0, FROST_CATASTROPHE.splashU, 0); return { x: f.x, y: f.cy, z: f.z }; })();
   const splash = buildSplash(ctx, owned, splashAt, yaw, waterAt(ctx, 0, FROST_CATASTROPHE.splashS));
-  lamp(ctx, splashAt.x, splashAt.y + 18, splashAt.z, PAL.lanternCore, 1400, 130, rnd, { pulse: () => splash.glow.value * 0.9, volumetric: 0.4 });
+  // (a cold light: a warm one burned an orange smear into every block of ice that fell past it)
+  lamp(ctx, splashAt.x, splashAt.y + 18, splashAt.z, PAL.iceGlow, 760, 130, rnd, { pulse: () => splash.glow.value * 0.9, volumetric: 0.4 });
 
   const bergDefs = ctx.layout.obstacles.filter((o) => o.catastrophe === FROST_CATASTROPHE.id);
   const bergs: Array<{ group: THREE.Group; x: number; y: number; z: number; ph: number }> = [];
@@ -416,7 +471,8 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
     fl.set(i, o, f.x, f.y, f.z);
     bergs.push({ group, x: f.x, y: f.y, z: f.z, ph: r() * TAU });
     foam.rotation.y = -bergs[bergs.length - 1]!.ph; // the berg turns; the bank its wash lies on does not
-    lamp(ctx, f.x, f.y + top + 0.8, f.z, PAL.blaze, 320, 52, rnd, { pulse: () => gate.on, volumetric: 0.3 });
+    // (faint: strong, its amber turned the clear ice under it a mossy tan)
+    lamp(ctx, f.x, f.y + top + 1.5, f.z, PAL.blaze, 85, 34, rnd, { pulse: () => gate.on, volumetric: 0.3 });
     lamp(ctx, f.x, f.y + o.height * 0.5, f.z, PAL.iceGlow, 260, 36, rnd, { pulse: () => gate.on, volumetric: 0.1 });
   });
   last = { shelfLength: SHELF.length, bergs: bergs.length, crackSegments };
@@ -456,7 +512,9 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
       } else if (mode !== 0) tell = 0;
       const breath = 0.5 + 0.5 * Math.sin((time * TAU) / 14);
       // glow targets, slew-limited: a change of mode (the lap, the trigger, the impact) is a ramp of about a second, never a step
-      const gainTarget = mode === 0 ? 0.5 + 0.95 * tell * (0.65 + 0.35 * breath) : mode === 1 ? 1.1 + 1.0 * smooth01(tau / 0.5) : 0.4 * (1 - smooth01(tImp / 3));
+      // (the first lap is only a hint; as the second lap's leader nears the trigger the fracture burns several times brighter)
+      const gainTarget = mode === 0 ? 0.5 + 0.4 * tell + 2.2 * smooth01((tell - 0.22) / 0.62) * (0.8 + 0.2 * breath)
+        : mode === 1 ? 3 + 0.4 * smooth01(tau / 0.5) : 0.4 * (1 - smooth01(tImp / 3));
       const lampTarget = mode === 0 ? 0.35 + 0.5 * tell * (0.7 + 0.3 * breath) : mode === 1 ? 0.9 : 0.3;
       const step = Math.min(dt, 0.1);
       gain.value = slew(gain.value, gainTarget, step * GLOW_SLEW_PER_S);

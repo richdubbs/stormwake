@@ -52,14 +52,17 @@ function billowMaterial(since: { value: number }): THREE.MeshBasicNodeMaterial {
   const fade: Node = T.attribute('aFade', 'float');
   const time: Node = since as unknown as Node;
   const p: Node = T.positionWorld;
-  const churn: Node = T.texture(t.foam, T.vec2(p.x.add(p.z.mul(0.6)).div(15), p.y.div(13).sub(time.mul(0.23)))).r;
+  const churn: Node = T.texture(t.foam, T.vec2(p.x.add(p.z.mul(0.6)).div(21), p.y.div(17).sub(time.mul(0.23)))).b;
   const soft: Node = T.texture(t.foam, T.vec2(p.z.sub(p.x.mul(0.35)).div(23), p.y.div(19).sub(time.mul(0.11)))).b;
   const view: Node = T.normalize(T.cameraPosition.sub(p));
-  const middle: Node = T.pow(T.saturate(T.dot(T.normalWorld, view)), 1.7);
-  const torn: Node = T.saturate(churn.mul(0.85).add(soft.mul(0.75)).sub(0.18));
+  // thin far into the billow from its rim, so no edge of a ball ever shows: only the heaped middles of many together are dense
+  const middle: Node = T.pow(T.saturate(T.dot(T.normalWorld, view)), 2.5);
+  // (broad patches only: the foam's cells, laid over a billow, drew a net of white rings round it)
+  const fine: Node = T.texture(t.foam, T.vec2(p.x.sub(p.z.mul(0.8)).div(8.5), p.y.div(7.2).sub(time.mul(0.41)))).b;
+  const torn: Node = T.saturate(churn.mul(1.0).add(soft.mul(0.85)).add(fine.mul(0.55)).sub(0.7));
   const up: Node = T.saturate(T.normalWorld.y.mul(0.5).add(0.5));
-  m.colorNode = T.mix(T.vec3(0.4, 0.6, 0.76), T.vec3(0.9, 0.97, 1.0), T.saturate(up.mul(0.75).add(torn.mul(0.45)).sub(0.08)));
-  m.opacityNode = T.saturate(middle.mul(torn.mul(1.1).add(0.12)).mul(fade));
+  m.colorNode = T.mix(T.vec3(0.34, 0.52, 0.7), T.vec3(0.86, 0.94, 1.0), T.saturate(up.mul(0.7).add(torn.mul(0.5)).add(fine.sub(0.5).mul(0.4)).sub(0.1)));
+  m.opacityNode = T.saturate(middle.mul(torn.mul(1.55).add(0.07)).mul(fade));
   return m;
 }
 
@@ -137,7 +140,7 @@ export interface Plume {
 export function buildPlume(ctx: BuildContext, owned: Owned, parent: THREE.Object3D, spots: ReadonlyArray<{ x: number; y: number; z: number }>): Plume {
   const rnd = ctx.rng('glacier:dust');
   const since = newUniform(0);
-  const geo = billowGeometry(rnd, ctx.q.detail > 0.9 ? 2 : 1);
+  const geo = billowGeometry(rnd, 1);
   const fades = new Float32Array(spots.length);
   const attr = new THREE.InstancedBufferAttribute(fades, 1);
   attr.setUsage(THREE.DynamicDrawUsage);
@@ -150,7 +153,14 @@ export function buildPlume(ctx: BuildContext, owned: Owned, parent: THREE.Object
   mesh.renderOrder = 8;
   mesh.userData.noMerge = true;
   parent.add(mesh);
-  const puffs = spots.map(() => ({ r0: 1 + rnd() * 1.2, r1: 3.6 + rnd() * 4.4, delay: rnd() * 0.4, vx: (rnd() - 0.5) * 9, vy: 3 + rnd() * 13, vz: 3 + rnd() * 9, yaw: rnd() * 6.28 }));
+  // a rolling cloud: some billows thrown up and left behind by the fall, others dragged down with it and rolling out below
+  const puffs = spots.map((_, i) => {
+    const down = i % 3 === 2;
+    return {
+      r0: 1.2 + rnd() * 1.4, r1: 4.2 + rnd() * 5.6, delay: rnd() * 0.42, vx: (rnd() - 0.5) * 12,
+      vy: down ? -6 - rnd() * 26 : 2 + rnd() * 13, vz: 2 + rnd() * (down ? 13 : 8), yaw: rnd() * 6.28,
+    };
+  });
   const m4 = new THREE.Matrix4(); const p = new THREE.Vector3(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3(); const Y = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < spots.length; i++) mesh.setMatrixAt(i, m4.compose(p.set(spots[i]!.x, spots[i]!.y, spots[i]!.z), q, sc.setScalar(0.001)));
   let shown = 0;
@@ -167,7 +177,7 @@ export function buildPlume(ctx: BuildContext, owned: Owned, parent: THREE.Object
         const grown = smooth01((tau - k.delay) / 0.45);
         const t = Math.max(0, tau - k.delay);
         const r = grown <= 0 ? 0.001 : k.r0 + (k.r1 - k.r0) * Math.sqrt(t);
-        fades[i] = grown * strength * 0.72;
+        fades[i] = grown * strength * 0.66;
         // thrown out and then left behind: as the shelf drops away under it the cloud stays higher
         p.set(at.x + k.vx * t, at.y + k.vy * t * t, at.z + k.vz * t);
         mesh.setMatrixAt(i, m4.compose(p, q.setFromAxisAngle(Y, k.yaw + t), sc.set(r, r * 0.8, r)));
@@ -192,7 +202,7 @@ export function buildSplash(
   const rnd = ctx.rng('glacier:spray');
 
   // the body of spray: billows bursting up along the line where the shelf lands, tallest in the middle
-  const nb = Math.round(58 * detail);
+  const nb = Math.round(110 * detail);
   const billows: Billow[] = [];
   for (let i = 0; i < nb; i++) {
     const across = ((i + rnd()) / nb - 0.5) * 50 * scale;
@@ -204,7 +214,7 @@ export function buildSplash(
       r1: (3.2 + rnd() * 3.6 * (1.15 - high * 0.7)) * scale, delay: rnd() * 0.55, life: 3.2 + rnd() * 3.4, yaw: rnd() * 6.28, spin: (rnd() - 0.5) * 0.7,
     });
   }
-  const billowGeo = billowGeometry(rnd, detail > 0.9 ? 2 : 1);
+  const billowGeo = billowGeometry(rnd, 1);
   const fades = new Float32Array(nb);
   const fadeAttr = new THREE.InstancedBufferAttribute(fades, 1);
   fadeAttr.setUsage(THREE.DynamicDrawUsage);
@@ -267,7 +277,8 @@ export function buildSplash(
     const side = (rnd() - 0.5) * 7 + across * 0.2;
     chunks.push({
       x: across * 0.6, z: (rnd() - 0.5) * 8,
-      vx: side, vy: 8 + big * big * 22, vz: fwd, size: 0.18 + rnd() * rnd() * 1.1, spin: (rnd() - 0.5) * 7, delay: rnd() * 0.6,
+      // (none bigger: a thrown block passing close by the camera filled a corner of the view with one flat face)
+      vx: side, vy: 8 + big * big * 22, vz: fwd, size: 0.16 + rnd() * rnd() * 0.62, spin: (rnd() - 0.5) * 7, delay: rnd() * 0.6,
     });
   }
   const geo = owned.own(new THREE.IcosahedronGeometry(1, 0));
@@ -306,7 +317,7 @@ export function buildSplash(
       const y = k.rise * (1 - Math.exp(-tt / 0.42)) - 1.9 * sink * sink;
       const r = k.r0 + (k.r1 - k.r0) * (1 - Math.exp(-tt / 0.8));
       const f = smooth01(tt / 0.35) * (1 - smooth01((tt - k.life * 0.42) / (k.life * 0.58))) * fadeAll;
-      fades[i] = f * 0.8;
+      fades[i] = f * 0.7;
       const bx = k.x + k.vx * out; const bz = k.z + k.vz * out;
       const bank = gx * (c * bx + sn * bz) + gz * (-sn * bx + c * bz);
       p.set(bx, bank + Math.max(-r * 0.45, y), bz);
