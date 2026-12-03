@@ -1,8 +1,9 @@
 /**
- * Icebreaker Strait (s 2011-2481): the nuclear icebreaker as the course's big readable landmark (an orange-and-black hull standing
- * on the layout's barge row along the left wall, lit bridge, floodlit decks, searchlight beams over the lane), its 4 m bow wave and
- * 3 m stern wake as ice swells laid over the two reef ramps with lit crests, foam ribbons for the wash, cleaved ice floes drifting at
- * the edges, and the brash ice of the layout's raft destructibles: an ice skin that bursts into shards when the raft is smashed.
+ * Icebreaker Strait (s 2011-2481): the nuclear icebreaker as the course's big readable landmark (a red-orange and black hull standing
+ * on the layout's barge row along the left wall, lit bridge, floodlit decks, two soft searchlight beams), its 4 m bow wave and
+ * 3 m stern wake as ice swells laid over the two reef ramps with lit crests, broken foam for her wash that rides the swell,
+ * cleaved ice floes drifting at the edges, and the brash ice of the layout's raft destructibles: an ice skin that bursts into
+ * shards when the raft is smashed.
  * Every position comes from the layout (ramps, obstacles, destructibles), not from constants here.
  */
 import * as THREE from 'three/webgpu';
@@ -16,13 +17,18 @@ import { aimSpot } from '../kit/types';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
 import { PAL, PATTERNS, Owned, TAU, mainFrame, shared, smooth01, worldMesh } from './kit';
 import { lamp } from './props';
-import { buildShip } from './ship';
+import { buildShip, type WaterlinePoint } from './ship';
+import { funnelSteam } from './shipSteam';
 import { T, type Node } from '../../../rendering/vfx/tsl';
 
 export const STRAIT_RANGE: readonly [number, number] = [2015, 2475];
 
 // ───────────────────────────── foam ribbons ─────────────────────────────
 
+/**
+ * Wash foam: broken patches of fine bubbles in water-blue grey, thinning to nothing, dense and soft only where the vertex
+ * density is high (hard against the stem and the stern). `aFoam` = metres across the ribbon, metres along it, density 0..1.
+ */
 function foamMaterial(ctx: BuildContext): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial();
   m.name = 'frostmaw:wakeFoam';
@@ -31,45 +37,104 @@ function foamMaterial(ctx: BuildContext): THREE.MeshBasicNodeMaterial {
   m.side = THREE.DoubleSide;
   m.polygonOffset = true;
   m.polygonOffsetFactor = -2;
-  const uv: Node = T.uv();
+  const at: Node = T.attribute('aFoam', 'vec3');
   const t: Node = ctx.fx.time as unknown as Node;
   const f = PATTERNS.wakeFoam;
-  // soft streaks that drift along the ribbon (f.scrollMps in uv units of ~80 m), a ragged edge, a fade toward the far end
-  const n1 = T.mx_noise_float(T.vec3(uv.x.mul(9), uv.y.mul(80 / f.periodM).sub(t.mul(f.scrollMps / f.periodM)), 3.0)).mul(0.5).add(0.5);
-  const n2 = T.mx_noise_float(T.vec3(uv.x.mul(23).add(5), uv.y.mul(160 / f.periodM).sub(t.mul(f.scrollMps / f.periodM)), 9.0)).mul(0.5).add(0.5);
-  const n = n1.mul(0.6).add(n2.mul(0.4));
-  const edge = T.smoothstep(0.0, 0.3, uv.x).mul(T.smoothstep(0.0, 0.3, T.float(1).sub(uv.x)));
-  const fade = T.smoothstep(0.0, 0.08, uv.y).mul(T.float(1).sub(T.smoothstep(0.45, 1.0, uv.y)));
-  m.colorNode = T.vec3(0.93, 0.98, 1.0);
-  m.opacityNode = T.clamp(T.smoothstep(0.38, 0.72, n).mul(edge).mul(fade).mul(f.contrast), 0, 0.8);
+  const p: Node = T.positionWorld;
+  const density: Node = at.z;
+  // broad patches that slide aft, one registered period apart, over ragged clots and bubbles that lie still on the water
+  const along: Node = at.y.sub(t.mul(f.scrollMps));
+  const patch: Node = T.mx_noise_float(T.vec3(at.x.mul(0.46), along.mul(4 / f.periodM), 3.0));
+  const clot: Node = T.mx_noise_float(T.vec3(p.x.mul(0.95), p.z.mul(0.95), 11.0));
+  const fine: Node = T.mx_noise_float(T.vec3(p.x.mul(2.7), p.z.mul(2.7), 1.0));
+  const bubble: Node = T.mx_noise_float(T.vec3(p.x.mul(6.1).add(fine.mul(1.6)), p.z.mul(6.1).sub(clot.mul(1.4)), 5.0));
+  const field: Node = patch.mul(0.62).add(clot.mul(0.52)).add(fine.mul(0.28));
+  const threshold: Node = T.float(0.46).sub(density.mul(1.06));
+  const body: Node = T.smoothstep(threshold, threshold.add(0.44), field);
+  const grain: Node = T.smoothstep(-0.3, 0.3, bubble.add(fine.mul(0.32)).add(density.sub(0.6).mul(0.75)));
+  const alpha: Node = body.mul(T.mix(T.float(0.42), T.float(1), grain)).mul(T.smoothstep(0.0, 0.2, density));
+  const white: Node = T.smoothstep(0.08, 0.95, body.mul(grain).mul(density.mul(0.6).add(0.4)).add(fine.mul(0.2)));
+  m.colorNode = T.mix(T.vec3(0.19, 0.35, 0.5), T.vec3(0.52, 0.66, 0.77), white);
+  m.opacityNode = T.clamp(alpha.mul(f.contrast).mul(0.7), 0, 0.46);
   return m;
 }
 
-/** A ribbon along a polyline of world points (y is the water height), width widening from w0 to w1; uv.x across, uv.y along. */
-function ribbon(points: ReadonlyArray<readonly [number, number, number]>, w0: number, w1: number): THREE.BufferGeometry {
-  const n = points.length;
-  const pos = new Float32Array(n * 2 * 3);
-  const uvs = new Float32Array(n * 2 * 2);
+/** One vertex of a foam ribbon: where it lies, its lift over the swell, metres across, and how thick the foam is there. */
+interface FoamPoint { x: number; z: number; lift: number; across: number; density: number }
+
+/** A ribbon from rows of equal length, laid on the water. */
+function ribbon(rows: ReadonlyArray<readonly FoamPoint[]>, water: number): { geometry: THREE.BufferGeometry; points: FoamPoint[] } {
+  const cols = rows[0]!.length;
+  const points = rows.flat();
+  const pos = new Float32Array(points.length * 3);
+  const foam = new Float32Array(points.length * 3);
   const idx: number[] = [];
-  for (let i = 0; i < n; i++) {
-    const p = points[i]!;
-    const a = points[Math.max(0, i - 1)]!;
-    const b = points[Math.min(n - 1, i + 1)]!;
-    let dx = b[0] - a[0]; let dz = b[2] - a[2];
-    const l = Math.hypot(dx, dz) || 1;
-    dx /= l; dz /= l;
-    const k = i / (n - 1);
+  let run = 0;
+  const mid = Math.floor(cols / 2);
+  rows.forEach((row, i) => {
+    if (i > 0) run += Math.hypot(row[mid]!.x - rows[i - 1]![mid]!.x, row[mid]!.z - rows[i - 1]![mid]!.z);
+    row.forEach((q, j) => {
+      const k = i * cols + j;
+      pos.set([q.x, water + q.lift, q.z], k * 3);
+      foam.set([q.across, run, q.density], k * 3);
+      if (i + 1 < rows.length && j + 1 < cols) idx.push(k, k + 1, k + cols, k + 1, k + cols + 1, k + cols);
+    });
+  });
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geometry.setAttribute('aFoam', new THREE.BufferAttribute(foam, 3));
+  geometry.setIndex(idx);
+  geometry.computeBoundingSphere();
+  return { geometry, points };
+}
+
+/** An arm of wake running from `a` along (dx, dz): `thick(k)` is the foam's density from its root (k = 0) to its end. */
+function arm(
+  a: { x: number; z: number }, dx: number, dz: number, len: number, w0: number, w1: number, thick: (k: number) => number,
+): FoamPoint[][] {
+  const l = Math.hypot(dx, dz) || 1;
+  const ux = dx / l; const uz = dz / l;
+  const n = Math.max(6, Math.round(len / 2.4));
+  const rows: FoamPoint[][] = [];
+  for (let i = 0; i <= n; i++) {
+    const k = i / n;
     const hw = (w0 + (w1 - w0) * k) / 2;
-    pos.set([p[0] - dz * hw, p[1], p[2] + dx * hw, p[0] + dz * hw, p[1], p[2] - dx * hw], i * 6);
-    uvs.set([0, k, 1, k], i * 4);
-    if (i + 1 < n) { const o = i * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+    const wander = (Math.sin(k * 19 + len) * 0.7 + Math.sin(k * 43 + w0) * 0.35) * Math.min(1, k * 4);
+    rows.push([-1, -0.55, 0, 0.55, 1].map((f): FoamPoint => {
+      const across = f * hw + wander;
+      const side = Math.max(0, 1 - f * f);
+      return {
+        x: a.x + ux * len * k - uz * across, z: a.z + uz * len * k + ux * across, lift: 0.1, across,
+        density: thick(k) * Math.pow(side, 0.75) * (i === n ? 0 : 1),
+      };
+    }));
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  g.setIndex(idx);
-  g.computeBoundingSphere();
-  return g;
+  return rows;
+}
+
+/** The wash along the plating: it climbs a little way up the hull in a ragged line and spreads thinning onto the water. */
+function collar(line: ReadonlyArray<WaterlinePoint>, rnd: () => number): FoamPoint[][] {
+  const fine: WaterlinePoint[] = [];
+  for (let i = 0; i + 1 < line.length; i++) {
+    const a = line[i]!; const b = line[i + 1]!;
+    const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 1.7));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      fine.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, nx: a.nx + (b.nx - a.nx) * t, nz: a.nz + (b.nz - a.nz) * t });
+    }
+  }
+  fine.push(line[line.length - 1]!);
+  return fine.map((q, i): FoamPoint[] => {
+    const k = i / (fine.length - 1);
+    // thick at the stem, where she shoulders the sea aside, a thin broken line along the sides, gathering again at the quarter
+    const body = 0.34 + 0.62 * (1 - smooth01(k / 0.2)) + 0.3 * smooth01((k - 0.84) / 0.16);
+    const surge = 0.75 + rnd() * 0.5;
+    const at = (off: number, lift: number, share: number): FoamPoint => ({
+      x: q.x + q.nx * off, z: q.z + q.nz * off, lift, across: off, density: Math.min(1, body * share * surge),
+    });
+    const climb = 0.14 + rnd() * rnd() * 0.34 * (1.4 - k);
+    return [at(-0.12, climb, 0.86), at(0.42, 0.11, 1), at(1.2, 0.09, 0.55), at(2.5, 0.08, 0)];
+  });
 }
 
 // ───────────────────────────── the wake swells over the reef ramps ─────────────────────────────
@@ -158,41 +223,68 @@ export const buildFrostmawStrait: SceneryModule = (ctx) => {
     const R = Math.max(...barges.map((o) => o.radius));
     const uMean = barges.reduce((a, o) => a + o.u, 0) / barges.length;
     shipFrom = sMin - R - 6; shipTo = sMax + R + 6;
+    // where the two wing searchlights are trained: the port one far out over the lane ahead, the starboard one up onto the
+    // ice wall beyond the bow; neither shaft crosses her own decks
+    const aims = [mainFrame(ctx, shipFrom - 95, 5, 7), mainFrame(ctx, shipFrom - 72, uMean - 19, 17)];
     const ship = buildShip(ctx, {
       s: (shipFrom + shipTo) / 2, u: uMean, length: shipTo - shipFrom, beam: Math.max(16, 2 * R + 5), deck: 10.5, draft: 8, heading: -1, nuclear: true, salt: 'strait:ship',
+      name: 'YMIR', searchTargets: aims,
     });
-    // searchlight beams: two soft cones from the bridge wings out over the lane
+    // searchlight beams: two soft narrow cones from the bridge wings, fading in clear of the ship
     ship.wings.forEach((w, k) => {
-      const beam = ctx.fx.beam({ radiusBottom: 0.8, radiusTop: 7, height: 110, color: '#dff4ff', intensity: 0.5, flicker: 0 });
-      beam.position.set(w.x, w.y, w.z);
-      const aim = mainFrame(ctx, shipFrom - 50 - 40 * k, 4 + 12 * k, 0);
+      const beam = ctx.fx.beam({ radiusBottom: 0.9, radiusTop: 4.2, height: 94, color: '#dff4ff', intensity: 0.115, flicker: 0 });
+      const aim = aims[k]!;
       const dir = new THREE.Vector3(aim.x - w.x, aim.y - w.y, aim.z - w.z).normalize();
+      beam.position.set(w.x, w.y, w.z).addScaledVector(dir, 13);
       beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
       worldMesh(ctx, owned, beam, `frostmaw:searchBeam${k}`, { cull: 520 });
     });
-    // funnel steam
-    const mist = ctx.fx.mist({ radius: 4.5, height: 34, density: 0.5, tint: PAL.steam, nearFade: 8 });
-    mist.position.set(ship.funnelTop.x, ship.funnelTop.y, ship.funnelTop.z);
-    worldMesh(ctx, owned, mist, 'frostmaw:steam', { cull: 600 });
-    // foam: the bow's V wash toward the lane and the stern's churned trail
-    const water = mainFrame(ctx, (shipFrom + shipTo) / 2, 0, 0).cy + 0.4;
+    // funnel steam, leaning away aft and toward the wall
+    const abeam = mainFrame(ctx, (shipFrom + shipTo) / 2, 0, 0);
+    funnelSteam(ctx, owned, ship.funnelTop, { x: -ship.fwd.x - abeam.rx * 0.45, z: -ship.fwd.z - abeam.rz * 0.45 });
+    // foam: the churn at the stem and the arm of the bow wash toward the lane and its ramp, the stern's trail, and the wash
+    // along the plating; every ribbon rides the swell
+    const mid = (shipFrom + shipTo) / 2;
+    const water = mainFrame(ctx, mid, 0, 0).cy;
     const mat = owned.own(foamMaterial(ctx));
     const bowSide = mainFrame(ctx, shipFrom, 0, 0);
-    const arm = (a: { x: number; z: number }, dx: number, dz: number, len: number, w0: number, w1: number, name: string): void => {
-      const pts: Array<[number, number, number]> = [];
-      const n = 14;
-      for (let i = 0; i <= n; i++) pts.push([a.x + dx * len * (i / n), water, a.z + dz * len * (i / n)]);
-      const mesh = new THREE.Mesh(ribbon(pts, w0, w1), mat);
+    const rx = bowSide.rx; const rz = bowSide.rz;
+    const f = ship.fwd;
+    const wash: Array<[string, FoamPoint[][]]> = [
+      ['bow', [
+        ...arm(ship.bow, f.x * 0.78 + rx * 0.62, f.z * 0.78 + rz * 0.62, 56, 2.8, 7.5, (k) => (k < 0.06 ? 0.94 : 0.7 * (1 - k) ** 1.35 + 0.05)),
+      ]],
+      ['churn', arm({ x: ship.bow.x - f.x * 1.5, z: ship.bow.z - f.z * 1.5 }, f.x, f.z, 10, 7.5, 8.5, (k) => 0.98 * (1 - k * k * 0.75))],
+      ['stern', arm(ship.stern, -f.x * 0.93 + rx * 0.37, -f.z * 0.93 + rz * 0.37, 60, 5.5, 12.5, (k) => (k < 0.09 ? 1 : 0.7 * (1 - k) ** 1.6 + 0.04))],
+      ['stern2', arm(ship.stern, -f.x * 0.98 + rx * 0.14, -f.z * 0.98 + rz * 0.14, 34, 3, 7, (k) => 0.56 * (1 - k) ** 1.2)],
+      ['port', collar(ship.waterline.port, rnd)],
+      ['starboard', collar(ship.waterline.starboard, rnd)],
+    ];
+    const laid = wash.map(([name, rows]) => {
+      const r = ribbon(rows, water);
+      const mesh = new THREE.Mesh(r.geometry, mat);
       mesh.frustumCulled = false;
       mesh.renderOrder = 3;
-      worldMesh(ctx, owned, mesh, name, { cull: 700 });
+      worldMesh(ctx, owned, mesh, `frostmaw:wakeFoam:${name}`, { cull: name === 'port' || name === 'starboard' ? 500 : 700 });
+      return r;
+    });
+    const ride = new FloatSet(ctx, laid.reduce((a, r) => a + r.points.length, 0));
+    let n = 0;
+    for (const r of laid) for (const q of r.points) ride.set(n++, { branch: 0, s: mid, u: uMean }, q.x, water, q.z);
+    const settle = (time: number): void => {
+      let i = 0;
+      for (const r of laid) {
+        const pos = r.geometry.getAttribute('position') as THREE.BufferAttribute;
+        r.points.forEach((q, k) => pos.setY(k, water + q.lift + Math.max(-0.8, Math.min(0.8, ride.clamped(i++, time)))));
+        pos.needsUpdate = true;
+      }
     };
-    // the right arm toward the bow-wave ramp, a short left arm into the wall, and two trailing arms behind the stern
-    const rx = bowSide.rx; const rz = bowSide.rz;
-    arm(ship.bow, ship.fwd.x * 0.78 + rx * 0.62, ship.fwd.z * 0.78 + rz * 0.62, 62, 1.5, 6, 'frostmaw:wakeFoam:bow');
-    arm(ship.bow, ship.fwd.x * 0.9 - rx * 0.4, ship.fwd.z * 0.9 - rz * 0.4, 30, 1.5, 4, 'frostmaw:wakeFoam:bowL');
-    arm(ship.stern, -ship.fwd.x * 0.93 + rx * 0.37, -ship.fwd.z * 0.93 + rz * 0.37, 78, 5, 12, 'frostmaw:wakeFoam:stern');
-    arm(ship.stern, -ship.fwd.x * 0.97 + rx * 0.2, -ship.fwd.z * 0.97 + rz * 0.2, 66, 3, 8, 'frostmaw:wakeFoam:stern2');
+    settle(0);
+    let due = 1;
+    parts.push({
+      update(dt, time) { due += dt; if (due < 1 / 30) return; due = 0; settle(time); },
+      dispose() { /* owned */ },
+    });
     // a stern floodlight over the churn
     lamp(ctx, ship.stern.x, ship.stern.y + 9, ship.stern.z, PAL.work, 600, 70, rnd, {
       spot: aimSpot(ship.stern.x, ship.stern.y + 9, ship.stern.z, ship.stern.x - ship.fwd.x * 30 + rx * 8, ship.stern.y, ship.stern.z - ship.fwd.z * 30 + rz * 8, 0.6, 0.5), volumetric: 0.7,

@@ -143,10 +143,13 @@ export const buildFrostmawHarbor: SceneryModule = (ctx) => {
     }
   }
 
-  // the docked research icebreaker (right bank, beside the start run, outside the lane)
-  const f0 = mainFrame(ctx, 165, 0, 0);
+  // the docked research icebreaker (right bank, beside the start run, outside the lane). Where and how she lies keeps her stem
+  // clear in the water instead of up on the quay, her side clear of the lantern posts, and her whole length short of the lock
+  // gate and the Lock Cut's way in.
+  const f0 = mainFrame(ctx, 140, 0, 0);
   buildShip(ctx, {
-    s: 165, u: f0.halfWidth + 9.5, length: 54, beam: 12, deck: 5.4, draft: 3.2, heading: 1, nuclear: false, salt: 'harbor:ship',
+    s: 140, u: f0.halfWidth + 7.2, trim: 0.026, length: 54, beam: 10.8, deck: 5.4, draft: 3.2, heading: 1, nuclear: false, salt: 'harbor:ship',
+    name: 'SKADI',
   });
 
   const part: DynamicPart = {

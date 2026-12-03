@@ -308,6 +308,8 @@ describe.each(LAYOUTS)('%s obstacles', (_name, make) => {
     for (const c of world.catastrophes) c.phase = 2;
     h.update(1, world);
     layout.obstacles.forEach((def) => {
+      // Frostmaw's barge row is the icebreaker's collision: the ship is its visual (tests/frostmaw-scenery.test.ts holds her to it)
+      if (layout.id === 'frostmaw' && def.kind === 'barge' && !def.catastrophe) return;
       const fr = h.ctx.frame(def.branch, def.s, def.u, def.h ?? 0);
       let maxY = -Infinity;
       let reach = 0;

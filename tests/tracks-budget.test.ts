@@ -448,11 +448,20 @@ const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
  *   caldera  extreme 29 214 580 57/80 502/525, ultra 32 220 580 49/64 499/519, high 30 218 500 49/63 424/446,
  *            medium 112 300 358 48/62 142/167, low 97 299 314 40/56 131/155
  */
+// Frostmaw's triangle ceilings (and nothing else of the row) rose when the two icebreakers were remodelled from a few flat boxes
+// into real ships (scenery/frostmaw/ship*.ts: lofted hulls, decks, rails, rows of framed windows, cranes, masts, boats,
+// helideck, icicles): totals extreme / ultra 612k -> 632k, high 516k -> 545k, medium 351k -> 363k; low unchanged.
+// They rose once more, modestly, for the finishing pass on the owner's sample ship (framed cabin and freeing ports, the broken
+// ice under the bow now in the ship's own paint instead of the course's pale ice, the towing notch, snow drifts, deck cargo,
+// the helicopter and the hands on deck): totals extreme / ultra 632k -> 644k (the course share frostmaw-budget.test.ts holds),
+// high 545k -> 560k, and the medium p95 view 179k -> 185k (medium draws each ship as one chunk, so the whole of it counts
+// wherever it is in the frame; ultra and high put the crumbs in a mesh that leaves the frame at 260 m). Low is unchanged.
+// Measured then (extreme / ultra, high, medium, low): totals 638k, 551k, 359k, 308k; p95 view medium 182k.
 const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
-  extreme: { kitMeshes: 48, meshes: 264, triangles: 612000, drawsMedian: 65, drawsP95: 106, trisMedian: 510000, trisP95: 540000 },
-  ultra: { kitMeshes: 48, meshes: 270, triangles: 612000, drawsMedian: 62, drawsP95: 95, trisMedian: 505000, trisP95: 530000 },
-  high: { kitMeshes: 48, meshes: 270, triangles: 516000, drawsMedian: 62, drawsP95: 95, trisMedian: 420000, trisP95: 445000 },
-  medium: { kitMeshes: 120, meshes: 340, triangles: 351000, drawsMedian: 58, drawsP95: 90, trisMedian: 123000, trisP95: 179000 },
+  extreme: { kitMeshes: 48, meshes: 264, triangles: 644000, drawsMedian: 65, drawsP95: 106, trisMedian: 510000, trisP95: 540000 },
+  ultra: { kitMeshes: 48, meshes: 270, triangles: 644000, drawsMedian: 62, drawsP95: 95, trisMedian: 505000, trisP95: 530000 },
+  high: { kitMeshes: 48, meshes: 270, triangles: 560000, drawsMedian: 62, drawsP95: 95, trisMedian: 420000, trisP95: 445000 },
+  medium: { kitMeshes: 120, meshes: 340, triangles: 363000, drawsMedian: 58, drawsP95: 90, trisMedian: 123000, trisP95: 185000 },
   low: { kitMeshes: 100, meshes: 330, triangles: 308000, drawsMedian: 52, drawsP95: 74, trisMedian: 125000, trisP95: 168000 },
 };
 const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {

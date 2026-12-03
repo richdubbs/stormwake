@@ -21,6 +21,7 @@ import { frostmawTerrainStyle } from '../src/tracks/scenery/frostmaw/terrainStyl
 import { voronoiEdges } from '../src/tracks/scenery/frostmaw/fjord';
 import { glacierStats } from '../src/tracks/scenery/frostmaw/glacier';
 import { LUMINANCE_FLOOR, PAINTS, PAL, relLuma } from '../src/tracks/scenery/frostmaw/kit';
+import { COAT, COATS, SHIP_TONES } from '../src/tracks/scenery/frostmaw/shipPaint';
 import { markerStats } from '../src/tracks/scenery/frostmaw/markers';
 import { BLAZE_LEAD, BUOY_SPACING, POST_GAP_MAX, SPACING, maxPostGap, planMarkers } from '../src/tracks/scenery/frostmaw/plan';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
@@ -293,7 +294,13 @@ describe('frostmaw luminance floor', () => {
   const surfaces: Array<[string, string]> = [
     ...Object.entries(PAINTS).map(([k, p]) => [`paint ${k}`, p.color] as [string, string]),
     ['snow', PAL.snow], ['iceBlue', PAL.iceBlue], ['iceDeep', PAL.iceDeep], ['sapphire', PAL.sapphire], ['rock', PAL.rock], ['steel', PAL.steel],
+    ...Object.entries(COAT).map(([k, i]) => [`ship coat ${k}`, COATS[i]!.color] as [string, string]),
+    ...Object.entries(SHIP_TONES).map(([k, c]) => [`ship tone ${k}`, c] as [string, string]),
   ];
+
+  it('has a ship coat for every index', () => {
+    expect(Object.values(COAT).sort((a, b) => a - b)).toEqual(COATS.map((_c, i) => i));
+  });
 
   it.each(surfaces)('%s is not darker than the floor', (_name, hex) => {
     expect(relLuma(hex)).toBeGreaterThanOrEqual(LUMINANCE_FLOOR);
@@ -464,6 +471,81 @@ describe('frostmaw scenery, built', () => {
     }
     b.runtime.dispose();
   }, T);
+});
+
+// ───────────────────────────── the icebreaker on her barge row ─────────────────────────────
+
+describe('frostmaw icebreaker stands on the layout\'s barge row', () => {
+  const runtime = buildTrackRuntime({ layout, spline: new TrackSpline(layout.branches), materials: createFlatMaterialLibrary(), quality: 'high', bus: new EventBus() }) as TrackRuntime;
+  const barges = layout.obstacles.filter((o) => o.kind === 'barge' && !o.catastrophe).sort((a, b) => a.s - b.s);
+  const R = Math.max(...barges.map((o) => o.radius));
+  const from = barges[0]!.s - R - 6;
+  const to = barges[barges.length - 1]!.s + R + 6;
+  const uMean = barges.reduce((a, o) => a + o.u, 0) / barges.length;
+  const halfBeam = Math.max(16, 2 * R + 5) / 2;
+
+  /** The ship and the ice under her bow as (main s, u, height over the water) points. */
+  const points: Array<{ s: number; u: number; h: number; ice: boolean }> = [];
+  {
+    const mid = createTrackSample();
+    spline.sampleAt(0, (from + to) / 2, 0, mid);
+    runtime.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const name = (m.material as THREE.Material).name;
+      const ice = name === 'frostmaw:paleIce';
+      if (!ice && !/^frostmaw:ship(Shell|Fit):strait$/.test(name)) return;
+      const p = m.geometry.getAttribute('position');
+      m.updateWorldMatrix(true, false);
+      const v = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); // the turning radar is built round its own mast
+        const dx = v.x - mid.cx;
+        const dz = v.z - mid.cz;
+        const s = (from + to) / 2 + dx * mid.tx + dz * mid.tz; // the strait is the lap's near-straight
+        const u = dx * mid.rx + dz * mid.rz;
+        if (ice && (s < from - 2 || s > to + 2 || u > uMean + halfBeam + 4 || u < uMean - halfBeam - 4)) continue; // the wake swells
+        points.push({ s, u, h: v.y - mid.cy, ice });
+      }
+    });
+  }
+
+  /** The row's lateral offset at s. */
+  const rowU = (s: number): number => {
+    let i = 0;
+    while (i < barges.length - 2 && s > barges[i + 1]!.s) i++;
+    const a = barges[i]!; const b = barges[i + 1]!;
+    return a.u + (b.u - a.u) * Math.max(0, Math.min(1, (s - a.s) / (b.s - a.s)));
+  };
+
+  it('draws no wreck inside her, and fills every barge circle at the height of a boat', () => {
+    expect(points.length).toBeGreaterThan(20_000);
+    for (const o of barges) {
+      let reach = -Infinity;
+      for (const p of points) {
+        if (p.h < -0.3 || p.h > 3.5 || Math.abs(p.s - o.s) > o.radius * 0.75) continue;
+        reach = Math.max(reach, p.u - o.u); // + is toward the racing line
+      }
+      expect(reach, `barge at s ${o.s}: hull or ice toward the channel`).toBeGreaterThanOrEqual(o.radius * 0.75);
+    }
+  });
+
+  it('never reaches further into the channel than the row at boat height, nor outside her footprint anywhere', () => {
+    let proud = -Infinity; let wet = -Infinity; let beam = -Infinity; let first = Infinity; let last = -Infinity;
+    for (const p of points) {
+      if (p.h > -0.3 && p.h < 2) wet = Math.max(wet, p.u - (rowU(p.s) + R));
+      if (p.h > -0.3 && p.h < 3.5) proud = Math.max(proud, p.u - (rowU(p.s) + R));
+      beam = Math.max(beam, p.u - uMean);
+      first = Math.min(first, p.s); last = Math.max(last, p.s);
+    }
+    // a straight hull beside a row that closes 1.3 m on the line: under 2 m up she stands within a metre of the circles
+    // (the first icebreaker model stood nearly three past them); the heavy strake on the ice belt, 2.5 m up, a little more
+    expect(wet, 'metres past the barge circles under 2 m').toBeLessThanOrEqual(1.0);
+    expect(proud, 'metres past the barge circles under 3.5 m').toBeLessThanOrEqual(1.15);
+    expect(beam, 'metres from the centre line toward the channel').toBeLessThanOrEqual(halfBeam + 0.05);
+    expect(first).toBeGreaterThanOrEqual(from - 0.05);
+    expect(last).toBeLessThanOrEqual(to + 0.05);
+  });
 });
 
 // ───────────────────────────── sources ─────────────────────────────

@@ -771,6 +771,9 @@ export const buildObstacles: SceneryModule = (ctx) => {
   const shown = { value: false };
 
   defs.forEach((def, i) => {
+    // Frostmaw's barge row is the collision of the icebreaker: scenery/frostmaw/strait.ts builds the ship (and the ice heaved
+    // up under her bow) that stands on it. A wreck drawn here as well would poke out through her plating.
+    if (ctx.layout.id === 'frostmaw' && def.kind === 'barge' && !def.catastrophe) return;
     const fr = ctx.frame(def.branch, def.s, def.u, def.h ?? 0);
     const sink: Sink = def.catastrophe
       ? owned.sink(new GroupSink(ctx.materials, ctx.q.castShadow))
