@@ -53,6 +53,30 @@ export function styleFor(id: BuildContext['id']): TerrainStyle {
   return styles[id];
 }
 
+/**
+ * Station breaks on the built side of every end of the stretches a style omits on a branch (`BranchDef.sealOmitted`). Two per
+ * end, so that one survives `buildStations` merging stations less than 0.75 m apart.
+ */
+function omissionEdges(style: TerrainStyle, branch: number, length: number): number[] {
+  if (!style.omitRow) return [];
+  const out: number[] = [];
+  const omitted = (s: number): boolean => style.omitRow!(branch, s);
+  for (let a = 0; a + 0.5 <= length; a += 0.5) {
+    const first = omitted(a);
+    if (omitted(a + 0.5) === first) continue;
+    let lo = a;
+    let hi = a + 0.5;
+    for (let i = 0; i < 12; i++) {
+      const m = (lo + hi) / 2;
+      if (omitted(m) === first) lo = m; else hi = m;
+    }
+    const edge = first ? hi : lo;
+    const into = first ? 1 : -1;
+    out.push(edge + into * 0.01, edge + into * 0.77);
+  }
+  return out;
+}
+
 export function buildChannelTerrain(
   ctx: BuildContext, styleOverride?: TerrainStyle, debug?: DebugPatch[],
 ): TerrainBuildInfo {
@@ -74,6 +98,7 @@ export function buildChannelTerrain(
     const breaks: number[] = [];
     for (const sk of skips) if (sk.branch === b) breaks.push(sk.s0, sk.s1);
     if (style.stationBreaks) breaks.push(...style.stationBreaks(b));
+    if (ctx.layout.branches[b]?.sealOmitted) breaks.push(...omissionEdges(style, b, ctx.spline.length(b)));
     stations.push(buildStations(ctx.spline, ctx.layout, b, step, breaks));
   }
   // skylight axes (cave roof holes): known before any geometry so ribbons above can leave the shaft tops open

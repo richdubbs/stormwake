@@ -223,6 +223,8 @@ function construct(main: BranchDef, rampBase: number, catastropheIds: readonly s
     const b: BranchDef = {
       name: def.name, kind: 'alt', closed: false, risk: def.risk, targetSpeedKt: def.targetSpeedKt, points, secret,
     };
+    // the ledge's first rows are omitted for the ice-bridge deck: the generic floor must start where the deck ends
+    if (def.key === 'vault') b.sealOmitted = true;
     const first = def.shape.anchors[0]!;
     const last = def.shape.anchors[def.shape.anchors.length - 1]!;
     if ('m' in first) b.entryS = first.m[0];

@@ -37,9 +37,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BEAT_S, PHRASE_BEATS, RAMP_STEP_BEATS, SONG_OFFSET_S, beatRampHeight, type BeatRampDef } from '../src/core/beatClock';
-import type { PlayableTrackId, RampDef } from '../src/core/types';
+import { createTrackSample, type PlayableTrackId, type RampDef } from '../src/core/types';
 import { getTrackLayout } from '../src/tracks/layouts';
+import { FROST_ROUTE_BRANCH } from '../src/tracks/layouts/frostmaw/routes';
 import { WING_MAX_GAP, WING_OVER_BANK } from '../src/tracks/scenery/dynamic/ramps';
+import { vaultOmitEnd } from '../src/tracks/scenery/frostmaw/secrets/omit';
 import {
   DECK_ABOVE, DECK_BELOW, buildDrawnCourse, deckReport, keysOf, orphanReport, planeAt, poseAt, probeRamp, rampBounds, TriIndex,
   trianglesIn, visibleCount, waterReport,
@@ -385,4 +387,23 @@ describe.each(['frostmaw', 'synesthesia'] as const)('%s: any kind of ramp is dra
       }
     }, 240_000);
   }
+});
+
+// ───────────────────────────── where the vault's ramp lands ─────────────────────────────
+
+describe('frostmaw: the vault ledge has something solid under its water', () => {
+  // the ice-bridge deck ends where the generic terrain's omission ends; the floor has to start there, not a station later
+  it.each(['high', 'low'] as const)('all the way from the deck onto the generic floor (%s)', (quality) => {
+    const c = buildDrawnCourse('frostmaw', { quality });
+    const q = createTrackSample();
+    const holes: string[] = [];
+    const end = vaultOmitEnd();
+    for (let s = end - 6; s <= end + 18; s += 0.25) {
+      c.spline.sampleAt(FROST_ROUTE_BRANCH.vault, s, 0, q);
+      const hits = new TriIndex(trianglesIn(c.runtime.group, q.cx - 3, q.cx + 3, q.cz - 3, q.cz + 3)).at(q.cx, q.cz);
+      if (!hits.some((h) => h.y < q.cy - 0.5 && h.y > q.cy - 7 && !h.mesh.startsWith('fx:'))) holes.push(`s ${s.toFixed(2)}`);
+    }
+    c.dispose();
+    expect(holes).toEqual([]);
+  }, 300_000);
 });

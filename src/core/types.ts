@@ -148,6 +148,12 @@ export interface BranchDef {
   secret?: SecretDef;
   /** The one-sided window in the parent's wall through which this route is entered. */
   doorway?: DoorwayDef;
+  /**
+   * The terrain style leaves some of this branch's rows out beside a bespoke structure (`TerrainStyle.omitRow`): the drawn
+   * terrain also gets a station where the omission ends. Without it the generic floor and walls start only at the next
+   * regular station, which can leave several metres of nothing under the water (the Frostmaw vault ledge).
+   */
+  sealOmitted?: boolean;
 }
 
 /** Which branch an entity is on and how far along it. Mutated by TrackSpline.project. */
