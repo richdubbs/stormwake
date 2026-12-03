@@ -53,6 +53,8 @@ describe.skipIf(!ON)('jump-only secret entrances, human forgiveness', () => {
         return drivePilot(rig, {
           boat, kt, route: t.branch, start: 'main', ...APPROACH[t.track]!, aimU: feeder.u + off, maxSeconds: 40,
           onTick: (tick, rg) => {
+            // only the Vault's press is ours: the other courses' pilots press the jump themselves where the ramp wants it
+            if (at === null) return;
             const c = rg.boats[0]!.cursor;
             if (at !== null && pressed < 0 && c.branch === 0 && c.mainS > feeder.s + at) pressed = tick;
             rg.inputs[0]!.jump = pressed >= 0 && tick - pressed < 42;
