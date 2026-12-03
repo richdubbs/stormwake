@@ -222,7 +222,7 @@ export function snowMaterial(name = 'frostmaw:snowfield'): THREE.MeshStandardNod
 
 // ───────────────────────────── dark rock ─────────────────────────────
 
-export function rockMaterial(name = 'frostmaw:basalt', outcrop = false): THREE.MeshStandardNodeMaterial {
+export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, bare = false): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
@@ -241,7 +241,8 @@ export function rockMaterial(name = 'frostmaw:basalt', outcrop = false): THREE.M
     stone = T.mix(T.mix(stone, col('#7b90a8'), 0.42), col(ICE_PAL.mid), run.mul(0.7));
   }
   const up: Node = n.y.add(wide.a.sub(0.5).mul(0.55)).add(fine.r.sub(0.5).mul(0.35));
-  const snowMask: Node = outcrop ? T.smoothstep(0.42, 0.54, up) : T.smoothstep(0.7, 0.88, up);
+  // (a bare face carries snow only on what lies all but level: caught on its slopes it showed as flat white stickers)
+  const snowMask: Node = bare ? T.smoothstep(0.92, 1.04, up) : outcrop ? T.smoothstep(0.42, 0.54, up) : T.smoothstep(0.7, 0.88, up);
   const hn: Node = w.h.add(wide.a.sub(0.5).mul(1.4)).add(fine.a.sub(0.5).mul(0.7));
   // under water the bed stays dark rock: no snow and no ice below the surface
   const above: Node = T.mix(1.0, T.smoothstep(-0.3, 0.2, w.h), w.has);

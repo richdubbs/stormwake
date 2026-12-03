@@ -307,6 +307,8 @@ export interface FrostShared {
   readonly sapphire: THREE.Material;
   /** The rock of the buttresses standing out of the cathedral's walls (through kit.custom, with the water level in waterY). */
   readonly outcrop: THREE.Material;
+  /** The same stone with ice run down it and next to no snow: the wet rock step under the vault's water. */
+  readonly stepRock: THREE.Material;
   /** Pale wake ice and snow-white fractured ice (the wake swells, brash). */
   readonly pale: THREE.Material;
   /** Clear ice standing in the water (bergs, pillars, caches): through kit.customTerrain with the water level in waterY. */
@@ -361,6 +363,7 @@ export function shared(ctx: BuildContext): FrostShared {
     floe: owned.own(floeTopMaterial()),
     sapphire: owned.own(iceMaterial(0.07, '#1b4fb8', '#5aa8ff', 'frostmaw:sapphire')),
     outcrop: owned.own(rockMaterial('frostmaw:outcrop', true)),
+    stepRock: owned.own(rockMaterial('frostmaw:stepRock', true, true)),
     pale: owned.own(iceMaterial(0.16, '#6fb6f2', '#eaf8ff', 'frostmaw:paleIce')),
     paint(name) {
       let m = cache.get(name);

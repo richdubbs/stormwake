@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three/webgpu';
 import { createTrackSample } from '../../../core/types';
+import { FROST_ROUTE_BRANCH } from '../../layouts/frostmaw/routes';
 import { LFrame } from '../dynamic/propGeo';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { aimSpot } from '../kit/types';
@@ -316,6 +317,21 @@ function poleLine(ctx: BuildContext, rnd: () => number, [a, b]: readonly [number
 }
 
 /**
+ * True on the high clifftop that hangs out over the Ice-Bridge Vault's way out: the shelf of land is not seen from beneath, so
+ * whatever lay on it floated in the sky over the bay.
+ */
+function overVaultWayOut(ctx: BuildContext, x: number, y: number, z: number): boolean {
+  const q = createTrackSample();
+  const b = FROST_ROUTE_BRANCH.vault;
+  const length = ctx.spline.length(b);
+  for (let s = length - 200; s <= length; s += 8) {
+    ctx.spline.sampleAt(b, s, 0, q);
+    if (y > q.cy + 25 && (q.cx - x) ** 2 + (q.cz - z) ** 2 < 70 * 70) return true;
+  }
+  return false;
+}
+
+/**
  * What breaks up the snow behind the shore and above the falls: knots of dark rock with snow lying on them, and long wind drifts
  * banked across the field. Kept well back from every channel and seated in the ground.
  */
@@ -336,6 +352,7 @@ export function buildOutcrops(ctx: BuildContext, ranges: ReadonlyArray<readonly 
         const f = mainFrame(ctx, s, side * (c.halfWidth + d), 0);
         const y = ctx.ground.heightAt(f.x, f.z);
         if (!(y > c.cy + 1.4) || sharedOf(ctx).clear.blockedByOthers(f.x, y + 1, f.z, 10, -1, s)) continue;
+        if (overVaultWayOut(ctx, f.x, y, f.z)) continue;
         // never on a brink: a drift laid across the edge of a high snow slope juts out over the drop as a flat wing
         if ([[8, 0], [-8, 0], [0, 8], [0, -8]].some(([dx, dz]) => !(ctx.ground.heightAt(f.x + dx!, f.z + dz!) > y - 7))) continue;
         const rock = ctx.kit.terrain('rock', f.x, f.z);

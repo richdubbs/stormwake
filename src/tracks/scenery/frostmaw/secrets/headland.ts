@@ -536,3 +536,43 @@ export function buildMouthCrags(ctx: BuildContext, clear: Clearance, room: Room,
     cluster(g, x - front.tx * 1.5, front.cy + low! + 1.8, z - front.tz * 1.5, front.rx, front.rz, 3 + Math.floor(rnd() * 4), R!, 2.5 + rnd() * 4, front.cy + 24, rnd);
   });
 }
+
+/**
+ * The hall's way out at route distance `at`: a ragged brow of broken ice and clumps of icicles over the opening, high over the
+ * lane, and stepped crags at its feet where no channel runs, so the shell ends in a broken cave mouth and not in a smooth cut ring.
+ */
+export function buildExitCrags(ctx: BuildContext, clear: Clearance, room: Room, sink: Sink, at: number): void {
+  const rnd = ctx.rng('frost:vault:wayout');
+  const c = cutAt(ctx, room, at);
+  const ice = sink.massif();
+  ice.waterY = -1000;
+  // [lateral, underside over the water, top over the water, radius]
+  const brow: ReadonlyArray<readonly [number, number, number, number]> = [
+    [-14.5, 25.5, 35, 3.6], [-10, 31, 39.5, 4.6], [-5.5, 28.5, 40, 2.8], [-1, 33.5, 41.5, 4.2], [4.5, 29, 41, 3.4], [9, 32, 39, 4.8], [14, 26.5, 36, 3.2],
+  ];
+  brow.forEach(([u, low, top, R], i) => {
+    const fwd = -0.8 + rnd() * 2.6;
+    const x = c.cx + c.rx * u + c.tx * fwd;
+    const z = c.cz + c.rz * u + c.tz * fwd;
+    if (clear.blockedByOthers(x, c.cy + low, z, R, room.branch, c.s)) return;
+    pendant(ice, { x, z, top: c.cy + top + rnd() * 1.5, bottom: c.cy + low, rx: R, rz: R * (0.55 + rnd() * 0.35), yaw: Math.atan2(-c.tz, c.tx), seed: 6100 + i * 13, sides: 8 });
+    const g = sink.paint(ICE.shell[0][2]);
+    g.waterY = c.cy + low - 14;
+    cluster(g, x + c.tx * 1.2, c.cy + low + 1.9, z + c.tz * 1.2, c.rx, c.rz, 2 + Math.floor(rnd() * 5), R * 0.9, 1.6 + rnd() * rnd() * 4, c.cy + 24.4, rnd);
+  });
+  // [route distance past the cut, side, lateral beyond the half width, radius, top over the water]
+  const feet: ReadonlyArray<readonly [number, 1 | -1, number, number, number]> = [
+    [1.5, -1, 4.2, 3.4, 21], [4.5, -1, 6.5, 4.2, 13], [-3, -1, 8, 4.8, 29], [1.5, 1, 4.2, 3.4, 18], [-3.5, 1, 7.5, 4.4, 27],
+  ];
+  feet.forEach(([ds, side, off, R, up], i) => {
+    const f = cutAt(ctx, room, at + ds);
+    const u = side * (f.hw + off);
+    const x = f.cx + f.rx * u;
+    const z = f.cz + f.rz * u;
+    if (clear.blockedColumn(x, z, f.cy - 5, f.cy + up, R * CRAG_REACH + 0.5, room.branch, f.s)) return;
+    crag(ice, {
+      x, z, y0: f.cy - 5, y1: f.cy + up, rx: R, rz: R * (0.8 + rnd() * 0.35), yaw: Math.atan2(-f.tz, f.tx) + rnd() * 0.8 - 0.4, seed: 6300 + i * 17, layers: up > 15 ? 5 : 3, sides: 9,
+      leanX: -f.rx * side * 1.8, leanZ: -f.rz * side * 1.8,
+    });
+  });
+}

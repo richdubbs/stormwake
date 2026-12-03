@@ -12,14 +12,17 @@
  */
 import * as THREE from 'three/webgpu';
 import { FROST_VAULT_LEDGE_M } from '../../../layouts/frostmaw/routes';
+import { clamp } from '../../../../core/math';
 import { createTrackSample } from '../../../../core/types';
+import { fbm3 } from '../../kit/noise';
 import type { BuildContext } from '../../kit/types';
+import { cluster } from '../forms';
 import { shared } from '../kit';
-import { boulder } from '../shapes';
+import { boulder, facets } from '../shapes';
 import { buildHallDetail, kerbRubble } from './detail';
 import { buildMassif } from './exterior';
 import { VAULT_PROFILE, vaultSpan } from './halls';
-import { buildHeadland, buildMouthCrags } from './headland';
+import { buildExitCrags, buildHeadland, buildMouthCrags } from './headland';
 import {
   Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, type Clearance, type Room, type Sink, type RoomBuilder, type ShellOptions,
 } from './kit';
@@ -86,6 +89,8 @@ export const buildIceBridgeVault: RoomBuilder = (ctx, room, shared) => {
   buildMassif(ctx, shared.clear, room, sink, opt);
   buildHallDetail(ctx, shared.clear, room, sink, opt);
   buildMouthCrags(ctx, shared.clear, room, sink);
+  buildExitCrags(ctx, shared.clear, room, sink, to);
+  waterStep(ctx, room);
   kerbRubble(ctx, shared.clear, room, sink, room.mouthS + VAULT_DECK_OVER_M, room.length - 100);
   buildEdges(ctx, shared.clear, room, sink);
   exitBlocks(ctx, shared.clear, room, sink, to);
@@ -123,16 +128,121 @@ function exitBlocks(ctx: BuildContext, clear: Clearance, room: Room, sink: Sink,
     for (const sd of [-1, 1] as const) {
       if (rnd() < 0.34) continue;
       ctx.spline.sampleAt(room.branch, s, 0, q);
-      const big = 0.8 + rnd() * rnd() * 2.6;
+      const big = 0.6 + rnd() * rnd() * 1.9;
       const u = sd * (q.halfWidth + 0.5 + big * 0.9 + rnd() * 1.2);
       const x = q.cx + q.rx * u; const z = q.cz + q.rz * u;
       const y = q.cy + sd * q.halfWidth * q.bankTan + rnd() * rnd() * 4.5;
       if (clear.blockedByOthers(x, y, z, big * 1.4, room.branch, s)) continue;
       e.set(rnd() * 0.7 - 0.35, rnd() * Math.PI, rnd() * 0.7 - 0.35);
-      const g = rnd() < 0.3 ? snow : rnd() < 0.5 ? clearIce : ice;
-      boulder(g, m.compose(new THREE.Vector3(x, y, z), quat.setFromEuler(e), new THREE.Vector3(big * 0.9, big * (0.8 + rnd()), big * 1.2)), s * 3.7 + sd, 0.5);
+      const g = rnd() < 0.12 ? snow : rnd() < 0.5 ? clearIce : ice;
+      boulder(g, m.compose(new THREE.Vector3(x, y, z), quat.setFromEuler(e), new THREE.Vector3(big * 0.9, big * (0.7 + rnd() * 0.8), big * 1.2)), s * 3.7 + sd, 0.66);
     }
   }
+}
+
+type P = [number, number, number];
+
+/** One station of the water step: its profile from under the loop's water up the face and back over the top, and which way is out. */
+interface StepRow { at: P[]; ox: number; oz: number; tx: number; tz: number; low: number }
+
+/** Lay one triangle of the step so that it looks toward `w`. */
+function faced(out: number[], a: P, b: P, c: P, wx: number, wy: number, wz: number): void {
+  const ux = b[0] - a[0]; const uy = b[1] - a[1]; const uz = b[2] - a[2];
+  const vx = c[0] - a[0]; const vy = c[1] - a[1]; const vz = c[2] - a[2];
+  const keep = (uy * vz - uz * vy) * wx + (uz * vx - ux * vz) * wy + (ux * vy - uy * vx) * wz >= 0;
+  out.push(...a, ...(keep ? b : c), ...(keep ? c : b));
+}
+
+function layStep(ctx: BuildContext, run: readonly StepRow[]): void {
+  if (run.length < 2) return;
+  const first = run[0]!; const last = run[run.length - 1]!;
+  const mid = run[run.length >> 1]!.at[1]!;
+  const g = ctx.kit.custom(shared(ctx).stepRock, mid[0], mid[2], true);
+  for (let i = 0; i + 1 < run.length; i++) {
+    const a = run[i]!; const b = run[i + 1]!;
+    const tris: number[] = [];
+    const n = a.at.length;
+    for (let k = 0; k + 1 < n; k++) {
+      // the face looks at the loop, the top up, the back away from it
+      const [wx, wy, wz] = k < n - 3 ? [-a.ox, 0.3, -a.oz] : k === n - 3 ? [0, 1, 0] : [a.ox, 0.4, a.oz];
+      faced(tris, a.at[k]!, b.at[k]!, a.at[k + 1]!, wx, wy, wz);
+      faced(tris, a.at[k + 1]!, b.at[k]!, b.at[k + 1]!, wx, wy, wz);
+    }
+    g.waterY = (a.low + b.low) / 2;
+    facets(g, new THREE.Matrix4(), tris);
+  }
+  for (const [row, way] of [[first, -1], [last, 1]] as const) {
+    const tris: number[] = [];
+    for (let k = 1; k + 1 < row.at.length; k++) faced(tris, row.at[0]!, row.at[k]!, row.at[k + 1]!, row.tx * way, 0, row.tz * way);
+    g.waterY = row.low;
+    facets(g, new THREE.Matrix4(), tris);
+  }
+}
+
+/**
+ * Where the loop runs in beside the vault the vault's water lies higher than its own, and ends over it as a thin sheet with a dark
+ * slot under the edge. A broken face of dark rock fills it, from under the loop's water up to the sheet, along the loop's edge and
+ * never in its lane; where the sheet does not reach it, it stands up as a ragged snow-covered kerb. Rocks and ice lie at its foot.
+ */
+function waterStep(ctx: BuildContext, room: Room): void {
+  const rnd = ctx.rng('frost:vault:step');
+  const q = createTrackSample(); const m = createTrackSample(); const hit = createTrackSample();
+  const route: Array<{ x: number; y: number; z: number; rx: number; rz: number; hw: number; bank: number }> = [];
+  for (let s = room.length - 250; s <= room.length; s += 2) {
+    ctx.spline.sampleAt(room.branch, s, 0, q);
+    route.push({ x: q.cx, y: q.cy, z: q.cz, rx: q.rx, rz: q.rz, hw: q.halfWidth, bank: q.bankTan });
+  }
+  const mainAt = (s: number): number => { ctx.spline.sampleAt(room.branch, s, 0, q); ctx.spline.project(q.cx, q.cy, q.cz, null, hit); return hit.mainS; };
+  const to = mainAt(room.length - 54);
+  const m4 = new THREE.Matrix4(); const quat = new THREE.Quaternion(); const e = new THREE.Euler();
+  let run: StepRow[] = [];
+  let k = 0;
+  for (let s = mainAt(room.length - 236); s < to; s += 1.9 + rnd() * 1.5, k++) {
+    ctx.spline.sampleAt(0, s, 0, m);
+    const mine = route[route.length >> 1]!;
+    const side = (mine.x - m.cx) * m.rx + (mine.z - m.cz) * m.rz < 0 ? -1 : 1;
+    const ox = m.rx * side; const oz = m.rz * side;
+    const ex = m.cx + ox * m.halfWidth; const ez = m.cz + oz * m.halfWidth;
+    const low = m.cy + side * m.halfWidth * m.bankTan;
+    let near = route[0]!;
+    const px = ex + ox * 1.6; const pz = ez + oz * 1.6;
+    for (const r of route) if ((r.x - px) ** 2 + (r.z - pz) ** 2 < (near.x - px) ** 2 + (near.z - pz) ** 2) near = r;
+    const across = (px - near.x) * near.rx + (pz - near.z) * near.rz;
+    const high = near.y + clamp(across, -near.hw, near.hw) * near.bank;
+    if (high - low < 0.5) { layStep(ctx, run); run = []; continue; }
+    const under = Math.abs(across) < near.hw + 1.2;
+    const top = under ? high - 0.3 : high + 0.2 + fbm3(s * 0.17, 3.1, 0.7, 2) * 1.8;
+    const rise = top - low;
+    const profile: Array<readonly [out: number, y: number]> = [
+      [0.3, low - 3], [0.35 + rnd() * 1.1, low + 0.05 + rnd() * 0.4], [0.4 + rnd() * 1.7, low + rise * (0.32 + rnd() * 0.22)],
+      [0.35 + rnd() * 0.9, low + rise * (0.62 + rnd() * 0.2)], [0.45 + rnd() * 1.3, top],
+      ...(under ? [[2.4 + rnd(), top - 1.3], [3.4, low - 3]] as const : [[2.8 + rnd() * 2.2, top - 0.1 - rnd() * 0.5], [5.4, low - 3]] as const),
+    ];
+    const row: StepRow = {
+      ox, oz, tx: m.tx, tz: m.tz, low,
+      at: profile.map(([o, y], c): P => {
+        const slip = c === 0 || c === profile.length - 1 ? 0 : (rnd() - 0.5) * 1.3;
+        return [ex + ox * o + m.tx * slip, y, ez + oz * o + m.tz * slip];
+      }),
+    };
+    run.push(row);
+    // meltwater frozen where it ran over the lip: bunches of icicles of no one length hang down the face, so no straight edge shows
+    if (under && k % 2 === 0) {
+      const o = 0.12 + rnd() * 0.3;
+      const frost = ctx.kit.customTerrain(shared(ctx).drape, ex, ez);
+      frost.waterY = low;
+      cluster(frost, ex + ox * o, high - 0.15, ez + oz * o, m.tx, m.tz, 3 + Math.floor(rnd() * 6), 1.4 + rnd() * 1.4, Math.min(rise + 0.5, 1.2 + rnd() * rnd() * 5), low + 0.05, rnd);
+    }
+    if (k % 3 === 1) {
+      const big = 0.5 + rnd() * rnd() * 1.1;
+      const o = big * 1.2 + 0.3;
+      const g = rnd() < 0.35 ? ctx.kit.custom(shared(ctx).ice, ex, ez, false) : ctx.kit.terrain('rock', ex, ez);
+      g.waterY = low;
+      e.set(rnd() * 0.7 - 0.35, rnd() * Math.PI, rnd() * 0.7 - 0.35);
+      boulder(g, m4.compose(new THREE.Vector3(ex + ox * o, low + big * 0.1, ez + oz * o), quat.setFromEuler(e), new THREE.Vector3(big, big * (0.5 + rnd() * 0.5), big * 1.15)), s * 2.3, 0.62);
+    }
+  }
+  layStep(ctx, run);
 }
 
 /** The height of the ledge over the main's water, repeated for the tests. */

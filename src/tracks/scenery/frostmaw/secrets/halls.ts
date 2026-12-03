@@ -18,8 +18,11 @@ export type Span = readonly [s0: number, s1: number];
 
 /** The Meltwater Veil's hall: from just past its fall to where both walls still stand. */
 export const veilSpan = (fallS: number, length: number): Span => [Math.max(0, fallS + 3), length - 138];
-/** The Ice-Bridge Vault's hall: from its mouth to short of the way out. */
-export const vaultSpan = (mouthS: number, length: number): Span => [Math.max(0, mouthS - 4), length - 70];
+/**
+ * The Ice-Bridge Vault's hall: from its mouth to where the loop's water begins to run into the route's side. Carried on beyond
+ * that, the loop's clear water takes the whole near wall away and the far wall and roof stand over the bay as a bare lit hood.
+ */
+export const vaultSpan = (mouthS: number, length: number): Span => [Math.max(0, mouthS - 4), length - 164];
 /** The Blue Crevasse: from its mouth to short of the way out. */
 export const crevasseSpan = (mouthS: number, length: number): Span => [Math.max(0, mouthS - 6), length - 60];
 

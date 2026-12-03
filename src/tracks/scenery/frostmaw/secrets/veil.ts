@@ -11,18 +11,21 @@
  * CLUE: `frost:veil:frame`, the arch of ice round the fall (the spray is `frost:veil:spray`).
  */
 import * as THREE from 'three/webgpu';
+import { createTrackSample } from '../../../../core/types';
 import { GeoBuilder, xf } from '../../kit/GeoBuilder';
 import { fbm3 } from '../../kit/noise';
 import type { BuildContext } from '../../kit/types';
 import { rockBlob } from '../../dynamic/propGeo';
+import { cluster } from '../forms';
 import { shared as courseShared } from '../kit';
-import { boulder } from '../shapes';
+import { boulder, facets } from '../shapes';
 import { buildHallDetail, hangIcicle } from './detail';
 import { MouthWall } from './doorway';
 import { VEIL_PROFILE, veilSpan } from './halls';
 import { buildMassif } from './exterior';
 import {
-  Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, makeProp, roomMaterials, wallFrame, type RoomBuilder, type ShellOptions,
+  Owned, addLights, archSegs, buildEdges, buildShell, cullAsRoom, kitSink, makeProp, roomMaterials, rowAt, wallFrame,
+  type Room, type RoomBuilder, type ShellOptions,
 } from './kit';
 
 /** The arch round the fall: its feet stand `extra` m past the fall's edges, its span `over` m above its top (sizes in m). */
@@ -51,6 +54,7 @@ export const buildMeltwaterVeil: RoomBuilder = (ctx, room, shared) => {
   const face = new MouthWall(ctx, shared.clear, room);
   const here = wallFrame(ctx, room, (face.s0 + face.s1) / 2, 0, 0);
   face.build(ctx.kit.terrain('yachtWhite', here.x, here.z), null);
+  overDoor(ctx, room, from, fallH + 1.4);
 
   // the broken arch round the fall: a thick noisy tube from a foot on one side, over the fall, down to the other
   const rnd = ctx.rng('frost:veil:frame');
@@ -118,6 +122,60 @@ export const buildMeltwaterVeil: RoomBuilder = (ctx, room, shared) => {
   ctx.lights.add({ x: glow.x, y: glow.y, z: glow.z, color: '#7fe6ff', intensity: 1800, distance: 70 });
   cullAsRoom(ctx, own, 520);
 };
+
+/**
+ * The ice over the door: the hall behind stands far taller than the fall, and through a mouth of its own height its lit roof hung
+ * over the arch as a smooth dome. A broken face of the glacier closes the mouth at route distance `s` from the roof down to
+ * `low` metres over the water, bulging and ragged, with icicles along its lower edge. It looks out of the door only.
+ */
+function overDoor(ctx: BuildContext, room: Room, s: number, low: number): void {
+  const rnd = ctx.rng('frost:veil:brow');
+  const row = rowAt(ctx, room.branch, s, VEIL_PROFILE, archSegs(ctx));
+  const q = createTrackSample();
+  ctx.spline.sampleAt(room.branch, s, 0, q);
+  const tx = q.tx; const tz = q.tz;
+  const roof = row.section.verts.filter((v) => v.h > low - 1.5);
+  if (roof.length < 4) return;
+  // [share of the way down from the roof to the foot of the face, how far it stands out of the door]; the top is run up and
+  // back into the massif over the mouth, so no sliver of sky or hall shows between them
+  const DROP: ReadonlyArray<readonly [number, number]> = [[-0.3, -1.4], [0, 0.4], [0.28, 1.5], [0.54, 0.8], [0.79, 2.1], [1, 0.9]];
+  const columns = roof.map((v, i) => {
+    const end = i === 0 || i === roof.length - 1;
+    const foot = Math.min(v.h, low + (fbm3(v.u * 0.31, 2.3, s, 2) - 0.5) * 5 + (rnd() - 0.5) * 1.6);
+    const wide = v.u * (end ? 1.1 : 1.06);
+    return DROP.map(([k, out]): [number, number, number] => {
+      const h = v.h + (k < 0 ? -k * 8 : (foot - v.h) * k) + (k > 0 && k < 1 ? (rnd() - 0.5) * 1.4 : 0);
+      const u = wide + (end || k < 0 ? 0 : (rnd() - 0.5) * 1.1);
+      const a = out < 0 ? out : end ? 0.2 : out * (0.5 + rnd());
+      return [row.cx + row.rx * u - tx * a, row.cy + h, row.cz + row.rz * u - tz * a];
+    });
+  });
+  const here = columns[columns.length >> 1]![0]!;
+  const g = ctx.kit.terrain('yachtWhite', here[0], here[2]);
+  g.waterY = row.cy;
+  // one winding over the whole face, taken from the way it looks on balance: judged triangle by triangle, its ledges were
+  // turned over and showed as holes
+  const wound: Array<[number, number, number][]> = [];
+  for (let i = 0; i + 1 < columns.length; i++) {
+    for (let k = 0; k + 1 < DROP.length; k++) {
+      wound.push([columns[i]![k]!, columns[i + 1]![k]!, columns[i]![k + 1]!], [columns[i]![k + 1]!, columns[i + 1]![k]!, columns[i + 1]![k + 1]!]);
+    }
+  }
+  let vote = 0;
+  for (const [a, b, c] of wound) {
+    const nx = (b![1] - a![1]) * (c![2] - a![2]) - (b![2] - a![2]) * (c![1] - a![1]);
+    const nz = (b![0] - a![0]) * (c![1] - a![1]) - (b![1] - a![1]) * (c![0] - a![0]);
+    vote -= nx * tx + nz * tz;
+  }
+  facets(g, new THREE.Matrix4(), wound.flatMap(([a, b, c]) => (vote >= 0 ? [...a!, ...b!, ...c!] : [...a!, ...c!, ...b!])));
+  const ice = ctx.kit.customTerrain(courseShared(ctx).drape, here[0], here[2]);
+  ice.waterY = row.cy;
+  for (let i = 1; i + 1 < columns.length; i += 2) {
+    const p = columns[i]![DROP.length - 1]!;
+    if (Math.abs(roof[i]!.u) > row.hw) continue;
+    cluster(ice, p[0] - tx * 0.3, p[1] + 0.3, p[2] - tz * 0.3, row.rx, row.rz, 2 + Math.floor(rnd() * 5), 1.4 + rnd() * 1.6, 0.8 + rnd() * rnd() * 3.6, row.cy + 11, rnd);
+  }
+}
 
 /**
  * The low sill between the veil's mouth and the loop beside it, buried under broken ice: snow-capped, clear and glacier blocks
