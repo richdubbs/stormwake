@@ -3,15 +3,21 @@
  * is a low court that climbs to the upper city behind it. Left bare, that ground read as a great dark quilt thrown over hills, so
  * it is built: separate low blocks with parapets, water tanks, plant units, ducts and stair huts; a long glazed vault over the
  * mall's far wing; and taller blocks stepping up the rise behind. Nothing stands in a channel or over a hidden route's water.
+ *
+ * The same blocks, smaller, are terraced up the steep bank on the right of the main loop before the underpass (main s 2380 to
+ * 2448), where the painted ground alone read as one dark slab hanging over the edge.
  */
 import type { SceneryModule } from '../kit/types';
 import { leanAt, L, staticDraw, type Draw, type LayerId, type PaintName } from './city/draw';
 import { frame, part, type Glow } from './city/models';
 import { PAL, clearOf } from './kit';
+import { frameAt } from './secrets/kit';
 import { NEON_PAINTS, NEON_HEX } from './blocks';
 
 /** The built area in world metres: x from the highway's arcade eastwards, z along the highway; blocks stand on a grid of CELL. */
 export const COURT_AREA = { x0: 42, x1: 108, z0: -846, z1: -704, cell: 13.2, high: 74 } as const;
+/** The terraced bank before the underpass: main-loop stations, and offsets beyond the right edge of the channel (m). */
+export const RISE_BANK = { s0: 2384, s1: 2448, step: 10.5, offsets: [17, 29, 41] } as const;
 /** The glazed vault over the mall's far wing: centre, length along z, half width, rise. */
 export const COURT_VAULT = { x: 52.5, z: -776, length: 28, half: 5.4, rise: 3.6 } as const;
 
@@ -50,7 +56,7 @@ function roofThing(draw: Draw, glow: Glow, kind: number, x: number, y: number, z
   }
 }
 
-function block(draw: Draw, glow: Glow, r: () => number, x: number, z: number, w: number, d: number, base: number, top: number, rich: boolean, low: boolean): void {
+function block(draw: Draw, glow: Glow, r: () => number, x: number, z: number, w: number, d: number, base: number, top: number, rich: boolean, low: boolean, toward: -1 | 1 = -1): void {
   const [layer, paint] = FACES[Math.floor(r() * FACES.length)]!;
   const u = Math.floor(r() * 8) * 2.4;
   const h = top - base;
@@ -65,13 +71,13 @@ function block(draw: Draw, glow: Glow, r: () => number, x: number, z: number, w:
   const first = Math.floor(r() * 4);
   roofThing(draw, glow, first, x - w * 0.18, top, z - d * 0.2, r);
   if (rich) roofThing(draw, glow, (first + 1 + Math.floor(r() * 3)) % 4, x + w * 0.2, top, z + d * 0.22, r);
-  // a neon line under the coping toward the highway, and on the tall ones a lit board
+  // a neon line under the coping toward the water, and on the tall ones a lit board
   const neon = NEON_PAINTS[Math.floor(r() * NEON_PAINTS.length)]!;
   const hex = NEON_HEX[neon] ?? PAL.ice;
-  if (r() < 0.55) leanAt(glow(hex, 1.8, x, z), x - w / 2 - 0.21, top + 0.34, z, 0.1, 0.12, d * 0.86);
+  if (r() < 0.55) leanAt(glow(hex, 1.8, x, z), x + toward * (w / 2 + 0.21), top + 0.34, z, 0.1, 0.12, d * 0.86);
   if (!low && r() < 0.5) {
-    draw.box(L.plain, 'black', x - w / 2 - 0.22, top - 2.4, z, 0.16, 2.3, d * 0.62 + 0.3);
-    draw.panel(L.signs, neon, x - w / 2 - 0.32, top - 3.45, z, -1, 0, d * 0.62, 2.1, Math.floor(r() * 4), Math.floor(r() * 4), 1 / 2.1);
+    draw.box(L.plain, 'black', x + toward * (w / 2 + 0.22), top - 2.4, z, 0.16, 2.3, d * 0.62 + 0.3);
+    draw.panel(L.signs, neon, x + toward * (w / 2 + 0.32), top - 3.45, z, toward, 0, d * 0.62, 2.1, Math.floor(r() * 4), Math.floor(r() * 4), 1 / 2.1);
   }
   if (!low && r() < 0.35) {
     draw.box(L.plain, 'steel', x, top + 2.6, z, 0.16, 5.2, 0.16);
@@ -154,6 +160,24 @@ export const buildKowloonCourt: SceneryModule = (ctx) => {
       const top = found.hi + (high ? 4.5 + tall * 9.5 : 1.4 + tall * tall * 4.6);
       if (clear.blocked(bx, top, bz, Math.max(w, d) / 2)) continue;
       block(draw, glow, r, bx, bz, w, d, found.lo - 1.5, top, rich, !high);
+    }
+  }
+  // the terraced bank before the underpass: low houses with lit doors and roof plant stepping up the rise, clear of every channel
+  const b = ctx.rng('kowloon:risebank');
+  const B = RISE_BANK;
+  for (let s = B.s0, i = 0; s <= B.s1; s += B.step, i++) {
+    const edge = frameAt(ctx, 0, s, 0, 0);
+    for (let k = 0; k < B.offsets.length; k++) {
+      const u = edge.halfWidth + B.offsets[k]! + (i % 2) * 3 + (b() - 0.5) * 2;
+      const p = frameAt(ctx, 0, s + (b() - 0.5) * 2, u, 0);
+      const w = 5.6 + b() * 2.8; const d = 5.6 + b() * 2.8; const roll = b();
+      if (ctx.q.quality === 'medium' && roll < 0.35) continue;
+      const found = site(p.x, p.z, w, d, 0);
+      // only on the bank that climbs out of the water, and never on a drop too tall for a house this small
+      if (!found || found.lo < edge.y - 1 || found.hi - found.lo > 9) continue;
+      const top = found.hi + 1.6 + b() * 3.2;
+      if (clear.blocked(p.x, top, p.z, Math.max(w, d) / 2)) continue;
+      block(draw, glow, b, p.x, p.z, w, d, found.lo - 1.2, top, false, true, 1);
     }
   }
 };

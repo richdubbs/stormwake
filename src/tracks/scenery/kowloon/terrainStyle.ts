@@ -284,7 +284,7 @@ export const kowloonTerrainStyle: TerrainStyle = {
   crossSection(quality) {
     if (quality === 'high') return { Ns: 6, Nf: 7 };
     if (quality === 'medium') return { Ns: 3, Nf: 5 };
-    return quality === 'low' ? { Ns: 3, Nf: 3 } : null;
+    return quality === 'low' ? { Ns: 3, Nf: 3 } : { Ns: 8, Nf: 11 };
   },
 
   backdrop: { kind: 'ring', material: 'concrete', accent: 'concrete', minH: 150, maxH: 420, near: 900, far: 1800, count: 0 },
