@@ -6,8 +6,8 @@
  *
  *   stone, s 764    a steel highway off-ramp tipped into the flood: asphalt deck, side girders, braced piles, a lit lip
  *   stone, s 1024   a slab of the collapsed flyover: lane paint, broken thick edges, bent reinforcing bar
- *   railcar         two derailed metro cars lying on their sides: lit windows, doors, bogies; after the collapse, the
- *                   monorail's fallen track beam with its rails
+ *   railcar         a derailed metro train, the boat on its roofs: lit windows and doors above the water, bellows, cabs; after
+ *                   the collapse, the monorail's fallen track beam with its rails
  *   wood            a floating shipping container, its corrugated lid the deck
  *   barge           a section of the freighter's hatch deck: plate, painted edges, coamings, a lit lip
  */
@@ -79,8 +79,8 @@ function lights(k: Kit, edge: string, lip: string, w: number, broken = false): v
   for (let i = 0; i < n; i++) lamp(k.glow, k.m, lip, 3.4, ((i + 0.5) / n - 0.5) * w * 2, H - 0.16, -len / 2 - 0.08, (w * 2 / n) * 0.56, 0.2, 0.12);
 }
 
-/** Foam where the ramp cuts the water: down both flanks and across the lip. */
-function wake(k: Kit, w: number): void {
+/** Foam where the ramp cuts the water: down both flanks and across the lip; `half` is the half-width of the foam line. */
+function wake(k: Kit, w: number, half = 0.7): void {
   const { L: len } = k.r;
   const e = k.m.elements;
   const line = (pts: Array<[number, number]>): void => {
@@ -90,7 +90,7 @@ function wake(k: Kit, w: number): void {
       v.set(x, 0.06, z).applyMatrix4(k.m);
       P.set([v.x, v.y, v.z], i * 3);
       const along = Math.abs((pts[pts.length - 1]![0] - pts[0]![0])) > Math.abs(pts[pts.length - 1]![1] - pts[0]![1]);
-      const sx = along ? 0 : 0.7; const sz = along ? 0.7 : 0;
+      const sx = along ? 0 : half; const sz = along ? half : 0;
       S.set([e[0]! * sx + e[8]! * sz, 0, e[2]! * sx + e[10]! * sz], i * 3);
     });
     k.r.foam.add(P, S, 0.5);
@@ -226,121 +226,167 @@ function slabRamp(k: Kit): void {
 }
 
 /**
- * Two cars of a derailed metro train lying on their sides in the flood, side by side, and the boat runs up them: what faces the
- * sky is the whole side of each car (roof edge rolling away at the middle, upper panel, the row of lit windows, the doors,
- * the livery stripe, the underframe), the bogies and their wheels stick out sideways into the water, the driving cab is at the
- * foot and the torn gangway ends with their tail lamps under the lip.
+ * A derailed metro train in the flood, two trains of cars side by side, nose up: the boat runs over their ROOFS. The deck is
+ * dim roof sheet with its ribs, cooler units and pantograph wells; at both sides the roof rolls over its shoulder into the car's
+ * flank, with the row of lit windows, the doors and the livery stripe just above the water; the cars part at bellows
+ * gangways, the cab with its wrapped screen and head lamps is at the lip, and a bogie thrown clear lies by the foot.
  */
 function trainRamp(k: Kit): void {
   const { W, L: len, H, rnd } = k.r;
   const w = W / 2;
   const slope = Math.atan2(H, len);
   const foot = len / 2; const tip = -len / 2;
-  /** The car side's bands across, as distance t from the middle of the ramp. */
-  const T = { gut: 0.26, roof: 1.3, glass0: 2.05, glass1: 3.95, stripe: 4.5, skirt: 5.42 };
-  const band = (s: 1 | -1, layer: LayerId, paint: PaintName, t0: number, t1: number, z0: number, z1: number, lift = 0, u = 0, v = 0): void => {
-    deck(k, layer, paint, Math.min(s * t0, s * t1), Math.max(s * t0, s * t1), z0, z1, lift, u, v);
+  const rich = !k.draw.lite;
+  /** The flank's plane beyond the deck, and its bands as depths under the deck. */
+  const side = w + 0.55;
+  const D = { eave: 0.5, win0: 0.66, win1: 1.42, stripe0: 1.52, stripe1: 1.74, skirt: 2.55, under: 3.5 };
+  const CAB = 3.6;
+  const strip = (layer: LayerId, paint: PaintName, x0: number, x1: number, z0: number, z1: number, lift = 0, u = 0, v = 0): void => deck(k, layer, paint, x0, x1, z0, z1, lift, u, v);
+  /** A lit pane on a flank, between depths d0 and d1 under the deck and from z0 down to z1. */
+  const pane = (s: 1 | -1, color: string, intensity: number, d0: number, d1: number, z0: number, z1: number): void => {
+    lamp(k.glow, k.m, color, intensity, s * (side + 0.045), k.y((z0 + z1) / 2) - (d0 + d1) / 2, (z0 + z1) / 2, 0.02, d1 - d0, (z0 - z1) * Math.hypot(1, H / len), 0, slope);
   };
-  const pane = (s: 1 | -1, color: string, intensity: number, t0: number, t1: number, z0: number, z1: number, lift: number): void => {
-    lamp(k.glow, k.m, color, intensity, s * (t0 + t1) / 2, k.y((z0 + z1) / 2) + lift, (z0 + z1) / 2, t1 - t0, 0.012, (z0 - z1) * Math.hypot(1, H / len), 0, slope);
-  };
+  const side1 = (s: 1 | -1, layer: LayerId, paint: PaintName, d0: number, d1: number, z0: number, z1: number, out = 0): void => flank(k, layer, paint, s * (side + out), s, d0, d1, z0, z1);
   // the seam where the two roofs are crushed together: black, a few cm down, with torn cable lying along it
-  deck(k, L.plain, 'black', -T.gut, T.gut, foot, tip, -0.042);
+  deck(k, L.plain, 'black', -0.4, 0.4, foot, tip, -0.042);
   for (let z = foot - 1.5, i = 0; z > tip + 4; z -= 4.6, i++) {
-    const x = (rnd() - 0.5) * 0.3; const x1 = (rnd() - 0.5) * 0.3;
+    const x = (rnd() - 0.5) * 0.28; const x1 = (rnd() - 0.5) * 0.28;
     member(k.draw, k.m, L.plain, i % 3 === 0 ? 'orange' : 'silver', [x, k.y(z) - 0.012, z], [x1, k.y(z - 3.4) - 0.012, z - 3.4], 0.07);
   }
   for (const s of [-1, 1] as const) {
-    // the roof turning away into that seam (its curve told by the paint, darker toward the middle), with its ribs
-    const roll: ReadonlyArray<readonly [number, number]> = [[T.roof, 0], [0.86, 0.01], [0.54, 0.022], [T.gut, 0.042]];
-    const turn: PaintName[] = ['grey', 'steel', 'charcoal'];
+    const span = (a: number, b: number): [number, number] => [Math.min(s * a, s * b), Math.max(s * a, s * b)];
+    /** Where this side's two cars part. */
+    const gap = s < 0 ? 1.6 : -2.8;
+    // ── the roof: dim sheet, darker toward both gutters, long ribs, the cooler units and a pantograph well on each car
+    strip(L.plain, 'silver', ...span(0.4, 0.54), foot, tip, 0.02);
+    strip(L.hull, 'charcoal', ...span(0.54, 0.95), foot, tip, 0, 2, s);
+    strip(L.hull, 'grey', ...span(0.95, 4.95), foot, tip, 0, 0, s);
+    strip(L.plain, 'silver', ...span(4.95, 5.1), foot, tip, 0.016);
+    strip(L.hull, 'busRed', ...span(5.1, 5.62), foot, tip, 0.004, 1, s);
+    strip(L.hull, 'slate', ...span(5.62, w), foot, tip, 0, 4, s);
+    for (const x of [1.35, 4.35]) strip(L.plain, 'charcoal', ...span(x, x + 0.1), foot, tip, 0.012);
+    // the red cap of the end car where it dips into the water
+    strip(L.plain, 'busRed', ...span(0.54, 4.95), foot, foot - 1.5, 0.014);
+    for (const [from, to] of [[foot - 0.5, gap + 0.8], [gap - 0.8, tip + CAB + 0.2]] as const) {
+      const room = from - to;
+      if (room < 4) continue;
+      // two cooler units: a framed block of louvres, flush with the sheet
+      for (const f of [0.24, 0.74]) {
+        const z = from - room * f; const h = Math.min(2.5, room * 0.3);
+        strip(L.plain, 'black', ...span(1.8, 3.95), z + h / 2, z - h / 2, 0.016);
+        strip(L.shutter, 'silver', ...span(1.96, 3.79), z + h / 2 - 0.14, z - h / 2 + 0.14, 0.026);
+        if (rich) for (const x of [2.3, 3.2]) strip(L.plain, 'black', ...span(x, x + 0.24), z + h / 2 - 0.3, z - h / 2 + 0.3, 0.034);
+      }
+      // the pantograph's well and what is left of it, folded flat
+      const z = from - room * 0.49;
+      strip(L.corrugated, 'charcoal', ...span(2.1, 3.65), z + 0.9, z - 0.9, 0.012);
+      member(k.draw, k.m, L.plain, 'silver', [s * 2.25, k.y(z + 0.8) + 0.024, z + 0.8], [s * 3.5, k.y(z - 0.75) + 0.024, z - 0.75], 0.09, 0.035);
+      member(k.draw, k.m, L.plain, 'silver', [s * 3.5, k.y(z + 0.8) + 0.024, z + 0.8], [s * 2.25, k.y(z - 0.75) + 0.024, z - 0.75], 0.09, 0.035);
+    }
+    // the bellows between the two cars, across the roof, between the two car ends and their tail marks
+    strip(L.plain, 'black', ...span(0.4, w), gap + 0.62, gap - 0.62, 0.034);
+    for (const dz of [0.36, 0, -0.36]) strip(L.plain, 'charcoal', ...span(0.5, w - 0.05), gap + dz + 0.08, gap + dz - 0.08, 0.043);
+    for (const dz of [0.74, -0.74]) {
+      strip(L.plain, 'silver', ...span(0.4, w), gap + dz + 0.1, gap + dz - 0.1, 0.03);
+      for (const x of [1.0, 5.35]) lamp(k.glow, k.m, '#ff3a2a', 2.2, s * x, k.y(gap + dz * 1.4) + 0.036, gap + dz * 1.4, 0.34, 0.012, 0.14, 0, slope);
+    }
+    // ── the shoulder: the roof rolling over into the flank
+    const roll: ReadonlyArray<readonly [number, number]> = [[w - 0.02, 0.004], [w + 0.22, 0.07], [w + 0.41, 0.2], [side, D.eave]];
+    const turn: PaintName[] = ['grey', 'steel', 'steel'];
     for (let i = 0; i < roll.length - 1; i++) {
       const [x0, d0] = roll[i]!; const [x1, d1] = roll[i + 1]!;
-      face(k.draw, k.m, L.hull, turn[i]!, [s * x0, k.y(foot) - d0, foot], [s * x0, k.y(tip) - d0, tip], [s * x1, k.y(foot) - d1, foot], [s * x1, k.y(tip) - d1, tip], [-s * (d1 - d0), x0 - x1, 0], [0, i, len, i + 1]);
+      face(k.draw, k.m, L.hull, turn[i]!, [s * x0, k.y(foot) - d0, foot], [s * x0, k.y(tip) - d0, tip], [s * x1, k.y(foot) - d1, foot], [s * x1, k.y(tip) - d1, tip], [s * (d1 - d0), x1 - x0, 0], [0, i * 0.3, len, i * 0.3 + 0.3]);
     }
-    for (let z = foot - 2.2; z > tip + 1; z -= 2.4) member(k.draw, k.m, L.plain, 'black', [s * T.roof, k.y(z) + 0.014, z], [s * 0.4, k.y(z) - 0.012, z], 0.13, 0.05);
-    // the side of the car: panels, window band, livery, underframe
-    band(s, L.hull, 'panelWhite', T.roof, T.glass0, foot, tip, 0, 0, s);
-    band(s, L.plain, 'grey', T.glass0, T.glass1, foot, tip, 0.002);
-    band(s, L.plain, 'busRed', T.glass1, T.stripe, foot, tip, 0.004);
-    band(s, L.hull, 'panelWhite', T.stripe, T.skirt, foot, tip, 0, 3, s);
-    band(s, L.plain, 'black', T.skirt, w, foot, tip, 0.002);
-    band(s, L.plain, 'steel', T.roof - 0.05, T.roof + 0.06, foot, tip, 0.03);
-    band(s, L.plain, 'yellow', T.stripe + 0.12, T.stripe + 0.24, foot, tip, 0.012);
-    // doors in pairs of leaves, windows between them
-    const doors = [foot - 7.4, foot - 15.2, foot - 23.0];
+    // ── the flank: rain strip, window band, livery stripe, lower panel, skirt and the underframe into the water
+    side1(s, L.plain, 'silver', D.eave, D.win0, foot, tip, 0.004);
+    side1(s, L.plain, 'black', D.win0, D.win1, foot, tip);
+    side1(s, L.hull, 'panelWhite', D.win1, D.stripe0, foot, tip);
+    side1(s, L.plain, 'busRed', D.stripe0, D.stripe1, foot, tip, 0.008);
+    side1(s, L.hull, 'white', D.stripe1, D.skirt, foot, tip);
+    side1(s, L.hull, 'charcoal', D.skirt, D.under, foot, tip, -0.12);
+    // windows between the doors, bay by bay: lit, some with a seat back or a hanging strap against the light, some dark or smashed
+    const doors = s < 0 ? [foot - 4.2, foot - 10.2, gap - 3.6, gap - 8.2] : [foot - 3.4, foot - 10.4, gap - 3.4, tip + CAB + 2.6];
+    const taken: Array<[number, number]> = [[gap + 0.62, gap - 0.62], [tip + CAB, tip], ...doors.map((z) => [z + 0.8, z - 0.8] as [number, number])];
+    const free = (a: number, b: number): boolean => taken.every(([t0, t1]) => b >= t0 || a <= t1);
+    for (let z = foot - 0.4; z - 1.3 > tip + CAB; z -= 1.55) {
+      const z0 = z; const z1 = z - 1.3;
+      if (!free(z0, z1)) continue;
+      const r = rnd();
+      if (r < 0.74) {
+        pane(s, r < 0.58 ? '#ffd9a0' : '#bfe9ff', r < 0.58 ? 1.25 : 0.9, D.win0 + 0.09, D.win1 - 0.08, z0 - 0.07, z1 + 0.07);
+        side1(s, L.plain, 'charcoal', D.win0 + 0.06, D.win1 - 0.05, (z0 + z1) / 2 + 0.035, (z0 + z1) / 2 - 0.035, 0.07);
+        if (rich && r < 0.4) side1(s, L.plain, 'charcoal', D.win1 - 0.34, D.win1 - 0.08, z0 - 0.2, z0 - 0.5, 0.068);
+      } else if (rich) {
+        // a smashed one: shards of light along its frame
+        for (let c = 0; c < 2; c++) member(k.draw, k.m, L.plain, 'silver', [s * (side + 0.02), k.y(z0) - D.win0 - rnd() * 0.7, z0 - 0.1], [s * (side + 0.02), k.y(z1) - D.win0 - rnd() * 0.7, z1 + 0.1], 0.04, 0.025);
+      }
+    }
+    // pairs of sliding doors, a yellow surround, their own tall windows
     for (const z of doors) {
-      band(s, L.plain, 'black', T.roof + 0.14, T.skirt - 0.05, z, z - 2.4, 0.019);
-      for (const dz of [0.13, 1.25]) {
-        band(s, L.shutter, 'panelWhite', T.roof + 0.26, T.skirt - 0.17, z - dz, z - dz - 1.02, 0.026, dz, 0);
-        band(s, L.plain, 'black', T.glass0 + 0.02, T.glass1 - 0.02, z - dz - 0.13, z - dz - 0.89, 0.033);
-        pane(s, '#ffd9a0', 0.95, T.glass0 + 0.16, T.glass1 - 0.16, z - dz - 0.23, z - dz - 0.79, 0.039);
-      }
-      band(s, L.hazard, 'concrete', T.skirt - 0.04, T.skirt + 0.2, z, z - 2.4, 0.04);
-    }
-    const bays: Array<[number, number]> = [[foot - 3.9, doors[0]! + 0.25], [doors[0]! - 2.65, doors[1]! + 0.25], [doors[1]! - 2.65, doors[2]! + 0.25], [doors[2]! - 2.65, tip + 0.35]];
-    for (const [from, to] of bays) {
-      const n = Math.max(1, Math.round((from - to) / 2.4));
-      const step = (from - to) / n;
-      for (let i = 0; i < n; i++) {
-        const z0 = from - i * step - 0.16; const z1 = from - (i + 1) * step + 0.16;
-        if (z0 - z1 < 0.5) continue;
-        band(s, L.plain, 'black', T.glass0 + 0.1, T.glass1 - 0.1, z0, z1, 0.012);
-        const roll01 = rnd();
-        if (roll01 < 0.72) {
-          pane(s, roll01 < 0.55 ? '#ffd9a0' : '#bfe9ff', roll01 < 0.55 ? 0.95 : 0.7, T.glass0 + 0.24, T.glass1 - 0.24, z0 - 0.14, z1 + 0.14, 0.022);
-          // the glazing bar and a pair of seat backs against the light
-          band(s, L.plain, 'charcoal', (T.glass0 + T.glass1) / 2 - 0.05, (T.glass0 + T.glass1) / 2 + 0.05, z0 - 0.1, z1 + 0.1, 0.032);
-          band(s, L.plain, 'charcoal', T.glass1 - 0.72, T.glass1 - 0.26, z0 - 0.4, z0 - 0.72, 0.033);
-        } else {
-          // a smashed window: black, with shards of light along the frame
-          for (let c = 0; c < 3; c++) member(k.draw, k.m, L.plain, 'silver', [s * (T.glass0 + 0.15 + rnd() * 1.5), k.y(z0) + 0.03, z0 - 0.1], [s * (T.glass0 + 0.15 + rnd() * 1.5), k.y(z1) + 0.03, z1 + 0.1], 0.04, 0.012);
-        }
+      if (z - 0.8 < tip + CAB || Math.abs(z - gap) < 1.45) continue;
+      side1(s, L.plain, 'craneYellow', D.eave + 0.04, D.skirt - 0.02, z + 0.8, z - 0.8, 0.012);
+      for (const dz of [0.37, -0.37]) {
+        side1(s, L.shutter, 'panelWhite', D.eave + 0.11, D.skirt - 0.08, z + dz + 0.33, z + dz - 0.33, 0.022);
+        side1(s, L.plain, 'black', D.win0 + 0.02, D.win1 + 0.12, z + dz + 0.23, z + dz - 0.23, 0.03);
+        pane(s, '#fff0c8', 1.35, D.win0 + 0.08, D.win1 + 0.05, z + dz + 0.17, z + dz - 0.17);
       }
     }
-    // underframe equipment hanging out of the side, and the two bogies with their wheels lying flat
-    flank(k, L.hull, 'charcoal', s * w, s, 0.02, 3.2, foot, tip);
-    for (let z = foot - 9.4; z > tip + 8; z -= 3.3) part(k.draw, k.m, L.shutter, 'charcoal', s * (w + 0.34), k.y(z) - 0.52, z, 0.66, 0.62, 2.3, 0, slope);
-    for (const z of [foot - 4.6, tip + 4.4]) {
-      const y = Math.max(0.32, k.y(z) - 0.18);
-      part(k.draw, k.m, L.plain, 'rust', s * (w + 0.55), y - 0.3, z, 0.9, 0.34, 3.5, 0, slope);
-      for (const dz of [-1.12, 1.12]) {
-        const wheel = (dx: number, r: number, h: number, top: number, paint: PaintName, seg: number): void => {
-          const p = new THREE.Vector3(s * (w + dx), y, z + dz).applyMatrix4(k.m);
-          k.draw.at(L.plain, paint, p.x, p.z).cyl(new THREE.Matrix4().multiplyMatrices(k.m, new THREE.Matrix4().makeTranslation(s * (w + dx), y + top - h, z + dz)), r, r, h, seg, 'both');
-        };
-        wheel(1.08, 0.86, 0.32, 0, 'steel', 14);
-        wheel(1.08, 0.66, 0.1, 0.05, 'black', 14);
-        wheel(1.08, 0.24, 0.12, 0.12, 'silver', 8);
-        member(k.draw, k.m, L.plain, 'silver', [s * (w + 0.1), y - 0.1, z + dz], [s * (w + 1.08), y - 0.1, z + dz], 0.24);
-      }
+    // the bellows on the flank: deep pleats from the shoulder to the skirt
+    side1(s, L.plain, 'black', D.eave - 0.04, D.under - 0.5, gap + 0.55, gap - 0.55, 0.03);
+    for (const dz of [0.36, 0, -0.36]) side1(s, L.plain, 'grey', D.eave + 0.02, D.skirt, gap + dz + 0.06, gap + dz - 0.06, 0.07);
+    // ── the cab at the lip: red nose paint round the corner, the wrapped side screen, the lit route number, head and tail lamps
+    const c0 = tip + CAB; const c1 = tip;
+    side1(s, L.plain, 'busRed', D.eave, D.skirt, c0, c1, 0.016);
+    side1(s, L.plain, 'panelWhite', D.eave - 0.02, D.skirt, c0 + 0.12, c0, 0.034);
+    side1(s, L.plain, 'black', D.win0 - 0.1, D.win1 + 0.16, c0 - 0.5, c1 + 0.14, 0.026);
+    side1(s, L.curtain, 'slate', D.win0, D.win1 + 0.06, c0 - 0.62, c1 + 0.24, 0.036);
+    pane(s, '#ffd9a0', 0.8, D.win1 - 0.16, D.win1 - 0.02, c0 - 0.8, c1 + 0.45);
+    pane(s, PAL.amber, 2.2, D.eave + 0.01, D.eave + 0.14, c0 - 1.0, c1 + 1.0);
+    for (const [dz, color, intensity] of [[0.36, '#fff4dc', 4.4], [0.98, '#fff4dc', 4.4], [1.55, '#ff3a2a', 3.0]] as const) {
+      lamp(k.glow, k.m, color, intensity, s * (side + 0.08), k.y(c1 + dz) - D.stripe1 - 0.34, c1 + dz, 0.08, 0.26, 0.34, 0, slope);
     }
-    // the driving cab at the foot: raked screen, destination blind, head lamps
-    band(s, L.plain, 'busRed', T.roof, T.skirt, foot, foot - 1.5, 0.022);
-    band(s, L.plain, 'black', T.glass0 - 0.2, T.glass1 + 0.2, foot - 1.5, foot - 3.7, 0.022);
-    band(s, L.curtain, 'slate', T.glass0, T.glass1, foot - 1.7, foot - 3.5, 0.031, 2, 2);
-    pane(s, PAL.amber, 2.0, T.roof + 0.2, T.glass0 - 0.34, foot - 1.9, foot - 3.3, 0.039);
-    for (const t of [T.roof + 0.45, T.skirt - 0.45]) {
-      part(k.draw, k.m, L.plain, 'black', s * t, k.y(foot - 0.75) + 0.008, foot - 0.75, 0.7, 0.06, 0.62, 0, slope);
-      pane(s, '#fff2d8', 3.6, t - 0.23, t + 0.23, foot - 0.55, foot - 0.95, 0.042);
+    // the destination arrows of the line along the lower panel
+    for (let z = foot - 6.5; z > tip + CAB + 3; z -= 8.4) if (free(z + 1.2, z - 1.2)) side1(s, L.signs, 'neonCyan', D.stripe1 + 0.14, D.stripe1 + 0.6, z + 1.2, z - 1.2, 0.02);
+    // ── a bogie thrown clear, lying half under water beside the foot
+    const bz = foot - (s < 0 ? 6.4 : 8.2);
+    const top = Math.min(0.34, k.y(bz) - 0.04);
+    part(k.draw, k.m, L.plain, 'rust', s * (side + 0.75), top - 0.52, bz, 0.5, 0.3, 3.3, 0, slope * 0.5);
+    for (const dz of [-1.05, 1.05]) {
+      const x = s * (side + 0.42);
+      const wheel = (dx: number, r: number, t: number, paint: PaintName, seg: number): void => {
+        const p = new THREE.Vector3(x + s * dx, top - 0.58, bz + dz).applyMatrix4(k.m);
+        const m = new THREE.Matrix4().multiplyMatrices(k.m, new THREE.Matrix4().compose(new THREE.Vector3(x + s * dx, top - 0.58, bz + dz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -s * Math.PI / 2)), new THREE.Vector3(1, 1, 1)));
+        k.draw.at(L.plain, paint, p.x, p.z).cyl(m, r, r, t, seg, 'both');
+      };
+      wheel(0, 0.58, 0.26, 'steel', rich ? 14 : 8);
+      wheel(0.2, 0.44, 0.1, 'black', rich ? 14 : 8);
+      wheel(0.28, 0.15, 0.1, 'silver', 6);
     }
+    // faded amber guide chevrons painted on the roofs
+    for (let z = foot - 4.5; z > tip + CAB; z -= 5.4) if (Math.abs(z - gap) > 1.6) for (const m of [-1, 1]) lamp(k.glow, k.m, PAL.amber, 1.7, s * 2.9 + m * 0.42, k.y(z + 0.22) + 0.036, z + 0.22, 0.2, 0.012, 1.25, m * 0.7, ...onDeck(slope, m * 0.7));
   }
-  // the ends under the lip: the torn gangway of each car, its door, couplers and tail lamps
-  ends(k, L.hull, 'silver', w, 3.1);
+  // ── the ends under the lip: each leading cab's face, its wrapped screens, destination blind, head lamps and coupler
+  ends(k, L.hull, 'busRed', side, D.under);
   const zl = tip - 0.05;
   for (const s of [-1, 1] as const) {
-    face(k.draw, k.m, L.plain, 'black', [s * 3.9, H - 2.5, zl], [s * 2.1, H - 2.5, zl], [s * 3.9, H - 0.4, zl], [s * 2.1, H - 0.4, zl], [0, 0, -1], [0, 0, 1.8, 2.1]);
-    face(k.draw, k.m, L.carWindows, 'silver', [s * 3.7, H - 1.9, zl - 0.02], [s * 2.3, H - 1.9, zl - 0.02], [s * 3.7, H - 0.62, zl - 0.02], [s * 2.3, H - 0.62, zl - 0.02], [0, 0, -1], [0.2, 0.55, 1.6, 1.68]);
-    face(k.draw, k.m, L.plain, 'busRed', [s * (w - 0.1), H - 0.62, zl - 0.01], [s * 4.05, H - 0.62, zl - 0.01], [s * (w - 0.1), H - 0.3, zl - 0.01], [s * 4.05, H - 0.3, zl - 0.01], [0, 0, -1], [0, 0, 2, 0.3]);
-    lamp(k.glow, k.m, '#ff2a2a', 2.8, s * 4.7, H - 1.05, zl - 0.06, 0.5, 0.28, 0.08);
-    part(k.draw, k.m, L.plain, 'black', s * 1.2, H - 1.2, zl - 0.4, 0.6, 0.42, 0.9);
-    for (let i = 0; i < 4; i++) {
-      const x = s * (0.4 + rnd() * 4.6); const y = H - 0.5 - rnd() * 1.4;
+    const F = (paint: PaintName, layer: LayerId, x0: number, x1: number, d0: number, d1: number, out: number): void => {
+      face(k.draw, k.m, layer, paint, [s * x1, H - d1, zl - out], [s * x0, H - d1, zl - out], [s * x1, H - d0, zl - out], [s * x0, H - d0, zl - out], [0, 0, -1], [0, 0, Math.abs(x1 - x0), d1 - d0]);
+    };
+    F('black', L.plain, 0.5, side - 0.35, 0.36, 1.62, 0.01);
+    F('silver', L.carWindows, 0.72, 3.1, 0.5, 1.5, 0.025);
+    F('silver', L.carWindows, 3.35, side - 0.55, 0.5, 1.5, 0.025);
+    F('panelWhite', L.plain, 0.3, side - 0.15, 1.72, 1.9, 0.015);
+    lamp(k.glow, k.m, PAL.amber, 2.4, s * 3.2, H - 0.3, zl - 0.07, 2.2, 0.16, 0.06);
+    for (const x of [side - 0.75, side - 1.45]) lamp(k.glow, k.m, '#fff4dc', 4.2, s * x, H - 2.18, zl - 0.07, 0.42, 0.28, 0.08);
+    lamp(k.glow, k.m, '#ff2a2a', 2.8, s * 1.0, H - 2.18, zl - 0.07, 0.42, 0.24, 0.08);
+    part(k.draw, k.m, L.plain, 'black', s * 2.9, H - 2.55, zl - 0.45, 0.6, 0.4, 0.9);
+    for (let i = 0; i < 3; i++) {
+      const x = s * (0.3 + rnd() * 5.4); const y = H - 1.9 - rnd() * 0.9;
       member(k.draw, k.m, L.plain, i % 2 ? 'silver' : 'black', [x, y, zl], [x + (rnd() - 0.5) * 0.9, y - rnd() * 0.9, zl - 0.4 - rnd() * 0.7], 0.1);
     }
   }
   lights(k, PAL.amber, PAL.pink, w + 0.02);
-  wake(k, w + 1.5);
+  wake(k, side + 0.1, 0.42);
 }
 
 /**
