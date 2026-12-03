@@ -76,18 +76,27 @@ describe('the five hidden routes as data', () => {
     expect(SECRET_FACTS.filter((f) => f.lap !== undefined).length).toBe(1);
   });
 
-  it('keeps every route a rival-proof side route: kind alt, ai never, a one-sided doorway of 90 m on the main\'s wall', () => {
+  it('keeps every route a rival-proof side route: kind alt, ai never, a one-sided doorway on the main\'s wall (61 m about the crossing for a level route, 90 m for the jump)', () => {
     layout.branches.slice(1).forEach((b, i) => {
       const def = FROST_ROUTE_DEFS[i]!;
       expect(b.kind).toBe('alt');
       expect(b.secret!.ai).toBe('never');
       expect(b.doorway!.side).toBe(def.side);
-      expect(b.doorway!.s1 - b.doorway!.s0).toBe(90);
-      // the doorway window is measured, so the route's centre line crosses the wall inside it
       const m = markOf(def.key);
       expect(m.doorway).toEqual(b.doorway);
-      expect(b.entryS).toBeGreaterThanOrEqual(b.doorway!.s0);
-      expect(b.entryS).toBeLessThan(b.doorway!.s1);
+      if (def.entry === 'level') {
+        // a level route's window is the cut in the wall: 30 m either side of where its centre line crosses it (layouts/secretMouth.ts;
+        // tests/review-frostmaw-doorways.test.ts holds it to the drawn gap)
+        expect(b.doorway!.s1 - b.doorway!.s0, `${def.key} window`).toBeGreaterThanOrEqual(60);
+        expect(b.doorway!.s1 - b.doorway!.s0, `${def.key} window`).toBeLessThanOrEqual(62);
+        expect(m.mouthMainS).toBeGreaterThan(b.doorway!.s0 + 28);
+        expect(m.mouthMainS).toBeLessThan(b.doorway!.s1 - 28);
+      } else {
+        // the jump route keeps its measured window; the route's own distance where it leaves the channel lies inside it
+        expect(b.doorway!.s1 - b.doorway!.s0).toBe(90);
+        expect(b.entryS).toBeGreaterThanOrEqual(b.doorway!.s0);
+        expect(b.entryS).toBeLessThan(b.doorway!.s1);
+      }
       expect(b.catastrophe === undefined, def.key).toBe(def.key !== 'flank');
     });
     expect(layout.branches[B.flank]!.catastrophe).toBe(layout.catastrophes[0]!.id);

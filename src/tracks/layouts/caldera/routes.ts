@@ -31,6 +31,7 @@ import { TrackSpline } from '../../TrackSpline';
 import {
   buildRoutePoints, createAnchorResolver, createRouteContext, type Anchor, type RideRouteKey, type RouteShape,
 } from '../ride/routeBuild';
+import { mouthDoorway } from '../secretMouth';
 import type { HidingKind, SecretEntry } from '../secretFacts';
 
 export interface RouteItems {
@@ -181,8 +182,21 @@ function against(pn: readonly Readonly<{ s: number; x: number; y: number; z: num
   return { at, u: (n.x - at.x) * at.rx + (n.z - at.z) * at.rz };
 }
 
-/** Parent wall window: where the route's own footprint (half width + 2 m) first lies beyond the main's wall, and how long it stays so. */
-function doorwayFor(spline: TrackSpline, route: number, side: 1 | -1): DoorwayDef {
+/**
+ * Parent wall window of a route.
+ *
+ * A LEVEL route (it leaves through a hole in the wall) gets `mouthDoorway`: 60 m of wall about the place where its centre line crosses
+ * it, the same range the terrain leaves uncut and the rock face opens an arch in (../secretMouth.ts: one number for the window and the
+ * drawn gap).
+ *
+ * The Geyser Ledge (entered by a jump, no hole in the wall) keeps the older window: where the route's own footprint (half width + 2 m)
+ * first lies beyond the main's wall, and how long it stays so.
+ */
+function doorwayFor(spline: TrackSpline, route: number, side: 1 | -1, key: CalderaRouteKey): DoorwayDef {
+  if (key !== 'ledge') {
+    const g = routeGeometry(spline, key, route);
+    if (Number.isFinite(g.mouthMainS)) return mouthDoorway(g.mouthMainS, side, spline.mainLength);
+  }
   const pn = spline.samples(0);
   let first = NaN;
   let last = NaN;
@@ -243,7 +257,7 @@ function construct(main: BranchDef): Built {
     if ('m' in last) b.exitS = last.m[0];
     out.push(b);
     const spline = new TrackSpline([main, ...out]);
-    b.doorway = doorwayFor(spline, out.length, def.side);
+    b.doorway = doorwayFor(spline, out.length, def.side, def.key);
   }
   const spline = new TrackSpline([main, ...out]);
   const geo = {} as Record<CalderaRouteKey, RouteGeo>;
@@ -263,6 +277,18 @@ export function calderaRouteGeo(main: BranchDef): Readonly<Record<CalderaRouteKe
   let built = memo.get(main);
   if (!built) memo.set(main, (built = construct(main)));
   return built.geo;
+}
+
+/**
+ * The doorway window of every route as built from `main` (memoised, fresh objects). For a level route it is the one range of the main's
+ * wall that the physics opens and the terrain cuts (../secretMouth.ts).
+ */
+export function calderaRouteDoorways(main: BranchDef): Readonly<Record<CalderaRouteKey, DoorwayDef>> {
+  let built = memo.get(main);
+  if (!built) memo.set(main, (built = construct(main)));
+  const out = {} as Record<CalderaRouteKey, DoorwayDef>;
+  CALDERA_ROUTE_DEFS.forEach((def, i) => { out[def.key] = { ...built!.branches[i]!.doorway! }; });
+  return out;
 }
 
 // ───────────────────────────── 4. what lies on the routes ─────────────────────────────
