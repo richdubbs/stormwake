@@ -277,6 +277,9 @@ export function openings(): readonly SecretMouth[] {
 /** The measured ways out (empty before the terrain was prepared). */
 export function secretExits(): readonly SecretMouth[] { return routeExits; }
 
+/** How far past its mouth the Lock Cut runs flush against the loop's right edge (m of the loop). */
+export const LOCK_FLUSH_M = 68;
+
 /** The stretches of the loop whose ice faces stand in fracture columns (shelf to strait, and the cascade). */
 export const COLUMN_RANGES: ReadonlyArray<readonly [number, number]> = [[525, 2481], [3770, 4345]];
 /** The hidden routes' last stretches, past their shells, where their own cliffs stand in the open: [branch, from route distance]. */
@@ -528,9 +531,16 @@ export const frostmawTerrainStyle: TerrainStyle = {
     return secretOmit.frostmawSecretOmit(branch, s);
   },
 
-  /** The wall is cut over every level route's doorway mouth (a doorway in an uncut wall is a physics window in solid rock). */
+  /**
+   * The wall is cut over every level route's doorway mouth (a doorway in an uncut wall is a physics window in solid rock), and
+   * past the Lock Cut's mouth for as long as the cut runs flush against the loop's own edge: there is no ground between the two
+   * waters there, and what was built of the wall stood out of them as thin broken slabs.
+   */
   skips(): SkipRange[] {
-    return openings().map((m) => ({ branch: 0, s0: m.s0, s1: m.s1, side: m.side }));
+    const out: SkipRange[] = openings().map((m) => ({ branch: 0, s0: m.s0, s1: m.s1, side: m.side }));
+    const lock = openings().find((m) => m.key === 'lock');
+    if (lock && lock.side !== 0) out.push({ branch: 0, s0: lock.s1, s1: lock.s1 + LOCK_FLUSH_M, side: lock.side });
+    return out;
   },
 
   tunnel(def: TunnelDef): TunnelStyle {

@@ -1,9 +1,10 @@
 /**
  * FROSTMAW FJORD's timed floodgate (the Lock Cut): the same gate as the shared one in every number the sim knows (opening width
- * and height, the door's closed place and travel), dressed as an old harbour lock gate. A riveted, rusted steel leaf rides between
- * two stone piers and the open steel towers over them; chains run from a winch on the crown girder to the leaf and to two
- * counterweights on the outer faces, so the whole works moves when it opens. Stone wing walls lead in, snow lies on every top and
- * icicles hang from the lintel and the leaf's lower edge. Lamps are steady: red while the way is shut, green once it stands open.
+ * and height, the door's closed place and travel), dressed as an old harbour lock gate. A leaf of rusted steel (riveted plate
+ * below, an open barred frame above) rides between two stone piers and tall steel lifting towers with peaked heads and raking
+ * stays; chains run from a winch on the open crown truss to the leaf and to two counterweights on the outer faces, so the whole
+ * works moves when it opens. Stone wing walls lead in, snow lies on every top and icicles hang from the lintel and the leaf's
+ * lower edge. Lamps are steady: red while the way is shut, green once it stands open.
  *
  * Local frame as the shared gate: origin on the water at the gate centre, local -Z the direction of travel, +X right.
  */
@@ -16,6 +17,7 @@ import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../..
 import { newUniform } from '../../ironvale/gorgeFx';
 import { PAL, Owned, shared, slowPulse } from '../kit';
 import { lantern } from '../lantern';
+import { sharedOf } from '../secrets/kit';
 import { boulder, icicleAt } from '../shapes';
 import { GroupOut, KitOut, type Out } from './out';
 import { lite, member } from './truss';
@@ -25,6 +27,10 @@ const OPEN = '#4dff9a';
 
 /** The door's closed place under the opening's sill and its travel, m: the shared gate's (the sim reads the same motion). */
 export const FROST_DOOR = { y0: -0.6, over: 0.7, lift: 0.95 } as const;
+
+/** The crown truss over the water for a gate `H` high, and the height of the towers' peaked heads above it, m. */
+const crownAt = (H: number): number => H * 2 + 3.8;
+const HEAD = 4.6;
 
 interface Rig {
   def: GateDef;
@@ -62,7 +68,7 @@ function structure(ctx: BuildContext, def: GateDef, fr: TrackFrame, out: Out, gi
   const pw = Math.max(2.2, W * 0.14);
   const px = W / 2 + pw / 2;
   const total = W + 2 * pw;
-  const crown = H * 2 + 1.2;
+  const crown = crownAt(H);
   const rnd = ctx.rng(`frost:lockgate:${gi}`);
   const fine = !lite(ctx.q.quality);
   const stone = out.terrain('concrete', fr.y);
@@ -89,7 +95,7 @@ function structure(ctx: BuildContext, def: GateDef, fr: TrackFrame, out: Out, gi
     // the open steel tower over the pier: four posts, ring beams, crossed bracing on the outer faces
     const posts: Array<[number, number]> = [[px - 0.72, 1.15], [px - 0.72, -1.15], [px + 0.86, 1.15], [px + 0.86, -1.15]];
     for (const [u, a] of posts) girderPaint.box(F.m(sd * u, (H + 1.7 + crown + 0.4) / 2, a, 0.34, crown - H - 1.3, 0.34));
-    const rings = [H + 1.9, H + 5.5, H + 9.0, crown + 0.15];
+    const rings = [H + 1.9, H + 5.4, H + 8.9, H + 12.4, crown + 0.15];
     rings.forEach((h, i) => {
       for (const a of [-1.15, 1.15]) girderPaint.box(F.m(sd * (px + 0.07), h, a, 1.9, 0.26, 0.22));
       girderPaint.box(F.m(sd * (px + 0.86), h, 0, 0.22, 0.26, 2.5));
@@ -98,6 +104,25 @@ function structure(ctx: BuildContext, def: GateDef, fr: TrackFrame, out: Out, gi
       for (const a of [-1.15, 1.15]) bar(rust, sd * (px - 0.72), h, a, sd * (px + 0.86), next, a, 0.2);
       bar(rust, sd * (px + 0.86), h, i % 2 ? 1.15 : -1.15, sd * (px + 0.86), next, i % 2 ? -1.15 : 1.15, 0.2);
     });
+    // the head over the crown: the posts drawn in to a peak that carries a sheave, a snowed cap and a steady work lantern
+    const peak = crown + HEAD;
+    for (const [u, a] of posts) bar(girderPaint, sd * u, crown + 0.2, a, sd * (px + 0.07), peak, a * 0.16, 0.3);
+    for (const a of [-0.62, 0.62]) girderPaint.box(F.m(sd * (px + 0.07), crown + HEAD * 0.52, a, 1.1, 0.18, 0.16));
+    steel.torus(F.m(sd * (px + 0.07), peak - 0.1, 0, 1, 1, 1, 0, Math.PI / 2), 0.62, 0.13, fine ? 12 : 8, 4);
+    girderPaint.box(F.m(sd * (px + 0.07), peak + 0.66, 0, 1.5, 0.2, 0.9));
+    boulder(snow, F.m(sd * (px + 0.07), peak + 0.92, 0, 0.8, 0.28, 0.55, rnd() * 6), gi * 29 + sd, 0.24);
+    const top = p(sd * (px + 0.07), peak + 1.75, 0);
+    lantern({ frame: out.paint('steel'), glow: out.glow(PAL.work, 3.0) }, top.x, top.y, top.z, 0.42, fr.yaw);
+    // raking stays from high on the tower down to a footing outside the pier: it stands braced, not on legs (only where the
+    // footing does not stand in another water: on the loop's side of the Lock Cut the loop runs right under the pier)
+    const foot = p(sd * (px + 4.6), 0, 0);
+    if (!sharedOf(ctx).clear.blockedColumn(foot.x, foot.z, fr.y - 3, fr.y + H, 2.6, def.branch, def.s)) {
+      for (const a of [-1.15, 1.15]) {
+        bar(girderPaint, sd * (px + 0.86), H + 12.4, a, sd * (px + 4.6), -0.2, a * 1.5, 0.34);
+        bar(rust, sd * (px + 0.86), H + 5.4, a, sd * (px + 2.95), H * 0.52, a * 1.32, 0.2);
+      }
+      stone.box(F.m(sd * (px + 4.6), -1.2, 0, 1.5, 3.4, 4.6));
+    }
     // the leaf's guides down the pier and up the tower
     for (const a of [-0.5, 0.5]) steel.box(F.m(sd * (W / 2 + 0.42), (crown - 0.6) / 2, a, 0.2, crown + 0.6, 0.18));
     // hazard bars up the pier's face: yellow and black, so the narrow way reads from far off
@@ -107,15 +132,16 @@ function structure(ctx: BuildContext, def: GateDef, fr: TrackFrame, out: Out, gi
     }
   }
 
-  // the crown girder: two riveted plate beams with stiffeners, snow lying along them
+  // the crown: two open trusses (chords, posts and crossed flats, the sky through them), snow lying along their tops
   for (const a of [-0.95, 0.95]) {
-    girderPaint.box(F.m(0, crown + 0.45, a, total + 0.9, 0.22, 0.62));
-    rust.box(F.m(0, crown + 1.15, a, total + 0.5, 1.2, 0.16));
-    girderPaint.box(F.m(0, crown + 1.85, a, total + 0.9, 0.22, 0.62));
-    const side = a > 0 ? a + 0.12 : a - 0.12;
-    for (let u = -total / 2; u <= total / 2 + 0.01; u += total / 11) steel.box(F.m(u, crown + 1.15, side, 0.14, 1.18, 0.1));
-    if (fine) for (let u = -total / 2 + 0.3; u < total / 2; u += 0.62) {
-      for (const h of [crown + 0.72, crown + 1.6]) dark.box(F.m(u, h, side, 0.09, 0.09, 0.07));
+    girderPaint.box(F.m(0, crown + 0.45, a, total + 0.9, 0.3, 0.5));
+    girderPaint.box(F.m(0, crown + 1.85, a, total + 0.9, 0.3, 0.5));
+    const bays = 10;
+    for (let i = 0; i <= bays; i++) {
+      const u = -total / 2 + (i / bays) * total;
+      rust.box(F.m(u, crown + 1.15, a, 0.2, 1.2, 0.2));
+      if (i < bays) bar(rust, u, crown + (i % 2 ? 1.75 : 0.55), a, u + total / bays, crown + (i % 2 ? 0.55 : 1.75), a, 0.17);
+      if (fine) for (const h of [crown + 0.45, crown + 1.85]) dark.box(F.m(u, h, a + (a > 0 ? 0.27 : -0.27), 0.34, 0.12, 0.06));
     }
   }
   for (let u = -total / 2 + 0.4; u < total / 2; u += total / 6.3) girderPaint.box(F.m(u, crown + 1.85, 0, 0.3, 0.2, 2.1));
@@ -188,12 +214,16 @@ function leaf(ctx: BuildContext, def: GateDef, out: GroupOut, gi: number): void 
   const girder = out.paint('grey');
   const steel = out.paint('steel');
   const dark = out.paint('rubber');
-  rust.box(F.m(0, dh / 2, 0, dw, dh, 0.42));
+  // plate below, where the water bears on it; above it the frame stands open, barred, the far side showing through
+  const plate = dh * 0.44;
+  rust.box(F.m(0, plate / 2, 0, dw, plate, 0.42));
+  const bays = Math.round(dw / 1.25);
+  for (let i = 1; i < bays; i++) steel.box(F.m(-dw / 2 + (i / bays) * dw, (plate + dh - 0.18) / 2, 0, 0.14, dh - 0.18 - plate, 0.14));
   const rows = 6;
   for (let i = 0; i <= rows; i++) {
     const h = 0.18 + (i / rows) * (dh - 0.36);
     for (const a of [-0.3, 0.3]) girder.box(F.m(0, h, a, dw - 0.15, 0.3, 0.2));
-    if (fine) for (let u = -dw / 2 + 0.35; u < dw / 2 - 0.25; u += 0.66) {
+    if (fine && h < plate + 0.2) for (let u = -dw / 2 + 0.35; u < dw / 2 - 0.25; u += 0.66) {
       for (const a of [-0.42, 0.42]) steel.box(F.m(u, h + 0.02, a, 0.1, 0.1, 0.06));
     }
   }
@@ -232,7 +262,7 @@ export const buildFrostGates: SceneryModule = (ctx) => {
   const owned = new Owned();
   const rigs: Rig[] = [];
   const groups: GroupOut[] = [];
-  const chainGeo = owned.own(new THREE.CylinderGeometry(0.075, 0.075, 1, 5, 1, true).translate(0, -0.5, 0));
+  const chainGeo = owned.own(new THREE.CylinderGeometry(0.13, 0.13, 1, 5, 1, true).translate(0, -0.5, 0));
 
   defs.forEach((def, gi) => {
     const fr = ctx.frame(def.branch, def.s, def.u, def.h ?? 0);
@@ -242,7 +272,7 @@ export const buildFrostGates: SceneryModule = (ctx) => {
     const W = def.width;
     const H = def.height;
     const total = W + 2 * Math.max(2.2, W * 0.14);
-    const crown = H * 2 + 1.2;
+    const crown = crownAt(H);
 
     const door = new GroupOut(ctx, ctx.q.castShadow);
     groups.push(door);
@@ -268,8 +298,9 @@ export const buildFrostGates: SceneryModule = (ctx) => {
       const block = new GroupOut(ctx, ctx.q.castShadow);
       groups.push(block);
       const L = new LFrame(0, 0, 0, 0);
-      block.terrain('concrete', -1000).box(L.m(0, -1.4, 0, 1.15, 2.6, 1.7));
-      for (const h of [-0.25, -1.4, -2.55]) block.paint('rust').box(L.m(0, h, 0, 1.3, 0.2, 1.85));
+      block.terrain('concrete', -1000).box(L.m(0, -1.8, 0, 1.6, 3.4, 2.1));
+      for (const h of [-0.25, -1.8, -3.35]) block.paint('rust').box(L.m(0, h, 0, 1.78, 0.22, 2.28));
+      block.paint('yellow').box(L.m(0, -1.05, 0, 1.66, 0.5, 2.16));
       block.paint('grey').box(L.m(0, 0.02, 0, 0.5, 0.3, 0.4));
       const g = block.flush(`frost:gate:weight:${gi}`);
       F.point(sd * (total / 2 + 0.98), H + 9.5, 0, g.position);

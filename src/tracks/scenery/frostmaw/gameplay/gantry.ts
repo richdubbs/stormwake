@@ -1,7 +1,8 @@
 /**
  * FROSTMAW FJORD start / finish and start lights. The finish: two painted harbor-steel lattice masts on stone piers carrying a
  * deep box girder with snow on it, a lit chequered finish board, lanterns, signal flags and two soft floodlights. The start
- * lights: a slim painted truss just ahead of the front grid row with a dark navy lamp housing, five framed lenses facing the boats.
+ * lights: a slim painted truss just ahead of the front grid row with a dark navy lamp housing, five domed ribbed lenses facing the
+ * boats, each deep under its own hood.
  *
  * Bus (as the shared gantry): 'countdown' 3, 2, 1 lights two, four and five red lamps, 0 turns all green for 2.5 s;
  * 'race:start', 'race:over' as shared. On 'finish' and 'lap' the finish board swells brighter once and eases back (no strobe).
@@ -21,6 +22,8 @@ import { KitOut } from './out';
 import { girder, lite, mast, member, type At } from './truss';
 
 const GO_SECONDS = 2.5;
+/** Radius of a start lamp's lens (m). */
+const LENS_R = 1.04;
 
 function boardMaterial(swell: { value: number }, cols: number, rows: number): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial();
@@ -128,10 +131,16 @@ export const buildFrostStartGantry: SceneryModule = (ctx) => {
     member(so.paint('steel'), a.x, a.y, a.z, b.x, b.y, b.z, 0.26);
   }
 
-  const lampGeo = owner.geo(new THREE.CircleGeometry(1.08, 24));
+  // a shallow dome of glass: ridged in rings, hottest at its heart, falling off to the rim (uv.y runs 1 at the apex to 0 there)
+  const cap = 0.62;
+  const ball = LENS_R / Math.sin(cap);
+  const lampGeo = owner.geo(new THREE.SphereGeometry(ball, 24, 6, 0, Math.PI * 2, 0, cap).translate(0, -ball * Math.cos(cap), 0).rotateX(Math.PI / 2));
   const lampMat = owner.mat(new THREE.MeshBasicNodeMaterial());
   lampMat.name = 'gantry:lamps';
-  lampMat.colorNode = T.vec3(4.5);
+  const out2: Node = T.float(1).sub(T.uv().y);
+  const ridge: Node = T.cos(out2.mul(31)).mul(0.17).add(0.83);
+  const heart: Node = T.pow(T.float(1).sub(out2), 2.2).mul(0.55).add(0.5);
+  lampMat.colorNode = T.vec3(4.5).mul(ridge).mul(heart).mul(T.float(1).sub(T.pow(out2, 6).mul(0.6)));
   const lamps = createInstanced(owner, ctx.root, lampGeo, lampMat, 5, 'gantry:startLamps', true);
   lamps.castShadow = false;
   const m4 = new THREE.Matrix4();
@@ -141,13 +150,23 @@ export const buildFrostStartGantry: SceneryModule = (ctx) => {
     const wp = sat(lx, bar - 0.45, 0.56);
     centres.push(wp);
     lamps.setMatrixAt(i, xf(wp.x, wp.y, wp.z, 1, 1, 1, sf.yaw, 0, 0, m4));
-    // a pale bezel with a short hood over each lens
-    so.paint('grey').torus(S.m(lx, bar - 0.45, 0.5, 1, 1, 1, 0, Math.PI / 2), 1.24, 0.13, lite(ctx.quality) ? 12 : 18, 4);
-    so.paint('rubber').box(S.m(lx, bar + 0.86, 0.8, 2.1, 0.12, 0.72, 0, 0.22));
+    // a pale bezel, and a hood bent over each lens, deepest at the crown
+    so.paint('grey').torus(S.m(lx, bar - 0.45, 0.5, 1, 1, 1, 0, Math.PI / 2), 1.2, 0.12, lite(ctx.quality) ? 12 : 18, 4);
+    const leaves = lite(ctx.quality) ? 7 : 11;
+    const span = Math.PI * 1.3;
+    const R = 1.38;
+    for (let k = 0; k < leaves; k++) {
+      const t = -(span - Math.PI) / 2 + ((k + 0.5) / leaves) * span;
+      const deep = 0.35 + 0.85 * Math.pow(Math.max(0, Math.sin(t)), 1.4);
+      so.paint('rubber').box(S.m(lx + Math.cos(t) * R, bar - 0.45 + Math.sin(t) * R, 0.4 + deep / 2, ((span * R) / leaves) * 1.06, 0.11, deep, 0, 0, t - Math.PI / 2));
+    }
   }
   lamps.instanceMatrix.needsUpdate = true;
+  // the housing's ribs between the lenses
+  for (let i = 0; i <= 5; i++) so.paint('grey').box(S.m((i - 2.5) * 3.85, bar - 0.45, 0.45, 0.2, 3.0, 0.16));
 
-  const OFF = new THREE.Color(0.075, 0.018, 0.018);
+  // dark red glass while a lamp is out
+  const OFF = new THREE.Color(0.016, 0.0035, 0.004);
   const RED = new THREE.Color(1.0, 0.02, 0.015);
   const GREEN = new THREE.Color(0.05, 1.0, 0.12);
   let redCount = 0;

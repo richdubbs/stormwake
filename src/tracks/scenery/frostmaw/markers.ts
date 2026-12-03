@@ -48,20 +48,27 @@ function colored(g: GeoBuilder, r: number, gr: number, b: number): THREE.BufferG
   return geo;
 }
 
-/** A navigation buoy: a ribbed orange float with a white shoulder, a steel cage and a cap that carries the lamp. */
+/** A navigation buoy: a round orange float with a dark rubbing strake and a domed white shoulder, a steel cage and its roof. */
 function buoyGeometry(seg: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const orange = new GeoBuilder();
   const white = new GeoBuilder();
   const steel = new GeoBuilder();
   const I = xf(0, 0, 0);
-  orange.lathe(I, [0.001, -0.62, 0.62, 0.08, 0.5, 0.17], seg);
-  white.lathe(I, [0.5, 0.17, 0.58, 0.28, 0.001, 0.66], seg);
-  for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * TAU;
-    member(steel, Math.cos(a) * 0.36, 0.45, Math.sin(a) * 0.36, Math.cos(a) * 0.15, 1.2, Math.sin(a) * 0.15, 0.065);
+  orange.lathe(I, [0.001, -0.66, 0.46, -0.46, 0.65, -0.08, 0.63, 0.2], seg);
+  steel.lathe(I, [0.63, 0.2, 0.7, 0.25, 0.62, 0.31], seg);
+  white.lathe(I, [0.62, 0.31, 0.5, 0.47, 0.3, 0.57, 0.001, 0.6], seg);
+  const legs = seg > 4 ? 4 : 3;
+  const at = (k: number, r: number): [number, number] => [Math.cos((k / legs) * TAU + 0.4) * r, Math.sin((k / legs) * TAU + 0.4) * r];
+  for (let k = 0; k < legs; k++) {
+    const [x0, z0] = at(k, 0.36); const [x1, z1] = at(k, 0.21);
+    member(steel, x0, 0.5, z0, x1, 1.24, z1, 0.055);
+    if (seg > 4) {
+      const [ax, az] = at(k, 0.29); const [bx, bz] = at(k + 1, 0.29);
+      member(steel, ax, 0.78, az, bx, 0.78, bz, 0.045);
+    }
   }
-  steel.cyl(xf(0, 1.16, 0), 0.24, 0.2, 0.08, 4, 'top');
+  steel.lathe(I, [0.001, 1.2, 0.27, 1.24, 0.17, 1.36, 0.001, 1.42], Math.max(4, seg - 1));
   parts.push(colored(orange, 0.9, 0.36, 0.07), colored(white, 0.78, 0.85, 0.9), colored(steel, 0.16, 0.2, 0.25));
   const merged = mergeGeometries(parts, false)!;
   for (const p of parts) p.dispose();
@@ -293,9 +300,16 @@ interface BuoyFleet {
 }
 
 function buildBuoys(ctx: BuildContext, plan: MarkerPlan, owned: Owned): BuoyFleet {
-  const sites = plan.buoys.filter((b) => !inDoorway(b.s, b.side, -6));
+  // (and none rides in another channel: where the Lock Cut runs beside the main loop at its own level a buoy of the loop stood
+  // in its water, sunk to the shoulder in the middle of the cut)
+  const clear = sharedOf(ctx).clear;
+  const sites = plan.buoys.filter((b) => {
+    if (inDoorway(b.s, b.side, -6)) return false;
+    const f = mainFrame(ctx, b.s, b.side * (mainFrame(ctx, b.s, 0, 0).halfWidth - 1.1), 0);
+    return !(Math.abs(clear.lowestOther(f.x, f.z, 0, b.s, 1) - f.y) < 6);
+  });
   const n = sites.length;
-  const seg = lite(ctx.quality) || ctx.quality === 'high' ? 4 : 6;
+  const seg = lite(ctx.quality) ? 4 : ctx.quality === 'high' ? 7 : 9;
   const geo = owned.own(buoyGeometry(seg));
   const mat = owned.own(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.05 }));
   mat.name = 'frostmaw:buoy';
@@ -304,8 +318,8 @@ function buildBuoys(ctx: BuildContext, plan: MarkerPlan, owned: Owned): BuoyFlee
   mesh.frustumCulled = false;
   mesh.count = n;
   worldMesh(ctx, owned, mesh, 'frostmaw:buoys', { cull: 420 });
-  // lamp: a small faceted light in the cage, so the line reads as a string of lights
-  const lgeo = owned.own(new THREE.OctahedronGeometry(0.24, 0));
+  // lamp: a small round light in the cage, so the line reads as a string of lights
+  const lgeo = owned.own(new THREE.IcosahedronGeometry(0.17, 0));
   const lmat = owned.own(new THREE.MeshBasicNodeMaterial());
   lmat.name = 'frostmaw:buoyLamp';
   const lc = new THREE.Color(PAL.lantern);
@@ -337,7 +351,7 @@ function buildBuoys(ctx: BuildContext, plan: MarkerPlan, owned: Owned): BuoyFlee
       const bob = 0.16 * Math.sin(1.5 * time + ph) + 0.07 * Math.sin(2.6 * time + 1.7 * ph);
       _e.set(0.09 * Math.sin(1.2 * time + ph * 1.3), ph, 0.1 * Math.sin(1.0 * time + ph * 0.7), 'YXZ');
       _q.setFromEuler(_e);
-      _p.set(bx[i]!, by[i]! + 0.08 + bob, bz[i]!);
+      _p.set(bx[i]!, by[i]! + 0.3 + bob * 0.8, bz[i]!);
       _s.set(1.2, 1.2, 1.2);
       _m.compose(_p, _q, _s);
       mesh.setMatrixAt(i, _m);

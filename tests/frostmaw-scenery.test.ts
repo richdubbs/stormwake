@@ -111,13 +111,16 @@ describe('frostmaw terrain style: what it consumes from ./secrets/omit', () => {
 
   it('with the real secrets module: the main branch is never omitted, and the skips are exactly its mouths (if it has any)', async () => {
     const real = (await import(OMIT)) as Record<string, unknown>;
-    const { frostmawTerrainStyle } = await styleWith(null);
+    const { frostmawTerrainStyle, LOCK_FLUSH_M } = await styleWith(null);
     const fn = real['frostmawSecretMouths'];
     const mouths: readonly Mouth[] = typeof fn === 'function' ? (fn as () => readonly Mouth[])() : [];
     // a hole in the main water channel is never intended: branch 0 is built by the generic terrain everywhere
     for (let s = 0; s <= L; s += 25) expect(frostmawTerrainStyle.omitRow!(0, s), `main s ${s}`).toBe(false);
     const skips = frostmawTerrainStyle.skips(layout, spline);
-    expect(skips).toHaveLength(mouths.length);
+    // past its mouth the Lock Cut runs flush against the loop: no wall is built between the two waters
+    const lock = mouths.find((m) => m.key === 'lock')!;
+    expect(skips).toHaveLength(mouths.length + 1);
+    expect(skips[mouths.length]).toEqual({ branch: 0, s0: lock.s1, s1: lock.s1 + LOCK_FLUSH_M, side: lock.side });
     mouths.forEach((m, i) => {
       expect(skips[i]).toEqual({ branch: 0, s0: m.s0, s1: m.s1, side: m.side });
       expect(m.s1).toBeGreaterThan(m.s0);
