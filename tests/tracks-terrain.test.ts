@@ -386,7 +386,8 @@ describe.each(IDS)('%s terrain', (id) => {
     for (const p of b.debug) {
       if (!p.label.startsWith('wall ')) continue;
       // far land nodes (outer fall / apron, the last columns) fan out over hundreds of metres on bends by design
-      for (let c = 0; c < Math.min(p.cols, 32); c += 2) {
+      // (those are the last three of a ribbon, however many strata the course's walls carry: 32 of 35 at the shared high preset)
+      for (let c = 0; c < Math.min(p.cols - 3, 32); c += 2) {
         for (let r = p.r0; r < p.r1; r++) {
           const o0 = (r * p.cols + c) * 3;
           const o1 = ((r + 1) * p.cols + c) * 3;

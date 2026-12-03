@@ -464,12 +464,25 @@ const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
   medium: { kitMeshes: 120, meshes: 340, triangles: 363000, drawsMedian: 58, drawsP95: 90, trisMedian: 123000, trisP95: 185000 },
   low: { kitMeshes: 100, meshes: 330, triangles: 308000, drawsMedian: 52, drawsP95: 74, trisMedian: 125000, trisP95: 168000 },
 };
+/**
+ * KOWLOON, raised after the art overhaul the owner asked for (every building, vehicle and the freighter remodelled as detailed
+ * objects on one textured city material in place of flat boxes, and a modelled waterfront and wharf where there was empty water
+ * and bare ground): triangles up by about 30 % in total, up to the product ceiling and never over it. Draws stay where they
+ * were. The two city layers are cut into spans on high and up (runtime/budgetConfig COURSE_SPANS) so that the median view stays
+ * near the old figure; that is why there are more, smaller static chunks. To fit the ceiling, thin members are three-sided bars
+ * and the lower presets carry plainer lamps, lanterns and fittings. Set about 3 % over what was measured, or at the ceiling.
+ * Measured after the fourth art round (static kit meshes, meshes, thousand triangles, draws median/p95, view thousands
+ * median/p95), with no limit raised: that round's roofs, houses and fittings are paid for by a coarser terrain cross-section.
+ *   extreme 52 269 908 56/106 620/769, ultra 52 278 908 48/80 614/763, high 55 281 810 47/79 533/658,
+ *   medium 89 306 523 46/77 228/338, low 86 303 442 43/67 168/238
+ * There is next to no room left: new geometry on this course has to be paid for by trimming other geometry.
+ */
 const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
-  extreme: { kitMeshes: 40, meshes: 292, triangles: 760000, drawsMedian: 65, drawsP95: 120, trisMedian: 660000, trisP95: 720000 },
-  ultra: { kitMeshes: 41, meshes: 296, triangles: 760000, drawsMedian: 55, drawsP95: 96, trisMedian: 650000, trisP95: 715000 },
-  high: { kitMeshes: 41, meshes: 296, triangles: 655000, drawsMedian: 55, drawsP95: 96, trisMedian: 560000, trisP95: 625000 },
-  medium: { kitMeshes: 105, meshes: 340, triangles: 475000, drawsMedian: 57, drawsP95: 98, trisMedian: 172000, trisP95: 263000 },
-  low: { kitMeshes: 100, meshes: 330, triangles: 391000, drawsMedian: 49, drawsP95: 82, trisMedian: 138000, trisP95: 206000 },
+  extreme: { kitMeshes: 59, meshes: 270, triangles: 920000, drawsMedian: 63, drawsP95: 116, trisMedian: 650000, trisP95: 790000 },
+  ultra: { kitMeshes: 59, meshes: 278, triangles: 920000, drawsMedian: 55, drawsP95: 90, trisMedian: 645000, trisP95: 785000 },
+  high: { kitMeshes: 60, meshes: 282, triangles: 810000, drawsMedian: 53, drawsP95: 88, trisMedian: 562000, trisP95: 690000 },
+  medium: { kitMeshes: 102, meshes: 320, triangles: 525000, drawsMedian: 53, drawsP95: 86, trisMedian: 229000, trisP95: 342000 },
+  low: { kitMeshes: 94, meshes: 312, triangles: 450000, drawsMedian: 48, drawsP95: 74, trisMedian: 185000, trisP95: 252000 },
 };
 const CALDERA_LIMITS: Record<QualityPreset, Limits> = {
   extreme: { kitMeshes: 32, meshes: 236, triangles: 640000, drawsMedian: 63, drawsP95: 88, trisMedian: 553000, trisP95: 578000 },

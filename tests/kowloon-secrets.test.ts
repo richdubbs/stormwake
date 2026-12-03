@@ -749,8 +749,9 @@ describe('kowloon hidden routes: scenery', () => {
     for (const f of SECRET_FACTS) for (const m of named(b, f.clue.prop)) {
       // the lamp posts of the highway's right bank stand on the bank; the stall seam and its glow are a 0.3 m lit line drawn on the wall
       // plane itself, which is where the alley's doorway opens (a boat that smashes the panel drives through the line, nothing collides)
-      // the gap's seal is the closed door itself: drawn across the opening, and hidden the moment the collapse has landed
-      if (/:(posts|stems)$/.test(m.name) || /^kowloon-clue-stallseam:(crack|glow)$/.test(m.name) || m.name === 'kowloon-clue-gapbreach:seal') continue;
+      // the gap's seal is the closed door itself (the dock and the light in its split): drawn across the opening, and hidden the
+      // moment the collapse has landed
+      if (/:(posts|stems)$/.test(m.name) || /^kowloon-clue-stallseam:(crack|glow)$/.test(m.name) || /^kowloon-clue-gapbreach:seal(Glow)?$/.test(m.name)) continue;
       const pos = m.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i += 3) {
         p.fromBufferAttribute(pos, i);
@@ -902,7 +903,7 @@ describe('kowloon hidden routes: scenery', () => {
     for (const m of [kowloonSecretModules[4]!, kowloonSecretModules[5]!]) m(rt.ctx);
     rt.kit.flush(rt.root);
     const find = (suffix: string): THREE.Mesh => { let f: THREE.Mesh | null = null; rt.root.traverse((o) => { if (o.name.endsWith(suffix)) f = o as THREE.Mesh; }); return f!; };
-    const green = find(':lampOpen'); const amber = find(':lampShut'); const sealed = find(':seal');
+    const green = find(':lampOpen'); const amber = find(':lampShut'); const sealed = find(':seal'); const leak = find(':sealGlow');
     const camera = new THREE.PerspectiveCamera();
     const update = (time: number, world: unknown): void => { for (const p of rt.dynamics) p.update(1 / 60, time, camera, world as never); };
     for (let t = 0; t < 36; t += 0.5) {
@@ -923,8 +924,10 @@ describe('kowloon hidden routes: scenery', () => {
     expect(sealed.visible, 'still sealed while it falls').toBe(true);
     world.catastrophes[ci]!.phase = 2; update(0, world);
     expect(sealed.visible, 'open once it has landed').toBe(false);
+    expect(leak.visible, 'the light in the split goes with the door').toBe(false);
     update(0, null);
     expect(sealed.visible, 'a menu backdrop is sealed').toBe(true);
+    expect(leak.visible).toBe(true);
     for (const p of rt.dynamics) p.dispose();
   });
 

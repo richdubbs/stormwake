@@ -14,7 +14,7 @@
  * uniform per module), so update() allocates nothing.
  */
 import * as THREE from 'three/webgpu';
-import { attribute, cos, mix, mx_noise_float, saturate, sin, smoothstep, uv, vec3 } from 'three/tsl';
+import { attribute, cos, float, fract, mix, mx_noise_float, normalView, positionView, positionViewDirection, saturate, sin, smoothstep, uv, vec3 } from 'three/tsl';
 import type { BoosterDef, TunnelDef } from '../../../core/types';
 import type { TunnelShellInfo } from '../terrain/api';
 import type { GeoBuilder } from '../kit/GeoBuilder';
@@ -296,20 +296,25 @@ class PlumeBatch {
     }
   }
 
-  build(): THREE.BufferGeometry | null {
+  build(normals = false): THREE.BufferGeometry | null {
     if (this.idx.length === 0) return null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uvs, 2));
     g.setAttribute('aPh', new THREE.Float32BufferAttribute(this.ph, 1));
     g.setIndex(new THREE.Uint16BufferAttribute(this.idx, 1));
+    if (normals) g.computeVertexNormals();
     g.computeBoundingSphere();
     return g;
   }
 }
 
-/** Animated additive spray plume (cone shell): noise scrolls down the plume, fades in at the nozzle and out at the tip. */
-function createPlumeMaterial(uTime: TimeUniform, tint: [number, number, number], strength: number): THREE.MeshBasicNodeMaterial {
+/**
+ * Animated additive spray plume (cone shell): noise scrolls down the plume, fades in at the nozzle and out at the tip.
+ * `soft` (opt-in, needs vertex normals): the shell breaks into ragged streaks of foam and dies away toward its own outline, so
+ * that against a night sky it never reads as a pale board.
+ */
+function createPlumeMaterial(uTime: TimeUniform, tint: [number, number, number], strength: number, soft = false): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
   });
@@ -320,13 +325,18 @@ function createPlumeMaterial(uTime: TimeUniform, tint: [number, number, number],
   const ph = attribute('aPh', 'float');
   const n = mx_noise_float(vec3(cos(ang).mul(1.7), sin(ang).mul(1.7), v.mul(2.6).sub(uTime.mul(2.6)).add(ph.mul(11.0))));
   const body = smoothstep(0.0, 0.12, v).mul(smoothstep(0.3, 1.0, v).oneMinus());
-  m.opacityNode = saturate(body.mul(n.mul(0.5).add(0.62))).mul(strength);
+  if (soft) {
+    const streak = mx_noise_float(vec3(cos(ang).mul(5.2), sin(ang).mul(5.2), v.mul(4.4).sub(uTime.mul(3.4)).add(ph.mul(7.0))));
+    const facing = normalView.dot(positionViewDirection).abs();
+    m.opacityNode = saturate(body.mul(smoothstep(-0.05, 0.75, streak.add(n.mul(0.4)))).mul(smoothstep(0.05, 0.8, facing))).mul(strength);
+  } else m.opacityNode = saturate(body.mul(n.mul(0.5).add(0.62))).mul(strength);
   m.colorNode = mix(vec3(1.0, 1.0, 1.0), vec3(tint[0], tint[1], tint[2]), smoothstep(0.1, 0.85, v));
+  if (soft) m.colorNode = mix(vec3(0.62, 0.92, 1.0), vec3(tint[0], tint[1], tint[2]), smoothstep(0.0, 0.55, v));
   return m;
 }
 
-/** Forward-chasing foam chevrons (uv.x = track distance / 12, uv.y across): additive white-cyan. */
-function createChevronMaterial(uTime: TimeUniform): THREE.MeshBasicNodeMaterial {
+/** Forward-chasing foam chevrons (uv.x = track distance / 12, uv.y across): additive white-cyan. `neon`: saturated lit arrows. */
+function createChevronMaterial(uTime: TimeUniform, neon = false): THREE.MeshBasicNodeMaterial {
   const m = new THREE.MeshBasicNodeMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
   });
@@ -337,6 +347,19 @@ function createChevronMaterial(uTime: TimeUniform): THREE.MeshBasicNodeMaterial 
   const edge = smoothstep(0.0, 0.3, uv().y).mul(smoothstep(0.7, 1.0, uv().y).oneMinus());
   m.colorNode = vec3(0.8, 0.97, 1.0);
   m.opacityNode = wave.mul(wave).mul(edge).mul(0.7);
+  if (neon) {
+    // a cyan core with a soft skirt; the chase never lets an arrow go out altogether. Each arm is a row of separate lit floats
+    // and dims as it passes under the lens, so that from the helm it never reads as one bright bar lying across the water.
+    const across = sin(uv().y.mul(Math.PI));
+    const core = smoothstep(0.82, 0.99, across);
+    const range = positionView.z.negate();
+    const cell = fract(uv().x.mul(7.0));
+    const float1 = smoothstep(0.05, 0.2, cell).mul(smoothstep(0.55, 0.7, cell).oneMinus());
+    const dashed = mix(float1, float(0.6), smoothstep(45.0, 95.0, range));
+    m.colorNode = mix(vec3(0.02, 0.62, 1.0), vec3(0.55, 1.0, 1.0), core).mul(1.6);
+    m.opacityNode = across.pow(3.0).mul(0.5).add(core.mul(0.45)).mul(wave.mul(0.55).add(0.45)).mul(dashed)
+      .mul(smoothstep(6.0, 26.0, range).mul(0.62).add(0.38));
+  }
   return m;
 }
 
@@ -367,12 +390,15 @@ function jetBooster(ctx: BuildContext, def: BoosterDef, idx: number, plumes: Plu
   const base = new THREE.Vector3();
   const pos = new THREE.Vector3();
 
+  // (Kowloon: drain pumps on steel plinths with a lamp on each, in place of the aqueduct's stone and bronze; shorter, ragged jets)
+  const pump = ctx.id === 'kowloon';
   secs.forEach((sec, k) => {
     for (const sgn of [-1, 1]) {
       const f = ctx.frame(def.branch, sec.s + (sgn > 0 ? 0 : spacing * 0.5), sgn * (sec.hw - 0.25), 0);
-      const bronze = ctx.kit.surface('bronze', f.x, f.z);
-      const stone = ctx.kit.surface('limestone', f.x, f.z);
-      const brass = ctx.kit.surface('brass', f.x, f.z, false);
+      const bronze = ctx.kit.surface(pump ? 'rustSteel' : 'bronze', f.x, f.z);
+      const stone = ctx.kit.surface(pump ? 'paintedSteel' : 'limestone', f.x, f.z);
+      const brass = ctx.kit.surface(pump ? 'paintedSteel' : 'brass', f.x, f.z, false);
+      if (pump) ctx.kit.emissive('#19e6ff', 2.6, f.x, f.z).boxAt(f.x - f.rx * sgn * 0.35, f.y + 1.52, f.z - f.rz * sgn * 0.35, 0.34, 0.2, 0.34, f.yaw);
       // direction: forward, slightly inward and down onto the water
       dir.set(f.tx * 0.92 - f.rx * sgn * 0.24, -0.3 + f.ty * 0.9, f.tz * 0.92 - f.rz * sgn * 0.24).normalize();
       // stone pedestal block and bronze housing
@@ -384,7 +410,7 @@ function jetBooster(ctx: BuildContext, def: BoosterDef, idx: number, plumes: Plu
       coneAlong(bronze, pos.addScaledVector(dir, 0.2), dir, 0.6, 0.32, 1.9, seg, 'none'); // nozzle
       tip.copy(pos).addScaledVector(dir, 1.9);
       // spray plume + a small lingering cloud near the impact
-      plumes.add(tip, dir, 13 + rnd() * 4, 0.35, 3.0 + rnd() * 0.6, hash01(k * 2 + (sgn > 0 ? 1 : 0) + idx * 977));
+      plumes.add(tip, dir, (13 + rnd() * 4) * (pump ? 0.72 : 1), 0.35, (3.0 + rnd() * 0.6) * (pump ? 0.7 : 1), hash01(k * 2 + (sgn > 0 ? 1 : 0) + idx * 977), pump ? 14 : 8, pump ? 4 : 3);
       if (k % 3 === 0) {
         ctx.mist.push({ x: tip.x + dir.x * 6, y: f.y, z: tip.z + dir.z * 6, radius: 10, height: 7, density: 0.4 });
       }
@@ -409,7 +435,7 @@ function jetBooster(ctx: BuildContext, def: BoosterDef, idx: number, plumes: Plu
         const dx = pts[p1 * 3]! - pts[p0 * 3]!;
         const dz = pts[p1 * 3 + 2]! - pts[p0 * 3 + 2]!;
         const l = Math.hypot(dx, dz) || 1;
-        sd[i * 3] = (-dz / l) * 0.5; sd[i * 3 + 1] = 0; sd[i * 3 + 2] = (dx / l) * 0.5;
+        sd[i * 3] = (-dz / l) * (pump ? 0.42 : 0.5); sd[i * 3 + 1] = 0; sd[i * 3 + 2] = (dx / l) * (pump ? 0.42 : 0.5);
       }
       chevrons.add(pts, sd, 1 / 12, (sc - a * 0.9) / 12);
     }
@@ -514,9 +540,12 @@ function penstockBooster(ctx: BuildContext, def: Span, owned: Owned, decor = fal
   const ribStep = (decor ? 22 : 10) * thin;
   const stripStep = decor ? 8 : 3;
   const chevStep = (decor ? 30 : 6) * (decor ? thin : 1);
+  // Kowloon's "penstocks" are an open stairwell flood and a drain its own scenery roofs: no pipe is there for hoops, strips or
+  // ring lamps to sit on (they read as wires in the air). The course keeps the flow chevrons and the booster's lights.
+  const open = ctx.id === 'kowloon';
 
   // flange ribs (raised bands) with bolt heads at the spring line
-  sections(ctx, def, ribStep, 2).forEach((sec, k) => {
+  if (!open) sections(ctx, def, ribStep, 2).forEach((sec, k) => {
     cross.fill(sec);
     cross.band(ctx.kit.surface(k % 2 ? 'rustSteel' : 'paintedSteel', sec.x, sec.z), 0.9, 0.02, 0.3);
     const bolts = ctx.kit.surface('titanium', sec.x, sec.z, false);
@@ -549,7 +578,7 @@ function penstockBooster(ctx: BuildContext, def: Span, owned: Owned, decor = fal
     cross.atFrac(0.7, p, n);
     upR.push(p.clone().addScaledVector(n, 0.1));
   }
-  for (const line of [left, right, upL, upR]) {
+  for (const line of open ? [] : [left, right, upL, upR]) {
     const th = line === left || line === right ? 0.3 : 0.22;
     for (let i = 0; i < line.length - 1; i++) {
       const a = line[i]!;
@@ -562,7 +591,7 @@ function penstockBooster(ctx: BuildContext, def: Span, owned: Owned, decor = fal
   sections(ctx, def, 20 * thin, 3).forEach((sec, k) => {
     cross.fill(sec);
     const yaw = Math.atan2(-sec.tx, -sec.tz);
-    for (const f of [0.3, 0.5, 0.7]) {
+    for (const f of open ? [] : [0.3, 0.5, 0.7]) {
       cross.atFrac(f, p, n);
       ctx.kit.surface('paintedSteel', sec.x, sec.z).boxAt(p.x + n.x * 0.2, p.y + n.y * 0.2, p.z + n.z * 0.2, 0.9, 0.9, 0.5, yaw);
       ctx.kit.emissive('#2a6bff', 2.4, sec.x, sec.z).boxAt(p.x + n.x * 0.5, p.y + n.y * 0.5, p.z + n.z * 0.5, 0.65, 0.65, 0.3, yaw);
@@ -681,9 +710,12 @@ export const buildBoosters: SceneryModule = (ctx) => {
     owned.object(mesh, ctx.root);
     used = true;
   };
-  addMesh(jetPlumes.build(), owned.material(createPlumeMaterial(uTime, [0.62, 0.86, 1.0], 1.1)), 'jet-plumes', 3);
+  // (Kowloon at night: a dim, ragged blue plume reads as a foam jet and cyan arrows read as lamps on the water; the shared pale
+  // ones read as white boards)
+  const soft = ctx.id === 'kowloon';
+  addMesh(jetPlumes.build(soft), owned.material(createPlumeMaterial(uTime, soft ? [0.1, 0.55, 1.0] : [0.62, 0.86, 1.0], soft ? 0.62 : 1.1, soft)), 'jet-plumes', 3);
   addMesh(vortexPlumes.build(), owned.material(createPlumeMaterial(uTime, [0.0, 0.94, 1.0], 0.95)), 'vortex-plumes', 3);
-  addMesh(chevrons.build(), owned.material(createChevronMaterial(uTime)), 'jet-chevrons', 2);
+  addMesh(chevrons.build(), owned.material(createChevronMaterial(uTime, soft)), 'jet-chevrons', 2);
 
   const part: DynamicPart = {
     update(_dt, time) { if (used) uTime.value = time; },

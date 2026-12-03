@@ -18,6 +18,10 @@ export interface BudgetConfig {
   /** Chunk spans the planner tries per material group, and the triangles that cost as much as one draw (cost = draws + tris / trisPerDraw). */
   planSpans: readonly number[];
   trisPerDraw: number;
+  /** Static layers (chunk labels) whose chunk span is fixed instead of planned (see COURSE_SPANS). */
+  planSpanByLabel?: Readonly<Record<string, number>>;
+  /** Static layers (chunk labels) with a cull distance of their own (see COURSE_DETAIL_CULL). */
+  cullByLabel?: Readonly<Record<string, number>>;
   /** Use the planner (otherwise the minChunkTris / maxSpan / maxGap rules below). */
   planChunks: boolean;
   /** A static chunk is closed once it holds this many triangles (neighbouring cells of one material are packed). */
@@ -103,6 +107,33 @@ export const FAR_TEXTURE_PATCH: Readonly<Partial<BudgetConfig>> = { farPalette: 
 
 export const budgetOverrides: Partial<BudgetConfig> = {};
 
+/**
+ * ADDITIVE (budget), per course and tier (ultra, high, medium, low): fixed chunk spans (m of main line) for named static layers,
+ * instead of the planner's choice. KOWLOON's two city layers are very heavy merged layers round a compact loop: cut into spans,
+ * the frustum and the detail distance drop what is behind, beside and far from the boat, for a few more draws. The emissive layer
+ * is left to the planner (at the heaviest views all of it is seen, so cutting it buys nothing there). Courses without a row, and
+ * layers without an entry, keep the planner.
+ */
+const COURSE_SPANS: Partial<Record<PlayableTrackId, ReadonlyArray<Readonly<Record<string, number>> | undefined>>> = {
+  kowloon: [
+    { 'customTerrain:kowloon:city': 400, 'customTerrain:kowloon:cityDetail': 700 },
+    { 'customTerrain:kowloon:city': 400, 'customTerrain:kowloon:cityDetail': 400 },
+    // medium: two windows to a chunk. Left to the planner this layer flips to single windows on a few hundred triangles, ten
+    // more meshes for nothing that can be seen
+    { 'customTerrain:kowloon:city': 700 },
+  ],
+};
+/**
+ * ADDITIVE (budget), per course and tier: how far a named static layer is drawn, m. KOWLOON's city detail layer holds only parts
+ * under 1 m and members under 0.4 m thick: beyond 330 m they are about a pixel wide in the rain, and dropping them there pays for
+ * the detail near the boat. Courses without a row keep the derived distance.
+ */
+const COURSE_DETAIL_CULL: Partial<Record<PlayableTrackId, ReadonlyArray<Readonly<Record<string, number>> | undefined>>> = {
+  kowloon: [{ 'customTerrain:kowloon:cityDetail': 330 }, { 'customTerrain:kowloon:cityDetail': 330 }],
+};
+/** ADDITIVE (budget): the planner's price of a draw on medium and low, where a course needs another (triangles per draw). */
+const COURSE_TRIS_PER_DRAW: Partial<Record<PlayableTrackId, ReadonlyArray<number | undefined>>> = { kowloon: [undefined, undefined, 5500, 5500] };
+
 /** Page-level overrides for tools (`window.__tracksBudget = { enabled: false }` before a runtime is built). */
 function globalOverrides(): Partial<BudgetConfig> {
   const g = globalThis as { __tracksBudget?: Partial<BudgetConfig> };
@@ -126,7 +157,9 @@ export function budgetConfig(id: PlayableTrackId, quality: QualityPreset): Budge
     nearR: [500, 500, 350, 250][tier]!,
     farSectors: 12,
     planSpans: [250, 400, 700, 1100, 1800, 3000, 1e9],
-    trisPerDraw: [60000, 40000, 3800, 5000][tier]!,
+    trisPerDraw: COURSE_TRIS_PER_DRAW[id]?.[tier] ?? [60000, 40000, 3800, 5000][tier]!,
+    planSpanByLabel: COURSE_SPANS[id]?.[tier],
+    cullByLabel: COURSE_DETAIL_CULL[id]?.[tier],
     planChunks: true,
     minChunkTris: [100000, 100000, 60000, 60000][tier]!,
     maxChunksPerMaterial: [0, 0, 3, 3][tier]!,

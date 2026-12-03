@@ -4,8 +4,8 @@
  *
  *  - NEON POSTS on both edges of the main channel (left cyan, right hot pink), one every 24 m per side (staggered by 12 m so the
  *    boat always sees one ahead), one every 8 m through every corner, squeeze and drop (from 40 m before it to 10 m after);
- *  - WALL STUDS (waterline lamps) every 6 m and WET NEON on the walls: a soft glow band, a hot line and an upper line the black
- *    water reflects, so the surface and the wall are never a void near the route;
+ *  - WALL STUDS (waterline lamps) every 6 m and WET NEON on the walls: a wet concrete kerb with a lit nosing, broken streaks of
+ *    neon standing on it and a hot line the black water reflects, so the surface and the wall are never a void near the route;
  *  - LIT LANE ARROWS before every corner: three amber chevron boards (one, two, three chevrons) on the outer wall, 80, 55 and
  *    30 m before the corner begins, pulsing at 0.7 Hz;
  *  - RIM and FILL LIGHTS registered with the light pool: a floodlight spot every 64 m (volumetric, so the rain shows its cone),
@@ -21,9 +21,11 @@ import type { TrackLayout } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
 import { aimSpot, type BuildContext, type SceneryModule } from '../kit/types';
 import {
-  Clear, PAL, clearOf, edgeAt, inDoorway, mainDoorways, mainFeatures, omitted, panel, post, quad, ribbon, sideColor, type Doorway, type EdgePoint,
+  Clear, PAL, clearOf, edgeAt, hash01, inDoorway, mainDoorways, mainFeatures, omitted, panel, post, quad, ribbon, sideColor, type Doorway, type EdgePoint,
   type Feature,
 } from './kit';
+import { ball, leanAt, L, liteOf, pyramidAt, staticDraw } from './city/draw';
+import { barrel, gem } from './city/models';
 import { KOW_RATES, KOW_PATTERNS } from './patterns';
 
 /** Posts stand this far inside the water edge on a hard wall (relief on the wall plane), m. */
@@ -48,6 +50,8 @@ export const EDGE = {
   postIntensity: 3.2,
   lineIntensity: 3.0,
   glowIntensity: 0.9,
+  /** The lit nosing of the kerb at the waterline. */
+  kerbIntensity: 2.0,
   studIntensity: 3.0,
 } as const;
 
@@ -209,29 +213,51 @@ export const buildKowloonEdges: SceneryModule = (ctx: BuildContext) => {
     if (m.soft) {
       const g = ctx.ground.heightAt(m.x, m.z);
       const base = g > -900 && Math.abs(g - m.y) < 6 ? g : m.y;
-      kit.emissive(col, EDGE.postIntensity, m.x, m.z).cylAt(m.x, base - 0.2, m.z, 0.16, 0.16, EDGE.postHeight + 0.2, 6, 'both');
-      kit.emissive(PAL.ice, 4.2, m.x, m.z).sphereAt(m.x, base + EDGE.postHeight + 0.15, m.z, 0.3, 0.3, 0.3, 6, 4);
+      kit.emissive(col, EDGE.postIntensity, m.x, m.z).cylAt(m.x, base - 0.2, m.z, 0.16, 0.16, EDGE.postHeight + 0.2, 6, 'none');
+      const cap = kit.emissive(PAL.ice, 4.2, m.x, m.z); const top = base + EDGE.postHeight + 0.15;
+      if (thin) gem(cap, m.x, top, m.z, 0.34, 0.3);
+      else barrel(cap, m.x, top, m.z, 0.34, 0.3, ctx.q.quality === 'medium' ? 4 : 6);
     } else {
-      kit.emissive(col, EDGE.postIntensity, m.x, m.z).boxAt(m.x, m.y + 0.6 + EDGE.postHeight / 2, m.z, 0.24, EDGE.postHeight, 0.24, m.yaw);
-      // the hot cap is the post's second box: the lower presets draw the bar alone (fewer emissive triangles, fewer emissive chunks)
-      if (!thin) kit.emissive(PAL.ice, 4.2, m.x, m.z).boxAt(m.x, m.y + 0.6 + EDGE.postHeight + 0.2, m.z, 0.5, 0.3, 0.5, m.yaw);
+      leanAt(kit.emissive(col, EDGE.postIntensity, m.x, m.z), m.x, m.y + 0.6 + EDGE.postHeight / 2, m.z, 0.24, EDGE.postHeight, 0.24, m.yaw);
+      // the hot cap is the post's second part, a small pyramid: low draws the bar alone (fewer emissive triangles, fewer emissive chunks)
+      if (!thin) pyramidAt(kit.emissive(PAL.ice, 4.2, m.x, m.z), m.x, m.y + 0.6 + EDGE.postHeight + 0.04, m.z, 0.56, 0.44, m.yaw);
     }
   }
 
-  // studs: small lamps on the wall at the waterline
+  // studs: small lamps set in the wall at the waterline (only the face the channel sees)
   for (const m of plan.studs) {
-    kit.emissive(sideColor(m.side), EDGE.studIntensity, m.x, m.z).boxAt(m.x, m.y, m.z, 0.1, 0.32, 0.55, m.yaw);
+    const nx = -m.side * Math.cos(m.yaw); const nz = m.side * Math.sin(m.yaw);
+    panel(kit.emissive(sideColor(m.side), EDGE.studIntensity, m.x, m.z), m.x + nx * 0.05, m.y - 0.16, m.z + nz * 0.05, -Math.sin(m.yaw), -Math.cos(m.yaw), 0.55, 0.32, nx, nz);
   }
 
-  // wet neon: glow band, hot line, upper line, along the walls
+  // the water's edge along the walls: a wet concrete kerb with a lit nosing, broken neon streaks standing on it (the reflection of
+  // the street off the wet wall, never a solid band of one colour) and the hot line above
+  const draw = staticDraw(ctx);
   for (const run of plan.runs) {
     const col = sideColor(run.side);
     const face = (run.side * -1) as -1 | 1;
     const at = (dy: number): Array<readonly [number, number, number]> => run.pts.map((p) => [p.x, p.y + dy, p.z] as const);
     const mid = run.pts[run.pts.length >> 1]!;
-    ribbon(kit.emissive(col, EDGE.glowIntensity, mid.x, mid.z), at(0.5), 1.9, face);
+    for (let i = 1; i < run.pts.length; i++) {
+      const p = run.pts[i - 1]!; const q = run.pts[i]!;
+      const dx = q.x - p.x; const dz = q.z - p.z; const len = Math.hypot(dx, dz) || 1;
+      // the inward normal: left of travel on a right-hand wall
+      const nx = (run.side * dz) / len; const nz = (-run.side * dx) / len;
+      draw.quad(L.plain, 'concrete', [p.x, p.y - 0.5, p.z], [q.x, q.y - 0.5, q.z], [p.x, p.y + 0.52, p.z], [q.x, q.y + 0.52, q.z], [nx, 0, nz], [p.s, 0.4, p.s + len, 1.42]);
+      if (thin || (!high && i % 2 === 0)) continue;
+      const streaks = high && i % 2 ? 2 : 1;
+      for (let k = 0; k < streaks; k++) {
+        const h = hash01(p.s * 1.37 + k * 5.11 + run.side * 3.3);
+        const t = (k + 0.15 + h * 0.7) / streaks;
+        const wd = (0.16 + hash01(h * 91) * 0.34) / len;
+        const y = p.y + (q.y - p.y) * t;
+        const top = 0.95 + hash01(h * 53) * 1.25;
+        const A = (u: number, v: number): [number, number, number] => [p.x + dx * u + nx * 0.03, y + v, p.z + dz * u + nz * 0.03];
+        quad(kit.emissive(col, EDGE.glowIntensity, mid.x, mid.z), A(t - wd / 2, 0.68), A(t + wd / 2, 0.68), A(t - wd / 2, top), A(t + wd / 2, top), [nx, 0, nz]);
+      }
+    }
+    ribbon(kit.emissive(col, EDGE.kerbIntensity, mid.x, mid.z), at(0.55), 0.1, face);
     ribbon(kit.emissive(col, EDGE.lineIntensity, mid.x, mid.z), at(2.7), 0.16, face);
-    if (!thin) ribbon(kit.emissive(col, 1.6, mid.x, mid.z), at(6.6), 0.12, face);
   }
 
   // lane arrows: amber chevrons that pulse (a slow chase, 0.7 Hz) on a dark plate
@@ -274,7 +300,7 @@ export const buildKowloonEdges: SceneryModule = (ctx: BuildContext) => {
         x: l.x, y: l.y, z: l.z, color: l.side < 0 ? FLOOD.left : FLOOD.right, intensity: FLOOD.cd, distance: FLOOD.dist,
         spot: aimSpot(l.x, l.y, l.z, l.tx, l.ty, l.tz, FLOOD.angle, 0.5), volumetric: FLOOD.vol,
       });
-      kit.emissive(PAL.ice, 4.2, l.x, l.z).boxAt(l.x, l.y, l.z, 0.55, 0.3, 0.55, Math.atan2(l.tx - l.x, l.tz - l.z) + Math.PI);
+      leanAt(kit.emissive(PAL.ice, 4.2, l.x, l.z), l.x, l.y, l.z, 0.55, 0.3, 0.55, Math.atan2(l.tx - l.x, l.tz - l.z) + Math.PI);
     } else if (l.kind === 'rim') {
       ctx.lights.add({ x: l.x, y: l.y, z: l.z, color: sideColor(l.side), intensity: RIM.cd, distance: RIM.dist });
     } else {
@@ -283,7 +309,7 @@ export const buildKowloonEdges: SceneryModule = (ctx: BuildContext) => {
         x: l.x, y: l.y, z: l.z, color: BEACON.color, intensity: BEACON.cd, distance: BEACON.dist, volumetric: BEACON.vol,
         pulse: (t) => 0.7 + 0.3 * Math.sin(t * Math.PI * 2 * KOW_RATES.neonSwellHz + phase),
       });
-      kit.emissive(PAL.amber, 4, l.x, l.z).sphereAt(l.x, l.y, l.z, 0.32, 0.32, 0.32, 6, 4);
+      ball(kit.emissive(PAL.amber, 4, l.x, l.z), liteOf(ctx), l.x, l.y, l.z, 0.32, 0.32, 0.32, 6, 4);
     }
   }
 };

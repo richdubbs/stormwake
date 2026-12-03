@@ -148,6 +148,12 @@ function albedoOf(kind: MaterialKind): [number, number, number] {
   return [_albedo.r, _albedo.g, _albedo.b];
 }
 
+/**
+ * ADDITIVE: the attribute the per-vertex float of a `customTerrain` bucket is written under. `aWaterY` (what terrain, and the
+ * tools that look for terrain, know it by) unless the material names another in `userData.vertexFloat`.
+ */
+const vertexFloatName = (m: THREE.Material): string => (m.userData?.vertexFloat as string | undefined) ?? 'aWaterY';
+
 /** Area-weighted mean of sqrt(2 * triangle area) over an indexed geometry. */
 function meanEdge(geo: THREE.BufferGeometry): number {
   const p = geo.getAttribute('position').array as ArrayLike<number>;
@@ -192,6 +198,7 @@ export class SceneKit {
   private palette: THREE.Material | null = null;
   private far: THREE.Material | null = null;
   private pulseMaterial: THREE.Material | null = null;
+  private skin: ((kind: MaterialKind) => THREE.Material | null) | null = null;
 
   constructor(readonly materials: MaterialLibrary, opts: KitOptions = {}) {
     this.chunk = opts.chunk ?? 400;
@@ -239,8 +246,14 @@ export class SceneKit {
    * cascade: far-field fills, backdrop islands, distant ridges.
    */
   terrain(kind: MaterialKind, x: number, z: number, castShadow = true): GeoBuilder {
+    const own = this.skin?.(kind);
+    // a course's own skin keeps its name `kit:terrain:...` and is drawn with its own material at every distance
+    if (own) return this.get(`tk:${kind}`, `terrain:skin-${kind}`, x, z, () => own, true, castShadow);
     return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => this.materials.terrain(kind), true, castShadow, null, kind);
   }
+
+  /** ADDITIVE (terrain style `surfaceMaterial`): while set, `terrain()` buckets of a kind it answers use that material. */
+  setTerrainSkin(skin: ((kind: MaterialKind) => THREE.Material | null) | null): void { this.skin = skin; }
 
   emissive(color: string, intensity: number, x: number, z: number): GeoBuilder {
     _c.set(color);
@@ -255,9 +268,12 @@ export class SceneKit {
     return this.get(`c:${material.uuid}`, `custom:${material.name || material.type}`, x, z, () => material, false, castShadow, null, null, pulse);
   }
 
-  /** Custom material on terrain-style geometry (adds the aWaterY attribute). */
-  customTerrain(material: THREE.Material, x: number, z: number): GeoBuilder {
-    return this.get(`ct:${material.uuid}`, `customTerrain:${material.name || material.type}`, x, z, () => material, true, true);
+  /**
+   * Custom material on terrain-style geometry (adds the aWaterY attribute, which the material may read as any per-vertex float).
+   * `castShadow` (ADDITIVE, default true) false keeps a large dressing layer out of the shadow pass.
+   */
+  customTerrain(material: THREE.Material, x: number, z: number, castShadow = true): GeoBuilder {
+    return this.get(`ct:${material.uuid}`, `customTerrain:${material.name || material.type}`, x, z, () => material, true, castShadow);
   }
 
   /** Build all buckets into meshes added to `parent`. Safe to call once. */
@@ -273,6 +289,7 @@ export class SceneKit {
     for (const b of this.buckets.values()) {
       if (b.builder.triangleCount === 0) continue;
       const geo = b.builder.build(b.terrain);
+      if (b.terrain && vertexFloatName(b.material) !== 'aWaterY') { geo.setAttribute(vertexFloatName(b.material), geo.getAttribute('aWaterY')); geo.deleteAttribute('aWaterY'); }
       const cast = this.castShadow && b.castShadow;
       const mesh = this.addMesh(parent, geo, b.material, `kit:${b.label}:${b.cx},${b.cz}`, cast);
       this.recordInfo(mesh, `${b.cx},${b.cz}`, b.label, b.terrain, cast, b.builder.triangleCount);
@@ -568,7 +585,7 @@ export class SceneKit {
         geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
         geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
         geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-        if (wy) geo.setAttribute('aWaterY', new THREE.BufferAttribute(wy, 1));
+        if (wy) geo.setAttribute(vertexFloatName(g.material), new THREE.BufferAttribute(wy, 1));
         if (col) geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
         if (pul) geo.setAttribute('aPulse', new THREE.BufferAttribute(pul, 2));
         geo.setIndex(new THREE.BufferAttribute(nv < 65536 ? new Uint16Array(idx) : idx, 1));

@@ -22,6 +22,7 @@ import { Owner, createInstanced, timeNode } from './gameplayKit';
 import { LocalFrame, createStrobeHoops, trussGirder } from './gateKit';
 import type { ClothPlacement } from '../kit/fx';
 import type { MaterialKind } from '../../../core/contracts';
+import { KOWLOON_HOOP, KOWLOON_LAMP_OFF, kowloonFinishGantry, kowloonHoopArch, kowloonLampLens, kowloonLampNode, kowloonStartArch } from '../kowloon/looks/gantry';
 
 const GO_SECONDS = 2.5;
 
@@ -226,7 +227,14 @@ export const buildStartGantry: SceneryModule = (ctx: BuildContext) => {
   };
 
   const strobeChecker = uniform(0);
-  if (solaris) buildSolarisGantry(env, strobeChecker);
+  // a course may bring its own structures: Kowloon keeps this module's logic and lamps and models them itself
+  const kow = ctx.id === 'kowloon';
+  if (kow) {
+    kowloonFinishGantry({
+      ctx, lf, P, owner, baseL: ctx.frame(0, 0, -P, 0).y - f.cy, baseR: ctx.frame(0, 0, P, 0).y - f.cy,
+      checker: (cols, rows) => checkerMaterial(owner, ctx.fx.time, cols, rows, strobeChecker),
+    });
+  } else if (solaris) buildSolarisGantry(env, strobeChecker);
   else buildIronvaleGantry(env, strobeChecker);
 
   // ── strobe hoops across the approach (before the line, boats pass under them) ──
@@ -236,13 +244,14 @@ export const buildStartGantry: SceneryModule = (ctx: BuildContext) => {
   for (const ds of hoopS) {
     ctx.frame(0, ds, 0, 0, hf);
     hoopDefs.push({
-      x: hf.x, y: hf.y, z: hf.z, yaw: hf.yaw, rx: Math.max(8, hf.halfWidth - (solaris ? 4 : 1.2)),
+      x: hf.x, y: hf.y, z: hf.z, yaw: hf.yaw, rx: Math.max(8, hf.halfWidth - (solaris ? 4 : kow ? 0.5 : 1.2)),
       ry: solaris ? 11.5 : 11,
     });
   }
   const hoops = createStrobeHoops(
-    ctx.fx.time, hoopDefs, solaris ? '#17c4e0' : '#00f0ff', solaris ? '#ffc83a' : '#ff9b26', solaris ? 0.42 : 0.38, 6,
+    ctx.fx.time, hoopDefs, kow ? KOWLOON_HOOP.color : solaris ? '#17c4e0' : '#00f0ff', kow ? KOWLOON_HOOP.color : solaris ? '#ffc83a' : '#ff9b26', kow ? KOWLOON_HOOP.tube : solaris ? 0.42 : 0.38, 6,
   );
+  if (kow) for (const h of hoopDefs) kowloonHoopArch(ctx, new LocalFrame(h.x, h.y, h.z, h.yaw), h.rx, h.ry);
   owner.geo(hoops.geometry);
   owner.mat(hoops.material);
   owner.obj(hoops.mesh, ctx.root);
@@ -260,7 +269,8 @@ export const buildStartGantry: SceneryModule = (ctx: BuildContext) => {
   const slf = new LocalFrame(sf.x, sf.y, sf.z, sf.yaw);
   const Hbar = solaris ? 13 : 12;
   const gs = (kind: MaterialKind): GeoBuilder => ctx.kit.surface(kind, sf.x, sf.z);
-  for (const sign of [-1, 1] as const) {
+  if (kow) kowloonStartArch(ctx, slf, sP, Hbar, ctx.frame(0, ctx.layout.startS + 22, -sP, 0).y - sf.cy, ctx.frame(0, ctx.layout.startS + 22, sP, 0).y - sf.cy);
+  for (const sign of kow ? [] : ([-1, 1] as const)) {
     const base = ctx.frame(0, ctx.layout.startS + 22, sign * sP, 0).y - sf.cy;
     if (solaris) {
       gs('carbon').box(slf.xf(sign * sP, base - 0.2, 0, 7, 1.3, 8));
@@ -270,18 +280,20 @@ export const buildStartGantry: SceneryModule = (ctx: BuildContext) => {
       gs('darkConcrete').box(slf.xf(sign * (sP + 0.4), base + (Hbar + 2) / 2, 0, 3.6, Hbar + 2, 3.8));
     }
   }
-  trussGirder(gs(solaris ? 'titanium' : 'paintedSteel'), slf, sP + (solaris ? 1 : 0.4), Hbar + 1.4, 1.7, 5, 0.3);
-  // the light bar hangs under the truss at the centre, lamps face the boats (+Z)
-  const barW = 21;
-  gs('carbon').box(slf.xf(0, Hbar - 0.6, 0.0, barW, 3.4, 0.9));
-  gs('titanium').box(slf.xf(0, Hbar + 1.3, 0.0, 0.3, 2.0, 0.3));
-  for (const dx of [-barW / 2 + 1.5, barW / 2 - 1.5]) {
-    slf.strut(gs('titanium'), [dx, Hbar + 1.4, 0], [dx, Hbar + 0.9, 0], 0.2);
+  if (!kow) {
+    trussGirder(gs(solaris ? 'titanium' : 'paintedSteel'), slf, sP + (solaris ? 1 : 0.4), Hbar + 1.4, 1.7, 5, 0.3);
+    // the light bar hangs under the truss at the centre, lamps face the boats (+Z)
+    const barW = 21;
+    gs('carbon').box(slf.xf(0, Hbar - 0.6, 0.0, barW, 3.4, 0.9));
+    gs('titanium').box(slf.xf(0, Hbar + 1.3, 0.0, 0.3, 2.0, 0.3));
+    for (const dx of [-barW / 2 + 1.5, barW / 2 - 1.5]) {
+      slf.strut(gs('titanium'), [dx, Hbar + 1.4, 0], [dx, Hbar + 0.9, 0], 0.2);
+    }
   }
-  const lampGeo = owner.geo(new THREE.CircleGeometry(1.15, 28));
+  const lampGeo = owner.geo(kow ? kowloonLampLens() : new THREE.CircleGeometry(1.15, 28));
   const lampMat = owner.mat(new THREE.MeshBasicNodeMaterial());
   lampMat.name = 'gantry:lamps';
-  lampMat.colorNode = vec3(4.5);
+  lampMat.colorNode = kow ? kowloonLampNode() : vec3(4.5);
   const lamps = createInstanced(owner, ctx.root, lampGeo, lampMat, 5, 'gantry:startLamps', true);
   lamps.castShadow = false;
   const m4 = new THREE.Matrix4();
@@ -293,12 +305,12 @@ export const buildStartGantry: SceneryModule = (ctx: BuildContext) => {
     xf(wp.x, wp.y, wp.z, 1, 1, 1, sf.yaw, 0, 0, m4);
     lamps.setMatrixAt(i, m4);
     // dark hood ring around each lamp
-    gs('carbon').cyl(slf.xf(lx, Hbar - 0.6, 0.45, 1, 1, 1, 0, Math.PI / 2, 0), 1.45, 1.35, 0.42, 14, 'both');
+    if (!kow) gs('carbon').cyl(slf.xf(lx, Hbar - 0.6, 0.45, 1, 1, 1, 0, Math.PI / 2, 0), 1.45, 1.35, 0.42, 14, 'both');
   }
   lamps.instanceMatrix.needsUpdate = true;
 
   // lamp state
-  const OFF = new THREE.Color(0.06, 0.012, 0.012);
+  const OFF = kow ? KOWLOON_LAMP_OFF : new THREE.Color(0.06, 0.012, 0.012);
   const RED = new THREE.Color(1.0, 0.02, 0.015);
   const GREEN = new THREE.Color(0.05, 1.0, 0.12);
   let redCount = 0;

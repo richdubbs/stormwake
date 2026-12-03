@@ -99,9 +99,12 @@ export function createWaterUniforms(optics: WaterOptics, env: EnvironmentSpec) {
     glintStrength: uniform(1),
     emissiveGlint: uniform(0.4),
     ssrWeight: uniform(1),
-    foamAmount: uniform(1),
+    foamAmount: uniform(optics.foamAmount ?? 1),
     /** Storm skies are dim; aerated water still has to read as white against the dark sea. */
-    foamBrightness: uniform(env.storm ? 1.9 : 1),
+    foamBrightness: uniform(optics.foamBrightness ?? (env.storm ? 1.9 : 1)),
+    /** A course's own streaked foam (WaterOptics.foamStreaks). `streaked` decides whether the shader carries it at all. */
+    foamStreaks: uniform(optics.foamStreaks ?? 0),
+    streaked: (optics.foamStreaks ?? 0) > 0,
     /** 1 on storm tracks: churned water glows jade under the cloud and the gale streaks it white. */
     stormness: uniform(env.storm ? 1 : 0),
     /** Metres of water the eye sees clearly through before suspended particles close the view. */
@@ -803,6 +806,11 @@ function createFragment(
     coverage.assign(saturate(coverage.mul(
       mix(clots.mul(1.15).add(0.42), float(1), smoothstep(0.7, 1, coverage)),
     )));
+    if (u.streaked) {
+      // drawn out along the current: long ragged lanes of foam with clear dark water between them
+      const run = texture(res.foam, vec2(across.div(6.4).add(warpA.mul(0.55)), along.sub(time.mul(2.2)).div(41))).z;
+      coverage.assign(saturate(coverage.mul(mix(float(1), smoothstep(0.34, 0.66, run).mul(1.5), u.foamStreaks))));
+    }
     const laceUvA = xz.sub(visualFlow.mul(phaseA.mul(period))).div(8.6).add(warp);
     const laceUvB = xz.sub(visualFlow.mul(phaseB.mul(period))).div(8.6).add(0.43).add(warp);
     const laceA = texture(res.foam, laceUvA).toVar();

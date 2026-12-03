@@ -14,8 +14,17 @@
  */
 import { PATTERN_TRAVEL_MPS, registerPattern } from '../../../../core/flashSafety';
 
-/** Triangle budget of everything this folder builds (30 percent of the course's scenery share, at every quality). */
-export const SECRET_TRIANGLE_BUDGET = 60000;
+/**
+ * Triangle budget of everything this folder builds, at every quality. It was 60 000 (30 percent of the course's first scenery
+ * share). Raised to 75 000 by the art overhaul, which the owner asked for ("everything in these courses reviewed and
+ * improved"): the inside of every hidden route was rebuilt from plain slabs into modelled places (the atrium's glazed roof
+ * with its ribs and trusses, the dragon, shop fronts behind the glass, deck beams in the culvert and under the rails).
+ * Raised to 80 000 by the art director's second review, which asked for modelled objects where flat shapes still read as
+ * placeholders: the dragon's rounded fangs, brows, whiskers and snout, a real marquee over the mall's doors and a loading dock
+ * (piers, fenders, a torn shutter) for the sealed bay at the monorail gap. Today ultra uses about 77 600 and low about 52 800;
+ * the rest is headroom, not room to grow into. (The whole course stays inside its own budgets: tests/tracks-budget.)
+ */
+export const SECRET_TRIANGLE_BUDGET = 80000;
 /** Draw budget: kit meshes (one per material chunk) plus the named props (a few meshes each). */
 export const SECRET_PROP_MESH_BUDGET = 60;
 
@@ -63,8 +72,8 @@ export const SECRET_PATTERNS = {
   lanterns: registerPattern({ name: 'kowloon:secret:lanterns', periodM: 14, scrollMps: 0, contrast: 0.9, area: 0.004 }),
   /** Alley awnings: thin lit slabs 4.6 m long every 20 m, seen edge-on from the water. */
   awnings: registerPattern({ name: 'kowloon:secret:awnings', periodM: 20, scrollMps: 0, contrast: 0.9, area: 0.01 }),
-  /** The dragon's body segments (atrium.ts): one every 5.6 m, overlapping, so faint against each other. */
-  dragon: registerPattern({ name: 'kowloon:secret:dragon', periodM: 5.6, scrollMps: 0, contrast: 0.09, area: 0.06 }),
+  /** The lit scale rings of the dragon (atrium.ts): thin bands every 4 m along its body, tiny. */
+  dragon: registerPattern({ name: 'kowloon:secret:dragon', periodM: 4, scrollMps: 0, contrast: 0.9, area: 0.006 }),
   /** Valves on the culvert's pipes: tiny, 18 m apart. */
   valves: registerPattern({ name: 'kowloon:secret:valves', periodM: 18, scrollMps: 0, contrast: 0.9, area: 0.006 }),
   /** Pillar bands of the car deck: a 0.22 m lit band on a pillar every 24 m. */

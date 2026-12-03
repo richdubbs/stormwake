@@ -49,11 +49,14 @@ export function createSharedUniforms() {
   const playerSlot: Node = uniform(-1);
   /** 0..1 strength of that see-through; 0 for photo mode and cinematic cameras. */
   const clearing: Node = uniform(1);
+  /** The course's own share of the spray's cover, and of the spray cleared off the course ahead (EnvironmentSpec.spray). */
+  const cover: Node = uniform(1);
+  const courseClearing: Node = uniform(COURSE_CLEARING);
 
   return {
     dt, time, clock, frame, wind, camVel,
     sunDir, sunRad, skyRad, groundRad, foamTint, fogColor, fogRange, flash,
-    playerPos, playerSlot, clearing,
+    playerPos, playerSlot, clearing, cover, courseClearing,
     waveData: { a: waveA, b: waveB },
     waveA: uniformArray(waveA, 'vec4') as Node,
     waveB: uniformArray(waveB, 'vec4') as Node,
@@ -63,6 +66,9 @@ export function createSharedUniforms() {
 }
 
 export type SharedUniforms = ReturnType<typeof createSharedUniforms>;
+
+/** How much spray is thinned over the course ahead in the chase view (0 = not at all). */
+export const COURSE_CLEARING = 0.62;
 
 /** How far the course neon is pushed away from grey, relative to the course foam colour. */
 export const NEON_CHROMA_GAIN = 3;
@@ -77,6 +83,8 @@ export class LightingState {
   private readonly ambient = new THREE.Color('#a9d4f5');
   private ambientIntensity = 0.9;
   private scale = 1;
+  /** The course's share of the light on its particles (EnvironmentSpec.spray.light). */
+  private courseLight = 1;
   /** The course foam colour as given; null until one is set. */
   private foam: THREE.Color | null = null;
   private foamSaturation = 0;
@@ -153,6 +161,9 @@ export class LightingState {
     this.ambient.set(env.ambientColor);
     this.ambientIntensity = env.ambientIntensity;
     this.setFog(env.fogColor, env.fogNear, env.fogFar);
+    this.courseLight = Math.max(0, env.spray?.light ?? 1);
+    this.u.cover.value = saturate(env.spray?.cover ?? 1);
+    this.u.courseClearing.value = saturate(env.spray?.clearing ?? COURSE_CLEARING);
     this.apply();
   }
 
@@ -164,15 +175,15 @@ export class LightingState {
     const lift = 1 + dusk * 0.9;
     // Calibrated inside the game's pipeline (full-strength sun, physical sky, AgX), where sunlit white
     // water has to hold its own against the sky and a white hull. The storm needs far less help.
-    const match = lightMatch(dusk) * this.scale;
+    const match = lightMatch(dusk) * this.scale * this.courseLight;
     const sun = this.u.sunRad.value as THREE.Color;
     sun.copy(this.sunColor).multiplyScalar(this.sunIntensity * 0.215 * lift * match);
     const sky = this.u.skyRad.value as THREE.Color;
     sky.copy(this.ambient).multiplyScalar(this.ambientIntensity * 0.68 * lift * match);
     // A neutral floor keeps storm spray grey-white instead of navy.
-    sky.r += 0.06 * dusk * this.scale;
-    sky.g += 0.07 * dusk * this.scale;
-    sky.b += 0.08 * dusk * this.scale;
+    sky.r += 0.06 * dusk * this.scale * this.courseLight;
+    sky.g += 0.07 * dusk * this.scale * this.courseLight;
+    sky.b += 0.08 * dusk * this.scale * this.courseLight;
     const ground = this.u.groundRad.value as THREE.Color;
     ground.setRGB(sky.r * 0.34, sky.g * 0.48, sky.b * 0.52);
   }

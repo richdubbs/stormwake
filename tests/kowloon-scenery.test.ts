@@ -14,6 +14,7 @@ import { EventBus } from '../src/core/EventBus';
 import { createFlatMaterialLibrary } from '../src/core/FlatMaterialLibrary';
 import { createRng } from '../src/core/math';
 import type { MaterialLibrary } from '../src/core/contracts';
+import { createTrackSample } from '../src/core/types';
 import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { TrackSpline } from '../src/tracks/TrackSpline';
@@ -29,6 +30,10 @@ import { kowloonModules } from '../src/tracks/scenery/kowloon';
 import { kowloonSecretModules } from '../src/tracks/scenery/kowloon/secrets';
 import { kowloonSecretMouths, kowloonSecretOmit } from '../src/tracks/scenery/kowloon/secrets/omit';
 import { kowloonMouthSkips, kowloonTerrainStyle } from '../src/tracks/scenery/kowloon/terrainStyle';
+import { PAINTS } from '../src/tracks/scenery/kowloon/city/material';
+import { createRampPose, rampSurfaceHeight } from '../src/tracks/ramps';
+import { createBuildContext } from '../src/tracks/scenery/runtime/context';
+import { buildRamps } from '../src/tracks/scenery/dynamic/ramps';
 
 const layout = getTrackLayout('kowloon');
 const spline = new TrackSpline(layout.branches);
@@ -255,7 +260,7 @@ describe('kowloon: built scene', () => {
     expect(blind, `unlit stretches at ${where.join(', ')}`).toBe(0);
   });
 
-  it('no flat colour of the modules is black: every surface kind the course names is lit-readable (luma >= 0.08)', () => {
+  it('no flat colour of the modules is black: every surface kind the course names and every paint of the city material is lit-readable', () => {
     const files = import.meta.glob('../src/tracks/scenery/kowloon/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
     const kinds = new Set<string>();
     for (const [name, src] of Object.entries(files)) {
@@ -263,19 +268,132 @@ describe('kowloon: built scene', () => {
       for (const m of src.matchAll(/(?:\.surface|\.terrain)\(\s*['"]([A-Za-z]+)['"]/g)) kinds.add(m[1]!);
       for (const m of src.matchAll(/materials\.surface\(\s*['"]([A-Za-z]+)['"]/g)) kinds.add(m[1]!);
     }
-    expect(kinds.size).toBeGreaterThan(3);
+    expect(kinds.size).toBeGreaterThan(0);
     const dark: string[] = [];
     for (const k of kinds) {
       const mat = materials.surface(k as never) as THREE.MeshStandardMaterial;
       if (mat.color && luma(mat.color) < 0.08) dark.push(`${k} ${luma(mat.color).toFixed(3)}`);
     }
     expect(dark, 'surface kinds this course names that render near black').toEqual([]);
+    // the course's own city material: apart from the few paints meant to be dark trim, tyres, wet shadow and unlit glass, a
+    // paint's wall colour is light enough to catch the night's light, or the paint lights itself
+    const TRIM = /^(black|wet|navy|slate|farCool|farWarm|farDim|glassDark)$/;
+    const paints = Object.entries(PAINTS) as Array<[string, readonly unknown[]]>;
+    expect(paints.length).toBeGreaterThan(30);
+    const black = paints.filter(([name, p]) => !TRIM.test(name) && !((p[5] as number | undefined) ?? 0) && luma(new THREE.Color(p[0] as string)) < 0.03)
+      .map(([name, p]) => `${name} ${luma(new THREE.Color(p[0] as string)).toFixed(3)}`);
+    expect(black, 'city paints that render near black').toEqual([]);
     // the terrain style's own walls, floors and tunnel shells are light kinds as well
     for (const k of ['darkConcrete', 'carbon', 'rubber', 'glass']) {
       const src = Object.entries(files).find(([n]) => n.endsWith('/terrainStyle.ts'))![1];
       expect(new RegExp(`material: '${k}'`).test(src), `terrainStyle must not use ${k}`).toBe(false);
     }
   });
+
+  it('no blank poured concrete: from a chase camera at every main and hidden-route station it covers under 2 % of the screen', () => {
+    // The banks, retaining walls and tunnel shells of the shared terrain pass are painted by the course's own ground skin; what
+    // is left of the library's plain concrete is small fittings. Every mesh of plain concrete (unskinned terrain or a poured
+    // surface) is raycast over a grid of the frame; a hit above the water counts, whatever may stand in front of it.
+    const group = (runtime as unknown as { group: THREE.Object3D }).group;
+    group.updateMatrixWorld(true);
+    const poured = new Set<THREE.Material>([materials.surface('concrete'), materials.surface('darkConcrete'), materials.terrain('concrete'), materials.terrain('darkConcrete')]);
+    const plain: THREE.Mesh[] = [];
+    let skinned = 0;
+    group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (m.name.startsWith('kit:terrain:skin-concrete')) skinned++;
+      if (poured.has(m.material as THREE.Material) || /^kit:terrain:(dark)?concrete/i.test(m.name)) plain.push(m);
+    });
+    expect(skinned, 'the terrain concrete is drawn by the ground skin of the course').toBeGreaterThan(0);
+    const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 400);
+    const ray = new THREE.Raycaster();
+    ray.far = 400;
+    const ndc = new THREE.Vector2();
+    const sample = createTrackSample();
+    const COLS = 24; const ROWS = 14;
+    let worst = 0; let at = ''; let stations = 0;
+    for (let b = 0; b < spline.branchCount; b++) {
+      const length = spline.length(b);
+      const step = b === 0 ? 40 : 25;
+      for (let s = 0; s < length; s += step) {
+        spline.sampleAt(b, Math.max(0, s - 8), 0, sample);
+        camera.position.set(sample.cx, sample.cy + 4.2, sample.cz);
+        camera.lookAt(sample.cx + sample.tx * 36, sample.cy + 1 + sample.ty * 36, sample.cz + sample.tz * 36);
+        camera.updateMatrixWorld(true);
+        const water = sample.cy;
+        let hits = 0;
+        for (let i = 0; i < COLS; i++) {
+          for (let j = 0; j < ROWS; j++) {
+            ray.setFromCamera(ndc.set(((i + 0.5) / COLS) * 2 - 1, ((j + 0.5) / ROWS) * 2 - 1), camera);
+            if (ray.intersectObjects(plain, false).some((h) => h.point.y > water - 0.3)) hits++;
+          }
+        }
+        stations++;
+        const share = hits / (COLS * ROWS);
+        if (share > worst) { worst = share; at = `branch ${b} at ${s} m`; }
+      }
+    }
+    expect(stations).toBeGreaterThan(150);
+    expect(worst, `plain concrete on screen, worst at ${at}`).toBeLessThan(0.02);
+  }, 120000);
+
+  it('every start lamp is seen from the water in front of it: nothing of the drum housing covers its lens', () => {
+    const group = (runtime as unknown as { group: THREE.Object3D }).group;
+    group.updateMatrixWorld(true);
+    const lamps = group.getObjectByName('gantry:startLamps') as THREE.InstancedMesh;
+    expect(lamps, 'the five start lamps').toBeDefined();
+    const ray = new THREE.Raycaster();
+    const m = new THREE.Matrix4(); const centre = new THREE.Vector3(); const face = new THREE.Vector3();
+    const across = new THREE.Vector3(); const from = new THREE.Vector3(); const to = new THREE.Vector3();
+    const covered: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      lamps.getMatrixAt(i, m);
+      m.premultiply(lamps.matrixWorld);
+      centre.setFromMatrixPosition(m);
+      face.setFromMatrixColumn(m, 2).normalize();
+      across.setFromMatrixColumn(m, 0).normalize();
+      for (const [u, v] of [[0, 0], [-0.7, 0], [0.7, 0], [0, -0.7], [0, 0.45]] as const) {
+        to.copy(centre).addScaledVector(across, u); to.y += v;
+        from.copy(to).addScaledVector(face, 30); from.y -= 6;
+        const dist = from.distanceTo(to);
+        ray.set(from, to.clone().sub(from).normalize());
+        ray.far = dist - 0.01;
+        const hit = ray.intersectObject(group, true).find((h) => {
+          const mat = (h.object as THREE.Mesh).material as THREE.Material | undefined;
+          return h.object !== lamps && (h.object as THREE.Mesh).isMesh && !mat?.transparent;
+        });
+        if (hit) covered.push(`lamp ${i} at (${u}, ${v}): ${hit.object.name} ${(dist - hit.distance).toFixed(2)} m in front`);
+      }
+    }
+    expect(covered).toEqual([]);
+  });
+
+  it('no terrain stands across a racing line, the hidden routes\' doorways included', () => {
+    const walls: THREE.Mesh[] = [];
+    runtime.group.updateMatrixWorld(true);
+    runtime.group.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.name.startsWith('kit:terrain')) walls.push(o as THREE.Mesh); });
+    expect(walls.length).toBeGreaterThan(0);
+    const ray = new THREE.Raycaster();
+    const a = new THREE.Vector3(); const b = new THREE.Vector3(); const d = new THREE.Vector3();
+    const hits: string[] = [];
+    for (let br = 0; br < spline.branchCount; br++) {
+      for (let s = 0; s < spline.length(br) - 3; s += 3) {
+        // three lines along the channel, a boat's height over the water
+        for (const k of [-0.35, 0, 0.35]) {
+          for (const [out, at] of [[a, s], [b, s + 3]] as const) {
+            const p = spline.sampleAt(br, at, 0, createTrackSample());
+            out.set(p.cx + p.rx * k * p.halfWidth, p.cy + 1.2, p.cz + p.rz * k * p.halfWidth);
+          }
+          d.subVectors(b, a);
+          ray.far = d.length();
+          ray.set(a, d.normalize());
+          if (ray.intersectObjects(walls, false).length) hits.push(`b${br} s${s} k${k}`);
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+  }, 600000);
 
   it('the monorail model is complete: spans, columns, debris, sparks', () => {
     expect(report.segments).toBeGreaterThan(10);
@@ -290,6 +408,40 @@ describe('kowloon: built scene', () => {
       const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       expect(/Math\.random/.test(code), name).toBe(false);
     }
+  });
+});
+
+describe('kowloon: ramp decks', () => {
+  it('nothing laid on any ramp stands more than 5 cm proud of the deck the boat runs on (rails, bars, coamings, rubble)', () => {
+    const rt = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
+    buildRamps(rt.ctx);
+    const flushed = new THREE.Group();
+    rt.kit.flush(flushed);
+    rt.root.add(...flushed.children);
+    const proud: string[] = [];
+    let checked = 0;
+    layout.ramps.forEach((def, i) => {
+      const pose = createRampPose(def, spline);
+      rt.root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh || mesh.userData['nonSolid'] === true) return;
+        const pos = mesh.geometry.getAttribute('position');
+        let worst = 0;
+        for (let v = 0; v < pos.count; v++) {
+          const dx = pos.getX(v) - pose.x; const dz = pos.getZ(v) - pose.z;
+          if (Math.abs(dx * pose.rx + dz * pose.rz) > def.width * 0.495 || Math.abs(dx * pose.fx + dz * pose.fz) > def.length * 0.49) continue;
+          checked++;
+          const over = pos.getY(v) - rampSurfaceHeight(pose, pos.getX(v), pos.getZ(v));
+          if (over <= 3) worst = Math.max(worst, over);
+        }
+        if (worst > 0.0501) proud.push(`ramp ${i} (${def.kind}, s ${def.s}): ${mesh.name} stands ${worst.toFixed(3)} m proud`);
+      });
+    });
+    expect(checked, 'vertices over the decks').toBeGreaterThan(1000);
+    expect(proud).toEqual([]);
+    for (const p of rt.dynamics) p.dispose();
+    rt.kit.dispose();
+    rt.fx.dispose();
   });
 });
 

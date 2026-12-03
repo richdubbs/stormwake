@@ -8,6 +8,7 @@
  * Assumed placement (matches the physics box): footprint centred on (s, u), base at the surface (+h), the
  * box rises `height` above it.
  */
+import { kowloonDestructibleLook } from '../kowloon/looks/destructibles';
 import * as THREE from 'three/webgpu';
 import type { WorldState } from '../../../core/contracts';
 import type { DestructibleDef } from '../../../core/types';
@@ -387,7 +388,9 @@ export const buildDestructibles: SceneryModule = (ctx) => {
     const rnd = ctx.rng(`destructible:${i}`);
     const sink = owned.sink(new GroupSink(ctx.materials, ctx.q.castShadow));
     const d: D = { ctx, def, sink, F, rnd, solaris, W: def.width, Hh: def.height, Dp: def.depth, base: F.base };
-    switch (def.kind) {
+    // a course may bring its own looks (same box): Kowloon's glass, stall fronts, bamboo and barriers
+    const own = ctx.layout.id === 'kowloon' ? kowloonDestructibleLook(d) : null;
+    if (!own) switch (def.kind) {
       case 'scaffold': scaffold(d); break;
       case 'pier': jetty(d); break;
       case 'barricade': barricade(d); break;
@@ -395,12 +398,14 @@ export const buildDestructibles: SceneryModule = (ctx) => {
       case 'masonry': masonry(d); break;
     }
     const group = sink.flush(`destructible:${i}:${def.kind}`);
+    if (own) for (const mesh of own.body) group.add(mesh);
     ctx.root.add(group);
     owned.object(group);
 
     const dSink = owned.sink(new GroupSink(ctx.materials, false));
-    debris(d, dSink);
+    if (!own) debris(d, dSink);
     const dg = dSink.flush(`destructible:${i}:debris`);
+    if (own) for (const mesh of own.debris) dg.add(mesh);
     dg.visible = false;
     ctx.root.add(dg);
     owned.object(dg);

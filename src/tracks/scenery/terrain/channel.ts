@@ -405,6 +405,9 @@ export function buildChannels(
       const rawPts = new Float32Array(R * K * 3);
       const wys = new Float32Array(R * K);
       const skipRow = new Uint8Array(R);
+      // ADDITIVE: rows whose whole side (face and land) lies in another channel's water (TerrainStyle.sideOpen)
+      const openRow = new Uint8Array(R);
+      if (style.sideOpen) for (let i = 0; i < R; i++) if (style.sideOpen(branch, rows[i]!.s, side)) openRow[i] = 1;
       for (const sk of skips) {
         if (sk.branch !== branch || (sk.side !== 0 && sk.side !== side)) continue;
         for (let i = 0; i < R; i++) if (rows[i]!.s >= sk.s0 - 1e-3 && rows[i]!.s <= sk.s1 + 1e-3) skipRow[i] = 1;
@@ -450,6 +453,7 @@ export function buildChannels(
       const wallCull = quadCuller(faces, branch, rows, rawPts, K, R, false, true);
       const skipQuad = (r: number, col: number): boolean => {
         if (omit[r] === 1 || omit[r + 1] === 1) return true;
+        if (openRow[r] === 1 && openRow[r + 1] === 1) return true;
         // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues
         if (skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol) return true;
         if (skylights.length > 0) {

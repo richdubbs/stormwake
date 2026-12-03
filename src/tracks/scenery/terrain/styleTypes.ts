@@ -12,9 +12,11 @@
  *          (the gap to the other channel), then dives under the other channel's floor (alt-line mouths).
  * Two specs plus a `mix` blend node by node, so profile kinds change smoothly along s with identical topology.
  */
+import type * as THREE from 'three/webgpu';
 import type { MaterialKind } from '../../../core/contracts';
-import type { TrackLayout, TunnelDef, WallKind } from '../../../core/types';
+import type { QualityPreset, TrackLayout, TunnelDef, WallKind } from '../../../core/types';
 import type { TrackSpline } from '../../TrackSpline';
+import type { BuildContext } from '../kit/types';
 
 export type WallType = 'rise' | 'drop' | 'shelf' | 'ramp';
 
@@ -179,6 +181,13 @@ export interface TerrainStyle {
    * module that owns that stretch builds its own (catastrophe-gated) body.
    */
   omitRow?(branch: number, s: number): boolean;
+  /**
+   * ADDITIVE: true where one side of a branch's channel gets no wall and no land behind it, because that side lies in another
+   * channel's water (a side route leaving or rejoining through it). The floor and the footprint stay.
+   */
+  sideOpen?(branch: number, s: number, side: -1 | 1): boolean;
+  /** ADDITIVE: true for a point where a tunnel's shell is cut open (a doorway through its wall): quads centred there are left out. */
+  shellOpen?(x: number, y: number, z: number): boolean;
   /** False where a channel's floor must not get a mirrored underside / outer skirt although it is over lower ground (alt-line mouths). */
   undersideAt?(branch: number, s: number): boolean;
   /** Called once per terrain build, before anything else: styles that need the layout / spline (alt-line mouths) read it here. */
@@ -190,6 +199,17 @@ export interface TerrainStyle {
   tunnel(def: TunnelDef, index: number): TunnelStyle;
   skylights(layout: TrackLayout, spline: TrackSpline): SkylightSpec[];
   backdrop: BackdropSpec;
+  /**
+   * ADDITIVE (opt-in): a course's own material for the terrain of a kind, used for the terrain pass only (null = the library's).
+   * Same geometry, same `aWaterY` attribute. Courses without the hook are unchanged.
+   */
+  surfaceMaterial?(ctx: BuildContext, kind: MaterialKind): THREE.Material | null;
+  /**
+   * ADDITIVE (opt-in): the cross-section tessellation of this course's terrain on a quality preset: `Ns` wall strata and `Nf`
+   * floor columns (null = the shared values). A course whose walls and seabed are hidden behind its own scenery and dark water
+   * (Kowloon) spends the triangles there instead. Courses without the hook are unchanged.
+   */
+  crossSection?(quality: QualityPreset): { readonly Ns: number; readonly Nf: number } | null;
 }
 
 export function cloneSpec(s: WallSpec): WallSpec { return { ...s }; }

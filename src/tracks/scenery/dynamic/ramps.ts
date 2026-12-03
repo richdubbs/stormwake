@@ -19,6 +19,7 @@ import type { ClothPlacement } from '../kit/fx';
 import { xf } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext, DynamicPart, SceneryModule } from '../kit/types';
+import { kowloonRampLook } from '../kowloon/looks/ramps';
 import {
   createFoamMaterial, GroupSink, KitSink, LFrame, Owned, RibbonBatch, rockBlob, strut, TAU, timeUniform, type Sink,
 } from './propGeo';
@@ -1139,7 +1140,8 @@ export const buildRamps: SceneryModule = (ctx) => {
       fires: [],
       lamps: [],
     };
-    switch (def.kind) {
+    // a course may bring its own looks (same physics footprint): Kowloon's ramps are its own city
+    if (!(ctx.layout.id === 'kowloon' && kowloonRampLook(r))) switch (def.kind) {
       case 'wood': woodRamp(r); break;
       case 'reef': reefRamp(r); break;
       case 'barge': bargeRamp(r); break;

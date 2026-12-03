@@ -16,6 +16,7 @@ import * as THREE from 'three/webgpu';
 import type { MaterialKind } from '../../../core/contracts';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, SceneryModule, TrackFrame } from '../kit/types';
+import { kowloonCheckpointLook } from '../kowloon/looks/checkpoint';
 import { Owner } from './gameplayKit';
 import {
   LocalFrame, createHoloMaterial, holoQuad, latticeArch, solidArch, trussGirder, type HoloKind, type HoloMaterial,
@@ -286,7 +287,9 @@ export const buildCheckpoints: SceneryModule = (ctx: BuildContext) => {
       emi: (color, intensity) => ctx.kit.emissive(color, intensity, fC.x, fC.z),
       custom: (mat) => ctx.kit.custom(mat, fC.x, fC.z),
     };
-    BUILDERS[style](site);
+    // a course may bring its own gate: Kowloon's are masts and an open truss, with no sheet or bar across the view
+    if (ctx.id === 'kowloon') kowloonCheckpointLook({ ctx, lf, P, baseL: site.baseL, baseR: site.baseR, s: cp.s, index: gates.length, gate, own: (m) => { owner.mat(m); } });
+    else BUILDERS[style](site);
     gates.push(gate);
   }
 

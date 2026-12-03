@@ -13,6 +13,8 @@ import type { MaterialKind } from '../../../../core/contracts';
 import { GeoBuilder } from '../../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, TrackFrame } from '../../kit/types';
 import { FLOOR } from './patterns';
+import { cityGeometry, leanAt, Draw } from '../city/draw';
+import { cityMaterial } from '../city/material';
 
 export const TAU = Math.PI * 2;
 export const clamp = (x: number, lo: number, hi: number): number => (x < lo ? lo : x > hi ? hi : x);
@@ -77,6 +79,18 @@ export function openingOnWall(ctx: BuildContext, branch: number, side: -1 | 1, f
 /** Half width of a route at s. */
 export const halfWidthAt = (ctx: BuildContext, branch: number, s: number): number => frameAt(ctx, branch, s).halfWidth;
 
+/** A point `out` metres outside the water edge of a channel (negative: over the water) at (branch, s), dy over that water. */
+export function wallAt(ctx: BuildContext, branch: number, s: number, side: -1 | 1, out: number, dy: number): [number, number, number] {
+  const f = edgeFrame(ctx, branch, s, side, out, dy);
+  return [f.x, f.y, f.z];
+}
+
+/** The unit normal of a channel wall at (branch, s), pointing at the water. */
+export function wallNormal(ctx: BuildContext, branch: number, s: number, side: -1 | 1): [number, number] {
+  const f = frameAt(ctx, branch, s);
+  return [-side * f.rx, -side * f.rz];
+}
+
 /** A box from point a to point b: `w` wide, `h` thick (its local Y stays up), the long axis along the chord. */
 export function bar(
   g: GeoBuilder, ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, h: number,
@@ -85,7 +99,7 @@ export function bar(
   const run = Math.hypot(dx, dz);
   const len = Math.hypot(run, dy);
   if (len < 1e-6) return;
-  g.boxAt((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, w, h, len, Math.atan2(-dx, -dz), Math.atan2(dy, run));
+  leanAt(g, (ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, w, h, len, Math.atan2(-dx, -dz), Math.atan2(dy, run));
 }
 
 /** A post standing on (x, y, z) (bottom centre). */
@@ -117,7 +131,7 @@ export const rightOf = (d: { x: number; z: number }): { x: number; z: number } =
 /** Every name prefix of the secrets' scenery: the clue props are `kowloon-clue-*`, the rest `kowloon-secret:*`. */
 export const CLUE_PREFIX = 'kowloon-clue-';
 
-interface PropPart { readonly label: string; readonly geo: GeoBuilder; readonly material: THREE.Material }
+interface PropPart { readonly label: string; readonly geo: GeoBuilder; readonly material: THREE.Material; readonly city?: boolean }
 
 /**
  * A named prop: one mesh per material, named `<name>:<label>`, added to ctx.root with explicit bounds so the budget pass
@@ -134,6 +148,17 @@ export class PropBuilder {
     const geo = new GeoBuilder();
     this.parts.set(label, { label, geo, material: this.ctx.materials.emissive(color, intensity) });
     return geo;
+  }
+
+  /** A textured part on the city material (../city): modelled through the returned Draw. */
+  textured(label: string): Draw {
+    let p = this.parts.get(label);
+    if (!p) {
+      p = { label, geo: new GeoBuilder(), material: cityMaterial(this.ctx), city: true };
+      this.parts.set(label, p);
+    }
+    const geo = p.geo;
+    return new Draw(() => geo);
   }
 
   /** A lit surface of the course's own materials (steel, concrete, glass...). */
@@ -155,7 +180,7 @@ export class PropBuilder {
     const box = new THREE.Box3();
     for (const p of this.parts.values()) {
       if (p.geo.triangleCount === 0) continue;
-      const g = p.geo.build(false);
+      const g = p.city ? cityGeometry(p.geo) : p.geo.build(false);
       geos.push(g);
       const mesh = new THREE.Mesh(g, p.material);
       mesh.name = `${this.name}:${p.label}`;

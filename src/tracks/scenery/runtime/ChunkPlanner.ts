@@ -13,6 +13,9 @@ import { meanView, viewSamples, type Item, type ViewSample } from './viewModel';
 export function createChunkPlanner(spline: TrackSpline, cfg: BudgetConfig): (info: PlanInfo) => number {
   let views: ViewSample[] | null = null;
   return (info) => {
+    // ADDITIVE (budget): a course may fix the span of a named layer
+    const fixed = cfg.planSpanByLabel?.[info.label];
+    if (fixed !== undefined) return fixed;
     if (!views) views = viewSamples(spline, 100);
     const cells = info.cells;
     const cull = chunkCull(info.edge, info.label, cfg);

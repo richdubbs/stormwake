@@ -106,16 +106,20 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
     highlights: ['Neon Boulevard', 'Flooded Metro Concourse', 'Freighter Deck Jump', 'Atrium Skylight'],
     card: { sky: '#0b0716', horizon: '#ff2ec4', water: '#0a0c14', accent: '#20f6ff' },
     optics: {
-      extinction: [0.7, 0.45, 0.55], inscatter: [0.02, 0.02, 0.05], sssColor: '#8a3cff', sssIntensity: 0.6,
-      shallowColor: '#27304a', deepColor: '#03040a', foamColor: '#d6d9f0', causticStrength: 0, causticDepth: 2,
+      extinction: [0.66, 0.42, 0.5], inscatter: [0.026, 0.034, 0.078], sssColor: '#8a3cff', sssIntensity: 0.6,
+      shallowColor: '#2c3a5c', deepColor: '#050813', foamColor: '#868abf', causticStrength: 0, causticDepth: 2,
+      // black water under neon: the storm's foam lies dim and in lanes along the current, never as pale patches over the route
+      foamAmount: 0.7, foamBrightness: 1.15, foamStreaks: 0.85,
     },
     environment: {
-      sunElevationDeg: -4, sunAzimuthDeg: 180, sunColor: '#6a6ab0', sunIntensity: 0.4,
+      sunElevationDeg: -4, sunAzimuthDeg: 180, sunColor: '#7878c0', sunIntensity: 0.5,
       sky: { turbidity: 10, rayleigh: 0.3, mieCoefficient: 0.03, mieDirectionalG: 0.7 },
-      storm: true, skyTint: '#0b0716', ambientColor: '#46306a', ambientIntensity: 1.1,
-      fogColor: '#160f28', fogNear: 80, fogFar: 1200, fogHeightDensity: 0.007, exposure: 1.1,
+      storm: true, skyTint: '#0f0b20', ambientColor: '#544a86', ambientIntensity: 1.42,
+      fogColor: '#1b1738', fogNear: 95, fogFar: 1200, fogHeightDensity: 0.0065, exposure: 1.16,
       bloom: { threshold: 0.85, strength: 0.75, radius: 0.6 },
-      grade: { saturation: 1.15, contrast: 1.1, tint: '#f0e6ff' }, rain: 1, lightning: true, lightningSafe: true, godRays: 0.3,
+      grade: { saturation: 1.15, contrast: 1.1, tint: '#f0e6ff' }, rain: 1, lightning: true, lightningSafe: true, lightningGain: 0.5, godRays: 0.3,
+      // a pack's water at night hid the route: thinner, darker spray, and the course ahead of the boat cleared harder
+      spray: { cover: 0.6, light: 0.6, clearing: 0.88 },
     },
     waves: { windDirDeg: 300, windSpeed: 24, swellAmp: 1.2, chopAmp: 0.7, choppiness: 1.4, seed: 4404 },
   },
