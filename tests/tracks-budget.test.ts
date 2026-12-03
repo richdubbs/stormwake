@@ -462,9 +462,10 @@ const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
  * were. The two city layers are cut into spans on high and up (runtime/budgetConfig COURSE_SPANS) so that the median view stays
  * near the old figure; that is why there are more, smaller static chunks. To fit the ceiling, thin members are three-sided bars
  * and the lower presets carry plainer lamps, lanterns and fittings. Set about 3 % over what was measured, or at the ceiling.
- * Measured at the end of the overhaul (static kit meshes, meshes, thousand triangles, draws median/p95, view thousands median/p95):
- *   extreme 52 269 919 56/106 637/778, ultra 52 278 919 48/79 630/773, high 55 281 804 47/78 527/653,
- *   medium 89 306 524 45/76 228/340, low 86 303 447 42/67 171/240
+ * Measured after the fourth art round (static kit meshes, meshes, thousand triangles, draws median/p95, view thousands
+ * median/p95), with no limit raised: that round's roofs, houses and fittings are paid for by a coarser terrain cross-section.
+ *   extreme 52 269 908 56/106 620/769, ultra 52 278 908 48/80 614/763, high 55 281 810 47/79 533/658,
+ *   medium 89 306 523 46/77 228/338, low 86 303 442 43/67 168/238
  * There is next to no room left: new geometry on this course has to be paid for by trimming other geometry.
  */
 const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
