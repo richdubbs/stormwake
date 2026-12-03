@@ -484,8 +484,8 @@ const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
 // and fewer fan blocks on low. (Measured: extreme 18 233 894 54/73 788/817, ultra 22 237 894 47/65 762/792,
 // high 22 237 795 47/65 679/704, medium 74 282 506 47/67 244/350, low 73 297 424 46/66 186/282.)
 // Round 4 (the art director still asked "what is that?" at the ramps, the barriers, the lap-2 rig wreck, the Great Geyser's foot,
-// the booster arrows and walls that were smooth sheets) raised the triangle limits only: about 12 % on total triangles and up to
-// 13 % on view triangles, which puts them ABOVE the product ceiling above (CALDERA_CEILING below bounds the exception). What the
+// the booster arrows and walls that were smooth sheets) raised the triangle limits only: about 12 % on total triangles (4 % on
+// low) and up to 12 % on view triangles, which puts them ABOVE the product ceiling above (CALDERA_CEILING below bounds it). What the
 // triangles bought: bedded relief on the bare walls, humped flows with levees and broken fronts for ramps, open girder work for
 // the fallen derrick, a stepped sinter foot and column bundles, rock under the lamps, the far crater slope, churned foam riding
 // the swell. Draws, meshes and static chunks did not need raising; the new triangles are small facets and soft foam grids.
