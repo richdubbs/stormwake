@@ -37,6 +37,7 @@ import { THREADS, threadCover } from '../src/tracks/scenery/caldera/gameplay/cur
 import { coneFlowRows, coneSurface, craterLakeRows, FLOW_LIFT, LAKE_LIFT, volcanoInfo } from '../src/tracks/scenery/caldera/volcanoes';
 import { faceGrid } from '../src/tracks/scenery/caldera/mouths';
 import { GeoBuilder } from '../src/tracks/scenery/kit/GeoBuilder';
+import { mainClearance } from '../src/tracks/scenery/caldera/clear';
 import { calderaTerrainStyle } from '../src/tracks/scenery/caldera/terrainStyle';
 import { whirlpoolInfo } from '../src/tracks/scenery/caldera/whirlpool';
 import { MARKER_SPACING } from '../src/tracks/scenery/caldera/flash';
@@ -210,8 +211,19 @@ describe('caldera terrain style and the hidden routes', () => {
   it('cuts the main wall over every doorway mouth the secrets agent names (calderaSecretMouths), on the right side', () => {
     const mouths = calderaSecretMouths();
     expect(mouths.length).toBe(CALDERA_ROUTE_DEFS.length - 1); // every level route; the ledge has no mouth in the wall
-    const skips = calderaTerrainStyle.skips(layout, spline);
+    const all = calderaTerrainStyle.skips(layout, spline);
+    const skips = all.filter((k) => k.branch === 0);
     expect(skips).toHaveLength(mouths.length);
+    // besides the mouths only the Geyser Ledge's inner side is cut, whole, and only where that side lies in the main's open water
+    const ledge = layout.branches.findIndex((b) => b.secret?.id === 'geyser-ledge');
+    const open = all.filter((k) => k.branch !== 0);
+    expect(open).toHaveLength(1);
+    expect(open[0]).toMatchObject({ branch: ledge, side: -1, whole: true });
+    for (let s = open[0]!.s0 + 5; s < spline.length(ledge); s += 6) {
+      const q = spline.sampleAt(ledge, s, 0, createTrackSample());
+      const u = -(q.halfWidth + 0.6);
+      expect(mainClearance(spline, q.cx + q.rx * u, q.cz + q.rz * u), `ledge ${s.toFixed(0)}`).toBeLessThan(-2);
+    }
     for (const m of mouths) {
       const hit = skips.find((k) => k.branch === 0 && k.s0 === m.s0 && k.s1 === m.s1 && k.side === m.side);
       expect(hit, `mouth ${m.key} ${m.s0}-${m.s1} side ${m.side}`).toBeDefined();

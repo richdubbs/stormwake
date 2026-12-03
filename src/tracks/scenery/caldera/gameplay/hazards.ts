@@ -18,8 +18,8 @@ const LUMPS: ReadonlyArray<readonly [number, number, number, number, number, num
 ];
 
 /** A knobbly stone: an icosphere pushed in and out by a smooth hash of its own directions, left faceted. */
-function lump(x: number, y: number, z: number, rx: number, ry: number, rz: number, seed: number): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, 1);
+function lump(x: number, y: number, z: number, rx: number, ry: number, rz: number, seed: number, detail: number): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.getAttribute('position') as THREE.BufferAttribute;
   const v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -32,8 +32,9 @@ function lump(x: number, y: number, z: number, rx: number, ry: number, rz: numbe
   return g;
 }
 
-function pumiceChain(): THREE.BufferGeometry {
-  const parts = LUMPS.map(([x, y, z, rx, ry, rz], i) => lump(x, y, z, rx, ry, rz, i * 2.31));
+/** The big lumps are rounder than the small ones; the lowest preset keeps them all at the bare solid. */
+function pumiceChain(rounded: boolean): THREE.BufferGeometry {
+  const parts = LUMPS.map(([x, y, z, rx, ry, rz], i) => lump(x, y, z, rx, ry, rz, i * 2.31, rounded && rx > 0.6 ? 1 : 0));
   const merged = mergeGeometries(parts, false)!;
   for (const p of parts) p.dispose();
   merged.computeBoundingSphere();
@@ -61,7 +62,7 @@ export const buildCalderaHazards: SceneryModule = (ctx) => {
   buildHazards(ctx);
   const chain = ctx.root.getObjectByName('hazards:debris') as THREE.InstancedMesh | undefined;
   if (!chain) return;
-  const geo = pumiceChain();
+  const geo = pumiceChain(ctx.quality !== 'low');
   chain.geometry = geo;
   chain.material = shared(calderaFx(ctx), 'hazard:pumice', pumiceMaterial);
   ctx.addDynamic({ update(): void {}, dispose(): void { geo.dispose(); } });

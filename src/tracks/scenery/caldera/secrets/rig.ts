@@ -117,12 +117,13 @@ export function buildRig(ctx: BuildContext, site: SecretSite): void {
   const left = pSink.emissive(MARKER_LEFT, MARKER_INTENSITY);
   const right = pSink.emissive(MARKER_RIGHT, MARKER_INTENSITY);
   const f: TrackFrame = {} as TrackFrame;
+  const full = ctx.quality === 'ultra' || ctx.quality === 'high';
   for (let d = 8; d <= g.length - 8; d += MARKER_SPACING_M) {
     const hw = ctx.frame(site.branch, d, 0, 0).halfWidth - 1.1;
     ctx.frame(site.branch, d, -hw, 0, f);
-    lantern(stem, iron, left, f.x, f.y, f.z, f.yaw);
+    lantern(stem, iron, left, f.x, f.y, f.z, f.yaw, full);
     ctx.frame(site.branch, d, hw, 0, f);
-    lantern(stem, iron, right, f.x, f.y, f.z, f.yaw);
+    lantern(stem, iron, right, f.x, f.y, f.z, f.yaw, full);
   }
   posts.add(pSink.flush(`${RIG_CLUE}:route:posts`));
   posts.visible = false;

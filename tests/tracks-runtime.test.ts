@@ -107,7 +107,7 @@ describe.each(IDS)('%s runtime', (id) => {
     // rest is the course's modelling (round 1 of its art overhaul, from drum-and-box shapes to jointed columns). Its draw bounds
     // stay the common ones; its whole scenery is held per preset by tests/caldera-budget and tests/tracks-budget.
     if (id === 'caldera') {
-      terrainBounds.ultra.tris = 600_000;
+      terrainBounds.ultra.tris = 625_000; // art round 4: relief on the walls that were smooth sheets (measured 611k)
       terrainBounds.high.tris = 540_000;
       terrainBounds.medium.tris = 300_000;
       terrainBounds.low.tris = 250_000;

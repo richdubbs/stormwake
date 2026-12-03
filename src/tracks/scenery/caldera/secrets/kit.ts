@@ -20,7 +20,7 @@ import { LAMP_MAX_HZ, registerPattern } from '../../../../core/flashSafety';
 import { createTrackSample } from '../../../../core/types';
 import type { GeoBuilder } from '../../kit/GeoBuilder';
 import type { BuildContext, DynamicPart, PartBounds, TrackFrame } from '../../kit/types';
-import { boulder, column } from '../art/geo';
+import { column } from '../art/geo';
 import { cagedLantern } from '../art/lamp';
 import type { LavaBatch, LavaKind } from '../art/lava';
 import { rock } from '../art/materials';
@@ -103,8 +103,7 @@ export function lantern(rockSink: GeoBuilder, iron: GeoBuilder, glass: GeoBuilde
   if (full) {
     const c = Math.cos(yaw + 2.2);
     const s = Math.sin(yaw + 2.2);
-    column(rockSink, x + c * 0.5, y - 0.6, z + s * 0.5, 0.34, 0.98, 0, yaw + 0.7);
-    boulder(rockSink, x - c * 0.36, y - 0.08, z - s * 0.36, 0.7, 0.34, 0.56, 2, yaw + 1.3);
+    column(rockSink, x + c * 0.52, y - 0.6, z + s * 0.52, 0.38, 0.96, 0, yaw + 0.7);
   }
   cagedLantern(iron, glass, x, y + 0.64, z, 0.98, yaw, full);
 }
