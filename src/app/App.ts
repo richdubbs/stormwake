@@ -19,7 +19,7 @@ import {
 } from '../core/types';
 import { BOAT_BY_ID } from '../boats/boatCatalog';
 import { createChaseCameraRig, type ChaseCameraRig } from '../camera/ChaseCameraRig';
-import { loadChampionship, startChampionship, type Championship } from '../game/Championship';
+import { isTourFromOlderList, loadChampionship, startChampionship, type Championship } from '../game/Championship';
 import { defaultRaceConfig, hashSeed } from '../game/config';
 import { createRaceSession, type RaceSession } from '../game/RaceSession';
 import { createVFXSystem } from '../rendering/GPUVFXSystem';
@@ -1139,6 +1139,12 @@ export class App implements UIActions {
     return json ? loadChampionship(json) as Championship | null : null;
   }
 
+  /** A saved tour that is intact but was begun on another course list: it is dropped, and the player is told. */
+  private tourFromOlderList(): boolean {
+    const json = this.settings.championship;
+    return json !== null && isTourFromOlderList(json);
+  }
+
   /** A tour round, painted the way the player last chose in the dry dock. */
   private tourRound(next: RaceConfig): RaceConfig {
     return { ...next, playerLivery: this.sel.livery, goldLivery: this.sel.gold };
@@ -1184,6 +1190,9 @@ export class App implements UIActions {
     this.ui.showBoatSelect({ mode, trackId, boat, livery: gold ? 3 : livery });
     if (saved && resume) {
       this.ui.showNotice(`Saved tour: round ${saved.recorded + 1} of ${saved.rounds}. Another craft starts a new tour.`);
+    } else if (!saved && this.sel.mode === 'championship' && this.tourFromOlderList()) {
+      // begun on the earlier two-course list: it cannot carry on over this tour, and starting a tour replaces it
+      this.ui.showNotice('Your unfinished tour was made with an older course list and cannot be continued. Starting a tour replaces it.');
     }
     this.audio.announce('chooseCraft');
     void this.setBackdrop('dock', 'solaris');
