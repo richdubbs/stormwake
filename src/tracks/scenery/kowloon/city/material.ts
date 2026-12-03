@@ -51,6 +51,9 @@ export const PAINTS = {
   rubble: ['#c9c2b2', W, 1.5, 0.62, 0, 0.075],
   rubbleGrey: ['#98a2b0', W, 1.5, 0.55, 0.02, 0.06],
   panelWhite: ['#d3dce6', W, 1.7, 0.34, 0.12, 0.075],
+  // broken-off pieces below a ramp's deck: wet dark concrete and the paler face of a fresh break, never a bright tan block
+  wreck: ['#646a74', W, 1.5, 0.3, 0.1, 0.048],
+  wreckPale: ['#a3a29c', W, 1.5, 0.5, 0.03, 0.1],
   // neon sign paints: the sign layer keeps its own dark backing, the glyph strokes take the light colour
   neonCyan: ['#9aa0a8', '#19e6ff', 2.5, 0.4, 0.1],
   neonPink: ['#9aa0a8', '#ff2d95', 2.9, 0.4, 0.1],

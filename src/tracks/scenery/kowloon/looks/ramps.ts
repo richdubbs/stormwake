@@ -63,20 +63,22 @@ function ends(k: Kit, layer: LayerId, paint: PaintName, half: number, depth: num
 
 /** Lit edge strips beside the deck, a lit lip bar under the lip edge and approach lamps: the ramp reads from 150 m. */
 function lights(k: Kit, edge: string, lip: string, w: number, broken = false): void {
+  // on wreckage the lamps are turned down: two amber floods at the lip painted the broken slab bright orange
+  const gain = broken ? 0.65 : 1;
   const { L: len, H, rnd } = k.r;
   const slope = Math.atan2(H, len);
   const run = Math.hypot(len, H);
   for (const s of [-1, 1]) {
     if (!broken) lamp(k.glow, k.m, edge, 3.0, s * (w + 0.2), H / 2 - 0.06, 0, 0.16, 0.16, run, 0, slope);
     // on wreckage the edge is lit in bent, separate lengths
-    else for (let z = len / 2 - 1.2; z > -len / 2 + 1; z -= 2.7) lamp(k.glow, k.m, edge, 3.0, s * (w + 0.2 + rnd() * 0.18), k.y(z) - 0.05, z, 0.16, 0.14, 1.7 + rnd() * 0.5, (rnd() - 0.5) * 0.14, slope + (rnd() - 0.5) * 0.06);
+    else for (let z = len / 2 - 1.2; z > -len / 2 + 1; z -= 2.7) lamp(k.glow, k.m, edge, 3.0 * gain, s * (w + 0.2 + rnd() * 0.18), k.y(z) - 0.05, z, 0.16, 0.14, 1.7 + rnd() * 0.5, (rnd() - 0.5) * 0.14, slope + (rnd() - 0.5) * 0.06);
     for (let z = len / 2 - 0.8; z > -len / 2; z -= len / 4) lamp(k.glow, k.m, PAL.ice, 3.6, s * (w + 0.2), k.y(z) + 0.1, z, 0.3, 0.18, 0.3);
     const p = new THREE.Vector3(s * (w + 0.4), H + 0.2, -len / 2 + 0.4).applyMatrix4(k.m);
-    k.r.lamps.push({ x: p.x, y: p.y + 0.4, z: p.z, color: lip });
+    k.r.lamps.push({ x: p.x, y: p.y + 0.4, z: p.z, color: broken ? '#3d3022' : lip });
   }
   // the lit lip, in separate short tubes: the edge is marked from end to end without becoming a bar
   const n = Math.max(3, Math.round((w * 2) / 2.6));
-  for (let i = 0; i < n; i++) lamp(k.glow, k.m, lip, 3.4, ((i + 0.5) / n - 0.5) * w * 2, H - 0.16, -len / 2 - 0.08, (w * 2 / n) * 0.56, 0.2, 0.12);
+  for (let i = 0; i < n; i++) lamp(k.glow, k.m, lip, 3.4 * gain, ((i + 0.5) / n - 0.5) * w * 2, H - 0.16, -len / 2 - 0.08, (w * 2 / n) * 0.56, 0.2, 0.12);
 }
 
 /**
@@ -137,6 +139,38 @@ function offRamp(k: Kit): void {
   wake(k, w);
 }
 
+/**
+ * A piece broken off the road slab: an uneven wedge, one corner drawn out, its layers showing on every broken face (the black
+ * wearing course, the pale fresh concrete under it, the wet dark course at the soffit). Centre (x, y, z) and size in the ramp's
+ * frame, tipped as it hangs.
+ */
+function fragment(k: Kit, x: number, y: number, z: number, sx: number, sy: number, sz: number, yaw: number, pitch: number, roll: number): void {
+  const { rnd } = k.r;
+  const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
+  const v = new THREE.Vector3();
+  const long = Math.floor(rnd() * 4);
+  const top = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([a, b], i) => {
+    const out = i === long ? 1.2 + rnd() * 0.45 : 0.5 + rnd() * 0.5;
+    return [(a * sx * out) / 2, (b * sz * out) / 2] as const;
+  });
+  const bot = top.map(([a, b]) => [a * (0.5 + rnd() * 0.45), b * (0.5 + rnd() * 0.45)] as const);
+  const thick = top.map(() => sy * (0.5 + rnd() * 0.75));
+  /** Corner i, a share f of the way down from the top skin to the soffit. */
+  const at = (i: number, f: number): [number, number, number] => {
+    v.set(top[i]![0] + (bot[i]![0] - top[i]![0]) * f, thick[i]! * (0.5 - f), top[i]![1] + (bot[i]![1] - top[i]![1]) * f).applyMatrix4(turn);
+    return [x + v.x, y + v.y, z + v.z];
+  };
+  const side = (nx: number, ny: number, nz: number): [number, number, number] => { v.set(nx, ny, nz).transformDirection(turn); return [v.x, v.y, v.z]; };
+  const courses: ReadonlyArray<readonly [number, number, PaintName]> = k.draw.lite ? [[0, 0.3, 'black'], [0.3, 1, 'wreckPale']] : [[0, 0.22, 'black'], [0.22, 0.68, 'wreckPale'], [0.68, 1, 'wreck']];
+  face(k.draw, k.m, L.plain, 'wreck', at(0, 0), at(1, 0), at(3, 0), at(2, 0), side(0, 1, 0), [0, 0, sx, sz]);
+  face(k.draw, k.m, L.plain, 'wreck', at(0, 1), at(1, 1), at(3, 1), at(2, 1), side(0, -1, 0), [0, 0, sx, sz]);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const nx = top[i]![0] + top[j]![0]; const nz = top[i]![1] + top[j]![1]; const n = Math.hypot(nx, nz) || 1;
+    for (const [f0, f1, paint] of courses) face(k.draw, k.m, L.plain, paint, at(i, f1), at(j, f1), at(i, f0), at(j, f0), side(nx / n, 0, nz / n), [0, 0, 1, 1]);
+  }
+}
+
 /** A slab of the collapsed flyover lying from the water up to its broken end: cracked concrete, holes down to the bar mat. */
 function slabRamp(k: Kit): void {
   const { W, L: len, H, rnd } = k.r;
@@ -194,17 +228,17 @@ function slabRamp(k: Kit): void {
       flank(k, L.plain, rnd() < 0.5 ? 'concreteWarm' : 'concrete', s * (w + rnd() * 0.1), s, 0.02, deep, z, z - step, rnd() * 5, undefined, rnd() * 8);
       const reach = 0.25 + rnd() * 0.85;
       const tz = z - step * (0.25 + rnd() * 0.5);
-      face(k.draw, k.m, L.plain, rnd() < 0.5 ? 'rubble' : 'rubbleGrey', [s * w, k.y(z), z], [s * w, k.y(z - step), z - step], [s * (w + reach), k.y(tz) - 0.02, tz], [s * (w + 0.12), k.y(z - step) - 0.03, z - step + 0.2], [0, 1, 0], [0, 0, step, reach]);
-      face(k.draw, k.m, L.plain, 'grey', [s * (w + reach), k.y(tz) - 0.03, tz], [s * w, k.y(z) - 0.5, z], [s * (w + 0.12), k.y(z - step) - 0.03, z - step + 0.2], [s * w, k.y(z - step) - 0.5, z - step], [s, -0.3, 0], [0, 0, step, 0.6]);
+      face(k.draw, k.m, L.plain, rnd() < 0.5 ? 'wreckPale' : 'wreck', [s * w, k.y(z), z], [s * w, k.y(z - step), z - step], [s * (w + reach), k.y(tz) - 0.02, tz], [s * (w + 0.12), k.y(z - step) - 0.03, z - step + 0.2], [0, 1, 0], [0, 0, step, reach]);
+      face(k.draw, k.m, L.plain, 'wreck', [s * (w + reach), k.y(tz) - 0.03, tz], [s * w, k.y(z) - 0.5, z], [s * (w + 0.12), k.y(z - step) - 0.03, z - step + 0.2], [s * w, k.y(z - step) - 0.5, z - step], [s, -0.3, 0], [0, 0, step, 0.6]);
       if (rnd() < 0.8) {
         const mz = z - step * 0.5;
-        part(k.draw, k.m, L.plain, 'concrete', s * (w + 0.7 + rnd() * 0.6), k.y(mz) - 0.75 - rnd() * 0.5, mz, 0.5 + rnd() * 0.8, 0.35 + rnd() * 0.5, 0.6 + rnd() * 1.0, rnd(), rnd() - 0.5, rnd() - 0.5);
-        for (let b = 0; b < 3; b++) {
+        fragment(k, s * (w + 0.75 + rnd() * 0.55), k.y(mz) - 0.95 - rnd() * 0.45, mz, 0.7 + rnd() * 0.7, 0.34 + rnd() * 0.2, 0.9 + rnd() * 1.0, (rnd() - 0.5) * 0.9, slope + (rnd() - 0.5) * 0.5, -s * (0.35 + rnd() * 0.6));
+        for (let b = 0; b < 2; b++) {
           const bz = mz + (rnd() - 0.5) * step;
-          const y = k.y(bz) - 0.1 - rnd() * 0.3;
-          const out: [number, number, number] = [s * (w + 0.55 + rnd() * 0.5), y + 0.05, bz + (rnd() - 0.5) * 0.5];
-          member(k.draw, k.m, L.plain, 'orange', [s * w, y, bz], out, 0.08);
-          member(k.draw, k.m, L.plain, 'rust', out, [s * (w + 0.8 + rnd() * 0.7), out[1] + (rnd() < 0.5 ? 0.45 : -0.8) * rnd(), out[2] + (rnd() - 0.5)], 0.075);
+          const y = k.y(bz) - 0.12 - rnd() * 0.3;
+          const out: [number, number, number] = [s * (w + 0.5 + rnd() * 0.5), y - 0.08, bz + (rnd() - 0.5) * 0.5];
+          member(k.draw, k.m, L.plain, 'rust', [s * w, y, bz], out, 0.045);
+          member(k.draw, k.m, L.plain, 'rust', out, [s * (w + 0.75 + rnd() * 0.55), out[1] - 0.35 - 0.6 * rnd(), out[2] + (rnd() - 0.5)], 0.04);
         }
       }
       z -= step;
@@ -213,18 +247,21 @@ function slabRamp(k: Kit): void {
     for (let z = len / 2 - 2.4; z > -len / 2 + 2; z -= 3.6) {
       if (rnd() < 0.35) continue;
       const tall = 0.35 + rnd() * 0.4;
-      part(k.draw, k.m, L.plain, rnd() < 0.5 ? 'rubble' : 'rubbleGrey', s * (w + 0.62), k.y(z) - 0.28 + tall * 0.4, z, 0.36, tall + 0.5, 0.9 + rnd() * 1.2, (rnd() - 0.5) * 0.35, slope, s * (0.15 + rnd() * 0.45));
-      member(k.draw, k.m, L.plain, 'orange', [s * (w + 0.7), k.y(z) + tall * 0.7, z - 0.3], [s * (w + 0.95 + rnd() * 0.4), k.y(z) + tall + 0.35 + rnd() * 0.4, z - 0.7 - rnd() * 0.6], 0.075);
+      part(k.draw, k.m, L.plain, rnd() < 0.5 ? 'wreckPale' : 'wreck', s * (w + 0.62), k.y(z) - 0.28 + tall * 0.4, z, 0.36, tall + 0.5, 0.9 + rnd() * 1.2, (rnd() - 0.5) * 0.35, slope, s * (0.15 + rnd() * 0.45));
+      member(k.draw, k.m, L.plain, 'rust', [s * (w + 0.7), k.y(z) + tall * 0.7, z - 0.3], [s * (w + 0.95 + rnd() * 0.4), k.y(z) + tall + 0.25 + rnd() * 0.35, z - 0.7 - rnd() * 0.6], 0.045);
     }
     flank(k, L.plain, 'concrete', s * (w - 1.4), s, 1.0, 2.3, len / 2 - 1, -len / 2 + 0.6);
   }
-  ends(k, L.plain, 'concreteWarm', w, 1.5);
+  ends(k, L.plain, 'wreck', w, 1.5);
   // the broken end: lumps of the slab still hanging from the lip on their bars, none above the deck line
   for (let i = 0; i < 13; i++) {
-    const x = ((i + 0.5) / 13 - 0.5) * W; const drop = 0.25 + rnd() * 1.25; const out = 0.2 + rnd() * 0.85;
-    part(k.draw, k.m, L.plain, i % 3 === 0 ? 'rubble' : i % 3 === 1 ? 'rubbleGrey' : 'concreteWarm', x + (rnd() - 0.5) * 0.3, H - drop - 0.2, -len / 2 - out, 0.4 + rnd() * 0.6, 0.3 + rnd() * 0.5, 0.35 + rnd() * 0.55, rnd(), rnd() - 0.5, rnd() - 0.5);
-    member(k.draw, k.m, L.plain, 'orange', [x, H - 0.22, -len / 2], [x + (rnd() - 0.5) * 0.5, H - drop - 0.1, -len / 2 - out], 0.08);
-    face(k.draw, k.m, L.plain, i % 2 ? 'rubble' : 'rubbleGrey', [x - W / 26, H, -len / 2], [x + W / 26, H, -len / 2], [x + (rnd() - 0.5) * 0.4, H - 0.08 - rnd() * 0.2, -len / 2 - 0.35 - rnd() * 0.75], [x + W / 26, H - 0.01, -len / 2], [0, 1, 0], [0, 0, 0.9, 0.9]);
+    const x = ((i + 0.5) / 13 - 0.5) * W; const drop = 0.25 + rnd() * 1.25; const out = 0.25 + rnd() * 0.8;
+    fragment(k, x + (rnd() - 0.5) * 0.3, H - 0.55 - drop, -len / 2 - out, 0.6 + rnd() * 0.65, 0.28 + rnd() * 0.22, 0.45 + rnd() * 0.6, (rnd() - 0.5) * 1.4, -0.35 - rnd() * 0.7, (rnd() - 0.5) * 0.8);
+    // two thin bars, kinked, from the broken edge down to the piece
+    const knee: [number, number, number] = [x + (rnd() - 0.5) * 0.35, H - 0.26 - rnd() * 0.15, -len / 2 - out * 0.55];
+    member(k.draw, k.m, L.plain, 'rust', [x, H - 0.22, -len / 2], knee, 0.045);
+    member(k.draw, k.m, L.plain, 'rust', knee, [x + (rnd() - 0.5) * 0.5, H - 0.5 - drop, -len / 2 - out], 0.04);
+    face(k.draw, k.m, L.plain, i % 2 ? 'wreckPale' : 'wreck', [x - W / 26, H, -len / 2], [x + W / 26, H, -len / 2], [x + (rnd() - 0.5) * 0.4, H - 0.08 - rnd() * 0.2, -len / 2 - 0.35 - rnd() * 0.75], [x + W / 26, H - 0.01, -len / 2], [0, 1, 0], [0, 0, 0.9, 0.9]);
   }
   // a leaning lamp standard that went down with it
   member(k.draw, k.m, L.plain, 'steel', [w + 1.1, -1, 2], [w + 2.6, 3.8, 0.4], 0.2);

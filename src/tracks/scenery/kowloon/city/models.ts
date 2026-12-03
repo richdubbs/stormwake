@@ -87,6 +87,24 @@ export function plate(draw: Draw, base: THREE.Matrix4, layer: LayerId, paint: Pa
   draw.at(layer, paint, c[0], c[2]).prism(local(base, 0, 0, z), flat, depth);
 }
 
+/**
+ * The closed end of a loft of a `bodyProfile` at z, facing `dir` along Z: the two flanks of the profile laddered across, fourteen
+ * triangles in place of the sixty of an extruded plate (whose rim only ever lay inside the loft).
+ */
+export function cap(draw: Draw, base: THREE.Matrix4, layer: LayerId, paint: PaintName, pts: ReadonlyArray<readonly [number, number]>, z: number, dir: 1 | -1): void {
+  const n = 8;
+  const flat = new Float32Array(n * 2 * 3);
+  for (let i = 0; i < n; i++) {
+    // the crown is one point of the profile: its two copies stand a hair apart so no triangle is empty
+    const r = pts[i]!; const l = pts[i === n - 1 ? i : 2 * (n - 1) - i]!;
+    const nudge = i === n - 1 ? 0.01 : 0;
+    flat.set([r[0] + nudge, r[1], z], i * 3);
+    flat.set([l[0] - nudge, l[1], z], (n + i) * 3);
+  }
+  const c = at(base, 0, 0, z);
+  draw.at(layer, paint, c[0], c[2]).grid(2, n, flat, { flip: dir < 0 }, base);
+}
+
 /** A rectangle in the model's frame: corners a (bottom left), b (bottom right), c (top left), d (top right) seen from `face`. */
 export function face(draw: Draw, base: THREE.Matrix4, layer: LayerId, paint: PaintName, a: readonly [number, number, number], b: readonly [number, number, number], c: readonly [number, number, number], d: readonly [number, number, number], normal: readonly [number, number, number], uv: readonly [number, number, number, number]): void {
   const n = new THREE.Vector3(...normal).transformDirection(base);
@@ -141,8 +159,8 @@ export function metroCar(draw: Draw, glow: Glow, base: THREE.Matrix4, o: CarOpti
     sections.push({ z, pts: prof.map((p, i) => [p[0] * (1 - bend * 0.5 * jag(i + k)), y0 + (p[1] - y0) * (1 - bend * 0.55 * jag(i * 3 + k))] as const) });
   });
   loft(draw, base, L.hull, o.paint, sections, 0.3);
-  plate(draw, base, L.plain, o.paint, prof, -h + 0.06, 0.12);
-  if (c === 0) plate(draw, base, L.plain, o.paint, prof, h - 0.06, 0.12);
+  cap(draw, base, L.plain, o.paint, prof, -h, -1);
+  if (c === 0) cap(draw, base, L.plain, o.paint, prof, h, 1);
   // windows, doors, stripe on both flanks (crumpled cars keep them on the sound half)
   const zb = c > 0 ? h * 0.15 : h - 0.35;
   // an evacuated car shows only the upper panes of its windows: nobody sits behind the glass of a wreck
@@ -190,8 +208,8 @@ export function bus(draw: Draw, glow: Glow, base: THREE.Matrix4, o: BusOptions):
   loft(draw, base, L.hull, o.paint, [{ z: -h + 0.35, pts: prof }, { z: h - 0.15, pts: prof }], 0.2);
   const nose = prof.map((p) => [p[0] * 0.9, 0.5 + (p[1] - 0.5) * 0.95] as const);
   loft(draw, base, L.hull, o.paint, [{ z: -h, pts: nose }, { z: -h + 0.35, pts: prof }], 0.2);
-  plate(draw, base, L.plain, o.paint, nose, -h + 0.04, 0.08);
-  plate(draw, base, L.plain, o.paint, prof, h - 0.19, 0.08);
+  cap(draw, base, L.plain, o.paint, nose, -h, -1);
+  cap(draw, base, L.plain, o.paint, prof, h - 0.15, 1);
   const rows: Array<[number, number]> = o.decks === 2 ? [[1.45, 2.4], [3.05, 3.95]] : [[1.5, 2.65]];
   for (const [a, b] of rows) {
     for (const s of [-1, 1] as const) {
@@ -229,7 +247,7 @@ export function bus(draw: Draw, glow: Glow, base: THREE.Matrix4, o: BusOptions):
 export function car(draw: Draw, glow: Glow, base: THREE.Matrix4, paint: PaintName, van = false): void {
   const lower = bodyProfile(0.9, 0.3, 0.98, 0.22);
   loft(draw, base, L.plain, paint, [{ z: -2.2, pts: lower }, { z: 2.2, pts: lower }]);
-  plate(draw, base, L.plain, paint, lower, -2.17, 0.06); plate(draw, base, L.plain, paint, lower, 2.17, 0.06);
+  cap(draw, base, L.plain, paint, lower, -2.2, -1); cap(draw, base, L.plain, paint, lower, 2.2, 1);
   const cabin = bodyProfile(0.82, 0.95, van ? 2.05 : 1.55, 0.26);
   const front = cabin.map((p) => [p[0] * 0.96, p[1] > 1 ? 1 + (p[1] - 1) * 0.1 : p[1]] as const);
   loft(draw, base, L.carWindows, van ? paint : 'slate', [{ z: van ? -1.9 : -1.15, pts: front }, { z: van ? -1.35 : -0.5, pts: cabin }, { z: van ? 2.1 : 1.05, pts: cabin }, { z: van ? 2.18 : 1.65, pts: front }], 0.2, 0.55);

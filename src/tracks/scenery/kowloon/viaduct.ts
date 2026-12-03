@@ -14,7 +14,7 @@ import { Headroom } from './kit';
 import { NEON_PAINTS } from './blocks';
 
 const ep = (): EdgePoint => ({} as EdgePoint);
-const FROM = 1922; const TO = 2466;
+const FROM = 1910; const TO = 2466;
 const BAY = 11.5;
 /** The terrain's drop wall: a coping walk out to 2.9 m, then the masonry face (metres outside the water's edge). */
 const COPING = 2.55; const WALL = 3.35;
@@ -89,24 +89,78 @@ function strings(ctx: BuildContext, draw: Draw, glow: Glow): void {
   }
 }
 
+/** The box girder of the upper deck: its stretch of the main loop, and how far under that water its flat soffit lies. */
+export const SOFFIT = { s0: 1898, s1: 1978, drop: 6.45, out: 3.8, row: 5 } as const;
+
+/**
+ * THE BOX GIRDER UNDER THE UPPER DECK where the lap passes beneath itself. The terrain gives a raised channel no underside over
+ * another channel, and the water ribbon is seen from both sides: from the lower route it hung in the sky like water on a ceiling.
+ * Here it is closed in: a flat concrete soffit over the full width and out past the ribbon's skirt, deep side webs with stiffeners
+ * up to the edge girder, cross ribs, two deep keel beams, drain mains with down pipes, and caged lamps between the ribs.
+ */
+function boxGirder(ctx: BuildContext, draw: Draw, glow: Glow): void {
+  const { spline } = ctx;
+  const rows = Math.round((SOFFIT.s1 - SOFFIT.s0) / SOFFIT.row);
+  const step = (SOFFIT.s1 - SOFFIT.s0) / rows;
+  const half = (s: number): number => spline.sampleAt(0, s, 0, createTrackSample()).halfWidth;
+  /** World point at (s, share of the girder's half width, metres under the water). */
+  const P = (s: number, k: number, under: number): [number, number, number] => { const p = pointAt(spline, s, k * (half(s) + SOFFIT.out), 0); return [p.x, p.y - under, p.z]; };
+  const across = [-1, -0.45, 0.45, 1] as const;
+  for (let i = 0; i < rows; i++) {
+    const a = SOFFIT.s0 + i * step; const b = a + step;
+    // the soffit, in three bays: the middle one a shade darker, so that the panel joints read from below
+    for (let j = 0; j < 3; j++) draw.quad(L.plain, j === 1 ? 'concrete' : 'concreteWarm', P(a, across[j]!, SOFFIT.drop), P(a, across[j + 1]!, SOFFIT.drop), P(b, across[j]!, SOFFIT.drop), P(b, across[j + 1]!, SOFFIT.drop), [0, -1, 0], [a, j * 9, b, j * 9 + 12]);
+    // a cross rib at the head of every row
+    const l = P(a, -0.97, SOFFIT.drop + 0.32); const r = P(a, 0.97, SOFFIT.drop + 0.32);
+    draw.beam(L.plain, 'concreteWarm', l[0], l[1], l[2], r[0], r[1], r[2], 0.62, 0.66);
+    // the keel beams and the drain mains slung beside them
+    for (const k of [-0.45, 0.45]) { const p = P(a, k, SOFFIT.drop + 0.55); const t = P(b, k, SOFFIT.drop + 0.55); draw.beam(L.plain, 'concrete', p[0], p[1], p[2], t[0], t[1], t[2], 1.15, 1.1); }
+    for (const k of [-0.2, 0.24]) { const p = P(a, k, SOFFIT.drop + 0.34); const t = P(b, k, SOFFIT.drop + 0.34); draw.beam(L.plain, 'rust', p[0], p[1], p[2], t[0], t[1], t[2], 0.42); }
+    // lamps in their cages between the ribs, alternating from side to side
+    const m = a + step / 2;
+    for (const k of i % 2 ? [-0.7, 0.04] : [0.04, 0.7]) {
+      const p = P(m, k, SOFFIT.drop + 0.16); const t = P(m + 1, k, SOFFIT.drop + 0.16);
+      const yaw = Math.atan2(-(t[0] - p[0]), -(t[2] - p[2]));
+      draw.box(L.plain, 'black', p[0], p[1] + 0.07, p[2], 0.84, 0.18, 1.5, yaw);
+      leanAt(glow(PAL.sodium, 2.5, p[0], p[2]), p[0], p[1] - 0.06, p[2], 0.56, 0.1, 1.16, yaw);
+    }
+    // the side webs: panel, stiffeners and a headroom line along the bottom edge
+    for (const side of [-1, 1] as const) {
+      const lo0 = P(a, side, SOFFIT.drop + 0.1); const lo1 = P(b, side, SOFFIT.drop + 0.1);
+      const hi0 = P(a, side, 1.5); const hi1 = P(b, side, 1.5);
+      const q = createTrackSample(); spline.sampleAt(0, m, 0, q);
+      const nx = q.rx * side; const nz = q.rz * side;
+      draw.quad(L.plain, 'concreteWarm', lo0, lo1, hi0, hi1, [nx, 0, nz], [a, 0, b, SOFFIT.drop - 1.4]);
+      for (const f of [0, 0.5]) {
+        const s = a + step * f; const p = P(s, side * 1.012, SOFFIT.drop); const t = P(s, side * 1.012, 2.2);
+        draw.beam(L.plain, 'concrete', p[0], p[1], p[2], t[0], t[1], t[2], 0.3, 0.3);
+      }
+      const e0 = P(a, side * 1.016, SOFFIT.drop - 0.12); const e1 = P(b, side * 1.016, SOFFIT.drop - 0.12);
+      draw.beam(L.plain, 'steel', e0[0], e0[1], e0[2], e1[0], e1[1], e1[2], 0.34, 0.5);
+      if (i % 2 === 0) { const t0 = P(a + 0.4, side * 1.034, SOFFIT.drop - 0.52); const t1 = P(b - 0.4, side * 1.034, SOFFIT.drop - 0.52); draw.beam(L.plain, 'steel', t0[0], t0[1], t0[2], t1[0], t1[1], t1[2], 0.1); leanAt(glow(side < 0 ? PAL.cyan : PAL.pink, 1.7, t0[0], t0[2]), (t0[0] + t1[0]) / 2, (t0[1] + t1[1]) / 2 - 0.08, (t0[2] + t1[2]) / 2, 0.1, 0.1, Math.hypot(t1[0] - t0[0], t1[2] - t0[2]), Math.atan2(-(t1[0] - t0[0]), -(t1[2] - t0[2]))); }
+      // a down pipe off the drain main every third row, with its spout
+      if (i % 3 === 1) {
+        const p = P(a + step * 0.75, side * 1.03, 2.4); const t = P(a + step * 0.75, side * 1.03, SOFFIT.drop + 0.9);
+        draw.beam(L.plain, 'rust', p[0], p[1], p[2], t[0], t[1], t[2], 0.34);
+        draw.beam(L.plain, 'rust', t[0], t[1], t[2], t[0] + nx * 0.5, t[1] - 0.25, t[2] + nz * 0.5, 0.34);
+      }
+    }
+  }
+  // the two ends are closed, each with a hazard-painted headstock
+  for (const [s, dir] of [[SOFFIT.s0, -1], [SOFFIT.s1, 1]] as const) {
+    const q = createTrackSample(); spline.sampleAt(0, s, 0, q);
+    const face: [number, number, number] = [q.tx * dir, 0, q.tz * dir];
+    draw.quad(L.plain, 'concrete', P(s, -1, SOFFIT.drop), P(s, 1, SOFFIT.drop), P(s, -1, 1.5), P(s, 1, 1.5), face, [0, 0, 2 * q.halfWidth, SOFFIT.drop - 1.5]);
+    const l = P(s, -1, SOFFIT.drop + 0.45); const r = P(s, 1, SOFFIT.drop + 0.45);
+    draw.beam(L.hazard, 'concrete', l[0], l[1], l[2], r[0], r[1], r[2], 0.7, 0.9);
+  }
+}
+
 /** Under the upper deck where the lap passes beneath itself, and the road bridge on the great piers of the underpass. */
 function underpass(ctx: BuildContext, draw: Draw, glow: Glow): void {
   const { spline } = ctx;
-  const q = createTrackSample();
   const o = spline.sampleAt(0, 2481, 0, createTrackSample());
-  // girders and cross ribs under the upper deck wherever it is over the lower water
-  for (let s = 1918; s < 1972; s += 4.5) {
-    spline.sampleAt(0, s, 0, q);
-    if (Math.hypot(q.cx - o.cx, q.cz - o.cz) > 34) continue;
-    const l = pointAt(spline, s, -q.halfWidth - 1.2, 0); const r = pointAt(spline, s, q.halfWidth + 1.2, 0);
-    const y = Math.min(l.y, r.y) - q.depth - 0.55;
-    draw.beam(L.plain, 'concreteWarm', l.x, y, l.z, r.x, y, r.z, 0.7, 0.9);
-    const n = pointAt(spline, s + 4.5, -q.halfWidth - 1.2, 0); const p = pointAt(spline, s + 4.5, q.halfWidth + 1.2, 0);
-    for (const [a, b] of [[l, n], [r, p]] as const) draw.beam(L.plain, 'concrete', a.x, y - 0.35, a.z, b.x, y - 0.35, b.z, 1.2, 1.6);
-    draw.beam(L.plain, 'rust', (l.x + r.x) / 2, y - 0.7, (l.z + r.z) / 2, (n.x + p.x) / 2, y - 0.7, (n.z + p.z) / 2, 0.5);
-    const mx = (l.x + r.x) / 2; const mz = (l.z + r.z) / 2;
-    for (const k of [-0.24, 0.24]) { const x = mx + (r.x - l.x) * k; const z = mz + (r.z - l.z) * k; leanAt(glow(PAL.sodium, 2.8, x, z), x, y - 0.62, z, 0.9, 0.18, 0.5, Math.atan2(-(r.z - l.z), r.x - l.x)); }
-  }
+  boxGirder(ctx, draw, glow);
   // the road bridge: carried on the two piers at s 2481 (their tops stand 28 m over that water), running on beyond them
   const h = o.cy + 28.3;
   const at = (u: number, y: number, along = 0): [number, number, number] => [o.cx + o.rx * u + o.tx * along, y, o.cz + o.rz * u + o.tz * along];

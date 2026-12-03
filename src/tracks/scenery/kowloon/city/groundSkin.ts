@@ -7,6 +7,7 @@
  *                 shops or shutters at the water line, party-wall pilasters, drain pipes, a service main and hung sign boards
  *   level ground  city blocks seen from above: roofs and decks in 13 m plots with dark lanes between them, parapet rims, a few
  *                 dim roof lights
+ *   slopes        patched roof sheeting run down the slope, unlit and without lines
  *   undersides    dark deck plating
  *
  * `hall` (the metro hall's shell) swaps the street front for tiled station walls. `quay` (the harbour's rusted terrain banks) is
@@ -26,6 +27,9 @@ import { PAINTS, cityTextures, type PaintName } from './material';
 export const SKIN_CELL_M = 9.6;
 /** Side of one painted roof plot, m. */
 export const SKIN_PLOT_M = 13;
+/** A face is a street front while the up part of its normal is at most this, level ground from SKIN_LEVEL_NY, sheeted roof between. */
+export const SKIN_WALL_NY = 0.34;
+export const SKIN_LEVEL_NY = 0.955;
 
 const WALL_LAYERS = [L.tenement, L.tenementB, L.tenement, L.tower, L.tenementB, L.curtain, L.shophouse, L.tenement];
 const WALL_PAINTS: readonly PaintName[] = ['concrete', 'concreteWarm', 'teal', 'rose', 'cream', 'slate', 'brick', 'olive'];
@@ -180,11 +184,22 @@ export function createGroundSkin(ctx: BuildContext, kind: SkinKind): THREE.MeshS
   }
 
   // ── together ──
-  const steep: N = (step as N)((abs as N)(n.y), 0.72);
+  const steep: N = (step as N)((abs as N)(n.y), interior ? 0.72 : SKIN_WALL_NY);
   const under: N = (step as N)(n.y, -0.5);
   const ua: N = layerAt(tex.albedo, (P.xz as N).div(tiles.element(int(L.corrugated))), int(L.corrugated));
   let albedo: N = (mix as N)(flatAlbedo, wallAlbedo, steep);
   let light: N = (mix as N)(flatLight, wallLight, steep);
+  if (!interior) {
+    // a face between a wall and level ground (and not an underside): a pitched roof of old sheeting run down the slope. Lane lines
+    // and window rows painted across it turned a slope into a crumpled sheet with stray road markings
+    const slope: N = (step as N)(-0.5, n.y).mul(steep.oneMinus()).mul((step as N)(n.y, SKIN_LEVEL_NY));
+    const ci: N = int(L.corrugated);
+    const sheet: N = layerAt(tex.albedo, (vec2 as N)(along, P.y.mul(1.7)).div(tiles.element(ci)), ci);
+    const patch: N = rnd((floor as N)(along.div(6.4)), (floor as N)(P.y.div(2.6)).add(zone.mul(7)), 17);
+    const roofing: N = tinted(sheet, roofPaint.element(int(patch.mul(3.999)))).mul((mix as N)(float(0.55), float(0.9), patch));
+    albedo = (mix as N)(albedo, roofing, slope);
+    light = light.mul(slope.oneMinus());
+  }
   albedo = (mix as N)(albedo, ua.rgb.mul(0.3), under);
   light = light.mul(under.oneMinus());
   const grime: N = (mx_noise_float((P as N).mul(0.073)) as N).mul(0.26).add(0.98);

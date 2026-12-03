@@ -24,9 +24,10 @@ import { buildKowloonViaduct } from './viaduct';
 import { buildKowloonBasin } from './basin';
 import { buildKowloonWaterfront } from './waterfront';
 import { buildKowloonMouths } from './mouths';
+import { buildKowloonCourt } from './court';
 import { kowloonSecretModules } from './secrets';
 
-const mainModules: SceneryModule[] = [buildKowloonEdges, buildKowloonFacade, buildKowloonSkyline, buildKowloonBoulevard, buildKowloonConcourse, buildKowloonEscalators, buildKowloonMarket, buildKowloonHarbor, buildKowloonCraneYard, buildKowloonMonorail, buildKowloonSearchlights, buildKowloonCurtainRigs, buildKowloonGround, buildKowloonFreighter, buildKowloonViaduct, buildKowloonBasin, buildKowloonWaterfront, buildKowloonMouths];
+const mainModules: SceneryModule[] = [buildKowloonEdges, buildKowloonFacade, buildKowloonSkyline, buildKowloonBoulevard, buildKowloonConcourse, buildKowloonEscalators, buildKowloonMarket, buildKowloonHarbor, buildKowloonCraneYard, buildKowloonMonorail, buildKowloonSearchlights, buildKowloonCurtainRigs, buildKowloonGround, buildKowloonFreighter, buildKowloonViaduct, buildKowloonBasin, buildKowloonWaterfront, buildKowloonMouths, buildKowloonCourt];
 
 export const kowloonModules: SceneryModule[] = [...mainModules, ...kowloonSecretModules];
 

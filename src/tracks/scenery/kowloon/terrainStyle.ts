@@ -119,6 +119,9 @@ function facade(crestAbs: number, q: WallQuery, o: Partial<WallSpec> = {}): Wall
   });
 }
 
+/** The atrium route's entry deck: sheer on its outer side down to `ground` until route distance s0, blended back by s1. */
+export const ATRIUM_DECK = { s0: 74, s1: 96, ground: 31.5 } as const;
+
 function viaduct(groundAbs: number): WallSpec {
   return makeSpec({ type: 'drop', material: 'concrete', groundY: groundAbs, batter: 0.015, rough: 0.12, uneven: 0, hill: 0 });
 }
@@ -134,9 +137,11 @@ function design(q: WallQuery): { a: WallSpec; b: WallSpec; mix: number } {
   let crest = keyed(KOWLOON_CREST_KEYS, m);
   const left = q.side < 0;
   if (!left) { const w = window01(m, COURT.s0, 688, 892, COURT.s1); if (w > 0) crest += (q.cy + 4.5 - crest) * w; }
-  // the way into the underpass on the left: the viaduct hands over to a low quay frontage here. A tall facade blending in over the
-  // same seventy metres came out as one great slanting wedge of roof and windows
+  // the way into the underpass, both sides: the viaduct hands over to a low quay frontage here. A tall facade blending in over the
+  // same seventy metres came out as one great slanting wedge of roof and windows (on the right it hung over the water as a black
+  // slab with stray lines)
   if (left) { const w = window01(m, 2376, 2398, 2486, 2536); if (w > 0) crest += (q.cy + 4.2 - crest) * w; }
+  else { const w = window01(m, 2384, 2404, 2486, 2536); if (w > 0) crest += (q.cy + 4.4 - crest) * w; }
   // the market: low-rise canals, timber and plaster, then the container harbor (steel boxes) on both banks
   const market = window01(m, 2500, 2542, 3230, 3266);
   const harbor = window01(m, 3230, 3290, 4160, 4210);
@@ -144,8 +149,13 @@ function design(q: WallQuery): { a: WallSpec; b: WallSpec; mix: number } {
   // to the viaduct within 20 m instead of 70: the right-hand walls of the viaduct's first rows lie 90 m from the market arcade (main
   // line 2548-2672), and while the two designs blend, the far land of those rows (a fall-away from the facade crest onto the market
   // plateau) is a sheet that slopes through the arcade interior; the viaduct's own apron stays under the arcade floor.
-  const raised = window01(m, 1860, left ? 1930 : 1880, 2400, 2470);
+  // (on the left the last facade before the viaduct ends in a short, steep gable at s 1900: a long blend leaned it over the lower
+  // channel as a wedge of roof)
+  const raised = window01(m, left ? 1894 : 1860, left ? 1908 : 1880, 2400, 2470);
   const a = facade(crest, q);
+  // the atrium's roof deck over the highway: its outer side is a sheer building front down to the court beside it. A facade rising
+  // from the deck laid a great warped sheet of roof between the two
+  if (q.branch === KOWLOON_ROUTE_BRANCH.atrium && !left && q.s < ATRIUM_DECK.s1) return { a, b: viaduct(ATRIUM_DECK.ground), mix: 1 - smoothstep(ATRIUM_DECK.s0, ATRIUM_DECK.s1, q.s) };
   // (a short fall behind the canal walls: a long one lays the far land of the western rows across the inside of the arcade)
   if (market > 0.5) { a.ledge = 0.4; a.rough = 0.25; a.plateau = 14; a.fall = 36; }
   // the harbour: rusted sheet piling (the containers of ./harbor stand against and above it)
