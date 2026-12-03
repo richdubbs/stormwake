@@ -17,6 +17,7 @@
 import * as THREE from 'three/webgpu';
 import type { BuildContext, SceneryModule } from '../../kit/types';
 import { leanAt, L, staticDraw, type LayerId, type PaintName } from '../city/draw';
+import { clearOf, edgeAt, type EdgePoint } from '../kit';
 import { FLOOR, PAL, SECRET_PATTERNS } from './patterns';
 import { PropBuilder, bar, edgeFrame, findRoute, frameAt, mainIndexOf, openingOnWall, slab, wallAt } from './kit';
 import { routeFaces } from './walls';
@@ -80,6 +81,8 @@ function dockSeal(ctx: BuildContext, clue: PropBuilder, site: DockSite): void {
     quad(L.plain, 'concrete', p, q, -0.6, LIP, 0.42);
     seal.quad(L.plain, 'wet', P(p, LIP, 0.42), P(q, LIP, 0.42), P(p, LIP, 0), P(q, LIP, 0), [0, 1, 0], [p, 0, q, 0.42]);
     quad(L.hazard, 'concrete', p, q, LIP - 0.2, LIP - 0.02, 0.44);
+    // the left bank's cyan line carries on along the sill (above the tyres): the edge of the water never goes dark here
+    rod(L.plain, 'sillIce', p, LIP + 0.04, 0.47, q, LIP + 0.04, 0.47, 0.11, 0.11);
   }
   for (let t = s0 + 1.8; t < s1 - 1.4; t += lite === 2 ? 4.2 : 2.9) {
     const sag = rnd() * 0.14;
@@ -293,6 +296,22 @@ export const buildGap: SceneryModule = (ctx) => {
         }
       },
     });
+    // past the bay the way in has left the loop's water behind the wall line, and nothing marked where the loop ends: the left
+    // bank's kerb and cyan nosing carry on along it to where the walls (and their own, ./../edges) begin again
+    {
+      const clear = clearOf(ctx);
+      const end = door.s1 + 6;
+      for (let s = s1; s < end - 0.5; s += 3) {
+        const q = Math.min(end, s + 3);
+        const a = edgeAt(ctx.spline, s, side, -0.26, {} as EdgePoint); const b = edgeAt(ctx.spline, q, side, -0.26, {} as EdgePoint);
+        if ([a, b].some((e) => clear.blocked(e.x, e.water + 1, e.z, 0.1, e.s))) continue;
+        const front: [number, number, number] = [-side * a.rx, 0, -side * a.rz];
+        draw.quad(L.plain, 'concrete', [a.x, a.water - 0.5, a.z], [b.x, b.water - 0.5, b.z], [a.x, a.water + 0.52, a.z], [b.x, b.water + 0.52, b.z], front, [s, 0.4, q, 1.42]);
+        draw.quad(L.plain, 'wet', [a.x, a.water + 0.52, a.z], [b.x, b.water + 0.52, b.z], [a.x + a.rx * side * 0.5, a.water + 0.52, a.z + a.rz * side * 0.5], [b.x + b.rx * side * 0.5, b.water + 0.52, b.z + b.rz * side * 0.5], [0, 1, 0], [s, 0, q, 0.5]);
+        const lit = (e: EdgePoint, dy: number): [number, number, number] => [e.x - e.rx * side * 0.03, e.water + dy, e.z - e.rz * side * 0.03];
+        draw.quad(L.plain, 'sillIce', lit(a, 0.55), lit(b, 0.55), lit(a, 0.67), lit(b, 0.67), front, [s, 0, q, 0.12]);
+      }
+    }
     // torn concrete round the opening (the shutter hides it until it goes). Every piece is joined to the frame: the jambs are left
     // as ragged stubs growing out of the uprights course by course, and shards hang point-down out of the header with bars
     // trailing from some of them. Nothing floats.

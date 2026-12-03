@@ -66,6 +66,9 @@ export const PAINTS = {
   neonRed: ['#9aa0a8', '#ff4a30', 2.7, 0.4, 0.1],
   neonYellow: ['#9aa0a8', '#ffe14a', 1.9, 0.4, 0.1],
   neonIce: ['#9aa0a8', '#d8f1ff', 1.7, 0.4, 0.1],
+  // a line of cold light that is part of a textured prop (the roof of a wreck, the sill of the sealed dock): its own light,
+  // whatever tile it is drawn with
+  sillIce: ['#90e6ff', W, 1.0, 0.4, 0.1, 2.4],
   // the atrium dragon's lacquer
   dragonJade: ['#1fc79c', '#7dffe0', 1.5, 0.3, 0.2, 0.3],
   dragonGold: ['#e2a738', W, 1.7, 0.32, 0.3, 0.24],

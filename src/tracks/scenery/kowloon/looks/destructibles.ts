@@ -148,6 +148,10 @@ function planksDebris(k: Kit, paint: PaintName, n: number): void {
   for (let i = 0; i < 4; i++) part(k.wreck, k.m, L.awning, i % 2 ? 'red' : 'blue', (rnd() - 0.5) * W, 0.02, (rnd() - 0.5) * 3, 0.8 + rnd(), 0.05, 0.7 + rnd(), rnd() * TAU);
 }
 
+/** The stall front's two glows (light between and behind its boards, and the splits). Every (colour, intensity) pair is a mesh. */
+const BOARD_GLOW = 0.95;
+const SPLIT_GLOW = 1.7;
+
 /** The cracked stall front that hides the back lane. */
 function alleyPanel(k: Kit): void {
   const { W, Hh, Dp, rnd } = k.d;
@@ -163,15 +167,15 @@ function alleyPanel(k: Kit): void {
     const tall = h - foot - rnd() * 0.3; const lean = (rnd() - 0.5) * 0.025; const sag = rnd() * 0.08;
     if (n === 7) {
       // the missing board: a stub at the top and at the bottom, the dim room between them
-      lamp(k.glow, k.m, PAL.amber, 0.75, x + (w - gap) / 2, foot + tall * 0.5, -0.12, w - gap - 0.1, tall * 0.62, 0.04);
+      lamp(k.glow, k.m, PAL.amber, BOARD_GLOW, x + (w - gap) / 2, foot + tall * 0.5, -0.12, w - gap - 0.1, tall * 0.62, 0.04);
       part(k.draw, k.m, L.planks, paint, x + (w - gap) / 2, h - 0.42 - sag, 0.02, w - gap, 0.6, 0.2, 0, 0, 0.05);
       part(k.draw, k.m, L.planks, paint, x + (w - gap) / 2, foot + 0.24, 0.02, w - gap, 0.48, 0.2, 0, 0, -0.09);
     } else if (n === 2) {
       part(k.draw, k.m, L.planks, paint, x + (w - gap) / 2 - 0.2, foot + tall / 2 - 0.06, 0.34, w - gap, tall, 0.14, 0, -0.17, -0.13);
-      lamp(k.glow, k.m, PAL.amber, 0.75, x + (w - gap) / 2 + 0.12, foot + tall * 0.34, -0.12, (w - gap) * 0.6, tall * 0.52, 0.04);
+      lamp(k.glow, k.m, PAL.amber, BOARD_GLOW, x + (w - gap) / 2 + 0.12, foot + tall * 0.34, -0.12, (w - gap) * 0.6, tall * 0.52, 0.04);
     } else part(k.draw, k.m, L.planks, paint, x + (w - gap) / 2, foot + tall / 2 - sag, rnd() * 0.06, w - gap, tall, 0.2, 0, 0, lean);
     x += w;
-    if (x < W / 2 - 0.2) lamp(k.glow, k.m, PAL.amber, 1.15, x - gap / 2, foot + (h - foot) * 0.44, -0.02, gap * 0.7, (h - foot) * 0.76, 0.04);
+    if (x < W / 2 - 0.2) lamp(k.glow, k.m, PAL.amber, BOARD_GLOW, x - gap / 2, foot + (h - foot) * 0.44, -0.02, gap * 0.7, (h - foot) * 0.76, 0.04);
   }
   // the sill, the stilts under it that stand in the flood, and their cross bracing
   part(k.draw, k.m, L.planks, 'brick', 0, foot - 0.12, 0.16, W + 0.3, 0.3, 0.36);
@@ -186,17 +190,17 @@ function alleyPanel(k: Kit): void {
   for (let x = -W / 2 - 1.55; x < -W / 2 - 0.2; x += 0.52) part(k.draw, k.m, L.planks, x < -W / 2 - 1 ? 'brick' : 'rust', x + 0.26, h / 2 - 0.2 - rnd() * 0.3, -0.08, 0.46, h - 0.3 - rnd() * 0.4, 0.16, 0, 0, (rnd() - 0.5) * 0.05);
   member(k.draw, k.m, L.planks, 'timber', [-W / 2 - 1.55, h - 0.7, 0.06], [-W / 2, h - 0.5, 0.06], 0.22, 0.1);
   // the split the eye is led to: a thin ragged crack wandering up the boards, forking as it goes, the room's light low in it
-  const split = (pts: ReadonlyArray<readonly [number, number]>, w: number, intensity: number): void => {
+  const split = (pts: ReadonlyArray<readonly [number, number]>, w: number): void => {
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, ay] = pts[i]!; const [bx, by] = pts[i + 1]!;
       const t = w * (1 - (0.55 * i) / pts.length);
-      lamp(k.glow, k.m, PAL.sodium, intensity, (ax + bx) / 2, (ay + by) / 2, 0.17, t, Math.hypot(bx - ax, by - ay) + t * 0.6, 0.03, 0, 0, -Math.atan2(bx - ax, by - ay));
+      lamp(k.glow, k.m, PAL.sodium, SPLIT_GLOW, (ax + bx) / 2, (ay + by) / 2, 0.17, t, Math.hypot(bx - ax, by - ay) + t * 0.6, 0.03, 0, 0, -Math.atan2(bx - ax, by - ay));
     }
   };
-  split([[-0.28, 0.62], [-0.16, 0.94], [-0.24, 1.1], [0.06, 1.52], [0.02, 1.84], [0.1, 1.9], [-0.04, 2.34], [0.2, 2.62], [0.16, 2.98], [0.3, h - 0.22]], 0.085, 1.9);
-  split([[0.06, 1.52], [0.42, 1.66], [0.55, 1.94], [0.84, 2.04]], 0.045, 1.5);
-  split([[-0.04, 2.34], [-0.38, 2.46], [-0.5, 2.74]], 0.042, 1.5);
-  split([[-0.16, 0.94], [-0.52, 1.08], [-0.62, 1.34]], 0.038, 1.4);
+  split([[-0.28, 0.62], [-0.16, 0.94], [-0.24, 1.1], [0.06, 1.52], [0.02, 1.84], [0.1, 1.9], [-0.04, 2.34], [0.2, 2.62], [0.16, 2.98], [0.3, h - 0.22]], 0.085);
+  split([[0.06, 1.52], [0.42, 1.66], [0.55, 1.94], [0.84, 2.04]], 0.045);
+  split([[-0.04, 2.34], [-0.38, 2.46], [-0.5, 2.74]], 0.042);
+  split([[-0.16, 0.94], [-0.52, 1.08], [-0.62, 1.34]], 0.038);
   member(k.draw, k.m, L.planks, 'timber', [-W / 2 + 0.2, 0.7, 0.22], [W / 2 - 0.2, h - 0.8, 0.22], 0.34, 0.14);
   member(k.draw, k.m, L.planks, 'rust', [-W / 2 + 0.2, h - 1.5, 0.24], [-0.6, h - 1.2, 0.24], 0.3, 0.12);
   // counter, goods, posts, the striped awning and its lanterns

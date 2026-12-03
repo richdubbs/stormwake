@@ -99,6 +99,9 @@ function house(ctx: BuildContext, draw: Draw, lot: MouthLot, index: number, r: (
       const F = (s: number, y: number, out = -0.2): P3 => wallPoint(ctx, s, side, out, y);
       draw.quad(L.plain, 'wet', F(p, low - 5, GROUND_FACE), F(q, low - 5, GROUND_FACE), F(p, low - 0.5, GROUND_FACE), F(q, low - 0.5, GROUND_FACE), front, [p, 0, q, 4.5]);
       draw.quad(L.shopfront, paint, F(p, low - 0.5, GROUND_FACE), F(q, low - 0.5, GROUND_FACE), F(p, low + GROUND_M, GROUND_FACE), F(q, low + GROUND_M, GROUND_FACE), front, [p + k * 4, 0, q + k * 4, 4]);
+      // the left bank's cyan nosing carries on across these fronts at the height of the walls' own (./edges), so the water's edge stays
+      // marked right up to the mouth of a lane; it is paint on the city's own mesh, so it costs two triangles and no draw
+      if (side < 0) draw.quad(L.plain, 'sillIce', F(p, waters[i]! + 0.55, GROUND_FACE - 0.08), F(q, waters[i + 1]! + 0.55, GROUND_FACE - 0.08), F(p, waters[i]! + 0.66, GROUND_FACE - 0.08), F(q, waters[i + 1]! + 0.66, GROUND_FACE - 0.08), front, [p, 0, q, 0.11]);
       draw.quad(layer, paint, F(p, low + GROUND_M), F(q, low + GROUND_M), F(p, roofY), F(q, roofY), front, [uv + p - a, 0, uv + q - a, roofY - low - GROUND_M]);
       // floor slabs standing proud of the face, the soffit over the shops and the parapet
       for (let y = low + GROUND_M; y < roofY - 1; y += 3.2) draw.quad(L.plain, 'concrete', F(p, y - 0.24, -0.44), F(q, y - 0.24, -0.44), F(p, y + 0.04, -0.44), F(q, y + 0.04, -0.44), front, [p, 0, q, 0.3]);

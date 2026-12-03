@@ -409,6 +409,28 @@ function trainRamp(k: Kit): void {
     }
     // faded amber guide chevrons painted on the roofs
     for (let z = foot - 4.5; z > tip + CAB; z -= 5.4) if (Math.abs(z - gap) > 1.6) for (const m of [-1, 1]) lamp(k.glow, k.m, PAL.amber, 1.7, s * 2.9 + m * 0.42, k.y(z + 0.22) + 0.036, z + 0.22, 0.2, 0.012, 1.25, m * 0.7, ...onDeck(slope, m * 0.7));
+    // ── toward the foot the flanks run under the flood, so the car shows itself on the roll of its shoulder: a clerestory of
+    // lit panes in a black band, two pairs of doors let into it, and the end car's cab: its screen, head lamps and blind
+    const flat = (color: string, intensity: number, x: number, z: number, sx: number, sz: number, lift: number): void => lamp(k.glow, k.m, color, intensity, s * x, k.y(z) + lift, z, sx, 0.012, sz, 0, slope);
+    const entry: Array<[number, number]> = [[foot - 3.4, foot - 5.1], [foot - 10.0, foot - 11.7]];
+    for (let z = foot - 1.7; z > foot - 15; z -= 1.5) {
+      if (entry.some(([a, b]) => z - 1.15 < a && z > b) || Math.abs(z - 0.6 - gap) < 1.3) continue;
+      strip(L.plain, 'black', ...span(5.08, 5.9), z, z - 1.2, 0.02);
+      flat(rnd() < 0.8 ? '#ffd9a0' : '#bfe9ff', 1.35, 5.49, z - 0.6, 0.56, 0.96, 0.032);
+    }
+    for (const [a, b] of entry) {
+      strip(L.plain, 'craneYellow', ...span(4.62, 5.98), a, b, 0.024);
+      for (const [p, q] of [[a - 0.12, (a + b) / 2 + 0.05], [(a + b) / 2 - 0.05, b + 0.12]] as const) {
+        strip(L.shutter, 'panelWhite', ...span(4.72, 5.88), p, q, 0.032);
+        strip(L.plain, 'black', ...span(4.94, 5.62), p - 0.1, q + 0.1, 0.038);
+        flat('#fff0c8', 1.3, 5.28, (p + q) / 2, 0.5, p - q - 0.34, 0.0385);
+      }
+    }
+    strip(L.plain, 'black', ...span(0.95, 4.5), foot - 0.4, foot - 1.22, 0.024);
+    strip(L.curtain, 'slate', ...span(1.1, 2.62), foot - 0.5, foot - 1.12, 0.032);
+    strip(L.curtain, 'slate', ...span(2.82, 4.35), foot - 0.5, foot - 1.12, 0.032);
+    flat(PAL.amber, 2.2, 2.72, foot - 1.4, 1.5, 0.16, 0.034);
+    for (const x of [0.78, 4.78]) flat('#fff4dc', 3.8, x, foot - 0.32, 0.34, 0.22, 0.034);
   }
   // ── the ends under the lip: each leading cab's face, its wrapped screens, destination blind, head lamps and coupler
   ends(k, L.hull, 'busRed', side, D.under);
@@ -483,11 +505,16 @@ function spanRamp(k: Kit): void {
     face(k.draw, k.m, L.plain, 'concrete', [s * w, k.y(foot) - 0.34, foot], [s * w, k.y(tip) - 0.34, tip], [s * (w + 0.66), k.y(foot) - 0.34, foot], [s * (w + 0.66), k.y(tip) - 0.34, tip], [0, 1, 0], [0, 0, len, 0.66]);
     flank(k, L.hazard, 'concrete', s * (w + 0.66), s, 0.34, 0.5, foot, tip);
     flank(k, L.plain, 'teal', s * (w + 0.66), s, 0.5, 0.72, foot, tip);
-    flank(k, L.hull, 'grey', s * (w + 0.06), s, 0.34, 2.5, foot, tip);
+    flank(k, L.hull, 'charcoal', s * (w + 0.06), s, 0.34, 2.5, foot, tip);
+    // the joint between the walkway and the girder's flange, and the end diaphragm bolted across the foot
+    strip(L.plain, 'black', ...span(w - 1.44, w - 1.35), 0.02);
+    strip(L.hull, 'steel', ...span(0.66, w), 0.03, foot, foot - 0.62);
+    for (let x = 1.0; x < w - 0.2; x += rich ? 0.62 : 1.24) strip(L.plain, 'black', ...span(x, x + 0.16), 0.04, foot - 0.22, foot - 0.4);
+    strip(L.hazard, 'concrete', ...span(w - 1.35, w), 0.034, foot - 0.62, foot - 2.6);
     part(k.draw, k.m, L.plain, 'concreteWarm', s * (w + 0.22), H / 2 - 2.62, 0, 0.62, 0.3, run, 0, slope);
     for (let z = foot - 1.2, i = 0; z > tip + 0.6; z -= 2.2, i++) {
       member(k.draw, k.m, L.plain, 'steel', [s * (w + 0.6), k.y(z) - 0.6, z], [s * (w + 0.12), k.y(z) - 1.25, z], 0.16);
-      member(k.draw, k.m, L.plain, 'steel', [s * (w + 0.13), k.y(z) - 0.62, z], [s * (w + 0.13), k.y(z) - 2.5, z], 0.2);
+      member(k.draw, k.m, L.plain, 'concreteWarm', [s * (w + 0.15), k.y(z) - 0.62, z], [s * (w + 0.15), k.y(z) - 2.5, z], 0.32);
       if (rich && i % 2 === 0) member(k.draw, k.m, L.plain, 'charcoal', [s * (w + 0.11), k.y(z) - 2.3, z], [s * (w + 0.11), k.y(z - 2.2) - 0.8, z - 2.2], 0.14);
     }
     // a lamp line in the shade of the ledge: it shows how deep the beam is

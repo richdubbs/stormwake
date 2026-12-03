@@ -397,6 +397,15 @@ export const buildKowloonMonorail: SceneryModule = (ctx) => {
       const p1 = new THREE.Vector3(1.58, 1.12, -o.len / 2 + 0.5).applyMatrix4(m); const p2 = new THREE.Vector3(1.58, 1.12, o.len * 0.05).applyMatrix4(m);
       const n = 6;
       for (let i = 0; i < n; i++) { const q = p1.clone().lerp(p2, (i + 0.5) / n); wreckLamps.boxAt(q.x, q.y, q.z, 0.34, 0.12, 0.34); }
+      // a rim along the roof's edge and round the broken nose: the car's whole outline stands out of the dark
+      {
+        const h2 = o.len / 2;
+        const rim: ReadonlyArray<readonly [number, number, number, number, number, number]> = [[1.2, 3.66, -h2, 1.2, 3.6, o.len * 0.12], [-1.2, 3.66, -h2, 1.2, 3.66, -h2], [1.4, 3.3, -h2 - 0.05, 1.4, 0.9, -h2 - 0.05], [-1.4, 3.3, -h2 - 0.05, -1.4, 0.9, -h2 - 0.05]];
+        for (const [x0, y0, z0, x1, y1, z1] of rim) {
+          const a = new THREE.Vector3(x0, y0, z0).applyMatrix4(m); const b = new THREE.Vector3(x1, y1, z1).applyMatrix4(m);
+          wd.beam(L.plain, 'sillIce', a.x, a.y, a.z, b.x, b.y, b.z, 0.18, 0.18);
+        }
+      }
       // the emergency strip still burning along the window heads: the row of panes reads as a car from a hundred metres
       for (let i = 0; i < n; i++) {
         const a = new THREE.Vector3(1.53, 3.04, -o.len / 2 + 0.55 + (i / n) * (o.len * 0.55)).applyMatrix4(m);
