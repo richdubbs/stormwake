@@ -255,6 +255,8 @@ function openCatastrophes(rig: Rig, def: RampDef, layout: TrackLayout, ago: numb
 
 export function runRampTrial(t: RampTrial): RampResult {
   const layout = t.layout ?? getTrackLayout(t.track);
+  // the two ramp reviews calibrated their pilots separately: one on the 'planar' courses, one on Synesthesia (legacy)
+  const planar = layout.rampLaunch === 'planar';
   const def = layout.ramps[t.ramp]!;
   const boatId = t.boat ?? 'valkyrie';
   const pilot = t.pilot ?? 'human';
@@ -422,7 +424,16 @@ export function runRampTrial(t: RampTrial): RampResult {
     const toFootNow = -(along + L / 2);
     const look = Math.max(35, 1.1 * hs);
     let aimX: number, aimZ: number;
-    if (lipAt >= 0 && along > L / 2) {
+    if (!planar && lipAt >= 0 && b.sample.branch !== def.branch) {
+      // the flight took the hull onto another branch (a jump secret's ledge): follow that branch's middle from there
+      const qa = rig.spline.sampleAt(b.sample.branch, b.sample.s + look, 0, aimSample);
+      aimX = qa.cx;
+      aimZ = qa.cz;
+    } else if (!planar && lipAt >= 0 && along > L / 2) {
+      const qa = rig.spline.sampleAt(def.branch, b.sample.s + look, 0, aimSample);
+      aimX = qa.cx + qa.rx * Math.max(-8, Math.min(8, 0.5 * def.u));
+      aimZ = qa.cz + qa.rz * Math.max(-8, Math.min(8, 0.5 * def.u));
+    } else if (lipAt >= 0 && along > L / 2) {
       // past the lip: along the branch the hull is on; off a secret's feeder, for the secret until it has come down elsewhere
       if (landTick >= 0 && k - landTick > Math.round(1 / FIXED_DT) && b.sample.branch !== secretBranch) secretLost = true;
       let br = b.sample.branch;
@@ -476,9 +487,9 @@ export function runRampTrial(t: RampTrial): RampResult {
 
     // throttle, boost, jump
     const hsKt = hs / KT;
-    // past the lip the pilot reads the water ahead and lifts for a bend it could not carry at this speed
+    // past the lip the pilot of a planar course reads the water ahead and lifts for a bend it could not carry at this speed
     let bendKt = Infinity;
-    if (lipAt >= 0 && along > L / 2) bendKt = stretchLimitKt(rig.spline, b.sample.branch, b.sample.s + 10, b.sample.s + READ_AHEAD_M, boatId);
+    if (planar && lipAt >= 0 && along > L / 2) bendKt = stretchLimitKt(rig.spline, b.sample.branch, b.sample.s + 10, b.sample.s + READ_AHEAD_M, boatId);
     if (landTick >= 0 && k - landTick <= 1) aheadKt = Math.min(aheadKt, bendKt);
     const holdKt = Math.min(t.speedKt, bendKt);
     if ((t.flatOut || t.overdrive) && bendKt >= hsKt) inp.throttle = 1;
@@ -560,7 +571,7 @@ export function runRampTrial(t: RampTrial): RampResult {
     const air = b.airborne;
     if (air) { dryRun++; wetRun = 0; } else { wetRun++; dryRun = 0; }
     if (dryRun === 1) leftDeck = Math.abs(across2) <= W / 2 + 0.5 && along2 >= -L / 2 + 2.5;
-    if (!flying && enteredAt >= 0 && dryRun >= 6 && leftDeck && (lipAt < 0 || now - lipAt < 1.0)) {
+    if (!flying && enteredAt >= 0 && dryRun >= 6 && (planar || leftDeck) && (lipAt < 0 || now - lipAt < 1.0)) {
       flying = true;
       flightStart = now - dryRun * FIXED_DT;
       leaveKt = hs2 / KT;
