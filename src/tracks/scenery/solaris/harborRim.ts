@@ -8,7 +8,7 @@
 import * as THREE from 'three/webgpu';
 import type { BuildContext } from '../kit/types';
 import { LFrame } from './harborGeo';
-import { bougainvillea, cypress, olive, shrub } from './worldFlora';
+import { bougainvillea, crag, cypress, olive, shrub } from './worldFlora';
 import { lite, P, paintAt, type PaintIndex } from './worldPaint';
 
 const S0 = 2150;
@@ -33,6 +33,7 @@ export function buildRim(ctx: BuildContext): void {
     return (n.x - x) * (n.x - x) + (n.z - z) * (n.z - z) < r * r;
   });
   const gap = 15 / Math.max(0.5, ctx.q.density);
+  dressScarps(ctx, nodes);
   buildYards(ctx, rnd, nearRoute, gap * 0.66);
   for (const side of [-1, 1] as const) {
     for (let s = S0 + rnd() * 8; s < S1; s += gap * (0.75 + rnd() * 0.5)) {
@@ -79,7 +80,7 @@ export function buildRim(ctx: BuildContext): void {
         const tx = lip.tx;
         const tz = lip.tz;
         const gl = ctx.ground.heightAt(lx, lz);
-        if (gl > cy + 4 && Math.abs(gl - g) < 3) bougainvillea(at, lx, gl - 0.2, lz, tx, tz, 3 + rnd() * 3.5, rnd);
+        if (gl > cy + 4 && Math.abs(gl - g) < 1.1) bougainvillea(at, lx, gl - 0.2, lz, tx, tz, 3 + rnd() * 3.5, rnd);
       }
     }
   }
@@ -138,6 +139,42 @@ function buildYards(ctx: BuildContext, rnd: () => number, nearRoute: (x: number,
         olive(at, x, g - 0.3, z, 2 + rnd() * 1.2, rnd);
         shrub(at, x + 3 - rnd() * 6, g - 0.35, z + 3 - rnd() * 6, 1.1 + rnd(), rnd);
       }
+    }
+  }
+}
+
+/** The grassy terraces above the sluice end in sheer, ruler-straight faces: [x0, z0, x1, z1] along each foot. */
+const SCARPS: ReadonlyArray<readonly [number, number, number, number]> = [[-136, 468, -204, 477.5], [-208, 509.5, -254, 524.5]];
+
+/** Bedded limestone ledges break each of those faces, and maquis and cypress break the ruled edge along its top. */
+function dressScarps(ctx: BuildContext, nodes: ReadonlyArray<{ x: number; y: number; z: number; w: number }>): void {
+  const rnd = ctx.rng('solaris:sluice-scarps');
+  const clear = (x: number, y: number, z: number): boolean =>
+    !nodes.some((n) => Math.abs(y - n.y) < 14 && Math.hypot(n.x - x, n.z - z) < n.w + 5);
+  for (const [x0, z0, x1, z1] of SCARPS) {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const tx = (x1 - x0) / len;
+    const tz = (z1 - z0) / len;
+    const flip = tx > 0 ? 1 : -1;
+    const nx = tz * flip; // outward from the face (toward -Z)
+    const nz = -tx * flip;
+    for (let d = 1; d < len + 3; d += 5.5 + rnd() * 3) {
+      const x = x0 + tx * d;
+      const z = z0 + tz * d;
+      const top = ctx.ground.heightAt(x - nx * 3.5, z - nz * 3.5);
+      const low = ctx.ground.heightAt(x + nx * 4, z + nz * 4);
+      if (!(top - low > 5 && top < 85 && low > -5)) continue;
+      const at = { ctx, x, z };
+      for (let h = top - 14.5 + rnd() * 3; h < top - 2; h += 4 + rnd() * 2.8) { // buried ones simply do not show
+        const px = x + (rnd() - 0.5) * 3.5;
+        const pz = z + (rnd() - 0.5) * 0.8;
+        if (!clear(px, h, pz)) continue;
+        crag(at, px, h, pz, 3 + rnd() * 2.6, 1.8 + rnd() * 1.9, 0.9 + rnd() * 0.8, rnd, Math.atan2(-tz, tx) + (rnd() - 0.5) * 0.3, 0, (rnd() - 0.5) * 0.24, 4, 7);
+        if (rnd() < 0.22) shrub(at, px + nx, h + 0.7, pz + nz, 0.9 + rnd(), rnd);
+      }
+      const edge = rnd();
+      if (edge < 0.46) cypress(at, x - nx * 2.4, top - 0.6, z - nz * 2.4, 4 + rnd() * 4.5, rnd);
+      else if (edge < 0.86) shrub(at, x - nx * (0.8 + rnd() * 2), top - 0.7 - rnd() * 0.9, z - nz * (0.8 + rnd() * 2), 1 + rnd() * rnd() * 3, rnd);
     }
   }
 }
