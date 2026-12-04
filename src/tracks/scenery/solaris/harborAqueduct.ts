@@ -15,7 +15,7 @@ import { KitSink, type Owned } from '../dynamic/propGeo';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { arcPath, LFrame, ringProfile, sweep } from './harborGeo';
 import { cypress, lump, olive, shrub } from './worldFlora';
-import { P, paintAt } from './worldPaint';
+import { lite, P, paintAt } from './worldPaint';
 
 export const SLUICE_S0 = 2700;
 export const SLUICE_S1 = 3150;
@@ -56,7 +56,6 @@ function archRecess(
   const o = F.point(cx, 0, 0, new THREE.Vector3());
   const at = (z: number): THREE.Matrix4 => F.m(cx, 0, z);
   paintAt(ctx, P.stoneDark, o.x, o.z).prism(at(-0.4), nicheProfile(w, bottom, hArch, seg), 0.06);
-  if (ctx.q.detail < 0.75) return;
   const pale = paintAt(ctx, P.stonePale, o.x, o.z);
   const ring = arcPath(0, hArch, w / 2 - 0.3, -Math.PI / 2, Math.PI / 2, seg);
   sweep(pale, at(-0.25).clone(), ring.path, ring.ea, ring.eb, ringProfile(-0.32, 0.32, 0.12));
@@ -125,7 +124,7 @@ function crossing(ctx: BuildContext, s: number): void {
     T.box(F.m(0, yTop + 1.2, side * (hd - 0.1), 2 * a, 0.9, 0.55));
     for (let i = 0; i < nm; i++) T.box(F.m(-a + ((i + 0.5) * 2 * a) / nm, yTop + 2.0, side * (hd - 0.1), (2 * a) / nm * 0.55, 0.9, 0.6));
     // little relieving arches pierce the haunches of each face (dark mouths in pale frames)
-    for (const e of [-1, 1]) {
+    for (const e of lite(ctx) ? [] : [-1, 1]) {
       for (const [fx, w] of [[0.84, 3.0], [0.66, 1.9]] as const) {
         const x = e * a * fx;
         const crown = yc + Math.sqrt(Math.max(0, (r + t) * (r + t) - x * x)); // outer ring at this x
@@ -139,7 +138,7 @@ function crossing(ctx: BuildContext, s: number): void {
       }
     }
     // vines trailing from the parapet
-    if (ctx.q.detail >= 0.75) {
+    if (!lite(ctx)) {
       const rnd = ctx.rng(`solaris:bridge:${s}:${side}`);
       for (let i = 0; i < 5; i++) {
         const x = (rnd() - 0.5) * 1.7 * a;
@@ -182,7 +181,8 @@ function seaBay(
   F.base.copy(F0.base).multiply(new THREE.Matrix4().makeTranslation(0, 0, -3.6)); // origin on the drop face plane (d ~ 3.7)
   const L = k.surface('limestone');
   const back = F.point(BAY / 2, 0, -1.3, new THREE.Vector3());
-  const D = paintAt(ctx, P.stoneDark, back.x, back.z); // coursed back wall of the niches
+  // niche back walls (Medium and Low: lit by itself, never black in shadow)
+  const D = lite(ctx) ? k.emissive('#6e604b', 0.85) : paintAt(ctx, P.stoneDark, back.x, back.z);
   const Br = k.surface('bronze');
   const top = 0.62;
   const bottom = seabed - 1.0 - yWater; // local y of the foundation
@@ -349,8 +349,11 @@ function arcade(ctx: BuildContext, owned: Owned): void {
             const ax = xc - OPEN / 2 + (a + 0.5) * subW;
             const pm = new THREE.Matrix4().multiplyMatrices(F.base, xf(ax, 0, -0.23, 1, 1, 1, 0, 0, 0, new THREE.Matrix4()));
             L.prism(pm, panel, 0.46);
-            archRecess(ctx, k, F, ax, archW, hArch, -1.8, lseg, (i * nArch + a + (side > 0 ? 1 : 0)) % 3, rnd);
+            if (!lite(ctx)) archRecess(ctx, k, F, ax, archW, hArch, -1.8, lseg, (i * nArch + a + (side > 0 ? 1 : 0)) % 3, rnd);
           }
+          // Medium and Low: one broad back wall behind all the arches of the bay. Its large faces also keep the emissive
+          // layer drawing from far off as one mesh (small glowing parts alone would have it cut into many)
+          if (lite(ctx)) k.emissive('#6e604b', 0.85).box(F.m(xc, (hArch + archW / 2 - 1.8) / 2, -0.4, OPEN, hArch + archW / 2 + 1.8, 0.06));
         }
         // second tier: merlon parapet above the cornice
         // (only where it stands clear of the rock: half-buried merlons read as loose blocks)
@@ -388,7 +391,7 @@ function arcade(ctx: BuildContext, owned: Owned): void {
   {
     const rnd = ctx.rng('solaris:aqueduct-tops');
     const gap = 11 / Math.max(0.35, q.density);
-    for (const side of [-1, 1] as const) {
+    for (const side of lite(ctx) ? [] : ([-1, 1] as const)) {
       for (let s = S0 + rnd() * 6; s < S1; s += gap * (0.6 + rnd() * 0.8)) {
         const hw = ctx.frame(0, s, 0, 0).halfWidth;
         const f = ctx.frame(0, s, side * (hw + 3.2 + rnd() * 5), 0);

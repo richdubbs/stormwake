@@ -16,6 +16,7 @@ import {
   abs, attribute, clamp, dot, float, floor, fract, fwidth, length, max, mix, mx_noise_float, normalize, normalWorldGeometry,
   positionWorld, sin, smoothstep, step, texture, vec2, vec3,
 } from 'three/tsl';
+import type { MaterialKind } from '../../../core/contracts';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext } from '../kit/types';
 
@@ -228,9 +229,54 @@ export function townPaint(ctx: BuildContext, owned = false): TownPaint {
   return set;
 }
 
-/** Static builder of the painted material for palette entry `index`, anchored at (x, z). */
+const views = new WeakMap<GeoBuilder, Map<number, GeoBuilder>>();
+
+/** A view of `b` that writes palette entry `index` into the vertex float of whatever is added through it. */
+function tinted(b: GeoBuilder, index: number): GeoBuilder {
+  let byIndex = views.get(b);
+  if (!byIndex) views.set(b, (byIndex = new Map()));
+  let view = byIndex.get(index);
+  if (!view) {
+    const bound = new Map<PropertyKey, unknown>();
+    view = new Proxy(b, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key, target);
+        if (typeof value !== 'function') return value;
+        let call = bound.get(key);
+        if (!call) {
+          call = (...args: unknown[]): unknown => {
+            target.waterY = index;
+            return (value as (...a: unknown[]) => unknown).apply(target, args);
+          };
+          bound.set(key, call);
+        }
+        return call;
+      },
+    });
+    byIndex.set(index, view);
+  }
+  return view;
+}
+
+/** The lower presets, where the finest dressing is left out to keep the mesh and triangle counts down. */
+export const lite = (ctx: BuildContext): boolean => ctx.q.quality === 'medium' || ctx.q.quality === 'low';
+
+/** The library surface that stands in for each palette entry on Low. */
+function plainKind(index: number): MaterialKind {
+  if (index <= P.sand) return 'plaster';
+  if (index <= P.tileBrown || index === P.bougain || index === P.red) return 'terracotta';
+  if (index === P.blue) return 'canvasCyan';
+  if (index <= P.stoneDark || index === P.crag) return 'limestone';
+  if (index <= P.leafLime) return 'foliage';
+  return index === P.shadow ? 'darkConcrete' : 'timber';
+}
+
+/**
+ * Static builder of the painted material for palette entry `index`, anchored at (x, z). All colours of a chunk share ONE
+ * bucket: the returned view sets the colour for each shape added through it. Low gets the library surface instead (it
+ * merges into meshes the course already draws).
+ */
 export function paintAt(ctx: BuildContext, index: PaintIndex, x: number, z: number, cast = true): GeoBuilder {
-  const b = ctx.kit.customTerrain(townPaint(ctx).solid, x, z, cast, `p${index}`);
-  b.waterY = index;
-  return b;
+  if (ctx.q.quality === 'low') return ctx.kit.surface(plainKind(index), x, z, cast);
+  return tinted(ctx.kit.customTerrain(townPaint(ctx).solid, x, z, cast, 'paint'), index);
 }
