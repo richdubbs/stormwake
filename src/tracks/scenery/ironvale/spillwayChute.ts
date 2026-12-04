@@ -114,6 +114,7 @@ export function buildChute(sw: Sw): void {
 
     // ---- cap slab (walkway) -----------------------------------------------------------------------------------------------------------
     const capW = new Float32Array(nR);
+    const pinched = new Array<boolean>(nR).fill(false);
     for (let i = 0; i < nR; i++) {
       const s = rows[i]!;
       let d = 0.8;
@@ -125,7 +126,11 @@ export function buildChute(sw: Sw): void {
       // the walkway stops at the penstock's flank: where the pipe swings away west a wide slab sliced through its inside
       // (judged over the heights of this row and its neighbours: the slab slopes up between a clipped row and an open one)
       const near = [topAbs[i - 1] ?? topAbs[i]!, topAbs[i]!, topAbs[i + 1] ?? topAbs[i]!];
-      if (side === 1) capW[i] = Math.min(capW[i]!, Math.max(0.6, W(s, 0, 0)[0] - pipeEdge(sw, prof.z(s), Math.min(...near), Math.max(...near)) - 0.3));
+      if (side === 1) {
+        const room = Math.max(0.6, W(s, 0, 0)[0] - pipeEdge(sw, prof.z(s), Math.min(...near), Math.max(...near)) - 0.3);
+        pinched[i] = room < Math.min(7, capW[i]!);
+        capW[i] = Math.min(capW[i]!, room);
+      }
     }
     for (const [a, b] of runs) {
       const g = conc(prof.x(rows[a]!), prof.z((rows[a]! + rows[b]!) / 2));
@@ -174,7 +179,8 @@ export function buildChute(sw: Sw): void {
       const H = hAbove(i);
       const top = topAbs[i]!;
       const piped = belly[i]! < Infinity;
-      const open = inGap(sw, side, s, 6) || piped || (belly[i + 1] ?? Infinity) < Infinity || Math.min(capW[i]!, capW[i + 1] ?? 22) < 7;
+      const open = inGap(sw, side, s, 6) || piped || (belly[i + 1] ?? Infinity) < Infinity;
+      const noRoom = pinched[i]! || (pinched[i + 1] ?? false); // the walkway is pinched against the penstock here
       const outX = prof.rxAt(s) * side;
       if (isJoint && (!open || piped) && !inGap(sw, side, s, 6) && s > S_START + 1 && s < S_END - 1) {
         // pilaster: a slender buttress on the joint (its front stays outside the channel edge), stepped at foot and head
@@ -183,7 +189,7 @@ export function buildChute(sw: Sw): void {
         if (dens >= 0.7) conc(x, z).boxAt(x + outX * 0.3, water + H - 2.3, z, 0.5, 0.4, 2.3);
         bayDressing(sw, W, side, i, s, H, rnd, dens);
       }
-      if (isJoint && !open && s > S_START + 1 && s < S_END - 1) {
+      if (isJoint && !open && !noRoom && s > S_START + 1 && s < S_END - 1) {
         // slab joint across the walkway and a grated drain in it
         const a = W(s, 0.2, top + 0.02);
         const b = W(s, 3.0, top + 0.02);
@@ -197,7 +203,7 @@ export function buildChute(sw: Sw): void {
         }, { flip: side < 0 });
       }
       // handrail posts, lamp posts and crenellated cap teeth
-      if (!open && s < S_END - 1) {
+      if (!open && !noRoom && s < S_END - 1) {
         const px = x + outX * 0.45;
         const k1 = Math.min(nR - 1, i + 1);
         const nxt = rows[k1]!;
