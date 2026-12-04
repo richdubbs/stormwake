@@ -225,8 +225,10 @@ describe('the courses of quick races', () => {
   it('are exactly the playable courses of the catalog, which the protocol can all name', () => {
     expect(onlineCourses()).toEqual(TRACKS.filter((t) => t.playable).map((t) => t.id));
     // the same set as the protocol's list; the order differs because new ids are appended there for wire compatibility
-    expect([...onlineCourses()].sort()).toEqual([...TRACK_IDS].sort());
-    expect(onlineCourses()).toHaveLength(6);
+    const open = TRACK_IDS.filter((id) => TRACKS.some((t) => t.id === id && t.playable));
+    expect([...onlineCourses()].sort()).toEqual([...open].sort());
+    // five while Synesthesia Rapids is closed for now
+    expect(onlineCourses()).toHaveLength(open.length);
   });
 
   it('are drawn from the random source at the launch, and each can come up', () => {
