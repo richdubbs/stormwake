@@ -205,8 +205,11 @@ function isleMaterial(): THREE.MeshStandardNodeMaterial {
 
 const cache = new WeakMap<BuildContext, TownPaint>();
 
-/** The paint set of one build (made on first use; disposed with the runtime's dynamics). */
-export function townPaint(ctx: BuildContext): TownPaint {
+/**
+ * The paint set of one build (made on first use; disposed with the runtime's dynamics). A module that makes it first and
+ * disposes it from its own dynamic part passes `owned` true.
+ */
+export function townPaint(ctx: BuildContext, owned = false): TownPaint {
   let set = cache.get(ctx);
   if (set) return set;
   const palette = paletteTexture();
@@ -221,7 +224,7 @@ export function townPaint(ctx: BuildContext): TownPaint {
   };
   set = { solid, cover, isle, dispose };
   cache.set(ctx, set);
-  ctx.addDynamic({ update() {}, dispose });
+  if (!owned) ctx.addDynamic({ update() {}, dispose });
   return set;
 }
 

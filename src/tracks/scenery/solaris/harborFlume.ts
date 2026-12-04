@@ -17,15 +17,15 @@ const S1 = 500;
 /** The slab's outer face stands this far outside the route's edge (the water ribbon's skirt). */
 const SKIRT = 3.5;
 
-const COPING = [-0.12, 1.7, 0.32, 1.7, 0.32, 1.98, 0.46, 2.08, 0.46, 2.36, -0.12, 2.36];
-const DRIP = [-0.12, -0.5, 0.16, -0.5, 0.34, -0.22, 0.34, 0.08, -0.12, 0.08];
+const COPING = [-0.12, 1.7, 0.46, 1.98, 0.46, 2.36, -0.12, 2.36];
+const DRIP = [-0.12, -0.5, 0.34, -0.2, 0.34, 0.08, -0.12, 0.08];
 
 export function buildFlume(ctx: BuildContext): void {
   if (ctx.spline.branchCount <= BRANCH) return;
   const nodes = ctx.spline.samples(BRANCH);
   const main = ctx.spline.samples(0).filter((n) => n.s >= 2250 && n.s <= 3600);
   const q = ctx.q.quality;
-  const step = q === 'ultra' ? 5 : q === 'high' ? 6 : 10;
+  const step = q === 'ultra' ? 6 : q === 'high' ? 7 : 11;
   const end = Math.min(S1, nodes.length ? nodes[nodes.length - 1]!.s - 8 : S0);
 
   const depthAt = (s: number): number => {
@@ -91,12 +91,10 @@ export function buildFlume(ctx: BuildContext): void {
             const h = 1.75 - st.floor;
             pale.box(F.m(side * 0.08, st.floor + h / 2, 0, 0.34, h, 1.15));
           } else {
-            // a small framed scupper mouth between the pilasters, with the damp stain under it
+            // a small framed scupper mouth between the pilasters
             const y = st.floor * 0.3 + 0.55;
             pale.box(F.m(side * 0.03, y, 0, 0.12, 0.86, 0.9));
             paintAt(ctx, P.shadow, mid.x, mid.z, false).box(F.m(side * 0.08, y - 0.06, 0, 0.1, 0.42, 0.46));
-            const drop = y - 0.43 - st.floor;
-            if (drop > 0.2) paintAt(ctx, P.stoneDark, mid.x, mid.z, false).box(F.m(side * 0.02, st.floor + drop / 2, 0, 0.08, drop, 0.34));
           }
         }
       }

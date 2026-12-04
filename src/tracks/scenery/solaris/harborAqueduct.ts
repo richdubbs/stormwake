@@ -66,8 +66,7 @@ function archRecess(
     // sluice door at the water: pale frame, black mouth, a rusted grate bar
     pale.prism(at(-0.36), nicheProfile(w * 0.46 + 0.7, bottom, 2.5, seg), 0.06);
     dark.prism(at(-0.32), nicheProfile(w * 0.46, bottom, 2.5, seg), 0.04);
-    const R = k.surface('rustSteel');
-    for (let b = -1; b <= 1; b++) R.box(F.m(cx + b * w * 0.12, 1.4, -0.27, 0.14, 3.2, 0.08));
+    k.surface('rustSteel').box(F.m(cx, 1.5, -0.27, w * 0.46, 0.16, 0.08));
   } else if (kind === 1) {
     // bronze shield in the tympanum, a blind window below it
     const Br = k.surface('bronze');
@@ -79,8 +78,8 @@ function archRecess(
     const yaw = Math.atan2(F.base.elements[8]!, F.base.elements[10]!);
     const leaf = [P.leafMaquis, P.leafOlive, P.leafDark] as const;
     const hand = rnd() < 0.5 ? -1 : 1;
-    for (let v = 0; v < 6; v++) {
-      const a = 0.12 + v * 0.2;
+    for (let v = 0; v < 4; v++) {
+      const a = 0.14 + v * 0.31;
       const q = F.point(cx + hand * Math.sin(a) * (w / 2 - 0.55), hArch + Math.cos(a) * (w / 2 - 0.55) - 0.3 - rnd() * 0.5, -0.22, new THREE.Vector3());
       lump(paintAt(ctx, leaf[v % 3]!, o.x, o.z, false), q.x, q.y, q.z, 0.55 + rnd() * 0.5, 0.45 + rnd() * 0.85, 0.13, rnd, 3, 5, 0.4, yaw);
     }
@@ -135,8 +134,8 @@ function crossing(ctx: BuildContext, s: number): void {
         const sill = yTop - 0.35 - w * 0.5 - Math.min(2.4, room * 0.7);
         const h = yTop - 0.75 - w * 0.5 - sill;
         if (h < 0.2) continue;
-        T.prism(F.m(x, sill - 0.25, side * (hd - 0.44)), nicheProfile(w + 0.55, 0, h + 0.25, 6), 0.14);
-        paintAt(ctx, P.shadow, f.x, f.z, false).prism(F.m(x, sill, side * (hd - 0.35)), nicheProfile(w, 0, h, 6), 0.08);
+        T.prism(F.m(x, sill - 0.25, side * (hd - 0.44)), nicheProfile(w + 0.55, 0, h + 0.25, 4), 0.14);
+        paintAt(ctx, P.shadow, f.x, f.z, false).prism(F.m(x, sill, side * (hd - 0.35)), nicheProfile(w, 0, h, 4), 0.08);
       }
     }
     // vines trailing from the parapet
@@ -281,7 +280,7 @@ function arcade(ctx: BuildContext, owned: Owned): void {
   const subW = OPEN / nArch;
   const archW = Math.min(6.6, subW - 1.1);
   const hArch = 8.75 - archW / 2;
-  const lseg = Math.max(4, Math.round(6 * det));
+  const lseg = Math.max(4, Math.round(5 * det));
   const panel = panelProfile(subW, archW, hArch, pierH, -1.8, lseg);
   const rnd = ctx.rng('solaris:aqueduct');
   const up = [0, 1, 0];

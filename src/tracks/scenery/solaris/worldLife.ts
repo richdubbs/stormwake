@@ -104,13 +104,35 @@ function sailboatGeometry(): THREE.BufferGeometry {
   m.cylAt(0, 0.7, -0.6, 0.075, 0.05, 10.4, 5, 'none');
   m.boxAt(0, 1.6, 1.5, 0.08, 0.1, 4.2); // boom
   parts.push({ geo: m.build(false), color: '#9aa3ad', mask: 0 });
-  const s1 = new GeoBuilder(); // main
-  s1.prism(xf(0, 0, 0, 1, 1, 1, Math.PI / 2), [0.45, 1.3, 0.55, 10.4, -3.9, 1.5], 0.07);
-  parts.push({ geo: s1.build(false), color: '#f6f1e4', mask: 0 });
-  const s2 = new GeoBuilder(); // jib
-  s2.prism(xf(0, 0, 0, 1, 1, 1, Math.PI / 2), [4.1, 1.3, 0.85, 9.2, 0.95, 1.5], 0.07);
-  parts.push({ geo: s2.build(false), color: '#fbf8ef', mask: 0 });
+  // full-bellied sails: the mainsail carries a band in the boat's own colour, the jib flies from the bow
+  const main: SailCorners = { tack: [-0.45, 1.35], head: [-0.55, 10.6], clew: [3.9, 1.6], roach: 0.55, belly: 0.75 };
+  parts.push({ geo: sailPanel(main, 0, 0.56, 3), color: '#f6efdd', mask: 0 });
+  parts.push({ geo: sailPanel(main, 0.56, 0.7, 1), color: '#ffffff', mask: 1 });
+  parts.push({ geo: sailPanel(main, 0.7, 1, 2), color: '#f6efdd', mask: 0 });
+  parts.push({ geo: sailPanel({ tack: [-4.3, 1.4], head: [-0.78, 9.4], clew: [-0.35, 1.75], roach: -0.15, belly: 0.6 }, 0, 1, 4), color: '#fbf6e8', mask: 0 });
   return mergeColored(parts);
+}
+
+/** A triangular sail in the boat's centre plane; corners are (z, y). `roach` bows the leech aft, `belly` fills it to leeward. */
+interface SailCorners { tack: readonly [number, number]; head: readonly [number, number]; clew: readonly [number, number]; roach: number; belly: number }
+
+function sailPanel(s: SailCorners, v0: number, v1: number, rows: number): THREE.BufferGeometry {
+  const cols = 5;
+  const pts = new Float32Array((rows + 1) * cols * 3);
+  for (let i = 0; i <= rows; i++) {
+    const v = v0 + ((v1 - v0) * i) / rows;
+    const lz = s.tack[0] + (s.head[0] - s.tack[0]) * v;
+    const ly = s.tack[1] + (s.head[1] - s.tack[1]) * v;
+    const ez = s.clew[0] + (s.head[0] - s.clew[0]) * v + s.roach * Math.sin(Math.PI * v);
+    const ey = s.clew[1] + (s.head[1] - s.clew[1]) * v;
+    for (let j = 0; j < cols; j++) {
+      const u = j / (cols - 1);
+      pts.set([0.06 + s.belly * Math.sin(Math.PI * u) * (1 - v * 0.8), ly + (ey - ly) * u, lz + (ez - lz) * u], (i * cols + j) * 3);
+    }
+  }
+  const g = new GeoBuilder();
+  g.grid(rows + 1, cols, pts, {});
+  return g.build(false);
 }
 
 function ferryGeometry(): THREE.BufferGeometry {
@@ -341,6 +363,8 @@ export function buildLife(input: LifeInput): { part: DynamicPart; info: LifeInfo
   const sailMat = owner.mat(new THREE.MeshStandardNodeMaterial({ roughness: 0.55, metalness: 0.02, side: THREE.DoubleSide }));
   sailMat.name = 'world:sailboats';
   sailMat.colorNode = mix(vertexColor().rgb, attribute('aTint', 'vec3'), attribute('aMask', 'float'));
+  // sunlight through the canvas: without it a back-lit sail reads as a flat blue-grey cone against the bright sea
+  sailMat.emissiveNode = vertexColor().rgb.mul(smoothstep(0.68, 0.86, vertexColor().g)).mul(float(1).sub(attribute('aMask', 'float'))).mul(vec3(0.3, 0.25, 0.18));
   const boatMat = owner.mat(new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.02, side: THREE.DoubleSide }));
   boatMat.name = 'world:ferry';
   const vessels: Vessel[] = [];

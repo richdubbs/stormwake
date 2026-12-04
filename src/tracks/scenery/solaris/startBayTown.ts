@@ -268,6 +268,8 @@ export function buildQuayTown(env: Env, shore: Shore): void {
     if (off < 15) cover -= (15 - off) * 0.05;
     if (off > 74) cover -= (off - 74) * 0.025;
     if (h < 0.9) cover -= (0.9 - h) * 0.8;
+    if (s < 40) cover -= (40 - s) * 0.011; // thin out at both ends, no ruled edge
+    if (s > 320) cover -= (s - 320 + (fbm3(f.x * 0.11, 2.2, f.z * 0.11, 2) - 0.5) * 70) * 0.006;
     out.cover = Math.max(0, Math.min(1, cover));
     return true;
   }, 4);
