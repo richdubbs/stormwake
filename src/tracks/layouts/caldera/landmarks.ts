@@ -256,7 +256,7 @@ export const SECRET_SPOTS: readonly SecretSpot[] = [
     rejoin: { s0: S('geyser', 0), s1: S('geyser', 0.3), side: -1 },
     hosts: 'The first Bay straight (sea level, 32 m half wide, 185 m of straight water) carries the gate: a steam vent in the left wall that opens and shuts on a timer (a GateDef of the route). ' +
       'It leads to a sulfur cavern that runs behind the second S-bend and merges back on the left of the Great Geyser straight, where the shelf is level at +10 m. ' +
-      'The geyser ramp at the start of that straight is on the right of the centreline, so the merge is clear on the left.',
+      'The geyser ramp at the start of that straight stands about the centreline, well inside the water the cavern comes back on.',
   },
 ];
 

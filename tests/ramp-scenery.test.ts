@@ -38,9 +38,11 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BEAT_S, PHRASE_BEATS, RAMP_STEP_BEATS, SONG_OFFSET_S, beatRampHeight, type BeatRampDef } from '../src/core/beatClock';
-import type { PlayableTrackId, RampDef } from '../src/core/types';
+import { createTrackSample, type PlayableTrackId, type RampDef } from '../src/core/types';
 import { getTrackLayout } from '../src/tracks/layouts';
+import { FROST_ROUTE_BRANCH } from '../src/tracks/layouts/frostmaw/routes';
 import { WING_MAX_GAP, WING_OVER_BANK } from '../src/tracks/scenery/dynamic/ramps';
+import { vaultOmitEnd } from '../src/tracks/scenery/frostmaw/secrets/omit';
 import {
   DECK_ABOVE, DECK_BELOW, buildDrawnCourse, deckReport, keysOf, orphanReport, planeAt, poseAt, probeRamp, rampBounds, TriIndex,
   trianglesIn, visibleCount, waterReport,
@@ -96,11 +98,9 @@ const KNOWN_WATER: Readonly<Record<string, { step?: number; sunk?: number; why: 
   // left is the CROSS slope of a banked or sloping channel (the wedge is flat across its width) and the swell.
   'caldera:0': { step: 0.95, why: 'reef: foot 0.84 m over the water on one side (cross slope and swell)' },
   'caldera:1': { step: 0.95, why: 'reef: foot up to 0.83 m over the water' },
-  'caldera:2': { step: 0.6, why: 'stone: foot 0.5 m over the water' },
-  'caldera:4': { step: 0.7, why: 'railcar: foot 0.6 m over the water' },
-  'frostmaw:0': { step: 1.65, sunk: 1.95, why: 'calving ramp on the banked glacier corner: foot from 1.83 m under to 1.51 m over the water across its width (cross slope)' },
+  'kowloon:0': { step: 0.9, why: 'stone slab on the banked overpass corner: foot from 0.87 m under to 0.78 m over the water across its width (the planar deck runs on below the water behind the foot)' },
+  'kowloon:2': { step: 0.65, why: 'wood: foot up to 0.52 m over the water' },
   'frostmaw:3': { step: 0.65, why: 'wood: foot up to 0.51 m over the water' },
-  'frostmaw:5': { step: 1.75, sunk: 1.55, why: 'stone on the swell dip of the Ice-Bridge Vault: foot from 1.43 m under to 1.64 m over the water across its width' },
   'synesthesia:0': { step: 1.35, why: 'stone: foot 1.25 m over the water (sloping channel)' },
   'synesthesia:1': { sunk: 1.45, why: 'beat ramp: foot 1.1-1.34 m under the water of the sloping channel' },
   'synesthesia:2': { sunk: 2.3, why: 'beat ramp: foot 1.9-2.2 m under the water of the sloping channel' },
@@ -424,4 +424,23 @@ describe.each(['frostmaw', 'synesthesia'] as const)('%s: any kind of ramp is dra
       }
     }, 240_000);
   }
+});
+
+// ───────────────────────────── where the vault's ramp lands ─────────────────────────────
+
+describe('frostmaw: the vault ledge has something solid under its water', () => {
+  // the ice-bridge deck ends where the generic terrain's omission ends; the floor has to start there, not a station later
+  it.each(['high', 'low'] as const)('all the way from the deck onto the generic floor (%s)', (quality) => {
+    const c = buildDrawnCourse('frostmaw', { quality });
+    const q = createTrackSample();
+    const holes: string[] = [];
+    const end = vaultOmitEnd();
+    for (let s = end - 6; s <= end + 18; s += 0.25) {
+      c.spline.sampleAt(FROST_ROUTE_BRANCH.vault, s, 0, q);
+      const hits = new TriIndex(trianglesIn(c.runtime.group, q.cx - 3, q.cx + 3, q.cz - 3, q.cz + 3)).at(q.cx, q.cz);
+      if (!hits.some((h) => h.y < q.cy - 0.5 && h.y > q.cy - 7 && !h.mesh.startsWith('fx:'))) holes.push(`s ${s.toFixed(2)}`);
+    }
+    c.dispose();
+    expect(holes).toEqual([]);
+  }, 300_000);
 });

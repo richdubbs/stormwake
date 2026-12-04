@@ -79,6 +79,18 @@ export const AIR_PITCH_MIN = -28 * DEG;
 export const AIR_PITCH_MAX = 32 * DEG;
 export const AIR_PITCH_AUTHORITY = 7; // 1/s pitch controller rate
 export const AIR_PATH_FOLLOW = 0.8; // neutral pitch tracks this share of the flight-path angle
+/**
+ * 'planar' ramps (TrackLayout.rampLaunch) throw a hull far enough to fall more than 30 m (the Magma Falls Leap). On such a fall
+ * the flight path points more than 35 degrees down and a neutral stick followed it to AIR_PITCH_MIN, 2 degrees past the
+ * nose-dive limit (LAND_HEAVY_DEG): a pilot who touched nothing at 70 kt came down bow first. On those courses the neutral stick
+ * follows the path no further down than this. Pushing the bow down still reaches AIR_PITCH_MIN.
+ */
+export const AIR_PLANAR_FOLLOW_MIN = -21 * DEG;
+/** The pitch a neutral stick holds in the air on a flight path of angle `path` (rad, + climbing). */
+export function airFollowPitch(path: number, planar: boolean): number {
+  const p = path * AIR_PATH_FOLLOW;
+  return planar && p < AIR_PLANAR_FOLLOW_MIN ? AIR_PLANAR_FOLLOW_MIN : p;
+}
 
 // ───────────── Landing [2.4] ─────────────
 export const LAND_MIN_AIRTIME = 0.6;
@@ -138,6 +150,22 @@ export const RAMP_HUG_OFF_HOLD = 0.8;
  */
 export const RAMP_PLANAR_MARGIN = 1.2;
 export const RAMP_PLANAR_SLACK = 2.5;
+/**
+ * The flight guide of a 'planar' course (physics/FlightGuide.ts): the path ahead is read at FLIGHT_GUIDE_HORIZONS seconds,
+ * to FLIGHT_GUIDE_RUNOUT after it meets the water; a point closer to a wall than FLIGHT_GUIDE_MARGIN (m), or a path that
+ * passes closer to an obstacle than its radius plus FLIGHT_GUIDE_CLEAR (m), turns the hull away, no harder than
+ * FLIGHT_GUIDE_ACCEL (m/s^2 across the path), or FLIGHT_GUIDE_ACCEL_OVERDRIVE under Overdrive. Below
+ * FLIGHT_GUIDE_MIN_SPEED (m/s) a hull does not fly far enough to need it.
+ */
+export const FLIGHT_GUIDE_HORIZONS: readonly number[] = [0.2, 0.4, 0.65, 0.95, 1.3, 1.75, 2.3, 2.9, 3.6, 4.4];
+export const FLIGHT_GUIDE_RUNOUT = 2.2;
+export const FLIGHT_GUIDE_MARGIN = 7;
+export const FLIGHT_GUIDE_CLEAR = 3.5;
+export const FLIGHT_GUIDE_ACCEL = 35;
+export const FLIGHT_GUIDE_ACCEL_OVERDRIVE = 55;
+export const FLIGHT_GUIDE_MIN_SPEED = 20;
+/** Seconds a hull has to stay down before its ramp jump is over: the skip off the edge of a roof deck or a ledge (up to 0.3 s) is not the end of it. */
+export const FLIGHT_GUIDE_TOUCH = 0.35;
 export const LAND_CLEAN_KEEP = 0.97;
 export const LAND_HEAVY_KEEP = 0.82;
 export const LAND_NOSE_KEEP = 0.62;

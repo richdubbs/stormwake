@@ -172,6 +172,8 @@ export interface RampSpot extends Pick<RampDef, 's' | 'u' | 'width' | 'length' |
   readonly id: string;
   readonly yawDeg?: number;
   readonly catastrophe?: string;
+  /** RampDef.aiTakes. */
+  readonly aiTakes?: boolean;
   readonly note: string;
 }
 
@@ -190,15 +192,15 @@ export const CATASTROPHE = {
 } as const;
 
 export const RAMP_SPOTS: readonly RampSpot[] = [
-  { id: 'slab', s: 1024, u: -9, width: 11, length: 20, height: 2.4, kind: 'stone',
-    note: 'the fallen flyover slab at the exit of the overpass corner, left lane, aimed at the torrent crest' },
-  { id: 'railcarHop', s: 1455, u: -10, width: 12, length: 28, height: 2.8, kind: 'railcar', yawDeg: -6,
+  { id: 'slab', s: 1024, u: -5, width: 16, length: 20, height: 2.4, kind: 'stone', yawDeg: -3,
+    note: 'the fallen flyover slab at the exit of the overpass corner, left of centre, wide and square to the line out of the corner: the flight carries out over the torrent crest' },
+  { id: 'railcarHop', s: 1435, u: -6, width: 14, length: 28, height: 2.4, kind: 'railcar', yawDeg: -2, aiTakes: true,
     note: 'a sunken metro car in the station hall: hop it or go round' },
-  { id: 'containerLid', s: 3365, u: 8, width: 10, length: 18, height: 2.4, kind: 'wood',
-    note: 'a floating container lid in the yard, right of centre' },
+  { id: 'containerLid', s: 3365, u: 3, width: 14, length: 18, height: 2.4, kind: 'wood', yawDeg: -3,
+    note: 'a floating container lid in the yard, right of centre: the way to the garage shutter on the left stays clear' },
   { id: 'freighterDeck', s: 3678, u: 14, width: 18, length: 36, height: 5.5, kind: 'barge',
     note: 'THE FREIGHTER DECK RAMP: lip at s 3696, the water falls 12 m from s 3727; the barge ramps of 5 m or more are exempt from the small-ramp catapult test' },
-  { id: 'monorailSpan', s: 4772, u: 8, width: 14, length: 30, height: 3.5, kind: 'railcar', yawDeg: -8, catastrophe: CATASTROPHE.id,
+  { id: 'monorailSpan', s: 4772, u: 0, width: 14, length: 30, height: 3.5, kind: 'railcar', yawDeg: 10, catastrophe: CATASTROPHE.id,
     note: 'the fallen monorail car in the canal; stands only after the collapse' },
 ];
 
@@ -235,7 +237,7 @@ export const SMASH_SPOTS: readonly SmashSpot[] = [
   { id: 'bambooWest', s: 2640, f: 0.5, width: 6, height: 7, depth: 3, kind: 'scaffold' },
   { id: 'bambooEast', s: 3020, f: -0.5, width: 6, height: 7, depth: 3, kind: 'scaffold' },
   { id: 'stallsEast', s: 3125, f: 0.55, width: 6, height: 4, depth: 3, kind: 'barricade' },
-  { id: 'containerRafts', s: 3478, f: -0.4, width: 12, height: 1.4, depth: 4, kind: 'raft' },
+  { id: 'containerRafts', s: 3478, f: -0.75, width: 12, height: 1.4, depth: 4, kind: 'raft' },
   { id: 'craneFooting', s: 4450, f: 0.5, width: 8, height: 4, depth: 3, kind: 'masonry' },
   { id: 'canalBarrier', s: 4640, f: -0.55, width: 7, height: 4, depth: 3, kind: 'barricade' },
 ];

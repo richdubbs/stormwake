@@ -249,7 +249,9 @@ function bankKeys(): Keys {
     [at('glacier', 0.15), 0], [at('glacier', 0.5), 14], [at('glacier', 0.9), 0],
     [at('terraces', 0.25), -7], [at('terraces', 0.5), 11], [at('terraces', 0.75), -7], [at('terraces', 0.95), 0],
     [at('caveMouth', 1), 0], [at('spiral', 0.2), -16], [at('spiral', 0.8), -16], [at('spiral', 1), 0],
-    [at('bendBay', 0.2), 0], [at('bendBay', 0.5), 14], [at('bendBay', 0.9), 0],
+    // the bay bend is flat: the vault's feeder ramp stands on its inside, and a banked left there is a 4.5 m dip under that lane
+    // (a hull at 100 kt dived into it, came up under the deck and never took the ramp)
+    [at('bendBay', 0.2), 0], [at('bendBay', 0.9), 0],
     [at('bay', 0.18), 7], [at('bay', 0.5), -8], [at('bay', 0.82), 7], [at('bay', 1), 0],
     [at('cascade', 0.12), 15], [at('cascade', 0.28), 15], [at('cascade', 0.4), 0], [at('cascade', 0.55), 0],
     [at('cascade', 0.62), -15], [at('cascade', 0.78), -15], [at('cascade', 0.92), 0],

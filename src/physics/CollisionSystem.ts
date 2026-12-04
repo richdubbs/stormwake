@@ -17,7 +17,7 @@ import {
   type ContactProfile,
 } from './world/common';
 import { GATE_PASSABLE } from './world/gates';
-import { SOLID_RAMP_HEIGHT, type WorldPoses } from './world/poses';
+import { solidRampDefs, type WorldPoses } from './world/poses';
 
 // ───────────── Contact profiles ─────────────
 const HARD_WALL: ContactProfile = {
@@ -57,13 +57,16 @@ const DEFLECT_BEHIND_WALL = 4; // m the face carries on past the wall line, so a
 const DEFLECT_MAX_PUSH = 0.75; // m per tick: a hull caught inside (a catastrophe landing on it) eases out
 const AXIS_SAMPLES = 5; // points along the hull axis tested against the deflector
 
-// Barge-ramp sides. A side stops a hull only where the deck stands this far above it, so a hull can still drive up the
-// low end, ride the deck and drop off any edge.
+// Solid ramp sides (world/poses.ts solidRampDefs: the barge ramps and the taller wedges of a 'planar' course). A side
+// stops a hull only where the deck stands this far above it, so a hull can still drive up the low end, ride the deck
+// and drop off any edge.
 const RAMP_FACE_STEP = 1.6; // m, coming up the ramp: the depth at which the hull probes stop seeing the deck
 const RAMP_FACE_STEP_ACROSS = 0.8; // m, crossing it: the hull solver then ignores the deck, so nothing holds the hull up
 // A side with less open water than this between it and the wall stays open: the corridor along the lodged barge ends in
 // its wreckage, so a solid outboard side would turn it into a dead end that stops boats.
 const RAMP_FACE_MIN_ROOM = 12; // m
+// Nothing lies wrecked beside the ramps of a 'planar' course, and 8 m of water lets a hull through.
+const RAMP_FACE_MIN_ROOM_PLANAR = 8; // m
 const RAMP_FACE_MAX_PUSH = 0.5; // m per tick
 
 // Boat-boat.
@@ -197,11 +200,12 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
     });
   }
 
-  // Which sides of each barge ramp are solid: bit 1 = the ramp's right side, bit 2 = its left side.
+  // Which sides of each solid ramp are solid: bit 1 = the ramp's right side, bit 2 = its left side.
   const solidSides = new Uint8Array(ramps.n);
   {
     const q = createTrackSample();
-    const tall = ctx.layout.ramps.filter((r) => r.height >= SOLID_RAMP_HEIGHT);
+    const tall = solidRampDefs(ctx.layout);
+    const minRoom = ctx.layout.rampLaunch === 'planar' ? RAMP_FACE_MIN_ROOM_PLANAR : RAMP_FACE_MIN_ROOM;
     tall.forEach((def, i) => {
       for (const side of [1, -1]) {
         let room = Infinity;
@@ -213,7 +217,7 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
           const outward = side * (ramps.rx[i]! * q.rx + ramps.rz[i]! * q.rz) >= 0 ? 1 : -1;
           room = Math.min(room, wallBound(q) - outward * u);
         }
-        if (room >= RAMP_FACE_MIN_ROOM) solidSides[i]! |= side > 0 ? 1 : 2;
+        if (room >= minRoom) solidSides[i]! |= side > 0 ? 1 : 2;
       }
     });
   }
@@ -355,7 +359,7 @@ export function createCollisionSystem(ctx: SimContext, poses: WorldPoses): Colli
   }
 
   /**
-   * Sides of the barge ramps. Only a hull whose centre is beside the footprint is stopped (the top surface is the hull
+   * Sides of the solid ramps. Only a hull whose centre is beside the footprint is stopped (the top surface is the hull
    * solver's business, so a boat on the deck can still drop off), and it is pushed back out along that side's normal.
    */
   function rampSidePass(b: BoatDyn): void {

@@ -6,13 +6,15 @@
 import * as THREE from 'three/webgpu';
 import { clamp, saturate, smoothstep } from '../core/math';
 import { GRAVITY, createTrackSample, type BoatInput, type TrackSample } from '../core/types';
+import { flightGuideTurn } from './FlightGuide';
 import type { HullWater } from './HullWater';
 import { PROBE_COUNT, Role } from './hulls';
 import type { BoatDyn, SimContext } from './internal';
 import { updateOverdrive } from './OverdriveSystem';
 import { evaluateLanding, updateVault } from './SurgeVaultSystem';
 import {
-  AIR_AFTERBURNER_THRUST, AIR_DRAG, AIR_PATH_FOLLOW, AIR_PITCH_MAX, AIR_PITCH_MIN, AIR_ROLL_MAX, AIR_YAW_RATE,
+  FLIGHT_GUIDE_TOUCH,
+  AIR_AFTERBURNER_THRUST, AIR_DRAG, airFollowPitch, AIR_PITCH_MAX, AIR_PITCH_MIN, AIR_ROLL_MAX, AIR_YAW_RATE,
   ACCEL_LOW_SPEED_FLOOR, ANG_DAMP_PITCH, ANG_DAMP_ROLL, ANG_DAMP_YAW, ATTITUDE_KD, ATTITUDE_KP, BANK_SPEED_HI,
   BANK_SPEED_LO, BRAKE_DECEL, CAVITATION_RPM, HEAVE_ZETA, HUG_MAX_G, HUG_RIDE, HUG_SPEED_HI, HUG_SPEED_LO, LIFT_SATURATE_H, LOW_SPEED_DRAG, TRIM_GAIN, LIMIT_SPRING, OVERDRIVE_ACCEL_MUL,
   OVERFLOW_KICK_MUL, OVERSPEED_DECAY_AIR_KT, OVERSPEED_DECAY_CHUTE_KEEP, OVERSPEED_DECAY_WATER_KT,
@@ -276,6 +278,11 @@ export function stepBoat(
     if (clear > d.flightMaxClear) d.flightMaxClear = clear;
   }
   if (d.inFlight) d.preImpactVy = vy;
+  // A ramp jump is over once the hull has stayed down for a moment: a touch on the edge of a deck is not the end of it.
+  if (d.rampFrom >= 0) {
+    if (d.inFlight || d.noHug) d.rampWetT = 0;
+    else if ((d.rampWetT += dt) > FLIGHT_GUIDE_TOUCH) d.rampFrom = -1;
+  }
   // Stern-out-of-water hysteresis for the public airborne flag.
   if (sternSum < 0.12) d.sternDry = true;
   else if (sternSum > 0.35) d.sternDry = false;
@@ -438,7 +445,7 @@ export function stepBoat(
       const path = Math.atan2(vy, hs);
       const pin = input.pitch;
       const pitchTarget = clamp(
-        path * AIR_PATH_FOLLOW + (pin >= 0 ? pin * AIR_PITCH_MAX : -pin * AIR_PITCH_MIN),
+        airFollowPitch(path, ctx.layout.rampLaunch === 'planar') + (pin >= 0 ? pin * AIR_PITCH_MAX : -pin * AIR_PITCH_MIN),
         AIR_PITCH_MIN, AIR_PITCH_MAX,
       );
       Tbp += Ip * (36 * (pitchTarget - s.pitch) - 10.8 * wP) * airA;
@@ -516,6 +523,7 @@ export function stepBoat(
       if (rampRise > RAMP_HUG_OFF_RISE) {
         d.noHug = true;
         d.noHugT = RAMP_HUG_OFF_HOLD;
+        d.rampFrom = rampIndex;
       }
       // What is left is the anti-penetration spring of a fast hull that dug into a steep face: held to the face's own rise.
       const planarLimit = Math.max(RAMP_PLANAR_MARGIN * rampRise + RAMP_PLANAR_SLACK, vel.y);
@@ -538,6 +546,18 @@ export function stepBoat(
   if (frozen) {
     nvx = 0;
     nvz = 0;
+  }
+  // The flight guide of a 'planar' course turns a ramp flight that would meet a wall (never a legacy course: rampFrom is
+  // only ever set on a planar one).
+  let turn = 0;
+  if (d.rampFrom >= 0 && d.inFlight && !tumbling && !frozen) {
+    turn = flightGuideTurn(ctx, d, nvx, nvy, nvz, dt);
+    if (turn !== 0) {
+      const c = Math.cos(turn), sn = Math.sin(turn);
+      const tx = nvx * c + nvz * sn;
+      nvz = nvz * c - nvx * sn;
+      nvx = tx;
+    }
   }
   const sp2 = nvx * nvx + nvy * nvy + nvz * nvz;
   if (sp2 > MAX_SPEED * MAX_SPEED) {
@@ -579,7 +599,13 @@ export function stepBoat(
   let ow = qw + hdt * (-nwx * qx - nwy * qy - nwz * qz);
   const ql = 1 / Math.sqrt(ox * ox + oy * oy + oz * oz + ow * ow);
   ox *= ql; oy *= ql; oz *= ql; ow *= ql;
-  qq.set(ox, oy, oz, ow);
+  if (turn !== 0) {
+    // the guide turns the heading with the velocity, about the world's vertical
+    const cy = Math.cos(0.5 * turn), sy = Math.sin(0.5 * turn);
+    qq.set(cy * ox + sy * oz, cy * oy + sy * ow, cy * oz - sy * ox, cy * ow - sy * oy);
+    const c = Math.cos(turn), sn = Math.sin(turn);
+    om.set(nwx * c + nwz * sn, nwy, nwz * c - nwx * sn);
+  } else qq.set(ox, oy, oz, ow);
 
   // Tumble and self-righting timers.
   if (s.tumble > 0) {

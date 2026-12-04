@@ -26,6 +26,7 @@ import { createRaceSession } from '../src/game/RaceSession';
 import { defaultRaceConfig } from '../src/game/config';
 import { createRig, type Rig } from '../src/physics/testing';
 import { createCalderaLayout } from '../src/tracks/layouts/caldera';
+import { RAMP_INDEX } from '../src/tracks/layouts/caldera/items';
 import { CALDERA_LIP_S, SECTORS, calderaS } from '../src/tracks/layouts/caldera/landmarks';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { TrackSpline } from '../src/tracks/TrackSpline';
@@ -238,8 +239,9 @@ describe('caldera: nothing launches a boat by accident', () => {
   it('the hop ramps are hops: a second or two, a few metres, down again on their own straight, at 100 and 130 kt with Overdrive', () => {
     const zones: Array<{ name: string; rampS: number; endS: number; f: number; straight: boolean }> = [
       { name: 'first mound', rampS: calderaS('mound', 0.05), endS: calderaS('bayB', 0), f: 0.55, straight: true },
-      { name: 'Great Geyser', rampS: calderaS('geyser', 0.05), endS: calderaS('bayC', 0), f: 0.65, straight: true },
-      { name: 'arch hop', rampS: calderaS('gauntA', 0.55), endS: calderaS('gauntB', 0), f: -0.4, straight: false },
+      // (the geyser's place is read from the layout: a boat on its old line, f 0.65, now meets the Geyser Ledge's kicker)
+      { name: 'Great Geyser', rampS: course.ramps[RAMP_INDEX.greatGeyser]!.s, endS: calderaS('bayC', 0), f: course.ramps[RAMP_INDEX.greatGeyser]!.u / 22, straight: true },
+      { name: 'arch hop', rampS: course.ramps[RAMP_INDEX.archHop]!.s, endS: calderaS('gauntB', 0), f: -0.4, straight: false },
     ];
     for (const z of zones) {
       for (const hull of ['valkyrie', 'barracuda', 'kraken'] as BoatId[]) {
@@ -252,7 +254,7 @@ describe('caldera: nothing launches a boat by accident', () => {
             b.fuel = 6;
             const input = rig.inputs[0]!;
             const ahead = createTrackSample();
-            let airSince = -1, clear = 0, longest = 0, peak = 0, landAfterEnd = -1e9;
+            let airSince = -1, from = 0, clear = 0, longest = 0, peak = 0, landAfterEnd = -1e9;
             for (let i = 0; i < 25 / FIXED_DT; i++) {
               const s = b.sample.mainS;
               spline.sampleAt(0, s + 50, 0, ahead);
@@ -262,11 +264,13 @@ describe('caldera: nothing launches a boat by accident', () => {
               rig.run(1);
               const sm = b.sample.mainS;
               if (b.airborne && sm >= z.rampS - 12) {
-                if (airSince < 0) { airSince = i; clear = 0; }
+                if (airSince < 0) { airSince = i; from = sm; clear = 0; }
                 clear = Math.max(clear, b.position.y - b.sample.y);
               } else if (airSince >= 0) {
                 const air = (i - airSince) * FIXED_DT;
-                if (air > longest) { longest = air; peak = clear; landAfterEnd = sm - z.endS; }
+                // the flight off the ramp only: farther down the Great Geyser's shelf the swell throws a heavy hull by itself
+                // (2.8 s for a Kraken at 100 kt on the flat water beside the ramp); the AI race below bounds those
+                if (from <= z.rampS + 30 && air > longest) { longest = air; peak = clear; landAfterEnd = sm - z.endS; }
                 airSince = -1;
               }
               if (sm > z.endS + 60) break;

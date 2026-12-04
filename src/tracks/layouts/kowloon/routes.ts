@@ -94,7 +94,8 @@ export const KOWLOON_ROUTE_DEFS: readonly KowloonRouteDef[] = [
     key: 'atrium', name: 'Shopping Atrium Skylight', secretId: 'atrium-skylight', petal: 0, hiding: 'jump', mouth: 'jump', side: 1,
     spot: 'atriumSkylight', risk: 0.6, targetSpeedKt: 110,
     shape: () => ({
-      w: 14, widths: { 4: 17, 5: 22, 6: 22, 7: 16 },
+      // the roof deck is 38 m wide from the skylight on: a boat that has flown onto it is still crossing it when the deck bends
+      w: 14, widths: { 1: 19, 2: 19, 3: 19, 4: 19, 5: 22, 6: 22, 7: 16 },
       anchors: [m(790, 14, 9), m(828, 20, 9), p(46, -822, 39), p(84, -842, 39), p(118, -854, 30), p(152, -860, 21), p(188, -868, 20.5),
         p(222, -886, 18), m(1182, 12, 0), m(1214, 9, 0), m(1248, 6, 0)],
     }),
@@ -297,10 +298,10 @@ function constructItems(b: Built, catastropheIds: readonly string[]): RouteItems
   if (!catastropheIds.includes(CATASTROPHE.id)) throw new Error(`kowloon routes: the main loop has no catastrophe "${CATASTROPHE.id}"`);
 
   // 1. the atrium: feeder ramp on the street before the spot, roof deck, the glass, the mall, the foyer doors
-  items.ramps.push({ branch: 0, s: ATRIUM_RAMP_S, u: 14, width: 12, length: 18, height: 4.9, kind: 'stone' });
+  items.ramps.push({ branch: 0, s: ATRIUM_RAMP_S, u: 14, width: 12, length: 18, height: 4.1, kind: 'stone' });
   const lip = anchor('atrium', 3);
   pod('atrium', lip - 40, 0, 'blue', 2); pod('atrium', lip - 20, 0, 'blue', 2);
-  smash('atrium', lip - 5, 0, 22, 9, 2, 'masonry'); // the skylight: a pane of glass across the roof deck's edge
+  smash('atrium', lip - 5, 0, 36, 9, 2, 'masonry'); // the skylight: a pane of glass across the roof deck's edge
   const pool = anchor('atrium', 5);
   pod('atrium', pool + 8, -5, 'blue'); pod('atrium', pool + 8, 5, 'blue'); pod('atrium', pool + 30, 0, 'gold', 1.5);
   ring('atrium', pool + 20, 3);
@@ -343,14 +344,16 @@ function constructItems(b: Built, catastropheIds: readonly string[]): RouteItems
   smash('garage', at('garage', 0.44), -4, 8, 1.4, 3, 'raft');
   items.hazards.push({ branch: B.garage, s: at('garage', 0.68), u: 5, kind: 'drum', always: true });
 
-  // 5. the gap: a fallen railcar to launch off, a gold core past it
+  // 5. the gap: a fallen railcar to leave the quay by, a gold core in the air past it. The ramp stands on the quay's last
+  // straight, past its S-bend: from the middle of the quay a hull flew straight on into the wall of the bend after it
+  smash('gap', at('gap', 0.16), -3, 4.5, 3.5, 2.5, 'barricade'); // a board of the broken platform's rail, across the way in
   pod('gap', at('gap', 0.22), 0, 'blue');
-  items.ramps.push({ branch: B.gap, s: at('gap', 0.42), u: 0, width: 12, length: 20, height: 2.2, kind: 'railcar' });
-  pod('gap', at('gap', 0.56), 0, 'gold', 3);
-  pod('gap', at('gap', 0.78), 0, 'blue');
-  ring('gap', at('gap', 0.66), 4);
-  items.hazards.push({ branch: B.gap, s: at('gap', 0.72), u: 5, kind: 'drum', always: true });
-  smash('gap', at('gap', 0.9), -3, 4.5, 3.5, 2.5, 'barricade'); // a board of the broken platform's rail, across the way out
+  items.hazards.push({ branch: B.gap, s: at('gap', 0.28), u: 5, kind: 'drum', always: true });
+  pod('gap', at('gap', 0.56), 0, 'blue');
+  pod('gap', at('gap', 0.74), 0, 'blue');
+  items.ramps.push({ branch: B.gap, s: at('gap', 0.827), u: 0, width: 12, length: 20, height: 2.2, kind: 'railcar', yawDeg: 4 });
+  pod('gap', at('gap', 0.92), 0, 'gold', 3);
+  ring('gap', at('gap', 0.955), 4);
   items.boosters.push({ branch: B.gap, s0: at('gap', 0.12), s1: at('gap', 0.36), accel: 7, maxKt: 135, kind: 'jet' });
   return items;
 }

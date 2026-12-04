@@ -125,11 +125,13 @@ const SHAPES: Readonly<Record<CalderaRouteKey, ShapeOf>> = {
     anchors: [f.m(1010, -10), f.m(1044, -30), f.p(1100, -74), f.p(1190, -88), f.p(1290, -66), f.p(1380, -60), f.m(1470, -34), f.m(1510, -16)],
   }),
   ledge: (f) => ({
-    w: 13, minR: 60, widths: { 5: 11, 6: 9 },
+    // wide where the flight off the kicker comes in: a boat on the right of the kicker arrives right of the ledge's middle
+    w: 13, minR: 60, widths: { 0: 15, 1: 15, 2: 15, 5: 11, 6: 9 },
     anchors: [f.m(1596, 22, 11), f.m(1628, 38, 11.5), f.p(1668, 54, 11.5), f.p(1736, 60, 11), f.p(1800, 50, 7), f.m(1850, 30, 0), f.m(1890, 14, 0)],
   }),
   rig: (f) => ({
-    w: 14, minR: 60, widths: { 1: 18, 2: 18, 3: 16 },
+    // wide from the derrick ramp on: a boat that has flown off it comes down where the platform begins to bend right
+    w: 14, minR: 60, widths: { 1: 18, 2: 18, 3: 19, 4: 19, 5: 19, 6: 19 },
     anchors: [f.m(2944, -24), f.m(2988, -38), f.p(3046, -70), f.p(3128, -124), f.p(3220, -148), f.p(3312, -124), f.m(3420, -44), f.m(3470, -22)],
   }),
   obsidian: (f) => ({
@@ -293,12 +295,13 @@ export function calderaRouteDoorways(main: BranchDef): Readonly<Record<CalderaRo
 
 // ───────────────────────────── 4. what lies on the routes ─────────────────────────────
 
-/** [route, fraction of its length, lateral u, kind]. Every route holds one gold core; none stands within 40 m of an end. */
-const PICKUP_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, PickupKind]> = [
+/** [route, fraction of its length, lateral u, kind, h?]. Every route holds one gold core; none stands within 40 m of an end. */
+const PICKUP_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, PickupKind, number?]> = [
   ['tube', 0.24, -3, 'crimson'], ['tube', 0.46, 0, 'gold'], ['tube', 0.72, 3, 'blue'],
   ['vent', 0.30, 3, 'blue'], ['vent', 0.50, 0, 'gold'], ['vent', 0.72, -3, 'crimson'],
   ['ledge', 0.30, 0, 'gold'], ['ledge', 0.52, -3, 'crimson'], ['ledge', 0.74, 3, 'blue'],
-  ['rig', 0.28, -3, 'crimson'], ['rig', 0.50, 0, 'gold'], ['rig', 0.72, 3, 'blue'],
+  // the rig's gold hangs in the air of the flight off the derrick ramp
+  ['rig', 0.28, -3, 'crimson'], ['rig', 0.41, 2, 'gold', 3.5], ['rig', 0.72, 3, 'blue'],
   ['obsidian', 0.26, 3, 'blue'], ['obsidian', 0.50, 0, 'gold'], ['obsidian', 0.72, -3, 'crimson'],
 ];
 
@@ -314,7 +317,8 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, n
   ['tube', 0.34, 8, 2.6, 7, 'rock', false], ['tube', 0.66, -8, 2.6, 7, 'rock', false], ['tube', 0.80, 7, 2.6, 7, 'rock', false],
   ['vent', 0.38, 7, 1.8, 9, 'pylon', false], ['vent', 0.64, -7, 1.8, 9, 'pylon', false],
   ['ledge', 0.64, -7, 2.4, 6, 'rock', false], ['ledge', 0.82, 7, 2.4, 6, 'rock', false],
-  ['rig', 0.34, 8, 2.8, 6, 'wreck', true], ['rig', 0.66, -8, 2.8, 6, 'wreck', true], ['rig', 0.82, 7, 1.8, 10, 'pylon', true],
+  // nothing stands on the rig from the derrick ramp (a third of the way) to the pylon: that water is where its flights come down
+  ['rig', 0.16, -10, 2.8, 6, 'wreck', true], ['rig', 0.86, 7, 1.8, 10, 'pylon', true],
   ['obsidian', 0.34, 7, 2.2, 7, 'column', false], ['obsidian', 0.68, -7, 2.2, 7, 'column', false],
 ];
 
@@ -322,7 +326,8 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, n
 const HAZARD_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, HazardDef['kind']]> = [
   ['tube', 0.44, -5, 'debris'], ['tube', 0.56, 5, 'debris'],
   ['vent', 0.46, -4, 'drum'], ['vent', 0.56, 4, 'drum'],
-  ['rig', 0.46, 5, 'debris'],
+  // by the left wall, past where the derrick ramp's flights have drifted out to it
+  ['rig', 0.825, -15, 'debris'],
   ['obsidian', 0.50, -4, 'debris'],
 ];
 
@@ -340,7 +345,7 @@ const CAVE_HEIGHT: Readonly<Partial<Record<CalderaRouteKey, number>>> = { tube: 
 export const VENT_GATE = { id: 'sulfur-vent', period: 8, openFraction: 0.55, height: 9 } as const;
 
 /** The feeder ramp of the Geyser Ledge, on the main loop (branch 0), and the obsidian slab that hides the Obsidian Vault. */
-export const LEDGE_FEEDER = { s: 1540, u: 20, width: 14, length: 24, height: 5.2, kind: 'stone' as const, yawDeg: 0 };
+export const LEDGE_FEEDER = { s: 1540, u: 15.5, width: 14, length: 24, height: 6, kind: 'stone' as const, yawDeg: 10 };
 export const OBSIDIAN_SLAB = { width: 6, depth: 40, height: 5, kind: 'masonry' as const };
 
 function buildItems(built: Built, catastropheId: string): { items: RouteItems; feeder: number } {
@@ -348,7 +353,7 @@ function buildItems(built: Built, catastropheId: string): { items: RouteItems; f
   const at = (key: CalderaRouteKey, f: number): number => rd(geo[key].length * f);
   const br = (key: CalderaRouteKey): number => CALDERA_ROUTE_BRANCH[key];
   const items: RouteItems = {
-    pickups: PICKUP_TABLE.map(([key, f, u, kind]): PickupDef => ({ branch: br(key), s: at(key, f), u, kind })),
+    pickups: PICKUP_TABLE.map(([key, f, u, kind, h]): PickupDef => ({ branch: br(key), s: at(key, f), u, kind, ...(h !== undefined ? { h } : {}) })),
     rings: RING_TABLE.map(([key, f, u]): RingDef => ({ branch: br(key), s: at(key, f), u, h: ROUTE_RING_H, radius: ROUTE_RING_RADIUS })),
     ramps: [],
     obstacles: OBSTACLE_TABLE.map(([key, f, u, radius, height, kind, after]): ObstacleDef => ({
@@ -372,9 +377,10 @@ function buildItems(built: Built, catastropheId: string): { items: RouteItems; f
     period: VENT_GATE.period, openFraction: VENT_GATE.openFraction,
   });
 
-  // the toppled derrick: a ramp that exists only once the rig has fallen
+  // the toppled derrick: a ramp that exists only once the rig has fallen. It stands on the last straight third of the entry, so
+  // that a boat comes down before the platform has turned away under it
   items.ramps.push({
-    branch: br('rig'), s: at('rig', 0.46 - 0.02), u: 0, width: 12, length: 22, height: 3, kind: 'railcar', yawDeg: 0, catastrophe: catastropheId,
+    branch: br('rig'), s: at('rig', 0.33), u: 0, width: 12, length: 22, height: 2.1, kind: 'railcar', yawDeg: 3, catastrophe: catastropheId,
   });
 
   // the feeder ramp of the Geyser Ledge

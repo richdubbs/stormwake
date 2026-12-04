@@ -292,8 +292,14 @@ export function lineCurvature(geo: BranchGeometry, u: Float32Array, k: Float32Ar
   for (let i = 0; i < n; i++) k[i] = tk[i]!;
 }
 
-/** A static thing the line must keep clear of: path distance, lateral position and the clearance radius needed. */
-export interface LineItem { s: number; u: number; r: number }
+/**
+ * A static thing the line must keep clear of: path distance, lateral position and the clearance radius needed. `env` shapes the
+ * bump along the path (m): it is held from `before` m ahead of `s` to `after` m past it, rises over `lead` before that and falls
+ * over `tail` after it. Without `env` it is 25 / 55 / 10 / 25, which suits a buoy.
+ */
+export interface LineItem { s: number; u: number; r: number; env?: BumpEnvelope }
+export interface BumpEnvelope { before: number; lead: number; after: number; tail: number }
+const POINT_BUMP: BumpEnvelope = { before: 25, lead: 55, after: 10, tail: 25 };
 
 /**
  * Copy of `base` with smooth bumps that clear every item (to the side that costs less lateral movement and fits the
@@ -318,12 +324,14 @@ export function shapeLine(geo: BranchGeometry, base: LineData, items: readonly L
     else target = clamp(uAt >= it.u ? candR : candL, -lAt, lAt); // no room: squeeze past, the probes will brake
     const delta = target - uAt;
     const f0 = geo.fidx(it.s);
-    const span = Math.ceil(100 / geo.ds);
+    const e = it.env ?? POINT_BUMP;
+    const reach = e.before + e.lead;
+    const span = Math.ceil(Math.max(100, reach, e.after + e.tail) / geo.ds);
     for (let k = -span; k <= span; k++) {
       const a = k * geo.ds; // + after the item
       let w: number;
-      if (a < 0) w = smooth01((a + 80) / 55);
-      else w = 1 - smooth01((a - 10) / 25);
+      if (a < 0) w = smooth01((a + reach) / e.lead);
+      else w = 1 - smooth01((a - e.after) / e.tail);
       if (w <= 0) continue;
       const idx = geo.closed ? (((Math.round(f0) + k) % n) + n) % n : Math.round(f0) + k;
       if (idx < 0 || idx >= n) continue;

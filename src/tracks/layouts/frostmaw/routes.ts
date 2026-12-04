@@ -115,8 +115,10 @@ export const FROST_ROUTE_DEFS: readonly FrostRouteDef[] = [
     key: 'vault', name: 'The Ice-Bridge Vault', secretId: 'ice-bridge-vault', petal: 3, hiding: 'jump', entry: 'jump', side: -1,
     risk: 0.6, targetSpeedKt: 105,
     shape: {
-      w: 12, widths: { 0: 13, 1: 13, 2: 13, 3: 13, 5: 15, 6: 16, 7: 16, 8: 16, 9: 14, 10: 13 }, minR: 56,
-      anchors: [m(3322, -18, FROST_VAULT_LEDGE_M), m(3364, -22, FROST_VAULT_LEDGE_M), m(3406, -28, FROST_VAULT_LEDGE_M), p(-522, 628, 20),
+      // the first 190 m of the ledge are 38 to 40 m wide and its start stays near the feeder's line: a boat comes down on it
+      // somewhere in the first 150 m, flying nearly straight, while the ledge already turns left under it
+      w: 12, widths: { 0: 28, 1: 28, 2: 28, 3: 27, 4: 23, 5: 17, 6: 16, 7: 16, 8: 16, 9: 14, 10: 13 }, minR: 56,
+      anchors: [m(3322, -18, FROST_VAULT_LEDGE_M), m(3364, -19, FROST_VAULT_LEDGE_M), m(3406, -25, FROST_VAULT_LEDGE_M), p(-522, 628, 20),
         p(-482, 588, 20), p(-434, 560, 20), p(-384, 553, 19.5), p(-338, 567, 19), p(-300, 594, 18), p(-270, 626, 17),
         m(3724, -26), m(3754, -12), m(3784, -4)],
     },
@@ -217,10 +219,15 @@ function construct(main: BranchDef, rampBase: number, catastropheIds: readonly s
     const shape: RouteShape = { ...def.shape, anchors: def.shape.anchors.map(resolve) };
     const points = buildRoutePoints(def.key as RideRouteKey, shape, ctx, res);
     const secret: SecretDef = { id: def.secretId, name: def.name, petal: def.petal, ai: 'never' };
-    if (def.key === 'vault') secret.feederRamps = [rampBase + VAULT_RAMP_INDEX];
+    if (def.key === 'vault') {
+      secret.feederRamps = [rampBase + VAULT_RAMP_INDEX];
+      secret.feederNeedsVault = true; // the ledge stands 18 m up: without the Surge Vault the jump comes down on the loop
+    }
     const b: BranchDef = {
       name: def.name, kind: 'alt', closed: false, risk: def.risk, targetSpeedKt: def.targetSpeedKt, points, secret,
     };
+    // the ledge's first rows are omitted for the ice-bridge deck: the generic floor must start where the deck ends
+    if (def.key === 'vault') b.sealOmitted = true;
     const first = def.shape.anchors[0]!;
     const last = def.shape.anchors[def.shape.anchors.length - 1]!;
     if ('m' in first) b.entryS = first.m[0];
@@ -281,8 +288,13 @@ export const FROST_LOCK_GATE = { id: 'lock-cut-gate', period: 7, openFraction: 0
  */
 export const FROST_CREVASSE_PANELS = { s: [1893, 1907, 1921], u: 21.5, width: 9, height: 4.5, depth: 14 } as const;
 
-/** The feeder ramp of the vault: on the main's inside lane, 38 m before the ledge starts (heart: ramp centre to ledge 38 m). */
-export const FROST_VAULT_RAMP = { s: 3284, u: -18, width: 22, length: 26, height: 3.4 } as const;
+/**
+ * The feeder ramp of the vault: on the main's inside half, its centre 52 m before the ledge starts. It points 11 degrees into
+ * the corner, the way the ledge runs; the ledge is reached with a Surge Vault pressed about a quarter to a third of a second
+ * before the lip, and not without one. Without a vault it is an ordinary jump that comes down on the main before the bend (14 m
+ * farther on, a flat-out boat flew into the outer wall of that bend).
+ */
+export const FROST_VAULT_RAMP = { s: 3270, u: -15, width: 26, length: 20, height: 2.8, yawDeg: -11 } as const;
 
 function constructItems(build: Build, rampBase: number): RouteItems {
   void rampBase;
@@ -295,7 +307,7 @@ function constructItems(build: Build, rampBase: number): RouteItems {
     rings: RINGS.map(([key, f, u]): RingDef => ({ branch: B[key], s: at(key, f), u, h: 2.4, radius: ROUTE_RING_RADIUS })),
     ramps: [
       { branch: 0, s: FROST_VAULT_RAMP.s, u: FROST_VAULT_RAMP.u, width: FROST_VAULT_RAMP.width, length: FROST_VAULT_RAMP.length,
-        height: FROST_VAULT_RAMP.height, kind: 'stone' },
+        height: FROST_VAULT_RAMP.height, kind: 'stone', yawDeg: FROST_VAULT_RAMP.yawDeg },
     ],
     obstacles: [],
     destructibles: [

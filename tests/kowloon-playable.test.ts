@@ -111,14 +111,14 @@ const steerTo = (b: BoatState, yaw: number): number =>
 interface Window { id: string; s0: number; s1: number; u: number; collapse?: boolean }
 const WINDOWS: readonly Window[] = [
   { id: 'Metro Torrent (the 28 m drop)', s0: 900, s1: 1360, u: 0 },
-  { id: 'the slab into the torrent', s0: 960, s1: 1100, u: -9 },
-  { id: 'the railcar hop', s0: 1400, s1: 1520, u: -10 },
+  { id: 'the slab into the torrent', s0: 900, s1: 1100, u: -4.5 },
+  { id: 'the railcar hop', s0: 1400, s1: 1520, u: -6 },
   { id: 'escalator crest', s0: 1760, s1: 1990, u: 0 },
   { id: 'knot descent', s0: 2330, s1: 2500, u: 0 },
-  { id: 'container lid', s0: 3310, s1: 3430, u: 8 },
+  { id: 'container lid', s0: 3310, s1: 3430, u: 2 },
   { id: 'freighter leap', s0: 3560, s1: 4020, u: 14 },
   { id: 'crane yard climb', s0: 4000, s1: 4200, u: 0 },
-  { id: 'fallen monorail (lap 3)', s0: 4700, s1: 4900, u: 8, collapse: true },
+  { id: 'fallen monorail (lap 3)', s0: 4700, s1: 4900, u: 0, collapse: true },
 ];
 
 interface Flown { resets: number; slowS: number; worstGrade: number; longestAirS: number; done: boolean; walls: number }

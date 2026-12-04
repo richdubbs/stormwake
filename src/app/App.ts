@@ -15,7 +15,7 @@ import { effectiveQuality, extremeKnob, qualityClampNotice, SAFE_SETTINGS } from
 import { resolveReduceFlashing, SettingsStore } from '../core/SettingsStore';
 import {
   createBoatInput, FIXED_DT, KT, type BoatId, type GameMode, type PhotoParams, type MusicState, type PlayableTrackId,
-  type QualityPreset, type RaceConfig, type TrackId, type UISound,
+  type QualityPreset, type RaceConfig, type TrackId, type UISound, type BoatInput,
 } from '../core/types';
 import { BOAT_BY_ID } from '../boats/boatCatalog';
 import { createChaseCameraRig, type ChaseCameraRig } from '../camera/ChaseCameraRig';
@@ -174,6 +174,8 @@ export class App implements UIActions {
   private replaceTourWith: BoatId | null = null;
   private music: MusicState = 'off';
   private snapCamera = false;
+  /** Debug: set by debugDrive; the race then advances only through it, never with the clock on the wall. */
+  private debugHeld = false;
   private soundHintShown = false;
   private attempt = 0;
   private stepsRun = 0;
@@ -537,7 +539,7 @@ export class App implements UIActions {
 
   private fixedStep(dt: number): void {
     this.stepsRun++;
-    if (this.compiling) return;
+    if (this.compiling || this.debugHeld) return;
     const started = performance.now();
     const race = this.race;
     if (race && (this.state === 'race' || this.state === 'results')) {
@@ -578,7 +580,7 @@ export class App implements UIActions {
 
   private render(alpha: number, dt: number): void {
     if (this.compiling || this.state === 'boot' || this.state === 'loading') return;
-    const effectsDt = this.loop.paused ? 0 : dt * this.loop.timeScale;
+    const effectsDt = this.loop.paused || this.debugHeld ? 0 : dt * this.loop.timeScale;
     if (this.race) this.renderRace(this.race, alpha, effectsDt, dt);
     else this.renderBackdrop(alpha, effectsDt, dt);
   }
@@ -1023,6 +1025,7 @@ export class App implements UIActions {
 
   private endRace(): void {
     const race = this.race;
+    this.debugHeld = false;
     this.loop.timeScale = 1;
     this.loop.paused = false;
     this.stage.pipeline.setPhoto(null);
@@ -1747,6 +1750,23 @@ export class App implements UIActions {
       race.autopilot?.dispose();
       race.autopilot = null;
     }
+  }
+
+  /**
+   * Debug: advance the running race with the given input, one drawn frame (1/60 s) at a time so the chase camera follows as it
+   * does in play, and hold it there until the next call (automated verification only). Returns the phase reached.
+   */
+  debugDrive(seconds: number, input: BoatInput): string {
+    const race = this.race;
+    if (!race) return 'no race';
+    if (race.net) return 'online race';
+    this.debugHeld = true;
+    const perFrame = Math.round(1 / 60 / FIXED_DT);
+    for (let frame = Math.max(1, Math.round(seconds * 60)); frame > 0; frame--) {
+      for (let i = 0; i < perFrame; i++) race.session.fixedStep(input, FIXED_DT);
+      this.renderRace(race, 1, 1 / 60, 1 / 60);
+    }
+    return race.session.phase;
   }
 
   /** Run the race forward without rendering (automated verification only). Returns the phase reached. */

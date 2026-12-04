@@ -10,7 +10,7 @@ import { describe, it } from 'vitest';
 import type { BoatId, PlayableTrackId } from '../src/core/types';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { BEAT_S, PHRASE_BEATS } from '../src/core/beatClock';
-import { cornerLimitKt, runRampTrial, type RampTrial } from './support/rampRig';
+import { cornerLimitKt, flightFaults, runRampTrial, VAULT_FEEDERS, type RampTrial } from './support/rampRig';
 
 const ON = process.env.RAMP_AUDIT === '1';
 const OUT = process.env.RAMP_AUDIT_OUT ?? '/tmp/ramp-audit';
@@ -39,9 +39,13 @@ function trialsFor(track: PlayableTrackId, ramp: number): Tagged[] {
   const phases = def.beat ? Array.from({ length: 8 }, (_, i) => (i * PHRASE_BEATS * BEAT_S) / 8) : [0];
 
   for (const warm of phases) {
-    // A. the main sweep: a human at held speeds, lane and heading errors
+    // A. the main sweep: a human at held speeds, lane and heading errors. On a feeder that needs the Surge Vault the sweep
+    // presses it (and steers for the secret); the same grid without it is the group 'plain', an ordinary jump
+    const press = VAULT_FEEDERS[`${track}:${ramp}`];
     for (const kt of speeds) for (const lane of lanes) for (const hd of heads) for (const seed of seeds) {
-      add('human', { speedKt: kt, flatOut: flat(kt), lane, headingDeg: hd, pilot: 'human', seed, warmS: warm });
+      const t = { speedKt: kt, flatOut: flat(kt), lane, headingDeg: hd, pilot: 'human' as const, seed, warmS: warm };
+      add('human', press === undefined ? t : { ...t, vaultPressS: press });
+      if (press !== undefined) add('plain', t);
     }
     // B. Overdrive
     for (const kt of uniq([100, 135, 160].map(cap))) for (const seed of [1, 2, 3]) {
@@ -84,6 +88,7 @@ describe.skipIf(!ON)('ramp audit', () => {
           lines.push(JSON.stringify({
             track, ramp: i, group, kt: t.speedKt, lane: t.lane ?? 0, head: t.headingDeg ?? null, boat: t.boat ?? 'valkyrie',
             seed: t.seed, vmax, warm: t.warmS ?? 0, od: !!t.overdrive, vault: t.vault ?? 'none', pilot: t.pilot ?? 'human', ...rest,
+            faults: flightFaults(r),
           }));
         }
         appendFileSync(file, lines.join('\n') + '\n');

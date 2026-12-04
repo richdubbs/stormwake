@@ -65,7 +65,7 @@ const POD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: PodKind, h?
   [2255, 0.3, 'G', 4.8],
   [2400, 0.5, 'B'],
   // the stern wake: gold at its apex (ramp ends 2404)
-  [2423, -0.2, 'G', 3.6],
+  [2423, -0.35, 'G', 3.6],
   [2560, -0.3, 'B'], [2650, 0.3, 'B'], [2740, 0, 'C', 1.2], [2830, -0.3, 'B'], [2920, 0.3, 'B'], [3010, 0, 'B'],
   [3150, 0.3, 'B'], [3250, -0.3, 'B'], [3340, 0.2, 'B'], [3430, 0.4, 'B'], [3520, -0.4, 'B'], [3650, 0.3, 'B'], [3790, -0.2, 'B'],
   [3830, 0.4, 'C', 1.2], [3990, -0.3, 'B'], [4090, 0.3, 'B'], [4190, -0.3, 'B'], [4270, 0.3, 'B'],
@@ -103,7 +103,7 @@ export const FROST_RING_S: readonly number[] = RING_LANES.map((_, k) => 180 + k 
 
 /** The aerial rings (h 6 and up): [s, u, h, radius]. Over the bow wave and the stern wake, the glacier apex and the floe jump. */
 const AERIAL_RINGS: ReadonlyArray<readonly [s: number, u: number, h: number, radius: number]> = [
-  [1420, 9, 6.5, 8], [2255, 8, 7, 7.5], [2423, -6, 6.5, 7.5], [4732, 0, 6.5, 8],
+  [1515, 3, 6.5, 8], [2255, 8, 7, 7.5], [2423, -10.5, 6.5, 7.5], [4732, 0, 6.5, 8],
 ];
 
 /** 28 rings on the main loop, in course order. */
@@ -123,8 +123,9 @@ export function buildFrostRings(): RingDef[] {
  */
 const HAZARD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: HazardDef['kind']]> = [
   [300, 0.5, 'mine'], [360, -0.45, 'drum'], [480, 0.3, 'debris'], [610, -0.3, 'drum'], [790, 0.45, 'debris'],
-  [860, -0.4, 'mine'], [1040, 0.4, 'mine'], [1110, -0.35, 'debris'], [1300, 0.3, 'drum'], [1530, -0.3, 'mine'],
-  [1570, 0.4, 'debris'], [1790, -0.4, 'mine'], [1830, 0.35, 'drum'], [2060, -0.3, 'debris'], [3420, 0.4, 'drum'],
+  [860, -0.4, 'mine'], [1040, 0.4, 'mine'], [1110, -0.35, 'debris'], [1300, 0.3, 'drum'],
+  // the mine of the first terrace stands past the water the calving slab's flight comes down on (to about s 1590)
+  [1570, 0.4, 'debris'], [1600, -0.44, 'mine'], [1790, -0.4, 'mine'], [1830, 0.35, 'drum'], [2060, -0.3, 'debris'], [3420, 0.4, 'drum'],
   [3480, -0.4, 'mine'], [3830, 0.3, 'mine'], [4120, -0.3, 'debris'],
   [4260, 0.3, 'drum'], [4440, 0.4, 'mine'], [4570, -0.3, 'debris'], [4000, 0.35, 'debris'], [4500, -0.35, 'drum'],
 ];
@@ -158,11 +159,12 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: numb
 ];
 
 /**
- * The five icebergs that stand after the calving: [s, lane]. They alternate between the inside and the middle of the corner, a
- * chicane the line has to read, and leave the outside lanes (u over +9) free for the calving flank channel and the slab.
- * None stands on the slab's lane (u -3 to +11) in front of its foot or behind its lip: a hull flies off the slab and cannot steer.
+ * The five icebergs that stand after the calving: [s, lane]. They stand on the inside of the corner, weaving in and out, and
+ * leave the middle and the outside free for the calving flank channel and for the slab (u -7 to +7, s 1450-1480). None reaches
+ * into the slab's lane within the 150 m before its foot or behind its lip (tests/ramps-launch.test.ts): a boat has to be able to
+ * line up on the slab, and a hull that has flown off it can hardly steer.
  */
-const BERG_TABLE: ReadonlyArray<readonly [s: number, f: number]> = [[1295, -0.55], [1335, -0.2], [1385, -0.6], [1430, -0.35], [1450, -0.55]];
+const BERG_TABLE: ReadonlyArray<readonly [s: number, f: number]> = [[1295, -0.55], [1335, -0.46], [1385, -0.6], [1430, -0.59], [1450, -0.69]];
 const BERG = { radius: 4.5, height: 9 } as const;
 
 export function buildFrostObstacles(): ObstacleDef[] {
@@ -198,6 +200,7 @@ export function buildFrostDestructibles(): DestructibleDef[] {
 export function buildFrostRamps(): RampDef[] {
   return FROST_RAMPS.map((r): RampDef => {
     const def: RampDef = { branch: MAIN, s: r.s, u: r.u, width: r.width, length: r.length, height: r.height, kind: r.kind };
+    if (r.yawDeg) def.yawDeg = r.yawDeg;
     if (r.catastrophe) def.catastrophe = r.catastrophe;
     return def;
   });
@@ -265,7 +268,8 @@ export function buildFrostCatastrophes(): CatastropheDef[] {
  * one-lap time on the main line: the AI drives all nine craft round one lap in 79.6-89.8 s (median 84.5) of gauntlet and
  * 79.1-88.3 s (median 82.4) of slalom with its ring penalties left out, which gives 74/84/94 and 73/82/91. No person has
  * raced this lap: check the solo pars in a playtest (docs/tracks/frostmaw-layout.md).
+ * After the ramp review the slalom laps run 76.9-91.3 s (median 82.3), so its bronze is 92; the gauntlet pars stand.
  */
 export function frostPars(): TrackLayout['par'] {
-  return { race: 193, slalom: [73, 82, 91], gauntlet: [74, 84, 94] };
+  return { race: 193, slalom: [73, 82, 92], gauntlet: [74, 84, 94] };
 }
