@@ -114,12 +114,13 @@ const catIndex = (b: Built): number => b.layout.catastrophes.findIndex((c) => c.
 
 describe('solaris harbor: budget and registration', () => {
   // 85k (was 70k): the art pass replaced flat grey niche fills and the bare flume slab with modelled masonry (arcade arches
-  // with rings and doors, a faced flume with corbels, stone bridges with relieving arches, planted cutting tops)
-  it('stays within the triangle budget (85k at ultra, about two thirds at medium); registers parts, lights, mist, waterfalls', { timeout: T }, () => {
+  // with rings and doors, a faced flume with corbels, stone bridges with relieving arches, planted cutting tops).
+  // 92k: houses, warehouses, cargo and trees on the bare quay plateau above the cuttings (high presets and up)
+  it('stays within the triangle budget (92k at ultra, about two thirds at medium); registers parts, lights, mist, waterfalls', { timeout: T }, () => {
     const ultra = build('ultra');
     const total = ultra.kitTriangles + ultra.dynamicTriangles;
     expect(total).toBeGreaterThan(30000);
-    expect(total).toBeLessThanOrEqual(85000);
+    expect(total).toBeLessThanOrEqual(92000);
     // the headless flush keeps one mesh per paint colour; the runtime merges them, so materials are what is counted
     expect(ultra.kitMaterials).toBeLessThanOrEqual(16);
     expect(ultra.harborParts.length).toBeGreaterThanOrEqual(3);

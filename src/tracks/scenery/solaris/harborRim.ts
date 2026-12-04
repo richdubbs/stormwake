@@ -33,6 +33,7 @@ export function buildRim(ctx: BuildContext): void {
     return (n.x - x) * (n.x - x) + (n.z - z) * (n.z - z) < r * r;
   });
   const gap = 15 / Math.max(0.5, ctx.q.density);
+  buildYards(ctx, rnd, nearRoute, gap * 0.66);
   for (const side of [-1, 1] as const) {
     for (let s = S0 + rnd() * 8; s < S1; s += gap * (0.75 + rnd() * 0.5)) {
       if (TAKEN.some(([at, half, sd]) => (sd === 0 || sd === side) && Math.abs(s - at) < half)) continue;
@@ -79,6 +80,63 @@ export function buildRim(ctx: BuildContext): void {
         const tz = lip.tz;
         const gl = ctx.ground.heightAt(lx, lz);
         if (gl > cy + 4 && Math.abs(gl - g) < 3) bougainvillea(at, lx, gl - 0.2, lz, tx, tz, 3 + rnd() * 3.5, rnd);
+      }
+    }
+  }
+}
+
+/**
+ * Behind the lip the quay plateau was one bare sheet of ground: long tiled warehouses with arched doors, crate and bale
+ * stacks, olive and cypress stand well back from the channel wherever the ground there is level.
+ */
+function buildYards(ctx: BuildContext, rnd: () => number, nearRoute: (x: number, z: number, s: number) => boolean, gap: number): void {
+  for (const side of [-1, 1] as const) {
+    for (let s = S0 - 20 + rnd() * 10; s < S1 - 30; s += gap * (0.7 + rnd() * 0.6)) {
+      const off = 15 + rnd() * 24;
+      // TAKEN[0] is the colossus: its legs claim only the ground nearest the channel
+      if (TAKEN.some(([at, half, sd], i) => (sd === 0 || sd === side) && Math.abs(s - at) < half * 0.8 && (i > 0 || off < 22))) continue;
+      const hw = ctx.frame(0, s, 0, 0).halfWidth;
+      const f = ctx.frame(0, s, side * (hw + off), 0);
+      const x = f.x;
+      const z = f.z;
+      const yaw = f.yaw + (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (rnd() - 0.5) * 0.5;
+      const hs = [[0, 0], [6, 0], [-6, 0], [0, 6], [0, -6]].map(([dx, dz]) => ctx.ground.heightAt(x + dx!, z + dz!));
+      const g = Math.min(...hs);
+      if (!(g > f.cy + 3 && g < f.cy + 22 && Math.max(...hs) - g < 2.6) || nearRoute(x, z, -999)) continue;
+      const at = { ctx, x, z };
+      const F = new LFrame(x, g - 0.15, z, yaw);
+      const kind = rnd();
+      if (kind < 0.46) {
+        const w = 8.5 + rnd() * 4;
+        const d = 4.6 + rnd() * 1.4;
+        const h = 3.3 + rnd() * 1.4;
+        paintAt(ctx, WALLS[Math.floor(rnd() * WALLS.length)]!, x, z).box(F.m(0, h / 2 - 0.8, 0, w, h + 1.6, d));
+        paintAt(ctx, ROOFS[Math.floor(rnd() * ROOFS.length)]!, x, z)
+          .prism(F.m(0, h, 0, 1, 1, 1, Math.PI / 2), [-d / 2 - 0.45, 0, d / 2 + 0.45, 0, 0, 1.5 + rnd() * 0.5], w + 0.6);
+        const dark = paintAt(ctx, rnd() < 0.5 ? P.blue : P.shadow, x, z, false);
+        const doors = 3;
+        for (let i = 0; i < doors; i++) {
+          const dx = ((i + 0.5) / doors - 0.5) * (w - 0.8);
+          dark.box(F.m(dx, 1.05, d / 2, 1.5, 2.1, 0.14));
+          dark.prism(F.m(dx, 2.1, d / 2), [-0.75, 0, 0.75, 0, 0.45, 0.45, -0.45, 0.45], 0.14);
+        }
+        paintAt(ctx, P.stonePale, x, z).box(F.m(0, h - 0.02, 0, w + 0.4, 0.22, d + 0.4));
+      } else if (kind < 0.7) {
+        const crate = paintAt(ctx, P.bark, x, z);
+        const bale = paintAt(ctx, P.sand, x, z);
+        const n = 4 + Math.floor(rnd() * 4);
+        for (let i = 0; i < n; i++) {
+          const c = 1 + rnd() * 0.8;
+          const px = (i % 3 - 1) * 1.9 + (rnd() - 0.5) * 0.4;
+          const up = i >= 5 ? 1.4 : 0;
+          (rnd() < 0.7 ? crate : bale).box(F.m(px, up + c / 2 - 0.1, Math.floor(i / 3) * 1.8 - 1 + (rnd() - 0.5) * 0.4, c, c, c));
+        }
+        shrub(at, x + 4.5, g - 0.35, z + 1.5, 1.2 + rnd(), rnd);
+      } else if (kind < 0.86) {
+        for (let i = 0; i < 3; i++) cypress(at, x + (i - 1) * 3.2 * Math.cos(yaw), g - 0.4, z - (i - 1) * 3.2 * Math.sin(yaw), 5 + rnd() * 3.5, rnd);
+      } else {
+        olive(at, x, g - 0.3, z, 2 + rnd() * 1.2, rnd);
+        shrub(at, x + 3 - rnd() * 6, g - 0.35, z + 3 - rnd() * 6, 1.1 + rnd(), rnd);
       }
     }
   }
