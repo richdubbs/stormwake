@@ -561,17 +561,14 @@ export function rowAt(ctx: BuildContext, branch: number, s: number, profile: She
   };
 }
 
-/** Sweep the shell of a route into `sink`: banded ice, with neon ribs. Quads that touch another channel's clear volume are left out. */
-export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink: Sink, opt: ShellOptions): ShellStats {
+/** The rows and vertices a route's shell is swept through, and which of its quads are left out (another channel is there). */
+export function shellGrid(ctx: BuildContext, clear: Clearance, room: Room, opt: ShellOptions) {
   const s0 = clamp(opt.s0 ?? 0, 0, room.length);
   const s1 = clamp(opt.s1 ?? room.length, s0, room.length);
   const segs = archSegs(ctx);
   const step = Math.min(qualityStep(ctx), BAND_M);
   const rows = span(s0, s1, step).map((s) => rowAt(ctx, room.branch, s, opt.profile, segs));
-  const stats: ShellStats = { triangles: 0, rows: rows.length, minCeilingM: Infinity, s0, s1 };
-  if (rows.length < 2) return stats;
-  for (const r of rows) stats.minCeilingM = Math.min(stats.minCeilingM, r.section.minCeilingM);
-  const cols = rows[0]!.section.verts.length;
+  const cols = rows[0]?.section.verts.length ?? 0;
   const margin = clamp(step * 0.75 + 1, 2, MAX_MARGIN);
   const pts = shellPoints(rows);
   const wys = new Float32Array(rows.length * cols);
@@ -586,14 +583,22 @@ export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink
       pts[k]!, pts[k + 1]!, pts[k + 2]!, margin, room.branch, at, opt.clearH?.(at) ?? CLEAR_H, 160, opt.below ?? BELOW_WATER_OK,
     );
   };
-  const slit = rows[0]!.section.slitAfter;
-  const skip = (r0: number, c0: number) => (row: number, col: number): boolean => {
-    const i = r0 + row;
-    const j = c0 + col;
+  const slit = rows[0]?.section.slitAfter ?? -1;
+  const omitted = (i: number, j: number): boolean => {
     if (j === slit) return true;
     return blockedAt(i, j) || blockedAt(i + 1, j) || blockedAt(i, j + 1) || blockedAt(i + 1, j + 1)
       || clear.blockedQuad(pts, cols, i, j, 0.3, room.branch, rows[i]!.s, opt.clearH?.(rows[i]!.s) ?? CLEAR_H, opt.below ?? BELOW_WATER_OK);
   };
+  return { s0, s1, segs, rows, cols, pts, wys, margin, omitted };
+}
+
+/** Sweep the shell of a route into `sink`: banded ice, with neon ribs. Quads that touch another channel's clear volume are left out. */
+export function buildShell(ctx: BuildContext, clear: Clearance, room: Room, sink: Sink, opt: ShellOptions): ShellStats {
+  const { s0, s1, segs, rows, cols, pts, wys, margin, omitted } = shellGrid(ctx, clear, room, opt);
+  const stats: ShellStats = { triangles: 0, rows: rows.length, minCeilingM: Infinity, s0, s1 };
+  if (rows.length < 2) return stats;
+  for (const r of rows) stats.minCeilingM = Math.min(stats.minCeilingM, r.section.minCeilingM);
+  const skip = (r0: number, c0: number) => (row: number, col: number): boolean => omitted(r0 + row, c0 + col);
   // column runs of one paint group (extended by one column so neighbouring runs share their edge)
   const groups = rows[0]!.section.verts.map((v) => v.group);
   const runs: Array<[number, number, 0 | 1 | 2 | 3]> = [];

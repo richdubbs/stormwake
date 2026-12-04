@@ -15,6 +15,7 @@
 import * as THREE from 'three/webgpu';
 import type { WorldState } from '../../../../core/contracts';
 import { smoothstep } from '../../../../core/math';
+import { createTrackSample } from '../../../../core/types';
 import { GeoBuilder } from '../../kit/GeoBuilder';
 import { fbm3 } from '../../kit/noise';
 import type { BuildContext } from '../../kit/types';
@@ -25,9 +26,10 @@ import { secretExits } from '../terrainStyle';
 import { buildHallDetail, hangIcicle } from './detail';
 import { MouthWall, fissure, layFissures } from './doorway';
 import { buildMassif, gridFacing } from './exterior';
+import { horn } from './headland';
 import {
-  ICE, Owned, OwnSink, addLights, buildEdges, buildShell, crossingS, cullAsRoom, makeProp, roomGate, roomMaterials, wallFrame,
-  type Clearance, type RoomBuilder, type ShellOptions,
+  ICE, Owned, OwnSink, addLights, buildEdges, buildShell, crossingS, cullAsRoom, makeProp, roomGate, roomMaterials, shellGrid, wallFrame,
+  type Clearance, type Room, type RoomBuilder, type ShellOptions,
 } from './kit';
 
 /** The fissure: height of its top over the water and its width at the foot, m. */
@@ -58,8 +60,11 @@ export const buildCalvingFlank: RoomBuilder = (ctx, room, shared) => {
   const gorge = sink.meshes(ctx, 'frost:flank:gorge', own);
   // its walls are freshly broken ice, celled and deep blue: in the pale streaked ice of the other halls they showed from the loop
   // as a striped rectangle cut out of the cliff
-  for (const mesh of gorge) if (mesh.name.endsWith(':hall')) mesh.material = courseIce(ctx).soffit;
+  for (const mesh of gorge) if (mesh.name.endsWith(':hall')) mesh.material = courseIce(ctx).rift;
   gate.watch(gorge);
+  const relief = flutes(ctx, shared.clear, room, shell);
+  own.group(relief, ctx.root);
+  gate.watch(relief.children);
   addLights(ctx, room, 3, { gate, intensity: 1500 });
 
   // the glacier face over the doorway window and over the way out: the permanent cliff, and the plugs that stand in both openings
@@ -221,11 +226,76 @@ function tornEdges(ctx: BuildContext, clear: Clearance, faces: readonly MouthWal
     backSkin(face, behind);
   }
   return makeProp('frost:flank:torn', [
-    { builder: behind, material: courseIce(ctx).soffit, terrain: true },
+    { builder: behind, material: courseIce(ctx).rift, terrain: true },
     { builder: ice, material: ctx.kit.terrainMaterial('yachtWhite'), terrain: true },
     { builder: snow, material: ctx.kit.terrainMaterial('plaster'), terrain: true },
     { builder: jambs, material: courseIce(ctx).drape, terrain: true },
   ]);
+}
+
+/**
+ * The gorge's own walls are tall sheets some eight metres to a facet: pinnacles of ice stand up them from under the water and runs
+ * of melt that froze hang from high on them, every few metres on both sides. Where a wall stops to let another channel through,
+ * its end was a straight cut from the water to the brim: broken ice stands down it.
+ */
+function flutes(ctx: BuildContext, clear: Clearance, room: Room, shell: ShellOptions): THREE.Group {
+  const rnd = ctx.rng('frost:flank:flutes');
+  const ice = new GeoBuilder();
+  const q = createTrackSample();
+  const grid = shellGrid(ctx, clear, room, shell);
+  const { rows, cols, pts } = grid;
+  // the three quads of each wall, foot first: columns of a gorge's section run right top to foot, floor, left foot to top
+  for (const [wall, upright, brim] of [[2, 2, 0], [cols - 4, cols - 3, cols - 1]] as const) {
+    for (let i = 0; i + 2 < rows.length; i++) {
+      const here = !grid.omitted(i, wall);
+      if (here === !grid.omitted(i + 1, wall)) continue;
+      const row = i + 1;
+      const p = (j: number): number => (row * cols + j) * 3;
+      const water = grid.wys[row * cols + upright]!;
+      const top = pts[p(brim) + 1]!;
+      const along = rows[row]!;
+      ice.waterY = water;
+      drape(ice, {
+        x: pts[p(upright)]!, z: pts[p(upright) + 2]!, ax: -along.rz, az: along.rx, width: 4.4 + rnd() * 1.8,
+        top: (t) => top + 0.4 - Math.abs(t) * (0.6 + rnd()), low: water - 0.9, foot: true, radius: 1.15 + rnd() * 0.35, depth: 1,
+        seed: 1201 + i * 31 + wall, waterY: water, rows: 10, seg: 6,
+      });
+    }
+  }
+  const sparse = ctx.quality === 'low' ? 2 : ctx.quality === 'medium' ? 1.45 : 1;
+  const free = (x: number, y: number, z: number, s: number, r: number): boolean => !clear.blockedByOthers(x, y, z, r, room.branch, s);
+  for (const side of [-1, 1] as const) {
+    let k = side > 0 ? 0 : 1;
+    for (let s = 5 + rnd() * 5; s < room.length - 6; s += (5.5 + rnd() * 5) * sparse, k++) {
+      ctx.spline.sampleAt(room.branch, s, 0, q);
+      const water = q.cy + side * q.halfWidth * q.bankTan;
+      // (`past` the wall's own line: the wall's broken skin lies from there to a couple of metres further out)
+      const at = (past: number): [number, number] => {
+        const u = side * (q.halfWidth + 1.6 + past);
+        return [q.cx + q.rx * u, q.cz + q.rz * u];
+      };
+      ice.waterY = water;
+      if (k % 2 === 0) {
+        const r = 0.8 + rnd() * 0.6;
+        const [x, z] = at(r + 0.35);
+        const high = 7 + rnd() * 15;
+        if (free(x, water + 2, z, s, r * 2) && free(x, water + high, z, s, r * 1.5)) {
+          horn(ice, x, z, water - 2, water + high, r * 0.8, (s * 13) | 0, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5, 8, 7);
+        }
+      } else {
+        const [x, z] = at(0.7);
+        const top = water + 15 + rnd() * 8;
+        const low = water + 5 + rnd() * 6;
+        if (free(x, low, z, s, 2.4) && free(x, top, z, s, 2.4)) {
+          drape(ice, {
+            x, z, ax: q.tx, az: q.tz, width: 2.4 + rnd() * 2.6, top: (t) => top - Math.abs(t) * 0.5, low, foot: false,
+            radius: 0.7 + rnd() * 0.35, depth: 0.6, seed: 733 + k * 17 + side, waterY: water, rows: 7, seg: 5,
+          });
+        }
+      }
+    }
+  }
+  return makeProp('frost:flank:flutes', [{ builder: ice, material: courseIce(ctx).drape, terrain: true }]);
 }
 
 /**

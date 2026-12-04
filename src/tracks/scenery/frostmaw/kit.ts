@@ -336,6 +336,8 @@ export interface FrostShared {
   readonly drapeLit: THREE.Material;
   /** The underside of the vault's great shelf: celled, fractured ice with no streak running over it (through kit.customTerrain). */
   readonly soffit: THREE.Material;
+  /** The same ice on the upright walls of the calved gorge, its cells stood on end and runs of melt down it. */
+  readonly rift: THREE.Material;
 }
 
 const sharedByKit = new WeakMap<object, FrostShared>();
@@ -371,6 +373,7 @@ export function shared(ctx: BuildContext): FrostShared {
     drape: owned.own(drapeIceMaterial()),
     drapeLit: owned.own(drapeIceMaterial('frostmaw:caveDrape', 2.1)),
     soffit: owned.own(soffitIceMaterial()),
+    rift: owned.own(soffitIceMaterial('frostmaw:rift', true)),
     atlas: owned.own(paintAtlasMaterial()),
     deck: owned.own(clearIceMaterial('frostmaw:deckIce', false)),
     floe: owned.own(floeTopMaterial()),

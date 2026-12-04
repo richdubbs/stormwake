@@ -778,22 +778,30 @@ export function drapeIceMaterial(name = 'frostmaw:drapeIce', glow = 1): THREE.Me
  * The underside of a great overhang of glacier ice: broken into cells each of its own blue with pale healed fractures between them,
  * no streak running any one way over it, light pooled in it where it is clearest, snow on whatever turns up and a dark wet foot.
  */
-export function soffitIceMaterial(name = 'frostmaw:soffit'): THREE.MeshStandardNodeMaterial {
+export function soffitIceMaterial(name = 'frostmaw:soffit', upright = false): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
   m.name = name;
   const n: Node = T.normalWorldGeometry;
   const w = shore();
-  const cell: Node = tri(t.ice, 23, 23, 0.37);
-  const small: Node = tri(t.ice, 8.5, 8.5, 0.71);
+  // (on a wall the cells stand on end: round ones with a pale web between them read as crazy paving)
+  const cell: Node = tri(t.ice, upright ? 17 : 23, upright ? 44 : 23, 0.37);
+  const small: Node = tri(t.ice, upright ? 7 : 8.5, upright ? 21 : 8.5, 0.71);
   const wide: Node = tri(t.ice, 67, 67, 0.15).a;
   const tone: Node = T.saturate(cell.r.mul(0.42).add(small.r.mul(0.2)).add(wide.mul(0.62)).sub(0.14));
   let ice: Node = T.mix(col('#12486f'), col('#2b78a8'), T.smoothstep(0.18, 0.45, tone));
   ice = T.mix(ice, col('#62aed2'), T.smoothstep(0.48, 0.72, tone));
   ice = T.mix(ice, col('#b8e2f2'), T.smoothstep(0.74, 0.94, tone));
   // fractures: a web of broad pale ones healed shut, hairs inside the cells
-  ice = T.mix(ice, col('#cdeefa'), T.smoothstep(0.38, 0.78, cell.g).mul(0.62));
+  ice = T.mix(ice, col('#cdeefa'), T.smoothstep(0.38, 0.78, cell.g).mul(upright ? 0.24 : 0.62));
   ice = T.mix(ice, col('#0f3c62'), T.smoothstep(0.42, 0.8, small.g).mul(0.38));
+  if (upright) {
+    // melt runs down it in places: deep grooves with a pale frozen bead beside them (everywhere alike they ruled it like a fence)
+    const run: Node = tri(t.ice, 13, 58, 0.52).b;
+    const here: Node = T.smoothstep(0.34, 0.66, cell.a.mul(0.6).add(wide.mul(0.4)));
+    ice = T.mix(ice, col('#0a2c4e'), T.smoothstep(0.55, 0.8, run).mul(here).mul(0.58));
+    ice = T.mix(ice, col('#a9dcf1'), T.smoothstep(0.42, 0.24, run).mul(here).mul(0.26));
+  }
   const snowMask: Node = T.smoothstep(0.48, 0.62, n.y.add(wide.sub(0.5).mul(0.3)));
   let albedo: Node = T.mix(ice, col(ICE_PAL.snow), snowMask);
   const hn: Node = w.h.add(wide.sub(0.5).mul(1.6));
@@ -1028,7 +1036,9 @@ export function poolFoamMaterial(time: { value: number }, name = 'frostmaw:poolF
   const white: Node = T.saturate(burst.mul(0.6).add(lace.mul(0.55)).add(body.mul(0.45)).sub(0.36));
   const holed: Node = T.smoothstep(0.2, 0.52, white);
   m.colorNode = T.mix(T.vec3(0.42, 0.64, 0.82), T.vec3(0.74, 0.86, 0.95), white);
-  m.opacityNode = T.saturate(body.mul(holed.mul(0.8).add(0.12)).add(body.mul(body).mul(0.3))).mul(T.float(1).sub(T.smoothstep(0.6, 0.98, r))).mul(0.7);
+  // (thinner right under the camera, where a scrap of it a few metres long read as a solid white blot)
+  const close: Node = T.mix(0.45, 1.0, T.smoothstep(12.0, 38.0, T.length(T.cameraPosition.sub(p))));
+  m.opacityNode = T.saturate(body.mul(holed.mul(0.8).add(0.12)).add(body.mul(body).mul(0.3))).mul(T.float(1).sub(T.smoothstep(0.6, 0.98, r))).mul(0.7).mul(close);
   return m;
 }
 
