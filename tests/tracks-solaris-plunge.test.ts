@@ -86,14 +86,20 @@ function get(q: QualityPreset, terrain: boolean): Built {
   return b;
 }
 
+/**
+ * Ultra ceiling. Raised from 70k for the art pass: the plunge cheeks (maquis blanket, fractured limestone, trees and
+ * shrubs on the terraces, about 10k) stop the 45 m walls reading as flat horizontal stripes.
+ */
+const ULTRA_LIMIT = 78000;
+
 describe('solaris plunge: budgets and registrations', () => {
-  it('stays within 70k triangles at ultra and well below that at medium (real terrain, with the aqueduct drop)', () => {
+  it('stays within 78k triangles at ultra and well below that at medium (real terrain, with the aqueduct drop)', () => {
     const u = get('ultra', true);
     const m = get('medium', true);
     const ultra = u.kitTris + u.dynamicTris;
     const medium = m.kitTris + m.dynamicTris;
     expect(ultra).toBeGreaterThan(15000);
-    expect(ultra).toBeLessThanOrEqual(70000);
+    expect(ultra).toBeLessThanOrEqual(ULTRA_LIMIT);
     expect(medium).toBeLessThan(ultra * 0.8);
     expect(medium).toBeLessThanOrEqual(50000);
   });
@@ -104,13 +110,13 @@ describe('solaris plunge: budgets and registrations', () => {
     // one waterfall source per spill ribbon on top of the plunge steps and the pool
     expect(b.rt.waterfalls.length).toBeGreaterThanOrEqual(14);
     expect(b.kitTris).toBeGreaterThan(40000);
-    expect(b.kitTris + b.dynamicTris).toBeLessThanOrEqual(70000);
+    expect(b.kitTris + b.dynamicTris).toBeLessThanOrEqual(ULTRA_LIMIT);
   });
 
   it('also stays within budget when there is no terrain at all (everything reads as a drop)', () => {
     const drop = get('ultra', false);
     const total = drop.kitTris + drop.dynamicTris;
-    expect(total).toBeLessThanOrEqual(70000);
+    expect(total).toBeLessThanOrEqual(ULTRA_LIMIT);
     expect(drop.root.getObjectByName('plunge:water')).toBeTruthy();
     // arcade + parapet add a lot of masonry on top of the wall skins
     expect(drop.kitTris).toBeGreaterThan(get('ultra', true).kitTris * 0.5);
@@ -118,7 +124,8 @@ describe('solaris plunge: budgets and registrations', () => {
 
   it('registers mist volumes, waterfall ambience, lights and one dynamic part', () => {
     const b = get('ultra', true);
-    expect(b.rt.dynamics.length).toBe(1);
+    // the sector's own part, plus the disposer of the course paint set the cheek planting draws from
+    expect(b.rt.dynamics.length).toBe(2);
     expect(b.rt.mist.length).toBeGreaterThanOrEqual(10);
     for (const v of b.rt.mist) {
       expect(v.radius).toBeGreaterThan(0);
@@ -244,7 +251,7 @@ describe('solaris plunge: clearance from every channel', () => {
 describe('solaris plunge: dynamic part, world states and disposal', () => {
   it('updates for null and every catastrophe phase without allocating or throwing', () => {
     const b = get('ultra', true);
-    const part = b.rt.dynamics[0]!;
+    const part = b.rt.dynamics[b.rt.dynamics.length - 1]!; // the sector's part is registered last
     const world = {
       time: 0, mode: 'arcade' as const, leaderLap: 1, leaderMainS: 0,
       pickupReadyAt: new Float64Array(0), destroyed: new Uint8Array(0), hazardReadyAt: new Float64Array(0), gateOpen: new Float32Array(0),

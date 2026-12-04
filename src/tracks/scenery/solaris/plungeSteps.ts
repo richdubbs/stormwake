@@ -10,6 +10,9 @@ import * as THREE from 'three/webgpu';
 import type { ClothPlacement } from '../kit/fx';
 import type { BuildContext } from '../kit/types';
 import { cheekRun, type FallRow } from './plungeWater';
+import { shrub } from './worldFlora';
+import { P, paintAt } from './worldPaint';
+import { rock } from './plungeRock';
 import { fbm3 } from '../kit/noise';
 import {
   blob, edgeX, edgeY, edgeZ, groundMax, HALF_PI, LF, MAIN, stationAt, TAU,
@@ -20,6 +23,10 @@ export interface DropInfo { sTop: number; sBot: number; yTop: number; yBot: numb
 
 export const PLUNGE_S0 = 3563;
 export const PLUNGE_S1 = 3800;
+/** Where side cascades run down the cheeks (the cheek planting keeps clear of them). */
+export const CASCADES: ReadonlyArray<{ s: number; side: 1 | -1 }> = [
+  { s: 3604, side: -1 }, { s: 3668, side: 1 }, { s: 3722, side: -1 }, { s: 3752, side: 1 },
+];
 
 /** The five (or however many) drops of the main line between the crest and the pool, from the spline itself. */
 export function findDrops(ctx: BuildContext): DropInfo[] {
@@ -223,10 +230,7 @@ function crest(sec: Sector): void {
  */
 function cascades(sec: Sector, rnd: () => number): void {
   const { ctx } = sec;
-  const spots: Array<{ s: number; side: 1 | -1 }> = [
-    { s: 3604, side: -1 }, { s: 3668, side: 1 }, { s: 3722, side: -1 }, { s: 3752, side: 1 },
-  ];
-  for (const sp of spots) {
+  for (const sp of CASCADES) {
     const st = stationAt(ctx, sp.s);
     const ey = edgeY(st, sp.side);
     const surf = (du: number): number => ctx.ground.heightAt(edgeX(st, sp.side, du), edgeZ(st, sp.side, du));
@@ -291,7 +295,9 @@ function cascades(sec: Sector, rnd: () => number): void {
 
 function cheekRocks(sec: Sector, rnd: () => number): void {
   const { ctx } = sec;
-  const count = Math.round(26 * ctx.q.density);
+  const count = Math.round(22 * ctx.q.density);
+  const c = ctx.frame(MAIN, 3690, 0);
+  const anchor = { x: c.x, z: c.z };
   let n = 0;
   for (let attempt = 0; attempt < count * 12 && n < count; attempt++) {
     const s = PLUNGE_S0 + 4 + rnd() * (PLUNGE_S1 - PLUNGE_S0 - 6);
@@ -305,11 +311,18 @@ function cheekRocks(sec: Sector, rnd: () => number): void {
     const ey = edgeY(st, side);
     if (g < ey + 0.2 || g > ey + 24) continue;
     if (groundMax(ctx, x, z, 1.2) - g > 0.8) continue;
-    const b = ctx.kit.surface('mossRock', x, z);
-    blob(b, new THREE.Matrix4().compose(
-      new THREE.Vector3(x, g + r * 0.2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * TAU, 0)),
-      new THREE.Vector3(r * 1.3, r * 0.8, r),
-    ), n * 3 + 1, ctx.q.detail > 0.8 ? 8 : 6, 5, 0.3);
+    const yaw = rnd() * TAU;
+    if (ctx.q.density >= 0.75) {
+      // a split limestone block with scrub growing out of its lee (the painted course material)
+      const at = { ctx, x: anchor.x, z: anchor.z };
+      rock(paintAt(ctx, P.crag, at.x, at.z), x, g + r * 0.2, z, r * 1.25, r * 0.85, r, rnd, yaw, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3);
+      if (rnd() < 0.6) shrub(at, x + Math.cos(yaw) * r * 0.8, g, z + Math.sin(yaw) * r * 0.8, r * 0.55, rnd);
+    } else {
+      blob(ctx.kit.surface('mossRock', x, z), new THREE.Matrix4().compose(
+        new THREE.Vector3(x, g + r * 0.2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+        new THREE.Vector3(r * 1.3, r * 0.8, r),
+      ), n * 3 + 1, 6, 5, 0.3);
+    }
     n++;
   }
 }

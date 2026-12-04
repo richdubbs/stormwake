@@ -16,6 +16,7 @@
 import * as THREE from 'three/webgpu';
 import type { DynamicPart, SceneryModule } from '../kit/types';
 import { buildCanal } from './plungeCanal';
+import { buildCheeks } from './plungeCheeks';
 import { buildCove } from './plungeCove';
 import { instancedFx, newFallSets, Owner, type Sector } from './plungeKit';
 import { foamRibbonMaterial } from './plungeFx';
@@ -38,7 +39,8 @@ export const buildPlunge: SceneryModule = (ctx) => {
   const rainbowSrc = fx.rainbowArc({ radius: 20, thickness: 2.4, intensity: 0.6 });
 
   buildCanal(sec);
-  buildSteps(sec);
+  const steps = buildSteps(sec);
+  buildCheeks(sec, steps.drops);
   buildPool(sec);
   buildCove(sec);
 
