@@ -313,7 +313,10 @@ function flyBassRamp(index: number, hull: BoatId, boost: boolean, offsetBeats: n
   });
   const b = rig.boats[0]!;
   const lipS = source.s + source.length / 2;
-  placeBoat(rig, source.s - 110, source.u, boost ? 150 : 120);
+  // the organ ramp stands right of centre on a bending run-in: this pilot chases a point on its lane and drifts outward at
+  // speed (13 m at 180 kt), so it aims mid-channel to arrive on the deck, as a person who sees the ramp does by steering
+  const lane = source.u > 20 ? source.u : 0;
+  placeBoat(rig, source.s - 110, lane, boost ? 150 : 120);
   b.fuel = boost ? 12 : 0;
   const run: RampRun = {
     ramp: source.s === RIDE_LANDMARKS.heartRamp.s ? 'heart' : 'organ', hull, boost, phase: offsetBeats, flown: false, air: 0, clear: 0, edge: -99, tumbled: false, resets: 0,
@@ -326,9 +329,9 @@ function flyBassRamp(index: number, hull: BoatId, boost: boolean, offsetBeats: n
   let clear = 0;
   for (let i = 0; i < 14 / FIXED_DT; i++) {
     const s = b.sample.mainS;
-    spline.sampleAt(0, s + 40, source.u, ahead);
-    const tx = ahead.cx + ahead.rx * source.u - b.position.x;
-    const tz = ahead.cz + ahead.rz * source.u - b.position.z;
+    spline.sampleAt(0, s + 40, lane, ahead);
+    const tx = ahead.cx + ahead.rx * lane - b.position.x;
+    const tz = ahead.cz + ahead.rz * lane - b.position.z;
     const fx = -Math.sin(b.yaw);
     const fz = -Math.cos(b.yaw);
     input.steer = Math.max(-1, Math.min(1, Math.atan2(fx * tz - fz * tx, fx * tx + fz * tz) * 4));

@@ -149,7 +149,7 @@ function mainLoopLayout(): TrackLayout {
   const bass = { rest: 1.2, offsetBeats: 0 };
   const ramps: RampDef[] = [
     { branch: 0, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 22, height: 3.6, kind: 'wood', beat: bass },
-    { branch: 0, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 20, length: 30, height: 3.6, kind: 'wood', beat: bass },
+    { branch: 0, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 20, length: 30, height: 3.6, kind: 'wood', yawDeg: -4, beat: bass },
     { branch: 0, s: RIDE_LANDMARKS.lip.s, u: 0, width: 40, length: 32, height: 2.4, kind: 'stone' },
   ];
   const pickups: TrackLayout['pickups'] = [];

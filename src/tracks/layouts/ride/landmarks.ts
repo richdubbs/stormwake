@@ -168,7 +168,7 @@ export const RIDE_LANDMARKS = {
   cacheRose: { branch: 0, s: 2860, side: -1, event: 'smashable', note: 'Cache (section 3, three of three): barricade on the Rose Window slide\'s left wall, two crimson pods behind.' },
 
   // 10 Organ Nave
-  organRamp: { branch: 0, s: 2897, u: 7, h: 0, event: 'ramp', note: 'Bass ramp 20 wide x 30 long, rest 2.4 m, peak 4.2 m, right of centre so that it shares no water with the fallen pipe. Needs about 200 m of gentle water after it.' },
+  organRamp: { branch: 0, s: 2897, u: 7, h: 0, event: 'ramp', note: 'Bass ramp 20 wide x 30 long, rest 2.4 m, peak 4.2 m, right of centre so that it shares no water with the fallen pipe, aimed 4 deg left into the Bell Tower bend. Needs about 200 m of gentle water after it.' },
   monoliths: { branch: 0, s: 2877, s1: 3200, note: 'Live-FFT equalizer monoliths, the nave and on outside the tower to about s 3200.' },
   rampOrgan: { branch: 0, s: 2917.4, u: -17.8, h: 0, event: 'ramp', note: 'Secret H, The Organ Pipes: fallen-pipe ramp, exists only after The Drop (lap 2 and 3).' },
   mouthOrgan: { branch: 0, s: 2950, s1: 3000, side: -1, event: 'fork', note: 'Secret H doorway on the left (east); the route does not exist on lap 1. Ledge from s 2956, u -18, 4 m up.' },
