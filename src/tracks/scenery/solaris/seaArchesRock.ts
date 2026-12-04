@@ -11,6 +11,8 @@
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { fbm3, ridged3 } from '../kit/noise';
 import { hash1, type SeaState, type Sec, TAU, clampN, lerp, sstep } from './seaArchesCommon';
+import { SEA_AX, SEA_AZ } from './seaArchesTrees';
+import { P, paintAt } from './worldPaint';
 
 export type { Sec } from './seaArchesCommon';
 
@@ -209,6 +211,8 @@ export interface StackSpec {
   style?: 'tower' | 'spire' | 'mesa' | 'fin' | 'bell';
   /** Sideways bend of the axis (fraction of r). */
   bend?: number;
+  /** Skin the mass with the course's fissured crag paint (vertical rain gullies, scrub on the ledges) instead of terrain limestone. */
+  crag?: boolean;
 }
 
 export function buildStack(st: SeaState, sp: StackSpec, rng: () => number): void {
@@ -260,7 +264,7 @@ export function buildStack(st: SeaState, sp: StackSpec, rng: () => number): void
     secs.push(sec(yTop + dome * Math.sin(a), rl * Math.cos(a), 1));
   }
   st.occupied.push({ x: sp.x, z: sp.z, r: Math.max(sp.r, sp.r * (sp.ratio ?? 1)) * 1.15 + 3 });
-  const b = st.rock(sp.x, sp.z);
+  const b = sp.crag ? paintAt(st.ctx, P.crag, SEA_AX, SEA_AZ) : st.rock(sp.x, sp.z);
   buildTube(st, b, secs, {
     cols, exp: sp.exp ?? (style === 'mesa' ? 4.2 : style === 'fin' ? 3.6 : style === 'spire' ? 2.6 : 3.2), seed: sp.seed,
     strataAmp: sp.strataAmp ?? (style === 'spire' ? 0.6 : sp.coarse ? 1.15 : 1.5), strataH: bedH, rough: sp.rough ?? 2.0, angRough: style === 'tower' || style === 'bell' ? 0.2 : 0.12,
