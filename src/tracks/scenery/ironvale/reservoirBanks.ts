@@ -1,8 +1,8 @@
 /**
  * Ironvale reservoir BANKS. The generic terrain pass leaves one long, even face of rock all round the reservoir and the
  * island inside its U; this turns it into the engineered shore of a hydro reservoir: a toe revetment with a rusted
- * sheet-pile tide band, buttress fins and sodium marker lamps along the waterline, concrete ribs and sprayed-concrete
- * panels climbing the slope, a rusted raw-water main on saddles, culverts that still pour, and a row of work lamps on
+ * sheet-pile tide band, buttress fins and sodium marker lamps along the waterline, rows of rock-anchor heads up the
+ * slope, a rusted raw-water main on saddles, culverts that still pour, and a row of work lamps on
  * the rim. Everything hugs the terrain at or beyond the shore line, well outside every channel.
  */
 import * as THREE from 'three/webgpu';
@@ -118,42 +118,13 @@ export function buildBanks(ctx: BuildContext, rig: Rig, owner: Owner): void {
     if (safe(pts, a.water)) g.grid(2, section.length, pts, { flip: side < 0 });
   };
 
-  /**
-   * The slope at (s, side) from `from` out to `reach` beyond the face, reduced to `n` points that keep its corners: sampled
-   * every 0.75 m, then the worst-fitting sample is added until n are used. Returns [distance, ground height] pairs.
-   */
-  const profile = (s: number, side: 1 | -1, face: number, base: number, from: number, reach: number, n: number): Array<[number, number]> => {
-    const fine: Array<[number, number]> = [];
-    let prev = base;
-    for (let dd = from; dd <= reach + 0.01; dd += 0.75) {
-      const g0 = ground(s, side, face + dd);
-      prev = Math.max(base, g0 > -500 ? g0 : prev);
-      fine.push([dd, prev]);
-      if (prev - base > 24 && dd > from + 6) break; // over the rim: the strip ends on the first of the flat
-    }
-    const keep = [0, fine.length - 1];
-    while (keep.length < n) {
-      let worst = -1;
-      let err = -1;
-      for (let k = 0; k + 1 < keep.length; k++) {
-        const a = fine[keep[k]!]!;
-        const b = fine[keep[k + 1]!]!;
-        for (let j = keep[k]! + 1; j < keep[k + 1]!; j++) {
-          const p = fine[j]!;
-          const e = Math.abs(p[1] - (a[1] + ((b[1] - a[1]) * (p[0] - a[0])) / (b[0] - a[0] || 1)));
-          if (e > err) { err = e; worst = j; }
-        }
-      }
-      if (worst < 0) break;
-      keep.push(worst);
-      keep.sort((a, b) => a - b);
-    }
-    while (keep.length < n) keep.push(keep[keep.length - 1]!);
-    return keep.map((k) => fine[k]!);
+  /** distance beyond the face at which the slope reaches height `h` above the water (-1: it never does) */
+  const slopeAt = (s: number, side: 1 | -1, face: number, level: number, h: number): number => {
+    for (let dd = 1.6; dd <= 40; dd += 0.5) if (ground(s, side, face + dd) >= level + h) return dd;
+    return -1;
   };
 
   for (const side of [1, -1] as const) {
-    const rnd = ctx.rng(`reservoir:bank:${side}`);
     const list = stations(ctx, side, step, clear);
     const everyFin = Math.max(1, Math.round(22 / step));
     const everyRib = Math.max(1, Math.round(24 / step));
@@ -183,36 +154,26 @@ export function buildBanks(ctx: BuildContext, rig: Rig, owner: Owner): void {
         const lz = c.z + inZ * 0.8;
         const ax = -inZ * 0.55;
         const az = inX * 0.55;
-        rig.e('#ffb23a', 3.2).grid(2, 2, [lx + ax, st.water + 3.65, lz + az, lx + ax, st.water + 4.15, lz + az, lx - ax, st.water + 3.65, lz - az, lx - ax, st.water + 4.15, lz - az], { flip: false });
+        rig.e('#ffb23a', 3.2).grid(2, 2, [lx + ax, st.water + 3.65, lz + az, lx + ax, st.water + 4.15, lz + az, lx - ax, st.water + 3.65, lz - az, lx - ax, st.water + 4.15, lz - az], { flip: true });
       }
 
-      // ── up the slope ──
+      // ── up the slope: staggered rows of rock-anchor heads, each with the rust it has bled ──
+      // (long lofted ribs and sheets broke into pale shards wherever the cliff folds, so everything up here is a small,
+      // self-contained piece seated in the face)
       if (i % everyRib === 0) {
-        // concrete rib climbing from the coping until the face runs out
-        const pts: number[] = [];
-        const n = dens >= 0.7 ? 6 : 5;
-        const line = profile(st.s, side, st.d, st.water + 4.6, 1.6, 22 + rnd() * 8, n);
-        for (const [dd, y] of line) {
-          for (const [ds, lift] of [[-1.4, -2.4], [-1.2, 0.9], [1.2, 0.9], [1.4, -2.4]] as const) {
-            const p = at(st.s + ds, side, st.d + dd - 0.35, y + lift);
-            pts.push(p.x, p.y, p.z);
-          }
+        const rows = (i / everyRib) % 2 === 0 ? [14.5, 21] : [17.8];
+        for (const h of rows) {
+          const dd = slopeAt(st.s, side, st.d, st.water, h);
+          if (dd < 0) continue;
+          const p = at(st.s, side, st.d + dd - 0.2, st.water + h, new THREE.Vector3());
+          if (clear(p.x, st.water, p.z) < 1.6) continue;
+          rig.g('concrete').boxAt(p.x, p.y, p.z, 1.5, 1.35, 1.35, yaw);
+          const sx = p.x + inX * 0.8;
+          const sz = p.z + inZ * 0.8;
+          const ax = -inZ * 0.16;
+          const az = inX * 0.16;
+          rig.g('rustSteel', false).grid(2, 2, [sx + ax, p.y - 2.9, sz + az, sx + ax, p.y + 0.2, sz + az, sx - ax, p.y - 2.9, sz - az, sx - ax, p.y + 0.2, sz - az], { flip: true });
         }
-        if (safe(pts, st.water)) rig.g('concrete').grid(n, 4, pts, { flip: side > 0 });
-      }
-      if (i % (everyRib * 2) === 1 && nx?.ok) {
-        // a panel of sprayed concrete pinned over the bad rock between two ribs
-        const pts: number[] = [];
-        const s1 = st.s + step * everyRib * 0.9;
-        const reach = 9 + rnd() * 10;
-        for (let r = 0; r < 3; r++) {
-          const ss = st.s + ((s1 - st.s) * r) / 2;
-          for (const [dd, y] of profile(ss, side, st.d, st.water + 5.2, 1.8, reach, 5)) {
-            const p = at(ss, side, st.d + dd - 0.25, y + 0.45);
-            pts.push(p.x, p.y, p.z);
-          }
-        }
-        if (safe(pts, st.water)) rig.g('concrete').grid(3, 5, pts, { flip: side < 0 });
       }
 
       // raw-water main: find where the slope reaches pipe level
