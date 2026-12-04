@@ -125,9 +125,10 @@ describe('every Synesthesia ramp launches', () => {
 });
 
 describe('a long approach reaches the heart ramp on the water', () => {
-  // The belly's bank used to roll out so late and so fast that a boat coming from far back left the water before the ramp and
-  // sailed over it into nothing: 43 % of the runs from 200 m back left from the ramp's own deck.
-  for (const runUp of [70, 130, 200, 300, 400, 600]) {
+  // The water before the whale's mouth used to throw a boat coming from far back over the ramp into nothing: a bank that
+  // rolled out late and fast (43 % of the runs from 200 m back left from the ramp's own deck), then a flat shelf with a sharp
+  // fall at the jaws (57 % from 250 m back).
+  for (const runUp of [70, 130, 200, 220, 250, 280, 300, 400, 600]) {
     it(`from ${runUp} m back, at least 90 % of the runs fly off the ramp's own deck`, () => {
       const runs: Run[] = [];
       for (const speedKt of [75, 95, 115]) {
