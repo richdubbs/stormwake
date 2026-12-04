@@ -258,6 +258,14 @@ function buildPipe(sw: Sw): void {
     const x = f0.x + f0.rx * sgn * (hw + 0.2);
     ctx.kit.surface('concrete', f0.x, f0.z).boxAt(x, f0.y + 0.5, (f0.z + f1.z) / 2, 0.9, 1.4, f1.z - f0.z + 0.4);
     ctx.kit.surface('hazard', f0.x, f0.z, false).boxAt(x - sgn * 0.0, f0.y + 1.25, (f0.z + f1.z) / 2, 0.95, 0.12, f1.z - f0.z + 0.45);
+    // side girder closing the slot between the kerb and the underside plate (one looked in at a black void there)
+    const zm = (f0.z + f1.z) / 2;
+    const len = f1.z - f0.z + 0.4;
+    ctx.kit.surface('concrete', f0.x, f0.z).boxAt(x, f0.y - 1.8, zm, 0.5, 3.2, len);
+    const out = x + Math.sign(x - f0.x) * 0.28;
+    ctx.kit.surface('rustSteel', f0.x, f0.z).boxAt(out, f0.y - 3.2, zm, 0.14, 0.4, len);
+    for (let k = 0; k <= 4; k++) ctx.kit.surface('rustSteel', f0.x, f0.z).boxAt(out, f0.y - 1.7, f0.z + (k / 4) * (f1.z - f0.z), 0.12, 3.0, 0.34);
+    for (const t of [0.375, 0.875]) ctx.kit.emissive(EMI.amber[0], EMI.amber[1], f0.x, f0.z).boxAt(out, f0.y - 1.1, f0.z + t * (f1.z - f0.z), 0.1, 0.26, 1.1);
   }
 }
 
