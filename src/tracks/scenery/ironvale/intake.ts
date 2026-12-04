@@ -29,7 +29,7 @@ export const buildIntake: SceneryModule = (ctx) => {
   parts.push(rig);
   for (const run of runs) {
     buildRibs(env, run, mats);
-    buildRoof(env, run);
+    buildRoof(env, run, mats);
     buildWalls(env, run, mats);
     buildOverhead(env, run, mats);
     buildRibLights(env, run, pools, rig, decals);
