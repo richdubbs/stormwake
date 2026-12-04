@@ -17,7 +17,11 @@ import { buildTrackRuntime } from '../src/tracks/buildTrackRuntime';
 import { getTrackLayout } from '../src/tracks/layouts';
 import { FROST_CATASTROPHE } from '../src/tracks/layouts/frostmaw/landmarks';
 import { cascadeStats } from '../src/tracks/scenery/frostmaw/cascade';
+import { FROSTMAW_GAMEPLAY } from '../src/tracks/scenery/frostmaw/gameplay';
+import { frostmawModules } from '../src/tracks/scenery/frostmaw';
 import { frostmawTerrainStyle } from '../src/tracks/scenery/frostmaw/terrainStyle';
+import { scanLanes, sightProbe } from './frostmaw-lanes';
+import { frostHalls, hallAir } from '../src/tracks/scenery/frostmaw/secrets/halls';
 import { voronoiEdges } from '../src/tracks/scenery/frostmaw/fjord';
 import { glacierStats } from '../src/tracks/scenery/frostmaw/glacier';
 import { LUMINANCE_FLOOR, PAINTS, PAL, relLuma } from '../src/tracks/scenery/frostmaw/kit';
@@ -25,9 +29,11 @@ import { ICE_REACH } from '../src/tracks/scenery/frostmaw/shipIce';
 import { COAT, COATS, SHIP_TONES } from '../src/tracks/scenery/frostmaw/shipPaint';
 import { markerStats } from '../src/tracks/scenery/frostmaw/markers';
 import { BLAZE_LEAD, BUOY_SPACING, POST_GAP_MAX, SPACING, maxPostGap, planMarkers } from '../src/tracks/scenery/frostmaw/plan';
+import { createRampPose, rampSurfaceHeight } from '../src/tracks/ramps';
 import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import { buildCoverageMask, seaLevelOf } from '../src/water/WaterMeshBuilder';
 import { TrackSpline } from '../src/tracks/TrackSpline';
-import type { LightSource } from '../src/tracks/scenery/kit/types';
+import type { BuildContext, LightSource, SceneryModule } from '../src/tracks/scenery/kit/types';
 import type { TrackRuntime } from '../src/tracks/scenery/runtime/TrackRuntime';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
@@ -107,13 +113,16 @@ describe('frostmaw terrain style: what it consumes from ./secrets/omit', () => {
 
   it('with the real secrets module: the main branch is never omitted, and the skips are exactly its mouths (if it has any)', async () => {
     const real = (await import(OMIT)) as Record<string, unknown>;
-    const { frostmawTerrainStyle } = await styleWith(null);
+    const { frostmawTerrainStyle, LOCK_FLUSH_M } = await styleWith(null);
     const fn = real['frostmawSecretMouths'];
     const mouths: readonly Mouth[] = typeof fn === 'function' ? (fn as () => readonly Mouth[])() : [];
     // a hole in the main water channel is never intended: branch 0 is built by the generic terrain everywhere
     for (let s = 0; s <= L; s += 25) expect(frostmawTerrainStyle.omitRow!(0, s), `main s ${s}`).toBe(false);
     const skips = frostmawTerrainStyle.skips(layout, spline);
-    expect(skips).toHaveLength(mouths.length);
+    // past its mouth the Lock Cut runs flush against the loop: no wall is built between the two waters
+    const lock = mouths.find((m) => m.key === 'lock')!;
+    expect(skips).toHaveLength(mouths.length + 1);
+    expect(skips[mouths.length]).toEqual({ branch: 0, s0: lock.s1, s1: lock.s1 + LOCK_FLUSH_M, side: lock.side });
     mouths.forEach((m, i) => {
       expect(skips[i]).toEqual({ branch: 0, s0: m.s0, s1: m.s1, side: m.side });
       expect(m.s1).toBeGreaterThan(m.s0);
@@ -216,6 +225,73 @@ describe('frostmaw terrain: the cavern keeps its air clear of the cliffs below i
 });
 
 // ───────────────────────────── the marker plan: where the lights go ─────────────────────────────
+
+// ───────────────────────────── no channel's wall, prism or massif in any channel's water ─────────────────────────────
+
+describe('frostmaw lanes: nothing solid of the course stands in the water of any branch', () => {
+  /** The terrain and every course module (sectors and hidden routes; the layout's own obstacles, ramps and gates are not here). */
+  function course(): { meshes: THREE.Mesh[]; dispose(): void } {
+    const rt = createBuildContext({ layout, spline: new TrackSpline(layout.branches), materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
+    buildChannelTerrain(rt.ctx);
+    for (const module of frostmawModules) module(rt.ctx);
+    const flat = new THREE.Group();
+    rt.kit.flush(flat);
+    for (const c of [...flat.children]) rt.root.add(c);
+    rt.root.updateMatrixWorld(true);
+    const meshes: THREE.Mesh[] = [];
+    rt.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      // light and water effects are not solid; the Flank's plugs stand in its way on purpose until the glacier calves
+      if (m.isMesh && !(m as THREE.InstancedMesh).isInstancedMesh && !/Beam|Shaft|splash|fall|[Ff]oam|spray|mist|aurora|steam|:plug/.test(m.name)) meshes.push(m);
+    });
+    return { meshes, dispose: () => { for (const d of rt.dynamics) d.dispose(); rt.kit.dispose(); rt.fx.dispose(); } };
+  }
+
+  it('probes along and across every branch at boat heights and finds no triangle (the icebreaker and its bergs are obstacles)', () => {
+    const built = course();
+    // what stands in a lane on purpose: the icebreaker over the layout's barge row, the calving's icebergs, the reef lip posts
+    const planned = [
+      ...layout.obstacles.filter((o) => o.kind === 'barge' || o.catastrophe).map((o) => ({ at: spline.sampleAt(o.branch, o.s, o.u, createTrackSample()), u: o.u, r: o.radius + 9 })),
+      ...layout.ramps.filter((r) => r.kind === 'reef').map((r) => ({ at: spline.sampleAt(r.branch, r.s, r.u, createTrackSample()), u: r.u, r: Math.hypot(r.width, r.length) / 2 + 3 })),
+    ].map((p) => ({ x: p.at.cx + p.at.rx * p.u, z: p.at.cz + p.at.rz * p.u, r: p.r }));
+    const stray = scanLanes(spline, built.meshes).filter((h) => !planned.some((p) => Math.hypot(p.x - h.x, p.z - h.z) < p.r));
+    const report = stray.slice(0, 12).map((h) => `branch ${h.branch} s ${h.s.toFixed(0)} u ${h.u.toFixed(1)} h ${h.h}: ${h.mesh}`);
+    expect(stray.length, report.join(String.fromCharCode(10))).toBe(0);
+    built.dispose();
+  }, T);
+
+  it('looks about from inside every hidden hall and sees no snow of the open country standing in its air', () => {
+    const built = course();
+    const see = sightProbe(built.meshes);
+    const inside = hallAir(layout, spline);
+    const q = createTrackSample();
+    const stray: string[] = [];
+    let looks = 0;
+    for (const hall of frostHalls(layout, spline)) {
+      for (let s = hall.span[0] + 8; s < hall.span[1] - 4; s += 7) {
+        for (const k of [-0.5, 0, 0.5]) {
+          spline.sampleAt(hall.branch, s, 0, q);
+          const u = q.halfWidth * k;
+          spline.sampleAt(hall.branch, s, u, q);
+          const eye = new THREE.Vector3(q.cx + q.rx * u, q.y + 3.5, q.cz + q.rz * u);
+          for (const side of [-1, 1]) {
+            for (const [ahead, up] of [[0, 0.02], [0, 0.35], [0, 0.8], [1, 0.05], [1, 0.3], [2.2, 0.15]] as const) {
+              const dir = new THREE.Vector3(q.rx * side + q.tx * ahead, up, q.rz * side + q.tz * ahead).normalize();
+              const h = see(eye, dir, 90);
+              looks++;
+              if (h && h.mesh.startsWith('kit:terrain:plaster') && inside(h.x, h.y, h.z)) {
+                stray.push(`${hall.key} s ${s.toFixed(0)} u ${u.toFixed(0)} sees ${h.mesh} at ${h.x.toFixed(0)},${h.y.toFixed(0)},${h.z.toFixed(0)}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(looks).toBeGreaterThan(1500);
+    expect(stray.length, stray.slice(0, 12).join(String.fromCharCode(10))).toBe(0);
+    built.dispose();
+  }, T);
+});
 
 describe('frostmaw marker plan (the black-cobalt water needs lit edges)', () => {
   const plan = planMarkers(spline);
@@ -386,6 +462,109 @@ function buildAt(quality: 'high' | 'low'): Built {
   return { runtime, names, sources, triangles };
 }
 
+// ───────────────────────────── the course's own bodies for the gameplay objects ─────────────────────────────
+
+describe('frostmaw gameplay bodies keep the physics shapes', () => {
+  /** One module of the course's own gameplay set, built alone, every catastrophe over. */
+  function bodies(module: SceneryModule): { meshes: THREE.Mesh[]; ctx: BuildContext; dispose(): void } {
+    const rt = createBuildContext({ layout, spline: new TrackSpline(layout.branches), materials: createFlatMaterialLibrary(), quality: 'ultra', bus: new EventBus() });
+    module(rt.ctx);
+    const flat = new THREE.Group();
+    rt.kit.flush(flat);
+    for (const c of [...flat.children]) rt.root.add(c);
+    rt.root.updateMatrixWorld(true);
+    const meshes: THREE.Mesh[] = [];
+    const visit = (o: THREE.Object3D): void => {
+      if (o.userData['nonSolid'] === true) return;
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !(m as THREE.InstancedMesh).isInstancedMesh) meshes.push(m);
+      for (const c of o.children) visit(c);
+    };
+    visit(rt.root);
+    return { meshes, ctx: rt.ctx, dispose: () => { for (const d of rt.dynamics) d.dispose(); rt.kit.dispose(); rt.fx.dispose(); } };
+  }
+
+  /** Highest surface under (x, z); -Infinity when nothing is there. */
+  function topAt(meshes: readonly THREE.Mesh[], x: number, z: number): number {
+    let best = -Infinity;
+    const a = new THREE.Vector3(); const b = new THREE.Vector3(); const c = new THREE.Vector3();
+    for (const mesh of meshes) {
+      const g = mesh.geometry;
+      if (!g.boundingSphere) g.computeBoundingSphere();
+      const ball = g.boundingSphere!.clone().applyMatrix4(mesh.matrixWorld);
+      if (Math.hypot(ball.center.x - x, ball.center.z - z) > ball.radius) continue;
+      const pos = g.getAttribute('position');
+      const idx = g.getIndex();
+      const n = idx ? idx.count : pos.count;
+      for (let i = 0; i < n; i += 3) {
+        a.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+        b.fromBufferAttribute(pos, idx ? idx.getX(i + 1) : i + 1).applyMatrix4(mesh.matrixWorld);
+        c.fromBufferAttribute(pos, idx ? idx.getX(i + 2) : i + 2).applyMatrix4(mesh.matrixWorld);
+        const den = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+        if (Math.abs(den) < 1e-9) continue;
+        const w0 = ((b.z - c.z) * (x - c.x) + (c.x - b.x) * (z - c.z)) / den;
+        const w1 = ((c.z - a.z) * (x - c.x) + (a.x - c.x) * (z - c.z)) / den;
+        const w2 = 1 - w0 - w1;
+        if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+        best = Math.max(best, w0 * a.y + w1 * b.y + w2 * c.y);
+      }
+    }
+    return best;
+  }
+
+  it('draws every ramp with its top surface on the physics wedge (<= 5 cm), catastrophe ramps included', () => {
+    const built = bodies(FROSTMAW_GAMEPLAY.ramps!);
+    const ids = new Set(layout.catastrophes.map((c) => c.id));
+    const bad: string[] = [];
+    let samples = 0;
+    layout.ramps.forEach((def, i) => {
+      if (def.catastrophe && !ids.has(def.catastrophe)) return;
+      const pose = createRampPose(def, spline);
+      for (let a = 0; a < 9; a++) {
+        for (let b = 0; b < 9; b++) {
+          const along = ((a + 0.5) / 9 - 0.5) * def.length * 0.96;
+          const across = ((b + 0.5) / 9 - 0.5) * def.width * 0.96;
+          const x = pose.x + pose.fx * along + pose.rx * across;
+          const z = pose.z + pose.fz * along + pose.rz * across;
+          const want = rampSurfaceHeight(pose, x, z);
+          const got = topAt(built.meshes, x, z);
+          if (!(Math.abs(got - want) <= 0.05) && bad.length < 10) bad.push(`ramp ${i} ${def.kind} at along ${along.toFixed(1)} across ${across.toFixed(1)}: drawn ${got.toFixed(3)}, wedge ${want.toFixed(3)}`);
+          samples++;
+        }
+      }
+    });
+    expect(samples).toBeGreaterThan(0);
+    expect(bad, bad.join('\n')).toHaveLength(0);
+    built.dispose();
+  }, T);
+
+  it('fills every standing obstacle cylinder and stays near its height', () => {
+    const built = bodies(FROSTMAW_GAMEPLAY.obstacles!);
+    const bad: string[] = [];
+    const v = new THREE.Vector3();
+    layout.obstacles.forEach((def, i) => {
+      // the calving's icebergs are the glacier module's, the barge row stands for the icebreaker
+      if (def.catastrophe || def.kind === 'barge') return;
+      const at = built.ctx.frame(def.branch, def.s, def.u, def.h ?? 0);
+      const x = at.x; const z = at.z;
+      let top = -Infinity; let reach = 0;
+      for (const m of built.meshes) {
+        const pos = m.geometry.getAttribute('position');
+        for (let k = 0; k < pos.count; k++) {
+          v.fromBufferAttribute(pos, k).applyMatrix4(m.matrixWorld);
+          const d = Math.hypot(v.x - x, v.z - z);
+          if (d > def.radius * 1.35) continue;
+          top = Math.max(top, v.y - at.y);
+          reach = Math.max(reach, d);
+        }
+      }
+      if (!(top <= def.height + 0.8 && top >= def.height * 0.8 && reach >= def.radius * 0.8)) bad.push(`obstacle ${i} ${def.kind}: top ${top.toFixed(2)} of ${def.height}, reach ${reach.toFixed(2)} of ${def.radius}`);
+    });
+    expect(bad, bad.join('\n')).toHaveLength(0);
+    built.dispose();
+  }, T);
+});
+
 describe('frostmaw scenery, built', () => {
   const a = buildAt('high');
 
@@ -539,7 +718,9 @@ describe('frostmaw icebreaker stands on the layout\'s barge row', () => {
       for (let i = 0; i < p.count; i++) {
         v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld); // the turning radar is built round its own mast
         const { s, u } = flat(v.x, v.z);
-        if (ice && (s < from - 2 || s > to + 2 || u > uMean + halfBeam + 4 || u < uMean - halfBeam - 4)) continue; // the wake swells
+        // pale ice beside her only: not the wake swells, nor (3 m, not further, on her far side) the ice block that foots the
+        // course's lamp post on the bank 3.7 m outboard of her quarter
+        if (ice && (s < from - 2 || s > to + 2 || u > uMean + halfBeam + 4 || u < uMean - halfBeam - 3)) continue;
         out.push({ s, u, h: v.y - mid.cy, ice, floe: coat ? FLOE_COATS.includes(Math.round(coat.getX(i))) : false });
       }
     });
@@ -611,6 +792,32 @@ describe('frostmaw icebreaker stands on the layout\'s barge row', () => {
     expect(beam, 'metres from the centre line toward the channel').toBeLessThanOrEqual(halfBeam + 0.05);
     expect(first).toBeGreaterThanOrEqual(from - 0.05);
     expect(last).toBeLessThanOrEqual(to + 0.05);
+  });
+});
+
+// ───────────────────────────── water ─────────────────────────────
+
+describe('frostmaw water', () => {
+  it('takes the horizon sheet under the corners that bank down below sea level, so it never covers their low side', () => {
+    expect(TRACK_BY_ID.frostmaw.optics.sinkBankedSea).toBe(true);
+    const spline = new TrackSpline(getTrackLayout('frostmaw').branches);
+    const sea = seaLevelOf(spline);
+    const mask = buildCoverageMask(spline, sea, 768, true);
+    const texel = mask.extent / mask.size;
+    const q = createTrackSample();
+    let checked = 0;
+    for (let s = 0; s < spline.mainLength; s += 10) {
+      spline.sampleAt(0, s, 0, q);
+      const u = (q.bankTan > 0 ? -1 : 1) * q.halfWidth * 0.7;
+      spline.sampleAt(0, s, u, q);
+      if (q.y > sea - 1.5) continue;
+      const x = Math.floor((q.cx + q.rx * u - mask.originX) / texel);
+      const z = Math.floor((q.cz + q.rz * u - mask.originZ) / texel);
+      // what the sheet is told to get under there is no higher than the water itself (a texel's slack)
+      expect(mask.data[(z * mask.size + x) * 4 + 3], `main s ${s}`).toBeLessThan(q.y + 1);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(10);
   });
 });
 

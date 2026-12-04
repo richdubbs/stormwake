@@ -60,13 +60,18 @@ export function buildChannelTerrain(
   if (!(model instanceof TerrainModel)) throw new Error('buildChannelTerrain: ctx was not made by createBuildContext');
   const style = styleOverride ?? styleFor(ctx.id);
   model.seaLevel = style.seaLevel;
+  const materials = style.materials?.();
+  if (materials) {
+    ctx.kit.setTerrainMaterials(materials);
+    ctx.addDynamic({ update() { /* static */ }, dispose() { for (const m of Object.values(materials)) m.dispose(); } });
+  }
   const q = ctx.q;
   // sector:budget: medium / low tessellate coarser than before (9.5 / 6 / 9 and 13 / 5 / 7: now 14 / 4 / 6 and 16 / 4 / 5) for the 350k triangle budget on medium
   const step = q.quality === 'ultra' ? 6 : q.quality === 'high' ? 7.5 : q.quality === 'medium' ? 14 : 16;
   // a course may tessellate its cross-section its own way (Kowloon hides its walls behind a city and its bed under black water)
-  const own = style.crossSection?.(q.quality);
-  const Ns = own?.Ns ?? (q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 4 : 4);
-  const Nf = own?.Nf ?? (q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 6 : 5);
+  const cross = style.crossSection?.(q.quality);
+  const Ns = cross?.Ns ?? (q.quality === 'ultra' ? 9 : q.quality === 'high' ? 8 : q.quality === 'medium' ? 4 : 4);
+  const Nf = cross?.Nf ?? (q.quality === 'ultra' ? 13 : q.quality === 'high' ? 11 : q.quality === 'medium' ? 6 : 5);
 
   const t0 = performance.now();
   style.prepare?.(ctx.layout, ctx.spline);
@@ -100,7 +105,7 @@ export function buildChannelTerrain(
   const emitter = new Emitter(ctx.kit, model.ground, model.cover);
   if (debug) emitter.debug = debug;
   const dist = new DistanceField(stations, style.fill ? 1800 : 500, 48, style.fillRegion === 'inside');
-  const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf }, skips, tunnelStyles, model.skylights);
+  const channels = buildChannels(ctx, style, stations, dist, emitter, { Ns, Nf, relief: q.quality === 'ultra' || q.quality === 'high' }, skips, tunnelStyles, model.skylights);
   const t2 = performance.now();
   buildTunnels(ctx, model, style, stations, emitter, channels.floors, (x, z) => style.land(x, z, dist.at(x, z), dist.inside(x, z)), channels.faces);
   const t3 = performance.now();

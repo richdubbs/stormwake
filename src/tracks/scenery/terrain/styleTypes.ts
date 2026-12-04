@@ -49,6 +49,8 @@ export interface WallSpec {
   batter: number;
   /** 0..1 variation of stratum thickness. */
   uneven: number;
+  /** rise: how steeply a ledge's run climbs, metres per metre (default 0.12, a flat shelf that catches the light as a level line). */
+  tread?: number;
   material: MaterialKind;
   /** Material from stratum index `upperFrom` upward (and the far land). Equal to `material` for one kind. */
   upperMaterial: MaterialKind;
@@ -103,6 +105,8 @@ export interface FloorQuery { branch: number; s: number; mainS: number; hw: numb
 export interface TunnelStyle {
   material: MaterialKind;
   floorMaterial: MaterialKind;
+  /** Opt-in: the material of the exterior skin and the portal lips when it differs from the interior (default `material`). */
+  skinMaterial?: MaterialKind;
   /** Where the vault starts, as a fraction of the roof height (walls below it are vertical). */
   spring: number;
   /** Roof/wall noise amplitude (m); the roof never drops below 0.9 x the nominal height at the centre-line. */
@@ -162,6 +166,11 @@ export interface TerrainStyle {
    */
   depthAt?(layout: TrackLayout, branch: number, s: number, length: number, depth: number): number;
   readonly seaLevel: number;
+  /**
+   * Opt-in: the course's own materials for some terrain kinds, used for everything built with those kinds in this course's
+   * runtime (the terrain pass disposes them with the runtime). Absent: every kind is the material library's.
+   */
+  materials?(): Partial<Record<MaterialKind, THREE.Material>>;
   /** Absolute y of an open water plane that lies under raised channels (Solaris' sea); absent when there is none (Ironvale). */
   readonly seaSurface?: number;
   /**
@@ -190,8 +199,32 @@ export interface TerrainStyle {
   shellOpen?(x: number, y: number, z: number): boolean;
   /** False where a channel's floor must not get a mirrored underside / outer skirt although it is over lower ground (alt-line mouths). */
   undersideAt?(branch: number, s: number): boolean;
+  /**
+   * Opt-in: how many of the outermost land columns of the wall are not drawn along the interval starting at `s` (0 = all of
+   * them are; 1 = the long apron out to the far field). Beside a raised or neighbouring route such a column is carved down under
+   * that channel, or stands up behind its own hill, and shows as a long thin sail or a flat wing in the sky.
+   */
+  skirtless?(branch: number, side: -1 | 1, s: number): number;
+  /**
+   * Opt-in: true for a point inside a hollow the course builds for itself (the air of a cave hall). A wall quad that passes
+   * through one is not drawn above the foot of the wall, or the land of a bend's inner side folds back into the hall as flat
+   * sheets and beams. Called after `prepare`.
+   */
+  hollow?(x: number, y: number, z: number): boolean;
   /** Called once per terrain build, before anything else: styles that need the layout / spline (alt-line mouths) read it here. */
   prepare?(layout: TrackLayout, spline: TrackSpline): void;
+  /**
+   * Opt-in (high and above): finer relief on some wall faces. Where `split` answers more than 1 for the interval starting at `s`,
+   * the face (water to crest) is drawn with that many rows per interval and each vertex pushed AWAY from the channel by `offset`
+   * metres (never negative: the channel is never narrowed). The ground index follows the finer face; the cover index and the land
+   * past the crest keep the plain one.
+   */
+  relief?: {
+    /** How many strata of the face (from the water) are refined; the face above joins the plain profile. */
+    readonly strata: number;
+    split(branch: number, side: -1 | 1, s: number): number;
+    offset(branch: number, side: -1 | 1, s: number, x: number, y: number, z: number, h: number, ox: number, oz: number): number;
+  };
   /** Extra station rows (branch distances) the style wants exactly, so its design hand-overs start on a row. */
   stationBreaks?(branch: number): readonly number[];
   /** Ranges where a sector module builds its own wall: the generic wall is omitted there. */
@@ -231,6 +264,8 @@ export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): Wa
   out.hill = l(a.hill, b.hill);
   out.batter = l(a.batter, b.batter);
   out.uneven = l(a.uneven, b.uneven);
+  if (a.tread !== undefined || b.tread !== undefined) out.tread = l(a.tread ?? 0.12, b.tread ?? 0.12);
+  else delete out.tread;
   const src = t < 0.5 ? a : b;
   out.material = src.material;
   out.upperMaterial = src.upperMaterial;

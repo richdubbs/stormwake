@@ -133,9 +133,10 @@ function fillRise(spec: WallSpec, env: ProfileEnv, d: { [i: number]: number }, h
     const dTop = Math.max(0, dd + lean * dz + bulge * 0.4);
     const hMid = hh + 0.55 * dz;
     const hTop = hh + dz;
-    tmpD.push(dMid, dTop, dTop + run); tmpH.push(hMid, hTop, hTop + 0.12 * run);
+    const climb = (spec.tread ?? 0.12) * run;
+    tmpD.push(dMid, dTop, dTop + run); tmpH.push(hMid, hTop, hTop + climb);
     dd = dTop + run;
-    hh = hTop + 0.12 * run;
+    hh = hTop + climb;
     rawTop = hh;
   }
   const scale = (Hc - h[4]!) / Math.max(0.1, rawTop - h[4]!);

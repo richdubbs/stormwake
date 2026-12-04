@@ -16,6 +16,7 @@ import { buildPickups } from './pickups';
 import { buildRamps } from './ramps';
 import { buildRings } from './rings';
 import { buildStartGantry } from './startGantry';
+import { FROSTMAW_GAMEPLAY } from '../frostmaw/gameplay';
 
 export const GAMEPLAY_THEME: Readonly<Record<PlayableTrackId, 'solaris' | 'industrial' | 'neon'>> = {
   solaris: 'solaris', ironvale: 'industrial', synesthesia: 'neon',
@@ -31,5 +32,7 @@ export const buildGameplayVisuals: SceneryModule = (ctx) => {
     gates: buildGates, curtains: buildCurtains, boosters: buildBoosters,
   };
   const set = GAMEPLAY_THEME[ctx.id] === 'neon' ? NEON_GAMEPLAY_BUILDERS : shared;
-  for (const slot of GAMEPLAY_SLOTS) set[slot](ctx);
+  // opt-in per course: a course may bring its own bodies for some slots (same layout inputs, same behaviour)
+  const own = ctx.id === 'frostmaw' ? FROSTMAW_GAMEPLAY : null;
+  for (const slot of GAMEPLAY_SLOTS) (own?.[slot] ?? set[slot])(ctx);
 };

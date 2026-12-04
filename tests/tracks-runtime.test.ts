@@ -101,6 +101,15 @@ describe.each(IDS)('%s runtime', (id) => {
       ultra: { draws: 48, tris: 330_000 }, high: { draws: 44, tris: 240_000 },
       medium: { draws: 40, tris: 150_000 }, low: { draws: 36, tris: 100_000 },
     };
+    // Frostmaw after its art overhaul, about 5 % over what it measures (ultra 376k, high 314k, medium 168k in 46 draws, low
+    // 150k): the glacier faces stand in fracture columns (high and above), and its broken ice (arches, bergs, pillars, the walls'
+    // gullies and ledges, hidden halls, the rubble along their kerbs) reads the water line, so it carries aWaterY and counts here.
+    if (id === 'frostmaw') {
+      terrainBounds.ultra.tris = 395_000;
+      terrainBounds.high.tris = 330_000;
+      Object.assign(terrainBounds.medium, { draws: 49, tris: 177_000 });
+      Object.assign(terrainBounds.low, { draws: 42, tris: 158_000 });
+    }
     for (const q of ['ultra', 'high', 'medium', 'low'] as const) {
       const t0 = performance.now();
       const { runtime, spline } = make(id, q);

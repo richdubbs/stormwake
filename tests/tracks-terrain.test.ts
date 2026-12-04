@@ -323,6 +323,9 @@ describe.each(IDS)('%s terrain', (id) => {
           const water = sm.cy + side * sm.halfWidth * sm.bankTan;
           // where another channel's mouth overlaps this wall (junctions) the wall is cut away on purpose
           if (grid.others(x, z, br, s).length > 0 || grid.others(sm.cx + sm.rx * side * (sm.halfWidth + 6), sm.cz + sm.rz * side * (sm.halfWidth + 6), br, s).length > 0) continue;
+          // inside a hall the course builds for itself (TerrainStyle.hollow: Frostmaw's cave halls) the generic wall is not drawn
+          // above its foot, and this index holds the terrain pass alone: the hall's own ice is the wall there
+          if (styleFor(id).hollow?.(x, water + 2, z)) continue;
           b.index.hits(x, z, hits);
           probes++;
           const top = hits.length ? Math.max(...hits) : -1000;

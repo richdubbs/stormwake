@@ -328,7 +328,7 @@ export function buildTunnels(
       for (const [a, b] of segmentRows(R, () => 0, (i) => rows[r0 + i]!.s, chunkOf, 240)) {
         const mid = rows[r0 + ((a + b) >> 1)]!;
         emitter.add({ rows: R, cols: nc, pts: skinTop, wys: sw2 }, {
-          r0: a, r1: b, c0: 0, c1: nc - 1, flip: false, kind: ts.material, cx: mid.cx, cz: mid.cz, label: `skin t${ti}`, cover: false,
+          r0: a, r1: b, c0: 0, c1: nc - 1, flip: false, kind: ts.skinMaterial ?? ts.material, cx: mid.cx, cz: mid.cz, label: `skin t${ti}`, cover: false,
           skip: skinSkip,
         });
       }
@@ -412,7 +412,7 @@ export function buildTunnels(
       }
       const lw = new Float32Array(2 * cols).fill(wys[i * cols + (cols >> 1)]!);
       emitter.add({ rows: 2, cols, pts: lip, wys: lw }, {
-        r0: 0, r1: 1, c0: 0, c1: cols - 1, flip: end === 1, kind: ts.material, cx: st.cx, cz: st.cz, ground: false, cover: false,
+        r0: 0, r1: 1, c0: 0, c1: cols - 1, flip: end === 1, kind: ts.skinMaterial ?? ts.material, cx: st.cx, cz: st.cz, ground: false, cover: false,
       });
     }
     // register the roof in the ground index through the emitter (done above); nothing else to do

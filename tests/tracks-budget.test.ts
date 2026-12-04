@@ -441,8 +441,13 @@ const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
  * (265 to 329) is above the ceiling at extreme, ultra and high because about 90 of its meshes are the shared fragments of
  * 20 breakables and about 40 the shared ramp / obstacle / fx visuals (market stalls, bus wrecks, the railcar): written reason.
  * Measured (kit, meshes, total triangles k, draws median/p95, view triangles k median/p95):
- *   frostmaw extreme 44 240 556 65/96 463/491, ultra 44 245 556 56/86 459/481, high 44 245 469 56/86 381/404,
- *            medium 120 323 319 53/81 111/162, low 100 303 280 47/66 113/152
+ *   frostmaw extreme 36 235 783 60/85 636/679, ultra 36 236 783 53/78 628/674, high 35 235 684 52/77 546/590,
+ *            medium 90 286 440 48/73 160/214, low 85 282 390 43/67 140/183
+ * Frostmaw's triangle limits were raised twice for its art overhaul (the owner asked for every part of the course to be reviewed
+ * and remodelled), to about 3 % over the new numbers. First: fracture columns in the glacier faces on high and above, broken ice
+ * and rock in the hidden routes and on the quay, meltwater currents. Second: the walls' outcrops, gullies and hoods, the vault's
+ * broken headland, the remodelled falls, ramps, calving, pillars, buoys and lock gate. Draw calls stay inside the earlier
+ * limits; the whole course is now up to about 15 % over Kowloon in triangles and under the product ceiling at every preset.
  *   kowloon  extreme 36 265 684 59/118 595/653, ultra 37 269 684 49/87 588/650, high 37 269 595 49/87 507/566,
  *            medium 95 327 429 51/89 156/239, low 93 329 355 44/74 125/187
  *   caldera  extreme 29 214 580 57/80 502/525, ultra 32 220 580 49/64 499/519, high 30 218 500 49/63 424/446,
@@ -457,12 +462,16 @@ const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
 // high 545k -> 560k, and the medium p95 view 179k -> 185k (medium draws each ship as one chunk, so the whole of it counts
 // wherever it is in the frame; ultra and high put the crumbs in a mesh that leaves the frame at 260 m). Low is unchanged.
 // Measured then (extreme / ultra, high, medium, low): totals 638k, 551k, 359k, 308k; p95 view medium 182k.
+// MERGE of the art overhaul with those ships: the row keeps the art overhaul's figures, the higher of the two sides in every
+// field, and nothing was raised in the merge. THE COMBINED COURSE IS OVER THEM (measured: totals 917k / 917k, 828k, 527k, 457k;
+// p95 view 763k / 754k, 674k, 240k, 198k): the ships add about 80k, and the art overhaul on its own already measured 837k, 749k,
+// 489k, 430k (its last rounds were not re-measured). Totals are 14 to 17 % over, too wide to raise or trim away in a merge.
 const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
-  extreme: { kitMeshes: 48, meshes: 264, triangles: 644000, drawsMedian: 65, drawsP95: 106, trisMedian: 510000, trisP95: 540000 },
-  ultra: { kitMeshes: 48, meshes: 270, triangles: 644000, drawsMedian: 62, drawsP95: 95, trisMedian: 505000, trisP95: 530000 },
-  high: { kitMeshes: 48, meshes: 270, triangles: 560000, drawsMedian: 62, drawsP95: 95, trisMedian: 420000, trisP95: 445000 },
-  medium: { kitMeshes: 120, meshes: 340, triangles: 363000, drawsMedian: 58, drawsP95: 90, trisMedian: 123000, trisP95: 185000 },
-  low: { kitMeshes: 100, meshes: 330, triangles: 308000, drawsMedian: 52, drawsP95: 74, trisMedian: 125000, trisP95: 168000 },
+  extreme: { kitMeshes: 48, meshes: 264, triangles: 806000, drawsMedian: 65, drawsP95: 106, trisMedian: 655000, trisP95: 700000 },
+  ultra: { kitMeshes: 48, meshes: 270, triangles: 806000, drawsMedian: 62, drawsP95: 95, trisMedian: 647000, trisP95: 694000 },
+  high: { kitMeshes: 48, meshes: 270, triangles: 705000, drawsMedian: 62, drawsP95: 95, trisMedian: 563000, trisP95: 608000 },
+  medium: { kitMeshes: 120, meshes: 340, triangles: 454000, drawsMedian: 58, drawsP95: 90, trisMedian: 165000, trisP95: 221000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 402000, drawsMedian: 52, drawsP95: 74, trisMedian: 145000, trisP95: 189000 },
 };
 /**
  * KOWLOON, raised after the art overhaul the owner asked for (every building, vehicle and the freighter remodelled as detailed

@@ -150,9 +150,11 @@ function albedoOf(kind: MaterialKind): [number, number, number] {
 
 /**
  * ADDITIVE: the attribute the per-vertex float of a `customTerrain` bucket is written under. `aWaterY` (what terrain, and the
- * tools that look for terrain, know it by) unless the material names another in `userData.vertexFloat`.
+ * tools that look for terrain, know it by) unless the material names another in `userData.vertexFloat` (Kowloon's city code)
+ * or in `userData.indexAttribute` (Frostmaw's paint index).
  */
-const vertexFloatName = (m: THREE.Material): string => (m.userData?.vertexFloat as string | undefined) ?? 'aWaterY';
+const vertexFloatName = (m: THREE.Material): string =>
+  (m.userData?.vertexFloat as string | undefined) ?? (m.userData?.indexAttribute as string | undefined) ?? 'aWaterY';
 
 /** Area-weighted mean of sqrt(2 * triangle area) over an indexed geometry. */
 function meanEdge(geo: THREE.BufferGeometry): number {
@@ -199,6 +201,7 @@ export class SceneKit {
   private far: THREE.Material | null = null;
   private pulseMaterial: THREE.Material | null = null;
   private skin: ((kind: MaterialKind) => THREE.Material | null) | null = null;
+  private terrainOwn: Partial<Record<MaterialKind, THREE.Material>> = {};
 
   constructor(readonly materials: MaterialLibrary, opts: KitOptions = {}) {
     this.chunk = opts.chunk ?? 400;
@@ -222,11 +225,11 @@ export class SceneKit {
   private get(
     matKey: string, label: string, x: number, z: number, material: () => THREE.Material, terrain: boolean, cast: boolean,
     tint: [number, number, number] | null = null, kind: MaterialKind | null = null,
-    pulse: Bucket['pulse'] = null,
+    pulse: Bucket['pulse'] = null, variant = '',
   ): GeoBuilder {
     const cx = Math.floor(x / this.chunk);
     const cz = Math.floor(z / this.chunk);
-    const full = `${matKey}|${cast ? 1 : 0}|${cx}|${cz}`;
+    const full = `${matKey}|${cast ? 1 : 0}|${cx}|${cz}|${variant}`;
     let b = this.buckets.get(full);
     if (!b) {
       b = { builder: new GeoBuilder(), material: material(), matKey, label, terrain, cx, cz, castShadow: cast, tint, albedo: kind ? albedoOf(kind) : null, pulse };
@@ -246,14 +249,22 @@ export class SceneKit {
    * cascade: far-field fills, backdrop islands, distant ridges.
    */
   terrain(kind: MaterialKind, x: number, z: number, castShadow = true): GeoBuilder {
-    const own = this.skin?.(kind);
+    const skin = this.skin?.(kind);
     // a course's own skin keeps its name `kit:terrain:...` and is drawn with its own material at every distance
-    if (own) return this.get(`tk:${kind}`, `terrain:skin-${kind}`, x, z, () => own, true, castShadow);
-    return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => this.materials.terrain(kind), true, castShadow, null, kind);
+    if (skin) return this.get(`tk:${kind}`, `terrain:skin-${kind}`, x, z, () => skin, true, castShadow);
+    const own = this.terrainOwn[kind];
+    // a course's own material keeps its look in the far field too (no flat far-palette colour for it)
+    return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => own ?? this.materials.terrain(kind), true, castShadow, null, own ? null : kind);
   }
 
   /** ADDITIVE (terrain style `surfaceMaterial`): while set, `terrain()` buckets of a kind it answers use that material. */
   setTerrainSkin(skin: ((kind: MaterialKind) => THREE.Material | null) | null): void { this.skin = skin; }
+
+  /** ADDITIVE (opt-in, per course): own materials for some terrain kinds (see TerrainStyle.materials). The kit never disposes them. */
+  setTerrainMaterials(materials: Partial<Record<MaterialKind, THREE.Material>>): void { this.terrainOwn = materials; }
+
+  /** ADDITIVE: the material `terrain(kind)` draws with, for a module that builds its own (gated, animated) terrain-like mesh. */
+  terrainMaterial(kind: MaterialKind): THREE.Material { return this.terrainOwn[kind] ?? this.materials.terrain(kind); }
 
   emissive(color: string, intensity: number, x: number, z: number): GeoBuilder {
     _c.set(color);
@@ -271,9 +282,11 @@ export class SceneKit {
   /**
    * Custom material on terrain-style geometry (adds the aWaterY attribute, which the material may read as any per-vertex float).
    * `castShadow` (ADDITIVE, default true) false keeps a large dressing layer out of the shadow pass.
+   * ADDITIVE: `variant` gives a builder of its own (its own `waterY`, e.g. a palette index) that still merges into the
+   * material's meshes at flush.
    */
-  customTerrain(material: THREE.Material, x: number, z: number, castShadow = true): GeoBuilder {
-    return this.get(`ct:${material.uuid}`, `customTerrain:${material.name || material.type}`, x, z, () => material, true, castShadow);
+  customTerrain(material: THREE.Material, x: number, z: number, castShadow = true, variant = ''): GeoBuilder {
+    return this.get(`ct:${material.uuid}`, `customTerrain:${material.name || material.type}`, x, z, () => material, true, castShadow, null, null, null, variant);
   }
 
   /** Build all buckets into meshes added to `parent`. Safe to call once. */

@@ -717,7 +717,8 @@ export class App implements UIActions {
         const c = curtains[i]!;
         if (c.branch !== sample.branch || race.prevS >= c.s || sample.s < c.s) continue;
         if (Math.abs(sample.u - c.u) > c.width / 2) continue;
-        this.stage.pipeline.addLensWater(1);
+        // (Frostmaw's curtains are thin glacier drips and icicle veils on technical stretches: a splash, not a drenching)
+        this.stage.pipeline.addLensWater(race.world.id === 'frostmaw' ? 0.3 : 1);
         this.stage.vfx.burst('mist', player.position.x, player.position.y + 1.5, player.position.z, 1);
       }
     }

@@ -81,7 +81,7 @@ describe('frostmaw calving: tell, collapse, splash, icebergs', () => {
   const spray = b.find('frostmaw:splashSpray')!;
   const gated = layout.obstacles.filter((o) => o.catastrophe === FROST_CATASTROPHE.id);
   const bergs = gated.map((_, i) => b.find(`frostmaw:berg${i}`)!);
-  const lampSource = b.sources.find((s) => s.spot && s.intensity === 1500 && s.distance === 120)!;
+  const lampSource = b.sources.find((s) => s.spot && s.intensity === 1250 && s.distance === 120)!;
   const world = worldState();
   const cam = cameraAt(FROST_CATASTROPHE.splashS, 18, 70);
   const mist = b.runtime.mistVolumes as MistVolume[];

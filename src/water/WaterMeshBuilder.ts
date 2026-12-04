@@ -867,7 +867,13 @@ export function createHorizonGeometry(
  * Top-down raster of every sea-level ribbon footprint: signed distance to its edge plus the surface
  * attributes of the nearest part, which the horizon sheet uses to meet the ribbons.
  */
-export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 768): CoverageMask {
+export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 768, sinkBanked = false): CoverageMask {
+  // (opt-in) the height the horizon sheet must get under here: the low edge of a corner banked down below sea level
+  const under = (n: Readonly<SplineNode>): number => {
+    if (!sinkBanked) return n.y;
+    const low = n.y - Math.abs(n.bankTan) * n.w;
+    return low < n.y - 0.05 && low < seaLevel - 0.05 ? low : n.y;
+  };
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
@@ -905,7 +911,9 @@ export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 
       const j = isLast ? 0 : i + 1;
       const a = nodes[i]!;
       const c = nodes[j]!;
-      if (Math.min(a.y, c.y) > seaLevel + SEA_BAND) continue;
+      const ya = under(a);
+      const yc = under(c);
+      if (Math.min(ya, yc) > seaLevel + SEA_BAND) continue;
       const reach = Math.max(a.w + skirt[i]!, c.w + skirt[j]!) + MASK_MAX_DISTANCE;
       const x0 = Math.max(0, Math.floor((Math.min(a.x, c.x) - reach - originX) / texel));
       const x1 = Math.min(size - 1, Math.ceil((Math.max(a.x, c.x) + reach - originX) / texel));
@@ -922,7 +930,7 @@ export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 
           const t = raw < 0 ? 0 : raw > 1 ? 1 : raw;
           const dx = px - a.x - abx * t;
           const dz = pz - a.z - abz * t;
-          const y = a.y + (c.y - a.y) * t;
+          const y = ya + (yc - ya) * t;
           if (y > seaLevel + SEA_BAND) continue;
           const sd = Math.sqrt(dx * dx + dz * dz) -
             (a.w + (c.w - a.w) * t + skirt[i]! + (skirt[j]! - skirt[i]!) * t);
@@ -944,7 +952,7 @@ export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 
             data[o + 2] = Math.max(-MASK_MAX_DISTANCE, value);
             data[o + 3] = y;
             open[tz * size + tx] =
-              (openness[i]! + (openness[j]! - openness[i]!) * t) * seaness(y, seaLevel);
+              (openness[i]! + (openness[j]! - openness[i]!) * t) * seaness(a.y + (c.y - a.y) * t, seaLevel);
           }
         }
       }
