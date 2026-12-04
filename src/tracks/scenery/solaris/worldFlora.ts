@@ -24,9 +24,11 @@ const _p = new THREE.Vector3();
 const _s = new THREE.Vector3();
 
 /** An irregular closed lump: a latitude / longitude shell with jittered radii. `rows` x `cols` vertices. */
+const _quad = new Float32Array(12);
+
 export function lump(
   b: GeoBuilder, x: number, y: number, z: number, rx: number, ry: number, rz: number, rnd: Rnd,
-  rows = 4, cols = 7, rough = 0.34, yaw = 0, pitch = 0, roll = 0,
+  rows = 4, cols = 7, rough = 0.34, yaw = 0, pitch = 0, roll = 0, blocky = 0,
 ): void {
   const n = cols - 1;
   for (let i = 0; i < rows; i++) {
@@ -39,14 +41,34 @@ export function lump(
       if (j === 0) first = k;
       if (j === n) k = first;
       const o = (i * cols + j) * 3;
-      _pts[o] = Math.sin(phi) * Math.cos(a) * k;
+      const ring = pole && blocky > 0 ? 0.02 : Math.sin(phi); // a rock's poles stay a hair open: no zero normals
+      _pts[o] = ring * Math.cos(a) * k;
       _pts[o + 1] = Math.cos(phi) * (pole ? 1 : 1 + (k - 1) * 0.6);
-      _pts[o + 2] = Math.sin(phi) * Math.sin(a) * k;
+      _pts[o + 2] = ring * Math.sin(a) * k;
+      if (blocky > 0) {
+        // squared-off flanks and stepped beds: broken limestone, not an egg
+        for (const c of [0, 2]) _pts[o + c] = Math.sign(_pts[o + c]!) * Math.abs(_pts[o + c]!) ** (1 - 0.45 * blocky);
+        const y = _pts[o + 1]!;
+        _pts[o + 1] = y + (Math.round(y * 2.4) / 2.4 - y) * 0.75 * blocky;
+      }
     }
   }
   _e.set(pitch, yaw, roll, 'YXZ');
   _m.compose(_p.set(x, y, z), _q.setFromEuler(_e), _s.set(rx, ry, rz));
-  b.grid(rows, cols, _pts.subarray(0, rows * cols * 3), { closeCols: true }, _m);
+  if (blocky <= 0) {
+    b.grid(rows, cols, _pts.subarray(0, rows * cols * 3), { closeCols: true }, _m);
+    return;
+  }
+  // rock: every facet gets its own normals, so the break lines stay crisp
+  for (let i = 0; i < rows - 1; i++) {
+    for (let j = 0; j < n; j++) {
+      for (let c = 0; c < 4; c++) {
+        const o = ((i + (c >> 1)) * cols + j + (c & 1)) * 3;
+        _quad[c * 3] = _pts[o]!; _quad[c * 3 + 1] = _pts[o + 1]!; _quad[c * 3 + 2] = _pts[o + 2]!;
+      }
+      b.grid(2, 2, _quad, {}, _m);
+    }
+  }
 }
 
 /** A shrub: two or three overlapping clumps sitting on the ground at y. */
@@ -163,7 +185,7 @@ export function crag(
   at: Plot, x: number, y: number, z: number, rx: number, ry: number, rz: number, rnd: Rnd,
   yaw = 0, pitch = 0, roll = 0, rows = 6, cols = 9,
 ): void {
-  lump(g(at, P.crag), x, y, z, rx, ry, rz, rnd, rows, cols, 0.4, yaw, pitch, roll);
+  lump(g(at, P.crag), x, y, z, rx * 0.92, ry, rz * 0.92, rnd, rows, cols, 0.44, yaw, pitch, roll, 1);
 }
 
 export interface CoverSample { x: number; y: number; z: number; cover: number }

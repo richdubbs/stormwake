@@ -124,7 +124,11 @@ function solidMaterial(palette: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const lumps = mx_noise_float(p.mul(0.62));
   const grit = mx_noise_float(p.mul(3.4)).mul(near);
   const gully = smoothstep(0.08, 0.55, fis).mul(mid);
+  // bedding planes: thin dark partings that wander a little, so the rock reads as layered limestone
+  const bed = fract(p.y.mul(0.72).add(mx_noise_float(p.mul(0.19)).mul(0.9)));
+  const parting = step(bed, 0.11).mul(wall).mul(mid);
   let crag: Node = base.mul(lumps.mul(0.42).add(1).add(fine.mul(0.28)).add(grit.mul(0.22)))
+    .mul(mix(float(1), float(0.7), parting))
     .mul(mix(float(1), float(0.68), gully))
     .mul(mix(vec3(1, 1, 1), vec3(1.08, 0.88, 0.67), smoothstep(-0.05, 0.45, big)));
   const scrub = smoothstep(0.42, 0.7, nrm.y.add(mx_noise_float(p.mul(0.42).add(vec3(3, 7, 1))).mul(0.75)));
