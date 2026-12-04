@@ -356,11 +356,15 @@ function arcade(ctx: BuildContext, owned: Owned): void {
           if (lite(ctx)) k.emissive('#6e604b', 0.85).box(F.m(xc, (hArch + archW / 2 - 1.8) / 2, -0.4, OPEN, hArch + archW / 2 + 1.8, 0.06));
         }
         // second tier: merlon parapet above the cornice
-        // (only where it stands clear of the rock: half-buried merlons read as loose blocks)
+        // (only where the bank behind stays low: against a rising cliff they read as loose pale blocks)
         for (let m = 0; m < 2; m++) {
           const mx = xc - OPEN / 4 + m * (OPEN / 2);
-          const behind = F.point(mx, 0, -1.4, fr);
-          if (ctx.ground.heightAt(behind.x, behind.z) - f.y > pierH + 0.9) continue;
+          let high = -Infinity;
+          for (const back of [1.4, 4, 9]) {
+            const q2 = F.point(mx, 0, -back, fr);
+            high = Math.max(high, ctx.ground.heightAt(q2.x, q2.z) - f.y);
+          }
+          if (high > pierH + 0.9) continue;
           L.box(F.m(mx, pierH + 1.4, -0.26, OPEN * 0.34, 1.9, 0.52));
         }
         // lion-head spout on every fourth bay (staggered between the banks)
