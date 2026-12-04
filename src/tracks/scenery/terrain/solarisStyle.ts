@@ -151,6 +151,25 @@ function findGhost(layout: TrackLayout, spline: TrackSpline): void {
   ghostEnd = end;
 }
 
+/**
+ * The air of the Grotto Vault (set by `prepare`). Walls of the infield island folded back across the shortcut's lane
+ * and stood there as sheets of rock that a boat drove straight through; `hollow` keeps that air empty.
+ */
+const GROTTO_AIR = { s0: 12, s1: 508, side: 4, below: 1, above: 36, step: 3 } as const;
+let grottoAir: { x: number; y: number; z: number; r: number }[] = [];
+
+function findGrottoAir(layout: TrackLayout, spline: TrackSpline): void {
+  grottoAir = [];
+  const b = layout.branches.findIndex((br) => /grotto/i.test(br.name));
+  if (b <= 0 || b >= spline.branchCount) return;
+  const sm = createTrackSample();
+  const end = Math.min(GROTTO_AIR.s1, spline.branchInfo(b).length);
+  for (let s = GROTTO_AIR.s0; s <= end; s += GROTTO_AIR.step) {
+    spline.sampleAt(b, s, 0, sm);
+    grottoAir.push({ x: sm.cx, y: sm.cy, z: sm.cz, r: sm.halfWidth + GROTTO_AIR.side });
+  }
+}
+
 export const solarisStyle: TerrainStyle = {
   seaLevel: 0,
   seaSurface: 0,
@@ -158,7 +177,18 @@ export const solarisStyle: TerrainStyle = {
   fill: true,
   fillRegion: 'inside',
 
-  prepare(layout: TrackLayout, spline: TrackSpline): void { findGhost(layout, spline); },
+  prepare(layout: TrackLayout, spline: TrackSpline): void {
+    findGhost(layout, spline);
+    findGrottoAir(layout, spline);
+  },
+
+  hollow(x: number, y: number, z: number): boolean {
+    for (const p of grottoAir) {
+      if (y <= p.y - GROTTO_AIR.below || y >= p.y + GROTTO_AIR.above) continue;
+      if ((x - p.x) * (x - p.x) + (z - p.z) * (z - p.z) < p.r * p.r) return true;
+    }
+    return false;
+  },
 
   stationBreaks(branch: number): readonly number[] { return branch === ghostBranch && ghostEnd > 0 ? [ghostEnd] : []; },
 

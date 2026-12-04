@@ -667,6 +667,36 @@ describe('solaris terrain neighbours', () => {
     expect(probes).toBeGreaterThan(1000);
   }, T);
 
+  it('keeps the Grotto Vault lane open: no sheet of rock stands across the shortcut', () => {
+    const branch = b.layout.branches.findIndex((br) => /grotto/i.test(br.name));
+    expect(branch).toBeGreaterThan(0);
+    for (const m of b.meshes) (m.material as THREE.Material).side = THREE.DoubleSide;
+    const ray = new THREE.Raycaster();
+    const a = createTrackSample();
+    const c = createTrackSample();
+    const from = new THREE.Vector3();
+    const along = new THREE.Vector3();
+    const end = Math.min(500, b.spline.length(branch));
+    const blocked: string[] = [];
+    let rays = 0;
+    for (let s = 14; s + 6 <= end; s += 6) {
+      b.spline.sampleAt(branch, s, 0, a);
+      b.spline.sampleAt(branch, s + 6, 0, c);
+      for (const f of [-0.5, 0.5]) {
+        for (const h of [3, 9]) {
+          from.set(a.cx + a.rx * f * a.halfWidth, a.cy + h, a.cz + a.rz * f * a.halfWidth);
+          along.set(c.cx + c.rx * f * c.halfWidth, c.cy + h, c.cz + c.rz * f * c.halfWidth).sub(from);
+          ray.far = along.length();
+          ray.set(from, along.normalize());
+          rays++;
+          if (ray.intersectObjects(b.meshes, false).length > 0) blocked.push(`s ${s} f ${f} h ${h}`);
+        }
+      }
+    }
+    expect(rays).toBeGreaterThan(200);
+    expect(blocked).toEqual([]);
+  }, T);
+
   it('builds none of the not-yet-existing Breakwater Leap over the harbour channel (its stone mole there is catastrophe-gated)', () => {
     // branch 3 is "Breakwater Leap": its first ~75 m overlap the right half of the harbour; Lap 1 must show only water there
     const ms = createTrackSample();
