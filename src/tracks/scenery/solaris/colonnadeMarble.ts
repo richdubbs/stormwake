@@ -13,10 +13,15 @@ import {
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext } from '../kit/types';
 
-/** `aWaterY` value of marble that stands clear of the water. */
+/** Vertex-float code of marble that stands clear of the water. */
 export const DRY = -1000;
-/** `aWaterY` value of the deeper honey-red stone used for alternate voussoirs, pilasters and inscription bands. */
+/** Vertex-float code of the deeper honey-red stone used for alternate voussoirs, pilasters and inscription bands. */
 export const HONEY = -2000;
+/**
+ * Vertex attribute of the dry stone: its float is one of the two codes above, not a water height, so it does not travel as
+ * `aWaterY` (the kit's `userData.vertexFloat`) and the dry marble is not taken for terrain.
+ */
+const STONE_ATTRIBUTE = 'aSolarisStone';
 
 /** TSL node graphs are typed loosely here (the generic node types do not survive mixing). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,12 +32,13 @@ const rgb = (hex: string): Node => {
   return vec3(c.r, c.g, c.b);
 };
 
-function marbleMaterial(time: Node): THREE.MeshStandardNodeMaterial {
+function marbleMaterial(time: Node, floatName: string): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.6, metalness: 0 });
   m.name = 'solaris:marble';
+  m.userData.vertexFloat = floatName;
   const p: Node = positionWorld;
   const nrm: Node = normalWorldGeometry;
-  const level: Node = attribute('aWaterY', 'float');
+  const level: Node = attribute(floatName, 'float');
   const depth: Node = level.sub(p.y); // > 0 below the water
   const foot: Node = length(fwidth(p));
   const near: Node = smoothstep(0.07, 0.4, foot).oneMinus();
@@ -101,27 +107,31 @@ function marbleMaterial(time: Node): THREE.MeshStandardNodeMaterial {
   return m;
 }
 
-const cache = new WeakMap<BuildContext, THREE.Material>();
+/** The two bindings of the one marble look: wet pieces carry a water height, dry pieces a stone code. */
+interface Marbles { wet?: THREE.Material; dry?: THREE.Material }
+const cache = new WeakMap<BuildContext, Marbles>();
 
-function marbleOf(ctx: BuildContext): THREE.Material {
-  let m = cache.get(ctx);
-  if (!m) {
-    m = marbleMaterial(ctx.fx.time as unknown as Node);
-    cache.set(ctx, m);
-  }
-  return m;
+function marbleOf(ctx: BuildContext, dry: boolean): THREE.Material {
+  let set = cache.get(ctx);
+  if (!set) cache.set(ctx, (set = {}));
+  const key = dry ? 'dry' : 'wet';
+  return (set[key] ??= marbleMaterial(ctx.fx.time as unknown as Node, dry ? STONE_ATTRIBUTE : 'aWaterY'));
 }
 
 /** Static builder of the marble for the kit chunk at (x, z); `waterY` is the water height at the piece (DRY = clear). */
 export function marbleAt(ctx: BuildContext, x: number, z: number, cast = true, waterY = DRY): GeoBuilder {
+  // Low draws the dry stone with the library surfaces, which merge into meshes the course already draws
+  if (waterY <= DRY && ctx.q.quality === 'low') return ctx.kit.surface(waterY === HONEY ? 'limestone' : 'marble', x, z, cast);
   // wet and dry pieces keep separate buckets, so a builder held across another request never changes its water height
-  const b = ctx.kit.customTerrain(marbleOf(ctx), x, z, cast, waterY === DRY ? 'dry' : 'wet');
+  const b = ctx.kit.customTerrain(marbleOf(ctx, waterY <= DRY), x, z, cast, waterY === DRY ? 'dry' : 'wet');
   b.waterY = waterY;
   return b;
 }
 
-/** Dispose the build's marble material (call from the dynamic part of every module that used `marbleAt`). */
+/** Dispose the build's marble materials (call from the dynamic part of every module that used `marbleAt`). */
 export function releaseMarble(ctx: BuildContext): void {
-  cache.get(ctx)?.dispose();
+  const set = cache.get(ctx);
+  set?.wet?.dispose();
+  set?.dry?.dispose();
   cache.delete(ctx);
 }

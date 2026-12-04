@@ -1,11 +1,13 @@
 /**
  * SOLARIS TOWN PAINT: the course's own procedural materials for the villas, the quays, the harbor and the islands.
  *
- *  - `solid`: ONE material for every painted prop. The per-vertex float (`aWaterY` of a customTerrain bucket) is a palette
+ *  - `solid`: ONE material for every painted prop. The per-vertex float of its customTerrain bucket is a palette
  *    index (see `P`): limewashed walls in several Aegean tints, tile roofs with ribs, coursed honey-stone masonry with
  *    mortar lines, mottled foliage, bougainvillea, tree bark and fissured limestone crags. One draw per chunk.
  *  - `cover`: a vegetation / dry-earth blanket draped just above a hillside (vertex float = coverage 0..1). It is cut out
  *    per pixel (alpha test), so its edge is ragged and organic and the rock shows through between the clumps.
+ *    The float of `solid` and `cover` is not a water height, so it travels as `PAINT_ATTRIBUTE` rather than `aWaterY`
+ *    (the kit's `userData.vertexFloat`): houses and planting are not terrain to the tools that look for it.
  *  - `isle`: the skin of the distant islands: pale cliffs on the steep parts, maquis and dry grass on the shoulders and a
  *    sand fringe at the waterline, blended per pixel (no per-triangle patchwork).
  *
@@ -30,6 +32,9 @@ export const P = {
   bark: 19, crag: 20, shadow: 21, netting: 22, red: 23,
 } as const;
 export type PaintIndex = (typeof P)[keyof typeof P];
+
+/** Vertex attribute of the `solid` (palette index) and `cover` (coverage) materials. */
+export const PAINT_ATTRIBUTE = 'aSolarisPaint';
 
 const COLORS: readonly string[] = [
   '#efe8d8', '#ead3a4', '#d69a4e', '#e3a881', '#cf7f74', '#a8c8da', '#cdb185',
@@ -81,9 +86,10 @@ const hash2 = (a: Node, b: Node): Node => fract(sin(a.mul(12.9898).add(b.mul(78.
 function solidMaterial(palette: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   m.name = 'solaris:paint';
+  m.userData.vertexFloat = PAINT_ATTRIBUTE;
   const p = positionWorld;
   const nrm = normalWorldGeometry;
-  const idx: Node = floor((attribute('aWaterY', 'float') as Node).add(0.5));
+  const idx: Node = floor((attribute(PAINT_ATTRIBUTE, 'float') as Node).add(0.5));
   const base = texture(palette, vec2(idx.add(0.5).div(N), 0.5)).rgb;
   const foot = length(fwidth(p));
   const near = smoothstep(0.12, 0.5, foot).oneMinus(); // 1 close up, 0 where a pixel covers half a metre
@@ -149,11 +155,12 @@ function solidMaterial(palette: THREE.Texture): THREE.MeshStandardNodeMaterial {
 function coverMaterial(): THREE.MeshStandardNodeMaterial {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 1, metalness: 0 });
   m.name = 'solaris:cover';
+  m.userData.vertexFloat = PAINT_ATTRIBUTE;
   const p = positionWorld;
   const foot = length(fwidth(p));
   const near = smoothstep(0.15, 0.7, foot).oneMinus();
   const mid = smoothstep(1.0, 3.5, foot).oneMinus();
-  const cov: Node = attribute('aWaterY', 'float');
+  const cov: Node = attribute(PAINT_ATTRIBUTE, 'float');
   const n1 = mx_noise_float(p.mul(0.145));
   const n2 = mx_noise_float(p.mul(0.52));
   const n3 = mx_noise_float(p.mul(1.7));

@@ -21,6 +21,12 @@ type Rnd = () => number;
 /** The course terrain leaves an open-fronted shelf above the water here: anything set on it would seem to hang in air. */
 export const onShelf = (s: number, du: number): boolean => du > 6 && ((s > 3872 && s <= 3905 && du < 30) || (s > 3905 && s < 4034 && du < 56));
 
+/**
+ * High up and far back the slope is a bare terrain sheet with no face toward the harbor behind it: anything standing up
+ * there shows against the sky from the harbor water. Only the flat blanket (one-sided, unseen from below) goes there.
+ */
+const onBackCrest = (s: number, du: number, y: number): boolean => s > 3900 && du > 66 && y > 36;
+
 /** The chunk the whole hillside's painted dressing merges into. */
 export function slopePlot(ctx: BuildContext): Plot {
   const st = stationAt(ctx, 3985);
@@ -162,7 +168,7 @@ export function dressSlope(sec: Sector, houses: ReadonlyArray<{ x: number; z: nu
       const x = edgeX(st, LEFT, du);
       const z = edgeZ(st, LEFT, du);
       const y = ctx.ground.heightAt(x, z);
-      if (y < 2 || y > 80 || (onShelf(st.s, du) && y > 9)) continue;
+      if (y < 2 || y > 80 || (onShelf(st.s, du) && y > 9) || onBackCrest(st.s, du, y)) continue;
       if (Math.abs(ctx.ground.heightAt(x + 1.6, z) - y) > 2 || Math.abs(ctx.ground.heightAt(x, z + 1.6) - y) > 2) continue;
       if (houses.some((h) => Math.hypot(h.x - x, h.z - z) < clear)) continue;
       put(x, y, z);
@@ -189,7 +195,7 @@ export function dressSlope(sec: Sector, houses: ReadonlyArray<{ x: number; z: nu
     const x = edgeX(st, LEFT, du);
     const z = edgeZ(st, LEFT, du);
     const y = ctx.ground.heightAt(x, z);
-    if (y < 2.5 || y > 80 || (onShelf(st.s, du) && y > 9) || houses.some((h) => Math.hypot(h.x - x, h.z - z) < 7)) continue;
+    if (y < 2.5 || y > 80 || (onShelf(st.s, du) && y > 9) || onBackCrest(st.s, du, y) || houses.some((h) => Math.hypot(h.x - x, h.z - z) < 7)) continue;
     const size = 0.7 + rnd() * 1.2;
     lump(paintAt(ctx, rnd() < 0.5 ? P.leafMaquis : P.leafDark, at.x, at.z, false), x, y + 0.15, z, size * 1.25, size * 0.55, size, rnd, 4, 6, 0.45, rnd() * TAU);
     n++;
@@ -206,7 +212,7 @@ export function dressSlope(sec: Sector, houses: ReadonlyArray<{ x: number; z: nu
     const z = edgeZ(st, LEFT, du);
     const lo = ctx.ground.heightAt(edgeX(st, LEFT, du - 2.5), edgeZ(st, LEFT, du - 2.5));
     const hi = ctx.ground.heightAt(edgeX(st, LEFT, du + 3), edgeZ(st, LEFT, du + 3));
-    if (lo < 1.5 || hi > 90 || hi - lo < 4 || onShelf(st.s, du - 2.5) || onShelf(st.s, du + 3) || houses.some((h) => Math.hypot(h.x - x, h.z - z) < 11)) continue;
+    if (lo < 1.5 || hi > 90 || hi - lo < 4 || onShelf(st.s, du - 2.5) || onShelf(st.s, du + 3) || onBackCrest(st.s, du, hi) || houses.some((h) => Math.hypot(h.x - x, h.z - z) < 11)) continue;
     const ry = Math.min(5.5, (hi - lo) * 0.55);
     rock(stone, x, lo + (hi - lo) * 0.42, z, r, ry, r * 1.2, rnd, st.yaw + (rnd() - 0.5), (rnd() - 0.5) * 0.2, -0.1 - rnd() * 0.2);
     shrub(at, x, lo + (hi - lo) * 0.42 + ry * 0.86, z, 0.9 + rnd() * 0.8, rnd);
