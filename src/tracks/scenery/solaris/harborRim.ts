@@ -165,16 +165,28 @@ function dressScarps(ctx: BuildContext, nodes: ReadonlyArray<{ x: number; y: num
       const low = ctx.ground.heightAt(x + nx * 4, z + nz * 4);
       if (!(top - low > 5 && top < 85 && low > -5)) continue;
       const at = { ctx, x, z };
-      for (let h = top - 14.5 + rnd() * 3; h < top - 2; h += 4 + rnd() * 2.8) { // buried ones simply do not show
-        const px = x + (rnd() - 0.5) * 3.5;
-        const pz = z + (rnd() - 0.5) * 0.8;
+      // three beds running along the face; the ledges of neighbouring columns overlap into strata (buried ones do not show)
+      for (const bed of [2.6, 7, 11.4]) {
+        if (rnd() < 0.2) continue;
+        const h = top - bed + (rnd() - 0.5) * 0.8;
+        const bx = x + (rnd() - 0.5) * 1.5;
+        // march in from open air to the drawn face at this height, so every ledge is bedded in it
+        let o = 6;
+        while (o > -5 && ctx.ground.heightAt(bx + nx * o, z + nz * o) < h) o -= 0.4;
+        if (o <= -5 || o >= 6) continue;
+        const px = bx + nx * (o - 0.5);
+        const pz = z + nz * (o - 0.5);
         if (!clear(px, h, pz)) continue;
-        crag(at, px, h, pz, 3 + rnd() * 2.6, 1.8 + rnd() * 1.9, 0.9 + rnd() * 0.8, rnd, Math.atan2(-tz, tx) + (rnd() - 0.5) * 0.3, 0, (rnd() - 0.5) * 0.24, 4, 7);
-        if (rnd() < 0.22) shrub(at, px + nx, h + 0.7, pz + nz, 0.9 + rnd(), rnd);
+        crag(at, px, h, pz, 4.4 + rnd() * 2, 0.75 + rnd() * 0.6, 1.05 + rnd() * 0.35, rnd, Math.atan2(-tz, tx) + (rnd() - 0.5) * 0.12, 0, (rnd() - 0.5) * 0.1, 4, 7);
       }
       const edge = rnd();
-      if (edge < 0.46) cypress(at, x - nx * 2.4, top - 0.6, z - nz * 2.4, 4 + rnd() * 4.5, rnd);
-      else if (edge < 0.86) shrub(at, x - nx * (0.8 + rnd() * 2), top - 0.7 - rnd() * 0.9, z - nz * (0.8 + rnd() * 2), 1 + rnd() * rnd() * 3, rnd);
+      const back = 0.8 + rnd() * 2;
+      const ex = x - nx * back;
+      const ez = z - nz * back;
+      const ey = ctx.ground.heightAt(ex, ez);
+      if (!(ey > top - 3.5)) continue; // no turf here: leave the edge bare
+      if (edge < 0.46) cypress(at, ex, ey - 0.6, ez, 4 + rnd() * 4.5, rnd);
+      else if (edge < 0.86) shrub(at, ex, ey - 0.6, ez, 1 + rnd() * rnd() * 3, rnd);
     }
   }
 }
