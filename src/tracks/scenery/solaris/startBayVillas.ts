@@ -266,6 +266,43 @@ function hillCover(env: Env): void {
   }, 9);
 }
 
+/**
+ * The same hill running on past the harbor mouth (s 430-560): the bare faceted slope gets the maquis blanket, thinning out,
+ * with cypress, olive and shrub on it and a few outcrops. All of it well up the bank, far from the water.
+ */
+function southSlope(env: Env): void {
+  const ds = env.det > 0.8 ? 6.4 : 10;
+  const s0 = S_MAX + 14;
+  const s1 = 640;
+  const nS = Math.ceil((s1 - s0) / ds) + 1;
+  const nK = Math.ceil(150 / ds) + 1;
+  drapeCover(plot(env), nS, nK, (i, j, out) => {
+    const s = s0 + i * ds;
+    const f = env.at(s, -(env.hw(s) + 22 + j * ds), 0);
+    const h = env.ground(f.x, f.z);
+    if (h !== h || h < 5) return false;
+    out.x = f.x; out.z = f.z; out.y = h + 0.55;
+    let cover = 0.32 + fbm3(f.x * 0.031, 2.7, f.z * 0.031, 3) * 0.98;
+    if (h < 9) cover -= (9 - h) * 0.09;
+    if (s > s1 - 45) cover -= (s - (s1 - 45)) * 0.011;
+    out.cover = Math.max(0, Math.min(1, cover));
+    return true;
+  }, 9);
+  const rnd = env.rng('south-slope');
+  const at = plot(env);
+  for (let i = 0; i < Math.round(46 * env.dens); i++) {
+    const s = s0 - 8 + rnd() * (s1 - s0 - 14);
+    const f = env.at(s, -(env.hw(s) + 27 + rnd() * 100), 0);
+    const x = f.x;
+    const z = f.z;
+    const h = env.ground(x, z);
+    if (h !== h || h < 9) continue;
+    const r = rnd();
+    if (i % 6 === 0) crag(at, x, h, z, 2.2 + rnd() * 3, 1.6 + rnd() * 2, 1.8 + rnd() * 2, rnd, rnd() * 6.28, 0, (rnd() - 0.5) * 0.5, 5, 8);
+    else tree(env, x, z, r < 0.34 ? 'cypress' : r < 0.58 ? 'olive' : 'shrub', 1 + rnd() * 0.8, rnd);
+  }
+}
+
 function pickRoof(rnd: () => number): RoofKind {
   const r = rnd();
   return r < 0.36 ? 'hip' : r < 0.58 ? 'flat' : r < 0.74 ? 'gable' : r < 0.87 ? 'barrel' : 'dome';
@@ -560,4 +597,5 @@ export function buildVillas(env: Env): void {
     i++;
   }
   hillCover(env);
+  southSlope(env);
 }
