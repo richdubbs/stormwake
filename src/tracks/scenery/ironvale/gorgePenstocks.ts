@@ -28,7 +28,8 @@ export function buildPenstocks(ctx: BuildContext, canyon: Canyon, sink: Revetmen
   const e = {} as TrackFrame;
   const wf = new LFrame();
   const smp = newWallSample();
-  const sites = ctx.q.density >= 0.45 ? PENSTOCK_SITES : PENSTOCK_SITES.slice(0, 3);
+  // (the lowest preset goes without them: its view budget belongs to the route edge)
+  const sites = ctx.q.density >= 0.4 ? PENSTOCK_SITES : [];
   for (const [s, side] of sites) {
     let built = false;
     for (const ds of [-SPREAD, SPREAD]) {
@@ -60,7 +61,7 @@ export function buildPenstocks(ctx: BuildContext, canyon: Canyon, sink: Revetmen
         const dir = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
         const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z).addScaledVector(dir, -0.28), q, new THREE.Vector3(1, 1, 1));
-        if (ctx.q.density >= 0.4) sink.surface('paintedSteel', p.x, p.z).cyl(m, R * 1.2, R * 1.2, 0.56, seg, 'top');
+        sink.surface('paintedSteel', p.x, p.z).cyl(m, R * 1.2, R * 1.2, 0.56, seg, 'top');
         const yaw = Math.atan2(p.nx, p.nz);
         sink.surface('concrete', p.x, p.z).boxAt(p.x - p.nx * 1.35, p.y - 0.75, p.z - p.nz * 1.35, 3.9, 1.0, 2.2, yaw);
       }

@@ -101,7 +101,7 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
   const stats: DressingStats = { lamps: 0, streaks: 0, placed: [], triangles: 0 };
   const rnd = ctx.rng(`gorge:dressing:${Math.round(opt.s0)}`);
   const dens = Math.max(0.45, ctx.q.density);
-  // the lowest preset keeps the lamps, their pools and a few rust runs
+  // the lowest preset keeps only the lamps and their pools
   const sparse = ctx.q.density < 0.4;
   const f = {} as TrackFrame;
   const e = {} as TrackFrame;
@@ -155,8 +155,8 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
       });
     }
     // rust weeping from anchors and joints; now and then a pale lime run
-    const gap = (opt.streakStep / dens) * (sparse ? 2.5 : 1);
-    for (let s = opt.s0 + rnd() * gap; s < opt.s1 - 3; s += gap * (0.5 + rnd())) {
+    const gap = opt.streakStep / dens;
+    for (let s = opt.s0 + rnd() * gap; s < opt.s1 - 3 && !sparse; s += gap * (0.5 + rnd())) {
       if (opt.skip?.(s, side)) continue;
       const top = 7 + rnd() * rnd() * 17;
       const bottom = Math.max(2.5, top - 4 - rnd() * 11);

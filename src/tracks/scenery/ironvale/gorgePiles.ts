@@ -117,7 +117,8 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
       kind = rnd() < 0.7 ? 'rustSteel' : 'paintedSteel';
       top = quayTop - rnd() * 0.12;
     }
-    if (prev.ok && cur.ok) {
+    // the lowest preset drops the corrugation: one flat sheet under each stretch of the capping beam (built with it below)
+    if (!sparse && prev.ok && cur.ok) {
       const o0 = offs[phase]!;
       const o1 = offs[(phase + 1) % 4]!;
       // the recessed webs are the darker coated steel, so the corrugation reads from a long way off
@@ -134,6 +135,12 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
         const conc = opt.sink.surface('concrete', cur.x, cur.z);
         const y0 = quayTop - 0.08;
         const y1 = y0 + CAP_H;
+        if (sparse) {
+          const sheet = opt.sink.surface((stats.panels & 1) === 0 ? 'rustSteel' : 'paintedSteel', cur.x, cur.z);
+          quad(sheet, capPrev, PILE_FRONT, FOOT, PILE_FRONT, y0, cur, PILE_FRONT, FOOT, PILE_FRONT, y0, face);
+          stats.panels++;
+          stats.proud = Math.max(stats.proud, -PILE_FRONT - shift);
+        }
         // the nosing, hazard-painted every few bays (the paint IS the face there: nothing stands in front of it)
         const painted = cur.s >= hazardAt;
         if (painted) hazardAt = cur.s + 19;
