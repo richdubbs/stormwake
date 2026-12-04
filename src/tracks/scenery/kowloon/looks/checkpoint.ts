@@ -3,7 +3,8 @@
  * channel and a solid lit bar over it; at night in the rain the sheet's rim read as a laser beam at boat height and the bar as a
  * slab across the sky. Here a gate is two lattice masts on pontoons, one on each bank, with short separate lamps up their faces;
  * a thin open truss lands on both masts, carries short lamp tubes with gaps between them and a framed lit banner. Nothing at all
- * stands over the water below 8.5 m. Where a water curtain has its own pipe bridge a few metres on, the masts stand alone.
+ * stands over the water below 8.5 m. Where a water curtain has its own pipe bridge a few metres on, or the freighter leap
+ * flies through the gate, the masts stand alone.
  *
  * Passing a gate swells its lamps to green-white and back once (the shared gate pulse): no flashing.
  */
@@ -89,7 +90,9 @@ export function kowloonCheckpointLook(site: KowloonGateSite): void {
   }
 
   const bridged = ctx.layout.curtains.some((c) => c.branch === 0 && Math.abs(c.s - site.s) < 16);
-  if (!bridged) {
+  // A big barge jump carries boats through the height of the truss and banner: the gate under it is its masts alone.
+  const leapt = ctx.layout.ramps.some((r) => r.branch === 0 && r.height >= 5 && site.s > r.s && site.s - r.s < 220);
+  if (!bridged && !leapt) {
     // an open truss landing on both mast heads
     const n = Math.max(8, Math.round((P * 2) / 2.8));
     for (const z of [-0.5, 0.5]) {
