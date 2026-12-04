@@ -193,6 +193,10 @@ export function buildSluice(sw: Sw): void {
 /** Riveted steel exterior of the penstock where it overhangs the flume (s 12..112). */
 function buildPipe(sw: Sw): void {
   pipeSkin(sw, { s0: 12, s1: 112, step: 4, flangeEvery: 3, gaugeEvery: 6, underside: true, endFlange: 's0' });
+  // ...and on down the flume until it runs into the gorge wall: the generic tunnel shell is inward facing only, so without
+  // this skin the boats below looked straight through the near side of the pipe
+  pipeSkin(sw, { s0: 112, s1: 376, step: 8, flangeEvery: 3, gaugeEvery: 0, underside: true, endFlange: 'none' });
+  buildPipeBrackets(sw, 118, 340, 24);
   // the open ledge stretch in front of the gate (s 0..12): underside plate and edge kerbs so the shelf reads as a solid balcony
   const { ctx } = sw;
   const dark = (x: number, z: number): GeoBuilder => ctx.kit.surface('darkConcrete', x, z);
@@ -207,5 +211,26 @@ function buildPipe(sw: Sw): void {
     const x = f0.x + f0.rx * sgn * (hw + 0.2);
     ctx.kit.surface('concrete', f0.x, f0.z).boxAt(x, f0.y + 0.5, (f0.z + f1.z) / 2, 0.9, 1.4, f1.z - f0.z + 0.4);
     ctx.kit.surface('hazard', f0.x, f0.z, false).boxAt(x - sgn * 0.0, f0.y + 1.25, (f0.z + f1.z) / 2, 0.95, 0.12, f1.z - f0.z + 0.45);
+  }
+}
+
+/** Cantilever brackets carrying the overhanging penstock off the west chute wall, high above the flume. */
+function buildPipeBrackets(sw: Sw, s0: number, s1: number, pitch: number): void {
+  const { ctx, prof } = sw;
+  const f = ctx.frame(1, s0, 0, 0);
+  for (let s = s0; s <= s1; s += pitch) {
+    ctx.frame(1, s, 0, 0, f);
+    const mainS = prof.sOfZ(f.z);
+    const water = prof.water(mainS);
+    const wallX = prof.x(mainS) - (prof.hw(mainS) + 0.5);
+    const y = f.y - 4.25;
+    if (y - water < 9.5 || f.x <= wallX) continue;
+    const steel = ctx.kit.surface('rustSteel', wallX, f.z);
+    // beam from the lining out under the pipe's axis, a knee brace back down to the wall, a bearing plate and a lamp
+    strut(steel, wallX, y, f.z, f.x + 2, y, f.z, 0.7, 0.9);
+    const kneeX = wallX + Math.min(6.5, f.x - wallX);
+    strut(steel, wallX, y - 3.2, f.z, kneeX, y - 0.2, f.z, 0.42, 0.42);
+    ctx.kit.surface('concrete', wallX, f.z).boxAt(wallX + 0.1, y - 1.6, f.z, 0.5, 5, 2.2);
+    ctx.kit.emissive(EMI.flood[0], EMI.flood[1], wallX, f.z).boxAt(wallX + 0.45, y - 4.1, f.z, 0.18, 0.3, 1.2);
   }
 }
