@@ -415,6 +415,28 @@ function buildBridge(sec: Sector, info: CanalInfo): void {
       if (i % 3 === 0) marble.sphere(lf.m(x, deckY + 1.5, zf * (depth / 2 + 0.1), 0.3), 7, 4);
     }
   }
+  // the sluice head under the arch: the curtain at s 3212 (dynamic/curtains: 14 m wide, falling from 12 m, with a rock
+  // lip) pours from this carved stone trough, which hangs from the vault on stone struts and beds the lip rocks
+  const TW = 9.5;
+  lime.box(lf.m(0, 12.3, -0.55, TW * 2, 2.7, 6.2));
+  for (const [y, h, grow] of [[13.75, 0.3, 0.45], [10.92, 0.26, 0.3], [12.6, 0.14, 0.14]] as const) {
+    marble.box(lf.m(0, y, -0.55, TW * 2 + grow, h, 6.2 + grow));
+  }
+  for (const zf of [-1, 1]) {
+    const face = -0.55 + zf * 3.16;
+    for (let i = -3; i <= 3; i++) {
+      marble.box(lf.m(i * 3.05, 12.2, face, 0.42, 2.5, 0.22));
+      if (i < 3) marble.torus(lf.m(i * 3.05 + 1.52, 11.75, face, 1, 1, 1, 0, HALF_PI, 0), 0.46, 0.09, 12, 4);
+    }
+  }
+  for (const x of [-8.6, -4.3, 0, 4.3, 8.6]) {
+    const soffit = yc + Math.sqrt(Math.max(0, R * R - x * x));
+    const top = soffit + 0.35;
+    for (const z of [-2.4, 1.5]) {
+      lime.box(lf.m(x, (13.9 + top) / 2, z, 0.7, Math.max(0.4, top - 13.9), 0.8));
+      marble.box(lf.m(x, soffit - 0.18, z, 1.15, 0.28, 1.1));
+    }
+  }
   // abutments: down from the deck to the ground on each side (the left is the cliff, the right the drop)
   for (const side of [-1, 1] as const) {
     const ex = edgeX(st, side, 0);
