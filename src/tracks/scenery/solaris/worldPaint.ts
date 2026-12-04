@@ -190,6 +190,10 @@ function isleMaterial(): THREE.MeshStandardNodeMaterial {
   const gentle = smoothstep(0.52, 0.86, nrm.y.add(n2.mul(0.2)).add(n3.mul(0.07)));
   const above = smoothstep(4, 11, p.y.add(n2.mul(5)));
   let c = mix(cliff, green, gentle.mul(above));
+  // under the villages (vertex float 1): dry terraced earth and walled gardens instead of scrub
+  const village: Node = attribute('aWaterY', 'float');
+  const garden = mix(rgb('#b7a178'), rgb('#8b8a55'), smoothstep(-0.1, 0.35, mx_noise_float(p.mul(0.12).add(vec3(1, 8, 3)))));
+  c = mix(c, garden.mul(n3.mul(0.2).add(1)), village.mul(gentle).mul(above).mul(0.75));
   const beach = smoothstep(1.2, 3.8, p.y.add(n2.mul(1.6))).oneMinus();
   c = mix(c, rgb('#dccba0'), beach);
   c = mix(c, rgb('#8d7a5e'), smoothstep(0.25, 0.9, p.y).oneMinus()); // wet foot

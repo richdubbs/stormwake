@@ -10,11 +10,11 @@
  * buckets, so the islands add NO draw call.
  */
 import * as THREE from 'three/webgpu';
-import type { MaterialKind } from '../../../core/contracts';
 import { clamp, smoothstep } from '../../../core/math';
 import { GroundIndex } from '../terrain/GroundIndex';
 import { fbm3, ridged3, vnoise3 } from '../kit/noise';
 import type { BuildContext } from '../kit/types';
+import { townPaint } from './worldPaint';
 
 export type IslandKind = 'isle' | 'crag' | 'stack' | 'ridge';
 
@@ -183,77 +183,56 @@ export function sampleIsland(ctx: BuildContext, spec: IslandSpec, height: Height
   return { spec, sea, rows, cols, x0, z0, step, pts, hs, ground, height };
 }
 
-/** Terrain material of a quad: 0 skipped (deep water), 1 limestone, 2 scrub, 3 rock strata, 4 sand shelf. */
-const KINDS: readonly MaterialKind[] = ['limestone', 'limestone', 'mossRock', 'rock', 'sand'];
-
 /**
- * Emit one island into the shared far-field terrain buckets, FLAT shaded (one normal per facet: the faceted low-poly
- * relief reads far better in the haze than smooth blobs). `built(x, z)` says whether a village stands there (those
- * quads stay pale instead of green scrub). Returns the triangles added.
+ * Emit one island with the course's own island skin (`townPaint().isle`: pale gullied cliffs, maquis on the shoulders, a sand
+ * fringe, blended per pixel, so there is no per-facet patchwork). All islands merge into ONE bucket that stays out of the
+ * shadow pass. Normals are mostly smooth with a little of the facet left in for relief. `built(x, z)` says whether a
+ * village stands there (that ground is drawn as dry terraced earth). Returns the triangles added.
  */
 export function emitIsland(ctx: BuildContext, g: IslandGrid, built: (x: number, z: number) => boolean): number {
-  const { spec, rows, cols, hs, pts, step, x0, z0, sea } = g;
-  const kind = new Uint8Array((rows - 1) * (cols - 1));
-  const sd = spec.seed;
-  const band = spec.terrace > 0 ? spec.terrace * 0.9 : 7;
-  for (let j = 0; j < rows - 1; j++) {
-    for (let i = 0; i < cols - 1; i++) {
-      const a = hs[j * cols + i]!;
-      const b = hs[j * cols + i + 1]!;
-      const c = hs[(j + 1) * cols + i]!;
-      const d = hs[(j + 1) * cols + i + 1]!;
-      const lo = Math.min(a, b, c, d);
-      const hi = Math.max(a, b, c, d);
-      if (hi <= FLOOR + 0.1) continue;
-      const mid = (a + b + c + d) / 4;
-      const slope = (hi - lo) / step;
-      const x = x0 + (i + 0.5) * step;
-      const z = z0 + (j + 0.5) * step;
-      // smooth low-frequency fields: contiguous patches and contour-following bands, not per-quad confetti
-      const patch = fbm3(x * 0.009 + sd, sd * 0.3, z * 0.009, 3);
-      const warp = (fbm3(x * 0.006 + sd * 0.5, 4.1, z * 0.006, 2) - 0.5) * 2 * band;
-      let mat = 1;
-      if (hi < 0.2) mat = 4;
-      else if (spec.kind === 'ridge') {
-        // far backdrops: limestone with darker rock on the steep flanks (big quads, so no scrub confetti)
-        if (slope > 0.55) mat = 3;
-      } else if (slope > 0.62 && mid > 1) {
-        // cliff faces: alternate pale limestone and darker strata bands (contour following)
-        mat = Math.floor((mid + warp) / band) % 2 === 0 ? 3 : 1;
-      } else if (spec.kind === 'isle') {
-        if (mid > 2.5 && mid < spec.height * 0.92 && patch > 0.4 && !built(x, z)) {
-          // scrub terraces: flat treads are olive groves, risers alternate pale / scrub bands so benches read as stripes
-          if (slope < 0.2) mat = 2;
-          else if (slope < 0.5 && patch > 0.5) mat = 2;
-          else if (patch > 0.46 && Math.floor((mid + warp) / band) % 2 === 0) mat = 2;
-        }
-      } else if (mid > 4 && slope < 0.4 && patch > 0.55) mat = 2;
-      kind[j * (cols - 1) + i] = mat;
+  const { rows, cols, hs, pts, step, x0, z0 } = g;
+  const smooth = new Float32Array(rows * cols * 3);
+  const h = (r: number, c: number): number => hs[Math.min(rows - 1, Math.max(0, r)) * cols + Math.min(cols - 1, Math.max(0, c))]!;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const nx = -(h(r, c + 1) - h(r, c - 1)) / (2 * step);
+      const nz = -(h(r + 1, c) - h(r - 1, c)) / (2 * step);
+      const l = Math.hypot(nx, 1, nz);
+      smooth.set([nx / l, 1 / l, nz / l], (r * cols + c) * 3);
     }
   }
+  const material = townPaint(ctx).isle;
   let triangles = 0;
   const P = (r: number, c: number, k: number): number => pts[(r * cols + c) * 3 + k]!;
-  for (let mat = 1; mat < KINDS.length; mat++) {
+  for (const village of [false, true]) {
     const pos: number[] = [];
     const nor: number[] = [];
     const tri = (r0: number, c0: number, r1: number, c1: number, r2: number, c2: number): void => {
-      let ax = P(r0, c0, 0); let ay = P(r0, c0, 1); let az = P(r0, c0, 2);
-      let bx = P(r1, c1, 0); let by = P(r1, c1, 1); let bz = P(r1, c1, 2);
-      let cx = P(r2, c2, 0); let cy = P(r2, c2, 1); let cz = P(r2, c2, 2);
-      let nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
-      let ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
-      let nzz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
-      if (ny < 0) {
-        [bx, cx] = [cx, bx]; [by, cy] = [cy, by]; [bz, cz] = [cz, bz];
-        nx = -nx; ny = -ny; nzz = -nzz;
+      const v = [[r0, c0], [r1, c1], [r2, c2]] as const;
+      const ax = P(r0, c0, 0); const ay = P(r0, c0, 1); const az = P(r0, c0, 2);
+      const ux = P(r1, c1, 0) - ax; const uy = P(r1, c1, 1) - ay; const uz = P(r1, c1, 2) - az;
+      const wx = P(r2, c2, 0) - ax; const wy = P(r2, c2, 1) - ay; const wz = P(r2, c2, 2) - az;
+      let nx = uy * wz - uz * wy;
+      let ny = uz * wx - ux * wz;
+      let nz = ux * wy - uy * wx;
+      const flip = ny < 0;
+      if (flip) { nx = -nx; ny = -ny; nz = -nz; }
+      const l = Math.hypot(nx, ny, nz) || 1;
+      for (const k of flip ? [0, 2, 1] : [0, 1, 2]) {
+        const [r, c] = v[k]!;
+        const o = (r * cols + c) * 3;
+        pos.push(pts[o]!, pts[o + 1]!, pts[o + 2]!);
+        const mx = smooth[o]! * 0.68 + (nx / l) * 0.32;
+        const my = smooth[o + 1]! * 0.68 + (ny / l) * 0.32;
+        const mz = smooth[o + 2]! * 0.68 + (nz / l) * 0.32;
+        const m = Math.hypot(mx, my, mz) || 1;
+        nor.push(mx / m, my / m, mz / m);
       }
-      const l = Math.hypot(nx, ny, nzz) || 1;
-      pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-      for (let k = 0; k < 3; k++) nor.push(nx / l, ny / l, nzz / l);
     };
     for (let r = 0; r < rows - 1; r++) {
       for (let c = 0; c < cols - 1; c++) {
-        if (kind[r * (cols - 1) + c] !== mat) continue;
+        if (Math.max(h(r, c), h(r, c + 1), h(r + 1, c), h(r + 1, c + 1)) <= FLOOR + 0.1) continue; // deep water
+        if (built(x0 + (c + 0.5) * step, z0 + (r + 0.5) * step) !== village) continue;
         // the same diagonal as GeoBuilder.grid / GroundIndex: (a, c, b) and (b, c, d)
         tri(r, c, r + 1, c, r, c + 1);
         tri(r, c + 1, r + 1, c, r + 1, c + 1);
@@ -263,8 +242,8 @@ export function emitIsland(ctx: BuildContext, g: IslandGrid, built: (x: number, 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    const b = ctx.kit.terrain(KINDS[mat]!, 0, 0);
-    b.waterY = sea;
+    const b = ctx.kit.customTerrain(material, 0, 0, false, 'isle');
+    b.waterY = village ? 1 : 0;
     const before = b.triangleCount;
     b.add(geo);
     triangles += b.triangleCount - before;
