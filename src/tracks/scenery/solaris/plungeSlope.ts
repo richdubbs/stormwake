@@ -19,7 +19,7 @@ const LEFT = -1;
 type Rnd = () => number;
 
 /** The course terrain leaves an open-fronted shelf above the water here: anything set on it would seem to hang in air. */
-export const onShelf = (s: number, du: number): boolean => s > 3905 && s < 4005 && du > 6 && du < 56;
+export const onShelf = (s: number, du: number): boolean => du > 6 && ((s > 3872 && s <= 3905 && du < 30) || (s > 3905 && s < 4034 && du < 56));
 
 /** The chunk the whole hillside's painted dressing merges into. */
 export function slopePlot(ctx: BuildContext): Plot {

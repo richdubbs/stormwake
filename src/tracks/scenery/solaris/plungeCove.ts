@@ -342,13 +342,13 @@ function bunting(
 // ───────────────────────────── cliff amphitheatre of villas ─────────────────────────────
 
 /** True when the ground falls away more than a terrace can reach under any corner of the footprint. */
-function overhangs(ctx: BuildContext, x: number, y: number, z: number, yaw: number, hx: number, hz: number): boolean {
+function overhangs(ctx: BuildContext, x: number, y: number, z: number, yaw: number, hx: number, hz: number, drop: number): boolean {
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
   for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [0, 1]] as const) {
     const lx = i * hx;
     const lz = j * hz;
-    if (ctx.ground.heightAt(x + lx * c + lz * s, z - lx * s + lz * c) < y - 7) return true;
+    if (ctx.ground.heightAt(x + lx * c + lz * s, z - lx * s + lz * c) < y - drop) return true;
   }
   return false;
 }
@@ -382,8 +382,8 @@ function amphitheatre(sec: Sector, rnd: Rnd, crowd: Slot[]): void {
     const d = big ? 7.5 : 5 + rnd() * 2.5;
     const h = 3.2 + rnd() * (big ? 3.4 : 2.2);
     // never on a lip: the terrace must find ground under all of its corners
-    if (overhangs(ctx, x, g, z, yaw, w / 2 + 3.4, d / 2 + 2.4)) continue;
-    if (onShelf(s, du)) continue;
+    if (overhangs(ctx, x, g, z, yaw, w / 2 + 3.4, d / 2 + 2.4, painted ? 4.5 : 7)) continue;
+    if (onShelf(s, du) || onShelf(s, du - 7)) continue; // nor with the terrace reaching back over it
     placed.push({ x, z });
     if (at) paintedHouse(at, x, g, z, yaw + (rnd() - 0.5) * 0.4, w, d, h, rnd);
     else villa(ctx, x, g, z, yaw, w, d, h, rnd);

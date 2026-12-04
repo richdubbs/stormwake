@@ -101,6 +101,8 @@ export function buildPool(sec: Sector): void {
     const ey = edgeY(st, side);
     if (g < ey - 4 || g > ey + 16) continue;
     if (groundMax(ctx, x, z, 1.5) - g > 2.2) continue;
+    // the painted blocks belong on the shore: none perched on a lip or half way up a face
+    if (painted && (g > ey + 6 || [[1.8, 0], [-1.8, 0], [0, 1.8], [0, -1.8]].some(([ox, oz]) => g - ctx.ground.heightAt(x + ox!, z + oz!) > 2.5))) continue;
     const gy = Math.max(g, ey - 0.6);
     if (painted) {
       // split limestone along the shore, some with maquis on top (smooth moss domes read as green balls)
