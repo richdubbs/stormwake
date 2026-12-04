@@ -128,7 +128,8 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
     }
     phase = (phase + 1) % 4;
     capCount++;
-    if (capCount >= 4 || s >= opt.s1 - 0.05 || !cur.ok) {
+    // the capping beam is straight between joints: short enough everywhere that its chord stays on the channel edge
+    if (capCount >= (sparse ? 2 : 4) || s >= opt.s1 - 0.05 || !cur.ok) {
       if (capPrev.ok && cur.ok) {
         const conc = opt.sink.surface('concrete', cur.x, cur.z);
         const y0 = quayTop - 0.08;
