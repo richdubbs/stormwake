@@ -10,6 +10,7 @@
 import * as THREE from 'three/webgpu';
 import { LFrame } from '../dynamic/propGeo';
 import type { BuildContext } from '../kit/types';
+import type { LatticeSet } from './reservoirCranes';
 import { ChannelGuard, Rig, TAU, groundAt, tube } from './reservoirKit';
 
 export interface PierSite {
@@ -94,7 +95,8 @@ export function findPiers(
 
 // ───────────────────────────── deck props ─────────────────────────────
 
-const CONTAINER_KINDS = ['paintedSteel', 'rustSteel', 'terracotta', 'hazard', 'paintedSteel', 'rustSteel'] as const;
+const CONTAINER_KINDS = ['paintedSteel', 'rustSteel', 'terracotta', 'concrete', 'paintedSteel', 'rustSteel'] as const;
+const LIVERY: ReadonlyArray<readonly [number, number, number]> = [[2.2, 0.62, 0.34], [2.3, 1.55, 0.4], [0.55, 1.15, 2.1], [1.75, 1.85, 1.9]];
 
 /** Is local deck point (o, z) free of rock (the slope reaches the deck at the back of the pier)? */
 function deckFree(ctx: BuildContext, site: PierSite, o: number, z: number, margin = 3): boolean {
@@ -114,7 +116,9 @@ export interface PierBuild {
   occupied: Array<{ o0: number; o1: number; z0: number; z1: number }>;
 }
 
-export function buildPier(ctx: BuildContext, rig: Rig, site: PierSite, rnd: () => number, withCrane: boolean): PierBuild {
+export function buildPier(
+  ctx: BuildContext, rig: Rig, site: PierSite, rnd: () => number, withCrane: boolean, lat?: LatticeSet,
+): PierBuild {
   const { F, side, len, depth, deckY } = site;
   rig.at(site.x, site.z);
   const conc = rig.g('concrete');
@@ -128,9 +132,24 @@ export function buildPier(ctx: BuildContext, rig: Rig, site: PierSite, rnd: () =
 
   // caisson from the seabed to the deck
   conc.prism(F.m(0, 0, 0), [0, yb, side * D, yb, side * D, 0, 0, 0], len);
-  // battered, weathered fender face and tide stain
-  dark.box(F.m(side * -0.05, -1.4, 0, 0.14, 3.2, len + 0.1));
+  // weathered quay face: rusted sheet piling through the tide range under a poured-concrete lift (it used to be one dark
+  // slab the height of the quay, which read as a black wall from the boats), a pour joint, and the tide stain below water
+  steel.box(F.m(side * -0.06, -2.85, 0, 0.14, 1.5, len + 0.1));
+  dark.box(F.m(side * -0.05, -1.1, 0, 0.12, 0.14, len + 0.1));
   dark.box(F.m(side * -0.05, -DECK_H - 0.6, 0, 0.12, 1.4, len + 0.1));
+  // sheet-pile ribs, rust bleeding down the lift and the sodium way-lamps tucked under the coping
+  const facing = (g: typeof conc, z0: number, z1: number, y0: number, y1: number, out: number): void => {
+    const pts: number[] = [];
+    for (const z of [z0, z1]) for (const y of [y0, y1]) { F.point(side * -out, y, z, _p); pts.push(_p.x, _p.y, _p.z); }
+    g.grid(2, 2, pts, { flip: side > 0 });
+  };
+  const ribPitch = 3.1 * thin;
+  for (let z = -len / 2 + 1.2, k = 0; z < len / 2 - 1; z += ribPitch, k++) {
+    facing(conc, z, z + 0.34, -3.55, -2.1, 0.15);
+    if (k % 3 === 1) facing(steel, z + 1.1, z + 1.45 + (k % 5) * 0.12, -2.1, -0.1 - (k % 4) * 0.12, 0.012);
+  }
+  const lamp = rig.e('#ffb23a', 2.6);
+  for (let z = -len / 2 + 6.5; z < len / 2 - 3; z += 10.5 * thin) facing(lamp, z - 0.55, z + 0.55, -0.56, -0.3, 0.16);
   // coping, hazard edge line and kerb
   dark.box(F.m(side * 0.55, 0.14, 0, 1.1, 0.34, len));
   hazard.box(F.m(side * 1.35, 0.03, 0, 0.35, 0.06, len - 0.4));
@@ -144,7 +163,10 @@ export function buildPier(ctx: BuildContext, rig: Rig, site: PierSite, rnd: () =
     tube(steel, F.base, side * 2.2, 0, z, side * 2.2, 0.85, z, 0.5, 0.36, 8, 'top');
     steel.cyl(F.m(side * 2.2, 0.82, z), 0.55, 0.55, 0.14, 8, 'both');
   }
-  for (let z = -len / 2 + 3; z < len / 2 - 1; z += 7 * thin) rubber.box(F.m(side * -0.36, -1.3, z, 0.5, 2.3, 0.62));
+  for (let z = -len / 2 + 3; z < len / 2 - 1; z += 7 * thin) {
+    rubber.box(F.m(side * -0.36, -1.3, z, 0.5, 2.3, 0.62));
+    facing(hazard, z - 0.34, z + 0.34, -0.62, -0.14, 0.63);
+  }
   for (const z of ctx.q.density > 0.6 ? [-len * 0.3, len * 0.2] : [len * 0.2]) {
     for (const dz of [-0.3, 0.3]) steel.box(F.m(side * -0.05, -DECK_H / 2, z + dz, 0.06, DECK_H + 0.4, 0.08));
     for (let y = -DECK_H + 0.4; y < -0.2; y += 0.5) steel.box(F.m(side * -0.05, y, z, 0.06, 0.06, 0.6));
@@ -187,6 +209,15 @@ export function buildPier(ctx: BuildContext, rig: Rig, site: PierSite, rnd: () =
         const cxo = long ? off : 0;
         const czo = long ? 0 : off;
         rig.g(kind).box(F.m(side * (o + cxo + jx), 1.3 + l * 2.62, z + czo, 2.45, 2.55, 12.2, yaw + (long ? 0 : 0)));
+        // corrugated, painted face toward the water: ribs and frame rails in one of four freight liveries
+        if (lat && (long ? c === 0 : true)) {
+          const tint = LIVERY[(n * 3 + c * 2 + l) % LIVERY.length]!;
+          const fx = side * (o + cxo + jx - (long ? 1.27 : 6.15));
+          const hz2 = long ? 6.05 : 1.2;
+          const y0 = 0.06 + l * 2.62;
+          lat.grey.panel(F, [fx, y0, z + czo - hz2], [fx, y0, z + czo + hz2], [fx, y0 + 2.46, z + czo + hz2], [fx, y0 + 2.46, z + czo - hz2],
+            long ? 22 : 4, 1, { mode: 3, member: 0.2, lo: 0.8, hi: 1.05, r: tint[0], g: tint[1], b: tint[2] });
+        }
       }
     }
   }

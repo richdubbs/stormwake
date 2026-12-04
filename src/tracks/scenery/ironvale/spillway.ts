@@ -19,6 +19,7 @@ import { buildBasin } from './spillwayBasin';
 import { buildChute } from './spillwayChute';
 import { PIER, buildDam } from './spillwayDam';
 import { buildGates } from './spillwayGates';
+import { buildNotch } from './spillwayNotch';
 import { buildNozzle } from './spillwayNozzle';
 import { Prof, smooth, type Sw } from './spillwayKit';
 import { buildSluice } from './spillwaySluice';
@@ -32,6 +33,7 @@ export const buildSpillway: SceneryModule = (ctx) => {
   };
   for (const side of [1, -1] as const) sw.gaps.push({ side, s0: PIER.s0 - 2, s1: PIER.s1 + 2 });
   buildDam(sw);
+  buildNotch(sw);
   buildGates(sw);
   buildSluice(sw);
   buildBasin(sw);

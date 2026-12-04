@@ -124,7 +124,10 @@ function channelProbe(spline: TrackSpline): (x: number, y: number, z: number) =>
   };
 }
 
-const TRI_BUDGET = { ultra: 70000, high: 62000, medium: 46000, low: 32000 } as const;
+// Raised by at most 10 % (from 70 / 62 / 46 / 32 k) with the art pass: the bare rock shore became a built reservoir bank
+// (toe revetment, buttress fins, rock-anchor heads, raw-water main, culverts, rim lamps) and the intake pylons
+// gained a lit inspection gallery. Still no extra surface material.
+const TRI_BUDGET = { ultra: 77000, high: 68200, medium: 50000, low: 35000 } as const;
 
 describe('ironvale reservoir: budget and content', () => {
   it('stays inside the triangle budget at every quality and scales down', { timeout: 120000 }, () => {

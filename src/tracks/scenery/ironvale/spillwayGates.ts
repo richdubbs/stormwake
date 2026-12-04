@@ -5,11 +5,12 @@
  * chute walls into the flume, each with a boiling mist column, a registered mist volume and an audio source.
  */
 import * as THREE from 'three/webgpu';
-import type { GeoBuilder } from '../kit/GeoBuilder';
+import { xf, type GeoBuilder } from '../kit/GeoBuilder';
 import { LFrame } from '../dynamic/propGeo';
-import { spillRows } from '../solaris/plungeWater';
+import { spillRows, type FallRow } from '../solaris/plungeWater';
 import { aimSpot } from '../kit/types'; // sector:lights
 import { EMI, PLATEAU, loft, numerals, post, strut as lstrut, type Sw } from './spillwayKit';
+import { wallTop } from './spillwayChute';
 
 interface GateDef { side: 1 | -1; s: number; width: number; label: string }
 
@@ -156,32 +157,99 @@ function buildBay(sw: Sw, g: GateDef, F: LFrame, lx: number, lz: number): void {
   }
 }
 
+/**
+ * The way the water of one bay gets from the gate lip to the flume: down a concrete spill channel on the abutment to the top
+ * of the chute wall, over a rounded weir sill, and then free in front of the wall between two wing fins. (A single parabola
+ * from the plateau would run behind the wall lining for most of its height and only its foot would poke through it.)
+ */
 function buildFall(sw: Sw, g: GateDef, rimD: number, lipX: number, lipY: number, lipZ: number, waterY: number): void {
   const { ctx, prof } = sw;
-  const fall = lipY - waterY - 0.6;
-  const baseD = 0.55;
   // unit horizontal direction from the lip toward the channel centre line
   const toX = prof.x(g.s) - lipX;
-  const toZ = 0;
-  const l = Math.hypot(toX, toZ) || 1;
-  const nx = toX / l;
-  const nz = toZ / l;
-  const run = Math.max(0, rimD - baseD);
+  const nx = Math.sign(toX) || 1;
+  const nz = 0;
   const W = g.width;
-  const bx = lipX + nx * (rimD - baseD + 0.6 + 1.4);
-  const bz = lipZ;
+  const chan = W * 0.78; // width of the spill channel
+  const edgeD = 0.15; // the weir sill stands just outside the lining
+  const top = wallTop(sw, g.s, g.side);
+  const edgeX = lipX + nx * (rimD - edgeD);
+  const edgeY = Math.min(lipY + 0.2, top + 0.7);
+  const conc = (): GeoBuilder => ctx.kit.surface('concrete', edgeX, lipZ);
+  const darkC = (): GeoBuilder => ctx.kit.surface('darkConcrete', edgeX, lipZ);
+  const steel = (): GeoBuilder => ctx.kit.surface('paintedSteel', edgeX, lipZ);
+  const hazard = (): GeoBuilder => ctx.kit.surface('hazard', edgeX, lipZ, false);
 
+  // ---- spill channel: an ogee ramp from the gate lip down to the sill, never under the abutment terrain ----
+  const n = ctx.q.density >= 0.7 ? 10 : 6;
+  const ys = new Float32Array(n + 1);
+  const xs = new Float32Array(n + 1);
+  ys[n] = edgeY;
+  xs[n] = edgeX;
+  for (let i = n - 1; i >= 0; i--) {
+    const t = i / n; // 0 at the gate lip, 1 at the sill
+    const x = lipX + (edgeX - lipX) * t;
+    const ogee = lipY + 0.2 + (edgeY - lipY - 0.2) * (0.35 * t + 0.65 * t * t);
+    const ground = Math.max(ctx.ground.heightAt(x, lipZ - chan / 2), ctx.ground.heightAt(x, lipZ), ctx.ground.heightAt(x, lipZ + chan / 2));
+    xs[i] = x;
+    ys[i] = Math.max(ys[i + 1]!, ogee, Math.min(lipY + 0.2, ground > -900 ? ground + 0.45 : -999));
+  }
+  const flip = nx < 0;
+  loft(darkC(), n + 1, 2, (i, j, o) => { o[0] = xs[i]!; o[1] = ys[i]!; o[2] = lipZ + (j === 0 ? -chan / 2 : chan / 2); }, { flip: !flip });
+  for (const sgn of [-1, 1]) {
+    const zi = lipZ + sgn * (chan / 2);
+    const zo = lipZ + sgn * (chan / 2 + 1.1);
+    // training wall of the channel: inner face, coping and outer skirt down into the abutment
+    const prof3 = [[zi, 0], [zi, 1.5], [zo, 1.5], [zo, -2.6]] as const;
+    for (let k = 0; k < 3; k++) {
+      loft(k === 1 ? conc() : darkC(), n + 1, 2, (i, j, o) => {
+        const v = prof3[k + j]!;
+        o[0] = xs[i]!; o[1] = ys[i]! + v[1]; o[2] = v[0];
+      }, { flip: (sgn > 0) !== flip });
+    }
+    // work lamps down the channel wall
+    for (let i = 1; i <= n; i += 3) ctx.kit.emissive(EMI.amber[0], EMI.amber[1], edgeX, lipZ).boxAt(xs[i]!, ys[i]! + 1.7, (zi + zo) / 2, 0.45, 0.3, 0.45);
+  }
+
+  // water running down the channel
+  const run: FallRow[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = Math.max(0, i - 1);
+    const b = Math.min(n, i + 1);
+    const dx = xs[b]! - xs[a]!;
+    const dy = ys[b]! - ys[a]!;
+    const l = Math.hypot(dx, dy) || 1;
+    run.push({ x: xs[i]!, y: ys[i]! + 0.28, z: lipZ, tx: dx / l, ty: dy / l, tz: 0, w: chan / 2 - 0.5, foam: 0.3 + 0.35 * (i / n) });
+  }
+  sw.water.fall(run, 0, 1, [0, 1, 0], 0.04, 0.6, ctx.q.density >= 0.7 ? 3 : 1);
+
+  // ---- weir sill, wing fins down the lining and the wet backing behind the sheet ----
+  conc().cyl(xf(edgeX - nx * 0.15, edgeY - 0.45, lipZ, 1, 1, 1, 0, Math.PI / 2, 0), 0.55, 0.55, chan + 2.4, 10, 'both');
+  const wallH = edgeY - waterY;
+  const faceX = prof.x(g.s) - nx * (prof.hw(g.s) + 0.42); // just proud of the lining
+  darkC().boxAt(faceX, waterY - 0.5 + (wallH - 0.5) / 2, lipZ, 0.16, wallH - 0.5, chan - 0.2);
+  for (const sgn of [-1, 1]) {
+    const z = lipZ + sgn * (chan / 2 + 0.75);
+    conc().boxAt(faceX + nx * 0.1, waterY - 1 + (wallH + 2.4) / 2, z, 0.5, wallH + 2.4, 1.5);
+    hazard().boxAt(faceX + nx * 0.36, edgeY - 1.6, z, 0.06, 2.4, 1.2);
+    ctx.kit.emissive(EMI.flood[0], EMI.flood[1], edgeX, lipZ).boxAt(faceX + nx * 0.45, edgeY + 0.1, z, 0.2, 0.4, 0.9);
+    steel().boxAt(faceX + nx * 0.2, edgeY + 0.55, z, 0.8, 0.25, 1.4);
+  }
+
+  // ---- the free fall in front of the lining ----
+  const fall = edgeY - waterY - 0.4;
+  const T = Math.sqrt((2 * fall) / 9.81);
+  const v0 = 1.7 / T;
+  const bx = edgeX + nx * 2.1;
+  const bz = lipZ;
   // pouring sheets with thickness (shared with the Solaris plunge): layered convex veils with noise-ragged edges that widen
   // toward the base, foam strands, and a parabolic leave-the-lip path that lands on the wall foot
-  const T = Math.sqrt((2 * fall) / 9.81);
-  const v0 = Math.max(1.2, run / T);
   const lx = -nz;
   const lz = nx;
   const pref: [number, number, number] = [nx, 0.25, nz];
-  const rows = spillRows(lipX + nx * 0.4, lipY + 0.15, lipZ, nx, nz, fall, v0, W * 0.5 - 0.5, 18);
-  sw.water.fall(rows, lx, lz, pref, 0.28, ctx.q.density >= 0.7 ? 1 : 0.6, ctx.q.density >= 0.7 ? 4 : 2);
-  const rows2 = spillRows(lipX + nx * 0.6, lipY + 0.15, lipZ, nx, nz, fall, v0 * 0.96, W * 0.28, 18);
-  sw.water.fall(rows2, lx, lz, pref, 0.4, 0.6, 2);
+  const rows = spillRows(edgeX + nx * 0.35, edgeY + 0.15, lipZ, nx, nz, fall, v0, chan * 0.5 - 1.0, 18);
+  sw.water.fall(rows, lx, lz, pref, 0.06, ctx.q.density >= 0.7 ? 1 : 0.6, ctx.q.density >= 0.7 ? 5 : 2);
+  const rows2 = spillRows(edgeX + nx * 0.55, edgeY + 0.15, lipZ, nx, nz, fall, v0 * 0.96, chan * 0.26, 18);
+  sw.water.fall(rows2, lx, lz, pref, 0.2, 0.6, 2);
   // impact foam bank at the base (stream-aligned patches) and a lit slot under the gate leaf is built in the bay
   const bandHalf = W / 2 + 1.0;
   for (let k = 0; k < 2; k++) {
@@ -191,12 +259,14 @@ function buildFall(sw: Sw, g: GateDef, rimD: number, lipX: number, lipY: number,
   const m = ctx.fx.mist({ radius: 5 + W * 0.22, height: mistH * 0.7, density: 0.3 });
   m.position.set(bx - nx * 1.5, waterY, bz);
   sw.owned.object(m, ctx.root);
-  ctx.mist.push({ x: bx, y: waterY, z: bz, radius: 14 + fall * 0.25, height: Math.min(46, 12 + fall * 0.6), density: 0.85 });
-  ctx.waterfalls.push({ x: lipX, y: waterY + fall / 2, z: lipZ, radius: Math.min(120, 2.8 * fall + 30), kind: 'waterfall' });
+  const total = lipY - waterY - 0.6;
+  ctx.mist.push({ x: bx, y: waterY, z: bz, radius: 14 + total * 0.25, height: Math.min(46, 12 + total * 0.6), density: 0.85 });
+  ctx.waterfalls.push({ x: lipX, y: waterY + total / 2, z: lipZ, radius: Math.min(120, 2.8 * total + 30), kind: 'waterfall' });
   // roar light: a soft cold spotlight washing the sheet (shared pool picks the nearest)
   // sector:lights: a SpotLight washing down the sheet toward the boiling base (its beam crosses the spray)
+  const lyy = edgeY + 3;
   ctx.lights.add({
-    x: lipX + nx * 3, y: lipY - 4, z: lipZ, color: '#bfe4ff', intensity: 900, distance: 60,
-    spot: aimSpot(lipX + nx * 3, lipY - 4, lipZ, bx, waterY + 2, bz, 0.6, 0.5), volumetric: 0.8,
+    x: edgeX + nx * 6, y: lyy, z: lipZ, color: '#bfe4ff', intensity: 900, distance: 60,
+    spot: aimSpot(edgeX + nx * 6, lyy, lipZ, edgeX + nx * 1.2, waterY + 4, bz, 0.6, 0.5), volumetric: 0.8,
   });
 }

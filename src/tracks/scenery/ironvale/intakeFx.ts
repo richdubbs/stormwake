@@ -7,8 +7,8 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  abs, atan, attribute, clamp, cos, dot, mix, normalView, normalize, positionView, positionWorld, pow, saturate, sin,
-  smoothstep, uv, vec3,
+  abs, atan, attribute, clamp, cos, dot, float, floor, fract, mix, normalView, normalWorld, normalize, positionView,
+  positionWorld, pow, saturate, sin, smoothstep, step, uv, vec3,
 } from 'three/tsl';
 import type { BuildContext } from '../kit/types';
 import type { Own } from './intakeKit';
@@ -37,6 +37,8 @@ export interface IntakeMats {
   /** fx.pulseStrip for flat wall strips (chase along uv.x = world z). */
   wallAmber: THREE.Material;
   wallCyan: THREE.Material;
+  /** Cast turbine-hall lining for the recessed wall panels and vault coffers (formwork joints, ties, seepage). */
+  lining: THREE.Material;
 }
 
 function chase(time: { value: number }, own: Own, color: string, speed: number, intensity: number, period: number, name: string): THREE.Material {
@@ -138,6 +140,51 @@ function softBeam(own: Own): THREE.Material {
   return m;
 }
 
+/**
+ * Cast concrete lining of the recessed fields. Everything is derived from world position, so the same material works on
+ * the walls (joints along z / y) and on the coffered ceiling (joints along z / x): formwork panels with a tone per
+ * pour, joint grooves, tie holes, vertical seepage streaks with rust in some of them, and a faint bounce-light lift so a
+ * recessed field never reads as a black hole.
+ */
+function lining(own: Own): THREE.Material {
+  const m = own.mat(new THREE.MeshStandardNodeMaterial());
+  m.name = 'intake:lining';
+  const h1 = (x: F1): F1 => fract(sin(x.mul(12.9898)).mul(437.585));
+  const vnoise = (x: F1): F1 => {
+    const f = fract(x);
+    const u = f.mul(f).mul(f.mul(-2).add(3));
+    return mix(h1(floor(x)), h1(floor(x).add(1)), u);
+  };
+  const along = positionWorld.z;
+  const ceil = step(0.6, abs(normalWorld.y));
+  const across = mix(positionWorld.y, positionWorld.x, ceil);
+  const PW = 2.75;
+  const PH = 1.4;
+  const cell = h1(floor(along.div(PW)).mul(7.31).add(floor(across.div(PH)).mul(3.17)));
+  const far = smoothstep(150.0, 35.0, positionView.length());
+  const joint = (x: F1, period: number, w: number): F1 => smoothstep(0.0, w / period, abs(fract(x.div(period)).sub(0.5)).oneMinus().sub(0.5)).oneMinus();
+  const grooves = clamp(joint(along, PW, 0.07).add(joint(across, PH, 0.06)), 0, 1).mul(far);
+  const tx = fract(along.div(PW / 2)).sub(0.5).mul(PW / 2);
+  const ty = fract(across.div(PH / 2)).sub(0.5).mul(PH / 2);
+  const ties = smoothstep(0.1, 0.06, tx.mul(tx).add(ty.mul(ty)).sqrt()).mul(far);
+  const seep = vnoise(along.mul(1.7)).mul(0.65).add(vnoise(along.mul(5.1).add(31.7)).mul(0.35));
+  const run = vnoise(across.mul(0.45).add(along.mul(0.9))).mul(0.6).add(0.4);
+  const wet = smoothstep(0.54, 0.8, seep).mul(run).mul(ceil.oneMinus().mul(0.75).add(0.25));
+  const rusty = smoothstep(0.6, 0.86, vnoise(along.mul(0.61).add(17.3))).mul(wet);
+  const mottle = vnoise(along.mul(0.8).add(across.mul(1.9))).mul(vnoise(across.mul(1.1).sub(along.mul(0.35))));
+  const base = new THREE.Color('#5a6874');
+  const rustC = new THREE.Color('#6e3a1c');
+  const tone = cell.mul(0.3).add(0.8).add(mottle.mul(0.22));
+  const conc = vec3(base.r, base.g, base.b).mul(tone);
+  const stained = mix(conc.mul(wet.mul(0.45).oneMinus()), vec3(rustC.r, rustC.g, rustC.b), clamp(rusty.mul(1.1), 0, 0.85));
+  const col = stained.mul(grooves.mul(0.55).oneMinus()).mul(ties.mul(0.5).oneMinus());
+  m.colorNode = col;
+  m.emissiveNode = col.mul(0.09);
+  m.roughnessNode = mix(float(0.82), float(0.26), wet);
+  m.metalnessNode = float(0.04);
+  return m;
+}
+
 export function createIntakeMats(ctx: BuildContext, own: Own): IntakeMats {
   const time = ctx.fx.time;
   const chaseAmber = chase(time, own, '#ff9b26', -0.55, 3.6, 12, 'intake:chaseAmber');
@@ -190,6 +237,7 @@ export function createIntakeMats(ctx: BuildContext, own: Own): IntakeMats {
     bloom, foam,
     wallAmber: ctx.fx.pulseStrip('#ff9b26', -0.5, 3.4),
     wallCyan: ctx.fx.pulseStrip('#00f0ff', 0.4, 3.2),
+    lining: lining(own),
   };
 }
 

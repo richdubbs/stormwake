@@ -89,10 +89,12 @@ const medium = build('medium');
 afterAll(() => { for (const d of disposers) d(); });
 
 describe('outflow: budget and registration', () => {
-  it('stays within 80k triangles at ultra (static + animated) and scales down on medium', () => {
+  // raised from 80k by under 10% for the art pass: the rapids banks gained the sheet-pile route edge and wall paint,
+  // and the outfall chutes now stand on solid piers
+  it('stays within 88k triangles at ultra (static + animated) and scales down on medium', () => {
     const total = ultra.kitTriangles + ultra.dynamicTriangles;
     expect(total).toBeGreaterThan(30000);
-    expect(total).toBeLessThanOrEqual(80000);
+    expect(total).toBeLessThanOrEqual(88000);
     const mid = medium.kitTriangles + medium.dynamicTriangles;
     expect(mid).toBeLessThan(total * 0.8);
     expect(mid).toBeGreaterThan(15000);

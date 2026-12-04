@@ -59,11 +59,14 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
   const fm = new TF(ctx);
   const bays = bayList(run);
   const dark = env.p('darkConcrete');
+  const field = env.pc(mats.lining);
   const haz = env.p('hazard');
   const carb = env.p('carbon');
   const white = env.p('yachtWhite');
   const steelP = env.p('paintedSteel');
   const wallAmber = env.pc(mats.wallAmber);
+  const warm = env.pe('#ffbe66', 0.9);
+  const cool = env.pe('#8fd8ff', 0.75);
   const steel = env.g('paintedSteel');
   const rust = env.g('rustSteel');
   const carbonG = env.g('carbon');
@@ -103,7 +106,7 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
     for (const side of [-1, 1] as const) {
       // splash band, mid wall panel behind the grilles, warning strips
       wq(dark, f0, f1, side, -0.5, 1.15, 0.06);
-      wq(dark, f0, f1, side, 7.7, 10.5, 0.06);
+      wq(field, f0, f1, side, 7.7, 10.5, 0.06);
       wq(wallAmber, f0, f1, side, 1.45, 1.78, 0.1);
       wq(wallAmber, f0, f1, side, 12.55, 12.8, 0.1);
 
@@ -187,6 +190,29 @@ export function buildWalls(env: Env, run: Run, mats: IntakeMats): WallRefs {
       carbonG.box(fm.m(u, 9.0, 0, 0.14, 2.3, 3.4));
       for (let k = 0; k < 6; k++) {
         steel.box(fm.m(side * (fm.hw - 0.3), 8.1 + k * 0.36, 0, 0.2, 0.07, 3.1, 0, 0, side * 0.55));
+      }
+    }
+
+    // control-gallery windows in the recessed panel, on the bays without a grille (full detail only)
+    if (!lite && bi % 3 === 0) {
+      for (const side of [-1, 1] as const) {
+        fm.set(lerpS(bay, 0.5));
+        const half = Math.min(2.6, len * 0.36);
+        const pane = (d0: number, d1: number, h0: number, h1: number, inset: number, pl: Poly): void => {
+          const u = side * (fm.hw - inset);
+          pl.quad(fm.p(u, h0, d0), fm.p(u, h0, d1), fm.p(u, h1, d1), fm.p(u, h1, d0), lane(fm));
+        };
+        pane(-half - 0.18, half + 0.18, 8.2, 10.0, 0.09, carb);
+        const lit = (bi / 3 + (side > 0 ? 1 : 0)) % 3;
+        for (let k = 0; k < 3; k++) {
+          const d0 = -half + (k * 2 * half) / 3 + 0.07;
+          const d1 = d0 + (2 * half) / 3 - 0.14;
+          const on = lit === 2 ? k === 1 : true;
+          pane(d0, d1, 8.4, 9.8, 0.11, on ? (lit === 1 ? cool : warm) : field);
+          if (on) pane(d0, d1, 8.98, 9.04, 0.125, carb);
+        }
+        steel.box(fm.m(side * (fm.hw - 0.2), 8.08, 0, 0.3, 0.12, 2 * half + 0.6));
+        steel.box(fm.m(side * (fm.hw - 0.2), 10.12, 0, 0.3, 0.1, 2 * half + 0.6));
       }
     }
 

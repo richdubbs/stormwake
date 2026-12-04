@@ -164,6 +164,27 @@ class TubeSet {
   }
 }
 
+/** Bridge-local (x, y) path of the aftermath cable that goes under: left bridgehead, river bed, up the right tower. */
+const WRECK_CABLE_SUNK: ReadonlyArray<readonly [number, number]> = [
+  [-33, 9.4], [-29.5, 1.5], [-25, -2.6], [-8, -3.6], [10, -3.6], [24, -2.8], [27.8, -0.6], [29.4, 8], [30.4, 21], [BRIDGE.pylonU, BRIDGE.towerTop + 0.3],
+];
+
+/** n points (x, y, 0) spread by arc length along a polyline. */
+function cableAlong(path: ReadonlyArray<readonly [number, number]>, n: number): Float32Array {
+  const len = [0];
+  for (let i = 1; i < path.length; i++) len.push(len[i - 1]! + Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1]));
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const d = (len[len.length - 1]! * i) / (n - 1);
+    let k = 0;
+    while (k < path.length - 2 && len[k + 1]! < d) k++;
+    const t = clamp01((d - len[k]!) / Math.max(1e-6, len[k + 1]! - len[k]!));
+    out[i * 3] = lerp(path[k]![0], path[k + 1]![0], t);
+    out[i * 3 + 1] = lerp(path[k]![1], path[k + 1]![1], t);
+  }
+  return out;
+}
+
 // ───────────────────────────── the bridge ─────────────────────────────
 
 const ONE = new THREE.Vector3(1, 1, 1);
@@ -451,15 +472,21 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
       ws[i * 3] = lerp(a[0], b[0], t) - (sg < 0 ? 0 : 0); ws[i * 3 + 1] = lerp(a[1], b[1], t); ws[i * 3 + 2] = z + (i / SIDE_N) * 0.7 * sg;
     }
     cableWreckSide.push(ws);
-    // wreck: the main cable hangs from the surviving right tower and trails into the river
-    const wm = new Float32Array(MAIN_N * 3);
-    const E: [number, number] = c === 0 ? [-24, 2.0] : [-12, 0.5];
-    const C: [number, number] = c === 0 ? [20, -7] : [13, 7];
-    for (let i = 0; i < MAIN_N; i++) {
-      const t = i / (MAIN_N - 1);
-      const [x, y] = bez(E[0], E[1], C[0], C[1], BRIDGE.pylonU, CABLE_TOP - 0.2, t);
-      wm[i * 3] = x; wm[i * 3 + 1] = Math.max(-1.2, y); wm[i * 3 + 2] = z + (1 - t) * (c === 0 ? -3.5 : 2.5);
-    }
+    // wreck: neither cable may cross the lanes within a boat's reach (nothing collides with a cable). The approach-side one
+    // runs down the surviving right tower into the river and lies on the bed until it surfaces at the left bridgehead; the
+    // other stays draped high from the right tower to the broken left stump.
+    const wm = c === 0
+      ? cableAlong(WRECK_CABLE_SUNK, MAIN_N)
+      : (() => {
+        const out = new Float32Array(MAIN_N * 3);
+        for (let i = 0; i < MAIN_N; i++) {
+          const t = i / (MAIN_N - 1);
+          const [x, y] = bez(-33, 17.5, -3, 9.5, BRIDGE.pylonU, CABLE_TOP - 0.2, t);
+          out[i * 3] = x; out[i * 3 + 1] = y;
+        }
+        return out;
+      })();
+    for (let i = 0; i < MAIN_N; i++) wm[i * 3 + 2] = z + (1 - i / (MAIN_N - 1)) * (c === 0 ? -3.5 : 2.5);
     cableWreckMain.push(wm);
   });
 
@@ -767,7 +794,9 @@ export function buildBridge(ctx: BuildContext, canyon: Canyon, blink: BlinkerBat
         const dec = Math.exp(-1.1 * ss);
         const ax = h.rest + h.ax * dec * Math.cos(6.2 * ss + h.ph);
         const az = h.rest * 0.6 + h.az * dec * Math.cos(5.3 * ss + h.ph * 1.3);
-        _v1.set(Math.sin(ax) * h.len, -Math.cos(ax) * Math.cos(az) * h.len, Math.sin(az) * h.len).add(_v2.set(tx0, ty0, tz0));
+        // a snapped hanger is a torn stub: its lower part went with the deck, so nothing dangles into the lanes
+        const hl = h.len * 0.55;
+        _v1.set(Math.sin(ax) * hl, -Math.cos(ax) * Math.cos(az) * hl, Math.sin(az) * hl).add(_v2.set(tx0, ty0, tz0));
       }
       _v2.set(tx0, ty0, tz0);
       // box from top (v2) to bottom (v1)

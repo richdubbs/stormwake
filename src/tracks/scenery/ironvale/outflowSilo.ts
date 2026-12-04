@@ -323,7 +323,7 @@ function spiralTower(d: DrumCtx, a: number, y0: number, y1: number): void {
   const [x, z] = P(d, d.ro + 7, a);
   const tp = new Pose(ctx, x, y0, z, Math.atan2(Math.cos(a), Math.sin(a)));
   const steel = tp.surf('paintedSteel');
-  const dark = tp.surf('darkConcrete', false);
+  const dark = tp.surf('darkConcrete');
   const rust = tp.surf('rustSteel', false);
   const amber = tp.emi('amber');
   const H = y1 - y0;
@@ -425,7 +425,7 @@ function shaft(d: DrumCtx): void {
   for (const [y, rr, spd] of [[bot + (top - bot) * 0.34, 52, 0.55], [bot + (top - bot) * 0.68, 52, -0.42]] as const) {
     const rp = new Pose(ctx, d.cx, y, d.cz, 0, -HALF_PI, 0);
     reg.rotors.add(rp.m(0, 0, 0), rr, spd, d.rnd() * TAU);
-    const hub = ctx.kit.surface('concrete', d.cx, d.cz, false);
+    const hub = ctx.kit.surface('concrete', d.cx, d.cz);
     hub.cyl(new Pose(ctx, d.cx, y - 30, d.cz).m(0, 0, 0), 5, 5, 60, 12, 'both');
     ctx.lights.add({ x: d.cx, y: y + 6, z: d.cz, color: '#00f0ff', intensity: 1800, distance: 110 });
   }
@@ -440,7 +440,7 @@ function shaft(d: DrumCtx): void {
   // oculus: a rotor turning just above the crown opening (the land fill closes the shaft below deck level), with a lit hub ring
   const orp = new Pose(ctx, d.cx, DECK_Y + 1.2, d.cz, 0, -HALF_PI, 0);
   reg.rotors.add(orp.m(0, 0, 0), R_SHAFT - 6, 0.35, d.rnd() * TAU);
-  ctx.kit.surface('concrete', d.cx, d.cz, false).cyl(new Pose(ctx, d.cx, DECK_Y - 3, d.cz).m(0, 0, 0), 4.5, 4.5, 4.4, 14, 'both');
+  ctx.kit.surface('concrete', d.cx, d.cz).cyl(new Pose(ctx, d.cx, DECK_Y - 3, d.cz).m(0, 0, 0), 4.5, 4.5, 4.4, 14, 'both');
   ctx.lights.add({ x: d.cx, y: DECK_Y + 8, z: d.cz, color: '#00f0ff', intensity: 1600, distance: 120 });
   const spindle = ctx.kit.surface('paintedSteel', d.cx, d.cz);
   spindle.cyl(new Pose(ctx, d.cx, bot, d.cz).m(0, 0, 0), 2.6, 2.6, top - bot - 10, 10, 'both');

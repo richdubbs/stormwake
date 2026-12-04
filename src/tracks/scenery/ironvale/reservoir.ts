@@ -18,6 +18,7 @@ import { buildBuoys, type BuoyLine } from './reservoirBuoys';
 import { buildBargeDressing, buildPylonDressing } from './reservoirDetails';
 import { buildCraneHook } from './reservoirHook';
 import { buildPier, findPiers } from './reservoirPiers';
+import { buildBanks } from './reservoirBanks';
 import { buildBoomBarrier, buildIntakeTower, buildRadioMasts } from './reservoirTowers';
 import { buildYards, type YardPlan } from './reservoirYards';
 
@@ -52,6 +53,7 @@ function planBuoyLines(ctx: BuildContext, rnd: () => number): BuoyLine[] {
 }
 
 export interface ReservoirParts {
+  banks?: boolean;
   piers?: boolean;
   cranes?: boolean;
   yards?: boolean;
@@ -116,7 +118,7 @@ export function buildReservoirParts(ctx: BuildContext, parts: ReservoirParts = {
   const variants: CraneVariant[] = ['working', 'working', 'abandoned', 'working', 'collapsed', 'working', 'abandoned', 'working'];
   piers.forEach((site, i) => {
     const crane = i < craneCount;
-    const pb = buildPier(ctx, rig, site, ctx.rng(`reservoir:pier:${i}`), crane);
+    const pb = buildPier(ctx, rig, site, ctx.rng(`reservoir:pier:${i}`), crane, lat);
     info.piers++;
     // spray where the swell slams the quay face
     ctx.mist.push({ x: site.x, y: site.wy + 0.5, z: site.z, radius: Math.min(30, site.len * 0.4), height: 4, density: 0.35 });
@@ -137,6 +139,9 @@ export function buildReservoirParts(ctx: BuildContext, parts: ReservoirParts = {
       });
     }
   });
+
+  // ── the engineered shore: revetment, ribs, raw-water main, culverts ──
+  if (on('banks')) buildBanks(ctx, rig, owner);
 
   // ── the shipyard bank above the quays ──
   if (on('yards')) info.yards = buildYards(ctx, guard, rig, lat, YARD_PLAN).length;

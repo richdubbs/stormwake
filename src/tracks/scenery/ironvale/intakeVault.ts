@@ -205,11 +205,12 @@ const D_WALL_SEC = 1.05;
 
 const STRINGER_U = [-20, -15, -9.5, -4, 4, 9.5, 15, 20];
 
-export function buildRoof(env: Env, run: Run): void {
+export function buildRoof(env: Env, run: Run, mats: IntakeMats): void {
   const ctx = env.ctx;
   const tf = new TF(ctx);
   const conc = env.g('concrete');
   const dark = env.g('darkConcrete');
+  const field = env.c(mats.lining);
   const rows = run.rows;
   const nu = { nu: 0, nh: 0 };
 
@@ -261,7 +262,7 @@ export function buildRoof(env: Env, run: Run): void {
           pts.set(p, (r * cols + c) * 3);
         }
       }
-      faceGrid(dark, 2, cols, pts, f0.p(0, 6, 0));
+      faceGrid(field, 2, cols, pts, f0.p(0, 6, 0));
     }
   }
 

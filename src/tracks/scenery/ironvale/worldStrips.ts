@@ -64,7 +64,8 @@ export function buildCyanStrips(ctx: BuildContext, course: Course, sink: StripSi
       const yEdge = fe.y;
       const d0 = wallOffset(ctx, fc, side, yEdge, h - thick / 2);
       const d1 = wallOffset(ctx, fc, side, yEdge, h + thick / 2);
-      if (d0 === null || d1 === null) { base = -1; started = false; continue; }
+      // across the gorge's bays the wall stands far back: a strip out there floats on nothing (the quay edge reads there)
+      if (d0 === null || d1 === null || (s > 2290 && s < 3510 && d0 > 3.2)) { base = -1; started = false; continue; }
       const e0 = Math.max(0.12, d0 - 0.04);
       const e1 = Math.max(0.12, d1 - 0.04);
       const u0 = side * (hw + e0);

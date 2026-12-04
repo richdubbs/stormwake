@@ -1,6 +1,7 @@
 /**
  * IRONVALE WORLD (runs first): storm-lashed industrial atmosphere. Amber sodium floodlight towers, crimson alarm
- * beacons, cyan turbine diagnostic strips, rim industry (pylons, masts, stacks, powerhouse, switchyard, roads, traffic)
+ * beacons, cyan turbine diagnostic strips, rim industry (pylons, masts, stacks, powerhouse, switchyard, roads, traffic,
+ * the valve houses, davit cranes, tanks and gantries along the gorge lip)
  * and the lightning response of the lit windows and aircraft lamps. Shared toolbox: worldKit.ts.
  *
  * Draw calls: all static geometry goes into ONE kit chunk (7 materials: steel, concrete, dark concrete, crimson / amber /
@@ -15,6 +16,7 @@ import {
   BeamBatch, CYAN, Course, HaloField, LensField, Own, StripSink, makeWorldMaterials, type Accum,
 } from './worldKit';
 import { buildPylonsAndMasts, type PylonStats } from './worldPylons';
+import { buildRimWorks, type RimStats } from './worldRim';
 import { buildRoads, type RoadStats } from './worldRoads';
 import { buildSites, type SiteStats } from './worldSites';
 import { STRIP_GAIN, buildCyanStrips, buildWallFloods, type StripStats, type WallFloodStats } from './worldStrips';
@@ -28,6 +30,7 @@ export interface WorldStats {
   pylons: PylonStats;
   sites: SiteStats;
   roads: RoadStats;
+  rim: RimStats;
   lenses: number;
   halos: number;
   beamTriangles: number;
@@ -53,6 +56,8 @@ export function buildIronvaleWorldDetailed(ctx: BuildContext): WorldStats {
   const pylons = buildPylonsAndMasts(ctx, course, acc, own, halos);
   const sites = buildSites(ctx, course, acc, mats, own);
   const roads = buildRoads(ctx, course, acc, halos);
+  // last: it fits itself in round the pylons, beacons, sites and roads
+  const rim = buildRimWorks(ctx, course, acc, mats, roads.stats.samples);
 
   acc.lenses.build(mats.lens, own, ctx.root);
   acc.strips.build(own, ctx.root, ctx.fx.pulseStrip(CYAN, 0.42, STRIP_GAIN), 'ironvale:cyanStrips');
@@ -86,7 +91,7 @@ export function buildIronvaleWorldDetailed(ctx: BuildContext): WorldStats {
   });
 
   return {
-    towers, beacons: beacons.stats, strips, floods, pylons: pylons.stats, sites, roads: roads.stats,
+    towers, beacons: beacons.stats, strips, floods, pylons: pylons.stats, sites, roads: roads.stats, rim,
     lenses: acc.lenses.count, halos: acc.halos.count, beamTriangles: acc.flood.triangles, flash: () => mats.lightning.value,
   };
 }

@@ -5,7 +5,7 @@
  */
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { xf } from '../kit/GeoBuilder';
-import { EMI, loft, type Sw } from './spillwayKit';
+import { EMI, loft, strut, type Sw } from './spillwayKit';
 
 export interface PipeSkinOptions {
   /** spline distance range on the penstock branch (must lie inside the tunnel shell) */
@@ -88,6 +88,29 @@ export function pipeSkin(sw: Sw, o: PipeSkinOptions): PipeSection | null {
       at(i, j === 0 ? 0 : cols - 1, 0.9, out);
       out[1] -= 0.1;
     }, { flip: true });
+    // the belly seen from the flume: two longitudinal girders, cross ribs at every few rows and a run of amber lamps
+    const a = [0, 0, 0];
+    const b = [0, 0, 0];
+    const belly = (r: number, k: number, drop: number): [number, number, number] => {
+      at(r, 0, 0.9, a); at(r, cols - 1, 0.9, b);
+      return [a[0]! + (b[0]! - a[0]!) * k, a[1]! + (b[1]! - a[1]!) * k - drop, a[2]! + (b[2]! - a[2]!) * k];
+    };
+    for (const k of [0.22, 0.78]) {
+      for (let r = 0; r + 2 < rowsN; r += 2) {
+        const p0 = belly(r, k, 0.28); const p1 = belly(r + 2, k, 0.28);
+        strut(rust(p0[0], p0[2]), p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.55, 0.34);
+      }
+    }
+    for (let r = 1; r < rowsN; r += 2) {
+      const p0 = belly(r, 0.02, 0.2); const p1 = belly(r, 0.98, 0.2);
+      strut(steel(p0[0], p0[2]), p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], 0.36, 0.3);
+      if (r % 4 === 1) {
+        for (const k of [0.05, 0.95]) {
+          const q = belly(r, k, 0.42);
+          emi(EMI.amber, q[0], q[2]).boxAt(q[0], q[1], q[2], 0.5, 0.14, 1.1);
+        }
+      }
+    }
   }
   // flange rings: raised band (two rows) with shoulders, bolt heads around the circumference
   const every = Math.max(1, (o.flangeEvery ?? 3) + (ctx.q.density >= 0.7 ? 0 : 1));
@@ -122,7 +145,12 @@ export function pipeSkin(sw: Sw, o: PipeSkinOptions): PipeSection | null {
   loft(emi(EMI.blue, mx, mz), rowsN, 2, (i, j, out) => at(i, crown + (j === 0 ? -1 : 1), 0.97, out), {});
   // end flanges
   const ef = o.endFlange ?? 's0';
-  if (ef === 's0' || ef === 'both') loft(rust(mx, mz), 2, cols, (i, j, out) => at(0, j, i === 0 ? 0.9 : 2.1, out), { flip: true });
-  if (ef === 's1' || ef === 'both') loft(rust(mx, mz), 2, cols, (i, j, out) => at(rowsN - 1, j, i === 0 ? 0.9 : 2.1, out), {});
+  // (the two foot columns of an end flange stop a little short of the pipe floor so the ring stays above the boats' 6 m)
+  const flange = (r: number, i: number, j: number, out: number[]): void => {
+    at(r, j, i === 0 ? 0.9 : 2.1, out);
+    if (j === 0 || j === cols - 1) out[1]! += 0.2;
+  };
+  if (ef === 's0' || ef === 'both') loft(rust(mx, mz), 2, cols, (i, j, out) => flange(0, i, j, out as number[]), { flip: true });
+  if (ef === 's1' || ef === 'both') loft(rust(mx, mz), 2, cols, (i, j, out) => flange(rowsN - 1, i, j, out as number[]), {});
   return { at, rows: rowsN, cols, N, sOf };
 }

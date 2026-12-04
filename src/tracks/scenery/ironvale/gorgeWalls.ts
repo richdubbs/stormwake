@@ -146,6 +146,10 @@ function rib(W: WallBuilder, s: number, side: Side, rnd: Rnd): boolean {
     W.conc.box(W.F.m(0, 0, prot - 1.9, wk, y1 - y0 + 0.25, 3.8));
     // rust-stained splash-zone band (readable under the storm: darkConcrete goes pure black in the full stack)
     if (k === 0) W.rust.box(W.F.m(0, -(y1 - y0) / 2 + 1.6, prot, wk + 0.3, 0.5, 0.35));
+    // iron armour angles bolted down both arrises: the buttress rhythm reads as rusted ribs from far down the gorge
+    if (W.ctx.q.density >= 0.4) {
+      for (const sg of [-1, 1]) W.decal(W.rust, sg * wk * 0.36, k === 0 ? 0.9 : 0, 0.3, y1 - y0 - (k === 0 ? 1.8 : 0), prot + 0.04);
+    }
   }
   if (!W.place(s, side, top + 0.4)) return any;
   W.conc.box(W.F.m(0, 0, -0.35, w + 0.9, 0.9, 3.0));

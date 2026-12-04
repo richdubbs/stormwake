@@ -18,6 +18,7 @@ import { buildGameplayVisuals } from '../src/tracks/scenery/dynamic';
 import { buildGorge, buildGorgeDetailed, type GorgeHandles } from '../src/tracks/scenery/ironvale/gorge';
 import { BARGE_MAX_INTRUSION, BARGE_SHELF_CLEARANCE } from '../src/tracks/scenery/ironvale/gorgeBarges';
 import { BRIDGE, layoutHasRailBridge } from '../src/tracks/scenery/ironvale/gorgeBridgeSpec';
+import { REVETMENT_PROUD } from '../src/tracks/scenery/ironvale/gorgePiles';
 import { createBuildContext, type RuntimeParts } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
 import type { DynamicPart, LightSource } from '../src/tracks/scenery/kit/types';
@@ -112,11 +113,13 @@ const medium = build('medium');
 afterAll(() => { ultra.dispose(); medium.dispose(); });
 
 describe('ironvale gorge: budgets and registrations', () => {
-  it('stays within 80k triangles at ultra and about half-plus at medium', () => {
+  // raised from 80k by 10% for the art pass: 1.2 km of bare canyon wall gained a corrugated sheet-pile edge (the route
+  // edge, both banks), draped lamp pools and rust runs, and two pairs of penstocks per side of the bridge
+  it('stays within 88k triangles at ultra and about half-plus at medium', () => {
     const u = ultra.kitTris + ultra.dynTris;
     const m = medium.kitTris + medium.dynTris;
     expect(u).toBeGreaterThan(30000);
-    expect(u).toBeLessThanOrEqual(80000);
+    expect(u).toBeLessThanOrEqual(88000);
     expect(m).toBeLessThan(u * 0.72);
     expect(m).toBeGreaterThan(15000);
   });
@@ -360,6 +363,80 @@ describe('ironvale gorge: the bridgeCollapse catastrophe', () => {
     const top = B.bodies.find((b) => b.name === 'pylonTop')!;
     expect(top.wreck.x).toBeLessThan(-30);
     expect(top.wreck.y).toBeGreaterThan(15);
+  });
+
+  it('leaves no wreck cable across the lanes within reach of a boat (nothing collides with a cable)', () => {
+    updateAll(ultra, worldAt(2, 200, 100, 100 + cat.impactDelay), 200);
+    const cables = named(ultra.root, 'gorge:bridge:cables')[0] as THREE.Mesh;
+    const pos = cables.geometry.getAttribute('position');
+    let sunk = 0;
+    let high = 0;
+    for (let i = 0; i < pos.count; i++) {
+      // bridge frame: +x across the channel, y over the water; the piers stand at |x| = 31
+      if (Math.abs(pos.getX(i)) > 24) continue;
+      const y = pos.getY(i);
+      expect(y < -1 || y > 7, `cable at x ${pos.getX(i).toFixed(1)} y ${y.toFixed(1)}`).toBe(true);
+      if (y < -1) sunk++; else high++;
+    }
+    expect(sunk).toBeGreaterThan(20);
+    expect(high).toBeGreaterThan(20);
+    // the torn hanger stubs left on those cables stay out of reach too
+    const hangers = named(ultra.root, 'gorge:bridge:hangers')[0] as THREE.InstancedMesh;
+    const inst = new THREE.Matrix4();
+    const box = new THREE.Box3();
+    for (let i = 0; i < hangers.count; i++) {
+      hangers.getMatrixAt(i, inst);
+      box.set(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5)).applyMatrix4(inst);
+      if (box.max.x < -24 || box.min.x > 24 || box.isEmpty()) continue;
+      expect(box.max.y < 0.5 || box.min.y > 7, `hanger ${i} at x ${box.min.x.toFixed(1)} y ${box.min.y.toFixed(1)}..${box.max.y.toFixed(1)}`).toBe(true);
+    }
+  });
+
+  it('lines both banks with the sheet-pile edge without reaching into the channel', () => {
+    const r = ultra.handles.revetment;
+    expect(r.panels).toBeGreaterThan(1200);
+    expect(r.lamps).toBeGreaterThan(40);
+    expect(r.proud).toBeLessThanOrEqual(REVETMENT_PROUD);
+    for (let i = 0; i < r.samples.length; i += 5) {
+      const q = mainU(r.samples[i]!, r.samples[i + 2]!, r.samples[i + 3]!);
+      expect(Math.abs(q.u), `revetment at s ${r.samples[i + 3]!.toFixed(0)}`).toBeGreaterThanOrEqual(q.hw - REVETMENT_PROUD - 0.1);
+    }
+  });
+
+  it('leaves the flume mouth open: nothing of the quay stands across the flume where it rejoins the river', () => {
+    const meshes: THREE.Object3D[] = [];
+    ultra.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.name.startsWith('kit:surface:')) meshes.push(o); });
+    expect(meshes.length).toBeGreaterThan(0);
+    ultra.root.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    const at = (s: number, u: number, h: number): THREE.Vector3 => {
+      const q = spline.sampleAt(3, s, u, createTrackSample());
+      return new THREE.Vector3(q.cx + q.rx * u, q.y + h, q.cz + q.rz * u);
+    };
+    const onBankLine = (p: THREE.Vector3): boolean => {
+      for (let ms = 2600; ms < 2720; ms += 0.25) {
+        const q = spline.sampleAt(0, ms, 0, createTrackSample());
+        if (Math.abs((p.z - q.cz) * q.rx - (p.x - q.cx) * q.rz) > 0.2) continue;
+        const out = Math.abs(mainU(p.x, p.z, ms).u) - q.halfWidth;
+        if (out > -1 && out < 2) return true;
+      }
+      return false;
+    };
+    const bad: string[] = [];
+    for (let s = 228; s < spline.length(3) - 6; s += 4) {
+      for (const u of [-9.4, -5, 0, 5, 9.4]) {
+        for (const h of [0.6, 1.4]) {
+          const a = at(s, u, h);
+          const d = at(s + 4, u, h).sub(a);
+          ray.far = d.length();
+          ray.set(a, d.normalize());
+          const hit = ray.intersectObjects(meshes, false)[0];
+          // only the quay counts: it stands on the main bank line (an older concrete block far outside it is not the quay)
+          if (hit && onBankLine(hit.point)) bad.push(`s ${s} u ${u} h ${h} ${hit.object.name} ${hit.point.toArray().map((v) => v.toFixed(1)).join(',')} d ${hit.distance.toFixed(2)}`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
   });
 
   it('never produces NaN positions or matrices in any phase', () => {

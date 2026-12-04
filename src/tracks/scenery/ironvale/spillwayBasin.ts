@@ -35,8 +35,10 @@ function buildBridges(sw: Sw): void {
     const hw = prof.hw(s);
     const y = Math.min(wallTop(sw, s, 1), wallTop(sw, s, -1)) + 0.0;
     prof.p(s, hw + 0.3, 0, tmp);
-    const xa = tmp.x;
     const z = tmp.z;
+    // where the overhanging penstock fills the west end of the flume, the crossing lands on the pipe's flank instead of
+    // running through it (a truss inside the shortcut would be a thing boats drive through)
+    const xa = Math.max(tmp.x, pipeFlank(sw, z, y));
     prof.p(s, -(hw + 0.3), 0, tmp);
     const xb = tmp.x;
     const span = Math.abs(xa - xb);
@@ -44,7 +46,6 @@ function buildBridges(sw: Sw): void {
     const steel = (): GeoBuilder => ctx.kit.surface('paintedSteel', xm, z);
     const rust = (): GeoBuilder => ctx.kit.surface('rustSteel', xm, z);
     const conc = (): GeoBuilder => ctx.kit.surface('concrete', xm, z);
-    const dark = (): GeoBuilder => ctx.kit.surface('darkConcrete', xm, z);
     const hazard = (): GeoBuilder => ctx.kit.surface('hazard', xm, z, false);
     const flood = (): GeoBuilder => ctx.kit.emissive(EMI.flood[0], EMI.flood[1], xm, z);
     const amber = (): GeoBuilder => ctx.kit.emissive(EMI.amber[0], EMI.amber[1], xm, z);
@@ -78,7 +79,16 @@ function buildBridges(sw: Sw): void {
       strut(steel(), xb, bot + 1.15, zz + sgn * -0.0, xa, bot + 1.15, zz, 0.08);
     }
     // deck plate with hazard edge stripes and cross beams every 2 panels
-    dark().box(xf(xm, y + 1.65, z, span + 0.4, 0.3, half * 2 + 0.6));
+    // (steel plate, not dark concrete: from the boats below the old deck read as one black slab across the sky)
+    steel().box(xf(xm, y + 1.65, z, span + 0.4, 0.3, half * 2 + 0.6));
+    // the underside: two plate girders along the span and diagonal wind bracing between the cross beams
+    for (const sgn of [-1, 1]) strut(rust(), xb, y + 1.28, z + sgn * half * 0.42, xa, y + 1.28, z + sgn * half * 0.42, 0.32, 0.46);
+    for (let i = 1; i + 2 < panels; i += 2) {
+      const x0 = lerp(xb, xa, i / panels);
+      const x1 = lerp(xb, xa, (i + 2) / panels);
+      const flipZ = (i >> 1) % 2 === 0 ? 1 : -1;
+      strut(rust(), x0, y + 1.38, z - half * flipZ, x1, y + 1.38, z + half * flipZ, 0.2);
+    }
     for (const sgn of [-1, 1]) hazard().box(xf(xm, y + 1.82, z + sgn * (half - 0.45), span, 0.04, 0.5));
     for (let i = 1; i < panels; i += 2) {
       const x0 = lerp(xb, xa, i / panels);
@@ -200,4 +210,15 @@ function buildEndSill(sw: Sw): void {
       ctx.kit.emissive(EMI.red[0], EMI.red[1], x, z).sphereAt(x, y + h - 1.2, z, 0.55, 0.55, 0.55, 8, 6);
     }
   }
+}
+
+/** East face (x) of the overhanging penstock at world z if the pipe reaches up to height y there, else -Infinity. */
+function pipeFlank(sw: Sw, z: number, y: number): number {
+  const f = sw.ctx.frame(1, 0, 0, 0);
+  for (let s = 12; s <= 376; s += 2) {
+    sw.ctx.frame(1, s, 0, 0, f);
+    if (Math.abs(f.z - z) > 1.5) continue;
+    return f.y + 14 > y + 0.8 ? f.x + f.halfWidth + 1.1 : -Infinity;
+  }
+  return -Infinity;
 }
