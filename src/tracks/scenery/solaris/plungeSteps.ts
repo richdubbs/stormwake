@@ -10,16 +10,23 @@ import * as THREE from 'three/webgpu';
 import type { ClothPlacement } from '../kit/fx';
 import type { BuildContext } from '../kit/types';
 import { cheekRun, type FallRow } from './plungeWater';
+import { shrub } from './worldFlora';
+import { P, paintAt } from './worldPaint';
+import { rock } from './plungeRock';
 import { fbm3 } from '../kit/noise';
 import {
   blob, edgeX, edgeY, edgeZ, groundMax, HALF_PI, LF, MAIN, stationAt, TAU,
-  type Sector,
+  type Sector, plungeMarble,
 } from './plungeKit';
 
 export interface DropInfo { sTop: number; sBot: number; yTop: number; yBot: number }
 
 export const PLUNGE_S0 = 3563;
 export const PLUNGE_S1 = 3800;
+/** Where side cascades run down the cheeks (the cheek planting keeps clear of them). */
+export const CASCADES: ReadonlyArray<{ s: number; side: 1 | -1 }> = [
+  { s: 3604, side: -1 }, { s: 3668, side: 1 }, { s: 3722, side: -1 }, { s: 3752, side: 1 },
+];
 
 /** The five (or however many) drops of the main line between the crest and the pool, from the spline itself. */
 export function findDrops(ctx: BuildContext): DropInfo[] {
@@ -133,7 +140,7 @@ function lipMasonry(sec: Sector, drops: readonly DropInfo[], rnd: () => number):
     const x = st.x;
     const z = st.z;
     const lime = ctx.kit.surface('limestone', x, z);
-    const marble = ctx.kit.surface('marble', x, z);
+    const marble = plungeMarble(ctx);
     lf.set(x, st.y, z, st.yaw + HALF_PI); // local X forward, Z right
     const hw = st.hw - 0.05;
     lime.prism(lf.m(0, 0, 0), [-1.4, -1.4, 0.8, -1.4, 0.8, -0.85, 0.5, -0.52, -1.4, -0.52], hw * 2);
@@ -152,15 +159,15 @@ function lipMasonry(sec: Sector, drops: readonly DropInfo[], rnd: () => number):
       const pz = edgeZ(sp, side, du);
       lf.set(px, ey, pz, sp.yaw + HALF_PI);
       const L = ctx.kit.surface('limestone', px, pz);
-      const M = ctx.kit.surface('marble', px, pz);
+      const M = plungeMarble(ctx);
       const B = ctx.kit.surface('bronze', px, pz);
       const h = 4.2 + rnd() * 1.2;
       L.box(lf.m(0, -0.6, 0, 3.4, 1.4, 2.1));
       L.prism(lf.m(0, 0, 0), [-1.45, 0.4, 1.45, 0.4, 1.05, h, -1.05, h], 2.0);
       M.box(lf.m(0, h + 0.15, 0, 2.5, 0.3, 2.4));
       M.cyl(lf.m(0, h + 0.3, 0, 1, 1, 1, Math.PI / 4), 1.2, 0.18, 1.1, 4, 'both');
-      B.cyl(lf.m(0, h + 1.4, 0, 1), 0.2, 0.06, 0.8, 6, 'both');
-      ctx.kit.emissive('#ffd98a', 3.0, px, pz).sphere(lf.m(0, h + 2.35, 0, 0.22, 0.3, 0.22), 6, 4);
+      B.cyl(lf.m(0, h + 1.4, 0, 1), 0.2, 0.06, 0.8, ctx.q.density < 0.6 ? 3 : 6, 'both');
+      ctx.kit.emissive('#ffd98a', 3.0, px, pz).sphere(lf.m(0, h + 2.35, 0, 0.22, 0.3, 0.22), ctx.q.density < 0.6 ? 4 : 6, ctx.q.density < 0.6 ? 3 : 4);
       if (k % 2 === 0) ctx.lights.add({ x: px, y: ey + h + 2.4, z: pz, color: '#ffd9a0', intensity: 70, distance: 38 });
     }
   });
@@ -189,7 +196,7 @@ function crest(sec: Sector): void {
     const gy = Math.max(ctx.ground.heightAt(px, pz), ey);
     lf.set(px, gy, pz, st.yaw);
     const L = ctx.kit.surface('limestone', px, pz);
-    const M = ctx.kit.surface('marble', px, pz);
+    const M = plungeMarble(ctx);
     const B = ctx.kit.surface('bronze', px, pz);
     const H = 11;
     // stepped plinth, fluted shaft (tapered prism), cornice, pyramidion, bronze lion finial
@@ -202,8 +209,9 @@ function crest(sec: Sector): void {
     }
     M.box(lf.m(0, 2.0 + H + 0.2, 0, 3.4, 0.5, 3.4));
     M.cyl(lf.m(0, 2.0 + H + 0.45, 0, 1, 1, 1, Math.PI / 4), 1.7, 0.1, 2.2, 4, 'both');
-    B.sphere(lf.m(0, 2.0 + H + 2.9, 0, 0.55, 0.7, 0.55), 8, 5);
-    ctx.kit.emissive('#ffd98a', 3.0, px, pz).sphere(lf.m(0, 2.0 + H + 3.7, 0, 0.3), 6, 4);
+    const low = ctx.q.density < 0.6;
+    B.sphere(lf.m(0, 2.0 + H + 2.9, 0, 0.55, 0.7, 0.55), low ? 5 : 8, low ? 3 : 5);
+    ctx.kit.emissive('#ffd98a', 3.0, px, pz).sphere(lf.m(0, 2.0 + H + 3.7, 0, 0.3), low ? 4 : 6, low ? 3 : 4);
     ctx.lights.add({ x: px, y: gy + H + 5.7, z: pz, color: '#ffd9a0', intensity: 140, distance: 70 });
     // cloth banner hung from a bronze boom, facing the approaching boats
     const hang = lf.p(0, 2.0 + H - 0.6, 0);
@@ -223,10 +231,7 @@ function crest(sec: Sector): void {
  */
 function cascades(sec: Sector, rnd: () => number): void {
   const { ctx } = sec;
-  const spots: Array<{ s: number; side: 1 | -1 }> = [
-    { s: 3604, side: -1 }, { s: 3668, side: 1 }, { s: 3722, side: -1 }, { s: 3752, side: 1 },
-  ];
-  for (const sp of spots) {
+  for (const sp of CASCADES) {
     const st = stationAt(ctx, sp.s);
     const ey = edgeY(st, sp.side);
     const surf = (du: number): number => ctx.ground.heightAt(edgeX(st, sp.side, du), edgeZ(st, sp.side, du));
@@ -243,7 +248,7 @@ function cascades(sec: Sector, rnd: () => number): void {
     if (run.pts.length < 4) continue;
     const hx = -sp.side * st.rx; // inward horizontal direction (toward the channel)
     const hz = -sp.side * st.rz;
-    const w0 = 2.1 + rnd() * 1.3; // half width 2.1 .. 3.4
+    const w0 = 1.5 + rnd() * 0.9; // half width of the falling parts, 1.5 .. 2.4
     const rows: FallRow[] = [];
     run.pts.forEach((p, i) => {
       const nxt = run.pts[Math.min(run.pts.length - 1, i + 1)]!;
@@ -256,9 +261,15 @@ function cascades(sec: Sector, rnd: () => number): void {
       rows.push({
         x: edgeX(st, sp.side, p.du) + hx * lift, y: p.y + 0.14, z: edgeZ(st, sp.side, p.du) + hz * lift,
         tx: (hx * dh) / l, ty: dy / l, tz: (hz * dh) / l,
-        w: w0 * (1 + 0.5 * q + (p.air ? 0.18 : 0)), foam: p.foam,
+        // broad where it drops, a narrow rill where it crosses a tread (one even width read as a white slab on a ledge)
+        w: w0 * (0.34 + 0.76 * Math.min(1, Math.abs(dy) / l / 0.75)) * (1 + 0.35 * q + (p.air ? 0.15 : 0)),
+        // clear turquoise on the treads, white only where it tumbles
+        foam: p.foam * (0.2 + 0.8 * Math.min(1, Math.abs(dy) / l / 0.75)),
       });
     });
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i < rows.length - 1; i++) rows[i]!.w = (rows[i - 1]!.w + rows[i]!.w * 2 + rows[i + 1]!.w) / 4;
+    }
     // two relaxation passes: the terrain's micro-ledges must not corrugate the sheet (that read as chevrons)
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 1; i < rows.length - 1; i++) {
@@ -271,16 +282,22 @@ function cascades(sec: Sector, rnd: () => number): void {
         const l = Math.hypot(dx, dy, dz) || 1;
         a.tx = dx / l; a.ty = dy / l; a.tz = dz / l;
       }
+      // averaging cuts the ledge lips: keep the sheet on top of the rock so it stays one stream
+      for (let i = 1; i < rows.length - 1; i++) {
+        const b = rows[i]!;
+        const ground = ctx.ground.heightAt(b.x, b.z);
+        if (ground > b.y - 0.22 && ground < b.y + 2.5) b.y = ground + 0.22;
+      }
       const lastR = rows[rows.length - 1]!; const prevR = rows[rows.length - 2]!;
       lastR.tx = prevR.tx; lastR.ty = prevR.ty; lastR.tz = prevR.tz;
     }
     sec.water.fall(rows, st.tx, st.tz, [hx * 0.5, 0.85, hz * 0.5], 0.35, ctx.q.density, ctx.q.density > 0.7 ? 2 : 1);
     // splash patches where it lands on a ledge, and a bigger one where it meets the channel
     run.splashes.forEach((sp2, k) => {
-      sec.foam.patch(edgeX(st, sp.side, sp2.du) + hx * 0.8, sp2.y + 0.1, edgeZ(st, sp.side, sp2.du) + hz * 0.8, hx, hz, 2.4 + w0 * 0.5, sp.s + k * 3.1);
+      sec.foam.patch(edgeX(st, sp.side, sp2.du) + hx * 0.8, sp2.y + 0.1, edgeZ(st, sp.side, sp2.du) + hz * 0.8, hx, hz, 1.6 + w0 * 0.5, sp.s + k * 3.1);
     });
     const last = run.pts[run.pts.length - 1]!;
-    sec.foam.patch(edgeX(st, sp.side, 1.6), ey + 0.2, edgeZ(st, sp.side, 1.6), hx, hz, 4.6 + w0 * 0.4, sp.s * 0.7);
+    sec.foam.patch(edgeX(st, sp.side, 1.6), ey + 0.2, edgeZ(st, sp.side, 1.6), hx, hz, 3.4 + w0 * 0.4, sp.s * 0.7);
     const bx = edgeX(st, sp.side, Math.max(last.du, 0.5) + 0.5);
     const bz = edgeZ(st, sp.side, Math.max(last.du, 0.5) + 0.5);
     ctx.mist.push({ x: bx, y: ey, z: bz, radius: 7, height: 9, density: 0.55 });
@@ -291,25 +308,34 @@ function cascades(sec: Sector, rnd: () => number): void {
 
 function cheekRocks(sec: Sector, rnd: () => number): void {
   const { ctx } = sec;
-  const count = Math.round(26 * ctx.q.density);
+  const count = Math.round(22 * ctx.q.density);
+  const c = ctx.frame(MAIN, 3690, 0);
+  const anchor = { x: c.x, z: c.z };
   let n = 0;
   for (let attempt = 0; attempt < count * 12 && n < count; attempt++) {
     const s = PLUNGE_S0 + 4 + rnd() * (PLUNGE_S1 - PLUNGE_S0 - 6);
     const side: 1 | -1 = rnd() < 0.5 ? -1 : 1;
     const st = stationAt(ctx, s);
     const r = 0.7 + rnd() * 1.5;
-    const du = Math.max(0.5 + rnd() * 11, r * 1.3 + 0.15);
+    const du = Math.max(0.5 + rnd() * 11, r * 1.7 + 0.3);
     const x = edgeX(st, side, du);
     const z = edgeZ(st, side, du);
     const g = ctx.ground.heightAt(x, z);
     const ey = edgeY(st, side);
     if (g < ey + 0.2 || g > ey + 24) continue;
     if (groundMax(ctx, x, z, 1.2) - g > 0.8) continue;
-    const b = ctx.kit.surface('mossRock', x, z);
-    blob(b, new THREE.Matrix4().compose(
-      new THREE.Vector3(x, g + r * 0.2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * TAU, 0)),
-      new THREE.Vector3(r * 1.3, r * 0.8, r),
-    ), n * 3 + 1, ctx.q.detail > 0.8 ? 8 : 6, 5, 0.3);
+    const yaw = rnd() * TAU;
+    if (ctx.q.density >= 0.75) {
+      // a split limestone block with scrub growing out of its lee (the painted course material)
+      const at = { ctx, x: anchor.x, z: anchor.z };
+      rock(paintAt(ctx, P.crag, at.x, at.z), x, g + r * 0.2, z, r * 1.25, r * 0.85, r, rnd, yaw, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3);
+      if (rnd() < 0.6) shrub(at, x + Math.cos(yaw) * r * 0.8, g, z + Math.sin(yaw) * r * 0.8, r * 0.55, rnd);
+    } else {
+      blob(ctx.kit.surface('mossRock', x, z), new THREE.Matrix4().compose(
+        new THREE.Vector3(x, g + r * 0.2, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, yaw, 0)),
+        new THREE.Vector3(r * 1.3, r * 0.8, r),
+      ), n * 3 + 1, 6, 5, 0.3);
+    }
     n++;
   }
 }

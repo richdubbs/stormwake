@@ -569,11 +569,15 @@ const LIMITS: Record<PlayableTrackId, Record<QualityPreset, Limits>> = {
   frostmaw: FROSTMAW_LIMITS,
   kowloon: KOWLOON_LIMITS,
   caldera: CALDERA_LIMITS,
+  // Solaris Cove art pass (limits raised by at most 10 %, was: triangles 870k/870k/720k/482k, kit meshes 38/38/38/112,
+  // view triangles as before the pass): the white box villas, bare sand spit, flat grey aqueduct niches, bare flume slab
+  // and faceted islands became painted houses, a quayside town, modelled masonry, planting and per-pixel course materials
+  // (paint, ground cover, island skin; each is one more mesh in the cells it reaches, most of all on Medium).
   solaris: {
-    extreme: { kitMeshes: 38, meshes: 204, triangles: 870000, drawsMedian: 81, drawsP95: 116, trisMedian: 740000, trisP95: 792000 },
-    ultra: { kitMeshes: 38, meshes: 215, triangles: 870000, drawsMedian: 72, drawsP95: 96, trisMedian: 735000, trisP95: 780000 },
-    high: { kitMeshes: 38, meshes: 215, triangles: 720000, drawsMedian: 71, drawsP95: 96, trisMedian: 598000, trisP95: 647000 },
-    medium: { kitMeshes: 112, meshes: 290, triangles: 482000, drawsMedian: 66, drawsP95: 96, trisMedian: 240000, trisP95: 305000 },
+    extreme: { kitMeshes: 40, meshes: 204, triangles: 920000, drawsMedian: 81, drawsP95: 116, trisMedian: 785000, trisP95: 840000 },
+    ultra: { kitMeshes: 40, meshes: 215, triangles: 920000, drawsMedian: 72, drawsP95: 100, trisMedian: 775000, trisP95: 830000 },
+    high: { kitMeshes: 40, meshes: 215, triangles: 780000, drawsMedian: 71, drawsP95: 100, trisMedian: 645000, trisP95: 698000 },
+    medium: { kitMeshes: 123, meshes: 300, triangles: 510000, drawsMedian: 68, drawsP95: 100, trisMedian: 255000, trisP95: 320000 },
     low: { kitMeshes: 88, meshes: 268, triangles: 412000, drawsMedian: 56, drawsP95: 78, trisMedian: 228000, trisP95: 276000 },
   },
   ironvale: {

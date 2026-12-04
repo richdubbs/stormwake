@@ -107,17 +107,23 @@ afterAll(() => {
 });
 
 describe('start bay: budget and registration', () => {
-  it('stays within 60k triangles at ultra and roughly half at medium', () => {
+  // Limits raised from 60k / 36k by the Solaris art pass: the bay's flat white terraces and bare sand spit became a
+  // modelled village (tinted houses, broken stone walls, rock outcrops, trees, a quayside town and the draped scrub),
+  // which is what the course-select backdrop shows. The course's own totals are held by tracks-budget.
+  it('stays within 120k triangles at ultra and about 70k at medium', () => {
     const u = ultra.staticTris + ultra.dynamicTris;
     const m = medium.staticTris + medium.dynamicTris;
     expect(u).toBeGreaterThan(20000);
-    expect(u).toBeLessThanOrEqual(60000);
-    expect(m).toBeLessThanOrEqual(36000);
+    expect(u).toBeLessThanOrEqual(120000);
+    expect(m).toBeLessThanOrEqual(72000);
     expect(m).toBeLessThan(u * 0.75);
   });
 
   it('uses few draw calls: one static mesh per material plus the animated families', () => {
-    expect(ultra.stats.meshes).toBeLessThanOrEqual(24);
+    // counted per material: this headless flush has no partition, so it keeps one mesh per palette entry of the course's
+    // painted material; the runtime's partitioned flush merges those into the material's own chunks
+    const materials = new Set(ultra.kit.children.map((c) => (c as THREE.Mesh).material));
+    expect(materials.size).toBeLessThanOrEqual(24);
     let dynMeshes = 0;
     ultra.rt.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !ultra.kit.children.includes(o)) dynMeshes++; });
     expect(dynMeshes).toBeLessThanOrEqual(26);

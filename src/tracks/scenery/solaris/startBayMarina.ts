@@ -10,10 +10,13 @@ import { GeoBuilder } from '../kit/GeoBuilder';
 import type { ClothPlacement } from '../kit/fx';
 import type { DynamicPart, PartBounds } from '../kit/types';
 import type { CrowdSpot } from './startBayCrowd';
-import { buildHouse, sideStairs, tree, type HouseSpec } from './startBayHouse';
+import { buildHouse, plot, sideStairs } from './startBayHouse';
+import { buildQuayTown } from './startBayTown';
+import { crag, shrub } from './worldFlora';
+import { P } from './worldPaint';
 import { yachtSlots } from './startBayYachts';
 import {
-  Env, Frame, Keep, TAU, clamp01, groundStats, nonSolid, quad, strut,
+  Env, Frame, Keep, TAU, clamp01, groundStats, nonSolid, strut,
 } from './startBayCommon';
 
 // ───────────────────────────── shoreline ─────────────────────────────
@@ -67,32 +70,10 @@ const DOCKS: DockSpec[] = [
 
 const BUNTING = ['#17c4e0', '#ffffff', '#e6b422', '#ffffff', '#e8553d', '#ffffff', '#1f4f9c', '#ffffff'];
 
-/** The sand spit: wrack line along the tide mark, driftwood, rock clusters, dune-grass tufts and beached dinghies. */
+/** The sand spit: driftwood and rock clusters near the tide line, tufts of dune grass on the higher sand. */
 function beachDressing(env: Env, rnd: () => number, shore: Shore): void {
   const dens = env.dens;
-  const fol = env.g('foliage');
   const timber = env.g('timber');
-  const lime = env.g('limestone');
-  // wrack / seaweed line draped on the terrain along the waterline (a darker, irregular band: breaks the flat cream sand)
-  const step = 7;
-  let prev: [number, number, number, number, number, number] | null = null;
-  for (let s = 6; s < 400; s += step) {
-    const u0 = shore.u(s) + 2.5 + Math.sin(s * 0.11) * 1.2;
-    const f0 = env.at(s, u0, 0);
-    const ax = f0.x;
-    const az = f0.z;
-    const a0 = env.ground(ax, az);
-    const f1 = env.at(s, u0 + 0.7 + (Math.sin(s * 0.37) + 1) * 0.6, 0);
-    const bx = f1.x;
-    const bz = f1.z;
-    const b0 = env.ground(bx, bz);
-    if (a0 !== a0 || b0 !== b0) { prev = null; continue; }
-    const cur: [number, number, number, number, number, number] = [ax, a0 + 0.07, az, bx, b0 + 0.07, bz];
-    if (prev && rnd() < 0.8) {
-      quad(fol, null, prev[0], prev[1], prev[2], cur[0], cur[1], cur[2], cur[3], cur[4], cur[5], prev[3], prev[4], prev[5]);
-    }
-    prev = cur;
-  }
   // driftwood logs and rock clusters near the tide line, tufts of dune grass on the higher sand
   const place = (nMin: number, nMax: number, uMin: number, uMax: number, fn: (x: number, y: number, z: number) => void): void => {
     const n = Math.round((nMin + rnd() * (nMax - nMin)) * dens);
@@ -107,25 +88,14 @@ function beachDressing(env: Env, rnd: () => number, shore: Shore): void {
     const F = new Frame(x, y + 0.14, z, rnd() * TAU);
     timber.cyl(F.m(0, 0, 0, 1, 1, 1, 0, Math.PI / 2 + (rnd() - 0.5) * 0.2, (rnd() - 0.5) * 0.4), 0.14 + rnd() * 0.1, 0.1, 2.4 + rnd() * 3, 4, 'none');
   });
+  const at = plot(env);
   place(10, 14, 2, 30, (x, y, z) => {
-    const F = new Frame(x, y, z, rnd() * TAU);
     const r = 0.5 + rnd() * 0.9;
-    lime.sphere(F.m(0, r * 0.25, 0, r * 1.3, r * 0.7, r), 5, 2);
-    if (rnd() < 0.6) lime.sphere(F.m(r * 1.3, r * 0.15, 0.4, r * 0.7, r * 0.4, r * 0.6), 5, 2);
+    crag(at, x, y + r * 0.2, z, r * 1.3, r * 0.75, r, rnd, rnd() * TAU, 0, (rnd() - 0.5) * 0.3, 4, 7);
+    if (rnd() < 0.6) crag(at, x + r * 1.3, y + r * 0.1, z + 0.4, r * 0.7, r * 0.45, r * 0.6, rnd, rnd() * TAU, 0, 0, 4, 6);
   });
-  place(24, 32, 14, 70, (x, y, z) => {
-    const F = new Frame(x, y, z, rnd() * TAU);
-    const sc = 0.7 + rnd() * 0.8;
-    fol.lathe(F.m(0, 0, 0, sc, sc, sc), [0.01, 0, 0.35, 0.35, 0.28, 0.9, 0.01, 1.1], 5);
-    fol.lathe(F.m(0.5 * sc, 0, 0.2 * sc, sc * 0.8, sc * 0.7, sc * 0.8), [0.01, 0, 0.3, 0.3, 0.01, 0.8], 4);
-  });
-  // beached dinghies, bows toward the sea
-  place(3, 4, 3, 9, (x, y, z) => {
-    const F = new Frame(x, y + 0.2, z, Math.atan2(-1, 0) + (rnd() - 0.5) * 0.6, 0.08, 0.12);
-    env.g(rnd() < 0.5 ? 'canvasCyan' : 'canvasGold').sphere(F.m(0, 0.15, 0, 0.62, 0.32, 1.7), 7, 3);
-    timber.box(F.m(0, 0.4, 0.2, 1.0, 0.07, 0.22));
-    timber.box(F.m(0, 0.4, -0.6, 0.9, 0.07, 0.2));
-    strut(timber, F, -0.5, 0.45, 0.3, -1.4, 0.2, 0.9, 0.05);
+  place(20, 28, 5, 60, (x, y, z) => {
+    shrub(at, x, y - 0.25, z, 0.35 + rnd() * 0.45, rnd, rnd() < 0.5 ? P.leafOlive : P.leafLime);
   });
 }
 
@@ -329,29 +299,8 @@ function buildShoreStatics(env: Env, rnd: () => number, shore: Shore, spots: Cro
     });
   }
 
-  // ── boat sheds / tavernas behind the promenade, pines and shrubs on the beach
-  for (const s of env.dens > 0.6 ? [128, 190, 262, 330, 368] : [190, 330]) {
-    const w = 7 + rnd() * 3;
-    const d = 5.2;
-    const f = env.at(s, shore.u(s) + 8.5 + rnd() * 3, 0);
-    const yaw = Math.atan2(f.rx, f.rz);
-    const st = groundStats(env, f.x, f.z, yaw, w, d, 4, 3);
-    if (st.n < 6) continue;
-    const floorY = Math.max(st.max + 0.15, promY + 0.1);
-    const F = new Frame(f.x, floorY, f.z, yaw);
-    const base = st.min - 1.0;
-    env.g('plaster').box(F.m(0, (base - floorY) / 2, 0, w + 0.3, floorY - base, d + 0.3));
-    const spec: HouseSpec = {
-      w, d, floors: rnd() < 0.5 ? 1 : 2, roof: rnd() < 0.5 ? 'gable' : 'hip', lod: 0.7, door: (rnd() - 0.5), balcony: false,
-      chimney: false, pergola: rnd() < 0.5, stairs: false, awning: true, loggia: false, paint: 0, awningColor: rnd() < 0.5 ? 0 : 1,
-    };
-    buildHouse(env, F, spec, rnd);
-  }
-  for (let k = 0; k < Math.round(10 * env.dens); k++) {
-    const s = 12 + rnd() * 380;
-    const f = env.at(s, shore.u(s) + 15 + rnd() * 16, 0);
-    tree(env, f.x, f.z, rnd() < 0.6 ? 'pine' : 'shrub', 0.8 + rnd() * 0.6, rnd);
-  }
+  // ── the quayside town, palms, gardens and dunes behind the promenade
+  buildQuayTown(env, shore);
 
   beachDressing(env, rnd, shore);
 

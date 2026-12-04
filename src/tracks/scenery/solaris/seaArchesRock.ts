@@ -11,6 +11,8 @@
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { fbm3, ridged3 } from '../kit/noise';
 import { hash1, type SeaState, type Sec, TAU, clampN, lerp, sstep } from './seaArchesCommon';
+import { SEA_AX, SEA_AZ } from './seaArchesTrees';
+import { P, paintAt } from './worldPaint';
 
 export type { Sec } from './seaArchesCommon';
 
@@ -79,7 +81,10 @@ export interface TubeOpts {
   angRough?: number;
 }
 
-function emitClosed(b: GeoBuilder, pts: Float32Array, rows: number, cols1: number, ref: (row: number) => [number, number, number]): void {
+function emitClosed(
+  b: GeoBuilder, pts: Float32Array, rows: number, cols1: number, ref: (row: number) => [number, number, number],
+  skipQuad?: (row: number, col: number) => boolean,
+): void {
   const i = Math.max(1, Math.min(rows - 2, rows >> 1));
   const P = (r: number, c: number, k: number): number => pts[(r * cols1 + c) * 3 + k]!;
   const c = [P(i, 1, 0) - P(i, 0, 0), P(i, 1, 1) - P(i, 0, 1), P(i, 1, 2) - P(i, 0, 2)];
@@ -88,7 +93,7 @@ function emitClosed(b: GeoBuilder, pts: Float32Array, rows: number, cols1: numbe
   const cen = ref(i);
   const v = [P(i, 0, 0) - cen[0], P(i, 0, 1) - cen[1], P(i, 0, 2) - cen[2]];
   const flip = cr[0]! * v[0]! + cr[1]! * v[1]! + cr[2]! * v[2]! < 0;
-  b.grid(rows, cols1, pts, { closeCols: true, flip });
+  b.grid(rows, cols1, pts, { closeCols: true, flip, ...(skipQuad ? { skipQuad } : {}) });
 }
 
 /** Sweep superellipse sections (world space, unit axes) into a displaced closed tube. */
@@ -174,7 +179,7 @@ export function buildTube(st: SeaState, b: GeoBuilder, secs: readonly Sec[], o: 
       }
     }
   }
-  emitClosed(b, pts, rows, cols1, (r) => [secs[r]!.cx, secs[r]!.cy, secs[r]!.cz]);
+  emitClosed(b, pts, rows, cols1, (r) => [secs[r]!.cx, secs[r]!.cy, secs[r]!.cz], (r, c) => st.cave.cutsQuad(pts, cols1, r, c));
 }
 
 // ───────────────────────────── stacks ─────────────────────────────
@@ -206,6 +211,8 @@ export interface StackSpec {
   style?: 'tower' | 'spire' | 'mesa' | 'fin' | 'bell';
   /** Sideways bend of the axis (fraction of r). */
   bend?: number;
+  /** Skin the mass with the course's fissured crag paint (vertical rain gullies, scrub on the ledges) instead of terrain limestone. */
+  crag?: boolean;
 }
 
 export function buildStack(st: SeaState, sp: StackSpec, rng: () => number): void {
@@ -257,7 +264,7 @@ export function buildStack(st: SeaState, sp: StackSpec, rng: () => number): void
     secs.push(sec(yTop + dome * Math.sin(a), rl * Math.cos(a), 1));
   }
   st.occupied.push({ x: sp.x, z: sp.z, r: Math.max(sp.r, sp.r * (sp.ratio ?? 1)) * 1.15 + 3 });
-  const b = st.rock(sp.x, sp.z);
+  const b = sp.crag ? paintAt(st.ctx, P.crag, SEA_AX, SEA_AZ) : st.rock(sp.x, sp.z);
   buildTube(st, b, secs, {
     cols, exp: sp.exp ?? (style === 'mesa' ? 4.2 : style === 'fin' ? 3.6 : style === 'spire' ? 2.6 : 3.2), seed: sp.seed,
     strataAmp: sp.strataAmp ?? (style === 'spire' ? 0.6 : sp.coarse ? 1.15 : 1.5), strataH: bedH, rough: sp.rough ?? 2.0, angRough: style === 'tower' || style === 'bell' ? 0.2 : 0.12,

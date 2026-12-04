@@ -249,7 +249,8 @@ export function buildStackField(st: SeaState, rng: () => number, set: RockSet): 
     buildStack(st, {
       x: f.x, z: f.z, yBase: -34, yTop: hh, r: rr, ratio: style === 'fin' ? undefined : 0.75 + rng() * 0.5, yaw: rng() * TAU, style,
       leanX: (rng() - 0.5) * hh * (style === 'spire' ? 0.3 : 0.16), leanZ: (rng() - 0.5) * hh * (style === 'spire' ? 0.24 : 0.1), seed,
-      bend: 0.25 + rng() * 0.5,
+      // every other kind of stack is weathered crag (gullied, scrubbed ledges) so the field is not one striped rock
+      bend: 0.45 + rng() * 0.8, notch: 1.9, crag: style === 'spire' || style === 'mesa' || style === 'fin',
     }, rng);
     set.crowns.push({ x: f.x, y: hh + 2, z: f.z, r: style === 'spire' ? 2 : rr * (style === 'mesa' ? 0.8 : 0.55) });
     return { x: f.x, z: f.z };
@@ -257,14 +258,16 @@ export function buildStackField(st: SeaState, rng: () => number, set: RockSet): 
   const needles = (cx: number, cz: number, n: number, rad: number, hMin: number, hMax: number, seedBase: number): void => {
     for (let k = 0; k < n; k++) {
       const a = rng() * TAU;
-      const d = rad * (0.6 + rng() * 0.9);
+      // they crowd the parent's flanks, so the cluster reads as one broken, many-pinnacled mass
+      const d = rad * (0.5 + rng() * 0.55);
       const x = cx + Math.cos(a) * d; const z = cz + Math.sin(a) * d;
-      const r = 2.6 + rng() * 3.2;
-      if (!free(x, z, r)) continue;
+      const r = 3.6 + rng() * 4.2;
+      // pinnacles may lean into their parent (not through free(), which keeps masses apart), never toward the channel
+      if (st.lane.clearance(x, z) < 14 + r || inKeepout(st, x, z, r) || ctx.ground.heightAt(x, z) > -18) continue;
       const h = lerp(hMin, hMax, rng());
       buildStack(st, {
         x, z, yBase: -34, yTop: h * 1.15, r: r * 0.9, ratio: 0.8 + rng() * 0.4, yaw: rng() * TAU, leanX: (rng() - 0.5) * 14, leanZ: (rng() - 0.5) * 14,
-        seed: seedBase + k * 1.7, style: 'spire', coarse: true,
+        seed: seedBase + k * 1.7, style: 'spire', coarse: true, crag: k % 2 === 0,
       }, rng);
     }
   };
@@ -300,13 +303,13 @@ export function buildStackField(st: SeaState, rng: () => number, set: RockSet): 
 
   // sea-stack clusters along the open side of the lagoon
   const clusters: Array<[number, number, number, number, StackStyle]> = [
-    [1478, 150, 21, 66, 'tower'], [1612, 168, 17, 52, 'spire'], [1690, 112, 15, 44, 'mesa'], [1858, 100, 18, 58, 'bell'],
+    [1478, 150, 21, 66, 'tower'], [1612, 168, 17, 52, 'spire'], [1690, 112, 15, 44, 'mesa'], [1858, 100, 18, 58, 'tower'],
     [1996, 118, 14, 40, 'spire'], [1650, 215, 24, 72, 'mesa'], [1766, 196, 13, 38, 'fin'], [2074, 104, 16, 46, 'tower'],
     [1540, 205, 12, 34, 'bell'],
   ];
   clusters.forEach(([s, u, r, h, style], i) => {
     const p = stackAt(s, u, r, h, 20 + i * 3.7, style);
-    if (p) needles(p.x, p.z, 2 + (i % 2), r * 1.2, 16, h * 0.7, 90 + i * 5);
+    if (p) needles(p.x, p.z, 2 + (i % 2), r * 1.15, h * 0.3, h * 0.78, 90 + i * 5);
   });
 }
 

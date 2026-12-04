@@ -5,6 +5,9 @@
 import * as THREE from 'three/webgpu';
 import { cauldronMaterial, foamRibbonMaterial } from './plungeFx';
 import { blob, edgeX, edgeY, edgeZ, groundMax, stationAt, TAU, type Sector } from './plungeKit';
+import { rock } from './plungeRock';
+import { shrub } from './worldFlora';
+import { P, paintAt } from './worldPaint';
 
 export const POOL_S = 3818;
 
@@ -79,6 +82,8 @@ export function buildPool(sec: Sector): void {
 
   // rock-lined banks: boulders and wave-polished slabs along both shores, bigger near the fall
   const count = Math.round(28 * ctx.q.density);
+  const painted = ctx.q.density >= 0.75;
+  const anchor = ctx.frame(0, 3690, 0);
   let n = 0;
   const m4 = new THREE.Matrix4();
   const q4 = new THREE.Quaternion();
@@ -89,15 +94,25 @@ export function buildPool(sec: Sector): void {
     const st = stationAt(ctx, s);
     const big = s < 3850 ? 1.4 : 1;
     const r = (0.9 + Math.pow(rnd(), 2) * 3.2) * big;
-    const du = Math.max(0.3 + rnd() * 7, r * 1.3 + 0.15); // a boulder never leans into the lane
+    const du = Math.max(0.3 + rnd() * 7, painted ? r * 1.5 + 0.2 : r * 1.3 + 0.15); // a boulder never leans into the lane
     const x = edgeX(st, side, du);
     const z = edgeZ(st, side, du);
     const g = ctx.ground.heightAt(x, z);
     const ey = edgeY(st, side);
     if (g < ey - 4 || g > ey + 16) continue;
     if (groundMax(ctx, x, z, 1.5) - g > 2.2) continue;
-        m4.compose(new THREE.Vector3(x, Math.max(g, ey - 0.6) + r * 0.15, z), q4.setFromEuler(e4.set(0, rnd() * TAU, 0)), new THREE.Vector3(r * 1.25, r * 0.8, r));
-    blob(ctx.kit.surface('mossRock', x, z), m4, 40 + n, ctx.q.detail > 0.8 ? 9 : 7, 5, 0.32);
+    // the painted blocks belong on the shore: none perched on a lip or half way up a face
+    if (painted && (g > ey + 6 || [[1.8, 0], [-1.8, 0], [0, 1.8], [0, -1.8]].some(([ox, oz]) => g - ctx.ground.heightAt(x + ox!, z + oz!) > 2.5))) continue;
+    const gy = Math.max(g, ey - 0.6);
+    if (painted) {
+      // split limestone along the shore, some with maquis on top (smooth moss domes read as green balls)
+      const at = { ctx, x: anchor.x, z: anchor.z };
+      rock(paintAt(ctx, P.crag, at.x, at.z), x, gy + r * 0.15, z, r * 1.05, r * 0.8, r * 0.95, rnd, rnd() * TAU, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3);
+      if (n % 4 === 0 && g > ey + 0.3) shrub(at, x, gy + r * 0.7, z, Math.min(1.1, r * 0.4), rnd);
+    } else {
+      m4.compose(new THREE.Vector3(x, gy + r * 0.15, z), q4.setFromEuler(e4.set(0, rnd() * TAU, 0)), new THREE.Vector3(r * 1.25, r * 0.8, r));
+      blob(ctx.kit.surface('mossRock', x, z), m4, 40 + n, ctx.q.detail > 0.8 ? 9 : 7, 5, 0.32);
+    }
     n++;
   }
 }

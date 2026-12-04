@@ -12,7 +12,9 @@ import { buildArch, type ArchSpec } from './colonnadeArches';
 import { ChannelField, Occupancy, Out, type Shared } from './colonnadeKit';
 import { buildSeaLife } from './colonnadeFlora';
 import { buildInnerRun } from './colonnadeInner';
+import { releaseMarble } from './colonnadeMarble';
 import { buildQuayDecor, buildQuayShape } from './colonnadeQuay';
+import { buildReach } from './colonnadeReach';
 import { buildSeabed } from './colonnadeSeabed';
 import { buildCliffTemple, buildRightShore } from './colonnadeTemple';
 
@@ -52,8 +54,10 @@ export const buildColonnade: SceneryModule = (ctx) => {
   buildCliffTemple(sh);
   buildRightShore(sh);
   buildInnerRun(sh);
+  buildReach(sh);
   buildSeabed(sh);
   buildSeaLife(sh);
+  sh.disposers.push(() => releaseMarble(ctx));
 
   const part: DynamicPart = {
     update(dt: number, time: number, camera: THREE.Camera): void {

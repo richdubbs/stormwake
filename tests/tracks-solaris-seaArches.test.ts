@@ -85,11 +85,13 @@ const get = (q: QualityPreset): Built => {
 afterAll(() => { for (const b of built.values()) b.dispose(); });
 
 describe('Solaris Azure Sea-Arches', { timeout: 120000 }, () => {
-  it('builds geometry within the triangle budget (<= 60k at ultra, about half at medium)', () => {
+  it('builds geometry within the triangle budget (<= 66k at ultra, about half at medium)', () => {
     const u = get('ultra');
     const total = u.tris + u.dynamicTris;
     expect(u.tris).toBeGreaterThan(20000);
-    expect(total).toBeLessThanOrEqual(60000);
+    // raised from 60k (10 %): the art pass replaced the cone-stack trees with ragged clumped crowns on real trunks
+    // (seaArchesTrees.ts) and crowded the sea stacks with pinnacles
+    expect(total).toBeLessThanOrEqual(66000);
     const m = get('medium');
     expect(m.tris + m.dynamicTris).toBeLessThan(total * 0.7);
     // draw calls: static merged meshes only, a handful of materials

@@ -16,12 +16,14 @@
 import * as THREE from 'three/webgpu';
 import type { DynamicPart, SceneryModule } from '../kit/types';
 import { buildCanal } from './plungeCanal';
+import { buildCheeks } from './plungeCheeks';
 import { buildCove } from './plungeCove';
 import { instancedFx, newFallSets, Owner, type Sector } from './plungeKit';
 import { foamRibbonMaterial } from './plungeFx';
 import { buildPool } from './plungePool';
 import { buildSteps } from './plungeSteps';
 import { FoamBatch, WaterBatch, fallWaterMaterial } from './plungeWater';
+import { releaseMarble } from './colonnadeMarble';
 
 export const buildPlunge: SceneryModule = (ctx) => {
   const owner = new Owner();
@@ -37,7 +39,8 @@ export const buildPlunge: SceneryModule = (ctx) => {
   const rainbowSrc = fx.rainbowArc({ radius: 20, thickness: 2.4, intensity: 0.6 });
 
   buildCanal(sec);
-  buildSteps(sec);
+  const steps = buildSteps(sec);
+  buildCheeks(sec, steps.drops);
   buildPool(sec);
   buildCove(sec);
 
@@ -76,7 +79,7 @@ export const buildPlunge: SceneryModule = (ctx) => {
       const visible = dx * dx + dz * dz < far2;
       for (const f of families) f.visible = visible;
     },
-    dispose() { owner.dispose(); },
+    dispose() { owner.dispose(); releaseMarble(ctx); },
   };
   ctx.addDynamic(part);
 };

@@ -7,11 +7,18 @@ import * as THREE from 'three/webgpu';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext } from '../kit/types';
+import { marbleAt } from './colonnadeMarble';
 import type { FoamBatch, WaterBatch } from './plungeWater';
 
 export const MAIN = 0;
 export const TAU = Math.PI * 2;
 export const HALF_PI = Math.PI / 2;
+
+/** All the spillway's marble merges into one kit chunk (anchored mid-canal), so it costs one draw call. */
+export function plungeMarble(ctx: BuildContext): GeoBuilder {
+  const c = ctx.frame(MAIN, 3520, 0);
+  return marbleAt(ctx, c.x, c.z);
+}
 
 /** One station of the main line: centre, both channel edges (banked water height) and the local axes. */
 export interface Stn {

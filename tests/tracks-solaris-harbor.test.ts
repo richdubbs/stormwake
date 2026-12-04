@@ -34,6 +34,8 @@ interface Built {
   waterfalls: AmbienceSource[];
   kitTriangles: number;
   kitMeshes: number;
+  /** Distinct kit materials: what the runtime's partitioned flush turns into draw groups. */
+  kitMaterials: number;
   dynamicTriangles: number;
   update(time: number, world: WorldState | null): void;
   dispose(): void;
@@ -68,6 +70,8 @@ function build(quality: QualityPreset, withGameplay = false): Built {
   buildHarbor(ctx);
   const group = new THREE.Group();
   const stats = rt.kit.flush(group);
+  const used = new Set<THREE.Material>();
+  group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) used.add(m.material as THREE.Material); });
   for (const c of [...group.children]) rt.root.add(c);
   let dyn = 0;
   rt.root.traverse((o) => {
@@ -78,7 +82,7 @@ function build(quality: QualityPreset, withGameplay = false): Built {
   return {
     ctx, layout, spline, root: rt.root, parts: rt.dynamics, harborParts: rt.dynamics.slice(before), lights,
     mist: rt.mist, waterfalls: rt.waterfalls,
-    kitTriangles: stats.triangles, kitMeshes: stats.meshes, dynamicTriangles: dyn,
+    kitTriangles: stats.triangles, kitMeshes: stats.meshes, kitMaterials: used.size, dynamicTriangles: dyn,
     update(time, world) {
       for (const p of rt.dynamics) p.update(1 / 60, time, camera, world);
       rt.fx.update(time, camera);
@@ -109,12 +113,16 @@ const barge = (b: Built): THREE.Group => b.root.getObjectByName('barge-drop:barg
 const catIndex = (b: Built): number => b.layout.catastrophes.findIndex((c) => c.id === 'barge-drop');
 
 describe('solaris harbor: budget and registration', () => {
-  it('stays within the triangle budget (70k at ultra, about two thirds at medium); registers parts, lights, mist, waterfalls', { timeout: T }, () => {
+  // 85k (was 70k): the art pass replaced flat grey niche fills and the bare flume slab with modelled masonry (arcade arches
+  // with rings and doors, a faced flume with corbels, stone bridges with relieving arches, planted cutting tops).
+  // 92k: houses, warehouses, cargo and trees on the bare quay plateau above the cuttings (high presets and up)
+  it('stays within the triangle budget (92k at ultra, about two thirds at medium); registers parts, lights, mist, waterfalls', { timeout: T }, () => {
     const ultra = build('ultra');
     const total = ultra.kitTriangles + ultra.dynamicTriangles;
     expect(total).toBeGreaterThan(30000);
-    expect(total).toBeLessThanOrEqual(70000);
-    expect(ultra.kitMeshes).toBeLessThanOrEqual(16);
+    expect(total).toBeLessThanOrEqual(92000);
+    // the headless flush keeps one mesh per paint colour; the runtime merges them, so materials are what is counted
+    expect(ultra.kitMaterials).toBeLessThanOrEqual(16);
     expect(ultra.harborParts.length).toBeGreaterThanOrEqual(3);
     // sparks (2), pylon torches (2), lighthouse, mole beacon
     expect(ultra.lights.length).toBeGreaterThanOrEqual(6);

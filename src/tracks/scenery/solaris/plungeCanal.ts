@@ -10,7 +10,7 @@
 import { xf } from '../kit/GeoBuilder';
 import {
   archRing, edgeX, edgeY, edgeZ, groundMin, HALF_PI, LF, makeStations, stationAt, sweep,
-  type Sector, type Stn,
+  type Sector, type Stn, plungeMarble,
 } from './plungeKit';
 import { buildCanalDress } from './plungeCanalDress';
 import { flatRows, spillRows } from './plungeWater';
@@ -119,8 +119,7 @@ export function buildCanal(sec: Sector): CanalInfo {
       const e = i - 1;
       for (let k = a; k < e; k += 8) {
         const k1 = Math.min(e, k + 8);
-        const mid = fine[(k + k1) >> 1]!;
-        sweep(ctx.kit.surface('marble', mid.x, mid.z), fine, k, k1, 1, PAVING as number[]);
+        sweep(plungeMarble(ctx), fine, k, k1, 1, PAVING as number[]);
       }
       run0 = -1;
     }
@@ -141,7 +140,7 @@ export function buildCanal(sec: Sector): CanalInfo {
     const my = (edgeY(a, 1) + edgeY(b, 1)) / 2;
     const pitch = Math.atan2(edgeY(b, 1) - edgeY(a, 1), len);
     const m = xf(mx, my, mz, 1, 1, 1, (a.yaw + b.yaw) / 2, pitch, 0);
-    const mk = ctx.kit.surface('marble', mx, mz);
+    const mk = plungeMarble(ctx);
     if (near || rnd() < 0.07) mk.prism(m, damaged(0.95 + rnd() * 0.6, (rnd() - 0.5) * 0.3), len - 0.1);
     else mk.prism(m, PARAPET, len - 0.1);
   }
@@ -155,13 +154,13 @@ export function buildCanal(sec: Sector): CanalInfo {
     const pz = edgeZ(st, 1, 2.3);
     const py = edgeY(st, 1);
     lf.set(px, py, pz, st.yaw);
-    const mk = ctx.kit.surface('marble', px, pz);
+    const mk = plungeMarble(ctx);
     const h = broken ? 0.9 + rnd() * 0.8 : 2.2;
     mk.box(lf.m(0, 0.7 + h / 2, 0, 0.95, h, 0.95, 0, 0, broken ? (rnd() - 0.5) * 0.25 : 0));
     if (!broken) {
       mk.box(lf.m(0, 2.98, 0, 1.2, 0.2, 1.2));
       if (rnd() < 0.88) mk.cyl(lf.m(0, 3.08, 0, 1, 1, 1, Math.PI / 4), 0.5, 0, 0.62, 4, 'both');
-      else mk.sphere(lf.m(0, 3.38, 0, 0.3, 0.3, 0.3), ctx.q.detail > 0.8 ? 8 : 6, 5);
+      else mk.sphere(lf.m(0, 3.38, 0, 0.3, 0.3, 0.3), ctx.q.detail > 0.8 ? 8 : ctx.q.density < 0.6 ? 4 : 6, ctx.q.density < 0.6 ? 3 : 5);
     }
   }
 
@@ -190,7 +189,7 @@ export function buildCanal(sec: Sector): CanalInfo {
 function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () => number): void {
   const { ctx, falls } = sec;
   const lf = new LF(edgeX(st, 1, 0), edgeY(st, 1), edgeZ(st, 1, 0), st.yaw);
-  const mk = ctx.kit.surface('marble', lf.base.elements[12]!, lf.base.elements[14]!);
+  const mk = plungeMarble(ctx);
   // carved scupper slab with upturned kerbs, cantilevered from the broken parapet out over the drop
   const w = g.w + 0.6;
   mk.box(lf.m(5.0, 0.61, 0, 5.2, 0.34, w, 0, 0, -0.02));
@@ -286,7 +285,7 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
     piers.push({ st, top, ground, ok, tiers, back });
   }
   const lime = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('limestone', x, z);
-  const marble = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('marble', x, z);
+  const marble = (_x: number, _z: number): ReturnType<typeof ctx.kit.surface> => plungeMarble(ctx);
 
   for (let k = 0; k < piers.length; k++) {
     const p = piers[k]!;
@@ -381,7 +380,7 @@ function buildBridge(sec: Sector, info: CanalInfo): void {
   const lf = new LF(st.x, yMid, st.z, st.yaw);
   const yc = crown - R; // arch centre height above yMid
   const lime = ctx.kit.surface('limestone', st.x, st.z);
-  const marble = ctx.kit.surface('marble', st.x, st.z);
+  const marble = plungeMarble(ctx);
   const seg = Math.max(16, Math.round(26 * ctx.q.detail));
   // ring (limestone) with marble face band
   archRing(lime, lf.m(0, 0, 0), 0, yc, R, R + 1.7, depth, seg, true, HALF_PI - phi, HALF_PI + phi);
@@ -415,6 +414,28 @@ function buildBridge(sec: Sector, info: CanalInfo): void {
       if (i % 3 === 0) marble.sphere(lf.m(x, deckY + 1.5, zf * (depth / 2 + 0.1), 0.3), 7, 4);
     }
   }
+  // the sluice head under the arch: the curtain at s 3212 (dynamic/curtains: 14 m wide, falling from 12 m, with a rock
+  // lip) pours from this carved stone trough, which hangs from the vault on stone struts and beds the lip rocks
+  const TW = 9.5;
+  lime.box(lf.m(0, 12.3, -0.55, TW * 2, 2.7, 6.2));
+  for (const [y, h, grow] of [[13.75, 0.3, 0.45], [10.92, 0.26, 0.3], [12.6, 0.14, 0.14]] as const) {
+    marble.box(lf.m(0, y, -0.55, TW * 2 + grow, h, 6.2 + grow));
+  }
+  for (const zf of [-1, 1]) {
+    const face = -0.55 + zf * 3.16;
+    for (let i = -3; i <= 3; i++) {
+      marble.box(lf.m(i * 3.05, 12.2, face, 0.42, 2.5, 0.22));
+      if (i < 3) marble.torus(lf.m(i * 3.05 + 1.52, 11.75, face, 1, 1, 1, 0, HALF_PI, 0), 0.46, 0.09, 12, 4);
+    }
+  }
+  for (const x of [-8.6, -4.3, 0, 4.3, 8.6]) {
+    const soffit = yc + Math.sqrt(Math.max(0, R * R - x * x));
+    const top = soffit + 0.35;
+    for (const z of [-2.4, 1.5]) {
+      lime.box(lf.m(x, (13.9 + top) / 2, z, 0.7, Math.max(0.4, top - 13.9), 0.8));
+      marble.box(lf.m(x, soffit - 0.18, z, 1.15, 0.28, 1.1));
+    }
+  }
   // abutments: down from the deck to the ground on each side (the left is the cliff, the right the drop)
   for (const side of [-1, 1] as const) {
     const ex = edgeX(st, side, 0);
@@ -438,7 +459,7 @@ function buildBridge(sec: Sector, info: CanalInfo): void {
       const x = sx * (spanX - 0.4);
       const z = zf * (depth / 2 + 0.1);
       bronze.cyl(lf.m(x, deckY + 0.28, z), 0.12, 0.07, 2.6, 6, 'both');
-      glow.sphere(lf.m(x, deckY + 3.05, z, 0.26, 0.34, 0.26), 6, 4);
+      glow.sphere(lf.m(x, deckY + 3.05, z, 0.26, 0.34, 0.26), ctx.q.density < 0.6 ? 4 : 6, ctx.q.density < 0.6 ? 3 : 4);
     }
   }
   ctx.lights.add({ x: st.x, y: yMid + deckY + 3, z: st.z, color: '#ffd9a0', intensity: 80, distance: 40 });
@@ -450,7 +471,7 @@ function buildBridge(sec: Sector, info: CanalInfo): void {
 function belvedere(sec: Sector, st: Stn): void {
   const { ctx } = sec;
   const lf = new LF(edgeX(st, 1, 0), edgeY(st, 1), edgeZ(st, 1, 0), st.yaw); // local +X = outward, -Z = forward
-  const mb = ctx.kit.surface('marble', lf.base.elements[12]!, lf.base.elements[14]!);
+  const mb = plungeMarble(ctx);
   const lime = ctx.kit.surface('limestone', lf.base.elements[12]!, lf.base.elements[14]!);
   const L = 6.4;
   const x0 = 2.7;

@@ -14,6 +14,8 @@ import type { BuildContext, DynamicPart } from '../kit/types';
 import { KitSink, type Owned } from '../dynamic/propGeo';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import { arcPath, LFrame, ringProfile, sweep } from './harborGeo';
+import { cypress, lump, olive, shrub } from './worldFlora';
+import { lite, P, paintAt } from './worldPaint';
 
 export const SLUICE_S0 = 2700;
 export const SLUICE_S1 = 3150;
@@ -42,12 +44,54 @@ function nicheProfile(w: number, bottom: number, hArch: number, seg: number): nu
   return p;
 }
 
+/**
+ * The inside of one land arcade arch: a coursed dark-stone back wall, a pale inner ring of voussoirs on stone imposts, and
+ * (by `kind`) a low sluice door, a bronze shield or a trail of vine. Everything stays inside the recess (z -0.43 to -0.08,
+ * behind the facade plane at z = 0), so the drawing never comes any further into the channel than the wall did.
+ */
+function archRecess(
+  ctx: BuildContext, k: KitSink, F: LFrame, cx: number, w: number, hArch: number, bottom: number, seg: number, kind: number,
+  rnd: () => number,
+): void {
+  const o = F.point(cx, 0, 0, new THREE.Vector3());
+  const at = (z: number): THREE.Matrix4 => F.m(cx, 0, z);
+  paintAt(ctx, P.stoneDark, o.x, o.z).prism(at(-0.4), nicheProfile(w, bottom, hArch, seg), 0.06);
+  const pale = paintAt(ctx, P.stonePale, o.x, o.z);
+  const ring = arcPath(0, hArch, w / 2 - 0.3, -Math.PI / 2, Math.PI / 2, seg);
+  sweep(pale, at(-0.25).clone(), ring.path, ring.ea, ring.eb, ringProfile(-0.32, 0.32, 0.12));
+  for (const e of [-1, 1]) pale.box(F.m(cx + e * (w / 2 - 0.42), hArch - 0.1, -0.24, 0.85, 0.42, 0.3));
+  const dark = paintAt(ctx, P.shadow, o.x, o.z, false);
+  if (kind === 0) {
+    // sluice door at the water: pale frame, black mouth, a rusted grate bar
+    pale.prism(at(-0.36), nicheProfile(w * 0.46 + 0.7, bottom, 2.5, seg), 0.06);
+    dark.prism(at(-0.32), nicheProfile(w * 0.46, bottom, 2.5, seg), 0.04);
+    k.surface('rustSteel').box(F.m(cx, 1.5, -0.27, w * 0.46, 0.16, 0.08));
+  } else if (kind === 1) {
+    // bronze shield in the tympanum, a blind window below it
+    const Br = k.surface('bronze');
+    Br.cyl(F.m(cx, hArch + w * 0.14, -0.29, 1, 1, 1, 0, Math.PI / 2, 0), 0.78, 0.86, 0.16, 10, 'both');
+    pale.box(F.m(cx, hArch - 1.05, -0.33, w * 0.5, 0.26, 0.12));
+    dark.prism(at(-0.35), nicheProfile(w * 0.22, 1.7, hArch - 2.2, seg), 0.04);
+  } else {
+    // vine spilling from the crown down one side
+    const yaw = Math.atan2(F.base.elements[8]!, F.base.elements[10]!);
+    const leaf = [P.leafMaquis, P.leafOlive, P.leafDark] as const;
+    const hand = rnd() < 0.5 ? -1 : 1;
+    for (let v = 0; v < 4; v++) {
+      const a = 0.14 + v * 0.31;
+      const q = F.point(cx + hand * Math.sin(a) * (w / 2 - 0.55), hArch + Math.cos(a) * (w / 2 - 0.55) - 0.3 - rnd() * 0.5, -0.22, new THREE.Vector3());
+      lump(paintAt(ctx, leaf[v % 3]!, o.x, o.z, false), q.x, q.y, q.z, 0.55 + rnd() * 0.5, 0.45 + rnd() * 0.85, 0.13, rnd, 3, 5, 0.4, yaw);
+    }
+  }
+}
+
 /** Segmental stone arch bridge over the channel at s: springing 11 m above the water, crown intrados ~17.5 m, flat conduit deck on top. */
 function crossing(ctx: BuildContext, s: number): void {
   const f = ctx.frame(0, s, 0, 0);
   const F = new LFrame(f.x, f.y, f.z, f.yaw);
   const k = new KitSink(ctx.kit, f.x, f.z);
-  const L = k.surface('limestone');
+  const L = paintAt(ctx, P.stone, f.x, f.z); // coursed honey stone
+  const T = paintAt(ctx, P.stonePale, f.x, f.z); // dressed rings, cornice and parapet
   const D = k.surface('concrete');
   const Br = k.surface('bronze');
   const a = f.halfWidth + 3.4;
@@ -61,7 +105,7 @@ function crossing(ctx: BuildContext, s: number): void {
   const n = Math.max(14, Math.round(20 * ctx.q.detail));
   // ring body and two archivolt bands
   const ap = arcPath(0, yc, r + t / 2, -th, th, n);
-  sweep(L, F.base, ap.path, ap.ea, ap.eb, ringProfile(-t / 2, t / 2, hd - 0.3));
+  sweep(T, F.base, ap.path, ap.ea, ap.eb, ringProfile(-t / 2, t / 2, hd - 0.3));
   // spandrel fill up to the deck
   const yTop = ys + rise + t + 1.1;
   const pts: number[] = [];
@@ -73,12 +117,37 @@ function crossing(ctx: BuildContext, s: number): void {
   pts.push(a, yTop, -a, yTop);
   L.prism(F.m(0, 0, 0), pts, 2 * (hd - 0.5));
   // deck slab, cornice, parapet with merlons, and a trough strip
-  L.box(F.m(0, yTop + 0.35, 0, 2 * a, 0.7, 2 * hd + 0.6));
+  T.box(F.m(0, yTop + 0.35, 0, 2 * a, 0.7, 2 * hd + 0.6));
   D.box(F.m(0, yTop + 0.72, 0, 2 * a, 0.08, 2 * hd - 1.8));
   const nm = Math.max(6, Math.round((2 * a) / 4.2));
   for (const side of [-1, 1]) {
-    L.box(F.m(0, yTop + 1.2, side * (hd - 0.1), 2 * a, 0.9, 0.55));
-    for (let i = 0; i < nm; i++) L.box(F.m(-a + ((i + 0.5) * 2 * a) / nm, yTop + 2.0, side * (hd - 0.1), (2 * a) / nm * 0.55, 0.9, 0.6));
+    T.box(F.m(0, yTop + 1.2, side * (hd - 0.1), 2 * a, 0.9, 0.55));
+    for (let i = 0; i < nm; i++) T.box(F.m(-a + ((i + 0.5) * 2 * a) / nm, yTop + 2.0, side * (hd - 0.1), (2 * a) / nm * 0.55, 0.9, 0.6));
+    // little relieving arches pierce the haunches of each face (dark mouths in pale frames)
+    for (const e of lite(ctx) ? [] : [-1, 1]) {
+      for (const [fx, w] of [[0.84, 3.0], [0.66, 1.9]] as const) {
+        const x = e * a * fx;
+        const crown = yc + Math.sqrt(Math.max(0, (r + t) * (r + t) - x * x)); // outer ring at this x
+        const room = yTop - crown - 0.7;
+        if (room < w * 0.75) continue;
+        const sill = yTop - 0.35 - w * 0.5 - Math.min(2.4, room * 0.7);
+        const h = yTop - 0.75 - w * 0.5 - sill;
+        if (h < 0.2) continue;
+        T.prism(F.m(x, sill - 0.25, side * (hd - 0.44)), nicheProfile(w + 0.55, 0, h + 0.25, 4), 0.14);
+        paintAt(ctx, P.shadow, f.x, f.z, false).prism(F.m(x, sill, side * (hd - 0.35)), nicheProfile(w, 0, h, 4), 0.08);
+      }
+    }
+    // vines trailing from the parapet
+    if (!lite(ctx)) {
+      const rnd = ctx.rng(`solaris:bridge:${s}:${side}`);
+      for (let i = 0; i < 5; i++) {
+        const x = (rnd() - 0.5) * 1.7 * a;
+        for (let j = 0; j < 3; j++) {
+          const p = F.point(x + (rnd() - 0.5) * 1.2, yTop + 0.7 - j * 0.75, side * (hd + 0.2), new THREE.Vector3());
+          lump(paintAt(ctx, j === 1 ? P.leafOlive : P.leafMaquis, f.x, f.z, false), p.x, p.y, p.z, 1.25 - j * 0.32, 0.7, 0.3, rnd, 3, 5, 0.42, f.yaw);
+        }
+      }
+    }
     // bronze crest at the middle of each face
     Br.box(F.m(0, yTop + 1.2, side * (hd + 0.25), 3.2, 1.6, 0.12));
   }
@@ -89,6 +158,7 @@ function crossing(ctx: BuildContext, s: number): void {
     const bottom = Math.min(ys - 8, g > -400 ? g - 1.0 - f.y : ys - 8);
     const hgt = ys + 3 - bottom;
     L.box(F.m(sx * (a - 1.4 + 0.6), bottom + hgt / 2, 0, 4.0, hgt, 2 * hd - 0.2));
+    T.box(F.m(sx * (a - 1.4 + 0.6), ys + 3.1, 0, 4.4, 0.45, 2 * hd + 0.2));
   }
 }
 
@@ -110,7 +180,9 @@ function seaBay(
   const F = new LFrame();
   F.base.copy(F0.base).multiply(new THREE.Matrix4().makeTranslation(0, 0, -3.6)); // origin on the drop face plane (d ~ 3.7)
   const L = k.surface('limestone');
-  const D = k.emissive('#5b686c', 0.85); // recessed niche fill: lit by itself, never black in shadow
+  const back = F.point(BAY / 2, 0, -1.3, new THREE.Vector3());
+  // niche back walls (Medium and Low: lit by itself, never black in shadow)
+  const D = lite(ctx) ? k.emissive('#6e604b', 0.85) : paintAt(ctx, P.stoneDark, back.x, back.z);
   const Br = k.surface('bronze');
   const top = 0.62;
   const bottom = seabed - 1.0 - yWater; // local y of the foundation
@@ -159,11 +231,10 @@ function seaBay(
     const wp = F.point(xc, sy - 0.55, -3.9, new THREE.Vector3());
     spouts.push({ x: wp.x, y: wp.y, z: wp.z, yaw: yaw + Math.PI, wy: 0 });
   }
-  void ctx;
 }
 
 /** Sweep a profile along station arrays, flipping the station order when ea x eb runs against the path direction. */
-function sweepAuto(
+export function sweepAuto(
   g: GeoBuilder, pts: number[], eas: number[], ebs: number[], profile: number[],
 ): void {
   const n = pts.length / 3;
@@ -204,10 +275,14 @@ function arcade(ctx: BuildContext, owned: Owned): void {
   const bays = Math.floor((S1 - S0) / BAY);
   const pierH = 11.4;
   const aseg = Math.max(3, Math.round(3.4 * det));
-  const archW = OPEN - 0.9;
-  const hArch = 5.4;
-  const panel = panelProfile(OPEN, archW, hArch, pierH, -1.8, aseg);
-  const niche = nicheProfile(archW, -1.8, hArch, aseg);
+  // round-headed arches, as many as fit the bay, with their crowns under the cornice
+  const nArch = Math.max(1, Math.round(OPEN / 7.8));
+  const subW = OPEN / nArch;
+  const archW = Math.min(6.6, subW - 1.1);
+  const hArch = 8.75 - archW / 2;
+  const lseg = Math.max(4, Math.round(5 * det));
+  const panel = panelProfile(subW, archW, hArch, pierH, -1.8, lseg);
+  const rnd = ctx.rng('solaris:aqueduct');
   const up = [0, 1, 0];
 
   for (const side of [-1, 1] as const) {
@@ -243,7 +318,6 @@ function arcade(ctx: BuildContext, owned: Owned): void {
       const F = new LFrame(p.x, f.y, p.z, yaw);
       const k = sink(p.x, p.z);
       const L = k.surface('limestone');
-      const D = k.emissive('#5b686c', 0.85);
       const zc = new THREE.Vector3(0, 0, 1).transformDirection(F.base);
 
       if (sea) {
@@ -271,13 +345,28 @@ function arcade(ctx: BuildContext, owned: Owned): void {
       if (i < bays && showTop) {
         const xc = BAY / 2;
         if (showFull) {
-          const pm = new THREE.Matrix4().multiplyMatrices(F.base, xf(xc, 0, -0.23, 1, 1, 1, 0, 0, 0, new THREE.Matrix4()));
-          L.prism(pm, panel, 0.46);
-          const dm = new THREE.Matrix4().multiplyMatrices(F.base, xf(xc, 0, -0.4, 1, 1, 1, 0, 0, 0, new THREE.Matrix4()));
-          D.prism(dm, niche, 0.06);
+          for (let a = 0; a < nArch; a++) {
+            const ax = xc - OPEN / 2 + (a + 0.5) * subW;
+            const pm = new THREE.Matrix4().multiplyMatrices(F.base, xf(ax, 0, -0.23, 1, 1, 1, 0, 0, 0, new THREE.Matrix4()));
+            L.prism(pm, panel, 0.46);
+            if (!lite(ctx)) archRecess(ctx, k, F, ax, archW, hArch, -1.8, lseg, (i * nArch + a + (side > 0 ? 1 : 0)) % 3, rnd);
+          }
+          // Medium and Low: one broad back wall behind all the arches of the bay. Its large faces also keep the emissive
+          // layer drawing from far off as one mesh (small glowing parts alone would have it cut into many)
+          if (lite(ctx)) k.emissive('#6e604b', 0.85).box(F.m(xc, (hArch + archW / 2 - 1.8) / 2, -0.4, OPEN, hArch + archW / 2 + 1.8, 0.06));
         }
         // second tier: merlon parapet above the cornice
-        for (let m = 0; m < 2; m++) L.box(F.m(xc - OPEN / 4 + m * (OPEN / 2), pierH + 1.4, -0.26, OPEN * 0.34, 1.9, 0.52));
+        // (only where the bank behind stays low: against a rising cliff they read as loose pale blocks)
+        for (let m = 0; m < 2; m++) {
+          const mx = xc - OPEN / 4 + m * (OPEN / 2);
+          let high = -Infinity;
+          for (const back of [1.4, 4, 9]) {
+            const q2 = F.point(mx, 0, -back, fr);
+            high = Math.max(high, ctx.ground.heightAt(q2.x, q2.z) - f.y);
+          }
+          if (high > pierH + 0.9) continue;
+          L.box(F.m(mx, pierH + 1.4, -0.26, OPEN * 0.34, 1.9, 0.52));
+        }
         // lion-head spout on every fourth bay (staggered between the banks)
         if (showFull && (i + (side > 0 ? 3 : 0)) % 4 === 2) {
           const sx = xc;
@@ -300,6 +389,27 @@ function arcade(ctx: BuildContext, owned: Owned): void {
     }
     if (corn.p.length >= 6) sweepAuto(lime(corn.p[0]!, corn.p[2]!), corn.p, corn.a, corn.b, CORNICE);
     if (para.p.length >= 6) sweepAuto(lime(para.p[0]!, para.p[2]!), para.p, para.a, para.b, PARAPET);
+  }
+
+  // ───────────── maquis, olives and cypresses along the tops of the cuttings ─────────────
+  {
+    const rnd = ctx.rng('solaris:aqueduct-tops');
+    const gap = 11 / Math.max(0.35, q.density);
+    for (const side of lite(ctx) ? [] : ([-1, 1] as const)) {
+      for (let s = S0 + rnd() * 6; s < S1; s += gap * (0.6 + rnd() * 0.8)) {
+        const hw = ctx.frame(0, s, 0, 0).halfWidth;
+        const f = ctx.frame(0, s, side * (hw + 3.2 + rnd() * 5), 0);
+        // only on flat-enough ground: the lowest of a few probes, so nothing hangs in the air off a ledge
+        const hs = [[0, 0], [1.6, 0], [-1.6, 0], [0, 1.6], [0, -1.6]].map(([dx, dz]) => ctx.ground.heightAt(f.x + dx!, f.z + dz!));
+        const g = Math.min(...hs);
+        if (!(g > f.cy + 6.5 && g < f.cy + 17 && Math.max(...hs) - g < 2.5)) continue;
+        const at = { ctx, x: f.x, z: f.z };
+        const kind = rnd();
+        if (kind < 0.3) cypress(at, f.x, g - 0.5, f.z, 5 + rnd() * 4.5, rnd);
+        else if (kind < 0.48) olive(at, f.x, g - 0.4, f.z, 1.7 + rnd() * 1.1, rnd);
+        else shrub(at, f.x, g - 0.45, f.z, 1.2 + rnd() * 1.6, rnd);
+      }
+    }
   }
 
   // ───────────── arched aqueduct bridges crossing the sluice overhead ─────────────

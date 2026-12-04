@@ -24,6 +24,7 @@ import type { GullAnchor, LifeInfo } from './worldLife';
 import { buildLife } from './worldLife';
 import { genericTargets, planWorld, scanGenericIslands } from './worldPlan';
 import type { DressTarget, GenericIsland } from './worldPlan';
+import { townPaint } from './worldPaint';
 import { FLOOR, emitIsland, islandHeight, sampleIsland } from './worldTerrain';
 import type { IslandGrid, IslandSpec } from './worldTerrain';
 
@@ -89,8 +90,18 @@ function gullAnchors(ctx: BuildContext, hubs: DressStats['hubs']): GullAnchor[] 
   return out;
 }
 
+/**
+ * Far terrain is drawn flat in one colour per kind. The shared defaults put pale limestone, dark rock and near-black moss rock
+ * side by side, which turned the distant hills into a checkerboard; these warm, close tones keep them in one family.
+ */
+const FAR_TONES = { limestone: '#ccb98f', rock: '#ad9a78', mossRock: '#80875a' } as const;
+
 export const buildSolarisWorld: SceneryModule = (ctx) => {
+  for (const [kind, tone] of Object.entries(FAR_TONES) as Array<[keyof typeof FAR_TONES, string]>) {
+    ctx.kit.setTerrainMaterial(kind, ctx.kit.terrainMaterial(kind), tone);
+  }
   const owner = new Owner();
+  const paint = townPaint(ctx, true); // this module runs first, so it keeps the course's paint set and disposes it
   const sea = Number.isFinite(ctx.terrain.seaLevel) ? ctx.terrain.seaLevel : 0;
   const course = new CourseField(ctx.spline);
   const toward = { x: course.centerX, z: course.centerZ };
@@ -154,7 +165,7 @@ export const buildSolarisWorld: SceneryModule = (ctx) => {
   const life = buildLife({ ctx, course, onLand, windmills, anchors: gullAnchors(ctx, stats.hubs), sea });
   ctx.addDynamic({
     update: (dt, time, camera, world) => life.part.update(dt, time, camera, world),
-    dispose: () => { life.part.dispose(); owner.dispose(); },
+    dispose: () => { life.part.dispose(); owner.dispose(); paint.dispose(); },
   } satisfies DynamicPart);
 
   reports.set(ctx, {
