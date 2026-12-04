@@ -49,6 +49,28 @@ export function buildSluice(sw: Sw): void {
     darkC(eastFace - 26, z0).box(xf(eastFace - 26, 30 + k * 10, z0 - 0.12, 52.2, 0.6, 0.3));
   }
 
+  // ---- 2b. mouth pier: closes the slot between the gate-house wall and the mouth where bare rock showed through ---------------------
+  {
+    const east = Math.min(wallX + 0.5, gate.x - gate.halfWidth - 0.5); // never into the chute lane or the pipe
+    const za = gate.z - 9.6;
+    const zb = z0 + 0.2;
+    const lo = prof.water(1836) - 4;
+    const zm = (za + zb) / 2;
+    conc(east - 2, zm).box(xf(east - 2, (lo + yTop) / 2, zm, 4, yTop - lo, zb - za));
+    // gate guide rails, pour courses and a ladder cage on the face; amber way-lamps up the pier
+    for (const z of [za + 0.8, zb - 3.2]) rust(east, z).boxAt(east + 0.04, (lo + yTop) / 2, z, 0.14, yTop - lo - 1, 0.5);
+    for (let y = lo + 8; y < yTop - 3; y += 7.5) darkC(east, zm).box(xf(east + 0.02, y, zm, 0.08, 0.32, zb - za));
+    const lz = za + 3.4;
+    for (const dz of [-0.45, 0.45]) steel(east, lz).boxAt(east + 0.16, (lo + 6 + yTop) / 2, lz + dz, 0.12, yTop - lo - 6, 0.12);
+    const rung = ctx.q.density >= 0.7 ? 1.1 : 2.4;
+    for (let y = lo + 6; y < yTop - 0.5; y += rung) steel(east, lz).boxAt(east + 0.14, y, lz, 0.1, 0.09, 0.9);
+    for (let y = lo + 9.5; y < yTop - 2; y += 11) {
+      emi(EMI.amber, east, za).boxAt(east + 0.1, y, za + 2.0, 0.12, 0.28, 1.1);
+      rust(east, za).boxAt(east + 0.14, y + 0.28, za + 2.0, 0.26, 0.12, 1.4);
+    }
+    conc(east, zm).box(xf(east - 1.8, yTop + 0.35, zm, 4.8, 0.7, zb - za + 0.8));
+  }
+
   // ---- 3. the monumental gate-house wall north of the mouth (chute west wall, z 228..262) -------------------------------------------
   const zN0 = prof.z(SLUICE.s0);
   const zN1 = gate.z - 8;
@@ -123,27 +145,35 @@ export function buildSluice(sw: Sw): void {
     hazard(w.x, w.z).torus(xf(w.x, w.y, w.z, 1, 1, 1, 0, 0, 0), 0.7, 0.07, 12, 5);
   }
   // klaxon horn clusters on gallery posts and the plateau rim, aimed at the flume, plus warning light bars
-  const horn = (p: THREE.Vector3, yawA: number, size: number): void => {
-    const g = steel(p.x, p.z);
-    g.cylAt(p.x, p.y - 2.2, p.z, 0.16, 0.16, 2.2, 6, 'none');
-    g.boxAt(p.x, p.y, p.z, 0.9 * size, 0.5 * size, 0.9 * size, yawA);
-    // flared horn: three cones along +x (toward the flume), then the emissive mouth ring
-    const cone = (xo: number, r0: number, r1: number, h: number): void => {
-      g.cyl(xf(p.x + xo, p.y, p.z, 1, 1, 1, 0, 0, -Math.PI / 2), r0 * size, r1 * size, h * size, 10, 'none');
+  const bell = (x: number, z: number): GeoBuilder => ctx.kit.surface('yachtWhite', x, z);
+  const horn = (p: THREE.Vector3, size: number): void => {
+    const g = bell(p.x, p.z);
+    steel(p.x, p.z).boxAt(p.x - 0.1, p.y, p.z, 0.9 * size, 0.7 * size, 0.7 * size);
+    // flared bell horn: throat, flare and rolled lip along +x (toward the flume), dark inside
+    const cone = (xo: number, r0: number, r1: number, h: number, caps: 'none' | 'top'): void => {
+      g.cyl(xf(p.x + xo * size, p.y, p.z, 1, 1, 1, 0, 0, -Math.PI / 2), r0 * size, r1 * size, h * size, 8, caps);
     };
-    cone(0.4 * size, 0.14, 0.3, 1.1);
-    cone(1.5 * size, 0.3, 0.55, 0.9);
-    cone(2.4 * size, 0.55, 0.95, 0.7);
-    emi(EMI.amber, p.x, p.z).torus(xf(p.x + 3.0 * size, p.y, p.z, 1, 1, 1, 0, 0, Math.PI / 2), 1.0 * size, 0.06, 12, 5);
+    cone(0.65, 0.16, 0.32, 0.9, 'none');
+    cone(1.4, 0.32, 0.62, 0.6, 'none');
+    cone(1.85, 0.62, 0.95, 0.3, 'none');
+    carbon(p.x, p.z).cyl(xf(p.x + 1.9 * size, p.y, p.z, 1, 1, 1, 0, 0, -Math.PI / 2), 0.5 * size, 0.5 * size, 0.06, 8, 'both');
   };
   for (let k = 0; k < 3; k++) {
     const base = F.point(-Lw / 2 + 4 + k * 12.5, yc + 4.4, -2.2, new THREE.Vector3());
-    for (let h = 0; h < (ctx.q.density >= 0.7 ? 4 : 2); h++) {
+    const n = ctx.q.density >= 0.7 ? 4 : 2;
+    for (let h = 0; h < n; h++) {
       const q = base.clone();
-      q.z += (h - 1.5) * 1.6;
+      q.z += (h - (n - 1) / 2) * 1.6;
       q.y += (h % 2) * 1.5;
-      horn(q, 0, 0.8 + 0.12 * (h % 2));
+      horn(q, 0.8 + 0.12 * (h % 2));
     }
+    // mounting rack: two posts off the gallery, two crossbars, a lamp over the cluster
+    const rack = steel(base.x, base.z);
+    const half = n * 0.8;
+    for (const dz of [-half, half]) rack.boxAt(base.x - 0.35, base.y - 1.2, base.z + dz, 0.22, 6.4, 0.22);
+    for (const dy of [0, 1.5]) rack.boxAt(base.x - 0.35, base.y + dy, base.z, 0.2, 0.2, half * 2 + 0.4);
+    hazard(base.x, base.z).boxAt(base.x - 0.35, base.y + 2.7, base.z, 0.35, 0.35, half * 2 + 0.4);
+    emi(EMI.amber, base.x, base.z).boxAt(base.x - 0.15, base.y + 2.35, base.z, 0.25, 0.18, 0.9);
   }
   // warning light bars: blinking panels (their emissive material is swapped by the dynamic part below)
   for (let k = 0; k < 5; k++) {
@@ -168,23 +198,40 @@ export function buildSluice(sw: Sw): void {
     }
   }
 
-  // ---- 4. cut-away pressure-pipe stub on the wall (half shell with ribs and a blue strip) -----------------------------------------------------
+  // ---- 4. blanked-off pressure-pipe stub on the wall: barrel, flange collars, bolted blind flange with a bleed valve -----------------------
   {
-    const p = F.point(Lw / 2 - 5, yw + 8.5, -0.6, new THREE.Vector3());
-    const R = 3.1;
-    const L = 9;
-    // lofted half-open pipe: arc 215 degrees, axis along local -z (pointing into the flume)
-    loft(steel(p.x, p.z), 3, 17, (i, j, o) => {
-      const a = -0.65 * Math.PI + (j / 16) * 1.3 * Math.PI * 1.0;
-      const q = F.point(Lw / 2 - 5 + Math.cos(a) * R * (i === 2 ? 1 : 1), yw + 8.5 + Math.sin(a) * R, -0.6 - i * (L / 2), new THREE.Vector3());
-      o[0] = q.x; o[1] = q.y; o[2] = q.z;
-    }, { flip: true });
-    for (let k = 0; k < 3; k++) {
-      const q = F.point(Lw / 2 - 5, yw + 8.5, -0.6 - k * (L / 2), new THREE.Vector3());
-      rust(q.x, q.z).torus(xf(q.x, q.y, q.z, 1, 1, 1, Math.PI / 2 + 0 * 0, 0, Math.PI / 2), R + 0.1, 0.22, 20, 5);
+    const lx = Lw / 2 - 5;
+    const h = 8.9;
+    const R = 2.5;
+    const at = (out: number, dh = 0, dx = 0): THREE.Vector3 => F.point(lx + dx, h + dh, -out, new THREE.Vector3());
+    // axis along local -z (into the flume) is world -x ... +x: the wall faces +x, so cylinders are rolled onto the x axis
+    const drum = (g: GeoBuilder, out: number, r: number, len: number, seg: number, caps: 'both' | 'none'): void => {
+      const c = at(out);
+      g.cyl(xf(c.x, c.y, c.z, 1, 1, 1, 0, 0, Math.PI / 2), r, r, len, seg, caps);
+    };
+    const o = at(3);
+    drum(rust(o.x, o.z), 2.6, R, 5.2, 18, 'none');
+    for (const out of [0.35, 2.7, 4.9]) drum(steel(o.x, o.z), out, R + 0.28, 0.4, 18, 'both');
+    drum(steel(o.x, o.z), 5.35, R + 0.45, 0.4, 18, 'both');
+    drum(rust(o.x, o.z), 5.7, R - 0.7, 0.3, 14, 'both');
+    const bolts = ctx.q.density >= 0.7 ? 14 : 8;
+    for (let k = 0; k < bolts; k++) {
+      const a = (k / bolts) * Math.PI * 2;
+      const b = at(5.65, Math.sin(a) * (R + 0.1), Math.cos(a) * (R + 0.1));
+      carbon(o.x, o.z).boxAt(b.x, b.y, b.z, 0.22, 0.26, 0.26);
     }
-    const q = F.point(Lw / 2 - 5, yw + 5.6, -0.6 - L / 4, new THREE.Vector3());
-    emi(EMI.blue, q.x, q.z).boxAt(q.x - L / 4, q.y + 0.2, q.z, L / 2, 0.14, 0.9);
+    const w = at(6.15);
+    hazard(w.x, w.z).torus(xf(w.x, w.y, w.z, 1, 1, 1, 0, 0, Math.PI / 2), 0.85, 0.09, 12, 5);
+    steel(w.x, w.z).boxAt(w.x, w.y, w.z, 0.12, 0.14, 1.7);
+    steel(w.x, w.z).boxAt(w.x, w.y, w.z, 0.12, 1.7, 0.14);
+    // blue isolation strip along the crown and two knee braces back into the lining
+    const t = at(2.6, R + 0.04);
+    emi(EMI.blue, t.x, t.z).boxAt(t.x, t.y, t.z, 4.2, 0.1, 0.22);
+    for (const dx of [-1.6, 1.6]) {
+      const a = at(0.1, -R - 2.2, dx);
+      const b = at(3.8, -R + 0.25, dx);
+      strut(steel(a.x, a.z), a.x, a.y, a.z, b.x, b.y, b.z, 0.34, 0.34);
+    }
   }
 
   buildPipe(sw);
