@@ -187,6 +187,36 @@ export class CaveCorridor {
     return Math.hypot(x - this.x[i]!, z - this.z[i]!);
   }
 
+  /** Half width of the cave's own air (the shell's 20 m half width plus a hand): nothing of ours may cross it. */
+  static readonly AIR = 21.5;
+
+  /**
+   * True when the quad (r, c) of a rows x cols vertex lattice passes through the cave's air. `pushOut` moves single
+   * vertices, so a face whose corners went to opposite sides of the corridor would stretch across the cave as a wall.
+   */
+  cutsQuad(pts: ArrayLike<number>, cols: number, r: number, c: number): boolean {
+    if (this.n === 0) return false;
+    const a = (r * cols + c) * 3; const b = a + 3; const d = a + cols * 3; const e = d + 3;
+    const mx = (pts[a]! + pts[b]! + pts[d]! + pts[e]!) / 4;
+    const mz = (pts[a + 2]! + pts[b + 2]! + pts[d + 2]! + pts[e + 2]!) / 4;
+    let reach = 0;
+    for (const k of [a, b, d, e]) reach = Math.max(reach, Math.hypot(pts[k]! - mx, pts[k + 2]! - mz));
+    if (this.distance(mx, mz) > CaveCorridor.AIR + reach + 3) return false;
+    const steps = Math.max(2, Math.min(24, Math.ceil(reach / 2.5)));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      for (let j = 0; j <= steps; j++) {
+        const w = j / steps;
+        const x = (pts[a]! * (1 - w) + pts[b]! * w) * (1 - t) + (pts[d]! * (1 - w) + pts[e]! * w) * t;
+        const y = (pts[a + 1]! * (1 - w) + pts[b + 1]! * w) * (1 - t) + (pts[d + 1]! * (1 - w) + pts[e + 1]! * w) * t;
+        const z = (pts[a + 2]! * (1 - w) + pts[b + 2]! * w) * (1 - t) + (pts[d + 2]! * (1 - w) + pts[e + 2]! * w) * t;
+        const n = this.nearest(x, z);
+        if (Math.hypot(x - this.x[n]!, z - this.z[n]!) < CaveCorridor.AIR && y > this.floor[n]! && y < this.roof[n]! - 4) return true;
+      }
+    }
+    return false;
+  }
+
   /** Is (x, y, z) inside the corridor volume (grown by `margin` m horizontally)? */
   inside(x: number, y: number, z: number, margin = 0): boolean {
     if (this.n === 0) return false;
@@ -310,7 +340,7 @@ export function sstep(e0: number, e1: number, x: number): number {
 /** Emit a (rows x cols) sheet oriented so that its front face looks toward (hx, hy, hz). */
 export function emitFacing(
   b: GeoBuilder, pts: Float32Array, rows: number, cols: number, rowRef: number, hx: number, hy: number, hz: number,
-  waterYs?: ArrayLike<number>,
+  waterYs?: ArrayLike<number>, skipQuad?: (row: number, col: number) => boolean,
 ): void {
   const i = Math.max(1, Math.min(rows - 2, rowRef));
   const j = Math.max(0, Math.min(cols - 2, cols >> 1));
@@ -318,6 +348,6 @@ export function emitFacing(
   const cx = P(i, j + 1, 0) - P(i, j, 0); const cy = P(i, j + 1, 1) - P(i, j, 1); const cz = P(i, j + 1, 2) - P(i, j, 2);
   const rx = P(i + 1, j, 0) - P(i - 1, j, 0); const ry = P(i + 1, j, 1) - P(i - 1, j, 1); const rz = P(i + 1, j, 2) - P(i - 1, j, 2);
   const nx = cy * rz - cz * ry; const ny = cz * rx - cx * rz; const nz = cx * ry - cy * rx;
-  b.grid(rows, cols, pts, { flip: nx * hx + ny * hy + nz * hz < 0, waterYs });
+  b.grid(rows, cols, pts, { flip: nx * hx + ny * hy + nz * hz < 0, waterYs, skipQuad });
 }
 

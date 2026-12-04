@@ -79,7 +79,10 @@ export interface TubeOpts {
   angRough?: number;
 }
 
-function emitClosed(b: GeoBuilder, pts: Float32Array, rows: number, cols1: number, ref: (row: number) => [number, number, number]): void {
+function emitClosed(
+  b: GeoBuilder, pts: Float32Array, rows: number, cols1: number, ref: (row: number) => [number, number, number],
+  skipQuad?: (row: number, col: number) => boolean,
+): void {
   const i = Math.max(1, Math.min(rows - 2, rows >> 1));
   const P = (r: number, c: number, k: number): number => pts[(r * cols1 + c) * 3 + k]!;
   const c = [P(i, 1, 0) - P(i, 0, 0), P(i, 1, 1) - P(i, 0, 1), P(i, 1, 2) - P(i, 0, 2)];
@@ -88,7 +91,7 @@ function emitClosed(b: GeoBuilder, pts: Float32Array, rows: number, cols1: numbe
   const cen = ref(i);
   const v = [P(i, 0, 0) - cen[0], P(i, 0, 1) - cen[1], P(i, 0, 2) - cen[2]];
   const flip = cr[0]! * v[0]! + cr[1]! * v[1]! + cr[2]! * v[2]! < 0;
-  b.grid(rows, cols1, pts, { closeCols: true, flip });
+  b.grid(rows, cols1, pts, { closeCols: true, flip, ...(skipQuad ? { skipQuad } : {}) });
 }
 
 /** Sweep superellipse sections (world space, unit axes) into a displaced closed tube. */
@@ -174,7 +177,7 @@ export function buildTube(st: SeaState, b: GeoBuilder, secs: readonly Sec[], o: 
       }
     }
   }
-  emitClosed(b, pts, rows, cols1, (r) => [secs[r]!.cx, secs[r]!.cy, secs[r]!.cz]);
+  emitClosed(b, pts, rows, cols1, (r) => [secs[r]!.cx, secs[r]!.cy, secs[r]!.cz], (r, c) => st.cave.cutsQuad(pts, cols1, r, c));
 }
 
 // ───────────────────────────── stacks ─────────────────────────────

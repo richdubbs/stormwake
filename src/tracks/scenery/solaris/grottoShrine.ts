@@ -88,25 +88,30 @@ function flutedColumn(g: GeoBuilder, m: THREE.Matrix4, H: number, R: number, seg
 /** Stylised standing idol (sea-deity with a trident), base centre at the local origin of `m`. */
 function idol(gold: GeoBuilder, bronze: GeoBuilder, m: THREE.Matrix4, detail: number): void {
   const seg = Math.max(8, Math.round(14 * detail));
-  gold.lathe(m, [0.0, 0.0, 0.64, 0.0, 0.62, 0.22, 0.5, 0.7, 0.4, 1.2, 0.42, 1.5, 0.34, 1.72, 0.2, 1.86, 0.1, 1.96, 0.0, 1.96], seg);
+  // `m` is the caller's shared scratch matrix: keep a copy and compose every part onto it (a bare `xf` is a WORLD
+  // transform, and would hang the head, halo and trident at the world origin, which is the start line)
+  const base = m.clone();
+  const part = new THREE.Matrix4();
+  const L = (local: THREE.Matrix4): THREE.Matrix4 => part.multiplyMatrices(base, local);
+  gold.lathe(base, [0.0, 0.0, 0.64, 0.0, 0.62, 0.22, 0.5, 0.7, 0.4, 1.2, 0.42, 1.5, 0.34, 1.72, 0.2, 1.86, 0.1, 1.96, 0.0, 1.96], seg);
   // shoulders / chest band, head, crown with spikes
-  gold.sphere(xf(0, 1.55, 0, 0.36, 0.28, 0.24), seg, 6);
-  gold.sphere(xf(0, 2.14, 0, 0.2, 0.22, 0.2), seg, 7);
-  gold.cyl(xf(0, 2.28, 0), 0.23, 0.02, 0.5, seg, 'bottom');
+  gold.sphere(L(xf(0, 1.55, 0, 0.36, 0.28, 0.24)), seg, 6);
+  gold.sphere(L(xf(0, 2.14, 0, 0.2, 0.22, 0.2)), seg, 7);
+  gold.cyl(L(xf(0, 2.28, 0)), 0.23, 0.02, 0.5, seg, 'bottom');
   for (let i = 0; i < 7; i++) {
     const a = (i / 7) * TAU;
-    gold.cyl(xf(Math.cos(a) * 0.2, 2.3, Math.sin(a) * 0.2, 1, 1, 1, 0, Math.sin(a) * 0.25, -Math.cos(a) * 0.25), 0.04, 0.0, 0.36, 5, 'none');
+    gold.cyl(L(xf(Math.cos(a) * 0.2, 2.3, Math.sin(a) * 0.2, 1, 1, 1, 0, Math.sin(a) * 0.25, -Math.cos(a) * 0.25)), 0.04, 0.0, 0.36, 5, 'none');
   }
   // arms: one lowered, one raised to the trident
-  gold.cyl(xf(-0.34, 1.7, 0, 1, 1, 1, 0, 0, 0.9), 0.08, 0.06, 0.62, 6);
-  gold.cyl(xf(0.34, 1.7, 0, 1, 1, 1, 0, 0, -0.55), 0.08, 0.06, 0.55, 6);
+  gold.cyl(L(xf(-0.34, 1.7, 0, 1, 1, 1, 0, 0, 0.9)), 0.08, 0.06, 0.62, 6);
+  gold.cyl(L(xf(0.34, 1.7, 0, 1, 1, 1, 0, 0, -0.55)), 0.08, 0.06, 0.55, 6);
   // halo ring behind the head
-  gold.torus(xf(0, 2.14, 0.22, 1, 1, 1, 0, Math.PI / 2, 0), 0.52, 0.035, 20, 5);
+  gold.torus(L(xf(0, 2.14, 0.22, 1, 1, 1, 0, Math.PI / 2, 0)), 0.52, 0.035, 20, 5);
   // trident: staff and three prongs (bronze)
-  bronze.cyl(xf(0.62, 0.05, -0.05), 0.04, 0.03, 3.3, 6);
-  bronze.cyl(xf(0.62, 3.3, -0.05), 0.05, 0.0, 0.5, 6, 'none');
-  bronze.cyl(xf(0.62 - 0.17, 3.2, -0.05, 1, 1, 1, 0, 0, 0.22), 0.035, 0.0, 0.5, 5, 'none');
-  bronze.cyl(xf(0.62 + 0.17, 3.2, -0.05, 1, 1, 1, 0, 0, -0.22), 0.035, 0.0, 0.5, 5, 'none');
+  bronze.cyl(L(xf(0.62, 0.05, -0.05)), 0.04, 0.03, 3.3, 6);
+  bronze.cyl(L(xf(0.62, 3.3, -0.05)), 0.05, 0.0, 0.5, 6, 'none');
+  bronze.cyl(L(xf(0.62 - 0.17, 3.2, -0.05, 1, 1, 1, 0, 0, 0.22)), 0.035, 0.0, 0.5, 5, 'none');
+  bronze.cyl(L(xf(0.62 + 0.17, 3.2, -0.05, 1, 1, 1, 0, 0, -0.22)), 0.035, 0.0, 0.5, 5, 'none');
 }
 
 /** Bowl brazier on a tripod: returns the world position of the flame base. */

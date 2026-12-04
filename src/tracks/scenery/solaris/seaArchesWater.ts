@@ -142,7 +142,7 @@ export function buildFall(st: SeaState, f: FallSpec, rng: () => number): void {
   }
   st.occupied.push({ x: f.x - nxw * f.lid * 0.5, z: f.z - nzw * f.lid * 0.5, r: Math.max(Wc * 0.5, f.lid * 0.75) });
   const b = st.rock(f.x, f.z);
-  emitFacing(b, pts, rows, cols, 3, nxw, 0.2, nzw);
+  emitFacing(b, pts, rows, cols, 3, nxw, 0.2, nzw, undefined, (r, c) => st.cave.cutsQuad(pts, cols, r, c));
 
   // scatter spots on the buttress shoulders and the lid edges
   for (let i = 1; i < rows; i += 2) {
