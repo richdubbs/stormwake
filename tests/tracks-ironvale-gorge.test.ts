@@ -380,6 +380,16 @@ describe('ironvale gorge: the bridgeCollapse catastrophe', () => {
     }
     expect(sunk).toBeGreaterThan(20);
     expect(high).toBeGreaterThan(20);
+    // the torn hanger stubs left on those cables stay out of reach too
+    const hangers = named(ultra.root, 'gorge:bridge:hangers')[0] as THREE.InstancedMesh;
+    const inst = new THREE.Matrix4();
+    const box = new THREE.Box3();
+    for (let i = 0; i < hangers.count; i++) {
+      hangers.getMatrixAt(i, inst);
+      box.set(new THREE.Vector3(-0.5, -0.5, -0.5), new THREE.Vector3(0.5, 0.5, 0.5)).applyMatrix4(inst);
+      if (box.max.x < -24 || box.min.x > 24 || box.isEmpty()) continue;
+      expect(box.max.y < 0.5 || box.min.y > 7, `hanger ${i} at x ${box.min.x.toFixed(1)} y ${box.min.y.toFixed(1)}..${box.max.y.toFixed(1)}`).toBe(true);
+    }
   });
 
   it('lines both banks with the sheet-pile edge without reaching into the channel', () => {
