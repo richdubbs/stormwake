@@ -149,18 +149,27 @@ export function buildMouth(G: GrottoCtx): void {
     const y0 = -0.6 + (waterC - 0.35 + 0.6) * Math.pow(t, 0.9);
     for (let c = 0; c < sillCols; c++) {
       const a = c / (sillCols - 1);
-      const u = (a * 2 - 1) * hwS * (1 + 0.08 * (1 - t));
-      const x = portal.cx + portal.rx * u + portal.tx * (s - cave.s0);
-      const z = portal.cz + portal.rz * u + portal.tz * (s - cave.s0);
       const edge = Math.abs(a * 2 - 1);
+      // a ragged outline in plan: the outer columns and the two front rows wander
+      const fray = r === sillRows - 1 ? 0 : fbm3(r * 0.93 + 0.4, c * 0.71, 2.2, 2) - 0.5;
+      const u = (a * 2 - 1) * hwS * (1 + 0.08 * (1 - t) + (edge > 0.8 ? fray * 0.7 : 0));
+      const along = s - cave.s0 + (r < 2 ? (fbm3(c * 0.83, r + 0.5, 5.5, 2) - 0.5) * 16 : 0);
+      const x = portal.cx + portal.rx * u + portal.tx * along;
+      const z = portal.cz + portal.rz * u + portal.tz * along;
       const lift = (fbm3(x * 0.11, y0 * 0.1, z * 0.11, 3) - 0.5) * 2.2 * (1 - 0.7 * t) + 0.9 * Math.sin(r * 2.1 + c * 0.9) * (1 - t) * 0.5;
       // the sill rises at its flanks to meet the frame feet
       const yRaw = r === sillRows - 1 ? y0 : y0 + lift + edge * edge * 1.2 * (1 - t);
       // lane rule: over the main water the reef is a submerged shelf; it only climbs past the channel edge (a steep bank)
       const bank = M.beyond(x, z);
-      const y = Number.isFinite(bank) ? Math.min(yRaw, -FLOOR_MAX - 0.05 + Math.max(0, bank) * 2.4) : yRaw;
+      let y = Number.isFinite(bank) ? Math.min(yRaw, -FLOOR_MAX - 0.05 + Math.max(0, bank) * 2.4) : yRaw;
+      y = Math.max(-0.7, y);
+      // over open water the shelf falls away raggedly at its rim: seen through the surface it is a reef, not a slab
+      if (r < sillRows - 1 && !(bank > 0.5)) {
+        const rim = Math.max(Math.pow(edge, 2.5), Math.pow(1 - t, 2));
+        y -= Math.max(0, rim * 9 + (fbm3(x * 0.23 + 7.3, 0.4, z * 0.23, 3) - 0.5) * 6 * (1 - 0.6 * t));
+      }
       const k = (r * sillCols + c) * 3;
-      sp[k] = x; sp[k + 1] = Math.max(-0.7, y); sp[k + 2] = z;
+      sp[k] = x; sp[k + 1] = y; sp[k + 2] = z;
     }
   }
   gridFacing(lime(portal.cx + portal.tx * (front - 12 - cave.s0), portal.cz + portal.tz * (front - 12 - cave.s0), 0), sillRows, sillCols, sp, portal.tx * -0.4, 1, portal.tz * -0.4);
