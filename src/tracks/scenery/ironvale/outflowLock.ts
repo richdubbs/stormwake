@@ -281,7 +281,7 @@ function galleryPlant(ctx: BuildContext, reg: OutflowReg, P: Pose, len: number, 
   const steel = P.surf('paintedSteel');
   const rust = P.surf('rustSteel', false);
   const white = P.surf('plaster', false);
-  const dark = P.surf('darkConcrete', false);
+  const dark = P.surf('darkConcrete');
   const cyan = P.emi('cyanSoft');
   const amber = P.emi('amber');
   const half = len / 2;

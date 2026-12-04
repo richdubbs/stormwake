@@ -94,7 +94,8 @@ function valveHouse(r: Rim, mats: WorldMaterials, rnd: () => number): void {
   // an offset stair tower gives the block a silhouette
   const sx = (rnd() < 0.5 ? -1 : 1) * (w / 2 - 1.1);
   r.box(conc, sx, 0.6 + h + 1.6, -0.8, 2.2, 2.8, 2.6);
-  const n = Math.max(2, Math.floor(w / 2.4));
+  // lit windows on the upper presets only (a window layer strewn along the whole lip costs medium two more draws)
+  const n = ctx.q.density >= 0.6 ? Math.max(2, Math.floor(w / 2.4)) : 0;
   for (let i = 0; i < n; i++) {
     if (rnd() < 0.22) continue;
     r.pane(win, -w / 2 + ((i + 0.5) * w) / n, 0.6 + h * 0.62, 2.56, (w / n) * 0.62, 1.15);
@@ -177,7 +178,8 @@ export function buildRimWorks(
     return false;
   };
   let k = 0;
-  for (const [s0, s1] of RIM_RANGES) {
+  // the lowest preset leaves the lip bare: nothing here is near the boat
+  for (const [s0, s1] of ctx.q.density >= 0.4 ? RIM_RANGES : []) {
     for (let s = s0 + rnd() * 12; s < s1; s += step * (0.8 + rnd() * 0.4), k++) {
       const side: -1 | 1 = k % 2 === 0 ? -1 : 1;
       let site: Site | null = null;

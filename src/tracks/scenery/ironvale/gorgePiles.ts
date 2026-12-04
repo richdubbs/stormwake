@@ -55,7 +55,8 @@ interface Station { s: number; x: number; z: number; rx: number; rz: number; y: 
 
 export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, opt: RevetmentOptions, stats: RevetmentStats): void {
   const coarse = ctx.q.density < 0.75;
-  const k = coarse ? 1.45 : 1;
+  const sparse = ctx.q.density < 0.4;
+  const k = sparse ? 2.2 : coarse ? 1.45 : 1;
   // one corrugation: front flange, web back, rear flange, web out
   const steps = [1.95 * k, 0.6 * k, 1.95 * k, 0.6 * k];
   const offs = [PILE_FRONT, PILE_FRONT, PILE_BACK, PILE_BACK];
@@ -141,7 +142,7 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
         // across a bay the back of the quay shows: give it a face and a deeper footing
         if (cur.bay || capPrev.bay) quad(conc, capPrev, CAP_BACK, y1, CAP_BACK, FOOT, cur, CAP_BACK, y1, CAP_BACK, FOOT, face);
         if (cur.s >= lampAt) {
-          lampAt = cur.s + (coarse ? 48 : 33);
+          lampAt = cur.s + (sparse ? 80 : coarse ? 48 : 33);
           const u = side * (cur.hw + 0.12 + shift);
           const yaw = Math.atan2(cur.rx, cur.rz) + Math.PI / 2;
           const x = cur.x + cur.rx * u;

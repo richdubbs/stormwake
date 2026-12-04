@@ -101,6 +101,8 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
   const stats: DressingStats = { lamps: 0, streaks: 0, placed: [], triangles: 0 };
   const rnd = ctx.rng(`gorge:dressing:${Math.round(opt.s0)}`);
   const dens = Math.max(0.45, ctx.q.density);
+  // the lowest preset keeps the lamps, their pools and a few rust runs
+  const sparse = ctx.q.density < 0.4;
   const f = {} as TrackFrame;
   const e = {} as TrackFrame;
   const before = paint.triangles;
@@ -141,7 +143,7 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
     // damp band: dark wet concrete with a ragged upper edge above the capping beam
     const step = 6 / Math.min(1, dens + 0.25);
     let hiPrev = 1.4;
-    for (let s = opt.s0; s < opt.s1 - 1; s += step) {
+    for (let s = opt.s0; s < opt.s1 - 1 && !sparse; s += step) {
       const hiNext = 0.5 + rnd() * rnd() * 3.4;
       const s1 = Math.min(opt.s1, s + step);
       const a = hiPrev;
@@ -153,7 +155,7 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
       });
     }
     // rust weeping from anchors and joints; now and then a pale lime run
-    const gap = opt.streakStep / dens;
+    const gap = (opt.streakStep / dens) * (sparse ? 2.5 : 1);
     for (let s = opt.s0 + rnd() * gap; s < opt.s1 - 3; s += gap * (0.5 + rnd())) {
       if (opt.skip?.(s, side)) continue;
       const top = 7 + rnd() * rnd() * 17;
@@ -174,7 +176,7 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
 
   // the concrete was poured in lifts: two long dark joints with a pale lip, which give the tall faces a scale
   for (const side of [-1, 1] as const) {
-    for (const lift of [10.8, 16.9]) {
+    for (const lift of sparse ? [] : [10.8, 16.9]) {
       const step = 9 / Math.min(1, dens + 0.25);
       for (let s = opt.s0; s < opt.s1 - 2; s += step) {
         if (opt.skip?.(s, side)) continue;
@@ -189,7 +191,7 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
   }
 
   // painted flood-level gauges: a white post of metre ticks with an amber danger tick every fifth
-  for (let s = opt.s0 + 62, i = 0; s < opt.s1 - 30; s += 168 / Math.min(1, dens + 0.25), i++) {
+  for (let s = opt.s0 + 62, i = 0; s < opt.s1 - 30 && !sparse; s += 168 / Math.min(1, dens + 0.25), i++) {
     const side: -1 | 1 = i % 2 === 0 ? 1 : -1;
     if (opt.skip?.(s, side)) continue;
     for (let m = 0; m <= 12; m++) {
