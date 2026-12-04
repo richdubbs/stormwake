@@ -11,7 +11,9 @@
  */
 import { clamp, lerp, wrap, wrapDelta } from '../core/math';
 import type { TrackCursor, TrackSample } from '../core/types';
-import { CURSOR_SCAN_NODES, type RouteGuard, type SplineNode, type TrackSpline } from '../tracks/TrackSpline';
+import {
+  CURSOR_SCAN_NODES, JUMP_ALONG_SLACK_M, JUMP_TAKE_BONUS, jumpCatch, type AirVelocity, type RouteGuard, type SplineNode, type TrackSpline,
+} from '../tracks/TrackSpline';
 
 // Mirrors the private constants of TrackSpline.ts.
 const CELL = 32;
@@ -37,6 +39,7 @@ export class TrackProjector {
   /** TrackSpline's route guard when the course has hidden routes (see RouteGuard), else null. */
   private readonly guard: RouteGuard | null;
   private rival = false;
+  private air: AirVelocity = null;
 
   constructor(private readonly spline: TrackSpline) {
     this.mainLength = spline.mainLength;
@@ -71,9 +74,15 @@ export class TrackProjector {
     for (const [key, cell] of building) this.grid.set(key, Int32Array.from(cell));
   }
 
-  /** `rival`: the hull is an AI's, which never moves onto a hidden route (TrackSpline's RouteGuard). */
-  project(x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false): TrackSample {
+  /**
+   * `rival`: the hull is an AI's, which never moves onto a hidden route; `air`: its velocity while it is in flight
+   * (jump mouths, tracks/TrackSpline.jumpCatch). Both are for TrackSpline's RouteGuard.
+   */
+  project(
+    x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false, air: AirVelocity = null,
+  ): TrackSample {
     this.rival = rival;
+    this.air = air;
     const cell = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     this.bestScore = Infinity;
     this.bestBranch = 0;
@@ -155,6 +164,15 @@ export class TrackProjector {
         const d = Math.abs(wrapDelta(this.spline.mainSAt(branch, s), cursor.mainS, this.mainLength));
         score += Math.max(0, d - 40) * 0.6 + 1.5;
         if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below
+        const air = this.air;
+        if (this.guard && air && this.guard.jumpMouth(branch, cursor.branch)) {
+          const floorRate = len2 > 1e-9 ? ((b.y - a.y) * (air.x * abx + air.z * abz)) / len2 : 0;
+          // off the width, or off this stretch of the route: `outside` would count the slant of a bend's cross-lines too
+          const off = Math.max(0, Math.abs(u) - w) + Math.max(0, along - JUMP_ALONG_SLACK_M);
+          const catches = jumpCatch(dy, air.y - floorRate, off);
+          if (catches < 0) return;
+          if (catches > 0) score -= JUMP_TAKE_BONUS;
+        }
       }
     }
     if (score < this.bestScore) {

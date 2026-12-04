@@ -270,7 +270,7 @@ const WALL_MARGIN_M = 1.2;
 /** The crown: how far over the basin its top is, how far outside the water its feet stand, its tube and spike size, m. */
 export const CROWN = {
   top: 36,
-  feet: 3.4,
+  feet: 4.6,
   tube: 0.55,
   spikes: 9,
   spikeLength: 6,

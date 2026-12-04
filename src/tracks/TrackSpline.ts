@@ -15,6 +15,34 @@ import type * as THREE from 'three/webgpu';
 import { DEG, clamp, lerp, wrap, wrapDelta } from '../core/math';
 import type { BranchDef, DoorwayDef, SplinePoint, TrackCursor, TrackSample, WallKind } from '../core/types';
 
+/*
+ * JUMP MOUTHS (SecretDef.catchFromAbove). A ledge a few metres past its feeder ramp is a floor in the air, and a hull in
+ * flight comes onto it from above only. "Gaining" below means the hull climbs faster than the floor under it does.
+ *  - Lower than JUMP_CATCH_CLEAR_M over the floor and gaining on it: the ledge does not take the hull. Taken from
+ *    underneath it would stop the jump as it begins.
+ *  - Inside the route's width, between JUMP_LAND_UNDER_M under and JUMP_LAND_REACH_M over the floor and not gaining: the
+ *    ledge takes the hull before anything else, because it is about to land there. Without this the water of the parent,
+ *    a few metres further down, can score better, and the hull sinks through the ledge as the floor comes up to it.
+ * A hull on the water, and a hull already on the route, is not affected.
+ */
+export const JUMP_CATCH_CLEAR_M = 1.2;
+export const JUMP_LAND_REACH_M = 2.5;
+export const JUMP_LAND_UNDER_M = 0.3;
+/** How far a hull may stand off a stretch of a jump mouth along it and still count as over it (a bend), m. */
+export const JUMP_ALONG_SLACK_M = 1;
+
+/** The velocity of a hull that is in the air; null for one that is not. Only the three components are read. */
+export type AirVelocity = { readonly x: number; readonly y: number; readonly z: number } | null;
+
+/**
+ * What a jump mouth does with a hull in flight: -1 it does not take it, 1 it takes it before anything else, 0 the usual
+ * scoring. `dy`: the hull over the floor there, m; `gain`: how fast that grows, m/s; `outside`: metres outside the width.
+ */
+export function jumpCatch(dy: number, gain: number, outside: number): -1 | 0 | 1 {
+  if (gain > 0) return dy < JUMP_CATCH_CLEAR_M ? -1 : 0;
+  return outside < 0.01 && dy >= -JUMP_LAND_UNDER_M && dy <= JUMP_LAND_REACH_M ? 1 : 0;
+}
+
 export interface SplineNode {
   s: number;
   x: number; y: number; z: number;
@@ -51,6 +79,8 @@ export interface BranchInfo {
 }
 
 const NODE_SPACING = 3;
+/** Score taken off a jump mouth that is about to be landed on (jumpCatch): more than any other water under it can score. */
+export const JUMP_TAKE_BONUS = 100;
 const CELL = 32;
 const MARGIN = 18;
 /** A boat may only switch ONTO a different branch if it is no further than this below its surface. */
@@ -97,6 +127,7 @@ export class RouteGuard {
   private readonly hunter: Uint8Array;
   private readonly parent: Int16Array;
   private readonly reach: Float64Array;
+  private readonly fromAbove: Uint8Array;
 
   constructor(branches: readonly BranchDef[], lengthOf: (branch: number) => number) {
     const n = branches.length;
@@ -104,6 +135,7 @@ export class RouteGuard {
     this.hunter = new Uint8Array(n);
     this.parent = new Int16Array(n);
     this.reach = new Float64Array(n);
+    this.fromAbove = new Uint8Array(n);
     let any = false;
     branches.forEach((def, i) => {
       if (def.secret === undefined || i === 0) return;
@@ -112,8 +144,14 @@ export class RouteGuard {
       this.hunter[i] = def.secret.ai === 'hunter' ? 1 : 0;
       this.parent[i] = def.secret.parent ?? 0;
       this.reach[i] = lengthOf(i) * ROUTE_MOUTH_SHARE;
+      this.fromAbove[i] = def.secret.catchFromAbove ? 1 : 0;
     });
     this.active = any;
+  }
+
+  /** Whether branch `to` is a jump mouth for a hull whose cursor is on `from` (see jumpCatch). */
+  jumpMouth(to: number, from: number): boolean {
+    return this.fromAbove[to] === 1 && from === this.parent[to];
   }
 
   /**
@@ -260,9 +298,12 @@ export class TrackSpline {
   /**
    * Locate a world point on the network. If cursor.branch >= 0 it is used for continuity and
    * layer disambiguation, and is updated in place. Pass cursor = null for a stateless query. `rival`: the hull is an AI's
-   * (see RouteGuard); it only matters on a course with hidden routes.
+   * (see RouteGuard); it only matters on a course with hidden routes, as does `air`, the velocity of a hull in flight
+   * (jump mouths).
    */
-  project(x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false): TrackSample {
+  project(
+    x: number, y: number, z: number, cursor: TrackCursor | null, out: TrackSample, rival = false, air: AirVelocity = null,
+  ): TrackSample {
     const guard = this.routeGuard.active ? this.routeGuard : null;
     const cell = this.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     let bestScore = Infinity;
@@ -304,6 +345,14 @@ export class TrackSpline {
           const d = Math.abs(wrapDelta(this.mainSAt(branch, s), cursor.mainS, this.mainLength));
           score += Math.max(0, d - 40) * 0.6 + 1.5;
           if (dy < -LIP_TOLERANCE) score += 1000; // cannot climb onto a higher channel from below
+          if (guard && air && guard.jumpMouth(branch, cursor.branch)) {
+            const floorRate = len2 > 1e-9 ? ((b.y - a.y) * (air.x * abx + air.z * abz)) / len2 : 0;
+            // off the width, or off this stretch of the route: `outside` would count the slant of a bend's cross-lines too
+            const off = Math.max(0, Math.abs(u) - w) + Math.max(0, along - JUMP_ALONG_SLACK_M);
+            const catches = jumpCatch(dy, air.y - floorRate, off);
+            if (catches < 0) return;
+            if (catches > 0) score -= JUMP_TAKE_BONUS;
+          }
         }
       }
       if (score < bestScore) {

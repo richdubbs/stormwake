@@ -6,7 +6,7 @@
  *   B The Lava Lamp Grotto  level   waterfall falls painted over the wall; do not turn, drive through
  *   C The Third Eye         level   timed     an iris gate that opens on the beat (period 6.4 s, open half of it)
  *   D The Mobius Underside  level   edge      the right rail twists under; follow it over the edge
- *   E The Heart Chamber     jump    beat      a ledge 38 m past the heart ramp, lit and reachable when the ramp is up
+ *   E The Heart Chamber     jump    beat      a ledge from 39 m past the heart ramp, open on every beat; its lamps keep time
  *   F The Pearl             child   nested    a pearly membrane inside E (a child route with entryS / exitS taken from E)
  *   G The Mirror World      level   mirror    drive straight into your reflection
  *   H The Organ Pipes       jump    event     exists after The Drop (lap 2 and 3)
@@ -82,6 +82,8 @@ export interface RideRouteDef {
   readonly shape: RouteShape;
   readonly catastrophe?: 'the-drop' | 'the-bloom';
   readonly parent?: RideRouteKey;
+  /** A jump mouth: the ledge does not take a climbing hull from underneath (SecretDef.catchFromAbove). */
+  readonly catchFromAbove?: boolean;
   readonly risk: number;
   readonly targetSpeedKt: number;
 }
@@ -157,11 +159,15 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
   },
   {
     key: 'heart', letter: 'E', name: 'The Heart Chamber', secretId: 'heart-chamber', petal: 4, hiding: 'beat', mouth: 'jump',
-    door: [2742, 2832, 1], risk: 0.5, targetSpeedKt: 110,
+    door: [2741, 2841, 1], catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
+    // THE JUMP MOUTH leaves on the line of the heart ramp (turned 13.4 degrees out to the right), 34 to 43 m wide, its floor
+    // 2.5 m over the main water where it opens and climbing to about 8 m over it some 100 m past the lip, then bending back.
+    // A flight is long (60 to 150 m by speed) and cannot turn in the air: a ledge that bent away under it was a wall, and a
+    // narrow one was missed (tests/synesthesia-ramps.test.ts).
     shape: {
-      w: 14, widths: { 2: 15, 3: 16, 4: 16, 5: 14, 6: 13, 7: 12, 8: 12 },
-      anchors: [m(2745, 24, 8), m(2775, 36, 9.5), m(2805, 48, 9.5), m(2835, 52, 7.5), m(2865, 48, 4.5), m(2895, 37, 2.5),
-        m(2928, 20, 1), m(2954, 13), m(2978, 12)],
+      w: 16.9, widths: { 1: 21.5, 2: 21.5, 3: 16.5, 4: 16.9, 5: 12.9, 6: 11.7, 7: 12 },
+      anchors: [m(2744.5, 29, 2.5), p(265.6, 149.2, 45.7), p(266.8, 184.7, 47.6), p(258.5, 247.2, 37.6), m(2895, 31.7, 4.1),
+        m(2928, 13, 1.8), m(2954, 18.5), m(2978, 12)],
     },
   },
   {
@@ -169,7 +175,7 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
     door: [48, 118, 1], risk: 0.5, targetSpeedKt: 100,
     shape: {
       w: 9, widths: { 4: 11, 5: 12, 6: 12, 7: 12, 8: 11 }, minR: 48,
-      anchors: bump('heart', 0.04, 0.96, -3, 35, 12),
+      anchors: bump('heart', 0.04, 0.96, -3, 40, 12),
     },
   },
   {
@@ -183,21 +189,24 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
   },
   {
     key: 'organ', letter: 'H', name: 'The Organ Pipes', secretId: 'organ-pipes', petal: 7, hiding: 'event', mouth: 'jump',
-    door: [2950, 3000, -1], catastrophe: 'the-drop', risk: 0.5, targetSpeedKt: 110,
+    door: [2952, 3060, -1], catastrophe: 'the-drop', catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
     shape: {
-      w: 10,
-      anchors: [m(2954, -17, 8), p(314, 352, 40), p(332, 392, 46), p(344, 420, 49), p(352, 445, 49), p(346.8, 468.2, 47),
-        p(332.4, 487.1, 43), p(309.4, 506.4, 37), p(286.4, 525.7, 22), p(272, 544.6, 13), p(266.8, 567.8, 5), m(3724, -12),
+      // THE JUMP MOUTH runs on along the fallen pipe's line, 4 m up and 30 to 45 m wide, and climbs for 80 m before the pipes
+      // turn. It used to turn away 20 m wide while the hull was still in the air, and nearly every flight into it hit a wall.
+      w: 15.1, widths: { 1: 17.2, 2: 22.8, 3: 17.7, 4: 12.7, 5: 13.4, 6: 10, 7: 10, 8: 10, 9: 10, 10: 10, 11: 10 }, minR: 48,
+      anchors: [m(2956.4, -18.1, 4.1), p(301.2, 357.8, 37.6), p(297.9, 386, 43.5), p(304.2, 414.2, 45.3), p(339.8, 461.6, 40),
+        p(324.6, 491.6, 40.5), p(309.4, 506.4, 37), p(286.4, 525.7, 22), p(272, 544.6, 13), p(266.8, 567.8, 5), m(3724, -12),
         m(3760, -11.5)],
     },
   },
   {
     key: 'bloom', letter: 'I', name: 'The Lotus Crown', secretId: 'lotus-crown', petal: 8, hiding: 'event', mouth: 'jump',
-    door: [90, 140, -1], catastrophe: 'the-bloom', risk: 0.5, targetSpeedKt: 110,
+    door: [100, 200, -1], catastrophe: 'the-bloom', catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
     shape: {
-      w: 12, widths: { 3: 20, 4: 20 },
-      anchors: [m(104, -22, 7), p(-34, -131, 9), p(-66, -158, 13), p(-104, -177, 18), p(-145, -191, 24), p(-190, -208, 30),
-        p(-224, -212, 33), p(-245, -198, 34.5), m(574, -13), m(598, -11), m(624, -9)],
+      // THE JUMP MOUTH leaves on the line of the petal and widens to 50 m under the flight before it comes round to the west
+      w: 14, widths: { 1: 21.5, 2: 21.5, 3: 24.7, 4: 26, 5: 11.2, 6: 12, 7: 12, 8: 12, 9: 12 }, minR: 48,
+      anchors: [m(104.3, -22.1, 5.2), p(-34.4, -137.3, 7.7), p(-46.9, -170.2, 12.8), p(-71.4, -200.4, 19.6),
+        p(-141.6, -225.3, 23.6), p(-215, -200.4, 33), p(-238.2, -188.7, 34.7), m(574, -13), m(598, -11), m(624, -9)],
     },
   },
 ];
@@ -240,6 +249,7 @@ function construct(defs: readonly RideRouteDef[]): RideRouteBuild {
   for (const def of defs) {
     const points = buildRoutePoints(def.key, def.shape, ctx, res);
     const secret: SecretDef = { id: def.secretId, name: def.name, petal: def.petal, ai: 'never' };
+    if (def.catchFromAbove) secret.catchFromAbove = true;
     const b: BranchDef = {
       name: def.name, kind: 'alt', closed: false, risk: def.risk, targetSpeedKt: def.targetSpeedKt, points, secret,
       doorway: { s0: def.door[0], s1: def.door[1], side: def.door[2] } satisfies DoorwayDef,
@@ -444,16 +454,19 @@ function constructItems(): RideRouteItems {
       },
     ],
     ramps: [
-      // the fallen organ pipe: s 2928, u -15, a ramp that exists only once The Drop has landed
-      { branch: 0, s: 2928, u: -15, width: 20, length: 22, height: 4.5, kind: 'wood', yawDeg: -8, catastrophe: 'the-drop' },
-      // the petal: s 74, u -20, a ramp that exists only once the lotus has bloomed
-      { branch: 0, s: 74, u: -20, width: 22, length: 22, height: 4.5, kind: 'reef', yawDeg: -10, catastrophe: 'the-bloom' },
+      // the fallen organ pipe: s 2917.4, u -17.8, a ramp that exists only once The Drop has landed. Off the surface hug, with
+      // a ceiling on the flight it gives (RampDef.launchMaxVy). It lies left of the organ ramp with 3 m of water between
+      // them: while they overlapped across the channel, a third and more of the boats lined up on the pipe left from the
+      // organ ramp's edge and flew over it. Keep it under 5 m: from that height on the physics gives a ramp solid sides
+      { branch: 0, s: 2917.4, u: -17.8, width: 18, length: 25, height: 4.1, kind: 'wood', yawDeg: -4.9, catastrophe: 'the-drop', hugOff: true, launchMaxVy: 16 },
+      // the petal: s 70.3, u -17.9, a ramp that exists only once the lotus has bloomed
+      { branch: 0, s: 70.3, u: -17.9, width: 22, length: 28, height: 4.8, kind: 'reef', yawDeg: -15.2, catastrophe: 'the-bloom', hugOff: true },
     ],
     destructibles: [
       // A: the cracked parapet panel across the doorway, flush with the right wall at s 476
       { branch: 0, s: 476, u: 20.5, width: 9, height: 4, depth: 3, kind: 'barricade' },
       // F: the pearly membrane on the wall of the Heart Chamber, across the line the Pearl takes out of it
-      { branch: pearl, s: 66, u: 9, width: 10, height: 4, depth: 3, kind: 'masonry' },
+      { branch: pearl, s: 55.3, u: 11.8, width: 10, height: 4, depth: 3, kind: 'masonry' },
     ],
   };
 }

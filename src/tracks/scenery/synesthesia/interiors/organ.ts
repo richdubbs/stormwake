@@ -4,7 +4,7 @@
  * Branch 8 ('organ-pipes'), about 358 m, half width 10, water y 4-49. It exists only after The Drop (catastrophe 'the-drop', lap 2 and
  * 3): its water is not drawn before (WaterSystem.setRouteSource), the physics ignores it, and nothing of its room is on screen before
  * either (interiors/index.ts hides every mesh this builder adds until the catastrophe has landed, except the organ itself). The
- * doorway is s 2950-3000 on the LEFT (east) of the nave, entered from the fallen-pipe ramp (layout ramp 3, s 2928 u -15): vault to a
+ * doorway is s 2950-3000 on the LEFT (east) of the nave, entered from the fallen-pipe ramp (layout ramp 3, s 2922 u -15): vault to a
  * ledge 6-8 m up, into the broken pipe, then up over the Bell Tower to y 49 and a plunge down the pipe into the tomb corridor (main
  * s 3660-3760).
  *
@@ -126,7 +126,7 @@ export const ORGAN_SHARD_CHECK_S = 9;
 
 /** The unfurl: where the front starts on the route, m, how fast it runs, m/s, and the length over which a vertex opens, m. */
 export const ORGAN_REVEAL_FROM_S = 0;
-export const ORGAN_REVEAL_MPS = 110;
+export const ORGAN_REVEAL_MPS = 125;
 export const ORGAN_REVEAL_FEATHER_M = 14;
 /** The centre line the unfurling parts collapse onto: this far over the route's water, m. */
 const REVEAL_CENTRE_H = 12;
@@ -215,7 +215,7 @@ export function organFacts(ctx: BuildContext, room: Pick<RoomInfo, 'branch' | 'l
   const wave = cat?.waves.find((w) => w.speed > 0);
   return {
     length: room.length, shellS0, shellS1, apexS,
-    viaduct: [Math.max(shellS0 + 30, apexS - VIADUCT_BEFORE_M), Math.min(shellS1 - 40, apexS + VIADUCT_AFTER_M)],
+    viaduct: [Math.max(shellS0 + 8, apexS - VIADUCT_BEFORE_M), Math.min(shellS1 - 40, Math.max(apexS + VIADUCT_AFTER_M, shellS0 + 56))],
     catastrophe, drop, waveMps: wave ? wave.speed : ORGAN_WAVE_FALLBACK_MPS,
   };
 }

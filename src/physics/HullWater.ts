@@ -165,6 +165,16 @@ export class HullWater {
     }
   }
 
+  /** Whether a hull climbing ramp i is let off the surface hug (RampDef.hugOff). */
+  hugOff(i: number): boolean {
+    return this.ramps[i]?.def.hugOff === true;
+  }
+
+  /** The ceiling on the upward speed of a flight off ramp i, m/s (RampDef.launchMaxVy; Infinity without one). */
+  launchMaxVy(i: number): number {
+    return this.ramps[i]?.def.launchMaxVy ?? Infinity;
+  }
+
   /** Whether (x, z) lies within the width of ramp i, wherever it is along the ramp. */
   overRampWidth(i: number, x: number, z: number): boolean {
     const rp = this.ramps[i];

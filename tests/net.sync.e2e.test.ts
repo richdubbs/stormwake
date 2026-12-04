@@ -44,9 +44,10 @@ type TourStage = 'ai' | 'regulate' | 'approach' | 'heart' | 'pearl' | 'heartAgai
  *
  *  - From 800 m before the ramp the AI steers and the script sets the speed: slow enough, then a run of the last 220 m at about
  *    85 kt, timed so that the boat crosses the ramp in the middle of the stretch of the song in which it stands at full height
- *    (the heart beats: tests/ride-routes.test.ts measures the lock). A boat that crosses a standing ramp at 85 kt in the lane
- *    at u +27 lands on the ledge: 8 of 9 phases of the song in a sweep of this very hull. No Surge Vault: on a standing
- *    ramp it throws the hull over the whole Chamber.
+ *    (the heart beats: tests/ride-routes.test.ts measures the lock). It runs in the lane at u +27 and over the last 100 m
+ *    lines up with the ramp, which is turned out toward the heart: it then flies along the Chamber and comes down in its
+ *    middle, from where the Pearl's membrane can be reached. No Surge Vault: on a standing ramp it throws the hull over the
+ *    whole Chamber.
  *  - 300 m before the ramp the script takes the wheel (pure pursuit).
  *  - In the Chamber it follows the route, turns into the Pearl 12 m in (the membrane breaks as it goes through), leaves the
  *    Pearl where it rejoins, follows the Chamber out, and stays on the main loop's left for 120 m, clear of the Mirror World's
@@ -164,7 +165,11 @@ class HeartTour extends Autopilot {
           base.brake = b.speed > v + 3 ? 0.7 : 0;
           return base;
         }
-        steerFor(this.rig, 0, cur.mainS + look, this.ramp.u + 3, v / KT, 3);
+        // the ramp is turned out toward the heart: over the last 100 m the boat lines up with it, as a person who sees it does,
+        // so that it flies along the Chamber and comes down in its middle
+        const slant = Math.tan(((this.ramp.yawDeg ?? 0) * Math.PI) / 180);
+        const lane = d < 100 ? this.ramp.u + (cur.mainS + look - this.ramp.s) * slant : this.ramp.u + 3;
+        steerFor(this.rig, 0, cur.mainS + look, lane, v / KT, 3);
         return out;
       }
       case 'heart': {
@@ -316,10 +321,20 @@ function race(track: PlayableTrackId, laps: number, delayMs: number, jitterMs: n
   return { net, players, errors, impacts, returns, sample, ride: rideTrack };
 }
 
+/**
+ * Ticks (7 s) without a player's own boat knocking down a prop or a drum before the screens are compared. The boats are
+ * still moving when the results come out, and the room takes no claim after that: the screen that did it holds it broken
+ * until the host's ledgers put it back, which they do once it is 3 s old and the boat is clear of it.
+ */
+const QUIET_TICKS = 840;
+
 /** Let the boats coast to rest so every claim and ledger arrives, then compare each screen's course with the host's. */
 function worldsAgree(net: ReturnType<typeof createNetWorld>, players: NetPlayer[]): string[] {
   for (const p of players) p.driving = false;
   net.run(9000);
+  const knockedLately = (p: NetPlayer): boolean =>
+    p.sent.claims.some(([kind, , tick]) => kind !== 'pickup' && tick > p.peer!.sim.time * 120 - QUIET_TICKS);
+  for (let s = 0; s < 30 && players.some(knockedLately); s++) net.run(1000);
   const authority = net.authorities[0]!.peer.sim;
   const out: string[] = [];
   const spent = (ready: number, time: number): boolean => ready - time >= HAZARD_SPENT / 2;

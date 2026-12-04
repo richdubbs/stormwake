@@ -472,23 +472,47 @@ the Mirror World and Organ Pipes (its b0 s3080 reset spot is not traced).
 
 ## Synesthesia Rapids
 
-Second priority of the scope message: audited with the same rig, **not fixed**. The course keeps the v0.2.0 launch model and its authored ramps. The
-grid is 1100 to 1300 trials per bass ramp (8 beat phases) and 160 per other ramp; the table is `main` (this branch is identical, see above).
+The cloud review audited these with the same rig and left ramps 1 to 4 unfixed. They were fixed afterwards on the `synesthesia-ramps` branch;
+this section replaces what the rest of this file says about Synesthesia's ramps (defect 7 and "Remaining problems" item 4). The course keeps
+the v0.2.0 launch model. WORKS% is the rig's bar for a human at 70 kt and up on the deck: launched, 0.8 s of air or more, no more than 15 %
+of speed lost at the lip, down inside the course, no reset. Grid: 1100 to 1300 trials per bass ramp (8 beat phases), 160 per other ramp.
 
-| Ramp | What | WORKS% (human, 70 kt and up) | air@70 | air@100 | rival@100 | Worst failure |
+| Ramp | What | WORKS% before | WORKS% after | air@70 after | air@100 after | rival@100 after |
 |---|---|---|---|---|---|---|
-| 0 | stone 40 x 32, the superjump | 100 | 4.51 s | 4.59 s | 4.79 s | none (4.5 s, 55 m high at 135 kt) |
-| 1 | wood 26 x 30, bass ramp | 58 | 0.72 s | 0.84 s | 0.85 s | short air x287 |
-| 2 | wood 24 x 22, bass ramp | 34 | 0.55 s | 0.43 s | 2.11 s | short air x320 |
-| 3 | wood 20 x 22, after the pipe falls (yaw -8) | 15 | 0.27 s | 0.27 s | 2.35 s | short air x74 |
-| 4 | reef 22 x 22, after the petal opens (yaw -10) | 31 | 1.02 s | 0.55 s | 2.14 s | short air x60 |
+| 0 | stone 40 x 32, the superjump | 100 | 100 (all 160 audit rows identical) | 4.51 s | 4.59 s | 4.79 s |
+| 1 | wood 26 x 30, bass ramp | 58 (2 to 84 by beat phase) | 97.5 (96 to 99) | 1.37 s | 1.58 s | 1.55 s |
+| 2 | wood 24 x 22, bass ramp, into the Heart Chamber | 34 (1 to 53) | 100 (100) | 1.30 s | 1.48 s | 2.75 s |
+| 3 | wood 22 x 20, the fallen pipe, into the Organ Pipes | 15 | 99 (98 over 8 states of the sea) | 1.16 s | 1.71 s | 2.68 s |
+| 4 | reef 22 x 22, the petal, into the Lotus Crown | 31 | 100 (99 over 8 states of the sea) | 1.78 s | 1.17 s | 2.14 s |
 
-What I know about why: the two **bass ramps** change height with the beat; they are tall enough only at some phases of the 16-beat phrase (a boat
-arriving in the first 0.8 s of the phrase mostly fails, from 1.6 s on it mostly passes), so a player's success depends on the music's phase at
-the moment of arrival. The two **catastrophe ramps** (3 and 4) land on rising ride track and give short flights; the rival does better than the human
-pilot on both (2.35 and 2.14 s against 0.27 and 0.55 s at 100 kt), which suggests the human line into them is worse than the AI's, but I did not
-establish why. I tried fitting the catastrophe ramps to the grade (as for the new courses) and reverted it: no real gain, so the cause is not only
-the foot. These four ramps are the next job; the rig and the report script already run them (`RAMP_AUDIT_TRACKS=synesthesia`).
+What was wrong, and what changed (the data is in `src/tracks/layouts/ride`):
+
+- The arcade surface hug pulled a slow hop straight back to the water. Ramps 1 to 4 are off it (`RampDef.hugOff`).
+- A bass ramp rested at 1.2 m, which put its foot under water: it now rests at 2.4 m and peaks at 4.2 m (ramp 1) and 4.7 m (ramp 2).
+- The ledges of E, H and I stand just past their ramps and took a hull that was still rising from underneath, ending its flight there. They
+  now take it from above only (`SecretDef.catchFromAbove`). Ramps 2 and 3 also cap the upward speed of their flight (`RampDef.launchMaxVy`).
+- Two more tomb-corridor columns (s 3535, 3565; the review had already lowered s 3595) reached into the water 28 to 30 m up. The one at
+  s 3565 stopped a boat coming down off ramp 1 (97 to 40 kt in one tick, nothing drawn). All three are 22 m, and a test holds every
+  cylinder of the course clear of the water above it.
+- The fallen pipe stands 6 m earlier (s 2922), so the Organ Pipes' ledge is 22 m past its lip, not 16.
+
+**The whole flight and landing** (a stricter check, taken from the other ramp branch: also no wall or prop touched until 1.5 s after touchdown,
+no nose-dive, speed kept; off a feeder ramp the pilot steers for the secret):
+
+| Ramp | bar / clean before | bar / clean after | reached the secret, before -> after |
+|---|---|---|---|
+| 0 | 100 / 70 (nose-dives) | unchanged | |
+| 1 | 58 / 45 | 98 / 97 | |
+| 2 | 32 / 26 | 98 / 52 | 187 -> 243 of 576 |
+| 3 | 15 / 3 | 92 / 7 (8 states of the sea: 94 / 9) | 74 of 89 -> 75 of 90 (8 states: 81 %) |
+| 4 | 21 / 6 | 98 / 33 (8 states of the sea: 98 / 29) | 77 of 87 -> 72 of 87 (8 states: 82 %) |
+
+**Still not clean**: a pilot who steers into the Heart Chamber, the Organ Pipes or the Lotus Crown off its ramp touches the secret's wall in
+most runs (first touch mostly 30 to 70 m past the lip, on the outside of the route's first bend; typically 15 to 30 % of the speed). The routes
+turn away from the ramp's axis while the hull is still in the air. Moving, yawing and resizing the ramps and widening the mouths did not
+get these near 90 % clean; my reading is that the first 100 m of those three routes need drawing again, which was not done. Also: Overdrive boosted off ramp 1
+reaches the Bell Tower bend (21 % clean); after The Drop about one flight in nine off ramp 1 comes down on the fallen pipe (82 % clean then);
+the superjump is as it was, with a nose-dive in 27 of 90 strict runs. No GPU and no human has seen any of it.
 
 ## Not verified
 

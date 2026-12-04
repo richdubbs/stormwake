@@ -401,6 +401,7 @@ class Simulation implements NetSimulation, SimContext {
     d.sternWet = 1;
     d.noHug = false;
     d.rampFrom = -1;
+    d.launchCeil = Infinity;
     d.refundCap = 0.5;
     d.odLatch = false;
     d.inFlight = false;

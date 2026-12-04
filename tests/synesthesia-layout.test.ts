@@ -421,13 +421,13 @@ function rampNear(s: number, u: number, tolS: number, tolU: number): RampDef | u
   return layout.ramps.find((r) => r.branch === 0 && Math.abs(r.s - s) <= tolS && Math.abs(r.u - u) <= tolU);
 }
 function heartRamp(): RampDef {
-  const r = rampNear(2707, 24, 25, 6);
-  if (!r) throw new Error('no heart ramp near s 2707, u +24');
+  const r = rampNear(2705.5, 24, 25, 6);
+  if (!r) throw new Error('no heart ramp near s 2705.5, u +24');
   return r;
 }
 function organRamp(): RampDef {
-  const r = rampNear(2897, 0, 25, 6);
-  if (!r) throw new Error('no organ ramp near s 2897, u 0');
+  const r = rampNear(2897, 7, 25, 4);
+  if (!r) throw new Error('no organ ramp near s 2897, u +7');
   return r;
 }
 function lipRamp(): RampDef {
@@ -443,8 +443,11 @@ describe('synesthesia layout: items, zones and anchors', () => {
     const heart = heartRamp();
     const organ = organRamp();
     const lip = lipRamp();
+    // the heart ramp pumps 1 m only: its ledge has to be reached on whichever beat a player arrives
+    expect(heart.beat!.rest).toBe(3.7);
+    expect(organ.beat!.rest).toBe(2.4);
     for (const r of [heart, organ]) {
-      expect(r.beat, `${r.s}`).toEqual({ rest: 1.2, offsetBeats: 0 });
+      expect(r.beat!.offsetBeats, `${r.s}`).toBe(0);
       expect(r.height).toBeGreaterThan(r.beat!.rest);
       expect(r.height).toBeLessThan(5);
     }
@@ -885,10 +888,13 @@ describe('synesthesia layout: flights', () => {
       // the rivals leave the heart ramp (u +24) alone and their line passes it on the other side, so the pilot holds the
       // ramp's own lane from just after the coaster's last bend, 110 m before it
       const helm = (): 'ai' | 'lane' => 'lane';
+      // (the organ ramp stands right of centre: a hull at 175 kt on Overdrive runs 15 m wide of the lane it aims for
+      // through the bend before it, so there the pilot aims at the middle of the channel)
+      const lane = source.u > 20 ? source.u : 0;
       for (const [hull, boost] of [['barracuda', false], ['ironclad', false], ['spectre', true], ['phantom', true]] as [BoatId, boolean][]) {
         for (let offsetBeats = 0; offsetBeats < 16; offsetBeats += 1) {
           const def: RampDef = { ...source, beat: { rest: source.beat!.rest, offsetBeats } };
-          const p = pilot(quietLayout([def]), hull, source.s - 110, boost ? 160 : 120, boost, 0, source.u);
+          const p = pilot(quietLayout([def]), hull, source.s - 110, boost ? 160 : 120, boost, 0, lane);
           const f = fly(p, rampLip, 14, helm);
           const tag = `ramp s${source.s} u${source.u} ${hull} phase ${offsetBeats}`;
           expect(f, tag).not.toBeNull();

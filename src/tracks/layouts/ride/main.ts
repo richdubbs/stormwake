@@ -1,7 +1,8 @@
 /**
  * SYNESTHESIA RAPIDS rebuilt as a theme-park ride: the MAIN LOOP only (branch 0). 4866 m, 3 laps, 14 named rides.
  * The hidden routes live in ride/routes.ts, the items in ride/items.ts; this file is the planar turtle program and the
- * attribute envelopes (docs/tracks/synesthesia-ride-design.md, appendix B, ported exactly).
+ * attribute envelopes (docs/tracks/synesthesia-ride-design.md, appendix B; the bank and the height of the run into the heart
+ * ramp have been changed since, see bankKeys and yKeys).
  *
  * PLAN (heading 0 = north = -Z, + turn = left; the boats start at the origin heading north):
  *   basin 150 | Lotus Lift L90 R145 + L90 R120 | Melt Drop 90 | half-pipe R30 L60 R60 L30 at R108 | corkscrew L540 at R80 |
@@ -181,12 +182,15 @@ function yKeys(): Keys {
   // Mobius Sky Ribbon and the Skywhale Coaster: two rolling hills
   k.push(
     [at('skyMobius', 0.15), 54], [at('skyMobius', 0.7), 58], [at('skyTurnA', 0.5), 50], [at('skyEast', 0.5), 56],
-    [at('skyTurnB', 0.8), 52],
   );
-  // Swallowed: mouth, slide down the gullet, belly lagoon, blowhole lip, fall to the rose window, the nave
+  // Swallowed: into the mouth, slide down the gullet, belly lagoon, blowhole lip, fall to the rose window, the nave.
+  // The fall into the whale starts early and rolls in over 50 m, with no shelf and sharp lip in front of it: the old
+  // profile (flat at 52 up to the jaws, then 9 m down in 60 m) threw fast boats clean over the heart ramp
+  // (tests/synesthesia-ramps.test.ts).
   k.push(
-    [at('whale', 0.04), 52], [at('whale', 0.3), 43], [at('whale', 0.55), 40], [at('whale', 0.86), 40], [at('roseFall', 0.2), 37],
-    [at('nave', 0.12), 30.4],
+    [at('skyTurnB', 0.8), 50.4], [at('skyTurnB', 0.9), 49.4], [at('skyTurnB', 0.975), 48.2], [at('whale', 0.035), 46.1],
+    [at('whale', 0.085), 43.8], [at('whale', 0.14), 42.5], [at('whale', 0.21), 41.8], [at('whale', 0.3), 41.5],
+    [at('whale', 0.55), 40], [at('whale', 0.86), 40], [at('roseFall', 0.2), 37], [at('nave', 0.12), 30.4],
   );
   k.push([at('nave', 0.9), 30]);
   // Bell Tower Helix: 360 degrees down to +5, under its own entry
@@ -229,8 +233,12 @@ function bankKeys(): Keys {
     [at('halfPipe', 0.125), -18], [at('halfPipe', 0.375), 22], [at('halfPipe', 0.625), -22], [at('halfPipe', 0.875), 18],
     [at('halfPipe', 1), 6], [at('corkscrew', 0.25), 22], [at('corkscrew', 0.78), 22], [at('corkscrew', 1), 0],
     [at('skyMobius', 0.17), -8], [at('skyMobius', 0.5), 10], [at('skyMobius', 0.83), -8],
-    [at('skyTurnA', 0.5), -18], [at('skyEast', 0.2), 8], [at('skyEast', 0.5), -10], [at('skyEast', 0.82), 8], [at('skyTurnB', 0.5), -18],
-    [at('skyTurnB', 1), 0], [at('whale', 0.2), 8], [at('whale', 0.5), -6], [at('whale', 0.75), 0], [at('nave', 0.15), 0],
+    [at('skyTurnA', 0.5), -18], [at('skyEast', 0.2), 8], [at('skyEast', 0.5), -10], [at('skyEast', 0.82), 8],
+    // The run into the heart ramp, on the right of the whale's mouth: one slow roll-out. -18 degrees here, rolled back to
+    // flat in 100 m and on to +8, lifted the water 8 m on that side and dropped it 15 m again: a crest that threw one
+    // fast boat in four clean over the ramp (tests/synesthesia-ramps.test.ts).
+    [at('skyTurnB', 0.24), -14], [at('skyTurnB', 0.53), -10], [at('whale', 0.02), -7], [at('whale', 0.27), -5],
+    [at('whale', 0.52), -3], [at('whale', 0.75), 0], [at('nave', 0.15), 0],
     [at('nave', 0.5), 8], [at('nave', 0.85), 0], [at('bellLoop', 0.3), 14], [at('bellLoop', 0.65), 10], [at('bellLoop', 0.9), 0],
     [at('vortex', 0.1), 0], [at('vortex', 0.4), 12], [at('vortex', 0.65), 14], [at('vortex', 0.9), 0], [lapPlanar, 0],
   ];

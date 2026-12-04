@@ -251,7 +251,7 @@ describe('the pieces in the layout', () => {
     expect(ramp).toBeDefined();
     expect(ramp.catastrophe).toBe(BLOOM_ID);
     expect(layout.ramps[route.secret!.feederRamps![0]!]).toBe(ramp);
-    expect([ramp.branch, ramp.s, ramp.u]).toEqual([0, 74, -20]);
+    expect([ramp.branch, ramp.s, ramp.u]).toEqual([0, 70.3, -17.9]);
     expect(bloomIndexOf(layout)).toBe(layout.catastrophes.findIndex((c) => c.id === 'the-bloom'));
     expect(bloomIndexOf(layout)).toBeGreaterThanOrEqual(0);
   });

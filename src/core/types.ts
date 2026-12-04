@@ -132,6 +132,13 @@ export interface SecretDef {
   feederRamps?: number[]; // indices into layout.ramps the AI must not plan on
   feederNeedsVault?: boolean; // only a Surge Vault off a feeder reaches the route (physics/FlightGuide.ts)
   swellOptOut?: boolean; // default true for secrets: the route does not flatten the beat swell on the main loop
+  /**
+   * A jump mouth: a hull in flight from the parent comes onto this route from above only. It is not taken while it is
+   * under, or barely over, the floor and climbing faster than the floor does, and it is taken before anything else when it
+   * is coming down onto it (tracks/TrackSpline.jumpCatch). Without this a ledge a few metres past its feeder ramp catches
+   * the hull from underneath and the jump is over as it begins. A hull on the water, or already on the route, is unaffected.
+   */
+  catchFromAbove?: boolean;
 }
 
 export interface BranchDef {
@@ -217,6 +224,18 @@ export interface RampDef extends TrackPos {
    * (core/beatClock.beatRampHeight). `height` stays the peak. Never mutate the def: the live value is RampPose.height.
    */
   beat?: { rest: number; offsetBeats: number };
+  /**
+   * The arcade surface hug is off for a hull climbing this deck, until its next landing, so a hop is not pulled back down
+   * onto the water as it leaves the lip. A 'planar' course (TrackLayout.rampLaunch) does this on every ramp; this
+   * switches it on for single ramps of a course that keeps the legacy launch.
+   */
+  hugOff?: boolean;
+  /**
+   * Ceiling on the upward speed (m/s) of a flight off this deck, from the deck until the landing, Overdrive and the big
+   * air included. For a deck steep enough to throw the fastest hulls out of the headroom the course has there; ordinary
+   * racing speeds stay under it. Upward speed a hull already has is not taken away, and a vault ends the ceiling.
+   */
+  launchMaxVy?: number;
   /**
    * Set by `fitRampsToGrade` (tracks/ramps.ts) on the courses whose ramps follow the track's own slope: the foot of the
    * wedge sits `footDy` m above the water at the ramp's centre (the water at the foot), and `grade` m of `height` is the

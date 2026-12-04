@@ -600,16 +600,24 @@ describe('the heart and its arteries', () => {
     const arteries = mesh('syn:room:heart:arteries');
     // five tubes of ten rings of six
     expect(arteries.geometry.getAttribute('position').count).toBe(5 * 10 * 6);
-    const pos = arteries.geometry.getAttribute('position');
     const q = createTrackSample();
-    let top = -Infinity;
-    for (let i = 0; i < pos.count; i++) {
-      const p = vertex(arteries, i);
-      spline.sampleAt(high.heart.branch, HEART_BODY.s, 0, q);
-      top = Math.max(top, p.y - q.cy);
+    for (let k = 0; k < 5; k++) {
+      // the last ring of the tube: its middle, over the water at the station it stands at (the chamber's floor is not level)
+      const end = new THREE.Vector3();
+      for (let i = 54; i < 60; i++) end.add(vertex(arteries, k * 60 + i));
+      end.divideScalar(6);
+      let near = Infinity;
+      let s = 0;
+      for (let t = 0; t <= spline.length(high.heart.branch); t += 0.5) {
+        spline.sampleAt(high.heart.branch, t, 0, q);
+        const d = Math.hypot(end.x - q.cx, end.z - q.cz);
+        if (d < near) { near = d; s = t; }
+      }
+      spline.sampleAt(high.heart.branch, s, 0, q);
+      const past = end.y - q.cy - heartCrown(s);
+      expect(past, `artery ${k} at s ${s.toFixed(0)}`).toBeGreaterThan(-1);
+      expect(past, `artery ${k} at s ${s.toFixed(0)}`).toBeLessThan(3);
     }
-    expect(top).toBeGreaterThan(heartCrown(HEART_BODY.s) - 1);
-    expect(top).toBeLessThan(heartCrown(HEART_BODY.s) + 3);
   });
 });
 

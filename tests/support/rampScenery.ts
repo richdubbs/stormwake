@@ -283,11 +283,21 @@ export function keysOf(tris: readonly Tri[]): Set<string> {
   return s;
 }
 
-/** Number of triangles of `keys` that are drawn (visible) inside the footprint of ramp `i` right now. */
+/**
+ * Number of triangles of `keys` that are drawn (visible) inside the footprint of ramp `i` right now. A triangle counts by its
+ * centre, in the ramp's own frame: the world-axis box of a skewed ramp also holds the trim of a ramp that lies beside it
+ * (Synesthesia's organ ramp and the fallen pipe).
+ */
 export function visibleCount(full: DrawnCourse, i: number, keys: ReadonlySet<string>): number {
-  const b = rampBounds(full.poses[i]!, 0.1);
+  const p = full.poses[i]!;
+  const b = rampBounds(p, 0.1);
   let n = 0;
-  for (const t of trianglesIn(full.runtime.group, b.x0, b.x1, b.z0, b.z1)) if (keys.has(triKey(t))) n++;
+  for (const t of trianglesIn(full.runtime.group, b.x0, b.x1, b.z0, b.z1)) {
+    const x = (t.ax + t.bx + t.cx) / 3 - p.x;
+    const z = (t.az + t.bz + t.cz) / 3 - p.z;
+    if (Math.abs(x * p.fx + z * p.fz) > p.def.length / 2 + 0.6 || Math.abs(x * p.rx + z * p.rz) > p.def.width / 2 + 0.6) continue;
+    if (keys.has(triKey(t))) n++;
+  }
   return n;
 }
 

@@ -26,6 +26,8 @@
  *  - nothing stands in the vortex tube, and no hazard or obstacle within 60 m of a ramp;
  *  - the two bass ramps want nearly straight water after them (the AI treats a ramp it cannot land from as a block and crawls
  *    past it): main.ts keeps the heart ramp's run straight; the organ ramp's run bends into the Bell Tower 126 m on.
+ *    The organ ramp stands right of centre (u +7, aimed 4 deg left into the Bell Tower bend): the fallen pipe lies beside it on the left, and while the two overlapped
+ *    across the channel the boats lined up on the pipe left from the organ ramp's edge and flew over it
  */
 import {
   createTrackSample,
@@ -179,7 +181,7 @@ export function buildRideHazards(): HazardDef[] {
  * pylon), so those two are look-only set pieces (RIDE_LANDMARKS.lotusArchA / lotusArchC). The petals clear `crownH`.
  */
 export const RIDE_ARCHES: ReadonlyArray<{ id: string; branch: number; s: number; legU: number; crownH: number; radius: number }> = [
-  { id: 'lotusArchB', branch: MAIN, s: 300, legU: 24.4, crownH: 26, radius: 1.8 },
+  { id: 'lotusArchB', branch: MAIN, s: 330, legU: 24.4, crownH: 26, radius: 1.8 },
   { id: 'skyLagoonArch', branch: MAIN, s: 1950, legU: 25, crownH: 26, radius: 2 },
 ];
 
@@ -192,10 +194,13 @@ export const RIDE_ARCHES: ReadonlyArray<{ id: string; branch: number; s: number;
  */
 const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: number, height: number, kind: ObstacleDef['kind']]> = [
   [3260, 0.92, 1.8, 24, 'column'],
-  [3535, 0.92, 1.8, 24, 'column'], [3565, -0.92, 1.8, 24, 'column'], [3625, -0.92, 1.8, 24, 'column'],
-  // 22 m, not 24: the Mirror World (secret G) flies over the tomb corridor with its water at 28-29 m, and a 24 m column (top 28.6 m) stood
-  // in its hulls' height band, with the wedge it carries for squeezing the wall, 5 m off the route's line: 26-60 kt lost at route s 81-96
-  // against nothing the pilot could see (tests/review-synesthesia-mirror-world.test.ts). The others are 18 m or more from that route.
+  // 22 m, not 24, for these three: the tower's upper turn (main s 3010-3120) and the Mirror World (secret G) have their water 28-30 m up,
+  // right over the tomb corridor, and a cylinder counts by height only. A 24 m column reached 28-29 m: its top stood in the hull's height
+  // band up there, with the wedge it carries for squeezing the wall. The one at s 3565 was a stop in the middle of the channel at main
+  // s 3077, where a boat comes down off the organ ramp (97 kt to 40 in one tick, nothing to see); the one at s 3595 took 26-60 kt off a
+  // boat at Mirror World s 81-96 (tests/review-synesthesia-mirror-world.test.ts). tests/synesthesia-ramps.test.ts holds every cylinder
+  // of the course clear of the water above it.
+  [3535, 0.92, 1.8, 22, 'column'], [3565, -0.92, 1.8, 22, 'column'], [3625, -0.92, 1.8, 24, 'column'],
   [3595, 0.92, 1.8, 22, 'column'],
   [3750, -0.92, 1.8, 24, 'column'],
   [1980, -0.7, 2.2, 3, 'rock'], [2160, 0.7, 2.2, 3, 'rock'], [2420, 0.7, 2.4, 3, 'rock'], [2480, -0.7, 2.4, 3, 'rock'],
@@ -268,8 +273,19 @@ export function buildRideCachePods(): PickupDef[] {
  */
 export const RIDE_FEEDER_RAMPS = { heart: 2, organ: 3, bloom: 4 } as const;
 
-/** Both bass ramps rest at 1.2 m and climb in four steps on the build kicks to 3.6 m on the sub boom. */
-const BASS = { rest: 1.2, offsetBeats: 0 } as const;
+/**
+ * The bass ramps climb in four steps on the build kicks to their peak on the sub boom: the organ ramp from 2.4 m to 4.2 m,
+ * the heart ramp from 3.7 m to 4.7 m. THE REST HEIGHT IS A JUMP TOO. At 1.2 m the wedge, whose base is at the water of its
+ * centre on a falling stretch, had its foot more than a metre under water and a deck of 2 to 3 degrees: a boat arriving on
+ * the wrong beat got a bump. Now every phase of the phrase throws a boat at 70 kt and up for 0.8 s or more
+ * (tests/synesthesia-ramps.test.ts). THE WAY INTO THE HEART DOES NOT KEEP TIME ANY MORE: it was meant to open on the peak of
+ * the beat alone, and a player cannot choose the beat on which they arrive, so the ledge is now reached on every beat and the
+ * heart ramp moves 1 m, not 2.3 m. Both decks are off the surface hug (RampDef.hugOff), which pulled a slow hop straight back
+ * down. The heart deck also has a ceiling on the flight it gives (RampDef.launchMaxVy): it keeps fast hulls under the
+ * ribcage dome 30 m up and brings them down on the ledge instead of past it.
+ */
+const BASS = { rest: 2.4, offsetBeats: 0 } as const;
+const HEART_BASS = { rest: 3.7, offsetBeats: 0 } as const;
 
 /**
  * The three main-line ramps, in this order: the Ego Lip, the organ ramp, the heart ramp (feeder of the Heart Chamber). The two
@@ -282,8 +298,8 @@ export function buildRideRamps(): RampDef[] {
   return [
     // Ego Lip: 40 m of the channel; the lip, the climb and the fall face are those of v0.2.0
     { branch: MAIN, s: RIDE_LANDMARKS.lip.s, u: RIDE_LANDMARKS.lip.u, width: 40, length: 32, height: 2.4, kind: 'stone' },
-    { branch: MAIN, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 26, length: 30, height: 3.6, kind: 'wood', beat: { ...BASS } },
-    { branch: MAIN, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 22, height: 3.6, kind: 'wood', beat: { ...BASS } },
+    { branch: MAIN, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 20, length: 30, height: 4.2, kind: 'wood', yawDeg: -4, beat: { ...BASS }, hugOff: true },
+    { branch: MAIN, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 26, height: 4.7, kind: 'wood', yawDeg: 13.4, beat: { ...HEART_BASS }, hugOff: true, launchMaxVy: 11.9 },
   ];
 }
 

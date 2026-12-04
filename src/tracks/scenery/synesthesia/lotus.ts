@@ -1,5 +1,5 @@
 /**
- * Glowing petal lotus arches (RIDE_LANDMARKS lotusArchA / B / C: s 60 over the grid, s 300 mid-lift, s 660 at the foot of
+ * Glowing petal lotus arches (RIDE_LANDMARKS lotusArchA / B / C: s 60 over the grid, s 330 mid-lift, s 660 at the foot of
  * the Melt Drop). The ones the layout stands on pylons come from SYNESTHESIA_ARCHES, their legs the layout's pylons; the
  * ones it leaves look-only (a pylon inside a soft landing zone is a wall for a boat that lands) are drawn here from the
  * landmarks, as floating rings 30 m or more over the water with no legs at all. Then the petal

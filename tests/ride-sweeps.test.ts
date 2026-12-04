@@ -13,10 +13,11 @@
  * AC-12  THE AIR-ONLY EYE (secret J). At least 70 % of the vaulted flights collect the gold core, and none of the 432
  *        un-vaulted flights of both pilots does. "Touch" is the simulation's own pickup grab (3.8 m sideways, 4.5 m up), read
  *        from the 'pickup' event, not a distance estimate.
- * AC-13  THE BASS RAMPS. The heart ramp (24 x 22 at s 2707, u +24) and the organ ramp (26 x 30 at s 2897): 360 runs (2 ramps x
+ * AC-13  THE BASS RAMPS. The heart ramp (24 x 26 at s 2708.5, u +24.5) and the organ ramp (20 x 30 at s 2897, u +7): 360 runs (2 ramps x
  *        9 hulls x boost off and on x 10 phases of the 16-beat phrase), every one flies, lands inside the channel, no tumble,
- *        no reset. The beat lock of the Heart Chamber (secret E): ramp-only entry at least 55 % with the ramp up and at most
- *        15 % with it down, at least 85 % with a timed vault.
+ *        no reset. The Heart Chamber (secret E) opens on every beat: ramp-only entry at least 90 % with the ramp up and with it
+ *        down, at least 95 % with a timed vault. (The design locked it to the beat, open with the ramp up only. A player cannot
+ *        choose the beat on which they reach a ramp, and a ledge that was a wall on most beats read as a broken ramp.)
  *
  * TWO PILOTS, and why. The design measured AC-11 with one pure-pursuit pilot ('wobble': steer = 3 x the angle to a point
  * 22 m + 0.28 x speed ahead). On the hulls that turn slowly at 140 kt that pilot swings the boat 20 m either side of the
@@ -312,7 +313,10 @@ function flyBassRamp(index: number, hull: BoatId, boost: boolean, offsetBeats: n
   });
   const b = rig.boats[0]!;
   const lipS = source.s + source.length / 2;
-  placeBoat(rig, source.s - 110, source.u, boost ? 150 : 120);
+  // the organ ramp stands right of centre on a bending run-in: this pilot chases a point on its lane and drifts outward at
+  // speed (13 m at 180 kt), so it aims mid-channel to arrive on the deck, as a person who sees the ramp does by steering
+  const lane = source.u > 20 ? source.u : 0;
+  placeBoat(rig, source.s - 110, lane, boost ? 150 : 120);
   b.fuel = boost ? 12 : 0;
   const run: RampRun = {
     ramp: source.s === RIDE_LANDMARKS.heartRamp.s ? 'heart' : 'organ', hull, boost, phase: offsetBeats, flown: false, air: 0, clear: 0, edge: -99, tumbled: false, resets: 0,
@@ -325,9 +329,9 @@ function flyBassRamp(index: number, hull: BoatId, boost: boolean, offsetBeats: n
   let clear = 0;
   for (let i = 0; i < 14 / FIXED_DT; i++) {
     const s = b.sample.mainS;
-    spline.sampleAt(0, s + 40, source.u, ahead);
-    const tx = ahead.cx + ahead.rx * source.u - b.position.x;
-    const tz = ahead.cz + ahead.rz * source.u - b.position.z;
+    spline.sampleAt(0, s + 40, lane, ahead);
+    const tx = ahead.cx + ahead.rx * lane - b.position.x;
+    const tz = ahead.cz + ahead.rz * lane - b.position.z;
     const fx = -Math.sin(b.yaw);
     const fz = -Math.cos(b.yaw);
     input.steer = Math.max(-1, Math.min(1, Math.atan2(fx * tz - fz * tx, fx * tx + fz * tz) * 4));
@@ -361,9 +365,9 @@ describe('AC-13: both bass ramps, 360 runs over the phrase', () => {
   it('finds the two bass ramps where the design puts them, on one schedule', () => {
     const heart = course.ramps[rampIndex(RIDE_LANDMARKS.heartRamp.s)]!;
     const organ = course.ramps[rampIndex(RIDE_LANDMARKS.organRamp.s)]!;
-    expect([heart.u, heart.width, heart.length]).toEqual([24, 24, 22]);
-    expect([organ.u, organ.width, organ.length]).toEqual([0, 26, 30]);
-    expect(heart.beat).toEqual(organ.beat);
+    expect([heart.u, heart.width, heart.length]).toEqual([24.5, 24, 26]);
+    expect([organ.u, organ.width, organ.length]).toEqual([7, 20, 30]);
+    expect(heart.beat!.offsetBeats).toBe(organ.beat!.offsetBeats);
   });
 
   it('flies every run, lands inside the channel, never tumbles and never resets', () => {
@@ -458,8 +462,14 @@ function arriveAtHeart(hull: BoatId, kt: number, tOffset: number, vaultAt: numbe
   return out;
 }
 
-describe('AC-13: the beat lock of the Heart Chamber', () => {
-  it('lets the ramp in when it is up, keeps it out when it is down, and lets a timed vault in whenever', () => {
+/** The heart ramp counts as up from three quarters of the way between its rest and its peak. */
+function heartUpAbove(): number {
+  const ramp = course.ramps[rampIndex(RIDE_LANDMARKS.heartRamp.s)]!;
+  return ramp.beat!.rest + 0.75 * (ramp.height - ramp.beat!.rest);
+}
+
+describe('AC-13: the Heart Chamber opens on every beat', () => {
+  it('lets a boat in off the ramp with it up and with it down, and with a timed vault', () => {
     const phases = Array.from({ length: 8 }, (_, i) => (i * PHRASE_BEATS * BEAT_S) / 8);
     let up = 0;
     let upIn = 0;
@@ -473,7 +483,7 @@ describe('AC-13: the beat lock of the Heart Chamber', () => {
         for (const ph of phases) {
           const plain = arriveAtHeart(hull, kt, 6.4 + ph, null);
           resets += plain.resets;
-          if (plain.heightAtRamp > 3) { up++; if (plain.landed) upIn++; } else { down++; if (plain.landed) downIn++; }
+          if (plain.heightAtRamp > heartUpAbove()) { up++; if (plain.landed) upIn++; } else { down++; if (plain.landed) downIn++; }
           cases++;
           // a player picks the moment: any one of four timings counts
           for (const at of [-20, -8, 2, 10]) {
@@ -485,14 +495,14 @@ describe('AC-13: the beat lock of the Heart Chamber', () => {
       }
     }
     console.log(
-      `HEART LOCK: ramp only ${upIn + downIn}/${cases} (ramp up ${upIn}/${up}, ramp down ${downIn}/${down}); with a well-timed vault ${vaultIn}/${cases}; resets ${resets}`,
+      `HEART ENTRY: ramp only ${upIn + downIn}/${cases} (ramp up ${upIn}/${up}, ramp down ${downIn}/${down}); with a well-timed vault ${vaultIn}/${cases}; resets ${resets}`,
     );
     expect(cases).toBe(72);
     expect(up, 'arrivals with the ramp up').toBeGreaterThanOrEqual(24);
     expect(down, 'arrivals with the ramp down').toBeGreaterThanOrEqual(24);
-    expect(upIn / up, 'ramp-only entry, ramp up').toBeGreaterThanOrEqual(0.55);
-    expect(downIn / down, 'ramp-only entry, ramp down').toBeLessThanOrEqual(0.15);
-    expect(vaultIn / cases, 'entry with a timed vault').toBeGreaterThanOrEqual(0.85);
+    expect(upIn / up, 'ramp-only entry, ramp up').toBeGreaterThanOrEqual(0.9);
+    expect(downIn / down, 'ramp-only entry, ramp down').toBeGreaterThanOrEqual(0.9);
+    expect(vaultIn / cases, 'entry with a timed vault').toBeGreaterThanOrEqual(0.95);
     expect(resets, 'resets').toBe(0);
   }, 900_000);
 });
