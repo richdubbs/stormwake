@@ -73,8 +73,6 @@ function wrap(clear: Clearance, room: Room, rows: Row[], keep: number[], clearH:
       const n2 = fbm3(px * 0.12 + 5, py * 0.15, pz * 0.12, 2);
       const peaks = ridged3(px * 0.028, 3.3, pz * 0.028, 3);
       const peak2 = peaks * peaks;
-      // the crown breaks into teeth from one station to the next: on the broad peaks alone its head ran ruled against the sky
-      const tooth = (fbm3(px * 0.14 + 11, py * 0.05, pz * 0.14, 2) - 0.5) * 17 * clamp((hf - 0.66) * 4, 0, 1);
       const thick = MASSIF.crown + MASSIF.foot * (1 - hf) * (1 - hf) + MASSIF.noise * clamp((n - 0.34) * 2.8, 0, 1) + 4.4 * (n2 - 0.4)
         + MASSIF.peak * hf * hf * peak2;
       let placed = false;
@@ -83,7 +81,7 @@ function wrap(clear: Clearance, room: Room, rows: Row[], keep: number[], clearH:
         // the horizontal part of the push goes out across the section, the vertical part up (the crown grows ragged peaks)
         const ox = px + r.rx * du * t;
         const oz = pz + r.rz * du * t;
-        let oy = py + dh * t + (hf > 0.72 ? MASSIF.peak * 0.85 * share * peak2 * (hf - 0.72) * 3.6 : 0) + tooth * share;
+        let oy = py + dh * t + (hf > 0.72 ? MASSIF.peak * 0.85 * share * peak2 * (hf - 0.72) * 3.6 : 0);
         if (hf < 0.04) oy = edge - 3;
         if (clear.blockedByOthers(ox, oy, oz, 1.8, room.branch, r.s, clearH)) continue;
         outer[k] = ox; outer[k + 1] = oy; outer[k + 2] = oz;

@@ -8,7 +8,8 @@ import * as THREE from 'three/webgpu';
 import type { BuildContext } from '../kit/types';
 import { mainFrame, shared } from './kit';
 import { wallPoint } from './props';
-import { sharedOf } from './secrets/kit';
+import { horn } from './secrets/headland';
+import { sharedOf, type Clearance } from './secrets/kit';
 import { facets } from './shapes';
 
 /** Main distance, side, summit over the water (m), half length along the wall, half depth into it. */
@@ -54,7 +55,7 @@ export function buildOutcrops(ctx: BuildContext, skipped: (s: number, side: 1 | 
     const summit = 0.42 + next() * 0.16;
     const left = 0.34 + next() * 0.3;
     const right = 0.34 + next() * 0.3;
-    const lump = (u: number, at: number, half: number): number => Math.pow(Math.max(0, 1 - ((u - at) / half) ** 2), 0.4);
+    const lump = (u: number, at: number, half: number): number => Math.pow(Math.max(0, 1 - ((u - at) / half) ** 2), 0.62);
     const topAt = (u: number): number => high * Math.max(lump(u, summit, 0.3), left * lump(u, 0.2, 0.2), right * lump(u, 0.8, 0.2));
     // the beds: each stands out its own distance, with a short sharp step between one and the next
     const beds = high > 15 ? 6 : 4;
@@ -72,15 +73,16 @@ export function buildOutcrops(ctx: BuildContext, skipped: (s: number, side: 1 | 
     const tilt = (next() - 0.5) * 0.22;
     const columns = Array.from({ length: cols }, (_, c) => {
       const u = c / (cols - 1);
-      return { u: u + (c > 0 && c < cols - 1 ? (next() - 0.5) * 0.7 / (cols - 1) : 0), rib: 0.6 + next() * 0.75 };
+      // (each rib stops at its own height: under one even outline the mass stood as a box)
+      return { u: u + (c > 0 && c < cols - 1 ? (next() - 0.5) * 0.7 / (cols - 1) : 0), rib: 0.6 + next() * 0.75, reach: 0.74 + next() * 0.4 };
     });
     const pts: P[] = [];
     let missing = false;
     for (let r = 0; r < rows && !missing; r++) {
       for (let c = 0; c < cols; c++) {
-        const { u, rib } = columns[c]!;
+        const { u, rib, reach } = columns[c]!;
         const level = levels[r]!;
-        const top = topAt(u);
+        const top = topAt(u) * reach;
         const h = level.h + (u - 0.5) * L * 2 * tilt + (next() - 0.5) * high * 0.05;
         const at = s + (u - 0.5) * 2 * L + (next() - 0.5) * 0.5;
         const edge = mainFrame(ctx, at, side * mainFrame(ctx, at, 0, 0).halfWidth, 0).y - mainFrame(ctx, at, 0, 0).cy;
@@ -88,7 +90,7 @@ export function buildOutcrops(ctx: BuildContext, skipped: (s: number, side: 1 | 
         if (!w) { missing = true; break; }
         // full where the mass is well under its outline there, drawn back into the face toward it and at the two ends
         const body = top > 0 ? Math.pow(Math.min(1, Math.max(0, (top - h) / (high * 0.17))), 0.45) : 0;
-        const ends = c === 0 || c === cols - 1 ? 0 : Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, u))), 0.35);
+        const ends = c === 0 || c === cols - 1 ? 0 : Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, u))), 0.6);
         const stand = deep * (0.5 + 0.55 * lump(u, summit, 0.4)) * level.out * rib * (0.82 + next() * 0.4);
         // (the face found lies up to three quarters of a metre inside the ice's own: what stands at all stands past that)
         const full = body * ends;
@@ -119,7 +121,36 @@ export function buildOutcrops(ctx: BuildContext, skipped: (s: number, side: 1 | 
     const g = ctx.kit.customTerrain(mats.outcrop, place.x, place.z);
     g.waterY = f.cy;
     facets(g, new THREE.Matrix4(), tris);
+    if (!coarse) roots(ctx, clear, s, side, high, along);
     built++;
   }
   return built;
+}
+
+/** Where the ice closes over a mass of rock: a pinnacle's place along it (in half lengths) and its height (of the summit's). */
+const ROOTS: ReadonlyArray<readonly [along: number, high: number]> = [[-1.08, 0.92], [-0.72, 0.4], [0.8, 0.34], [1.12, 0.66]];
+
+/**
+ * The glacier closes over the ends of an outcrop in pinnacles standing up from under the water against the face: the rock comes
+ * out of the cliff between them, where its own edge alone showed it as a block stuck on.
+ */
+function roots(ctx: BuildContext, clear: Clearance, s: number, side: 1 | -1, high: number, along: number): void {
+  const rnd = ctx.rng(`fjord:outcrops:roots:${s}`);
+  const cy = mainFrame(ctx, s, 0, 0).cy;
+  for (const [t, tall] of ROOTS) {
+    const at = s + t * along + (rnd() - 0.5) * 1.6;
+    const top = high * tall * (0.82 + rnd() * 0.4);
+    const r = 0.9 + tall * 1.1 + rnd() * 0.5;
+    const w = wallPoint(ctx, at, side, Math.max(1.5, top * 0.4));
+    if (!w) continue;
+    // always outside the channel's edge; never sunk so far back into the cliff that nothing of it shows
+    const proud = Math.min(0.9, w.d - r * 1.12 - 0.15);
+    if (proud < -r * 0.7) continue;
+    const x = w.x + w.nx * proud;
+    const z = w.z + w.nz * proud;
+    if (clear.blockedColumn(x, z, cy, cy + top, r * 1.2, 0, at)) continue;
+    const g = ctx.kit.terrain('yachtWhite', x, z);
+    g.waterY = cy;
+    horn(g, x, z, cy - 2.5, cy + top, r, (at * 29) | 0, -w.nx * top * 0.09 + (rnd() - 0.5), -w.nz * top * 0.09 + (rnd() - 0.5), 8, 8);
+  }
 }

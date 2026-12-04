@@ -521,6 +521,13 @@ export const frostmawTerrainStyle: TerrainStyle = {
         if (k > 0.5) { w.material = 'marble'; w.upperMaterial = 'marble'; }
       }
     }
+    // where the vault comes down beside the bay its outer land sweeps up from the low kerb to the cliff top in one long ramp,
+    // seen broadside from the bay: as snowfield it was a single smooth white loaf, so there it is dark bedded rock that holds
+    // snow only on its steps
+    if (q.branch === 4 && q.side === -1 && q.s > 318 && q.s < 442) for (const w of [out.a, out.b]) {
+      w.landMaterial = 'rock';
+      if (w.upperMaterial === 'plaster') w.upperMaterial = 'rock';
+    }
     // behind the Meltwater Veil's first reach the cascade runs close by: the rib between them stops short, or its apron is cut
     // against the other channel into a row of flat white shards standing against the sky. At the mouth, where the loop is a few
     // metres off, the rib is only a low sill (the veil's own shell, ridge and the loop's face stand over it): any taller and the
@@ -591,7 +598,9 @@ export const frostmawTerrainStyle: TerrainStyle = {
     // over the Blue Crevasse's mouth one far vertex of the snow climbs alone and stood as a thin grey blade against the sky
     if (branch === 3 && s > 70 && s < 78) return 5;
     if ((branch === 0 && s > 4136 && s < 4172) || (branch === 4 && s > 118 && s < 176)) return 1;
-    return branch === 0 && s > 3976 && s < 4022 ? 3 : 0;
+    // the land on top of the cascade's cliff, 50 m over its water, cannot be seen from under it, and from the bay across the way
+    // its parts that face that way showed as loose white plates standing in the sky: it is not built there
+    return branch === 0 && s > 3964 && s < 4072 ? 6 : 0;
   },
 
   omitRow(branch: number, s: number): boolean {

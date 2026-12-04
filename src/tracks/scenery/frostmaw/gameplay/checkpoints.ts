@@ -174,6 +174,11 @@ function openGate(ctx: BuildContext, cp: CheckpointDef, gi: number, kind: GateKi
       out.paint('steel').cyl(F.m(U, h, 0, 1, 1, 1, Math.PI / 4), r + 0.1, r + 0.09, 0.34, 4, 'both');
     };
     for (const h of [base + (top - base) * 0.34, top - 3.1, top - 0.25]) bandAt(h);
+    // snow lies along the head of each of the lower bands: unbroken, the pier stood against the ice as one dark stack
+    for (const h of [base + (top - base) * 0.34, top - 3.1]) {
+      const r = 2.25 + (1.68 - 2.25) * ((h - base) / (top - base));
+      out.paint('white').cyl(F.m(U, h + 0.34, 0, 1, 1, 1, Math.PI / 4), r + 0.2, r - 0.06, 0.26, 4, 'none');
+    }
     boulder(out.terrain('plaster', -1000), F.m(U, top + 0.12, 0, 1.55, 0.55, 1.55, rnd() * 6), gi * 11 + sd, 0.26);
     if (kind === 'girder') {
       // knee braces from the tower's face out under the girder: they say who carries whom

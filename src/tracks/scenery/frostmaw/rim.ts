@@ -20,6 +20,11 @@ export const RIM_RANGES: ReadonlyArray<readonly [number, number]> = [[468, 680],
 /** How far under the crest the lip is looked for, m (the face's last metres are already snow ledge). */
 const LIP_UNDER_M = 4.2;
 
+/** A lip is one face: found no further than this outside the channel's edge, and no more than this further out from one end of a
+ * lobe to the other (where the land falls back the search finds some other hill's face, and the snow hung in the air between). */
+const LIP_REACH_M = 34;
+const LIP_STEP_M = 9;
+
 /** [rows, sides] of the rock horns here: seen from well off, they need far fewer faces than those at a hall's mouth. */
 const FAR_HORN: Readonly<Record<'fine' | 'coarse', readonly [number, number]>> = { fine: [10, 11], coarse: [7, 8] };
 
@@ -31,14 +36,20 @@ function lobe(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1, hal
   const crest = crestAt(s) + crestBreak(side, s) - f0.cy;
   const seed = rnd() * 40;
   const columns: P[][] = [];
+  let nearest = Infinity; let furthest = 0;
   for (let c = 0; c < cols; c++) {
     const u = c / (cols - 1);
     const at = s + (u - 0.5) * 2 * half;
     const here = mainFrame(ctx, at, 0, 0);
     const own = crestAt(at) + crestBreak(side, at) - here.cy;
     const lipH = Math.min(own, crest + 3) - LIP_UNDER_M;
-    const lip = wallPoint(ctx, at, side, lipH);
+    const lip = wallPoint(ctx, at, side, lipH, LIP_REACH_M);
     if (!lip) return false;
+    nearest = Math.min(nearest, lip.d); furthest = Math.max(furthest, lip.d);
+    if (furthest - nearest > LIP_STEP_M) return false;
+    // (and there is land behind it to be rooted in: a thin ridge with a drop behind holds no drift)
+    const behind = ctx.ground.heightAt(lip.x - lip.nx * 5.5, lip.z - lip.nz * 5.5);
+    if (behind < here.cy + lipH - 4) return false;
     // full in the middle, thinning to nothing at both ends, and lumpy along its length
     const ends = c === 0 || c === cols - 1 ? 0 : Math.pow(Math.sin(Math.PI * u), 0.55);
     const lumps = 0.55 + 0.9 * fbm3(u * 4.1 + seed, 0.3, seed * 0.37, 2);
@@ -96,9 +107,9 @@ function spur(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1): bo
   const foot = crest * (0.36 + rnd() * 0.3);
   const over = 2.5 + rnd() * 6.5;
   const seed = 8100 + Math.floor(rnd() * 900);
-  const low = wallPoint(ctx, s, side, foot + 3);
-  const high = wallPoint(ctx, s, side, crest - LIP_UNDER_M);
-  if (!low || !high) return false;
+  const low = wallPoint(ctx, s, side, foot + 3, LIP_REACH_M);
+  const high = wallPoint(ctx, s, side, crest - LIP_UNDER_M, LIP_REACH_M);
+  if (!low || !high || high.d - low.d > LIP_STEP_M * 1.5) return false;
   const stand = (hit: WallHit, back: number): { x: number; z: number } => ({ x: hit.x - hit.nx * back, z: hit.z - hit.nz * back });
   const a = stand(low, r * 0.62);
   const b = stand(high, r * 0.4);
@@ -112,8 +123,8 @@ function spur(ctx: BuildContext, rnd: () => number, s: number, side: 1 | -1): bo
   horn(g, a.x, a.z, y0, y1, r, seed, b.x - a.x, b.z - a.z, ...fine);
   // a lower tooth beside it, so no spur stands as one post
   const along = (rnd() < 0.5 ? -1 : 1) * r * (0.95 + rnd() * 0.4);
-  const next = wallPoint(ctx, s + along, side, crest - LIP_UNDER_M - 3);
-  if (next) {
+  const next = wallPoint(ctx, s + along, side, crest - LIP_UNDER_M - 3, LIP_REACH_M);
+  if (next && Math.abs(next.d - high.d) < LIP_STEP_M * 0.6) {
     const c = stand(next, r * 0.2);
     horn(g, c.x, c.z, y0 + (y1 - y0) * 0.4, y1 - over - rnd() * 3, r * 0.62, seed + 7, 0, 0, ...FAR_HORN.coarse);
   }

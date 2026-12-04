@@ -204,7 +204,12 @@ export class MouthWall {
           if (level < Infinity && top < level - 0.25) drowned[r * (this.cols - 1) + c] = 1;
         }
       }
-      gridFacing(sunk.into, this.rows, this.cols, this.pts, () => n, this.water, (r, c) => {
+      // (what is under that water is told so: it takes no snow and none of the twilight's bounce)
+      const deep = Float32Array.from(this.water, (w, i) => {
+        const level = sunk.level(this.pts[i * 3]!, this.pts[i * 3 + 2]!, this.s[Math.floor(i / this.cols)]!);
+        return level < Infinity ? Math.max(w, level) : w;
+      });
+      gridFacing(sunk.into, this.rows, this.cols, this.pts, () => n, deep, (r, c) => {
         const q = r * (this.cols - 1) + c;
         return this.open[q] === 1 || drowned[q] !== 1;
       });

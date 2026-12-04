@@ -258,25 +258,27 @@ export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, step = f
   // the water step is wet dark rock with frozen seepage lying in a few broad patches: ruled streaks made a striped grey wall of it
   if (step) {
     const seep: Node = T.smoothstep(0.6, 0.82, wide.b.add(fine.b.sub(0.5).mul(0.7)));
-    stone = T.mix(T.mix(stone, col('#5a6c84'), 0.24), col(ICE_PAL.mid), seep.mul(0.42));
+    stone = T.mix(T.mix(stone, col('#7488a6'), 0.42), col(ICE_PAL.mid), seep.mul(0.46));
   }
-  // (an outcrop stands in the shade of a blue cliff: paler stone, bedded in light and dark, with rime clotted on it in broken
-  // patches and thin snow lying along its beds, so it reads as rock and never as a black cut-out or a ruled box)
+  // (rock here stands in the shade of blue cliffs: paler stone, bedded in light and dark, with rime clotted on it in broken
+  // patches and thin snow lying along its beds, so it reads as rock and never as a black cut-out, a hole or a ruled box. The
+  // outcrops, close over the racing line, carry the most of it)
   let beds: Node = T.float(0);
-  if (outcrop) {
+  if (!step) {
     const warp: Node = wide.a.mul(5).add(fine.a.mul(2.2)).add(p.x.sub(p.z).mul(0.11));
     beds = T.texture(t.rock, T.vec2(p.x.add(p.z).div(47), p.y.add(warp).div(8.6))).r;
-    stone = T.mix(stone, col('#7b90a8'), 0.34);
-    stone = stone.mul(T.mix(0.78, 1.17, T.smoothstep(0.28, 0.74, beds.add(fine.b.sub(0.5).mul(0.55)))));
+    stone = T.mix(stone, col('#7b90a8'), outcrop ? 0.42 : 0.3);
+    stone = stone.mul(T.mix(0.74, 1.22, T.smoothstep(0.28, 0.74, beds.add(fine.b.sub(0.5).mul(0.55)))));
     const clot: Node = T.smoothstep(0.58, 0.8, tri(t.rock, 7.5, 7.5, 0.91).a.add(fine.b.sub(0.5).mul(0.55)));
-    stone = T.mix(stone, col(ICE_PAL.mid), clot.mul(0.4));
+    stone = T.mix(stone, col(ICE_PAL.mid), clot.mul(outcrop ? 0.4 : 0.28));
   }
   const up: Node = n.y.add(wide.a.sub(0.5).mul(0.55)).add(fine.r.sub(0.5).mul(0.35));
-  const lain: Node = T.smoothstep(0.72, 0.9, beds.add(fine.r.sub(0.5).mul(0.6))).mul(T.smoothstep(-0.05, 0.22, n.y)).mul(0.7);
+  const lain: Node = T.smoothstep(0.7, 0.88, beds.add(fine.r.sub(0.5).mul(0.6))).mul(T.smoothstep(-0.08, 0.2, n.y)).mul(outcrop ? 0.78 : 0.68);
   // (the step carries snow only on what lies all but level: caught on its slopes it showed as flat white stickers)
-  // (on the outcrops the snow lies broken, the stone showing through it, so no broad facet turns into a flat white plate)
-  const drift: Node = T.smoothstep(0.52, 0.94, up.add(fine.b.sub(0.5).mul(0.85)).add(fine.a.sub(0.5).mul(0.35))).mul(T.mix(0.55, 1.0, T.smoothstep(0.3, 0.62, tri(t.rock, 4.2, 4.2, 0.37).a)));
-  const snowMask: Node = step ? T.smoothstep(0.92, 1.04, up) : outcrop ? T.max(drift, lain) : T.smoothstep(0.7, 0.88, up);
+  // (elsewhere the snow lies broken, the stone showing through it, so no broad facet turns into a flat white plate)
+  const drift: Node = T.smoothstep(outcrop ? 0.4 : 0.5, outcrop ? 0.82 : 0.92, up.add(fine.b.sub(0.5).mul(0.85)).add(fine.a.sub(0.5).mul(0.35)))
+    .mul(T.mix(0.55, 1.0, T.smoothstep(0.3, 0.62, tri(t.rock, 4.2, 4.2, 0.37).a)));
+  const snowMask: Node = step ? T.smoothstep(0.92, 1.04, up) : T.max(drift, lain);
   const hn: Node = w.h.add(wide.a.sub(0.5).mul(1.4)).add(fine.a.sub(0.5).mul(0.7));
   // under water the bed stays dark rock: no snow and no ice below the surface
   const above: Node = T.mix(1.0, T.smoothstep(-0.3, 0.2, w.h), w.has);
@@ -288,7 +290,7 @@ export function rockMaterial(name = 'frostmaw:basalt', outcrop = false, step = f
   m.colorNode = albedo;
   m.roughnessNode = T.mix(T.float(0.86), T.float(0.2), T.saturate(wet.mul(above).add(rime.mul(0.7))));
   m.metalnessNode = T.float(0);
-  m.emissiveNode = bounce(albedo, outcrop ? 0.17 : step ? 0.14 : 0.077).mul(above);
+  m.emissiveNode = bounce(albedo, outcrop ? 0.24 : step ? 0.23 : 0.14).mul(above);
   let slope: Node = triSlope(t.rockN, 11, 11, 0.19).mul(T.float(1.25).sub(snowMask.mul(0.8))).add(triSlope(t.rockN, 59, 59, 0.67).mul(0.8));
   // the outcrops stand close to the racing line: a finer break of the surface keeps their broad faces from reading flat
   if (outcrop) slope = slope.add(triSlope(t.rockN, 4.3, 2.9, 0.83).mul(T.float(0.85).sub(snowMask.mul(0.6))));
@@ -321,7 +323,7 @@ export function quayMaterial(name = 'frostmaw:quay'): THREE.MeshStandardNodeMate
   const joint: Node = T.max(T.float(1).sub(T.smoothstep(0.03, aa.add(0.04), dv)), T.float(1).sub(T.smoothstep(0.03, aa.add(0.04), du)));
   const jointFade: Node = T.float(1).sub(T.smoothstep(0.12, 0.7, aa));
   const flat: Node = T.smoothstep(0.55, 0.8, n.y);
-  let stone: Node = T.mix(col('#47505b'), col('#7c8794'), id.mul(0.75).add(fine.b.sub(0.5)).add(0.1));
+  let stone: Node = T.mix(col('#56616f'), col('#8f9caa'), id.mul(0.75).add(fine.b.sub(0.5)).add(0.1));
   stone = stone.mul(fine.r.mul(0.35).add(0.82));
   stone = T.mix(stone, col('#333b45'), joint.mul(jointFade).mul(flat.oneMinus()));
   stone = T.mix(stone, col('#5d4a40'), T.smoothstep(0.7, 0.88, wide.b).mul(0.3).mul(flat.oneMinus()));
@@ -335,7 +337,7 @@ export function quayMaterial(name = 'frostmaw:quay'): THREE.MeshStandardNodeMate
   m.colorNode = albedo;
   m.roughnessNode = T.mix(T.float(0.84), T.float(0.16), T.saturate(wet.add(crust.mul(0.5))));
   m.metalnessNode = T.float(0);
-  m.emissiveNode = bounce(albedo, 0.083);
+  m.emissiveNode = bounce(albedo, 0.12);
   const bevel: Node = joint.mul(jointFade).mul(flat.oneMinus());
   m.normalNode = bentNormal(triSlope(t.rockN, 7, 7, 0.33).mul(0.55).add(T.vec3(0, bevel.mul(0.35), 0)));
   return m;

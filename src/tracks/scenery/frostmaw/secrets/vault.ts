@@ -22,7 +22,7 @@ import { boulder, facets } from '../shapes';
 import { buildHallDetail, kerbRubble } from './detail';
 import { buildMassif } from './exterior';
 import { VAULT_PROFILE, vaultSpan } from './halls';
-import { buildExitCrags, buildHeadland, buildMouthCrags } from './headland';
+import { buildExitCrags, buildHeadland, buildMouthCrags, horn } from './headland';
 import {
   Owned, addLights, buildEdges, buildShell, cullAsRoom, kitSink, type Clearance, type Room, type Sink, type RoomBuilder, type ShellOptions,
 } from './kit';
@@ -95,6 +95,7 @@ export const buildIceBridgeVault: RoomBuilder = (ctx, room, shared) => {
   kerbRubble(ctx, shared.clear, room, sink, room.mouthS + VAULT_DECK_OVER_M, room.length - 100);
   buildEdges(ctx, shared.clear, room, sink);
   exitBlocks(ctx, shared.clear, room, sink, to);
+  ridgeCrags(ctx, shared.clear, room);
   addLights(ctx, room, 4, { s0: from, s1: to, intensity: 1700, height: 12 });
   // two lamps under the bridge light its belly from below
   addLights(ctx, room, 2, { s0: 20, s1: room.mouthS, intensity: 520, distance: 40, height: -9 });
@@ -138,6 +139,30 @@ function exitBlocks(ctx: BuildContext, clear: Clearance, room: Room, sink: Sink,
       const g = rnd() < 0.12 ? snow : rnd() < 0.5 ? clearIce : ice;
       boulder(g, m.compose(new THREE.Vector3(x, y, z), quat.setFromEuler(e), new THREE.Vector3(big * 0.9, big * (0.7 + rnd() * 0.8), big * 1.2)), s * 3.7 + sd, 0.66);
     }
+  }
+}
+
+/** The stretch of the way out whose outer bank is seen broadside from the bay: route distance from and to. */
+const RIDGE = { s0: 322, s1: 436 } as const;
+
+/**
+ * Seen from across the bay the bank over the way out ran in one ruled line against the sky and one smooth slope under it. Horns of
+ * ice and rock of no one height stand up through it from the water's level, all outside the channel and back from its edge.
+ */
+function ridgeCrags(ctx: BuildContext, clear: Clearance, room: Room): void {
+  const rnd = ctx.rng('frost:vault:ridge');
+  let k = 0;
+  for (let s = RIDGE.s0; s < Math.min(room.length, RIDGE.s1); s += 3.5 + rnd() * 6, k++) {
+    const edge = ctx.frame(room.branch, s, 0, 0);
+    const tall = k % 3 === 1;
+    const r = tall ? 2.6 + rnd() * 1.4 : 1.4 + rnd() * 1.4;
+    const f = ctx.frame(room.branch, s, -(edge.halfWidth + r * 1.3 + 3 + rnd() * 8), 0);
+    const high = tall ? 19 + rnd() * 9 : 7 + rnd() * 10;
+    if (clear.blockedColumn(f.x, f.z, f.y, f.y + high, r * 1.4, room.branch, s)) continue;
+    const g = k % 3 === 2 ? ctx.kit.customTerrain(shared(ctx).outcrop, f.x, f.z) : ctx.kit.terrain('yachtWhite', f.x, f.z);
+    g.waterY = f.y;
+    // (bolt upright: a head that leaned out of the slope on a thin neck hung before it like a loose shard)
+    horn(g, f.x, f.z, f.y - 2, f.y + high, r * 1.15, (s * 31) | 0, (rnd() - 0.5) * 0.8, (rnd() - 0.5) * 0.8, tall ? 11 : 8, 8);
   }
 }
 
