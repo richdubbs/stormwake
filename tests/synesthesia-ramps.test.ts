@@ -35,12 +35,37 @@ const HULLS: readonly BoatId[] = ['barracuda', 'valkyrie', 'spectre'];
 const LEDGE_M = 90;
 const THROUGH_M = 2.5;
 
-const works = (r: RampResult): boolean =>
-  r.launched && r.airS >= MIN_AIR && r.speedLoss <= MAX_LOSS && r.landInside && !r.needsReset;
+const works = (r: Run): boolean =>
+  r.ownDeck && r.launched && r.airS >= MIN_AIR && r.speedLoss <= MAX_LOSS && r.landInside && !r.needsReset;
 
-function describeRun(r: RampResult): string {
+/** A run of the rig, with its own check that the flight left from the ramp's deck. */
+type Run = RampResult & { ownDeck: boolean };
+
+/**
+ * The rig's run, watched tick by tick: `ownDeck` only when a spell in the air that lasts began on this ramp's own deck (past
+ * its foot, inside its width, no farther than 40 m past its lip). A hull that left the water or another ramp before the foot
+ * and sailed over this one untouched is not a flight of this ramp, whatever else it did.
+ */
+function drive(t: RampTrial): Run {
+  const def = getTrackLayout(TRACK).ramps[t.ramp]!;
+  let ticks = 0;
+  let began = false;
+  let ownDeck = false;
+  const r = runRampTrial({
+    ...t,
+    onTick: (_k, i) => {
+      if (!i.air) { ticks = 0; return; }
+      if (ticks === 0) began = i.along >= -def.length / 2 + 2 && i.along <= def.length / 2 + 40 && Math.abs(i.across) <= def.width / 2 + 0.5;
+      ticks++;
+      if (began && ticks >= 6) ownDeck = true;
+    },
+  });
+  return { ...r, ownDeck };
+}
+
+function describeRun(r: RampResult & { ownDeck?: boolean }): string {
   const t = r.trial;
-  return `${t.speedKt} kt lane ${(t.lane ?? 0).toFixed(1)} head ${t.headingDeg ?? 0} warm ${(t.warmS ?? 0).toFixed(1)}: launched ${r.launched} ` +
+  return `${t.speedKt} kt lane ${(t.lane ?? 0).toFixed(1)} head ${t.headingDeg ?? 0} warm ${(t.warmS ?? 0).toFixed(1)}: launched ${r.launched} own deck ${r.ownDeck ?? '-'} ` +
     `air ${r.airS.toFixed(2)} s loss ${(100 * r.speedLoss).toFixed(0)} % branch ${r.landBranch} inside ${r.landInside} reset ${r.needsReset}`;
 }
 
@@ -74,7 +99,7 @@ describe('every Synesthesia ramp launches', () => {
     it(`${NAMES[ramp]}: at least 90 % of a player's runs at 70 kt and up fly ${MIN_AIR} s and land in a channel` +
       (def.beat ? ', at every moment of the music' : def.catastrophe ? ', on any sea' : ''), () => {
       const trials = grid(ramp);
-      const driven = trials.map((t) => runRampTrial(t)).filter((r) => !r.missed && r.onDeck);
+      const driven = trials.map((t) => drive(t)).filter((r) => !r.missed && r.onDeck);
       expect(driven.length, `runs that got onto the ramp (of ${trials.length})`).toBeGreaterThanOrEqual(Math.ceil(0.8 * trials.length));
       const bad = driven.filter((r) => !works(r));
       expect(1 - bad.length / driven.length, bad.map(describeRun).join('\n')).toBeGreaterThanOrEqual(MIN_WORKING);
@@ -91,12 +116,32 @@ describe('every Synesthesia ramp launches', () => {
     it(`${NAMES[ramp]}: a rival that drives over it flies and needs no reset`, () => {
       const bad: string[] = [];
       for (const speedKt of [70, 100]) {
-        const r = runRampTrial({ track: TRACK, ramp, speedKt, pilot: 'rival', seed: 1, warmS: 3.2 });
-        if (!(r.launched && r.airS >= MIN_AIR && !r.needsReset && r.landInside)) bad.push(describeRun(r));
+        const r = drive({ track: TRACK, ramp, speedKt, pilot: 'rival', seed: 1, warmS: 3.2 });
+        if (!(r.ownDeck && r.launched && r.airS >= MIN_AIR && !r.needsReset && r.landInside)) bad.push(describeRun(r));
       }
       expect(bad, bad.join('\n')).toEqual([]);
     }, 120_000);
   });
+});
+
+describe('a long approach reaches the heart ramp on the water', () => {
+  // The belly's bank used to roll out so late and so fast that a boat coming from far back left the water before the ramp and
+  // sailed over it into nothing: 43 % of the runs from 200 m back left from the ramp's own deck.
+  for (const runUp of [70, 130, 200, 300, 400, 600]) {
+    it(`from ${runUp} m back, at least 90 % of the runs fly off the ramp's own deck`, () => {
+      const runs: Run[] = [];
+      for (const speedKt of [75, 95, 115]) {
+        for (const lane of [-5, 0, 5]) {
+          for (const warmS of [0.4, 2.0, 3.6, 5.2]) runs.push(drive({ track: TRACK, ramp: 2, speedKt, lane, headingDeg: 0, pilot: 'human', seed: 1, warmS, runUp }));
+        }
+      }
+      const reached = runs.filter((r) => !r.missed && r.onDeck);
+      // (from far back the rig starts some hulls in the bends behind the belly, and they never come near the ramp at all)
+      expect(reached.length, `runs that got to the ramp (of ${runs.length})`).toBeGreaterThanOrEqual(12);
+      const bad = reached.filter((r) => !(r.ownDeck && r.airS >= MIN_AIR));
+      expect(1 - bad.length / reached.length, bad.map(describeRun).join('\n')).toBeGreaterThanOrEqual(MIN_WORKING);
+    }, 240_000);
+  }
 });
 
 describe('the jump secrets behind the catastrophe ramps stay reachable on the real course', () => {
@@ -232,9 +277,28 @@ describe('nothing a boat cannot see stands where a flight comes down', () => {
     const start = spline.sampleAt(RIDE_ROUTE_BRANCH.organ, 0, 0, createTrackSample());
     expect(start.mainS - (pipe.s + pipe.length / 2)).toBeGreaterThanOrEqual(20);
     expect(RIDE_LANDMARKS.rampOrgan.s).toBe(pipe.s);
-    // and the pipe's foot stays clear of the organ ramp's lip
+  });
+
+  it('the organ ramp and the fallen pipe share no water, so a boat lined up on one does not climb the other', () => {
+    // while the organ ramp stood in the middle of the channel, a third to three quarters of the pilots steering for the pipe
+    // left from the organ ramp's left edge and flew over the pipe untouched
+    const layout = getTrackLayout(TRACK);
+    const spline = new TrackSpline(layout.branches);
+    const pipe = layout.ramps.find((r) => r.catastrophe === 'the-drop')!;
     const organ = layout.ramps.find((r) => r.s === RIDE_LANDMARKS.organRamp.s)!;
-    expect(pipe.s - pipe.length / 2).toBeGreaterThanOrEqual(organ.s + organ.length / 2);
+    const pose = createRampPose(pipe, spline);
+    const at = spline.sampleAt(0, pipe.s, 0, createTrackSample());
+    const gaps: number[] = [];
+    for (let along = -pipe.length / 2; along <= pipe.length / 2; along += 1) {
+      for (const across of [-pipe.width / 2, pipe.width / 2]) {
+        const dx = pose.x + pose.fx * along + pose.rx * across - at.cx;
+        const dz = pose.z + pose.fz * along + pose.rz * across - at.cz;
+        const s = pipe.s + dx * at.tx + dz * at.tz;
+        const u = dx * at.rx + dz * at.rz;
+        if (s <= organ.s + organ.length / 2) gaps.push(organ.u - organ.width / 2 - u);
+      }
+    }
+    expect(Math.min(Infinity, ...gaps), 'water between the pipe and the organ ramp, m').toBeGreaterThanOrEqual(3);
   });
 });
 

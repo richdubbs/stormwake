@@ -138,7 +138,7 @@ const MAIN_WAVES: WaveSetSpec = {
 };
 
 /**
- * The ride's main loop and nothing the AI would have to share with Part 7 or Part 8: ramps (heart 24 x 22, organ 26 x 30,
+ * The ride's main loop and nothing the AI would have to share with Part 7 or Part 8: ramps (heart 24 x 22, organ 20 x 30,
  * Ego Lip 40 x 32 x 2.4), boosters, one pickup every 118 m, the seven checkpoints and the soft landing zones (design
  * appendix B, 'items that stood in for the real ones').
  */
@@ -149,7 +149,7 @@ function mainLoopLayout(): TrackLayout {
   const bass = { rest: 1.2, offsetBeats: 0 };
   const ramps: RampDef[] = [
     { branch: 0, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 22, height: 3.6, kind: 'wood', beat: bass },
-    { branch: 0, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 26, length: 30, height: 3.6, kind: 'wood', beat: bass },
+    { branch: 0, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 20, length: 30, height: 3.6, kind: 'wood', beat: bass },
     { branch: 0, s: RIDE_LANDMARKS.lip.s, u: 0, width: 40, length: 32, height: 2.4, kind: 'stone' },
   ];
   const pickups: TrackLayout['pickups'] = [];

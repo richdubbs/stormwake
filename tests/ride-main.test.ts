@@ -571,7 +571,7 @@ describe('ride landmarks sit on the built geometry', () => {
       return q.halfWidth - 0.4 - (Math.abs(u) + width / 2);
     };
     expect(fit(RIDE_LANDMARKS.heartRamp.s, RIDE_LANDMARKS.heartRamp.u, 24)).toBeGreaterThanOrEqual(0);
-    expect(fit(RIDE_LANDMARKS.organRamp.s, RIDE_LANDMARKS.organRamp.u, 26)).toBeGreaterThanOrEqual(0);
+    expect(fit(RIDE_LANDMARKS.organRamp.s, RIDE_LANDMARKS.organRamp.u, 20)).toBeGreaterThanOrEqual(0);
     expect(fit(RIDE_LANDMARKS.lip.s, RIDE_LANDMARKS.lip.u, 40)).toBeGreaterThanOrEqual(0);
   });
 

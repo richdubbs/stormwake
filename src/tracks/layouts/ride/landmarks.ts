@@ -114,13 +114,13 @@ export const RIDE_LANDMARKS = {
   startGantry: { branch: 0, s: 0, u: 0, h: 0, note: 'Calm neon start gantry over the lagoon, no strobes.' },
   startGrid: { branch: 0, s: 100, u: 0, h: 0, note: 'Front grid row (startS). 50 m of straight before the first bend; a person on a standing start is untested.' },
   lotusArchA: { branch: 0, s: 60, u: 0, h: 26, note: 'First lotus arch, over the grid. Legs at the channel edge (obstacles, Part 8).' },
-  lagoonLotus: { branch: 0, s: 120, u: -48, h: 0, note: 'Proposed anchor of the giant counter lotus on the left of the lagoon (ten petals; the lift circles it). Secret I\'s petal ramp (s 74 u -20) and ledge (s 104 u -22) are at its foot.' },
+  lagoonLotus: { branch: 0, s: 120, u: -48, h: 0, note: 'Proposed anchor of the giant counter lotus on the left of the lagoon (ten petals; the lift circles it). Secret I\'s petal ramp (s 70 u -18) and ledge (s 104 u -22) are at its foot.' },
   skyRiverOverhead: { branch: 0, s: 150, u: 0, h: 51, note: 'The coaster passes 50.9 m over s 95-208 (stack skyOverLagoon): the whole ride announces itself at GO.' },
 
   // 2 Lotus Lift
   liftJets: { branch: 0, s: 207, s1: 540, event: 'booster', note: 'Lift jets (vortex booster accel 6, max 118 kt). Petals close overhead above 24 m.' },
   cacheLift: { branch: 0, s: 250, side: -1, event: 'smashable', note: 'Cache (section 3, one of three): barricade on the inner (left) rail, two crimson pods behind.' },
-  lotusArchB: { branch: 0, s: 300, u: 0, h: 26, note: 'Second lotus arch, mid-lift.' },
+  lotusArchB: { branch: 0, s: 330, u: 0, h: 26, note: 'Second lotus arch, mid-lift. At s 300 its left leg stood within the reach of a prop deflector from the Lotus Crown.' },
   mouthRabbit: { branch: 0, s: 440, s1: 505, side: 1, event: 'fork', note: 'Secret A, The Rabbit Hole: doorway on the outer (right) wall at the top of the lift; cracked parapet panel with a spiral pocket watch (a breakable barricade across the doorway).' },
   liftCrest: { branch: 0, s: 560, u: 0, note: 'Top of the lift: the water is 36 m up and starts the Melt Drop.' },
 
@@ -168,10 +168,10 @@ export const RIDE_LANDMARKS = {
   cacheRose: { branch: 0, s: 2860, side: -1, event: 'smashable', note: 'Cache (section 3, three of three): barricade on the Rose Window slide\'s left wall, two crimson pods behind.' },
 
   // 10 Organ Nave
-  organRamp: { branch: 0, s: 2897, u: 0, h: 0, event: 'ramp', note: 'Bass ramp 26 wide x 30 long, rest 2.4 m, peak 4.2 m. Needs about 200 m of gentle water after it.' },
+  organRamp: { branch: 0, s: 2897, u: 7, h: 0, event: 'ramp', note: 'Bass ramp 20 wide x 30 long, rest 2.4 m, peak 4.2 m, right of centre so that it shares no water with the fallen pipe. Needs about 200 m of gentle water after it.' },
   monoliths: { branch: 0, s: 2877, s1: 3200, note: 'Live-FFT equalizer monoliths, the nave and on outside the tower to about s 3200.' },
-  rampOrgan: { branch: 0, s: 2922, u: -15, h: 0, event: 'ramp', note: 'Secret H, The Organ Pipes: fallen-pipe ramp, exists only after The Drop (lap 2 and 3).' },
-  mouthOrgan: { branch: 0, s: 2950, s1: 3000, side: -1, event: 'fork', note: 'Secret H doorway on the left (east); the route does not exist on lap 1. Ledge from s 2954, u -17, 8 m up.' },
+  rampOrgan: { branch: 0, s: 2917.4, u: -17.8, h: 0, event: 'ramp', note: 'Secret H, The Organ Pipes: fallen-pipe ramp, exists only after The Drop (lap 2 and 3).' },
+  mouthOrgan: { branch: 0, s: 2950, s1: 3000, side: -1, event: 'fork', note: 'Secret H doorway on the left (east); the route does not exist on lap 1. Ledge from s 2956, u -18, 4 m up.' },
   dropSpeakers: { branch: 0, s: 2960, u: -44, h: 0, note: 'Proposed anchor of the speaker cones and The Drop splash: east (left) side of the nave.' },
   mouthMirror: { branch: 0, s: 2996, s1: 3062, side: 1, event: 'fork', note: 'Secret G, The Mirror World: a tall mirror on the right at the Bell Tower\'s first bend; drive straight into your reflection.' },
 

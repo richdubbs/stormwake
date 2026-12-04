@@ -282,7 +282,7 @@ describe('ride items: ramps, boosters, curtains, tunnel, checkpoints, zones', ()
     expect([organ!.s, organ!.u]).toEqual([RIDE_LANDMARKS.organRamp.s, RIDE_LANDMARKS.organRamp.u]);
     expect([lip!.s, lip!.u]).toEqual([RIDE_LANDMARKS.lip.s, RIDE_LANDMARKS.lip.u]);
     expect([heart!.width, heart!.length, heart!.height]).toEqual([24, 26, 4.7]);
-    expect([organ!.width, organ!.length, organ!.height]).toEqual([26, 30, 4.2]);
+    expect([organ!.width, organ!.length, organ!.height]).toEqual([20, 30, 4.2]);
     expect([lip!.width, lip!.length, lip!.height, lip!.kind]).toEqual([40, 32, 2.4, 'stone']);
     // the heart ramp pumps 1 m only: its ledge has to be reached on whichever beat a player arrives
     expect(heart!.beat).toEqual({ rest: 3.7, offsetBeats: 0 });

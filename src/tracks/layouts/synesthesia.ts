@@ -217,7 +217,7 @@ export const SYNESTHESIA_OMIT_RANGES: ReadonlyArray<SynesthesiaOmitRange> = [
   { branch: B.heart, s0: 0, s1: Infinity, route: 'heart', why: 'the Heart Chamber is inside the whale' },
   { branch: B.pearl, s0: 0, s1: Infinity, route: 'pearl', why: 'the Pearl hall is inside the Heart Chamber' },
   { branch: B.mirror, s0: 0, s1: 290, route: 'mirror', why: 'the Mirror World hangs from the nave and spirals down' },
-  { branch: B.organ, s0: 0, s1: 270, route: 'organ', why: 'the Organ Pipes run over the Bell Tower before the plunge' },
+  { branch: B.organ, s0: 0, s1: 250, route: 'organ', why: 'the Organ Pipes run over the Bell Tower before the plunge' },
   { branch: B.bloom, s0: 105, s1: Infinity, route: 'bloom', why: 'the Lotus Crown climbs through the flower and across the inside of the lift' },
 ];
 

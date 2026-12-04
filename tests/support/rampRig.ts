@@ -248,6 +248,7 @@ export function runRampTrial(t: RampTrial): RampResult {
   let flying = false;
   let dryRun = 0;
   let wetRun = 0;
+  let leftDeck = false; // the current run in the air began on the ramp itself (not before it: that hull flew over)
   let airS = 0;
   let heightM = 0;
   let peakVy = 0;
@@ -389,7 +390,8 @@ export function runRampTrial(t: RampTrial): RampResult {
     // flight detection
     const air = b.airborne;
     if (air) { dryRun++; wetRun = 0; } else { wetRun++; dryRun = 0; }
-    if (!flying && enteredAt >= 0 && dryRun >= 6 && (lipAt < 0 || now - lipAt < 1.0)) {
+    if (dryRun === 1) leftDeck = Math.abs(across2) <= W / 2 + 0.5 && along2 >= -L / 2 + 2.5;
+    if (!flying && enteredAt >= 0 && dryRun >= 6 && leftDeck && (lipAt < 0 || now - lipAt < 1.0)) {
       flying = true;
       flightStart = now - dryRun * FIXED_DT;
       leaveKt = hs2 / KT;

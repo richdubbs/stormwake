@@ -126,7 +126,7 @@ export const ORGAN_SHARD_CHECK_S = 9;
 
 /** The unfurl: where the front starts on the route, m, how fast it runs, m/s, and the length over which a vertex opens, m. */
 export const ORGAN_REVEAL_FROM_S = 0;
-export const ORGAN_REVEAL_MPS = 110;
+export const ORGAN_REVEAL_MPS = 125;
 export const ORGAN_REVEAL_FEATHER_M = 14;
 /** The centre line the unfurling parts collapse onto: this far over the route's water, m. */
 const REVEAL_CENTRE_H = 12;
@@ -215,7 +215,7 @@ export function organFacts(ctx: BuildContext, room: Pick<RoomInfo, 'branch' | 'l
   const wave = cat?.waves.find((w) => w.speed > 0);
   return {
     length: room.length, shellS0, shellS1, apexS,
-    viaduct: [Math.max(shellS0 + 30, apexS - VIADUCT_BEFORE_M), Math.min(shellS1 - 40, apexS + VIADUCT_AFTER_M)],
+    viaduct: [Math.max(shellS0 + 8, apexS - VIADUCT_BEFORE_M), Math.min(shellS1 - 40, Math.max(apexS + VIADUCT_AFTER_M, shellS0 + 56))],
     catastrophe, drop, waveMps: wave ? wave.speed : ORGAN_WAVE_FALLBACK_MPS,
   };
 }

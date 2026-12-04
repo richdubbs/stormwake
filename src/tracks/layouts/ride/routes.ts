@@ -189,21 +189,24 @@ export const RIDE_ROUTE_DEFS: readonly RideRouteDef[] = [
   },
   {
     key: 'organ', letter: 'H', name: 'The Organ Pipes', secretId: 'organ-pipes', petal: 7, hiding: 'event', mouth: 'jump',
-    door: [2950, 3000, -1], catastrophe: 'the-drop', catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
+    door: [2952, 3060, -1], catastrophe: 'the-drop', catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
     shape: {
-      w: 10,
-      anchors: [m(2954, -17, 8), p(314, 352, 40), p(332, 392, 46), p(344, 420, 49), p(352, 445, 49), p(346.8, 468.2, 47),
-        p(332.4, 487.1, 43), p(309.4, 506.4, 37), p(286.4, 525.7, 22), p(272, 544.6, 13), p(266.8, 567.8, 5), m(3724, -12),
+      // THE JUMP MOUTH runs on along the fallen pipe's line, 4 m up and 30 to 45 m wide, and climbs for 80 m before the pipes
+      // turn. It used to turn away 20 m wide while the hull was still in the air, and nearly every flight into it hit a wall.
+      w: 15.1, widths: { 1: 17.2, 2: 22.8, 3: 17.7, 4: 12.7, 5: 13.4, 6: 10, 7: 10, 8: 10, 9: 10, 10: 10, 11: 10 }, minR: 48,
+      anchors: [m(2956.4, -18.1, 4.1), p(301.2, 357.8, 37.6), p(297.9, 386, 43.5), p(304.2, 414.2, 45.3), p(339.8, 461.6, 40),
+        p(324.6, 491.6, 40.5), p(309.4, 506.4, 37), p(286.4, 525.7, 22), p(272, 544.6, 13), p(266.8, 567.8, 5), m(3724, -12),
         m(3760, -11.5)],
     },
   },
   {
     key: 'bloom', letter: 'I', name: 'The Lotus Crown', secretId: 'lotus-crown', petal: 8, hiding: 'event', mouth: 'jump',
-    door: [90, 140, -1], catastrophe: 'the-bloom', catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
+    door: [100, 200, -1], catastrophe: 'the-bloom', catchFromAbove: true, risk: 0.5, targetSpeedKt: 110,
     shape: {
-      w: 12, widths: { 3: 20, 4: 20 },
-      anchors: [m(104, -22, 7), p(-34, -131, 9), p(-66, -158, 13), p(-104, -177, 18), p(-145, -191, 24), p(-190, -208, 30),
-        p(-224, -212, 33), p(-245, -198, 34.5), m(574, -13), m(598, -11), m(624, -9)],
+      // THE JUMP MOUTH leaves on the line of the petal and widens to 50 m under the flight before it comes round to the west
+      w: 14, widths: { 1: 21.5, 2: 21.5, 3: 24.7, 4: 26, 5: 11.2, 6: 12, 7: 12, 8: 12, 9: 12 }, minR: 48,
+      anchors: [m(104.3, -22.1, 5.2), p(-34.4, -137.3, 7.7), p(-46.9, -170.2, 12.8), p(-71.4, -200.4, 19.6),
+        p(-141.6, -225.3, 23.6), p(-215, -200.4, 33), p(-238.2, -188.7, 34.7), m(574, -13), m(598, -11), m(624, -9)],
     },
   },
 ];
@@ -451,13 +454,13 @@ function constructItems(): RideRouteItems {
       },
     ],
     ramps: [
-      // the fallen organ pipe: s 2922, u -15, a ramp that exists only once The Drop has landed
-      // (short and steep, and off the surface hug: the Organ Pipes' ledge stands 8 m up, 22 m past the lip. At s 2928, 16 m
-      // short of it, one run in ten of a pilot steering for the ledge met its floor on the way up and flew under 0.8 s.
-      // Keep it under 5 m: from that height on the physics gives a ramp solid sides)
-      { branch: 0, s: 2922, u: -15, width: 22, length: 20, height: 4.95, kind: 'wood', yawDeg: -7.8, catastrophe: 'the-drop', hugOff: true, launchMaxVy: 17 },
-      // the petal: s 74, u -20, a ramp that exists only once the lotus has bloomed
-      { branch: 0, s: 74, u: -20, width: 22, length: 22, height: 4.5, kind: 'reef', yawDeg: -10, catastrophe: 'the-bloom', hugOff: true },
+      // the fallen organ pipe: s 2917.4, u -17.8, a ramp that exists only once The Drop has landed. Off the surface hug, with
+      // a ceiling on the flight it gives (RampDef.launchMaxVy). It lies left of the organ ramp with 3 m of water between
+      // them: while they overlapped across the channel, a third and more of the boats lined up on the pipe left from the
+      // organ ramp's edge and flew over it. Keep it under 5 m: from that height on the physics gives a ramp solid sides
+      { branch: 0, s: 2917.4, u: -17.8, width: 18, length: 25, height: 4.1, kind: 'wood', yawDeg: -4.9, catastrophe: 'the-drop', hugOff: true, launchMaxVy: 16 },
+      // the petal: s 70.3, u -17.9, a ramp that exists only once the lotus has bloomed
+      { branch: 0, s: 70.3, u: -17.9, width: 22, length: 28, height: 4.8, kind: 'reef', yawDeg: -15.2, catastrophe: 'the-bloom', hugOff: true },
     ],
     destructibles: [
       // A: the cracked parapet panel across the doorway, flush with the right wall at s 476

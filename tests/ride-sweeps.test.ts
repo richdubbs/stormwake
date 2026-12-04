@@ -13,7 +13,7 @@
  * AC-12  THE AIR-ONLY EYE (secret J). At least 70 % of the vaulted flights collect the gold core, and none of the 432
  *        un-vaulted flights of both pilots does. "Touch" is the simulation's own pickup grab (3.8 m sideways, 4.5 m up), read
  *        from the 'pickup' event, not a distance estimate.
- * AC-13  THE BASS RAMPS. The heart ramp (24 x 26 at s 2708.5, u +24.5) and the organ ramp (26 x 30 at s 2897): 360 runs (2 ramps x
+ * AC-13  THE BASS RAMPS. The heart ramp (24 x 26 at s 2708.5, u +24.5) and the organ ramp (20 x 30 at s 2897, u +7): 360 runs (2 ramps x
  *        9 hulls x boost off and on x 10 phases of the 16-beat phrase), every one flies, lands inside the channel, no tumble,
  *        no reset. The Heart Chamber (secret E) opens on every beat: ramp-only entry at least 90 % with the ramp up and with it
  *        down, at least 95 % with a timed vault. (The design locked it to the beat, open with the ramp up only. A player cannot
@@ -363,7 +363,7 @@ describe('AC-13: both bass ramps, 360 runs over the phrase', () => {
     const heart = course.ramps[rampIndex(RIDE_LANDMARKS.heartRamp.s)]!;
     const organ = course.ramps[rampIndex(RIDE_LANDMARKS.organRamp.s)]!;
     expect([heart.u, heart.width, heart.length]).toEqual([24.5, 24, 26]);
-    expect([organ.u, organ.width, organ.length]).toEqual([0, 26, 30]);
+    expect([organ.u, organ.width, organ.length]).toEqual([7, 20, 30]);
     expect(heart.beat!.offsetBeats).toBe(organ.beat!.offsetBeats);
   });
 

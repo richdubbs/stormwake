@@ -26,6 +26,8 @@
  *  - nothing stands in the vortex tube, and no hazard or obstacle within 60 m of a ramp;
  *  - the two bass ramps want nearly straight water after them (the AI treats a ramp it cannot land from as a block and crawls
  *    past it): main.ts keeps the heart ramp's run straight; the organ ramp's run bends into the Bell Tower 126 m on.
+ *    The organ ramp stands right of centre (u +7): the fallen pipe lies beside it on the left, and while the two overlapped
+ *    across the channel the boats lined up on the pipe left from the organ ramp's edge and flew over it
  */
 import {
   createTrackSample,
@@ -179,7 +181,7 @@ export function buildRideHazards(): HazardDef[] {
  * pylon), so those two are look-only set pieces (RIDE_LANDMARKS.lotusArchA / lotusArchC). The petals clear `crownH`.
  */
 export const RIDE_ARCHES: ReadonlyArray<{ id: string; branch: number; s: number; legU: number; crownH: number; radius: number }> = [
-  { id: 'lotusArchB', branch: MAIN, s: 300, legU: 24.4, crownH: 26, radius: 1.8 },
+  { id: 'lotusArchB', branch: MAIN, s: 330, legU: 24.4, crownH: 26, radius: 1.8 },
   { id: 'skyLagoonArch', branch: MAIN, s: 1950, legU: 25, crownH: 26, radius: 2 },
 ];
 
@@ -296,7 +298,7 @@ export function buildRideRamps(): RampDef[] {
   return [
     // Ego Lip: 40 m of the channel; the lip, the climb and the fall face are those of v0.2.0
     { branch: MAIN, s: RIDE_LANDMARKS.lip.s, u: RIDE_LANDMARKS.lip.u, width: 40, length: 32, height: 2.4, kind: 'stone' },
-    { branch: MAIN, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 26, length: 30, height: 4.2, kind: 'wood', beat: { ...BASS }, hugOff: true },
+    { branch: MAIN, s: RIDE_LANDMARKS.organRamp.s, u: RIDE_LANDMARKS.organRamp.u, width: 20, length: 30, height: 4.2, kind: 'wood', beat: { ...BASS }, hugOff: true },
     { branch: MAIN, s: RIDE_LANDMARKS.heartRamp.s, u: RIDE_LANDMARKS.heartRamp.u, width: 24, length: 26, height: 4.7, kind: 'wood', yawDeg: 13.4, beat: { ...HEART_BASS }, hugOff: true, launchMaxVy: 11.9 },
   ];
 }

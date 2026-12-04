@@ -426,8 +426,8 @@ function heartRamp(): RampDef {
   return r;
 }
 function organRamp(): RampDef {
-  const r = rampNear(2897, 0, 25, 6);
-  if (!r) throw new Error('no organ ramp near s 2897, u 0');
+  const r = rampNear(2897, 7, 25, 4);
+  if (!r) throw new Error('no organ ramp near s 2897, u +7');
   return r;
 }
 function lipRamp(): RampDef {
@@ -888,10 +888,13 @@ describe('synesthesia layout: flights', () => {
       // the rivals leave the heart ramp (u +24) alone and their line passes it on the other side, so the pilot holds the
       // ramp's own lane from just after the coaster's last bend, 110 m before it
       const helm = (): 'ai' | 'lane' => 'lane';
+      // (the organ ramp stands right of centre: a hull at 175 kt on Overdrive runs 15 m wide of the lane it aims for
+      // through the bend before it, so there the pilot aims at the middle of the channel)
+      const lane = source.u > 20 ? source.u : 0;
       for (const [hull, boost] of [['barracuda', false], ['ironclad', false], ['spectre', true], ['phantom', true]] as [BoatId, boolean][]) {
         for (let offsetBeats = 0; offsetBeats < 16; offsetBeats += 1) {
           const def: RampDef = { ...source, beat: { rest: source.beat!.rest, offsetBeats } };
-          const p = pilot(quietLayout([def]), hull, source.s - 110, boost ? 160 : 120, boost, 0, source.u);
+          const p = pilot(quietLayout([def]), hull, source.s - 110, boost ? 160 : 120, boost, 0, lane);
           const f = fly(p, rampLip, 14, helm);
           const tag = `ramp s${source.s} u${source.u} ${hull} phase ${offsetBeats}`;
           expect(f, tag).not.toBeNull();
