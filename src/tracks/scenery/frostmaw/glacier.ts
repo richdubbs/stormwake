@@ -179,8 +179,18 @@ function bergGeometry(R: number, H: number, rnd: () => number, waterY: number): 
   for (let i = 0; i < sat; i++) {
     const a = (i / sat) * TAU + rnd() * 0.7;
     const d = R * (0.46 + rnd() * 0.18);
+    const high = H * (0.34 + rnd() * 0.36);
     shard(g, at(Math.cos(a) * d, -3, Math.sin(a) * d, Math.sin(a) * 0.14, -Math.cos(a) * 0.14),
-      R * (0.34 + rnd() * 0.14), R * 0.11, H * (0.34 + rnd() * 0.36) + 3, 8, rnd, 0.2, 4);
+      R * (0.34 + rnd() * 0.14), R * 0.16, high + 3, 8, rnd, 0.2, 4);
+    // a slab broken off level on its head, tipped: snow lies on it, and the peak is no crystal point
+    floeSlab(g, at(Math.cos(a) * (d + 0.1 * high), high - 0.5, Math.sin(a) * (d + 0.1 * high), (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5), R * (0.18 + rnd() * 0.1), 0.35 + rnd() * 0.4, 8, rnd);
+  }
+  // snowed shelves standing out of the main peak at no one height, cutting its upright facets across
+  for (let i = 0; i < 6; i++) {
+    const a = i * 2.2 + rnd() * 1.1;
+    const t = 0.1 + i * 0.12 + rnd() * 0.06;
+    const d = R * (0.62 - t * 0.5);
+    floeSlab(g, at(-R * 0.12 + Math.cos(a) * d, H * t, R * 0.06 + Math.sin(a) * d, (rnd() - 0.5) * 0.36, (rnd() - 0.5) * 0.36), R * (0.2 + rnd() * 0.14), 0.35 + rnd() * 0.45, 8, rnd);
   }
   // the keel, seen glowing through the water
   shard(g, new THREE.Matrix4().compose(new THREE.Vector3(0, -0.6, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI, 0, 0)), new THREE.Vector3(1, 1, 1)),
@@ -446,7 +456,17 @@ export const buildFrostmawGlacier: SceneryModule = (ctx) => {
     frame.waterY = paintIndex('rubber');
     const glow = new GeoBuilder();
     const top = o.height - 0.15;
-    lantern({ frame, glow }, 0, top, 0, 0.38);
+    lantern({ frame, glow }, 0, top, 0, 0.27);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * TAU + 0.4;
+      const foot = new THREE.Vector3(Math.cos(a) * 0.75, top - 1.5, Math.sin(a) * 0.75);
+      const dir = new THREE.Vector3(0, top - 0.34, 0).sub(foot);
+      const len = dir.length();
+      frame.box(new THREE.Matrix4().compose(
+        foot.clone().addScaledVector(dir, 0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()),
+        new THREE.Vector3(0.1, len, 0.1),
+      ));
+    }
     const beaconMat = owned.own(new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(PAL.blazeHot).multiplyScalar(3) }));
     const beacon = new THREE.Mesh(owned.own(glow.build(false)), beaconMat);
     beacon.name = `frostmaw:bergBeacon${i}`;

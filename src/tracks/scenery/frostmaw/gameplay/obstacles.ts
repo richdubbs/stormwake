@@ -69,14 +69,23 @@ function pillar(ctx: BuildContext, out: Out, F: LFrame, R: number, H: number, wy
   for (let i = 0; i < n; i++) {
     const a = (i / n) * TAU + rnd();
     const d = R * (0.5 + rnd() * 0.24);
-    shard(ice, F.m(Math.cos(a) * d, -0.4 + rnd() * 1.2, Math.sin(a) * d, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5),
-      R * (0.22 + rnd() * 0.16), R * 0.04, H * (0.24 + rnd() * 0.42) + 0.8, 5, rnd, 0.3, 2);
+    // (every other splinter is the glacier's own ice, snowed and sea-worn: all of them clear, the stack read as cut gems)
+    shard(i % 2 === 0 ? body : ice, F.m(Math.cos(a) * d, -0.4 + rnd() * 1.2, Math.sin(a) * d, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.5, (rnd() - 0.5) * 0.5),
+      R * (0.22 + rnd() * 0.16), R * 0.1, H * (0.24 + rnd() * 0.42) + 0.8, 6, rnd, 0.3, 3);
+  }
+  // broken shelves jutting from the mass at no one height, tilted: they catch the snow and cut the upright facets across
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.9 + rnd() * 1.2;
+    const t = 0.14 + i * 0.15 + rnd() * 0.07;
+    const d = R * (0.56 - t * 0.2);
+    floeSlab(body, F.m(Math.cos(a) * d, H * t, Math.sin(a) * d, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.4, (rnd() - 0.5) * 0.4),
+      R * (0.24 + rnd() * 0.14), 0.3 + rnd() * 0.35, 7, rnd);
   }
   // snow: a heap on the head and drifts caught on the ledges below it, an icicle fringe under each
   // (plain white paint: the field snow shows rock on anything steeper than a slope, and a heap is steep all round its rim)
   const snow = out.paint('white');
   const frost = out.ice(wy);
-  const heaps: ReadonlyArray<readonly [h: number, off: number, r: number]> = [[H * 0.78, 0.1, 0.38], [H * 0.55, 0.24, 0.35], [H * 0.33, 0.33, 0.28]];
+  const heaps: ReadonlyArray<readonly [h: number, off: number, r: number]> = [[H * 0.78, 0.1, 0.4], [H * 0.55, 0.36, 0.36], [H * 0.32, 0.5, 0.32]];
   heaps.forEach(([h, off, r], k) => {
     const a = (k * 2.4 + rnd()) % TAU;
     const x = Math.cos(a) * R * off; const z = Math.sin(a) * R * off;
@@ -94,10 +103,26 @@ function pillar(ctx: BuildContext, out: Out, F: LFrame, R: number, H: number, wy
     floeSlab(ice, F.m(Math.cos(a) * R * 1.02, -0.12, Math.sin(a) * R * 1.02, 1, 1, 1, rnd() * TAU, (rnd() - 0.5) * 0.24, (rnd() - 0.5) * 0.24),
       R * (0.18 + rnd() * 0.24), 0.14 + rnd() * 0.18, 7, rnd);
   }
-  // (the lamp stands clear of the snow and burns low, or it paints the ice under it the colour of sandstone)
+  // (a small lamp on an iron tripod bedded in the head snow, standing clear of it and burning low, or it paints the ice under it
+  // the colour of sandstone; set on one thin pin it read as an orange knob)
   const top = F.point(0, H + 0.14, 0, new THREE.Vector3());
-  out.paint('steel').cylAt(top.x, top.y - 1.5, top.z, 0.09, 0.07, 1.5, 4, 'none');
-  marker(ctx, out, top.x, top.y, top.z, 0.3, rnd, 55);
+  tripod(out.paint('steel'), top.x, top.y - 0.26, top.z, 0.62, 1.35);
+  marker(ctx, out, top.x, top.y, top.z, 0.21, rnd, 45);
+}
+
+/** Three iron legs spreading from a small collar at (x, y, z) down `drop` metres to a foot `spread` metres out. */
+function tripod(g: GeoBuilder, x: number, y: number, z: number, spread: number, drop: number): void {
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * TAU + 0.4;
+    const foot = new THREE.Vector3(x + Math.cos(a) * spread, y - drop, z + Math.sin(a) * spread);
+    const dir = new THREE.Vector3(x, y, z).sub(foot);
+    const len = dir.length();
+    g.box(new THREE.Matrix4().compose(
+      foot.clone().addScaledVector(dir, 0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()),
+      new THREE.Vector3(0.08, len, 0.08),
+    ));
+  }
+  g.cylAt(x, y - 0.07, z, 0.2, 0.2, 0.09, 6);
 }
 
 function floe(ctx: BuildContext, out: Out, F: LFrame, R: number, H: number, wy: number, rnd: () => number): void {

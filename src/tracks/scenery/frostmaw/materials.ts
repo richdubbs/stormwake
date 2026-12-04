@@ -94,6 +94,19 @@ function bounce(albedo: Node, k: number): Node {
 
 // ───────────────────────────── glacier ─────────────────────────────
 
+/**
+ * Where the glacier's three reaches lie on the map: centre x and z, and the radius, m (the main line about s 1000, s 1375 and
+ * s 1750; no other reach of the loop comes within these circles).
+ */
+export const GLACIER_REACHES = {
+  gorge: [-368, -721, 250], face: [-705, -590, 150], terraces: [-800, -255, 270],
+} as const;
+
+/** 1 inside a reach's circle, falling softly to 0 outside it. */
+function reach(p: Node, [x, z, r]: readonly [number, number, number]): Node {
+  return T.float(1).sub(T.smoothstep(r * 0.72, r * 1.08, T.length(p.xz.sub(T.vec2(x, z)))));
+}
+
 export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNodeMaterial {
   const t = frostTextures();
   const m = new THREE.MeshStandardNodeMaterial();
@@ -131,6 +144,27 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
   ice = T.mix(ice, col('#2b6c96'), hair.mul(0.55));
   // the fracture web only faintly, in a few places
   ice = T.mix(ice, col(ICE_PAL.white), near.g.mul(T.smoothstep(0.66, 0.84, broad.oneMinus())).mul(0.12));
+  // each of the three great reaches its own ice, so the cathedral is not one streaked wall from end to end. The gorge is old
+  // ice, darker, banded with the ash and grit of many winters in tilted, wandering layers that thicken and die out; under the
+  // calving face it is freshly broken, with great pale scars where masses have come away; the terraces run green with meltwater
+  const gorge: Node = reach(p, GLACIER_REACHES.gorge);
+  const fresh: Node = reach(p, GLACIER_REACHES.face);
+  const melt: Node = reach(p, GLACIER_REACHES.terraces);
+  const lay: Node = h.add(p.x.mul(0.09)).add(p.z.mul(0.05)).add(broad.mul(11)).add(mid.mul(2.2)).div(9.5);
+  const thick: Node = T.texture(t.rock, T.vec2(p.x.add(p.z).div(173), T.floor(lay).mul(0.37))).r;
+  const ash: Node = T.float(1).sub(T.smoothstep(thick.mul(0.1), thick.mul(0.16).add(0.03), T.abs(T.fract(lay).sub(0.5))))
+    .mul(T.smoothstep(0.34, 0.58, thick)).mul(T.float(1).sub(T.smoothstep(46, 74, h)));
+  ice = T.mix(ice, ice.mul(0.82), gorge);
+  ice = T.mix(ice, col('#1f2c3d'), ash.mul(gorge).mul(0.74));
+  // (the scars keep the ice's own columns and blue in them: filled flat with pale, each was one more white wall)
+  const scar: Node = tri(t.ice, 34, 47, 0.9);
+  const rent: Node = scar.a.add(near.a.sub(0.5).mul(0.24)).add(id.sub(0.5).mul(0.14));
+  const torn: Node = T.smoothstep(0.58, 0.64, rent);
+  ice = T.mix(ice, T.mix(ice, col(ICE_PAL.pale), T.smoothstep(0.3, 0.7, streak).mul(0.5).add(0.3)), torn.mul(fresh));
+  const lip: Node = T.smoothstep(0.54, 0.58, rent).mul(torn.oneMinus());
+  ice = T.mix(ice, col('#0f3f6e'), lip.mul(fresh).mul(0.5));
+  ice = T.mix(ice, ice.mul(T.vec3(1.06, 1.1, 1.1)), fresh);
+  ice = T.mix(ice, ice.mul(T.vec3(0.82, 1.1, 0.97)).add(col('#0a2c28').mul(0.28)), melt);
   // ledges: each column steps back at its own heights (the snow on a step comes from the geometry turning up): faint shade under
   // them, broken so that no row of them ever reads as painted bars
   const tall: Node = T.fract(id.mul(7.31)).mul(11).add(7);
@@ -652,13 +686,18 @@ export function clearIceMaterial(name = 'frostmaw:clearIce', snowOnTop = true): 
   ice = T.mix(ice, col('#e8f7ff'), near.g.mul(T.smoothstep(0.42, 0.82, flow.a)).mul(0.36));
   const snowMask: Node = snowOnTop ? T.smoothstep(0.55, 0.78, n.y.add(flow.a.sub(0.5).mul(0.5))) : T.smoothstep(0.62, 0.9, flow.a).mul(0.35);
   const h: Node = w.h.add(flow.a.sub(0.5).mul(0.5));
-  const ring: Node = T.smoothstep(-0.05, 0.22, h).mul(T.float(1).sub(T.smoothstep(0.4, 1.1, h))).mul(w.has);
+  const ring: Node = T.smoothstep(-0.05, 0.14, h).mul(T.float(1).sub(T.smoothstep(0.24, 0.5, h))).mul(w.has);
   const below: Node = T.float(1).sub(T.smoothstep(-0.8, 0.1, h)).mul(w.has);
-  const albedo: Node = T.mix(T.mix(ice, col(ICE_PAL.snow), snowMask), col('#f2fbff'), ring);
+  // weather: rime blown onto whatever leans back, broken in patches; over the foam a sea-worn band, dark and wet, its upper
+  // edge ragged and stained
+  const rime: Node = snowOnTop ? T.smoothstep(0.5, 0.74, flow.a.mul(0.72).add(near.a.mul(0.32)).add(n.y.mul(0.34)).sub(0.08)) : T.float(0);
+  const worn: Node = T.smoothstep(0.26, 0.5, h).mul(T.float(1).sub(T.smoothstep(0.9, 1.9, h.add(near.a.sub(0.5).mul(1.1))))).mul(w.has);
+  const weathered: Node = T.mix(T.mix(ice, col(ICE_PAL.snowShade), rime.mul(0.7)), col('#123c55'), worn.mul(0.72));
+  const albedo: Node = T.mix(T.mix(weathered, col(ICE_PAL.snow), snowMask), col('#f2fbff'), ring);
   m.colorNode = albedo;
-  m.roughnessNode = T.mix(T.mix(near.r.mul(0.2).add(0.1), T.float(0.85), snowMask), T.float(0.5), ring);
+  m.roughnessNode = T.mix(T.mix(T.mix(near.r.mul(0.2).add(0.1).add(rime.mul(0.45)), T.float(0.1), worn), T.float(0.85), snowMask), T.float(0.5), ring);
   m.metalnessNode = T.float(0);
-  const body: Node = albedo.mul(fresnel(2.5).mul(0.34).add(0.15));
+  const body: Node = albedo.mul(fresnel(2.5).mul(0.34).add(0.15)).mul(T.float(1).sub(rime.mul(0.4)));
   m.emissiveNode = body.add(col('#2fd0ee').mul(below.mul(0.55))).add(col('#bfefff').mul(ring.mul(0.22)));
   m.normalNode = bentNormal(triSlope(t.iceN, 6.5, 6.5, 0.15).mul(1.25).mul(snowMask.oneMinus()).add(triSlope(t.snowN, 5, 5, 0.3).mul(snowMask.mul(0.6))));
   return m;
