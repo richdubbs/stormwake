@@ -26,7 +26,6 @@ import { createMainField, type MainField } from './grottoLane';
 import { buildMouth } from './grottoMouth';
 import { buildRays } from './grottoRays';
 import { buildLanterns, buildShrine } from './grottoShrine';
-import { releaseMarble } from './colonnadeMarble';
 
 /** Disposal bookkeeping for everything this module creates outside the SceneKit. */
 export class GrottoOwned {
@@ -193,7 +192,7 @@ export const buildGrotto: SceneryModule = (ctx) => {
 
   const part: DynamicPart = {
     update(_dt, time) { uTime.value = time % 3600; },
-    dispose() { own.dispose(); releaseMarble(ctx); },
+    dispose() { own.dispose(); },
   };
   ctx.addDynamic(part);
 };

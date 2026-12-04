@@ -9,7 +9,6 @@
 import * as THREE from 'three/webgpu';
 import type { GeoBuilder } from '../kit/GeoBuilder';
 import type { BuildContext } from '../kit/types';
-import { marbleAt } from './colonnadeMarble';
 
 export interface GrottoKit {
   /** Anchor point (selects the kit chunk). */
@@ -30,7 +29,7 @@ export function createGrottoKit(ctx: BuildContext, ax: number, az: number): Grot
     ax, az,
     lime(wy = -1000) { const b = ctx.kit.terrain('limestone', ax, az); b.waterY = wy; return b; },
     moss(wy = -1000) { const b = ctx.kit.terrain('mossRock', ax, az); b.waterY = wy; return b; },
-    surface(kind, castShadow = true) { return kind === 'marble' ? marbleAt(ctx, ax, az, castShadow) : ctx.kit.surface(kind, ax, az, castShadow); },
+    surface(kind, castShadow = true) { return ctx.kit.surface(kind, ax, az, castShadow); },
     leaf() { return ctx.kit.surface('foliage', ax, az, false); },
     bark() { return ctx.kit.surface('timber', ax, az, false); },
     emissive(color, intensity) { return ctx.kit.emissive(color, intensity, ax, az); },
