@@ -128,7 +128,8 @@ describe.each(IDS)('%s runtime', (id) => {
     if (id === 'frostmaw') {
       terrainBounds.ultra.tris = 533_000;
       terrainBounds.high.tris = 470_000;
-      Object.assign(terrainBounds.medium, { draws: 60, tris: 249_000 });
+      // (62: the second ramp round, a flatter bay bend and a sealed vault omission, split the terrain to 60 draws at medium)
+      Object.assign(terrainBounds.medium, { draws: 62, tris: 249_000 });
       Object.assign(terrainBounds.low, { draws: 55, tris: 208_000 });
     }
     // CALDERA ABYSS builds its columnar basalt (arches, sea stacks, doorway columns, quays, the island's cliffs) in the terrain's

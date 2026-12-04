@@ -494,12 +494,14 @@ const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
  * the culvert, the alley and the monorail gap are 60 m windows, not 79 (layouts/secretMouth.ts), so about 18 m more of the main
  * loop's wall is built and dressed beside each: +3.4k triangles at high, +2.5k on medium. Measured merged: high 813k, medium 526k,
  * ABOVE the product ceiling by under half a percent (KOWLOON_CEILING below bounds it). The art is kept as built.
+ * The medium median view went from 229k to 230k when the second ramp round (moved ramps, solid flanks, a wider atrium roof
+ * and skylight) was merged with this art: measured 229.2k, far under the product ceiling for a view.
  */
 const KOWLOON_LIMITS: Record<QualityPreset, Limits> = {
   extreme: { kitMeshes: 59, meshes: 270, triangles: 920000, drawsMedian: 63, drawsP95: 116, trisMedian: 650000, trisP95: 790000 },
   ultra: { kitMeshes: 59, meshes: 278, triangles: 920000, drawsMedian: 55, drawsP95: 90, trisMedian: 645000, trisP95: 785000 },
   high: { kitMeshes: 60, meshes: 282, triangles: 815000, drawsMedian: 53, drawsP95: 88, trisMedian: 562000, trisP95: 690000 },
-  medium: { kitMeshes: 102, meshes: 320, triangles: 528000, drawsMedian: 53, drawsP95: 86, trisMedian: 229000, trisP95: 342000 },
+  medium: { kitMeshes: 102, meshes: 320, triangles: 528000, drawsMedian: 53, drawsP95: 86, trisMedian: 230000, trisP95: 342000 },
   low: { kitMeshes: 94, meshes: 312, triangles: 450000, drawsMedian: 48, drawsP95: 74, trisMedian: 185000, trisP95: 252000 },
 };
 // Caldera raised after round 1 of its art overhaul, which replaced the course's drum-and-box shapes (the owner could not tell what

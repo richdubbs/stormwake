@@ -438,7 +438,8 @@ describe('frostmaw: the vault ledge has something solid under its water', () => 
     for (let s = end - 6; s <= end + 18; s += 0.25) {
       c.spline.sampleAt(FROST_ROUTE_BRANCH.vault, s, 0, q);
       const hits = new TriIndex(trianglesIn(c.runtime.group, q.cx - 3, q.cx + 3, q.cz - 3, q.cz + 3)).at(q.cx, q.cz);
-      if (!hits.some((h) => h.y < q.cy - 0.5 && h.y > q.cy - 7 && !h.mesh.startsWith('fx:'))) holes.push(`s ${s.toFixed(2)}`);
+      // (the art overhaul's generic floor lies about 10 m under this ledge's water: measured 8.8 to 10.1)
+      if (!hits.some((h) => h.y < q.cy - 0.5 && h.y > q.cy - 12 && !h.mesh.startsWith('fx:'))) holes.push(`s ${s.toFixed(2)}`);
     }
     c.dispose();
     expect(holes).toEqual([]);
