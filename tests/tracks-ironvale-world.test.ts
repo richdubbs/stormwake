@@ -191,6 +191,22 @@ describe('ironvale world: budget and content', () => {
     }
   });
 
+  it('stands the rim works high on the lip, clear of every channel', () => {
+    const rim = ultra.stats.rim;
+    expect(rim.houses + rim.cranes + rim.tanks + rim.gantries).toBeGreaterThanOrEqual(18);
+    for (const k of [rim.houses, rim.cranes, rim.tanks, rim.gantries]) expect(k).toBeGreaterThan(2);
+    const f = ultra.rt.ctx.frame(0, 0, 0);
+    for (let i = 0; i < rim.placed.length; i += 5) {
+      const s = rim.placed[i]!;
+      const x = rim.placed[i + 2]!;
+      const y = rim.placed[i + 3]!;
+      const z = rim.placed[i + 4]!;
+      ultra.rt.ctx.frame(0, s, 0, 0, f);
+      expect(y - f.cy, `rim height at s ${s.toFixed(0)}`).toBeGreaterThan(19);
+      expect(Math.abs((x - f.cx) * f.rx + (z - f.cz) * f.rz), `rim offset at s ${s.toFixed(0)}`).toBeGreaterThan(f.halfWidth + 8);
+    }
+  });
+
   it('keeps draw calls low: few new meshes of its own', () => {
     const own = ultra.meshes.filter((m) => m.name.startsWith('ironvale:'));
     expect(own.length).toBeLessThanOrEqual(11);

@@ -18,6 +18,7 @@ import { buildGameplayVisuals } from '../src/tracks/scenery/dynamic';
 import { buildGorge, buildGorgeDetailed, type GorgeHandles } from '../src/tracks/scenery/ironvale/gorge';
 import { BARGE_MAX_INTRUSION, BARGE_SHELF_CLEARANCE } from '../src/tracks/scenery/ironvale/gorgeBarges';
 import { BRIDGE, layoutHasRailBridge } from '../src/tracks/scenery/ironvale/gorgeBridgeSpec';
+import { REVETMENT_PROUD } from '../src/tracks/scenery/ironvale/gorgePiles';
 import { createBuildContext, type RuntimeParts } from '../src/tracks/scenery/runtime/context';
 import { buildChannelTerrain } from '../src/tracks/scenery/terrain';
 import type { DynamicPart, LightSource } from '../src/tracks/scenery/kit/types';
@@ -362,6 +363,34 @@ describe('ironvale gorge: the bridgeCollapse catastrophe', () => {
     const top = B.bodies.find((b) => b.name === 'pylonTop')!;
     expect(top.wreck.x).toBeLessThan(-30);
     expect(top.wreck.y).toBeGreaterThan(15);
+  });
+
+  it('leaves no wreck cable across the lanes within reach of a boat (nothing collides with a cable)', () => {
+    updateAll(ultra, worldAt(2, 200, 100, 100 + cat.impactDelay), 200);
+    const cables = named(ultra.root, 'gorge:bridge:cables')[0] as THREE.Mesh;
+    const pos = cables.geometry.getAttribute('position');
+    let sunk = 0;
+    let high = 0;
+    for (let i = 0; i < pos.count; i++) {
+      // bridge frame: +x across the channel, y over the water; the piers stand at |x| = 31
+      if (Math.abs(pos.getX(i)) > 24) continue;
+      const y = pos.getY(i);
+      expect(y < -1 || y > 7, `cable at x ${pos.getX(i).toFixed(1)} y ${y.toFixed(1)}`).toBe(true);
+      if (y < -1) sunk++; else high++;
+    }
+    expect(sunk).toBeGreaterThan(20);
+    expect(high).toBeGreaterThan(20);
+  });
+
+  it('lines both banks with the sheet-pile edge without reaching into the channel', () => {
+    const r = ultra.handles.revetment;
+    expect(r.panels).toBeGreaterThan(1200);
+    expect(r.lamps).toBeGreaterThan(40);
+    expect(r.proud).toBeLessThanOrEqual(REVETMENT_PROUD);
+    for (let i = 0; i < r.samples.length; i += 5) {
+      const q = mainU(r.samples[i]!, r.samples[i + 2]!, r.samples[i + 3]!);
+      expect(Math.abs(q.u), `revetment at s ${r.samples[i + 3]!.toFixed(0)}`).toBeGreaterThanOrEqual(q.hw - REVETMENT_PROUD - 0.1);
+    }
   });
 
   it('never produces NaN positions or matrices in any phase', () => {
