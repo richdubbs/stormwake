@@ -24,6 +24,10 @@ import { routeFaces } from './walls';
 
 export const MAST_HEIGHT_M = 14;
 export const PILLAR_SPACING_M = 24;
+/** How far before the doorway window the route's water is looked for on the main loop's wall line, m. */
+const OPENING_LEAD_M = 24;
+/** The signal mast stands this far before the car park's first column, m. */
+const MAST_LEAD_M = 13;
 /** Height of the car deck's ceiling over its water, m. */
 export const DECK_CEILING_M = 9.6;
 /** Seconds-per-phase of an index-phased gate (physics/world/gates GATE_PHASE), and the rule the lamp uses without a race. */
@@ -48,7 +52,11 @@ export const buildGarage: SceneryModule = (ctx) => {
   if (door) {
     const side = door.side;
     const clue = new PropBuilder(ctx, 'kowloon-clue-shutter');
-    const mastS = door.s0 - 3;
+    // the front encloses both the opening the route's water makes in the wall (it begins before the 60 m doorway window does) and
+    // the doorway the terrain cuts (layouts/secretMouth.ts), whichever reaches further at either end
+    const gap = openingOnWall(ctx, r.branch, side, door.s0 - OPENING_LEAD_M, door.s1) ?? { s0: door.s0 + 12, s1: door.s0 + 40 };
+    const s0 = Math.min(gap.s0 - 4, door.s0 - 1); const s1 = Math.max(gap.s1 + 4, door.s1 + 1);
+    const mastS = s0 - MAST_LEAD_M;
     const hw = frameAt(ctx, 0, mastS).halfWidth;
     const base = frameAt(ctx, 0, mastS, side * (hw - 0.7), 0);
     const steel = clue.solid('mast', 'paintedSteel');
@@ -66,9 +74,7 @@ export const buildGarage: SceneryModule = (ctx) => {
     // the bay frame: two lit uprights and a header on the wall around the first stretch of the doorway
     const bay = clue.lit('bay', PAL.amber, FLOOR.lampIntensity);
     const park = clue.textured('carpark');
-    // (the uprights stand 4 m outside the opening the route's water makes in the wall, so no boat drives through one)
-    const gap = openingOnWall(ctx, r.branch, side, door.s0, door.s1) ?? { s0: door.s0 + 12, s1: door.s0 + 40 };
-    const s0 = gap.s0 - 4; const s1 = gap.s1 + 4;
+    // (the uprights stand outside the route's water at the wall line and outside the doorway, so no boat drives through one)
     const P = (s: number, out: number, dy: number): [number, number, number] => { const f = frameAt(ctx, 0, s, side * (frameAt(ctx, 0, s).halfWidth + out), dy); return [f.x, f.y, f.z]; };
     for (const s of [s0, s1]) {
       const f = frameAt(ctx, 0, s, side * (frameAt(ctx, 0, s).halfWidth - 0.5), 0);

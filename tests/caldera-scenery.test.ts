@@ -364,14 +364,44 @@ describe('caldera built scenery', () => {
     const info = mouthsInfo();
     expect(info.map((m) => m.key).sort()).toEqual(calderaSecretMouths().map((m) => m.key).sort());
     for (const m of info) {
-      // (the rig's face ends at the foot of its arch: past it the wall stays breached round the leaning derrick that gives it away)
-      expect(m.pieces).toBe(m.door ? (m.key === 'rig' ? 2 : 3) : 1);
+      // the face before the arch, over it and after it
+      expect(m.pieces).toBe(m.door ? 3 : 1);
       expect(m.studs).toBeGreaterThan(5); // the lit rim of the arch
       expect(m.plug).toBe(m.key === 'rig');
     }
     const plug = named('caldera:mouthPlug');
     expect(plug).toHaveLength(1);
     expect(plug[0]!.visible).toBe(true); // lap 1: the rock is across the opening
+  });
+
+  it('leaves no hole beside a doorway: over the rest of the cut, either side of the window, the rock face stands to the water', () => {
+    runtime.group.updateMatrixWorld(true);
+    const rock: THREE.Mesh[] = [];
+    runtime.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.name.startsWith('kit:') && !m.name.startsWith('kit:emissive')) rock.push(m); });
+    const ray = new THREE.Raycaster();
+    ray.far = 14;
+    const q = createTrackSample();
+    const open: string[] = [];
+    let looked = 0;
+    for (const m of calderaSecretMouths()) {
+      const door = layout.branches.find((b) => b.secret?.id === CALDERA_ROUTE_DEFS.find((d) => d.key === m.key)!.secretId)!.doorway!;
+      expect(m.s0, m.key).toBeLessThanOrEqual(door.s0);
+      expect(m.s1, m.key).toBeGreaterThanOrEqual(door.s1);
+      for (const [from, to] of [[m.s0, door.s0], [door.s1, m.s1]] as const) {
+        for (let s = from + 0.75; s < to - 0.5; s += 2) {
+          for (const h of [1.2, 3]) {
+            spline.sampleAt(0, s, 0, q);
+            const edge = spline.sampleAt(0, s, m.side * q.halfWidth, createTrackSample()).y;
+            const u = m.side * (q.halfWidth - 2.5);
+            ray.set(new THREE.Vector3(q.cx + q.rx * u, edge + h, q.cz + q.rz * u), new THREE.Vector3(q.rx * m.side, 0, q.rz * m.side).normalize());
+            looked++;
+            if (ray.intersectObjects(rock, false).length === 0) open.push(`${m.key} s ${s.toFixed(1)} h ${h}`);
+          }
+        }
+      }
+    }
+    expect(looked).toBeGreaterThan(60);
+    expect(open).toEqual([]);
   });
 
   it('animates the rig collapse: stands, falls, splashes after the impact, leaves wreckage and a roaring surge', () => {

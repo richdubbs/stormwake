@@ -12,14 +12,15 @@
  * so the terrain style must cut its wall skip there too, or the route would open into solid rock.
  */
 import { buildKowloonMain } from '../../../layouts/kowloon/main';
-import { KOWLOON_ROUTE_DEFS, kowloonRouteMarks, kowloonRouteSpline } from '../../../layouts/kowloon/routes';
+import { MOUTH_REACH_M as MOUTH_REACH } from '../../../layouts/secretMouth';
+import { KOWLOON_ROUTE_DEFS, kowloonRouteMarks } from '../../../layouts/kowloon/routes';
 
 export function kowloonSecretOmit(_branch: number, _s: number): boolean {
   return false;
 }
 
 /** Half length of the stretch of the main loop's wall a mouth cuts, m on either side of where the route's centre line crosses it. */
-export const MOUTH_REACH_M = 30;
+export const MOUTH_REACH_M = MOUTH_REACH;
 
 export interface SecretMouth {
   readonly key: string;
@@ -39,22 +40,12 @@ let cached: readonly SecretMouth[] | null = null;
 export function kowloonSecretMouths(): readonly SecretMouth[] {
   if (cached) return cached;
   const main = buildKowloonMain();
-  const spline = kowloonRouteSpline(main);
-  const mainNodes = spline.samples(0);
-  const length = spline.mainLength;
   const out: SecretMouth[] = [];
   for (const mark of kowloonRouteMarks(main)) {
     const def = KOWLOON_ROUTE_DEFS.find((d) => d.key === mark.key)!;
     if (def.mouth === 'jump') continue;
-    const nodes = spline.samples(mark.branch);
-    const at = nodes.find((n) => n.s >= mark.mouthS) ?? nodes[nodes.length - 1]!;
-    // the main node nearest to the point where the route's centre line crosses the wall
-    let best = Infinity; let mainS = mark.entryMainS;
-    for (const m of mainNodes) {
-      const d = (m.x - at.x) ** 2 + (m.z - at.z) ** 2;
-      if (d < best) { best = d; mainS = m.s; }
-    }
-    out.push({ key: mark.key, s0: Math.max(0, Math.floor(mainS - MOUTH_REACH_M)), s1: Math.min(length, Math.ceil(mainS + MOUTH_REACH_M)), side: def.side });
+    // the route's doorway window IS the cut (layouts/secretMouth.ts): the physics and the drawn gap cannot drift apart
+    out.push({ key: mark.key, s0: mark.doorway.s0, s1: mark.doorway.s1, side: def.side });
   }
   cached = out;
   return out;

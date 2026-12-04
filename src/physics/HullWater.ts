@@ -8,7 +8,7 @@
 import { clamp } from '../core/math';
 import { swellScale, type WaterField } from '../water/AnalyticalWaves';
 import type { RampPose } from '../tracks/ramps';
-import { rampSurfaceHeight } from '../tracks/ramps';
+import { rampFootRunOn, rampSurfaceHeight } from '../tracks/ramps';
 import type { BoatDyn } from './internal';
 
 const NO_RAMP = -1e9;
@@ -52,6 +52,8 @@ export class HullWater {
     private readonly water: WaterField,
     private readonly ramps: readonly RampPose[],
     private readonly rampActive: (index: number) => boolean,
+    /** TrackLayout.rampLaunch === 'planar': every deck's plane runs on, below the water, behind its foot. */
+    private readonly planar = false,
   ) {}
 
   /** Drop cached per-boat state (after a teleport). */
@@ -142,7 +144,7 @@ export class HullWater {
     const vsp = Math.sqrt(vx * vx + vz * vz);
     for (let i = 0; i < this.ramps.length && this.nearCount < 8; i++) {
       const rp = this.ramps[i]!;
-      const reach = rp.def.length * 0.5 + rp.def.width * 0.5 + d.hull.length;
+      const reach = rp.def.length * 0.5 + rp.def.width * 0.5 + d.hull.length + (this.planar ? rampFootRunOn(rp) : 0);
       const dx = p.x - rp.x;
       const dz = p.z - rp.z;
       if (dx * dx + dz * dz >= reach * reach || !this.rampActive(i)) continue;
@@ -221,7 +223,7 @@ export class HullWater {
     let best = NO_RAMP;
     for (let k = 0; k < this.nearCount; k++) {
       const rp = this.ramps[this.near[k]!]!;
-      const hgt = rampSurfaceHeight(rp, px, pz);
+      const hgt = rampSurfaceHeight(rp, px, pz, this.planar ? rampFootRunOn(rp) : 0);
       // A probe far inside the wedge came in from the side or behind: the ramp is not a launcher from there.
       if (hgt > best && hgt - py < 1.6) {
         best = hgt;

@@ -651,15 +651,20 @@ describe('frostmaw scenery, built', () => {
     expect(src).toContain('ctx.layout.obstacles');
   });
 
-  it('leaves the drifting floes of the strait where version 0.4.0 put them', () => {
+  it('leaves the drifting floes of the strait where version 0.4.0 put them, but for those a ramp now lies under', () => {
     let floes: THREE.InstancedMesh | null = null;
     a.runtime.group.traverse((o) => { if (o.name === 'frostmaw:floes') floes = o as THREE.InstancedMesh; });
     const mesh = floes as THREE.InstancedMesh | null;
     expect(mesh).not.toBeNull();
-    expect(mesh!.count).toBe(FLOES_040.length);
+    // a floe over a ramp's deck would be a phantom (no collider), so those are left out (strait.ts overRamp); no other floe moves
+    const poses = layout.ramps.map((def) => createRampPose(def, spline));
+    const kept = FLOES_040.filter(([x, z, r]) => !poses.some((o) => Math.abs((x - o.x) * o.fx + (z - o.z) * o.fz) < o.def.length / 2 + r + 0.5
+      && Math.abs((x - o.x) * o.rx + (z - o.z) * o.rz) < o.def.width / 2 + r + 0.5));
+    expect(FLOES_040.length - kept.length, 'floes of 0.4.0 that lie on a ramp').toBe(2);
+    expect(mesh!.count).toBe(kept.length);
     const m = new THREE.Matrix4();
     const p = new THREE.Vector3(); const q = new THREE.Quaternion(); const sc = new THREE.Vector3();
-    FLOES_040.forEach(([x, z, rx, rz], i) => {
+    kept.forEach(([x, z, rx, rz], i) => {
       mesh!.getMatrixAt(i, m);
       m.decompose(p, q, sc);
       expect(Math.hypot(p.x - x, p.z - z), `floe ${i} has moved`).toBeLessThan(0.02);

@@ -150,18 +150,18 @@ export function buildCalderaRamps(): RampDef[] {
     branch: MAIN, s: r1(s), u: lane(s, f, width / 2), width, length, height, kind, ...extra,
   });
   const list: RampDef[] = [];
-  // a small basalt mound on the right of the first Bay straight: a hop of a metre or two (no jet: the straight is only 185 m)
-  list[RAMP_INDEX.moundI] = ramp(S('mound', 0.05), 0.55, 20, 22, 1.0, 'reef');
+  // a basalt mound on the right of the first Bay straight: a hop (2.2 m over 22 m, slope 0.1: 1 m over 22 m did not leave the water; no jet: the straight is only 185 m)
+  list[RAMP_INDEX.moundI] = ramp(S('mound', 0.05), 0.55, 20, 22, 2.2, 'reef');
   // the Great Geyser: a wider mound at the start of the long straight, right of centre (the steam-vent merge is on the left)
   list[RAMP_INDEX.greatGeyser] = ramp(S('geyser', 0.05), 0.65, 24, 26, 2.4, 'reef');
   // an arch hop on the first climb of the gauntlet, in the right half of the lane
-  list[RAMP_INDEX.archHop] = ramp(S('gauntA', 0.55), -0.4, 18, 20, 1.8, 'stone');
+  list[RAMP_INDEX.archHop] = ramp(S('gauntA', 0.55), -0.4, 18, 20, 2.4, 'stone');
   // the leap: the whole middle of the channel, its lip exactly the lip of the fall
   list[RAMP_INDEX.leap] = {
     branch: MAIN, s: r1(CALDERA_LIP_S - LEAP_RAMP.length / 2), u: 0, width: LEAP_RAMP.width, length: LEAP_RAMP.length, height: LEAP_RAMP.height, kind: 'stone',
   };
   // after the rig collapse: a fallen plank of the derrick on the inner third of the rim
-  list[RAMP_INDEX.rigPlank] = ramp(S('whirl', 0.47), -0.3, 12, 26, 1.6, 'railcar', { catastrophe: CATASTROPHE_ID, yawDeg: 10 });
+  list[RAMP_INDEX.rigPlank] = ramp(S('whirl', 0.47), -0.3, 12, 26, 2.6, 'railcar', { catastrophe: CATASTROPHE_ID, yawDeg: 10 });
   return list;
 }
 

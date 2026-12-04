@@ -13,6 +13,7 @@
  */
 import type { BranchDef, TrackLayout } from '../../core/types';
 import { TrackSpline } from '../TrackSpline';
+import { fitRampsToGrade } from '../ramps';
 import {
   CALDERA_COUNTDOWN, buildCalderaBoosters, calderaPars, buildCalderaCatastrophes, buildCalderaCheckpoints, buildCalderaCurtains,
   buildCalderaDestructibles, buildCalderaGates, buildCalderaHazards, buildCalderaObstacles, buildCalderaPickups, buildCalderaRamps,
@@ -50,7 +51,7 @@ function assemble(): Assembled {
     branches,
     pickups: [...buildCalderaPickups(), ...r.pickups],
     // a route ramp's layout index is rampBase + its index in r.ramps: the main loop's ramps come first
-    ramps: [...mainRamps, ...r.ramps],
+    ramps: fitRampsToGrade([...mainRamps, ...r.ramps], spline),
     obstacles: [...buildCalderaObstacles(), ...r.obstacles],
     destructibles: [...buildCalderaDestructibles(), ...r.destructibles],
     rings,
@@ -72,6 +73,8 @@ export function createCalderaLayout(): TrackLayout {
     destructibles: a.destructibles, rings: a.rings, hazards: a.hazards, boosters: a.boosters, gates: a.gates,
     curtains: a.curtains, tunnels: a.tunnels, catastrophes: a.catastrophes, landingZones: buildCalderaLandingZones(),
     par: calderaPars(),
+    // ramps launch by speed and slope alone, for the player and for rivals (TrackLayout.rampLaunch)
+    rampLaunch: 'planar',
     secretCount: SECRET_COUNT,
   };
 }

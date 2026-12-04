@@ -9,7 +9,7 @@
 import * as THREE from 'three/webgpu';
 import type { WorldState } from '../../../core/contracts';
 import type { RampDef } from '../../../core/types';
-import { createRampPose } from '../../ramps';
+import { createRampPose, type RampPose } from '../../ramps';
 import { GeoBuilder } from '../kit/GeoBuilder';
 import { FloatSet } from '../dynamic/floating';
 import { LFrame } from '../dynamic/propGeo';
@@ -183,11 +183,23 @@ function brashGeometry(ctx: BuildContext): THREE.BufferGeometry {
   return g.build(false);
 }
 
-interface FloeSite { x: number; y: number; z: number; yaw: number; r: number; th: number; s: number; u: number }
+/** `n` numbers the sites drawn, those left out for a ramp counted too: the rest keep their shape and their bob. */
+interface FloeSite { x: number; y: number; z: number; yaw: number; r: number; th: number; s: number; u: number; n: number }
+
+/** True when a floe of radius `r` at (x, z) would overlap the footprint of a layout ramp: a floe drawn over a ramp's deck is a phantom (no collider). */
+function overRamp(poses: readonly RampPose[], x: number, z: number, r: number): boolean {
+  for (const p of poses) {
+    const dx = x - p.x; const dz = z - p.z;
+    if (Math.abs(dx * p.fx + dz * p.fz) < p.def.length / 2 + r + 0.5 && Math.abs(dx * p.rx + dz * p.rz) < p.def.width / 2 + r + 0.5) return true;
+  }
+  return false;
+}
 
 function floeSites(ctx: BuildContext, rnd: () => number, shipFrom: number, shipTo: number): FloeSite[] {
   const out: FloeSite[] = [];
   const density = ctx.q.density;
+  const poses = ctx.layout.ramps.map((def) => createRampPose(def, ctx.spline));
+  let n = 0;
   for (let s = STRAIT_RANGE[0]; s < STRAIT_RANGE[1]; s += 11 / density) {
     for (const side of [-1, 1] as const) {
       if (rnd() < 0.45) continue;
@@ -196,7 +208,8 @@ function floeSites(ctx: BuildContext, rnd: () => number, shipFrom: number, shipT
       if (side === -1 && s > shipFrom - 12 && s < shipTo + 12) continue;
       const u = side * (wide - 5 - rnd() * 11);
       const f = mainFrame(ctx, s + (rnd() - 0.5) * 6, u, 0);
-      out.push({ x: f.x, y: f0.cy, z: f.z, yaw: rnd() * TAU, r: 3 + rnd() * 7.5, th: 0.9 + rnd() * 0.9, s, u });
+      const site: FloeSite = { x: f.x, y: f0.cy, z: f.z, yaw: rnd() * TAU, r: 3 + rnd() * 7.5, th: 0.9 + rnd() * 0.9, s, u, n: n++ };
+      if (!overRamp(poses, site.x, site.z, site.r)) out.push(site); // the random draws above are unchanged, so every other floe stays where it was
     }
   }
   return out;
@@ -308,10 +321,10 @@ export const buildFrostmawStrait: SceneryModule = (ctx) => {
     let acc = 1;
     const pose = (time: number): void => {
       floes.forEach((f, i) => {
-        e.set(0.03 * Math.sin(time * 0.6 + i), f.yaw, 0.03 * Math.cos(time * 0.5 + i * 1.7), 'YXZ');
+        e.set(0.03 * Math.sin(time * 0.6 + f.n), f.yaw, 0.03 * Math.cos(time * 0.5 + f.n * 1.7), 'YXZ');
         q.setFromEuler(e);
         p.set(f.x, f.y + fl.clamped(i, time) + f.th * 0.18, f.z);
-        sc.set(f.r, f.th, f.r * (0.7 + 0.25 * Math.sin(i * 2.3)));
+        sc.set(f.r, f.th, f.r * (0.7 + 0.25 * Math.sin(f.n * 2.3)));
         mesh.setMatrixAt(i, m.compose(p, q, sc));
       });
       mesh.instanceMatrix.needsUpdate = true;

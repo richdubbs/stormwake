@@ -27,6 +27,7 @@ import { PERF_HOTKEY } from './kit/perfSwitch';
 import { UI_CSS } from './kit/theme';
 import { PHONE_CSS } from './touch/phoneCss';
 import { installCarousels } from './touch/carousel';
+import { glyphModeForPointer } from './touch/detect';
 import { holdForKeyboard, stageProfile, ZERO_INSETS, type LayoutKind } from './touch/layout';
 import { createBoatSelectScreen } from './screens/BoatSelectScreen';
 import { createLoadingScreen } from './screens/LoadingScreen';
@@ -354,8 +355,9 @@ export function createUI(opts: UIOptions): UI {
       actions.toggleMusicMute?.();
     }
   }) as EventListener);
+  // A finger shows the touch hints only where the touch UI is on: a tap on a laptop's touch screen is still the desktop.
   dispose.listen(doc, 'pointerdown', ((e: PointerEvent) => {
-    if (e.isTrusted) setInput(e.pointerType === 'touch' ? 'touch' : 'kb');
+    if (e.isTrusted) setInput(glyphModeForPointer(e.pointerType, touch?.active === true));
   }) as EventListener);
 
   // ── screen switching ──────────────────────────────────────────────────────────

@@ -32,6 +32,7 @@ import { DOORWAY_MARGIN, TrackSpline } from '../../TrackSpline';
 import {
   buildRoutePoints, createAnchorResolver, createRouteContext, nearestRouteS, type Anchor, type RideRouteKey, type RouteShape,
 } from '../ride/routeBuild';
+import { mouthDoorway } from '../secretMouth';
 import { CATASTROPHE } from './landmarks';
 
 // ───────────────────────────── the contract with kowloon.ts ─────────────────────────────
@@ -191,11 +192,20 @@ function construct(main: BranchDef): Built {
     if (def.catastrophe) b.catastrophe = def.catastrophe;
     out.push(b);
   });
-  // the doorways: where each route's own water (half width + 2 m) first lies beyond the main loop's wall on its side
+  // the doorways. A LEVEL route gets `mouthDoorway`: 60 m of the main's wall about where the route's centre line crosses it, the range the
+  // terrain leaves uncut (../secretMouth.ts: one number for the window and the drawn gap). The Atrium is entered by a jump over the wall
+  // and keeps its older window: from 14 m before where its own water (half width + 2 m) first lies beyond the main loop's wall to 64 m after.
   const spline = new TrackSpline([main, ...out]);
   const mainNodes = spline.samples(0);
   KOWLOON_ROUTE_DEFS.forEach((def, i) => {
     const nodes = spline.samples(i + 1);
+    if (def.mouth === 'level') {
+      const cross = nodes.map((n) => acrossMain(mainNodes, n)).find(({ at, u }) => u * def.side > at.w);
+      if (cross) {
+        out[i]!.doorway = mouthDoorway(cross.at.s, def.side, spline.mainLength);
+        return;
+      }
+    }
     let first = NaN;
     for (const n of nodes) {
       const { at, u } = acrossMain(mainNodes, n);

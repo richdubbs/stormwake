@@ -192,7 +192,11 @@ export const RIDE_ARCHES: ReadonlyArray<{ id: string; branch: number; s: number;
  */
 const OBSTACLE_TABLE: ReadonlyArray<readonly [s: number, f: number, radius: number, height: number, kind: ObstacleDef['kind']]> = [
   [3260, 0.92, 1.8, 24, 'column'],
-  [3535, 0.92, 1.8, 24, 'column'], [3565, -0.92, 1.8, 24, 'column'], [3595, 0.92, 1.8, 24, 'column'], [3625, -0.92, 1.8, 24, 'column'],
+  [3535, 0.92, 1.8, 24, 'column'], [3565, -0.92, 1.8, 24, 'column'], [3625, -0.92, 1.8, 24, 'column'],
+  // 22 m, not 24: the Mirror World (secret G) flies over the tomb corridor with its water at 28-29 m, and a 24 m column (top 28.6 m) stood
+  // in its hulls' height band, with the wedge it carries for squeezing the wall, 5 m off the route's line: 26-60 kt lost at route s 81-96
+  // against nothing the pilot could see (tests/review-synesthesia-mirror-world.test.ts). The others are 18 m or more from that route.
+  [3595, 0.92, 1.8, 22, 'column'],
   [3750, -0.92, 1.8, 24, 'column'],
   [1980, -0.7, 2.2, 3, 'rock'], [2160, 0.7, 2.2, 3, 'rock'], [2420, 0.7, 2.4, 3, 'rock'], [2480, -0.7, 2.4, 3, 'rock'],
   [3470, 0.7, 2.2, 3, 'rock'],

@@ -12,6 +12,7 @@ import { createTouchControls, TOUCH_CSS, type TouchControls } from './TouchContr
 import { enterFullscreen, exitFullscreen, fullscreenAvailable, isFullscreen, WakeLockHolder } from './device';
 import { parseTouchOverride, readTouchEnv, TouchMode, type TouchEnv } from './detect';
 import { PhoneHaptics } from './haptics';
+import { gateTouchSource } from './gate';
 import { createInsetProbe, type InsetProbe } from './insets';
 import { prefsFromSettings } from './config';
 import { requestTiltPermission, screenAngleOf, TiltSteer, tiltSupported, type TiltPermission } from './tilt';
@@ -174,7 +175,7 @@ export function createTouchSystem(o: TouchSystemOptions): TouchSystem {
   };
   dispose.push(mode.onChange(applyRacing));
   const system: TouchSystem = {
-    mode, env, controller, source: controller, haptics, controls,
+    mode, env, controller, source: gateTouchSource(controller, () => mode.active), haptics, controls,
     ui: {
       get active(): boolean { return mode.active; },
       get deviceClass(): 'desktop' | 'tablet' | 'phone' { return mode.deviceClass; },

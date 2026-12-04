@@ -427,7 +427,9 @@ function levee(r: R, g: GeoBuilder, side: -1 | 1): void {
       if (y >= sea) continue;
       const [o0, y0] = profile[j - 1]!;
       const wl = y0 > sea ? o0 + (out - o0) * ((y0 - sea) / (y0 - y)) : o0;
-      profile[j] = [Math.max(-0.4, Math.min(out, wl - (sea - y) * 2.8)), y];
+      // (never further in than its own inner face: on a banked sea the side can lie deeper than the deck is high, and a foot
+      // turned in past that face stood proud of the wedge)
+      profile[j] = [Math.max(-0.3, Math.min(out, wl - (sea - y) * 2.8)), y];
     }
     profile.forEach(([out, y], j) => {
       const k = (i * P + j) * 3;

@@ -121,6 +121,23 @@ export const RAMP_BIG_AIR_ALIGN_COS = 0.9; // about 26 degrees
 export const RAMP_BIG_AIR_EDGE = 6; // m beyond the channel's half width
 export const RAMP_BIG_AIR_RUNOUT = 0.8; // s
 export const RAMP_BIG_AIR_SEARCH_STEPS = 3;
+/**
+ * 'planar' ramps (TrackLayout.rampLaunch): the surface hug is off while the hull climbs a deck faster than
+ * RAMP_HUG_OFF_RISE (m/s) and stays off until the next landing, or this long (s) after the last contact when the hull
+ * never leaves the water.
+ */
+export const RAMP_HUG_OFF_RISE = 1;
+export const RAMP_HUG_OFF_HOLD = 0.8;
+/**
+ * The launch ceiling of a 'planar' ramp: while a probe rests on the deck the vertical speed may not pass
+ * RAMP_PLANAR_MARGIN x the rate the deck rises under the hull + RAMP_PLANAR_SLACK (m/s), nor the speed the hull already
+ * had. The deck is continuous with the water at its foot, so this only catches the anti-penetration spring when a fast
+ * hull digs its bow into a steep face: the same ramp then throws every boat of every pilot as high as its slope and
+ * speed say (a hull at 134 kt on a 0.19 face left at 24 m/s in one run and 17 in the next before). It is proportional,
+ * so a low hop is never lifted to a fixed kick and a steep one is never held under its own face.
+ */
+export const RAMP_PLANAR_MARGIN = 1.2;
+export const RAMP_PLANAR_SLACK = 2.5;
 export const LAND_CLEAN_KEEP = 0.97;
 export const LAND_HEAVY_KEEP = 0.82;
 export const LAND_NOSE_KEEP = 0.62;

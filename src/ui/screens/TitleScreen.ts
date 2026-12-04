@@ -23,7 +23,9 @@ export const TITLE_CSS = /* css */ `
 .sw-title.is-in .sw-title__foot > * { animation: sw-fade .8s ease-out 1.2s both; }
 @keyframes sw-title-forge { 0% { opacity: 0; transform: scale(1.14) translateY(-14px); } 55% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 
-.sw-title__tag { position: relative; margin-top: -12px; display: flex; align-items: center; gap: 16px; padding: 10px 44px;
+.sw-title__tag { position: relative; margin-top: -12px; display: flex; align-items: center; justify-content: center; gap: 6px 16px; padding: 10px 44px;
+  /* six courses are wider than the stage: the list wraps to a second row instead of running off both edges */
+  flex-wrap: wrap; max-width: min(1120px, calc(100% - 96px));
   font-size: 17px; font-weight: 700; letter-spacing: .32em; text-transform: uppercase; color: var(--sw-ink); white-space: nowrap;
   text-shadow: 0 1px 0 rgba(0,0,0,.75), 0 0 12px rgba(0,0,0,.85); }
 /* The plate behind the text fades out on all four edges so it reads as part of the logo lockup, not a caption bar. */
@@ -35,6 +37,7 @@ export const TITLE_CSS = /* css */ `
 .sw-title__tag::before, .sw-title__tag::after { content: ""; position: absolute; top: 50%; height: 1px; width: 120px; }
 .sw-title__tag::before { right: 100%; background: linear-gradient(90deg, transparent, var(--sw-cyan)); }
 .sw-title__tag::after { left: 100%; background: linear-gradient(270deg, transparent, var(--sw-cyan)); }
+.sw-title__course { display: inline-flex; align-items: center; gap: 16px; }
 .sw-title__dot { width: 7px; height: 7px; background: var(--sw-cyan); transform: rotate(45deg); box-shadow: 0 0 8px var(--sw-cyan); flex: none; }
 
 .sw-title__prompt { position: absolute; left: 50%; bottom: 128px; width: 760px; margin-left: -380px; display: flex; flex-direction: column; align-items: center; gap: 12px;
@@ -78,7 +81,8 @@ export function createTitleScreen(ctx: UIContext): TitleScreen {
     el('span', { class: 'sw-title__tagbg' }),
     el('span', { class: 'sw-badge' }, 'PHASE II'),
     // every course that can be raced, in catalog order
-    ...TRACKS.filter((t) => t.playable).flatMap((t) => [el('span', { class: 'sw-title__dot' }), el('span', {}, t.name)]));
+    // (a diamond stays with its course name when the list wraps)
+    ...TRACKS.filter((t) => t.playable).map((t) => el('span', { class: 'sw-title__course' }, el('span', { class: 'sw-title__dot' }), el('span', {}, t.name))));
   const top = el('div', { class: 'sw-title__top' }, emblemBox, tag);
 
   const chev = (): HTMLElement => el('span', { class: 'sw-title__chev' }, el('i', {}, '▶'), el('i', {}, '▶'), el('i', {}, '▶'));

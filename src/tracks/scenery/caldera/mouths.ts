@@ -1,9 +1,9 @@
 /**
  * CALDERA ABYSS, THE DOORWAY MOUTHS (the secret routes' windows in the main's wall): the terrain style cuts the generic wall face of the
- * main over `calderaSecretMouths()` (a little over 60 m of the main's wall, on the side of each level route); this module is the rock
- * that stands in its place: a basalt face with an arched opening where the route's DoorwayDef lets the human's boat through, a thick
- * ring of jointed stones and stepped piers round the opening, buttresses of unlike depth and height over the face, and caged lamps
- * (the main's edge colour of that side) hanging from the ring.
+ * main over `calderaSecretMouths()` (the doorway window and whatever of the wall beside it the route's water takes, on the side of each
+ * level route); this module is the rock that stands in its place: a basalt face with an arched opening exactly where the route's
+ * DoorwayDef lets the human's boat through, a thick ring of jointed stones and stepped piers round the opening, buttresses of unlike
+ * depth and height over the face, and caged lamps (the main's edge colour of that side) hanging from the ring.
  *
  * The Toppled Rig's doorway is shut until the rig collapses (the physics window opens with the catastrophe): behind the steel frame of
  * the mine's old loading portal lies a rockfall that is drawn until the impact, so a window in the rock is only ever there when the boat
@@ -37,8 +37,6 @@ export interface MouthPlan {
   /** The stretch of the main's wall the face stands for (the terrain's cut). */
   s0: number;
   s1: number;
-  /** The stretch the opening itself stands in. */
-  core: { s0: number; s1: number };
   /** The doorway's window along the main (the DoorwayDef), or null when the route has none. */
   door: { s0: number; s1: number } | null;
   /** Height of the opening over the water (m). */
@@ -52,6 +50,20 @@ export interface MouthInfo extends MouthPlan { pieces: number; crest: number; st
 let lastInfo: MouthInfo[] = [];
 /** What the last build made (tests). */
 export const mouthsInfo = (): readonly MouthInfo[] => lastInfo;
+
+/**
+ * Metres of plain rock face kept at each end of the doorway window, where the foot of the arch comes down. The window is the route's
+ * DoorwayDef (layouts/secretMouth.ts), so the arch spans the whole window less this seam: a hull is never let through where rock is
+ * drawn, and no opening is drawn where the wall is closed.
+ */
+export const ARCH_SEAM_M = 1;
+
+/** The part of the main's wall the arch opens, main distance, or null when the mouth has no doorway or is too short for an arch. */
+export function archRange(p: Pick<MouthPlan, 's0' | 's1' | 'door'>): { s0: number; s1: number } | null {
+  if (!p.door || !(p.door.s1 > p.s0 && p.door.s0 < p.s1)) return null;
+  const a = { s0: Math.max(p.s0 + ARCH_SEAM_M, p.door.s0 + ARCH_SEAM_M), s1: Math.min(p.s1 - ARCH_SEAM_M, p.door.s1 - ARCH_SEAM_M) };
+  return a.s1 - a.s0 > 6 ? a : null;
+}
 
 /** Lean of the generic basalt face (tan), as terrainStyle's basalt() sets it. */
 const LEAN = 0.035;
@@ -67,7 +79,7 @@ export function mouthPlans(ctx: { layout: TrackLayout }): MouthPlan[] {
     const door = ctx.layout.branches[branch]!.doorway;
     const tunnel = ctx.layout.tunnels.find((t) => t.branch === branch);
     out.push({
-      key: m.key, branch, side: m.side, s0: m.s0, s1: m.s1, core: { s0: m.core0, s1: m.core1 },
+      key: m.key, branch, side: m.side, s0: m.s0, s1: m.s1,
       door: door ? { s0: door.s0, s1: door.s1 } : null,
       openH: clamp(tunnel ? tunnel.height * 0.7 : 16, 10, 22),
       event: def.key === 'rig',
@@ -218,22 +230,6 @@ function reveal(ctx: BuildContext, g: GeoBuilder, side: -1 | 1, a: number, b: nu
     }
   }
   g.grid(rows, 3, pts, { flip: side > 0, waterYs: wys });
-}
-
-/**
- * The opening reaches as far each way as the hidden route's water cuts into the face: from `from` (the arch's own end) toward `to`
- * (the end of the cut), the last distance at which a face standing to the water would stand in that route.
- */
-function archEnd(ctx: BuildContext, side: -1 | 1, from: number, to: number, ends: Ends): number {
-  const dir = Math.sign(to - from);
-  let end = from;
-  for (let s = from; (to - s) * dir > 1; s += dir * 0.5) {
-    const f = site(ctx, s, 0, 0);
-    const p = site(ctx, s, side * (f.halfWidth + faceOut(ctx, side, s, 2, ends)), 2);
-    // (and a little beyond: the face over the arch's foot is still low enough there to be in a boat's way)
-    if (blocksRoute(ctx, p.x, p.y, p.z, -1.8)) end = s + dir * 4;
-  }
-  return end;
 }
 
 /** The opening: a half ellipse over main distance [a, b], `openH` high, in the face of the cut `ends`. */
@@ -580,17 +576,16 @@ export const mouthsModule: SceneryModule = (ctx) => {
     let pieces = 0;
     let studs = 0;
     let columns = 0;
-    let a = p.door ? Math.max(p.core.s0 + 4, p.door.s0) : 0;
-    let b = p.door ? Math.min(p.core.s1 - 4, p.door.s1) : 0;
-    if (p.door) { a = archEnd(ctx, p.side, a, p.s0, ends); b = archEnd(ctx, p.side, b, p.s1, ends); }
-    if (p.door && b - a > 6) {
+    const span = archRange(p);
+    if (span) {
+      const { s0: a, s1: b } = span;
       const d: Door = { side: p.side, a, b, sc: (a + b) / 2, half: (b - a) / 2, openH: p.openH, ends };
       const arch = (s: number): number => archY(d, s);
       faceGrid(ctx, face(), p.side, p.s0, a, () => 0, 0, ends);
-      if (p.s1 - b > 0.5) faceGrid(ctx, face(), p.side, b, p.s1, () => 0, 0, ends);
+      faceGrid(ctx, face(), p.side, b, p.s1, () => 0, 0, ends);
       faceGrid(ctx, face(), p.side, a, b, arch, 0, ends);
       reveal(ctx, face(), p.side, a, b, arch, 6, ends);
-      pieces = p.s1 - b > 0.5 ? 3 : 2;
+      pieces = 3;
       columns = archStones(ctx, d, rnd, p.event) + buttresses(ctx, p.side, ends, d, rnd);
       const col = p.side < 0 ? PAL.left : PAL.right;
       if (p.event) {
