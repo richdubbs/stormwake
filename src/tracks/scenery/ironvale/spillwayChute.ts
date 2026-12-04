@@ -5,7 +5,8 @@
  * crenellated cap teeth (decor-only baffle blocks). Everything stands at |u| >= halfWidth (never in the racing channel).
  */
 import * as THREE from 'three/webgpu';
-import type { GeoBuilder } from '../kit/GeoBuilder';
+import { xf, type GeoBuilder } from '../kit/GeoBuilder';
+import { spillRows } from '../solaris/plungeWater';
 import { fbm3 } from '../kit/noise';
 import { EMI, PLATEAU, clamp, lerp, loft, post, smooth, strut, type Sw } from './spillwayKit';
 
@@ -143,7 +144,7 @@ export function buildChute(sw: Sw): void {
       const g = dark(prof.x(rows[a]!), prof.z((rows[a]! + rows[b]!) / 2));
       ribbon(g, a, b, () => -0.9, (k) => 1.4 + 2.6 * fbm3(rows[k]! * 0.04 + side * 9, 3.1, 0.7, 3), 0.5);
       for (const f of [0.34, 0.66]) {
-        ribbon(g, a, b, (k) => f * (hAbove(k) - 2.4) - 0.1, (k) => f * (hAbove(k) - 2.4) + 0.12, 0.49);
+        ribbon(g, a, b, (k) => f * (hAbove(k) - 2.4) - 0.04, (k) => f * (hAbove(k) - 2.4) + 0.07, 0.49);
       }
       // hazard stripe along the walkway kerb (flat on the cap)
       const hz = hazard(prof.x(rows[a]!), prof.z((rows[a]! + rows[b]!) / 2));
@@ -168,32 +169,24 @@ export function buildChute(sw: Sw): void {
       const open = inGap(sw, side, s, 6);
       const outX = prof.rxAt(s) * side;
       if (isJoint && !open && s > S_START + 1 && s < S_END - 1) {
-        // pilaster: a slender buttress on the joint (its front stays outside the channel edge)
+        // pilaster: a slender buttress on the joint (its front stays outside the channel edge), stepped at foot and head
         conc(x, z).boxAt(x + outX * 0.34, water + (H - 3.9) / 2, z, 0.42, H - 0.3, 1.7);
-        carbon(x, z).boxAt(x + outX * 0.1, water + (H - 3.9) / 2, z, 0.08, H - 0.6, 0.26);
+        dark(x, z).boxAt(x + outX * 0.31, water + 0.2, z, 0.46, 3.4, 2.1);
         if (dens >= 0.7) conc(x, z).boxAt(x + outX * 0.3, water + H - 2.3, z, 0.5, 0.4, 2.3);
-        // weep slot between joints (grated drain) and abrasion pits near the waterline
-        carbon(x, z).boxAt(x + outX * 0.46, water + 2.9, z + 6.0, 0.06, 0.4, 1.8);
-        if (dens >= 0.7 && rnd() < 0.7) dark(x, z).boxAt(x + outX * 0.5, water + 0.4 + rnd() * 2.6, z + (rnd() - 0.2) * 8, 0.05, 0.4 + rnd() * 0.5, 0.7 + rnd() * 1.1);
-        // rain streaks hanging from the cornice
-        const streaks = Math.max(1, Math.round(2 * dens));
-        for (let k = 0; k < streaks; k++) {
-          const len = 4 + rnd() * Math.max(2, H - 8);
-          dark(x, z).boxAt(x + outX * 0.505, water + H - 1.5 - len / 2, z + (rnd() - 0.5) * 9, 0.04, len, 0.5 + rnd() * 0.5);
-        }
+        bayDressing(sw, W, side, i, s, H, rnd, dens);
+      }
+      if (isJoint && !open && s > S_START + 1 && s < S_END - 1) {
         // slab joint across the walkway and a grated drain in it
-        if (!open) {
-          const a = W(s, 0.2, top + 0.02);
-          const b = W(s, 3.0, top + 0.02);
-          loft(dark(x, z), 2, 2, (ii, j, o) => {
-            const p = j === 0 ? a : b;
-            o[0] = p[0]; o[1] = p[1]; o[2] = p[2] + (ii === 0 ? -0.12 : 0.12);
-          }, { flip: side < 0 });
-          const g1 = W(s, 1.2, top + 0.03);
-          loft(carbon(x, z), 2, 2, (ii, j, o) => {
-            o[0] = g1[0] + (j === 0 ? -0.5 : 0.5) * prof.rxAt(s) * side; o[1] = g1[1]; o[2] = g1[2] + (ii === 0 ? 1.0 : 2.4);
-          }, { flip: side < 0 });
-        }
+        const a = W(s, 0.2, top + 0.02);
+        const b = W(s, 3.0, top + 0.02);
+        loft(dark(x, z), 2, 2, (ii, j, o) => {
+          const p = j === 0 ? a : b;
+          o[0] = p[0]; o[1] = p[1]; o[2] = p[2] + (ii === 0 ? -0.12 : 0.12);
+        }, { flip: side < 0 });
+        const g1 = W(s, 1.2, top + 0.03);
+        loft(carbon(x, z), 2, 2, (ii, j, o) => {
+          o[0] = g1[0] + (j === 0 ? -0.5 : 0.5) * prof.rxAt(s) * side; o[1] = g1[1]; o[2] = g1[2] + (ii === 0 ? 1.0 : 2.4);
+        }, { flip: side < 0 });
       }
       // handrail posts, lamp posts and crenellated cap teeth
       if (!open && s < S_END - 1) {
@@ -222,5 +215,113 @@ export function buildChute(sw: Sw): void {
         }
       }
     }
+  }
+}
+
+type WallPoint = (s: number, off: number, y: number) => [number, number, number];
+
+/** A flat plate on the lining between two (s, y) edges: `lo` and `hi` are [sFrom, sTo, absolute y]. Two triangles. */
+function plate(
+  sw: Sw, W: WallPoint, g: GeoBuilder, side: 1 | -1, off: number, lo: readonly [number, number, number], hi: readonly [number, number, number],
+): void {
+  loft(g, 2, 2, (i, j, o) => {
+    const e = j === 0 ? lo : hi;
+    const w = W(i === 0 ? e[0] : e[1], off, sw.prof.water(i === 0 ? e[0] : e[1]) + e[2]);
+    o[0] = w[0]; o[1] = w[1]; o[2] = w[2];
+  }, { flip: side < 0 });
+}
+
+/**
+ * What happens in one bay of the lining, joint to joint: the waterline guide lights that mark the route edge, repair panels,
+ * drain pipes that bleed rust (some still running), lit inspection-gallery windows, painted depth gauges and tapered rain
+ * stains. Everything is within 0.5 m of the lining, outside the channel edge.
+ */
+function bayDressing(sw: Sw, W: WallPoint, side: 1 | -1, i: number, s: number, H: number, rnd: () => number, dens: number): void {
+  const { ctx, prof } = sw;
+  const full = dens >= 0.7;
+  const mid = s + 6;
+  const at = (ss: number, off: number, h: number): [number, number, number] => W(ss, off, prof.water(ss) + h);
+  const c = at(mid, 0.5, 0);
+  const x = c[0];
+  const z = c[2];
+  const outX = prof.rxAt(mid) * side;
+  const kind = (i * 7 + (side > 0 ? 3 : 0)) % 6;
+  const surf = (k: 'concrete' | 'darkConcrete' | 'carbon' | 'rustSteel' | 'paintedSteel' | 'hazard'): GeoBuilder => ctx.kit.surface(k, x, z, k === 'concrete' || k === 'rustSteel');
+
+  // route edge: a run of sodium marker lamps just over the waterline, two to a bay, proud of the lining and its wet lip
+  for (const ds of [1.6, 7.6]) {
+    const lamp = ctx.kit.emissive(EMI.amber[0], EMI.amber[1], x, z);
+    plate(sw, W, lamp, side, 0.03, [s + ds, s + ds + 2.4, 3.1], [s + ds, s + ds + 2.4, 3.5]);
+    // its hood, from the lamp face back to the lining
+    loft(surf('rustSteel'), 2, 2, (k, j, o) => {
+      const ss = s + ds - 0.15 + k * 2.7;
+      const w = W(ss, j === 0 ? 0.0 : 0.56, prof.water(ss) + 3.55);
+      o[0] = w[0]; o[1] = w[1]; o[2] = w[2];
+    }, { flip: side > 0 });
+  }
+
+  // bolted steel repair plates and poured concrete patches break up the lining
+  if (kind === 1 && H > 13) {
+    const y0 = H * (0.34 + rnd() * 0.1);
+    const ds = 2 + rnd() * 3;
+    plate(sw, W, surf('paintedSteel'), side, 0.5, [s + ds, s + ds + 5.2, y0], [s + ds, s + ds + 5.2, y0 + 4.2]);
+    plate(sw, W, surf('hazard'), side, 0.47, [s + ds, s + ds + 5.2, y0 + 4.2], [s + ds, s + ds + 5.2, y0 + 4.65]);
+    const l = at(s + ds + 2.6, 0.3, y0 + 5.1);
+    ctx.kit.emissive(EMI.amber[0], EMI.amber[1], x, z).boxAt(l[0], l[1], l[2], 0.35, 0.3, 0.7);
+  }
+  if (kind === 4) {
+    const y0 = H * 0.52;
+    plate(sw, W, surf('concrete'), side, 0.49, [s + 1.4, s + 10.4, y0], [s + 1.4, s + 10.4, Math.min(H - 3, y0 + H * 0.24)]);
+  }
+
+  // drain pipe with a flange and the rust it has bled down the wall; every other one still runs
+  if (kind === 0 || kind === 3 || (full && kind === 5)) {
+    const h = 4.6 + rnd() * Math.max(1, H * 0.22);
+    const ds = 3.5 + rnd() * 5;
+    const mouth = at(s + ds, 0.28, h);
+    const pipe = surf('rustSteel');
+    pipe.cyl(xf(mouth[0] + outX * 0.12, mouth[1], mouth[2], 1, 1, 1, 0, 0, Math.PI / 2), 0.55, 0.55, 0.6, 8, 'both');
+    surf('carbon').cyl(xf(mouth[0] - outX * 0.2, mouth[1], mouth[2], 1, 1, 1, 0, 0, Math.PI / 2), 0.36, 0.36, 0.08, 8, 'both');
+    plate(sw, W, pipe, side, 0.515, [s + ds - 0.12, s + ds + 0.3, 0.6], [s + ds - 0.75, s + ds + 0.75, h - 0.4]);
+    if (kind === 3) {
+      const rows = spillRows(mouth[0] - outX * 0.22, mouth[1] - 0.15, mouth[2], -outX, 0, h - 0.2, 0.35 / Math.sqrt((2 * h) / 9.81), 0.34, full ? 8 : 5);
+      sw.water.fall(rows, 0, 1, [-outX, 0.2, 0], 0.5, 0.5, 0);
+      sw.patches.patch(mouth[0] - outX * 1.1, prof.water(s + ds) + 0.18, mouth[2], -outX, 0, 2.2, s * 0.17);
+    }
+  }
+
+  // inspection gallery: a run of small lit windows under a steel hood
+  if (kind === 2 && H > 14) {
+    const h = H * 0.62;
+    plate(sw, W, surf('carbon'), side, 0.5, [s + 1.8, s + 10.2, h - 0.35], [s + 1.8, s + 10.2, h + 1.75]);
+    const n = full ? 4 : 3;
+    for (let k = 0; k < n; k++) {
+      const a = s + 2.2 + (k / n) * 7.8;
+      const lit = rnd() < 0.72;
+      plate(sw, W, lit ? ctx.kit.emissive('#ffc46a', 1.7, x, z) : surf('paintedSteel'), side, 0.47, [a, a + 7.8 / n - 0.55, h], [a, a + 7.8 / n - 0.55, h + 1.35]);
+    }
+    const hood = at(mid, 0.3, h + 2.0);
+    surf('paintedSteel').boxAt(hood[0], hood[1], hood[2], 0.55, 0.22, 9.0);
+    const sill = at(mid, 0.34, h - 0.55);
+    surf('concrete').boxAt(sill[0], sill[1], sill[2], 0.45, 0.3, 9.0);
+  }
+
+  // painted depth gauge: a white-on-black staff with metre ticks, and a floodlamp over it
+  if (kind === 5 && s % 2 < 1.01) {
+    plate(sw, W, surf('carbon'), side, 0.5, [s + 4.6, s + 7.0, 0.4], [s + 4.6, s + 7.0, 9.4]);
+    for (let k = 0; k < 8; k++) {
+      const long = k % 2 === 0;
+      plate(sw, W, surf('hazard'), side, 0.48, [s + 4.85, s + (long ? 6.75 : 5.8), 1.4 + k], [s + 4.85, s + (long ? 6.75 : 5.8), 1.72 + k]);
+    }
+    const l = at(s + 5.8, 0.25, 10.1);
+    ctx.kit.emissive(EMI.flood[0], EMI.flood[1], x, z).boxAt(l[0], l[1], l[2], 0.4, 0.28, 1.5);
+  }
+
+  // rust weeping from the cornice anchors: tapered tongues, never two bays alike
+  if (kind !== 2 && rnd() < (full ? 0.75 : 0.4)) {
+    const ds = 1.5 + rnd() * 9;
+    const w = 0.3 + rnd() * 0.6;
+    const len = 2.5 + rnd() * Math.max(2, H * 0.3);
+    plate(sw, W, surf('rustSteel'), side, 0.535, [s + ds - w * 0.05, s + ds + w * 0.08, H - 1.5 - len], [s + ds - w / 2, s + ds + w / 2, H - 1.5]);
   }
 }
