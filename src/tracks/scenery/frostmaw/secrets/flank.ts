@@ -262,9 +262,10 @@ function flutes(ctx: BuildContext, clear: Clearance, room: Room, shell: ShellOpt
       });
     }
   }
-  const sparse = ctx.quality === 'low' ? 2 : ctx.quality === 'medium' ? 1.45 : 1;
+  // (the low preset keeps only the broken wall ends: the gorge is seen on one lap and its triangles are near the ceiling there)
+  const sparse = ctx.quality === 'medium' ? 1.45 : 1;
   const free = (x: number, y: number, z: number, s: number, r: number): boolean => !clear.blockedByOthers(x, y, z, r, room.branch, s);
-  for (const side of [-1, 1] as const) {
+  for (const side of ctx.quality === 'low' ? [] : [-1, 1] as const) {
     let k = side > 0 ? 0 : 1;
     for (let s = 5 + rnd() * 5; s < room.length - 6; s += (5.5 + rnd() * 5) * sparse, k++) {
       ctx.spline.sampleAt(room.branch, s, 0, q);
