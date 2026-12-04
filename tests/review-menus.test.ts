@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { TITLE_CSS } from '../src/ui/screens/TitleScreen';
 import { PHONE_MENUS_CSS } from '../src/ui/touch/phoneMenus';
+import { layoutWord } from '../src/ui/art/emblem';
 import { TRACKS } from '../src/tracks/trackCatalog';
 import { MODE_TABS, championshipRoundRange, parText, tourCourses, tourCoursesText } from '../src/ui/art/trackCardInfo';
 import { TRACK_CARD_SCENES } from '../src/ui/art/trackCards';
@@ -36,6 +37,19 @@ describe('the title screen', () => {
     const rule = PHONE_MENUS_CSS.match(/\.sw-title__emblem \{([^}]*)\}/)?.[1] ?? '';
     expect(rule).toMatch(/(?:^|[\s;])scale:\s*\.\d+/);
     expect(rule.replace(/transform-origin:[^;]*;?/g, '')).not.toMatch(/transform:/);
+  });
+
+  it('keeps the course line, with PHASE II on its left end, clear of the foot of the S on a portrait phone', () => {
+    const num = (css: string, re: RegExp): number => Number(css.match(re)?.[1] ?? NaN);
+    const emblem = PHONE_MENUS_CSS.match(/\.sw-title__emblem \{([^}]*)\}/)?.[1] ?? '';
+    const tag = PHONE_MENUS_CSS.match(/\.sw-title__tag \{([^}]*)\}/)?.[1] ?? '';
+    // the emblem as createEmblem(860) sizes it: the letters are 860 px wide, with a 40 unit margin all round them
+    const { x0, y0, x1, y1 } = layoutWord().bounds;
+    const k = 860 / (x1 - x0);
+    const boxHeight = (y1 - y0 + 80) * k;
+    const lettersFoot = num(emblem, /scale:\s*(\.\d+)/) * (40 + y1 - y0) * k;
+    const badgeTop = boxHeight + num(emblem, /margin-bottom:\s*(-?\d+)px/) + num(tag, /margin-top:\s*(\d+)px/) + num(tag, /padding:\s*(\d+)px/);
+    expect(badgeTop - lettersFoot).toBeGreaterThanOrEqual(12);
   });
 });
 
