@@ -139,7 +139,7 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
 
   for (const side of [-1, 1] as const) {
     // damp band: dark wet concrete with a ragged upper edge above the capping beam
-    const step = 5 / Math.min(1, dens + 0.25);
+    const step = 6 / Math.min(1, dens + 0.25);
     let hiPrev = 1.4;
     for (let s = opt.s0; s < opt.s1 - 1; s += step) {
       const hiNext = 0.5 + rnd() * rnd() * 3.4;
@@ -147,10 +147,9 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
       const a = hiPrev;
       hiPrev = hiNext;
       if (opt.skip?.(s, side)) continue;
-      drape(3, 2, side, (r, c) => {
+      drape(2, 2, side, (r, c) => {
         const hi = c === 0 ? a : hiNext;
-        const h = r === 0 ? 2.45 : r === 1 ? 2.9 + hi * 0.45 : 3.2 + hi;
-        return [c === 0 ? s : s1, h, run([0.003, 0.006, 0.008], r === 0 ? 0.72 : r === 1 ? 0.46 : 0)];
+        return [c === 0 ? s : s1, r === 0 ? 2.45 : 3.4 + hi, run([0.003, 0.006, 0.008], r === 0 ? 0.76 : 0)];
       });
     }
     // rust weeping from anchors and joints; now and then a pale lime run
@@ -161,16 +160,45 @@ export function buildWallDressing(ctx: BuildContext, canyon: Canyon, paint: Wall
       const bottom = Math.max(2.5, top - 4 - rnd() * 11);
       const w = 0.35 + rnd() * rnd() * 2.6;
       const lime = rnd() < 0.16;
-      const rgb: readonly [number, number, number] = lime ? [0.075, 0.095, 0.1] : rnd() < 0.5 ? [0.105, 0.036, 0.008] : [0.062, 0.022, 0.006];
-      const alpha = lime ? 0.34 : 0.55 + rnd() * 0.3;
+      const rgb: readonly [number, number, number] = lime ? [0.13, 0.165, 0.175] : rnd() < 0.5 ? [0.17, 0.056, 0.011] : [0.095, 0.03, 0.007];
+      const alpha = lime ? 0.4 : 0.68 + rnd() * 0.26;
       const lean = (rnd() - 0.5) * 0.6;
-      const ok = drape(4, 3, side, (r, c) => {
-        const t = r / 3; // 0 top .. 1 foot
+      const ok = drape(3, 3, side, (r, c) => {
+        const t = r / 2; // 0 top .. 1 foot
         const half = (w / 2) * (1 - 0.55 * t);
-        return [s + lean * t + (c - 1) * half, top + (bottom - top) * t, run(rgb, c === 1 ? alpha * (r === 3 ? 0 : 1 - 0.5 * t) : 0)];
+        return [s + lean * t + (c - 1) * half, top + (bottom - top) * t, run(rgb, c === 1 ? alpha * (r === 2 ? 0 : 1 - 0.4 * t) : 0)];
       });
       if (ok) stats.streaks++;
     }
+  }
+
+  // the concrete was poured in lifts: two long dark joints with a pale lip, which give the tall faces a scale
+  for (const side of [-1, 1] as const) {
+    for (const lift of [10.8, 16.9]) {
+      const step = 9 / Math.min(1, dens + 0.25);
+      for (let s = opt.s0; s < opt.s1 - 2; s += step) {
+        if (opt.skip?.(s, side)) continue;
+        const s1 = Math.min(opt.s1, s + step);
+        // pale lip on top fading down into the shadow of the joint
+        drape(2, 2, side, (r, c) => [
+          c === 0 ? s : s1, lift + (r === 0 ? -0.22 : 0.2),
+          r === 0 ? run([0.002, 0.004, 0.006], 0.8) : [0.028, 0.038, 0.046, 0.14],
+        ]);
+      }
+    }
+  }
+
+  // painted flood-level gauges: a white post of metre ticks with an amber danger tick every fifth
+  for (let s = opt.s0 + 62, i = 0; s < opt.s1 - 30; s += 168 / Math.min(1, dens + 0.25), i++) {
+    const side: -1 | 1 = i % 2 === 0 ? 1 : -1;
+    if (opt.skip?.(s, side)) continue;
+    for (let m = 0; m <= 12; m++) {
+      const major = m % 5 === 0;
+      const len = major ? 2.9 : 1.5;
+      const rgb: readonly [number, number, number] = major ? [0.42, 0.17, 0.02] : [0.2, 0.25, 0.27];
+      drape(2, 2, side, (r, c) => [s + (c === 0 ? 0 : len), 3.5 + m * 1.05 + (r === 0 ? 0 : major ? 0.42 : 0.24), run(rgb, 0.85)]);
+    }
+    drape(5, 2, side, (r, c) => [s - 0.45 + c * 0.3, 3.4 + r * 3.2, run([0.2, 0.25, 0.27], 0.8)]);
   }
 
   // sodium work lamps, alternating banks, each with its pool down the wet wall

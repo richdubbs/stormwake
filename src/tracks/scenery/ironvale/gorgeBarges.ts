@@ -94,6 +94,17 @@ function buildBarge(ctx: BuildContext, canyon: Canyon, s: number, side: -1 | 1, 
       const x = -SL / 2 + 1.5 + (i * (SL - 3)) / 3;
       conc.prism(SF.m(x, 0, 0, 1, 1, 1, -Math.PI / 2), [-EMBED, -1.4, 3.2, -1.4, -EMBED, -3.6], 1.0);
     }
+    // what holds it up must read from the water: hazard nosing, steel knee braces to the face (all of it stays more than
+    // 6 m over the water) and work lamps under the rim beam
+    hazard.box(SB(0, -1.3, SLAB_D - 0.02, SL - 0.4, 0.42, 0.12));
+    const knee = Math.max(2.0, Math.min(5.1, SHELF_H - 6.6));
+    for (let i = 0; i <= 4; i++) {
+      const x = -SL / 2 + 1 + (i * (SL - 2)) / 4;
+      member(steel, SF.base, x, -1.85, SLAB_D - 0.9, x, -knee, 0.15, 0.42, 0.42);
+      member(steel, SF.base, x, -1.85, SLAB_D * 0.45, x, -knee * 0.62, SLAB_D * 0.16, 0.24, 0.24);
+      steel.box(SB(x, -knee + 0.15, 0.15, 0.9, 0.9, 0.35));
+    }
+    for (let i = 0; i < 4; i++) sink.emissive('#ffb347', 2.6).box(SB(-SL / 2 + 4 + (i * (SL - 8)) / 3, -1.98, SLAB_D - 0.45, 0.8, 0.18, 0.34));
     // tie rods from the outer rim up to anchor plates in the wall, outside the hull footprint
     for (const sg of [-1, 1]) {
       const x = sg * (SL / 2 - 0.8);

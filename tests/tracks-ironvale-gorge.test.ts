@@ -112,11 +112,13 @@ const medium = build('medium');
 afterAll(() => { ultra.dispose(); medium.dispose(); });
 
 describe('ironvale gorge: budgets and registrations', () => {
-  it('stays within 80k triangles at ultra and about half-plus at medium', () => {
+  // raised from 80k by 10% for the art pass: 1.2 km of bare canyon wall gained a corrugated sheet-pile edge (the route
+  // edge, both banks), draped lamp pools and rust runs, and two pairs of penstocks per side of the bridge
+  it('stays within 88k triangles at ultra and about half-plus at medium', () => {
     const u = ultra.kitTris + ultra.dynTris;
     const m = medium.kitTris + medium.dynTris;
     expect(u).toBeGreaterThan(30000);
-    expect(u).toBeLessThanOrEqual(80000);
+    expect(u).toBeLessThanOrEqual(88000);
     expect(m).toBeLessThan(u * 0.72);
     expect(m).toBeGreaterThan(15000);
   });

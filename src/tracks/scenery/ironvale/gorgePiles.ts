@@ -42,18 +42,18 @@ export interface RevetmentStats {
 const TOP = 2.15;
 const CAP_H = 0.46;
 const FOOT = -1.4;
-const CAP_FRONT = -0.18;
+const CAP_FRONT = -0.2;
 const CAP_BACK = 0.95;
-const PILE_FRONT = -0.12;
-const PILE_BACK = 0.34;
+const PILE_FRONT = -0.19;
+const PILE_BACK = -0.015;
 
 interface Station { s: number; x: number; z: number; rx: number; rz: number; y: number; hw: number; ok: boolean; bay: boolean }
 
 export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, opt: RevetmentOptions, stats: RevetmentStats): void {
   const coarse = ctx.q.density < 0.75;
-  const k = coarse ? 1.5 : 1;
+  const k = coarse ? 1.45 : 1;
   // one corrugation: front flange, web back, rear flange, web out
-  const steps = [1.45 * k, 0.45 * k, 1.45 * k, 0.45 * k];
+  const steps = [1.95 * k, 0.6 * k, 1.95 * k, 0.6 * k];
   const offs = [PILE_FRONT, PILE_FRONT, PILE_BACK, PILE_BACK];
   const rnd = ctx.rng(`gorge:piles:${side}:${Math.round(opt.s0)}`);
   const f = {} as TrackFrame;
@@ -113,7 +113,8 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
     if (prev.ok && cur.ok) {
       const o0 = offs[phase]!;
       const o1 = offs[(phase + 1) % 4]!;
-      quad(opt.sink.surface(kind, cur.x, cur.z), prev, o0, FOOT, o0, top, cur, o1, FOOT, o1, top, face);
+      // the recessed webs are the darker coated steel, so the corrugation reads from a long way off
+      quad(opt.sink.surface(phase === 2 ? 'paintedSteel' : kind, cur.x, cur.z), prev, o0, FOOT, o0, top, cur, o1, FOOT, o1, top, face);
       stats.panels++;
       stats.proud = Math.max(stats.proud, -o0, -o1);
       if (stats.samples.length < 6000 && phase === 0) stats.samples.push(cur.x + cur.rx * side * (cur.hw + o1), cur.y, cur.z + cur.rz * side * (cur.hw + o1), cur.s, side);
@@ -136,13 +137,12 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
           quad(hz, capPrev, o, y0 + 0.04, o, y1 - 0.04, cur, o, y0 + 0.04, o, y1 - 0.04, face);
         }
         if (cur.s >= lampAt) {
-          lampAt = cur.s + (coarse ? 34 : 25);
+          lampAt = cur.s + (coarse ? 48 : 33);
           const u = side * (cur.hw + 0.12);
           const yaw = Math.atan2(cur.rx, cur.rz) + Math.PI / 2;
           const x = cur.x + cur.rx * u;
           const z = cur.z + cur.rz * u;
-          opt.sink.surface('paintedSteel', x, z).boxAt(x, cur.y + y1 + 0.11, z, 0.3, 0.22, 0.5, yaw);
-          opt.sink.emissive(opt.lamp[0], opt.lamp[1], x, z).boxAt(x, cur.y + y1 + 0.32, z, 0.24, 0.2, 0.36, yaw);
+          opt.sink.emissive(opt.lamp[0], opt.lamp[1], x, z).boxAt(x, cur.y + y1 + 0.14, z, 0.26, 0.28, 0.4, yaw);
           stats.lamps++;
         }
       }

@@ -51,7 +51,7 @@ export function buildGorgeDetailed(ctx: Parameters<SceneryModule>[0]): GorgeHand
   for (const side of [-1, 1] as const) buildRevetment(ctx, canyon, side, { s0: GORGE_S0 + 4, s1: GORGE_S1 + 4, sink, lamp: lampTone }, revetment);
   const paint = new WallPaint();
   const dressing = buildWallDressing(ctx, canyon, paint, {
-    s0: GORGE_S0 + 8, s1: GORGE_S1 - 6, sink, lamp: lampTone, lampStep: 33, streakStep: 11,
+    s0: GORGE_S0 + 8, s1: GORGE_S1 - 6, sink, lamp: lampTone, lampStep: 33, streakStep: 12.5,
     skip: (s, side) => Math.abs(s - BRIDGE.s) < 12 || PENSTOCK_SITES.some(([ps, pside]) => pside === side && Math.abs(s - ps) < 9),
   });
   const penstocks = buildPenstocks(ctx, canyon, sink, paint, lampTone);

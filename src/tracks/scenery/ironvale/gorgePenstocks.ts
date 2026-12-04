@@ -23,7 +23,7 @@ export interface PenstockStats { pairs: number; /** [s, side, lowest height over
 
 export function buildPenstocks(ctx: BuildContext, canyon: Canyon, sink: RevetmentSink, paint: WallPaint, lamp: readonly [string, number]): PenstockStats {
   const stats: PenstockStats = { pairs: 0, placed: [] };
-  const seg = ctx.q.density >= 0.75 ? 10 : 7;
+  const seg = ctx.q.density >= 0.75 ? 9 : 7;
   const f = {} as TrackFrame;
   const e = {} as TrackFrame;
   const wf = new LFrame();
@@ -60,7 +60,7 @@ export function buildPenstocks(ctx: BuildContext, canyon: Canyon, sink: Revetmen
         const dir = new THREE.Vector3(b.x - a.x, b.y - a.y, b.z - a.z).normalize();
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
         const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y, p.z).addScaledVector(dir, -0.28), q, new THREE.Vector3(1, 1, 1));
-        sink.surface('paintedSteel', p.x, p.z).cyl(m, R * 1.2, R * 1.2, 0.56, seg, 'both');
+        sink.surface('paintedSteel', p.x, p.z).cyl(m, R * 1.2, R * 1.2, 0.56, seg, 'top');
         const yaw = Math.atan2(p.nx, p.nz);
         sink.surface('concrete', p.x, p.z).boxAt(p.x - p.nx * 1.35, p.y - 0.75, p.z - p.nz * 1.35, 3.9, 1.0, 2.2, yaw);
       }
