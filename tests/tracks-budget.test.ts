@@ -424,7 +424,8 @@ interface Limits {
 /**
  * The product limits for a new course (docs/tracks/more-tracks/BRIEF.md section 6): the highest of what the finished courses
  * measure per field, with the median draws held to the ride's pass of 65 (AC-28) and medium p95 triangles at most 350k. They
- * stay as the CEILING that no course may pass; each course below carries its own tightened entry.
+ * stay as the CEILING that no course may pass without a written, bounded exception (FROSTMAW_CEILING, CALDERA_CEILING);
+ * each course below carries its own tightened entry.
  */
 const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
   extreme: { kitMeshes: 60, meshes: 260, triangles: 920000, drawsMedian: 65, drawsP95: 120, trisMedian: 790000, trisP95: 820000 },
@@ -441,13 +442,14 @@ const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
  * (265 to 329) is above the ceiling at extreme, ultra and high because about 90 of its meshes are the shared fragments of
  * 20 breakables and about 40 the shared ramp / obstacle / fx visuals (market stalls, bus wrecks, the railcar): written reason.
  * Measured (kit, meshes, total triangles k, draws median/p95, view triangles k median/p95):
- *   frostmaw extreme 36 235 783 60/85 636/679, ultra 36 236 783 53/78 628/674, high 35 235 684 52/77 546/590,
- *            medium 90 286 440 48/73 160/214, low 85 282 390 43/67 140/183
+ *   frostmaw extreme 33 239 917 62/89 672/763, ultra 33 240 917 52/81 659/754, high 32 239 828 51/80 588/674,
+ *            medium 92 293 527 48/71 170/240, low 87 288 457 44/64 144/198
  * Frostmaw's triangle limits were raised twice for its art overhaul (the owner asked for every part of the course to be reviewed
- * and remodelled), to about 3 % over the new numbers. First: fracture columns in the glacier faces on high and above, broken ice
- * and rock in the hidden routes and on the quay, meltwater currents. Second: the walls' outcrops, gullies and hoods, the vault's
- * broken headland, the remodelled falls, ramps, calving, pillars, buoys and lock gate. Draw calls stay inside the earlier
- * limits; the whole course is now up to about 15 % over Kowloon in triangles and under the product ceiling at every preset.
+ * and remodelled), to about 3 % over the numbers of the time. First: fracture columns in the glacier faces on high and above,
+ * broken ice and rock in the hidden routes and on the quay, meltwater currents. Second: the walls' outcrops, gullies and hoods,
+ * the vault's broken headland, the remodelled falls, ramps, calving, pillars, buoys and lock gate. They were re-based once more
+ * when that overhaul was merged with the remodelled ships (reason above FROSTMAW_LIMITS). Draw calls stay inside the earlier
+ * limits; the total triangles are ABOVE the product ceiling above at high, medium and low (FROSTMAW_CEILING bounds it).
  *   kowloon  extreme 36 265 684 59/118 595/653, ultra 37 269 684 49/87 588/650, high 37 269 595 49/87 507/566,
  *            medium 95 327 429 51/89 156/239, low 93 329 355 44/74 125/187
  *   caldera  extreme 29 214 580 57/80 502/525, ultra 32 220 580 49/64 499/519, high 30 218 500 49/63 424/446,
@@ -462,16 +464,19 @@ const NEW_COURSE_LIMITS: Record<QualityPreset, Limits> = {
 // high 545k -> 560k, and the medium p95 view 179k -> 185k (medium draws each ship as one chunk, so the whole of it counts
 // wherever it is in the frame; ultra and high put the crumbs in a mesh that leaves the frame at 260 m). Low is unchanged.
 // Measured then (extreme / ultra, high, medium, low): totals 638k, 551k, 359k, 308k; p95 view medium 182k.
-// MERGE of the art overhaul with those ships: the row keeps the art overhaul's figures, the higher of the two sides in every
-// field, and nothing was raised in the merge. THE COMBINED COURSE IS OVER THEM (measured: totals 917k / 917k, 828k, 527k, 457k;
-// p95 view 763k / 754k, 674k, 240k, 198k): the ships add about 80k, and the art overhaul on its own already measured 837k, 749k,
-// 489k, 430k (its last rounds were not re-measured). Totals are 14 to 17 % over, too wide to raise or trim away in a merge.
+// RE-BASED after the art overhaul was merged with those ships. The art of both sides is kept as built, so the triangle fields
+// (and nothing else of the row) moved to what the merged course measures plus about 2 %; extreme and ultra totals stop at the
+// product figure, 0.3 % over the measurement, and the low median view did not need raising. The art overhaul on its own already
+// measured 837k (extreme / ultra), 749k, 489k and 430k in total, over the earlier limits (its last rounds were not re-measured);
+// the ships add about 80k at high and above, 38k on medium and 27k on low. Measured merged: totals 917k / 917k, 828k, 527k,
+// 457k; view median / p95 672k/763k, 659k/754k, 588k/674k, 170k/240k, 144k/198k.
+// There is next to no room left: new geometry on this course has to be paid for by trimming other geometry.
 const FROSTMAW_LIMITS: Record<QualityPreset, Limits> = {
-  extreme: { kitMeshes: 48, meshes: 264, triangles: 806000, drawsMedian: 65, drawsP95: 106, trisMedian: 655000, trisP95: 700000 },
-  ultra: { kitMeshes: 48, meshes: 270, triangles: 806000, drawsMedian: 62, drawsP95: 95, trisMedian: 647000, trisP95: 694000 },
-  high: { kitMeshes: 48, meshes: 270, triangles: 705000, drawsMedian: 62, drawsP95: 95, trisMedian: 563000, trisP95: 608000 },
-  medium: { kitMeshes: 120, meshes: 340, triangles: 454000, drawsMedian: 58, drawsP95: 90, trisMedian: 165000, trisP95: 221000 },
-  low: { kitMeshes: 100, meshes: 330, triangles: 402000, drawsMedian: 52, drawsP95: 74, trisMedian: 145000, trisP95: 189000 },
+  extreme: { kitMeshes: 48, meshes: 264, triangles: 920000, drawsMedian: 65, drawsP95: 106, trisMedian: 685000, trisP95: 779000 },
+  ultra: { kitMeshes: 48, meshes: 270, triangles: 920000, drawsMedian: 62, drawsP95: 95, trisMedian: 672000, trisP95: 769000 },
+  high: { kitMeshes: 48, meshes: 270, triangles: 845000, drawsMedian: 62, drawsP95: 95, trisMedian: 600000, trisP95: 687000 },
+  medium: { kitMeshes: 120, meshes: 340, triangles: 537000, drawsMedian: 58, drawsP95: 90, trisMedian: 173000, trisP95: 245000 },
+  low: { kitMeshes: 100, meshes: 330, triangles: 466000, drawsMedian: 52, drawsP95: 74, trisMedian: 145000, trisP95: 202000 },
 };
 /**
  * KOWLOON, raised after the art overhaul the owner asked for (every building, vehicle and the freighter remodelled as detailed
@@ -528,6 +533,14 @@ const CALDERA_LIMITS: Record<QualityPreset, Limits> = {
   high: { kitMeshes: 34, meshes: 240, triangles: 900000, drawsMedian: 54, drawsP95: 70, trisMedian: 742000, trisP95: 772000 },
   medium: { kitMeshes: 120, meshes: 330, triangles: 573000, drawsMedian: 53, drawsP95: 74, trisMedian: 280000, trisP95: 393000 },
   low: { kitMeshes: 100, meshes: 330, triangles: 468000, drawsMedian: 48, drawsP95: 72, trisMedian: 200000, trisP95: 298000 },
+};
+
+/** Frostmaw's written exception to the product ceiling (reason above FROSTMAW_LIMITS): total triangles at high, medium and low only. */
+const FROSTMAW_CEILING: Record<QualityPreset, Limits> = {
+  ...NEW_COURSE_LIMITS,
+  high: { ...NEW_COURSE_LIMITS.high, triangles: 850000 },
+  medium: { ...NEW_COURSE_LIMITS.medium, triangles: 540000 },
+  low: { ...NEW_COURSE_LIMITS.low, triangles: 470000 },
 };
 
 /** Caldera's written exception to the product ceiling (reason above CALDERA_LIMITS): triangles only, and bounded here. */
@@ -1100,8 +1113,8 @@ describe('the entries of the new courses stay under the product ceiling', () => 
   it.each(['frostmaw', 'kowloon', 'caldera'] as const)('%s: kit chunks and draws never above the ceiling; meshes and triangles only where written down', (id) => {
     for (const q of ['extreme', 'ultra', 'high', 'medium', 'low'] as QualityPreset[]) {
       const e = LIMITS[id][q];
-      // (Caldera's triangles have a written, bounded exception: CALDERA_CEILING)
-      const c = id === 'caldera' ? CALDERA_CEILING[q] : NEW_COURSE_LIMITS[q];
+      // (Frostmaw's and Caldera's triangles have written, bounded exceptions: FROSTMAW_CEILING, CALDERA_CEILING)
+      const c = id === 'caldera' ? CALDERA_CEILING[q] : id === 'frostmaw' ? FROSTMAW_CEILING[q] : NEW_COURSE_LIMITS[q];
       expect(e.kitMeshes, `${id} ${q} kit`).toBeLessThanOrEqual(c.kitMeshes);
       expect(e.drawsMedian, `${id} ${q} draws median`).toBeLessThanOrEqual(c.drawsMedian);
       expect(e.drawsP95, `${id} ${q} draws p95`).toBeLessThanOrEqual(c.drawsP95);

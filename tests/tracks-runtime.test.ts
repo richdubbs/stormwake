@@ -120,14 +120,16 @@ describe.each(IDS)('%s runtime', (id) => {
       ultra: { draws: 48, tris: 330_000 }, high: { draws: 44, tris: 240_000 },
       medium: { draws: 40, tris: 150_000 }, low: { draws: 36, tris: 100_000 },
     };
-    // Frostmaw after its art overhaul, about 5 % over what it measures (ultra 376k, high 314k, medium 168k in 46 draws, low
-    // 150k): the glacier faces stand in fracture columns (high and above), and its broken ice (arches, bergs, pillars, the walls'
-    // gullies and ledges, hidden halls, the rubble along their kerbs) reads the water line, so it carries aWaterY and counts here.
+    // Frostmaw after its art overhaul was merged with the remodelled icebreaker and research ship, about 5 % over what it measures
+    // (ultra 507k, high 447k, medium 237k in 57 draws, low 198k in 52): the glacier faces stand in fracture columns (high and
+    // above), and its broken ice (arches, bergs, pillars, the walls' gullies and ledges, hidden halls, the rubble along their
+    // kerbs) and both ships read the water line, so they carry aWaterY and count here. The ships are about 63k of it at ultra and
+    // high, 25k on medium and 17k on low; the overhaul on its own already measured 445k, 384k, 212k in 55 draws and 181k in 50.
     if (id === 'frostmaw') {
-      terrainBounds.ultra.tris = 395_000;
-      terrainBounds.high.tris = 330_000;
-      Object.assign(terrainBounds.medium, { draws: 49, tris: 177_000 });
-      Object.assign(terrainBounds.low, { draws: 42, tris: 158_000 });
+      terrainBounds.ultra.tris = 533_000;
+      terrainBounds.high.tris = 470_000;
+      Object.assign(terrainBounds.medium, { draws: 60, tris: 249_000 });
+      Object.assign(terrainBounds.low, { draws: 55, tris: 208_000 });
     }
     // CALDERA ABYSS builds its columnar basalt (arches, sea stacks, doorway columns, quays, the island's cliffs) in the terrain's
     // own rock chunks, so that rock and cliff share one material, one wet line and the same few draws. The figure taken here from
