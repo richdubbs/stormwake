@@ -138,10 +138,12 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
   let ice: Node = T.mix(col(ICE_PAL.deep), col(ICE_PAL.mid), T.smoothstep(0.24, 0.43, tone));
   ice = T.mix(ice, col(ICE_PAL.pale), T.smoothstep(0.5, 0.68, tone));
   ice = T.mix(ice, col(ICE_PAL.white), T.smoothstep(0.73, 0.9, tone));
-  // depth: crevices and the finer splits go down into dark sapphire, the great clefts darkest of all
-  ice = T.mix(ice, col('#123f68'), crevice.mul(0.88));
+  // depth: crevices and the finer splits go down into dark sapphire, the great clefts darkest of all. (The cells are cut upright:
+  // across a face that leans back their edges close up into a drawn honeycomb, so there they are only faintly marked)
+  const laid: Node = T.float(1).sub(T.smoothstep(0.14, 0.4, n.y).mul(0.68));
+  ice = T.mix(ice, col('#123f68'), crevice.mul(0.88).mul(laid));
   ice = T.mix(ice, col('#0d3258'), cleft.mul(0.8));
-  ice = T.mix(ice, col('#2b6c96'), hair.mul(0.55));
+  ice = T.mix(ice, col('#2b6c96'), hair.mul(0.55).mul(laid));
   // the fracture web only faintly, in a few places
   ice = T.mix(ice, col(ICE_PAL.white), near.g.mul(T.smoothstep(0.66, 0.84, broad.oneMinus())).mul(0.12));
   // each of the three great reaches its own ice, so the cathedral is not one streaked wall from end to end. The gorge is old
@@ -150,12 +152,15 @@ export function glacierMaterial(name = 'frostmaw:glacier'): THREE.MeshStandardNo
   const gorge: Node = reach(p, GLACIER_REACHES.gorge);
   const fresh: Node = reach(p, GLACIER_REACHES.face);
   const melt: Node = reach(p, GLACIER_REACHES.terraces);
-  const lay: Node = h.add(p.x.mul(0.09)).add(p.z.mul(0.05)).add(broad.mul(11)).add(mid.mul(2.2)).div(9.5);
+  const lay: Node = h.add(p.x.mul(0.09)).add(p.z.mul(0.05)).add(broad.mul(13)).add(mid.mul(3.4)).add(facet.mul(1.1)).div(6.8);
   const thick: Node = T.texture(t.rock, T.vec2(p.x.add(p.z).div(173), T.floor(lay).mul(0.37))).r;
-  const ash: Node = T.float(1).sub(T.smoothstep(thick.mul(0.1), thick.mul(0.16).add(0.03), T.abs(T.fract(lay).sub(0.5))))
-    .mul(T.smoothstep(0.34, 0.58, thick)).mul(T.float(1).sub(T.smoothstep(46, 74, h)));
+  // (each layer torn into lengths, offset where the columns have slipped against each other: unbroken, they were two ruled
+  // cables strung along the gorge)
+  const torn1: Node = T.smoothstep(0.42, 0.6, tri(t.ice, 37, 52, 0.2).a.add(id.sub(0.5).mul(0.3)));
+  const ash: Node = T.float(1).sub(T.smoothstep(thick.mul(0.07), thick.mul(0.2).add(0.05), T.abs(T.fract(lay.add(id.mul(0.22))).sub(0.5))))
+    .mul(T.smoothstep(0.34, 0.58, thick)).mul(torn1).mul(T.float(1).sub(T.smoothstep(40, 68, h)));
   ice = T.mix(ice, ice.mul(0.82), gorge);
-  ice = T.mix(ice, col('#1f2c3d'), ash.mul(gorge).mul(0.74));
+  ice = T.mix(ice, col('#22354a'), ash.mul(gorge).mul(0.68));
   // (the scars keep the ice's own columns and blue in them: filled flat with pale, each was one more white wall)
   const scar: Node = tri(t.ice, 34, 47, 0.9);
   const rent: Node = scar.a.add(near.a.sub(0.5).mul(0.24)).add(id.sub(0.5).mul(0.14));
