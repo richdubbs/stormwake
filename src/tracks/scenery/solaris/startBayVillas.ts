@@ -219,9 +219,19 @@ function buttresses(env: Env, rows: Row[], fps: Footprint[]): void {
       const h = env.ground(f.x, f.z);
       if (h !== h) continue;
       const yaw = Math.atan2(-f.rx, -f.rz);
-      const w = 2.4 + rnd() * rnd() * 7;
+      const w = 2.4 + rnd() * rnd() * 6;
       const long = Math.min(12, Math.hypot(run, rise) * (0.5 + rnd() * 0.55));
-      crag(at, f.x, h + 0.3 + rnd() * 0.8, f.z, w, long, 1.9 + rnd() * 2.1, rnd, yaw + (rnd() - 0.5) * 0.7, lean * (0.82 + rnd() * 0.22), (rnd() - 0.5) * 0.9, 6, 9);
+      // two shallow ledges stepped up the slope, bedded into it: the hill's own rock, not a boulder resting on the walls
+      const turn = yaw + (rnd() - 0.5) * 0.4;
+      const tilt = lean * (0.9 + rnd() * 0.14);
+      const full = env.det > 0.7; // medium and low keep to one longer ledge
+      for (const step of full ? [-0.42, 0.46] : [0]) {
+        const along = step * long;
+        const across = (rnd() - 0.5) * w * 0.8;
+        const into = Math.sin(tilt) * along;
+        crag(at, f.x - f.rx * into - f.rz * across, h + 0.1 + rnd() * 0.35 + Math.cos(tilt) * along, f.z - f.rz * into + f.rx * across,
+          w * (step > 0 ? 0.74 : 1.05), long * (full ? 0.44 : 0.62), 1.05 + rnd() * 0.9, rnd, turn, tilt, (rnd() - 0.5) * 0.3, full ? 5 : 4, full ? 8 : 7);
+      }
       // a shoulder block beside it and boulders shed at its foot
       if (rnd() < 0.5) {
         const fs = env.at(s + (rnd() < 0.5 ? -1 : 1) * w * 0.9, -(k + 1.4), 0);
