@@ -150,7 +150,7 @@ export const RIDE_LANDMARKS = {
 
   // 7 Skywhale Coaster
   whaleFlyby: { branch: 0, s: 2029, s1: 2601, note: 'Whales cross the coaster (four whales); a huge whale turns and waits at the end.' },
-  mouthThirdEye: { branch: 0, s: 2250, s1: 2345, side: 1, event: 'fork', note: 'Secret C, The Third Eye: doorway on the inner (right) side of the east leg; closed jellyfish iris on a beat-locked gate (period 6.4 s, open 0.5).' },
+  mouthThirdEye: { branch: 0, s: 2250, s1: 2345, side: 1, event: 'fork', note: 'Secret C, The Third Eye: doorway on the inner (right) side of the east leg; jellyfish iris that stays open (gate third-eye-iris, openFraction 1).' },
   cacheCoaster: { branch: 0, s: 2300, side: -1, event: 'smashable', note: 'Cache (section 3, two of three): barricade on the coaster apex outside edge, two crimson pods behind.' },
   exitThirdEye: { branch: 0, s: 2650, s1: 2730, side: 1, event: 'rejoin', note: 'Secret C merges with an 80 m parallel run-out into the end of the second 90 degree turn.' },
   dropTrigger: { branch: 0, s: 2650, note: 'Proposed trigger of The Drop (lap 2) so the impact lands while the leader is in the nave.' },

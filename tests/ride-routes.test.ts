@@ -185,14 +185,14 @@ describe('the nine hidden routes: data (AC-14)', () => {
     }
   });
 
-  it('locks the iris of the Third Eye to the bar line: one four-bar phrase, open half of it, in the mouth', () => {
+  it('keeps the iris of the Third Eye open for the whole of its four-bar phrase, in the mouth', () => {
     const gates = RIDE_ROUTE_ITEMS.gates;
     expect(gates.length).toBe(1);
     const g = gates[0]!;
     expect(g.style).toBe('iris');
     expect(g.branch).toBe(B.eye);
     expect(g.period).toBeCloseTo(16 * BEAT_S, 9);
-    expect(g.openFraction).toBeCloseTo(0.5, 9);
+    expect(g.openFraction).toBe(1);
     expect(g.phaseBeats).toBe(8);
     expect(RIDE_IRIS.phaseBeats).toBe(8);
     expect(g.width).toBeGreaterThanOrEqual(18);
@@ -711,8 +711,22 @@ describe('scripted drives: the level routes from the main loop (AC-15)', () => {
   });
 });
 
-describe('scripted drives: the iris of the Third Eye (AC-15)', () => {
-  it('holds a boat that arrives closed for at most 3.2 s, then lets all 24 through with no reset', () => {
+describe('scripted drives: the iris of the Third Eye, which never shuts (AC-15)', () => {
+  it('stays fully open, and silent, on every tick of two of its phrases', () => {
+    const rig = rigFor('valkyrie');
+    let sounds = 0;
+    rig.bus.on('gate', () => { sounds++; });
+    expect(rig.sim.world.gateOpen[0]).toBe(1);
+    let least = 1;
+    for (let i = 0; i < Math.ceil(2 * RIDE_IRIS.period * 120); i++) {
+      rig.run(1);
+      least = Math.min(least, rig.sim.world.gateOpen[0]!);
+    }
+    expect(least).toBe(1);
+    expect(sounds).toBe(0);
+  });
+
+  it('lets all 24 through at whatever point of the music they arrive, with no wait and no reset', () => {
     const res: PilotResult[] = [];
     for (const boat of HULLS) for (const kt of SPEEDS) {
       // four arrival phases of the 6.4 s cycle: the start is moved back by whole fifths of a second of travel
@@ -724,10 +738,8 @@ describe('scripted drives: the iris of the Third Eye (AC-15)', () => {
     expect(res.length).toBe(24);
     const waits = res.map((r) => r.longestSlowSeconds);
     expect(res.filter(complete).length, 'through the iris').toBe(24);
-    expect(Math.max(...waits), 'longest wait under 10 kt, s').toBeLessThanOrEqual(3.2);
+    expect(Math.max(...waits), 'longest wait under 10 kt, s').toBeLessThanOrEqual(0.4);
     expect(res.reduce((s, r) => s + r.resets, 0)).toBe(0);
-    // the gate really does close the way in for some of them (it is not a decoration)
-    expect(waits.filter((w) => w > 0.4).length, 'arrivals that had to wait').toBeGreaterThanOrEqual(2);
   }, 120_000);
 });
 
@@ -863,7 +875,7 @@ describe('scripted drives: every route can be left, and nothing is a dead end (A
       const label = `${key}: ${res.filter((r) => !complete(r)).map((r) => `${r.boat}@${r.kt} ${r.end}`).join('; ')}`;
       expect(res.filter(complete).length, label).toBe(9);
       expect(res.reduce((s, r) => s + r.resets, 0), `${key} resets`).toBe(0);
-      // the claimed race distance only ever creeps forward: a bounce off the iris costs a couple of metres, never more
+      // the claimed race distance only ever creeps forward: a bounce costs a couple of metres, never more
       expect(Math.min(...res.map((r) => r.worstProgressStep)), `${key} worst step`).toBeGreaterThanOrEqual(-3.5);
       expect(Math.max(...res.map((r) => r.bestProgressStep)), `${key} best step`).toBeLessThanOrEqual(3);
     }

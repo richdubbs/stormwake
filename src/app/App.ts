@@ -1245,6 +1245,7 @@ export class App implements UIActions {
   }
 
   confirmTrack(id: PlayableTrackId, mode: GameMode): void {
+    if (!isPlayable(id)) return; // a closed course starts nothing, whoever asks
     window.clearTimeout(this.hoverTimer);
     this.sel.trackId = id;
     this.sel.mode = mode;

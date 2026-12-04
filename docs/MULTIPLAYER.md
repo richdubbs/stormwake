@@ -35,7 +35,7 @@ npm run mp:smoke
 Both builds must come from the same `src/`. The test starts the built server and a game server on free `127.0.0.1`
 ports, drives two headless Chrome pages (host and guest) on autopilot through lobby, race, dropped connections, results
 and rematch, and writes a report. It races Solaris Cove unless told otherwise:
-`npm run mp:smoke -- --track synesthesia` (or `ironvale`). `npm run mp:smoke -- --help` lists the options, including
+`npm run mp:smoke -- --track ironvale` (a closed course cannot be chosen). `npm run mp:smoke -- --help` lists the options, including
 added network delay. It says nothing about two PCs, a firewall or a router, and nobody sees or hears the game.
 
 ## How it fits together
@@ -188,7 +188,7 @@ Anything after the file name is passed on: `"Host STORMWAKE.cmd" --code <8 chara
 
 ## Limits
 
-- Arcade race only, on Solaris Cove, Ironvale Spillway or Synesthesia Rapids, 1 to 5 laps. The host picks the course
+- Arcade race only, on any open course (Synesthesia Rapids is closed for now), 1 to 5 laps. The host picks the course
   and laps in the lobby. A private race takes up to 8 people (the host and 7 guests), with computer rivals in the other
   places of a 12-boat field. (A Quick race room takes 12: see [`LOBBY.md`](./LOBBY.md).)
 - Synesthesia Rapids has no DROP IN screen online: the race loads straight from the lobby.

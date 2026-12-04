@@ -4,7 +4,7 @@
  *
  *   A The Rabbit Hole       level   panel     false wall: a cracked parapet panel (a breakable) across the doorway
  *   B The Lava Lamp Grotto  level   waterfall falls painted over the wall; do not turn, drive through
- *   C The Third Eye         level   timed     an iris gate that opens on the beat (period 6.4 s, open half of it)
+ *   C The Third Eye         level   timed     an iris gate in the mouth, which stays open (RIDE_IRIS.openFraction 1)
  *   D The Mobius Underside  level   edge      the right rail twists under; follow it over the edge
  *   E The Heart Chamber     jump    beat      a ledge from 39 m past the heart ramp, open on every beat; its lamps keep time
  *   F The Pearl             child   nested    a pearly membrane inside E (a child route with entryS / exitS taken from E)
@@ -28,8 +28,7 @@
  *   rings          one ring on EVERY route (radius 5), so the main-line rings a route skips stay skippable (engine report
  *                  section 6). Part 8 sorts all rings into course order by spline.mainSAt(branch, s) and counts these nine in its
  *                  28-36.
- *   gates          the iris of C (style 'iris', period 6.4 s, open 0.5, phaseBeats 8: it opens on the drop and shuts again on the
- *                  next phrase break)
+ *   gates          the iris of C (style 'iris', period 6.4 s, phaseBeats 8, open 1: it never shuts)
  *   catastrophes   'the-drop' (opens H; lap 2, armed at s 2650) and 'the-bloom' (opens I; armed on lap 2, 300 m before the line)
  *   ramps          the two ramps that exist only after their catastrophe: the fallen pipe (H) and the petal (I). A layout appends
  *                  them to its own three (heart, organ, lip, in any order) and tells buildRideRoutes where each feeder stands:
@@ -391,8 +390,10 @@ const RING_TABLE: ReadonlyArray<readonly [RideRouteKey, number, number, number]>
 ];
 const ROUTE_RING_RADIUS = 5;
 
-/** The two bass ramps' phase, the gate's opening on the drop, the catastrophes' ring waves (shapes of the shipped Drop). */
-export const RIDE_IRIS = { period: 16 * BEAT_S, openFraction: 0.5, phaseBeats: 8 } as const;
+/** The two bass ramps' phase, the iris of the Third Eye, the catastrophes' ring waves (shapes of the shipped Drop). */
+// The iris never shuts (the owner's rule): open for the whole of its period, so the sim's gate stays passable, the AI
+// reads it as open and the blades stay drawn back. The period and phase are only what the song-locked schedule is.
+export const RIDE_IRIS = { period: 16 * BEAT_S, openFraction: 1, phaseBeats: 8 } as const;
 
 /** Ripple of an impact: a ring that spreads over the water around the splash point. */
 function impactRing(x: number, y: number, z: number, speed: number, amplitude: number, width: number, halfSpan: number, duration: number, delay: number) {

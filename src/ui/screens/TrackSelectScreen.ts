@@ -5,7 +5,8 @@
  *   sides    course dossier (left) and course telemetry (right): the centre stays clear for the live 3D flyover
  *   bottom   six procedurally painted track cards (190 px wide; the 232 px art is cropped at the sides). Playable
  *            tracks drive the live backdrop through `actions.hoverTrack`; the others are painted previews behind a
- *            PHASE II EXPANSION lock overlay. A course with a DROP IN screen says so on its launch button
+ *            lock overlay (CLOSED FOR NOW for a shipped course that is switched off, else PHASE II EXPANSION). A
+ *            course with a DROP IN screen says so on its launch button
  *   extras   the HIGH QUALITY / HIGH PERFORMANCE switch under the mode line, and ONLINE (top left, only when the
  *            app offers multiplayer)
  *
@@ -14,7 +15,7 @@
  * announce themselves to the backdrop.
  */
 import type { GameMode, Medal, PlayableTrackId, TrackId, UINav } from '../../core/types';
-import { TRACKS, type TrackCatalogEntry } from '../../tracks/trackCatalog';
+import { isClosedForNow, TRACKS, type TrackCatalogEntry } from '../../tracks/trackCatalog';
 import { createMedalArt } from '../art/medals';
 import {
   HoverMemory, MODE_TABS, cardPose, championshipRoundRange, courseStats, firstClause, fitRatio, fmtBest, fmtLaps,
@@ -219,6 +220,15 @@ interface CardRef {
 }
 
 const ALL_IDS: readonly TrackId[] = TRACKS.map((t) => t.id);
+
+/** The words of a locked course: the tape across its card, the plate in the dossier and the medal cell. */
+export function lockWords(t: Pick<TrackCatalogEntry, 'playable' | 'released'>): {
+  title: string; detail: string; plate: string; medal: string; suffix: string;
+} {
+  return isClosedForNow(t)
+    ? { title: 'CLOSED FOR NOW', detail: 'BACK LATER', plate: 'Closed for now', medal: 'CLOSED', suffix: ', closed for now' }
+    : { title: 'PHASE II EXPANSION', detail: 'COMING SOON', plate: 'Locked: Phase II expansion, coming soon', medal: 'LOCKED', suffix: ', locked' };
+}
 /** Chevron-left on the 24px icon grid (Back button). */
 const ICON_BACK = 'M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z';
 
@@ -346,10 +356,12 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     { variant: 'primary', size: 'lg', label: 'Launch course', onClick: () => { launch(false); } },
     ctx.sound,
   );
+  const lockTitle = el('b', {}, 'PHASE II EXPANSION');
+  const lockDetail = el('i', {}, 'COMING SOON');
   const lockedBtn = button(
     el('span', { class: 'ts-lockbtn__wrap', style: 'display:contents' },
       icon(ICON_LOCK, 26),
-      el('span', { class: 'ts-lockbtn__t' }, el('b', {}, 'PHASE II EXPANSION'), el('i', {}, 'COMING SOON'))),
+      el('span', { class: 'ts-lockbtn__t' }, lockTitle, lockDetail)),
     { variant: 'amber', size: 'lg', locked: true, label: 'Locked: Phase II expansion, coming soon', onClick: () => { /* never fires: locked */ } },
     ctx.sound,
   );
@@ -394,7 +406,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
       el('div', { class: 'ts-card__top' },
         el('span', { class: 'ts-card__no' }, `TRACK ${String(track.index).padStart(2, '0')}`),
         el('span', { class: 'ts-card__tr' }, track.playable ? null : icon(ICON_LOCK, 15), topStars)),
-      track.playable ? null : el('div', { class: 'ts-card__lock' }, el('b', {}, 'PHASE II EXPANSION'), el('i', {}, 'COMING SOON')),
+      track.playable ? null : el('div', { class: 'ts-card__lock' }, el('b', {}, lockWords(track).title), el('i', {}, lockWords(track).detail)),
       track.playable ? null : el('div', { class: 'ts-card__facts' },
         el('span', { class: 'ts-card__f1' }, track.biome), el('br'), el('span', { class: 'ts-card__f2' }, firstClause(track.hazards))),
       el('div', { class: 'ts-card__meta' }, el('div', { class: 'ts-card__n1' }, n1), el('div', { class: 'ts-card__n2' }, n2)),
@@ -408,7 +420,7 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
       el('i', { class: 'ts-br ts-br--bl' }), el('i', { class: 'ts-br ts-br--br' }),
     );
     const rootEl = el('div', {
-      class: 'ts-card', role: 'option', aria: { selected: false, label: `${track.name}${track.playable ? '' : ', locked'}` },
+      class: 'ts-card', role: 'option', aria: { selected: false, label: `${track.name}${track.playable ? '' : lockWords(track).suffix}` },
       style: `--i:${index};--acc:${track.card.accent}`,
     }, el('div', { class: 'ts-card__enter' }, pose));
     if (!track.playable) rootEl.setAttribute('data-locked', '');
@@ -625,6 +637,12 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     stars.set(t.stars);
     launchBtn.hidden = locked;
     lockedBtn.hidden = !locked;
+    if (locked) {
+      const words = lockWords(t);
+      setText(lockTitle, words.title);
+      setText(lockDetail, words.detail);
+      lockedBtn.setAttribute('aria-label', words.plate);
+    }
 
     setText(weatherV, t.weather);
     setText(biomeV, t.biome);
@@ -654,12 +672,12 @@ export function createTrackSelectScreen(ctx: UIContext): TrackSelectScreen {
     setText(parEl, tour ? 'PER ROUND' : parText(mode, t.parTime));
     launchText.set(launchLabel(t, mode));
     launchBtn.setAttribute('aria-label', tour ? 'Start the championship tour' : 'Launch course');
-    medalHost.replaceChildren(medalCell(t.playable, st.medal, 34));
+    medalHost.replaceChildren(medalCell(t, st.medal, 34));
   }
 
-  function medalCell(playable: boolean, medal: Medal | null, size: number): HTMLElement {
-    if (!playable) {
-      return el('span', { class: 'ts-medal ts-medal--lock' }, icon(ICON_LOCK, 22), 'LOCKED');
+  function medalCell(t: TrackCatalogEntry, medal: Medal | null, size: number): HTMLElement {
+    if (!t.playable) {
+      return el('span', { class: 'ts-medal ts-medal--lock' }, icon(ICON_LOCK, 22), lockWords(t).medal);
     }
     return el('span', { class: `ts-medal ${medal ? `ts-medal--${medal}` : 'ts-medal--none'}` }, medalIcon(medal, size), medalLabel(medal));
   }

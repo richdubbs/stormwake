@@ -8,7 +8,7 @@ import {
 } from '../src/ui/art/trackCardInfo';
 import { BOATS } from '../src/boats/boatCatalog';
 import { ITINERARIES, fullTourOpen, startChampionship } from '../src/game/Championship';
-import { TRACKS, TRACK_BY_ID, isPlayable } from '../src/tracks/trackCatalog';
+import { TRACKS, TRACK_BY_ID, isClosedForNow, isPlayable } from '../src/tracks/trackCatalog';
 import type { EventMode, PlayableTrackId, TrackId } from '../src/core/types';
 import { EventBus } from '../src/core/EventBus';
 import { SettingsStore } from '../src/core/SettingsStore';
@@ -256,10 +256,10 @@ describe('hoverTrack bookkeeping', () => {
 });
 
 describe('track catalog as shown by the screen', () => {
-  it('has six tracks: Solaris, Ironvale and Synesthesia are playable, each of the other three is locked until its flag opens it', () => {
+  it('has six tracks: Solaris and Ironvale are playable, each of the other four is locked unless its flag opens it', () => {
     expect(TRACKS).toHaveLength(6);
-    const opened = (['frostmaw', 'kowloon', 'caldera'] as const).filter((id) => TRACK_BY_ID[id].playable);
-    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', ...opened, 'synesthesia']);
+    const opened = (['frostmaw', 'kowloon', 'caldera', 'synesthesia'] as const).filter((id) => TRACK_BY_ID[id].playable);
+    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', ...opened]);
     for (const t of TRACKS) {
       expect(t.card.sky).toMatch(/^#[0-9a-f]{6}$/i);
       expect(t.card.horizon).toMatch(/^#[0-9a-f]{6}$/i);
@@ -272,9 +272,10 @@ describe('track catalog as shown by the screen', () => {
 });
 
 describe('medals and records on every playable course', () => {
-  const playable = TRACKS.filter((t) => t.playable).map((t) => t.id as PlayableTrackId);
+  // and the courses closed for now: their medals and cards must be right the day they re-open
+  const shipped = TRACKS.filter((t) => t.playable || isClosedForNow(t)).map((t) => t.id as PlayableTrackId);
 
-  it.each(playable)('%s: the race session sets its medal times from the layout, and the card shows the same race par', (id) => {
+  it.each(shipped)('%s: the race session sets its medal times from the layout, and the card shows the same race par', (id) => {
     const layout = getTrackLayout(id);
     const spline = new TrackSpline(layout.branches);
     const water = new WaterField(spline, TRACK_BY_ID[id].waves);
