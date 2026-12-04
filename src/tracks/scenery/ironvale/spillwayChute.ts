@@ -122,12 +122,16 @@ export function buildChute(sw: Sw): void {
         if (ctx.ground.heightAt(w[0], w[2]) >= topAbs[i]! - 0.4) break;
       }
       capW[i] = clamp(d + 1.5, 4, 22);
+      // the walkway stops at the penstock's flank: where the pipe swings away west a wide slab sliced through its inside
+      // (judged over the heights of this row and its neighbours: the slab slopes up between a clipped row and an open one)
+      const near = [topAbs[i - 1] ?? topAbs[i]!, topAbs[i]!, topAbs[i + 1] ?? topAbs[i]!];
+      if (side === 1) capW[i] = Math.min(capW[i]!, Math.max(0.6, W(s, 0, 0)[0] - pipeEdge(sw, prof.z(s), Math.min(...near), Math.max(...near)) - 0.3));
     }
     for (const [a, b] of runs) {
       const g = conc(prof.x(rows[a]!), prof.z((rows[a]! + rows[b]!) / 2));
       loft(g, b - a + 1, 3, (i, j, o) => {
         const k = a + i;
-        const w = W(rows[k]!, j === 0 ? 0.0 : j === 1 ? 2.6 : capW[k]!, topAbs[k]!);
+        const w = W(rows[k]!, j === 0 ? 0.0 : j === 1 ? Math.min(2.6, capW[k]!) : capW[k]!, topAbs[k]!);
         o[0] = w[0]; o[1] = w[1]; o[2] = w[2];
       }, { flip: side < 0 });
     }
@@ -170,7 +174,7 @@ export function buildChute(sw: Sw): void {
       const H = hAbove(i);
       const top = topAbs[i]!;
       const piped = belly[i]! < Infinity;
-      const open = inGap(sw, side, s, 6) || piped || (belly[i + 1] ?? Infinity) < Infinity;
+      const open = inGap(sw, side, s, 6) || piped || (belly[i + 1] ?? Infinity) < Infinity || Math.min(capW[i]!, capW[i + 1] ?? 22) < 7;
       const outX = prof.rxAt(s) * side;
       if (isJoint && (!open || piped) && !inGap(sw, side, s, 6) && s > S_START + 1 && s < S_END - 1) {
         // pilaster: a slender buttress on the joint (its front stays outside the channel edge), stepped at foot and head
@@ -220,6 +224,17 @@ export function buildChute(sw: Sw): void {
       }
     }
   }
+}
+
+/** East edge (largest x) of the penstock shell near z, if something spanning heights lo..hi would enter it; else -Infinity. */
+function pipeEdge(sw: Sw, z: number, lo: number, hi: number): number {
+  const f = sw.ctx.frame(1, 0, 0, 0);
+  let edge = -Infinity;
+  for (let ps = 240; ps <= 440; ps += 3) {
+    sw.ctx.frame(1, ps, 0, 0, f);
+    if (Math.abs(f.z - z) <= 9 && hi > f.y - 3.6 && lo < f.y + 14) edge = Math.max(edge, f.x + f.halfWidth + 1.1);
+  }
+  return edge;
 }
 
 /** Highest the west lining may stand at s where the penstock crosses its line, else Infinity. */
