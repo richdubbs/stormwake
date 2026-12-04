@@ -16,6 +16,7 @@ import * as THREE from 'three/webgpu';
 import { xf } from '../kit/GeoBuilder';
 import type { BuildContext } from '../kit/types';
 import { rockBlob } from '../dynamic/propGeo';
+import { buildRapidsEdge } from './outflowEdge';
 import type { OutflowReg } from './outflowReg';
 import {
   HALF_PI, Pose, SEC, TAU, dens, keep, segs, wallFace, wallMount,
@@ -47,6 +48,7 @@ export function buildRapids(ctx: BuildContext, reg: OutflowReg): void {
   churn(ctx, reg, rnd);
   booms(ctx, reg, rnd);
   spray(ctx, rnd);
+  buildRapidsEdge(ctx, reg, S1, big);
 }
 
 // ───────────────────────────── helpers ─────────────────────────────
@@ -70,21 +72,22 @@ function shelfPose(ctx: BuildContext, s: number, side: -1 | 1, h: number, push: 
 function outfall(ctx: BuildContext, reg: OutflowReg, s: number, side: -1 | 1, h: number, rnd: () => number): void {
   const { pose: W, face } = wallMount(ctx, s, side, h);
   const conc = W.surf('concrete');
-  const dark = W.surf('darkConcrete');
   const rust = W.surf('rustSteel');
   const steel = W.surf('paintedSteel');
   const titanium = W.surf('titanium', false);
+  const haz = W.surf('hazard', false);
   const amber = W.emi('amber');
   const width = 8.6 + rnd() * 2;
   const Lp = Math.max(4, h - 9.4) / Math.cos(Math.atan(face.lean! * 0.85));
-  // headwall: spout block with cornice, wing walls angled out, buttress ribs to the rock
+  // headwall: spout block with cornice, wing walls angled out. (No black concrete here: under the storm it reads as holes
+  // and floating beams.)
   W.box(conc, 0, 0.4, 0.9, width, 7.4, 2.8);
-  W.box(dark, 0, 4.35, 1.2, width + 0.8, 0.55, 3.4);
-  W.box(dark, 0, -3.5, 1.2, width + 0.6, 0.5, 3.2);
+  W.box(rust, 0, 4.35, 1.2, width + 0.8, 0.55, 3.4);
+  W.box(conc, 0, -3.5, 1.2, width + 0.6, 0.5, 3.2);
   for (const sx of [-1, 1]) {
     const wing = W.sub(sx * (width / 2 + 1.6), -0.2, 1.7, -sx * 0.5);
     wing.box(conc, 0, 0, 0, 0.9, 7.0, 4.6);
-    wing.box(dark, 0, 3.7, 0, 1.2, 0.35, 4.9);
+    wing.box(rust, 0, 3.7, 0, 1.2, 0.35, 4.9);
   }
   // pipe mouth: steel throat, flange, bolt heads, gusset ribs
   W.pipe(rust, [0, 0, 0.6], [0, 0, 3.6], 1.7, 1.7, segs(ctx, 14));
@@ -97,22 +100,33 @@ function outfall(ctx: BuildContext, reg: OutflowReg, s: number, side: -1 | 1, h:
   // scour apron: a slab parallel to the rock, curbs and staggered deflector teeth
   const ay = -(Lp / 2) - 2.6;
   W.box(conc, 0, ay, 2.3, 6.4, Lp, 0.7);
-  for (const sx of [-1, 1]) W.box(dark, sx * 3.3, ay, 2.9, 0.7, Lp, 1.1);
+  for (const sx of [-1, 1]) {
+    W.box(conc, sx * 3.3, ay, 2.9, 0.7, Lp, 1.1);
+    W.box(rust, sx * 3.3, ay, 3.5, 0.34, Lp - 0.3, 0.16);
+  }
+  // the chute stands on a solid pier built back into the face: its back is found on the real rock at both ends
+  const inv = W.base.clone().invert();
+  const rockZ = (y: number): number => {
+    const f = wallFace(ctx, s, side, Math.max(1.5, h + y));
+    return Math.max(-8, Math.min(-0.8, new THREE.Vector3(f.x!, f.y!, f.z!).applyMatrix4(inv).z - 0.9));
+  };
+  const yTop = -3.2;
+  const yBot = -Lp - 2.4;
+  W.prism(conc, [rockZ(yTop), yTop, 2.0, yTop, 2.0, yBot, rockZ(yBot), yBot], 5.6, 0, 0, 0, -HALF_PI);
   const teeth = Math.max(3, Math.round(Lp / 2.6));
   for (let i = 0; i < teeth; i++) {
     const y = -3.6 - ((i + 0.5) * (Lp - 2)) / teeth;
     const xs = i % 2 ? [-1.5, 1.5] : [0];
     for (const x of xs) W.prism(conc, [0, 0, 1.2, 0, 0, 1.6], 1.5, x, y, 2.65, -HALF_PI);
   }
-  W.box(dark, 0, -Lp - 2.6, 2.6, 6.8, 0.6, 1.6); // scour lip at the foot
-  // buttress ribs under the apron
-  for (const x of [-2.4, 0, 2.4]) W.box(conc, x, ay, 1.2, 0.5, Lp, 2.0);
+  W.box(rust, 0, -Lp - 2.6, 2.6, 7.2, 0.6, 1.6); // iron scour lip at the foot
+  W.box(haz, 0, -Lp - 2.6, 3.43, 7.0, 0.3, 0.08);
   // lamp over the mouth
   W.box(steel, -width / 2 + 0.4, 3.0, 2.6, 0.3, 0.3, 0.9);
   W.box(amber, -width / 2 + 0.4, 3.0, 3.1, 0.5, 0.35, 0.35);
   // water sheet laid on the apron, white churn at the foot
   const m = new THREE.Matrix4().multiplyMatrices(W.base, xf(0, -1.7, 2.72, 1, 1, 1, 0, 0, 0));
-  reg.sheets.add({ width: 4.6, height: Lp + 0.4, flow: 1.4, foam: 0.78, tint: '#d4ecee', opacity: 0.82, bow: 0.8 }, m);
+  reg.sheets.add({ width: 5.8, height: Lp + 0.4, flow: 1.4, foam: 0.8, tint: '#d4ecee', opacity: 0.86, bow: 0.8 }, m);
   // free-falling tail from the scour lip to the whitewater
   const lip = W.pt(0, -Lp - 2.8, 3.4, new THREE.Vector3());
   const wy = waterAt(ctx, s, face.u! - side * 6);
@@ -179,10 +193,9 @@ function catwalk(ctx: BuildContext, side: -1 | 1, sA: number, sB: number, h: num
     const droop = (rnd() - 0.5) * 0.05;
     const P = new Pose(ctx, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2, yaw, 0, droop + Math.atan2((b.y - a.y) * (side < 0 ? 1 : -1), L));
     const rust = P.surf(i % 3 === 0 ? 'paintedSteel' : 'rustSteel');
-    const dark = P.surf('darkConcrete', false);
     const steel = P.surf('paintedSteel', false);
     // grating deck, toe plate, stringers
-    P.box(dark, 0, 0, 0, L, 0.12, 1.7);
+    P.box(steel, 0, 0, 0, L, 0.12, 1.7);
     P.box(rust, 0, -0.3, 0.8, L, 0.3, 0.16);
     // railing: posts at the ends and the middle, two rails (some sections have lost theirs)
     if (rnd() > 0.2) {
@@ -253,12 +266,14 @@ function pipeline(ctx: BuildContext, reg: OutflowReg, side: -1 | 1, sA: number, 
 /** Brace trusses and a deck bolted to the wall: local +Z into the channel, deck top at y = 0. */
 function shelf(F: Pose, lowLocal: THREE.Vector3, halfLen: number, depth: number, rnd: () => number): void {
   const conc = F.surf('concrete');
-  const dark = F.surf('darkConcrete');
   const rust = F.surf('rustSteel');
   const steel = F.surf('paintedSteel', false);
   F.box(conc, 0, -0.45, depth / 2 - 1.6, halfLen * 2, 0.9, depth);
-  F.box(dark, 0, 0.2, depth - 1.6, halfLen * 2 + 0.4, 0.55, 0.6);
-  F.box(dark, 0, -1.2, depth - 1.9, halfLen * 2 - 0.6, 0.5, 0.5);
+  F.box(rust, 0, 0.2, depth - 1.6, halfLen * 2 + 0.4, 0.55, 0.6);
+  F.box(rust, 0, -1.2, depth - 1.9, halfLen * 2 - 0.6, 0.5, 0.5);
+  // hazard nosing and work lamps under the front edge: the deck reads as a structure hung on the wall
+  F.box(F.surf('hazard', false), 0, -0.55, depth - 1.55, halfLen * 2 - 0.3, 0.4, 0.1);
+  for (const x of [-halfLen * 0.62, 0, halfLen * 0.62]) F.box(F.emi('amber'), x, -1.55, depth - 1.9, 0.7, 0.16, 0.3);
   const n = Math.max(3, Math.round((halfLen * 2) / 7));
   // the braces land on the rock no lower than 6.3 m above the water (nothing solid below that height over the channel)
   const tie = Math.max(lowLocal.y + 6.3, -9.5);
@@ -267,7 +282,7 @@ function shelf(F: Pose, lowLocal: THREE.Vector3, halfLen: number, depth: number,
     F.beam(rust, [x, -0.9, depth - 2.2], [x, tie, lowLocal.z - 0.3], 0.5);
     F.beam(rust, [x, -0.9, depth * 0.45], [x, tie * 0.6, lowLocal.z * 0.2 - 0.3], 0.38);
     F.box(rust, x, tie, lowLocal.z - 0.3, 1.0, 1.0, 0.3);
-    F.box(dark, x, -1.0, depth - 2.0, 0.7, 0.4, 0.9);
+    F.box(conc, x, -1.0, depth - 2.0, 0.7, 0.4, 0.9);
   }
   // railing along the front edge with a few missing sections
   for (let x = -halfLen; x <= halfLen; x += 3) {

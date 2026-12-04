@@ -28,6 +28,8 @@ export interface RevetmentOptions {
   lamp: readonly [string, number];
   /** Extra exclusion (alt-lane mouths, set pieces standing in the wall line). */
   skip?: (s: number, side: -1 | 1) => boolean;
+  /** Set the whole facing this far back into the wall (m), where less reach into the channel is allowed. */
+  shift?: number;
 }
 
 export interface RevetmentStats {
@@ -77,8 +79,9 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
     const ok = !standing && !(opt.skip?.(s, side) ?? false);
     return { s, x: f.cx, z: f.cz, rx: f.rx, rz: f.rz, y: e.y, hw, ok, bay };
   };
+  const shift = opt.shift ?? 0;
   const at = (st: Station, off: number, h: number, out: Float32Array, i: number): void => {
-    const u = side * (st.hw + off);
+    const u = side * (st.hw + off + shift);
     out[i] = st.x + st.rx * u;
     out[i + 1] = st.y + h;
     out[i + 2] = st.z + st.rz * u;
@@ -116,8 +119,8 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
       // the recessed webs are the darker coated steel, so the corrugation reads from a long way off
       quad(opt.sink.surface(phase === 2 ? 'paintedSteel' : kind, cur.x, cur.z), prev, o0, FOOT, o0, top, cur, o1, FOOT, o1, top, face);
       stats.panels++;
-      stats.proud = Math.max(stats.proud, -o0, -o1);
-      if (stats.samples.length < 6000 && phase === 0) stats.samples.push(cur.x + cur.rx * side * (cur.hw + o1), cur.y, cur.z + cur.rz * side * (cur.hw + o1), cur.s, side);
+      stats.proud = Math.max(stats.proud, -o0 - shift, -o1 - shift);
+      if (stats.samples.length < 6000 && phase === 0) stats.samples.push(cur.x + cur.rx * side * (cur.hw + o1 + shift), cur.y, cur.z + cur.rz * side * (cur.hw + o1 + shift), cur.s, side);
     }
     phase = (phase + 1) % 4;
     capCount++;
@@ -126,19 +129,17 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
         const conc = opt.sink.surface('concrete', cur.x, cur.z);
         const y0 = TOP - 0.08;
         const y1 = y0 + CAP_H;
-        quad(conc, capPrev, CAP_FRONT, y0, CAP_FRONT, y1, cur, CAP_FRONT, y0, CAP_FRONT, y1, face); // nosing
+        // the nosing, hazard-painted every few bays (the paint IS the face there: nothing stands in front of it)
+        const painted = cur.s >= hazardAt;
+        if (painted) hazardAt = cur.s + 19;
+        const nose = painted ? opt.sink.surface('hazard', cur.x, cur.z) : conc;
+        quad(nose, capPrev, CAP_FRONT, y0, CAP_FRONT, y1, cur, CAP_FRONT, y0, CAP_FRONT, y1, face);
         quad(conc, capPrev, CAP_FRONT, y1, CAP_BACK, y1, cur, CAP_FRONT, y1, CAP_BACK, y1, face); // walkway top
         // across a bay the back of the quay shows: give it a face and a deeper footing
         if (cur.bay || capPrev.bay) quad(conc, capPrev, CAP_BACK, y1, CAP_BACK, FOOT, cur, CAP_BACK, y1, CAP_BACK, FOOT, face);
-        if (cur.s >= hazardAt) {
-          hazardAt = cur.s + 19;
-          const hz = opt.sink.surface('hazard', cur.x, cur.z);
-          const o = CAP_FRONT - 0.015;
-          quad(hz, capPrev, o, y0 + 0.04, o, y1 - 0.04, cur, o, y0 + 0.04, o, y1 - 0.04, face);
-        }
         if (cur.s >= lampAt) {
           lampAt = cur.s + (coarse ? 48 : 33);
-          const u = side * (cur.hw + 0.12);
+          const u = side * (cur.hw + 0.12 + shift);
           const yaw = Math.atan2(cur.rx, cur.rz) + Math.PI / 2;
           const x = cur.x + cur.rx * u;
           const z = cur.z + cur.rz * u;
