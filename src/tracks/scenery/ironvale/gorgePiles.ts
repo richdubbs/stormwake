@@ -14,6 +14,8 @@ import type { Canyon } from './gorgeCommon';
 
 /** Most the revetment (cap, lamps and paint included) reaches past |u| = half width into the channel, m. */
 export const REVETMENT_PROUD = 0.2;
+/** How far the back of the capping beam stands outside |u| = half width, m. */
+export const REVETMENT_BACK = 0.95;
 
 export interface RevetmentSink {
   surface(kind: MaterialKind, x: number, z: number): GeoBuilder;
@@ -47,7 +49,7 @@ const TOP = 2.15;
 const CAP_H = 0.46;
 const FOOT = -1.4;
 const CAP_FRONT = -0.2;
-const CAP_BACK = 0.95;
+const CAP_BACK = REVETMENT_BACK;
 const PILE_FRONT = -0.19;
 const PILE_BACK = -0.015;
 

@@ -104,15 +104,6 @@ function outfall(ctx: BuildContext, reg: OutflowReg, s: number, side: -1 | 1, h:
     W.box(conc, sx * 3.3, ay, 2.9, 0.7, Lp, 1.1);
     W.box(rust, sx * 3.3, ay, 3.5, 0.34, Lp - 0.3, 0.16);
   }
-  // the chute stands on a solid pier built back into the face: its back is found on the real rock at both ends
-  const inv = W.base.clone().invert();
-  const rockZ = (y: number): number => {
-    const f = wallFace(ctx, s, side, Math.max(1.5, h + y));
-    return Math.max(-8, Math.min(-0.8, new THREE.Vector3(f.x!, f.y!, f.z!).applyMatrix4(inv).z - 0.9));
-  };
-  const yTop = -3.2;
-  const yBot = -Lp - 2.4;
-  W.prism(conc, [rockZ(yTop), yTop, 2.0, yTop, 2.0, yBot, rockZ(yBot), yBot], 5.6, 0, 0, 0, -HALF_PI);
   const teeth = Math.max(3, Math.round(Lp / 2.6));
   for (let i = 0; i < teeth; i++) {
     const y = -3.6 - ((i + 0.5) * (Lp - 2)) / teeth;
@@ -121,6 +112,9 @@ function outfall(ctx: BuildContext, reg: OutflowReg, s: number, side: -1 | 1, h:
   }
   W.box(rust, 0, -Lp - 2.6, 2.6, 7.2, 0.6, 1.6); // iron scour lip at the foot
   W.box(haz, 0, -Lp - 2.6, 3.43, 7.0, 0.3, 0.08);
+  // buttress ribs under the apron. Not a solid pier: the apron leans out over the rapids, and a mass filled in under it
+  // stood in the racing channel from the water up with nothing to collide with
+  for (const x of [-2.4, 0, 2.4]) W.box(conc, x, ay, 1.2, 0.5, Lp, 2.0);
   // lamp over the mouth
   W.box(steel, -width / 2 + 0.4, 3.0, 2.6, 0.3, 0.3, 0.9);
   W.box(amber, -width / 2 + 0.4, 3.0, 3.1, 0.5, 0.35, 0.35);

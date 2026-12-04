@@ -403,6 +403,42 @@ describe('ironvale gorge: the bridgeCollapse catastrophe', () => {
     }
   });
 
+  it('leaves the flume mouth open: nothing of the quay stands across the flume where it rejoins the river', () => {
+    const meshes: THREE.Object3D[] = [];
+    ultra.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.name.startsWith('kit:surface:')) meshes.push(o); });
+    expect(meshes.length).toBeGreaterThan(0);
+    ultra.root.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    const at = (s: number, u: number, h: number): THREE.Vector3 => {
+      const q = spline.sampleAt(3, s, u, createTrackSample());
+      return new THREE.Vector3(q.cx + q.rx * u, q.y + h, q.cz + q.rz * u);
+    };
+    const onBankLine = (p: THREE.Vector3): boolean => {
+      for (let ms = 2600; ms < 2720; ms += 0.25) {
+        const q = spline.sampleAt(0, ms, 0, createTrackSample());
+        if (Math.abs((p.z - q.cz) * q.rx - (p.x - q.cx) * q.rz) > 0.2) continue;
+        const out = Math.abs(mainU(p.x, p.z, ms).u) - q.halfWidth;
+        if (out > -1 && out < 2) return true;
+      }
+      return false;
+    };
+    const bad: string[] = [];
+    for (let s = 228; s < spline.length(3) - 6; s += 4) {
+      for (const u of [-9.4, -5, 0, 5, 9.4]) {
+        for (const h of [0.6, 1.4]) {
+          const a = at(s, u, h);
+          const d = at(s + 4, u, h).sub(a);
+          ray.far = d.length();
+          ray.set(a, d.normalize());
+          const hit = ray.intersectObjects(meshes, false)[0];
+          // only the quay counts: it stands on the main bank line (an older concrete block far outside it is not the quay)
+          if (hit && onBankLine(hit.point)) bad.push(`s ${s} u ${u} h ${h} ${hit.object.name} ${hit.point.toArray().map((v) => v.toFixed(1)).join(',')} d ${hit.distance.toFixed(2)}`);
+        }
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
   it('never produces NaN positions or matrices in any phase', () => {
     const t0 = 50;
     const fall = cat.impactDelay;
