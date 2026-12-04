@@ -53,10 +53,10 @@ export function lump(
 export function shrub(at: Plot, x: number, y: number, z: number, size: number, rnd: Rnd, tint?: PaintIndex): void {
   const t = tint ?? (rnd() < 0.5 ? P.leafMaquis : rnd() < 0.5 ? P.leafOlive : P.leafDark);
   const b = g(at, t);
-  lump(b, x, y + size * 0.35, z, size, size * 0.72, size * 0.9, rnd, 4, 6, 0.36, rnd() * TAU);
-  if (rnd() < 0.7) {
+  lump(b, x, y + size * 0.35, z, size, size * 0.72, size * 0.9, rnd, 4, 6, 0.38, rnd() * TAU);
+  if (rnd() < 0.55) {
     const a = rnd() * TAU;
-    lump(b, x + Math.cos(a) * size * 0.9, y + size * 0.15, z + Math.sin(a) * size * 0.9, size * 0.65, size * 0.5, size * 0.6, rnd, 4, 6, 0.36, a);
+    lump(b, x + Math.cos(a) * size * 0.9, y + size * 0.15, z + Math.sin(a) * size * 0.9, size * 0.65, size * 0.5, size * 0.6, rnd, 4, 5, 0.36, a);
   }
 }
 
@@ -111,14 +111,14 @@ export function palm(at: Plot, x: number, y: number, z: number, h: number, rnd: 
     const t = (i + 0.5) / segs;
     const tilt = bend * t * 1.4;
     const len = h / segs;
-    bark.cyl(xf(px, py, pz, 1, 1, 1, dir, -tilt, 0), 0.3 - i * 0.032, 0.3 - i * 0.032 - 0.07, len + 0.12, 6, 'none');
+    bark.cyl(xf(px, py, pz, 1, 1, 1, dir, -tilt, 0), 0.3 - i * 0.032, 0.3 - i * 0.032 - 0.07, len + 0.12, 5, 'none');
     // pitch about local X tips the top toward local +Z for positive angles: follow the tip
     px += Math.sin(dir) * Math.sin(-tilt) * len;
     pz += Math.cos(dir) * Math.sin(-tilt) * len;
     py += Math.cos(tilt) * len;
   }
   const leaf = g(at, rnd() < 0.6 ? P.leafLime : P.leafMaquis);
-  const fronds = 9;
+  const fronds = 7;
   const pts = new Float32Array(2 * 4 * 3);
   for (let f = 0; f < fronds; f++) {
     const a = (f / fronds) * TAU + rnd() * 0.35;
@@ -149,12 +149,12 @@ export function palm(at: Plot, x: number, y: number, z: number, h: number, rnd: 
 export function bougainvillea(at: Plot, x: number, y: number, z: number, tx: number, tz: number, len: number, rnd: Rnd): void {
   const bloom = g(at, P.bougain, false);
   const leaf = g(at, P.leafMaquis, false);
-  const n = Math.max(3, Math.round(len / 0.6));
+  const n = Math.max(3, Math.round(len / 0.95));
   for (let i = 0; i < n; i++) {
     const t = (i / Math.max(1, n - 1) - 0.5) * len;
     const drop = rnd() * rnd() * 1.9;
     const r = 0.24 + rnd() * 0.36;
-    lump(rnd() < 0.74 ? bloom : leaf, x + tx * t + (rnd() - 0.5) * 0.3, y - drop, z + tz * t + (rnd() - 0.5) * 0.3, r, r * (0.7 + rnd() * 0.6), r * 0.72, rnd, 4, 6, 0.42, Math.atan2(-tz, tx));
+    lump(rnd() < 0.74 ? bloom : leaf, x + tx * t + (rnd() - 0.5) * 0.3, y - drop, z + tz * t + (rnd() - 0.5) * 0.3, r * 1.15, r * (0.7 + rnd() * 0.6), r * 0.78, rnd, 4, 5, 0.45, Math.atan2(-tz, tx));
   }
 }
 
@@ -187,6 +187,14 @@ export function drapeCover(
       pts[k * 3] = s.x; pts[k * 3 + 1] = s.y; pts[k * 3 + 2] = s.z;
       cov[k] = s.cover;
     }
+  }
+  // holes keep no stray vertex at the world origin: each borrows the position of the nearest sampled point
+  let last = -1;
+  for (let k = 0; k < rows * cols; k++) if (ok[k]) { last = k; break; }
+  if (last < 0) return 0;
+  for (let k = 0; k < rows * cols; k++) {
+    if (ok[k]) { last = k; continue; }
+    pts.copyWithin(k * 3, last * 3, last * 3 + 3);
   }
   const skip = (i: number, j: number): boolean => {
     const a = i * cols + j;

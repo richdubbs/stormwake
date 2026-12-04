@@ -37,7 +37,7 @@ function frontage(env: Env, rnd: () => number, shore: Shore): void {
     const roof: RoofKind = r < 0.34 ? 'flat' : r < 0.64 ? 'hip' : r < 0.84 ? 'gable' : r < 0.93 ? 'barrel' : 'dome';
     const spec: HouseSpec = {
       w: roof === 'dome' ? Math.min(w, 7) : w, d, floors: roof === 'dome' ? 2 : rnd() < 0.55 ? 2 : rnd() < 0.5 ? 3 : 1, roof,
-      lod: 0.82, door: (rnd() - 0.5) * 1.4, balcony: rnd() < 0.55, chimney: rnd() < 0.35, pergola: false, stairs: false,
+      lod: 0.72, door: (rnd() - 0.5) * 1.4, balcony: rnd() < 0.55, chimney: rnd() < 0.35, pergola: false, stairs: false,
       awning: rnd() < 0.7, loggia: rnd() < 0.2, paint: rnd() < 0.7 ? 0 : 1, awningColor: rnd() < 0.5 ? 0 : 1,
       wall: WALL_TINTS[n++ % WALL_TINTS.length]!, tiles: TILE_TINTS[Math.floor(rnd() * TILE_TINTS.length)]!,
     };
@@ -149,8 +149,8 @@ function revetment(env: Env, rnd: () => number, shore: Shore): void {
       const F = new Frame((x + px) / 2, sea, (z + pz) / 2, Math.atan2(-nx, -nz));
       const hh = Math.min(top, pt) - sea;
       if (hh > 1.7 && rnd() < 0.45) {
-        cap.prism(F.m(0, -0.1, -0.06), archProfile(2.1, hh - 1.35, 6), 0.1);
-        painted(env, rnd() < 0.5 ? P.blue : P.shadow).prism(F.m(0, -0.1, -0.13), archProfile(1.7, hh - 1.35, 6), 0.1);
+        cap.prism(F.m(0, -0.1, -0.06), archProfile(2.1, hh - 1.35, 4), 0.1);
+        painted(env, rnd() < 0.5 ? P.blue : P.shadow).prism(F.m(0, -0.1, -0.13), archProfile(1.7, hh - 1.35, 4), 0.1);
       }
       if (i % 2 === 0) stone.box(new Frame(px, sea, pz, Math.atan2(-nx, -nz)).m(0, (pt - sea) / 2 - 0.5, -0.2, 0.8, pt - sea + 0.9, 0.55));
     }
@@ -194,7 +194,7 @@ export function buildQuayTown(env: Env, shore: Shore): void {
   frontage(env, rnd, shore);
   revetment(env, env.rng('revetment'), shore);
   // windmills and a chapel out on the spit give the skyline something to read
-  for (const [s, off] of [[112, 36], [133, 43], [158, 38], [338, 40]] as const) {
+  for (const [s, off] of [[112, 36], [135, 43], [338, 40]] as const) {
     const f = env.at(s, shore.u(s) + off, 0);
     const h = env.ground(f.x, f.z);
     if (h === h && h > 0.4) windmill(env, rnd, f.x, h, f.z, Math.atan2(f.rx, f.rz) + (rnd() - 0.5) * 0.5);
@@ -225,7 +225,7 @@ export function buildQuayTown(env: Env, shore: Shore): void {
   }
 
   // gardens behind the houses: olives, shrubs, the odd palm
-  for (let i = 0; i < Math.round(66 * env.dens); i++) {
+  for (let i = 0; i < Math.round(34 * env.dens); i++) {
     const s = 6 + rnd() * 430;
     const f = env.at(s, shore.u(s) + 18 + rnd() * (28 + rnd() * 34), 0);
     const h = env.ground(f.x, f.z);
@@ -254,7 +254,7 @@ export function buildQuayTown(env: Env, shore: Shore): void {
   }
 
   // dune grass and maquis over the sand, clear of the promenade and fraying out toward the far beach
-  const ds = env.det > 0.8 ? 4.2 : 7;
+  const ds = env.det > 0.8 ? 6.2 : 9;
   const nS = Math.ceil(470 / ds) + 1;
   const nU = Math.ceil(96 / ds) + 1;
   drapeCover(at, nS, nU, (i, j, out) => {
