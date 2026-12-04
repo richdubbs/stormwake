@@ -33,6 +33,31 @@ export function buildPylonDressing(ctx: BuildContext, rig: Rig, L: LatticeSet): 
     dark.cyl(F.m(0, 0.98, 0), R * 1.2, R * 1.12, 0.25, seg, 'none');
     conc.prism(F.m(0, -0.9, R * 1.0, 1, 1, 1, 0), [-R * 0.62, 0, R * 0.62, 0, 0, 0], 1.0);
     conc.prism(F.m(0, -0.9, R * 1.0 + 0.5, 1, 1, 1, Math.PI / 2), [-R * 0.5, 0, 0, 2.9, R * 0.5, 0], 1.0);
+    // the shaft above the chevrons: pour rings, rust weeping off them, a lit inspection gallery under the head and its ladder
+    const H = o.height ?? 14;
+    const rAt = (y: number): number => R - R * 0.08 * Math.min(1, Math.max(0, (y - 1.1) / Math.max(1, H - 1.5)));
+    const galY = H - 3.1;
+    for (const y of [H * 0.52, H - 1.35]) dark.cyl(F.m(0, y, 0), rAt(y) * 1.03, rAt(y) * 1.03, 0.22, 12, 'none');
+    rust.cyl(F.m(0, galY, 0), R * 1.13, R * 1.13, 0.22, 12, 'both');
+    for (let k = 0; k < 12; k++) {
+      const a0 = (k / 12) * Math.PI * 2;
+      const a1 = ((k + 1) / 12) * Math.PI * 2;
+      const q = R * 1.12;
+      L.yellow.panel(F, [Math.sin(a0) * q, galY + 0.2, Math.cos(a0) * q], [Math.sin(a1) * q, galY + 0.2, Math.cos(a1) * q],
+        [Math.sin(a1) * q, galY + 1.25, Math.cos(a1) * q], [Math.sin(a0) * q, galY + 1.25, Math.cos(a0) * q], 2, 1, { mode: 1, member: 0.09 });
+    }
+    for (const a of [0.55, -0.55, Math.PI]) rig.e('#ffb23a', 3.2).box(F.m(Math.sin(a) * rAt(galY) * 1.02, galY - 0.45, Math.cos(a) * rAt(galY) * 1.02, 0.9, 0.3, 0.16, a));
+    for (const a of [0.2, -1.2, 2.1]) {
+      const len = 2.2 + rnd() * 2.6;
+      rust.box(F.m(Math.sin(a) * rAt(galY - len / 2) * 1.0, galY - len / 2, Math.cos(a) * rAt(galY - len / 2) * 1.0, 0.35 + rnd() * 0.5, len, 0.06, a));
+    }
+    {
+      const a = 2.7;
+      const q = R * 1.06;
+      const t = 0.42 / q;
+      L.rust.panel(F, [Math.sin(a - t) * q, 4.2, Math.cos(a - t) * q], [Math.sin(a + t) * q, 4.2, Math.cos(a + t) * q],
+        [Math.sin(a + t) * q, galY, Math.cos(a + t) * q], [Math.sin(a - t) * q, galY, Math.cos(a - t) * q], 1, 9, { mode: 1, member: 0.1 });
+    }
     // trash rack: an arc of vertical bars between a bottom beam and a top beam, standing off the pylon
     const rr = R + 2.4;
     const a0 = -1.05;

@@ -10,6 +10,7 @@
 import * as THREE from 'three/webgpu';
 import { LFrame } from '../dynamic/propGeo';
 import type { BuildContext } from '../kit/types';
+import type { LatticeSet } from './reservoirCranes';
 import { ChannelGuard, Rig, TAU, groundAt, tube } from './reservoirKit';
 
 export interface PierSite {
@@ -94,7 +95,8 @@ export function findPiers(
 
 // ───────────────────────────── deck props ─────────────────────────────
 
-const CONTAINER_KINDS = ['paintedSteel', 'rustSteel', 'terracotta', 'hazard', 'paintedSteel', 'rustSteel'] as const;
+const CONTAINER_KINDS = ['paintedSteel', 'rustSteel', 'terracotta', 'concrete', 'paintedSteel', 'rustSteel'] as const;
+const LIVERY: ReadonlyArray<readonly [number, number, number]> = [[2.2, 0.62, 0.34], [2.3, 1.55, 0.4], [0.55, 1.15, 2.1], [1.75, 1.85, 1.9]];
 
 /** Is local deck point (o, z) free of rock (the slope reaches the deck at the back of the pier)? */
 function deckFree(ctx: BuildContext, site: PierSite, o: number, z: number, margin = 3): boolean {
@@ -114,7 +116,9 @@ export interface PierBuild {
   occupied: Array<{ o0: number; o1: number; z0: number; z1: number }>;
 }
 
-export function buildPier(ctx: BuildContext, rig: Rig, site: PierSite, rnd: () => number, withCrane: boolean): PierBuild {
+export function buildPier(
+  ctx: BuildContext, rig: Rig, site: PierSite, rnd: () => number, withCrane: boolean, lat?: LatticeSet,
+): PierBuild {
   const { F, side, len, depth, deckY } = site;
   rig.at(site.x, site.z);
   const conc = rig.g('concrete');
@@ -187,6 +191,15 @@ export function buildPier(ctx: BuildContext, rig: Rig, site: PierSite, rnd: () =
         const cxo = long ? off : 0;
         const czo = long ? 0 : off;
         rig.g(kind).box(F.m(side * (o + cxo + jx), 1.3 + l * 2.62, z + czo, 2.45, 2.55, 12.2, yaw + (long ? 0 : 0)));
+        // corrugated, painted face toward the water: ribs and frame rails in one of four freight liveries
+        if (lat && (long ? c === 0 : true)) {
+          const tint = LIVERY[(n * 3 + c * 2 + l) % LIVERY.length]!;
+          const fx = side * (o + cxo + jx - (long ? 1.27 : 6.15));
+          const hz2 = long ? 6.05 : 1.2;
+          const y0 = 0.06 + l * 2.62;
+          lat.grey.panel(F, [fx, y0, z + czo - hz2], [fx, y0, z + czo + hz2], [fx, y0 + 2.46, z + czo + hz2], [fx, y0 + 2.46, z + czo - hz2],
+            long ? 22 : 4, 1, { mode: 3, member: 0.2, lo: 0.8, hi: 1.05, r: tint[0], g: tint[1], b: tint[2] });
+        }
       }
     }
   }
