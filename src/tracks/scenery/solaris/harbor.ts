@@ -7,6 +7,7 @@ import { Owned } from '../dynamic/propGeo';
 import { buildAqueduct } from './harborAqueduct';
 import { buildBargeDrop } from './harborBarge';
 import { buildColossus } from './harborColossus';
+import { buildFlume } from './harborFlume';
 import { buildMole } from './harborMole';
 import { buildQuay } from './harborQuay';
 
@@ -17,6 +18,7 @@ export const buildHarbor: SceneryModule = (ctx) => {
   buildQuay(ctx, owned);
   buildAqueduct(ctx, owned);
   buildMole(ctx, owned);
+  buildFlume(ctx);
   const part: DynamicPart = {
     update() {},
     dispose() { owned.dispose(); },
