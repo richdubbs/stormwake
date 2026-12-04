@@ -10,6 +10,7 @@ import { buildColossus } from './harborColossus';
 import { buildFlume } from './harborFlume';
 import { buildMole } from './harborMole';
 import { buildQuay } from './harborQuay';
+import { buildRim } from './harborRim';
 
 export const buildHarbor: SceneryModule = (ctx) => {
   const owned = new Owned();
@@ -19,6 +20,7 @@ export const buildHarbor: SceneryModule = (ctx) => {
   buildAqueduct(ctx, owned);
   buildMole(ctx, owned);
   buildFlume(ctx);
+  buildRim(ctx);
   const part: DynamicPart = {
     update() {},
     dispose() { owned.dispose(); },
