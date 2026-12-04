@@ -161,7 +161,7 @@ export function buildBanks(ctx: BuildContext, rig: Rig, owner: Owner): void {
       // (long lofted ribs and sheets broke into pale shards wherever the cliff folds, so everything up here is a small,
       // self-contained piece seated in the face)
       if (i % everyRib === 0) {
-        const rows = (i / everyRib) % 2 === 0 ? [14.5, 21] : [17.8];
+        const rows = (i / everyRib) % 2 === 0 && dens >= 0.45 ? [14.5, 21] : [17.8];
         for (const h of rows) {
           const dd = slopeAt(st.s, side, st.d, st.water, h);
           if (dd < 0) continue;

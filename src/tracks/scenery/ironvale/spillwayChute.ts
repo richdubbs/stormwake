@@ -319,8 +319,14 @@ function bayDressing(sw: Sw, W: WallPoint, side: 1 | -1, i: number, s: number, H
     const ds = 3.5 + rnd() * 5;
     const mouth = at(s + ds, 0.28, h);
     const pipe = surf('rustSteel');
-    pipe.cyl(xf(mouth[0] + outX * 0.12, mouth[1], mouth[2], 1, 1, 1, 0, 0, Math.PI / 2), 0.55, 0.55, 0.6, 8, 'both');
-    surf('carbon').cyl(xf(mouth[0] - outX * 0.2, mouth[1], mouth[2], 1, 1, 1, 0, 0, Math.PI / 2), 0.36, 0.36, 0.08, 8, 'both');
+    if (dens >= 0.45) {
+      pipe.cyl(xf(mouth[0] + outX * 0.12, mouth[1], mouth[2], 1, 1, 1, 0, 0, Math.PI / 2), 0.55, 0.55, 0.6, 8, 'both');
+      surf('carbon').cyl(xf(mouth[0] - outX * 0.2, mouth[1], mouth[2], 1, 1, 1, 0, 0, Math.PI / 2), 0.36, 0.36, 0.08, 8, 'both');
+    } else {
+      // low: a square outlet reads the same at race speed for a third of the triangles
+      pipe.boxAt(mouth[0] + outX * 0.12, mouth[1], mouth[2], 0.6, 1.0, 1.0);
+      surf('carbon').boxAt(mouth[0] - outX * 0.2, mouth[1], mouth[2], 0.08, 0.66, 0.66);
+    }
     plate(sw, W, pipe, side, 0.515, [s + ds - 0.12, s + ds + 0.3, 0.6], [s + ds - 0.75, s + ds + 0.75, h - 0.4]);
     if (kind === 3) {
       const rows = spillRows(mouth[0] - outX * 0.22, mouth[1] - 0.15, mouth[2], -outX, 0, h - 0.2, 0.35 / Math.sqrt((2 * h) / 9.81), 0.34, full ? 8 : 5);

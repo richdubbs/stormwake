@@ -264,6 +264,7 @@ function buildPipe(sw: Sw): void {
     ctx.kit.surface('concrete', f0.x, f0.z).boxAt(x, f0.y - 1.8, zm, 0.5, 3.2, len);
     const out = x + Math.sign(x - f0.x) * 0.28;
     ctx.kit.surface('rustSteel', f0.x, f0.z).boxAt(out, f0.y - 3.2, zm, 0.14, 0.4, len);
+    if (ctx.q.density < 0.45) continue; // low keeps the closing plate and its flange only
     for (let k = 0; k <= 4; k++) ctx.kit.surface('rustSteel', f0.x, f0.z).boxAt(out, f0.y - 1.7, f0.z + (k / 4) * (f1.z - f0.z), 0.12, 3.0, 0.34);
     for (const t of [0.375, 0.875]) ctx.kit.emissive(EMI.amber[0], EMI.amber[1], f0.x, f0.z).boxAt(out, f0.y - 1.1, f0.z + t * (f1.z - f0.z), 0.1, 0.26, 1.1);
   }

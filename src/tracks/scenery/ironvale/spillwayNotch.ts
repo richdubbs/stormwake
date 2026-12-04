@@ -77,6 +77,7 @@ export function buildNotch(sw: Sw): void {
   const rnd = ctx.rng('spillway:notch');
   const dens = ctx.q.density;
   const full = dens >= 0.7;
+  const lite = dens < 0.45; // low keeps the big forms and the lights, and drops the small trim
   const water = prof.water(1380);
   const pierBase = PLATEAU - water;
   const top = CREST_Y - 2.5 - water;
@@ -87,15 +88,15 @@ export function buildNotch(sw: Sw): void {
     // ---- buttress pilasters: wet dark foot, concrete shaft, corbel at the pier base, slimmer shaft to the cornice ----------------
     for (const s of BUTTRESS) {
       W.slab('darkConcrete', s, 3.1, -1.5, 2.4, 0.5, true);
-      W.slab('rustSteel', s, 3.15, 2.4, 2.9, 0.52);
+      if (!lite) W.slab('rustSteel', s, 3.15, 2.4, 2.9, 0.52);
       W.slab('concrete', s, 2.3, 2.9, pierBase - 1.2, 0.42, true);
       W.slab('concrete', s, 3.4, pierBase - 1.2, pierBase + 0.9, 0.62, true);
       W.slab('concrete', s, 1.8, pierBase + 0.9, top, 0.5, true);
       // wet shadow gaps either side so the shafts stand off the wall in flat storm light
-      for (const d of [-1.45, 1.45]) W.plate('darkConcrete', s + d, 0.4, 2.9, pierBase - 1.2, 0.07);
-      W.slab('darkConcrete', s, 2.4, top - 1.2, top, 0.66);
+      if (!lite) for (const d of [-1.45, 1.45]) W.plate('darkConcrete', s + d, 0.4, 2.9, pierBase - 1.2, 0.07);
+      if (!lite) W.slab('darkConcrete', s, 2.4, top - 1.2, top, 0.66);
       // sodium flood on the corbel, throwing down the shaft
-      W.slab('paintedSteel', s, 1.2, pierBase - 2.2, pierBase - 1.5, 0.85);
+      if (!lite) W.slab('paintedSteel', s, 1.2, pierBase - 2.2, pierBase - 1.5, 0.85);
       W.glow(EMI.amber, s, 0.9, pierBase - 2.5, pierBase - 2.2, 0.87);
     }
 
@@ -114,7 +115,7 @@ export function buildNotch(sw: Sw): void {
         if (g === 1 && numeralBay) continue;
         W.slab('concrete', sm, len + 0.5, y - 0.55, y, 0.55, true);
         W.plate('carbon', sm, len, y, y + 2.7, 0.06);
-        W.slab('concrete', sm, len + 0.5, y + 2.7, y + 3.15, 0.35);
+        if (!lite) W.slab('concrete', sm, len + 0.5, y + 2.7, y + 3.15, 0.35);
         const panes = full ? 5 : 3;
         for (let k = 0; k < panes; k++) {
           const s = sa + ((k + 0.5) / panes) * len;
@@ -123,6 +124,7 @@ export function buildNotch(sw: Sw): void {
           else W.glow(rnd() < 0.2 ? EMI.flood : EMI.amber, s, w, y + 1.05, y + 2.2, 0.11);
           if (full) W.plate('paintedSteel', s + w * 0.74, 0.22, y, y + 2.7, 0.14);
         }
+        if (lite) continue;
         W.slab(g === 0 ? 'hazard' : 'paintedSteel', sm, len, y + 1.0, y + 1.1, 0.54);
         const posts = full ? 5 : 3;
         for (let k = 0; k <= posts; k++) W.plate('paintedSteel', sa + (k / posts) * len, 0.12, y, y + 1.05, 0.57);
@@ -133,7 +135,7 @@ export function buildNotch(sw: Sw): void {
       const yd = 6.6 + rnd() * 2.4;
       W.slab('rustSteel', sd, 1.7, yd - 0.85, yd + 0.85, 0.3);
       W.slab('carbon', sd, 1.1, yd - 0.55, yd + 0.55, 0.34);
-      W.slab('paintedSteel', sd, 2.1, yd + 0.85, yd + 1.1, 0.42);
+      if (!lite) W.slab('paintedSteel', sd, 2.1, yd + 0.85, yd + 1.1, 0.42);
       W.plate('rustSteel', sd, 1.2, yd - 3.4, yd - 0.85, 0.06);
       W.plate('rustSteel', sd + 0.15, 0.55, 0.2, yd - 3.4, 0.065);
       if ((i + (side > 0 ? 0 : 1)) % 2 === 0) {
@@ -147,7 +149,7 @@ export function buildNotch(sw: Sw): void {
       }
 
       // pour courses and the long rain stains that run off both ledges
-      for (const y of [19.5, 24, pierBase + 5.5, pierBase + 23, pierBase + 31]) W.plate('darkConcrete', sm, len + 0.4, y, y + 0.24, 0.08);
+      for (const y of lite ? [19.5, pierBase + 23] : [19.5, 24, pierBase + 5.5, pierBase + 23, pierBase + 31]) W.plate('darkConcrete', sm, len + 0.4, y, y + 0.24, 0.08);
       for (let k = 0; k < (full ? 3 : 1); k++) {
         const s = sa + rnd() * len;
         const upper = k === 1;
@@ -169,7 +171,7 @@ export function buildNotch(sw: Sw): void {
     for (let s = PIER.s0 + 10; s < 1418; s += full ? 6.2 : 12.4) {
       if (BUTTRESS.some((b) => Math.abs(b - s) < 2.2)) continue;
       W.glow(EMI.amber, s, 1.3, 3.2, 3.5, 0.11);
-      W.slab('rustSteel', s, 1.6, 3.5, 3.66, 0.2);
+      if (!lite) W.slab('rustSteel', s, 1.6, 3.5, 3.66, 0.2);
     }
   }
 }
