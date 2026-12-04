@@ -198,7 +198,7 @@ export function buildFlora(st: SeaState, set: RockSet): void {
   for (const s of take(ledges, Math.round(20 * dens), rng)) vine(f, { ...s, y: s.y + 1.0 }, Math.min(6 + rng() * 14, Math.max(3, s.y - 27)), rng);
 
   // 5. trees and shrubs on the island itself (clifftop lips and the slope above the lagoon), kept out of our rock
-  const nIsland = Math.round(34 * dens);
+  const nIsland = Math.round(26 * dens);
   let placed = 0;
   for (let tries = 0; tries < nIsland * 24 && placed < nIsland; tries++) {
     const s = 1290 + rng() * 940;
@@ -232,7 +232,7 @@ function buildPlateau(st: SeaState, dens: number, rng: () => number): void {
   const ctx = st.ctx;
   const q = ctx.q;
   const nRibs = Math.round(5 * dens);
-  const nRocks = Math.round(14 * dens);
+  const nRocks = Math.round(11 * dens);
   const seg = Math.max(5, Math.round(7 * q.detail));
   const rings = Math.max(3, Math.round(4 * q.detail));
   const pick = (): { x: number; z: number; g: number } | null => {

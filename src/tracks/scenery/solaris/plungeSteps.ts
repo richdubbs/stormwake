@@ -247,7 +247,7 @@ function cascades(sec: Sector, rnd: () => number): void {
     if (run.pts.length < 4) continue;
     const hx = -sp.side * st.rx; // inward horizontal direction (toward the channel)
     const hz = -sp.side * st.rz;
-    const w0 = 2.1 + rnd() * 1.3; // half width 2.1 .. 3.4
+    const w0 = 1.5 + rnd() * 0.9; // half width of the falling parts, 1.5 .. 2.4
     const rows: FallRow[] = [];
     run.pts.forEach((p, i) => {
       const nxt = run.pts[Math.min(run.pts.length - 1, i + 1)]!;
@@ -260,9 +260,15 @@ function cascades(sec: Sector, rnd: () => number): void {
       rows.push({
         x: edgeX(st, sp.side, p.du) + hx * lift, y: p.y + 0.14, z: edgeZ(st, sp.side, p.du) + hz * lift,
         tx: (hx * dh) / l, ty: dy / l, tz: (hz * dh) / l,
-        w: w0 * (1 + 0.5 * q + (p.air ? 0.18 : 0)), foam: p.foam,
+        // broad where it drops, a narrow rill where it crosses a tread (one even width read as a white slab on a ledge)
+        w: w0 * (0.34 + 0.76 * Math.min(1, Math.abs(dy) / l / 0.75)) * (1 + 0.35 * q + (p.air ? 0.15 : 0)),
+        // clear turquoise on the treads, white only where it tumbles
+        foam: p.foam * (0.2 + 0.8 * Math.min(1, Math.abs(dy) / l / 0.75)),
       });
     });
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 1; i < rows.length - 1; i++) rows[i]!.w = (rows[i - 1]!.w + rows[i]!.w * 2 + rows[i + 1]!.w) / 4;
+    }
     // two relaxation passes: the terrain's micro-ledges must not corrugate the sheet (that read as chevrons)
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 1; i < rows.length - 1; i++) {
@@ -275,16 +281,22 @@ function cascades(sec: Sector, rnd: () => number): void {
         const l = Math.hypot(dx, dy, dz) || 1;
         a.tx = dx / l; a.ty = dy / l; a.tz = dz / l;
       }
+      // averaging cuts the ledge lips: keep the sheet on top of the rock so it stays one stream
+      for (let i = 1; i < rows.length - 1; i++) {
+        const b = rows[i]!;
+        const ground = ctx.ground.heightAt(b.x, b.z);
+        if (ground > b.y - 0.22 && ground < b.y + 2.5) b.y = ground + 0.22;
+      }
       const lastR = rows[rows.length - 1]!; const prevR = rows[rows.length - 2]!;
       lastR.tx = prevR.tx; lastR.ty = prevR.ty; lastR.tz = prevR.tz;
     }
     sec.water.fall(rows, st.tx, st.tz, [hx * 0.5, 0.85, hz * 0.5], 0.35, ctx.q.density, ctx.q.density > 0.7 ? 2 : 1);
     // splash patches where it lands on a ledge, and a bigger one where it meets the channel
     run.splashes.forEach((sp2, k) => {
-      sec.foam.patch(edgeX(st, sp.side, sp2.du) + hx * 0.8, sp2.y + 0.1, edgeZ(st, sp.side, sp2.du) + hz * 0.8, hx, hz, 2.4 + w0 * 0.5, sp.s + k * 3.1);
+      sec.foam.patch(edgeX(st, sp.side, sp2.du) + hx * 0.8, sp2.y + 0.1, edgeZ(st, sp.side, sp2.du) + hz * 0.8, hx, hz, 1.6 + w0 * 0.5, sp.s + k * 3.1);
     });
     const last = run.pts[run.pts.length - 1]!;
-    sec.foam.patch(edgeX(st, sp.side, 1.6), ey + 0.2, edgeZ(st, sp.side, 1.6), hx, hz, 4.6 + w0 * 0.4, sp.s * 0.7);
+    sec.foam.patch(edgeX(st, sp.side, 1.6), ey + 0.2, edgeZ(st, sp.side, 1.6), hx, hz, 3.4 + w0 * 0.4, sp.s * 0.7);
     const bx = edgeX(st, sp.side, Math.max(last.du, 0.5) + 0.5);
     const bz = edgeZ(st, sp.side, Math.max(last.du, 0.5) + 0.5);
     ctx.mist.push({ x: bx, y: ey, z: bz, radius: 7, height: 9, density: 0.55 });

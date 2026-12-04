@@ -19,15 +19,15 @@ import { blob, Frame, gridFacing, speleothem, TAU } from './grottoRock';
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 const CRYSTAL = '#37f2da';
 
-/** A teal crystal cluster (3-4 tilted pointed prisms) rooted at (x, y, z). */
-function crystalCluster(g: GeoBuilder, x: number, y: number, z: number, scale: number, rnd: () => number): void {
-  const n = 3 + Math.floor(rnd() * 2);
+/** A teal crystal cluster (3-4 tilted pointed prisms) rooted at (x, y, z). `lean` clusters are the cheap wall-seam ones. */
+function crystalCluster(g: GeoBuilder, x: number, y: number, z: number, scale: number, rnd: () => number, lean = false): void {
+  const n = lean ? 3 : 3 + Math.floor(rnd() * 2);
   for (let k = 0; k < n; k++) {
     const a = rnd() * TAU;
     const tilt = 0.15 + rnd() * 0.5;
     const h = scale * (0.5 + rnd() * 0.9);
     const r = scale * (0.1 + rnd() * 0.07);
-    g.cyl(xf(x + Math.cos(a) * scale * 0.25, y, z + Math.sin(a) * scale * 0.25, 1, 1, 1, 0, Math.cos(a) * tilt, Math.sin(a) * tilt), r, r * 0.12, h, 5, 'none');
+    g.cyl(xf(x + Math.cos(a) * scale * 0.25, y, z + Math.sin(a) * scale * 0.25, 1, 1, 1, 0, Math.cos(a) * tilt, Math.sin(a) * tilt), r, r * 0.12, h, lean ? 4 : 5, 'none');
   }
 }
 
@@ -161,6 +161,41 @@ export function buildChambers(G: GrottoCtx, ledges: readonly Ledge[], avoid: Rea
     const ox = (rnd() - 0.5) * 2.4;
     crystalCluster(crystal, l.x + lx * 0.4 + sec.tx * ox, l.y + 0.05, l.z + lz * 0.4 + sec.tz * ox, 0.55 + 0.5 * rnd(), rnd);
     glow.disc(l.x + lx * 0.4, l.y + 0.1, l.z + lz * 0.4, sec.tx, sec.tz, 1.5, 1.1, GLOW_POOL, '#2ee8d4', 0.9);
+  }
+
+  // ── 3b. crystal seams down both walls: the vault's own light, low over the water and here and there high up ──
+  const blue = K.emissive('#3fb4ff', 1.25);
+  const root: P3 = { x: 0, y: 0, z: 0 };
+  const every = 16.5 / Math.max(0.5, dens);
+  for (const side of [-1, 1] as const) {
+    for (let s = cave.s0 + 14 + (side > 0 ? every * 0.5 : 0); s < cave.s1 - 14; s += every * (0.7 + rnd() * 0.6)) {
+      if (blocked(s, side, 4)) continue;
+      const sec = cave.section(s);
+      const h = rnd() < 0.62 ? 0.15 + rnd() * 1.4 : 3.5 + rnd() * 6;
+      const wall = cave.wallU(sec, side, h + 0.3);
+      // the cluster leans at most 1.25 x its size off its root: it must stop short of the lane edge
+      const size = Math.min(0.95 + rnd() * 0.85, (wall - 0.4 - sec.hw - 0.05) / 1.2);
+      if (size < 0.35) continue;
+      cave.at(sec, side * (wall - 0.4), h, root);
+      const tint = rnd() < 0.68 ? crystal : blue;
+      crystalCluster(tint, root.x, root.y, root.z, size, rnd, true);
+      // the cluster's light on the rock around it: one soft additive quad lying on the wall
+      const lit: number[] = [];
+      for (const dh of [-2.3, 2.3]) {
+        for (const ds of [-3.2, 3.2]) {
+          const at = cave.section(s + ds * size);
+          const hh = Math.max(0.05, h + size * (0.5 + dh));
+          cave.at(at, side * Math.max(at.hw + 0.1, cave.wallU(at, side, hh) - 1.15), hh, P);
+          lit.push(P.x, P.y, P.z);
+        }
+      }
+      glow.grid(2, 2, lit, GLOW_HALO, tint === blue ? '#2f9dff' : '#2ee8d4', 0.85, (r, c) => [c, r] as const);
+      if (rnd() < 0.35) crystalCluster(tint, root.x + sec.tx * (0.6 + rnd()), root.y - 0.1, root.z + sec.tz * (0.6 + rnd()), size * 0.65, rnd, true);
+      if (h < 1.6) {
+        const pool = cave.at(sec, side * (wall - 2.4), 0);
+        glow.disc(pool.x, sec.cy + 0.07, pool.z, sec.tx, sec.tz, 2.6 + rnd(), 1.7, GLOW_POOL, tint === blue ? '#2f9dff' : '#2ee8d4', 0.7);
+      }
+    }
   }
 
   // ── 4. the votive dais opposite the shrine (left wall, the Apex court) ──
