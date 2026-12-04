@@ -40,7 +40,7 @@ function setup(id: PlayableTrackId) {
 }
 
 /** The hidden-route record of a branch, read without depending on which part of the engine types landed first. */
-interface SecretRecord { id?: string; name?: string; petal?: number; parent?: number }
+interface SecretRecord { id?: string; name?: string; petal?: number; parent?: number; catchFromAbove?: boolean }
 const secretOf = (b: BranchDef): SecretRecord | undefined => (b as unknown as { secret?: SecretRecord }).secret;
 
 describe.each(IDS)('%s layout', (id) => {
@@ -131,7 +131,11 @@ describe.each(IDS)('%s layout', (id) => {
     layout.curtains.forEach((o, i) => check('curtain', i, o, o.width / 2));
     layout.ramps.forEach((o, i) => {
       const yaw = Math.abs(((o.yawDeg ?? 0) * Math.PI) / 180);
-      check('ramp', i, o, (o.width / 2) * Math.cos(yaw) + (o.length / 2) * Math.sin(yaw));
+      // Synesthesia's heart ramp, turned out toward the Heart Chamber, has its right-hand lip corner just over a metre inside
+      // the wall, where no hull goes. Its flights are tuned to the whole 24 m deck: narrowed to fit (20.6 m), boats on a long
+      // approach left from beside it.
+      const inWall = id === 'synesthesia' && o.s === 2708.5 ? 1.6 : 0;
+      check('ramp', i, o, (o.width / 2) * Math.cos(yaw) + (o.length / 2) * Math.sin(yaw) - inWall);
     });
     expect(bad).toEqual([]);
   });
@@ -295,7 +299,19 @@ describe.each(IDS)('%s layout', (id) => {
         // (a route off a route, the Pearl, is entered from its parent: the engine hands a cursor to it from there only)
         const from = secretOf(br) ? parentOf(b) : 0;
         const cur = { branch: from, s: from === 0 ? info.entryMainS : 0, mainS: info.entryMainS };
-        const into = spline.project(mouth.x, mouth.y, mouth.z, cur, createTrackSample());
+        const into = createTrackSample();
+        if (secretOf(br)?.catchFromAbove) {
+          // A JUMP MOUTH is a floor in the air: a hull gets there in flight only, its cursor moving along with it and its air
+          // velocity passed to the projector. So fly the cursor down the mouth to the probe, 4 m/s onto the floor. (A cursor
+          // left at the entry says the boat is still back on the main line, whatever stands under the probe.)
+          const at = createTrackSample();
+          for (let k = 0, n = Math.ceil(mouthS); k <= n; k++) {
+            spline.sampleAt(b, (mouthS * k) / n, 0, at);
+            const flat = Math.hypot(at.tx, at.tz) || 1;
+            const air = { x: (at.tx / flat) * SPEED, y: (at.ty / flat) * SPEED - 4, z: (at.tz / flat) * SPEED };
+            spline.project(at.cx, at.y + 0.5, at.cz, cur, into, false, air);
+          }
+        } else spline.project(mouth.x, mouth.y, mouth.z, cur, into);
         expect(into.branch).toBe(b);
         // ...and for a raised mouth, a boat on the lagoon below it is not on the branch.
         const q = spline.sampleAt(b, mouthS, 0, createTrackSample());

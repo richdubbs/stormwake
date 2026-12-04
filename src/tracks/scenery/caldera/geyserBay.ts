@@ -6,6 +6,7 @@
  * the water, a broken skyline, short teeth under the haunches and a few irregular glowing joints. Nothing of an arch hangs lower
  * than its stated clearance over the water at the crown.
  */
+import { GeoBuilder } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext, SceneryModule } from '../kit/types';
 import { cluster, column, columnBetween, spike, talus } from './art/geo';
@@ -277,7 +278,9 @@ export function buildCliffs(ctx: BuildContext, s0: number, s1: number, skip: rea
         const h = tall * (1 - Math.abs(k / (n - 1) - peak) * 0.75) * (0.82 + rnd() * 0.36) + 3;
         const p = site(ctx, sk, side * (Math.max(u, hw) + 0.55 + rnd() * 0.45), 0);
         if (blocksRoute(ctx, p.x, e.y + 1, p.z, 1.6)) continue;
-        const g = rock(ctx, 'basalt', p.x, p.z, e.y, false);
+        // a raised route (the Geyser Ledge, 11 m up) runs over this wall's foot: a column whose top would stand in its water is
+        // drawn into a builder that is thrown away, so the random draws are still made and every other column stays put
+        const g = blocksRoute(ctx, p.x, e.y + h - 4.3, p.z, 1.6) ? new GeoBuilder() : rock(ctx, 'basalt', p.x, p.z, e.y, false);
         column(g, p.x, e.y - 2.5, p.z, 1.05 + rnd() * 0.28, h + 2.5, Math.floor(rnd() * 4), rnd() * 1.05, (rnd() - 0.5) * 0.03, (rnd() - 0.5) * 0.03);
         columns++;
         if (k % 2 === 0 && h > 9) {

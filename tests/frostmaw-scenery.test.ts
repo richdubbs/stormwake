@@ -170,7 +170,8 @@ function wallsInCaveAir(clear: boolean): string[] {
       const u = dx * r.rx + dz * r.rz;
       if (Math.abs(u) > r.hw - 0.6 || Math.abs(r.s - ownS) < 24) continue;
       const yw = r.cy + u * r.bank;
-      if (ownWater < yw && y > yw - 0.45 && y < yw + cave.height) return r.s;
+      // 0.43 m under the water is the terrain's own clearance (terrain/carve.ts, footprintHit): deeper than that is not in the air
+      if (ownWater < yw && y > yw - 0.43 && y < yw + cave.height) return r.s;
     }
     return -1;
   };

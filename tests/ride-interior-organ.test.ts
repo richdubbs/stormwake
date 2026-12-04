@@ -205,7 +205,7 @@ describe('the room in the layout', () => {
     expect(drop).toMatchObject({ kind: 'drop', triggerLap: 2 });
     expect(drop.waves.length).toBeGreaterThan(0);
     const ramp = layout.ramps.find((r) => r.catastrophe === 'the-drop')!;
-    expect(ramp).toMatchObject({ branch: 0, s: 2917.4, u: -17.8 });
+    expect(ramp).toMatchObject({ branch: 0, s: 2917.4, u: -17.4 });
     expect(layout.branches[high.room.branch]!.secret?.feederRamps).toContain(layout.ramps.indexOf(ramp));
   });
 

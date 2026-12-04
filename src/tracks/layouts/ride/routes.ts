@@ -454,11 +454,11 @@ function constructItems(): RideRouteItems {
       },
     ],
     ramps: [
-      // the fallen organ pipe: s 2917.4, u -17.8, a ramp that exists only once The Drop has landed. Off the surface hug, with
+      // the fallen organ pipe: s 2917.4, u -17.4 (any further left and its corner stands in the wall), a ramp that exists only once The Drop has landed. Off the surface hug, with
       // a ceiling on the flight it gives (RampDef.launchMaxVy). It lies left of the organ ramp with 3 m of water between
       // them: while they overlapped across the channel, a third and more of the boats lined up on the pipe left from the
       // organ ramp's edge and flew over it. Keep it under 5 m: from that height on the physics gives a ramp solid sides
-      { branch: 0, s: 2917.4, u: -17.8, width: 18, length: 25, height: 4.1, kind: 'wood', yawDeg: -4.9, catastrophe: 'the-drop', hugOff: true, launchMaxVy: 16 },
+      { branch: 0, s: 2917.4, u: -17.4, width: 18, length: 25, height: 4.1, kind: 'wood', yawDeg: -4.9, catastrophe: 'the-drop', hugOff: true, launchMaxVy: 16 },
       // the petal: s 70.3, u -17.9, a ramp that exists only once the lotus has bloomed
       { branch: 0, s: 70.3, u: -17.9, width: 22, length: 28, height: 4.8, kind: 'reef', yawDeg: -15.2, catastrophe: 'the-bloom', hugOff: true },
     ],
