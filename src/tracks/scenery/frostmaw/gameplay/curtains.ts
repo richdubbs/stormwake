@@ -326,39 +326,47 @@ function meltFall(ctx: BuildContext, def: CurtainDef, i: number, owned: Owned, m
   const p = new THREE.Vector3();
   // one great fall to one side, a middling one to the other and (where there is room) a thin one off centre between them
   const heavy = rnd() < 0.5 ? -1 : 1;
+  // (narrow, and well out to the sides: the lane's middle stays open to look through)
   const falls: ReadonlyArray<readonly [at: number, wide: number]> = W < 24
-    ? [[0.28 * heavy, 5.4], [-0.31 * heavy, 2.0]]
-    : [[0.31 * heavy, 9.4], [-0.37 * heavy, 4.0], [-0.08 * heavy, 1.4]];
+    ? [[0.31 * heavy, 4.4], [-0.34 * heavy, 1.7]]
+    : [[0.38 * heavy, 7.0], [-0.41 * heavy, 3.0], [-0.12 * heavy, 0.9]];
   falls.forEach(([at, wide], k) => {
     const u = at * W + (rnd() - 0.5) * W * 0.07;
     const middle = Math.abs(u) < W * 0.2;
-    const core = Math.min(wide * (0.88 + rnd() * 0.24), middle ? 2.6 : 11);
-    const strength = middle ? 0.62 : 0.9;
+    const core = Math.min(wide * (0.88 + rnd() * 0.24), middle ? 1.6 : 8);
+    const strength = middle ? 0.5 : 0.88;
     const z = -0.9 - rnd() * 0.6;
     const lip = lipAt(u) - rnd() * 0.3;
     // a great fall is several bodies side by side, each leaving the lip at its own height and thrown its own way
     const bodies = core > 6 ? 3 : 1;
     for (let b = 0; b < bodies; b++) {
       const uu = u + (b - (bodies - 1) / 2) * core * 0.27 + (rnd() - 0.5) * 0.7;
-      strands.add(F, uu, z + (rnd() - 0.5) * 0.6, b === 0 && bodies === 1 ? lip : lipAt(uu) - rnd() * 0.5, -0.12, core * (bodies === 1 ? 0.72 : 0.34),
+      strands.add(F, uu, z + (rnd() - 0.5) * 0.6, b === 0 && bodies === 1 ? lip : lipAt(uu) - rnd() * 0.5, -0.12, core * (bodies === 1 ? 0.62 : 0.27),
         strength, rnd() * 7, 0.5 + rnd() * 0.4, rise, 1.9 + rnd() * 1.4, (rnd() - 0.5) * 1.4);
     }
     const splits = 2 + Math.floor(rnd() * 2);
     for (let r = 0; r < splits; r++) {
       const side = r % 2 === 0 ? -1 : 1;
-      const uu = u + side * core * (0.16 + rnd() * 0.3);
-      strands.add(F, uu, z + (rnd() - 0.5) * 0.8, lipAt(uu) - rnd() * 0.5, -0.12, core * (0.24 + rnd() * 0.3), strength * (0.55 + rnd() * 0.35), rnd() * 7,
+      const uu = u + side * core * (0.18 + rnd() * 0.32);
+      strands.add(F, uu, z + (rnd() - 0.5) * 0.8, lipAt(uu) - rnd() * 0.5, -0.12, core * (0.16 + rnd() * 0.22), strength * (0.55 + rnd() * 0.35), rnd() * 7,
         0.4 + rnd() * 0.7, rise, 1.2 + rnd() * 2, side * (0.4 + rnd() * 1.5));
     }
     // a faint wide veil of blown water hanging about it
-    strands.add(F, u, z - 0.15, lip - 0.9, -0.1, core * 1.2 + 1.1, middle ? 0.15 : 0.26, rnd() * 7, 1.1, rise, 1.8);
-    // churned water where it strikes, and soft spray rolling up out of it in puffs of no one size
-    F.point(u, 0, z + 2.7, p);
-    pads.lay(under, 0.14 + (k % 4) * 0.012, p.x, p.z, core * 0.8 + 1.5, 2.1 + rnd() * 1.4, fr.yaw + (rnd() - 0.5) * 0.6);
+    strands.add(F, u, z - 0.15, lip - 0.9, -0.1, core * 0.8 + 0.7, middle ? 0.08 : 0.18, rnd() * 7, 0.9, rise, 1.8);
+    // churned water where it strikes, broken into scraps of no one size drawn off downstream (one round patch to a fall read
+    // as a flat white pad under it), and soft spray rolling up out of it in puffs of no one size
+    F.point(u, 0, z + 2.6, p);
+    pads.lay(under, 0.14 + (k % 4) * 0.012, p.x, p.z, core * 0.66 + 1.3, 2.1 + rnd() * 1.1, fr.yaw + (rnd() - 0.5) * 0.6);
+    const scraps = 3 + Math.floor(core * 0.55);
+    for (let n = 0; n < scraps; n++) {
+      const far = rnd() * rnd();
+      F.point(u + (rnd() - 0.5) * (core + 3.5 + far * 4), 0, z + 2.8 + far * 9 + rnd() * 1.5, p);
+      pads.lay(under, 0.1 + (n % 5) * 0.009, p.x, p.z, 0.7 + rnd() * 1.2, 1.1 + rnd() * 2.2 * (0.4 + far), fr.yaw + (rnd() - 0.5) * 1.1);
+    }
     const puffs = 4 + Math.floor(core * 0.5);
     for (let n = 0; n < puffs; n++) {
       F.point(u + (rnd() - 0.5) * (core + 2.4), 0, z + 2.0 + (rnd() - 0.35) * 2.6, p);
-      const big = (middle ? 0.65 : 1) * (0.8 + rnd() * rnd() * 1.4 + core * 0.14);
+      const big = (middle ? 0.6 : 0.92) * (0.7 + rnd() * rnd() * 1.3 + core * 0.13);
       const tall = big * (0.36 + rnd() * 0.44);
       billows.add(p.x, p.y + rise(p.x, p.z) + tall * (0.1 + rnd() * 0.45), p.z, big * (1.2 + rnd() * 0.7), tall, big, rnd() * 6, p.y + rise(p.x, p.z));
     }

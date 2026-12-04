@@ -963,7 +963,7 @@ export function fallMaterial(time: { value: number }, name = 'frostmaw:drip'): T
     .mul(T.smoothstep(0.0, 0.08, uv.x)).mul(T.float(1).sub(T.smoothstep(0.92, 1.0, uv.x)));
   const streak: Node = T.smoothstep(0.28, 0.86, s1.mul(0.4).add(s2.mul(0.35)).add(clump.mul(0.45)));
   const dist: Node = T.length(T.cameraPosition.sub(T.positionWorld));
-  const near: Node = T.mix(0.16, 1.0, T.smoothstep(7.0, 34.0, dist));
+  const near: Node = T.mix(0.1, 1.0, T.smoothstep(8.0, 42.0, dist));
   const top: Node = T.smoothstep(0.0, 0.7, uv.y);
   m.colorNode = T.mix(col('#7fb6d6'), col('#eaf8ff'), streak);
   m.opacityNode = T.saturate(edge.mul(streak.mul(0.74).add(0.24)).mul(a.x).mul(near).mul(top));
@@ -1013,14 +1013,17 @@ export function poolFoamMaterial(time: { value: number }, name = 'frostmaw:poolF
   const uv: Node = T.uv();
   const clock: Node = time as unknown as Node;
   const p: Node = T.positionWorld;
-  const boil: Node = T.texture(t.foam, T.vec2(p.x.div(8.3).add(clock.mul(0.035)), p.z.div(8.3).sub(clock.mul(0.025)))).b;
-  const burst: Node = T.texture(t.foam, T.vec2(p.x.div(3.4).sub(clock.mul(0.07)), p.z.div(3.4).add(clock.mul(0.06)))).b;
-  const lace: Node = T.texture(t.foam, T.vec2(p.x.div(5.1).add(boil.mul(0.4)), p.z.div(5.1).add(burst.mul(0.4)))).r;
+  const boil: Node = T.texture(t.foam, T.vec2(p.x.div(5.6).add(clock.mul(0.05)), p.z.div(5.6).sub(clock.mul(0.035)))).b;
+  const burst: Node = T.texture(t.foam, T.vec2(p.x.div(2.1).sub(clock.mul(0.1)), p.z.div(2.1).add(clock.mul(0.085)))).b;
+  const lace: Node = T.texture(t.foam, T.vec2(p.x.div(2.9).add(boil.mul(0.4)), p.z.div(2.9).add(burst.mul(0.4)))).r;
   const r: Node = T.length(uv);
-  const body: Node = T.float(1).sub(T.smoothstep(0.0, 0.95, r.add(boil.sub(0.5).mul(0.8))));
-  const white: Node = T.saturate(burst.mul(0.55).add(lace.mul(0.45)).add(body.mul(0.55)).sub(0.28));
-  m.colorNode = T.mix(T.vec3(0.55, 0.76, 0.9), T.vec3(0.88, 0.96, 1.0), white);
-  m.opacityNode = T.saturate(body.mul(white.mul(0.9).add(0.12))).mul(T.float(1).sub(T.smoothstep(0.55, 0.98, r))).mul(0.74);
+  // an outline torn far out of round, and the foam inside it a lace with dark water through its holes, closed only at the heart
+  const torn: Node = r.add(boil.sub(0.5).mul(0.9)).add(burst.sub(0.5).mul(0.55));
+  const body: Node = T.float(1).sub(T.smoothstep(0.0, 0.92, torn));
+  const white: Node = T.saturate(burst.mul(0.6).add(lace.mul(0.55)).add(body.mul(0.45)).sub(0.36));
+  const holed: Node = T.smoothstep(0.2, 0.52, white);
+  m.colorNode = T.mix(T.vec3(0.42, 0.64, 0.82), T.vec3(0.74, 0.86, 0.95), white);
+  m.opacityNode = T.saturate(body.mul(holed.mul(0.8).add(0.12)).add(body.mul(body).mul(0.3))).mul(T.float(1).sub(T.smoothstep(0.6, 0.98, r))).mul(0.7);
   return m;
 }
 
