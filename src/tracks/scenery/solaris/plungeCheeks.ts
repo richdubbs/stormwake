@@ -27,8 +27,8 @@ const wet = (s: number, side: number, pad: number): boolean => CASCADES.some((c)
 /** The ragged maquis blanket on the treads. */
 function blanket(sec: Sector, drops: readonly DropInfo[]): void {
   const { ctx } = sec;
-  const rows = ctx.q.density > 0.7 ? 70 : 46;
-  const cols = ctx.q.density > 0.7 ? 15 : 11;
+  const rows = ctx.q.density > 0.7 ? 48 : 40;
+  const cols = ctx.q.density > 0.7 ? 13 : 11;
   const stations = makeStations(ctx, S0, S1, (S1 - S0) / (rows - 1));
   const anchor = stationAt(ctx, 3690);
   for (const side of SIDES) {
@@ -56,13 +56,13 @@ function blanket(sec: Sector, drops: readonly DropInfo[]): void {
 /** Fractured limestone buttresses standing out of the faces with fallen blocks at their feet and scrub on top. */
 function buttresses(sec: Sector, drops: readonly DropInfo[], at: Plot, rnd: () => number): void {
   const { ctx } = sec;
-  const want = Math.round(14 * ctx.q.density);
+  const want = Math.round(9 * ctx.q.density);
   let n = 0;
   for (let attempt = 0; attempt < want * 16 && n < want; attempt++) {
     const side: 1 | -1 = n % 2 === 0 ? -1 : 1;
     const s = S0 + rnd() * (S1 - S0);
     const r = 1 + rnd() * 1.3;
-    const du = 1.65 * r + 0.6 + rnd() * rnd() * 17;
+    const du = 1.65 * r + 1.7 + rnd() * rnd() * 16;
     if (wet(s, side, 5.5 + r * 1.4)) continue;
     if (du < 7 && drops.some((d) => Math.abs(s - d.sTop - 5.5) < 2.4 + r)) continue;
     const st = stationAt(ctx, s);
@@ -118,18 +118,18 @@ function planting(sec: Sector, at: Plot, rnd: () => number): void {
     }
   };
   // cypresses in twos and threes
-  run(9, 5, 24, 3, 6, (x, y, z) => {
+  run(6, 5, 24, 3, 6, (x, y, z) => {
     const k = 1 + Math.floor(rnd() * 3);
     for (let i = 0; i < k; i++) cypress(at, x + (i - 1) * 0.85, y - 0.2, z + (rnd() - 0.5) * 1.1, 3 + rnd() * 3.4, rnd);
   });
-  run(7, 4, 20, 2.5, 6, (x, y, z) => olive(at, x, y - 0.1, z, 0.8 + rnd() * 0.45, rnd));
+  run(4, 4, 20, 2.5, 6, (x, y, z) => olive(at, x, y - 0.1, z, 0.8 + rnd() * 0.45, rnd));
   // Aleppo pines leaning out over the drop, high on the cheeks
-  run(5, 9, 25, 8, 8, (x, y, z, st, side) => {
+  run(2, 9, 25, 8, 8, (x, y, z, st, side) => {
     const lean = 0.25 + rnd() * 0.3;
     aleppoPine(ctx, x, y - 0.2, z, 5 + rnd() * 3.2, -side * st.rx * lean, 1, -side * st.rz * lean, rnd, true);
   });
-  run(26, 1.8, 22, 0.8, 4.5, (x, y, z) => shrub(at, x, y - 0.2, z, 0.5 + rnd() * 0.75, rnd));
-  run(7, 2.6, 11, 1.6, 5, (x, y, z, st) => bougainvillea(at, x, y + 0.45, z, st.tx, st.tz, 2.4 + rnd() * 2.8, rnd));
+  run(11, 1.8, 22, 0.8, 4.5, (x, y, z) => shrub(at, x, y - 0.2, z, 0.5 + rnd() * 0.75, rnd));
+  run(4, 2.6, 11, 1.6, 5, (x, y, z, st) => bougainvillea(at, x, y + 0.45, z, st.tx, st.tz, 2.4 + rnd() * 2.8, rnd));
 }
 
 export function buildCheeks(sec: Sector, drops: readonly DropInfo[]): void {
