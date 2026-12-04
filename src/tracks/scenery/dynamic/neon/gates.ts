@@ -1,5 +1,6 @@
 /**
- * Neon timed gates: the IRIS. A jellyfish's eye, closed, that opens on the bar line (the Third Eye, secret C).
+ * Neon timed gates: the IRIS. A jellyfish's eye that opens on the bar line. The course's own one (the Third Eye, secret C)
+ * is open for the whole of its period (RIDE_IRIS.openFraction 1): it is built open and stays open.
  *
  * The physics gate is a box `width` x `height` that blocks a hull while its openness is under GATE_PASSABLE. The iris covers
  * that box: IRIS_BLADES overlapping petal-shaped blades fan out from the centre of the opening, wide enough to cover its
@@ -57,6 +58,9 @@ export function gateOpenAt(def: GateDef, index: number, time: number): boolean {
 export function gateLead(def: GateDef): number {
   return def.phaseBeats === undefined ? 0 : GATE_EASE_S * 0.5;
 }
+
+/** 1 for a gate that is open for the whole of its period (it never shuts, so it is built open), else 0: built closed. */
+export const builtOpen = (def: GateDef): 0 | 1 => (def.openFraction >= 1 ? 1 : 0);
 
 /** 0 when the gate is open (or will not open within four beats), else the number of beats, 1..4, until it does. */
 export function beatsToOpen(def: GateDef, index: number, time: number): number {
@@ -288,9 +292,15 @@ export const buildNeonGates: SceneryModule = (ctx: BuildContext) => {
     rig.shownWarmth = w;
   };
   rigs.forEach((rig) => {
-    place(rig, 0);
-    warm(rig, 0);
-    for (let k = 0; k < IRIS_LAMPS; k++) rig.lamps.setColorAt(k, unlit);
+    // a gate that never shuts is open, teal and lit from the first frame: no closed picture before the first update
+    const start = builtOpen(rig.def);
+    rig.level = start;
+    rig.open = start;
+    rig.lamp.fill(start);
+    rig.lampShown.fill(start);
+    place(rig, start);
+    warm(rig, start);
+    for (let k = 0; k < IRIS_LAMPS; k++) rig.lamps.setColorAt(k, start ? lampLit[k]! : unlit);
     rig.lamps.instanceColor!.needsUpdate = true;
   });
 

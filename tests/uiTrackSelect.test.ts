@@ -256,10 +256,10 @@ describe('hoverTrack bookkeeping', () => {
 });
 
 describe('track catalog as shown by the screen', () => {
-  it('has six tracks: Solaris, Ironvale and Synesthesia are playable, each of the other three is locked until its flag opens it', () => {
+  it('has six tracks: Solaris and Ironvale are playable, each of the other four is locked unless its flag opens it', () => {
     expect(TRACKS).toHaveLength(6);
-    const opened = (['frostmaw', 'kowloon', 'caldera'] as const).filter((id) => TRACK_BY_ID[id].playable);
-    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', ...opened, 'synesthesia']);
+    const opened = (['frostmaw', 'kowloon', 'caldera', 'synesthesia'] as const).filter((id) => TRACK_BY_ID[id].playable);
+    expect(TRACKS.filter((t) => t.playable).map((t) => t.id)).toEqual(['solaris', 'ironvale', ...opened]);
     for (const t of TRACKS) {
       expect(t.card.sky).toMatch(/^#[0-9a-f]{6}$/i);
       expect(t.card.horizon).toMatch(/^#[0-9a-f]{6}$/i);

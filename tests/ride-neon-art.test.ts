@@ -535,6 +535,19 @@ describe('the iris gate', () => {
     h.dispose();
   });
 
+  it('builds the course\'s own iris drawn back before its first update, and never moves it on a menu backdrop', () => {
+    const h = makeHarness(createSynesthesiaLayout());
+    h.build(buildNeonGameplayVisuals);
+    const open = irisAperture(irisPlan(h.layout.gates[0]!), 1);
+    const drawnBack = (): void => { for (const d of apertureOf(h)) expect(d).toBeCloseTo(open, 4); };
+    drawnBack();
+    for (let i = 0; i < 400; i++) {
+      h.step(1 / 30, i / 30, null);
+      drawnBack();
+    }
+    h.dispose();
+  });
+
   it('on a menu backdrop opens and shuts on the same schedule, eased, with no jump', () => {
     const h = gateHarness();
     const dt = 1 / 60;

@@ -31,8 +31,8 @@ const NO_CAMERA = undefined as unknown as THREE.Camera;
 
 // ───────────────────────────── harness ─────────────────────────────
 
-function build(quality: QualityPreset) {
-  const parts = createBuildContext({ layout, spline, materials: createFlatMaterialLibrary(), quality, bus: new EventBus() });
+function build(quality: QualityPreset, course = layout) {
+  const parts = createBuildContext({ layout: course, spline, materials: createFlatMaterialLibrary(), quality, bus: new EventBus() });
   const ctx = parts.ctx;
   const shared = synShared(ctx);
   const room = roomOf(ctx, 'eye')!;
@@ -45,7 +45,7 @@ function build(quality: QualityPreset) {
   const before = new Set<THREE.Object3D>(ctx.root.children);
   buildThirdEyeInterior(ctx, shared, room);
   const added = ctx.root.children.filter((c) => !before.has(c)) as THREE.Mesh[];
-  return { parts, ctx, shared, room, plan: planThirdEye(layout, spline, room), added, lights };
+  return { parts, ctx, shared, room, plan: planThirdEye(course, spline, room), added, lights };
 }
 
 type Built = ReturnType<typeof build>;
@@ -481,8 +481,23 @@ describe('the great eye', () => {
     }
   });
 
-  it('follows the same schedule as the iris on a menu backdrop: a ramp of 0.35 s, never a flash', () => {
-    const def = layout.gates[plan.gateIndex]!;
+  it("is wide open on a menu backdrop from the first frame and stays so: the course's iris never shuts", () => {
+    const fresh = build('high');
+    const pupil = named(fresh, 'oculus')!.userData.irisOpen as { value: number };
+    expect(pupil.value).toBe(1);
+    const period = layout.gates[plan.gateIndex]!.period;
+    for (let t = 0; t < 2 * period; t += 1 / 120) {
+      update(fresh, 1 / 120, t, null);
+      expect(pupil.value).toBe(1);
+    }
+  });
+
+  it("follows a beating iris's schedule on a menu backdrop: a ramp of 0.35 s, never a flash", () => {
+    // the room still answers a gate that beats (the course's own is open for all of its period)
+    const beating = { ...layout, gates: layout.gates.map((g) => ({ ...g, openFraction: 0.5 })) };
+    const built = build('high', beating);
+    const open = named(built, 'oculus')!.userData.irisOpen as { value: number };
+    const def = beating.gates[plan.gateIndex]!;
     const dt = 1 / 120;
     const lead = 0.35 * 0.5;
     let previous = 0;

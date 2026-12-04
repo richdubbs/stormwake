@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { TITLE_CSS } from '../src/ui/screens/TitleScreen';
 import { PHONE_MENUS_CSS } from '../src/ui/touch/phoneMenus';
 import { layoutWord } from '../src/ui/art/emblem';
-import { TRACKS } from '../src/tracks/trackCatalog';
+import { isClosedForNow, TRACKS } from '../src/tracks/trackCatalog';
 import { MODE_TABS, championshipRoundRange, parText, tourCourses, tourCoursesText } from '../src/ui/art/trackCardInfo';
 import { TRACK_CARD_SCENES } from '../src/ui/art/trackCards';
 import { SECRET_TOTALS } from '../src/core/SettingsStore';
@@ -16,7 +16,7 @@ import { TRACK_IDS } from '../src/net/protocol/constants';
 import { FULL_ITINERARIES } from '../src/game/Championship';
 
 describe('the title screen', () => {
-  it('lets the list of courses wrap: six names at 17 px and .32em tracking are wider than the 1280 px stage', () => {
+  it('lets the list of courses wrap: even five names at 17 px and .32em tracking are wider than the 1120 px tag', () => {
     const tag = TITLE_CSS.match(/(?:^|\n)\.sw-title__tag \{([^}]*)\}/)?.[1] ?? '';
     expect(tag).toContain('flex-wrap: wrap');
     expect(tag).toMatch(/max-width:/);
@@ -25,8 +25,9 @@ describe('the title screen', () => {
     // the widest the one-line list could be, in px, if it did not wrap (a conservative 0.62 em glyph plus tracking)
     const names = TRACKS.filter((t) => t.playable).map((t) => t.name);
     const oneLine = (['PHASE II', ...names]).join('').length * (17 * 0.62 + 17 * 0.32);
-    expect(names.length).toBe(6);
-    expect(oneLine).toBeGreaterThan(1280);
+    // every course but those closed for now
+    expect(names.length).toBe(TRACKS.filter((t) => !isClosedForNow(t)).length);
+    expect(oneLine).toBeGreaterThan(1120);
   });
 
   it('shrinks the logo on a portrait phone with "scale", which an entrance animation ending on "transform: none" cannot undo', () => {
@@ -56,7 +57,7 @@ describe('the title screen', () => {
 describe('every course has what the menus show', () => {
   it('a card painter, a par time that is the layout\'s, a hidden-route count that is the layout\'s, an online slot', () => {
     for (const t of TRACKS) {
-      expect(t.playable, t.id).toBe(true);
+      expect(t.playable || isClosedForNow(t), t.id).toBe(true);
       expect(TRACK_CARD_SCENES[t.id], `${t.id} card`).toBeDefined();
       expect(t.name.trim().length, t.id).toBeGreaterThan(3);
       expect(t.subtitle.length, t.id).toBeGreaterThan(5);
@@ -71,11 +72,11 @@ describe('every course has what the menus show', () => {
       expect(layout.laps).toBe(t.laps);
       // a course with hidden routes counts them on its card and results screen
       expect(SECRET_TOTALS[t.id as keyof typeof SECRET_TOTALS] ?? 0, `${t.id} secrets`).toBe(layout.secretCount ?? 0);
-      expect(onlineCourses()).toContain(t.id);
+      expect(onlineCourses().includes(t.id as never), t.id).toBe(t.playable);
       expect(TRACK_IDS).toContain(t.id);
     }
     expect(TRACKS.map((t) => t.index)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(onlineCourses().length).toBe(TRACKS.length);
+    expect(onlineCourses().length).toBe(TRACKS.filter((t) => t.playable).length);
   });
 
   it('the championship tab names a tour whose courses and round counts are the itinerary\'s', () => {

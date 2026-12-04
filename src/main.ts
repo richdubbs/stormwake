@@ -16,7 +16,7 @@ if (hostPage.present) history.replaceState(history.state, '', location.pathname 
 if (debug) {
   // ?xoff=spray,farView (or all) replaces the list of HIGH QUALITY extras that are off, to measure one at a time.
   setExtremeKnobOverride(parseKnobOffList(params.get('xoff')));
-  // ?unlock opens the card of the unreleased course for this page load only; the catalog in the code stays locked.
+  // Developers only: ?debug&unlock opens the closed course for this page load; the catalog in the code stays shut.
   if (params.has('unlock')) TRACK_BY_ID.synesthesia.playable = true;
 }
 

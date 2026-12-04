@@ -18,7 +18,7 @@ with it.
 - Every player needs the same zip.
 - Only the host needs Node.js (version 22 or newer). Friends do not need it. If the host uses a VPN such as Tailscale,
   friends need that VPN too.
-- Online play is Arcade Race only, on any of the six courses, 1 to 5 laps. Up to 8 people can race. Computer boats
+- Online play is Arcade Race only, on any of the five open courses, 1 to 5 laps. Up to 8 people can race. Computer boats
   fill the other places in a 12-boat field.
 - To play over the internet, the host usually forwards TCP port 24565 on their router, or both players use a VPN.
 - The steps are in `README.txt` inside the zip. Read its SAFETY part before you host.
@@ -41,9 +41,8 @@ tried only with headless browsers and a server on one PC.
 - **Frostmaw Fjord** (new in 0.4.0): a glacier fjord under the aurora, with an icebreaker and a calving glacier.
 - **Kowloon Deluge** (new in 0.4.0): a flooded neon city in a night typhoon, with a monorail collapse.
 - **Caldera Abyss** (new in 0.4.0): a volcanic sea basin with geysers, a rig collapse and a leap over magma falls.
-- **Synesthesia Rapids** (rebuilt in 0.3.0): a psychedelic theme-park ride that reacts to the music, with nine hidden
-  routes to find. You can use the built-in song, your own MP3 or WAV file, or your microphone. It has its own Trip
-  Intensity and Reduce Flashing settings.
+- **Synesthesia Rapids** (**closed for now:** its card is on the course select, but it cannot be raced): a
+  psychedelic theme-park ride that reacts to the music, with nine hidden routes.
 
 The three newest courses each have five hidden routes. They have been checked by automated tests and computer drivers,
 with very little hands-on play.
@@ -56,7 +55,7 @@ with very little hands-on play.
 - **Championship:** a fixed tour of 5, 7 or 9 events, depending on your boat class, on the five courses other than
   Synesthesia Rapids.
 
-Arcade Race, Ring Slalom and Hazard Gauntlet work on all six courses.
+Arcade Race, Ring Slalom and Hazard Gauntlet work on all five open courses.
 
 ### Nine boats
 

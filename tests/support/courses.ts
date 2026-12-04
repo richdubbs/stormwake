@@ -1,8 +1,9 @@
 /**
  * Which courses the shared parametrised tests run on.
  *
- * A course is ACTIVE when it is playable in the catalog (`playable: true` in src/tracks/trackCatalog.ts) or listed in the
- * environment variable STORMWAKE_READY (a comma list of ids). Frostmaw Fjord, Kowloon Deluge and Caldera Abyss stay
+ * A course is ACTIVE when it is playable in the catalog (`playable: true` in src/tracks/trackCatalog.ts), is a shipped
+ * course closed for now (`released` without `playable`: Synesthesia Rapids stays tested while it is shut), or is listed
+ * in the environment variable STORMWAKE_READY (a comma list of ids). Frostmaw Fjord, Kowloon Deluge and Caldera Abyss stay
  * locked until the integrator flips them, so a course agent opts its own course in while it works:
  *
  *   STORMWAKE_READY=frostmaw npx vitest run tests/tracks-layout.test.ts -t frostmaw
@@ -20,7 +21,7 @@ import type { PlayableTrackId } from '../../src/core/types';
 import * as calderaLayout from '../../src/tracks/layouts/caldera';
 import * as frostmawLayout from '../../src/tracks/layouts/frostmaw';
 import * as kowloonLayout from '../../src/tracks/layouts/kowloon';
-import { TRACKS } from '../../src/tracks/trackCatalog';
+import { isClosedForNow, TRACKS } from '../../src/tracks/trackCatalog';
 
 /** Every course, in catalog order. */
 export const ALL_COURSE_IDS: readonly PlayableTrackId[] = TRACKS.map((t) => t.id as PlayableTrackId);
@@ -41,10 +42,11 @@ export function readyCourseIds(env: Readonly<Record<string, string | undefined>>
   return ALL_COURSE_IDS.filter((id) => named.includes(id));
 }
 
-/** The courses the shared tests run on: playable in the catalog, plus those named in STORMWAKE_READY. Catalog order. */
+/** The courses the shared tests run on: playable or closed for now, plus those named in STORMWAKE_READY. Catalog order. */
 export function activeCourseIds(env: Readonly<Record<string, string | undefined>> = process.env): PlayableTrackId[] {
   const ready = readyCourseIds(env);
-  return TRACKS.filter((t) => t.playable || ready.includes(t.id as PlayableTrackId)).map((t) => t.id as PlayableTrackId);
+  return TRACKS.filter((t) => t.playable || isClosedForNow(t) || ready.includes(t.id as PlayableTrackId))
+    .map((t) => t.id as PlayableTrackId);
 }
 
 /** `activeCourseIds()` less the bonus course: for the files that have only ever run Solaris and Ironvale. */

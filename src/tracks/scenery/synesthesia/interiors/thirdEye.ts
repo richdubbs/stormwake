@@ -3,9 +3,9 @@
  *
  * Branch 3 ('third-eye'), 404 m, half width 10, water y 39-55 (it floats over the park inside the coaster's turns; no terrain:
  * SYNESTHESIA_OMIT_RANGES). A level doorway s 2270-2385 on the inner (right) side of the coaster's east leg, closed by a
- * jellyfish iris: the layout gate 'third-eye-iris' (branch 3, s 66, style 'iris', period 6.4 s, open half of it, locked to
- * the bar line by phaseBeats 8: it opens on the drop). The iris itself (blades, arch, lamps) is the neon set's
- * (dynamic/neon/gates.ts); this file builds the jellyfish it is the eye of.
+ * jellyfish iris: the layout gate 'third-eye-iris' (branch 3, s 66, style 'iris'), which never shuts (open for the whole of
+ * its 6.4 s period; what follows about opening and closing is how the room answers any gate's openness). The iris itself
+ * (blades, arch, lamps) is the neon set's (dynamic/neon/gates.ts); this file builds the jellyfish it is the eye of.
  *
  * WHAT YOU SEE
  *  - FROM THE MAIN. A giant jellyfish bell hovers on the inner side of the east leg: a dome 58 m over the water at its crown and 42 m
@@ -43,7 +43,7 @@ import { courseBeat, worldGradeNode } from '../../../../rendering/trip/courseDmt
 import { dmtJewelNode } from '../../../../rendering/trip/dmt/palette';
 import { T, type Node } from '../../../../rendering/vfx/tsl';
 import type { TrackSpline } from '../../../TrackSpline';
-import { GATE_EASE_S, gateLead, gateOpenAt } from '../../dynamic/neon/gates';
+import { GATE_EASE_S, builtOpen, gateLead, gateOpenAt } from '../../dynamic/neon/gates';
 import type { BuildContext, DynamicPart, TrackFrame } from '../../kit/types';
 import {
   AttrGrid, CLEAR_H, SYN, SYN_PATTERNS, additiveMaterial, depthHaze, distanceFade, lumaMatched, opaqueMaterial,
@@ -687,7 +687,7 @@ export const buildThirdEyeInterior: InteriorBuilder = (ctx, shared, room) => {
 
   const def = plan.gateIndex >= 0 ? ctx.layout.gates[plan.gateIndex]! : null;
   /** Linear openness on a menu backdrop (no world): ramped at the sim's own speed, then drawn on the smoothstep curve. */
-  let linear = 0;
+  let linear: number = def ? builtOpen(def) : 0;
   const part: DynamicPart = {
     update(dt: number, time: number, _camera: THREE.Camera, world: WorldState | null): void {
       if (world && plan.gateIndex >= 0) {

@@ -12,7 +12,16 @@ export interface TrackCatalogEntry {
   lengthM: number;
   laps: number;
   parTime: string;
+  /**
+   * The one switch that opens a course to players. False: no menu, tour, quick or random pick, online room or lobby
+   * starts it, and the title screen does not name it. Its card stays on the course select, locked.
+   */
   playable: boolean;
+  /**
+   * The course has shipped: while `playable` is false its card reads CLOSED FOR NOW (not COMING SOON), and the shared
+   * course tests still run on it. Says nothing while the course is open, so re-opening it is `playable` alone.
+   */
+  released?: true;
   weather: string;
   biome: string;
   opticsSummary: string;
@@ -161,8 +170,9 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
   },
   {
     id: 'synesthesia', index: 6, name: 'SYNESTHESIA RAPIDS', subtitle: 'Music-Reactive Acid-Trip Theme-Park Ride',
-    // Online play offers it too: 'synesthesia' is in the net protocol's TRACK_IDS.
-    tier: 'Bonus — Psychedelic Showcase', stars: 3, lengthM: 4866, laps: 3, parTime: '3:15', playable: true,
+    // CLOSED FOR NOW. To re-open it everywhere (menus, title line, online play), set `playable: true`: nothing else.
+    // ('synesthesia' stays in the net protocol's TRACK_IDS, so online play offers it again with the flag.)
+    tier: 'Bonus — Psychedelic Showcase', stars: 3, lengthM: 4866, laps: 3, parTime: '3:15', playable: false, released: true,
     weather: 'Perpetual nebula twilight · 150 BPM', biome: 'Impossible psychedelic river ride',
     opticsSummary: 'Oil-slick, mercury, stained glass, plasma',
     hazards: 'Bad-trip mines and drifting debris; Lap 2 bass-drop shockwave; nine hidden routes',
@@ -191,3 +201,6 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
 export const TRACK_BY_ID = Object.fromEntries(TRACKS.map((t) => [t.id, t])) as Record<TrackId, TrackCatalogEntry>;
 
 export const isPlayable = (id: TrackId): id is PlayableTrackId => TRACK_BY_ID[id].playable;
+
+/** A shipped course that is switched off (`released` without `playable`), as against one that has not shipped yet. */
+export const isClosedForNow = (t: Pick<TrackCatalogEntry, 'playable' | 'released'>): boolean => !t.playable && t.released === true;

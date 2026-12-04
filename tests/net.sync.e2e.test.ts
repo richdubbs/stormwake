@@ -10,7 +10,7 @@
  * race, carried by index). Then every screen (the host's client, the friend's client and the host's authority) must
  * agree on the branches that boat was on, its laps, both catastrophes, the broken membrane and the open routes.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Autopilot } from '../src/app/Autopilot';
 import { beatRampHeight } from '../src/core/beatClock';
 import type { GameEvent } from '../src/core/EventBus';
@@ -24,6 +24,7 @@ import { getTrackLayout } from '../src/tracks/layouts';
 import { RIDE_ROUTE_BRANCH } from '../src/tracks/layouts/ride/routes';
 import { nearestNodeS, steerFor } from '../src/tracks/layouts/ride/routeBuild';
 import { TrackSpline } from '../src/tracks/TrackSpline';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
 import { GO_TICK } from '../src/net/protocol/constants';
 import { createNetWorld, type NetPlayer } from './net.sync.harness';
 import { activeNewCourseIds } from './support/courses';
@@ -385,6 +386,11 @@ function settle(r: Race): string[] {
  * as a quiet one: 1.4 s of wall clock per sim second was seen under load.
  */
 let rideRace: Race | null = null;
+// The ride may be closed to players (src/tracks/trackCatalog.ts), and neither a client nor a room starts a closed course:
+// this file opens it for its own run, so that its online path stays tested for the day it re-opens.
+const rideOpen = TRACK_BY_ID.synesthesia.playable;
+beforeAll(() => { TRACK_BY_ID.synesthesia.playable = true; });
+afterAll(() => { TRACK_BY_ID.synesthesia.playable = rideOpen; });
 const theRide = (): Race => (rideRace ??= race('synesthesia', 2, 60, 20, true));
 const RIDE_TIMEOUT_MS = 2_400_000;
 

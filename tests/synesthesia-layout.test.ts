@@ -267,14 +267,14 @@ describe('synesthesia layout: the nine hidden routes', () => {
     expect(layout.ramps.filter((r) => r.catastrophe).length).toBe(2);
   });
 
-  it('closes the Third Eye with an iris that opens on the bar line', () => {
+  it('hangs an iris in the mouth of the Third Eye that never shuts', () => {
     const iris = layout.gates.filter((g) => g.style === 'iris');
     expect(iris.length, 'one iris gate').toBe(1);
     const gate = iris[0]!;
     expect(atMouth(idx('C'), gate), 'the iris sits in the mouth of the Third Eye').toBe(true);
     // one four-bar phrase (16 beats = 6.4 s), open half of it, locked to the song
     expect(gate.period).toBeCloseTo(16 * BEAT_S, 6);
-    expect(gate.openFraction).toBeCloseTo(0.5, 6);
+    expect(gate.openFraction).toBe(1);
     expect(Number.isFinite(gate.phaseBeats)).toBe(true);
     expect(gate.phaseBeats!).toBeGreaterThanOrEqual(0);
     expect(gate.width).toBeGreaterThanOrEqual(18);
