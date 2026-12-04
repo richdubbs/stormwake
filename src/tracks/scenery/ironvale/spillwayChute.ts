@@ -335,11 +335,13 @@ function bayDressing(sw: Sw, W: WallPoint, side: 1 | -1, i: number, s: number, H
     ctx.kit.emissive(EMI.flood[0], EMI.flood[1], x, z).boxAt(l[0], l[1], l[2], 0.4, 0.28, 1.5);
   }
 
-  // rust weeping from the cornice anchors: tapered tongues, never two bays alike
+  // tie-back anchors under the cornice, each a bolted square head with the thin rust it has wept (never two bays alike);
+  // the head matters: a bare tapered tongue read as a dark spike hanging on the wall
   if (kind !== 2 && rnd() < (full ? 0.75 : 0.4)) {
     const ds = 1.5 + rnd() * 9;
-    const w = 0.3 + rnd() * 0.6;
-    const len = 2.5 + rnd() * Math.max(2, H * 0.3);
-    plate(sw, W, surf('rustSteel'), side, 0.535, [s + ds - w * 0.05, s + ds + w * 0.08, H - 1.5 - len], [s + ds - w / 2, s + ds + w / 2, H - 1.5]);
+    const w = 0.18 + rnd() * 0.22;
+    const len = 3.5 + rnd() * Math.max(2, H * 0.34);
+    plate(sw, W, surf('rustSteel'), side, 0.535, [s + ds - w * 0.15, s + ds + w * 0.2, H - 2.5 - len], [s + ds - w / 2, s + ds + w / 2, H - 2.5]);
+    plate(sw, W, surf('paintedSteel'), side, 0.5, [s + ds - 0.55, s + ds + 0.55, H - 2.6], [s + ds - 0.55, s + ds + 0.55, H - 1.5]);
   }
 }
