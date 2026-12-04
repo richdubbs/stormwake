@@ -30,6 +30,8 @@ export interface RevetmentOptions {
   skip?: (s: number, side: -1 | 1) => boolean;
   /** Set the whole facing this far back into the wall (m), where less reach into the channel is allowed. */
   shift?: number;
+  /** Stand the quay this much higher (m): where the water runs in standing waves. */
+  lift?: number;
 }
 
 export interface RevetmentStats {
@@ -58,6 +60,7 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
   const steps = [1.95 * k, 0.6 * k, 1.95 * k, 0.6 * k];
   const offs = [PILE_FRONT, PILE_FRONT, PILE_BACK, PILE_BACK];
   const rnd = ctx.rng(`gorge:piles:${side}:${Math.round(opt.s0)}`);
+  const quayTop = TOP + (opt.lift ?? 0);
   const f = {} as TrackFrame;
   const e = {} as TrackFrame;
   let probedAt = -1e9;
@@ -73,7 +76,7 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
       const u = canyon.wallU(s, side, e.y + 0.5);
       // terrain standing inside the channel (nozzle patch, silo foot): no revetment there
       standing = u < hw - 0.5;
-      const hi = canyon.wallU(s, side, e.y + TOP);
+      const hi = canyon.wallU(s, side, e.y + quayTop);
       bay = Number.isNaN(hi) || hi > hw + 1.4;
     }
     const ok = !standing && !(opt.skip?.(s, side) ?? false);
@@ -99,7 +102,7 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
   let prev = station(s);
   let sectionEnd = s;
   let kind: MaterialKind = 'rustSteel';
-  let top = TOP;
+  let top = quayTop;
   let capPrev = prev;
   let capCount = 0;
   let lampAt = opt.s0 + 9 + (side > 0 ? 13 : 0);
@@ -111,7 +114,7 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
     if (s > sectionEnd) {
       sectionEnd = s + 22 + rnd() * 16;
       kind = rnd() < 0.7 ? 'rustSteel' : 'paintedSteel';
-      top = TOP - rnd() * 0.12;
+      top = quayTop - rnd() * 0.12;
     }
     if (prev.ok && cur.ok) {
       const o0 = offs[phase]!;
@@ -127,7 +130,7 @@ export function buildRevetment(ctx: BuildContext, canyon: Canyon, side: -1 | 1, 
     if (capCount >= 4 || s >= opt.s1 - 0.05 || !cur.ok) {
       if (capPrev.ok && cur.ok) {
         const conc = opt.sink.surface('concrete', cur.x, cur.z);
-        const y0 = TOP - 0.08;
+        const y0 = quayTop - 0.08;
         const y1 = y0 + CAP_H;
         // the nosing, hazard-painted every few bays (the paint IS the face there: nothing stands in front of it)
         const painted = cur.s >= hazardAt;

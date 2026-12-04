@@ -10,7 +10,9 @@ import { GLOW } from './outflowKit';
 import type { OutflowReg } from './outflowReg';
 
 /** The rapids allow less reach into the channel than the gorge: the facing stands this much further back, m. */
-export const RAPIDS_SHIFT = 0.18;
+export const RAPIDS_SHIFT = 0.11;
+/** And its water stands in waves: the quay is built higher. */
+export const RAPIDS_LIFT = 0.8;
 
 export interface RapidsEdgeStats { revetment: RevetmentStats; dressing: DressingStats }
 
@@ -26,7 +28,7 @@ export function buildRapidsEdge(
   const lamp = GLOW.amber;
   const s0 = GORGE_S1 + 4;
   const revetment = newRevetmentStats();
-  for (const side of [-1, 1] as const) buildRevetment(ctx, canyon, side, { s0, s1, sink, lamp, shift: RAPIDS_SHIFT }, revetment);
+  for (const side of [-1, 1] as const) buildRevetment(ctx, canyon, side, { s0, s1, sink, lamp, shift: RAPIDS_SHIFT, lift: RAPIDS_LIFT }, revetment);
   // set pieces hung on the wall: no lamps through their braces, no paint over their chutes
   const taken: ReadonlyArray<readonly [number, -1 | 1, number]> = [
     ...outfalls.map(([s, side]) => [s, side, 9] as const),
