@@ -13,6 +13,7 @@ import type { TrackSpline } from '../../TrackSpline';
 import { GeoBuilder, xf } from '../kit/GeoBuilder';
 import { fbm3 } from '../kit/noise';
 import type { BuildContext } from '../kit/types';
+import { DRY, HONEY, marbleAt } from './colonnadeMarble';
 
 export const TAU = Math.PI * 2;
 export const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
@@ -42,9 +43,17 @@ export class Out {
   constructor(readonly ctx: BuildContext) {}
   surf(kind: MaterialKind, shadow = true): GeoBuilder {
     if (this.sunk !== null) return this.terr(kind, this.sunk, shadow);
+    if (kind === 'marble') return marbleAt(this.ctx, ANCHOR_X, ANCHOR_Z, shadow, DRY);
     return this.ctx.kit.surface(kind, ANCHOR_X, ANCHOR_Z, shadow);
   }
+  /**
+   * Honey-toned stone. It shares the dry marble builder, so ask again (`surf('marble')`) before emitting pale marble.
+   */
+  honey(): GeoBuilder {
+    return this.sunk !== null ? this.surf('marble') : marbleAt(this.ctx, ANCHOR_X, ANCHOR_Z, true, HONEY);
+  }
   terr(kind: MaterialKind, waterY: number, shadow = true): GeoBuilder {
+    if (kind === 'marble') return marbleAt(this.ctx, ANCHOR_X, ANCHOR_Z, shadow, waterY);
     const b = this.ctx.kit.terrain(kind, ANCHOR_X, ANCHOR_Z, shadow);
     b.waterY = waterY;
     return b;

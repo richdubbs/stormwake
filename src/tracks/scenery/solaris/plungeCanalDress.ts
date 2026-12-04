@@ -12,6 +12,7 @@ import {
 } from './plungeKit';
 import { CANAL_S0, CANAL_S1, type CanalInfo } from './plungeCanal';
 import { spillRows } from './plungeWater';
+import { marbleAt } from './colonnadeMarble';
 
 type Rnd = () => number;
 
@@ -36,7 +37,7 @@ function lionSpouts(sec: Sector, rnd: Rnd): void {
     const x = edgeX(st, -1, 0);
     const z = edgeZ(st, -1, 0);
     lf.set(x, ey, z, st.yaw); // local +X = toward the channel, -Z = forward
-    const mb = ctx.kit.surface('marble', x, z);
+    const mb = marbleAt(ctx, x, z);
     const br = ctx.kit.surface('bronze', x, z);
     const dark = ctx.kit.surface('darkConcrete', x, z);
     const y = 2.05;
@@ -71,7 +72,7 @@ function shrines(sec: Sector): void {
     const x = edgeX(st, -1, 0);
     const z = edgeZ(st, -1, 0);
     lf.set(x, ey, z, st.yaw);
-    const mb = ctx.kit.surface('marble', x, z);
+    const mb = marbleAt(ctx, x, z);
     const dark = ctx.kit.surface('darkConcrete', x, z);
     const br = ctx.kit.surface('bronze', x, z);
     const glow = ctx.kit.emissive('#ffd98a', 3.0, x, z);
@@ -144,7 +145,7 @@ function balconies(sec: Sector, rnd: Rnd): void {
     const z = edgeZ(st, -1, tr.du0);
     lf.set(x, ey + tr.dy, z, st.yaw); // local +X toward the channel, the tread is at local y = 0
     const L = 5.2;
-    const mb = ctx.kit.surface('marble', x, z);
+    const mb = marbleAt(ctx, x, z);
     const lime = ctx.kit.surface('limestone', x, z);
     // slab covering the tread and hanging 0.3 m over the water, corbels under the overhang
     const xa = -(tr.du1 - tr.du0);
@@ -198,7 +199,7 @@ function stairFlight(sec: Sector, st: Stn, lo: Tread, hi: Tread, rnd: Rnd): void
   for (let i = 0; i < steps; i++) prof.push(i * treadLen, (i + 1) * (rise / steps), (i + 1) * treadLen, (i + 1) * (rise / steps));
   prof.push(run, -0.4);
   ctx.kit.surface('limestone', sx, sz).prism(lf.m(0, 0, 0), prof, 1.5);
-  const mb = ctx.kit.surface('marble', sx, sz);
+  const mb = marbleAt(ctx, sx, sz);
   for (const side of [-1, 1]) {
     // balustrade wall rising with the flight on both sides
     mb.prism(lf.m(0, 0.05, side * 0.72), [0, 0, run, rise, run, rise + 0.95, 0, 0.95], 0.14);
@@ -266,7 +267,7 @@ export function villa(
   ctx: BuildContext, x: number, y: number, z: number, yaw: number, w: number, d: number, h: number, rnd: Rnd,
 ): void {
   const lf = new LF(x, y, z, yaw);
-  const plaster = ctx.kit.surface('marble', x, z);
+  const plaster = marbleAt(ctx, x, z);
   const roofM = ctx.kit.surface('terracotta', x, z);
   const glass = ctx.kit.surface('darkConcrete', x, z);
   const lime = ctx.kit.surface('limestone', x, z);

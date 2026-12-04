@@ -15,6 +15,7 @@ import {
   blob, edgeX, edgeY, edgeZ, groundMax, HALF_PI, LF, MAIN, stationAt, TAU,
   type Sector,
 } from './plungeKit';
+import { marbleAt } from './colonnadeMarble';
 
 export interface DropInfo { sTop: number; sBot: number; yTop: number; yBot: number }
 
@@ -133,7 +134,7 @@ function lipMasonry(sec: Sector, drops: readonly DropInfo[], rnd: () => number):
     const x = st.x;
     const z = st.z;
     const lime = ctx.kit.surface('limestone', x, z);
-    const marble = ctx.kit.surface('marble', x, z);
+    const marble = marbleAt(ctx, x, z);
     lf.set(x, st.y, z, st.yaw + HALF_PI); // local X forward, Z right
     const hw = st.hw - 0.05;
     lime.prism(lf.m(0, 0, 0), [-1.4, -1.4, 0.8, -1.4, 0.8, -0.85, 0.5, -0.52, -1.4, -0.52], hw * 2);
@@ -152,7 +153,7 @@ function lipMasonry(sec: Sector, drops: readonly DropInfo[], rnd: () => number):
       const pz = edgeZ(sp, side, du);
       lf.set(px, ey, pz, sp.yaw + HALF_PI);
       const L = ctx.kit.surface('limestone', px, pz);
-      const M = ctx.kit.surface('marble', px, pz);
+      const M = marbleAt(ctx, px, pz);
       const B = ctx.kit.surface('bronze', px, pz);
       const h = 4.2 + rnd() * 1.2;
       L.box(lf.m(0, -0.6, 0, 3.4, 1.4, 2.1));
@@ -189,7 +190,7 @@ function crest(sec: Sector): void {
     const gy = Math.max(ctx.ground.heightAt(px, pz), ey);
     lf.set(px, gy, pz, st.yaw);
     const L = ctx.kit.surface('limestone', px, pz);
-    const M = ctx.kit.surface('marble', px, pz);
+    const M = marbleAt(ctx, px, pz);
     const B = ctx.kit.surface('bronze', px, pz);
     const H = 11;
     // stepped plinth, fluted shaft (tapered prism), cornice, pyramidion, bronze lion finial

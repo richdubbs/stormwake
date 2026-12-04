@@ -160,7 +160,6 @@ export function buildArch(sh: Shared, spec: ArchSpec, rnd: () => number, seed: n
   }
 
   const g = out.surf('marble');
-  const lime = out.surf('limestone');
   const fol = out.surf('foliage');
   const gapFrac = spec.gap ?? 0.5;
   const arms: Array<{ side: 1 | -1; xb: number }> = [];
@@ -211,8 +210,9 @@ export function buildArch(sh: Shared, spec: ArchSpec, rnd: () => number, seed: n
         sg * (A + t) * Math.cos(th1), ys + (B + 0.9 * t) * Math.sin(th1),
         sg * (A + t) * Math.cos(th0), ys + (B + 0.9 * t) * Math.sin(th0),
       ];
-      (i % 2 === 0 ? g : lime).prism(F.m(0, 0, 0), prof, D + 0.5 + (i % 2) * 0.3);
+      (i % 2 === 0 ? out.surf('marble') : out.honey()).prism(F.m(0, 0, 0), prof, D + 0.5 + (i % 2) * 0.3);
     }
+    out.surf('marble');
     // limestone foot course, ashlar string courses, impost, cornice and quoins
     const px = sg * (A + pw);
     const foot = pier.padTop + 1.3 - yb;
@@ -223,14 +223,16 @@ export function buildArch(sh: Shared, spec: ArchSpec, rnd: () => number, seed: n
     g.box(F.m(sg * (A + 0.15), ys - 1.25, 0, 1.2, 0.34, D + 1.3));
     const len = Math.abs(xo - xt) + 0.9;
     g.prism(F.m(sg * ((xo + xt) / 2), yT, 0, 1, 1, 1, Math.PI / 2, 0, 0), corniceProfile(D / 2), len);
-    lime.box(F.m(sg * xo, yT - 1.5, 0, 0.5, 2.6, D + 0.55));
+    out.honey().box(F.m(sg * xo, yT - 1.5, 0, 0.5, 2.6, D + 0.55));
+    out.surf('marble');
     // engaged Corinthian half columns and pilasters on both faces
     if (spec.columns) {
       const base = pier.padTop;
       const H = ys - 1.25 - base;
       // the face turned toward the approaching boats (local +z, boats travel along -z) gets the half column
       standingColumn(out, F.child(px, base, D / 2 + 0.38), { R: 0.92, H, seed: seed + sg * 7, full: false, facing: 1 }, sh.detail);
-      for (const sx of [-1, 1]) lime.box(F.m(px + sx * (pw - 0.45), base + H / 2, D / 2 + 0.16, 0.9, H, 0.34));
+      for (const sx of [-1, 1]) out.honey().box(F.m(px + sx * (pw - 0.45), base + H / 2, D / 2 + 0.16, 0.9, H, 0.34));
+      out.surf('marble');
     }
   }
 
@@ -238,8 +240,9 @@ export function buildArch(sh: Shared, spec: ArchSpec, rnd: () => number, seed: n
   if (variant === 'intact') {
     const kt = B + 0.9 * t;
     g.prism(F.m(0, 0, 0), [-0.95, ys + B - 0.05, 0.95, ys + B - 0.05, 1.35, ys + kt + 0.55, -1.35, ys + kt + 0.55], D + 1.1);
-    lime.box(F.m(0, ys + B - 0.6, 0, 1.4, 0.5, D + 1.5));
-    for (const fz of [-1, 1]) lime.box(F.m(0, yT - 0.8, fz * (D / 2 + 0.06), Math.min(12, A * 0.35), 0.9, 0.14));
+    out.honey().box(F.m(0, ys + B - 0.6, 0, 1.4, 0.5, D + 1.5));
+    for (const fz of [-1, 1]) out.honey().box(F.m(0, yT - 0.8, fz * (D / 2 + 0.06), Math.min(12, A * 0.35), 0.9, 0.14));
+    out.surf('marble');
     if (spec.lanterns !== false) {
       // a bronze lantern on a chain from the keystone, always >= 10 m over the water
       const yk = ys + B - 0.9;

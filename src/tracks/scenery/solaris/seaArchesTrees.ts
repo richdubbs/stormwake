@@ -67,7 +67,7 @@ export function aleppoPine(
 
 /** Stone (umbrella) pine: bare curved trunk, forking limbs, a wide flat parasol of overlapping pads. */
 export function stonePine(
-  ctx: BuildContext, x: number, y: number, z: number, h: number, dx: number, dy: number, dz: number, rnd: Rnd, far: boolean,
+  ctx: BuildContext, x: number, y: number, z: number, h: number, dx: number, _dy: number, dz: number, rnd: Rnd, far: boolean,
 ): void {
   const hl = Math.hypot(dx, dz) || 1;
   const bx = dx / hl; const bz = dz / hl;

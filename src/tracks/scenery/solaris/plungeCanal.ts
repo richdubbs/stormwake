@@ -15,6 +15,7 @@ import {
 import { buildCanalDress } from './plungeCanalDress';
 import { flatRows, spillRows } from './plungeWater';
 import type { BuildContext } from '../kit/types';
+import { marbleAt } from './colonnadeMarble';
 
 export const CANAL_S0 = 3150;
 export const CANAL_S1 = 3563;
@@ -120,7 +121,7 @@ export function buildCanal(sec: Sector): CanalInfo {
       for (let k = a; k < e; k += 8) {
         const k1 = Math.min(e, k + 8);
         const mid = fine[(k + k1) >> 1]!;
-        sweep(ctx.kit.surface('marble', mid.x, mid.z), fine, k, k1, 1, PAVING as number[]);
+        sweep(marbleAt(ctx, mid.x, mid.z), fine, k, k1, 1, PAVING as number[]);
       }
       run0 = -1;
     }
@@ -141,7 +142,7 @@ export function buildCanal(sec: Sector): CanalInfo {
     const my = (edgeY(a, 1) + edgeY(b, 1)) / 2;
     const pitch = Math.atan2(edgeY(b, 1) - edgeY(a, 1), len);
     const m = xf(mx, my, mz, 1, 1, 1, (a.yaw + b.yaw) / 2, pitch, 0);
-    const mk = ctx.kit.surface('marble', mx, mz);
+    const mk = marbleAt(ctx, mx, mz);
     if (near || rnd() < 0.07) mk.prism(m, damaged(0.95 + rnd() * 0.6, (rnd() - 0.5) * 0.3), len - 0.1);
     else mk.prism(m, PARAPET, len - 0.1);
   }
@@ -155,7 +156,7 @@ export function buildCanal(sec: Sector): CanalInfo {
     const pz = edgeZ(st, 1, 2.3);
     const py = edgeY(st, 1);
     lf.set(px, py, pz, st.yaw);
-    const mk = ctx.kit.surface('marble', px, pz);
+    const mk = marbleAt(ctx, px, pz);
     const h = broken ? 0.9 + rnd() * 0.8 : 2.2;
     mk.box(lf.m(0, 0.7 + h / 2, 0, 0.95, h, 0.95, 0, 0, broken ? (rnd() - 0.5) * 0.25 : 0));
     if (!broken) {
@@ -190,7 +191,7 @@ export function buildCanal(sec: Sector): CanalInfo {
 function buildSpill(sec: Sector, st: Stn, g: Gap, groundBelow: number, rnd: () => number): void {
   const { ctx, falls } = sec;
   const lf = new LF(edgeX(st, 1, 0), edgeY(st, 1), edgeZ(st, 1, 0), st.yaw);
-  const mk = ctx.kit.surface('marble', lf.base.elements[12]!, lf.base.elements[14]!);
+  const mk = marbleAt(ctx, lf.base.elements[12]!, lf.base.elements[14]!);
   // carved scupper slab with upturned kerbs, cantilevered from the broken parapet out over the drop
   const w = g.w + 0.6;
   mk.box(lf.m(5.0, 0.61, 0, 5.2, 0.34, w, 0, 0, -0.02));
@@ -286,7 +287,7 @@ function buildArcade(sec: Sector, info: CanalInfo): void {
     piers.push({ st, top, ground, ok, tiers, back });
   }
   const lime = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('limestone', x, z);
-  const marble = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => ctx.kit.surface('marble', x, z);
+  const marble = (x: number, z: number): ReturnType<typeof ctx.kit.surface> => marbleAt(ctx, x, z);
 
   for (let k = 0; k < piers.length; k++) {
     const p = piers[k]!;
@@ -381,7 +382,7 @@ function buildBridge(sec: Sector, info: CanalInfo): void {
   const lf = new LF(st.x, yMid, st.z, st.yaw);
   const yc = crown - R; // arch centre height above yMid
   const lime = ctx.kit.surface('limestone', st.x, st.z);
-  const marble = ctx.kit.surface('marble', st.x, st.z);
+  const marble = marbleAt(ctx, st.x, st.z);
   const seg = Math.max(16, Math.round(26 * ctx.q.detail));
   // ring (limestone) with marble face band
   archRing(lime, lf.m(0, 0, 0), 0, yc, R, R + 1.7, depth, seg, true, HALF_PI - phi, HALF_PI + phi);
@@ -472,7 +473,7 @@ function buildBridge(sec: Sector, info: CanalInfo): void {
 function belvedere(sec: Sector, st: Stn): void {
   const { ctx } = sec;
   const lf = new LF(edgeX(st, 1, 0), edgeY(st, 1), edgeZ(st, 1, 0), st.yaw); // local +X = outward, -Z = forward
-  const mb = ctx.kit.surface('marble', lf.base.elements[12]!, lf.base.elements[14]!);
+  const mb = marbleAt(ctx, lf.base.elements[12]!, lf.base.elements[14]!);
   const lime = ctx.kit.surface('limestone', lf.base.elements[12]!, lf.base.elements[14]!);
   const L = 6.4;
   const x0 = 2.7;

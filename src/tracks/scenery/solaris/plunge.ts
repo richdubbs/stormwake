@@ -22,6 +22,7 @@ import { foamRibbonMaterial } from './plungeFx';
 import { buildPool } from './plungePool';
 import { buildSteps } from './plungeSteps';
 import { FoamBatch, WaterBatch, fallWaterMaterial } from './plungeWater';
+import { releaseMarble } from './colonnadeMarble';
 
 export const buildPlunge: SceneryModule = (ctx) => {
   const owner = new Owner();
@@ -76,7 +77,7 @@ export const buildPlunge: SceneryModule = (ctx) => {
       const visible = dx * dx + dz * dz < far2;
       for (const f of families) f.visible = visible;
     },
-    dispose() { owner.dispose(); },
+    dispose() { owner.dispose(); releaseMarble(ctx); },
   };
   ctx.addDynamic(part);
 };
