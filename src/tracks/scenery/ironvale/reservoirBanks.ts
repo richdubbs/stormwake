@@ -207,7 +207,7 @@ export function buildBanks(ctx: BuildContext, rig: Rig, owner: Owner): void {
         const reach = 9 + rnd() * 10;
         for (let r = 0; r < 3; r++) {
           const ss = st.s + ((s1 - st.s) * r) / 2;
-          for (const [dd, y] of profile(ss, side, st.d, st.water + 5.2, 1.8, reach * (r === 1 ? 1.2 : 0.9), 5)) {
+          for (const [dd, y] of profile(ss, side, st.d, st.water + 5.2, 1.8, reach, 5)) {
             const p = at(ss, side, st.d + dd - 0.25, y + 0.45);
             pts.push(p.x, p.y, p.z);
           }

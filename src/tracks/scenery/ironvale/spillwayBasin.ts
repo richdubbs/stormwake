@@ -35,8 +35,10 @@ function buildBridges(sw: Sw): void {
     const hw = prof.hw(s);
     const y = Math.min(wallTop(sw, s, 1), wallTop(sw, s, -1)) + 0.0;
     prof.p(s, hw + 0.3, 0, tmp);
-    const xa = tmp.x;
     const z = tmp.z;
+    // where the overhanging penstock fills the west end of the flume, the crossing lands on the pipe's flank instead of
+    // running through it (a truss inside the shortcut would be a thing boats drive through)
+    const xa = Math.max(tmp.x, pipeFlank(sw, z, y));
     prof.p(s, -(hw + 0.3), 0, tmp);
     const xb = tmp.x;
     const span = Math.abs(xa - xb);
@@ -200,4 +202,15 @@ function buildEndSill(sw: Sw): void {
       ctx.kit.emissive(EMI.red[0], EMI.red[1], x, z).sphereAt(x, y + h - 1.2, z, 0.55, 0.55, 0.55, 8, 6);
     }
   }
+}
+
+/** East face (x) of the overhanging penstock at world z if the pipe reaches up to height y there, else -Infinity. */
+function pipeFlank(sw: Sw, z: number, y: number): number {
+  const f = sw.ctx.frame(1, 0, 0, 0);
+  for (let s = 12; s <= 376; s += 2) {
+    sw.ctx.frame(1, s, 0, 0, f);
+    if (Math.abs(f.z - z) > 1.5) continue;
+    return f.y + 14 > y + 0.8 ? f.x + f.halfWidth + 1.1 : -Infinity;
+  }
+  return -Infinity;
 }

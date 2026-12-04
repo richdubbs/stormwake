@@ -67,7 +67,10 @@ export function buildChute(sw: Sw): void {
     const carbon = (x: number, z: number): GeoBuilder => ctx.kit.surface('carbon', x, z, false);
     const steel = (x: number, z: number): GeoBuilder => ctx.kit.surface('paintedSteel', x, z, false);
     const hazard = (x: number, z: number): GeoBuilder => ctx.kit.surface('hazard', x, z, false);
-    const topAbs = rows.map((s) => wallTop(sw, s, side));
+    // where the penstock shortcut runs through the line of the west wall, the lining stops under its belly (a wall, rail or
+    // window standing inside the pipe would be scenery boats drive through)
+    const belly = rows.map((s) => (side === 1 ? pipeBelly(sw, s) : Infinity));
+    const topAbs = rows.map((s, i) => Math.min(wallTop(sw, s, side), belly[i]!));
     const ok = rows.map((s) => !skipped(side, s));
     // world point at (s, offset beyond the channel edge, absolute y)
     const W = (s: number, off: number, y: number): [number, number, number] => {
@@ -166,9 +169,10 @@ export function buildChute(sw: Sw): void {
       const water = prof.water(s);
       const H = hAbove(i);
       const top = topAbs[i]!;
-      const open = inGap(sw, side, s, 6);
+      const piped = belly[i]! < Infinity;
+      const open = inGap(sw, side, s, 6) || piped || (belly[i + 1] ?? Infinity) < Infinity;
       const outX = prof.rxAt(s) * side;
-      if (isJoint && !open && s > S_START + 1 && s < S_END - 1) {
+      if (isJoint && (!open || piped) && !inGap(sw, side, s, 6) && s > S_START + 1 && s < S_END - 1) {
         // pilaster: a slender buttress on the joint (its front stays outside the channel edge), stepped at foot and head
         conc(x, z).boxAt(x + outX * 0.34, water + (H - 3.9) / 2, z, 0.42, H - 0.3, 1.7);
         dark(x, z).boxAt(x + outX * 0.31, water + 0.2, z, 0.46, 3.4, 2.1);
@@ -216,6 +220,20 @@ export function buildChute(sw: Sw): void {
       }
     }
   }
+}
+
+/** Highest the west lining may stand at s where the penstock crosses its line, else Infinity. */
+function pipeBelly(sw: Sw, s: number): number {
+  const wallX = sw.prof.x(s) - (sw.prof.hw(s) + 0.5);
+  const z = sw.prof.z(s);
+  const f = sw.ctx.frame(1, 0, 0, 0);
+  let low = Infinity;
+  for (let ps = 240; ps <= 390; ps += 3) {
+    sw.ctx.frame(1, ps, 0, 0, f);
+    if (Math.abs(f.z - z) > 13) continue;
+    if (f.x - f.halfWidth - 1.4 < wallX && f.x + f.halfWidth + 1.4 > wallX) low = Math.min(low, f.y - 3.8);
+  }
+  return low;
 }
 
 type WallPoint = (s: number, off: number, y: number) => [number, number, number];

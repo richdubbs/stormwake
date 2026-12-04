@@ -82,6 +82,7 @@ export function buildNozzle(sw: Sw): void {
   const conc = (): GeoBuilder => ctx.kit.surface('concrete', mx, mz);
   const darkC = (): GeoBuilder => ctx.kit.surface('darkConcrete', mx, mz);
   const hazard = (): GeoBuilder => ctx.kit.surface('hazard', mx, mz, false);
+  const carbonB = (): GeoBuilder => ctx.kit.surface('carbon', mx, mz, false);
   const blue = (): GeoBuilder => ctx.kit.emissive(EMI.blue[0], EMI.blue[1], mx, mz);
   const flood = (): GeoBuilder => ctx.kit.emissive(EMI.flood[0], EMI.flood[1], mx, mz);
 
@@ -119,10 +120,45 @@ export function buildNozzle(sw: Sw): void {
     hazard().boxAt(tmpV.x, tmpV.y, tmpV.z, 1.8, 0.9, 0.5, f.yaw + (j % 2 ? 0.6 : -0.6));
   }
   // heavy thrust blocks flanking the portal
+  // (same 11 x 16 m plan as the plain blocks they replace): a wet footing, a poured shaft with buttress fins and lift
+  // lines, a stepped head with a rail, a lit service door, floodlamps and a rust-bled anchor plate for the pipe ties
   for (const sgn of [-1, 1]) {
-    darkC().box(F.m(sgn * 24, 3, 6, 11, 26, 16));
-    conc().box(F.m(sgn * 24, 16.5, 6, 12.4, 1.2, 17.4));
-    hazard().box(F.m(sgn * 24 - sgn * 5.55, 6, -2.15, 0.3, 14, 0.2));
+    const cx = sgn * 24;
+    rust().box(F.m(cx, -4, 6, 11, 12, 16)); // sheet-piled footing: -10 .. 2
+    for (let k = -2; k <= 2; k++) darkC().box(F.m(cx + k * 2.2, -3.6, -2.15, 0.6, 11, 0.3));
+    conc().box(F.m(cx, 8.6, 6, 10.0, 13.4, 15.0)); // shaft: 1.9 .. 15.3
+    rust().box(F.m(cx, 2.2, 6, 11.2, 0.7, 16.2));
+    for (const y of [6.6, 11.2]) darkC().box(F.m(cx, y, 6, 10.2, 0.22, 15.2));
+    // buttress fins on the face toward the flume mouth, the face toward the water ahead and the outer flank
+    for (const fx of [-4.4, 0, 4.4]) conc().box(F.m(cx + fx, 8.2, -1.7, 1.0, 12.6, 0.55));
+    for (const fz of [1.2, 6, 10.8]) {
+      conc().box(F.m(cx - 5.25, 8.2, fz, 0.55, 12.6, 1.1));
+      conc().box(F.m(cx + 5.25, 8.2, fz, 0.55, 12.6, 1.1));
+    }
+    conc().box(F.m(cx, 16.0, 6, 11.6, 1.4, 16.6));
+    darkC().box(F.m(cx, 16.85, 6, 12.4, 0.35, 17.4));
+    hazard().box(F.m(cx, 15.35, -2.25, 11.4, 0.55, 0.2));
+    for (const rz2 of [-2.5, 14.5]) {
+      steel().box(F.m(cx, 18.2, rz2, 12.2, 0.12, 0.12));
+      for (let k = 0; k <= 6; k++) steel().box(F.m(cx - 6 + k * 2, 17.6, rz2, 0.12, 1.2, 0.12));
+    }
+    for (const rx2 of [-6.05, 6.05]) steel().box(F.m(cx + rx2, 18.2, 6, 0.12, 0.12, 17.1));
+    // lit door and window slots on the face toward oncoming water
+    flood().box(F.m(cx + 2.2, 13.6, -2.02, 1.8, 0.5, 0.1));
+    for (const wy of [4.4, 9.0]) {
+      carbonB().box(F.m(cx - 2.2, wy, -1.99, 2.6, 1.7, 0.12));
+      ctx.kit.emissive(EMI.amber[0], EMI.amber[1], mx, mz).box(F.m(cx - 2.2, wy, -2.07, 1.9, 0.9, 0.08));
+    }
+    rust().box(F.m(cx - sgn * 5.35, 9.4, 3.4, 0.4, 4.2, 4.0));
+    for (const len of [[1.1, 5.2], [3.4, 3.6], [-3.6, 4.4]] as const) rust().box(F.m(cx + len[0], 15.2 - len[1] / 2, -1.86, 0.5, len[1], 0.08));
+    flood().box(F.m(cx - sgn * 5.2, 17.4, -2.4, 0.9, 0.5, 0.7));
+    // tie rods from the anchor plate to the nozzle's collar
+    const a = F.point(cx - sgn * 5.5, 10.8, 2.4, new THREE.Vector3());
+    const b = F.point(sgn * 12.5, 12.5, -5.5, new THREE.Vector3());
+    const c = F.point(cx - sgn * 5.5, 8.0, 4.4, new THREE.Vector3());
+    const d = F.point(sgn * 13.5, 7.0, -6.0, new THREE.Vector3());
+    strut(steel(), a.x, a.y, a.z, b.x, b.y, b.z, 0.5);
+    strut(steel(), c.x, c.y, c.z, d.x, d.y, d.z, 0.5);
   }
 
   // catwalk over the cone: grated platform, rails, ladder and a gangway to the cliff

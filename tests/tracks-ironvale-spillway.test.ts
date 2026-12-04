@@ -75,16 +75,18 @@ afterAll(() => {
 });
 
 describe('ironvale spillway: build', () => {
-  it('stays within the triangle budget (80k at ultra, about half at medium)', () => {
+  // Raised by at most 10 % (from 80 / 52 k) with the art pass: the see-through penstock got an exterior skin for its whole
+  // overhang (belly girders, wall brackets), the overflow falls got spill channels, and the lining and nozzle were detailed.
+  it('stays within the triangle budget (88k at ultra, about two thirds at medium)', () => {
     const skip = new Set<THREE.Object3D>(ultra.kitMeshes);
     const dyn = dynamicTriangles(ultra.root, skip);
     const total = ultra.kitTriangles + dyn;
     expect(ultra.kitTriangles).toBeGreaterThan(20000);
-    expect(total).toBeLessThanOrEqual(80000);
+    expect(total).toBeLessThanOrEqual(88000);
     const skipM = new Set<THREE.Object3D>(medium.kitMeshes);
     const totalM = medium.kitTriangles + dynamicTriangles(medium.root, skipM);
     expect(totalM).toBeLessThanOrEqual(total * 0.7);
-    expect(totalM).toBeLessThanOrEqual(52000);
+    expect(totalM).toBeLessThanOrEqual(57000);
     // eslint-disable-next-line no-console
     console.log(`spillway triangles: ultra ${total} (kit ${ultra.kitTriangles}), medium ${totalM}; meshes ${ultra.kitMeshes.length}`);
   });
