@@ -204,7 +204,7 @@ export function buildBanks(ctx: BuildContext, rig: Rig, owner: Owner): void {
         const mx = c.x + inX * 0.3;
         const mz = c.z + inZ * 0.3;
         const ang = yaw + Math.PI / 2;
-        rig.g('rustSteel').torus(xf(mx + inX * 0.2, st.water + 3.6, mz + inZ * 0.2, 1, 1, 1, ang), 1.5, 0.34, 10, 4);
+        rig.g('rustSteel').torus(xf(mx + inX * 0.2, st.water + 3.6, mz + inZ * 0.2, 1, 1, 1, ang, Math.PI / 2), 1.5, 0.34, 10, 4); // stood up around the bore
         rig.g('carbon', false).cyl(xf(mx, st.water + 3.6, mz, 1, 1, 1, ang, Math.PI / 2), 1.4, 1.4, 0.5, 10, 'both');
         const rows = spillRows(mx + inX * 0.5, st.water + 3.0, mz + inZ * 0.5, inX, inZ, 3.4, 3.2, 1.1, 8);
         water.fall(rows, -inZ, inX, [inX, 0.3, inZ], 0.45, 0.6, dens >= 0.7 ? 1 : 0);
