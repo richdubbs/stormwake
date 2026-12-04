@@ -166,8 +166,9 @@ export function buildChambers(G: GrottoCtx, ledges: readonly Ledge[], avoid: Rea
   // ── 3b. crystal seams down both walls: the vault's own light, low over the water and here and there high up ──
   const blue = K.emissive('#3fb4ff', 1.25);
   const root: P3 = { x: 0, y: 0, z: 0 };
+  // (not at the lowest preset: the emissive chunk is drawn in every view of the lap)
   const every = 16.5 / Math.max(0.5, dens);
-  for (const side of [-1, 1] as const) {
+  for (const side of dens < 0.6 ? [] : ([-1, 1] as const)) {
     for (let s = cave.s0 + 14 + (side > 0 ? every * 0.5 : 0); s < cave.s1 - 14; s += every * (0.7 + rnd() * 0.6)) {
       if (blocked(s, side, 4)) continue;
       const sec = cave.section(s);

@@ -166,8 +166,8 @@ function lipMasonry(sec: Sector, drops: readonly DropInfo[], rnd: () => number):
       L.prism(lf.m(0, 0, 0), [-1.45, 0.4, 1.45, 0.4, 1.05, h, -1.05, h], 2.0);
       M.box(lf.m(0, h + 0.15, 0, 2.5, 0.3, 2.4));
       M.cyl(lf.m(0, h + 0.3, 0, 1, 1, 1, Math.PI / 4), 1.2, 0.18, 1.1, 4, 'both');
-      B.cyl(lf.m(0, h + 1.4, 0, 1), 0.2, 0.06, 0.8, 6, 'both');
-      ctx.kit.emissive('#ffd98a', 3.0, px, pz).sphere(lf.m(0, h + 2.35, 0, 0.22, 0.3, 0.22), 6, 4);
+      B.cyl(lf.m(0, h + 1.4, 0, 1), 0.2, 0.06, 0.8, ctx.q.density < 0.6 ? 3 : 6, 'both');
+      ctx.kit.emissive('#ffd98a', 3.0, px, pz).sphere(lf.m(0, h + 2.35, 0, 0.22, 0.3, 0.22), ctx.q.density < 0.6 ? 4 : 6, ctx.q.density < 0.6 ? 3 : 4);
       if (k % 2 === 0) ctx.lights.add({ x: px, y: ey + h + 2.4, z: pz, color: '#ffd9a0', intensity: 70, distance: 38 });
     }
   });
@@ -209,8 +209,9 @@ function crest(sec: Sector): void {
     }
     M.box(lf.m(0, 2.0 + H + 0.2, 0, 3.4, 0.5, 3.4));
     M.cyl(lf.m(0, 2.0 + H + 0.45, 0, 1, 1, 1, Math.PI / 4), 1.7, 0.1, 2.2, 4, 'both');
-    B.sphere(lf.m(0, 2.0 + H + 2.9, 0, 0.55, 0.7, 0.55), 8, 5);
-    ctx.kit.emissive('#ffd98a', 3.0, px, pz).sphere(lf.m(0, 2.0 + H + 3.7, 0, 0.3), 6, 4);
+    const low = ctx.q.density < 0.6;
+    B.sphere(lf.m(0, 2.0 + H + 2.9, 0, 0.55, 0.7, 0.55), low ? 5 : 8, low ? 3 : 5);
+    ctx.kit.emissive('#ffd98a', 3.0, px, pz).sphere(lf.m(0, 2.0 + H + 3.7, 0, 0.3), low ? 4 : 6, low ? 3 : 4);
     ctx.lights.add({ x: px, y: gy + H + 5.7, z: pz, color: '#ffd9a0', intensity: 140, distance: 70 });
     // cloth banner hung from a bronze boom, facing the approaching boats
     const hang = lf.p(0, 2.0 + H - 0.6, 0);

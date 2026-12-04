@@ -133,8 +133,9 @@ function planting(sec: Sector, at: Plot, rnd: () => number): void {
 }
 
 export function buildCheeks(sec: Sector, drops: readonly DropInfo[]): void {
-  blanket(sec, drops);
-  // the modelled planting is for the higher presets; lower ones keep the blanket (it adds no chunk of its own)
+  // the lowest preset goes without: its blanket lands in the course-wide cover chunk, which every view of the lap draws
+  if (sec.ctx.q.density >= 0.6) blanket(sec, drops);
+  // the modelled planting is for the higher presets; medium keeps the blanket (it adds no chunk of its own)
   if (sec.ctx.q.density < 0.75) return;
   const c = sec.ctx.frame(MAIN, 3690, 0);
   const at: Plot = { ctx: sec.ctx, x: c.x, z: c.z };

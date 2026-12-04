@@ -87,6 +87,8 @@ export function buildReach(sh: Shared): void {
     if (k % 3 === 2) stumpColumn(o, F, { R: 0.8, H, seed: 720 + k }, H * rr(rnd, 0.6, 0.8), sh.detail);
     else standingColumn(o, F, { R: 0.8, H, seed: 720 + k, full: false }, sh.detail);
   });
+  // the planting is for the higher presets (low ones would pay a chunk per window for a handful of shrubs)
+  if (sh.density < 0.6) return;
   // cypress and maquis, only where the sand stays dry
   scatter(9, 884, 1062, 8, 46, 1.2, (p) => {
     const h = rr(rnd, 0.9, 1.7);

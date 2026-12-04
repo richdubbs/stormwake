@@ -25,15 +25,15 @@ export function leafBuilder(ctx: BuildContext, rnd: Rnd): GeoBuilder {
 }
 
 /** A tapered limb from (x, y, z) to (x1, y1, z1). */
-function limb(b: GeoBuilder, x: number, y: number, z: number, x1: number, y1: number, z1: number, r0: number, r1: number): void {
+function limb(b: GeoBuilder, x: number, y: number, z: number, x1: number, y1: number, z1: number, r0: number, r1: number, sides = 5): void {
   const dx = x1 - x; const dy = y1 - y; const dz = z1 - z;
   const len = Math.hypot(dx, dy, dz) || 1;
-  b.cyl(xf(x, y, z, 1, 1, 1, Math.atan2(dx, dz), Math.acos(Math.max(-1, Math.min(1, dy / len))), 0), r0, r1, len * 1.04, 5, 'none');
+  b.cyl(xf(x, y, z, 1, 1, 1, Math.atan2(dx, dz), Math.acos(Math.max(-1, Math.min(1, dy / len))), 0), r0, r1, len * 1.04, sides, 'none');
 }
 
 /** One foliage pad: a flattened ragged lump. */
-function pad(b: GeoBuilder, x: number, y: number, z: number, r: number, flat: number, rnd: Rnd): void {
-  lump(b, x, y, z, r * (0.95 + rnd() * 0.3), r * flat, r * (0.85 + rnd() * 0.3), rnd, 4, 6, 0.46, rnd() * TAU, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3);
+function pad(b: GeoBuilder, x: number, y: number, z: number, r: number, flat: number, rnd: Rnd, lo = false): void {
+  lump(b, x, y, z, r * (0.95 + rnd() * 0.3), r * flat, r * (0.85 + rnd() * 0.3), rnd, lo ? 3 : 4, lo ? 5 : 6, 0.46, rnd() * TAU, (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3);
 }
 
 /** Aleppo pine along the unit-ish axis (dx, dy, dz): crooked trunk, a loose crown of pads, darker below, sunlit above. */
@@ -47,8 +47,9 @@ export function aleppoPine(
   const mx = x + ux * h * 0.45 + (rnd() - 0.5) * kink; const my = y + uy * h * 0.45; const mz = z + uz * h * 0.45 + (rnd() - 0.5) * kink;
   // the upper trunk turns back up toward the light
   const tx = mx + ux * h * 0.28 + (rnd() - 0.5) * kink; const ty = my + h * 0.32; const tz = mz + uz * h * 0.28 + (rnd() - 0.5) * kink;
-  limb(bark, x, y - 0.5, z, mx, my, mz, h * 0.042, h * 0.028);
-  limb(bark, mx, my, mz, tx, ty, tz, h * 0.028, h * 0.013);
+  const sides = ctx.q.density < 0.6 ? 3 : 5;
+  limb(bark, x, y - 0.5, z, mx, my, mz, h * 0.042, h * 0.028, sides);
+  limb(bark, mx, my, mz, tx, ty, tz, h * 0.028, h * 0.013, sides);
   const dark = paint(ctx, rnd() < 0.5 ? P.leafDark : P.leafMaquis);
   const light = paint(ctx, rnd() < 0.55 ? P.leafOlive : P.leafMaquis);
   const n = far ? 2 : 4;
@@ -59,9 +60,9 @@ export function aleppoPine(
     const out = h * (0.15 + rnd() * 0.1) * (far ? 0.8 : 1);
     const px = mx + (tx - mx) * k + Math.cos(a) * out; const py = my + (ty - my) * k + h * (0.02 + rnd() * 0.06); const pz = mz + (tz - mz) * k + Math.sin(a) * out;
     if (!far && i < 3) limb(bark, mx + (tx - mx) * k * 0.8, my + (ty - my) * k * 0.8, mz + (tz - mz) * k * 0.8, px, py, pz, h * 0.012, h * 0.006);
-    pad(dark, px, py, pz, h * (far ? 0.19 : 0.15), 0.46, rnd);
+    pad(dark, px, py, pz, h * (far ? 0.19 : 0.15), 0.46, rnd, ctx.q.density < 0.6);
   }
-  pad(light, tx, ty + h * 0.06, tz, h * (far ? 0.2 : 0.17), 0.55, rnd);
+  pad(light, tx, ty + h * 0.06, tz, h * (far ? 0.2 : 0.17), 0.55, rnd, ctx.q.density < 0.6);
   if (!far) pad(light, tx + (rnd() - 0.5) * h * 0.2, ty + h * 0.14, tz + (rnd() - 0.5) * h * 0.2, h * 0.1, 0.7, rnd);
 }
 
@@ -75,8 +76,9 @@ export function stonePine(
   const bark = barkBuilder(ctx);
   const mx = x + bx * lean * 0.45; const my = y + h * 0.4; const mz = z + bz * lean * 0.45;
   const tx = x + bx * lean * 0.7 + (rnd() - 0.5) * h * 0.08; const ty = y + h * 0.72; const tz = z + bz * lean * 0.7 + (rnd() - 0.5) * h * 0.08;
-  limb(bark, x, y - 0.5, z, mx, my, mz, h * 0.05, h * 0.034);
-  limb(bark, mx, my, mz, tx, ty, tz, h * 0.034, h * 0.022);
+  const sides = ctx.q.density < 0.6 ? 3 : 5;
+  limb(bark, x, y - 0.5, z, mx, my, mz, h * 0.05, h * 0.034, sides);
+  limb(bark, mx, my, mz, tx, ty, tz, h * 0.034, h * 0.022, sides);
   const dark = paint(ctx, rnd() < 0.6 ? P.leafDark : P.leafMaquis);
   const light = paint(ctx, P.leafOlive);
   const n = far ? 3 : 5;
@@ -86,16 +88,16 @@ export function stonePine(
     const out = h * (0.22 + rnd() * 0.1);
     const px = tx + Math.cos(a) * out; const py = ty + h * (0.1 + rnd() * 0.05); const pz = tz + Math.sin(a) * out;
     if (!far) limb(bark, tx, ty - h * 0.03, tz, px, py - h * 0.02, pz, h * 0.016, h * 0.007);
-    pad(i % 3 === 2 ? light : dark, px, py, pz, h * (far ? 0.24 : 0.19), 0.4, rnd);
+    pad(i % 3 === 2 ? light : dark, px, py, pz, h * (far ? 0.24 : 0.19), 0.4, rnd, ctx.q.density < 0.6);
   }
-  pad(light, tx, ty + h * 0.19, tz, h * 0.25, 0.44, rnd);
+  pad(light, tx, ty + h * 0.19, tz, h * 0.25, 0.44, rnd, ctx.q.density < 0.6);
 }
 
 /** A maquis shrub: two or three ragged clumps hugging the rock, now and then in bloom. */
 export function maquis(ctx: BuildContext, x: number, y: number, z: number, r: number, rnd: Rnd, far: boolean): void {
   const k = rnd();
   const b = paint(ctx, k < 0.4 ? P.leafMaquis : k < 0.66 ? P.leafOlive : k < 0.88 ? P.leafDark : P.leafLime);
-  pad(b, x, y + r * 0.3, z, r, 0.75, rnd);
+  pad(b, x, y + r * 0.3, z, r, 0.75, rnd, ctx.q.density < 0.6);
   if (far) return;
   const a = rnd() * TAU;
   pad(b, x + Math.cos(a) * r * 0.9, y + r * 0.12, z + Math.sin(a) * r * 0.9, r * 0.66, 0.7, rnd);

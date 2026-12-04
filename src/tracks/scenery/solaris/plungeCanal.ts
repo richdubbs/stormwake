@@ -160,7 +160,7 @@ export function buildCanal(sec: Sector): CanalInfo {
     if (!broken) {
       mk.box(lf.m(0, 2.98, 0, 1.2, 0.2, 1.2));
       if (rnd() < 0.88) mk.cyl(lf.m(0, 3.08, 0, 1, 1, 1, Math.PI / 4), 0.5, 0, 0.62, 4, 'both');
-      else mk.sphere(lf.m(0, 3.38, 0, 0.3, 0.3, 0.3), ctx.q.detail > 0.8 ? 8 : 6, 5);
+      else mk.sphere(lf.m(0, 3.38, 0, 0.3, 0.3, 0.3), ctx.q.detail > 0.8 ? 8 : ctx.q.density < 0.6 ? 4 : 6, ctx.q.density < 0.6 ? 3 : 5);
     }
   }
 
@@ -459,7 +459,7 @@ function buildBridge(sec: Sector, info: CanalInfo): void {
       const x = sx * (spanX - 0.4);
       const z = zf * (depth / 2 + 0.1);
       bronze.cyl(lf.m(x, deckY + 0.28, z), 0.12, 0.07, 2.6, 6, 'both');
-      glow.sphere(lf.m(x, deckY + 3.05, z, 0.26, 0.34, 0.26), 6, 4);
+      glow.sphere(lf.m(x, deckY + 3.05, z, 0.26, 0.34, 0.26), ctx.q.density < 0.6 ? 4 : 6, ctx.q.density < 0.6 ? 3 : 4);
     }
   }
   ctx.lights.add({ x: st.x, y: yMid + deckY + 3, z: st.z, color: '#ffd9a0', intensity: 80, distance: 40 });

@@ -357,7 +357,7 @@ function amphitheatre(sec: Sector, rnd: Rnd, crowd: Slot[]): void {
   const { ctx } = sec;
   // the higher presets get the painted village; lower ones keep the plain houses (no extra chunks for them)
   const painted = ctx.q.density >= 0.75;
-  const target = Math.round((painted ? 15 : 17) * ctx.q.density);
+  const target = Math.round((painted ? 15 : ctx.q.density < 0.6 ? 13 : 17) * ctx.q.density);
   const at = painted ? slopePlot(ctx) : null;
   const placed: Array<{ x: number; z: number }> = [];
   let n = 0;
