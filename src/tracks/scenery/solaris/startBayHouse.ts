@@ -5,7 +5,10 @@
  * gabled, barrel-vaulted, domed), blue shutters and doors, arched loggias, balconies, chimneys, pergolas with
  * bougainvillea, awnings and outdoor stairways. Detail is gated by `lod` so upper cliff rows stay cheap.
  */
-import { Env, Frame, TAU, archProfile, facade, quad, strut } from './startBayCommon';
+import type { GeoBuilder } from '../kit/GeoBuilder';
+import { CHUNK_X, CHUNK_Z, Env, Frame, TAU, archProfile, facade, quad, strut } from './startBayCommon';
+import { cypress, olive, shrub, type Plot } from './worldFlora';
+import { P, paintAt, type PaintIndex } from './worldPaint';
 
 export type RoofKind = 'flat' | 'hip' | 'gable' | 'barrel' | 'dome';
 
@@ -20,13 +23,24 @@ export interface HouseSpec {
   /** shutter / door colour: 0 turquoise, 1 timber, 2 slate */
   paint: number;
   awningColor: 0 | 1;
+  /** limewash tint of the walls (absent: plain white plaster) */
+  wall?: PaintIndex;
+  /** painted roof tiles (absent: the library terracotta) */
+  tiles?: PaintIndex;
+  /** a set-back upper room over the roof terrace */
+  upper?: boolean;
 }
+
+/** The start bay's painted builder for a palette entry. */
+export const painted = (env: Env, index: PaintIndex): GeoBuilder => paintAt(env.ctx, index, CHUNK_X, CHUNK_Z);
+/** Dressing anchor of the start bay. */
+export const plot = (env: Env): Plot => ({ ctx: env.ctx, x: CHUNK_X, z: CHUNK_Z });
 
 const FLOOR_H = 3.0;
 
 /** Hipped roof: 4 flat terracotta faces + ridge cap; eave at y, rising `rise` to a ridge. */
-export function hipRoof(env: Env, F: Frame, w: number, d: number, y: number, rise: number, ov: number, cap = true, fascia = true): void {
-  const g = env.g('terracotta');
+export function hipRoof(env: Env, F: Frame, w: number, d: number, y: number, rise: number, ov: number, cap = true, fascia = true, tiles?: GeoBuilder): void {
+  const g = tiles ?? env.g('terracotta');
   const w2 = w / 2 + ov;
   const d2 = d / 2 + ov;
   const rl = Math.max(0.15, w2 - d2 * 0.9);
@@ -40,9 +54,9 @@ export function hipRoof(env: Env, F: Frame, w: number, d: number, y: number, ris
 }
 
 /** Gable roof (ridge along x): two terracotta planes and plaster gable triangles. */
-export function gableRoof(env: Env, F: Frame, w: number, d: number, y: number, rise: number, ov: number): void {
-  const g = env.g('terracotta');
-  const p = env.g('plaster');
+export function gableRoof(env: Env, F: Frame, w: number, d: number, y: number, rise: number, ov: number, tiles?: GeoBuilder, wall?: GeoBuilder): void {
+  const g = tiles ?? env.g('terracotta');
+  const p = wall ?? env.g('plaster');
   const w2 = w / 2 + ov;
   const d2 = d / 2 + ov;
   quad(g, F, w2, y, -d2, -w2, y, -d2, -w2, y + rise, 0, w2, y + rise, 0);
@@ -56,8 +70,8 @@ export function gableRoof(env: Env, F: Frame, w: number, d: number, y: number, r
 }
 
 /** Barrel-vault roof (axis along x) with plaster end caps. */
-export function barrelRoof(env: Env, F: Frame, w: number, d: number, y: number, ov: number, ribs = true): void {
-  const g = env.g('terracotta');
+export function barrelRoof(env: Env, F: Frame, w: number, d: number, y: number, ov: number, ribs = true, tiles?: GeoBuilder, wall?: GeoBuilder): void {
+  const g = tiles ?? env.g('terracotta');
   const R = d / 2 + ov;
   const rise = R * 0.62;
   const n = 7;
@@ -76,7 +90,7 @@ export function barrelRoof(env: Env, F: Frame, w: number, d: number, y: number, 
     const th = (j / n) * Math.PI;
     prof.push(-(d / 2) * Math.cos(th) * 0.98, (rise - 0.08) * Math.sin(th) * 0.98);
   }
-  env.g('plaster').prism(F.m(0, y, 0, 1, 1, 1, Math.PI / 2), prof, w);
+  (wall ?? env.g('plaster')).prism(F.m(0, y, 0, 1, 1, 1, Math.PI / 2), prof, w);
   // terracotta ribs along the vault
   if (ribs) for (let k = 1; k < 4; k++) g.box(F.m(-w / 2 - ov + (k / 4) * (w + 2 * ov), y + rise + 0.03, 0, 0.1, 0.1, R * 0.3));
 }
@@ -170,7 +184,8 @@ export function sideStairs(env: Env, F: Frame, x: number, z: number, steps: numb
 
 /** Whole building. Frame origin: floor level at the footprint centre. */
 export function buildHouse(env: Env, F: Frame, o: HouseSpec, rnd: () => number): void {
-  const plaster = env.g('plaster');
+  const plaster = o.wall === undefined ? env.g('plaster') : painted(env, o.wall);
+  const tiles = o.tiles === undefined ? undefined : painted(env, o.tiles);
   const lime = env.g('limestone');
   const h = o.floors * FLOOR_H;
   plaster.box(F.m(0, h / 2, 0, o.w, h, o.d));
@@ -197,9 +212,9 @@ export function buildHouse(env: Env, F: Frame, o: HouseSpec, rnd: () => number):
     for (const x of [-2.4, -0.8, 0.8, 2.4]) lime.cyl(F.m(x, y, -o.d / 2 - 0.1), 0.1, 0.1, 1.6, 4, 'none');
   }
   switch (o.roof) {
-    case 'hip': hipRoof(env, F, o.w, o.d, h, Math.min(2.6, o.d * 0.45), 0.35, o.lod > 0.5, o.lod > 0.6); break;
-    case 'gable': gableRoof(env, F, o.w, o.d, h, Math.min(2.4, o.d * 0.42), 0.3); break;
-    case 'barrel': barrelRoof(env, F, o.w, o.d, h, 0.2, o.lod > 0.85); break;
+    case 'hip': hipRoof(env, F, o.w, o.d, h, Math.min(2.6, o.d * 0.45), 0.35, o.lod > 0.5, o.lod > 0.6, tiles); break;
+    case 'gable': gableRoof(env, F, o.w, o.d, h, Math.min(2.4, o.d * 0.42), 0.3, tiles, plaster); break;
+    case 'barrel': barrelRoof(env, F, o.w, o.d, h, 0.2, o.lod > 0.85, tiles, plaster); break;
     case 'dome': {
       if (o.lod > 0.5) lime.box(F.m(0, h + 0.1, 0, o.w + 0.25, 0.22, o.d + 0.25));
       domeRoof(env, F, Math.min(o.w, o.d) * 0.46, h + 0.2, rnd() < 0.3, o.lod > 0.6 ? 8 : 6);
@@ -215,9 +230,25 @@ export function buildHouse(env: Env, F: Frame, o: HouseSpec, rnd: () => number):
         const px = o.w * 0.18;
         strut(env.g('paintedSteel'), F, px, h + 0.6, 0, px, h + 2.3, 0, 0.05);
         quad(aw, F, px + 1.6, h + 1.6, o.d * 0.3, px - 1.6, h + 1.6, o.d * 0.3, px - 1.6, h + 2.3, -o.d * 0.3, px + 1.6, h + 2.3, -o.d * 0.3);
-        env.g('foliage').sphere(F.m(o.w * 0.3, h + 0.85, -o.d * 0.25, 0.4, 0.34, 0.4), 5, 2);
+        painted(env, rnd() < 0.5 ? P.bougain : P.leafMaquis).sphere(F.m(o.w * 0.3, h + 0.85, -o.d * 0.25, 0.4, 0.34, 0.4), 5, 2);
       }
     }
+  }
+  if (o.upper && o.roof === 'flat') {
+    // a set-back upper room: its own tint, window, door and a small roof, so no two silhouettes match
+    const uw = o.w * (0.44 + rnd() * 0.18);
+    const ux = (rnd() < 0.5 ? -1 : 1) * (o.w - uw) / 2;
+    const ud = o.d * 0.72;
+    const uz = (o.d - ud) / 2;
+    const uh = 2.5 + rnd() * 0.7;
+    const U = new Frame();
+    U.base.copy(F.m(ux, h + 0.6, uz));
+    const w2 = painted(env, rnd() < 0.55 ? P.white : rnd() < 0.5 ? P.cream : P.peach);
+    w2.box(U.m(0, uh / 2, 0, uw, uh, ud));
+    facade(env.g('glass'), U, 0, -1, -uw * 0.18, 1.35, -ud / 2, 0.72, 1.05, 0.03);
+    facade(painted(env, P.blue), U, 0, -1, uw * 0.24, 1.0, -ud / 2, 0.78, 1.95, 0.035);
+    if (rnd() < 0.6) hipRoof(env, U, uw, ud, uh, 1.1, 0.22, false, false, tiles);
+    else w2.box(U.m(0, uh + 0.12, 0, uw + 0.2, 0.28, ud + 0.2));
   }
   if (o.chimney && o.roof !== 'dome') {
     const cx = (rnd() < 0.5 ? -1 : 1) * o.w * 0.28;
@@ -229,20 +260,20 @@ export function buildHouse(env: Env, F: Frame, o: HouseSpec, rnd: () => number):
   if (o.stairs && o.lod > 0.7) sideStairs(env, F, o.w / 2 + 0.6, -o.d / 2 - 0.6, 5, 1.2);
 }
 
-/** Cypress, umbrella pine or shrub standing on the terrain at (x, z). */
-export function tree(env: Env, x: number, z: number, kind: 'cypress' | 'pine' | 'shrub', sc: number, rnd: () => number): void {
+/** Cypress, umbrella pine, olive or shrub standing on the terrain at (x, z). */
+export function tree(env: Env, x: number, z: number, kind: 'cypress' | 'pine' | 'olive' | 'shrub', sc: number, rnd: () => number): void {
   const h = env.ground(x, z);
   if (h !== h) return;
-  const fol = env.g('foliage');
-  const F = new Frame(x, h - 0.15, z, rnd() * TAU);
-  if (kind === 'cypress') {
-    fol.lathe(F.m(0, 0, 0, sc * (0.8 + rnd() * 0.3), sc, sc * (0.8 + rnd() * 0.3)), [0.01, 0, 0.55, 0.6, 0.6, 2.6, 0.35, 4.6, 0.01, 6.3], 5);
-  } else if (kind === 'pine') {
-    env.g('timber').cyl(F.m(0, 0, 0, sc, sc, sc, 0, 0.12, 0.08), 0.2, 0.12, 4.2, 3, 'none');
-    fol.sphere(F.m(0.3 * sc, 4.6 * sc, 0, 2.5 * sc, 0.9 * sc, 2.3 * sc), 6, 2);
-    fol.sphere(F.m(-0.9 * sc, 3.9 * sc, 0.5 * sc, 1.5 * sc, 0.6 * sc, 1.4 * sc), 5, 2);
-  } else {
-    fol.sphere(F.m(0, 0.35 * sc, 0, 1.2 * sc, 0.75 * sc, 1.0 * sc), 5, 2);
+  const at = plot(env);
+  if (kind === 'cypress') cypress(at, x, h - 0.15, z, 5.6 * sc + 1.2, rnd);
+  else if (kind === 'olive') olive(at, x, h, z, sc, rnd);
+  else if (kind === 'shrub') shrub(at, x, h - 0.1, z, 1.15 * sc, rnd);
+  else {
+    const F = new Frame(x, h - 0.15, z, rnd() * TAU);
+    painted(env, P.bark).cyl(F.m(0, 0, 0, sc, sc, sc, 0, 0.12, 0.08), 0.24, 0.13, 4.4, 4, 'none');
+    const crown = painted(env, P.leafDark);
+    crown.sphere(F.m(0.3 * sc, 4.7 * sc, 0, 2.6 * sc, 0.85 * sc, 2.4 * sc), 7, 3);
+    crown.sphere(F.m(-0.9 * sc, 4.0 * sc, 0.5 * sc, 1.6 * sc, 0.6 * sc, 1.5 * sc), 6, 3);
   }
 }
 

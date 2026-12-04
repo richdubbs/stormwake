@@ -3,22 +3,23 @@
  * `villaCliffs`). The generic terrain already builds the cliff; this module stands everything on its real surface
  * (`ctx.ground.heightAt`):
  *
- *  - terrace ROWS cut along contour lines every 6.2-8.7 m of elevation: a continuous white retaining wall standing 2 m
- *    proud of the slope and reaching down to the local ground (no floating), a paved walkway on top and switchback
- *    stairways climbing from row to row;
- *  - whitewashed `plaster` villas with terracotta roofs (hipped, gabled, barrel, domed, flat terraces), arched loggias,
- *    balconies, shutters, doors, chimneys, pergolas with bougainvillea, densest low on the cliff and thinning upward,
- *    with foundations down to the lowest ground under each footprint;
+ *  - limewashed villas in a dozen Aegean tints with tile roofs of three clays (hipped, gabled, barrel, domed, flat
+ *    terraces with upper rooms), arched loggias, balconies, shutters, doors, chimneys, pergolas with bougainvillea,
+ *    densest low on the cliff and thinning upward, with stone foundations down to the lowest ground under each footprint;
+ *  - honey-stone garden walls only where houses (and a few olive terraces) need them: short runs with end piers,
+ *    arched niches and bougainvillea spilling over, so the hill never reads as stripes;
+ *  - limestone buttresses climbing the slope between the quarters, and a cut-out blanket of maquis and dry earth;
  *  - a chapel with a blue dome and a campanile on a prominent terrace near s ~ 215, a waterfront row of arcaded
- *    shop-houses with awnings at the foot of the cliff on a pile-supported quay, and cypress / umbrella pine / shrub
- *    clusters.
+ *    shop-houses on a stone quay with boat-house arches, stepped stairways, cypress, olive, umbrella pine and shrubs.
  *
  * Counts scale with `ctx.q.density`; nothing here is animated.
  */
 import { fbm3 } from '../kit/noise';
-import { Env, Frame, facade, groundStats, lerp, quad, startBayReport } from './startBayCommon';
-import { buildBellTower, buildChapel, buildHouse, tree, type HouseSpec, type RoofKind } from './startBayHouse';
+import { Env, Frame, archProfile, groundStats, lerp, quad, startBayReport, strut } from './startBayCommon';
+import { buildBellTower, buildChapel, buildHouse, painted, plot, tree, type HouseSpec, type RoofKind } from './startBayHouse';
 import { makeShore } from './startBayMarina';
+import { bougainvillea, crag, drapeCover, shrub } from './worldFlora';
+import { P, type PaintIndex } from './worldPaint';
 
 /** Footprint in (s, k) track space: k is the distance left of the centre line (|u|). */
 interface Footprint { s0: number; s1: number; k0: number; k1: number }
@@ -83,72 +84,186 @@ function rowK(row: Row, s: number): number {
 
 const densityAt = (y: number): number => 0.82 * Math.exp(-y / 58) + 0.06;
 
-/** Continuous retaining wall (2 m proud of the slope, down to the local ground) with a paved walkway on top. */
-function terraceWall(env: Env, row: Row): void {
-  const plaster = env.g('plaster');
-  const lime = env.g('limestone');
+/** A run of retaining wall along a contour row, s0 .. s1 (may be clipped where the row has no ground). */
+interface Run { s0: number; s1: number }
+
+/**
+ * Honey-stone retaining wall standing proud of the slope and reaching down to the local ground, with a pale coping and a
+ * paved walk behind it. Each run is closed by a pier at both ends. `arches` cuts dark vaulted openings into tall faces.
+ */
+function terraceWall(env: Env, row: Row, run: Run, proud: number, rnd: () => number, arches = false): void {
+  const stone = painted(env, rnd() < 0.72 ? P.stone : P.stoneDark);
+  const cap = painted(env, P.stonePale);
   const yTop = row.y + 0.3;
-  const step = Math.round(5 / env.det);
-  let prev: { x: number; z: number; xi: number; zi: number; bot: number } | null = null;
-  const nSeg = Math.floor((S_MAX - S_MIN) / step);
-  for (let i = 0; i <= nSeg; i++) {
-    const s = S_MIN + i * step;
+  const step = Math.max(3, Math.round(4.5 / env.det));
+  const n = Math.max(1, Math.ceil((run.s1 - run.s0) / step));
+  interface Node { x: number; z: number; xi: number; zi: number; xo: number; zo: number; bot: number; nx: number; nz: number }
+  let prev: Node | null = null;
+  const pier = (c: Node): void => {
+    const yaw = Math.atan2(-c.nx, -c.nz);
+    const F = new Frame(c.x, 0, c.z, yaw);
+    const bot = c.bot - 0.2;
+    stone.box(F.m(0, (bot + yTop + 0.55) / 2, 0.25, 1.15, yTop + 0.55 - bot, 1.15));
+    cap.box(F.m(0, yTop + 0.68, 0.25, 1.4, 0.26, 1.4));
+  };
+  let first = true;
+  for (let i = 0; i <= n; i++) {
+    const s = lerp(run.s0, run.s1, i / n);
     const k = rowK(row, s);
-    if (k !== k) { prev = null; continue; }
-    const f = env.at(s, -(k - WALL_OUT), 0);
+    if (k !== k) { if (prev) pier(prev); prev = null; first = true; continue; }
+    const f = env.at(s, -(k - proud), 0);
     const x = f.x;
     const z = f.z;
+    const nx = f.rx; // toward the water (port side)
+    const nz = f.rz;
     const fi = env.at(s, -(k + 0.4), 0);
     const xi = fi.x; // `env.at` returns a shared scratch frame: copy before the next call
     const zi = fi.z;
-    let bot = row.y - 1.5;
+    const fo = env.at(s, -(k - proud - 0.28), 0);
+    const xo = fo.x;
+    const zo = fo.z;
+    let bot = row.y - 1.2;
     for (let q = 0; q < 3; q++) {
-      const fq = env.at(s, -(k - WALL_OUT - 0.8 + q * 1.0), 0);
+      const fq = env.at(s, -(k - proud - 0.8 + q * 1.0), 0);
       const h = env.ground(fq.x, fq.z);
       if (h === h) bot = Math.min(bot, h - 0.7);
     }
-    const cur = { x, z, xi, zi, bot };
+    const cur: Node = { x, z, xi, zi, xo, zo, bot, nx, nz };
     if (prev) {
       const b0 = Math.min(prev.bot, cur.bot);
-      quad(plaster, null, prev.x, b0, prev.z, cur.x, b0, cur.z, cur.x, yTop, cur.z, prev.x, yTop, prev.z);
-      quad(lime, null, prev.x, yTop + 0.02, prev.z, cur.x, yTop + 0.02, cur.z, cur.xi, yTop + 0.02, cur.zi, prev.xi, yTop + 0.02, prev.zi);
+      quad(stone, null, prev.x, b0, prev.z, cur.x, b0, cur.z, cur.x, yTop, cur.z, prev.x, yTop, prev.z);
+      quad(cap, null, prev.xo, yTop - 0.3, prev.zo, cur.xo, yTop - 0.3, cur.zo, cur.xo, yTop + 0.18, cur.zo, prev.xo, yTop + 0.18, prev.zo);
+      quad(cap, null, prev.xo, yTop + 0.18, prev.zo, cur.xo, yTop + 0.18, cur.zo, cur.xi, yTop + 0.02, cur.zi, prev.xi, yTop + 0.02, prev.zi);
+      const mx = (prev.x + cur.x) / 2;
+      const mz = (prev.z + cur.z) / 2;
+      const gm = env.ground(mx + cur.nx * 0.4, mz + cur.nz * 0.4);
+      const foot = Math.max(b0 + 0.6, gm === gm ? gm : b0);
+      if (arches && yTop - foot > 2.3 && rnd() < 0.7) {
+        const hh = Math.min(2.6, yTop - foot - 0.75);
+        const F = new Frame(mx, foot, mz, Math.atan2(-cur.nx, -cur.nz));
+        cap.prism(F.m(0, 0, -0.07), archProfile(2.35, hh * 0.58 + 0.12, 6), 0.1);
+        painted(env, rnd() < 0.45 ? P.blue : P.shadow).prism(F.m(0, 0, -0.15), archProfile(1.9, hh * 0.58, 6), 0.1);
+      }
+      if (!first && i % 3 === 0) {
+        const F = new Frame(prev.x, 0, prev.z, Math.atan2(-prev.nx, -prev.nz));
+        stone.box(F.m(0, (prev.bot + yTop) / 2 - 0.15, -0.18, 0.75, yTop - prev.bot - 0.3, 0.5));
+      }
+      first = false;
+    } else {
+      pier(cur);
     }
     prev = cur;
   }
+  if (prev) pier(prev);
 }
 
-/** Stairway leg from row `a` up to row `b`: ribbon + guard walls with a support wall down to the ground. */
+/** Stepped stone stairway from row `a` up to row `b`, with a low pale balustrade on the water side. */
 function stairLeg(env: Env, ra: Row, rb: Row, s0: number, s1: number): void {
-  const lime = env.g('limestone');
-  const plaster = env.g('plaster');
+  const stone = painted(env, P.stone);
+  const cap = painted(env, P.stonePale);
   const ka0 = rowK(ra, s0);
   const kb1 = rowK(rb, s1);
   if (ka0 !== ka0 || kb1 !== kb1) return;
   const ya = ra.y + 0.3;
   const yb = rb.y + 0.3;
-  const n = 3;
-  const pts: Array<{ x: number; y: number; z: number; xi: number; zi: number }> = [];
+  const n = Math.max(6, Math.round(11 * env.det));
+  let px = 0;
+  let py = 0;
+  let pz = 0;
   for (let i = 0; i <= n; i++) {
     const t = i / n;
     const s = lerp(s0, s1, t);
-    const kc = lerp(ka0, kb1, t) - 0.6;
-    const f = env.at(s, -(kc - 0.8), 0);
-    const x = f.x; // `env.at` returns a shared scratch frame: copy before the next call
+    const kc = lerp(ka0, kb1, t) - 1.5;
+    const f = env.at(s, -kc, 0);
+    const x = f.x;
     const z = f.z;
-    const fi = env.at(s, -(kc + 0.8), 0);
-    pts.push({ x, y: lerp(ya, yb, t), z, xi: fi.x, zi: fi.z });
+    const y = lerp(ya, yb, t);
+    if (i > 0) {
+      const mx = (px + x) / 2;
+      const mz = (pz + z) / 2;
+      const len = Math.hypot(x - px, z - pz) + 0.15;
+      const yaw = Math.atan2(-(x - px), -(z - pz));
+      const g = env.ground(mx, mz);
+      const top = Math.max(py, y);
+      const bot = Math.min(top - 0.9, g === g ? g - 0.5 : top - 3);
+      stone.box(new Frame(mx, 0, mz, yaw).m(0, (bot + top) / 2, 0, 1.7, top - bot, len));
+      strut(cap, null, px + f.rx * 0.85, py + 0.9, pz + f.rz * 0.85, x + f.rx * 0.85, y + 0.9, z + f.rz * 0.85, 0.22, 0.2);
+    }
+    px = x; py = y; pz = z;
   }
-  for (let i = 0; i < n; i++) {
-    const a = pts[i]!;
-    const b = pts[i + 1]!;
-    quad(lime, null, a.x, a.y + 0.04, a.z, b.x, b.y + 0.04, b.z, b.xi, b.y + 0.04, b.zi, a.xi, a.y + 0.04, a.zi);
-    const g0 = env.ground(a.x, a.z);
-    const g1 = env.ground(b.x, b.z);
-    const bot0 = Math.min(a.y - 1, g0 === g0 ? g0 - 0.6 : a.y - 3);
-    const bot1 = Math.min(b.y - 1, g1 === g1 ? g1 - 0.6 : b.y - 3);
-    quad(plaster, null, a.x, bot0, a.z, b.x, bot1, b.z, b.x, b.y + 0.62, b.z, a.x, a.y + 0.62, a.z);
-    quad(plaster, null, b.xi, bot1, b.zi, a.xi, bot0, a.zi, a.xi, a.y + 0.62, a.zi, b.xi, b.y + 0.62, b.zi);
-  }
+}
+
+/**
+ * Limestone buttresses climbing the slope: chains of fissured crags that cut across the contour rows and break the hill
+ * into quarters. They reserve their ground, so no villa is placed inside one.
+ */
+function buttresses(env: Env, rows: Row[], fps: Footprint[]): void {
+  const rnd = env.rng('villas-crags');
+  const at = plot(env);
+  const anchors: ReadonlyArray<readonly [number, number, number]> = [
+    // s, first row, last row (exclusive): outcrops of different heights, never a regular comb
+    [-18, 0, 13], [42, 3, 9], [118, 6, 13], [164, 0, 5], [262, 2, 12], [316, 7, 13], [362, 0, 8], [409, 1, 11],
+  ];
+  anchors.forEach(([s0, from, to]) => {
+    let s = s0 + (rnd() - 0.5) * 8;
+    for (let ri = from; ri < Math.min(to, rows.length); ri += env.dens > 0.7 ? 1 : 2) {
+      const row = rows[ri]!;
+      s += (rnd() - 0.46) * 13;
+      const k = rowK(row, s);
+      if (k !== k) continue;
+      const kUp = ri + 1 < rows.length ? rowK(rows[ri + 1]!, s) : k + 6;
+      const rise = ri + 1 < rows.length ? rows[ri + 1]!.y - row.y : 7;
+      const run = kUp === kUp ? Math.max(1, kUp - k) : 8;
+      const lean = Math.atan2(run, rise);
+      const f = env.at(s, -(k + 0.9), 0);
+      const h = env.ground(f.x, f.z);
+      if (h !== h) continue;
+      const yaw = Math.atan2(-f.rx, -f.rz);
+      const w = 2.4 + rnd() * rnd() * 7;
+      const long = Math.min(12, Math.hypot(run, rise) * (0.5 + rnd() * 0.55));
+      crag(at, f.x, h + 0.3 + rnd() * 0.8, f.z, w, long, 1.9 + rnd() * 2.1, rnd, yaw + (rnd() - 0.5) * 0.7, lean * (0.82 + rnd() * 0.22), (rnd() - 0.5) * 0.9, 7, 10);
+      // a shoulder block beside it and boulders shed at its foot
+      if (rnd() < 0.5) {
+        const fs = env.at(s + (rnd() < 0.5 ? -1 : 1) * w * 0.9, -(k + 1.4), 0);
+        const hs = env.ground(fs.x, fs.z);
+        if (hs === hs) crag(at, fs.x, hs, fs.z, 1.6 + rnd() * 2.2, 1.8 + rnd() * 2.6, 1.5 + rnd(), rnd, rnd() * 6.28, lean * 0.5, (rnd() - 0.5) * 0.8, 5, 8);
+      }
+      if (rnd() < 0.5) {
+        const fb = env.at(s + (rnd() - 0.5) * 10, -(k - 0.6), 0);
+        const hb = env.ground(fb.x, fb.z);
+        if (hb === hb && Math.abs(fb.u) > fb.halfWidth + 10) crag(at, fb.x, hb + 0.3, fb.z, 1.2 + rnd() * 1.4, 0.9 + rnd(), 1.1 + rnd(), rnd, rnd() * 6.28, 0, (rnd() - 0.5), 4, 7);
+      }
+      fps.push({ s0: s - w * 0.8, s1: s + w * 0.8, k0: k - 1, k1: k + 5.5 });
+    }
+  });
+}
+
+/** Maquis, dry earth and garden green draped over the slope, ragged edged, thinning toward the water and the crest. */
+function hillCover(env: Env): void {
+  const ds = env.det > 0.8 ? 3.6 : 6;
+  const dk = ds * 0.98;
+  const s0 = S_MIN - 8;
+  const nS = Math.ceil((S_MAX + 22 - s0) / ds) + 1;
+  const nK = Math.ceil(170 / dk) + 1;
+  drapeCover(plot(env), nS, nK, (i, j, out) => {
+    const s = s0 + i * ds;
+    const hw = env.hw(Math.max(0, s));
+    const k = hw + 8.5 + j * dk;
+    const f = env.at(s, -k, 0);
+    const x = f.x;
+    const z = f.z;
+    const h = env.ground(x, z);
+    if (h !== h) return false;
+    out.x = x; out.z = z; out.y = h + 0.5;
+    const patch = fbm3(x * 0.031, 2.7, z * 0.031, 3);
+    let cover = 0.2 + patch * 0.98;
+    if (h < 3.6) cover = 0;
+    else if (h < 8) cover -= (8 - h) * 0.07;
+    if (h > 92) cover -= (h - 92) * 0.012;
+    if (s > S_MAX + 4 || s < S_MIN - 2) cover *= 0.6;
+    out.cover = Math.max(0, Math.min(1, cover));
+    return true;
+  }, 9);
 }
 
 function pickRoof(rnd: () => number): RoofKind {
@@ -167,14 +282,30 @@ function villaSpec(rnd: () => number, w: number, d: number, yRow: number, roof: 
     loggia: rnd() < 0.14,
     paint: rnd() < 0.62 ? 0 : rnd() < 0.65 ? 1 : 2,
     awningColor: rnd() < 0.55 ? 0 : 1,
+    wall: pickWall(rnd),
+    tiles: pickTiles(rnd),
+    upper: roof === 'flat' && yRow < 72 && rnd() < 0.7,
   };
+}
+
+const WALLS: ReadonlyArray<readonly [PaintIndex, number]> = [
+  [P.white, 0.34], [P.cream, 0.18], [P.ochre, 0.14], [P.peach, 0.12], [P.rose, 0.09], [P.sky, 0.06], [P.sand, 0.07],
+];
+function pickWall(rnd: () => number): PaintIndex {
+  let r = rnd();
+  for (const [c, w] of WALLS) { r -= w; if (r <= 0) return c; }
+  return P.white;
+}
+function pickTiles(rnd: () => number): PaintIndex | undefined {
+  const r = rnd();
+  return r < 0.4 ? undefined : r < 0.68 ? P.tileOrange : r < 0.86 ? P.tileRed : P.tileBrown;
 }
 
 /** Waterfront row: narrow arcaded shop-houses with awnings along the cliff foot. */
 function waterfrontRow(env: Env, rnd: () => number, fps: Footprint[]): void {
   const row = buildRow(env, 3.4);
-  const wall = env.g('plaster');
-  terraceWall(env, row);
+  const wall = painted(env, P.stone);
+  terraceWall(env, row, { s0: S_MIN, s1: S_MAX }, WALL_OUT, rnd, true);
   let s = S_MIN + 4;
   while (s < S_MAX - 24) {
     const w = 5.4 + rnd() * 3.4;
@@ -182,7 +313,7 @@ function waterfrontRow(env: Env, rnd: () => number, fps: Footprint[]): void {
     const gap = 0.6 + rnd() * 3.2;
     const k = rowK(row, sc);
     s += w + gap;
-    if (k !== k || rnd() < 0.5 + (1 - env.dens) * 0.3) continue;
+    if (k !== k || rnd() < 0.34 + (1 - env.dens) * 0.4) continue;
     const d = 5.2;
     const f = env.at(sc, -(k + FRONT + d / 2), 0);
     const yaw = Math.atan2(-f.rx, -f.rz);
@@ -196,7 +327,9 @@ function waterfrontRow(env: Env, rnd: () => number, fps: Footprint[]): void {
       w, d, floors: rnd() < 0.55 ? 2 : 3, roof: rnd() < 0.55 ? 'flat' : 'hip', lod: 0.6, door: (rnd() - 0.5) * 1.4,
       balcony: rnd() < 0.5, chimney: rnd() < 0.2, pergola: false, stairs: false, awning: true, loggia: false,
       paint: rnd() < 0.7 ? 0 : 1, awningColor: rnd() < 0.5 ? 0 : 1,
+      wall: pickWall(rnd), tiles: pickTiles(rnd),
     };
+    spec.upper = spec.roof === 'flat' && rnd() < 0.6;
     buildHouse(env, F, spec, rnd);
     fps.push({ s0: sc - w / 2, s1: sc + w / 2, k0: k + FRONT, k1: k + FRONT + d });
   }
@@ -238,9 +371,11 @@ export function buildVillas(env: Env): void {
   const ys: number[] = [];
   for (let y = 9.6; y < 106; y += y < 40 ? 6.2 : 8.7) ys.push(y);
   const rows = ys.map((y) => buildRow(env, y));
-  rows.forEach((r) => { if (r.y < 62) terraceWall(env, r); });
   waterfrontRow(env, env.rng('villas-quay'), fps);
   leftQuay(env, rnd);
+  buttresses(env, rows, fps);
+  /** stretches of each row that carry a building and so want a wall under them */
+  const wanted: Run[][] = rows.map(() => []);
 
   // landmark terrace: chapel + bell tower (reserved before the villas)
   const landRow = rows.find((r) => r.y > 24 && r.y < 36) ?? rows[3]!;
@@ -255,7 +390,8 @@ export function buildVillas(env: Env): void {
     const F = new Frame(f.x, floorY, f.z, yaw);
     const st = groundStats(env, f.x, f.z, yaw, w, d, 3, 3);
     const base = (Number.isNaN(st.min) ? landRow.y - 3 : Math.min(st.min, landRow.y)) - 1.2;
-    env.g('plaster').box(F.m(0, (base - floorY) / 2, 0, w, floorY - base, d + 0.4));
+    painted(env, P.stonePale).box(F.m(0, (base - floorY) / 2, 0, w, floorY - base, d + 0.4));
+    wanted[rows.indexOf(landRow)]!.push({ s0: sc - w / 2 - 5, s1: sc + w / 2 + 5 });
     if (kind === 'chapel') buildChapel(env, F); else buildBellTower(env, F);
     fps.push({ s0: sc - w / 2 - 1, s1: sc + w / 2 + 1, k0: k + FRONT, k1: k + FRONT + d });
   };
@@ -273,7 +409,7 @@ export function buildVillas(env: Env): void {
     const base = densityAt(yL);
     let s = S_MIN + rnd() * 8;
     while (s < S_MAX) {
-      const big = rnd() < 0.18 && yL < 60;
+      const big = rnd() < 0.22 && yL < 60;
       const w = (big ? 10.6 : 6.2) + rnd() * 4.0;
       const d = 4.8 + rnd() * 1.3;
       const sc = s + w / 2;
@@ -295,7 +431,7 @@ export function buildVillas(env: Env): void {
       cands.push({ sc, k0, w, d, yL, ri, big, fp, x: f.x, z: f.z, yaw, st: { min: st.min, max: st.max } });
     }
   });
-  const quota = Math.round(84 * env.dens);
+  const quota = Math.round(96 * env.dens);
   const keepP = Math.min(1, quota / Math.max(1, cands.length));
   for (const c of cands) {
     if (rnd() > keepP) { fps.splice(fps.indexOf(c.fp), 1); continue; }
@@ -306,7 +442,8 @@ export function buildVillas(env: Env): void {
     const spec = villaSpec(rnd, ww, d, yL, roof, env.dens);
     const base0 = Math.min(c.st.min, floorY - 0.6) - 1.0;
     const F = new Frame(c.x, floorY, c.z, c.yaw);
-    env.g('plaster').box(F.m(0, (base0 - floorY) / 2, 0, ww + 0.3, floorY - base0, d + 0.3));
+    painted(env, rnd() < 0.7 ? P.stone : P.stoneDark).box(F.m(0, (base0 - floorY) / 2, 0, ww + 0.3, floorY - base0, d + 0.3));
+    wanted[c.ri]!.push({ s0: sc - ww / 2 - 1.5 - rnd() * 4.5, s1: sc + ww / 2 + 1.5 + rnd() * 4.5 });
     if (c.big && ww > 10.4) {
       // two joined houses of different height and roof: split the frontage
       const wa = ww * (0.45 + rnd() * 0.12);
@@ -316,7 +453,7 @@ export function buildVillas(env: Env): void {
       buildHouse(env, A, { ...spec, w: wa, roof: 'hip', door: 0.2 }, rnd);
       const B = new Frame();
       B.base.copy(F.m(ww / 2 - wb / 2, 0, 0));
-      buildHouse(env, B, { ...spec, w: wb, floors: Math.max(1, spec.floors - 1), roof: rnd() < 0.5 ? 'flat' : 'barrel', door: -0.2 }, rnd);
+      buildHouse(env, B, { ...spec, w: wb, floors: Math.max(1, spec.floors - 1), roof: rnd() < 0.5 ? 'flat' : 'barrel', door: -0.2, wall: pickWall(rnd), upper: false }, rnd);
     } else {
       buildHouse(env, F, spec, rnd);
     }
@@ -325,20 +462,66 @@ export function buildVillas(env: Env): void {
     });
   }
 
+  // walls under the buildings (merged per row) plus a few bare olive terraces
+  const wallRnd = env.rng('villas-walls');
+  const runs: Run[][] = rows.map((row, ri) => {
+    if (row.y > 74) return [];
+    const list = wanted[ri]!.slice();
+    const extra = ri < 4 ? 1 : ri % 2;
+    for (let i = 0; i < extra; i++) {
+      const s = S_MIN + 20 + wallRnd() * (S_MAX - S_MIN - 60);
+      list.push({ s0: s, s1: s + 9 + wallRnd() * 16 });
+    }
+    list.sort((a, b) => a.s0 - b.s0);
+    const merged: Run[] = [];
+    for (const r of list) {
+      const last = merged[merged.length - 1];
+      // long unbroken walls read as stripes: a merged run stops growing at ~34 m and the next one starts after a gap
+      if (last && r.s0 <= last.s1 + 2 && last.s1 - last.s0 < 30) last.s1 = Math.max(last.s1, r.s1);
+      else merged.push({ s0: Math.max(r.s0, last ? last.s1 + 2.6 : S_MIN), s1: r.s1 });
+    }
+    return merged.filter((r) => r.s1 - r.s0 > 3 && r.s0 < S_MAX);
+  });
+  const trim = plot(env);
+  runs.forEach((list, ri) => {
+    const row = rows[ri]!;
+    for (const r of list) {
+      const proud = 1.45 + wallRnd() * 0.75;
+      terraceWall(env, row, r, proud, wallRnd, wallRnd() < 0.55);
+      if (wallRnd() < 0.55 * env.dens + 0.1) {
+        const s = lerp(r.s0, r.s1, 0.2 + wallRnd() * 0.6);
+        const k = rowK(row, s);
+        if (k === k) {
+          const f = env.at(s, -(k - proud - 0.35), 0);
+          bougainvillea(trim, f.x, row.y + 0.35, f.z, f.tx, f.tz, 2 + wallRnd() * 4, wallRnd);
+        }
+      }
+      for (const s of [r.s0 - 1.1, r.s1 + 1.1]) {
+        if (wallRnd() > 0.5 * env.dens) continue;
+        const k = rowK(row, s);
+        if (k !== k) continue;
+        const f = env.at(s, -(k - 0.4), 0);
+        const h = env.ground(f.x, f.z);
+        if (h === h) shrub(trim, f.x, h, f.z, 0.8 + wallRnd() * 0.9, wallRnd);
+      }
+    }
+  });
+
   // stair legs between rows (switchbacks: alternate the climb direction)
   for (let ri = 0; ri + 1 < rows.length; ri++) {
-    if (rows[ri]!.y > 62) break;
+    if (rows[ri]!.y > 56) break;
     const dir = ri % 2 === 0 ? 1 : -1;
     const base = 20 + ((ri * 67) % 120);
-    for (let s = base; s < S_MAX - 30; s += 130 + ((ri * 13) % 40)) {
-      stairLeg(env, rows[ri]!, rows[ri + 1]!, dir > 0 ? s : s + 14, dir > 0 ? s + 14 : s);
+    for (let s = base; s < S_MAX - 30; s += 150 + ((ri * 13) % 40)) {
+      stairLeg(env, rows[ri]!, rows[ri + 1]!, dir > 0 ? s : s + 13, dir > 0 ? s + 13 : s);
     }
   }
 
-  // vegetation: cypress and shrubs beside villas and in the gaps, umbrella pines on the upper terraces
-  const nCy = Math.round(30 * env.dens);
-  const nPi = Math.round(12 * env.dens);
-  const nSh = Math.round(38 * env.dens);
+  // vegetation: cypress, olives and shrubs beside villas and in the gaps, umbrella pines on the upper terraces
+  const nCy = Math.round(54 * env.dens);
+  const nOl = Math.round(34 * env.dens);
+  const nPi = Math.round(14 * env.dens);
+  const nSh = Math.round(70 * env.dens);
   const pick = (): { x: number; z: number; y: number } | null => {
     const ri = Math.floor(rnd() * rows.length);
     const row = rows[ri]!;
@@ -353,7 +536,15 @@ export function buildVillas(env: Env): void {
   for (let i = 0, t = 0; i < nCy && t < nCy * 10; t++) {
     const p = pick();
     if (!p) continue;
-    tree(env, p.x, p.z, 'cypress', 0.8 + rnd() * 0.9, rnd);
+    // cypresses grow in twos and threes
+    tree(env, p.x, p.z, 'cypress', 0.7 + rnd() * 0.9, rnd);
+    i++;
+    if (rnd() < 0.5 && i < nCy) { tree(env, p.x + 1.4 + rnd(), p.z + (rnd() - 0.5) * 2.4, 'cypress', 0.45 + rnd() * 0.6, rnd); i++; }
+  }
+  for (let i = 0, t = 0; i < nOl && t < nOl * 10; t++) {
+    const p = pick();
+    if (!p || p.y > 70) continue;
+    tree(env, p.x, p.z, 'olive', 0.75 + rnd() * 0.65, rnd);
     i++;
   }
   for (let i = 0, t = 0; i < nPi && t < nPi * 12; t++) {
@@ -365,17 +556,8 @@ export function buildVillas(env: Env): void {
   for (let i = 0, t = 0; i < nSh && t < nSh * 8; t++) {
     const p = pick();
     if (!p) continue;
-    tree(env, p.x, p.z, 'shrub', 0.7 + rnd() * 1.0, rnd);
+    tree(env, p.x, p.z, 'shrub', 0.7 + rnd() * 1.1, rnd);
     i++;
   }
-  // ivy / vine curtains hanging over the terrace walls (green foliage quads: no emissive specks)
-  const vine = env.g('foliage');
-  for (let i = 0; i < Math.round(20 * env.dens); i++) {
-    const row = rows[Math.floor(rnd() * Math.min(7, rows.length))]!;
-    const s = S_MIN + rnd() * (S_MAX - S_MIN);
-    const k = rowK(row, s);
-    if (k !== k) continue;
-    const f = env.at(s, -(k - WALL_OUT + 0.05), 0);
-    facade(vine, null, f.rx, f.rz, f.x, row.y + 0.3 - 0.9, f.z, 2.4 + rnd() * 1.6, 1.8, 0.06);
-  }
+  hillCover(env);
 }
