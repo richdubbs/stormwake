@@ -125,7 +125,7 @@ export interface FrostRampSite {
 export const FROST_RAMPS: readonly FrostRampSite[] = [
   { id: 'calvingSlab', s: 1465, u: 0, width: 14, length: 30, height: 3, kind: 'stone', yawDeg: -4, catastrophe: FROST_CATASTROPHE.id, note: 'The slab that the calving leaves in the middle of the exit of the corner, where the bank has run out (at s 1395 the banked water stood its left half out as a step and drowned its right half) and the flight comes down on the straight terrace. Gentle (slope 0.1); 1.8 m did not leave the water.' },
   { id: 'bowWave', s: 2205, u: 8, width: 18, length: 48, height: 4, kind: 'reef', note: "The icebreaker's bow wave, a 4 m swell on the open right-centre water." },
-  { id: 'sternWake', s: 2380, u: -6, width: 18, length: 48, height: 3, kind: 'reef', note: "The icebreaker's stern wake: a lower swell (3 m) that lands in the soft zone 2415-2475, 30 m before the cave mouth." },
+  { id: 'sternWake', s: 2380, u: -10.5, width: 15, length: 48, height: 3, kind: 'reef', note: "The icebreaker's stern wake: a lower swell (3 m) that lands in the soft zone 2415-2475, 30 m before the cave mouth. Its right flank stays 3 m left of the centre line: flat-out hulls off the bow wave come down on the water right of that, and rode on into the flank when the swell reached u +3." },
   { id: 'skerryHop', s: 3615, u: 0, width: 16, length: 30, height: 2, kind: 'wood', note: 'A small kicker in the bay between the skerries (a 36 m hop on a R200 arc).' },
   { id: 'floeJump', s: 4690, u: 0, width: 24, length: 36, height: 3, kind: 'stone', note: 'The ice-floe lip on the home straight; lands in the soft zone 4745-4858.' },
 ];

@@ -317,7 +317,8 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, n
   ['tube', 0.34, 8, 2.6, 7, 'rock', false], ['tube', 0.66, -8, 2.6, 7, 'rock', false], ['tube', 0.80, 7, 2.6, 7, 'rock', false],
   ['vent', 0.38, 7, 1.8, 9, 'pylon', false], ['vent', 0.64, -7, 1.8, 9, 'pylon', false],
   ['ledge', 0.64, -7, 2.4, 6, 'rock', false], ['ledge', 0.82, 7, 2.4, 6, 'rock', false],
-  ['rig', 0.16, -10, 2.8, 6, 'wreck', true], ['rig', 0.70, -10, 2.8, 6, 'wreck', true], ['rig', 0.86, 7, 1.8, 10, 'pylon', true],
+  // nothing stands on the rig from the derrick ramp (a third of the way) to the pylon: that water is where its flights come down
+  ['rig', 0.16, -10, 2.8, 6, 'wreck', true], ['rig', 0.86, 7, 1.8, 10, 'pylon', true],
   ['obsidian', 0.34, 7, 2.2, 7, 'column', false], ['obsidian', 0.68, -7, 2.2, 7, 'column', false],
 ];
 
@@ -325,7 +326,8 @@ const OBSTACLE_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, n
 const HAZARD_TABLE: ReadonlyArray<readonly [CalderaRouteKey, number, number, HazardDef['kind']]> = [
   ['tube', 0.44, -5, 'debris'], ['tube', 0.56, 5, 'debris'],
   ['vent', 0.46, -4, 'drum'], ['vent', 0.56, 4, 'drum'],
-  ['rig', 0.78, -10, 'debris'],
+  // by the left wall, past where the derrick ramp's flights have drifted out to it
+  ['rig', 0.825, -15, 'debris'],
   ['obsidian', 0.50, -4, 'debris'],
 ];
 

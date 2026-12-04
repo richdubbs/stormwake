@@ -65,7 +65,7 @@ const POD_TABLE: ReadonlyArray<readonly [s: number, f: number, kind: PodKind, h?
   [2255, 0.3, 'G', 4.8],
   [2400, 0.5, 'B'],
   // the stern wake: gold at its apex (ramp ends 2404)
-  [2423, -0.2, 'G', 3.6],
+  [2423, -0.35, 'G', 3.6],
   [2560, -0.3, 'B'], [2650, 0.3, 'B'], [2740, 0, 'C', 1.2], [2830, -0.3, 'B'], [2920, 0.3, 'B'], [3010, 0, 'B'],
   [3150, 0.3, 'B'], [3250, -0.3, 'B'], [3340, 0.2, 'B'], [3430, 0.4, 'B'], [3520, -0.4, 'B'], [3650, 0.3, 'B'], [3790, -0.2, 'B'],
   [3830, 0.4, 'C', 1.2], [3990, -0.3, 'B'], [4090, 0.3, 'B'], [4190, -0.3, 'B'], [4270, 0.3, 'B'],
@@ -103,7 +103,7 @@ export const FROST_RING_S: readonly number[] = RING_LANES.map((_, k) => 180 + k 
 
 /** The aerial rings (h 6 and up): [s, u, h, radius]. Over the bow wave and the stern wake, the glacier apex and the floe jump. */
 const AERIAL_RINGS: ReadonlyArray<readonly [s: number, u: number, h: number, radius: number]> = [
-  [1515, 3, 6.5, 8], [2255, 8, 7, 7.5], [2423, -6, 6.5, 7.5], [4732, 0, 6.5, 8],
+  [1515, 3, 6.5, 8], [2255, 8, 7, 7.5], [2423, -10.5, 6.5, 7.5], [4732, 0, 6.5, 8],
 ];
 
 /** 28 rings on the main loop, in course order. */

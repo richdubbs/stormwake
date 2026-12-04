@@ -200,7 +200,7 @@ describe('frostmaw ramps and crests', () => {
   // [name, from, to, lane, catastrophe, the apex carries a gold]
   const sites: Array<[string, number, number, number, boolean, boolean]> = [
     ['bow wave', 2100, 2330, 8, false, true],
-    ['stern wake', 2300, 2475, -6, false, true],
+    ['stern wake', 2300, 2475, -10.5, false, true],
     // the floe's gold sits past the lip: a fast Spectre jumps it and lands beyond, so it is not asserted here
     ['floe jump', 4590, 4800, 0, false, false],
     ['calving slab', 1330, 1470, 4, true, false],
