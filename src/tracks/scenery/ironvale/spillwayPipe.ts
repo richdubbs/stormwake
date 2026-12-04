@@ -145,7 +145,12 @@ export function pipeSkin(sw: Sw, o: PipeSkinOptions): PipeSection | null {
   loft(emi(EMI.blue, mx, mz), rowsN, 2, (i, j, out) => at(i, crown + (j === 0 ? -1 : 1), 0.97, out), {});
   // end flanges
   const ef = o.endFlange ?? 's0';
-  if (ef === 's0' || ef === 'both') loft(rust(mx, mz), 2, cols, (i, j, out) => at(0, j, i === 0 ? 0.9 : 2.1, out), { flip: true });
-  if (ef === 's1' || ef === 'both') loft(rust(mx, mz), 2, cols, (i, j, out) => at(rowsN - 1, j, i === 0 ? 0.9 : 2.1, out), {});
+  // (the two foot columns of an end flange stop a little short of the pipe floor so the ring stays above the boats' 6 m)
+  const flange = (r: number, i: number, j: number, out: number[]): void => {
+    at(r, j, i === 0 ? 0.9 : 2.1, out);
+    if (j === 0 || j === cols - 1) out[1]! += 0.2;
+  };
+  if (ef === 's0' || ef === 'both') loft(rust(mx, mz), 2, cols, (i, j, out) => flange(0, i, j, out as number[]), { flip: true });
+  if (ef === 's1' || ef === 'both') loft(rust(mx, mz), 2, cols, (i, j, out) => flange(rowsN - 1, i, j, out as number[]), {});
   return { at, rows: rowsN, cols, N, sOf };
 }
