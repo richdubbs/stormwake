@@ -153,7 +153,7 @@ export function placeVillage(t: DressTarget, env: DressEnv, want: number, harbou
     }
     if (lo < 0.8 || hi - lo > 8.2) continue;
     const roll = rng();
-    houses.push({ x, z, w, d, yaw, roof: roll < 0.64 ? 1 : roll < 0.76 ? 2 : 0, upper: rng() < 0.2 });
+    houses.push({ x, z, w, d, yaw, roof: roll < 0.55 ? 1 : roll < 0.68 ? 2 : 0, upper: rng() < 0.2 });
     grid.add(x, z, rad);
     cx += x; cz += z;
   }
@@ -174,11 +174,11 @@ export function buildHouses(v: Village, env: DressEnv, near: number): void {
       if (ph < lo) lo = ph;
       if (ph > hi) hi = ph;
     }
-    const wallH = 3.1 + rng() * 2.6; // squat: on a slope the downhill face is already tall
+    const wallH = 3.7 + rng() * 2.8; // squat: on a slope the downhill face is already tall
     const base = Math.max(lo - 0.5, hi - 8.6);
     const top = hi + wallH;
     // a share of the houses in warm bare stone, so a village is not one stack of identical white cubes
-    const stone = Math.abs(Math.sin(h.x * 12.9898 + h.z * 78.233) * 43758.5453) % 1 < 0.24;
+    const stone = Math.abs(Math.sin(h.x * 12.9898 + h.z * 78.233) * 43758.5453) % 1 < 0.14;
     (stone ? pal.limestone : pal.plaster).box(xf(h.x, (base + top) / 2, h.z, h.w, top - base, h.d, h.yaw));
     let roofY = top;
     if (h.upper) {

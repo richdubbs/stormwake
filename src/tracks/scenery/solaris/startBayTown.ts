@@ -188,6 +188,23 @@ function windmill(env: Env, rnd: () => number, x: number, y: number, z: number, 
   }
 }
 
+/** A short line of tilted beach parasols, each with a towel in its shade. */
+function parasols(env: Env, rnd: () => number, x: number, y: number, z: number): void {
+  const tint = [P.red, P.blue, P.netting, P.ochre][Math.floor(rnd() * 4)]!;
+  const n = 2 + Math.floor(rnd() * 3);
+  const yaw = rnd() * TAU;
+  for (let i = 0; i < n; i++) {
+    const px = x + Math.cos(yaw) * i * 3.1 + (rnd() - 0.5);
+    const pz = z - Math.sin(yaw) * i * 3.1 + (rnd() - 0.5);
+    const g = env.ground(px, pz);
+    if (g !== g || g < 0.25 || Math.abs(g - y) > 1) continue;
+    const F = new Frame(px, g, pz, yaw, 0, (rnd() - 0.5) * 0.2);
+    painted(env, P.bark).cyl(F.m(0, -0.2, 0), 0.06, 0.06, 2.2, 4, 'none');
+    painted(env, i % 2 === 1 ? P.white : tint).cyl(F.m(0, 1.75, 0), 1.45, 0.06, 0.6, 8, 'bottom');
+    painted(env, tint).box(F.m(0.9, 0.07, 0.3, 0.85, 0.09, 1.8));
+  }
+}
+
 export function buildQuayTown(env: Env, shore: Shore): void {
   const rnd = env.rng('quay-town');
   const at = plot(env);
@@ -299,5 +316,21 @@ export function buildQuayTown(env: Env, shore: Shore): void {
     const h = env.ground(f.x, f.z);
     if (h !== h || h < 0.25) continue;
     painted(env, rnd() < 0.34 ? P.red : rnd() < 0.5 ? P.blue : P.white).box(new Frame(f.x, h + 0.06, f.z, rnd() * TAU).m(0, 0, 0, 0.9, 0.1, 1.8));
+  }
+  // the open beach out to the far water: parasol lines, boats hauled up and tamarisk shade, so it is not one bare sheet
+  const beach = env.rng('far-beach');
+  const spots = Math.round(44 * env.dens);
+  for (let i = 0; i < spots; i++) {
+    const s = -150 + (i + beach() * 0.9) * (564 / spots);
+    const f = env.at(s, shore.u(s) + 30 + beach() * 62, 0);
+    const h = env.ground(f.x, f.z);
+    if (h !== h || h < 0.3 || h > 4) continue;
+    const r = beach();
+    if (r < 0.52) parasols(env, beach, f.x, h, f.z);
+    else if (r < 0.68) caique(env, beach, f.x, h, f.z, beach() * TAU);
+    else {
+      olive(at, f.x, h - 0.1, f.z, 1.1 + beach() * 0.9, beach);
+      shrub(at, f.x + 2.6, h - 0.15, f.z + 1, 0.8 + beach() * 0.8, beach);
+    }
   }
 }
