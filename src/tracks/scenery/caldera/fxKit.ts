@@ -1,5 +1,5 @@
 /**
- * CALDERA ABYSS effects kit: the shared clock, sprite fields (embers, steam, geyser plumes, halos, spray) and the lava material.
+ * CALDERA ABYSS effects kit: the shared clock and textures, sprite fields (embers, steam, geyser plumes, halos, spray) and glow pads.
  * Everything animated here is a pure function of ONE shared time (the scene clock, or the sim clock for the geysers and the
  * catastrophe), so every client sees the same plume at the same moment and the menu backdrop (no world) keeps its own clock.
  *
@@ -10,11 +10,13 @@
  */
 import * as THREE from 'three/webgpu';
 import {
-  attribute, cameraPosition, clamp, cos, float, fract, length, mix, mx_noise_float, positionWorld, pow, renderGroup, sin,
+  abs, attribute, cameraPosition, clamp, cos, float, fract, length, max, mix, mx_noise_float, positionWorld, pow, renderGroup, sin,
   smoothstep, step, uniform, uv, vec2, vec3,
 } from 'three/tsl';
 import type { WorldState } from '../../../core/contracts';
-import type { BuildContext, DynamicPart } from '../kit/types';
+import type { BuildContext, DynamicPart, PartBounds } from '../kit/types';
+import { setRockCoarseness } from './art/geo';
+import { createCalderaTextures, type CalderaTextures } from './art/textures';
 import { CATASTROPHE } from './common';
 import { GEYSER_IDLE, SWELLS, SWELL_RATIO, geyserEnvelope, type SwellSpec } from './flash';
 
@@ -37,6 +39,8 @@ export interface CalderaFx {
   /** Uniform mirrors of cat.since for the shaders (seconds since impact, 0 before). */
   readonly sinceU: { value: number };
   readonly materials: Map<string, THREE.Material>;
+  /** The course's procedural textures (made on first use, freed with the build). */
+  tex(): CalderaTextures;
 }
 
 const STATES = new WeakMap<BuildContext, CalderaFx>();
@@ -51,8 +55,11 @@ export function calderaFx(ctx: BuildContext): CalderaFx {
     cat: { phase: 0, fall: 0, since: -1, fallTime: 3 },
     sinceU: newUniform(0),
     materials: new Map(),
+    tex: () => (textures ??= createCalderaTextures()),
   };
+  let textures: CalderaTextures | null = null;
   STATES.set(ctx, fx);
+  setRockCoarseness(ctx.quality);
   let index = ctx.layout.catastrophes.findIndex((c) => c.id === CATASTROPHE.id);
   const part: DynamicPart = {
     update(_dt: number, time: number, _camera: THREE.Camera, world: WorldState | null): void {
@@ -63,7 +70,11 @@ export function calderaFx(ctx: BuildContext): CalderaFx {
     dispose(): void {
       for (const m of fx.materials.values()) m.dispose();
       fx.materials.clear();
+      textures?.dispose();
+      textures = null;
     },
+    // the clock belongs to the whole course: bounds that hide nothing
+    bounds: { x: 0, y: 0, z: 0, radius: 1e5, cullDist: 1e6, objects: [] },
   };
   ctx.addDynamic(part);
   return fx;
@@ -238,15 +249,58 @@ export function createSteamMaterial(fx: CalderaFx, look: SteamLook, name = 'cald
   m.positionNode = pos;
   m.scaleNode = vec2(info.x.mul(float(0.55).add(k.mul(1.5))));
   const q = uv().sub(0.5);
-  const d = length(q).mul(2);
-  const n = mx_noise_float(vec3(q.x.mul(3.2).add(info.w.mul(11)), q.y.mul(3.2), t.mul(0.15).add(info.w.mul(5)))).mul(0.5).add(0.62);
-  const soft = pow(rev(1.0, 0.1, d), 1.4).mul(n);
+  const n1 = mx_noise_float(vec3(q.x.mul(3.2).add(info.w.mul(11)), q.y.mul(3.2), t.mul(0.15).add(info.w.mul(5))));
+  const n2 = mx_noise_float(vec3(q.x.mul(8.0).sub(info.w.mul(7)), q.y.mul(8.0).sub(t.mul(0.3)), info.w.mul(9)));
+  // the noise eats into the outline and the body, so a puff is a torn wisp and never a round grey disc
+  const d = length(q).mul(2).add(n1.mul(0.4)).add(n2.mul(0.24));
+  // (the noise only ever eats inward of a round window: where it pushed outward the puff took the square outline of its quad)
+  const soft = pow(rev(1.0, 0.08, d), 1.35).mul(clamp(n1.mul(0.35).add(n2.mul(0.45)).add(0.8), 0, 1.35)).mul(rev(1.0, 0.55, length(q).mul(2)));
   const fade = smoothstep(0.0, 0.14, k).mul(rev(1.0, 0.45, k));
   const dist = length(pos.sub(cameraPosition));
   const near = smoothstep(8.0, 30.0, dist);
   const far = rev(700.0, 380.0, dist);
   m.colorNode = mix(vec3(...look.base), vec3(...look.top), smoothstep(0.0, 0.55, k));
   m.opacityNode = clamp(soft.mul(fade).mul(look.alpha).mul(near).mul(far), 0, 0.9);
+  return m;
+}
+
+/**
+ * Fire: tongues, never balls. Each sprite stands taller than wide, full above a round foot and drawn out to a ragged point, torn by
+ * noise that climbs it; a pale heart low down cools through `base` to `top` up the tongue and as it ages. It swells and thins
+ * smoothly: nothing flickers.
+ */
+export function createFlameMaterial(fx: CalderaFx, look: SteamLook, name = 'caldera:flame'): THREE.SpriteNodeMaterial {
+  const m = spriteBase(name, false);
+  const org = attribute('aOrg', 'vec3');
+  const vel = attribute('aVel', 'vec3');
+  const info = attribute('aInfo', 'vec4');
+  const t = fx.time as unknown as F1;
+  const life = info.y;
+  const k = fract(t.div(life).add(info.z));
+  const age = k.mul(life);
+  const sway = vec3(sin(t.mul(0.9).add(info.w.mul(20))), 0, cos(t.mul(0.8).add(info.w.mul(13)))).mul(k.mul(info.x).mul(0.28));
+  const pos = org.add(vel.mul(age)).add(sway);
+  m.positionNode = pos;
+  const size = info.x.mul(float(0.75).add(k.mul(0.75)));
+  m.scaleNode = vec2(size.mul(0.78), size.mul(1.55));
+  const q = uv().sub(0.5);
+  const up = q.y.add(0.5);
+  const n1 = mx_noise_float(vec3(q.x.mul(4.2).add(info.w.mul(11)), q.y.mul(2.4).sub(t.mul(0.9)), info.w.mul(5)));
+  const n2 = mx_noise_float(vec3(q.x.mul(10.5).sub(info.w.mul(7)), q.y.mul(5.8).sub(t.mul(1.9)), info.w.mul(9)));
+  // the tongue: its half width runs out to nothing at the tip, its axis bends more the higher it goes
+  const width = clamp(float(1).sub(up.mul(up)).mul(0.86), 0.06, 1);
+  const across = q.x.add(n1.mul(up).mul(0.2)).mul(2).div(width);
+  const foot = clamp(float(0.26).sub(up).div(0.2), 0, 1);
+  const d = length(vec2(across, foot)).add(n2.mul(0.42)).add(n1.mul(up).mul(0.45));
+  const body = rev(1.02, 0.5, d).mul(rev(1.0, 0.72, up)).mul(rev(1.0, 0.7, abs(q.x).mul(2)));
+  const heart = rev(0.85, 0.1, d.add(up.mul(0.9)).add(k.mul(0.5)));
+  const fade = smoothstep(0.0, 0.12, k).mul(rev(1.0, 0.45, k));
+  const dist = length(pos.sub(cameraPosition));
+  const near = smoothstep(7.0, 26.0, dist);
+  const far = rev(700.0, 380.0, dist);
+  m.colorNode = mix(vec3(...look.base), vec3(...look.top), smoothstep(0.15, 0.85, up.mul(0.75).add(k.mul(0.55)).add(n2.mul(0.2))))
+    .add(vec3(1.5, 1.25, 0.45).mul(heart));
+  m.opacityNode = clamp(body.mul(fade).mul(look.alpha).mul(near).mul(far), 0, 0.92);
   return m;
 }
 
@@ -276,7 +330,7 @@ export function createPlumeMaterial(fx: CalderaFx, look: PlumeLook): THREE.Sprit
   const q = uv().sub(0.5);
   const d = length(q).mul(2);
   const n = mx_noise_float(vec3(q.x.mul(3.0).add(info.w.mul(7)), q.y.mul(3.0).sub(t.mul(0.5)), info.w.mul(3))).mul(0.5).add(0.62);
-  const soft = pow(rev(1.0, 0.1, d), 1.3).mul(n);
+  const soft = pow(rev(1.0, 0.1, d), 1.3).mul(n).mul(rev(1.0, 0.7, d));
   const fade = smoothstep(0.0, 0.1, k).mul(rev(1.0, 0.5, k));
   const dist = length(pos.sub(cameraPosition));
   const near = smoothstep(10.0, 32.0, dist);
@@ -320,50 +374,27 @@ export function createSprayMaterial(since: { value: number }, gate: { value: num
   const pos = org.add(vel.mul(age).mul(drag)).add(vec3(0, -4.9, 0).mul(age.mul(age)));
   m.positionNode = pos;
   const k = age.div(info.y);
-  m.scaleNode = vec2(info.x.mul(float(0.5).add(k.mul(1.1))));
-  const d = length(uv().sub(0.5)).mul(2);
-  const soft = rev(1.0, 0.1, d);
+  // taller than wide: water thrown up stretches along its flight
+  m.scaleNode = vec2(info.x.mul(float(0.4).add(k.mul(0.95))), info.x.mul(float(0.85).add(k.mul(0.9))));
+  const q = uv().sub(0.5);
+  const d = length(q).mul(2);
+  // torn sheets and loose drops, never a round soft ball: streaked noise eats the body away from the rim inward, wider as it ages,
+  // and a fine grain of drops flies round what is left
+  const streak = mx_noise_float(vec3(q.x.mul(7.5).add(info.w.mul(19)), q.y.mul(2.9).sub(age.mul(0.9)), info.w.mul(7)));
+  const grain = mx_noise_float(vec3(q.x.mul(23).add(info.w.mul(5)), q.y.mul(13).sub(age.mul(2.1)), info.w.mul(31)));
+  const sheet = smoothstep(0.3, 0.5, float(1).sub(d).add(streak.mul(0.72)).add(grain.mul(0.34)).sub(k.mul(0.22)));
+  const drops = smoothstep(0.3, 0.55, grain.add(streak.mul(0.25))).mul(rev(1.0, 0.6, d));
+  const body = max(sheet.mul(rev(1.0, 0.72, d)), drops);
   const appear = step(0.001, t.sub(info.z));
   const near = smoothstep(6.0, 22.0, length(pos.sub(cameraPosition)));
-  m.colorNode = mix(vec3(1.5, 0.95, 0.7), vec3(1.2, 1.1, 1.05), info.w);
-  m.opacityNode = soft.mul(appear).mul(rev(1.0, 0.45, k)).mul(0.5).mul(near).mul(gate as unknown as F1);
+  // sea water, lit warm on one flank by the lava and cool under the cloud: never one flat white
+  m.colorNode = mix(vec3(0.86, 0.52, 0.38), vec3(0.5, 0.68, 0.74), smoothstep(-0.25, 0.35, q.x.add(streak.mul(0.3)).add(info.w.sub(0.5).mul(0.25))))
+    .mul(float(0.9).add(grain.mul(0.45)));
+  m.opacityNode = body.mul(appear).mul(rev(1.0, 0.45, k)).mul(0.6).mul(near).mul(gate as unknown as F1);
   return m;
 }
 
-// ───────────────────────────── lava ─────────────────────────────
-
-export type LavaKind = 'fall' | 'river' | 'pool';
-
-/** Look of each lava surface: flow (noise scroll in x, y per second), noise scale, vertical stretch, HDR gains and the registry swell it uses. */
-export const LAVA_LOOK = {
-  fall: { sx: 0, sy: 2.4, scale: 0.12, stretch: 0.45, crust: 0.9, magma: 2.5, core: 4.2, swell: SWELLS.lavaFall },
-  river: { sx: 0.5, sy: 0.35, scale: 0.09, stretch: 1.0, crust: 0.8, magma: 2.2, core: 3.6, swell: SWELLS.lavaRiver },
-  pool: { sx: 0.06, sy: 0.05, scale: 0.16, stretch: 1.0, crust: 0.7, magma: 2.0, core: 3.2, swell: SWELLS.fissure },
-} as const satisfies Record<LavaKind, { sx: number; sy: number; scale: number; stretch: number; crust: number; magma: number; core: number; swell: SwellSpec }>;
-
-/**
- * Molten rock as a single unlit material: world-space cell noise scrolls with the flow, dark crust shows through where the noise is
- * low, magma where it is mid, white-gold core where it peaks. The glow swells on the registry's slow two-sine swell (never above
- * LAVA_MAX_HZ), phase-shifted by position so neighbouring runs do not breathe together. Never below `crust` HDR: lava reads at night.
- */
-export function createLavaMaterial(fx: CalderaFx, kind: LavaKind): THREE.MeshBasicNodeMaterial {
-  const L = LAVA_LOOK[kind];
-  const m = new THREE.MeshBasicNodeMaterial();
-  m.name = `caldera:lava:${kind}`;
-  m.side = THREE.DoubleSide;
-  const t = fx.time as unknown as F1;
-  const p = positionWorld;
-  const q = vec3(p.x.mul(L.scale).add(t.mul(L.sx)), p.y.mul(L.scale * L.stretch).add(t.mul(L.sy)), p.z.mul(L.scale));
-  const n1 = mx_noise_float(q).mul(0.5).add(0.5);
-  const n2 = mx_noise_float(q.mul(2.6).add(vec3(3.1, t.mul(L.sy * 1.7), 1.3))).mul(0.5).add(0.5);
-  const n = n1.mul(0.65).add(n2.mul(0.35));
-  const molten = smoothstep(0.4, 0.6, n);
-  const hot = smoothstep(0.62, 0.88, n);
-  const col = mix(mix(vec3(0.2, 0.045, 0.015).mul(L.crust), vec3(1.0, 0.3, 0.06).mul(L.magma), molten), vec3(1.0, 0.74, 0.3).mul(L.core), hot);
-  const sw = swellNode(L.swell, t, p.x.mul(0.013).add(p.z.mul(0.011)));
-  m.colorNode = col.mul(sw);
-  return m;
-}
+// ───────────────────────────── glow pads (lava itself: ./art/lava.ts) ─────────────────────────────
 
 /** An additive soft pad of glow on the water / ground (fissure and vent glow): uv-free, radial from the quad's own uv. */
 export function createGlowPadMaterial(fx: CalderaFx, spec: SwellSpec, color: string, gain: number): THREE.MeshBasicNodeMaterial {
@@ -407,8 +438,10 @@ export function spriteMesh(ctx: BuildContext, name: string, geo: THREE.BufferGeo
 export function ownedPart(
   ctx: BuildContext, meshes: readonly THREE.Mesh[], disposables: ReadonlyArray<{ dispose(): void }>,
   update?: (dt: number, time: number, camera: THREE.Camera, world: WorldState | null) => void,
+  bounds?: PartBounds,
 ): void {
   ctx.addDynamic({
+    ...(bounds ? { bounds } : {}),
     update(dt, time, camera, world): void { if (update) update(dt, time, camera, world); },
     dispose(): void {
       for (const m of meshes) m.removeFromParent();

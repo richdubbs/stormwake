@@ -865,9 +865,11 @@ export function createHorizonGeometry(
 
 /**
  * Top-down raster of every sea-level ribbon footprint: signed distance to its edge plus the surface
- * attributes of the nearest part, which the horizon sheet uses to meet the ribbons.
+ * attributes of the nearest part, which the horizon sheet uses to meet the ribbons. Two course options take its height down
+ * at banked corners: `sinkBanked` to the low edge of a corner that dips under sea level (the whole width there), `followBank`
+ * with the surface across the low side of any banked bend.
  */
-export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 768, sinkBanked = false): CoverageMask {
+export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 768, sinkBanked = false, followBank = false): CoverageMask {
   // (opt-in) the height the horizon sheet must get under here: the low edge of a corner banked down below sea level
   const under = (n: Readonly<SplineNode>): number => {
     if (!sinkBanked) return n.y;
@@ -950,7 +952,13 @@ export function buildCoverageMask(spline: TrackSpline, seaLevel: number, size = 
             data[o] = a.depth + (c.depth - a.depth) * t;
             data[o + 1] = swellScale(a.waves + (c.waves - a.waves) * t, a.slope + (c.slope - a.slope) * t);
             data[o + 2] = Math.max(-MASK_MAX_DISTANCE, value);
-            data[o + 3] = y;
+            if (followBank) {
+              const u = dx * (a.rx + (c.rx - a.rx) * t) + dz * (a.rz + (c.rz - a.rz) * t);
+              const w = a.w + (c.w - a.w) * t;
+              // down with the surface, never up: the sheet may lie under a banked-up side, never over a banked-down one
+              const centre = a.y + (c.y - a.y) * t;
+              data[o + 3] = Math.min(y, centre + Math.min(0, Math.max(-w, Math.min(w, u)) * (a.bankTan + (c.bankTan - a.bankTan) * t)));
+            } else data[o + 3] = y;
             open[tz * size + tx] =
               (openness[i]! + (openness[j]! - openness[i]!) * t) * seaness(a.y + (c.y - a.y) * t, seaLevel);
           }

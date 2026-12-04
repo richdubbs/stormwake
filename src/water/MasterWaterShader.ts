@@ -100,6 +100,12 @@ export function createWaterUniforms(optics: WaterOptics, env: EnvironmentSpec) {
     emissiveGlint: uniform(0.4),
     ssrWeight: uniform(1),
     foamAmount: uniform(optics.foamAmount ?? 1),
+    /** A course option, fixed when the shader is built (0 leaves the shipped surf). */
+    shorePatch: optics.shorePatchiness ?? 0,
+    /** A course option, fixed when the shader is built (false leaves the shipped plunge pool). */
+    boilingPools: optics.boilingPools === true,
+    /** A course option, fixed when the shader is built (0 leaves the shipped waterfall). */
+    fallTongues: optics.fallTongues ?? 0,
     /** Storm skies are dim; aerated water still has to read as white against the dark sea. */
     foamBrightness: uniform(optics.foamBrightness ?? (env.storm ? 1.9 : 1)),
     /** A course's own streaked foam (WaterOptics.foamStreaks). `streaked` decides whether the shader carries it at all. */
@@ -766,6 +772,15 @@ function createFragment(
     const froth = texture(res.foam, xz.sub(visualFlow.mul(phaseA.mul(period))).mul(0.31))
       .toVar();
     const frothB = texture(res.foam, xz.add(vec2(time.mul(0.11), time.mul(-0.07))).mul(0.74)).toVar();
+    // At the foot of a chute the current dies within a few metres: the flow-mapped lookups stretch there into even bars across
+    // the channel. With `boilingPools` the pool's white water is looked up on a plain slow drift instead, warped so that the
+    // three-metre froth tile does not show itself repeating. (Before anything reads the froth.)
+    const pool = u.boilingPools ? smoothstep(0.02, 0.22, aeration).toVar() : null;
+    const drift = xz.add(vec2(time.mul(0.9), time.mul(-0.7)));
+    const roll = u.boilingPools
+      ? vec2(texture(res.foam, drift.div(21.7)).z.sub(0.5), texture(res.foam, vec2(drift.y, drift.x).div(17.3).add(0.61)).z.sub(0.5)).toVar()
+      : null;
+    if (pool) froth.assign(mix(froth, texture(res.foam, drift.mul(0.31).add(roll!.mul(1.5))), pool));
     const lap = sin(sceneDrop.mul(7.5).sub(time.mul(2.7)).add(froth.z.mul(5))).mul(0.5).add(0.5);
     // At grazing angles a wall far behind also has a small vertical drop, so the ray length to it
     // has to be short as well.
@@ -778,6 +793,11 @@ function createFragment(
       smoothstep(float(1.08).sub(shoreCore.mul(0.78)), float(1.34).sub(shoreCore.mul(0.7)), shorePattern)
         .mul(smoothstep(0.02, 0.3, shoreCore)).add(shoreEdge.mul(froth.x.add(0.35)).mul(0.65)),
     ).toVar();
+    if (u.shorePatch > 0) {
+      // surf that comes and goes along a shore, patch by patch: never one unbroken collar round everything standing in the water
+      const clump = texture(res.foam, xz.div(23).add(vec2(time.mul(0.011), time.mul(-0.008)))).z.add(froth.z.sub(0.5).mul(0.3));
+      shoreFoam.mulAssign(mix(float(1 - u.shorePatch), float(1), smoothstep(0.38, 0.64, clump)));
+    }
     const wallLap = smoothstep(2.6, 0.2, v.medium.w).mul(0.34).mul(froth.z.add(0.35));
 
     // Big slow boils well up through a plunge pool, with fine froth torn across them.
@@ -816,6 +836,7 @@ function createFragment(
     const laceA = texture(res.foam, laceUvA).toVar();
     const laceB = texture(res.foam, laceUvB).toVar();
     const lace = mix(laceB, laceA, weightA).toVar();
+    if (pool) lace.assign(mix(lace, texture(res.foam, drift.div(8.6).add(roll!.mul(0.35))), pool));
     const pattern = lace.x.mul(0.48).add(froth.x.mul(0.32)).add(frothB.y.mul(0.14)).add(lace.z.mul(0.22))
       .toVar();
     const laceFoam = smoothstep(
@@ -840,8 +861,10 @@ function createFragment(
     // Sunlit relief: compare the foam height here with a step toward the sun.
     const sunStep = normalize(vec2(L.x, L.z).add(vec2(1e-4, 0))).mul(0.022);
     const towardSun = texture(res.foam, xz.sub(visualFlow.mul(phaseA.mul(period))).mul(0.31).add(sunStep));
-    const relief = clamp(froth.x.sub(towardSun.x).mul(1.25), -0.4, 0.5)
+    let relief: Node = clamp(froth.x.sub(towardSun.x).mul(1.25), -0.4, 0.5)
       .mul(float(1).sub(smoothstep(25, 110, dist)));
+    // (the step toward the sun is looked up on the current: no relief where the pool's froth is not)
+    if (pool) relief = relief.mul(float(1).sub(pool));
     const bubbleShade = frothB.y.mul(0.2).add(lace.z.mul(0.16)).add(pattern.mul(0.26)).add(0.6)
       .add(relief.mul(0.55)).toVar();
     const foamNormal = normalize(N.add(vec3(0, 1.2, 0)));
@@ -865,20 +888,42 @@ function createFragment(
     const tumble = streak.mul(0.74).add(clump.sub(0.5).mul(0.5)).add(shred.sub(0.3).mul(0.26))
       .add(aeration.mul(0.2)).add(onset.sub(0.62).mul(0.3)).add(0.1);
     const ribbonsWhite = smoothstep(0.47, 0.72, tumble).mul(onset.mul(0.72).add(0.28)).toVar();
+    // A course option: the cascade parts into broad tongues, wide enough to hold their shape at any distance, with green water
+    // pouring clear between them, and heaps of foam riding down each tongue, lit above and shaded under.
+    let heapLight: Node | null = null;
+    let fallRib: Node | null = null;
+    if (u.fallTongues > 0) {
+      // about nine metres from one tongue to the next, no two alike: the spacing is bent by two broad noises
+      const bendA = texture(res.foam, vec2(fallU.div(29).add(0.13), fallV.sub(time.mul(speed.mul(0.12))).div(83))).z.sub(0.5);
+      const bendB = texture(res.foam, vec2(fallU.div(11.7).add(0.57), fallV.sub(time.mul(speed.mul(0.24))).div(41))).z.sub(0.5);
+      const lane = sin(fallU.mul(0.69).add(bendA.mul(9)).add(sin(fallU.mul(0.27).add(1.9)).mul(1.7))).add(bendB.mul(2.6)).add(shred.sub(0.35).mul(0.7));
+      const tongue = smoothstep(-0.34, 0.3, lane).toVar();
+      fallRib = tongue.oneMinus().mul(u.fallTongues);
+      const heapUv = vec2(fallU.div(7.3).add(0.29), fallV.sub(time.mul(speed.mul(0.66))).div(10.5));
+      const heap = texture(res.foam, heapUv).z.add(shred.sub(0.35).mul(0.3)).toVar();
+      const under = texture(res.foam, heapUv.sub(vec2(0, 0.075))).z;
+      const mound = smoothstep(0.5, 0.74, heap).toVar();
+      ribbonsWhite.mulAssign(mix(float(1 - u.fallTongues * 0.92), float(1), tongue));
+      ribbonsWhite.assign(saturate(ribbonsWhite.add(mound.mul(tongue).mul(onset).mul(u.fallTongues * 0.62))));
+      heapLight = clamp(heap.sub(under).mul(3.2), -0.42, 0.4).add(mound.mul(0.2)).sub(0.1).mul(u.fallTongues);
+    }
     // Lit through from behind, the unbroken water is brighter and clearer than the sea around it.
     const glass = u.shallow.mul(irradiance).mul(0.7).add(jade.mul(0.7))
       .add(u.sssColor.mul(sunLight).mul(0.05));
-    const fallBody = mix(glass, u.shallow.mul(irradiance).mul(0.5).add(scatterColor.mul(0.4)), onset);
+    const plainBody = mix(glass, u.shallow.mul(irradiance).mul(0.5).add(scatterColor.mul(0.4)), onset);
+    // (between the tongues the water stays a clear lit green all the way down)
+    const fallBody = fallRib ? mix(plainBody, glass.mul(shred.mul(0.5).add(0.68)), fallRib) : plainBody;
     // Thick white is lumpy: clumps stand proud and bright, the hollows between them go blue-grey.
-    const lumps = clump.mul(0.62).add(shred.mul(0.25)).add(0.55);
+    const plainLumps = clump.mul(0.62).add(shred.mul(0.25)).add(0.55);
+    const lumps = heapLight ? plainLumps.add(heapLight) : plainLumps;
     const plainWhite = u.foamColor.mul(sunLight.mul(0.27).add(foamSky.mul(0.92)).add(flashLight.mul(0.4)))
       .mul(u.foamBrightness.mul(u.foamBrightness.mul(0.35).add(0.65))).mul(lumps);
     const fallWhite = trip ? plainWhite.mul(trip.foamTint) : plainWhite;
-    const fallColor = mix(fallBody, fallWhite, saturate(ribbonsWhite.mul(0.9).add(sb.mul(onset).mul(0.12))))
+    const fallColor = mix(fallBody, fallWhite, saturate(ribbonsWhite.mul(0.9).add(sb.mul(onset).mul(0.12 * (1 - u.fallTongues)))))
       .add(environment.mul(fresnel).mul(0.4))
       .add(glint.mul(0.3));
     color.assign(mix(color, fallColor, chute.mul(0.94)));
-    const white = saturate(foamMask.add(chute.mul(ribbonsWhite.mul(0.8).add(0.2)))).toVar();
+    const white = saturate(foamMask.add(chute.mul(ribbonsWhite.mul(0.8).add(0.2 * (1 - u.fallTongues))))).toVar();
 
     // Lightning briefly lifts everything, foam most.
     color.addAssign(flashLight.mul(white.mul(0.09).add(0.006)));

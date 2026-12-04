@@ -143,8 +143,11 @@ export function geyserSites(ctx: BuildContext): GeyserSite[] {
     const isGreat = s >= great.s0 - 10 && s <= great.s1;
     out.push({ s, u: isGreat ? 9 : 0, height: isGreat ? 64 : 38, great: isGreat, index: out.length, fromLayout: true, onLine: true });
   }
-  for (const r of ctx.layout.ramps) {
-    if (r.branch !== 0 || r.kind !== 'stone' || r.catastrophe || r.s < bay.s0 || r.s > bay.s1) continue;
+  // a hidden route's own kicker (the Geyser Ledge's feeder) is a ramp, not a geyser
+  const feeders = new Set(ctx.layout.branches.flatMap((b) => b.secret?.feederRamps ?? []));
+  for (let i = 0; i < ctx.layout.ramps.length; i++) {
+    const r = ctx.layout.ramps[i]!;
+    if (feeders.has(i) || r.branch !== 0 || r.kind !== 'stone' || r.catastrophe || r.s < bay.s0 || r.s > bay.s1) continue;
     if (out.some((g) => Math.abs(g.s - r.s) < 40)) continue;
     const isGreat = r.s >= great.s0 - 10 && r.s <= great.s1;
     out.push({ s: r.s, u: r.u, height: isGreat ? 64 : 38, great: isGreat, index: out.length, fromLayout: true, onLine: true });

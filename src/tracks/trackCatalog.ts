@@ -132,18 +132,30 @@ export const TRACKS: readonly TrackCatalogEntry[] = [
     opticsSummary: 'Boiling emerald-obsidian · magma underlight',
     hazards: 'Erupting geysers; Lap 2 rig collapse and maelstrom; the Magma Falls Leap',
     highlights: ['Geyser Bay', 'Magma Tube Cavern', 'Whirlpool Slingshot', 'Magma Falls Leap'],
-    card: { sky: '#1d1416', horizon: '#ff4500', water: '#0b1710', accent: '#ffb347' },
+    card: { sky: '#1d1220', horizon: '#ff4500', water: '#0a2a22', accent: '#ffb347' },
     optics: {
-      extinction: [0.6, 0.25, 0.4], inscatter: [0.04, 0.08, 0.03], sssColor: '#b8d63a', sssIntensity: 0.9,
-      shallowColor: '#6a8a2c', deepColor: '#050b07', foamColor: '#e9dccb', causticStrength: 0.2, causticDepth: 5,
+      // dark glassy water, more obsidian than emerald: a lit green sea fought the ember sky and drowned the lava's own reflections
+      extinction: [0.56, 0.23, 0.27], inscatter: [0.008, 0.028, 0.03], sssColor: '#25a890', sssIntensity: 0.72,
+      // (foam a shade down: under this storm sky the plunge pool below the leap lay there as one white carpet)
+      shallowColor: '#144a42', deepColor: '#03090b', foamColor: '#9cb0b2', causticStrength: 0.2, causticDepth: 5,
+      // surf along these black shores and ramp flanks comes in patches: an even lace collar round every rock read as a doily
+      shorePatchiness: 0.86,
+      boilingPools: true,
+      sheetFollowsBank: true,
+      // the leap's cascade falls in tongues with green water between: one even sheet of streaks read as a pale wall
+      fallTongues: 0.85,
     },
     environment: {
-      sunElevationDeg: 4, sunAzimuthDeg: 270, sunColor: '#ff8a3c', sunIntensity: 1.4,
+      sunElevationDeg: 9, sunAzimuthDeg: 270, sunColor: '#ffa062', sunIntensity: 2.3,
       sky: { turbidity: 18, rayleigh: 2.4, mieCoefficient: 0.05, mieDirectionalG: 0.75 },
-      storm: true, skyTint: '#2a1a18', ambientColor: '#7a3a22', ambientIntensity: 1.1,
-      fogColor: '#3a201a', fogNear: 120, fogFar: 1800, fogHeightDensity: 0.005, exposure: 1,
-      bloom: { threshold: 0.86, strength: 0.75, radius: 0.6 },
-      grade: { saturation: 1.1, contrast: 1.1, tint: '#ffe8d6' }, rain: 0, lightning: true, lightningSafe: true, godRays: 0.35,
+      storm: true, skyTint: '#33202a', ambientColor: '#86667c', ambientIntensity: 1.55,
+      fogColor: '#472a2c', fogNear: 150, fogFar: 2250, fogHeightDensity: 0.0032, exposure: 1.24,
+      bloom: { threshold: 0.9, strength: 0.7, radius: 0.6 },
+      grade: { saturation: 1.12, contrast: 1.06, tint: '#ffece0' }, rain: 0, lightning: false, lightningSafe: true, godRays: 0.14,
+      particleLight: { sun: '#a8928a', ambient: '#4c556e' },
+      // white water against this dark sky blots out the way ahead at the full veil
+      // (and it is kept off the lens and thinned up the middle of the screen, where the way ahead is read)
+      sprayVeil: { opacity: 0.44, size: 0.72, nearM: 11, cap: 0.061, stretch: 0.028, corridor: 0.7 },
     },
     waves: { windDirDeg: 140, windSpeed: 15, swellAmp: 1.1, chopAmp: 0.55, choppiness: 1.3, seed: 5505 },
   },

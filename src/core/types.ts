@@ -378,6 +378,20 @@ export interface WaterOptics {
    * this the sheet stays at sea level and covers the low side of the corner (route edge, buoys and a boat driving there).
    */
   sinkBankedSea?: boolean;
+  /** 0..1: breaks the surf where the water meets rock and shallows into drifting patches with gaps. Absent or 0: the plain surf. */
+  shorePatchiness?: number;
+  /** The white water of a plunge pool boils on a plain drift, where the flow-mapped foam would stretch into bars across the channel. */
+  boilingPools?: boolean;
+  /**
+   * The horizon sheet goes down with the low side of a banked bend. At the centre line's height it showed above that side,
+   * on a channel at or under sea level, as a thin pale shelf along the wall.
+   */
+  sheetFollowsBank?: boolean;
+  /**
+   * 0..1: a broad cascade falls as separate tongues of heaped white water with ribs of clear green water between them,
+   * instead of one even sheet of fine streaks (which from a low side angle averages to a pale wall). Absent or 0: the plain fall.
+   */
+  fallTongues?: number;
 }
 
 export interface EnvironmentSpec {
@@ -403,6 +417,21 @@ export interface EnvironmentSpec {
   lightningSafe?: boolean;
   /** Scales how bright a discharge flashes (default 1), for a course whose spray and walls a full stroke turns white. */
   lightningGain?: number;
+  /**
+   * The colours the water's spray and wake particles are lit with, where the course's own sun and ambient would stain white
+   * water (a deep orange sun over a red-lit volcano turns spray to mud). Absent: the sun and ambient colours.
+   */
+  particleLight?: { sun: string; ambient: string };
+  /**
+   * How thick the airborne water of boats and splashes is drawn, as factors on the opacity and the size of the spray and mist
+   * sprites (foam lying on the water is untouched): for a course whose dark sky makes white water blot out the way ahead.
+   * Absent: 1 and 1. The optional parts keep it off the lens and out of the way ahead:
+   *   nearM     metres from the lens within which airborne water fades out (absent: only each kind's own lens fade)
+   *   cap       the widest a spray sprite may be drawn, as a share of its distance from the lens (absent: 0.13)
+   *   stretch   the longest its motion stretch may be, as a share of its distance (absent: 0.075)
+   *   corridor  0..1, how far airborne water over the middle of the screen is thinned ahead of a chasing camera (absent: 0)
+   */
+  sprayVeil?: { opacity: number; size: number; nearM?: number; cap?: number; stretch?: number; corridor?: number };
   godRays: number; // 0..1
   /** Replaces the sunny / storm dome with the nebula sky. */
   skyStyle?: 'nebula';

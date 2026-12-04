@@ -213,7 +213,7 @@ describe('caldera source lint (everything that pulses goes through the registry)
   });
 });
 
-describe('caldera lightning (the catalog flag, the shared director)', () => {
+describe('caldera lightning (the catalog flags, the shared director)', () => {
   /** Flashes of an envelope: a rise of at least `d` followed by a fall of at least `d`, counted at the peak. */
   function flashTimes(env: Float64Array, dt: number, d: number): number[] {
     const out: number[] = [];
@@ -258,8 +258,10 @@ describe('caldera lightning (the catalog flag, the shared director)', () => {
     return { worst, strikes, gaps };
   }
 
-  it('is on in the catalog in its flash-safe form, and a strike comes at most every 8 s', () => {
-    expect(TRACK_BY_ID.caldera.environment.lightning).toBe(true);
+  // The catalog keeps the ember twilight free of strikes (one turned the whole archipelago into grey daylight); the flash-safe
+  // form stays set, so turning the weather back on can never bring the harsh form with it.
+  it('is off in the catalog, keeps its flash-safe form, and that form strikes at most every 8 s', () => {
+    expect(TRACK_BY_ID.caldera.environment.lightning).toBe(false);
     expect(TRACK_BY_ID.caldera.environment.lightningSafe).toBe(true);
     const { strikes, gaps } = worstPerSecond(true);
     expect(strikes).toBeGreaterThan(50);

@@ -299,6 +299,12 @@ function profilePass(
           sp.d[i * K + k] = k === 0 ? 0 : compress(dA[k]!, c);
           sp.y[i * K + k] = yEdge + hA[k]!;
         }
+        if (style.skirtFloor && mats[si]![i]!.shortSkirt === true) {
+          // the last node is the foot of the skirt's face: held above what the style keeps clear under it, never above the node it hangs from
+          const o = i * K + K - 1;
+          const floor = style.skirtFloor(env.ex + env.ox * sp.d[o]!, env.ez + env.oz * sp.d[o]!);
+          if (floor > sp.y[o]!) sp.y[o] = Math.min(floor, sp.y[o - 1]!);
+        }
       }
     }
     out.push({ bs, floorSpecs, mats, prof: { branch, stations: bs, K, faceNodes, sides } });
@@ -453,6 +459,8 @@ export function buildChannels(
       }
       return false;
     };
+    // (a side cut `whole` by the style loses its skirt as well)
+    const wholeSkip = (side: -1 | 1, a: number, b: number): boolean => skips.some((sk) => sk.whole === true && sk.branch === branch && (sk.side === 0 || sk.side === side) && a >= sk.s0 - 1e-3 && b <= sk.s1 + 1e-3);
     const floorKeys = modeFilter(rows.map((_, i) => matId(floorMat(i)) * 2 + (rows[i]!.tunnel >= 0 ? 1 : 0)), 4);
     const floorKey = (i: number): number => floorKeys[i]!;
     const floorCull = quadCuller(faces, branch, rows, fpts, Nf, R, true);
@@ -473,7 +481,7 @@ export function buildChannels(
           // front face = (up x along s) = the LEFT of the line: the u = -hw skirt faces outward as is, the other one is flipped
           emitter.add({ rows: R, cols: 2, pts: skirts[si2]!.pts, wys: skirts[si2]!.wys }, {
             r0, r1, c0: 0, c1: 1, flip: si2 === 1, kind: matNames[Math.floor(floorKey(r0) / 2) - 1]!, cx: mid.cx, cz: mid.cz,
-            skip: (r) => underRun[r] !== 1 || underRun[r + 1] !== 1 || omit[r] === 1 || omit[r + 1] === 1 || floorCull(r, si2 === 0 ? 0 : Nf - 2) || skirtHit(skirts[si2]!.pts, r),
+            skip: (r) => underRun[r] !== 1 || underRun[r + 1] !== 1 || omit[r] === 1 || omit[r + 1] === 1 || floorCull(r, si2 === 0 ? 0 : Nf - 2) || skirtHit(skirts[si2]!.pts, r) || wholeSkip(si2 === 0 ? -1 : 1, rows[r]!.s, rows[r + 1]!.s),
             label: `skirt b${branch} ${si2 === 0 ? 'L' : 'R'}`,
             ground: false, cover: false,
           });
@@ -495,7 +503,7 @@ export function buildChannels(
       if (style.sideOpen) for (let i = 0; i < R; i++) if (style.sideOpen(branch, rows[i]!.s, side)) openRow[i] = 1;
       for (const sk of skips) {
         if (sk.branch !== branch || (sk.side !== 0 && sk.side !== side)) continue;
-        for (let i = 0; i < R; i++) if (rows[i]!.s >= sk.s0 - 1e-3 && rows[i]!.s <= sk.s1 + 1e-3) skipRow[i] = 1;
+        for (let i = 0; i < R; i++) if (rows[i]!.s >= sk.s0 - 1e-3 && rows[i]!.s <= sk.s1 + 1e-3) skipRow[i] = sk.whole ? 2 : Math.max(1, skipRow[i]!);
       }
       const tc0 = performance.now();
       for (let i = 0; i < R; i++) {
@@ -539,8 +547,9 @@ export function buildChannels(
       const skipQuad = (r: number, col: number): boolean => {
         if (omit[r] === 1 || omit[r + 1] === 1) return true;
         if (openRow[r] === 1 && openRow[r + 1] === 1) return true;
-        // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues
-        if (skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol) return true;
+        // wall skip (a sector module builds the face there): only the face is omitted, the land behind it continues, unless
+        // the skip is `whole`
+        if (skipRow[r]! > 0 && skipRow[r + 1]! > 0 && (col < crestCol || (skipRow[r] === 2 && skipRow[r + 1] === 2))) return true;
         if (style.skirtless && col >= K - 1 - style.skirtless(branch, side, rows[r]!.s)) return true;
         if (style.hollow && col >= HOLLOW_FROM && quadThrough(pts, K, r, col, style.hollow)) return true;
         if (skylights.length > 0) {
@@ -572,7 +581,7 @@ export function buildChannels(
         return false;
       };
       // the omitted mouth face is still ground for height queries (no void in `ground.heightAt` beside a tunnel mouth)
-      const mouthFace = (r: number, col: number): boolean => skipRow[r] === 1 && skipRow[r + 1] === 1 && col < crestCol;
+      const mouthFace = (r: number, col: number): boolean => skipRow[r]! > 0 && skipRow[r + 1]! > 0 && (col < crestCol || (skipRow[r] === 2 && skipRow[r + 1] === 2));
       // a style's finer face (relief): drawn from its own grid, which also answers height queries; the plain face keeps coverage
       const refTop = style.relief ? Math.min(crestCol, WET_NODES + 3 * style.relief.strata - 1) : crestCol;
       const fine = opts.relief ? fineFace(style, branch, side, rows, pts, wys, K, refTop) : null;

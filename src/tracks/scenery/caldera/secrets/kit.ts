@@ -12,13 +12,18 @@
  *     of CurtainDef, which drenches the lens: Caldera's layout has none).
  *  3. FLASH SAFETY. A lamp pulses smoothly at LAMP_PULSE_HZ (well under LAMP_MAX_HZ), by at most LAMP_PULSE_DEPTH of its level. Patterns
  *     are registered with core/flashSafety (SECRET_PATTERNS). Nothing strobes; nothing alternates faster than 2.5 Hz.
- *  4. BUDGET. Markers are 12-triangle boxes; the whole of the hidden routes' scenery stays under SECRET_TRIANGLE_BUDGET, 30 % of the
- *     course's scenery budget (tests/caldera-secrets.test.ts counts them).
+ *  4. BUDGET. Markers are small lanterns (about 52 triangles); the whole of the hidden routes' scenery stays under
+ *     SECRET_TRIANGLE_BUDGET, 30 % of the course's scenery budget (tests/caldera-secrets.test.ts counts them).
  */
 import * as THREE from 'three/webgpu';
 import { LAMP_MAX_HZ, registerPattern } from '../../../../core/flashSafety';
 import { createTrackSample } from '../../../../core/types';
-import type { BuildContext, DynamicPart, TrackFrame } from '../../kit/types';
+import type { GeoBuilder } from '../../kit/GeoBuilder';
+import type { BuildContext, DynamicPart, PartBounds, TrackFrame } from '../../kit/types';
+import { column } from '../art/geo';
+import { cagedLantern } from '../art/lamp';
+import type { LavaBatch, LavaKind } from '../art/lava';
+import { rock } from '../art/materials';
 import type { SecretSite } from './plan';
 
 /** Distance between two edge posts of a route, m. */
@@ -44,12 +49,39 @@ export const BRIGHTNESS_FLOOR_CD = LAMP_CD * (1 - LAMP_PULSE_DEPTH);
 export const SECRET_TRIANGLE_BUDGET = 150_000;
 
 export const SECRET_PATTERNS = {
-  magmaCurtain: registerPattern({ name: 'caldera:secrets:magmaCurtain', periodM: 9, scrollMps: 1.4, contrast: 0.09, area: 0.12 }),
+  // the curtain's threads and windows pour at 11 m/s with a 13 m repeat (0.85 Hz): the lava shader's own scroll (art/lava.ts)
+  magmaCurtain: registerPattern({ name: 'caldera:secrets:magmaCurtain', periodM: 13, scrollMps: 11.2, contrast: 0.2, area: 0.12 }),
   steamBreath: registerPattern({ name: 'caldera:secrets:steamBreath', periodM: 60, scrollMps: 0, contrast: 0.3, area: 0.1 }),
   edgePosts: registerPattern({ name: 'caldera:secrets:edgePosts', periodM: MARKER_SPACING_M, scrollMps: 0, contrast: 0.9, area: 0.01 }),
   slabHairline: registerPattern({ name: 'caldera:secrets:slabHairline', periodM: 40, scrollMps: 0, contrast: 0.6, area: 0.004 }),
   derrickSway: registerPattern({ name: 'caldera:secrets:derrickSway', periodM: 80, scrollMps: 0, contrast: 0.2, area: 0.03 }),
 } as const;
+
+/** Bounds round a set of meshes, for a part the runtime culls by distance. */
+export function boundsOf(objects: readonly THREE.Object3D[], cullDist: number): PartBounds {
+  const box = new THREE.Box3();
+  for (const o of objects) { o.updateMatrixWorld(true); box.expandByObject(o); }
+  const c = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+  const r = box.isEmpty() ? 1 : box.getSize(new THREE.Vector3()).length() * 0.5;
+  return { x: c.x, y: c.y, z: c.z, radius: Math.max(1, r), cullDist, objects };
+}
+
+/** The lava of one hidden route: built like any LavaSet, registered as a bounded part. */
+export function addLava(ctx: BuildContext, set: ReadonlyMap<LavaKind, LavaBatch>, name: string, cull = 460): THREE.Mesh[] {
+  const meshes: THREE.Mesh[] = [];
+  for (const [kind, batch] of set) {
+    const m = batch.mesh(ctx, `${name}:${kind}`, kind);
+    if (m) meshes.push(m);
+  }
+  if (meshes.length > 0) {
+    ctx.addDynamic({
+      update() {},
+      dispose() { for (const m of meshes) { m.removeFromParent(); m.geometry.dispose(); } },
+      bounds: boundsOf(meshes, cull),
+    });
+  }
+  return meshes;
+}
 
 /** A lamp's level: slow and shallow (never a strobe). */
 export function lampPulse(phase: number): (time: number) => number {
@@ -61,23 +93,35 @@ export { LAMP_MAX_HZ };
 
 const frameOf = (ctx: BuildContext, branch: number, s: number, u: number, h: number, out: TrackFrame): TrackFrame => ctx.frame(branch, s, u, h, out);
 
-/** Lit posts on both water edges of a route between route distances s0 and s1. Returns how many were set. */
+/**
+ * One edge lantern: a small stack of rock breaking the water and a caged iron lantern on its tallest shaft (art/lamp.ts). The
+ * glass is the same HDR colour and intensity as every route lamp (the brightness floor). The stack is broad enough to read as
+ * rock under the glow: on one thin stem the lamp looked like a bulb floating by itself in open water.
+ */
+export function lantern(rockSink: GeoBuilder, iron: GeoBuilder, glass: GeoBuilder, x: number, y: number, z: number, yaw: number, full = true): void {
+  column(rockSink, x, y - 0.6, z, 0.46, 1.24, 1, yaw);
+  if (full) {
+    const c = Math.cos(yaw + 2.2);
+    const s = Math.sin(yaw + 2.2);
+    column(rockSink, x + c * 0.52, y - 0.6, z + s * 0.52, 0.38, 0.96, 0, yaw + 0.7);
+  }
+  cagedLantern(iron, glass, x, y + 0.64, z, 0.98, yaw, full);
+}
+
+/** Lit lanterns on both water edges of a route between route distances s0 and s1. Returns how many were set. */
 export function addEdgePosts(ctx: BuildContext, site: SecretSite, s0: number, s1: number): number {
   const f: TrackFrame = {} as TrackFrame;
   let n = 0;
-  frameOf(ctx, site.branch, (s0 + s1) / 2, 0, 0, f);
-  const left = ctx.kit.emissive(MARKER_LEFT, MARKER_INTENSITY, f.x, f.z);
-  const right = ctx.kit.emissive(MARKER_RIGHT, MARKER_INTENSITY, f.x, f.z);
   const w = site.geo.w;
   for (let s = s0; s <= s1; s += MARKER_SPACING_M) {
-    // posts stand just inside the edge (the channel's own edge, so a flared mouth keeps them on the water's rim)
+    // lanterns stand just inside the edge (the channel's own edge, so a flared mouth keeps them on the water's rim)
     const q = ctx.spline.sampleAt(site.branch, s, 0, createTrackSample());
     const hw = Math.max(w, q.halfWidth) - 1.1;
-    frameOf(ctx, site.branch, s, -hw, MARKER_HEIGHT_M * 0.5, f);
-    left.boxAt(f.x, f.y, f.z, 0.7, MARKER_HEIGHT_M, 0.7, f.yaw);
-    frameOf(ctx, site.branch, s, hw, MARKER_HEIGHT_M * 0.5, f);
-    right.boxAt(f.x, f.y, f.z, 0.7, MARKER_HEIGHT_M, 0.7, f.yaw);
-    n += 2;
+    for (const [side, color] of [[-1, MARKER_LEFT], [1, MARKER_RIGHT]] as const) {
+      frameOf(ctx, site.branch, s, side * hw, 0, f);
+      lantern(rock(ctx, 'basalt', f.x, f.z, f.y, false), ctx.kit.surface('rustSteel', f.x, f.z, false), ctx.kit.emissive(color, MARKER_INTENSITY, f.x, f.z), f.x, f.y, f.z, f.yaw, ctx.quality === 'ultra' || ctx.quality === 'high');
+      n++;
+    }
   }
   return n;
 }

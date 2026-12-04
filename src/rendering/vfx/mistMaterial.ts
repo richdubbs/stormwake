@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { MistKind } from './constants';
 import {
-  VFXMaterial, cameraBasis, chaseSeeThrough, createParticleMesh, createSpriteGeometry, fogAmount, slotColor,
+  VFXMaterial, cameraBasis, chaseSeeThrough, courseVeil, createParticleMesh, createSpriteGeometry, fogAmount, slotColor,
   softFade, type VFXLayer,
 } from './materialBase';
 import type { ParticlePool } from './pool';
@@ -70,7 +70,7 @@ export function createMistLayer(
 
       const inverse = float(1).sub(ageN);
       const grow = props.x.mul(float(1).sub(inverse.mul(inverse))).add(1);
-      const size = min(c.y.mul(grow), distance.mul(0.5).add(0.1)).toVar();
+      const size = min(c.y.mul(grow).mul(select(kind.lessThan(1.5), u.spraySize, float(1))), distance.mul(0.5).add(0.1)).toVar();
 
       const turn = seed.mul(Math.PI * 2).add(a.w.mul(fract(seed.mul(9.1)).sub(0.5).mul(1.5)));
       const rel = b.xyz.sub(u.camVel.mul(0.7));
@@ -99,7 +99,7 @@ export function createMistLayer(
         const own = slot.equal(u.playerSlot);
         const strength = select(own, float(0.96), float(0.85));
         const spread = select(own, float(0.08), float(0.8));
-        opacity.mulAssign(chaseSeeThrough(u, center, distance, strength, spread));
+        opacity.mulAssign(chaseSeeThrough(u, center, distance, strength, spread).mul(u.sprayOpacity).mul(courseVeil(u, center, distance)));
         opacity.mulAssign(u.cover);
       });
       vShade.assign(vec4(ageN, kind, opacity, c.w));

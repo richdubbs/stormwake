@@ -20,7 +20,8 @@ import { leapInfo } from '../src/tracks/scenery/caldera/leap';
 import { calderaTerrainStyle } from '../src/tracks/scenery/caldera/terrainStyle';
 import { vortexBoosters, whirlpoolArc, whirlpoolInfo } from '../src/tracks/scenery/caldera/whirlpool';
 import { createBuildContext } from '../src/tracks/scenery/runtime/context';
-import { findChannelOverlaps } from '../src/water/WaterMeshBuilder';
+import { TRACK_BY_ID } from '../src/tracks/trackCatalog';
+import { SEA_BAND, buildCoverageMask, findChannelOverlaps, seaLevelOf } from '../src/water/WaterMeshBuilder';
 
 const T = 120_000;
 const layout = getTrackLayout('caldera');
@@ -48,6 +49,35 @@ describe('caldera channels', () => {
     // the basin floor is -22 m (layout doc section 3): the sea lies below it, so no ocean floods a channel from outside
     expect(calderaTerrainStyle.seaLevel).toBeLessThan(lowest);
     expect(lowest).toBeLessThan(-15);
+  });
+});
+
+describe('caldera sea sheet', () => {
+  /** Main-line points a few metres inside the low side of a bank, where the sheet at `sea` or below must lie under the surface. */
+  const overTheLowSide = (follow: boolean): { checked: number; over: number } => {
+    const sea = seaLevelOf(spline);
+    const mask = buildCoverageMask(spline, sea, 768, false, follow);
+    let checked = 0;
+    let over = 0;
+    for (const n of spline.samples(0)) {
+      if (n.y > sea + SEA_BAND || Math.abs(n.bankTan) < 0.03) continue;
+      const u = -Math.sign(n.bankTan) * (n.w - 2);
+      const surface = n.y + u * n.bankTan;
+      const i = Math.floor(((n.x + n.rx * u - mask.originX) / mask.extent) * mask.size);
+      const j = Math.floor(((n.z + n.rz * u - mask.originZ) / mask.extent) * mask.size);
+      checked++;
+      if (Math.min(mask.data[(j * mask.size + i) * 4 + 3]!, sea) > surface + 0.6) over++;
+    }
+    return { checked, over };
+  };
+
+  it('goes down with the low side of every banked bend, where at the height of the centre line it showed along the wall', () => {
+    expect(TRACK_BY_ID.caldera.optics.sheetFollowsBank).toBe(true);
+    const plain = overTheLowSide(false);
+    const followed = overTheLowSide(true);
+    expect(plain.checked).toBeGreaterThan(20);
+    expect(plain.over).toBeGreaterThan(10);
+    expect(followed.over).toBeLessThanOrEqual(followed.checked * 0.03);
   });
 });
 
@@ -96,21 +126,63 @@ describe('caldera built water dressing', () => {
   beforeAll(() => { runtime = buildTrackRuntime({ layout, spline, materials, quality: 'high', bus: new EventBus() }); }, T);
   afterAll(() => { runtime.dispose(); materials.dispose(); });
 
-  it('covers the whole arc with the vortex sprite field and keeps it a world-space, depth-tested field', () => {
-    const info = whirlpoolInfo()!;
+  const named = (name: string): THREE.Mesh | null => {
     let mesh: THREE.Mesh | null = null;
-    runtime.group.traverse((o) => { if (o.name === 'caldera:vortex') mesh = o as THREE.Mesh; });
-    expect(mesh).not.toBeNull();
-    const m = mesh as unknown as THREE.Mesh;
+    runtime.group.traverse((o) => { if (o.name === name) mesh = o as THREE.Mesh; });
+    return mesh;
+  };
+
+  it('covers the whole arc with foam bands lying ON the banked water, world-space and depth-tested', () => {
+    const info = whirlpoolInfo()!;
+    const m = named('caldera:vortex')!;
+    expect(m).not.toBeNull();
     const box = m.geometry.boundingBox!;
-    expect(box).not.toBeNull();
     const reach = info.arc.radius + info.arc.halfWidth;
     expect(box.min.x).toBeLessThanOrEqual(info.arc.cx - reach * 0.5);
     expect(box.max.x).toBeGreaterThanOrEqual(info.arc.cx + reach * 0.5);
     expect(box.max.z - box.min.z).toBeGreaterThan(reach);
     expect((m.material as THREE.Material).depthTest).toBe(true);
-    expect(info.sprites).toBeGreaterThan(200);
+    expect(info.bands).toBeGreaterThan(80);
     expect(info.circleError).toBeLessThan(1.5);
+    // every vertex of every band floats just over the water of its own place on the arc: no domes, nothing buried
+    const sm = createTrackSample();
+    const pos = m.geometry.getAttribute('position');
+    const c = whirlpoolCentre(createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() }).ctx);
+    const span = c.s1 - c.s0;
+    const sweep = info.arc.sweep;
+    for (let i = 0; i < pos.count; i += 7) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      let a = Math.atan2(z - info.arc.cz, x - info.arc.cx) - info.arc.th0;
+      while (a / sweep < -0.17) a += Math.sign(sweep) * Math.PI * 2;
+      while (a / sweep > 1.17) a -= Math.sign(sweep) * Math.PI * 2;
+      const s = c.s0 + (a / sweep) * span;
+      spline.sampleAt(0, s, 0, sm);
+      const u = (x - sm.cx) * sm.rx + (z - sm.cz) * sm.rz;
+      const water = sm.cy + u * sm.bankTan;
+      const lift = pos.getY(i) - water;
+      expect(lift, `band vertex ${i} at s ${s.toFixed(0)} u ${u.toFixed(0)}`).toBeGreaterThan(0.02);
+      expect(lift, `band vertex ${i} at s ${s.toFixed(0)} u ${u.toFixed(0)}`).toBeLessThan(0.75);
+    }
+  });
+
+  it('draws the booster of the whirlpool as water only: no conduit, arches, beams or plumes of the shared set', () => {
+    const info = whirlpoolInfo()!;
+    expect(info.wakeArcs).toBeGreaterThan(20);
+    const banned: string[] = [];
+    runtime.group.traverse((o) => { if (/vortex-line|vortex-spiral|vortex-plumes|pulseStrip/.test(o.name)) banned.push(o.name); });
+    expect(banned).toEqual([]);
+    const wake = named('caldera:boostWake')!;
+    const pos = wake.geometry.getAttribute('position');
+    const sm = createTrackSample();
+    const booster = vortexBoosters(createBuildContext({ layout, spline, materials, quality: 'high', bus: new EventBus() }).ctx)[0]!;
+    let highest = -Infinity;
+    for (let i = 0; i < pos.count; i += 5) {
+      spline.sampleAt(0, (booster.s0 + booster.s1) / 2, 0, sm);
+      highest = Math.max(highest, pos.getY(i) - sm.cy);
+    }
+    // nothing of the booster stands over the water: its highest vertex is within the bank of the surface
+    expect(highest).toBeLessThan(6);
   });
 
   it('lets the lava falls end at the sea or the bank, never in the sea floor', () => {

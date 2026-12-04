@@ -57,6 +57,17 @@ export interface WallSpec {
   upperFrom: number;
   /** Material of the outer land (columns past the crest: plateau, fall-away); absent = the upper material. */
   landMaterial?: MaterialKind;
+  /**
+   * ADDITIVE, opt-in: the ribbon ends in a steep face of rock dropping far under the ground (the last column) instead of settling
+   * onto the land function 90 m further out. For channels that lie beside or above one another: those far heights are squeezed up
+   * against them as blades, and where the far end is cut away over lower water the ribbon's edge hangs with sky beneath it.
+   */
+  shortSkirt?: boolean;
+  /**
+   * ADDITIVE, opt-in (rise walls): the strata are broken into blocks a couple of dozen metres long, each shifted up or down by up to
+   * half of this and standing out or back by as much, so no ledge runs ruler-straight along a cliff. The crest and foot stay put.
+   */
+  faults?: number;
 }
 
 export interface WallBlend {
@@ -141,8 +152,11 @@ export interface SkylightSpec {
   rise: number;
 }
 
-/** Main-line (or branch) distance range on one side (0 = both) where the generic wall is omitted. */
-export interface SkipRange { branch: number; s0: number; s1: number; side: -1 | 0 | 1 }
+/**
+ * Main-line (or branch) distance range on one side (0 = both) where the generic wall is omitted. `whole` (opt-in): the land beyond the
+ * wall's crest and its fall-away go too, not just the face (a side that runs out into another channel's open water).
+ */
+export interface SkipRange { branch: number; s0: number; s1: number; side: -1 | 0 | 1; whole?: boolean }
 
 export interface BackdropSpec {
   kind: 'islands' | 'ring';
@@ -227,6 +241,11 @@ export interface TerrainStyle {
   };
   /** Extra station rows (branch distances) the style wants exactly, so its design hand-overs start on a row. */
   stationBreaks?(branch: number): readonly number[];
+  /**
+   * ADDITIVE, opt-in: the absolute height the face of a short skirt (WallSpec.shortSkirt) may not reach below at world (x, z),
+   * because something that must stay clear lies under it (a cave). Absent, or -Infinity: the face drops its full depth.
+   */
+  skirtFloor?(x: number, z: number): number;
   /** Ranges where a sector module builds its own wall: the generic wall is omitted there. */
   skips(layout: TrackLayout, spline: TrackSpline): SkipRange[];
   tunnel(def: TunnelDef, index: number): TunnelStyle;
@@ -270,6 +289,8 @@ export function lerpSpec(a: WallSpec, b: WallSpec, t: number, out: WallSpec): Wa
   out.material = src.material;
   out.upperMaterial = src.upperMaterial;
   out.upperFrom = src.upperFrom;
+  if (src.shortSkirt) out.shortSkirt = true;
+  else delete out.shortSkirt;
   return out;
 }
 

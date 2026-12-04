@@ -117,6 +117,27 @@ export function chaseSeeThrough(
   return overHull.mul(overHull).mul(float(1).sub(active.mul(spread))).mul(overCourse);
 }
 
+/**
+ * A course's own clearing of airborne water (EnvironmentSpec.sprayVeil nearM and corridor): it fades out close to the lens, and
+ * while the camera chases the boat it is thinned over the middle of the screen, where the way ahead is read. Exactly 1 on a
+ * course that asks for neither.
+ */
+export function courseVeil(u: SharedUniforms, center: Node, distance: Node): Node {
+  const { float, vec3, vec4, max, length, smoothstep, select, cameraPosition, cameraViewMatrix, cameraProjectionMatrix } = T;
+  const reachNear = max(u.sprayNear, 0.1);
+  const lens = select(u.sprayNear.greaterThan(0), smoothstep(reachNear.mul(0.55), reachNear.mul(1.2), distance), float(1));
+  const boat = u.playerPos.add(vec3(0, 0.95, 0));
+  const chase = float(1).sub(smoothstep(17, 27, length(boat.sub(cameraPosition)))).mul(u.clearing);
+  const clip = cameraProjectionMatrix.mul(cameraViewMatrix).mul(vec4(center, 1));
+  const aspect = cameraProjectionMatrix.element(1).y.div(cameraProjectionMatrix.element(0).x);
+  const screen = clip.xy.div(max(clip.w, 0.1));
+  // the corridor: the middle of the screen in half heights, from the bottom edge to a little over the horizon
+  const lane = float(1).sub(smoothstep(0.62, 1.35, screen.x.mul(aspect).abs()))
+    .mul(float(1).sub(smoothstep(0.3, 0.75, screen.y)));
+  const reach = float(1).sub(smoothstep(70, 150, distance));
+  return lens.mul(float(1).sub(lane.mul(reach).mul(chase).mul(u.sprayCorridor)));
+}
+
 /** 0..1 haze amount at a distance. */
 export function fogAmount(u: SharedUniforms, distance: Node): Node {
   return T.smoothstep(u.fogRange.x, u.fogRange.y, distance).mul(0.92);

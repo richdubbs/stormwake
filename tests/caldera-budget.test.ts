@@ -23,12 +23,18 @@ const QUALITIES: QualityPreset[] = ['ultra', 'high', 'medium', 'low'];
 const layout = getTrackLayout('caldera');
 const spline = new TrackSpline(layout.branches);
 
-/** Static chunks, meshes and triangles the three new courses may cost (tests/tracks-budget.test.ts NEW_COURSE_LIMITS). */
+/**
+ * Static chunks and meshes are the product limits of the new courses (tests/tracks-budget.test.ts NEW_COURSE_LIMITS). Triangles
+ * (indexed geometry, as counted here) were raised for Caldera alone after art round 4, about 4 % above the product figure at
+ * ultra, high and medium: relief on the bare walls, humped lava-flow ramps, the open derrick, the Great Geyser's stepped foot and
+ * churned foam replaced shapes players could not read. The written exception is CALDERA_CEILING in tests/tracks-budget.test.ts.
+ * (Measured after round 4: ultra 937k, high 835k, medium 538k.)
+ */
 const LIMITS: Record<QualityPreset, { kitMeshes: number; meshes: number; triangles: number }> = {
-  extreme: { kitMeshes: 60, meshes: 260, triangles: 920000 },
-  ultra: { kitMeshes: 60, meshes: 260, triangles: 920000 },
-  high: { kitMeshes: 60, meshes: 260, triangles: 810000 },
-  medium: { kitMeshes: 120, meshes: 340, triangles: 525000 },
+  extreme: { kitMeshes: 60, meshes: 260, triangles: 952000 },
+  ultra: { kitMeshes: 60, meshes: 260, triangles: 952000 },
+  high: { kitMeshes: 60, meshes: 260, triangles: 848000 },
+  medium: { kitMeshes: 120, meshes: 340, triangles: 547000 },
   low: { kitMeshes: 100, meshes: 330, triangles: 450000 },
 };
 
@@ -84,7 +90,8 @@ describe.each(QUALITIES)('caldera budget at %s', (q) => {
     expect(m.kitMeshes, 'static kit chunks').toBeLessThanOrEqual(lim.kitMeshes);
     expect(m.meshes, 'meshes').toBeLessThanOrEqual(lim.meshes);
     expect(m.triangles, 'triangles').toBeLessThanOrEqual(lim.triangles);
-    expect(m.kitMeshes).toBeGreaterThan(20);
+    // the course's rock looks stand in the terrain's own three kinds, so the static pieces pack into few chunks
+    expect(m.kitMeshes).toBeGreaterThan(12);
     // eslint-disable-next-line no-console
     console.info(`caldera budget ${q}: kit ${m.kitMeshes}/${lim.kitMeshes} meshes ${m.meshes}/${lim.meshes} tris ${Math.round(m.triangles / 1000)}k/${Math.round(lim.triangles / 1000)}k lights ${m.lights} sources ${m.poolSources}`);
   }, T);

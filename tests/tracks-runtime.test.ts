@@ -76,6 +76,25 @@ function viewStats(
   return { draws, tris };
 }
 
+/**
+ * A full garbage collection, whether or not the runner was started with --expose-gc. Without one, a heap figure counts whatever
+ * uncollected garbage happens to be lying there at that moment (tens of megabytes), and the allocation check passed or failed by luck.
+ */
+function collector(): (() => void) | null {
+  const global = globalThis as unknown as { gc?: () => void; process: { getBuiltinModule?: (id: string) => unknown } };
+  if (global.gc) return global.gc;
+  try {
+    const v8 = global.process.getBuiltinModule?.('node:v8') as { setFlagsFromString(f: string): void } | undefined;
+    const vm = global.process.getBuiltinModule?.('node:vm') as { runInNewContext(code: string): unknown } | undefined;
+    if (!v8 || !vm) return null;
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc');
+    return typeof gc === 'function' ? (gc as () => void) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Mesh count by name family (first two name segments), biggest first: where the draw calls come from. */
 function breakdown(root: THREE.Object3D): string {
   const by = new Map<string, number>();
@@ -109,6 +128,17 @@ describe.each(IDS)('%s runtime', (id) => {
       terrainBounds.high.tris = 330_000;
       Object.assign(terrainBounds.medium, { draws: 49, tris: 177_000 });
       Object.assign(terrainBounds.low, { draws: 42, tris: 158_000 });
+    }
+    // CALDERA ABYSS builds its columnar basalt (arches, sea stacks, doorway columns, quays, the island's cliffs) in the terrain's
+    // own rock chunks, so that rock and cliff share one material, one wet line and the same few draws. The figure taken here from
+    // `aWaterY` therefore counts that scenery as terrain: the terrain pass itself is about 225k triangles on ultra, as before, and the
+    // rest is the course's modelling (round 1 of its art overhaul, from drum-and-box shapes to jointed columns). Its draw bounds
+    // stay the common ones; its whole scenery is held per preset by tests/caldera-budget and tests/tracks-budget.
+    if (id === 'caldera') {
+      terrainBounds.ultra.tris = 625_000; // art round 4: relief on the walls that were smooth sheets (measured 611k)
+      terrainBounds.high.tris = 540_000;
+      terrainBounds.medium.tris = 300_000;
+      terrainBounds.low.tris = 250_000;
     }
     for (const q of ['ultra', 'high', 'medium', 'low'] as const) {
       const t0 = performance.now();
@@ -239,14 +269,14 @@ describe.each(IDS)('%s runtime', (id) => {
     };
     warm(300, world);
     warm(50, null);
-    const g = globalThis as unknown as { gc?: () => void };
+    const gc = collector();
     const proc = (globalThis as unknown as { process: { memoryUsage(): { heapUsed: number } } }).process;
-    g.gc?.();
+    gc?.();
     const before = proc.memoryUsage().heapUsed;
     warm(2000, world);
-    g.gc?.();
+    gc?.();
     const grown = proc.memoryUsage().heapUsed - before;
-    // 2000 frames; anything per-frame would be at least tens of bytes per frame per call site (>> 1 MB overall)
+    // 2000 frames; anything kept per frame would be at least tens of bytes per frame per call site (>> 1 MB overall)
     expect(grown).toBeLessThan(16 * 1024 * 1024);
     runtime.dispose();
     expect(runtime.group.children).toHaveLength(0);

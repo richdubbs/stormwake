@@ -10,6 +10,9 @@ import {
 import { T, type Node } from './tsl';
 
 export const GPU_WAVES = 8;
+/** A spray sprite's widest size and longest motion stretch, as shares of its distance from the lens. */
+export const SPRAY_CAP = 0.13;
+export const SPRAY_STRETCH = 0.075;
 /** The particle clock wraps at this many seconds; anything periodic in it must divide it exactly. */
 export const CLOCK_PERIOD = 64;
 
@@ -43,6 +46,14 @@ export function createSharedUniforms() {
   const fogColor: Node = uniform(new THREE.Color('#9ed6ee'));
   const fogRange: Node = uniform(new THREE.Vector2(320, 3200));
   const flash: Node = uniform(0);
+  /** The course's factors on airborne water (EnvironmentSpec.sprayVeil): opacity and size, 1 unless a course asks. */
+  const sprayOpacity: Node = uniform(1);
+  const spraySize: Node = uniform(1);
+  /** The rest of EnvironmentSpec.sprayVeil; these values are the shipped look. */
+  const sprayNear: Node = uniform(0);
+  const sprayCap: Node = uniform(SPRAY_CAP);
+  const sprayStretch: Node = uniform(SPRAY_STRETCH);
+  const sprayCorridor: Node = uniform(0);
 
   /** Player boat position and colour slot, so the chase camera can see through the player's own spray. */
   const playerPos: Node = uniform(new THREE.Vector3(0, -1e5, 0));
@@ -56,6 +67,7 @@ export function createSharedUniforms() {
   return {
     dt, time, clock, frame, wind, camVel,
     sunDir, sunRad, skyRad, groundRad, foamTint, fogColor, fogRange, flash,
+    sprayOpacity, spraySize, sprayNear, sprayCap, sprayStretch, sprayCorridor,
     playerPos, playerSlot, clearing, cover, courseClearing,
     waveData: { a: waveA, b: waveB },
     waveA: uniformArray(waveA, 'vec4') as Node,
@@ -88,6 +100,8 @@ export class LightingState {
   /** The course foam colour as given; null until one is set. */
   private foam: THREE.Color | null = null;
   private foamSaturation = 0;
+  /** The course's own sun colour for particles (EnvironmentSpec.particleLight); null: the scene's. */
+  private sunOverride: THREE.Color | null = null;
 
   constructor(private readonly u: SharedUniforms) {
     this.apply();
@@ -95,7 +109,7 @@ export class LightingState {
 
   setSun(direction: THREE.Vector3, color: THREE.Color, intensity: number): void {
     (this.u.sunDir.value as THREE.Vector3).copy(direction).normalize();
-    this.sunColor.copy(color);
+    this.sunColor.copy(this.sunOverride ?? color);
     this.sunIntensity = intensity;
     this.apply();
   }
@@ -156,9 +170,16 @@ export class LightingState {
     const phi = (90 - env.sunElevationDeg) * DEG;
     const theta = env.sunAzimuthDeg * DEG;
     (this.u.sunDir.value as THREE.Vector3).setFromSphericalCoords(1, phi, theta);
-    this.sunColor.set(env.sunColor);
+    this.sunOverride = env.particleLight ? new THREE.Color(env.particleLight.sun) : null;
+    this.u.sprayOpacity.value = saturate(env.sprayVeil?.opacity ?? 1);
+    this.u.spraySize.value = saturate(env.sprayVeil?.size ?? 1);
+    this.u.sprayNear.value = Math.max(0, env.sprayVeil?.nearM ?? 0);
+    this.u.sprayCap.value = Math.max(0.01, env.sprayVeil?.cap ?? SPRAY_CAP);
+    this.u.sprayStretch.value = Math.max(0.005, env.sprayVeil?.stretch ?? SPRAY_STRETCH);
+    this.u.sprayCorridor.value = saturate(env.sprayVeil?.corridor ?? 0);
+    this.sunColor.set(env.particleLight?.sun ?? env.sunColor);
     this.sunIntensity = env.sunIntensity;
-    this.ambient.set(env.ambientColor);
+    this.ambient.set(env.particleLight?.ambient ?? env.ambientColor);
     this.ambientIntensity = env.ambientIntensity;
     this.setFog(env.fogColor, env.fogNear, env.fogFar);
     this.courseLight = Math.max(0, env.spray?.light ?? 1);

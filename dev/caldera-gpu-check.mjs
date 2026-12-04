@@ -2,8 +2,7 @@
 /**
  * CALDERA ABYSS, the checks that need a real GPU.
  *
- * No GPU was available where the course was built, so NOTHING below has ever been run and no picture of the course has ever been
- * seen. Run it on a machine with a WebGPU browser (it is adapted from dev/ride-gpu-check.mjs and drives the same harness):
+ * Run it on a machine with a WebGPU browser (it is adapted from dev/ride-gpu-check.mjs and drives the same harness):
  *
  *   node dev/caldera-gpu-check.mjs                     # the station sheet (about 120 chase views) + luminance report
  *   node dev/caldera-gpu-check.mjs --game              # the real game: the autopilot, two laps (the rig collapses on lap 2), sampled shots
@@ -17,18 +16,20 @@
  *
  * WHAT THE STATION SHEET DOES (dev/tracks-full.html through dev/tracks-full-shots.mjs, track=caldera):
  *   - a chase view (12 m behind, 5 m above, looking 60 m ahead: the game's own chase camera) every 120 m of the main line (46),
- *     the set pieces (Geyser Bay, Magma Tube Cavern, Whirlpool Slingshot, Basalt Arch Gauntlet, Magma Falls Leap), long looks
+ *     the set pieces (Geyser Bay, Magma Tube Cavern, Whirlpool Slingshot, Basalt Arch Gauntlet, Magma Falls Leap), close looks at
+ *     the things a player must be able to name (harbour gate, arches, geysers, curtains, barriers, portals, rig, swirl), long looks
  *     (150 m ahead: "the fog and the embers never hide the next 150 m of route"), low looks along the lit marker rows, the rig
  *     collapse (lap-1 tell, three moments of the fall, the lap-2 wreck and maelstrom), the five doorways and the inside of the five
  *     hidden routes.
- *   - it reads the harness's own per-shot report (mean luminance, share of black / white / magenta pixels) and checks
+ *   - it reads the harness's own per-shot report (mean luminance, which that report gives in 0..255 and this file turns into
+ *     0..1; share of black / white / magenta pixels) and checks
  *       * the LUMINANCE FLOOR: no station is darker than FLOOR_LUMA, and every cave, route and set-piece station is at least
  *         ROUTE_RATIO of the mean of the open-water main-line stations (the interior of the cavern and of the hidden routes is
  *         magma-lit, never a dark box);
  *       * no station is mostly black (> 25 %), mostly white (> 25 %) or has magenta (a material that did not compile, > 0.5 %);
  *       * the page logged no console error while it rendered.
- *     FLOOR_LUMA and ROUTE_RATIO below are PROVISIONAL: they were chosen without ever seeing a render. Calibrate them on the first
- *     real run, and keep the numbers you settle on in this file.
+ *     FLOOR_LUMA and ROUTE_RATIO below are calibrated on the renders of art round 1 (open-water chase views about 0.18, the darkest
+ *     good station, just inside a hidden route, about 0.12).
  *   - it writes <out>/index.html, a contact sheet of every PNG with what to look for under each one, and
  *     <out>/caldera-gpu-report.json. LOOK AT THE SHEET: the numbers cannot say whether the boat is readable against the orange
  *     glow, whether the lit edge markers are visible on both sides of the water, whether the ember haze hides the route 150 m ahead,
@@ -37,13 +38,13 @@
  *   - the harness's own text HUD is switched off (hud=0) so it cannot disturb the luminance.
  *   - this harness draws a STAND-IN sea (flat, bobbing), not the course's real water: the boiling emerald-obsidian look is in --game.
  *
- * --game (index.html?debug, the real game, the real water and post chain, bloom threshold 0.86, fog #3a201a 120 to 1800 m):
+ * --game (index.html?debug, the real game, the real water and post chain, the catalog's own bloom and ember haze):
  *   starts the course with the autopilot, samples the page every ~250 ms for --game-laps laps (default 2) or --game-seconds, saves
  *   a screenshot every 30 s, at named main-line stations on every lap (game-lapL-at-<s>.png) and in a burst while the rig falls on
  *   lap 2 (game-collapse-NN.png), and reports the mean luminance per sample, the largest luminance step between neighbouring samples
  *   and the number of >= 10 % steps in any one second. This is a COARSE check (a screenshot loop at 4 Hz cannot see a 3 Hz flash):
- *   it catches a flash slow enough to sample and a screen that goes dark or white. The lightning (catalog: on, flash-safe form) and
- *   the lava, geyser and lamp pulses are limited and measured in tests/caldera-flash.test.ts; a proper flash analysis (Harding /
+ *   it catches a flash slow enough to sample and a screen that goes dark or white. The lava, geyser and lamp pulses are
+ *   limited and measured in tests/caldera-flash.test.ts (the catalog has the lightning off); a proper flash analysis (Harding /
  *   PEAT) needs a video capture of a lap. Also look at the shots for any warning text about the visuals: there must be none.
  *
  * Exit: 0 all checks held, 1 a check failed, 2 the harness failed.
@@ -65,9 +66,9 @@ const quality = flag('quality', 'high');
 const timeout = flag('timeout', '3000000');
 const only = (flag('only', '') ?? '').toLowerCase();
 
-/** PROVISIONAL (never calibrated against a render): the darkest mean luminance (0..1) a station may have, and the share of the open-water mean a cave or route station keeps. */
-export const FLOOR_LUMA = 0.05;
-export const ROUTE_RATIO = 0.75;
+/** The darkest mean luminance (0..1) a station may have, and the share of the open-water mean a cave or route station keeps. */
+export const FLOOR_LUMA = 0.08;
+export const ROUTE_RATIO = 0.6;
 
 /** The lap of the main line (src/tracks/layouts/caldera/main.ts: CALDERA_LAP_M), the cave shell, the rig and the catastrophe (landmarks.ts). */
 export const LAP_M = 5440;
@@ -79,6 +80,8 @@ const LOW = 'back=30&up=3&look=150';
 const WIDE = 'back=30&up=12&look=100';
 const DOOR = 'back=25&up=7&look=50&fov=90';
 const FALL = 'back=25&up=10&look=100';
+/** The rig stands high on the island to the left: a wider lens aimed up keeps the whole derrick in frame. */
+const RIG = 'back=45&up=12&look=75&lookUp=20&fov=88';
 
 /** The five hidden routes (layouts/caldera/routes.ts): branch index, name, length (m). */
 export const ROUTES = [
@@ -98,6 +101,7 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$
 
 /** The brief's checklist, printed at the end and written under the sheet: what a person must see in the pictures. */
 export const REVIEW = [
+  'nothing in any view leaves the question "what is that supposed to be?": rock reads as rock, lava as lava, steel as steel',
   'lit emissive edge markers on BOTH edges of the channel, at regular spacing, at every squeeze, drop, geyser mound and corner (main-*, markers-*)',
   'lit arrow markers before every corner (markers-arrows-*, cave-turn-*)',
   'the next 150 m of route is visible in every station: fog and embers never hide it (far-*, markers-*)',
@@ -142,8 +146,8 @@ export function stations() {
   add('cave-exit', `s:2560&${CHASE}`, 'cave', 'out of the cavern into the whirlpool basin');
 
   // Whirlpool Slingshot
-  add('whirl-entry', `s:2640&${CHASE}`, 'set', 'the entry of the 270 degree turn: the vortex art ahead');
-  add('whirl-in', `s:2760&${WIDE}`, 'set', 'inside the turn: the rim lit, the vortex sprites around the water');
+  add('whirl-entry', `s:2640&${CHASE}`, 'set', 'the entry of the 270 degree turn: the foam bands of the current ahead');
+  add('whirl-in', `s:2760&${WIDE}`, 'set', 'inside the turn: the rim lit, lace foam bands lying on the banked water');
   add('whirl-mid', `s:3221&${WIDE}`, 'set', 'the middle of the turn, lap 1: the rig standing intact');
   add('whirl-rim', `s:3810&${CHASE}`, 'set', 'the rim and the right turn out of it');
   add('whirl-exit', `s:3990&${CHASE}`, 'set', 'out of the whirlpool');
@@ -177,15 +181,30 @@ export function stations() {
   add('markers-gauntlet', `s:4400&${LOW}`, 'marker', 'posts through the gauntlet');
 
   // the rig collapse: lap 1 tell, the fall (cat=0 forced into phase 1, catT is the fraction through the fall), lap 2 wreck
-  add('rig-tell-2850', `s:2850&${FALL}`, 'rig', 'lap 1: the tell (the derrick leans, a lamp or steam hints at it)');
-  add('rig-tell-2950', `s:2950&${FALL}`, 'rig', 'lap 1: the rig from close');
+  add('rig-tell-2850', `s:2850&${RIG}`, 'rig', 'lap 1: the tell (the derrick leans, steam bursts and sparks hint at it)');
+  add('rig-tell-2950', `s:2950&${RIG}`, 'rig', 'lap 1: the rig from close');
   for (const [name, t] of [['25', 0.25], ['60', 0.6], ['95', 0.95]]) {
-    add(`rig-fall-${name}`, `s:2900&${FALL}&cat=0&catT=${t}`, 'rig', `the rig falling, ${name} % of the way to the splash`);
+    add(`rig-fall-${name}`, `s:2900&${RIG}&cat=0&catT=${t}`, 'rig', `the rig falling, ${name} % of the way to the splash`);
   }
-  add('rig-wreck-2900', `s:2900&${FALL}&lap=2`, 'rig', 'lap 2: the wreck and the fallen derrick');
+  add('rig-wreck-2900', `s:2900&${RIG}&lap=2`, 'rig', 'lap 2: the wreck and the fallen derrick');
   add('rig-wreck-3000', `s:3000&${FALL}&lap=2`, 'rig', 'lap 2: the toppled rig spur open at its mouth');
   add('rig-maelstrom-3221', `s:3221&${WIDE}&lap=2`, 'rig', 'lap 2: the roaring maelstrom in the basin');
   add('rig-maelstrom-3500', `s:3500&${CHASE}&lap=2`, 'rig', 'lap 2: the rim after the collapse');
+
+  // close looks: each of these must be nameable at a glance
+  for (const [name, spec, note] of [
+    ['gate', `s:5420&back=40&up=6&look=40&lookUp=6`, 'the harbour gate: column pylons, iron girder, chequer board, quays and lighthouse'],
+    ['startlamps', `s:0&back=6&up=8&look=22&lookUp=3`, 'the start lights: five domed lenses in iron hoods'],
+    ['slab', `s:504&back=30&up=5&look=0`, 'a breakable barrier: jagged obsidian and pumice blades with the amber warning line'],
+    ['geyser', `s:1490&back=40&up=8&look=0&lookUp=10`, 'the Great Geyser: a tall white jet, falling spray, foam at its foot'],
+    ['ledge', `s:1590&back=30&up=6&look=30&lookUp=4`, 'the Geyser Ledge: a raised rock channel with braziers'],
+    ['portal', `s:1770&back=30&up=6&look=40&lookUp=8`, 'the cavern mouth: a broken cap of basalt columns'],
+    ['curtain', `s:2290&back=35&up=5&look=5&lookUp=3`, 'a magma curtain: separate threads from a rock lintel, the way through open'],
+    ['swirl', `s:3190&back=25&up=14&look=60`, 'the swirl with the glowing vent: lace foam wound round a dark throat'],
+    ['arch', `s:4070&back=20&up=5&look=40&lookUp=10`, 'a basalt arch: jointed columns, strata, glowing joints'],
+    ['falls', `s:4640&back=45&up=7&look=10&lookUp=6`, 'the gauntlet magma falls: pouring from a notched crest into splash pools'],
+    ['face', `s:5070&back=60&up=8&look=0&lookUp=16`, 'the leap face: towers with braziers, magma falls, landing chevrons'],
+  ]) add(`close-${name}`, spec, 'set', note);
 
   // the five doorways, and the inside of each hidden route
   for (const d of DOORWAYS) add(`door-${d.key}`, `s:${d.s}&${DOOR}`, 'secret', `the ${d.key} doorway in the wall`);
@@ -239,7 +258,8 @@ async function stationSheet() {
   const re = /^caldera-(\S+)\s+\d+ ms\s+draws (\d+)\s+tris (\d+)\s+luma ([\d.]+)\s+black ([\d.]+)\s+white ([\d.]+)/;
   for (const l of lines) {
     const m = re.exec(l.replace(/^\[[^\]]*\]\s*/, '').trim());
-    if (m) rows.push({ name: m[1], draws: +m[2], tris: +m[3], luma: +m[4], black: +m[5], white: +m[6] });
+    // the harness reports the mean luminance in 0..255
+    if (m) rows.push({ name: m[1], draws: +m[2], tris: +m[3], luma: Number((+m[4] / 255).toFixed(4)), black: +m[5], white: +m[6] });
   }
   const magenta = new Set();
   for (const l of lines) {

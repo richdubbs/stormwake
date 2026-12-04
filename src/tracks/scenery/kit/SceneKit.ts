@@ -232,7 +232,8 @@ export class SceneKit {
     const full = `${matKey}|${cast ? 1 : 0}|${cx}|${cz}|${variant}`;
     let b = this.buckets.get(full);
     if (!b) {
-      b = { builder: new GeoBuilder(), material: material(), matKey, label, terrain, cx, cz, castShadow: cast, tint, albedo: kind ? albedoOf(kind) : null, pulse };
+      const look = kind && terrain ? this.terrainLooks.get(kind) : undefined;
+      b = { builder: new GeoBuilder(), material: material(), matKey, label, terrain, cx, cz, castShadow: cast, tint, albedo: look?.albedo ?? (kind ? albedoOf(kind) : null), pulse };
       this.buckets.set(full, b);
     }
     return b.builder;
@@ -254,7 +255,22 @@ export class SceneKit {
     if (skin) return this.get(`tk:${kind}`, `terrain:skin-${kind}`, x, z, () => skin, true, castShadow);
     const own = this.terrainOwn[kind];
     // a course's own material keeps its look in the far field too (no flat far-palette colour for it)
-    return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => own ?? this.materials.terrain(kind), true, castShadow, null, own ? null : kind);
+    return this.get(`t:${kind}`, `terrain:${kind}`, x, z, () => own ?? this.terrainLooks.get(kind)?.material ?? this.materials.terrain(kind), true, castShadow, null, own ? null : kind);
+  }
+
+  /** ADDITIVE (opt-in, a course's own rock): this build draws `kind`'s terrain buckets with `material` instead of the library's. */
+  private readonly terrainLooks = new Map<MaterialKind, { material: THREE.Material; albedo: [number, number, number] }>();
+
+  /**
+   * Replace the terrain material of `kind` for THIS kit only (buckets already filled and later ones), with the mean albedo (hex) of
+   * the replacement for the far-field palette. The material must read the same `aWaterY` attribute; the kit never disposes it.
+   * Call before `flush`. A kit that never calls this is unchanged.
+   */
+  setTerrainMaterial(kind: MaterialKind, material: THREE.Material, albedo: string): void {
+    _albedo.set(albedo);
+    const look = { material, albedo: [_albedo.r, _albedo.g, _albedo.b] as [number, number, number] };
+    this.terrainLooks.set(kind, look);
+    for (const b of this.buckets.values()) if (b.matKey === `t:${kind}`) { b.material = material; b.albedo = look.albedo; }
   }
 
   /** ADDITIVE (terrain style `surfaceMaterial`): while set, `terrain()` buckets of a kind it answers use that material. */
@@ -264,7 +280,7 @@ export class SceneKit {
   setTerrainMaterials(materials: Partial<Record<MaterialKind, THREE.Material>>): void { this.terrainOwn = materials; }
 
   /** ADDITIVE: the material `terrain(kind)` draws with, for a module that builds its own (gated, animated) terrain-like mesh. */
-  terrainMaterial(kind: MaterialKind): THREE.Material { return this.terrainOwn[kind] ?? this.materials.terrain(kind); }
+  terrainMaterial(kind: MaterialKind): THREE.Material { return this.terrainOwn[kind] ?? this.terrainLooks.get(kind)?.material ?? this.materials.terrain(kind); }
 
   emissive(color: string, intensity: number, x: number, z: number): GeoBuilder {
     _c.set(color);

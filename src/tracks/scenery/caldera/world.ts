@@ -10,23 +10,21 @@
 import * as THREE from 'three/webgpu';
 import { aimSpot } from '../kit/types';
 import type { BuildContext, SceneryModule } from '../kit/types';
-import {
-  buildSprites, calderaFx, createEmberMaterial, createHaloMaterial, createSteamMaterial, createLavaMaterial, ownedPart, shared,
-  spriteMesh, type CalderaFx, type SpriteSeed,
-} from './fxKit';
-import { drapeRibbon, type PathPoint } from './drape';
+import { buildSprites, calderaFx, createEmberMaterial, createSteamMaterial, ownedPart, shared, spriteMesh, type CalderaFx, type SpriteSeed } from './fxKit';
 import { SWELLS, swellPulse } from './flash';
 import { PAL, scaled, site, siteScratch, xf } from './common';
-import { VOLCANOES, calderaTerrainStyle } from './terrainStyle';
 import { inCave } from './sites';
+import { installTerrainLooks, rockMaterial } from './art/materials';
+import { boulder } from './art/geo';
+import { GeoBuilder } from '../kit/GeoBuilder';
+import { buildVolcanoes } from './volcanoes';
+import { buildArchipelago } from './archipelago';
 
 /** The wind that carries the embers and the ash (m/s): from the north-west toward the south-east, the way the plumes lean. */
 export const WIND = { x: 3.0, z: 1.4 } as const;
 
-/** Absolute height of the land at (x, z) far from the course (the volcano flanks are only there). */
-const farLand = (x: number, z: number): number => calderaTerrainStyle.land(x, z, 5000, 0);
 
-const ASH_LOOK = { base: [1.35, 0.55, 0.24] as [number, number, number], top: [0.3, 0.26, 0.26] as [number, number, number], alpha: 0.4 };
+const ASH_LOOK = { base: [0.95, 0.33, 0.11] as [number, number, number], top: [0.12, 0.095, 0.11] as [number, number, number], alpha: 0.34 };
 
 // ───────────────────────────── embers ─────────────────────────────
 
@@ -45,7 +43,7 @@ export function emberSeeds(ctx: BuildContext, s0: number, s1: number, count: num
     seeds.push({
       x: p.x, y: wy + 0.6 + rnd() * rnd() * 38, z: p.z,
       vx: WIND.x * k + (rnd() - 0.5) * 1.2, vy: 0.9 + rnd() * 1.5, vz: WIND.z * k + (rnd() - 0.5) * 1.2,
-      size: 0.14 + rnd() * 0.2, life: 6 + rnd() * 6, phase: rnd(), seed: rnd(),
+      size: 0.1 + rnd() * rnd() * 0.24, life: 6 + rnd() * 6, phase: rnd(), seed: rnd(),
     });
   }
   return seeds;
@@ -60,60 +58,12 @@ function buildEmbers(ctx: BuildContext, fx: CalderaFx): void {
   for (let k = 0; k < n; k++) {
     const s0 = k * EMBER_WINDOW_M;
     const s1 = Math.min(lap, s0 + EMBER_WINDOW_M);
-    const seeds = emberSeeds(ctx, s0, s1, scaled(110, ctx.q.density, 20), ctx.rng(`embers:${k}`));
+    const seeds = emberSeeds(ctx, s0, s1, scaled(170, ctx.q.density, 24), ctx.rng(`embers:${k}`));
     const geo = buildSprites(seeds, 4);
     geos.push(geo);
     // the drop regexp of budgetConfig (`:motes$`) removes them on Low
     meshes.push(spriteMesh(ctx, 'caldera:motes', geo, mat, { renderOrder: 9, cullDist: 620 }));
   }
-  ownedPart(ctx, meshes, geos);
-}
-
-// ───────────────────────────── volcanoes ─────────────────────────────
-
-function buildVolcanoes(ctx: BuildContext, fx: CalderaFx): void {
-  const halo = shared(fx, 'halo:volcano', () => createHaloMaterial(fx, SWELLS.volcano, '#ff5a14', 1.0, '#ffb040', 1.8));
-  const ash = shared(fx, 'steam:ash', () => createSteamMaterial(fx, ASH_LOOK, 'caldera:ash'));
-  const haloSeeds: SpriteSeed[] = [];
-  const ashSeeds: SpriteSeed[] = [];
-  const rnd = ctx.rng('volcanoes');
-  // low: the flows on the cones use the pool's lava (one lava material fewer is one static chunk fewer)
-  const lava = ctx.quality === 'low' ? shared(fx, 'lava:pool', () => createLavaMaterial(fx, 'pool')) : shared(fx, 'lava:river', () => createLavaMaterial(fx, 'river'));
-  VOLCANOES.forEach(([cx, cz, r, h], i) => {
-    const top = farLand(cx, cz);
-    // the crater glow: a broad orange halo and a small hot core, both above the rim
-    haloSeeds.push({ x: cx, y: top + 6, z: cz, vx: 0, vy: 0, vz: 0, size: r * 0.9, life: 1, phase: 0, seed: i * 0.13 });
-    haloSeeds.push({ x: cx, y: top + 14, z: cz, vx: 0, vy: 0, vz: 0, size: r * 0.28, life: 1, phase: 0.75, seed: i * 0.13 + 0.05 });
-    // the ash column: a rising, leaning stack of puffs
-    for (let k = 0; k < scaled(14, ctx.q.density, 6); k++) {
-      ashSeeds.push({
-        x: cx + (rnd() - 0.5) * r * 0.08, y: top + 20, z: cz + (rnd() - 0.5) * r * 0.08,
-        vx: WIND.x * (1.5 + rnd()) , vy: 7 + rnd() * 5, vz: WIND.z * (1.5 + rnd()),
-        size: r * (0.22 + rnd() * 0.18), life: 90 + rnd() * 60, phase: rnd(), seed: rnd(),
-      });
-    }
-    // lava runnels from the crater down the flank (two per cone), draped on the land
-    for (let k = 0; k < 2; k++) {
-      const ang = (k * 2.4 + i * 1.3) % (Math.PI * 2);
-      const path: PathPoint[] = [];
-      for (let j = 0; j <= 10; j++) {
-        const d = r * (0.05 + 0.5 * (j / 10));
-        const a = ang + Math.sin(j * 0.9 + i) * 0.07;
-        path.push({ x: cx + Math.cos(a) * d, z: cz + Math.sin(a) * d });
-      }
-      const g = ctx.kit.custom(lava, cx, cz);
-      drapeRibbon(g, path, farLand, { halfWidth: (t) => 12 + 22 * t, lift: 5 + h * 0.012, cols: 5, crown: 1.2, rows: 24 });
-    }
-  });
-  const meshes: THREE.Mesh[] = [];
-  const geos: THREE.BufferGeometry[] = [];
-  const haloGeo = buildSprites(haloSeeds, 600);
-  const ashGeo = buildSprites(ashSeeds, 600);
-  geos.push(haloGeo, ashGeo);
-  // far things the haze may not hide: they carry their own distance (a number here also exempts them from the draw governor)
-  const halo1 = spriteMesh(ctx, 'caldera:volcano', haloGeo, halo, { renderOrder: 2, cullDist: 3600, frustumCulled: false });
-  const ash1 = spriteMesh(ctx, 'caldera:ashPlume', ashGeo, ash, { renderOrder: 3, cullDist: 3000, frustumCulled: false });
-  meshes.push(halo1, ash1);
   ownedPart(ctx, meshes, geos);
 }
 
@@ -149,21 +99,21 @@ function buildCanopy(ctx: BuildContext, fx: CalderaFx): void {
 /** Dark slag and pumice floating at the edges of the channel (cosmetic: `:buoys$` is a dropped family on Medium and Low). */
 function buildSlag(ctx: BuildContext): void {
   const n = scaled(260, ctx.q.density, 40);
-  const geo = new THREE.CylinderGeometry(1, 0.8, 0.45, 6, 1);
-  const mesh = new THREE.InstancedMesh(geo, ctx.materials.surface('rock'), n);
+  const g = new GeoBuilder();
+  boulder(g, 0, 0, 0, 1, 0.36, 0.85, 1);
+  const geo = g.build(true);
+  const mesh = new THREE.InstancedMesh(geo, rockMaterial(ctx, 'basalt'), n);
   mesh.name = 'caldera:buoys';
   const rnd = ctx.rng('slag');
   const lap = ctx.spline.mainLength;
-  const m = new THREE.Matrix4();
   for (let i = 0; i < n; i++) {
     const s = rnd() * lap;
     const f = siteScratch(ctx, s, 0, 0);
     const side = rnd() < 0.5 ? -1 : 1;
-    const u = side * (f.halfWidth - 1.8 - rnd() * 6);
+    const u = side * (f.halfWidth - 1.6 - rnd() * rnd() * 5);
     const p = site(ctx, s, u, 0);
-    const sc = 0.4 + rnd() * rnd() * 1.4;
-    m.copy(xf(p.x, p.y - 0.12, p.z, sc, sc * 0.8, sc, rnd() * 6.28));
-    mesh.setMatrixAt(i, m);
+    const sc = 0.25 + rnd() * rnd() * 0.95;
+    mesh.setMatrixAt(i, xf(p.x, p.y - 0.08, p.z, sc, sc, sc, rnd() * 6.28, (rnd() - 0.5) * 0.3));
   }
   mesh.instanceMatrix.needsUpdate = true;
   mesh.castShadow = false;
@@ -202,10 +152,12 @@ function buildUnderlight(ctx: BuildContext): void {
 }
 
 export const worldModule: SceneryModule = (ctx) => {
+  installTerrainLooks(ctx);
   const fx = calderaFx(ctx);
   buildEmbers(ctx, fx);
   buildVolcanoes(ctx, fx);
   buildCanopy(ctx, fx);
   buildSlag(ctx);
   buildUnderlight(ctx);
+  buildArchipelago(ctx, fx);
 };

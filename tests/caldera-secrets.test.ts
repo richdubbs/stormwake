@@ -635,13 +635,17 @@ function buildScenery() {
   const posts: Post[] = [];
   const kit = parts.ctx.kit;
   const emissive = kit.emissive.bind(kit);
+  const watched = new WeakSet<object>();
   kit.emissive = (color: string, intensity: number, x: number, z: number) => {
     const sink = emissive(color, intensity, x, z);
-    const boxAt = sink.boxAt.bind(sink);
-    sink.boxAt = ((bx: number, by: number, bz: number, ...rest: number[]) => {
-      posts.push({ color, intensity, x: bx, y: by, z: bz });
-      return boxAt(bx, by, bz, ...(rest as [number, number, number])) as never;
-    }) as typeof sink.boxAt;
+    if (watched.has(sink)) return sink;
+    watched.add(sink);
+    // a lantern's glass is placed with add(shape, matrix): the matrix carries where it stands
+    const add = sink.add.bind(sink);
+    sink.add = ((shape: THREE.BufferGeometry, at: THREE.Matrix4) => {
+      posts.push({ color, intensity, x: at.elements[12]!, y: at.elements[13]!, z: at.elements[14]! });
+      return add(shape, at) as never;
+    }) as typeof sink.add;
     return sink;
   };
   for (const m of calderaSecretModules) m(parts.ctx);
