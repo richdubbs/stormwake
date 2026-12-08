@@ -279,7 +279,7 @@ export class CraftBuilder {
         g.setAttribute('aCenter', new THREE.Float32BufferAttribute(a.center, 3));
         g.setAttribute('aOrigin', new THREE.Float32BufferAttribute(a.origin, 3));
       }
-      g.setIndex(a.idx.length > 65535 * 3 ? new THREE.Uint32BufferAttribute(a.idx, 1) : new THREE.Uint16BufferAttribute(a.idx, 1));
+      g.setIndex(a.pos.length / 3 > 65535 ? new THREE.Uint32BufferAttribute(a.idx, 1) : new THREE.Uint16BufferAttribute(a.idx, 1));
       g.computeBoundingSphere();
       g.computeBoundingBox();
       geometries[grp] = g;
