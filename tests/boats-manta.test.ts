@@ -99,6 +99,21 @@ describe('a Blender model that is over its triangle budget', () => {
     }
   });
 
+  it('is thinned even when it is many tiny copies', () => {
+    const speck = new THREE.SphereGeometry(0.05, 6, 5);
+    const pieces: MeshPiece[] = Array.from({ length: 400 }, (_, i) => ({
+      name: `trim__CHROME__root.${String(i).padStart(3, '0')}`,
+      position: speck.getAttribute('position').array.map((v, k) => v + (k % 3 === 0 ? (i % 20) * 0.15 : k % 3 === 2 ? Math.floor(i / 20) * 0.15 : 0)),
+      normal: speck.getAttribute('normal').array,
+      index: speck.index!.array,
+    }));
+    expect(triangles(pieces)).toBeGreaterThan(MESH_TRIANGLES.rival);
+    const thin = thinPieces(pieces, MESH_TRIANGLES.rival);
+    expect(thin.map((p) => p.name)).toEqual(['trim__CHROME__root']);
+    expect(triangles(thin)).toBeLessThanOrEqual(MESH_TRIANGLES.rival);
+    expect(triangles(thin)).toBeGreaterThan(0);
+  });
+
   it('is left exactly as modelled when it fits', () => {
     const pieces = [ball('paint__LIVERY__root', 0)];
     expect(thinPieces(pieces, 100000)).toBe(pieces);

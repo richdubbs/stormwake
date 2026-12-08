@@ -184,14 +184,35 @@ function cluster(piece: MeshPiece, cell: number): MeshPiece {
   return { name: piece.name, position, normal: sum.flatMap((s) => s.normalize().toArray()), index };
 }
 
-/** The pieces as given when they fit in `max` triangles, otherwise clustered on a coarser and coarser grid until they do. */
+/** Pieces that are drawn the same way (Blender numbers the copies) as one, so that many small ones can be thinned. */
+function joinAlike(pieces: readonly MeshPiece[]): MeshPiece[] {
+  const joined = new Map<string, { name: string; position: number[]; normal: number[]; index: number[] }>();
+  for (const p of pieces) {
+    const name = p.name.replace(/\.\d{3}$/, '');
+    let into = joined.get(name);
+    if (!into) joined.set(name, (into = { name, position: [], normal: [], index: [] }));
+    const base = into.position.length / 3;
+    for (let i = 0; i < p.position.length; i++) {
+      into.position.push(p.position[i]!);
+      into.normal.push(p.normal[i]!);
+    }
+    const corners = p.index ? p.index.length : p.position.length / 3;
+    for (let i = 0; i < corners; i++) into.index.push(base + (p.index ? p.index[i]! : i));
+  }
+  return [...joined.values()];
+}
+
+/**
+ * The pieces as given when they fit in `max` triangles, otherwise joined and clustered on a coarser and coarser grid
+ * until they do. Pieces without normals are left alone.
+ */
 export function thinPieces(pieces: readonly MeshPiece[], max: number): readonly MeshPiece[] {
   const total = (list: readonly MeshPiece[]): number => list.reduce((sum, p) => sum + triangleCount(p), 0);
-  let out = pieces;
+  if (total(pieces) <= max || pieces.some((p) => p.normal.length !== p.position.length)) return pieces;
+  const joined = joinAlike(pieces);
+  let out: readonly MeshPiece[] = joined;
   for (let cell = 0.02; total(out) > max && cell < 1; cell *= 1.2) {
-    out = pieces
-      .map((p) => (triangleCount(p) > 60 && p.normal.length === p.position.length ? cluster(p, cell) : p))
-      .filter((p) => triangleCount(p) > 0);
+    out = joined.map((p) => (triangleCount(p) > 60 ? cluster(p, cell) : p)).filter((p) => triangleCount(p) > 0);
   }
   return out;
 }
