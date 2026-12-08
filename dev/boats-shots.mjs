@@ -190,6 +190,7 @@ try {
   const q = new URLSearchParams({ backend: webgpu ? 'auto' : 'webgl', turntable: '0', overlay: common.overlay ? '1' : '0',
     bloom: common.bloom ? '1' : '0', view: first.view, morph: String(first.morph), livery: String(first.livery), detail });
   if (!sheet) q.set('boat', first.boat);
+  if (flag('model') !== null) q.set('model', flag('model'));   // OBJ under the project, e.g. artifacts/x/boat.obj (no leading slash: Git Bash rewrites it)
   if (flag('aa') !== null) q.set('aa', flag('aa'));
   if (flag('refl') !== null) q.set('refl', flag('refl'));
   if (fixedTime !== null) q.set('t', String(fixedTime));

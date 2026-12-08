@@ -22,6 +22,9 @@ const CRAFTS: Readonly<Record<BoatId, CraftDef>> = {
   phantom: phantomCraft,
 };
 
+/** Stand-in shapes for the boat studio (dev/boats.html?model=...). Empty in the game. */
+export const CRAFT_OVERRIDES: Partial<Record<BoatId, CraftDef>> = {};
+
 export function getCraft(id: BoatId): CraftDef {
-  return CRAFTS[id];
+  return CRAFT_OVERRIDES[id] ?? CRAFTS[id];
 }
