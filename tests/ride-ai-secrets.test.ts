@@ -274,7 +274,7 @@ describe('a feeder ramp and its ledge on a clean strip', () => {
       }],
     };
     const layout = secret ? withSecrets(base, { 1: secret }) : base;
-    const ids = BOATS.map((b) => b.id);
+    const ids = BOATS.map((b) => b.id).filter((id) => id !== 'manta'); // computer rivals never drive the Manta
     const boats = Array.from({ length: 12 }, (_, i) => ids[i % ids.length]!);
     const rig = createRig({ layout, boats, waves: FLAT_WAVES });
     rig.boats[0]!.aiDriven = true; // an AI flies the player's slot too: all twelve are rivals to the hidden routes
@@ -363,7 +363,7 @@ describe('a level secret behind a one-sided doorway on a clean strip', () => {
       }],
     };
     const layout = withSecrets(base, { 1: ai ? { ai } : {} });
-    const ids = BOATS.map((b) => b.id);
+    const ids = BOATS.map((b) => b.id).filter((id) => id !== 'manta'); // computer rivals never drive the Manta
     const boats = Array.from({ length: 12 }, (_, i) => ids[i % ids.length]!);
     const rig = createRig({ layout, boats, waves: FLAT_WAVES });
     const director = createAIDirector({ sim: rig.sim, layout, spline: rig.spline });
