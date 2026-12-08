@@ -40,7 +40,7 @@ export default async function run({ page, log }) {
   await press('KeyT');
   a = await actions();
   expect(has(a, 'previewMorph(true'), 'T toggles Overdrive preview on');
-  for (let i = 0; i < 6; i++) await press('ArrowRight', 90);
+  for (let i = 0; i < 5; i++) await press('ArrowRight', 90);
   await press('Enter');
   a = await actions();
   expect(!has(a, 'confirmBoat(phantom'), 'locked Apex Phantom cannot be confirmed');

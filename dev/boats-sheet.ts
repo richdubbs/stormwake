@@ -1,5 +1,5 @@
 /**
- * Contact sheet: all 9 craft (BOATS order, 3 per row by default) in ONE canvas over the studio water.
+ * Contact sheet: every craft (BOATS order, 3 per row by default) in ONE canvas over the studio water.
  * dev/boats-sheet.html?morph=<0..1.12>&view=<three4|side|top|front|rear>&livery=<0..3>&detail=hero|rival&od=0|1&cols=3
  *
  * Extra parameters: fuel, wet, throttle, speed, spin (deg, all boats), bloom, anim (all boats oscillate in unison),

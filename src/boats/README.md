@@ -1,6 +1,7 @@
 # boats package: authoring guide
 
-Nine transforming craft, built by parametric spline lofting. One file per craft in `src/boats/crafts/<id>.ts`
+Ten transforming craft. Nine are built by parametric spline lofting; the Manta is modelled in Blender and baked into
+`models/manta.ts` (see `crafts/manta.ts`). One file per craft in `src/boats/crafts/<id>.ts`
 exporting `<id>Craft: CraftDef` (`build(c: CraftBuilder): void`). **`crafts/valkyrie.ts` is the reference for code style
 only; its hull is a rough first pass, do not copy its proportions.**
 
@@ -78,7 +79,7 @@ The decal atlas projects the REST-pose position, so decals ride the part they ar
 export CHROME_PATH=/opt/pw-browsers/chromium-1243/chrome-linux64/chrome
 node dev/boats-shots.mjs --boat <id> --morph 0,1 --views three4,side,front,rear,top --out <dir> --size 1280x720 --detail rival
 node dev/boats-shots.mjs --boat <id> --morph 0.5 --views three4 --out <dir>       # mid-morph (choreography)
-node dev/boats-shots.mjs --sheet --morph 0,1 --views three4 --out <dir>           # all nine craft on one sheet
+node dev/boats-shots.mjs --sheet --morph 0,1 --views three4 --out <dir>           # every craft on one sheet
 dev/boats.html?boat=<id>&morph=1&view=three4&detail=hero&livery=0                  # (live page; ?anim=1 plays the spring morph)
 npx vitest run tests/boats-kit.test.ts            # geometry validity, budgets, rig, anchors for all craft
 npx tsc --noEmit

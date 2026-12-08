@@ -15,7 +15,7 @@ import { chromium } from 'playwright-core';
 const argv = process.argv.slice(2);
 const flag = (n, d = null) => { const i = argv.indexOf(`--${n}`); return i >= 0 && i + 1 < argv.length && !/^--[a-z]/i.test(argv[i + 1]) ? argv[i + 1] : d; };
 const ids = (flag('boat', 'valkyrie')).split(',');
-const all = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom'];
+const all = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom', 'manta'];
 const boats = ids.includes('all') ? all : ids;
 const morphs = flag('morph', '0,1').split(',').map(Number);
 const views = flag('views', 'three4').split(',');

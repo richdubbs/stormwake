@@ -13,7 +13,7 @@
  *   --livery <list>      default 0  (3 = iridescent gold champion)
  *   --detail hero|rival  default hero                    --od 0|1             default automatic (morph > 0.5)
  *   --size 1280x720      viewport                        --out <dir>          default artifacts/boats
- *   --sheet              use dev/boats-sheet.html: ONE image per morph/view (all 9 craft on a grid)
+ *   --sheet              use dev/boats-sheet.html: ONE image per morph/view (every craft on a grid)
  *   --webgpu             use the real WebGPU backend (needs a GPU; the default is the WebGL2 fallback, because WebGPU
  *                        canvases cannot be captured inside the cloud container)
  *   --time <s|live>      fixed simulation time for reproducible shots (default 2.0; "live" = running clock)
@@ -53,7 +53,7 @@ const numFlag = (name) => {
   return n;
 };
 
-const BOAT_IDS = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom'];
+const BOAT_IDS = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom', 'manta'];
 const VIEWS = ['front', 'side', 'rear', 'top', 'three4'];
 const sheet = has('sheet');
 const boatArg = list('boat', 'all');

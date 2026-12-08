@@ -94,9 +94,9 @@ export const BOATS: readonly BoatSpec[] = [
   'Experimental hydrofoil ground-effect prototype. Champions only.', true),
   // The Manta is open from the start. Computer rivals never draw it (game/rivals.ts).
   make(10, ['manta', 'MANTA', 'pro', 'canard', 153, 209, 8.5, 8.3, 7.6, 8.5, 8.0, 3.4, 2300, '10'], [
-    livery('Abyss Teal', '#0f3b46', '#16c2b8', '#f2f4f7', '#38ffe0', { metalness: 0.7, roughness: 0.2, flake: 0.5, iridescence: 0.35 }),
+    livery('Abyss Teal', '#0f3b46', '#16c2b8', '#f2f4f7', '#38ffe0', { metalness: 0.4, roughness: 0.3, flake: 0.45, iridescence: 0.15 }),
     livery('Reef Coral', '#f1ece4', '#e4572e', '#20242c', '#ff8a5c', { flake: 0.4 }),
-    livery('Night Violet', '#171426', '#6b4bd6', '#d9c27a', '#b58cff', { metalness: 0.75, roughness: 0.18, flake: 0.6, iridescence: 0.5 }),
+    livery('Night Violet', '#171426', '#6b4bd6', '#d9c27a', '#b58cff', { metalness: 0.5, roughness: 0.26, flake: 0.55, iridescence: 0.3 }),
   ], 'Both wingtips fold up into tall twin fins as the jets open wide.',
   'Wide manta-ray lifting body. Balanced, smooth and sure-footed.'),
 ];

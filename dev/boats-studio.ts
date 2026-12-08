@@ -1,7 +1,7 @@
 /**
  * Single-craft dev studio.  dev/boats.html?boat=<id>&morph=<0..1.12>&livery=<0|1|2|3>&view=<front|side|rear|top|three4>
  *
- *   boat       valkyrie | ironclad | sunrunner | barracuda | trident | corsair | spectre | kraken | phantom
+ *   boat       valkyrie | ironclad | sunrunner | barracuda | trident | corsair | spectre | kraken | phantom | manta
  *   morph      0..1.12 (overdrive transformation)           livery  0..2 factory, 3 = iridescent gold champion (gold=true)
  *   view       front (bow toward camera) | side (starboard) | rear | top (bow up) | three4 (front three-quarter, 22 deg up)
  *   detail     hero | rival                                  od      0|1 overdrive flag (default morph > 0.5)

@@ -4,7 +4,7 @@
  *   node scripts/smoke.mjs 'dev/ui.html?screen=boat&still=1' --no-webgpu --wait-for "window.__ready === true" --steps dev/uiBoat.steps.mjs
  * Throws (-> harness failure, exit 2) on the first failed assertion. Writes artifacts/boat-steps-*.png.
  */
-const ORDER = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom'];
+const ORDER = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom', 'manta'];
 
 export default async ({ page, log }) => {
   let checks = 0;
@@ -38,7 +38,7 @@ export default async ({ page, log }) => {
   ok(await focusClass('.bs-car'), 'default focus is the carousel (selected craft)');
   await shot('01-open');
 
-  // ── 2. ArrowRight x8 through the whole roster ───────────────────────────────────────────────────────
+  // ── 2. ArrowRight x8 along the roster to the Phantom ───────────────────────────────────────────────────────
   for (let i = 1; i <= 8; i++) {
     await clear();
     await key('ArrowRight');
@@ -84,14 +84,15 @@ export default async ({ page, log }) => {
 
   // ── 4. wrap-around ────────────────────────────────────────────────────────────────────────────────────
   await key('ArrowRight'); // phantom
+  await key('ArrowRight'); // manta
   await clear();
   await key('ArrowRight'); // wraps to valkyrie
   a = await acts();
   ok(a.includes('hoverBoat(valkyrie, 0, false)'), 'ArrowRight from the last craft wraps to the first');
   await clear();
-  await key('ArrowLeft'); // wraps back to phantom
+  await key('ArrowLeft'); // wraps back to manta
   a = await acts();
-  ok(a.includes('hoverBoat(phantom, 0, false)'), 'ArrowLeft from the first craft wraps to the last');
+  ok(a.includes('hoverBoat(manta, 0, false)'), 'ArrowLeft from the first craft wraps to the last');
   await key('ArrowRight'); // valkyrie
 
   // ── 5. Q / E livery ──────────────────────────────────────────────────────────────────────────────────

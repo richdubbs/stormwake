@@ -57,9 +57,11 @@ with very little hands-on play.
 
 Arcade Race, Ring Slalom and Hazard Gauntlet work on all five open courses.
 
-### Nine boats
+### Ten boats
 
-There are Novice, Pro and Expert boats. To unlock the ninth, the Apex Phantom, win the Pro or Expert Championship.
+There are Novice, Pro and Expert boats. The newest, the Manta (Pro), is open from the start: a wide manta-ray hull
+whose wingtips fold up into twin fins in Overdrive. Computer rivals do not drive it. To unlock the Apex Phantom, win the
+Pro or Expert Championship.
 
 ### Graphics switch: HIGH PERFORMANCE / HIGH QUALITY
 
@@ -100,8 +102,9 @@ A push to `main` builds the web version and publishes it (`.github/workflows/pub
   water droplets on the camera lens. The graphics presets differ in how much of this they use. For example, the ocean
   has 3 cascades and the wake grid is 512×512 on High and above, and the spray budget passes 100,000 particles only
   on Ultra and HIGH QUALITY.
-- **Boats:** Valkyrie GT, Ironclad Mk-IV and Sunrunner (Novice); Barracuda X, Trident Zero and Corsair V12 (Pro);
-  Spectre Apex, Kraken-9 and the unlockable Apex Phantom (Expert).
+- **Boats:** Valkyrie GT, Ironclad Mk-IV and Sunrunner (Novice); Barracuda X, Trident Zero, Corsair V12 and the Manta
+  (Pro); Spectre Apex, Kraken-9 and the unlockable Apex Phantom (Expert). The Manta is modelled in Blender
+  (`dev/blender/`) and packed into the game with `dev/boats-bake.mjs`.
 - [`STORMWAKE_PROMPT.md`](./STORMWAKE_PROMPT.md): the original design and build specification. It designs five
   courses; Synesthesia Rapids is a bonus beyond them.
 - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md): how the first build was split into modules, and what each one
