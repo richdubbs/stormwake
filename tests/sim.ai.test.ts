@@ -20,6 +20,8 @@ const log = (s: string): void => {
 
 const ARCHETYPES: readonly AIArchetype[] = ['apexCarver', 'bruiser', 'draftTactician', 'shortcutHunter'];
 const ALL_IDS: readonly BoatId[] = BOATS.map((b) => b.id);
+/** A full grid of twelve: the original nine (the craft computer rivals come from, and the Phantom) and three again. */
+const PACK: readonly BoatId[] = [...ALL_IDS.filter((id) => id !== 'manta'), 'valkyrie', 'barracuda', 'kraken'];
 
 // ───────────────────────────── harness ─────────────────────────────
 
@@ -162,7 +164,7 @@ describe('AI solo laps on the test track', () => {
 
 describe('AI pack race', () => {
   it('12 boats, 3 laps: nobody stuck, nothing non-finite, everybody finishes with a reasonable spread', () => {
-    const ids: BoatId[] = [...ALL_IDS, 'valkyrie', 'barracuda', 'kraken'];
+    const ids: BoatId[] = [...PACK];
     const h = createHarness({ boats: ids, laps: 3, seed: 3, playerId: 0 });
     const par = h.rig.layout.par.race;
     const limit = Math.round((par * 2.8) / FIXED_DT);
@@ -619,7 +621,7 @@ describe('Determinism', () => {
 
 describe('AI cost', () => {
   it('11 AI boats cost well under 0.4 ms per tick and allocate (almost) nothing', async () => {
-    const ids: BoatId[] = [...ALL_IDS, 'valkyrie', 'barracuda', 'kraken'];
+    const ids: BoatId[] = [...PACK];
     const h = createHarness({ boats: ids, laps: 3, seed: 4, playerId: 0, ai: ids.map((_, i) => i).filter((i) => i > 0) });
     for (let i = 0; i < 120 * 14; i++) h.step(); // get the pack moving and spread out
     const now = (): number => (globalThis as unknown as { performance: { now(): number } }).performance.now();

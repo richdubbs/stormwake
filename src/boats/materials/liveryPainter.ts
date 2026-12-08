@@ -570,6 +570,32 @@ class Painter {
         poly([-0.28, 0.72, 0.28, 0.72, 0.22, 0.86, -0.22, 0.86], gB, 0.04);
         break;
       }
+      case 'manta': { // seen from above: two head horns, broad swept wings, a whip tail
+        c.beginPath();
+        c.moveTo(-0.18, -0.5);
+        c.quadraticCurveTo(-0.38, -0.72, -0.24, -1.0);
+        c.quadraticCurveTo(-0.08, -0.76, -0.09, -0.54);
+        c.quadraticCurveTo(0, -0.48, 0.09, -0.54);
+        c.quadraticCurveTo(0.08, -0.76, 0.24, -1.0);
+        c.quadraticCurveTo(0.38, -0.72, 0.18, -0.5);
+        c.bezierCurveTo(0.5, -0.46, 0.82, -0.24, 1.06, 0.18);
+        c.bezierCurveTo(0.68, 0.08, 0.34, 0.18, 0.14, 0.52);
+        c.quadraticCurveTo(0.06, 0.74, 0, 1.06);
+        c.quadraticCurveTo(-0.06, 0.74, -0.14, 0.52);
+        c.bezierCurveTo(-0.34, 0.18, -0.68, 0.08, -1.06, 0.18);
+        c.bezierCurveTo(-0.82, -0.24, -0.5, -0.46, -0.18, -0.5);
+        c.closePath();
+        done(gA);
+        for (const s of [-1, 1]) {
+          for (let k = 0; k < 3; k++) { // gill slits
+            c.beginPath(); c.moveTo(s * 0.13, -0.22 + 0.16 * k); c.lineTo(s * (0.42 - 0.07 * k), -0.14 + 0.16 * k);
+            c.strokeStyle = ink; c.lineWidth = 0.13; c.stroke();
+            c.strokeStyle = B; c.lineWidth = 0.065; c.stroke();
+          }
+          this.glowDot(s * 0.17, -0.38, 0.06, this.lv.glow);
+        }
+        break;
+      }
       case 'serpent': {
         const n = 26, pts: number[] = [];
         for (let i = 0; i <= n; i++) { const t = i / n; pts.push(0.62 * Math.sin(t * TAU * 1.1 + 0.5) * (0.55 + 0.45 * t), -0.78 + 1.7 * t); }

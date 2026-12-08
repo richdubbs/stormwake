@@ -22,8 +22,11 @@ export interface RivalDef {
 
 export const PLAYER_PILOT = 'YOU';
 
-/** The eight craft a rival may drive (everything except the unlockable Apex Phantom). */
-const RIVAL_CRAFT: readonly BoatSpec[] = BOATS.filter((b) => !b.unlockable);
+/**
+ * The eight craft a rival may drive: the original roster without the unlockable Apex Phantom. The Manta is left to
+ * players, so every race, championship and recording made before it plays out exactly as it did.
+ */
+const RIVAL_CRAFT: readonly BoatSpec[] = BOATS.filter((b) => !b.unlockable && b.id !== 'manta');
 
 // index:           0  1  2  3  4  5  6  7  8  9  10
 const LIVERIES: readonly number[] = [1, 0, 2, 0, 1, 2, 0, 1, 2, 1, 0];

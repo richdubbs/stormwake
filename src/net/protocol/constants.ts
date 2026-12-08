@@ -2,7 +2,7 @@
 export const DEFAULT_PORT = 24565, PROTOCOL = 2, SUBPROTOCOL = 'stormwake';
 export const SLOTS = 12, MAX_GUESTS = 7, NAME_MAX = 16, CODE_LENGTH = 8;
 export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-export const BOAT_IDS = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom'] as const;
+export const BOAT_IDS = ['valkyrie', 'ironclad', 'sunrunner', 'barracuda', 'trident', 'corsair', 'spectre', 'kraken', 'phantom', 'manta'] as const;
 /**
  * Every course the protocol can name, in WIRE order. Append only: the first three keep their places, so a course added
  * later goes at the END (tests/net.protocol.test.ts pins the order). Which of them a host may pick is the catalog's

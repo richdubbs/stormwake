@@ -1234,12 +1234,13 @@ function spyAI(inner?: CreateAIDirector) {
 }
 
 describe('rival roster, grid and the AI contract', () => {
-  it('has 11 persistent rivals: roster names, every non-unlockable craft, unique pilot+craft+livery', () => {
+  it('has 11 persistent rivals: roster names, every original non-unlockable craft, unique pilot+craft+livery', () => {
     expect(RIVALS).toHaveLength(11);
     expect(RIVALS.map((r) => r.name)).toEqual(['Vance', 'Kurosawa', 'Novak', 'Reyes', 'Halvorsen', 'Chen', "D'Angelo", 'Morales', 'Lindqvist', 'Sato', 'Mercer']);
     const crafts = new Set(RIVALS.map((r) => r.boat));
     expect(crafts.size).toBe(8);
     expect(crafts.has('phantom')).toBe(false);
+    expect(crafts.has('manta')).toBe(false); // the Manta is the players' own
     const combos = new Set(RIVALS.map((r) => `${r.boat}/${r.livery}`));
     expect(combos.size).toBe(11);
     expect(new Set(RIVALS.map((r) => r.archetype))).toEqual(new Set(['bruiser', 'shortcutHunter', 'draftTactician', 'apexCarver']));

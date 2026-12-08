@@ -138,6 +138,9 @@ const HULL_LABEL: Record<HullKind, string> = {
   hydrofoil: 'Hydrofoil Prototype',
 };
 export const hullLabel = (h: HullKind): string => HULL_LABEL[h];
+/** The hull name a craft is sold under: its kind's, except the Manta, which only borrows a kind for its physics. */
+export const craftHullLabel = (spec: Pick<BoatSpec, 'id' | 'hull'>): string =>
+  (spec.id === 'manta' ? 'Manta Lifting Body' : hullLabel(spec.hull));
 
 const CLASS_TAGLINE: Record<BoatClass, string> = {
   novice: 'Forgiving · stable in chop',

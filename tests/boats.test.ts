@@ -27,7 +27,7 @@ describe('environment', () => {
   });
 });
 
-describe('craft visuals (all 9 craft, both detail levels)', () => {
+describe('craft visuals (all 10 craft, both detail levels)', () => {
   for (const spec of BOATS) {
     for (const detail of ['rival', 'hero'] as const) {
       describe(`${spec.id} / ${detail}`, () => {

@@ -143,7 +143,7 @@ export function fakeResults(opts: { position?: number; mode?: EventMode; failed?
   for (let i = 0; i < count; i++) {
     const isPlayer = i + 1 === position || solo;
     const ri = isPlayer ? -1 : rival++;
-    const spec = isPlayer ? BOATS[3]! : BOATS[(i * 5 + 1) % BOATS.length]!;
+    const spec = isPlayer ? BOATS[3]! : BOATS[(i * 5 + 1) % 9]!; // rivals come from the original nine
     const total = winner + i * 1.9 + (i * i) * 0.11 + (i % 3) * 0.4;
     rows.push({
       boat: isPlayer ? 0 : i + 1,

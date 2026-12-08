@@ -138,4 +138,18 @@ export const LIVERY_STYLES: Readonly<Record<BoatId, LiveryStyle>> = {
     waterlineY: -0.05,
     seed: 90,
   },
+  // 10 Deep-water colours in long flowing ribbons that follow the wing, rows of gill slits, a manta-ray badge.
+  manta: {
+    kind: 'swoosh',
+    numberAt: { z: 0.4, y: 0.24, size: 0.42 },
+    deckNumber: { z: 0.2, size: 0.68 },
+    vents: [[0.48, 0.24, 5, 0.42], [0.8, 0.3, 3, 0.34]],
+    stencils: ['NO STEP', 'WINGTIP FOLD ZONE', 'DANGER JET INTAKE', 'LIFTING BODY'],
+    insignia: 'manta',
+    stripeWidth: 0.24,
+    stripeGap: 0.07,
+    stripeAngleDeg: 17,
+    waterlineY: -0.05,
+    seed: 101,
+  },
 };

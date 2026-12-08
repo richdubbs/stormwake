@@ -1,4 +1,4 @@
-/** The 9-craft roster (spec section 5.1 / 5.2). Pure data: used by physics, meshes, UI, AI and audio. */
+/** The 10-craft roster (spec section 5.1 / 5.2, plus the Manta). Pure data: used by physics, meshes, UI, AI and audio. */
 import type { BoatClass, BoatId, BoatSpec, HullKind, Livery } from '../core/types';
 
 const livery = (
@@ -92,6 +92,13 @@ export const BOATS: readonly BoatSpec[] = [
     livery('Aurora', '#bfeee4', '#7b57d6', '#ffd000', '#8dffcf', { metalness: 0.6, roughness: 0.14, iridescence: 1 }),
   ], 'Swept-forward hydrofoil wings unfold from both flanks, lifting the craft above the chop.',
   'Experimental hydrofoil ground-effect prototype. Champions only.', true),
+  // The Manta is open from the start. Computer rivals never draw it (game/rivals.ts).
+  make(10, ['manta', 'MANTA', 'pro', 'canard', 153, 209, 8.5, 8.3, 7.6, 8.5, 8.0, 3.4, 2300, '10'], [
+    livery('Abyss Teal', '#0f3b46', '#16c2b8', '#f2f4f7', '#38ffe0', { metalness: 0.7, roughness: 0.2, flake: 0.5, iridescence: 0.35 }),
+    livery('Reef Coral', '#f1ece4', '#e4572e', '#20242c', '#ff8a5c', { flake: 0.4 }),
+    livery('Night Violet', '#171426', '#6b4bd6', '#d9c27a', '#b58cff', { metalness: 0.75, roughness: 0.18, flake: 0.6, iridescence: 0.5 }),
+  ], 'Both wingtips fold up into tall twin fins as the jets open wide.',
+  'Wide manta-ray lifting body. Balanced, smooth and sure-footed.'),
 ];
 
 export const BOAT_BY_ID: Readonly<Record<BoatId, BoatSpec>> = Object.fromEntries(

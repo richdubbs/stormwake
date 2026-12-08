@@ -1,7 +1,7 @@
 /**
  * Boat select: the dry-dock. The live 3D craft floats in the middle of the screen (the game renders it);
  * this screen frames it: identity + Overdrive preview + livery on the left, performance and hull schematic
- * on the right, the nine-craft carousel along the bottom, confirm bottom right. The centre stays clear.
+ * on the right, the ten-craft carousel along the bottom, confirm bottom right. The centre stays clear.
  *
  * Focus zones (spatial nav handles the vertical moves): carousel, overdrive toggle, livery strip,
  * back, confirm, and the HIGH QUALITY / HIGH PERFORMANCE switch beside the settings button. Left/Right inside the
@@ -11,10 +11,10 @@
 import { BOATS, CHAMPION_GOLD } from '../../boats/boatCatalog';
 import type { BoatId, BoatSpec, GameMode, Livery } from '../../core/types';
 import { TRACK_BY_ID } from '../../tracks/trackCatalog';
-import { GLYPH_BOUNDS, GLYPH_CSS, createHullGlyph, type HullGlyph } from '../art/boatGlyphs';
+import { GLYPH_BOUNDS, GLYPH_CSS, createHullGlyph, glyphKind, type HullGlyph } from '../art/boatGlyphs';
 import {
-  cardName, classTagline, clampSlot, cycleSlot, easeOutCubic, fitScaleX, fmtKt, fmtMass, fmtMetres, fmtPercent, fmtScore,
-  headerTitle, hullLabel, isLocked, isRosterBest, liverySlotCount, lerpNum, LOCK_TEXT, pad2, slotReport, speedScale,
+  cardName, classTagline, clampSlot, craftHullLabel, cycleSlot, easeOutCubic, fitScaleX, fmtKt, fmtMass, fmtMetres, fmtPercent,
+  fmtScore, headerTitle, isLocked, isRosterBest, liverySlotCount, lerpNum, LOCK_TEXT, pad2, slotReport, speedScale,
   statTargets, stepWrap, wrapIndex, type StatKey, type StatTargets,
 } from '../art/boatSelectLogic';
 import { button, hint, hintBar, icon, ICON_LOCK, ICON_STAR } from '../kit/controls';
@@ -25,7 +25,7 @@ import { navigable } from '../kit/nav';
 import type { BoatSelectScreen, UIContext } from '../types';
 
 const COL_INNER_W = 316; // info panel inner width (name fitting)
-const CARD_W = 128;
+const CARD_W = 114; // ten cards and nine gaps are 1212 px: inside the 1216 px the 1280 px stage leaves
 const CARD_GAP = 8;
 const CARD_H = 94;
 const FIG_GLYPH_W = 216;
@@ -446,7 +446,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     speedBlock, rowAccel.node, rowHandling.node, rowArmor.node, rowBoost.node);
 
   // schematic panel: blueprint hull with dimension lines, hull type and race number
-  const figGlyphs: HullGlyph[] = BOATS.map((b) => createHullGlyph(b.hull, { blueprint: true }));
+  const figGlyphs: HullGlyph[] = BOATS.map((b) => createHullGlyph(glyphKind(b), { blueprint: true }));
   const figG = el('div', { class: 'bs-fig__g' });
   figGlyphs.forEach((g) => { g.setLivery(CHAMPION_GOLD); figG.appendChild(g.el); });
   const dimH = el('div', { class: 'bs-dim bs-dim--h' });
@@ -474,7 +474,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
   const selBracket = el('div', { class: 'bs-sel' });
   const track = el('div', { class: 'bs-track' }, selBracket);
   BOATS.forEach((b, i) => {
-    const g = createHullGlyph(b.hull);
+    const g = createHullGlyph(glyphKind(b));
     g.setLivery(b.liveries[0]);
     cardGlyphs.push(g);
     const name = el('div', { class: 'bs-card__name' }, cardName(b));
@@ -642,7 +642,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     feelDamp.set(`${fmtPercent(b.waveDamping)}%`);
     feelSkim.set(`±${Math.round(b.landingToleranceDeg)}°`);
     feelBank.set(`${Math.round(b.maxBankDeg)}°`);
-    hullText.set(hullLabel(b.hull));
+    hullText.set(craftHullLabel(b));
     raceText.set(b.raceNumber);
     dimHText.set(`${fmtMetres(b.length)} m`);
     dimVText.set(`${fmtMetres(b.beam)} m`);
@@ -651,7 +651,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     figGlyphs[sel]!.el.classList.add('is-on');
 
     // schematic dimension lines follow the silhouette bounds
-    const bd = GLYPH_BOUNDS[b.hull];
+    const bd = GLYPH_BOUNDS[glyphKind(b)];
     const s = FIG_GLYPH_W / 134;
     dimH.style.left = `${(FIG_X + (bd.x0 + 14) * s).toFixed(1)}px`;
     dimH.style.width = `${((bd.x1 - bd.x0) * s).toFixed(1)}px`;
@@ -732,7 +732,7 @@ export function createBoatSelectScreen(ctx: UIContext): BoatSelectScreen {
     chipWraps[3]!.setAttribute('aria-label', CHAMPION_GOLD.name);
   }
 
-  /** Re-skin the nine carousel glyphs, only when the livery slot actually changed (or on open). */
+  /** Re-skin the carousel glyphs, only when the livery slot actually changed (or on open). */
   function paintGlyphs(): void {
     if (glyphSlot === slot) return;
     glyphSlot = slot;

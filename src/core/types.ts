@@ -28,7 +28,7 @@ export type TrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera
 export type PlayableTrackId = 'solaris' | 'ironvale' | 'frostmaw' | 'kowloon' | 'caldera' | 'synesthesia';
 export type BoatId =
   | 'valkyrie' | 'ironclad' | 'sunrunner' | 'barracuda' | 'trident'
-  | 'corsair' | 'spectre' | 'kraken' | 'phantom';
+  | 'corsair' | 'spectre' | 'kraken' | 'phantom' | 'manta';
 export type BoatClass = 'novice' | 'pro' | 'expert';
 export type GameMode = 'arcade' | 'slalom' | 'gauntlet' | 'championship';
 /** A single event; 'championship' is a series of these. */
@@ -73,7 +73,7 @@ export interface Livery {
 
 export interface BoatSpec {
   id: BoatId;
-  roster: number; // 1..9
+  roster: number; // 1..10
   name: string;
   cls: BoatClass;
   hull: HullKind;

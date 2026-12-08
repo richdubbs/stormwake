@@ -8,7 +8,7 @@
 export type LiveryKind =
   | 'racing'   // long centreline + flank racing stripes, pin-stripes, solid canvas colours
   | 'hazard'   // industrial: angled hazard chevrons, plate seams, stencil-heavy (Ironclad, Kraken)
-  | 'swoosh'   // sweeping curved speed-swooshes sweeping from bow to flanks (Sunrunner, Valkyrie)
+  | 'swoosh'   // sweeping curved speed-swooshes sweeping from bow to flanks (Sunrunner, Manta)
   | 'split'    // two-tone split along a sharp diagonal / waterline break
   | 'veins'    // dark stealth panels with thin glowing vein lines in the glow colour (Corsair)
   | 'chrome'   // mostly mirror finish: thin accent lines, minimal decals (Spectre)
@@ -26,7 +26,7 @@ export interface LiveryStyle {
   /** Warning stencil texts, e.g. ['NO STEP', 'DANGER JET INTAKE']. */
   stencils?: readonly string[];
   /** Team insignia style. */
-  insignia?: 'shield' | 'wing' | 'wave' | 'bolt' | 'skull' | 'crown' | 'trident' | 'serpent';
+  insignia?: 'shield' | 'wing' | 'wave' | 'bolt' | 'skull' | 'crown' | 'trident' | 'serpent' | 'manta';
   /** Stripe widths and positions (metres): meaning depends on `kind`; the painter documents it. */
   stripeWidth?: number;
   stripeGap?: number;

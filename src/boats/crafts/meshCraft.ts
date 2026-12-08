@@ -123,14 +123,88 @@ export function meshCraft(base: CraftDef, objText: string): CraftDef {
   };
 }
 
+/**
+ * Model triangles allowed per level of detail. A craft may draw 18,000 (rival) or 70,000 (hero) with its plumes and
+ * light bar, and a Blender model comes in one level only, so one that is over is thinned here.
+ */
+export const MESH_TRIANGLES = { rival: 16000, hero: 66000 } as const;
+
+const triangleCount = (p: MeshPiece): number => (p.index ? p.index.length : p.position.length / 3) / 3;
+
+/**
+ * Vertex clustering on a grid of `cell` metres. Every corner in a cell moves to the cell's mean, so surfaces stay
+ * closed; normals are averaged per facing direction, so hard edges stay hard.
+ */
+function cluster(piece: MeshPiece, cell: number): MeshPiece {
+  const { position: p, normal: n, index: ix } = piece;
+  const count = p.length / 3;
+  const cells = new Map<string, number>();
+  const cellOf: number[] = [];
+  const mean: { x: number; y: number; z: number; k: number }[] = [];
+  for (let v = 0; v < count; v++) {
+    const x = p[v * 3]!, y = p[v * 3 + 1]!, z = p[v * 3 + 2]!;
+    const key = `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+    let id = cells.get(key);
+    if (id === undefined) {
+      id = mean.length;
+      cells.set(key, id);
+      mean.push({ x: 0, y: 0, z: 0, k: 0 });
+    }
+    const m = mean[id]!;
+    m.x += x; m.y += y; m.z += z; m.k++;
+    cellOf.push(id);
+  }
+  const corners = new Map<number, number>();
+  const vert: number[] = [];
+  const position: number[] = [];
+  const sum: THREE.Vector3[] = [];
+  for (let v = 0; v < count; v++) {
+    const nx = n[v * 3]!, ny = n[v * 3 + 1]!, nz = n[v * 3 + 2]!;
+    const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz);
+    const facing = ax >= ay && ax >= az ? (nx > 0 ? 0 : 1) : ay >= az ? (ny > 0 ? 2 : 3) : (nz > 0 ? 4 : 5);
+    const key = cellOf[v]! * 6 + facing;
+    let at = corners.get(key);
+    if (at === undefined) {
+      at = sum.length;
+      corners.set(key, at);
+      const m = mean[cellOf[v]!]!;
+      position.push(m.x / m.k, m.y / m.k, m.z / m.k);
+      sum.push(new THREE.Vector3());
+    }
+    sum[at]!.x += nx; sum[at]!.y += ny; sum[at]!.z += nz;
+    vert.push(at);
+  }
+  const index: number[] = [];
+  const total = ix ? ix.length : count;
+  for (let i = 0; i < total; i += 3) {
+    const a = ix ? ix[i]! : i, b = ix ? ix[i + 1]! : i + 1, c = ix ? ix[i + 2]! : i + 2;
+    if (cellOf[a] === cellOf[b] || cellOf[b] === cellOf[c] || cellOf[a] === cellOf[c]) continue;
+    index.push(vert[a]!, vert[b]!, vert[c]!);
+  }
+  return { name: piece.name, position, normal: sum.flatMap((s) => s.normalize().toArray()), index };
+}
+
+/** The pieces as given when they fit in `max` triangles, otherwise clustered on a coarser and coarser grid until they do. */
+export function thinPieces(pieces: readonly MeshPiece[], max: number): readonly MeshPiece[] {
+  const total = (list: readonly MeshPiece[]): number => list.reduce((sum, p) => sum + triangleCount(p), 0);
+  let out = pieces;
+  for (let cell = 0.02; total(out) > max && cell < 1; cell *= 1.2) {
+    out = pieces
+      .map((p) => (triangleCount(p) > 60 && p.normal.length === p.position.length ? cluster(p, cell) : p))
+      .filter((p) => triangleCount(p) > 0);
+  }
+  return out;
+}
+
 export function rigCraft(rig: MeshRig, pieces: readonly MeshPiece[]): CraftDef {
+  const levels: Partial<Record<'hero' | 'rival', readonly MeshPiece[]>> = {};
   return {
     build(c: CraftBuilder): void {
       for (const p of rig.parts) {
         const { parent, ...rest } = p;
         c.part({ ...rest, parent: parent ? partId(c, parent) : ROOT });
       }
-      addPieces(c, pieces);
+      addPieces(c, (levels[c.detail] ??= thinPieces(pieces, MESH_TRIANGLES[c.detail])));
       if (rig.ledBar) ledBar(c, rig.ledBar);
       for (const n of rig.nozzles) {
         c.nozzle({ pos: n.pos, part: partId(c, n.part ?? 'root'), radius: n.radius, length: n.length });

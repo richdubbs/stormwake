@@ -22,11 +22,11 @@ describe('carousel index wrap', () => {
     expect(wrapIndex(5, 0)).toBe(0);
     expect(wrapIndex(5, -3)).toBe(0);
   });
-  it('steps one at a time and walks the whole roster in 9 presses', () => {
+  it('steps one at a time and walks the whole roster in 10 presses', () => {
     let i = 0;
     const seen: number[] = [];
-    for (let k = 0; k < 9; k++) { i = stepWrap(i, 1, BOATS.length); seen.push(i); }
-    expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 0]);
+    for (let k = 0; k < 10; k++) { i = stepWrap(i, 1, BOATS.length); seen.push(i); }
+    expect(seen).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 0]);
     expect(stepWrap(0, -1, 9)).toBe(8);
     expect(stepWrap(8, 1, 9)).toBe(0);
   });

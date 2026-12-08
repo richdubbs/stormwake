@@ -102,8 +102,8 @@ describe('getLiveryTexture (headless)', () => {
         }
       }
     }
-    // 9 boats x (3 + gold) x 2 details
-    expect(liveryTextureCount()).toBe(9 * 4 * 2);
+    // 10 boats x (3 + gold) x 2 details
+    expect(liveryTextureCount()).toBe(10 * 4 * 2);
     for (const t of held) releaseLiveryTexture(t);
     expect(liveryTextureCount()).toBe(0);
   });

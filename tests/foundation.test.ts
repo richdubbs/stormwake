@@ -138,8 +138,8 @@ describe('data', () => {
     expect(rampSurfaceHeight(pose, pose.x + 40, pose.z)).toBe(-Infinity);
   });
 
-  it('has 9 boats and 6 tracks; Solaris and Ironvale are playable, the other four as the catalog opens them', () => {
-    expect(BOATS).toHaveLength(9);
+  it('has 10 boats and 6 tracks; Solaris and Ironvale are playable, the other four as the catalog opens them', () => {
+    expect(BOATS).toHaveLength(10);
     expect(TRACKS).toHaveLength(6);
     expect(TRACKS.map((t) => t.index)).toEqual([1, 2, 3, 4, 5, 6]);
     const opened = (['frostmaw', 'kowloon', 'caldera', 'synesthesia'] as const)

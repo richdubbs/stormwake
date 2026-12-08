@@ -1,10 +1,10 @@
 /**
- * Procedural top-down hull silhouettes for the nine craft (one painter per HullKind), drawn as inline
+ * Procedural top-down hull silhouettes (one painter per HullKind, plus the Manta's own), drawn as inline
  * SVG. Every glyph shares one coordinate system (bow toward +x, x -14..120, y -24..24) so they line up in
  * the carousel. Colours come from CSS custom properties on the <svg>, so re-skinning a glyph with
  * another livery is a handful of style writes (no DOM rebuild). Register GLYPH_CSS once via ctx.addStyle.
  */
-import type { HullKind, Livery } from '../../core/types';
+import type { BoatSpec, HullKind, Livery } from '../../core/types';
 import { svg } from '../kit/dom';
 import { darken, lighten } from './boatSelectLogic';
 
@@ -13,8 +13,12 @@ type Pt = readonly [number, number];
 export const GLYPH_VIEWBOX = '-14 -24 134 48';
 export const GLYPH_ASPECT = 134 / 48;
 
+/** A silhouette: the hull kind's, or one drawn for a single craft whose outline is nothing like its physics hull's. */
+export type GlyphKind = HullKind | 'manta';
+export const glyphKind = (spec: Pick<BoatSpec, 'id' | 'hull'>): GlyphKind => (spec.id === 'manta' ? 'manta' : spec.hull);
+
 /** Visible extent of each silhouette in glyph units (x along the hull, y = half the overall beam). */
-export const GLYPH_BOUNDS: Readonly<Record<HullKind, { x0: number; x1: number; y: number }>> = {
+export const GLYPH_BOUNDS: Readonly<Record<GlyphKind, { x0: number; x1: number; y: number }>> = {
   deepV: { x0: -3, x1: 117, y: 21.4 },
   cutter: { x0: 4, x1: 117, y: 18.6 },
   sportV: { x0: 4, x1: 116, y: 23 },
@@ -24,6 +28,7 @@ export const GLYPH_BOUNDS: Readonly<Record<HullKind, { x0: number; x1: number; y
   outrigger: { x0: 3, x1: 110, y: 24 },
   cyberCat: { x0: 5, x1: 110, y: 24 },
   hydrofoil: { x0: 2.5, x1: 117, y: 23.6 },
+  manta: { x0: 2, x1: 117, y: 23.8 },
 };
 
 export interface HullGlyph {
@@ -109,7 +114,7 @@ interface Painter {
 }
 type PaintFn = (p: Painter) => void;
 
-const HULLS: Record<HullKind, PaintFn> = {
+const HULLS: Record<GlyphKind, PaintFn> = {
   // VALKYRIE GT: raked deep-V, stepped planing surfaces, twin-fin aero spoiler.
   deepV: (p) => {
     p.hull(outline([[117, 0], [108, 2.2], [94, 5.8], [76, 10.4], [54, 14], [30, 16.2], [12, 16.8], [4, 16.2]], true));
@@ -258,6 +263,29 @@ const HULLS: Record<HullKind, PaintFn> = {
     p.glass(ell(76, 0, 11, 2.6));
     p.glow(4, 0, 3.2);
   },
+  // MANTA: ray-shaped lifting body. Head horns, broad swept wings with folding tips, short twin-jet tail.
+  manta: (p) => {
+    const lead: Pt[] = [[100, 7], [88, 10], [72, 16], [56, 22.4], [44, 23.8]];
+    const trail: Pt[] = [[44, 23.8], [45, 18], [38, 11.6], [24, 7.6], [6, 6.2]];
+    const wing = (pts: readonly Pt[], s: number): Pt[] => pts.map(([x, y]): Pt => [x, s * y]);
+    p.hull(
+      `M${P([104, 0])}L${P([100, 7])}${curveTo(wing(lead, 1))}${curveTo(wing(trail, 1))}`
+      + `L${P([6, -6.2])}${curveTo(rev(wing(trail, -1)))}${curveTo(rev(wing(lead, -1)))}Z`,
+    );
+    for (const s of [-1, 1]) {
+      p.hull(`M100 ${s * 3.4}C108 ${s * 4} 114 ${s * 4.6} 117 ${s * 7}C110 ${s * 8.6} 104 ${s * 8.4} 99 ${s * 7.2}Z`);
+      // the wingtips that fold up into fins
+      p.acc(poly([[58, s * 21.8], [44, s * 23.8], [45, s * 18], [54, s * 17.4]]));
+      p.seam(line([[62, s * 20], [40, s * 13]]));
+      p.pin(smooth([[96, s * 7.4], [76, s * 12.4], [60, s * 18.4]]));
+      p.sec(smooth([[90, s * 4.6], [70, s * 8], [52, s * 12], [30, s * 8], [46, s * 6], [70, s * 4], [90, s * 4.6]]) + 'Z');
+      for (const x of [74, 68, 62]) p.seam(line([[x, s * 6.2], [x - 4, s * 9.2]]));
+      p.dark(poly([[20, s * 2.2], [6, s * 2.4], [6, s * 5.6], [20, s * 5.2]]));
+      p.glow(5, s * 4, 2.4);
+    }
+    p.glass('M92 0C86 -4.6 76 -5.2 68 -4C62 -3 60 -1.4 60 0C60 1.4 62 3 68 4C76 5.2 86 4.6 92 0Z');
+    p.acc(poly([[58, 0], [44, -1.4], [4, -0.6], [2, 0], [4, 0.6], [44, 1.4]]));
+  },
 };
 
 // ───────────────────────────── glyph factory ─────────────────────────────
@@ -271,7 +299,7 @@ function stops(parent: SVGElement, list: readonly (readonly [number, string])[])
   }
 }
 
-export function createHullGlyph(hull: HullKind, opts: GlyphOpts = {}): HullGlyph {
+export function createHullGlyph(hull: GlyphKind, opts: GlyphOpts = {}): HullGlyph {
   const n = ++uid;
   const id = (k: string): string => `${NS}${n}${k}`;
   const root = svg('svg', {

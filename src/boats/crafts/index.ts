@@ -9,6 +9,7 @@ import { corsairCraft } from './corsair';
 import { spectreCraft } from './spectre';
 import { krakenCraft } from './kraken';
 import { phantomCraft } from './phantom';
+import { mantaCraft } from './manta';
 
 const CRAFTS: Readonly<Record<BoatId, CraftDef>> = {
   valkyrie: valkyrieCraft,
@@ -20,6 +21,7 @@ const CRAFTS: Readonly<Record<BoatId, CraftDef>> = {
   spectre: spectreCraft,
   kraken: krakenCraft,
   phantom: phantomCraft,
+  manta: mantaCraft,
 };
 
 /** Stand-in shapes for the boat studio (dev/boats.html?model=...). Empty in the game. */
