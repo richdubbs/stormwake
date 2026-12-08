@@ -1,33 +1,54 @@
 /**
- * A craft whose shape comes from a mesh modelled outside the code (Blender), drawn by the same materials, liveries and
- * Overdrive rig as the hand-written craft. The original craft supplies the rig, the anchors, the exhaust plumes and the
- * boost-bar gauge; every other piece of geometry comes from the OBJ text.
+ * Craft whose shape comes from a mesh modelled outside the code (Blender), drawn by the same materials, liveries and
+ * Overdrive rig as the hand-written craft. Two kinds:
+ *   meshCraft(base, obj)   a new shape for an existing boat: the original supplies the rig, anchors, plumes and gauge.
+ *   rigCraft(rig, pieces)  a boat made entirely in Blender: the rig, nozzles and anchors come with the model.
  *
- * OBJ object names say how each piece is drawn:  <group>__<CODE>__<part>[__<idle>_<peak>]
+ * Piece names say how each one is drawn:  <group>__<CODE>__<part>[__<idle>_<peak>]
  *   group  paint | trim | glass | emissive
  *   CODE   a PaintCode / TrimCode / EmissiveCode name (glass: NONE)
- *   part   root, or a rig part of the original craft (finR, intakeL, ...)
+ *   part   root, or a rig part (finR, intakeL, ...)
  *   idle_peak  emissive RAMP brightness at rest and in Overdrive (default 0.2_2.2)
  * Blender adds suffixes such as ".001" to duplicate names; they are ignored.
  */
 import * as THREE from 'three/webgpu';
 import { EmissiveCode, PaintCode, TrimCode, type MatGroup } from '../kit/codes';
+import { ledBar } from '../kit/components';
 import type { CraftBuilder } from '../kit/craftBuilder';
-import { ROOT } from '../kit/rig';
+import { ROOT, type Ease, type PartId } from '../kit/rig';
+import type { V3 } from '../kit/spline';
 import type { CraftDef } from './CraftDef';
 
 export interface MeshPiece {
   name: string;
-  position: number[];
-  normal: number[];
+  position: ArrayLike<number>;
+  normal: ArrayLike<number>;
+  index?: ArrayLike<number>;
+}
+
+/** Rig, nozzles and anchors of a Blender-made boat, in the GAME frame (bow -Z, +X starboard, +Y up, metres). */
+export interface MeshRig {
+  /** Parents before children. `angle` in radians, `slide` in metres, both reached at full Overdrive. */
+  parts: ReadonlyArray<{
+    name: string; parent?: string; pivot?: V3; axis?: V3; angle?: number; slide?: V3; scale?: V3;
+    window?: readonly [number, number]; ease?: Ease;
+  }>;
+  /** Exhaust flames: where each starts, its part, throat radius and flame length. */
+  nozzles: ReadonlyArray<{ pos: V3; part?: string; radius: number; length: number }>;
+  /** The 12-segment boost light bar on the transom. */
+  ledBar?: { at: V3; width: number; height?: number };
+  stern: V3;
+  chineL: V3;
+  chineR: V3;
+  cockpit: V3;
 }
 
 /** Minimal OBJ reader: positions and normals per named object, triangulated as fans. */
 export function parseObj(text: string): MeshPiece[] {
   const v: number[] = [];
   const vn: number[] = [];
-  const pieces: MeshPiece[] = [];
-  let cur: MeshPiece | null = null;
+  const pieces: { name: string; position: number[]; normal: number[] }[] = [];
+  let cur: (typeof pieces)[number] | null = null;
   for (const line of text.split('\n')) {
     const f = line.trim().split(/\s+/);
     if (f[0] === 'v') v.push(Number(f[1]), Number(f[2]), Number(f[3]));
@@ -45,8 +66,7 @@ export function parseObj(text: string): MeshPiece[] {
         return { p: at(vi, v.length / 3), n: ni ? at(ni, vn.length / 3) : -1 };
       });
       for (let i = 1; i + 1 < corners.length; i++) {
-        const tri = [corners[0]!, corners[i]!, corners[i + 1]!];
-        for (const c of tri) {
+        for (const c of [corners[0]!, corners[i]!, corners[i + 1]!]) {
           cur.position.push(v[c.p * 3]!, v[c.p * 3 + 1]!, v[c.p * 3 + 2]!);
           if (c.n >= 0) cur.normal.push(vn[c.n * 3]!, vn[c.n * 3 + 1]!, vn[c.n * 3 + 2]!);
         }
@@ -60,6 +80,32 @@ const CODES: Record<string, Readonly<Record<string, number>>> = {
   paint: PaintCode, trim: TrimCode, emissive: EmissiveCode, glass: { NONE: 0 },
 };
 
+function partId(c: CraftBuilder, name: string): PartId {
+  if (name === 'root') return ROOT;
+  const id = c.rig.parts.findIndex((p) => p.name === name);
+  if (id < 0) throw new Error(`mesh craft: the rig has no part "${name}"`);
+  return id;
+}
+
+function addPieces(c: CraftBuilder, pieces: readonly MeshPiece[]): void {
+  for (const piece of pieces) {
+    const [group, codeName, partName, glow] = piece.name.replace(/\.\d{3}$/, '').split('__') as [string, string, string, string?];
+    const code = CODES[group]?.[codeName];
+    if (code === undefined) throw new Error(`mesh piece "${piece.name}": unknown group or code`);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(piece.position, 3));
+    if (piece.index) g.setIndex(Array.from(piece.index));
+    if (piece.normal.length === piece.position.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(piece.normal, 3));
+    else g.computeVertexNormals();
+    let aux: [number, number] | undefined;
+    if (group === 'emissive' && code === EmissiveCode.RAMP) {
+      const m = /^(\d*\.?\d+)_(\d*\.?\d+)$/.exec(glow ?? '');
+      aux = m ? [Number(m[1]), Number(m[2])] : [0.2, 2.2];
+    }
+    c.add(group as MatGroup, g, { part: partId(c, partName), code, aux });
+  }
+}
+
 export function meshCraft(base: CraftDef, objText: string): CraftDef {
   const pieces = parseObj(objText);
   return {
@@ -72,24 +118,26 @@ export function meshCraft(base: CraftDef, objText: string): CraftDef {
       };
       base.build(c);
       c.add = add;
+      addPieces(c, pieces);
+    },
+  };
+}
 
-      for (const piece of pieces) {
-        const [group, codeName, partName, glow] = piece.name.replace(/\.\d{3}$/, '').split('__') as [string, string, string, string?];
-        const code = CODES[group]?.[codeName];
-        if (code === undefined) throw new Error(`mesh piece "${piece.name}": unknown group or code`);
-        const part = partName === 'root' ? ROOT : c.rig.parts.findIndex((p) => p.name === partName);
-        if (part < 0) throw new Error(`mesh piece "${piece.name}": the rig has no part "${partName}"`);
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(piece.position, 3));
-        if (piece.normal.length === piece.position.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(piece.normal, 3));
-        else g.computeVertexNormals();
-        let aux: [number, number] | undefined;
-        if (group === 'emissive' && code === EmissiveCode.RAMP) {
-          const m = /^(\d*\.?\d+)_(\d*\.?\d+)$/.exec(glow ?? '');
-          aux = m ? [Number(m[1]), Number(m[2])] : [0.2, 2.2];
-        }
-        add(group as MatGroup, g, { part, code, aux });
+export function rigCraft(rig: MeshRig, pieces: readonly MeshPiece[]): CraftDef {
+  return {
+    build(c: CraftBuilder): void {
+      for (const p of rig.parts) {
+        const { parent, ...rest } = p;
+        c.part({ ...rest, parent: parent ? partId(c, parent) : ROOT });
       }
+      addPieces(c, pieces);
+      if (rig.ledBar) ledBar(c, rig.ledBar);
+      for (const n of rig.nozzles) {
+        c.nozzle({ pos: n.pos, part: partId(c, n.part ?? 'root'), radius: n.radius, length: n.length });
+      }
+      c.sternAnchor(rig.stern);
+      c.chines(rig.chineL, rig.chineR);
+      c.cockpit(rig.cockpit);
     },
   };
 }

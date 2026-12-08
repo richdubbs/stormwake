@@ -40,6 +40,47 @@ def load_rig(path):
         return json.load(f)
 
 
+def blender_to_game(p):
+    """A Blender point or direction (x, y, z) in game coordinates."""
+    return [round(p[0], 5), round(p[2], 5), round(-p[1], 5)]
+
+
+def write_rig(path, parts, nozzles, stern, chine_l, chine_r, cockpit, led_bar=None):
+    """
+    Rig JSON for a boat made entirely in Blender (see MeshRig in src/boats/crafts/meshCraft.ts).
+    Give EVERY point and axis in BLENDER coordinates; they are converted here.
+      parts    [{name, parent?, pivot, axis?, angle? (radians), slide?, scale? (x,y,z), window? (t0,t1), ease?}]
+               parents first; ease is smooth | out | in | linear; at most 10 moving parts, 15 parts in all
+      nozzles  [{pos, part?, radius, length}]: where each exhaust flame starts (flames run aft)
+      led_bar  {at, width, height?}: the 12-segment boost light bar, on the transom face
+      stern    wake point on the centreline at the stern; chine_l / chine_r: spray points at the waterline edges
+               about a quarter back from the bow; cockpit: bow camera, about 0.9 m above the foredeck
+    """
+    out_parts = []
+    for p in parts:
+        q = dict(p)
+        for key in ("pivot", "axis", "slide"):
+            if key in q:
+                q[key] = blender_to_game(q[key])
+        if "scale" in q:
+            q["scale"] = [q["scale"][0], q["scale"][2], q["scale"][1]]
+        out_parts.append(q)
+    rig = {
+        "parts": out_parts,
+        "nozzles": [dict(n, pos=blender_to_game(n["pos"])) for n in nozzles],
+        "stern": blender_to_game(stern),
+        "chineL": blender_to_game(chine_l),
+        "chineR": blender_to_game(chine_r),
+        "cockpit": blender_to_game(cockpit),
+    }
+    if led_bar:
+        rig["ledBar"] = dict(led_bar, at=blender_to_game(led_bar["at"]))
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(rig, f, indent=1)
+    print("RIG", len(out_parts), "parts,", len(nozzles), "nozzles")
+    return rig
+
+
 def import_reference(obj_path, collection_name="reference"):
     """Import the current boat (as the game builds it) into its own collection, for size and placement."""
     before = set(bpy.data.objects)

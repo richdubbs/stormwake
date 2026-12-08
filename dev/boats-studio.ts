@@ -18,7 +18,7 @@
 import * as THREE from 'three/webgpu';
 import { createBoatVisual } from '../src/boats/BoatMeshBuilder';
 import { CRAFT_OVERRIDES, getCraft } from '../src/boats/crafts';
-import { meshCraft } from '../src/boats/crafts/meshCraft';
+import { meshCraft, parseObj, rigCraft } from '../src/boats/crafts/meshCraft';
 import { BOATS, BOAT_BY_ID } from '../src/boats/boatCatalog';
 import type { BoatId } from '../src/core/types';
 import type { BoatVisualFrame, IBoatVisual } from '../src/core/contracts';
@@ -335,13 +335,19 @@ async function main(): Promise<void> {
   stage = await createStage({ container: document.body, backend: readBackend(q), res: params.res, bloom: params.bloom, exposure: params.exposure,
     aa: readFlag(q, 'aa', true), reflScale: readNumber(q, 'refl', 0.6, 0.2, 1) });
   if (params.anim) spring.reset(params.morph);
-  // ?model=<path of an OBJ under the project>: show that mesh as the chosen boat (see src/boats/crafts/meshCraft.ts)
+  // ?model=<path of an OBJ under the project>: show that mesh as the chosen boat (see src/boats/crafts/meshCraft.ts).
+  // With &rig=<rig JSON> the rig, nozzles and anchors come from the model too (a boat made entirely in Blender).
   const model = q.get('model');
   if (model) {
-    const res = await fetch(`/${model.replace(/^\/+/, '')}`);
-    const text = await res.text();
-    if (!res.ok || text.startsWith('<')) throw new Error(`model not found: ${model}`);
-    CRAFT_OVERRIDES[params.boat] = meshCraft(getCraft(params.boat), text);
+    const load = async (path: string): Promise<string> => {
+      const res = await fetch(`/${path.replace(/^\/+/, '')}`);
+      const text = await res.text();
+      if (!res.ok || text.startsWith('<')) throw new Error(`not found: ${path}`);
+      return text;
+    };
+    const text = await load(model);
+    const rig = q.get('rig');
+    CRAFT_OVERRIDES[params.boat] = rig ? rigCraft(JSON.parse(await load(rig)), parseObj(text)) : meshCraft(getCraft(params.boat), text);
   }
   buildBoat();
   await compile();
