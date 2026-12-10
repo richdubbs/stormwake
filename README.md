@@ -1,6 +1,6 @@
 # STORMWAKE
 
-Arcade racing in powerboats that change shape. This page describes version 0.6.0.
+Arcade racing in powerboats that change shape. This page describes version 0.7.0.
 
 ## Play in your browser
 
@@ -12,7 +12,7 @@ has touch controls for phones; they have been tried only on an emulated phone, n
 
 ## Play online with friends
 
-Online play needs the **downloaded Windows zip** (`STORMWAKE-v0.6.0-<build>-windows.zip`). You can also play alone
+Online play needs the **downloaded Windows zip** (`STORMWAKE-v0.7.0-<build>-windows.zip`). You can also play alone
 with it.
 
 - Every player needs the same zip.
